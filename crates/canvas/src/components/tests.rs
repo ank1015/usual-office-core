@@ -661,6 +661,7 @@ fn canvas_comp_005_conditions() {
     let (mut tree, _) = expanded(&state, r#"<uo-use component="Chip"></uo-use>"#);
     assert!(tree.source().contains("<i data-uo-part=\"k2\">*</i>"));
     let root = tree.find(attr::INSTANCE, "chip");
+    let icon = tree.find(attr::PART, "k2");
     // show-icon: false drops it; resetting brings it back.
     let components = state.clone();
     let mut r = Renderer::new(&components, &Parser);
@@ -674,9 +675,23 @@ fn canvas_comp_005_conditions() {
     rerender_with(&mut tree, &mut r, &root, set(&[("show-icon", "false")]));
     assert!(!tree.source().contains("<i "));
     rerender_with(&mut tree, &mut r, &root, set(&[]));
-    // It comes back; its old id is the canvas's to give back (see the report: an element left
-    // out is removed with its id, CANVAS-COMP-003).
+    // Without memory it comes back with a new id (it was removed with its id).
     assert!(tree.source().contains("<i data-uo-part=\"k2\">*</i>"));
+    assert_ne!(tree.find(attr::PART, "k2"), icon);
+    // With the ids the canvas remembers, a reset brings it back with the same id.
+    let mut memory = IdMemory::new();
+    let icon = tree.find(attr::PART, "k2");
+    rerender_remembering(
+        &mut tree,
+        &mut r,
+        &root,
+        &mut memory,
+        set(&[("show-icon", "false")]),
+    );
+    assert!(!tree.source().contains("<i "));
+    assert_eq!(memory.get("/k1/k2"), Some(&icon));
+    rerender_remembering(&mut tree, &mut r, &root, &mut memory, set(&[]));
+    assert_eq!(tree.find(attr::PART, "k2"), icon);
     // tone!=ghost.
     rerender_with(&mut tree, &mut r, &root, set(&[("tone", "ghost")]));
     assert!(!tree.source().contains("<b "));

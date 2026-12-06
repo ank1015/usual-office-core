@@ -52,7 +52,7 @@ pub use scope::{
     frame_stylesheets, scope_anchored, scope_matched, scope_of,
 };
 pub use tree::{
-    Detached, ElementTree, InstanceAt, Rerendered, TreeChild, ancestors, detach, expand_uses,
-    following, head, instances, propagate, read_fragment, rerender, rerender_with, short_form,
-    sweep_detached_css,
+    Detached, ElementTree, IdMemory, InstanceAt, Rerendered, TreeChild, ancestors, detach,
+    expand_uses, following, head, instances, propagate, read_fragment, rerender,
+    rerender_remembering, rerender_with, short_form, sweep_detached_css,
 };

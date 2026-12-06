@@ -6,6 +6,8 @@
 //! The engine's frame document implements [`ElementTree`]: seven calls over stable element ids.
 //! Everything else is here, on [`Fragment`]s read from and written back to the tree.
 
+use std::collections::BTreeMap;
+
 use super::error::{Error, Issue};
 use super::markup::{Fragment, NodeData};
 use super::merge::strip_ids;
@@ -201,6 +203,41 @@ pub fn rerender_with<T: ElementTree + ?Sized>(
     element: &str,
     change: impl FnOnce(&mut InstanceState),
 ) -> Option<Rerendered> {
+    rerender_inner(tree, renderer, element, None, change)
+}
+
+/// The element ids an instance's elements had, by path of part keys from its root (see
+/// [`child_path`](super::child_path)): what [`rerender_remembering`] reads and adds to.
+pub type IdMemory = BTreeMap<String, String>;
+
+/// [`rerender_with`], giving an element the template brings back the id it had at that path
+/// (CANVAS-COMP-005: a condition that holds again, a part shown again by a reset).
+///
+/// An element left out of a render is removed with its id (CANVAS-COMP-003), so the canvas
+/// keeps the ids for it: one [`IdMemory`] per instance, keyed by the instance's root id, held in
+/// memory beside the frame's element tree (element ids are never stored in a source, so it does
+/// not go in the file). This call reads it for paths the instance does not hold now, and adds
+/// every path the instance held before and holds after the render, so ids of elements left out
+/// stay in it. An id remembered is given back only when no element of the tree holds it then
+/// ([`ElementTree::replace`]'s rule). The canvas drops an instance's memory when the instance
+/// is removed or its frame is read again from its source.
+pub fn rerender_remembering<T: ElementTree + ?Sized>(
+    tree: &mut T,
+    renderer: &mut Renderer<'_>,
+    element: &str,
+    memory: &mut IdMemory,
+    change: impl FnOnce(&mut InstanceState),
+) -> Option<Rerendered> {
+    rerender_inner(tree, renderer, element, Some(memory), change)
+}
+
+fn rerender_inner<T: ElementTree + ?Sized>(
+    tree: &mut T,
+    renderer: &mut Renderer<'_>,
+    element: &str,
+    memory: Option<&mut IdMemory>,
+    change: impl FnOnce(&mut InstanceState),
+) -> Option<Rerendered> {
     let fragment = read_fragment(tree, element);
     let root = *fragment.roots.first()?;
     let marker = read_marker(fragment.attrs(root))?;
@@ -230,6 +267,14 @@ pub fn rerender_with<T: ElementTree + ?Sized>(
     change(&mut merged.state);
     merged.state = std::mem::take(&mut merged.state).clean();
     let mut ids = Ids::of(&fragment, root);
+    if let Some(memory) = &memory {
+        let held: Vec<String> = ids.by_path.values().cloned().collect();
+        for (path, id) in memory.iter() {
+            if !ids.by_path.contains_key(path) && !held.contains(id) {
+                ids.by_path.insert(path.clone(), id.clone());
+            }
+        }
+    }
     let mut out = Fragment::default();
     let Some(new_root) = renderer.render(
         &mut out,
@@ -241,6 +286,11 @@ pub fn rerender_with<T: ElementTree + ?Sized>(
     ) else {
         return Some(unchanged);
     };
+    if let Some(memory) = memory {
+        // What it held before, then what it holds now.
+        memory.extend(Ids::of(&fragment, root).by_path);
+        memory.extend(Ids::of(&out, new_root).by_path);
+    }
     let markup = out.outer_html(new_root);
     if markup == fragment.outer_html(root) {
         return Some(unchanged);
