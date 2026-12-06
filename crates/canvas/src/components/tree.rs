@@ -88,7 +88,7 @@ pub fn read_fragment<T: ElementTree + ?Sized>(tree: &T, element: &str) -> Fragme
 }
 
 /// Every element of the tree in document order, with whether it lies inside an instance.
-fn walk<T: ElementTree + ?Sized>(
+pub(crate) fn walk<T: ElementTree + ?Sized>(
     tree: &T,
     mut visit: impl FnMut(&str, &[(String, String)], bool) -> bool,
 ) {
@@ -210,6 +210,9 @@ pub fn rerender_with<T: ElementTree + ?Sized>(
 /// [`child_path`](super::child_path)): what [`rerender_remembering`] reads and adds to.
 pub type IdMemory = BTreeMap<String, String>;
 
+/// A frame's id memory: one [`IdMemory`] per instance, by the instance's root id.
+pub type FrameMemory = BTreeMap<String, IdMemory>;
+
 /// [`rerender_with`], giving an element the template brings back the id it had at that path
 /// (CANVAS-COMP-005: a condition that holds again, a part shown again by a reset).
 ///
@@ -310,6 +313,27 @@ pub fn propagate<T: ElementTree + ?Sized>(
     renderer: &mut Renderer<'_>,
     changed: &[String],
 ) -> Vec<Rerendered> {
+    propagate_inner(tree, renderer, changed, None)
+}
+
+/// [`propagate`] with the frame's id memory (see [`rerender_remembering`]): what the canvas
+/// calls, so that an element a change leaves out and a later change brings back gets its id
+/// again (CANVAS-COMP-005).
+pub fn propagate_remembering<T: ElementTree + ?Sized>(
+    tree: &mut T,
+    renderer: &mut Renderer<'_>,
+    changed: &[String],
+    memory: &mut FrameMemory,
+) -> Vec<Rerendered> {
+    propagate_inner(tree, renderer, changed, Some(memory))
+}
+
+fn propagate_inner<T: ElementTree + ?Sized>(
+    tree: &mut T,
+    renderer: &mut Renderer<'_>,
+    changed: &[String],
+    mut memory: Option<&mut FrameMemory>,
+) -> Vec<Rerendered> {
     let components = renderer.components;
     let affected: Vec<String> = components
         .active()
@@ -334,9 +358,17 @@ pub fn propagate<T: ElementTree + ?Sized>(
                     .is_some_and(|c| affected.iter().any(|a| a == c))
             })
         });
-        if touches && let Some(done) = rerender(tree, renderer, &element) {
-            out.push(done);
+        if !touches {
+            continue;
         }
+        let done = match memory.as_deref_mut() {
+            Some(memory) => {
+                let kept = memory.entry(element.clone()).or_default();
+                rerender_remembering(tree, renderer, &element, kept, |_| {})
+            }
+            None => rerender(tree, renderer, &element),
+        };
+        out.extend(done);
     }
     out
 }
@@ -345,10 +377,55 @@ pub fn propagate<T: ElementTree + ?Sized>(
 /// (CANVAS-COMP-008), outermost first: one naming an unknown or deleted component is removed with
 /// `unknown_component` or `deleted_component`. A `data-uo-id` on the `<uo-use>` keeps that
 /// element's identity for the instance root. Returns the new instance roots.
-#[allow(clippy::similar_names)]
 pub fn expand_uses<T: ElementTree + ?Sized>(
     tree: &mut T,
     renderer: &mut Renderer<'_>,
+) -> Vec<String> {
+    expand_inner(tree, renderer, None)
+}
+
+/// [`expand_uses`] with the frame's id memory: a `<uo-use>` that keeps an instance's root id
+/// (`data-uo-id`, as the agent form writes it) gives the instance's elements the ids they had
+/// by path, so writing the agent form back unchanged keeps every id (CANVAS-EL-010,
+/// CANVAS-COMP-003). [`remember_instances`] fills the memory before the write.
+pub fn expand_uses_remembering<T: ElementTree + ?Sized>(
+    tree: &mut T,
+    renderer: &mut Renderer<'_>,
+    memory: &mut FrameMemory,
+) -> Vec<String> {
+    expand_inner(tree, renderer, Some(memory))
+}
+
+/// Adds the ids every instance of the tree holds, by path, to the frame's memory: what the
+/// canvas calls before a write that may replace instances with `<uo-use>` (the agent form).
+pub fn remember_instances<T: ElementTree + ?Sized>(tree: &T, memory: &mut FrameMemory) {
+    for at in instances(tree) {
+        let fragment = read_fragment(tree, &at.element);
+        if let Some(&root) = fragment.roots.first() {
+            memory
+                .entry(at.element)
+                .or_default()
+                .extend(Ids::of(&fragment, root).by_path);
+        }
+    }
+}
+
+/// Drops the memory of instances the tree no longer holds.
+pub fn prune_memory<T: ElementTree + ?Sized>(tree: &T, memory: &mut FrameMemory) {
+    memory.retain(|root, _| {
+        tree.tag(root).is_some()
+            && tree
+                .attributes(root)
+                .iter()
+                .any(|(n, _)| n == attr::INSTANCE)
+    });
+}
+
+#[allow(clippy::similar_names)]
+fn expand_inner<T: ElementTree + ?Sized>(
+    tree: &mut T,
+    renderer: &mut Renderer<'_>,
+    mut memory: Option<&mut FrameMemory>,
 ) -> Vec<String> {
     let mut uses: Vec<String> = Vec::new();
     {
@@ -405,6 +482,9 @@ pub fn expand_uses<T: ElementTree + ?Sized>(
             .map_or(element.clone(), |(_, v)| v);
         let state = renderer.state_from_use(&fragment, root, def.current());
         let mut ids = Ids::default();
+        if let Some(kept) = memory.as_deref_mut().and_then(|m| m.get(&keep)) {
+            ids.by_path.clone_from(kept);
+        }
         let mut rendered = Fragment::default();
         let Some(new_root) = renderer.render(
             &mut rendered,
@@ -430,10 +510,14 @@ pub fn short_form<T: ElementTree + ?Sized>(
     renderer: &mut Renderer<'_>,
     element: &str,
 ) -> Option<String> {
-    let fragment = read_fragment(tree, element);
+    short_form_of(renderer, &read_fragment(tree, element))
+}
+
+/// [`short_form`] of an instance read into a fragment (its root at `roots[0]`).
+pub fn short_form_of(renderer: &mut Renderer<'_>, fragment: &Fragment) -> Option<String> {
     let root = *fragment.roots.first()?;
     let marker = read_marker(fragment.attrs(root))?;
-    let mut markup = strip_ids(&renderer.use_markup(&fragment, root, 0));
+    let mut markup = strip_ids(&renderer.use_markup(fragment, root, 0));
     // An outermost instance's root holds its own template's root key, which is no part of an
     // outer template: the short form leaves it out.
     if let Some(key) = fragment.attr(root, attr::PART)
@@ -462,7 +546,11 @@ pub fn short_form<T: ElementTree + ?Sized>(
 /// Takes an instance's marker off its root and the part keys off its own elements (not those
 /// inside instances nested in it, which stay instances); `mark` becomes the root's
 /// `data-uo-detached-from`.
-fn strip_instance<T: ElementTree + ?Sized>(tree: &mut T, element: &str, mark: Option<&str>) {
+pub(crate) fn strip_instance<T: ElementTree + ?Sized>(
+    tree: &mut T,
+    element: &str,
+    mark: Option<&str>,
+) {
     for name in [
         attr::INSTANCE,
         attr::REV,
@@ -488,7 +576,7 @@ fn strip_instance<T: ElementTree + ?Sized>(tree: &mut T, element: &str, mark: Op
     }
 }
 
-fn element_children<T: ElementTree + ?Sized>(tree: &T, parent: &str) -> Vec<String> {
+pub(crate) fn element_children<T: ElementTree + ?Sized>(tree: &T, parent: &str) -> Vec<String> {
     tree.children(Some(parent))
         .into_iter()
         .filter_map(|c| match c {
@@ -499,7 +587,7 @@ fn element_children<T: ElementTree + ?Sized>(tree: &T, parent: &str) -> Vec<Stri
 }
 
 /// The first element child with this tag.
-fn child_tagged<T: ElementTree + ?Sized>(
+pub(crate) fn child_tagged<T: ElementTree + ?Sized>(
     tree: &T,
     parent: Option<&str>,
     tag: &str,

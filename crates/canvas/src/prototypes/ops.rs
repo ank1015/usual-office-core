@@ -30,7 +30,7 @@ pub struct Error {
 }
 
 impl Error {
-    fn new(code: Code, message: impl Into<String>) -> Self {
+    pub(crate) fn new(code: Code, message: impl Into<String>) -> Self {
         Self {
             code,
             message: message.into(),
