@@ -4,12 +4,12 @@
 import type { Op } from '@usual-office/core/canvas';
 import { useRef, useState } from 'react';
 
-import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
 import { showToast } from '../../editor/toast.tsx';
 import { useCanvasSession, type CanvasSession } from '../session.ts';
 import { newId } from '../stage/frames.ts';
+import { IconButton, SectionHeader } from '../ui/index.ts';
 import { useContextMenu } from './ContextMenu.tsx';
 import { copyCanvasLink } from './address.ts';
 
@@ -129,19 +129,14 @@ export function PagesList({ session }: { session: CanvasSession }) {
 
   return (
     <section className="cv-pages" aria-label="Pages">
-      <div className="cv-pane-heading">
-        <span>Pages</span>
-        <button
-          type="button"
-          className="cv-icon-button"
-          aria-label="Add Page"
-          data-tip="Add Page"
+      <SectionHeader title="Pages">
+        <IconButton
+          icon="canvas:add"
+          label="Add Page"
           disabled={session.viewing || pages.length >= MAX_PAGES}
           onClick={() => addPage(session)}
-        >
-          <Icon icon="canvas:add" size={16} />
-        </button>
-      </div>
+        />
+      </SectionHeader>
       <div ref={list} className="cv-page-list" role="listbox" aria-label="Pages">
         {pages.map((p, i) => (
           <div

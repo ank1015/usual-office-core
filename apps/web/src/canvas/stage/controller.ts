@@ -64,6 +64,9 @@ export const FIT_MAX = 1.25;
 export const SELECTION_MAX = 16;
 const FLY_MS = 700;
 
+/** The stage's foot the toolbar takes: 12 px below it, 42 px of bar, 8 px above. */
+export const TOOLBAR_CLEARANCE = 62;
+
 const controllers = new WeakMap<CanvasSession, StageController>();
 
 export function stageOf(session: CanvasSession): StageController {
@@ -84,6 +87,7 @@ export class StageController {
    */
   pickedBox: (() => Box | undefined) | undefined;
   #flight = 0;
+  #toolbar = false;
   #overlay: Overlay = {};
   #overlayListeners = new Set<() => void>();
   /**
@@ -147,7 +151,18 @@ export class StageController {
     const width = rect?.width ?? 1000,
       height = rect?.height ?? 800;
     const r = this.rulers ? RULER_SIZE : 0;
-    return { x: r, y: r, width: Math.max(1, width - r), height: Math.max(1, height - r) };
+    const foot = this.#toolbar ? TOOLBAR_CLEARANCE : 0;
+    return {
+      x: r,
+      y: r,
+      width: Math.max(1, width - r),
+      height: Math.max(1, height - r - foot),
+    };
+  }
+
+  /** Whether the toolbar floats over the stage's foot (not in Full Screen). */
+  setToolbar(shown: boolean): void {
+    this.#toolbar = shown;
   }
 
   /** The stage's centre in stage coordinates. */

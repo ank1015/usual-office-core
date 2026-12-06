@@ -56,3 +56,8 @@ export function rulerLabel(value: number): string {
   const rounded = Math.round(value);
   return String(rounded === 0 ? 0 : rounded);
 }
+
+/** The pixel grid fades in from zoom 3 to full at 5 (CANVAS-STAGE-029). */
+export function pixelGridStrength(zoom: number): number {
+  return Math.max(0, Math.min(1, (zoom - 3) / 2));
+}

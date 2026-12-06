@@ -20,7 +20,7 @@ import { Menubar, appEntries } from './Menubar.tsx';
 import { useCanvasPrefs, useSessionView } from './prefs.ts';
 import { present } from './present.ts';
 import { LeftSidebar, RightSidebar } from './Sidebars.tsx';
-import { ToolRail } from './ToolRail.tsx';
+import { Toolbar } from './Toolbar.tsx';
 import './canvas.css';
 
 /** What is between sections of a context menu. */
@@ -124,6 +124,8 @@ export const CanvasEditor = memo(function CanvasEditor({
   focusRef.current = focusStage;
   useCanvasAddress(session, file.id);
   useEffect(() => registerMoveToPage(session), [session]);
+  // Fitting and flying keep clear of the toolbar while it shows (CANVAS-STAGE-001).
+  useEffect(() => stage.setToolbar(!focus), [stage, focus]);
 
   // Keys (CANVAS-STAGE-033): the registry's commands; bare keys only with the keyboard in the
   // stage. Held keys (Space, Z, ⌥) change what a press does.
@@ -219,14 +221,16 @@ export const CanvasEditor = memo(function CanvasEditor({
       <Menubar session={session} present={() => present(session)} />
       <div className="cv-body">
         {prefs.left ? <LeftSidebar session={session} onFrameMenu={frameMenu} /> : null}
-        <ToolRail session={session} focus={focusStage} />
-        <Stage
-          session={session}
-          outlines={outlines}
-          rulers={prefs.rulers}
-          pixelGrid={prefs.pixelGrid}
-          onContextMenu={stageMenu}
-        />
+        <div className="cv-stage-wrap">
+          <Stage
+            session={session}
+            outlines={outlines}
+            rulers={prefs.rulers}
+            pixelGrid={prefs.pixelGrid}
+            onContextMenu={stageMenu}
+          />
+          {focus ? null : <Toolbar session={session} focus={focusStage} />}
+        </div>
         {prefs.right ? <RightSidebar session={session} /> : null}
       </div>
       {focus ? <FocusExit label="Exit Full Screen" focus={focusStage} /> : null}

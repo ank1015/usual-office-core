@@ -32,14 +32,10 @@ import {
 } from './gestures.ts';
 import { layoutZoomFor, worldTransform } from './layoutZoom.ts';
 import { measure } from './measure.ts';
-import { penHover, penPress } from './pen.ts';
+import { finishPath, penHover, penPress } from './pen.ts';
 import { Rulers } from './Rulers.tsx';
+import { pixelGridStrength } from './rulers.ts';
 import { held, useHeld } from './held.ts';
-
-/** The pixel grid fades in from zoom 3 to full at 5 (CANVAS-STAGE-029). */
-export function pixelGridStrength(zoom: number): number {
-  return Math.max(0, Math.min(1, (zoom - 3) / 2));
-}
 
 export const Stage = memo(function Stage({
   session,
@@ -332,6 +328,24 @@ export const Stage = memo(function Stage({
       {one ? <SizeBadge camera={camera} frame={boxOf(one)} /> : null}
       {overlay.text ? <TextDraft stage={stage} box={overlay.text.box} /> : null}
       <Slot name="stage.overlay" session={session} />
+      {overlay.pen && overlay.pen.anchors.length > 0 ? (
+        // The pen's hint bar (CANVAS-STAGE-009).
+        <div className="cv-hint-bar" role="toolbar" aria-label="Pen">
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+            }}
+            onClick={() => {
+              finishPath(stage, false);
+              ref.current?.focus({ preventScroll: true });
+            }}
+          >
+            Finish Path
+          </button>
+        </div>
+      ) : null}
       {rulers ? <Rulers stage={stage} /> : null}
     </div>
   );
