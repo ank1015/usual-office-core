@@ -4,11 +4,12 @@ import { actions } from '../actions.ts';
 import { HtmlPane } from '../design/HtmlPane.tsx';
 import { registerSlot } from '../slots.tsx';
 import { elementActions } from './actions.ts';
+import { clipboardActions } from './clipboard.ts';
 import { LayerRows } from './LayerRows.tsx';
 import { EditOverlay } from './Overlay.tsx';
 
 export function register(): void {
-  actions.register(...elementActions());
+  actions.register(...clipboardActions(), ...elementActions());
   registerSlot('stage.overlay', EditOverlay);
   registerSlot('layers.elements', LayerRows);
   registerSlot('right.html', HtmlPane);

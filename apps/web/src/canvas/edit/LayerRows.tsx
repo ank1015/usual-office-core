@@ -15,6 +15,7 @@ import { useCanvasSession } from '../session.ts';
 import type { SlotProps } from '../slots.tsx';
 import { editOf } from './controller.ts';
 import {
+  filterLayers,
   flatten,
   pathTo,
   rangeOf,
@@ -73,7 +74,7 @@ function KindIcon({ kind }: { kind: LayerKind }) {
   );
 }
 
-export function LayerRows({ session, frame }: SlotProps) {
+export function LayerRows({ session, frame, query = '' }: SlotProps) {
   const view = useCanvasSession(session);
   const edit = editOf(session);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -81,7 +82,9 @@ export function LayerRows({ session, frame }: SlotProps) {
   const [drop, setDrop] = useState<{ id: string; place: 'before' | 'after' | 'into' } | null>(null);
   const anchor = useRef<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
-  const layers = frame ? layersOf(session.canvas, frame) : [];
+  const all = frame ? layersOf(session.canvas, frame) : [];
+  const filtering = query.trim() !== '';
+  const layers = filtering ? filterLayers(all, query) : all;
   const picked = view.picked && view.picked.frame === frame ? view.picked.elements : [];
   const primary = picked.at(-1);
 
@@ -99,7 +102,7 @@ export function LayerRows({ session, frame }: SlotProps) {
   // The picked row's ancestors show open.
   const shownOpen = new Set(open);
   for (const id of primary ? (pathTo(layers, primary)?.slice(0, -1) ?? []) : []) shownOpen.add(id);
-  const rows = flatten(layers, shownOpen);
+  const rows = flatten(layers, shownOpen, filtering);
   const viewing = session.viewing;
   const cx = (): ActionContext => ({ session, source: 'button' });
 

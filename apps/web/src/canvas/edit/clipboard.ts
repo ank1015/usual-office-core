@@ -1,0 +1,564 @@
+// The canvas clipboard: Copy, Cut, Paste, Paste Over and Paste to Replace for picked elements
+// (CANVAS-EDIT-039) and selected frames (CANVAS-IO-017), and pasted elements onto the bare page
+// (CANVAS-STAGE-035). One command per key, whatever is selected.
+import type { Op } from '@usual-office/core/canvas';
+
+import { showToast } from '../../editor/toast.tsx';
+import type { ActionContext, CanvasAction } from '../actions.ts';
+import type { CanvasSession } from '../session.ts';
+import { toDesign } from '../stage/camera.ts';
+import { stageOf } from '../stage/controller.ts';
+import { drawingMarkup, FRAME_SOURCE, shellHtml } from '../stage/drawing.ts';
+import { newId, selectedFrames } from '../stage/frames.ts';
+import { carriedBlock, carryCss, mergeCarried, stylesOf } from './carry.ts';
+import { editOf, outermostIds } from './controller.ts';
+import { bodyOf, isLocked, treeOrder } from './model.ts';
+
+const STORE = 'uo-canvas-frame-clipboard';
+const META = /^\s*<meta\s+name="uo-clipboard"\s+content="([^"]*)"\s*\/?>/i;
+
+type StoredFrames = {
+  token: string;
+  frames: {
+    name: string;
+    dx: number;
+    dy: number;
+    width: number;
+    height: number;
+    rotation: number;
+    hidden: boolean;
+    standalone: boolean;
+    html: string;
+  }[];
+  assets: { id: string; name: string; mime: string; bytes: string }[];
+};
+
+/** What was last copied here, when the system clipboard cannot be read back. */
+let fallback: { html: string; text: string } | null = null;
+/** Where copied elements came from, for Paste Over. */
+let copiedFrom: { frame: string; after: string } | null = null;
+
+function scope(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) =>
+    b.toString(36).padStart(2, '0'),
+  )
+    .join('')
+    .slice(0, 8);
+}
+
+function base64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+function unbase64(text: string): Uint8Array {
+  return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+}
+
+async function write(html: string, text: string): Promise<void> {
+  fallback = { html, text };
+  try {
+    await navigator.clipboard.write([
+      new ClipboardItem({
+        'text/html': new Blob([html], { type: 'text/html' }),
+        'text/plain': new Blob([text], { type: 'text/plain' }),
+      }),
+    ]);
+  } catch {
+    /* The fallback keeps it for this tab. */
+  }
+}
+
+async function read(): Promise<{ html: string | null; text: string | null }> {
+  try {
+    const items = await navigator.clipboard.read();
+    let html: string | null = null;
+    let text: string | null = null;
+    for (const item of items) {
+      if (html === null && item.types.includes('text/html'))
+        html = await (await item.getType('text/html')).text();
+      if (text === null && item.types.includes('text/plain'))
+        text = await (await item.getType('text/plain')).text();
+    }
+    return { html, text };
+  } catch {
+    return fallback ?? { html: null, text: null };
+  }
+}
+
+// Copying.
+
+/** The picked elements' clipboard: marked roots, their carried CSS, then their HTML. */
+function elementsClip(session: CanvasSession, frame: string, ids: readonly string[]) {
+  const canvas = session.canvas;
+  const parts: string[] = [];
+  const scopes: string[] = [];
+  for (const id of ids) {
+    const s = scope();
+    scopes.push(s);
+    const html = canvas.elementHtml(frame, id, { form: 'source' });
+    parts.push(html.replace(/^<([a-zA-Z][\w:-]*)/, `<$1 data-uo-carried-scope="${s}"`));
+  }
+  // The elements of each copied subtree, for matching the frame's rules.
+  const tree = canvas.elementTree(frame);
+  const subtree = (root: string) => {
+    const at = tree.findIndex((e) => e.id === root);
+    const depth = tree[at]?.depth ?? 0;
+    const out: string[] = [];
+    for (let i = at; i >= 0 && i < tree.length; i++) {
+      const e = tree[i];
+      if (!e || (i > at && e.depth <= depth)) break;
+      out.push(e.id);
+    }
+    return out;
+  };
+  const { sheets } = stylesOf(canvas.frameHtml(frame, { form: 'source' }));
+  const css = ids
+    .map((id, i) => {
+      const members = subtree(id);
+      return carryCss(
+        sheets,
+        (selector) => members.some((m) => canvas.matches(frame, m, selector)),
+        scopes[i] ?? scope(),
+      );
+    })
+    .filter(Boolean)
+    .join('\n');
+  const html = `<meta name="uo-clipboard" content="elements">${css ? `<style>${css}</style>` : ''}${parts.join('')}`;
+  return { html, text: parts.join('\n') };
+}
+
+function framesClip(session: CanvasSession, frames: ReturnType<typeof selectedFrames>) {
+  const canvas = session.canvas;
+  const left = Math.min(...frames.map((f) => f.x));
+  const top = Math.min(...frames.map((f) => f.y));
+  const token = scope() + scope();
+  const assets = new Map<string, StoredFrames['assets'][number]>();
+  const entries = canvas.assets();
+  const stored: StoredFrames = {
+    token,
+    frames: frames.map((f) => {
+      for (const ref of canvas.frameAssets(f.id).refs) {
+        if (ref.missing || assets.has(ref.asset)) continue;
+        const entry = entries.find((a) => a.id === ref.asset);
+        if (entry)
+          assets.set(ref.asset, {
+            id: entry.id,
+            name: entry.name,
+            mime: entry.mime,
+            bytes: base64(canvas.assetBytes(entry.id)),
+          });
+      }
+      return {
+        name: f.name,
+        dx: f.x - left,
+        dy: f.y - top,
+        width: f.width,
+        height: f.height,
+        rotation: f.rotation,
+        hidden: f.hidden,
+        standalone: f.standalone,
+        html: canvas.frameHtml(f.id, { form: 'source' }),
+      };
+    }),
+    assets: [...assets.values()],
+  };
+  try {
+    localStorage.setItem(STORE, JSON.stringify(stored));
+  } catch {
+    memoryFrames = stored;
+  }
+  memoryFrames = stored;
+  const sources = stored.frames.map((f) => f.html);
+  return {
+    html: `<meta name="uo-clipboard" content="frames ${token}">${sources.join('')}`,
+    text: sources.join('\n'),
+  };
+}
+
+let memoryFrames: StoredFrames | null = null;
+
+function storedFrames(token: string): StoredFrames | null {
+  try {
+    const raw = localStorage.getItem(STORE);
+    const stored = raw ? (JSON.parse(raw) as StoredFrames) : null;
+    if (stored?.token === token) return stored;
+  } catch {
+    /* Fall through. */
+  }
+  return memoryFrames?.token === token ? memoryFrames : null;
+}
+
+function picked(session: CanvasSession) {
+  const p = session.view.picked;
+  return p && p.elements.length > 0 ? p : null;
+}
+
+function outer(session: CanvasSession, frame: string, ids: readonly string[]): string[] {
+  const edit = editOf(session);
+  return treeOrder(
+    session.canvas,
+    frame,
+    outermostIds(ids, (id) => edit.ancestors(frame, id)),
+  );
+}
+
+export async function copy(cx: ActionContext, cut: boolean): Promise<void> {
+  const session = cx.session;
+  const p = picked(session);
+  if (p) {
+    const ids = outer(session, p.frame, p.elements);
+    const clip = elementsClip(session, p.frame, ids);
+    copiedFrom = { frame: p.frame, after: ids.at(-1) ?? '' };
+    await write(clip.html, clip.text);
+    if (cut && !ids.some((id) => isLocked(session.canvas, p.frame, id)))
+      session.apply({ type: 'removeElements', frame: p.frame, elements: ids });
+    return;
+  }
+  const frames = selectedFrames(session);
+  if (frames.length === 0) return;
+  const clip = framesClip(session, frames);
+  await write(clip.html, clip.text);
+  if (cut) {
+    const gone = frames.filter((f) => !f.locked);
+    if (gone.length > 0) session.apply(gone.map((f): Op => ({ type: 'deleteFrame', frame: f.id })));
+  }
+}
+
+// Pasting.
+
+type Mode = 'paste' | 'over' | 'replace';
+
+/** Pasted elements' HTML with fresh scopes, and their carried CSS with the scopes renamed. */
+function freshScopes(html: string): { body: string; css: string } {
+  const renames = new Map<string, string>();
+  const rename = (old: string) => {
+    let next = renames.get(old);
+    if (!next) renames.set(old, (next = scope()));
+    return next;
+  };
+  let css = '';
+  const body = html
+    .replace(META, '')
+    .replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gi, (_, text: string) => {
+      css += text;
+      return '';
+    })
+    .replace(
+      /data-uo-carried-scope="([^"]*)"/g,
+      (_, s: string) => `data-uo-carried-scope="${rename(s)}"`,
+    );
+  css = css.replace(
+    /data-uo-carried-scope="([^"]*)"/g,
+    (_, s: string) => `data-uo-carried-scope="${rename(s)}"`,
+  );
+  return { body: body.trim(), css };
+}
+
+function stageCentre(session: CanvasSession) {
+  const stage = stageOf(session);
+  return toDesign(session.view.camera, stage.centre());
+}
+
+/** Elements into a frame: after the pick (or the copy's place), or at the end of its body. */
+function pasteIntoFrame(session: CanvasSession, frame: string, html: string, mode: Mode): void {
+  const canvas = session.canvas;
+  const { body, css } = freshScopes(html);
+  if (!body) return;
+  const p = picked(session);
+  const target = p && p.frame === frame ? outer(session, frame, p.elements) : [];
+  const exists = (id: string) => {
+    try {
+      canvas.element(frame, id);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const to =
+    mode === 'replace' && target[0]
+      ? { element: target[0], place: 'before' as const }
+      : mode === 'over' && copiedFrom?.frame === frame && exists(copiedFrom.after)
+        ? { element: copiedFrom.after, place: 'after' as const }
+        : target.at(-1)
+          ? { element: target.at(-1) ?? '', place: 'after' as const }
+          : { element: bodyOf(canvas, frame) ?? '', place: 'last' as const };
+  const ops: Op[] = [{ type: 'insertElements', frame, to, html: body, renameIds: 'clashes' }];
+  if (css) {
+    const { carried } = stylesOf(canvas.frameHtml(frame, { form: 'source' }));
+    const merged = mergeCarried(carried, css);
+    if (merged) ops.push({ type: 'setHeadBlock', frame, html: carriedBlock(merged) });
+  }
+  if (mode === 'replace' && p && target.length > 0) {
+    if (target.some((id) => isLocked(canvas, frame, id))) return;
+    ops.push({ type: 'removeElements', frame, elements: target });
+  }
+  const applied = session.apply(ops);
+  const added = applied?.changes.find((c) => c.frame === frame)?.elements?.added ?? [];
+  const roots = outermostIds(added, (id) => editOf(session).ancestors(frame, id));
+  if (roots.length > 0) editOf(session).pick(frame, roots);
+}
+
+/** Copied elements with nothing selected: a new 640 × 480 frame holding them (STAGE-035). */
+function pasteAsFrame(session: CanvasSession, html: string, at?: { x: number; y: number }): void {
+  const { body, css } = freshScopes(html);
+  if (!body) return;
+  const width = 640;
+  const height = 480;
+  const centre = at ? { x: at.x + width / 2, y: at.y + height / 2 } : stageCentre(session);
+  const id = newId('f');
+  let source = FRAME_SOURCE.replace('</body>', `${body}</body>`);
+  if (css) source = source.replace('</head>', `${carriedBlock(css)}</head>`);
+  session.apply(
+    {
+      type: 'addFrame',
+      id,
+      page: session.view.page,
+      x: Math.round(centre.x - width / 2),
+      y: Math.round(centre.y - height / 2),
+      width,
+      height,
+      html: source,
+    },
+    { select: [id] },
+  );
+}
+
+/** Copied frames (CANVAS-IO-017): one batch adding their assets and the frames. */
+function pasteFrames(cx: ActionContext, stored: StoredFrames, mode: Mode): void {
+  const session = cx.session;
+  const canvas = session.canvas;
+  const ops: Op[] = [];
+  const have = new Map(canvas.assets().map((a) => [a.id, a]));
+  const renamed = new Map<string, string>();
+  for (const a of stored.assets) {
+    const bytes = unbase64(a.bytes);
+    const own = have.get(a.id);
+    if (own) {
+      const same = (() => {
+        const mine = canvas.assetBytes(a.id);
+        return mine.length === bytes.length && mine.every((b, i) => b === bytes[i]);
+      })();
+      if (same) continue;
+      const id = newId('a');
+      renamed.set(a.id, id);
+      ops.push({ type: 'addAsset', id, name: a.name, mime: a.mime, bytes });
+    } else ops.push({ type: 'addAsset', id: a.id, name: a.name, mime: a.mime, bytes });
+  }
+  const source = (html: string) =>
+    html.replace(/asset:([\w-]+)/g, (m, id: string) => {
+      const to = renamed.get(id);
+      return to ? `asset:${to}` : m;
+    });
+  const width = Math.max(...stored.frames.map((f) => f.dx + f.width));
+  const height = Math.max(...stored.frames.map((f) => f.dy + f.height));
+  const added: string[] = [];
+  const place = (left: number, top: number, page: string, index?: number) => {
+    for (const f of stored.frames) {
+      const id = newId('f');
+      added.push(id);
+      ops.push({
+        type: 'addFrame',
+        id,
+        page,
+        name: f.name,
+        x: Math.round(left + f.dx),
+        y: Math.round(top + f.dy),
+        width: f.width,
+        height: f.height,
+        rotation: f.rotation,
+        hidden: f.hidden,
+        standalone: f.standalone,
+        html: source(f.html),
+        ...(index !== undefined && { index }),
+      });
+    }
+  };
+  const selected = selectedFrames(session);
+  if (mode === 'replace' && selected.length > 0) {
+    const free = selected.filter((f) => !f.locked);
+    if (free.length === 0) return;
+    for (const f of free) {
+      ops.push({ type: 'deleteFrame', frame: f.id });
+      place(f.x, f.y, f.page, f.order);
+    }
+  } else if (mode === 'over' && selected.length > 0) {
+    const l = Math.min(...selected.map((f) => f.x));
+    const t = Math.min(...selected.map((f) => f.y));
+    const r = Math.max(...selected.map((f) => f.x + f.width));
+    const b = Math.max(...selected.map((f) => f.y + f.height));
+    place((l + r) / 2 - width / 2, (t + b) / 2 - height / 2, session.view.page);
+  } else if (cx.point) {
+    place(cx.point.x, cx.point.y, session.view.page);
+  } else {
+    const c = stageCentre(session);
+    place(c.x - width / 2, c.y - height / 2, session.view.page);
+  }
+  session.apply(ops, { select: added });
+}
+
+/** Text pasted with nothing to paste it into: a standalone "Text" frame at the stage's centre. */
+function pasteText(session: CanvasSession, text: string): void {
+  const c = stageCentre(session);
+  const box = { x: Math.round(c.x - 120), y: Math.round(c.y - 20), width: 240, height: 40 };
+  const id = newId('f');
+  session.apply(
+    {
+      type: 'addFrame',
+      id,
+      page: session.view.page,
+      name: 'Text',
+      ...box,
+      standalone: true,
+      html: shellHtml(drawingMarkup('text', box, { inset: true, text })),
+    },
+    { select: [id] },
+  );
+}
+
+/** A whole HTML document pasted: a frame of it (CANVAS-IO-016's "Pasted HTML"). */
+function pasteDocument(session: CanvasSession, html: string): void {
+  // spec: until CANVAS-IO's import is exposed here, the document is added as it is, 1280 × 800,
+  // without measuring its height or taking its embedded data out.
+  const c = stageCentre(session);
+  const id = newId('f');
+  session.apply(
+    {
+      type: 'addFrame',
+      id,
+      page: session.view.page,
+      name: 'Pasted HTML',
+      x: Math.round(c.x - 640),
+      y: Math.round(c.y - 400),
+      width: 1280,
+      height: 800,
+      html,
+    },
+    { select: [id] },
+  );
+}
+
+export async function paste(cx: ActionContext, mode: Mode): Promise<void> {
+  const session = cx.session;
+  const { html, text } = await read();
+  const meta = html ? META.exec(html)?.[1] : undefined;
+  const p = picked(session);
+  const view = session.view;
+  const frame = p?.frame ?? (view.selection.length === 1 ? view.selection[0] : undefined);
+  if (meta?.startsWith('frames ')) {
+    const stored = storedFrames(meta.slice(7).trim());
+    if (stored) {
+      pasteFrames(cx, stored, mode);
+      return;
+    }
+    // Copied in another browser: the first source as an HTML file.
+    const first = /<!doctype html[\s\S]*?<\/html>/i.exec(html ?? '')?.[0];
+    if (first) pasteDocument(session, first);
+    return;
+  }
+  const plain = text?.trim() ?? '';
+  if (!meta && /^\s*(<!doctype html|<html)/i.test(plain || html || '')) {
+    pasteDocument(session, plain || html || '');
+    return;
+  }
+  // Our elements, or other HTML (pasted the same way, without carried CSS).
+  const fragment =
+    meta === 'elements'
+      ? html
+      : html
+        ? (/<body[^>]*>([\s\S]*?)<\/body>/i.exec(html)?.[1] ?? html)
+            .replace(/<!--(Start|End)Fragment-->/g, '')
+            .replace(/<style\b[\s\S]*?<\/style>/gi, '')
+            .replace(/<meta[^>]*>/gi, '')
+        : null;
+  if (fragment && fragment.trim()) {
+    if (frame) pasteIntoFrame(session, frame, fragment, mode);
+    else pasteAsFrame(session, fragment, cx.point);
+    return;
+  }
+  if (plain) {
+    if (frame) {
+      // Plain text becomes a text drawing (CANVAS-EDIT-025) in the frame.
+      pasteIntoFrame(
+        session,
+        frame,
+        drawingMarkup('text', { x: 0, y: 0, width: 240, height: 40 }, { text: plain }),
+        'paste',
+      );
+    } else pasteText(session, plain);
+    return;
+  }
+  showToast('Nothing to paste');
+}
+
+// The commands.
+
+const hasSomething = (cx: ActionContext) =>
+  cx.session.view.picked !== null || cx.session.view.selection.length > 0;
+const notEditing = (cx: ActionContext) => editOf(cx.session).state.editing === null;
+
+export function clipboardActions(): CanvasAction[] {
+  return [
+    {
+      id: 'edit.cut',
+      label: 'Cut',
+      menu: 'edit',
+      section: 'clipboard',
+      order: 200,
+      group: 'Edit',
+      keys: ['Mod+x'],
+      edits: true,
+      enabled: (cx) => hasSomething(cx) && notEditing(cx),
+      run: (cx) => copy(cx, true),
+    },
+    {
+      id: 'edit.copy',
+      label: 'Copy',
+      menu: 'edit',
+      section: 'clipboard',
+      order: 210,
+      group: 'Edit',
+      keys: ['Mod+c'],
+      enabled: (cx) => hasSomething(cx) && notEditing(cx),
+      run: (cx) => copy(cx, false),
+    },
+    {
+      id: 'edit.paste',
+      label: 'Paste',
+      menu: 'edit',
+      section: 'clipboard',
+      order: 220,
+      group: 'Edit',
+      keys: ['Mod+v'],
+      edits: true,
+      enabled: notEditing,
+      run: (cx) => paste(cx, 'paste'),
+    },
+    {
+      id: 'edit.pasteOver',
+      label: 'Paste Over',
+      menu: 'edit',
+      section: 'clipboard',
+      order: 230,
+      group: 'Edit',
+      keys: ['Mod+Shift+v'],
+      edits: true,
+      enabled: notEditing,
+      run: (cx) => paste(cx, 'over'),
+    },
+    {
+      id: 'edit.pasteReplace',
+      label: 'Paste to Replace',
+      menu: 'edit',
+      section: 'clipboard',
+      order: 240,
+      group: 'Edit',
+      keys: ['Mod+Shift+r'],
+      edits: true,
+      enabled: (cx) => hasSomething(cx) && notEditing(cx),
+      run: (cx) => paste(cx, 'replace'),
+    },
+  ];
+}

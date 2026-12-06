@@ -9,7 +9,7 @@ import type { FormatCommand, StyleTarget } from '../runtime/protocol.ts';
 import type { CanvasSession } from '../session.ts';
 import { editOf, outermostIds } from './controller.ts';
 import { toggleAll } from './layers.ts';
-import { attributeOf, bodyOf, indexLayers, isLocked, layersOf, treeOrder } from './model.ts';
+import { attributeOf, indexLayers, isLocked, layersOf, treeOrder } from './model.ts';
 
 type Picked = { frame: string; elements: readonly string[]; primary: string };
 
@@ -590,87 +590,6 @@ async function pasteProperties(cx: ActionContext): Promise<void> {
   }));
 }
 
-// The clipboard (CANVAS-EDIT-039), without the carried CSS yet.
-
-function scope(): string {
-  return Math.random().toString(36).slice(2, 10).padEnd(8, '0');
-}
-
-async function copyElements(cx: ActionContext, cut: boolean): Promise<void> {
-  const p = pickedOf(cx);
-  if (!p) return;
-  const session = cx.session;
-  const ids = outer(session, p);
-  const parts = ids.map((id) => {
-    const html = session.canvas.elementHtml(p.frame, id, { form: 'source' });
-    return html.replace(/^<([a-zA-Z][\w-]*)/, `<$1 data-uo-carried-scope="${scope()}"`);
-  });
-  const html = `<meta name="uo-clipboard" content="elements">${parts.join('')}`;
-  try {
-    await navigator.clipboard.write([
-      new ClipboardItem({
-        'text/html': new Blob([html], { type: 'text/html' }),
-        'text/plain': new Blob([parts.join('\n')], { type: 'text/plain' }),
-      }),
-    ]);
-  } catch {
-    clipboardFallback = html;
-  }
-  clipboardFallback = html;
-  if (cut && !anyLocked(session, p))
-    session.apply({ type: 'removeElements', frame: p.frame, elements: ids });
-}
-
-let clipboardFallback: string | null = null;
-
-async function readClipboardHtml(): Promise<string | null> {
-  try {
-    const items = await navigator.clipboard.read();
-    for (const item of items) {
-      if (item.types.includes('text/html')) return await (await item.getType('text/html')).text();
-    }
-    for (const item of items) {
-      if (item.types.includes('text/plain')) {
-        const text = await (await item.getType('text/plain')).text();
-        return /^\s*</.test(text) ? text : null;
-      }
-    }
-  } catch {
-    return clipboardFallback;
-  }
-  return null;
-}
-
-async function pasteElements(cx: ActionContext, replace: boolean): Promise<void> {
-  const session = cx.session;
-  const p = pickedOf(cx);
-  const frame =
-    p?.frame ?? (session.view.selection.length === 1 ? session.view.selection[0] : undefined);
-  if (!frame) return;
-  const html = await readClipboardHtml();
-  if (!html) return;
-  const body = html
-    .replace(/<meta[^>]*>/gi, '')
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
-    .replace(/data-uo-carried-scope="[^"]*"/g, `data-uo-carried-scope="${scope()}"`);
-  const target = p ? outer(session, p) : [];
-  const first = target[0];
-  const last = target.at(-1);
-  const to =
-    replace && first
-      ? { element: first, place: 'before' as const }
-      : last
-        ? { element: last, place: 'after' as const }
-        : { element: bodyOf(session.canvas, frame) ?? '', place: 'last' as const };
-  const ops: Op[] = [{ type: 'insertElements', frame, to, html: body, renameIds: 'clashes' }];
-  if (replace && p && !anyLocked(session, p))
-    ops.push({ type: 'removeElements', frame, elements: target });
-  const applied = session.apply(ops);
-  const added = applied?.changes.find((c) => c.frame === frame)?.elements?.added ?? [];
-  const roots = outermostIds(added, (id) => editOf(session).ancestors(frame, id));
-  if (roots.length > 0) editOf(session).pick(frame, roots);
-}
-
 // The registry.
 
 const ALIGNS = [
@@ -707,10 +626,10 @@ const CASES = [
 
 /** The element context menu's commands (CANVAS-EDIT-043), in order; '-' is a line. */
 export const ELEMENT_MENU = [
-  'element.copy',
-  'element.cut',
-  'element.paste',
-  'element.pasteReplace',
+  'edit.copy',
+  'edit.cut',
+  'edit.paste',
+  'edit.pasteReplace',
   'element.copyAs',
   '-',
   'element.duplicate',
@@ -734,7 +653,7 @@ export const ELEMENT_MENU = [
 
 /** Commands that do not change a locked element (enabled on one). */
 export const LOCKED_OK = new Set([
-  'element.copy',
+  'edit.copy',
   'element.copyAs',
   'element.copyAs.html',
   'element.copyAs.properties',
@@ -747,21 +666,29 @@ function lockedPick(cx: ActionContext): boolean {
   return p !== null && anyLocked(cx.session, p);
 }
 
-export function elementActions(): CanvasAction[] {
-  const edits = (id: string, rest: Omit<CanvasAction, 'id'>): CanvasAction => ({
+/** A command that changes the picked elements: off while text is edited or on a locked pick. */
+function edits(id: string, rest: Omit<CanvasAction, 'id'>): CanvasAction {
+  return {
     id,
     edits: true,
     ...rest,
     enabled: (cx) =>
       ready(cx) && (LOCKED_OK.has(id) || !lockedPick(cx)) && (rest.enabled?.(cx) ?? true),
     hidden: (cx) => noPick(cx) || (rest.hidden?.(cx) ?? false),
-  });
-  const reads = (id: string, rest: Omit<CanvasAction, 'id'>): CanvasAction => ({
+  };
+}
+
+/** A command that reads the picked elements. */
+function reads(id: string, rest: Omit<CanvasAction, 'id'>): CanvasAction {
+  return {
     id,
     ...rest,
     enabled: (cx) => some(cx) && (rest.enabled?.(cx) ?? true),
     hidden: (cx) => noPick(cx) || (rest.hidden?.(cx) ?? false),
-  });
+  };
+}
+
+export function elementActions(): CanvasAction[] {
   return [
     // Picking.
     {
@@ -821,36 +748,7 @@ export function elementActions(): CanvasAction[] {
       run: (cx) => selectMatching(cx),
     }),
 
-    // Clipboard.
-    reads('element.copy', {
-      label: 'Copy',
-      group: 'Edit',
-      keys: ['Mod+c'],
-      enabled: notEditing,
-      run: (cx) => copyElements(cx, false),
-    }),
-    edits('element.cut', {
-      label: 'Cut',
-      group: 'Edit',
-      keys: ['Mod+x'],
-      run: (cx) => copyElements(cx, true),
-    }),
-    {
-      id: 'element.paste',
-      label: 'Paste',
-      group: 'Edit',
-      keys: ['Mod+v'],
-      edits: true,
-      hidden: noPick,
-      enabled: ready,
-      run: (cx) => pasteElements(cx, false),
-    },
-    edits('element.pasteReplace', {
-      label: 'Paste to Replace',
-      group: 'Edit',
-      keys: ['Mod+Shift+r'],
-      run: (cx) => pasteElements(cx, true),
-    }),
+    // Copy/Paste as.
     reads('element.copyAs', { label: 'Copy/Paste as', run: () => undefined }),
     reads('element.copyAs.html', {
       label: 'Copy HTML',
