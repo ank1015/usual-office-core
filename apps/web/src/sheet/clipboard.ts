@@ -147,12 +147,18 @@ export function lastPasteOf(s: State, editor: Editor) {
   return last;
 }
 
-/** Hides the clipboard controls and cancels Format Painter on Escape. */
-export function dismiss(editor: Editor): boolean {
-  const shown =
+/** Whether Escape has clipboard controls to hide or Format Painter to cancel. */
+export function dismissible(editor: Editor): boolean {
+  return (
     activeMark(state, editor) !== undefined ||
     state.painter !== undefined ||
-    lastPasteOf(state, editor) !== undefined;
+    lastPasteOf(state, editor) !== undefined
+  );
+}
+
+/** Hides the clipboard controls and cancels Format Painter on Escape. */
+export function dismiss(editor: Editor): boolean {
+  const shown = dismissible(editor);
   if (shown) update({ mark: undefined, painter: undefined, lastPaste: undefined });
   return shown;
 }

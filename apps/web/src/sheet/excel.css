@@ -2038,13 +2038,6 @@
     background: var(--x-hover);
   }
 
-  .x-summary {
-    display: flex;
-    gap: 24px;
-    margin-right: 12px;
-    color: var(--x-text);
-  }
-
   .x-status-bar .x-bar-button {
     width: 28px;
     height: 20px;

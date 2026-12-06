@@ -510,21 +510,8 @@ test.describe('the selection summary', () => {
     await selectRange(page, 'A1:A4');
     const summary = page
       .getByRole('group', { name: 'Workbook status' })
-      .getByRole('button', { name: /^Average/ });
+      .getByRole('group', { name: 'Selection statistics' });
     await expect(summary).toHaveText('Average: $1,501.13Count: 4Sum: $4,503.40');
-    await summary.click();
-    const menu = page.getByRole('menu', { name: 'Customize Status Bar' });
-    await expect(menu.getByRole('menuitemradio')).toHaveText([
-      'Average$1,501.13',
-      'Count4',
-      'Numerical Count3',
-      'Minimum$5.00',
-      'Maximum$3,298.40',
-      'Sum$4,503.40',
-    ]);
-    // Escape at once closes it: the menu has the keyboard as soon as it opens.
-    await page.keyboard.press('Escape');
-    await expect(menu).toHaveCount(0);
     // The first number decides: here the percentage.
     await selectRange(page, 'A4:B4');
     await expect(summary).toHaveText('Average: 350.00%Count: 2Sum: 700.00%');
