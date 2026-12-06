@@ -2,6 +2,7 @@ import { openProtection } from '../sheet/protection/ManageProtection.tsx';
 import { DocumentTabs } from '../doc/DocumentTabs.tsx';
 import { SheetSession, type SheetFrame } from '../sheet/SheetSession.tsx';
 import type { SheetBook } from '../sheet/SheetBook.ts';
+import { PdfExport } from '../file/exportPdf.tsx';
 import { SheetEditor } from '../sheet/SheetEditor.tsx';
 import { EditorContext as SheetContext } from '../sheet/editor.tsx';
 import { Tooltips as SheetTips } from '../sheet/ribbon/Tooltips.tsx';
@@ -249,6 +250,7 @@ export function DocumentScreen(
                 <p role="alert">{docFrame.editor.error.message}</p>
               )}
               <DialogHost />
+              <PdfExport current={props.file.id} workbook={props.grids?.model} />
               <Toasts />
               {sheet ? <SheetTips /> : <Tooltips />}
             </div>

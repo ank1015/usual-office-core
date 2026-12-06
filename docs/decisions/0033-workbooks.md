@@ -17,9 +17,13 @@ kinds too, as the closed product's workbook does. Data links work within one wor
 - **The database stays at version 1.** A document record carries its workbook, so no store is
   needed, and a new version would close the connection of a tab still running the previous build.
 - **What is the file's belongs to the workbook:** its name in the title bar, Home's list, New,
-  Open, Rename, Delete, Create a Copy and File › Info. What is a document's stays with the
-  document: its ribbon, pages, undo, comments, Show Changes, Print and Export. Download and Export
-  write the document showing, as a Word file holds one document.
+  Open, Rename, Delete, Create a Copy, File › Info and the File menu itself, which is one menu
+  whichever tab shows. What is a document's stays with the document: its ribbon, pages, undo,
+  comments, Show Changes and Print. Export writes the tab showing, or the tabs chosen in its
+  dialog in one file of a format that holds them all; there is no archive of several files.
+- **A workbook file holds the whole workbook.** "Download a copy" writes every tab, its groups,
+  colours and links as one `.uoffice` JSON file, which opens as a new workbook. Show Changes and
+  sheet versions stay in the browser.
 - **The engine is unchanged.** Each tab is an engine `Document`. A workbook is the app's group of
   them. One engine workbook with one history comes with sheets, where formulas need it.
 - **Links stay inside the workbook.** A reference is `{ file, part, at, shown }` with `file` the
@@ -34,3 +38,7 @@ Considered and rejected:
   workbook. Kept inside one workbook, a link's source is always at hand and moves with the work.
   The reference keeps `file` only to tell a link from another workbook (an imported Word file's)
   and refuse it.
+- A .zip of several files for Export or Download a copy: one file per export keeps opening it
+  simple, and a format that cannot hold the chosen tabs is not offered.
+- Several documents as one Word file: their styles, numbering and sections would have to be
+  merged. Several documents export together as PDF, Markdown or plain text.

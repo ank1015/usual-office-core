@@ -10,6 +10,7 @@ import { createPortal, flushSync } from 'react-dom';
 import { sectionsOf } from './sections.ts';
 import type { PrintMode } from './docState.ts';
 import { printDocument } from './print.ts';
+import { usePdfCapture, usePdfOpen } from '../file/exportPdf.tsx';
 import { person, ReviewAppearance } from './review/appearance.ts';
 import { borderHidden, ColumnRules, PageLineNumbers, pageStyles } from './DocPages.tsx';
 import { paragraphLayoutKey } from './parts/Fields.tsx';
@@ -22,9 +23,15 @@ import { type PageLayout, Piece, piecesOf } from './Piece.tsx';
 
 type PrintProps = Parameters<typeof PrintPages>[0];
 
-/** Build the print tree only when it is shown: the preview, or the browser's own Print. */
-export function DocPrintPages(props: PrintProps) {
+/**
+ * Build the print tree only when it is shown: the preview, or the browser's own Print. While a
+ * PDF of chosen tabs is made, the tree is drawn off screen for it when this document's pages are
+ * wanted, and the browser's Print prints that PDF instead (DOCS-BOOK-009).
+ */
+export function DocPrintPages(props: PrintProps & { id?: string | undefined }) {
   const [printing, setPrinting] = useState(false);
+  const exporting = usePdfOpen();
+  const capture = usePdfCapture(props.id);
   useLayoutEffect(() => {
     const media = window.matchMedia('print');
     const changed = () => setPrinting(media.matches);
@@ -40,12 +47,14 @@ export function DocPrintPages(props: PrintProps) {
       window.removeEventListener('afterprint', after);
     };
   }, []);
-  return props.mode !== undefined || printing ? <PrintPages {...props} /> : null;
+  if (capture) return <PrintPages {...props} mode={undefined} capture={props.id} />;
+  return props.mode !== undefined || (printing && !exporting) ? <PrintPages {...props} /> : null;
 }
 
 /** Paper uses the editor's page breaks and text styles, at their actual size. */
 function PrintPages({
   mode,
+  capture,
   name,
   close,
   index,
@@ -55,6 +64,8 @@ function PrintPages({
   page,
 }: {
   mode: PrintMode | undefined;
+  /** The document's ID, while its pages are drawn off screen for a PDF of chosen tabs. */
+  capture?: string | undefined;
   name: string;
   close: () => void;
   index: DocIndex;
@@ -172,6 +183,8 @@ function PrintPages({
       {createPortal(
         <section
           className="print-root doc-print"
+          data-capture={capture}
+          aria-hidden={capture !== undefined || undefined}
           aria-label="Printable document"
           style={pageStyles(page)}
         >

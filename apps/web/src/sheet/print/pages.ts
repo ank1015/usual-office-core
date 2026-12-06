@@ -1,4 +1,11 @@
-import type { CellView, Range, SheetLayout, Workbook } from '@usual-office/core/sheets';
+import type {
+  CellView,
+  PageSetup,
+  PrintPage as Plan,
+  Range,
+  SheetLayout,
+  Workbook,
+} from '@usual-office/core/sheets';
 // What is printed, cut into pages: the cells to print, at what scale, which rows and columns
 // fall on each page. Sizes are CSS pixels (96 to the inch), as the grid's.
 
@@ -231,4 +238,59 @@ export function paginate(sheet: SheetData, printArea: Range, settings: PrintSett
 /** The merge a cell is in, if any. */
 export function mergeAt(sheet: SheetData, row: number, col: number) {
   return sheet.merges.find((m) => contains(m, row, col));
+}
+
+export /** The margins in inches, as the engine has Excel's. */
+function marginInches(margins: PageSetup['margins']) {
+  if (margins === 'wide') return { top: 1, bottom: 1, left: 1, right: 1 };
+  if (margins === 'narrow') return { top: 0.75, bottom: 0.75, left: 0.25, right: 0.25 };
+  if (margins === 'normal') return { top: 0.75, bottom: 0.75, left: 0.7, right: 0.7 };
+  return margins.custom;
+}
+
+export function sideMargins(margins: PageSetup['margins']): [number, number] {
+  const { left, right } = marginInches(margins);
+  return [left, right];
+}
+
+/** A planned page with its cells, its side margins and its CSS page name. */
+export type PlannedPage = {
+  plan: Plan;
+  page: Page;
+  sides: [number, number];
+  pageName: string;
+};
+
+/** The engine's planned pages with the cells each draws, a sheet read once (`names` names it). */
+export function plannedPages(
+  workbook: Workbook,
+  planned: readonly Plan[],
+  names: (sheet: string) => string,
+): PlannedPage[] {
+  const bySheet = new Map<string, Page['sheet']>();
+  return planned.map((plan) => {
+    let data = bySheet.get(plan.sheet);
+    if (!data) {
+      data = readSheet(workbook, plan.sheet, names(plan.sheet));
+      bySheet.set(plan.sheet, data);
+    }
+    const page: Page = { sheet: data, rows: plan.rows, cols: plan.columns, scale: plan.scale };
+    return {
+      plan,
+      page,
+      sides: sideMargins(plan.setup.margins),
+      pageName: `paper${Math.round(plan.paperWidth)}x${Math.round(plan.paperHeight)}`,
+    };
+  });
+}
+
+/** The CSS page rules the pages' names need. */
+export function paperRules(pages: readonly PlannedPage[]): string {
+  const rules = new Map(
+    pages.map(({ pageName, plan }) => [
+      pageName,
+      `@page ${pageName} { size: ${plan.paperWidth / 96}in ${plan.paperHeight / 96}in; margin: 0; }`,
+    ]),
+  );
+  return [...rules.values()].join('\n');
 }

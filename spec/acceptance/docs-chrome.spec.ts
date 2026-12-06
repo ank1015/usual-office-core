@@ -75,6 +75,7 @@ test('[DOCS-FILE-010] the download toast is a dark note above the status bar', a
   await text(page).pressSequentially('Toast');
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Export', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'This Document', exact: true }).click();
   const download = page.waitForEvent('download');
   await page
     .getByRole('menuitem', { name: 'Download as Word Document (.docx)', exact: true })

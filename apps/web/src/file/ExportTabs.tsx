@@ -1,0 +1,273 @@
+// File › Export › Choose Tabs… (DOCS-BOOK-009): the workbook's tabs to tick, and the formats that
+// hold every ticked tab in one file.
+
+import { Document as LocalDocument, Workbook } from '@usual-office/core';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+
+import { readDoc } from '../doc/controller.ts';
+import { RibbonDialog, RibbonField } from '../editor/ribbon/controls.tsx';
+import { fileName, saveBlob } from '../editor/ribbon/download.ts';
+import { Icon } from '../editor/ribbon/Icon.tsx';
+import { Select } from '../editor/ribbon/Select.tsx';
+import type { FileInfo } from '../editor/fileInfo.ts';
+import { showToast } from '../editor/toast.tsx';
+import { sheetCsv } from '../sheet/csv.ts';
+import type { RibbonDialog as SheetDialog } from '../sheet/ribbon/controls.tsx';
+import { type FileRecord, readFile, sheetsId } from '../storage.ts';
+import { DOCX_TYPE } from './docx.ts';
+import { startPdf } from './exportPdf.tsx';
+import { chosenSheetsXlsx, sheetViewOps, valuesSaved } from './exportSheets.ts';
+import { documentMarkdown, documentText } from './exportText.ts';
+import { writeWordFile } from './writeWordFile.ts';
+import './export.css';
+
+export type ExportFormat = 'xlsx' | 'docx' | 'pdf' | 'csv' | 'md' | 'txt';
+
+const LABELS: Record<ExportFormat, string> = {
+  xlsx: 'Excel Workbook (.xlsx)',
+  docx: 'Word Document (.docx)',
+  pdf: 'PDF (.pdf)',
+  csv: 'CSV UTF-8 (.csv)',
+  md: 'Markdown (.md)',
+  txt: 'Plain Text (.txt)',
+};
+
+/** The formats that hold every one of these tabs in one file, the first chosen at first. */
+export function formatsFor(tabs: readonly FileRecord[]): ExportFormat[] {
+  const sheets = tabs.filter((t) => t.sheet).length;
+  const docs = tabs.length - sheets;
+  if (tabs.length === 0) return [];
+  if (sheets && docs) return ['pdf'];
+  if (sheets) return sheets === 1 ? ['xlsx', 'pdf', 'csv'] : ['xlsx', 'pdf'];
+  return docs === 1 ? ['docx', 'pdf', 'md', 'txt'] : ['pdf', 'md', 'txt'];
+}
+
+const report = (cause: unknown) =>
+  showToast(cause instanceof Error ? cause.message : String(cause));
+
+async function grids(file: FileInfo) {
+  await file.flush();
+  const record = await readFile(sheetsId(file.book));
+  if (!record) throw new Error('Sheet data is unavailable.');
+  return record.content;
+}
+
+/** The ticked documents' text, each under its name when there are several. */
+async function documentsText(tabs: readonly FileRecord[], markdown: boolean) {
+  const parts: string[] = [];
+  for (const tab of tabs) {
+    const record = await readFile(tab.id);
+    if (!record) throw new Error(`${tab.name} is unavailable.`);
+    using model = LocalDocument.fromJson(record.content);
+    const doc = readDoc({ model, documentId: tab.id });
+    if (!doc) continue;
+    const text = (markdown ? documentMarkdown(doc) : documentText(doc)).replace(/\n+$/, '');
+    if (tabs.length === 1) return text + '\n';
+    parts.push(markdown ? `# ${tab.name}\n\n${text}` : `${tab.name}\n\n${text}`);
+  }
+  return parts.join('\n\n') + '\n';
+}
+
+/** Writes the ticked tabs in this format and downloads the file, or opens the PDF's preview. */
+export async function exportTabs(
+  file: FileInfo,
+  tabs: readonly FileRecord[],
+  format: ExportFormat,
+) {
+  const [first] = tabs;
+  if (!first) return;
+  const name = tabs.length === 1 ? first.name : file.bookName;
+  switch (format) {
+    case 'pdf':
+      await file.flush();
+      startPdf(file.book, name, file.id, tabs);
+      return;
+    case 'xlsx': {
+      const json = await grids(file);
+      using shown = Workbook.fromJson(json);
+      const keep = new Set(tabs.flatMap((t) => (t.sheet ? [t.sheet] : [])));
+      const { bytes, leftOut } = chosenSheetsXlsx(json, keep, sheetViewOps(shown, file.book));
+      saveBlob(
+        new Blob([bytes], {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        }),
+        fileName(name, 'xlsx'),
+      );
+      if (leftOut.length) showToast('Left out: ' + leftOut.join(', ') + '.');
+      return;
+    }
+    case 'csv': {
+      using workbook = Workbook.fromJson(await grids(file));
+      const text = sheetCsv({ workbook, sheet: first.sheet ?? '' });
+      saveBlob(new Blob([text], { type: 'text/csv;charset=utf-8' }), fileName(name, 'csv'));
+      return;
+    }
+    case 'docx': {
+      await file.flush();
+      const record = await readFile(first.id);
+      if (!record) throw new Error(`${first.name} is unavailable.`);
+      const bytes = await writeWordFile({ content: record.content, pending: [] }, name);
+      saveBlob(new Blob([bytes], { type: DOCX_TYPE }), fileName(name, 'docx'));
+      return;
+    }
+    case 'md':
+    case 'txt': {
+      await file.flush();
+      const markdown = format === 'md';
+      const text = await documentsText(tabs, markdown);
+      const type = markdown ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8';
+      saveBlob(new Blob([text], { type }), fileName(name, format));
+    }
+  }
+}
+
+type Row =
+  | { kind: 'tab'; tab: FileRecord; inGroup: boolean }
+  | { kind: 'group'; id: string; name: string; tabs: FileRecord[] };
+
+/** The tabs in tab order, a group's under a row of its own. */
+function rowsOf(tabs: readonly FileRecord[]): Row[] {
+  const rows: Row[] = [];
+  for (const tab of tabs) {
+    const group = tab.group;
+    if (!group) rows.push({ kind: 'tab', tab, inGroup: false });
+    else if (!rows.some((r) => r.kind === 'group' && r.id === group.id)) {
+      const members = tabs.filter((t) => t.group?.id === group.id);
+      rows.push({ kind: 'group', id: group.id, name: group.name, tabs: members });
+      for (const member of members) rows.push({ kind: 'tab', tab: member, inGroup: true });
+    }
+  }
+  return rows;
+}
+
+function GroupBox({
+  checked,
+  mixed,
+  onChange,
+}: {
+  checked: boolean;
+  mixed: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (ref.current) ref.current.indeterminate = mixed;
+  }, [mixed]);
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      checked={checked}
+      onChange={(e) => onChange(e.target.checked)}
+    />
+  );
+}
+
+export function ExportTabsDialog({
+  file,
+  close,
+  Dialog = RibbonDialog,
+}: {
+  file: FileInfo;
+  close: () => void;
+  /** The sheet's own dialog while a sheet shows, so that it looks as the sheet's do. */
+  Dialog?: typeof RibbonDialog | typeof SheetDialog;
+}) {
+  const tabs = file.docs.filter((d) => d.kind !== 'sheets').toSorted((a, b) => a.tab - b.tab);
+  const [chosen, setChosen] = useState(() => new Set([file.id]));
+  const ticked = tabs.filter((t) => chosen.has(t.id));
+  const formats = formatsFor(ticked);
+  const [picked, setPicked] = useState<ExportFormat>();
+  const format = picked && formats.includes(picked) ? picked : formats[0];
+  const [json, setJson] = useState<string>();
+  useEffect(() => {
+    if (format !== 'xlsx' || json !== undefined) return;
+    let live = true;
+    void grids(file).then((content) => {
+      if (live) setJson(content);
+    }, report);
+    return () => {
+      live = false;
+    };
+  }, [format, json, file]);
+  const keep = ticked.flatMap((t) => (t.sheet ? [t.sheet] : [])).join('\n');
+  const saved = format === 'xlsx' && json ? valuesSaved(json, new Set(keep.split('\n'))) : 0;
+  const tick = (ids: readonly string[], on: boolean) => {
+    const next = new Set(chosen);
+    for (const id of ids) {
+      if (on) next.add(id);
+      else next.delete(id);
+    }
+    setChosen(next);
+  };
+  return (
+    <Dialog
+      title="Export"
+      action="Export"
+      className="export-dialog"
+      close={close}
+      disabled={format === undefined}
+      submit={() => {
+        if (format === undefined) return;
+        close();
+        void exportTabs(file, ticked, format).catch(report);
+      }}
+    >
+      <div className="ribbon-field">
+        <span id="export-tabs-label">Tabs</span>
+        <div className="export-tabs" role="group" aria-labelledby="export-tabs-label">
+          {rowsOf(tabs).map((row) =>
+            row.kind === 'group' ? (
+              <label key={'group:' + row.id}>
+                <GroupBox
+                  checked={row.tabs.every((t) => chosen.has(t.id))}
+                  mixed={
+                    row.tabs.some((t) => chosen.has(t.id)) &&
+                    !row.tabs.every((t) => chosen.has(t.id))
+                  }
+                  onChange={(on) =>
+                    tick(
+                      row.tabs.map((t) => t.id),
+                      on,
+                    )
+                  }
+                />
+                <Icon icon="tabs:group" size={16} />
+                <span className="export-tab-name">{row.name}</span>
+              </label>
+            ) : (
+              <label
+                key={row.tab.id}
+                data-in-group={row.inGroup || undefined}
+                data-hidden={row.tab.hidden || undefined}
+              >
+                <input
+                  type="checkbox"
+                  checked={chosen.has(row.tab.id)}
+                  onChange={(e) => tick([row.tab.id], e.target.checked)}
+                />
+                <Icon icon={row.tab.sheet ? 'page:sheet' : 'layout:docx'} size={16} />
+                <span className="export-tab-name">{row.tab.name}</span>
+              </label>
+            ),
+          )}
+        </div>
+      </div>
+      <RibbonField label="Save as">
+        <Select
+          label="Save as"
+          value={format}
+          options={formats.map((f) => ({ value: f, label: LABELS[f] }))}
+          onChange={setPicked}
+        />
+      </RibbonField>
+      {saved > 0 && (
+        <p className="export-note">
+          {saved === 1
+            ? '1 cell uses sheets left out and is saved as its value.'
+            : `${saved} cells use sheets left out and are saved as values.`}
+        </p>
+      )}
+    </Dialog>
+  );
+}

@@ -329,6 +329,7 @@ test('[SHEETS-OBJECTS-005] a picture and ink are arranged past each other and a 
   await saved(page);
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Export', exact: true }).hover();
+  await page.getByRole('menuitem', { name: 'This Sheet', exact: true }).hover();
   const downloading = page.waitForEvent('download');
   await page
     .getByRole('menuitem', { name: 'Download as Excel Workbook (.xlsx)', exact: true })

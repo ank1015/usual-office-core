@@ -476,6 +476,7 @@ test('[LINK-SHEET-006] .xlsx keeps the link formula and its cache', async ({ pag
   await fill(page, { B1: '=LEN(A1)' });
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Export', exact: true }).hover();
+  await page.getByRole('menuitem', { name: 'This Sheet', exact: true }).hover();
   const downloading = page.waitForEvent('download');
   await item(page, 'Download as Excel Workbook (.xlsx)').click();
   const saved = info.outputPath('linked.xlsx');

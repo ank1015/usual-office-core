@@ -20,7 +20,7 @@ test('[DOCS-TAB-001] a local document can be named, reopened, downloaded and del
   await menu('Field notes').click();
   const downloading = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: 'Download' }).click();
-  expect((await downloading).suggestedFilename()).toBe('Document 1.docx');
+  expect((await downloading).suggestedFilename()).toBe('Field notes.uoffice');
   for (const action of ['Cancel', 'Delete']) {
     await menu('Field notes').click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();

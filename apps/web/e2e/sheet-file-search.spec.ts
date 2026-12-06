@@ -116,7 +116,9 @@ test.describe('the search box', () => {
     await searchBox(page).fill('lock rows');
     await expect(actions(page).first()).toHaveAccessibleName('Freeze Panes');
     await searchBox(page).fill('new sheet');
-    await expect(actions(page).first()).toHaveAccessibleName('Insert Sheet');
+    // File › New › New Sheet by its own name, then Home's Insert Sheet by another word for it.
+    await expect(actions(page).first()).toHaveAccessibleName('New Sheet');
+    await expect(actions(page).filter({ hasText: /^Insert Sheet/ })).toHaveCount(1);
 
     // Home's Sort & Filter and the Data tab both have it: shown once.
     await searchBox(page).fill('sort ascending');
@@ -359,16 +361,16 @@ test('File Rename selects the workbook title and Escape cancels a later rename',
   await page.keyboard.press('Escape');
   await expect(name).toHaveValue('Budget');
 });
-test('Create a Copy downloads all grids and Export downloads the current grid', async ({
+test('Create a Copy downloads the workbook file and Export downloads the current grid', async ({
   page,
 }) => {
   await newSpreadsheet(page);
   await addGrid(page);
   const native = page.waitForEvent('download');
   await fileCommand(page, 'Create a Copy', 'Download a copy');
-  expect((await native).suggestedFilename()).toBe('Untitled workbook.usheet');
+  expect((await native).suggestedFilename()).toBe('Untitled workbook.uoffice');
   const csv = page.waitForEvent('download');
-  await fileCommand(page, 'Export', 'Download as CSV UTF-8 (.csv)');
+  await fileCommand(page, 'Export', 'This Sheet', 'Download as CSV UTF-8 (.csv)');
   expect((await csv).suggestedFilename()).toBe('Sheet2.csv');
 });
 test('Info counts each kind of tab and opens the workbook location', async ({ page }) => {

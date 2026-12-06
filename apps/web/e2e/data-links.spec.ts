@@ -121,6 +121,7 @@ test('[LINK-UI-001, LINK-UI-002, LINK-UI-004, LINK-UI-005, LINK-RESOLVE-002, LIN
   await expect.poll(checked).toBe(lastCheck);
   await button(b, 'File').click();
   await item(b, 'Export').click();
+  await item(b, 'This Document').click();
   const download = b.waitForEvent('download');
   await item(b, 'Download as Word Document (.docx)').click();
   const path = info.outputPath('Linked.docx');

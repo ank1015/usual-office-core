@@ -264,6 +264,7 @@ test('[DOCS-FONT-008] Word import loads a catalogue family and export retains it
   expect(requests).toHaveLength(2);
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Export', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'This Document', exact: true }).click();
   const downloading = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: 'Download as Word Document (.docx)' }).click();
   const path = await (await downloading).path();

@@ -67,6 +67,7 @@ for (const name of ['long', 'thesis', 'assurance']) {
     if (name !== 'assurance') {
       await page.getByRole('button', { name: 'File', exact: true }).click();
       await page.getByRole('menuitem', { name: 'Export', exact: true }).hover();
+      await page.getByRole('menuitem', { name: 'This Document', exact: true }).hover();
       const download = page.waitForEvent('download');
       await page.getByRole('menuitem', { name: 'Download as Word Document (.docx)' }).click();
       await download;

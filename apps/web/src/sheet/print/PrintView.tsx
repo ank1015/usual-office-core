@@ -25,7 +25,7 @@ import { RibbonDialog } from '../ribbon/controls.tsx';
 import { openDialog } from '../ribbon/hosts.tsx';
 import { Icon, type IconRef } from '../ribbon/Icon.tsx';
 import { Dropdown, type MenuEntry, MenuEntries, useDropdown } from '../ribbon/menu.tsx';
-import { type Page, readSheet } from './pages.ts';
+import { marginInches, paperRules, plannedPages } from './pages.ts';
 import { setViewOptions } from '../viewOptions.ts';
 import { PrintPage } from './PrintPage.tsx';
 
@@ -72,25 +72,12 @@ const CODES = [
   ['&A', 'Sheet name'],
 ] as const;
 
-/** The margins in inches, as the engine has Excel's. */
-function marginInches(margins: PageSetup['margins']) {
-  if (margins === 'wide') return { top: 1, bottom: 1, left: 1, right: 1 };
-  if (margins === 'narrow') return { top: 0.75, bottom: 0.75, left: 0.25, right: 0.25 };
-  if (margins === 'normal') return { top: 0.75, bottom: 0.75, left: 0.7, right: 0.7 };
-  return margins.custom;
-}
-
 function marginNote(margins: PageSetup['margins']) {
   const { top, bottom, left, right } = marginInches(margins);
   return `Top: ${top}″   Bottom: ${bottom}″\nLeft: ${left}″   Right: ${right}″`;
 }
 
 /** The left and right margins, where the header and footer are drawn between. */
-function sideMargins(margins: PageSetup['margins']): [number, number] {
-  const { left, right } = marginInches(margins);
-  return [left, right];
-}
-
 export function PrintView() {
   const editor = useEditor();
   const file = useFileInfo();
@@ -146,26 +133,11 @@ export function PrintView() {
           time: now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
         },
       });
-      const bySheet = new Map<string, Page['sheet']>();
-      const pages = planned.map((plan) => {
-        let data = bySheet.get(plan.sheet);
-        if (!data) {
-          data = readSheet(
-            workbook,
-            plan.sheet,
-            sheets.find((entry) => entry.id === plan.sheet)?.name ?? '',
-          );
-          bySheet.set(plan.sheet, data);
-        }
-        const page: Page = { sheet: data, rows: plan.rows, cols: plan.columns, scale: plan.scale };
-        const sides = sideMargins(plan.setup.margins);
-        return {
-          plan,
-          page,
-          sides,
-          pageName: `paper${Math.round(plan.paperWidth)}x${Math.round(plan.paperHeight)}`,
-        };
-      });
+      const pages = plannedPages(
+        workbook,
+        planned,
+        (id) => sheets.find((entry) => entry.id === id)?.name ?? '',
+      );
       return { pages };
     } catch (error) {
       return { pages: [], error: error instanceof Error ? error.message : String(error) };
@@ -181,12 +153,6 @@ export function PrintView() {
     editor.focusGrid();
   }
 
-  const namedPaper = new Map(
-    pages.map(({ pageName, plan }) => [
-      pageName,
-      `@page ${pageName} { size: ${plan.paperWidth / 96}in ${plan.paperHeight / 96}in; margin: 0; }`,
-    ]),
-  );
   const zoom = current && room > 48 ? (room - 48) / current.plan.paperWidth : 1;
   const margins = setup.margins;
   const marginName = typeof margins === 'string' ? margins : 'custom';
@@ -389,7 +355,7 @@ export function PrintView() {
           />
         </aside>
       </div>
-      <style>{[...namedPaper.values()].join('\n')}</style>
+      <style>{paperRules(pages)}</style>
       {createPortal(
         <div className="sheet-print-root" role="document" aria-label="Printed pages">
           {pages.map(({ plan, page, pageName, sides }, i) => (

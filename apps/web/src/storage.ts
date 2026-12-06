@@ -390,6 +390,101 @@ export function createSheetWorkbook(content: string, name: string, grids: Workbo
   return storeNewWorkbook(tab, [doc, tab, snapshot]);
 }
 
+/** A whole workbook as one file (DOCS-BOOK-010). */
+export type WorkbookFile = {
+  format: 'usual-office-workbook';
+  version: 1;
+  /** The workbook's ID when it was written, as its links name it. */
+  id: string;
+  name: string;
+  tabs: WorkbookFileTab[];
+  sheets: string | null;
+};
+export type WorkbookFileTab = {
+  kind: 'document' | 'sheet';
+  id: string;
+  name: string;
+  group?: DocGroup;
+  color?: string;
+  hidden?: boolean;
+  content?: string;
+  sheet?: string;
+};
+
+/**
+ * Every link to this workbook's tabs in this JSON, a document's or the grids', pointed at the
+ * new workbook and its tabs: a reference's `file`, and any `part` naming one of the tabs.
+ */
+function relinked(json: string, from: string, to: string, ids: ReadonlyMap<string, string>) {
+  if (!json.includes(from) && ![...ids.keys()].some((id) => json.includes(id))) return json;
+  return JSON.stringify(
+    JSON.parse(json, (_key, value: unknown) => {
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
+      const fields = value as { file?: unknown; part?: unknown };
+      const part = typeof fields.part === 'string' ? ids.get(fields.part) : undefined;
+      const file = fields.file === from ? to : undefined;
+      if (part === undefined && file === undefined) return value;
+      return { ...value, ...(file !== undefined && { file }), ...(part !== undefined && { part }) };
+    }),
+  );
+}
+
+/** The workbook as one file: its tabs in order, each document's content, and the grids. */
+export async function workbookFile(book: string): Promise<WorkbookFile> {
+  const tabs = workbookDocuments(await listFiles(), book);
+  const first = found(tabs[0]);
+  const grids = tabs.some((t) => t.sheet) ? await readFile(sheetsId(book)) : undefined;
+  return {
+    format: 'usual-office-workbook',
+    version: 1,
+    id: book,
+    name: first.bookName,
+    tabs: tabs.map((t) => ({
+      kind: t.sheet ? 'sheet' : 'document',
+      id: t.id,
+      name: t.name,
+      ...(t.group && { group: t.group }),
+      ...(t.color && { color: t.color }),
+      ...(t.hidden && { hidden: true }),
+      ...(t.sheet ? { sheet: t.sheet } : { content: t.content }),
+    })),
+    sheets: grids?.content ?? null,
+  };
+}
+
+/** A new workbook from a workbook file, with its links pointed at its own tabs. */
+export function openWorkbookFile(file: WorkbookFile) {
+  const book = crypto.randomUUID();
+  const ids = new Map(file.tabs.map((t) => [t.id, crypto.randomUUID()]));
+  const from = file.id;
+  const records: StoredDocument[] = file.tabs.map((t, i) => ({
+    ...newRecord(
+      book,
+      file.name,
+      t.name,
+      t.sheet ? '' : relinked(t.content ?? '', from, book, ids),
+    ),
+    id: found(ids.get(t.id)),
+    tab: i,
+    ...(t.group && { group: t.group }),
+    ...(t.color && { color: t.color }),
+    ...(t.hidden && { hidden: true }),
+    ...(t.kind === 'sheet' && { kind: 'sheet' as const, sheet: t.sheet }),
+  }));
+  if (file.sheets !== null) {
+    const first = found(records[0]);
+    records.push({
+      ...newRecord(book, file.name, '', relinked(file.sheets, from, book, ids)),
+      id: sheetsId(book),
+      tab: -1,
+      kind: 'sheets',
+      createdAt: first.createdAt,
+    });
+  }
+  const active = found(records.find((r) => r.kind !== 'sheets' && !r.hidden) ?? records[0]);
+  return storeNewWorkbook(active, records);
+}
+
 export async function importExcelWorkbook(
   content: string,
   name: string,
@@ -943,24 +1038,16 @@ export function copyWorkbook(book: string, active: string) {
         book: newBook,
         bookName: 'Copy of ' + snapshot.bookName,
         createdAt: Date.now(),
+        content: relinked(snapshot.content, book, newBook, ids),
       });
     for (const doc of docs) {
-      const content = doc.sheet
-        ? ''
-        : JSON.stringify(
-            JSON.parse(doc.content, (key, value) => {
-              if (key === 'link' && value?.file === book)
-                return { ...value, file: newBook, part: ids.get(value.part) ?? value.part };
-              return value;
-            }),
-          );
       put({
         ...doc,
         id: found(ids.get(doc.id)),
         book: newBook,
         bookName: 'Copy of ' + doc.bookName,
         createdAt: Date.now(),
-        content,
+        content: doc.sheet ? '' : relinked(doc.content, book, newBook, ids),
       });
     }
     return { book: newBook, id: found(ids.get(active)) };
