@@ -18,7 +18,12 @@ import { hitAt } from './hit.ts';
 import { imageFill } from './images.ts';
 import { computed, inspectIds, locate } from './inspect.ts';
 import { scrollToAnchor } from './links.ts';
+import { crop } from './crop.ts';
+import { moveTarget } from './drop.ts';
+import { inspectFrame } from './inspectFrame.ts';
 import { editAll, editGeometry, movable } from './move.ts';
+import { pathInfo } from './paths.ts';
+import { snapshot } from './snapshot.ts';
 import { editable, phase } from './styles.ts';
 import { endEdit, format, startEdit, styleTarget } from './text.ts';
 import { applyUnmarked, render } from './morph.ts';
@@ -46,7 +51,7 @@ export const handlers: { [K in RequestType]: Handler<K> } = {
   'uo:inspect': (m) => inspectIds(list(m.elements)),
   'uo:computed': (m) => computed(list(m.elements), list(m.properties), m.fromTextRun === true),
   'uo:locate': (m) => locate(list(m.elements)),
-  'uo:inspect-frame': () => emptyInspection(),
+  'uo:inspect-frame': (m) => inspectFrame(m),
   'uo:style': (m) => {
     const targets = (Array.isArray(m.targets) ? m.targets : []).flatMap((t) => {
       const element = byId(t.element);
@@ -73,7 +78,7 @@ export const handlers: { [K in RequestType]: Handler<K> } = {
     });
     return ops === undefined ? {} : { ops };
   },
-  'uo:move-target': () => ({ free: true }),
+  'uo:move-target': (m) => moveTarget(list(m.elements), Number(m.x), Number(m.y)),
   'uo:edit': (m) => startEdit(m),
   'uo:edit-end': () => {
     endEdit(null);
@@ -84,13 +89,13 @@ export const handlers: { [K in RequestType]: Handler<K> } = {
     const element = byId(m.element);
     return element ? imageFill(element) : null;
   },
-  'uo:crop': () => ({}),
-  'uo:path': () => null,
+  'uo:crop': (m) => crop(m),
+  'uo:path': (m) => pathInfo(m),
   'uo:settle': () => {
     flushAll();
     return {};
   },
-  'uo:snapshot': () => null,
+  'uo:snapshot': (m) => snapshot(m),
 };
 
 /** Listeners other modules add for what follows every render. */
@@ -103,24 +108,6 @@ function afterRender(): void {
 
 function list(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
-}
-
-function emptyInspection(): Reply<'uo:inspect-frame'> {
-  return {
-    document: { title: document.title, width: 0, height: 0, sourceBytes: 0 },
-    design: {
-      colors: [],
-      backgrounds: [],
-      fonts: [],
-      fontSizes: [],
-      radii: [],
-      shadows: [],
-      cssVariables: {},
-    },
-    elements: [],
-    problems: [],
-    problemCount: 0,
-  };
 }
 
 // Hover is answered once per animation frame, for the latest point: every waiting request gets it.

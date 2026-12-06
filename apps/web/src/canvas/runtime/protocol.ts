@@ -213,20 +213,42 @@ export type GeometryEdit =
   | { kind: 'flip'; axis: 'x' | 'y' }
   | { kind: 'size'; width?: number; height?: number; flexMain?: boolean };
 
+/** The styles that place one dragged element where it lands (CANVAS-EDIT-024). */
+export interface Placement {
+  element: string;
+  styles: Record<string, string | null>;
+  important?: string[];
+}
+
 /** Where a dragged element would land (CANVAS-EDIT-024). */
 export interface Drop {
-  /** The new parent, or the sibling the drop goes beside. */
+  /** The sibling the drop goes beside, or the container it goes first or last in. */
   to: { element: string; place: 'before' | 'after' | 'first' | 'last' };
   container: Rect;
   /** The insertion line, or null for an absolute drop. */
   line: Rect | null;
   absolute: boolean;
+  // spec: the runtime works out each dragged element's placement styles (CANVAS-EDIT-024
+  // "Placement on commit"), since only it sees the layout and which values a stylesheet sets.
+  placements: Placement[];
 }
 
-/** A crop of a picture (CANVAS-EDIT-034), in percentages of the picture. */
+/** A crop of a picture (CANVAS-EDIT-034). */
 export interface Crop {
-  /** The picture's box relative to the element's box, in design pixels. */
+  /** The picture's box relative to the element's content box, in its layout pixels. */
   picture: Rect;
+}
+
+/** What `uo:crop` begins with: the box the picture fills and where the picture is now. */
+export interface CropStart {
+  kind: 'img' | 'background';
+  /** The content box (or the background's painting box), in design pixels. */
+  box: Rect;
+  /** The layout size of that box, which `picture` is measured in. */
+  layout: Size;
+  picture: Rect;
+  natural: Size;
+  src: string;
 }
 
 export type FormatCommand =
@@ -305,9 +327,11 @@ export interface Requests {
     send: { gesture: number; phase: GesturePhase; edit: GeometryEdit; elements: string[] };
     reply: Ops;
   };
+  // spec: `{ free: false }` is the third answer: no free move and no drop (a locked hit, or
+  // outside the frame for an element in flow).
   'uo:move-target': {
     send: { elements: string[]; x: number; y: number };
-    reply: { free: true } | { drop: Drop };
+    reply: { free: boolean } | { drop: Drop };
   };
   'uo:edit': {
     send: { x?: number; y?: number; element?: string; selectAll: boolean };
@@ -316,13 +340,19 @@ export interface Requests {
   'uo:edit-end': { send: None; reply: Ops };
   'uo:format': { send: { command: FormatCommand; elements?: string[] }; reply: Ops };
   'uo:image': { send: { element: string }; reply: ImageFill | null };
+  // spec: `begin` answers with where the picture is, which the crop editor starts from.
   'uo:crop': {
     send: { element: string; phase: 'begin' | 'commit' | 'cancel'; crop?: Crop };
-    reply: Ops;
+    reply: Ops & { start?: CropStart };
   };
   'uo:path': { send: { element: string; editing?: boolean }; reply: PathInfo | null };
   'uo:settle': { send: None; reply: None };
-  'uo:snapshot': { send: { element?: string }; reply: { html: string } | null };
+  // spec: the export image's document (CANVAS-IO-004), with the frame's size and, for an element,
+  // its box (CANVAS-IO-008).
+  'uo:snapshot': {
+    send: { element?: string };
+    reply: { html: string; width: number; height: number; rect?: Rect } | null;
+  };
 }
 
 /** Messages from the editor with no reply. */
