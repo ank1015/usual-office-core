@@ -152,7 +152,8 @@ Version History and Options › AutoCorrect follow the kind of tab showing.
   copy" downloads the whole workbook as a workbook file (DOCS-BOOK-010).
 - File › Export › "This Document" or "This Sheet", named for the tab showing, lists that tab's
   formats: a document's Word, PDF, Markdown and Plain Text, a sheet's Excel (every sheet,
-  SHEETS-XLSX-005), CSV and PDF. "Choose Tabs…" exports several tabs (DOCS-BOOK-009).
+  SHEETS-XLSX-005), CSV and PDF, then for either the tab alone as a workbook file
+  (DOCS-BOOK-010). "Choose Tabs…" exports several tabs (DOCS-BOOK-009).
 - File › Print prints the tab showing. File › Version History is a sheet's (DOCS-BOOK-003).
 - File › Rename renames the workbook. File › Delete deletes the workbook and all its records,
   after a confirmation that counts its documents and sheets.
@@ -177,6 +178,8 @@ hold every ticked tab, in one file:
 | Documents only | PDF (.pdf), Markdown (.md), Plain Text (.txt); Word Document (.docx) when one document is ticked |
 | Both kinds     | PDF (.pdf)                                                                                       |
 
+Usual Office Workbook (.uoffice) is offered last whatever is ticked (DOCS-BOOK-010).
+
 The first format offered is chosen. Export, the dialog's default button, is unavailable while
 nothing is ticked. The file is named after the workbook, or after the tab when one tab is
 ticked.
@@ -187,6 +190,11 @@ ticked.
   too, keeping the cell's format. The dialog counts those cells under the formats before
   Export: "N cells use sheets left out and are saved as values." A chart loses the series whose
   data is on a sheet left out. When every ticked sheet is hidden, the first is shown.
+- **Usual Office Workbook** writes a workbook file holding only the ticked tabs, in tab order,
+  with their groups and colours. Its sheets are kept as Excel keeps them: a formula reading a
+  sheet left out is saved as its value, and the dialog counts those cells in the same words.
+  A link to a tab left out keeps its last value and, opened, says its source is not in this
+  workbook.
 - **Markdown and Plain Text** write the ticked documents in tab order, each under its name: a
   level-one heading in Markdown, a line of its own in plain text, with a blank line between
   documents. With one document ticked the name is left out, as This Document › Markdown writes it.
@@ -198,13 +206,15 @@ ticked.
 
 ### DOCS-BOOK-010: The workbook file
 
-A workbook file (`.uoffice`) holds a whole workbook as UTF-8 JSON:
+A workbook file (`.uoffice`) holds a workbook, or some of its tabs, as UTF-8 JSON:
 `{ "format": "usual-office-workbook", "version": 1, "id", "name", "tabs": [...], "sheets" }`,
 `id` being the workbook's ID, as its links name it.
-`tabs` lists every tab in tab order: `{ "kind": "document" | "sheet", "id", "name" }` with
+`tabs` lists its tabs in tab order: `{ "kind": "document" | "sheet", "id", "name" }` with
 `group` (`{ id, name }`), `color` and `hidden` when set, a document's engine JSON as `content`
-and a sheet's engine sheet ID as `sheet`. `sheets` is the native grids JSON, or null when the
-workbook has no sheet. Show Changes history, sheet versions and the last-opened times are not
+and a sheet's engine sheet ID as `sheet`. `sheets` is the native grids JSON of those sheets, or
+null when there is no sheet. "Download a copy" and Home's Download write every tab; Export ›
+This Document or This Sheet › "Download as Usual Office Workbook (.uoffice)" writes the tab
+showing, named after it, and Choose Tabs… the ticked tabs (DOCS-BOOK-009). Show Changes history, sheet versions and the last-opened times are not
 kept.
 
 Opening one makes a new workbook named as the file says, with the same tabs, order, groups,

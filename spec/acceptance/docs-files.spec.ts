@@ -78,6 +78,7 @@ test('[DOCS-FILE-010] [DOCS-FILE-011] a document downloads as <file name>.docx, 
     'Download as PDF (.pdf)',
     'Download as Markdown (.md)',
     'Download as Plain Text (.txt)',
+    'Download as Usual Office Workbook (.uoffice)',
   ]);
   const downloading = page.waitForEvent('download');
   await formats.getByRole('menuitem', { name: 'Download as Word Document (.docx)' }).click();

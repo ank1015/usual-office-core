@@ -129,6 +129,13 @@ function downloadText(name: string, markdown: boolean) {
   saveBlob(new Blob([text], { type }), fileName(name, markdown ? 'md' : 'txt'));
 }
 
+/** The tab showing alone as a workbook file, named after it (DOCS-BOOK-010). */
+function downloadTab(file: FileInfo) {
+  void downloadWorkbook(file.book, file.flush, { ids: new Set([file.id]), name: file.name }).catch(
+    report,
+  );
+}
+
 function when(ms: number) {
   return new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
@@ -343,6 +350,11 @@ export function fileMenu(
                     icon: 'layout:pdf',
                     run: file.sheetExport.print,
                   },
+                  {
+                    label: 'Download as Usual Office Workbook (.uoffice)',
+                    icon: 'layout:download',
+                    run: () => file && downloadTab(file),
+                  },
                 ]
               : [
                   {
@@ -364,6 +376,11 @@ export function fileMenu(
                     label: 'Download as Plain Text (.txt)',
                     icon: 'layout:text-file',
                     run: () => downloadText(name, false),
+                  },
+                  {
+                    label: 'Download as Usual Office Workbook (.uoffice)',
+                    icon: 'layout:download',
+                    run: () => file && downloadTab(file),
                   },
                 ],
         },
