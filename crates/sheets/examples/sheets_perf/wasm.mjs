@@ -75,12 +75,12 @@ if (group === 'startup') {
 } else if (group === 'edit') {
   const w = Workbook.fromJson(json);
   print('loaded_linear_memory_bytes', memory.buffer.byteLength);
-  w.apply(set(rows - 1, 25, '=Y' + rows + '+1'));
+  w.apply(JSON.stringify(set(rows - 1, 25, '=Y' + rows + '+1')));
   for (const formula of [false, true])
     timed(formula ? 'formula_edit' : 'value_edit', 1000, (i) =>
-      w.apply(set(rows - 1, 24, formula ? '=' + (i % 2) + '+1' : String(i % 2))),
+      w.apply(JSON.stringify(set(rows - 1, 24, formula ? '=' + (i % 2) + '+1' : String(i % 2)))),
     );
-  timed('chain', 9, (i) => w.apply(set(1, 0, String(i + 2))));
+  timed('chain', 9, (i) => w.apply(JSON.stringify(set(1, 0, String(i + 2)))));
   timed('viewport', 31, () => w.readRange(sheet, large ? 'A50000:T50049' : 'A1:J20'));
   w.free();
 } else if (group === 'bulk') {
@@ -88,7 +88,8 @@ if (group === 'startup') {
     timed(
       name,
       3,
-      (_, { w, op }) => (name === 'fill' ? w.applyBatch(op, clock) : w.apply(op)),
+      (_, { w, op }) =>
+        name === 'fill' ? w.applyBatch(JSON.stringify(op), clock) : w.apply(JSON.stringify(op)),
       () => {
         const w = Workbook.fromJson(json);
         const op =
