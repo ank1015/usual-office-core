@@ -19,9 +19,20 @@ fn find(d: &FrameDoc, tag: &str, nth: usize) -> String {
 
 /// Applies the reverse in order on a copy; the copy only when every operation applies.
 fn apply_all(d: &FrameDoc, ops: &[ElementOp]) -> Result<(FrameDoc, Vec<Applied>), HtmlError> {
+    apply_retired(d, ops, &[])
+}
+
+/// [`apply_all`] with the frame's retired data (CANVAS-AGENT-021).
+fn apply_retired(
+    d: &FrameDoc,
+    ops: &[ElementOp],
+    retired: &[String],
+) -> Result<(FrameDoc, Vec<Applied>), HtmlError> {
+    let retired: Vec<&str> = retired.iter().map(String::as_str).collect();
     let mut copy = d.clone();
     let mut b = Budget::new();
     let mut env = Env::new(&mut b);
+    env.retired = &retired;
     let mut out = Vec::new();
     for o in ops {
         out.push(copy.apply(o, &mut env)?);
@@ -118,12 +129,18 @@ fn undo_after(
     if !rb.changed {
         return None;
     }
-    match apply_all(&d2, &ra.reverse) {
+    // What the frame held and lost on the way: a session's retired data.
+    let mut retired = crate::html::retired_data(d0.source(), d1.source());
+    retired.extend(crate::html::retired_data(d1.source(), d2.source()));
+    match apply_retired(&d2, &ra.reverse, &retired) {
         // Undoing a duplicate of a locked element removes a locked element (CANVAS-EL-012),
         // later write or not.
         Err(e) if e.code() == "locked" => {
             assert_eq!(
-                apply_all(d1, &ra.reverse).map(|_| ()).unwrap_err().code(),
+                apply_retired(d1, &ra.reverse, &retired)
+                    .map(|_| ())
+                    .unwrap_err()
+                    .code(),
                 "locked",
                 "{what}: {e}"
             );
@@ -219,7 +236,9 @@ fn undo_after(
                 .rev()
                 .flat_map(|x| x.reverse.clone())
                 .collect();
-            let (d4, _) = apply_all(&d3, &redo).unwrap_or_else(|e| panic!("{what}: redo: {e}"));
+            retired.extend(crate::html::retired_data(d2.source(), d3.source()));
+            let (d4, _) =
+                apply_retired(&d3, &redo, &retired).unwrap_or_else(|e| panic!("{what}: redo: {e}"));
             assert_eq!(d4.source(), d2.source(), "{what}: redo");
             assert_eq!(
                 d4.element_id_runs(),
@@ -671,10 +690,23 @@ fn canvas_el_reverse_after_random_later_writes() {
     use super::parity::corpus;
     use super::roundtrip::{Rng, open, random_op};
     let docs = corpus();
+    let held = (
+        "held data".to_string(),
+        format!(
+            "<!doctype html><style>@font-face{{font-family:A;src:url(data:font/woff2;base64,{})}}</style><p>a <img src=\"data:image/png;base64,iVBORw0KGgo=\"> b</p><ul><li>one</li><li>two</li></ul>",
+            "d09GMgABAAAA".repeat(400)
+        ),
+        String::new(),
+    );
     let mut rng = Rng(std::env::var("CANVAS_UNDO_SEED").map_or(11, |s| s.parse().unwrap()));
     let (mut logical, mut conflicts) = (0, 0);
     for _ in 0..std::env::var("CANVAS_UNDO_N").map_or(3000, |s| s.parse().unwrap()) {
-        let (name, html, _) = &docs[rng.below(docs.len())];
+        // Now and then a frame holding data (a base64 font and image), as a file may.
+        let (name, html, _) = if rng.below(8) == 0 {
+            &held
+        } else {
+            &docs[rng.below(docs.len())]
+        };
         if html.len() > 20_000 {
             continue;
         }

@@ -345,12 +345,21 @@ impl<'c> Tx<'c> {
             .map(|f| f.new_ids.clone())
             .unwrap_or_default();
         let held: Vec<&str> = held.iter().map(String::as_str).collect();
+        let retired = self
+            .s
+            .retired
+            .frames
+            .get(frame)
+            .cloned()
+            .unwrap_or_default();
+        let retired: Vec<&str> = retired.iter().map(String::as_str).collect();
         let mut env = Env {
             budget: &mut self.meter.budget,
             created: &created,
             frame_locked: locked,
             consequential: cause.is_some_and(|c| c != Cause::Stream),
             held: &held,
+            retired: &retired,
             forms,
         };
         let applied = edit(&mut doc, &mut env)?;
@@ -834,7 +843,8 @@ impl<'c> Tx<'c> {
     }
 
     /// The inline-data rule (CANVAS-AGENT-021) for text a reverse puts back: data that the
-    /// frame or what its forms compose does not hold now is refused.
+    /// frame or what its forms compose does not hold now, and the frame never held this
+    /// session (its retired data), is refused.
     fn inline_restored(&self, frame: &str, texts: &[&str]) -> Result<()> {
         let Some(f) = self.s.frame(frame) else {
             return Ok(());
@@ -843,6 +853,7 @@ impl<'c> Tx<'c> {
         let held_blocks = composed.held();
         let mut held: Vec<&str> = vec![f.doc.source()];
         held.extend(held_blocks.iter().map(String::as_str));
+        held.extend(self.s.retired.frame(frame));
         html::check_inline_data(&texts.concat(), held.as_slice())?;
         Ok(())
     }

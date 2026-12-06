@@ -55,7 +55,9 @@ fn run(state: &State, ops: Vec<Op>, cx: &Context) -> Result<(State, Applied)> {
         tx.run(op)?;
     }
     tx.anchors_lost(state);
-    Ok(tx.finish())
+    let (mut next, applied) = tx.finish();
+    crate::model::Retired::note(state, &mut next);
+    Ok((next, applied))
 }
 
 impl Canvas {
@@ -117,7 +119,8 @@ impl Canvas {
         let mut tx = Tx::new(self.state.clone(), cx);
         build(&mut tx)?;
         tx.anchors_lost(&self.state);
-        let (state, applied) = tx.finish();
+        let (mut state, applied) = tx.finish();
+        crate::model::Retired::note(&self.state, &mut state);
         #[cfg(test)]
         crate::tests::assert_guarded(&applied);
         self.state = state;

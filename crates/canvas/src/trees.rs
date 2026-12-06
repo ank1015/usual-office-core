@@ -126,6 +126,7 @@ impl Tx<'_> {
                 frame_locked: env.frame_locked,
                 consequential: env.consequential,
                 held: env.held,
+                retired: env.retired,
                 forms: env.forms,
             };
             let mut tree = ComponentTree::new(doc, frame, inner);

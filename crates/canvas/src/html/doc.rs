@@ -34,6 +34,10 @@ pub struct Env<'a> {
     /// Further text the frame held before the batch (its render form's composed blocks), for
     /// the inline-data rule; the source before the operation is always held.
     pub held: &'a [&'a str],
+    /// Data the frame held and lost earlier in the session (its retired data, CANVAS-AGENT-021):
+    /// held as well, but for a reverse only (`restoreRegion`, `restoreAttributes`, `setDocument`
+    /// with `ids`), so that undo is never refused for data the frame had.
+    pub retired: &'a [&'a str],
     /// The context of the render form, for `replaceText` (CANVAS-AGENT-015).
     pub forms: Option<&'a FormContext<'a>>,
 }
@@ -57,6 +61,7 @@ impl<'a> Env<'a> {
             frame_locked: false,
             consequential: false,
             held: &[],
+            retired: &[],
             forms: None,
         }
     }
@@ -109,6 +114,8 @@ pub(crate) struct Draft {
 pub(crate) enum InlineMode<'a> {
     Skip,
     Source,
+    /// As `Source`, with the retired data held too: a reverse's check.
+    Restore,
     Given(&'a str, &'a [&'a str]),
 }
 
@@ -442,6 +449,7 @@ impl FrameDoc {
         // Every setDocument is checked, `ids` or not (CANVAS-AGENT-021); `Skip` is the engine's own.
         let inline = match opts.inline {
             InlineCheck::Skip => InlineMode::Skip,
+            InlineCheck::Whole if ids.is_some() => InlineMode::Restore,
             InlineCheck::Whole => InlineMode::Source,
             InlineCheck::Stream { submitted, held } => InlineMode::Given(submitted, held),
         };
@@ -556,7 +564,7 @@ impl FrameDoc {
                 // A routable restore (restoreRegion's fast path) is checked like any write
                 // (CANVAS-AGENT-021); only the engine's own restoreHtml is not.
                 inline: if checked {
-                    InlineMode::Source
+                    InlineMode::Restore
                 } else {
                     InlineMode::Skip
                 },
@@ -634,9 +642,12 @@ impl FrameDoc {
         }
         match opts.inline {
             InlineMode::Skip => {}
-            InlineMode::Source => {
+            InlineMode::Source | InlineMode::Restore => {
                 let mut held: Vec<&str> = vec![&self.source];
                 held.extend_from_slice(env.held);
+                if matches!(opts.inline, InlineMode::Restore) {
+                    held.extend_from_slice(env.retired);
+                }
                 check_inline_data(&draft.source, held.as_slice())?;
             }
             InlineMode::Given(submitted, held) => check_inline_data(submitted, held)?,
