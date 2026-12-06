@@ -20,9 +20,12 @@ pub(super) struct Catalog {
 impl Catalog {
     pub fn index(&mut self, f: Style) -> usize {
         // Worksheets commonly reuse just a few styles across millions of cells. For a
-        // small catalog a direct comparison avoids serializing and hashing every cell.
+        // small catalog a direct comparison avoids serializing and hashing every cell. Styles
+        // with a rotation or a zero font size are left to the key: 0.0 equals -0.0, but the two
+        // are written, and so kept, apart.
         if self.styles.len() <= 8
             && f.format.rotation.is_none()
+            && f.format.font_size.is_none_or(|size| size != 0.0)
             && let Some(index) = self.styles.iter().position(|style| style == &f)
         {
             return index;

@@ -60,19 +60,25 @@ impl Sheet {
     }
 
     pub(crate) fn set_cell(&mut self, at: CellRef, input: String) -> Result<(), Error> {
-        if self
-            .merges
-            .iter()
-            .any(|m| m.has(at) && (at.row, at.col) != (m.start_row, m.start_col))
-        {
-            return Err(Error::InvalidMerge);
-        }
+        self.check_uncovered(at)?;
         self.cached.remove(&at);
         if input.trim().is_empty() {
             self.cells.remove(&at);
             self.objects.links.remove(&at);
         } else {
             self.cells.insert(at, input);
+        }
+        Ok(())
+    }
+
+    /// A cell a merge covers, other than its first, holds nothing.
+    pub(crate) fn check_uncovered(&self, at: CellRef) -> Result<(), Error> {
+        if self
+            .merges
+            .iter()
+            .any(|m| m.has(at) && (at.row, at.col) != (m.start_row, m.start_col))
+        {
+            return Err(Error::InvalidMerge);
         }
         Ok(())
     }

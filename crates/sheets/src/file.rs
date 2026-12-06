@@ -84,6 +84,31 @@ fn empty_workbook(empty: bool) -> Result<Workbook, Error> {
 
 fn read_cells(workbook: &mut Workbook, id: &str, cells: Vec<Cell>) -> Result<(), Error> {
     let sheet = workbook.sheet_mut(id).map_err(invalid)?;
+    // A file lists a new sheet's inputs in order, each once and none blank, as it writes them.
+    // Those are checked as below and then put in all at once, rather than one by one.
+    if sheet.cells.is_empty()
+        && sheet.cached.is_empty()
+        && cells
+            .windows(2)
+            .all(|pair| (pair[0].row, pair[0].col) < (pair[1].row, pair[1].col))
+        && cells.iter().all(|cell| !cell.input.trim().is_empty())
+    {
+        let mut inputs = Vec::with_capacity(cells.len());
+        for cell in cells {
+            let at = CellRef::new(cell.row, cell.col).map_err(invalid)?;
+            check_input_length(&cell.input).map_err(invalid)?;
+            if cell.cached.is_some() && !cell.input.starts_with('=') {
+                return Err(invalid("a cached result requires a formula"));
+            }
+            sheet.check_uncovered(at).map_err(invalid)?;
+            if let Some(v) = cell.cached {
+                sheet.cached.insert(at, *v);
+            }
+            inputs.push((at, cell.input));
+        }
+        sheet.cells = inputs.into_iter().collect();
+        return Ok(());
+    }
     for cell in cells {
         let at = CellRef::new(cell.row, cell.col).map_err(invalid)?;
         check_input_length(&cell.input).map_err(invalid)?;
