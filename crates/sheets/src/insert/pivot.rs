@@ -1247,24 +1247,53 @@ fn add(measures: &mut Vec<Measure>, values: &[Value]) {
     }
 }
 
+/// Excel's built-in custom lists for the months of the year. Grouping still uses the original
+/// labels, so for instance Jan and January may be distinct items in the same report.
+fn month_rank(key: &Key) -> Option<usize> {
+    const MONTHS: [&str; 12] = [
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+    ];
+    let Key::Text(text) = key else { return None };
+    MONTHS
+        .iter()
+        .position(|month| text == month || text == &month[..3])
+}
+
+fn label_order(a: &Key, b: &Key, descending: bool, months: bool) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    match (a, b) {
+        (Key::Empty, Key::Empty) => Ordering::Equal,
+        (Key::Empty, _) => Ordering::Greater,
+        (_, Key::Empty) => Ordering::Less,
+        (a, b) if descending => label_order(b, a, false, months),
+        (a, b) if months => month_rank(a).cmp(&month_rank(b)).then_with(|| a.cmp(b)),
+        (a, b) => a.cmp(b),
+    }
+}
+
 /// A row's place among its siblings: by label (ascending or not, but (blank) always last), or
 /// by one measure's total (missing ones last), then by label.
 fn sibling_order(
     sort: Option<PivotSort>,
     a: (&Key, Option<f64>),
     b: (&Key, Option<f64>),
+    months: bool,
 ) -> std::cmp::Ordering {
     use std::cmp::Ordering;
     let descending = sort.is_some_and(|sort| sort.descending);
-    let by_label = || match (a.0, b.0) {
-        (Key::Empty, Key::Empty) => Ordering::Equal,
-        (Key::Empty, _) => Ordering::Greater,
-        (_, Key::Empty) => Ordering::Less,
-        (x, y) if descending => y.cmp(x),
-        (x, y) => x.cmp(y),
-    };
     if sort.and_then(|sort| sort.measure).is_none() {
-        return by_label();
+        return label_order(a.0, b.0, descending, months);
     }
     let by_value = match (a.1, b.1) {
         (Some(x), Some(y)) if descending => y.total_cmp(&x),
@@ -1273,12 +1302,7 @@ fn sibling_order(
         (None, Some(_)) => Ordering::Greater,
         (None, None) => Ordering::Equal,
     };
-    by_value.then_with(|| match (a.0, b.0) {
-        (Key::Empty, Key::Empty) => Ordering::Equal,
-        (Key::Empty, _) => Ordering::Greater,
-        (_, Key::Empty) => Ordering::Less,
-        (x, y) => x.cmp(y),
-    })
+    by_value.then_with(|| label_order(a.0, b.0, false, months))
 }
 
 pub(super) fn ratio(value: Option<f64>, of: Option<f64>) -> Option<f64> {
@@ -1485,11 +1509,16 @@ impl Report {
                 .and_then(|measure| shown.result(&self.prefixes[prefix].1, measure as usize))
         };
         for items in children.values_mut() {
+            let months = items
+                .iter()
+                .filter_map(|item| item.last())
+                .all(|key| *key == Key::Empty || month_rank(key).is_some());
             items.sort_by(|a, b| {
                 sibling_order(
                     sort,
                     (a.last().expect("a prefix"), sort_value(a)),
                     (b.last().expect("a prefix"), sort_value(b)),
+                    months,
                 )
             });
         }
@@ -1515,12 +1544,30 @@ impl Report {
             column_totals: Vec::new(),
         };
         shown.grand = (0..n).map(|i| shown.result(&self.overall, i)).collect();
-        shown.column_totals = self
-            .columns
-            .values()
-            .map(|(_, measures)| (0..n).map(|i| shown.result(measures, i)).collect())
+        let mut columns = self.columns.keys().collect::<Vec<_>>();
+        let mut months = vec![true; pivot.columns.len()];
+        for column in &columns {
+            for (is_month, key) in months.iter_mut().zip(*column) {
+                *is_month &= *key == Key::Empty || month_rank(key).is_some();
+            }
+        }
+        if months.iter().any(|&month| month) {
+            columns.sort_by(|a, b| {
+                a.iter()
+                    .zip(*b)
+                    .zip(&months)
+                    .map(|((a, b), &month)| label_order(a, b, false, month))
+                    .find(|order| !order.is_eq())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+        }
+        shown.column_totals = columns
+            .iter()
+            .map(|&column| {
+                let measures = &self.columns[column].1;
+                (0..n).map(|i| shown.result(measures, i)).collect()
+            })
             .collect();
-        let columns = self.columns.keys().collect::<Vec<_>>();
         let order = self.row_order(pivot, &shown);
         let row_items = order
             .iter()
@@ -1569,10 +1616,9 @@ impl Report {
         let mut data = PivotData {
             fields,
             row_labels,
-            column_labels: self
-                .columns
-                .into_values()
-                .map(|(labels, _)| labels)
+            column_labels: columns
+                .iter()
+                .map(|&column| self.columns[column].0.clone())
                 .collect(),
             values,
             row_totals,

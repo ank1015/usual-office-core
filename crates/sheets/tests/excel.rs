@@ -2271,3 +2271,53 @@ fn ink_strokes_validate_and_reopen_at_their_anchor() {
         );
     }
 }
+
+#[test]
+fn a_pivot_orders_month_names_and_date_serials_on_both_axes() {
+    use usual_sheets::{PivotShowAs, PivotSort};
+
+    let mut workbook = book(&[
+        ("A1", "Month"),
+        ("B1", "Date"),
+        ("C1", "Sales"),
+        ("A2", "Dec"),
+        ("B2", "12/1/2025"),
+        ("C2", "5"),
+        ("A3", "Feb"),
+        ("B3", "2/1/2025"),
+        ("C3", "0"),
+        ("A4", "Jan"),
+        ("B4", "1/1/2025"),
+        ("C4", "10"),
+    ]);
+    let make = |rows, columns, sort| usual_sheets::PivotTable {
+        source: usual_sheets::PivotSource::Range {
+            sheet: FIRST.into(),
+            range: range("A1:C4"),
+        },
+        ..sales_pivot(rows, columns, PivotShowAs::Normal, sort)
+    };
+    let data = pivot_on(&mut workbook, make(vec![0], vec![1], None));
+    assert_eq!(
+        data.row_labels,
+        [vec![t("Jan")], vec![t("Feb")], vec![t("Dec")]]
+    );
+    assert_eq!(
+        data.column_labels,
+        [vec![n(45658.0)], vec![n(45689.0)], vec![n(45992.0)]]
+    );
+    assert_eq!(data.values[1], [None, Some(0.0), None]);
+    let descending = PivotSort {
+        measure: None,
+        descending: true,
+    };
+    let data = pivot_on(&mut workbook, make(vec![1], vec![0], Some(descending)));
+    assert_eq!(
+        data.column_labels,
+        [vec![t("Jan")], vec![t("Feb")], vec![t("Dec")]]
+    );
+    assert_eq!(
+        data.row_labels,
+        [vec![n(45992.0)], vec![n(45689.0)], vec![n(45658.0)]]
+    );
+}

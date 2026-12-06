@@ -751,3 +751,23 @@ fn histogram_bins_the_numeric_values_from_the_selected_series() {
     assert!((bins[0].start - 1.0).abs() < f64::EPSILON);
     assert!((bins[1].end - 5.0).abs() < f64::EPSILON);
 }
+
+#[test]
+fn automatic_histogram_keeps_scott_bins_equal_width_past_the_largest_value() {
+    let mut workbook = filled(&[
+        &["Month", "Sales", "Costs"],
+        &["Jan", "100", "130"],
+        &["Feb", "110", "140"],
+        &["Mar", "120", "150"],
+    ]);
+    apply(&mut workbook, add("histogram", spec(ChartKind::Histogram)));
+    let usual_sheets::InsertChartData::Histogram { bins } =
+        workbook.insert_chart_data(SHEET, "histogram").unwrap()
+    else {
+        panic!("expected histogram bins");
+    };
+    let width = 3.5 * 350_f64.sqrt() / 6_f64.cbrt();
+    assert_eq!(bins.iter().map(|bin| bin.count).collect::<Vec<_>>(), [4, 2]);
+    assert!((bins[0].end - (100.0 + width)).abs() < 1e-10);
+    assert!((bins[1].end - (100.0 + width * 2.0)).abs() < 1e-10);
+}
