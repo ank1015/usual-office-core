@@ -154,14 +154,17 @@ fn text_in_patterns() {
 #[test]
 fn fractions() {
     for (pattern, n, text) in [
-        // The nearest fraction with that many digits below, in lowest terms.
+        // Excel's fraction with that many digits below: the last convergent of the continued
+        // fraction that fits, in lowest terms (not the nearer 14/99 for pi in `??/??`).
         ("# ?/?", 1.25, "1 1/4"),
         ("# ?/?", 0.5, " 1/2"),
         ("# ?/?", -1.25, "-1 1/4"),
         ("# ?/?", 2.0 / 3.0, " 2/3"),
         ("# ?/?", 0.3333, " 1/3"),
         ("# ?/?", std::f64::consts::PI, "3 1/7"),
-        ("# ??/??", std::f64::consts::PI, "3 14/99"),
+        ("# ??/??", std::f64::consts::PI, "3  1/7 "),
+        ("# ??/??", 314_159.0 / 100_000.0, "3  1/7 "),
+        ("# ?/?", 0.45, " 4/9"),
         ("# ???/???", std::f64::consts::PI, "3  16/113"),
         ("# ??/??", 0.25, "  1/4 "),
         // A whole number keeps the fraction's room, blank; zero shows its 0.
@@ -171,7 +174,7 @@ fn fractions() {
         ("# ?/?", 2.99, "3    "),
         // Without a whole part, the whole number is in the numerator.
         ("?/?", 1.25, "5/4"),
-        ("??/??", std::f64::consts::PI, "311/99"),
+        ("??/??", std::f64::consts::PI, "22/7 "),
         ("?/?", 0.0, "0/1"),
         // A fixed denominator: rounded to it, not reduced.
         ("# ?/8", 1.3, "1 2/8"),

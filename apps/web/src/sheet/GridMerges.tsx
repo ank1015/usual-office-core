@@ -112,7 +112,7 @@ export function GridMerges({
       !asFormula && renderedCell?.fill !== undefined && text === renderedCell.display ? (
         <CellFill fill={renderedCell.fill} />
       ) : (
-        text
+        (look.shown ?? text)
       );
     const textStyle = {
       ...look.text,

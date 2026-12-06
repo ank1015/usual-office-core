@@ -858,6 +858,7 @@ const GridRow = memo(
                   style={{
                     paddingInline: Math.min(4, (width - 1) / 2),
                     ...look.text,
+                    ...(maxWidth === undefined || filterHeader ? {} : look.label),
                     // A number format's colour ([Red]) wins over the text colour, as in Sheets.
                     ...(asFormula || renderedCell?.color === undefined || shown
                       ? {}
@@ -878,7 +879,7 @@ const GridRow = memo(
                   text === renderedCell.display ? (
                     <CellFill fill={renderedCell.fill} />
                   ) : (
-                    text
+                    (look.shown ?? text)
                   )}
                 </span>
               ) : null}

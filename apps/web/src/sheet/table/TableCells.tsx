@@ -26,7 +26,7 @@ import { FilterIcon } from '../filter/FilterMarks.tsx';
 import type { GridAxis } from '../gridGeometry.ts';
 import { sameRange } from '../gridSelection.ts';
 import { tableDataRange } from './tableTotals.ts';
-import { tablePalette } from './tableStyles.ts';
+import { tablePalette, themeAccents } from './tableStyles.ts';
 import { TotalCellMenu } from './TotalCellMenu.tsx';
 import { anchorOf, openTablePopup } from './tableStore.ts';
 import { useLatest } from '../useLatest.ts';
@@ -151,10 +151,17 @@ function Warning({ reason, address }: { reason: string; address: string }) {
 export function useTableLook(rows: GridAxis) {
   // The editor as last drawn, for what the controls do when pressed: the look itself is kept
   // while the tables are the same, so that the grid's rows are not drawn again for nothing.
-  const editor = useLatest(useEditor());
+  const current = useEditor();
+  const editor = useLatest(current);
   const tables = useSheetTables();
   const { filter } = useSheetFilter();
-  return useMemo(() => tableLook(editor, tables, filter, rows), [editor, tables, filter, rows]);
+  // The workbook's theme colours, as one key: they come with the workbook.
+  const { workbook } = current;
+  const theme = useMemo(() => workbook.theme()?.join(' ') ?? '', [workbook]);
+  return useMemo(
+    () => tableLook(editor, tables, filter, rows, themeAccents(theme ? theme.split(' ') : null)),
+    [editor, tables, filter, rows, theme],
+  );
 }
 
 function tableLook(
@@ -162,11 +169,12 @@ function tableLook(
   tables: TableView[],
   filter: SheetFilter['filter'],
   rows: GridAxis,
+  accents: readonly string[],
 ) {
   const palettes = new Map(
     tables.map((table) => [
       table.id,
-      tablePalette(table.style.preset, tableColor(table), table.style.cleared),
+      tablePalette(table.style.preset, tableColor(table, accents), table.style.cleared, accents),
     ]),
   );
   if (tables.length === 0) return () => undefined;
@@ -183,7 +191,7 @@ function tableLook(
     const table = tableAt(tables, row, col);
     if (table === undefined) return;
     const column = col - table.range.startCol;
-    const color = tableColor(table);
+    const color = tableColor(table, accents);
     const palette = palettes.get(table.id);
     if (!palette) return;
     const type = table.columns[column]?.columnType ?? { type: 'auto' };

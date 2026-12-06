@@ -1,5 +1,5 @@
-// Rows grow to fit wrapped and rotated text, as Sheets grows them, unless a height was set for
-// them. The heights are only shown: the document keeps no height for a fitted row.
+// Rows grow to fit wrapped and rotated text and larger fonts, as Excel grows them, unless a
+// height was set for them. The heights are only shown: the document keeps no height for a fitted row.
 
 import type {
   CellFormat,
@@ -10,7 +10,14 @@ import type {
   Value,
 } from '@usual-office/core/sheets';
 
-import { fontPixels, lineHeight, rotatedBox, TEXT_PADDING, textWidth } from './cellStyle.ts';
+import {
+  fontPixels,
+  lineHeight,
+  rotatedBox,
+  rowHeightFor,
+  TEXT_PADDING,
+  textWidth,
+} from './cellStyle.ts';
 import {
   type AxisRun,
   DEFAULT_COLUMN_WIDTH,
@@ -68,17 +75,35 @@ function needed(text: string, format: CellFormat, width: number) {
   if (rotation !== 0) {
     return Math.ceil(rotatedBox(text, format, rotation).outerHeight + ROW_PADDING);
   }
+  const line = ownsLine(format) ? rowHeightFor(format) : 0;
   if (format.wrap === 'wrap') {
     // One pixel is the cell's line, and one is room for the measure differing from the drawing.
     const lines = lineCount(text, format, width - 2 * TEXT_PADDING - 2);
-    return lines > 1 ? lines * lineHeight(format) + ROW_PADDING : 0;
+    // Excel's wrapped lines are a row's height apart.
+    return lines > 1 ? Math.max(line, lines * lineHeight(format)) : line;
   }
-  return 0;
+  return line;
+}
+
+/** Whether the format's font sets the row's height: its own size or family, or raised text. */
+function ownsLine(format: CellFormat) {
+  return (
+    format.fontSize !== undefined ||
+    format.fontFamily !== undefined ||
+    format.baseline !== undefined ||
+    format.accountingUnderline === true
+  );
+}
+
+/** Whether a cell in the format may need a taller row than the default. */
+function mayFit(format: CellFormat) {
+  return format.wrap === 'wrap' || (format.rotation ?? 0) !== 0 || ownsLine(format);
 }
 
 /**
  * The rows' heights for the grid's axis, as runs in row order: the heights set (and hidden
- * rows), the fitted heights of rows with wrapped or rotated text and no height set, and the rows
+ * rows), the fitted heights of rows with wrapped or rotated text or larger fonts and no height
+ * set, and the rows
  * a filter hides (`filtered`, in order).
  */
 export function rowRuns(
@@ -95,9 +120,7 @@ export function rowRuns(
     hidden,
   }));
   const fitted = new Map<number, number>();
-  const fits = formats.regions.some(
-    ({ format }) => format.wrap === 'wrap' || (format.rotation ?? 0) !== 0,
-  );
+  const fits = formats.regions.some(({ format }) => mayFit(format));
   if (fits) {
     const widths = new GridAxis(
       SHEET_COLUMNS,
@@ -107,8 +130,7 @@ export function rowRuns(
     const own = new GridAxis(SHEET_ROWS, DEFAULT_ROW_HEIGHT, given);
     for (const { row, col, value } of cells) {
       const format = formats.at(row, col);
-      if (format === undefined || (format.wrap !== 'wrap' && (format.rotation ?? 0) === 0))
-        continue;
+      if (format === undefined || !mayFit(format)) continue;
       // A height set, or a hidden row, is kept as it is.
       if (own.isHidden(row) || hasHeight(layout.rows, row)) continue;
       // Sheets does not fit rows to merged cells.

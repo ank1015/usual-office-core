@@ -1715,12 +1715,9 @@
   );
 }
 
-.sheet-active .doc-tabs > button[data-tab-colour] {
-  background-color: var(--sheet-tab-colour);
-  color: contrast-color(var(--sheet-tab-colour));
-}
-
-.sheet-active .doc-tabs > button[data-tab-colour][aria-selected='true'] {
+/* A tab's colour, documents' and sheets', is a light wash of it, chosen or not; the chosen tab
+   keeps its underline and weight. */
+.doc-tabs > button[data-tab-colour] {
   background-color: white;
   background-image: linear-gradient(
     color-mix(in srgb, var(--sheet-tab-colour) 35%, white),

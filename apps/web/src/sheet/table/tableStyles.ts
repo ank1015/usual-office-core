@@ -1,14 +1,22 @@
 import type { TableStylePreset } from '@usual-office/core/sheets';
 
-/** The six Office theme accents used by the workbook, in gallery order. */
+/** The six accents of the default Office theme, in gallery order. */
 const ACCENTS = ['#4472c4', '#ed7d31', '#a5a5a5', '#ffc000', '#5b9bd5', '#70ad47'];
+
+/** The six accents of a workbook's theme (as `Workbook.theme` gives its colours), or Office's. */
+export function themeAccents(theme: readonly string[] | null | undefined): readonly string[] {
+  return theme?.length === 12 ? theme.slice(4, 10) : ACCENTS;
+}
 const WHITE = '#ffffff',
   BLACK = '#000000';
 
-export function presetColor({ family, index }: TableStylePreset) {
+export function presetColor(
+  { family, index }: TableStylePreset,
+  accents: readonly string[] = ACCENTS,
+) {
   // The last three Dark styles pair two successive accents.
   const slot = family === 'dark' && index > 8 ? 1 + 2 * (index - 9) : (index - 1) % 7;
-  return slot === 0 ? BLACK : (ACCENTS[slot - 1] ?? BLACK);
+  return slot === 0 ? BLACK : (accents[slot - 1] ?? BLACK);
 }
 
 export function presetTooltip(preset: TableStylePreset) {
@@ -48,7 +56,12 @@ function tint(color: string, percent: number) {
   return hex(channels.map((c) => next + (c - light) * ratio));
 }
 
-export function tablePalette(preset: TableStylePreset | undefined, accent: string, clear = false) {
+export function tablePalette(
+  preset: TableStylePreset | undefined,
+  accent: string,
+  clear = false,
+  accents: readonly string[] = ACCENTS,
+) {
   const p = {
     header: accent,
     headerText: WHITE,
@@ -140,7 +153,7 @@ export function tablePalette(preset: TableStylePreset | undefined, accent: strin
     p.band = p.column = neutral ? '#404040' : tint(accent, -25);
     p.headerRule = p.totalRule = p.edgeRule = '2px solid white';
   } else {
-    p.header = preset.index === 8 ? BLACK : (ACCENTS[(preset.index - 9) * 2 + 1] ?? BLACK);
+    p.header = preset.index === 8 ? BLACK : (accents[(preset.index - 9) * 2 + 1] ?? BLACK);
     p.headerBold = false;
     p.body = p.total = pale;
     p.band = stripe;

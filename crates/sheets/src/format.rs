@@ -141,6 +141,9 @@ attributes! {
     hidden: bool,
     text_color: String,
     fill_color: String,
+    fill_pattern: FillPattern,
+    fill_gradient: GradientFill,
+    accounting_underline: bool,
     horizontal_align: HorizontalAlign,
     vertical_align: VerticalAlign,
     wrap: Wrap,
@@ -198,12 +201,73 @@ choices! {
         Automatic, Number, Percent, Scientific, Accounting, Financial, Currency, CurrencyRounded,
         Date, Time, DateTime, Duration, Text, Custom,
     }
-    /// Placement on the horizontal axis.
-    HorizontalAlign { Left, Center, Right }
-    /// Placement on the vertical axis.
-    VerticalAlign { Top, Middle, Bottom }
+    /// Placement on the horizontal axis; `fill` repeats the text, `justify` spreads it.
+    HorizontalAlign { Left, Center, Right, Fill, Justify, Distributed }
+    /// Placement on the vertical axis; `justify` and `distributed` spread wrapped lines.
+    VerticalAlign { Top, Middle, Bottom, Justify, Distributed }
+    /// Excel's fill patterns other than solid: dots or lines over the fill colour.
+    PatternStyle {
+        DarkGray, MediumGray, LightGray, Gray125, Gray0625, DarkHorizontal, DarkVertical,
+        DarkDown, DarkUp, DarkGrid, DarkTrellis, LightHorizontal, LightVertical, LightDown,
+        LightUp, LightGrid, LightTrellis,
+    }
+    /// How a gradient fill runs: along a line at an angle, or out from a rectangle.
+    GradientKind { Linear, Path }
     /// What to do with content wider than its cell.
     Wrap { Overflow, Wrap, Clip, Shrink }
+}
+
+/// A patterned fill: lines or dots of `color` over the cell's fill colour (white without one).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct FillPattern {
+    pub style: PatternStyle,
+    pub color: String,
+}
+
+/// A gradient fill, as Excel keeps it. A linear one runs at `degree` (0 from left to right, 90
+/// from top to bottom); a path one runs from the rectangle `left`, `right`, `top` and `bottom`
+/// (fractions of the cell) out to the cell's edges.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GradientFill {
+    pub kind: GradientKind,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub degree: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub left: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub right: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub top: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub bottom: f64,
+    /// At least two, in order of `position` (from 0 to 1).
+    pub stops: Vec<GradientStop>,
+}
+
+/// A colour of a gradient and where it is, from 0 to 1.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct GradientStop {
+    pub position: f64,
+    pub color: String,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
 }
 
 /// Either a rotation in degrees or stacked letters.
@@ -226,6 +290,19 @@ pub enum StackedRotation {
 }
 
 impl FormatPatch {
+    /// A fill colour given alone is a solid fill: set on cells, it replaces their pattern or
+    /// gradient.
+    pub(crate) fn solid_fill_replaces(&mut self) {
+        if !self.fill_color.is_keep() {
+            if self.fill_pattern.is_keep() {
+                self.fill_pattern = Change::Clear;
+            }
+            if self.fill_gradient.is_keep() {
+                self.fill_gradient = Change::Clear;
+            }
+        }
+    }
+
     pub(crate) fn normalize(&mut self) -> Result<(), Error> {
         if matches!(self.indent, Change::Set(level) if level > 250) {
             return Err(Error::InvalidFormat("indent must be from 0 to 250 levels"));
@@ -260,6 +337,31 @@ impl FormatPatch {
         for color in [&mut self.text_color, &mut self.fill_color] {
             if let Change::Set(color) = color {
                 normalize_color(color)?;
+            }
+        }
+        if let Change::Set(pattern) = &mut self.fill_pattern {
+            normalize_color(&mut pattern.color)?;
+        }
+        if let Change::Set(gradient) = &mut self.fill_gradient {
+            let fractions = [gradient.left, gradient.right, gradient.top, gradient.bottom];
+            if gradient.stops.len() < 2
+                || !gradient.degree.is_finite()
+                || fractions.iter().any(|f| !(0.0..=1.0).contains(f))
+                || gradient
+                    .stops
+                    .iter()
+                    .any(|stop| !(0.0..=1.0).contains(&stop.position))
+                || gradient
+                    .stops
+                    .windows(2)
+                    .any(|pair| pair[0].position > pair[1].position)
+            {
+                return Err(Error::InvalidFormat(
+                    "a gradient needs two or more stops in order, from 0 to 1",
+                ));
+            }
+            for stop in &mut gradient.stops {
+                normalize_color(&mut stop.color)?;
             }
         }
         for diagonal in [&mut self.diagonal_up, &mut self.diagonal_down] {

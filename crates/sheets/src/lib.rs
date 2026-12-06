@@ -45,8 +45,9 @@ pub use data_links::{
 };
 pub use error::Error;
 pub use format::{
-    Baseline, CellFormat, Change, FormatPatch, FormatRegion, FormattedCell, HorizontalAlign,
-    NumberFormat, NumberFormatKind, Rotation, StackedRotation, VerticalAlign, Wrap,
+    Baseline, CellFormat, Change, FillPattern, FormatPatch, FormatRegion, FormattedCell,
+    GradientFill, GradientKind, GradientStop, HorizontalAlign, NumberFormat, NumberFormatKind,
+    PatternStyle, Rotation, StackedRotation, VerticalAlign, Wrap,
 };
 pub use formula::{
     CalculationMode, Clock, DefinedName, FunctionCategory, FunctionInfo, function_catalog,

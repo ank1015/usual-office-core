@@ -118,7 +118,9 @@ test('Tab Color colours the tab and No Color clears it', async ({ page }) => {
   await page.getByRole('menuitemradio', { name: 'Blue', exact: true }).click();
   await expect(tab(page, 'Sheet1')).toHaveCSS('background-image', /linear-gradient/);
   await tab(page, 'Sheet2').click();
-  await expect(tab(page, 'Sheet1')).toHaveCSS('background-color', 'rgb(0, 112, 192)');
+  // Not chosen, it stays a light wash of its colour, as when chosen.
+  await expect(tab(page, 'Sheet1')).toHaveCSS('background-image', /linear-gradient/);
+  await expect(tab(page, 'Sheet1')).toHaveCSS('color', 'rgb(32, 32, 32)');
   await openMenu(page, 'Sheet1');
   await item(page, 'Sheet1', 'Tab Color').click();
   await page.getByRole('menuitem', { name: 'No Color', exact: true }).click();

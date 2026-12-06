@@ -115,6 +115,11 @@ pub enum ConditionalEffect {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         #[cfg_attr(feature = "tsify", tsify(optional))]
         bar_only: bool,
+        /// Excel 2007's bars, from a workbook without Excel 2010's settings for them: from the
+        /// lowest value to the highest, 10% to 90% of the cell, with no axis and one colour.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        legacy: bool,
     },
     ColorScale {
         #[serde(deserialize_with = "color_stops")]
@@ -313,6 +318,10 @@ pub struct DataBar {
     pub fraction: f64,
     /// Where zero is measured from the left.
     pub axis: f64,
+    /// Excel 2007's bar: its gradient fades to white, with no border.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub legacy: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -981,11 +990,17 @@ impl Stats {
                 stats.cutoff = Some(mean);
                 stats.points = vec![Some(spread)];
             }
-            ConditionalEffect::DataBar { min, max, .. } if !numbers.is_empty() => {
-                let low = min.as_ref().map_or(Some(numbers[0].min(0.0)), resolve);
-                let high = max
-                    .as_ref()
-                    .map_or(Some(numbers[numbers.len() - 1].max(0.0)), resolve);
+            ConditionalEffect::DataBar {
+                min, max, legacy, ..
+            } if !numbers.is_empty() => {
+                let (lowest, highest) = (numbers[0], numbers[numbers.len() - 1]);
+                let (lowest, highest) = if *legacy {
+                    (lowest, highest)
+                } else {
+                    (lowest.min(0.0), highest.max(0.0))
+                };
+                let low = min.as_ref().map_or(Some(lowest), resolve);
+                let high = max.as_ref().map_or(Some(highest), resolve);
                 stats.points = vec![low, high];
             }
             ConditionalEffect::ColorScale { stops } if !numbers.is_empty() => {
@@ -1032,6 +1047,7 @@ impl Stats {
                 negative_color,
                 gradient,
                 bar_only,
+                legacy,
                 ..
             } => {
                 let (Some(left), Some(right)) = (self.points[0], self.points[1]) else {
@@ -1042,31 +1058,12 @@ impl Stats {
                 } else {
                     (right, left)
                 };
-                let axis = if left >= 0.0 {
-                    0.0
-                } else if right <= 0.0 {
-                    1.0
+                let bar = if *legacy {
+                    legacy_bar(color, n, left, right)
                 } else {
-                    position(0.0, left, right)
+                    data_bar(color, negative_color.as_deref(), *gradient, n, left, right)
                 };
-                let color = if n < 0.0 {
-                    negative_color.as_deref().unwrap_or("#ff0000")
-                } else {
-                    color
-                };
-                Some(Effect::Bar(
-                    DataBar {
-                        color: color.to_owned(),
-                        gradient: *gradient,
-                        fraction: if n == 0.0 {
-                            0.0
-                        } else {
-                            position(n, left, right) - axis
-                        },
-                        axis,
-                    },
-                    *bar_only,
-                ))
+                Some(Effect::Bar(bar, *bar_only))
             }
             ConditionalEffect::ColorScale { stops } => {
                 self.scale_color(stops, n).map(Effect::Color)
@@ -1191,6 +1188,57 @@ impl Stats {
             rgb(&stops[idx].color),
             t,
         ))
+    }
+}
+
+/// Excel 2010's bar: from an axis at zero, negative values in their own colour.
+fn data_bar(
+    color: &str,
+    negative_color: Option<&str>,
+    gradient: bool,
+    n: f64,
+    left: f64,
+    right: f64,
+) -> DataBar {
+    let axis = if left >= 0.0 {
+        0.0
+    } else if right <= 0.0 {
+        1.0
+    } else {
+        position(0.0, left, right)
+    };
+    let color = if n < 0.0 {
+        negative_color.unwrap_or("#ff0000")
+    } else {
+        color
+    };
+    DataBar {
+        color: color.to_owned(),
+        gradient,
+        fraction: if n == 0.0 {
+            0.0
+        } else {
+            position(n, left, right) - axis
+        },
+        axis,
+        legacy: false,
+    }
+}
+
+/// Excel 2007's bar: the lowest value's is a tenth of the cell, the highest's nine tenths, and
+/// the rest in proportion between them.
+fn legacy_bar(color: &str, n: f64, low: f64, high: f64) -> DataBar {
+    let along = if high > low {
+        ((n - low) / (high - low)).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    DataBar {
+        color: color.to_owned(),
+        gradient: true,
+        fraction: 0.1 + 0.8 * along,
+        axis: 0.0,
+        legacy: true,
     }
 }
 

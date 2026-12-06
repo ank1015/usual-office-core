@@ -81,8 +81,11 @@ switching to another workbook starts with the default view.
 
 ### DOCS-BOOK-005: Renaming, moving and removing a document
 
-A tab's right-click menu has Rename, Duplicate, Move Left, Move Right, Move to Group ›
-(DOCS-BOOK-008) and Delete, with icons. Rename edits the tab's name in place (a document in a
+A tab's right-click menu has Rename, Duplicate, Move Left, Move Right, Tab Color ›, Move to
+Group › (DOCS-BOOK-008) and Delete, with icons. Tab Color offers the theme and standard colours and
+No Color, as a sheet's does; the colour is kept with the document and is not undone by its Undo.
+A coloured tab, document or sheet, chosen or not, is a light wash of its colour (from 35% at the
+top to 12% at the bottom, over white) with dark text; the chosen tab keeps its underline and weight. Rename edits the tab's name in place (a document in a
 group is renamed in a dialog): Enter keeps it, Escape or leaving an empty name keeps the old one,
 and a name another tab already has is refused with "There is already a document named X."
 Double-clicking a document tab selects it. Double-clicking a sheet tab edits its name. Duplicate adds a copy named "X (2)" (the smallest free number) right after it.

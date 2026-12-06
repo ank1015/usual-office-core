@@ -272,8 +272,9 @@ export function useEditorState(
   }, [book]);
 
   const [zooms, setZooms] = useState<Record<string, number>>({});
-  const zoom =
-    zooms[sheet] ?? readSheetZoom(workbookId, sheet, (view.layout.view?.zoom ?? 100) / 100);
+  // A sheet opens at 100%, as in Excel for the web, whatever zoom its file keeps; that zoom is
+  // saved again unless it is changed here.
+  const zoom = zooms[sheet] ?? readSheetZoom(workbookId, sheet, 1);
   function setZoom(value: number) {
     const next = clampZoom(value);
     setZooms((previous) => ({ ...previous, [sheet]: next }));

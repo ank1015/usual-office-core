@@ -410,22 +410,40 @@ fn fraction_layout(tokens: &[Token]) -> Option<FractionLayout> {
     })
 }
 
-/// The fraction nearest `x` (from 0 to 1) whose denominator is at most `most`, in lowest terms:
-/// of two as near, the one with the smaller denominator.
+/// The fraction Excel shows for `x` (from 0 to 1) with a denominator of at most `most`: the
+/// last convergent of its continued fraction that fits, in lowest terms. Excel does not look
+/// between convergents, so `# ??/??` shows 3.14159 as `3 1/7`, not the nearer `3 14/99`.
+#[allow(clippy::cast_precision_loss)]
 fn nearest_fraction(x: f64, most: u32) -> (u32, u32) {
-    let mut best = (0, 1);
-    let mut error = x;
-    for below in 1..=most {
-        let above = (x * f64::from(below)).round();
-        let off = (x - above / f64::from(below)).abs();
-        if off < error - 1e-12 {
-            error = off;
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let above = above as u32;
-            best = (above, below);
+    let most = u64::from(most);
+    // The convergents h/k, from 0/1 (and 1/0 before it).
+    let (mut h, mut k) = ((1_u64, 0_u64), (0_u64, 1_u64));
+    let mut rest = x;
+    for _ in 0..64 {
+        let whole = rest.floor();
+        if !whole.is_finite() || whole > 1e12 {
+            break;
         }
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let a = whole as u64;
+        let next = (a * h.0 + h.1, a * k.0 + k.1);
+        if next.1 > most {
+            break;
+        }
+        (h, k) = ((next.0, h.0), (next.1, k.0));
+        let fraction = rest - whole;
+        if fraction < 1e-9 || (x - h.0 as f64 / k.0 as f64).abs() < 1e-12 {
+            break;
+        }
+        rest = 1.0 / fraction;
     }
-    best
+    if k.0 == 0 {
+        return (0, 1);
+    }
+    (
+        u32::try_from(h.0).unwrap_or(u32::MAX),
+        u32::try_from(k.0).unwrap_or(1),
+    )
 }
 
 /// A number as a fraction: a whole part and a fraction when the section has a whole part

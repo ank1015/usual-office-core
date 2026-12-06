@@ -572,12 +572,13 @@
     user-select: none;
   }
 
+  /* Text that does not fit is cut off at the cell's edge, as in Excel: no ellipsis. */
   .grid-cell span {
     display: block;
     flex: none;
     overflow: hidden;
     white-space: nowrap;
-    text-overflow: ellipsis;
+    text-overflow: clip;
   }
 
   /* A number format's fill: the text before it at the left, after it at the right. */
@@ -603,7 +604,7 @@
   /* Labels can use empty space to the right without resizing cells or stealing pointer hits. */
   .grid-cell .grid-label {
     position: absolute;
-    inset: 0 auto auto 0;
+    inset: auto auto 0 0;
     z-index: 1;
     width: max-content;
     pointer-events: none;

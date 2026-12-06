@@ -2749,9 +2749,23 @@
       ]
     },
     "BorderStyle": {
-      "description": "The stroke styles supported on a cell edge.",
+      "description": "The stroke styles supported on a cell edge: Excel's thirteen.",
       "type": "string",
-      "enum": ["hairline", "solid", "solidMedium", "solidThick", "dashed", "dotted", "double"]
+      "enum": [
+        "hairline",
+        "solid",
+        "solidMedium",
+        "solidThick",
+        "dashed",
+        "dotted",
+        "double",
+        "mediumDashed",
+        "dashDot",
+        "mediumDashDot",
+        "dashDotDot",
+        "mediumDashDotDot",
+        "slantDashDot"
+      ]
     },
     "CachedCell": {
       "description": "Last result supplied by a spreadsheet producer for a formula the engine cannot evaluate.",
@@ -2774,6 +2788,9 @@
       "description": "The attributes of a cell, omitting those not set.",
       "type": "object",
       "properties": {
+        "accountingUnderline": {
+          "type": ["boolean", "null"]
+        },
         "baseline": {
           "anyOf": [
             {
@@ -2815,6 +2832,26 @@
         },
         "fillColor": {
           "type": ["string", "null"]
+        },
+        "fillGradient": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GradientFill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fillPattern": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FillPattern"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "fontFamily": {
           "type": ["string", "null"]
@@ -4620,6 +4657,10 @@
             "gradient": {
               "type": "boolean"
             },
+            "legacy": {
+              "description": "Excel 2007's bars, from a workbook without Excel 2010's settings for them: from the\nlowest value to the highest, 10% to 90% of the cell, with no axis and one colour.",
+              "type": "boolean"
+            },
             "max": {
               "anyOf": [
                 {
@@ -5362,6 +5403,20 @@
       "additionalProperties": false,
       "required": ["name", "range"]
     },
+    "FillPattern": {
+      "description": "A patterned fill: lines or dots of `color` over the cell's fill colour (white without one).",
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "string"
+        },
+        "style": {
+          "$ref": "#/$defs/PatternStyle"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["style", "color"]
+    },
     "Filter": {
       "description": "A sheet's filter.",
       "type": "object",
@@ -5432,6 +5487,9 @@
       "description": "Changes to the attributes of cells in a range.",
       "type": "object",
       "properties": {
+        "accountingUnderline": {
+          "type": ["boolean", "null"]
+        },
         "baseline": {
           "anyOf": [
             {
@@ -5473,6 +5531,26 @@
         },
         "fillColor": {
           "type": ["string", "null"]
+        },
+        "fillGradient": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GradientFill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fillPattern": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FillPattern"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "fontFamily": {
           "type": ["string", "null"]
@@ -5585,6 +5663,64 @@
         "#CALC!"
       ]
     },
+    "GradientFill": {
+      "description": "A gradient fill, as Excel keeps it. A linear one runs at `degree` (0 from left to right, 90\nfrom top to bottom); a path one runs from the rectangle `left`, `right`, `top` and `bottom`\n(fractions of the cell) out to the cell's edges.",
+      "type": "object",
+      "properties": {
+        "bottom": {
+          "type": "number",
+          "format": "double"
+        },
+        "degree": {
+          "type": "number",
+          "format": "double"
+        },
+        "kind": {
+          "$ref": "#/$defs/GradientKind"
+        },
+        "left": {
+          "type": "number",
+          "format": "double"
+        },
+        "right": {
+          "type": "number",
+          "format": "double"
+        },
+        "stops": {
+          "description": "At least two, in order of `position` (from 0 to 1).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GradientStop"
+          }
+        },
+        "top": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["kind", "stops"]
+    },
+    "GradientKind": {
+      "description": "How a gradient fill runs: along a line at an angle, or out from a rectangle.",
+      "type": "string",
+      "enum": ["linear", "path"]
+    },
+    "GradientStop": {
+      "description": "A colour of a gradient and where it is, from 0 to 1.",
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "string"
+        },
+        "position": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["position", "color"]
+    },
     "Gridlines": {
       "description": "An axis's gridlines and tick marks, as Sheets' \"Gridlines and ticks\".",
       "type": "object",
@@ -5663,9 +5799,9 @@
       "required": ["left", "center", "right"]
     },
     "HorizontalAlign": {
-      "description": "Placement on the horizontal axis.",
+      "description": "Placement on the horizontal axis; `fill` repeats the text, `justify` spreads it.",
       "type": "string",
-      "enum": ["left", "center", "right"]
+      "enum": ["left", "center", "right", "fill", "justify", "distributed"]
     },
     "IconSet": {
       "description": "The icon treatment and bin count. Each set orders its icons from lowest to highest.",
@@ -6438,6 +6574,29 @@
     "PasteMode": {
       "type": "string",
       "enum": ["all", "formulas", "withSourceWidths", "linkToSource"]
+    },
+    "PatternStyle": {
+      "description": "Excel's fill patterns other than solid: dots or lines over the fill colour.",
+      "type": "string",
+      "enum": [
+        "darkGray",
+        "mediumGray",
+        "lightGray",
+        "gray125",
+        "gray0625",
+        "darkHorizontal",
+        "darkVertical",
+        "darkDown",
+        "darkUp",
+        "darkGrid",
+        "darkTrellis",
+        "lightHorizontal",
+        "lightVertical",
+        "lightDown",
+        "lightUp",
+        "lightGrid",
+        "lightTrellis"
+      ]
     },
     "PieLabel": {
       "description": "What a pie's slices are labelled with, as Sheets' \"Slice label\".",
@@ -8382,9 +8541,9 @@
       ]
     },
     "VerticalAlign": {
-      "description": "Placement on the vertical axis.",
+      "description": "Placement on the vertical axis; `justify` and `distributed` spread wrapped lines.",
       "type": "string",
-      "enum": ["top", "middle", "bottom"]
+      "enum": ["top", "middle", "bottom", "justify", "distributed"]
     },
     "WorksheetView": {
       "description": "View saved with a worksheet by Excel.",

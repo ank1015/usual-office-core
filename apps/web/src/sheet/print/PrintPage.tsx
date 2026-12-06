@@ -32,6 +32,12 @@ const STROKES: Record<Border['style'], { width: number; style: string }> = {
   solidThick: { width: 3, style: 'solid' },
   dashed: { width: 1, style: 'dashed' },
   dotted: { width: 1, style: 'dotted' },
+  dashDot: { width: 1, style: 'dashed' },
+  dashDotDot: { width: 1, style: 'dashed' },
+  mediumDashed: { width: 2, style: 'dashed' },
+  mediumDashDot: { width: 2, style: 'dashed' },
+  mediumDashDotDot: { width: 2, style: 'dashed' },
+  slantDashDot: { width: 2, style: 'dashed' },
   double: { width: 3, style: 'double' },
 };
 

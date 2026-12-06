@@ -288,8 +288,17 @@ const CSS_BORDER: Record<Border['style'], string> = {
   solidThick: '3px solid',
   dashed: '1px dashed',
   dotted: '1px dotted',
+  dashDot: '1px dashed',
+  dashDotDot: '1px dashed',
+  mediumDashed: '2px dashed',
+  mediumDashDot: '2px dashed',
+  mediumDashDotDot: '2px dashed',
+  slantDashDot: '2px dashed',
   double: '3px double',
 };
+
+/** The CSS alignment of Excel's that CSS has no name for. */
+const CSS_ALIGN: Partial<Record<string, string>> = { fill: 'left', distributed: 'justify' };
 
 function formatCss(f: CellFormat | undefined): string[] {
   if (f === undefined) return [];
@@ -304,7 +313,8 @@ function formatCss(f: CellFormat | undefined): string[] {
   if (lines !== '') css.push(`text-decoration:${lines}`);
   if (f.textColor !== undefined) css.push(`color:${f.textColor}`);
   if (f.fillColor !== undefined) css.push(`background-color:${f.fillColor}`);
-  if (f.horizontalAlign !== undefined) css.push(`text-align:${f.horizontalAlign}`);
+  if (f.horizontalAlign !== undefined)
+    css.push(`text-align:${CSS_ALIGN[f.horizontalAlign] ?? f.horizontalAlign}`);
   if (f.verticalAlign !== undefined) css.push(`vertical-align:${f.verticalAlign}`);
   if (f.wrap === 'wrap') css.push('white-space:normal;overflow-wrap:break-word');
   return css;

@@ -179,6 +179,7 @@ fn refused_home_operations(sheet: &str) -> Vec<Op> {
                     max: None,
                     bar_only: false,
                     gradient: false,
+                    legacy: false,
                 },
             },
         },

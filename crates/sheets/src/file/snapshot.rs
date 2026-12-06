@@ -104,6 +104,8 @@ pub(super) struct FileRef<'a> {
     calculation_mode: Option<CalculationMode>,
     #[serde(rename = "xlsxDefaultFont", skip_serializing_if = "Option::is_none")]
     xlsx_default_font: Option<&'a CellFormat>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    theme: Option<&'a [String]>,
 }
 
 #[derive(Serialize)]
@@ -159,6 +161,7 @@ impl<'a> From<&'a Workbook> for FileRef<'a> {
             calculation_mode: (workbook.calculation_mode() != CalculationMode::Automatic)
                 .then(|| workbook.calculation_mode()),
             xlsx_default_font: workbook.xlsx_default_font.as_ref(),
+            theme: workbook.theme.as_deref(),
         }
     }
 }
@@ -215,6 +218,8 @@ pub(super) struct File {
     calculation_mode: Option<CalculationMode>,
     #[serde(default, rename = "xlsxDefaultFont")]
     xlsx_default_font: Option<CellFormat>,
+    #[serde(default)]
+    theme: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -301,6 +306,16 @@ impl SheetFile {
     }
 }
 
+fn theme(mut colors: Vec<String>) -> Result<Vec<String>, Error> {
+    if colors.len() != 12 {
+        return Err(invalid("a theme has twelve colours"));
+    }
+    for color in &mut colors {
+        crate::format::normalize_color(color).map_err(invalid)?;
+    }
+    Ok(colors)
+}
+
 #[allow(clippy::too_many_lines)]
 pub(super) fn read(file: File) -> Result<Workbook, Error> {
     let mut workbook = empty_workbook(file.sheets.is_empty())?;
@@ -308,6 +323,7 @@ pub(super) fn read(file: File) -> Result<Workbook, Error> {
         crate::xlsx::validate_default_font(&font).map_err(invalid)?;
         workbook.xlsx_default_font = Some(font);
     }
+    workbook.theme = file.theme.map(theme).transpose()?;
     workbook.formulas.set_defer_recalc(true);
     let mut hidden = Vec::new();
     let mut objects = Vec::new();

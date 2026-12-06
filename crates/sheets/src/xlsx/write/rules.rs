@@ -80,7 +80,7 @@ pub(super) fn write(
         );
         w.open_attrs("cfRule", &a);
         effect_body(w, effect);
-        if matches!(effect, E::DataBar { .. }) {
+        if matches!(effect, E::DataBar { legacy: false, .. }) {
             w.open("extLst", &[]);
             w.open("ext", &[("uri", BAR_ID_EXT), ("xmlns:x14", X14)]);
             w.leaf("x14:id", &[], &bar_id(sheet_index, i));
@@ -117,7 +117,7 @@ pub(super) fn bar_extensions(w: &mut Writer, sheet: &Sheet, sheet_index: usize) 
         .conditional_rules
         .iter()
         .enumerate()
-        .filter(|(_, rule)| matches!(rule.effect, E::DataBar { .. }));
+        .filter(|(_, rule)| matches!(rule.effect, E::DataBar { legacy: false, .. }));
     if bars.clone().next().is_none() {
         return;
     }
@@ -132,6 +132,7 @@ pub(super) fn bar_extensions(w: &mut Writer, sheet: &Sheet, sheet_index: usize) 
             min,
             max,
             bar_only,
+            ..
         } = &rule.effect
         else {
             continue;
