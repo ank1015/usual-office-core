@@ -1190,10 +1190,13 @@ export function removeDocument(book: string, id: string) {
     if (doc === docs.at(-1)) put(found(remaining[0]));
   });
 }
-export function copyWorkbook(book: string, active: string) {
-  return editWorkbook(book, (docs, put, _remove, snapshot) => {
+export async function copyWorkbook(book: string, active: string) {
+  const canvases: [string, string][] = [];
+  const copied = await editWorkbook(book, (docs, put, _remove, snapshot) => {
     const newBook = crypto.randomUUID();
     const ids = new Map(docs.map((doc) => [doc.id, crypto.randomUUID()]));
+    for (const doc of docs)
+      if (doc.kind === 'canvas') canvases.push([doc.id, found(ids.get(doc.id))]);
     if (snapshot)
       put({
         ...snapshot,
@@ -1215,6 +1218,9 @@ export function copyWorkbook(book: string, active: string) {
     }
     return { book: newBook, id: found(ids.get(active)) };
   });
+  // A canvas's asset bytes are records of their own (CANVAS-IO-001): the copy gets its own.
+  for (const [from, to] of canvases) await copyCanvasAssets(from, to);
+  return copied;
 }
 export async function saveDocument(
   id: string,

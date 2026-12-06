@@ -102,3 +102,26 @@ timeout?)` → `Promise<result | null>` (a reply is `{ type: '<type>-result', re
 - The runtime script: `setFrameRuntime(script)` from `frames/runtime.ts` (the runtime part
   calls it at load). Until then a stub runs that only connects and replaces the document on
   `uo:render`. A new script remounts the frames.
+
+## The stage (`stage/`)
+
+`stageOf(session)` is the session's `StageController`: `element`, `area()`, `toStage(client)`,
+the camera commands (`zoomTo`, `zoomBy`, `zoomToFit`, `zoomToSelection`, `flyTo(box)`,
+`centreOn(box)`), and the overlay store (`setOverlay`, `subscribeOverlay`, `getOverlay`). The
+editing part sets two hooks:
+
+- `framePress({ frame, point, event })`: a press inside the one selected frame or on picked
+  elements; return `true` to take it before the stage selects and moves frames.
+- `pickedBox()`: the picked elements' box on the page, for Zoom to Selection.
+
+Elements onto the bare page (CANVAS-STAGE-035, `stage/bare.ts`), each one batch:
+
+- `elementsOntoPage(session, { frame, elements: [{ element, box, scope? }], carried? })`: the
+  drag's drop outside every frame; `box` is each element's page box at the drop.
+- `pasteTarget(session)`: the one selected frame's body, `'page'` with nothing selected, or
+  `undefined` (picked elements or several frames: CANVAS-EDIT-039's rules).
+- `pasteOntoPage(session, { html, carried? })` and `pasteTextOntoPage(session, text)`: a paste
+  with nothing selected.
+
+`focusFrame(stage, frame)` (`stage/draw.ts`) gives a frame's iframe the keyboard; call it right
+after sending `uo:edit`.
