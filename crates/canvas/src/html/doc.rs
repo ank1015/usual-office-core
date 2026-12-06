@@ -121,6 +121,8 @@ pub(crate) struct Finish<'a> {
     pub reverse: Option<Vec<ElementOp>>,
     /// Elements whose own `data-uo-locked` may change although they are locked.
     pub lock_attr_exempt: bool,
+    /// Put a guard of the whole frame as written before the given reverse.
+    pub state_guard: bool,
 }
 
 impl Default for Finish<'_> {
@@ -131,6 +133,7 @@ impl Default for Finish<'_> {
             region: None,
             reverse: None,
             lock_attr_exempt: false,
+            state_guard: false,
         }
     }
 }
@@ -346,8 +349,26 @@ impl FrameDoc {
         self.write_document_sized(frame, html, ids, env, opts, true)
     }
 
+    /// The reverse of a whole-document write (CANVAS-EL-031): a `restoreRegion` that changes
+    /// nothing but is refused with `conflict` unless the whole frame is as the write left it,
+    /// then `setDocument` with the old source and ids.
+    // spec: the guard first, so that a `setDocument` reverse never undoes later writes too.
+    fn document_reverse(&self, frame: &str) -> ElementOp {
+        ElementOp::SetDocument {
+            frame: frame.to_string(),
+            html: self.source.clone(),
+            ids: Some(
+                self.tree
+                    .elements()
+                    .map(|n| element_id(self.tree.el(n).id))
+                    .collect(),
+            ),
+        }
+    }
+
     /// [`write_document`](Self::write_document); `check_size` off for a text that is a form
-    /// of the frame (find and replace), whose stored result the source limit checks.
+    /// of the frame (find and replace), whose stored result the source limit checks, and then
+    /// the reverse is a `restoreRegion` rather than `setDocument`.
     pub(crate) fn write_document_sized(
         &mut self,
         frame: &str,
@@ -407,16 +428,6 @@ impl FrameDoc {
                 tree.el_mut(n).id = id;
             }
         }
-        let reverse = vec![ElementOp::SetDocument {
-            frame: frame.to_string(),
-            html: self.source.clone(),
-            ids: Some(
-                self.tree
-                    .elements()
-                    .map(|n| element_id(self.tree.el(n).id))
-                    .collect(),
-            ),
-        }];
         let inline = match (ids.is_some(), opts.inline) {
             (true, _) | (_, InlineCheck::Skip) => InlineMode::Skip,
             (false, InlineCheck::Whole) => InlineMode::Source,
@@ -436,8 +447,9 @@ impl FrameDoc {
                 inline,
                 locks: opts.check_locks,
                 region: Some(region),
-                reverse: Some(reverse),
+                reverse: check_size.then(|| vec![self.document_reverse(frame)]),
                 lock_attr_exempt: false,
+                state_guard: check_size,
             },
         )
     }
@@ -612,23 +624,18 @@ impl FrameDoc {
         }
         let (prefix, suffix) = common_ends(&self.source, &draft.source);
         env.budget.write(draft.source.len() - prefix - suffix)?;
-        let reverse = opts.reverse.unwrap_or_else(|| {
-            vec![ElementOp::RestoreHtml {
-                frame: frame.to_string(),
-                edits: vec![SourceEdit {
-                    offset: prefix,
-                    length: draft.source.len() - prefix - suffix,
-                    text: self.source[prefix..self.source.len() - suffix].to_string(),
-                }],
-                ids: self.element_id_runs(),
-            }]
-        });
         let new = FrameDoc {
             source: draft.source,
             tree: draft.tree,
             next_id: next,
             by_id,
         };
+        let mut reverse = opts
+            .reverse
+            .unwrap_or_else(|| vec![super::undo::reverse_of(frame, self, &new)]);
+        if opts.state_guard {
+            reverse.insert(0, super::undo::state_guard(frame, &new));
+        }
         let mut changes = element_changes(self, &new);
         changes.renamed_html_ids = draft.renamed;
         let created = changes.added.clone();
@@ -747,7 +754,7 @@ pub(crate) fn runs_of(ids: impl Iterator<Item = u32>) -> Vec<[u32; 2]> {
 }
 
 /// The ids of runs, when there are exactly `count`, all below `next`, none twice.
-fn expand_runs(runs: &[[u32; 2]], count: usize, next: u32) -> Option<Vec<u32>> {
+pub(crate) fn expand_runs(runs: &[[u32; 2]], count: usize, next: u32) -> Option<Vec<u32>> {
     let total: u64 = runs.iter().map(|r| u64::from(r[1])).sum();
     if total != count as u64 {
         return None;

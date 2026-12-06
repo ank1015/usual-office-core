@@ -285,15 +285,99 @@ pub enum ElementOp {
         #[cfg_attr(feature = "tsify", tsify(optional))]
         form: Option<Form>,
     },
-    /// The reverse the engine returns for every operation but `setDocument`: source edits
-    /// applied in order, then the element ids of the whole frame, in tree order, as runs
-    /// `[[start, count], …]`.
+    /// An unguarded restore, for writes applied at once: source edits applied in order, then
+    /// the element ids of the whole frame, in tree order, as runs `[[start, count], …]`. It
+    /// assumes the frame is as the caller saw it; reverses use `restoreRegion` instead.
     // spec: an engine-made restoring operation, so every reverse restores bytes and ids exactly.
     RestoreHtml {
         frame: String,
         edits: Vec<SourceEdit>,
         ids: Vec<[u32; 2]>,
     },
+    /// The reverse of a write that changed a region of the source. When the frame is as the
+    /// write left it (`state`), `edit` and the whole frame's `ids` restore it exactly. When it
+    /// has changed since, `region` finds the written region by an element and its text: if the
+    /// text is unchanged the edit applies there, its elements take `region.ids` and every other
+    /// element keeps its id; otherwise it is refused with `conflict`.
+    // spec: reverses are guarded so that one applied after later writes never corrupts.
+    RestoreRegion {
+        frame: String,
+        edit: SourceEdit,
+        ids: Vec<[u32; 2]>,
+        state: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        region: Option<RegionGuard>,
+    },
+    /// The reverse of a write that changed only start tags: each element's start tag back, by
+    /// element id. A tag changed since gets back only the attributes the write changed, and
+    /// is refused with `conflict` when one of those changed since.
+    RestoreAttributes {
+        frame: String,
+        elements: Vec<TagRestore>,
+    },
+}
+
+/// Where a region of a frame's source starts: at an edge of an element's tags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(rename_all = "camelCase")]
+pub enum Edge {
+    /// The start of its start tag.
+    Open,
+    /// The end of its start tag.
+    AfterOpen,
+    /// The start of its end tag.
+    Close,
+    /// The end of its end tag.
+    AfterClose,
+}
+
+/// An element's tag edge.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+pub struct Boundary {
+    pub element: String,
+    pub edge: Edge,
+}
+
+/// The guard of a `restoreRegion`: the region the write left, from a tag edge (`from`; the
+/// source's start when absent) at byte `at`, its exact `text` and the ids of the elements made
+/// in it (`now`; absent when only the text counts), and the ids of the elements the restored
+/// region makes (`ids`). Ids are runs, ordered by where the parser made the elements.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+pub struct RegionGuard {
+    pub at: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub from: Option<Boundary>,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub now: Option<Vec<[u32; 2]>>,
+    pub ids: Vec<[u32; 2]>,
+}
+
+/// One element of a `restoreAttributes`: its start tag as the write left it (`now`), the tag
+/// to restore, and the attributes that differ (`now` the value the write left, `value` the
+/// one to restore; `null` for absent).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+pub struct TagRestore {
+    pub element: String,
+    pub now: String,
+    pub tag: String,
+    pub attributes: Vec<AttrRestore>,
+}
+
+/// An attribute of a [`TagRestore`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+pub struct AttrRestore {
+    pub name: String,
+    pub now: Option<String>,
+    pub value: Option<String>,
 }
 
 impl ElementOp {
@@ -320,6 +404,8 @@ impl ElementOp {
             ElementOp::SetDocument { .. } => "setDocument",
             ElementOp::ReplaceText { .. } => "replaceText",
             ElementOp::RestoreHtml { .. } => "restoreHtml",
+            ElementOp::RestoreRegion { .. } => "restoreRegion",
+            ElementOp::RestoreAttributes { .. } => "restoreAttributes",
         }
     }
 
@@ -345,7 +431,9 @@ impl ElementOp {
             | ElementOp::SetHeadBlock { frame, .. }
             | ElementOp::SetDocument { frame, .. }
             | ElementOp::ReplaceText { frame, .. }
-            | ElementOp::RestoreHtml { frame, .. } => frame,
+            | ElementOp::RestoreHtml { frame, .. }
+            | ElementOp::RestoreRegion { frame, .. }
+            | ElementOp::RestoreAttributes { frame, .. } => frame,
         }
     }
 }

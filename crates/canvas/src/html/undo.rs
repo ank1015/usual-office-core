@@ -1,0 +1,700 @@
+//! Guarded reverses: `restoreRegion` and `restoreAttributes` are made here and
+//! `restoreRegion` is applied here, so that a reverse applied after later writes to the frame
+//! lands by element id or is refused with `conflict`, and never corrupts the source.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::doc::{
+    Draft, Env, Finish, FrameDoc, InlineMode, check_count, check_source_size, common_ends,
+    element_id, expand_runs, runs_of,
+};
+use super::error::HtmlError;
+use super::ident::{self, parse_element_id};
+use super::ops::{
+    Applied, AttrRestore, Boundary, Edge, ElementOp, RegionGuard, SourceEdit, TagRestore,
+};
+use super::tree::{DOCUMENT, NodeData, NodeId, Tree};
+
+/// The reverse of the write that took `before` to `after`: `restoreAttributes` when only start
+/// tags changed, else `restoreRegion`.
+pub fn reverse_of(frame: &str, before: &FrameDoc, after: &FrameDoc) -> ElementOp {
+    let (bs, af) = (Shape::of(&before.tree), Shape::of(&after.tree));
+    attributes_reverse(frame, before, after, &bs, &af)
+        .unwrap_or_else(|| region_reverse(frame, before, after, &bs, &af))
+}
+
+/// An element as the comparisons around a region see it.
+#[derive(Debug, Clone, Copy)]
+struct El {
+    node: NodeId,
+    /// Where the parser made it (CANVAS-EL-007's place of an implied element).
+    anchor: usize,
+    seq: u32,
+    id: u32,
+    /// Its parent element's id (0: the document).
+    parent: u32,
+    start: Option<(usize, usize)>,
+    end: Option<(usize, usize)>,
+}
+
+impl El {
+    fn edge(&self, edge: Edge) -> Option<usize> {
+        match edge {
+            Edge::Open => self.start.map(|t| t.0),
+            Edge::AfterOpen => self.start.map(|t| t.1),
+            Edge::Close => self.end.map(|t| t.0),
+            Edge::AfterClose => self.end.map(|t| t.1),
+        }
+    }
+}
+
+/// A tree in one walk: its elements and its text and comment ranges (kind 0 text, 1 comment;
+/// start; end; parent's id), in tree order.
+struct Shape {
+    els: Vec<El>,
+    texts: Vec<(u8, usize, usize, u32)>,
+}
+
+impl Shape {
+    fn of(tree: &Tree) -> Shape {
+        let mut els = Vec::new();
+        let mut texts = Vec::new();
+        for n in tree.descendants(DOCUMENT) {
+            let node = tree.node(n);
+            let parent = node
+                .parent
+                .and_then(|p| tree.element(p))
+                .map_or(0, |e| e.id);
+            match &node.data {
+                NodeData::Element(e) => els.push(El {
+                    node: n,
+                    anchor: e.anchor,
+                    seq: e.seq,
+                    id: e.id,
+                    parent,
+                    start: e.start.as_ref().map(|t| (t.span.start, t.span.end)),
+                    end: e.end.as_ref().map(|t| (t.start, t.end)),
+                }),
+                NodeData::Text { spans, .. } => {
+                    texts.extend(spans.iter().map(|s| (0, s.start, s.end, parent)));
+                }
+                NodeData::Comment { span: Some(s), .. } => texts.push((1, s.start, s.end, parent)),
+                _ => {}
+            }
+        }
+        Shape { els, texts }
+    }
+
+    fn ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.els.iter().map(|e| e.id)
+    }
+
+    /// The elements made outside `lo..hi`, ordered by where the parser made them, with that
+    /// place (from `hi` on, shifted by `shift_to - hi`).
+    fn outside(&self, lo: usize, hi: usize, shift_to: usize) -> Vec<(usize, El)> {
+        let mut out: Vec<(usize, El)> = self
+            .els
+            .iter()
+            .filter_map(|e| {
+                if e.anchor < lo {
+                    Some((e.anchor, *e))
+                } else if e.anchor >= hi {
+                    Some((e.anchor - hi + shift_to, *e))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        out.sort_by_key(|&(a, e)| (a, e.seq));
+        out
+    }
+
+    /// The elements made inside `lo..hi`, ordered by where the parser made them.
+    fn inside(&self, lo: usize, hi: usize) -> Vec<El> {
+        let mut out: Vec<El> = self
+            .els
+            .iter()
+            .filter(|e| (lo..hi).contains(&e.anchor))
+            .copied()
+            .collect();
+        out.sort_by_key(|e| (e.anchor, e.seq));
+        out
+    }
+
+    /// The text and comments outside `lo..hi` (places shifted as in [`Shape::outside`]), ranges
+    /// of one parent joined.
+    fn outside_text(&self, lo: usize, hi: usize, shift_to: usize) -> Vec<(u8, usize, usize, u32)> {
+        let mut out: Vec<(u8, usize, usize, u32)> = Vec::new();
+        for &(kind, start, end, parent) in &self.texts {
+            if start < lo {
+                out.push((kind, start, end.min(lo), parent));
+            }
+            if end > hi {
+                let from = start.max(hi);
+                out.push((kind, from - hi + shift_to, end - hi + shift_to, parent));
+            }
+        }
+        out.sort_by_key(|&(_, a, b, _)| (a, b));
+        let mut joined: Vec<(u8, usize, usize, u32)> = Vec::with_capacity(out.len());
+        for x in out {
+            match joined.last_mut() {
+                Some(y) if y.0 == x.0 && y.3 == x.3 && y.2 == x.1 => y.2 = x.2,
+                _ => joined.push(x),
+            }
+        }
+        joined
+    }
+}
+
+/// A hash of the frame: its source and its element ids in tree order (FNV-1a over 64-bit words;
+/// a change in one word always changes it).
+fn fingerprint_of(source: &str, ids: impl Iterator<Item = u32>) -> String {
+    const PRIME: u64 = 0x0100_0000_01b3;
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut eat = |w: u64| {
+        h ^= w;
+        h = h.wrapping_mul(PRIME);
+    };
+    eat(source.len() as u64);
+    let bytes = source.as_bytes();
+    let mut words = bytes.chunks_exact(8);
+    for w in &mut words {
+        eat(u64::from_le_bytes(w.try_into().expect("8 bytes")));
+    }
+    for &b in words.remainder() {
+        eat(u64::from(b));
+    }
+    for id in ids {
+        eat(u64::from(id));
+    }
+    format!("{h:016x}")
+}
+
+/// [`fingerprint_of`] a document.
+pub(crate) fn fingerprint(source: &str, tree: &Tree) -> String {
+    fingerprint_of(source, tree.elements().map(|n| tree.el(n).id))
+}
+
+/// Is `parsed` `current` but for the attributes of the `loose` elements (nodes of `current`)?
+/// Then its elements take `current`'s ids, and the result pairs each loose node with its node
+/// in `parsed`.
+#[allow(clippy::many_single_char_names)]
+pub(crate) fn same_but_attributes(
+    current: &Tree,
+    parsed: &mut Tree,
+    loose: &BTreeSet<NodeId>,
+) -> Option<Vec<(NodeId, NodeId)>> {
+    let mut assign: Vec<(NodeId, u32)> = Vec::new();
+    let mut pairs = Vec::new();
+    {
+        let mut a = current.descendants(DOCUMENT);
+        let mut b = parsed.descendants(DOCUMENT);
+        loop {
+            let (x, y) = match (a.next(), b.next()) {
+                (None, None) => break,
+                (Some(x), Some(y)) => (x, y),
+                _ => return None,
+            };
+            let (p, q) = (current.node(x), parsed.node(y));
+            if p.children.len() != q.children.len() {
+                return None;
+            }
+            let same = match (&p.data, &q.data) {
+                (NodeData::Element(e), NodeData::Element(f)) => {
+                    assign.push((y, e.id));
+                    if loose.contains(&x) {
+                        pairs.push((x, y));
+                    }
+                    e.ns == f.ns
+                        && e.name == f.name
+                        && (loose.contains(&x)
+                            || e.attrs.len() == f.attrs.len()
+                                && e.attrs
+                                    .iter()
+                                    .zip(&f.attrs)
+                                    .all(|(s, t)| s.name == t.name && s.value == t.value))
+                }
+                (NodeData::Text { text: s, .. }, NodeData::Text { text: t, .. })
+                | (NodeData::Comment { text: s, .. }, NodeData::Comment { text: t, .. }) => s == t,
+                (
+                    NodeData::Doctype {
+                        name,
+                        public_id,
+                        system_id,
+                        ..
+                    },
+                    NodeData::Doctype {
+                        name: n2,
+                        public_id: p2,
+                        system_id: s2,
+                        ..
+                    },
+                ) => name == n2 && public_id == p2 && system_id == s2,
+                (NodeData::Document, NodeData::Document) => true,
+                _ => false,
+            };
+            if !same {
+                return None;
+            }
+        }
+    }
+    for (n, id) in assign {
+        parsed.el_mut(n).id = id;
+    }
+    Some(pairs)
+}
+
+fn conflict(message: impl Into<String>) -> HtmlError {
+    HtmlError::new("conflict", message)
+}
+
+/// Where an element's tag edge is now, if it has that tag.
+fn edge_at(tree: &Tree, node: NodeId, edge: Edge) -> Option<usize> {
+    let e = tree.el(node);
+    match edge {
+        Edge::Open => e.start.as_ref().map(|t| t.span.start),
+        Edge::AfterOpen => e.start.as_ref().map(|t| t.span.end),
+        Edge::Close => e.end.as_ref().map(|s| s.start),
+        Edge::AfterClose => e.end.as_ref().map(|s| s.end),
+    }
+}
+
+const EDGES: [Edge; 4] = [Edge::Open, Edge::AfterOpen, Edge::Close, Edge::AfterClose];
+
+/// The nearest tag edge before `a` (none: the source's start), and the nearest after `b` (none:
+/// the source's end). An edge at `a` or `b` counts on its own side only: the end of a tag
+/// belongs to what precedes it, its start to what follows, so that a later insert next to the
+/// region stays on its side.
+fn region_edges(
+    shape: &Shape,
+    len: usize,
+    a: usize,
+    b: usize,
+) -> (usize, Option<(u32, Edge)>, usize) {
+    let mut left: (usize, Option<(u32, Edge)>) = (0, None);
+    let mut right = len;
+    for e in &shape.els {
+        for edge in EDGES {
+            let Some(at) = e.edge(edge) else {
+                continue;
+            };
+            let ends = matches!(edge, Edge::AfterOpen | Edge::AfterClose);
+            let before = if ends { at <= a } else { at < a };
+            if before && (left.1.is_none() || at > left.0) {
+                left = (at, Some((e.id, edge)));
+            }
+            let after = if ends { at > b } else { at >= b };
+            if after && at < right {
+                right = at;
+            }
+        }
+    }
+    (left.0, left.1, right)
+}
+
+/// Where two sorted lists differ (by `key`'s place), each entry of one missing from the other.
+#[allow(clippy::many_single_char_names)]
+fn differ<T: PartialEq>(a: &[T], b: &[T], key: impl Fn(&T) -> (usize, usize)) -> Vec<usize> {
+    let (mut i, mut j) = (0, 0);
+    let mut out = Vec::new();
+    loop {
+        match (a.get(i), b.get(j)) {
+            (None, None) => break,
+            (Some(x), Some(y)) if key(x) == key(y) => {
+                if x != y {
+                    out.push(key(x).0);
+                }
+                i += 1;
+                j += 1;
+            }
+            (Some(x), Some(y)) if key(x) < key(y) => {
+                out.push(key(x).0);
+                i += 1;
+            }
+            (Some(x), None) => {
+                out.push(key(x).0);
+                i += 1;
+            }
+            (_, Some(y)) => {
+                out.push(key(y).0);
+                j += 1;
+            }
+        }
+    }
+    out
+}
+
+/// What [`Shape::outside`] compares: place, order, id and parent.
+fn marks(list: &[(usize, El)]) -> Vec<(usize, usize, u32, u32)> {
+    list.iter()
+        .map(|&(a, e)| (a, e.seq as usize, e.id, e.parent))
+        .collect()
+}
+
+/// A `restoreRegion` that changes nothing, refused unless the whole frame's source is `doc`'s
+/// (its ids may have been given again, as a stream's undone chunks do).
+pub fn state_guard(frame: &str, doc: &FrameDoc) -> ElementOp {
+    let shape = Shape::of(&doc.tree);
+    let ids = runs_of(shape.inside(0, usize::MAX).into_iter().map(|e| e.id));
+    ElementOp::RestoreRegion {
+        frame: frame.to_string(),
+        edit: SourceEdit {
+            offset: 0,
+            length: 0,
+            text: String::new(),
+        },
+        ids: runs_of(shape.ids()),
+        state: fingerprint_of(&doc.source, shape.ids()),
+        region: Some(RegionGuard {
+            at: 0,
+            from: None,
+            text: doc.source.clone(),
+            now: None,
+            ids,
+        }),
+    }
+}
+
+/// The region's end for the parser's places: past the source's end when the region reaches
+/// it, so that elements made at the end of input are the region's.
+fn end_of(r: usize, len: usize) -> usize {
+    if r == len { usize::MAX } else { r }
+}
+
+/// The `restoreRegion` that takes `after` back to `before`.
+fn region_reverse(
+    frame: &str,
+    before: &FrameDoc,
+    after: &FrameDoc,
+    bs: &Shape,
+    af: &Shape,
+) -> ElementOp {
+    let (prefix, suffix) = common_ends(&before.source, &after.source);
+    let (prefix, suffix) = slide(before, after, af, prefix, suffix);
+    let (blen, alen) = (before.source.len(), after.source.len());
+    let edit = SourceEdit {
+        offset: prefix,
+        length: alen - prefix - suffix,
+        text: before.source[prefix..blen - suffix].to_string(),
+    };
+    ElementOp::RestoreRegion {
+        frame: frame.to_string(),
+        edit,
+        ids: runs_of(bs.ids()),
+        state: fingerprint_of(&after.source, af.ids()),
+        region: region_guard(before, after, bs, af, prefix, alen - suffix),
+    }
+}
+
+/// An insert or a removal can often be placed a little earlier with the same result
+/// (`<a><b>` + `<b>` is `<a>` + `<b><b>`): it is moved back, a character at a time, to the
+/// nearest tag edge within reach, so that its region starts and ends between tags.
+fn slide(
+    before: &FrameDoc,
+    after: &FrameDoc,
+    af: &Shape,
+    prefix: usize,
+    suffix: usize,
+) -> (usize, usize) {
+    let (lb, la) = (
+        before.source.len() - prefix - suffix,
+        after.source.len() - prefix - suffix,
+    );
+    if (lb == 0) == (la == 0) {
+        return (prefix, suffix);
+    }
+    let (text, len) = if lb > 0 {
+        (&before.source, lb)
+    } else {
+        (&after.source, la)
+    };
+    let edges: BTreeSet<usize> = af
+        .els
+        .iter()
+        .flat_map(|e| EDGES.map(|edge| e.edge(edge)))
+        .flatten()
+        .filter(|&at| at <= prefix && at + 256 >= prefix)
+        .collect();
+    let mut q = prefix;
+    while q + 256 >= prefix {
+        if edges.contains(&q) {
+            return (q, suffix + (prefix - q));
+        }
+        let Some(c) = after.source[..q].chars().next_back() else {
+            break;
+        };
+        if !text[..q + len].ends_with(c) {
+            break;
+        }
+        q -= c.len_utf8();
+    }
+    (prefix, suffix)
+}
+
+/// The guard of a region reverse, when applying it to the region alone gives `before` exactly:
+/// every element made outside the region keeps its id and its parent, and all text and comments
+/// outside it their parents. The region grows over what does not, a few times at most.
+fn region_guard(
+    before: &FrameDoc,
+    after: &FrameDoc,
+    bs: &Shape,
+    af: &Shape,
+    a: usize,
+    b: usize,
+) -> Option<RegionGuard> {
+    let (blen, alen) = (before.source.len(), after.source.len());
+    let (mut a, mut b) = (a, b);
+    for _ in 0..8 {
+        let (l, from, r) = region_edges(af, alen, a, b);
+        let rb = end_of(blen - (alen - r), blen);
+        let ra = end_of(r, alen);
+        let mut off = differ(
+            &marks(&bs.outside(l, rb, ra)),
+            &marks(&af.outside(l, ra, ra)),
+            |x| (x.0, x.1),
+        );
+        off.extend(differ(
+            &bs.outside_text(l, rb, ra),
+            &af.outside_text(l, ra, ra),
+            |x| (x.1, x.2),
+        ));
+        if off.is_empty() {
+            return Some(RegionGuard {
+                at: l,
+                from: from.map(|(id, edge)| Boundary {
+                    element: element_id(id),
+                    edge,
+                }),
+                text: after.source[l..r].to_string(),
+                now: Some(runs_of(af.inside(l, ra).into_iter().map(|e| e.id))),
+                ids: runs_of(bs.inside(l, rb).into_iter().map(|e| e.id)),
+            });
+        }
+        for x in off {
+            a = a.min(x);
+            b = b.max((x + 1).min(alen));
+        }
+    }
+    None
+}
+
+/// The `restoreAttributes` that takes `after` back to `before`, when the write changed only
+/// explicit start tags and kept every id.
+#[allow(clippy::many_single_char_names)]
+fn attributes_reverse(
+    frame: &str,
+    before: &FrameDoc,
+    after: &FrameDoc,
+    bs: &Shape,
+    af: &Shape,
+) -> Option<ElementOp> {
+    let (bt, at) = (&before.tree, &after.tree);
+    if bs.els.len() != af.els.len() {
+        return None;
+    }
+    let mut tags: Vec<(NodeId, NodeId)> = Vec::new();
+    for (e, f) in bs.els.iter().zip(&af.els) {
+        if e.id != f.id {
+            return None;
+        }
+        match (e.start, f.start) {
+            (Some(s), Some(t)) => {
+                if before.source[s.0..s.1] != after.source[t.0..t.1] {
+                    tags.push((e.node, f.node));
+                }
+            }
+            (None, None) => {}
+            _ => return None,
+        }
+    }
+    if tags.is_empty() {
+        return None;
+    }
+    tags.sort_by_key(|&(_, m)| at.el(m).start.as_ref().map_or(0, |t| t.span.start));
+    // The tags alone must make the difference, and only through their own attributes.
+    let mut restored = String::with_capacity(before.source.len());
+    let mut from = 0;
+    for &(n, m) in &tags {
+        let (e, f) = (bt.el(n), at.el(m));
+        let own = |el: &super::tree::Element| {
+            let t = el.start.as_ref().expect("explicit");
+            el.strays.is_empty()
+                && el
+                    .attrs
+                    .iter()
+                    .all(|x| x.src.as_ref().is_none_or(|s| s.tag == t.span.start))
+        };
+        if !own(e) || !own(f) {
+            return None;
+        }
+        let span = f.start.as_ref().expect("explicit").span.clone();
+        restored.push_str(&after.source[from..span.start]);
+        restored.push_str(&before.source[e.start.as_ref().expect("explicit").span.clone()]);
+        from = span.end;
+    }
+    restored.push_str(&after.source[from..]);
+    if restored != before.source {
+        return None;
+    }
+    let elements = tags
+        .into_iter()
+        .map(|(n, m)| {
+            let (e, f) = (bt.el(n), at.el(m));
+            let old: BTreeMap<&str, &str> = e
+                .attrs
+                .iter()
+                .map(|x| (x.name.as_str(), x.value.as_str()))
+                .collect();
+            let new: BTreeMap<&str, &str> = f
+                .attrs
+                .iter()
+                .map(|x| (x.name.as_str(), x.value.as_str()))
+                .collect();
+            let names: BTreeSet<&str> = old.keys().chain(new.keys()).copied().collect();
+            let attributes = names
+                .into_iter()
+                .filter(|k| old.get(k) != new.get(k))
+                .map(|k| AttrRestore {
+                    name: k.to_string(),
+                    now: new.get(k).map(|v| (*v).to_string()),
+                    value: old.get(k).map(|v| (*v).to_string()),
+                })
+                .collect();
+            TagRestore {
+                element: element_id(e.id),
+                now: after.source[f.start.as_ref().expect("explicit").span.clone()].to_string(),
+                tag: before.source[e.start.as_ref().expect("explicit").span.clone()].to_string(),
+                attributes,
+            }
+        })
+        .collect();
+    Some(ElementOp::RestoreAttributes {
+        frame: frame.to_string(),
+        elements,
+    })
+}
+
+impl FrameDoc {
+    /// Applies `restoreRegion`.
+    pub(crate) fn restore_region(
+        &mut self,
+        frame: &str,
+        edit: &SourceEdit,
+        runs: &[[u32; 2]],
+        state: &str,
+        region: Option<&RegionGuard>,
+        env: &mut Env,
+    ) -> Result<Applied, HtmlError> {
+        if fingerprint(&self.source, &self.tree) == state {
+            if edit.length == 0 && edit.text.is_empty() && runs == self.element_id_runs() {
+                return Ok(Applied::default());
+            }
+            return self.restore(frame, std::slice::from_ref(edit), runs, env);
+        }
+        let changed = || {
+            conflict(format!(
+                "{frame} changed where this reverse writes since the write it undoes; it cannot be undone"
+            ))
+        };
+        let Some(g) = region else {
+            return Err(changed());
+        };
+        let rel = edit.offset.checked_sub(g.at);
+        let fits = rel
+            .and_then(|rel| rel.checked_add(edit.length))
+            .is_some_and(|end| {
+                end <= g.text.len()
+                    && g.text.is_char_boundary(end)
+                    && g.text.is_char_boundary(end - edit.length)
+            });
+        if !fits {
+            return Err(HtmlError::invalid_value(
+                "restoreRegion's edit is not inside its region",
+            ));
+        }
+        let rel = rel.unwrap_or(0);
+        let l = match &g.from {
+            None => 0,
+            Some(b) => {
+                let id = parse_element_id(&b.element).ok_or_else(|| {
+                    HtmlError::invalid_value(format!("{} is not an element id", b.element))
+                })?;
+                let n = *self.by_id.get(&id).ok_or_else(changed)?;
+                edge_at(&self.tree, n, b.edge).ok_or_else(changed)?
+            }
+        };
+        let r = l + g.text.len();
+        if self.source.get(l..r) != Some(g.text.as_str()) {
+            return Err(changed());
+        }
+        let cur = Shape::of(&self.tree);
+        if let Some(now) = &g.now
+            && &runs_of(
+                cur.inside(l, end_of(r, self.source.len()))
+                    .into_iter()
+                    .map(|e| e.id),
+            ) != now
+        {
+            return Err(changed());
+        }
+        let mut source = String::with_capacity(self.source.len() + edit.text.len());
+        source.push_str(&self.source[..l]);
+        source.push_str(&g.text[..rel]);
+        source.push_str(&edit.text);
+        source.push_str(&g.text[rel + edit.length..]);
+        let new_r = source.len();
+        source.push_str(&self.source[r..]);
+        check_source_size(&source)?;
+        let mut tree = ident::parse(&source, None, env.budget)?;
+        check_count(&tree)?;
+        // Every element made outside the region keeps its place, its id and its parent, and
+        // all text and comments outside it their parents.
+        let (r, new_r) = (end_of(r, self.source.len()), end_of(new_r, source.len()));
+        let now = cur.outside(l, r, new_r);
+        let parsed = Shape::of(&tree);
+        let made = parsed.outside(l, new_r, new_r);
+        if now.len() != made.len()
+            || now
+                .iter()
+                .zip(&made)
+                .any(|(x, y)| (x.0, x.1.seq) != (y.0, y.1.seq))
+        {
+            return Err(changed());
+        }
+        let kept: BTreeSet<u32> = now.iter().map(|x| x.1.id).collect();
+        let fresh = parsed.inside(l, new_r);
+        let Some(ids) = expand_runs(&g.ids, fresh.len(), self.next_id) else {
+            return Err(changed());
+        };
+        if ids.iter().any(|id| kept.contains(id)) {
+            return Err(changed());
+        }
+        for (x, y) in now.iter().zip(&made) {
+            tree.el_mut(y.1.node).id = x.1.id;
+        }
+        for (e, id) in fresh.into_iter().zip(ids) {
+            tree.el_mut(e.node).id = id;
+        }
+        let restored = Shape::of(&tree);
+        if marks(&now) != marks(&restored.outside(l, new_r, new_r))
+            || cur.outside_text(l, r, new_r) != restored.outside_text(l, new_r, new_r)
+        {
+            return Err(changed());
+        }
+        self.finish(
+            frame,
+            Draft {
+                source,
+                tree,
+                issues: Vec::new(),
+                renamed: Vec::new(),
+            },
+            env,
+            Finish {
+                inline: InlineMode::Skip,
+                lock_attr_exempt: true,
+                ..Finish::default()
+            },
+        )
+    }
+}

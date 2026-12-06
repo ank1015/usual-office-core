@@ -6,13 +6,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 use super::builder::FragmentContext;
-use super::doc::{Draft, Env, Finish, FrameDoc, InlineCheck, WriteOptions};
+use super::doc::{Draft, Env, Finish, FrameDoc, InlineCheck, InlineMode, WriteOptions};
 use super::error::{HtmlError, Issue, limits};
 use super::ident::{self, Region, fragment_nodes};
 use super::names::svg_tag_name;
 use super::ops::{
     Applied, ElementOp, ElementRef, Form, OrderedMap, Place, PlaceKind, RenameIds, RenamedId,
-    Restack,
+    Restack, TagRestore,
 };
 use super::serialize::{
     TextMode, escape_attr, escape_text, is_void_element, outer_html, start_tag, text_mode,
@@ -357,6 +357,16 @@ impl FrameDoc {
                 ..
             } => self.replace_text(&frame, find, replace, form.unwrap_or(Form::Agent), env),
             ElementOp::RestoreHtml { edits, ids, .. } => self.restore(&frame, edits, ids, env),
+            ElementOp::RestoreRegion {
+                edit,
+                ids,
+                state,
+                region,
+                ..
+            } => self.restore_region(&frame, edit, ids, state, region.as_ref(), env),
+            ElementOp::RestoreAttributes { elements, .. } => {
+                self.restore_attributes(&frame, elements, env)
+            }
         }
     }
 
@@ -380,6 +390,132 @@ impl FrameDoc {
             Vec::new(),
             env,
             Finish::default(),
+        )
+    }
+
+    /// Applies `restoreAttributes`: each start tag back when it is as the write left it, else
+    /// only the attributes the write changed, when those are as it left them.
+    pub(crate) fn restore_attributes(
+        &mut self,
+        frame: &str,
+        elements: &[TagRestore],
+        env: &mut Env,
+    ) -> Result<Applied, HtmlError> {
+        too_many(elements.len())?;
+        let conflict = |id: &str, what: &str| {
+            HtmlError::new(
+                "conflict",
+                format!("{id} {what} since the write this reverse undoes; it cannot be undone"),
+            )
+        };
+        let mut splices: Vec<Splice> = Vec::new();
+        // The tree is copied only for attributes put back one by one.
+        let mut plan: Option<Plan> = None;
+        let mut expected: BTreeMap<NodeId, BTreeMap<String, String>> = BTreeMap::new();
+        for t in elements {
+            let n = match ident::parse_element_id(&t.element) {
+                Some(id) => *self
+                    .by_id
+                    .get(&id)
+                    .ok_or_else(|| conflict(&t.element, "was removed"))?,
+                None => {
+                    return Err(HtmlError::invalid_value(format!(
+                        "{} is not an element id",
+                        t.element
+                    )));
+                }
+            };
+            if expected.contains_key(&n) {
+                return Err(HtmlError::invalid_value(format!(
+                    "restoreAttributes lists {} twice",
+                    t.element
+                )));
+            }
+            let e = self.tree.el(n);
+            let Some(start) = &e.start else {
+                return Err(conflict(&t.element, "lost its start tag"));
+            };
+            let mut attrs: BTreeMap<String, String> = e
+                .attrs
+                .iter()
+                .map(|a| (a.name.clone(), a.value.clone()))
+                .collect();
+            if self.source[start.span.clone()] == t.now {
+                splices.push(Splice {
+                    start: start.span.start,
+                    end: start.span.end,
+                    text: t.tag.clone(),
+                });
+            } else {
+                for a in &t.attributes {
+                    if attrs.get(&a.name) != a.now.as_ref() {
+                        return Err(conflict(&t.element, &format!("had its {} changed", a.name)));
+                    }
+                }
+                let changes: Vec<(String, Option<String>)> = t
+                    .attributes
+                    .iter()
+                    .map(|a| (a.name.clone(), a.value.clone()))
+                    .collect();
+                let plan = plan.get_or_insert_with(|| self.plan());
+                self.attr_changes(plan, n, &changes);
+            }
+            for a in &t.attributes {
+                match &a.value {
+                    Some(v) => attrs.insert(a.name.clone(), v.clone()),
+                    None => attrs.remove(&a.name),
+                };
+            }
+            expected.insert(n, attrs);
+        }
+        if let Some(plan) = plan {
+            splices.extend(plan.splices);
+        }
+        let Some(source) = splice(&self.source, &splices) else {
+            return Err(HtmlError::invalid_value("restoreAttributes edits overlap"));
+        };
+        if source == self.source {
+            return Ok(Applied::default());
+        }
+        let mut tree = ident::parse(&source, None, env.budget)?;
+        let loose: BTreeSet<NodeId> = expected.keys().copied().collect();
+        let Some(pairs) = super::undo::same_but_attributes(&self.tree, &mut tree, &loose) else {
+            return Err(HtmlError::new(
+                "conflict",
+                "restoring these attributes would change the tree around them; it cannot be undone",
+            ));
+        };
+        for (n, m) in pairs {
+            let got: BTreeMap<String, String> = tree
+                .el(m)
+                .attrs
+                .iter()
+                .map(|a| (a.name.clone(), a.value.clone()))
+                .collect();
+            if got != expected[&n] {
+                return Err(HtmlError::new(
+                    "conflict",
+                    format!(
+                        "{}'s start tag would not read back as restored; it cannot be undone",
+                        self.id_of(n)
+                    ),
+                ));
+            }
+        }
+        self.finish(
+            frame,
+            Draft {
+                source,
+                tree,
+                issues: Vec::new(),
+                renamed: Vec::new(),
+            },
+            env,
+            Finish {
+                inline: InlineMode::Skip,
+                lock_attr_exempt: true,
+                ..Finish::default()
+            },
         )
     }
 
@@ -2309,8 +2445,6 @@ impl FrameDoc {
             }
         }
         let new_text = format!("{}{}{}", &text[..start], replace, &text[end..]);
-        let before_runs = self.element_id_runs();
-        let old_source = self.source.clone();
         let mut applied = self.write_document_sized(
             frame,
             &new_text,
@@ -2324,18 +2458,6 @@ impl FrameDoc {
             false,
         )?;
         applied.issues.retain(|i| i.code != "supplied_block");
-        if applied.changed {
-            let (p, s) = super::doc::common_ends(&old_source, &self.source);
-            applied.reverse = vec![ElementOp::RestoreHtml {
-                frame: frame.to_string(),
-                edits: vec![super::ops::SourceEdit {
-                    offset: p,
-                    length: self.source.len() - p - s,
-                    text: old_source[p..old_source.len() - s].to_string(),
-                }],
-                ids: before_runs,
-            }];
-        }
         Ok(applied)
     }
 }
