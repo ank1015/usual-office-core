@@ -6,6 +6,12 @@ export const DRAWING = 'data-uo-drawing';
 /** The attributes the runtime marks elements with (CANVAS-EDIT-001). */
 export const RT_PREFIX = 'data-uo-rt-';
 
+/**
+ * Elements the runtime wrote into the stored form (a text commit's runs): they have no id until
+ * the echo arrives, and a render matches them by position, not as script-made (CANVAS-EDIT-004).
+ */
+export const adopted = new WeakSet<Node>();
+
 /** The element with this id: the first in tree order, as the engine's identity rules take it. */
 export function byId(id: unknown): Element | null {
   if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return null;

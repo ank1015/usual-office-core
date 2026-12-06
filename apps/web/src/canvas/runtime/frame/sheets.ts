@@ -3,10 +3,14 @@
 
 import { editing } from './state.ts';
 
-function sheet(css: string): CSSStyleSheet | null {
+/** The runtime's own sheets: never a design's, so never a reason to rescue (CANVAS-EDIT-019). */
+export const ownSheets = new WeakSet<CSSStyleSheet>();
+
+export function sheet(css: string): CSSStyleSheet | null {
   try {
     const made = new CSSStyleSheet();
     made.replaceSync(css);
+    ownSheets.add(made);
     return made;
   } catch {
     return null;

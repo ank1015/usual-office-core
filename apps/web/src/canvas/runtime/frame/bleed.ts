@@ -4,17 +4,12 @@
 // it, and every coordinate the runtime gives or takes has the bleed removed (CANVAS-EDIT-001).
 
 import { emit } from './channel.ts';
+import { sheet } from './sheets.ts';
 import { standalone } from './state.ts';
 import { nextFrame } from './timers.ts';
 
 export let bleed = 0;
-const sheet = (() => {
-  try {
-    return new CSSStyleSheet();
-  } catch {
-    return null;
-  }
-})();
+const own = sheet('');
 
 const STEP = 16;
 const MAX = 1024;
@@ -29,15 +24,15 @@ export function frameHeight(): number {
 
 export function setBleed(value: number): void {
   bleed = Number.isFinite(value) && value > 0 ? Math.min(MAX, value) : 0;
-  if (!sheet) return;
-  sheet.replaceSync(
+  if (!own) return;
+  own.replaceSync(
     bleed
       ? `html:root{overflow:hidden!important}html:root>body{position:fixed!important;inset:${bleed}px!important;` +
           'width:auto!important;height:auto!important;margin:0!important}'
       : '',
   );
-  const rest = document.adoptedStyleSheets.filter((s) => s !== sheet);
-  document.adoptedStyleSheets = bleed ? [...rest, sheet] : rest;
+  const rest = document.adoptedStyleSheets.filter((s) => s !== own);
+  document.adoptedStyleSheets = bleed ? [...rest, own] : rest;
 }
 
 const SHAPES = 'path,rect,circle,ellipse,line,polyline,polygon';

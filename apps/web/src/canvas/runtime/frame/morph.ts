@@ -2,7 +2,7 @@
 // morphed to match, holding the still sheet, so updates render in place with no reload.
 
 import type { Unmarked } from '../protocol.ts';
-import { ID, RT_PREFIX } from './dom.ts';
+import { adopted, ID, RT_PREFIX } from './dom.ts';
 import { holdStill, releaseStill } from './sheets.ts';
 import { editing } from './state.ts';
 
@@ -14,6 +14,9 @@ const COMPOSED = [
   'data-uo-component-head',
 ];
 const RAN = 'data-uo-rt-ran';
+
+/** Filled in by the text editor: a render that locks or hides the edited element ends editing. */
+export const morphHooks = { before: (_doc: Document): void => undefined };
 const HTML_NS = 'http://www.w3.org/1999/xhtml';
 
 /** Sets the listed ids on the implied elements of a document (CANVAS-EL-009). */
@@ -126,7 +129,7 @@ function morphChildren(from: Element, to: Element, cx: Context): void {
   for (const node of before) {
     if (node instanceof Element) {
       const key = keyOf(node, cx.live);
-      if (key === null && node !== editing) continue;
+      if (key === null && node !== editing && !adopted.has(node)) continue;
       if (key !== null && !byKey.has(key)) byKey.set(key, node);
     }
     rendered.add(node);
@@ -139,13 +142,23 @@ function morphChildren(from: Element, to: Element, cx: Context): void {
     if (target instanceof Element) {
       const key = keyOf(target, cx.next);
       const candidate = key === null ? undefined : byKey.get(key);
-      if (candidate && !used.has(candidate) && sameKind(candidate, target)) match = candidate;
+      // The edited element stays itself even when its stored form changed tag (CANVAS-EDIT-030).
+      if (
+        candidate &&
+        !used.has(candidate) &&
+        (candidate === editing || sameKind(candidate, target))
+      )
+        match = candidate;
     }
-    if (!match && !(target instanceof Element && target.hasAttribute(ID))) {
+    if (!match) {
+      // A stored element with an id matches only an adopted one by position: the runtime wrote it,
+      // and the engine gave it its id since.
+      const named = target instanceof Element && target.hasAttribute(ID);
       for (let i = cursor; i < before.length; i++) {
         const node = before[i];
         if (!node || used.has(node) || !rendered.has(node)) continue;
         if (node instanceof Element && keyOf(node, cx.live) !== null) continue;
+        if (named && !adopted.has(node)) continue;
         if (node === editing) continue;
         if (sameKind(node, target)) {
           match = node;
@@ -213,6 +226,7 @@ export function render(html: string, unmarked: readonly Unmarked[]): void {
   try {
     doc = new DOMParser().parseFromString(html, 'text/html');
     applyUnmarked(doc, unmarked);
+    morphHooks.before(doc);
     const cx: Context = { live: firstHolders(document), next: firstHolders(doc), scripts: [] };
     syncAttributes(document.documentElement, doc.documentElement);
     morphChildren(document.documentElement, doc.documentElement, cx);

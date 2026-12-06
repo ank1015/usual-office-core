@@ -10,12 +10,14 @@ import { installFrameUpdates } from './updates.ts';
 import { installLinks } from './links.ts';
 import { installRelay } from './relay.ts';
 import { installSheets } from './sheets.ts';
+import { installText } from './text.ts';
 
 installSheets();
 installBleed();
 installRelay();
 installLinks();
 installFrameUpdates();
+installText();
 listen(started, handle);
 if (document.readyState === 'loading')
   document.addEventListener('DOMContentLoaded', postReady, { once: true });

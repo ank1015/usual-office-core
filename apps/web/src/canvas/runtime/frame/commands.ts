@@ -18,6 +18,9 @@ import { hitAt } from './hit.ts';
 import { imageFill } from './images.ts';
 import { computed, inspectIds, locate } from './inspect.ts';
 import { scrollToAnchor } from './links.ts';
+import { editAll, editGeometry, movable } from './move.ts';
+import { editable, phase } from './styles.ts';
+import { endEdit, format, startEdit, styleTarget } from './text.ts';
 import { applyUnmarked, render } from './morph.ts';
 import { setCursor, setOutline } from './sheets.ts';
 import { setStandalone } from './state.ts';
@@ -44,12 +47,39 @@ export const handlers: { [K in RequestType]: Handler<K> } = {
   'uo:computed': (m) => computed(list(m.elements), list(m.properties), m.fromTextRun === true),
   'uo:locate': (m) => locate(list(m.elements)),
   'uo:inspect-frame': () => emptyInspection(),
-  'uo:style': () => ({ infos: [] }),
-  'uo:geometry': () => ({}),
+  'uo:style': (m) => {
+    const targets = (Array.isArray(m.targets) ? m.targets : []).flatMap((t) => {
+      const element = byId(t.element);
+      return editable(element) ? [{ element, target: t }] : [];
+    });
+    const ops = phase(Number(m.gesture), m.phase, () => {
+      for (const { element, target } of targets) {
+        if (target.styles) styleTarget(element, target.styles, m.phase);
+        if (target.geometry && movable(element)) editGeometry(element, target.geometry);
+      }
+    });
+    const infos =
+      m.phase === 'begin' || m.phase === 'preview'
+        ? []
+        : inspectIds(targets.map((t) => t.target.element));
+    return ops === undefined ? { infos } : { infos, ops };
+  },
+  'uo:geometry': (m) => {
+    const elements = list(m.elements)
+      .map(byId)
+      .filter((el): el is Element => el !== null);
+    const ops = phase(Number(m.gesture), m.phase, () => {
+      editAll(elements, m.edit);
+    });
+    return ops === undefined ? {} : { ops };
+  },
   'uo:move-target': () => ({ free: true }),
-  'uo:edit': () => null,
-  'uo:edit-end': () => ({}),
-  'uo:format': () => ({}),
+  'uo:edit': (m) => startEdit(m),
+  'uo:edit-end': () => {
+    endEdit(null);
+    return {};
+  },
+  'uo:format': (m) => format(m),
   'uo:image': (m) => {
     const element = byId(m.element);
     return element ? imageFill(element) : null;

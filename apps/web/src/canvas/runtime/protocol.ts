@@ -345,7 +345,12 @@ export interface Events {
     commands: Record<FormatCommand, boolean>;
     style: Partial<Record<TextField, string>>;
   };
-  'uo:edit-ended': { reason: 'outside' | 'escape' | 'context' | 'locked' | 'editor' };
+  // spec: a right-click's point comes along, so the editor opens its menu there (CANVAS-EDIT-026).
+  'uo:edit-ended': {
+    reason: 'outside' | 'escape' | 'context' | 'locked' | 'editor';
+    x?: number;
+    y?: number;
+  };
   'uo:esc': None;
   'uo:follow': { href: string };
   // spec: the margin a standalone shape frame's strokes need past its box (CANVAS-EDIT-001).
