@@ -543,8 +543,10 @@ export function ChartCustomize({
               else updateAxisAppearance({ [which]: n });
             }}
           />
-          {resetButton(`${name} ${label.toLowerCase()}`, axisAppearance?.[which] === undefined, () =>
-            updateAxisAppearance({ [which]: undefined }),
+          {resetButton(
+            `${name} ${label.toLowerCase()}`,
+            axisAppearance?.[which] === undefined,
+            () => updateAxisAppearance({ [which]: undefined }),
           )}
         </div>
       </Row>
