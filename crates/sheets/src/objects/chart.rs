@@ -22,6 +22,11 @@ pub struct Chart {
     pub width: u32,
     /// In pixels.
     pub height: u32,
+    /// Its place in the sheet's one stack of charts and drawings (see
+    /// [`Workbook::object_order`]): higher is in front. Set by the workbook.
+    #[serde(default, skip_serializing_if = "crate::insert::is_ground")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub z: u32,
 }
 
 /// Where a chart's top-left corner is: `dx` and `dy` pixels right of and below the top-left
@@ -899,6 +904,7 @@ impl Workbook {
         self.check_new_chart_id(&chart.id)?;
         chart.spec.normalize(self)?;
         check_place(self, index, chart.anchor, chart.width, chart.height)?;
+        chart.z = self.top_z(index);
         self.sheets[index].objects.charts.push(chart);
         Ok(())
     }
@@ -932,7 +938,8 @@ impl Workbook {
         Ok(())
     }
 
-    /// The charts on a sheet, bottom to top (the order they were added).
+    /// The charts on a sheet, bottom to top (see [`Workbook::object_order`] for their place
+    /// among the sheet's drawings).
     ///
     /// # Errors
     ///

@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     Chart, ChartAnchor, ChartKind, DataRange, DrawingContent, DrawingPlacement, Error, ImageFormat,
-    LegendPosition, Stacking, Workbook,
+    LegendPosition, ObjectKind, Stacking, Workbook,
     xlsx::{
         Omissions,
         drawings::{CHART, DML, EMU, XDR},
@@ -300,8 +300,28 @@ pub(super) fn write(
             ("xmlns:c", CHART),
         ],
     );
-    pictures(&mut drawing_xml, sheet, package, &mut rels, omitted);
-    for c in &sheet.objects.charts {
+    // Anchors in the sheet's stacking order, bottom first, as Excel reads them.
+    for object in book.object_order(&sheet.id)? {
+        let c = match object.kind {
+            ObjectKind::Drawing => {
+                if let Some(d) = sheet
+                    .objects
+                    .insert
+                    .drawings
+                    .iter()
+                    .find(|d| d.id == object.id)
+                {
+                    picture(&mut drawing_xml, d, package, &mut rels, omitted);
+                }
+                continue;
+            }
+            ObjectKind::Chart => {
+                let Some(c) = sheet.objects.charts.iter().find(|c| c.id == object.id) else {
+                    continue;
+                };
+                c
+            }
+        };
         let Some(bytes) = chart_xml(book, c)? else {
             omitted.insert(format!("{:?} chart", c.spec.kind));
             continue;
@@ -423,111 +443,109 @@ fn image_type(format: ImageFormat) -> (&'static str, &'static str) {
     }
 }
 
-fn pictures(
+fn picture(
     drawing_xml: &mut Writer,
-    sheet: &crate::sheet::Sheet,
+    d: &crate::Drawing,
     package: &mut Package,
     rels: &mut Relations,
     omitted: &mut Omissions,
 ) {
-    for d in &sheet.objects.insert.drawings {
-        let DrawingContent::Picture {
-            format,
-            bytes,
-            alt_text,
-        } = &d.content
-        else {
-            let reason = match &d.content {
-                DrawingContent::Ink { .. } => "ink strokes",
-                _ => "shapes and text boxes",
-            };
-            omitted.insert(reason.into());
-            continue;
+    let DrawingContent::Picture {
+        format,
+        bytes,
+        alt_text,
+    } = &d.content
+    else {
+        let reason = match &d.content {
+            DrawingContent::Ink { .. } => "ink strokes",
+            _ => "shapes and text boxes",
         };
-        let (ext, kind) = image_type(*format);
-        package.images += 1;
-        let file = format!("media/image{}.{ext}", package.images);
-        package.add(&format!("xl/{file}"), kind, bytes);
-        let rid = rels.add("image", format!("../{file}"), false);
-        let (at, width, height) = match d.placement {
-            DrawingPlacement::OverCells {
-                anchor,
-                width,
-                height,
-            } => (anchor, width, height),
-            DrawingPlacement::InCell { cell } => {
-                omitted.insert("in-cell placement (picture floats over the cell)".into());
-                (
-                    ChartAnchor {
-                        row: cell.row,
-                        col: cell.col,
-                        dx: 0,
-                        dy: 0,
-                    },
-                    64,
-                    20,
-                )
-            }
-        };
-        start(drawing_xml, at, width, height);
-        drawing_xml.open("xdr:pic", &[]);
-        drawing_xml.open("xdr:nvPicPr", &[]);
-        drawing_xml.empty(
-            "xdr:cNvPr",
-            &[
-                ("id", &rels.0.len().to_string()),
-                ("name", d.details.name.as_ref().unwrap_or(&d.id)),
-                ("title", &d.details.alt_title),
-                ("descr", alt_text),
-            ],
-        );
-        drawing_xml.open("xdr:cNvPicPr", &[]);
-        drawing_xml.empty("a:picLocks", &[("noChangeAspect", bit(d.lock_aspect))]);
-        drawing_xml.close("xdr:cNvPicPr");
-        drawing_xml.close("xdr:nvPicPr");
-        drawing_xml.open("xdr:blipFill", &[]);
-        drawing_xml.empty("a:blip", &[("r:embed", &rid)]);
-        if let Some([t, r, b, l]) = d.details.crop {
-            drawing_xml.empty(
-                "a:srcRect",
-                &[
-                    ("t", &(t * 1000.).round().to_string()),
-                    ("r", &(r * 1000.).round().to_string()),
-                    ("b", &(b * 1000.).round().to_string()),
-                    ("l", &(l * 1000.).round().to_string()),
-                ],
-            );
+        omitted.insert(reason.into());
+        return;
+    };
+    let (ext, kind) = image_type(*format);
+    package.images += 1;
+    let file = format!("media/image{}.{ext}", package.images);
+    package.add(&format!("xl/{file}"), kind, bytes);
+    let rid = rels.add("image", format!("../{file}"), false);
+    let (at, width, height) = match d.placement {
+        DrawingPlacement::OverCells {
+            anchor,
+            width,
+            height,
+        } => (anchor, width, height),
+        DrawingPlacement::InCell { cell } => {
+            omitted.insert("in-cell placement (picture floats over the cell)".into());
+            (
+                ChartAnchor {
+                    row: cell.row,
+                    col: cell.col,
+                    dx: 0,
+                    dy: 0,
+                },
+                64,
+                20,
+            )
         }
-        drawing_xml.open("a:stretch", &[]);
-        drawing_xml.empty("a:fillRect", &[]);
-        drawing_xml.close("a:stretch");
-        drawing_xml.close("xdr:blipFill");
-        drawing_xml.open("xdr:spPr", &[]);
-        drawing_xml.open(
-            "a:xfrm",
-            &[
-                ("rot", &(d.rotation * 60_000.).round().to_string()),
-                ("flipH", bit(d.flip_horizontal)),
-                ("flipV", bit(d.flip_vertical)),
-            ],
-        );
-        drawing_xml.empty("a:off", &[("x", "0"), ("y", "0")]);
+    };
+    start(drawing_xml, at, width, height);
+    drawing_xml.open("xdr:pic", &[]);
+    drawing_xml.open("xdr:nvPicPr", &[]);
+    drawing_xml.empty(
+        "xdr:cNvPr",
+        &[
+            ("id", &rels.0.len().to_string()),
+            ("name", d.details.name.as_ref().unwrap_or(&d.id)),
+            ("title", &d.details.alt_title),
+            ("descr", alt_text),
+        ],
+    );
+    drawing_xml.open("xdr:cNvPicPr", &[]);
+    drawing_xml.empty("a:picLocks", &[("noChangeAspect", bit(d.lock_aspect))]);
+    drawing_xml.close("xdr:cNvPicPr");
+    drawing_xml.close("xdr:nvPicPr");
+    drawing_xml.open("xdr:blipFill", &[]);
+    drawing_xml.empty("a:blip", &[("r:embed", &rid)]);
+    if let Some([t, r, b, l]) = d.details.crop {
         drawing_xml.empty(
-            "a:ext",
+            "a:srcRect",
             &[
-                ("cx", &(u64::from(width) * u64::from(EMU)).to_string()),
-                ("cy", &(u64::from(height) * u64::from(EMU)).to_string()),
+                ("t", &(t * 1000.).round().to_string()),
+                ("r", &(r * 1000.).round().to_string()),
+                ("b", &(b * 1000.).round().to_string()),
+                ("l", &(l * 1000.).round().to_string()),
             ],
         );
-        drawing_xml.close("a:xfrm");
-        drawing_xml.open("a:prstGeom", &[("prst", "rect")]);
-        drawing_xml.empty("a:avLst", &[]);
-        drawing_xml.close("a:prstGeom");
-        picture_effects(drawing_xml, &d.details);
-        drawing_xml.close("xdr:spPr");
-        drawing_xml.close("xdr:pic");
-        end(drawing_xml);
     }
+    drawing_xml.open("a:stretch", &[]);
+    drawing_xml.empty("a:fillRect", &[]);
+    drawing_xml.close("a:stretch");
+    drawing_xml.close("xdr:blipFill");
+    drawing_xml.open("xdr:spPr", &[]);
+    drawing_xml.open(
+        "a:xfrm",
+        &[
+            ("rot", &(d.rotation * 60_000.).round().to_string()),
+            ("flipH", bit(d.flip_horizontal)),
+            ("flipV", bit(d.flip_vertical)),
+        ],
+    );
+    drawing_xml.empty("a:off", &[("x", "0"), ("y", "0")]);
+    drawing_xml.empty(
+        "a:ext",
+        &[
+            ("cx", &(u64::from(width) * u64::from(EMU)).to_string()),
+            ("cy", &(u64::from(height) * u64::from(EMU)).to_string()),
+        ],
+    );
+    drawing_xml.close("a:xfrm");
+    drawing_xml.open("a:prstGeom", &[("prst", "rect")]);
+    drawing_xml.empty("a:avLst", &[]);
+    drawing_xml.close("a:prstGeom");
+    picture_effects(drawing_xml, &d.details);
+    drawing_xml.close("xdr:spPr");
+    drawing_xml.close("xdr:pic");
+    end(drawing_xml);
 }
 
 fn picture_effects(xml: &mut Writer, details: &crate::DrawingDetails) {

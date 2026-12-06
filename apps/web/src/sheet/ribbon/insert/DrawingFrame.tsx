@@ -85,9 +85,6 @@ export function DrawingFrame({
   drawing: Floating;
   grouped: boolean;
   drawings: Drawing[];
-  /** Its place in the stacking order, and how many there are. */
-  index: number;
-  count: number;
   rows: GridAxis;
   cols: GridAxis;
   /** Where the sheet's top-left corner is in the layer. */
@@ -474,6 +471,8 @@ export function DrawingFrame({
         width: box.width,
         height: box.height,
         rotate: look.rotation === 0 ? undefined : `${look.rotation}deg`,
+        // Its place among the sheet's charts and drawings (see `objectOrder.ts`).
+        zIndex: drawing.z ?? 0,
       }}
       onPointerDown={(e) => start(e, 'move')}
       onPointerMove={onMove}

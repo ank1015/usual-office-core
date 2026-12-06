@@ -1072,6 +1072,7 @@ fn picture(id: &str) -> usual_sheets::Drawing {
         flip_horizontal: false,
         flip_vertical: false,
         lock_aspect: false,
+        z: 0,
     }
 }
 

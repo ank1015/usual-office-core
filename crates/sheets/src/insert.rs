@@ -5,6 +5,9 @@ mod drawing;
 pub(crate) use drawing::base64;
 pub(crate) mod pivot;
 mod pivot_values;
+mod stack;
+pub(crate) use stack::is_ground;
+pub use stack::{ObjectKind, ObjectRef};
 
 use std::collections::BTreeSet;
 
@@ -87,6 +90,7 @@ impl Workbook {
                 placement,
             } => self.move_drawing(&sheet, &id, placement),
             Op::ReorderDrawing { sheet, id, to } => self.reorder_drawing(&sheet, &id, to),
+            Op::ReorderObject { sheet, object, to } => self.reorder_object(&sheet, &object, to),
             Op::SetPivotTable { sheet, pivot } => self.set_pivot(&sheet, pivot),
             Op::RemovePivotTable { sheet, id } => self.remove_pivot(&sheet, &id),
             Op::SetSlicer { sheet, slicer } => self.set_slicer(&sheet, slicer),

@@ -54,8 +54,8 @@ function layerOf(anchor: ChartAnchor, frozenRows: number, frozenColumns: number)
 }
 
 /**
- * The grid's charts, in layers: `scrolling` goes right after the main pane (over its cells,
- * under the frozen panes); `frozen` goes first in the stage, over every pane but under the
+ * The grid's charts, in layers: `scrolling` goes in the sheet's object stack with the drawings
+ * (over the main pane's cells, under the frozen panes); `frozen` goes first in the stage, over every pane but under the
  * headers.
  */
 /** Kept while the view and the axes are the same: typing in a cell draws no chart again. */
@@ -366,7 +366,14 @@ function ChartFrame({
       aria-description={chart.spec.appearance?.altText}
       tabIndex={-1}
       {...{ [CHART_UI]: '' }}
-      style={{ left: originX + box.x, top: originY + box.y, width: box.width, height: box.height }}
+      style={{
+        left: originX + box.x,
+        top: originY + box.y,
+        width: box.width,
+        height: box.height,
+        // Its place among the sheet's charts and drawings (see `objectOrder.ts`).
+        zIndex: chart.z ?? 0,
+      }}
       onPointerDown={(e) => start(e, 'move')}
       onPointerMove={onMove}
       onPointerUp={onUp}

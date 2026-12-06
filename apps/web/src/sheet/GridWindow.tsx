@@ -449,13 +449,13 @@ export function GridWindow({
         rowItems={scrollingRows}
         colItems={scrollingColumns}
       />
-      <ChartLayers part="scrolling" {...charts} />
       <GridObjects
         rows={rows}
         cols={cols}
         viewport={viewport}
         frozenRows={frozen.rows}
         frozenColumns={frozen.columns}
+        charts={<ChartLayers part="scrolling" {...charts} />}
       />
       <CopyMark rows={rows} cols={cols} view={viewport.view} />
       <PasteOptions rows={rows} cols={cols} view={viewport.view} />

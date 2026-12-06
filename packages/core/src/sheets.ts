@@ -262,6 +262,8 @@ export type {
   SheetDrawingContent as DrawingContent,
   SheetDrawingPlacement as DrawingPlacement,
   SheetDrawingStyle as DrawingStyle,
+  SheetObjectKind as ObjectKind,
+  SheetObjectRef as ObjectRef,
   SheetHierarchyNode as HierarchyNode,
   SheetImageFormat as ImageFormat,
   SheetInsertChartData as InsertChartData,

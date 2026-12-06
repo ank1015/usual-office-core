@@ -1,11 +1,11 @@
-// The sheet's objects of the Insert tab over its cells: PivotTable reports, then the pictures,
-// shapes and text boxes in their stacking order, then slicers; and, while a shape is being
+// The sheet's objects of the Insert tab over its cells: PivotTable reports, then the charts,
+// pictures, shapes and text boxes in their one stacking order, then slicers; and, while a shape is being
 // drawn, the layer that draws it. Each is placed by its anchor: in the scrolling cells it
 // scrolls with them, in frozen rows or columns it stays put that way. Pressing on the cells
 // leaves the selected object.
 
 import { type Drawing, type Workbook } from '@usual-office/core/sheets';
-import { useEffect, useMemo, useRef } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { useViewOptions } from '../viewOptions.ts';
@@ -45,12 +45,15 @@ export function GridObjects({
   viewport,
   frozenRows,
   frozenColumns,
+  charts,
 }: {
   rows: GridAxis;
   cols: GridAxis;
   viewport: ReturnType<typeof useGridViewport>;
   frozenRows: number;
   frozenColumns: number;
+  /** The charts in the scrolling cells: stacked with the drawings, in one order. */
+  charts: ReactNode;
 }) {
   const editor = useEditor();
   const { sheet, workbook, version, zoom } = editor;
@@ -204,19 +207,20 @@ export function GridObjects({
           origin={origin(entry.anchor)}
         />
       ))}
-      {shown.map((drawing) => (
-        <DrawingFrame
-          key={drawing.id}
-          drawing={drawing}
-          grouped={grouped.has(drawing.id)}
-          drawings={drawings}
-          index={drawings.indexOf(drawing)}
-          count={drawings.length}
-          rows={rows}
-          cols={cols}
-          origin={origin(drawing.placement.anchor)}
-        />
-      ))}
+      <div className="sheet-object-stack">
+        {charts}
+        {shown.map((drawing) => (
+          <DrawingFrame
+            key={drawing.id}
+            drawing={drawing}
+            grouped={grouped.has(drawing.id)}
+            drawings={drawings}
+            rows={rows}
+            cols={cols}
+            origin={origin(drawing.placement.anchor)}
+          />
+        ))}
+      </div>
       {groups.map(([group, members]) => {
         const box = groupBounds(members);
         return (

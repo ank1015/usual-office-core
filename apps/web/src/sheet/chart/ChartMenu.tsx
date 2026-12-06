@@ -12,22 +12,21 @@ import { canPasteChart, copyChart, pasteChart } from './chartClipboard.ts';
 import { editChart, revealChart, selectChart } from './chartStore.ts';
 import { downloadPng, downloadSvg } from './download.ts';
 import { ColorButton } from './controls.tsx';
+import { type Arrange, arranged, arrangeOp, objectStack } from '../objectOrder.ts';
 
 function place(chart: Chart, sheet: string): Op {
-  return { type: 'addChart', sheet, ...chart };
+  const { z: _z, ...placed } = chart;
+  return { type: 'addChart', sheet, ...placed };
 }
 
-function reorder(editor: Editor, chart: Chart, to: number) {
-  const charts = editor.workbook.charts(editor.sheet);
-  const from = charts.findIndex(({ id }) => id === chart.id);
-  const index = Math.max(0, Math.min(to, charts.length - 1));
-  if (from < 0 || from === index) return;
-  const next = charts.filter(({ id }) => id !== chart.id);
-  next.splice(index, 0, chart);
-  editor.apply([
-    ...charts.map(({ id }): Op => ({ type: 'removeChart', chart: id })),
-    ...next.map((entry) => place(entry, editor.sheet)),
-  ]);
+/** Bring to Front, Bring Forward, Send Backward or Send to Back among all the sheet's objects. */
+function arrange(editor: Editor, chart: Chart, how: Arrange) {
+  const stack = objectStack(
+    editor.workbook.charts(editor.sheet),
+    editor.workbook.drawings(editor.sheet),
+  );
+  const op = arrangeOp(editor.sheet, stack, { kind: 'chart', id: chart.id }, how);
+  if (op) editor.apply(op);
 }
 
 function MoveChart({ chart, close }: { chart: Chart; close: () => void }) {
@@ -148,9 +147,12 @@ export function ChartMenu({
   const editor = useEditor();
   const svg = () => frame.current?.querySelector('svg[role="group"]');
   const entries = (): MenuEntry[] => {
-    const charts = editor.workbook.charts(editor.sheet);
-    const at = charts.findIndex(({ id }) => id === chart.id);
-    const last = charts.length - 1;
+    const stack = objectStack(
+      editor.workbook.charts(editor.sheet),
+      editor.workbook.drawings(editor.sheet),
+    );
+    const self = { kind: 'chart' as const, id: chart.id };
+    const can = (how: Arrange) => arranged(stack, self, how) !== undefined;
     return [
       {
         label: 'Cut',
@@ -186,18 +188,18 @@ export function ChartMenu({
       { type: 'divider' },
       {
         label: 'Bring to Front',
-        disabled: at === last,
+        disabled: !can('front'),
         submenu: [
-          { label: 'Bring to Front', run: () => reorder(editor, chart, last) },
-          { label: 'Bring Forward', run: () => reorder(editor, chart, at + 1) },
+          { label: 'Bring to Front', run: () => arrange(editor, chart, 'front') },
+          { label: 'Bring Forward', run: () => arrange(editor, chart, 'forward') },
         ],
       },
       {
         label: 'Send to Back',
-        disabled: at === 0,
+        disabled: !can('back'),
         submenu: [
-          { label: 'Send to Back', run: () => reorder(editor, chart, 0) },
-          { label: 'Send Backward', run: () => reorder(editor, chart, at - 1) },
+          { label: 'Send to Back', run: () => arrange(editor, chart, 'back') },
+          { label: 'Send Backward', run: () => arrange(editor, chart, 'backward') },
         ],
       },
       { type: 'divider' },
@@ -237,7 +239,7 @@ export function ChartMenu({
       toolbar={
         <div className="chart-menu-toolbar" role="toolbar" aria-label="Chart formatting">
           <ColorButton
-            icon="fill"
+            icon="fill-color"
             label="Fill"
             value={chart.spec.background}
             onPick={(color) => changeColor('background', color)}
