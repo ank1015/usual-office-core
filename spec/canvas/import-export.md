@@ -23,7 +23,7 @@ tab (README).
 - **New Canvas** is in File › New after New Document and New Sheet, and in the tab bar's Add
   Document menu after New Sheet (DOCS-BOOK-004). It adds a canvas after the last tab, named
   "Canvas N" with the smallest N ≥ 1 that no tab of the workbook has (ignoring case), made by
-  `Canvas.create()`, and shows it with Home chosen, the Select tool and the camera at zoom 1. It
+  `Canvas.create()`, and shows it with the Select tool and the camera at zoom 1. It
   has no shortcut.
 - Its tab shows a canvas icon. Rename, Duplicate, Move Left and Right, Tab Color, Move to Group
   and Delete work as for a document (DOCS-BOOK-005, -008). Duplicate copies the canvas's native
@@ -43,8 +43,8 @@ tab (README).
   and the selection that still exists, and clears its undo history (CANVAS-STAGE-034); with
   unsaved edits it saves them first and then reloads. Renaming, moving or deleting the tab
   elsewhere updates the tab bar as for documents.
-- Switching tabs keeps the top bar and status bar (DOCS-BOOK-004). The canvas's ribbon tab and
-  collapse state, the left pane and Full Screen belong to the workbook; the camera of each page
+- Switching tabs keeps the top bar and status bar (DOCS-BOOK-004). The canvas's sidebars and Full
+  Screen belong to the workbook; the camera of each page
   is kept for the session (CANVAS-STAGE-003).
 
 **Acceptance (Chromium):**

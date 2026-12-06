@@ -383,8 +383,8 @@ runtime's rescue (CANVAS-EDIT-019), unless a section says otherwise. Every lengt
 field can bind a token (CANVAS-TOKEN), which writes `var(--name)`. On a vector, a colour token
 also sets `fill-opacity: 1`.
 
-The panel has two tabs, Design and HTML, and remembers the last one used. Prototype mode shows
-its own section in their place (CANVAS-PROTO-020).
+The panel is the right sidebar's Design tab; the HTML tab beside it is the HTML pane, and the
+Prototype tab is CANVAS-PROTO-020's (CANVAS-STAGE-001). The sidebar remembers the last tab used.
 
 **Acceptance:**
 

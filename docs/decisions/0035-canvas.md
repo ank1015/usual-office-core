@@ -34,6 +34,10 @@ in `spec/canvas/`.
 - **Layout and pixels stay in the browser.** Element geometry, computed styles, screenshots,
   fit-to-content and PNG, SVG and PDF export come from the frame's iframe or an off-screen one.
   The engine supplies the exact document to render and maps element ids to DOM nodes.
+- **A design tool's chrome.** The canvas editor keeps the app's top bar, status bar and theme,
+  with a purple accent, but where the other tabs have a tab row and ribbon it has a small
+  menubar. A tool rail and docked sidebars (pages and layers at the left; design, prototype and
+  HTML at the right) frame the stage, as in doop's docked layout.
 - **AGPL.** The open core is licensed AGPL, so doop's code may be adapted where it fits.
   Features that need doop's server (website, GitHub and live-app imports, public image URLs,
   billing, sharing, webhooks) are left out. Guidelines are left out as well.

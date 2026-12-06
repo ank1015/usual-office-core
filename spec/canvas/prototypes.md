@@ -354,10 +354,10 @@ Escape pressed on the player's own toolbar skips step 1.
 
 ## Prototype mode in the editor
 
-### CANVAS-PROTO-020: Prototype mode in the Design pane
+### CANVAS-PROTO-020: The Prototype pane
 
-Prototype mode is chosen in the mode menu (CANVAS-STAGE-001). In it the Design pane
-(CANVAS-EDIT-011) shows, in place of its Design and HTML tabs, for the picked element:
+Prototype mode is chosen by the right sidebar's Prototype tab (CANVAS-STAGE-001). Its pane
+shows, for the picked element:
 
 - **Interactions**, each with rows: Trigger; After (ms, `delay`); Key (`key`); Action; Frame (a
   picker of every frame of the tab, a missing target shown as "Missing frame <id>"); Element

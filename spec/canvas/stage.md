@@ -8,73 +8,95 @@ frame runtime and the Design pane are CANVAS-EDIT's. Every change here is an ope
 CANVAS-MODEL or CANVAS-EL; each requirement names them and says which form one batch, which is
 one undo step.
 
-The look is the app's (SHEETS-RIBBON-001, DOCS-BOOK-004), not doop's: the same top bar, tab row,
-single-line ribbon card, menus, dialogs, panes, motion and status bar, with the canvas's accent
-`#7719aa` (OneNote's purple) where Word has blue and Excel green (the tab underline, the primary button, selection,
-handles and snap lines). Positions are CSS pixels; "screen px" are at the current zoom, "design
-px" are the canvas's own (README).
+The look is a design tool's, in the app's theme: the app's top bar, menus, dialogs, fields, motion
+and status bar (DOCS-BOOK-004), with a small menubar where the other tabs have their tab row and
+ribbon, a tool rail, and docked sidebars on both sides of the stage, as in doop's docked layout.
+The canvas's accent is `#7719aa` (OneNote's purple) where Word has blue and Excel green (the chosen
+tool, the chosen sidebar tab, the primary button, selection, handles and snap lines). Positions
+are CSS pixels; "screen px" are at the current zoom, "design px" are the canvas's own (README).
 
-Stored data: none in the canvas file. View state (camera, rulers, pixel grid, export settings)
-is per browser or per session, as each requirement says.
+Stored data: none in the canvas file. View state (camera, rulers, pixel grid, sidebar widths,
+export settings) is per browser or per session, as each requirement says.
 
 ## The editor
 
 ### CANVAS-STAGE-001: Layout
 
-Top to bottom, as a sheet's editor (SHEETS-RIBBON-001):
+Top to bottom:
 
 - **Top bar** (48 px): logo, workbook name, save status and the search box, shared by every tab.
-- **Tab row** (32 px): File, Home, Insert, Arrange, View; at its right the mode menu, Present
-  (▷, CANVAS-STAGE-030), Comments (the Comments pane, CANVAS-COMMENT-010) and the ribbon's
-  collapse chevron (SHEETS-CHROME-004).
-- **Ribbon card**: the chosen tab's controls in one row (CANVAS-STAGE-002).
-- **Body**, side by side:
-  - **The left pane**, 240 px wide, resizable from 200 to 400 px by its right edge: the Pages list
-    (CANVAS-STAGE-026) above, then a tab list of Layers (CANVAS-STAGE-025), Assets (CANVAS-COMP)
-    and Tokens (CANVAS-TOKEN). The split between them is dragged; Pages is at least 62 px and the
-    tabs at least 144 px; ↑ and ↓ on the focused splitter move it 10 px. The pane's width and
-    split are kept per browser. (doop: `src/lib/pagesSplit.ts`.)
-  - **The stage**: the rest. Its ground is the page's background (CANVAS-MODEL-005), else
-    `#f5f5f5`.
-  - **The Design pane** at the right, 320 px, as task panes are (CANVAS-EDIT).
+- **Menubar** (32 px), in the place of the tab row: at its left the menus File, Edit, View,
+  Insert, Object, Text, Arrange and Help as plain text buttons (CANVAS-STAGE-002); at its right
+  Present (▷, CANVAS-STAGE-030). There is no ribbon. With a menu open, moving the pointer onto
+  another menu's name opens that one, as a desktop menubar does; ← and → move between open menus.
+- **Body**, side by side, as columns flush with each other, each column's edge a 1 px line:
+  - **The left sidebar**, 240 px wide, resizable from 200 to 400 px by its right edge: the Pages
+    list (CANVAS-STAGE-026) above, then a tab list of Layers (CANVAS-STAGE-025), Assets
+    (CANVAS-COMP) and Tokens (CANVAS-TOKEN). The split between them is dragged; Pages is at least
+    62 px and the tabs at least 144 px; ↑ and ↓ on the focused splitter move it 10 px. The width
+    and split are kept per browser. (doop: `src/lib/pagesSplit.ts`.)
+  - **The tool rail**, 40 px: the tools of CANVAS-STAGE-007 as icon buttons, top to bottom
+    Select, Hand, a divider, Frame, Rectangle, Ellipse, Pen, Text, a divider and Comment. The
+    chosen tool's button has the accent tint; each button's tooltip gives its name and letter.
+    Comment carries the page's count of active threads as a badge (CANVAS-COMMENT-010).
+  - **The stage**: the rest, at least 320 px. Its ground is the page's background
+    (CANVAS-MODEL-005), else `#f5f5f5`.
+  - **The right sidebar**, 280 px, resizable from 240 to 400 px by its left edge, kept per
+    browser. Its header holds the tabs **Design**, **Prototype** and **HTML**; below them is the
+    chosen tab's pane: the Design pane (CANVAS-EDIT-011, CANVAS-STAGE-027), the Prototype pane
+    (CANVAS-PROTO-020) or the HTML pane (CANVAS-EDIT-011). In Comment mode the Comments pane
+    (CANVAS-COMMENT-010) takes the sidebar's place under the same header, with Comments as the
+    chosen tab.
 - **Status bar** (32 px): the workbook tabs at the left (DOCS-BOOK-004); at the right the zoom:
   "Zoom Out", the percentage, its ⌄ menu, "Zoom In" (CANVAS-STAGE-003), then Full Screen
   (CANVAS-STAGE-029).
 
-The mode menu offers **Editing**, **Prototype** (CANVAS-PROTO-020), **Comment**
-(CANVAS-COMMENT-008) and **Viewing**. Viewing changes nothing: the tools are Select and Hand only, and every command
-that would apply a batch is shown off; selecting, zooming, presenting, finding and exporting
-work. A workbook opens in Editing.
+The editor has four modes. **Editing** is the default. **Prototype** is chosen by the right
+sidebar's Prototype tab (CANVAS-PROTO-020); Design or HTML returns to Editing. **Comment** is
+chosen by the rail's Comment tool or C (CANVAS-COMMENT-008). **Viewing** is View › Viewing Mode.
+It changes nothing: the tools are Select and Hand only, and every command that would apply a
+batch is shown off; selecting, zooming, presenting, finding and exporting work. A workbook opens
+in Editing.
 
-The editor fills the window from 800 × 600. The page never scrolls.
+The editor fills the window from 800 × 600. Below 1100 px wide the right sidebar closes; the
+selected frame's or picked element's sidebar opens over the stage's right edge when it is chosen
+and closes with Escape. The page never scrolls.
 
 **Acceptance (Chromium, 1512 × 806):**
 
-- A canvas tab shows File, Home, Insert, Arrange, View in the tab row, Home chosen, its underline
-  `#7719aa`.
-- The left pane is 240 px wide with Pages above the Layers, Assets and Tokens tabs; dragging its
-  edge to 600 stops at 400; the width is the same after a reload.
+- A canvas tab shows File, Edit, View, Insert, Object, Text, Arrange and Help in the menubar and
+  no ribbon; Select is chosen on the rail with the accent tint.
+- The left sidebar is 240 px wide with Pages above the Layers, Assets and Tokens tabs; dragging
+  its edge to 600 stops at 400; the width is the same after a reload.
+- The right sidebar shows Design chosen; choosing Prototype shows the Prototype pane, and
+  choosing Design again returns to it.
 - In Viewing, Delete and ⌘D do nothing, the Frame tool is off, and ⇧1 still fits the page.
 
-### CANVAS-STAGE-002: The ribbon
+### CANVAS-STAGE-002: The menus
 
-| Tab     | Groups, in order                                                                                                                                                                                                                                                                                 |
-| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Home    | Undo (Undo; Redo in its menu) · Clipboard (one menu: Cut, Copy, Paste, Paste Over, Paste to Replace, Copy as PNG) · Tools (Select, Hand, Frame, Rectangle, Ellipse, Pen, Text, as toggle buttons) · Editing (Find; its menu Find, Replace, and Select › Select All, Select None, Select Inverse) |
-| Insert  | New Frame · Picture… · Import… (CANVAS-IO) · Storybook… (CANVAS-IO), then what CANVAS-COMP adds                                                                                                                                                                                                  |
-| Arrange | Order (Bring to Front, Bring Forward, Send Backward, Send to Back) · Align (six aligns; Distribute ›; Tidy Up; Pack ›) · Rotate (Rotate 90° Left, Rotate 90° Right, Rotate 180°) · Duplicate · Hide · Hide Others · Lock · Move to Page › · Round to Pixel                                       |
-| View    | Zoom (Zoom In, Zoom Out, 100%, Zoom to Fit, Zoom to Selection) · Show (Rulers, Pixel Grid, Outlines, Pages and Layers) · Go (Previous Page, Next Page, Previous Frame, Next Frame) · Present · Full Screen                                                                                       |
+| Menu    | Items, in sections                                                                                                                                                                                                                                                             |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| File    | Opens the workbook's File view, as on every tab (DOCS-BOOK-007)                                                                                                                                                                                                                |
+| Edit    | Undo, Redo · Cut, Copy, Paste, Paste Over, Paste to Replace, Copy as PNG, Copy Link · Duplicate, Delete · Find, Replace · Select All, Select None, Select Inverse                                                                                                              |
+| View    | Zoom In, Zoom Out, 100%, Zoom to Fit, Zoom to Selection · Rulers, Pixel Grid, Outlines, Pages and Layers, Right Sidebar · Previous Page, Next Page, Previous Frame, Next Frame · Viewing Mode · Present, Full Screen                                                           |
+| Insert  | New Frame, Picture…, Import… (CANVAS-IO), Storybook… (CANVAS-IO), then what CANVAS-COMP and CANVAS-LINK add                                                                                                                                                                    |
+| Object  | The element commands of CANVAS-EDIT-044 and CANVAS-COMP that are not in another menu: Group, Frame Selection, Ungroup · Add Auto Layout, Remove Auto Layout · Flip Horizontal, Flip Vertical · Copy Properties, Paste Properties · Create Component and the component commands |
+| Text    | Bold, Italic, Underline, Strikethrough · Bulleted List, Numbered List · Link · Align Left, Center, Right, Justify · Font Size Up, Down · Case ›                                                                                                                                |
+| Arrange | Bring to Front, Bring Forward, Send Backward, Send to Back · six aligns, Distribute ›, Tidy Up, Pack › · Rotate 90° Left, Rotate 90° Right, Rotate 180° · Hide, Hide Others, Lock · Move to Page › · Round to Pixel                                                            |
+| Help    | Keyboard Shortcuts · Search Commands (puts the keyboard in the top bar's search box)                                                                                                                                                                                           |
 
-Other files add groups to Home and Insert for elements (CANVAS-EDIT, CANVAS-COMP). Groups move
-into ⋯ from the right as the window narrows (SHEETS-RIBBON-001). Every command is found by the
-search box (SHEETS-CHROME-009) and has the key tips of SHEETS-RIBBON-011. A command that cannot
-apply to the selection is shown off. Each command's shortcut is in CANVAS-STAGE-033.
+Other files add items to these menus where they say so. Each item shows its shortcut
+(CANVAS-STAGE-033, CANVAS-EDIT-044) at its right; a toggle is a checked item; an item that cannot
+apply to the selection is shown off. Every item is found by the search box (SHEETS-CHROME-009).
+Alt (or F10) puts the keyboard on the menubar: ← and → move, ↓ or Enter opens, and the
+underlined letter of a menu opens it.
 
 **Acceptance:**
 
-- The tabs hold the groups above in order; at 1280 px every Home group fits.
-- Searching "tidy" finds Arrange › Align › Tidy Up and runs it on the selection.
+- The menus hold the items above in order, sections divided by lines.
+- Searching "tidy" finds Arrange › Tidy Up and runs it on the selection.
 - With one frame selected, Align Left is off; with two it is on.
+- With the Edit menu open, moving the pointer onto View opens View and closes Edit.
 
 ## The camera
 
@@ -180,8 +202,8 @@ The box of a frame includes a strip 30 design px above it for its name label.
 
 ### CANVAS-STAGE-007: Tools
 
-Select (V), Hand (H), Frame (F), Rectangle (R), Ellipse (O), Pen (P) and Text (T) are in Home ›
-Tools; Zoom is Z held (CANVAS-STAGE-005); C chooses Comment mode (CANVAS-COMMENT-008). A letter
+Select (V), Hand (H), Frame (F), Rectangle (R), Ellipse (O), Pen (P) and Text (T) are on the tool
+rail (CANVAS-STAGE-001); Zoom is Z held (CANVAS-STAGE-005); C chooses Comment mode (CANVAS-COMMENT-008). A letter
 chooses its tool only with no modifier and not while typing. Escape returns to Select. After a
 shape, a text or a frame is drawn, the tool returns to Select. The cursor shows the tool: an
 arrow, a hand (closed while dragging), a crosshair, a pen nib, an I-beam.
@@ -360,7 +382,7 @@ Just outside each corner of one selected unlocked frame is a rotate zone (the cu
 curved arrow). Dragging turns the frame about its centre; Shift snaps to 15° steps. Releasing
 applies one `updateFrame { rotation }`; Escape cancels.
 
-Arrange › Rotate turns each selected unlocked frame by −90°, 90° or 180° about its own centre, one
+Arrange's Rotate items turn each selected unlocked frame by −90°, 90° or 180° about its own centre, one
 batch.
 
 **Acceptance:**
@@ -403,7 +425,7 @@ guides. (doop: `src/lib/snap.ts`.)
 
 ### CANVAS-STAGE-019: Rulers
 
-Rulers (⇧R, View › Show) are 20 px bands along the stage's top and left, off by default and
+Rulers (⇧R, View) are 20 px bands along the stage's top and left, off by default and
 remembered per browser. Labels are at least 56 screen px apart, at a step of 1, 2 or 5 × 10ⁿ
 design px, never below 1; minor ticks divide a step in tenths (1-steps), quarters (2-steps) or
 fifths (5-steps), or halves where those would crowd, and none closer than 5 screen px or 1 design
@@ -563,7 +585,7 @@ heading.
   the only page). Deleting a page with frames asks first, "Delete X and its N frames?", then
   applies one batch: a `deleteFrame` for each frame and the `deletePage`. A page with a locked
   frame says "Unlock the frames on X first." and deletes nothing.
-- With the left pane hidden, PageUp and PageDown still change page.
+- With the left sidebar hidden, PageUp and PageDown still change page.
 
 **Acceptance:**
 
@@ -626,21 +648,22 @@ dialog on its Find or Replace tab, over the stage without dimming it, as a sheet
   `#000000` at 8% opacity. On by default, remembered per browser.
 - **Outlines** (⌘Y, Mac only): frames drawn as 1 px outlines with their labels, iframes not shown.
   Not remembered.
-- **Pages and Layers**: shows or hides the left pane, remembered per browser.
+- **Pages and Layers** (⌥1) and **Right Sidebar** (⌥2): show or hide the left and right sidebars,
+  remembered per browser.
 - **Full Screen** (⌘. or ⌘\, Ctrl+. or Ctrl+\ elsewhere; View; the status bar's last button): the
-  top bar, tab row, ribbon, panes and status bar are hidden and the stage fills the window, as a
+  top bar, menubar, sidebars, tool rail and status bar are hidden and the stage fills the window, as a
   sheet's Full Screen (SHEETS-CHROME-010), sharing its workbook state. A ✕ "Exit Full Screen" at
   the top right, or Escape with nothing else to cancel, brings them back.
 
 **Acceptance:**
 
 - At zoom 4 the pixel grid shows at half strength; at 2 it does not show.
-- Full Screen hides the ribbon and status bar; the tools' letters still work; Escape brings them
+- Full Screen hides the menubar, sidebars and status bar; the tools' letters still work; Escape brings them
   back.
 
 ### CANVAS-STAGE-030: Present
 
-**Present** (▷ on the tab row, View › Present, ⌥⌘↩, Ctrl+Alt+Enter elsewhere) opens the
+**Present** (▷ on the menubar, View › Present, ⌥⌘↩, Ctrl+Alt+Enter elsewhere) opens the
 prototype player (CANVAS-PROTO-019) full screen over the editor, on the one selected frame, else
 on the page's flow start. Keys go to the player, not the editor; Escape closes it and the stage is
 as it was.
@@ -712,6 +735,7 @@ group named here.
 | View    | Zoom In; Zoom Out; Zoom to 100%                                      | ⌘= or ⌘+; ⌘−; ⌘0                   |
 | View    | Zoom to Fit; Zoom to Selection                                       | ⇧1; ⇧2                             |
 | View    | Rulers; Pixel Grid; Outlines                                         | ⇧R; ⇧'; ⌘Y (Mac only)              |
+| View    | Pages and Layers; Right Sidebar                                      | ⌥1; ⌥2                             |
 | View    | Full Screen                                                          | ⌘. or ⌘\                           |
 | View    | Previous Page; Next Page                                             | PageUp; PageDown                   |
 | View    | Next Frame; Previous Frame; Next without zoom; Previous without zoom | N; ⇧N; End; Home                   |
@@ -727,7 +751,7 @@ group named here.
 | Help    | Keyboard Shortcuts; Search                                           | ⌘/ or ⌃⇧/; ⌥Q or ⌘K                |
 
 The shortcuts the browser would take (⌘D, ⌘L, ⌘0, ⌘=, ⌘−, ⌘[, ⌘], ⌘P) are taken from it while the
-keyboard is in the editor. doop's main menu is the ribbon, its command palette is the search box
+keyboard is in the editor. doop's main menu is the menubar, its command palette is the search box
 (⌘K puts the keyboard in it), and its shortcuts sheet is the Keyboard Shortcuts dialog (⌃⇧/ also
 opens it on a canvas). New Canvas has no shortcut (CANVAS-IO-001).
 
