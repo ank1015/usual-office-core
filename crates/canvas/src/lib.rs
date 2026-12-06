@@ -1,7 +1,54 @@
 //! The local canvas engine (decision 0035, spec/canvas). A canvas holds pages, pages hold
 //! frames, and each frame is an HTML document the engine keeps as an element tree.
+//!
+//! `Canvas` is one canvas tab. Every change is an `Op` applied in a batch with a `Context`
+//! (author, time, revisions read); a batch returns its reverse, change records and issues.
+//! The inside of a frame goes through `doc` (the seam the elements module replaces).
+#![allow(
+    clippy::missing_errors_doc,
+    reason = "every error is a CoreError whose code the spec lists"
+)]
+#![allow(
+    clippy::float_cmp,
+    reason = "stored numbers are rounded to 0.01 and compared exactly, as the file keeps them"
+)]
+#![allow(
+    clippy::too_many_lines,
+    clippy::struct_excessive_bools,
+    clippy::maybe_infinite_iter,
+    reason = "operations follow the spec's lists; name counters always find a free number"
+)]
+#![allow(
+    clippy::missing_panics_doc,
+    reason = "the expects are on lookups checked just before"
+)]
 
+mod apply;
+pub mod assets;
+pub mod canvas;
+pub mod change;
+pub mod comments;
 pub mod components;
+pub mod context;
+pub mod doc;
+pub mod error;
+pub mod file;
+mod frames;
 pub mod html;
+pub mod links;
+pub mod model;
+pub mod op;
 pub mod prototypes;
+pub mod reads;
+mod streams;
 pub mod tokens;
+pub mod util;
+
+pub use canvas::Canvas;
+pub use change::{Applied, Cause, Change, ChangeKind, Checked, EditSize, Issue};
+pub use context::{Author, AuthorKind, Context, ContextInput};
+pub use error::{Error, Result};
+pub use op::{CanvasOp, Op};
+
+#[cfg(test)]
+mod tests;

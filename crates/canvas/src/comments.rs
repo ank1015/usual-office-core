@@ -1,0 +1,636 @@
+//! Comment threads on elements, frames and pages (CANVAS-COMMENT).
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+
+use crate::apply::Tx;
+use crate::change::{ChangeKind, Issue};
+use crate::context::Author;
+use crate::error::{Error, Result};
+use crate::model::State;
+use crate::op::{CanvasOp, Op};
+use crate::util::{check_id, num, utf16_len};
+
+pub const MAX_TEXT: usize = 4000;
+const SNIPPET: usize = 400;
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+pub struct Point {
+    #[serde(serialize_with = "num")]
+    pub x: f64,
+    #[serde(serialize_with = "num")]
+    pub y: f64,
+}
+
+/// Where a thread is pinned (CANVAS-COMMENT-002).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum CommentAnchor {
+    Element {
+        frame: String,
+        element: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        point: Option<Point>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        origin: Option<Point>,
+        /// The element's outer HTML when the anchor was set; the engine writes it.
+        #[serde(default)]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        snippet: String,
+    },
+    Frame {
+        frame: String,
+        #[serde(serialize_with = "num")]
+        x: f64,
+        #[serde(serialize_with = "num")]
+        y: f64,
+    },
+    Page {
+        page: String,
+        #[serde(serialize_with = "num")]
+        x: f64,
+        #[serde(serialize_with = "num")]
+        y: f64,
+    },
+}
+
+impl CommentAnchor {
+    pub fn frame_id(&self) -> Option<&str> {
+        match self {
+            Self::Element { frame, .. } | Self::Frame { frame, .. } => Some(frame),
+            Self::Page { .. } => None,
+        }
+    }
+
+    pub fn page_id(&self) -> Option<&str> {
+        match self {
+            Self::Page { page, .. } => Some(page),
+            _ => None,
+        }
+    }
+
+    /// The anchor with the parts the engine writes ignored, for comparing.
+    fn same_place(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                Self::Element {
+                    frame,
+                    element,
+                    point,
+                    origin,
+                    ..
+                },
+                Self::Element {
+                    frame: f2,
+                    element: e2,
+                    point: p2,
+                    origin: o2,
+                    ..
+                },
+            ) => frame == f2 && element == e2 && point == p2 && origin == o2,
+            _ => self == other,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(rename_all = "camelCase")]
+pub struct Message {
+    pub id: String,
+    pub author: Author,
+    pub text: String,
+    pub at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub edited_at: Option<u64>,
+}
+
+/// A thread (CANVAS-COMMENT-001), as the file keeps it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(rename_all = "camelCase")]
+pub struct Thread {
+    pub id: String,
+    pub anchor: CommentAnchor,
+    pub resolved: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub resolved_by: Option<Author>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub resolved_at: Option<u64>,
+    pub messages: Vec<Message>,
+}
+
+/// A thread as the reads give it: with its page, whether its element is gone, and a label.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadView {
+    #[serde(flatten)]
+    pub thread: Thread,
+    pub page: Option<String>,
+    pub detached: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(rename_all = "lowercase")]
+pub enum StatusFilter {
+    #[default]
+    All,
+    Active,
+    Resolved,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+pub struct CommentsQuery {
+    #[serde(default)]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub page: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub frame: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub status: Option<StatusFilter>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+pub struct CommentCount {
+    pub active: usize,
+    pub resolved: usize,
+}
+
+fn check_text(text: &str) -> Result<()> {
+    if text.trim().is_empty() {
+        return Err(Error::invalid("a comment has text"));
+    }
+    if utf16_len(text) > MAX_TEXT {
+        return Err(Error::invalid(format!(
+            "a comment is at most {MAX_TEXT} characters"
+        )));
+    }
+    Ok(())
+}
+
+fn check_point(p: Point) -> Result<()> {
+    if !p.x.is_finite() || !p.y.is_finite() {
+        return Err(Error::invalid("a point's coordinates are finite"));
+    }
+    Ok(())
+}
+
+/// The snippet of an element's outer HTML: 400 characters at most, 397 and `…` when cut.
+pub fn snippet(html: &str) -> String {
+    if utf16_len(html) <= SNIPPET {
+        return html.to_owned();
+    }
+    crate::util::fit_with_suffix(html, "…", SNIPPET)
+}
+
+impl State {
+    /// The page a thread is on: its frame's, or its own.
+    pub fn thread_page(&self, thread: &Thread) -> Option<String> {
+        match &thread.anchor {
+            CommentAnchor::Page { page, .. } => Some(page.clone()),
+            anchor => anchor
+                .frame_id()
+                .and_then(|f| self.frame(f))
+                .map(|f| f.page.clone()),
+        }
+    }
+
+    /// Whether an element thread's element is gone (CANVAS-COMMENT-003).
+    pub fn detached(&self, thread: &Thread) -> bool {
+        match &thread.anchor {
+            CommentAnchor::Element { frame, element, .. } => self
+                .frame(frame)
+                .is_none_or(|f| !f.doc.has_element(element)),
+            _ => false,
+        }
+    }
+
+    pub fn thread_index(&self, message: &str) -> Option<usize> {
+        self.comments
+            .iter()
+            .position(|t| t.messages.iter().any(|m| m.id == message))
+    }
+
+    pub fn thread_view(&self, thread: &Thread) -> ThreadView {
+        let label = match &thread.anchor {
+            CommentAnchor::Element { frame, element, .. } => {
+                self.frame(frame).and_then(|f| f.doc.label(element))
+            }
+            _ => None,
+        };
+        ThreadView {
+            thread: thread.clone(),
+            page: self.thread_page(thread),
+            detached: self.detached(thread),
+            label,
+        }
+    }
+
+    pub fn comments_read(&self, query: &CommentsQuery) -> Vec<ThreadView> {
+        let status = query.status.unwrap_or_default();
+        self.comments
+            .iter()
+            .filter(|t| match status {
+                StatusFilter::All => true,
+                StatusFilter::Active => !t.resolved,
+                StatusFilter::Resolved => t.resolved,
+            })
+            .filter(|t| {
+                query
+                    .frame
+                    .as_deref()
+                    .is_none_or(|f| t.anchor.frame_id() == Some(f))
+            })
+            .filter(|t| {
+                query
+                    .page
+                    .as_deref()
+                    .is_none_or(|p| self.thread_page(t).as_deref() == Some(p))
+            })
+            .map(|t| self.thread_view(t))
+            .collect()
+    }
+
+    pub fn comment_counts(&self) -> BTreeMap<String, CommentCount> {
+        let mut counts: BTreeMap<String, CommentCount> = BTreeMap::new();
+        for thread in &self.comments {
+            if let Some(page) = self.thread_page(thread) {
+                let entry = counts.entry(page).or_default();
+                if thread.resolved {
+                    entry.resolved += 1;
+                } else {
+                    entry.active += 1;
+                }
+            }
+        }
+        counts
+    }
+}
+
+impl Tx<'_> {
+    /// Checks an anchor and writes its snippet.
+    fn anchor(&self, anchor: CommentAnchor) -> Result<CommentAnchor> {
+        Ok(match anchor {
+            CommentAnchor::Element {
+                frame,
+                element,
+                point,
+                origin,
+                ..
+            } => {
+                let f = self
+                    .s
+                    .frame(&frame)
+                    .ok_or_else(|| Error::not_found("frame", &frame))?;
+                if !f.doc.has_element(&element) {
+                    return Err(Error::not_found("element", &element));
+                }
+                if !f.doc.in_body(&element) {
+                    return Err(Error::invalid(
+                        "an element comment is on an element in the body; comment on the frame instead",
+                    ));
+                }
+                for p in point.iter().chain(origin.iter()) {
+                    check_point(*p)?;
+                }
+                let snippet = f
+                    .doc
+                    .outer_html(&element)
+                    .map(|h| snippet(&h))
+                    .unwrap_or_default();
+                CommentAnchor::Element {
+                    frame,
+                    element,
+                    point,
+                    origin,
+                    snippet,
+                }
+            }
+            CommentAnchor::Frame { frame, x, y } => {
+                self.s
+                    .frame(&frame)
+                    .ok_or_else(|| Error::not_found("frame", &frame))?;
+                check_point(Point { x, y })?;
+                CommentAnchor::Frame { frame, x, y }
+            }
+            CommentAnchor::Page { page, x, y } => {
+                self.s
+                    .page(&page)
+                    .ok_or_else(|| Error::not_found("page", &page))?;
+                check_point(Point { x, y })?;
+                CommentAnchor::Page { page, x, y }
+            }
+        })
+    }
+
+    fn comment_change(&self, kind: ChangeKind, thread: &Thread) -> crate::change::Change {
+        let mut change = self.change(kind).id(&thread.id);
+        change.page = self.s.thread_page(thread);
+        change.frame = thread.anchor.frame_id().map(str::to_owned);
+        change
+    }
+
+    fn thread_of(&self, message: &str) -> Result<usize> {
+        self.s
+            .thread_index(message)
+            .ok_or_else(|| Error::not_found("comment", message))
+    }
+
+    fn new_message_id(&self, id: &str) -> Result<()> {
+        check_id(id)?;
+        if self.s.id_in_use(id) {
+            return Err(Error::duplicate_id(id));
+        }
+        Ok(())
+    }
+
+    fn put_back(&self, index: usize) -> Op {
+        Op::Canvas(CanvasOp::RestoreComments {
+            threads: vec![(*self.s.comments[index]).clone()],
+            indexes: Some(vec![index]),
+        })
+    }
+
+    pub fn add_comment(&mut self, id: &str, anchor: CommentAnchor, text: &str) -> Result<()> {
+        self.new_message_id(id)?;
+        check_text(text)?;
+        let anchor = self.anchor(anchor)?;
+        let thread = Thread {
+            id: id.into(),
+            anchor,
+            resolved: false,
+            resolved_by: None,
+            resolved_at: None,
+            messages: vec![Message {
+                id: id.into(),
+                author: self.cx.author.clone(),
+                text: text.into(),
+                at: self.cx.at,
+                edited_at: None,
+            }],
+        };
+        let change = self.comment_change(ChangeKind::CommentCreated, &thread);
+        self.s.comments.push(Arc::new(thread));
+        self.record(change);
+        self.undo(CanvasOp::DeleteComment { comment: id.into() });
+        Ok(())
+    }
+
+    pub fn reply_comment(&mut self, comment: &str, id: &str, text: &str) -> Result<()> {
+        let index = self.thread_of(comment)?;
+        if self.s.comments[index].id != comment {
+            return Err(Error::not_found("thread", comment));
+        }
+        self.new_message_id(id)?;
+        check_text(text)?;
+        let undo = self.put_back(index);
+        let thread = Arc::make_mut(&mut self.s.comments[index]);
+        thread.messages.push(Message {
+            id: id.into(),
+            author: self.cx.author.clone(),
+            text: text.into(),
+            at: self.cx.at,
+            edited_at: None,
+        });
+        let reopened = thread.resolved;
+        thread.resolved = false;
+        thread.resolved_by = None;
+        thread.resolved_at = None;
+        let thread = self.s.comments[index].clone();
+        let change = self.comment_change(ChangeKind::CommentChanged, &thread);
+        self.record(change);
+        if reopened {
+            let change = self.comment_change(ChangeKind::CommentReopened, &thread);
+            self.record(change);
+        }
+        self.undo(undo);
+        Ok(())
+    }
+
+    pub fn edit_comment(&mut self, comment: &str, text: &str) -> Result<()> {
+        let index = self.thread_of(comment)?;
+        check_text(text)?;
+        let undo = self.put_back(index);
+        let at = self.cx.at;
+        let thread = Arc::make_mut(&mut self.s.comments[index]);
+        let message = thread
+            .messages
+            .iter_mut()
+            .find(|m| m.id == comment)
+            .expect("found");
+        if message.text == text {
+            return Ok(());
+        }
+        message.text = text.into();
+        message.edited_at = Some(at);
+        let thread = self.s.comments[index].clone();
+        let change = self.comment_change(ChangeKind::CommentChanged, &thread);
+        self.record(change);
+        self.undo(undo);
+        Ok(())
+    }
+
+    pub fn delete_comment(&mut self, comment: &str) -> Result<()> {
+        let index = self.thread_of(comment)?;
+        let undo = self.put_back(index);
+        if self.s.comments[index].id == comment {
+            let thread = self.s.comments.remove(index);
+            let change = self.comment_change(ChangeKind::CommentDeleted, &thread);
+            self.record(change);
+        } else {
+            let thread = Arc::make_mut(&mut self.s.comments[index]);
+            thread.messages.retain(|m| m.id != comment);
+            let thread = self.s.comments[index].clone();
+            let change = self.comment_change(ChangeKind::CommentChanged, &thread);
+            self.record(change);
+        }
+        self.undo(undo);
+        Ok(())
+    }
+
+    pub fn resolve_thread(&mut self, comment: &str, resolved: bool) -> Result<()> {
+        let index = self.thread_of(comment)?;
+        if self.s.comments[index].resolved == resolved {
+            return Ok(());
+        }
+        let undo = self.put_back(index);
+        let author = self.cx.author.clone();
+        let at = self.cx.at;
+        let thread = Arc::make_mut(&mut self.s.comments[index]);
+        thread.resolved = resolved;
+        thread.resolved_by = resolved.then_some(author);
+        thread.resolved_at = resolved.then_some(at);
+        let thread = self.s.comments[index].clone();
+        let kind = if resolved {
+            ChangeKind::CommentResolved
+        } else {
+            ChangeKind::CommentReopened
+        };
+        let change = self.comment_change(kind, &thread);
+        self.record(change);
+        self.undo(undo);
+        Ok(())
+    }
+
+    pub fn move_comment(&mut self, comment: &str, anchor: CommentAnchor) -> Result<()> {
+        let index = self.thread_of(comment)?;
+        if self.s.comments[index].anchor.same_place(&anchor) {
+            return Ok(());
+        }
+        let anchor = self.anchor(anchor)?;
+        let undo = self.put_back(index);
+        Arc::make_mut(&mut self.s.comments[index]).anchor = anchor;
+        let thread = self.s.comments[index].clone();
+        let change = self.comment_change(ChangeKind::CommentChanged, &thread);
+        self.record(change);
+        self.undo(undo);
+        Ok(())
+    }
+
+    /// Puts whole threads back as they were. A thread whose id is a thread of the canvas
+    /// replaces it (spec: recorded as `comment.changed`); others are added, at `indexes` when
+    /// given.
+    pub fn restore_comments(
+        &mut self,
+        threads: Vec<Thread>,
+        indexes: Option<&[usize]>,
+    ) -> Result<()> {
+        let mut undo = Vec::new();
+        let mut added = Vec::new();
+        for (n, thread) in threads.into_iter().enumerate() {
+            if thread.messages.first().is_none_or(|m| m.id != thread.id) {
+                return Err(Error::invalid("a thread's id is its first message's"));
+            }
+            for message in &thread.messages {
+                check_text(&message.text)?;
+                message.author.check()?;
+            }
+            match thread.anchor.frame_id() {
+                Some(frame) if self.s.frame(frame).is_none() => {
+                    return Err(Error::not_found("frame", frame));
+                }
+                _ => {}
+            }
+            if let Some(page) = thread.anchor.page_id()
+                && self.s.page(page).is_none()
+            {
+                return Err(Error::not_found("page", page));
+            }
+            if let Some(i) = self.s.comments.iter().position(|t| t.id == thread.id) {
+                if *self.s.comments[i] == thread {
+                    continue;
+                }
+                for message in &thread.messages {
+                    if self.s.thread_index(&message.id).is_some_and(|j| j != i) {
+                        return Err(Error::duplicate_id(&message.id));
+                    }
+                }
+                undo.push(self.put_back(i));
+                let change = self.comment_change(ChangeKind::CommentChanged, &thread);
+                self.s.comments[i] = Arc::new(thread);
+                self.record(change);
+            } else {
+                for message in &thread.messages {
+                    self.new_message_id(&message.id)?;
+                }
+                let index = indexes
+                    .and_then(|ix| ix.get(n).copied())
+                    .unwrap_or(self.s.comments.len())
+                    .min(self.s.comments.len());
+                let change = self.comment_change(ChangeKind::CommentCreated, &thread);
+                added.push(thread.id.clone());
+                self.s.comments.insert(index, Arc::new(thread));
+                self.record(change);
+            }
+        }
+        for id in added.into_iter().rev() {
+            undo.push(Op::Canvas(CanvasOp::DeleteComment { comment: id }));
+        }
+        self.undo_all(undo);
+        Ok(())
+    }
+
+    /// Removes the threads whose anchors match, recording `comment.deleted`, and returns the
+    /// operation that puts them back (CANVAS-COMMENT-003).
+    pub fn remove_threads(&mut self, matches: impl Fn(&CommentAnchor) -> bool) -> Option<Op> {
+        let mut threads = Vec::new();
+        let mut indexes = Vec::new();
+        let mut i = 0;
+        let mut original = 0;
+        while i < self.s.comments.len() {
+            if matches(&self.s.comments[i].anchor) {
+                let change =
+                    self.comment_change(ChangeKind::CommentDeleted, &self.s.comments[i].clone());
+                self.record(change);
+                threads.push((*self.s.comments.remove(i)).clone());
+                indexes.push(original);
+            } else {
+                i += 1;
+            }
+            original += 1;
+        }
+        if threads.is_empty() {
+            return None;
+        }
+        Some(Op::Canvas(CanvasOp::RestoreComments {
+            threads,
+            indexes: Some(indexes),
+        }))
+    }
+
+    /// The issue a batch returns for each thread whose element it removed.
+    pub fn anchors_lost(&mut self, before: &State) {
+        let lost: Vec<(String, String)> = self
+            .s
+            .comments
+            .iter()
+            .filter(|t| !before.detached(t) && self.s.detached(t))
+            .map(|t| (t.id.clone(), t.anchor.frame_id().unwrap_or("").to_owned()))
+            .collect();
+        for (id, frame) in lost {
+            if self.s.frame(&frame).is_none() {
+                continue;
+            }
+            self.issue(Issue {
+                frame: Some(frame),
+                id: Some(id.clone()),
+                ..Issue::new(
+                    "comment_anchor_lost",
+                    format!("the element thread {id:?} is on was removed"),
+                )
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canvas_comment_002_snippets_are_cut() {
+        let long = format!("<p>{}</p>", "x".repeat(500));
+        let s = snippet(&long);
+        assert_eq!(utf16_len(&s), 400);
+        assert!(s.ends_with('…'));
+        assert_eq!(snippet("<b>a</b>"), "<b>a</b>");
+    }
+}

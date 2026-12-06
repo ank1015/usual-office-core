@@ -1,0 +1,380 @@
+//! The native canvas file, `usual-office/canvas` version 1 (CANVAS-MODEL-002).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+
+use crate::comments::{CommentAnchor, Thread};
+use crate::error::{Error, Result};
+use crate::links::{Anchor, Link};
+use crate::model::{
+    Asset, FontFace, Frame, FrameRecord, Guide, MAX_ASSET_BYTES, MAX_ASSETS, MAX_FRAMES,
+    MAX_GUIDES, MAX_PAGES, MAX_SOURCE_BYTES, MAX_VERSIONS, Page, PageSlot, State,
+};
+use crate::util::{base64_decode, base64_encode, check_id, check_name, colour_rgb, same_name};
+
+pub const FORMAT: &str = "usual-office/canvas";
+pub const VERSION: u64 = 1;
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FileAsset {
+    id: String,
+    name: String,
+    mime: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    font: Option<FontFace>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    data: Option<String>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Storybook {
+    #[serde(default)]
+    sources: Vec<serde_json::Value>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CanvasFile {
+    format: String,
+    version: u64,
+    revision: u64,
+    pages: Vec<Page>,
+    #[serde(default)]
+    frames: Vec<FrameRecord>,
+    #[serde(default)]
+    guides: Vec<Guide>,
+    #[serde(default)]
+    assets: Vec<FileAsset>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    components: Vec<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    publication: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    tokens: Vec<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    themes: Vec<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    comments: Vec<Thread>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    links: Vec<Link>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    anchors: Vec<Anchor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    storybook: Option<Storybook>,
+}
+
+/// Writes the file. With `asset_data` false, assets' bytes are left out.
+pub fn to_json(state: &State, asset_data: bool) -> String {
+    let file = CanvasFile {
+        format: FORMAT.into(),
+        version: VERSION,
+        revision: state.revision,
+        pages: state.pages.iter().map(|p| p.page.clone()).collect(),
+        frames: state.frames_in_order().map(Frame::record).collect(),
+        guides: state.guides.clone(),
+        assets: state
+            .assets
+            .iter()
+            .map(|a| FileAsset {
+                id: a.id.clone(),
+                name: a.name.clone(),
+                mime: a.mime.clone(),
+                font: a.font.clone(),
+                data: asset_data.then(|| base64_encode(&a.bytes)),
+            })
+            .collect(),
+        components: state.components.clone(),
+        publication: state.publication.clone(),
+        tokens: state.tokens.clone(),
+        themes: state.themes.clone(),
+        comments: state.comments.iter().map(|t| (**t).clone()).collect(),
+        links: state.links.clone(),
+        anchors: state.anchors.clone(),
+        storybook: (!state.storybook.is_empty()).then(|| Storybook {
+            sources: state.storybook.clone(),
+        }),
+    };
+    serde_json::to_string(&file).expect("a canvas serializes")
+}
+
+fn bad(message: impl Into<String>) -> Error {
+    Error::new("invalid_file", message)
+}
+
+/// Checks a frame record's fields (CANVAS-MODEL-007), as `restoreFrame` and the file need.
+pub fn check_frame_record(r: &FrameRecord) -> Result<()> {
+    let at = |what: &str, e: Error| {
+        Error::new(
+            e.code(),
+            format!("frame {:?}: {what}: {}", r.id, e.message()),
+        )
+    };
+    check_id(&r.id).map_err(|e| at("id", e))?;
+    if check_name(&r.name, 100, "frame name").map_err(|e| at("name", e))? != r.name {
+        return Err(Error::invalid(format!(
+            "frame {:?}: its name has white space around it",
+            r.id
+        )));
+    }
+    let range = |value: f64, min: f64, max: f64, what: &str| {
+        if value.is_finite() && value >= min && value <= max {
+            Ok(())
+        } else {
+            Err(Error::invalid(format!(
+                "frame {:?}: {what} is out of its range",
+                r.id
+            )))
+        }
+    };
+    range(r.x, -1e6, 1e6, "x")?;
+    range(r.y, -1e6, 1e6, "y")?;
+    range(r.width, 1.0, 30_000.0, "width")?;
+    range(r.height, 1.0, 100_000.0, "height")?;
+    if !(r.rotation.is_finite() && r.rotation > -180.0 && r.rotation <= 180.0) {
+        return Err(Error::invalid(format!(
+            "frame {:?}: rotation is out of its range",
+            r.id
+        )));
+    }
+    if r.html.len() > MAX_SOURCE_BYTES {
+        return Err(Error::too_large(format!(
+            "frame {:?}: its source is over {MAX_SOURCE_BYTES} bytes",
+            r.id
+        )));
+    }
+    if r.next_element_id == 0 || r.revision == 0 || r.next_version == 0 {
+        return Err(Error::invalid(format!("frame {:?}: a counter is 0", r.id)));
+    }
+    r.created_by.check().map_err(|e| at("createdBy", e))?;
+    r.updated_by.check().map_err(|e| at("updatedBy", e))?;
+    if let Some(approval) = &r.approval {
+        approval.by.check().map_err(|e| at("approval", e))?;
+        if let Some(via) = &approval.via {
+            via.check().map_err(|e| at("approval", e))?;
+        }
+    }
+    if r.versions.len() > MAX_VERSIONS {
+        return Err(Error::invalid(format!(
+            "frame {:?} keeps more than {MAX_VERSIONS} versions",
+            r.id
+        )));
+    }
+    let mut ids = BTreeSet::new();
+    for v in &r.versions {
+        let n =
+            v.id.strip_prefix('v')
+                .filter(|d| !d.starts_with('0'))
+                .and_then(|d| d.parse::<u64>().ok())
+                .filter(|&n| n >= 1 && n < r.next_version);
+        if n.is_none() || !ids.insert(v.id.clone()) {
+            return Err(Error::invalid(format!(
+                "frame {:?}: {:?} is not a version id it issued",
+                r.id, v.id
+            )));
+        }
+        v.saved_by.check().map_err(|e| at("version", e))?;
+        if let Some(label) = &v.label {
+            crate::util::check_text_len(label, 100, "version label")
+                .map_err(|e| at("version", e))?;
+        }
+    }
+    Ok(())
+}
+
+/// Reads a file. `asset_data` gives the bytes of assets written without `data`.
+pub fn from_json(json: &str, asset_data: Option<&BTreeMap<String, Vec<u8>>>) -> Result<State> {
+    let value: serde_json::Value =
+        serde_json::from_str(json).map_err(|e| bad(format!("this is not JSON: {e}")))?;
+    let format = value.get("format").and_then(|f| f.as_str());
+    let version = value.get("version").and_then(serde_json::Value::as_u64);
+    if format != Some(FORMAT) || version != Some(VERSION) {
+        return Err(bad(format!(
+            "this is not a {FORMAT} file of version {VERSION}"
+        )));
+    }
+    let file: CanvasFile =
+        serde_json::from_value(value).map_err(|e| bad(format!("the file is not a canvas: {e}")))?;
+    read(file, asset_data).map_err(|e| {
+        if e.code() == "invalid_file" {
+            e
+        } else {
+            e.in_file()
+        }
+    })
+}
+
+fn read(file: CanvasFile, asset_data: Option<&BTreeMap<String, Vec<u8>>>) -> Result<State> {
+    let mut ids: BTreeSet<String> = BTreeSet::new();
+    let mut claim = |id: &str, what: &str| -> Result<()> {
+        check_id(id).map_err(|e| bad(format!("{what} {id:?}: {}", e.message())))?;
+        if !ids.insert(id.to_owned()) {
+            return Err(bad(format!("{what} {id:?}: the id is used twice")));
+        }
+        Ok(())
+    };
+    if file.pages.is_empty() || file.pages.len() > MAX_PAGES {
+        return Err(bad(format!("a canvas has 1 to {MAX_PAGES} pages")));
+    }
+    let mut pages: Vec<PageSlot> = Vec::new();
+    for page in &file.pages {
+        claim(&page.id, "page")?;
+        let name = check_name(&page.name, 100, "page name")
+            .map_err(|e| bad(format!("page {:?}: {}", page.id, e.message())))?;
+        if name != page.name || pages.iter().any(|p| same_name(&p.page.name, &name)) {
+            return Err(bad(format!(
+                "page {:?}: its name is not a page name of its own",
+                page.id
+            )));
+        }
+        let background = page
+            .background
+            .as_deref()
+            .map(colour_rgb)
+            .transpose()
+            .map_err(|e| bad(format!("page {:?}: {}", page.id, e.message())))?;
+        pages.push(PageSlot {
+            page: Page {
+                background,
+                ..page.clone()
+            },
+            stack: Vec::new(),
+        });
+    }
+    if file.frames.len() > MAX_FRAMES {
+        return Err(bad(format!("a canvas holds at most {MAX_FRAMES} frames")));
+    }
+    let mut frames = BTreeMap::new();
+    for record in file.frames {
+        claim(&record.id, "frame")?;
+        check_frame_record(&record).map_err(Error::in_file)?;
+        let Some(slot) = pages.iter_mut().find(|p| p.page.id == record.page) else {
+            return Err(bad(format!(
+                "frame {:?} is on page {:?}, which is not there",
+                record.id, record.page
+            )));
+        };
+        slot.stack.push(record.id.clone());
+        frames.insert(record.id.clone(), Arc::new(Frame::from_record(record)));
+    }
+    for slot in &pages {
+        if let Some(start) = &slot.page.flow_start
+            && !slot.stack.contains(start)
+        {
+            return Err(bad(format!(
+                "page {:?} starts its flow on {start:?}, which is not a frame of it",
+                slot.page.id
+            )));
+        }
+    }
+    if file.guides.len() > MAX_GUIDES {
+        return Err(bad(format!(
+            "a canvas holds at most {MAX_GUIDES} ruler guides"
+        )));
+    }
+    for guide in &file.guides {
+        claim(&guide.id, "guide")?;
+        if !pages.iter().any(|p| p.page.id == guide.page) {
+            return Err(bad(format!(
+                "guide {:?} is on a page that is not there",
+                guide.id
+            )));
+        }
+        if !(guide.at.is_finite() && guide.at.abs() <= 1e6) {
+            return Err(bad(format!("guide {:?} is out of its range", guide.id)));
+        }
+    }
+    if file.assets.len() > MAX_ASSETS {
+        return Err(bad(format!("a canvas holds at most {MAX_ASSETS} assets")));
+    }
+    let mut state = State {
+        revision: file.revision,
+        pages,
+        frames,
+        guides: file.guides,
+        ..State::default()
+    };
+    let mut total = 0;
+    for asset in file.assets {
+        claim(&asset.id, "asset")?;
+        let bytes = match &asset.data {
+            Some(data) => base64_decode(data)
+                .ok_or_else(|| bad(format!("asset {:?}: its data is not base64", asset.id)))?,
+            None => asset_data
+                .and_then(|map| map.get(&asset.id))
+                .cloned()
+                .ok_or_else(|| bad(format!("asset {:?}: its bytes are missing", asset.id)))?,
+        };
+        crate::util::check_text_len(&asset.name, 255, "file name")
+            .map_err(|e| bad(format!("asset {:?}: {}", asset.id, e.message())))?;
+        let (width, height) = crate::assets::check(&asset.mime, &bytes, asset.font.as_ref())
+            .map_err(|e| bad(format!("asset {:?}: {}", asset.id, e.message())))?;
+        if let Some(face) = &asset.font {
+            crate::assets::check_font_unique(&state, face, None)
+                .map_err(|e| bad(format!("asset {:?}: {}", asset.id, e.message())))?;
+        }
+        total += bytes.len();
+        if total > MAX_ASSET_BYTES {
+            return Err(bad("a canvas's assets are at most 500 MiB together"));
+        }
+        state.assets.push(Arc::new(Asset {
+            id: asset.id,
+            name: asset.name,
+            mime: asset.mime,
+            font: asset.font,
+            bytes: Arc::new(bytes),
+            width,
+            height,
+        }));
+    }
+    for thread in &file.comments {
+        if thread.messages.first().is_none_or(|m| m.id != thread.id) {
+            return Err(bad(format!(
+                "thread {:?}: its id is not its first message's",
+                thread.id
+            )));
+        }
+        for message in &thread.messages {
+            claim(&message.id, "comment")?;
+            message.author.check().map_err(Error::in_file)?;
+        }
+        let missing = match &thread.anchor {
+            CommentAnchor::Page { page, .. } => state.page(page).is_none(),
+            anchor => anchor.frame_id().is_some_and(|f| state.frame(f).is_none()),
+        };
+        if missing {
+            return Err(bad(format!(
+                "thread {:?} is on something that is not there",
+                thread.id
+            )));
+        }
+    }
+    for link in &file.links {
+        claim(&link.id, "link")?;
+    }
+    for anchor in &file.anchors {
+        claim(&anchor.id, "anchor")?;
+    }
+    let raw = file
+        .components
+        .iter()
+        .chain(&file.tokens)
+        .chain(&file.themes)
+        .chain(file.storybook.iter().flat_map(|s| &s.sources));
+    for item in raw {
+        if let Some(id) = item.get("id").and_then(|v| v.as_str()) {
+            claim(id, "object")?;
+        }
+    }
+    state.comments = file.comments.into_iter().map(Arc::new).collect();
+    state.links = file.links;
+    state.anchors = file.anchors;
+    state.components = file.components;
+    state.publication = file.publication;
+    state.tokens = file.tokens;
+    state.themes = file.themes;
+    state.storybook = file.storybook.map(|s| s.sources).unwrap_or_default();
+    Ok(state)
+}

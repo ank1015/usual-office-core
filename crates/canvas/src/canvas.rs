@@ -1,0 +1,245 @@
+//! The canvas handle: batches, dry runs, units and the reads (README, CANVAS-AGENT-003 to -007).
+
+use std::collections::BTreeMap;
+
+use crate::apply::Tx;
+use crate::change::{Applied, Change, Checked};
+use crate::context::Context;
+use crate::error::{Error, Result};
+use crate::model::{State, Stream};
+use crate::op::Op;
+
+/// An open unit (CANVAS-AGENT-006): its batches so far, and the streams as they were when it
+/// opened.
+#[derive(Debug, Clone)]
+struct Unit {
+    batches: Vec<(Applied, Context)>,
+    streams: BTreeMap<String, Stream>,
+}
+
+/// One canvas tab.
+#[derive(Debug, Clone, Default)]
+pub struct Canvas {
+    state: State,
+    units: Vec<Unit>,
+}
+
+/// Runs a batch on a copy of `state`.
+fn run(state: &State, ops: Vec<Op>, cx: &Context) -> Result<(State, Applied)> {
+    if ops.len() > 1 && ops.iter().any(Op::is_stream) {
+        return Err(Error::invalid("a stream operation is a batch of its own"));
+    }
+    for frame in cx.if_revision.keys() {
+        if state.frame(frame).is_none() {
+            return Err(Error::not_found("frame", frame));
+        }
+    }
+    let outdated: Vec<serde_json::Value> = cx
+        .if_revision
+        .iter()
+        .filter_map(|(frame, &revision)| {
+            let current = state.frame(frame)?.revision;
+            (current != revision)
+                .then(|| serde_json::json!({ "frame": frame, "revision": current }))
+        })
+        .collect();
+    if !outdated.is_empty() {
+        return Err(
+            Error::conflict("a frame changed since it was read: read it again")
+                .with_details(serde_json::json!({ "frames": outdated })),
+        );
+    }
+    let mut tx = Tx::new(state.clone(), cx);
+    for op in ops {
+        tx.run(op)?;
+    }
+    tx.anchors_lost(state);
+    Ok(tx.finish())
+}
+
+impl Canvas {
+    /// A canvas with one page, `p1`, named "Page 1" (CANVAS-MODEL-001).
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Opens a native file (CANVAS-MODEL-002). `asset_data` gives the bytes of assets written
+    /// without them.
+    pub fn from_json(json: &str, asset_data: Option<&BTreeMap<String, Vec<u8>>>) -> Result<Self> {
+        Ok(Self {
+            state: crate::file::from_json(json, asset_data)?,
+            units: Vec::new(),
+        })
+    }
+
+    /// Writes the native file. Refused with `conflict` while a unit is open.
+    pub fn to_json(&self, asset_data: bool) -> Result<String> {
+        if !self.units.is_empty() {
+            return Err(Error::conflict(
+                "a unit is open: commit or roll it back before saving",
+            ));
+        }
+        Ok(crate::file::to_json(&self.state, asset_data))
+    }
+
+    pub fn state(&self) -> &State {
+        &self.state
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.state.revision
+    }
+
+    /// Applies a batch: every operation or none.
+    pub fn apply(&mut self, ops: Vec<Op>, cx: &Context) -> Result<Applied> {
+        let (state, applied) = run(&self.state, ops, cx)?;
+        self.state = state;
+        if let Some(unit) = self.units.last_mut() {
+            unit.batches.push((applied.clone(), cx.clone()));
+        }
+        Ok(applied)
+    }
+
+    /// Applies a batch that a part of the engine builds itself (a token rename's consequential
+    /// rewrites, a link refresh), with the same atomicity, records and revisions.
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "the tokens, components and links modules call it")
+    )]
+    pub(crate) fn apply_with(
+        &mut self,
+        cx: &Context,
+        build: impl FnOnce(&mut Tx) -> Result<()>,
+    ) -> Result<Applied> {
+        let mut tx = Tx::new(self.state.clone(), cx);
+        build(&mut tx)?;
+        tx.anchors_lost(&self.state);
+        let (state, applied) = tx.finish();
+        self.state = state;
+        if let Some(unit) = self.units.last_mut() {
+            unit.batches.push((applied.clone(), cx.clone()));
+        }
+        Ok(applied)
+    }
+
+    /// Runs a batch as `apply` would and keeps nothing (CANVAS-AGENT-007).
+    pub fn check(&self, ops: Vec<Op>, cx: &Context) -> Checked {
+        match run(&self.state, ops, cx) {
+            Ok((_, applied)) => Checked::Ok {
+                ok: true,
+                changes: applied.changes,
+                issues: applied.issues,
+            },
+            Err(e) => Checked::Refused {
+                ok: false,
+                code: e.code().to_owned(),
+                message: e.message().to_owned(),
+                details: e.details().cloned(),
+            },
+        }
+    }
+
+    pub fn begin_unit(&mut self) {
+        self.units.push(Unit {
+            batches: Vec::new(),
+            streams: self.state.streams.clone(),
+        });
+    }
+
+    /// Closes the innermost unit and returns its batches as one result.
+    pub fn commit_unit(&mut self) -> Result<Applied> {
+        let unit = self
+            .units
+            .pop()
+            .ok_or_else(|| Error::invalid("no unit is open"))?;
+        let mut combined = Applied::default();
+        let mut stream_reverse = Vec::new();
+        for (applied, _) in unit.batches.iter().rev() {
+            combined.reverse.extend(applied.reverse.iter().cloned());
+        }
+        for (applied, _) in &unit.batches {
+            combined.changes.extend(applied.changes.iter().cloned());
+            combined.issues.extend(applied.issues.iter().cloned());
+            stream_reverse.extend(applied.stream_reverse.iter().flatten().cloned());
+        }
+        combined.stream_reverse = (!stream_reverse.is_empty()).then_some(stream_reverse);
+        if let Some(outer) = self.units.last_mut()
+            && let Some((_, cx)) = unit.batches.last()
+        {
+            outer.batches.push((combined.clone(), cx.clone()));
+        }
+        Ok(combined)
+    }
+
+    /// Closes the innermost unit and undoes its batches, newest first. Revisions keep counting.
+    /// spec: each batch's reverse is applied with that batch's own context.
+    pub fn rollback_unit(&mut self) -> Result<Vec<Change>> {
+        let unit = self
+            .units
+            .last()
+            .ok_or_else(|| Error::invalid("no unit is open"))?;
+        let mut state = self.state.clone();
+        let mut changes = Vec::new();
+        for (applied, cx) in unit.batches.iter().rev() {
+            if applied.reverse.is_empty() {
+                continue;
+            }
+            let (next, undone) = run(&state, applied.reverse.clone(), cx)?;
+            state = next;
+            changes.extend(undone.changes);
+        }
+        let unit = self.units.pop().expect("checked above");
+        state.streams = unit
+            .streams
+            .into_iter()
+            .filter(|(frame, _)| state.frames.contains_key(frame))
+            .collect();
+        self.state = state;
+        Ok(changes)
+    }
+
+    pub fn units_open(&self) -> usize {
+        self.units.len()
+    }
+
+    /// SEAM: the bytes the HTML tokenizer has read since the handle was made (CANVAS-EL-035).
+    /// The seam has no tokenizer, so nothing is counted.
+    pub fn parse_count(&self) -> u64 {
+        0
+    }
+
+    /// A frame's stored source (CANVAS-EL-008's source form). SEAM: the agent and render forms
+    /// come with the elements module.
+    pub fn frame_source(&self, frame: &str) -> Result<&str> {
+        self.state
+            .frame(frame)
+            .map(|f| f.doc.source())
+            .ok_or_else(|| Error::not_found("frame", frame))
+    }
+
+    pub fn asset_bytes(&self, asset: &str) -> Result<&[u8]> {
+        self.state
+            .asset(asset)
+            .map(|a| a.bytes.as_slice())
+            .ok_or_else(|| Error::not_found("asset", asset))
+    }
+
+    pub fn asset_uses(&self, asset: &str) -> Result<crate::assets::AssetUses> {
+        self.state
+            .asset(asset)
+            .ok_or_else(|| Error::not_found("asset", asset))?;
+        Ok(crate::assets::uses(&self.state, asset))
+    }
+
+    pub fn comment(&self, id: &str) -> Result<crate::comments::ThreadView> {
+        let index = self
+            .state
+            .thread_index(id)
+            .ok_or_else(|| Error::not_found("comment", id))?;
+        Ok(self.state.thread_view(&self.state.comments[index]))
+    }
+
+    pub fn anchors(&self) -> &[crate::links::Anchor] {
+        &self.state.anchors
+    }
+}

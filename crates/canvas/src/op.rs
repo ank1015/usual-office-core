@@ -1,0 +1,728 @@
+//! Every operation `{ type, … }` of spec/canvas, as one `Op`.
+//!
+//! `Op` reads `type` and routes the operation to the part that owns it: `CanvasOp` for the
+//! canvas's own (CANVAS-MODEL, the stream and approval operations of CANVAS-AGENT,
+//! CANVAS-COMMENT, CANVAS-LINK, `setFlowStart`), and the `html`, `tokens`, `prototypes` and
+//! `components` modules for theirs. Until a module is merged its operations are kept as
+//! `Pending` JSON under the module's name (the seam: replace each `Pending` variant's payload
+//! with the module's enum, and add its arm in `Op::route`).
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+use crate::comments::{CommentAnchor, Thread};
+use crate::context::Author;
+use crate::error::{Error, Result};
+use crate::links::{Anchor, Link};
+use crate::model::{Approval, Axis, FontFace, FrameRecord};
+
+/// Bytes in an operation (`addAsset`). From JavaScript they cross beside the operations' JSON
+/// and are named in it as `{ "$bytes": index }`; an array of numbers is read too.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Bytes {
+    Data(Arc<Vec<u8>>),
+    Pending(usize),
+}
+
+impl Bytes {
+    pub fn data(&self) -> &[u8] {
+        match self {
+            Self::Data(data) => data,
+            Self::Pending(_) => &[],
+        }
+    }
+}
+
+impl From<Vec<u8>> for Bytes {
+    fn from(data: Vec<u8>) -> Self {
+        Self::Data(Arc::new(data))
+    }
+}
+
+impl Serialize for Bytes {
+    fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        match self {
+            Self::Data(data) => s.serialize_bytes(data),
+            Self::Pending(index) => {
+                use serde::ser::SerializeMap;
+                let mut map = s.serialize_map(Some(1))?;
+                map.serialize_entry("$bytes", index)?;
+                map.end()
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Bytes {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        struct Visitor;
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = Bytes;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("bytes")
+            }
+            fn visit_bytes<E: serde::de::Error>(self, v: &[u8]) -> std::result::Result<Bytes, E> {
+                Ok(v.to_vec().into())
+            }
+            fn visit_byte_buf<E: serde::de::Error>(
+                self,
+                v: Vec<u8>,
+            ) -> std::result::Result<Bytes, E> {
+                Ok(v.into())
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> std::result::Result<Bytes, A::Error> {
+                let mut out = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+                while let Some(b) = seq.next_element::<u8>()? {
+                    out.push(b);
+                }
+                Ok(out.into())
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<Bytes, A::Error> {
+                let mut index = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    if key == "$bytes" {
+                        index = Some(map.next_value::<usize>()?);
+                    } else {
+                        map.next_value::<serde::de::IgnoredAny>()?;
+                    }
+                }
+                index
+                    .map(Bytes::Pending)
+                    .ok_or_else(|| serde::de::Error::custom("bytes are a Uint8Array"))
+            }
+        }
+        d.deserialize_any(Visitor)
+    }
+}
+
+/// A place in a page's stack to move frames to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(rename_all = "camelCase")]
+pub enum StackMove {
+    Front,
+    Back,
+    Forward,
+    Backward,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(rename_all = "camelCase")]
+pub struct FrameCopy {
+    pub frame: String,
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub x: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub y: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub page: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalChoice {
+    ReadyForDev,
+    Draft,
+}
+
+/// `null` given for a field, told apart from the field left out.
+#[allow(
+    clippy::option_option,
+    reason = "null and absent mean different things"
+)]
+fn some_or_null<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> std::result::Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(d).map(Some)
+}
+
+/// The canvas's own operations.
+#[allow(
+    clippy::option_option,
+    reason = "updateFrame's rotation: null is 0, absent is unchanged"
+)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum CanvasOp {
+    // CANVAS-MODEL-003 to -006: pages.
+    AddPage {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        index: Option<usize>,
+    },
+    RenamePage {
+        page: String,
+        name: String,
+    },
+    MovePage {
+        page: String,
+        to: usize,
+    },
+    DeletePage {
+        page: String,
+    },
+    DuplicatePage {
+        page: String,
+        id: String,
+        frames: BTreeMap<String, String>,
+        guides: BTreeMap<String, String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        name: Option<String>,
+    },
+    SetPageBackground {
+        page: String,
+        color: Option<String>,
+    },
+    /// CANVAS-PROTO-009, kept here because a flow start is a page's field (CANVAS-MODEL-006).
+    SetFlowStart {
+        page: String,
+        frame: Option<String>,
+    },
+    // CANVAS-MODEL-007 to -014: frames.
+    AddFrame {
+        id: String,
+        page: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        x: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        y: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        width: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        height: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        rotation: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        hidden: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        locked: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        standalone: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        html: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        index: Option<usize>,
+    },
+    UpdateFrame {
+        frame: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        x: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        y: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        width: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        height: Option<f64>,
+        /// `null` is 0.
+        #[serde(
+            default,
+            deserialize_with = "some_or_null",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[cfg_attr(feature = "tsify", tsify(optional, type = "number | null"))]
+        rotation: Option<Option<f64>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        hidden: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        locked: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        standalone: Option<bool>,
+    },
+    DeleteFrame {
+        frame: String,
+    },
+    RestoreFrame {
+        frame: Box<FrameRecord>,
+        index: usize,
+    },
+    DuplicateFrames {
+        frames: Vec<FrameCopy>,
+    },
+    RestackFrames {
+        frames: Vec<String>,
+        r#move: StackMove,
+    },
+    PlaceFrames {
+        frames: Vec<String>,
+        index: usize,
+    },
+    MoveFramesToPage {
+        frames: Vec<String>,
+        page: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        x: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        y: Option<f64>,
+    },
+    // CANVAS-MODEL-015: guides.
+    AddGuide {
+        id: String,
+        page: String,
+        axis: Axis,
+        at: f64,
+        /// spec: not in CANVAS-MODEL-015. The guide's place in the canvas's list, so that the
+        /// reverse of `removeGuide` and `deletePage` puts it back where it was.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        index: Option<usize>,
+    },
+    MoveGuide {
+        guide: String,
+        at: f64,
+    },
+    RemoveGuide {
+        guide: String,
+    },
+    // CANVAS-MODEL-016, -017: assets and fonts.
+    AddAsset {
+        id: String,
+        name: String,
+        mime: String,
+        #[cfg_attr(feature = "tsify", tsify(type = "Uint8Array"))]
+        bytes: Bytes,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        font: Option<FontFace>,
+        /// spec: not in CANVAS-MODEL-016. The asset's place in the list, for reverses.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        index: Option<usize>,
+    },
+    RenameAsset {
+        asset: String,
+        name: String,
+    },
+    RemoveAsset {
+        asset: String,
+    },
+    // CANVAS-MODEL-018, -019: versions.
+    SaveVersion {
+        frame: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        label: Option<String>,
+    },
+    RestoreVersion {
+        frame: String,
+        version: String,
+    },
+    // CANVAS-AGENT-016 to -020: streams.
+    BeginStream {
+        frame: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        chunk: Option<String>,
+    },
+    AppendStream {
+        frame: String,
+        chunk: String,
+    },
+    EndStream {
+        frame: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        chunk: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        if_last_at: Option<f64>,
+    },
+    // CANVAS-AGENT-025: approval.
+    SetApproval {
+        frame: String,
+        status: ApprovalChoice,
+        revision: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        on_behalf_of: Option<Author>,
+    },
+    RestoreApproval {
+        frame: String,
+        approval: Option<Approval>,
+    },
+    // CANVAS-COMMENT-004.
+    AddComment {
+        id: String,
+        anchor: CommentAnchor,
+        text: String,
+    },
+    ReplyComment {
+        comment: String,
+        id: String,
+        text: String,
+    },
+    EditComment {
+        comment: String,
+        text: String,
+    },
+    DeleteComment {
+        comment: String,
+    },
+    ResolveThread {
+        comment: String,
+        resolved: bool,
+    },
+    MoveComment {
+        comment: String,
+        anchor: CommentAnchor,
+    },
+    RestoreComments {
+        threads: Vec<Thread>,
+        /// spec: not in CANVAS-COMMENT-004. Each thread's place among the threads, so that a
+        /// reverse batch puts deleted threads back in the order they were started.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        indexes: Option<Vec<usize>>,
+    },
+    // CANVAS-LINK-003, -006.
+    LinkElement {
+        frame: String,
+        element: String,
+        link: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional, type = "unknown"))]
+        reference: Option<serde_json::Value>,
+    },
+    SetLink {
+        link: String,
+        #[cfg_attr(feature = "tsify", tsify(type = "unknown"))]
+        reference: serde_json::Value,
+    },
+    RefreshLink {
+        link: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional, type = "unknown"))]
+        cached: Option<serde_json::Value>,
+        checked: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional, type = "unknown"))]
+        error: Option<serde_json::Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        shown: Option<String>,
+    },
+    BreakLink {
+        frame: String,
+        element: String,
+    },
+    RestoreLink {
+        link: String,
+        state: Option<Link>,
+        /// spec: not in CANVAS-LINK-003. The link's place in the list, for reverses.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        index: Option<usize>,
+    },
+    AddAnchor {
+        id: String,
+        frame: String,
+        element: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        name: Option<String>,
+    },
+    RenameAnchor {
+        anchor: String,
+        name: String,
+    },
+    RemoveAnchor {
+        anchor: String,
+    },
+    /// spec: not in CANVAS-LINK-006. Puts a removed anchor back as it was (its element may be
+    /// gone), the reverse of `removeAnchor`.
+    RestoreAnchor {
+        anchor: Anchor,
+        index: usize,
+    },
+}
+
+/// The operations of each module, by `type`, for routing.
+const HTML: &[&str] = &[
+    "setDocument",
+    "setAttribute",
+    "setClass",
+    "setStyle",
+    "setText",
+    "replaceChildren",
+    "replaceElement",
+    "insertElements",
+    "removeElements",
+    "moveElements",
+    "reorderElements",
+    "duplicateElements",
+    "wrapElements",
+    "unwrapElements",
+    "setHidden",
+    "setLocked",
+    "setHyperlink",
+    "setHeadBlock",
+    "replaceText",
+];
+const TOKENS: &[&str] = &[
+    "createToken",
+    "setToken",
+    "deleteToken",
+    "createTheme",
+    "renameTheme",
+    "moveTheme",
+    "deleteTheme",
+    "setTheme",
+];
+const PROTOTYPES: &[&str] = &[
+    "setInteractions",
+    "addInteraction",
+    "changeInteraction",
+    "removeInteraction",
+    "connect",
+];
+const COMPONENTS: &[&str] = &[
+    "createComponent",
+    "updateComponent",
+    "insertInstance",
+    "changeInstances",
+    "detachAllInstances",
+    "deleteComponent",
+    "restoreComponent",
+    "restoreComponentVersion",
+    "publishLibrary",
+    "unpublishLibrary",
+    "useLibraryComponent",
+    "pullLibrary",
+    "importComponents",
+    "unlinkComponent",
+];
+
+/// A module's operation, before its module is merged: its JSON as sent. SEAM.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pending(pub serde_json::Value);
+
+impl Pending {
+    pub fn kind(&self) -> &str {
+        self.0.get("type").and_then(|t| t.as_str()).unwrap_or("")
+    }
+
+    pub fn str_field(&self, name: &str) -> Option<&str> {
+        self.0.get(name).and_then(|v| v.as_str())
+    }
+}
+
+/// Any operation of spec/canvas.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Op {
+    Canvas(CanvasOp),
+    /// CANVAS-EL's operations and `replaceText` (SEAM: `html::Op`).
+    Html(Pending),
+    /// CANVAS-TOKEN's (SEAM: `tokens::Op`).
+    Tokens(Pending),
+    /// CANVAS-PROTO's (SEAM: `prototypes::Op`).
+    Prototypes(Pending),
+    /// CANVAS-COMP's (SEAM: `components::Op`).
+    Components(Pending),
+}
+
+impl From<CanvasOp> for Op {
+    fn from(op: CanvasOp) -> Self {
+        Self::Canvas(op)
+    }
+}
+
+impl Op {
+    /// Routes an operation by its `type`.
+    pub fn route(value: serde_json::Value) -> Result<Self> {
+        let kind = value
+            .get("type")
+            .and_then(|t| t.as_str())
+            .ok_or_else(|| Error::invalid("an operation has a string `type`"))?
+            .to_owned();
+        let pending = || Pending(value.clone());
+        if HTML.contains(&kind.as_str()) {
+            return Ok(Self::Html(pending()));
+        }
+        if TOKENS.contains(&kind.as_str()) {
+            return Ok(Self::Tokens(pending()));
+        }
+        if PROTOTYPES.contains(&kind.as_str()) {
+            return Ok(Self::Prototypes(pending()));
+        }
+        if COMPONENTS.contains(&kind.as_str()) {
+            return Ok(Self::Components(pending()));
+        }
+        serde_json::from_value::<CanvasOp>(value)
+            .map(Self::Canvas)
+            .map_err(|e| {
+                let message = e.to_string();
+                if message.starts_with("unknown variant") {
+                    Error::invalid(format!("{kind:?} is not an operation"))
+                } else {
+                    Error::invalid(format!("{kind}: {message}"))
+                }
+            })
+    }
+
+    /// The `type` of the operation.
+    pub fn kind(&self) -> String {
+        match self {
+            Self::Canvas(op) => serde_json::to_value(op)
+                .ok()
+                .and_then(|v| v.get("type").and_then(|t| t.as_str()).map(str::to_owned))
+                .unwrap_or_default(),
+            Self::Html(p) | Self::Tokens(p) | Self::Prototypes(p) | Self::Components(p) => {
+                p.kind().to_owned()
+            }
+        }
+    }
+
+    /// Takes the bytes that crossed beside the JSON for each `{ "$bytes": index }`.
+    pub fn take_bytes(&mut self, side: &mut [Option<Vec<u8>>]) -> Result<()> {
+        if let Self::Canvas(CanvasOp::AddAsset { bytes, .. }) = self
+            && let Bytes::Pending(index) = *bytes
+        {
+            let data = side
+                .get_mut(index)
+                .and_then(Option::take)
+                .ok_or_else(|| Error::invalid("an asset's bytes are missing"))?;
+            *bytes = data.into();
+        }
+        Ok(())
+    }
+
+    /// Whether the operation is one of a stream's (each its own batch).
+    pub fn is_stream(&self) -> bool {
+        matches!(
+            self,
+            Self::Canvas(
+                CanvasOp::BeginStream { .. }
+                    | CanvasOp::AppendStream { .. }
+                    | CanvasOp::EndStream { .. }
+            )
+        )
+    }
+
+    /// `setDocument { frame, html, ids? }`.
+    pub fn set_document(frame: &str, html: &str, ids: Option<Vec<String>>) -> Self {
+        let mut value = serde_json::json!({ "type": "setDocument", "frame": frame, "html": html });
+        if let Some(ids) = ids {
+            value["ids"] = serde_json::json!(ids);
+        }
+        Self::Html(Pending(value))
+    }
+}
+
+impl Serialize for Op {
+    fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        match self {
+            Self::Canvas(op) => op.serialize(s),
+            Self::Html(p) | Self::Tokens(p) | Self::Prototypes(p) | Self::Components(p) => {
+                p.0.serialize(s)
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Op {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(d)?;
+        Op::route(value).map_err(|e| serde::de::Error::custom(e.message()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn operations_route_by_type() {
+        let op = Op::route(serde_json::json!({ "type": "addPage", "id": "p2" })).unwrap();
+        assert!(matches!(op, Op::Canvas(CanvasOp::AddPage { .. })));
+        let op = Op::route(serde_json::json!({ "type": "createToken", "id": "t" })).unwrap();
+        assert!(matches!(op, Op::Tokens(_)));
+        let err = Op::route(serde_json::json!({ "type": "nope" })).unwrap_err();
+        assert_eq!(err.code(), "invalid_value");
+        let err = Op::route(serde_json::json!({ "type": "addPage" })).unwrap_err();
+        assert_eq!(err.code(), "invalid_value");
+    }
+
+    #[test]
+    fn rotation_null_is_kept_apart_from_absent() {
+        let op: CanvasOp = serde_json::from_value(
+            serde_json::json!({ "type": "updateFrame", "frame": "f", "rotation": null }),
+        )
+        .unwrap();
+        assert!(matches!(
+            op,
+            CanvasOp::UpdateFrame {
+                rotation: Some(None),
+                ..
+            }
+        ));
+        let op: CanvasOp =
+            serde_json::from_value(serde_json::json!({ "type": "updateFrame", "frame": "f" }))
+                .unwrap();
+        assert!(matches!(op, CanvasOp::UpdateFrame { rotation: None, .. }));
+    }
+
+    #[test]
+    fn bytes_cross_beside_the_json() {
+        let mut op = Op::route(serde_json::json!({
+            "type": "addAsset", "id": "a", "name": "a.png", "mime": "image/png",
+            "bytes": { "$bytes": 0 }
+        }))
+        .unwrap();
+        op.take_bytes(&mut [Some(vec![1, 2, 3])]).unwrap();
+        let Op::Canvas(CanvasOp::AddAsset { bytes, .. }) = op else {
+            panic!()
+        };
+        assert_eq!(bytes.data(), &[1, 2, 3]);
+    }
+}
