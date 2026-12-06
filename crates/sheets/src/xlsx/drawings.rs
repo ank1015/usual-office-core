@@ -73,6 +73,23 @@ fn title(el: &Element) -> Option<String> {
         .and_then(|t| descendant(t, DML, "t"))
         .map(Element::text)
 }
+fn chart_options(
+    chart: &Element,
+    plot: &Element,
+    bubble_sizes: Option<DataRange>,
+) -> Option<crate::ChartOptions> {
+    let overlay = chart
+        .child(CHART, "title")
+        .and_then(|t| val(t, "overlay"))
+        .is_some_and(|v| matches!(v, "1" | "true"));
+    let table = plot.child(CHART, "dTable").is_some();
+    (overlay || table || bubble_sizes.is_some()).then_some(crate::ChartOptions {
+        overlay_title: overlay.then_some(true),
+        data_table: table.then_some(true),
+        bubble_sizes,
+        ..Default::default()
+    })
+}
 fn spec(book: &Workbook, root: &Element) -> Option<ChartSpec> {
     let chart = root.child(CHART, "chart")?;
     let plot = chart.child(CHART, "plotArea")?;
@@ -142,12 +159,14 @@ fn spec(book: &Workbook, root: &Element) -> Option<ChartSpec> {
     }
     series.sort_by_key(|s| s.0);
     let series: Vec<_> = series.into_iter().map(|(_, s)| s).collect();
-    let axis_title = |positions: &[&str]| {
+    let axis = |positions: &[&str]| {
         plot.elements()
             .filter(|e| e.name.ends_with("Ax"))
             .find(|a| val(a, "axPos").is_some_and(|pos| positions.contains(&pos)))
-            .and_then(title)
     };
+    let axis_title = |positions: &[&str]| axis(positions).and_then(title);
+    let axis_options = |pos| json!({"hidden":axis(&[pos]).and_then(|a|val(a,"delete")).is_some_and(|v|matches!(v,"true"|"1"))});
+    let options = chart_options(chart, plot, bubble_sizes);
     let legend = chart
         .child(CHART, "legend")
         .map_or("none", |e| match val(e, "legendPos") {
@@ -167,10 +186,44 @@ fn spec(book: &Workbook, root: &Element) -> Option<ChartSpec> {
         "legend":legend,"stacking":stacking,"includeHidden":val(chart,"plotVisOnly")==Some("0"),
         "xAxisTitle":axis_title(&["b","t"]),"yAxisTitle":axis_title(&["l","r"]),
         "hole":val(first,"holeSize").and_then(|v| v.parse::<u32>().ok()),
-        "insertOptions":bubble_sizes.map(|range|json!({"bubbleSizes":range}))}),
+        "insertOptions":options,"horizontalAxis":axis_options("b"),"verticalAxis":axis_options("l"),"rightVerticalAxis":axis_options("r")}),
     )
     .ok()
 }
+fn picture_details(e: &Element) -> DrawingDetails {
+    DrawingDetails {
+        name: descendant(e, XDR, "cNvPr")
+            .and_then(|p| p.a("name"))
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_owned),
+        alt_title: descendant(e, XDR, "cNvPr")
+            .and_then(|p| p.a("title"))
+            .unwrap_or_default()
+            .into(),
+        border: descendant(e, DML, "ln")
+            .and_then(|p| descendant(p, DML, "srgbClr"))
+            .and_then(|p| p.a("val"))
+            .filter(|v| v.len() == 6 && v.bytes().all(|c| c.is_ascii_hexdigit()))
+            .map(|v| format!("#{v}")),
+        shadow: descendant(e, DML, "outerShdw").is_some(),
+        crop: descendant(e, DML, "srcRect")
+            .map(|p| {
+                ["t", "r", "b", "l"].map(|a| {
+                    p.a(a)
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .unwrap_or_default()
+                        / 1000.
+                })
+            })
+            .filter(|[t, r, b, l]| {
+                [t, r, b, l].iter().all(|v| (0.0..100.0).contains(*v))
+                    && t + b < 100.
+                    && l + r < 100.
+            }),
+        ..DrawingDetails::default()
+    }
+}
+
 pub(super) fn read(
     book: &mut Workbook,
     id: &str,
@@ -199,7 +252,7 @@ pub(super) fn read(
                 .and_then(|pic| pic.child(XDR, "spPr"))
                 .and_then(|p| p.child(DML, "xfrm"));
             let drawing = Drawing {
-                details: DrawingDetails::default(),
+                details: picture_details(e),
                 id: format!(
                     "{id}-picture-{}",
                     book.sheet(id)?.objects.insert.drawings.len() + 1

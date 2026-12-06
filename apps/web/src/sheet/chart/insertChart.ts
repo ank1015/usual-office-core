@@ -23,6 +23,28 @@ export function sheetCells(editor: Editor): SheetCells {
   };
 }
 
+/** Apply gallery defaults for the new type while retaining the chart's data and formatting. */
+export function withChartPreset(base: ChartSpec, preset: ChartPreset): ChartSpec {
+  return {
+    ...base,
+    kind: preset.kind,
+    stacking: preset.stacking,
+    insertOptions: {
+      ...preset.options,
+      ...(base.insertOptions?.dataTable ? { dataTable: true } : {}),
+      ...(base.insertOptions?.overlayTitle ? { overlayTitle: true } : {}),
+    },
+    series: base.series.map((series, i) => {
+      const next = { ...series };
+      delete next.kind;
+      delete next.rightAxis;
+      const kind = preset.seriesKinds[i];
+      if (kind) next.kind = kind;
+      if (preset.secondaryAxis && i > 0) next.rightAxis = true;
+      return next;
+    }),
+  };
+}
 /**
  * Inserts a chart of the selected data. From the grid's menu it opens the chart editor, as
  * Sheets does; from Insert's chart gallery (`excel`) it is only selected, at Excel's size, as
@@ -38,25 +60,8 @@ export function insertChart(editor: Editor, preset?: ChartPreset, { excel = fals
   if (range !== undefined && preset?.kind === 'histogram' && base.labels !== undefined) {
     base = recut(base, { sheet: data.sheet, range }, { ...cutOf(base), labels: false });
   }
-  base = { ...base, title: 'Chart Title', legend: 'bottom' };
-  const spec: ChartSpec =
-    preset === undefined
-      ? base
-      : {
-          ...base,
-          kind: preset.kind,
-          legend: preset.kind === 'waterfall' ? 'top' : 'bottom',
-          stacking: preset.stacking,
-          insertOptions: preset.options,
-          series: base.series.map((series, index) => {
-            const kind = preset.seriesKinds[index];
-            return {
-              ...series,
-              ...(kind === undefined ? {} : { kind }),
-              ...(preset.secondaryAxis && index > 0 ? { rightAxis: true } : {}),
-            };
-          }),
-        };
+  base = { ...base, title: 'Chart Title', legend: preset?.kind === 'waterfall' ? 'top' : 'bottom' };
+  const spec = preset ? withChartPreset(base, preset) : base;
   const at = range ?? editor.selection.last;
   const id = crypto.randomUUID();
   // Beside the data's top right, but not in frozen rows or columns: a chart there would stay

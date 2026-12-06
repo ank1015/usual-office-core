@@ -23,6 +23,23 @@ export const SERIES_COLORS = [
   '#997300',
 ];
 
+export function titlePosition(spec: ChartSpec) {
+  return spec.appearance?.titlePosition ?? (spec.insertOptions?.overlayTitle ? 'overlay' : 'above');
+}
+
+export function hasDataTable(spec: ChartSpec) {
+  return !!(spec.appearance?.dataTable || spec.insertOptions?.dataTable);
+}
+
+export function withDataTable(spec: ChartSpec, show: boolean): ChartSpec {
+  const next = { ...spec, appearance: { ...spec.appearance, dataTable: show } };
+  if (spec.insertOptions?.dataTable !== undefined) {
+    next.insertOptions = { ...spec.insertOptions };
+    delete next.insertOptions.dataTable;
+  }
+  return next;
+}
+
 export const FONT = 'Calibri, Carlito, system-ui, sans-serif';
 export type ChartTextStyle = NonNullable<NonNullable<ChartSpec['appearance']>['titleText']>;
 

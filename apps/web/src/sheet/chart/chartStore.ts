@@ -42,15 +42,27 @@ export function revealed(id: string) {
 }
 
 /** Opens the chart editor on a chart. */
-export type ChartEditorTab = 'setup' | 'customize';
-let editorTab: ChartEditorTab = 'setup';
-
-export function requestedChartTab() {
-  return editorTab;
+export type ChartPage = 'setup' | 'customize';
+let page: ChartPage = 'setup';
+let ribbon = false;
+let editingTitle = false;
+export function useEditingChartTitle() {
+  return useSyncExternalStore(subscribe, () => editingTitle);
 }
-
-export function editChart(id: string, tab: ChartEditorTab = 'setup') {
-  editorTab = tab;
+export function useChartRibbonPane() {
+  return useSyncExternalStore(subscribe, () => ribbon);
+}
+export function useChartPage() {
+  return useSyncExternalStore(subscribe, () => page);
+}
+export function setChartPage(next: ChartPage) {
+  page = next;
+  for (const listener of listeners) listener();
+}
+export function editChart(id: string, tab: ChartPage = 'setup', fromRibbon = false, title = false) {
+  editingTitle = title;
+  ribbon = fromRibbon;
+  setChartPage(tab);
   selectChart(id);
   openPanel('chart');
 }

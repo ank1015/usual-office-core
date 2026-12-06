@@ -25,6 +25,8 @@ import {
   seriesColor,
   seriesName,
   textWidth,
+  hasDataTable,
+  titlePosition,
   svgText,
   type ChartTextStyle,
 } from './look.ts';
@@ -145,14 +147,14 @@ export function ChartSvg({ chart, data, formats, hover, onHover }: Props) {
   const box: Box = { left: 16, top: 12, right: width - 16, bottom: height - 12 };
 
   const titleStyle = svgText(spec.appearance?.titleText, 17, MUTED);
-  const titlePosition = spec.appearance?.titlePosition ?? 'above';
+  const position = titlePosition(spec);
   const title =
-    spec.title && titlePosition !== 'none' ? (
+    spec.title && position !== 'none' ? (
       <text x={width / 2} y={box.top + titleStyle.fontSize} textAnchor="middle" {...titleStyle}>
         {fit(spec.title, box.right - box.left, titleStyle.fontSize, titleStyle.fontWeight)}
       </text>
     ) : null;
-  if (title && titlePosition === 'above') box.top += titleStyle.fontSize + 11;
+  if (title && position === 'above') box.top += titleStyle.fontSize + 11;
   if (spec.subtitle) {
     children.push(
       <text key="subtitle" x={box.left} y={box.top + 12} fontSize={12} fill={MUTED}>
@@ -232,7 +234,7 @@ function Plot(props: Omit<PlotProps, 'labels'>) {
   const legendStyle = spec.appearance?.legendText;
   const legendHeight = Math.max(20, (legendStyle?.size ?? 12) + 6);
   const tableRows =
-    spec.appearance?.dataTable && !isPie(spec)
+    hasDataTable(spec) && !isPie(spec)
       ? Math.min(data.series.length, Math.max(1, Math.floor((box.bottom - box.top) / 45)))
       : 0;
   const items: LegendItem[] = isPie(spec)

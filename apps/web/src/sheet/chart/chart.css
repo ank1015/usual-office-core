@@ -356,3 +356,27 @@
     text-align: left;
   }
 }
+.chart-data-table {
+  overflow: auto;
+  font-size: 10px;
+  background: white;
+}
+.chart-data-table table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.chart-data-table :is(th, td) {
+  border: 1px solid #ccc;
+  padding: 1px 4px;
+  white-space: nowrap;
+}
+
+.drawing-style-preview {
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 20px;
+  border: 2px solid;
+  border-radius: 3px;
+  font-size: 9px;
+}

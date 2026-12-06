@@ -2408,6 +2408,9 @@
           "description": "Its gridlines and ticks.",
           "$ref": "#/$defs/Gridlines"
         },
+        "hidden": {
+          "type": "boolean"
+        },
         "hideLabels": {
           "description": "Without its labels.",
           "type": "boolean"
@@ -3344,6 +3347,9 @@
             }
           ]
         },
+        "dataTable": {
+          "type": ["boolean", "null"]
+        },
         "filledRadar": {
           "type": ["boolean", "null"]
         },
@@ -3364,6 +3370,9 @@
           ]
         },
         "markers": {
+          "type": ["boolean", "null"]
+        },
+        "overlayTitle": {
           "type": ["boolean", "null"]
         },
         "totalPoints": {
@@ -4926,6 +4935,40 @@
     "DrawingContent": {
       "oneOf": [
         {
+          "description": "Points in the unit square of the floating drawing, in pen travel order.",
+          "type": "object",
+          "properties": {
+            "color": {
+              "type": "string"
+            },
+            "points": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "maxItems": 2,
+                "minItems": 2
+              }
+            },
+            "tool": {
+              "$ref": "#/$defs/InkTool"
+            },
+            "type": {
+              "type": "string",
+              "const": "ink"
+            },
+            "width": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "tool", "color", "width", "points"]
+        },
+        {
           "type": "object",
           "properties": {
             "altText": {
@@ -4995,6 +5038,9 @@
         "altTitle": {
           "type": "string"
         },
+        "border": {
+          "type": ["string", "null"]
+        },
         "crop": {
           "description": "Percentage trimmed at each edge, in top, right, bottom, left order.",
           "type": ["array", "null"],
@@ -5010,6 +5056,9 @@
         },
         "name": {
           "type": ["string", "null"]
+        },
+        "shadow": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false
@@ -5446,6 +5495,10 @@
       },
       "additionalProperties": false,
       "required": ["name"]
+    },
+    "InkTool": {
+      "type": "string",
+      "enum": ["pen", "highlighter"]
     },
     "InsertShift": {
       "description": "Which way inserted cells push the others.",
@@ -5982,6 +6035,78 @@
         "variancePopulation"
       ]
     },
+    "PivotDesign": {
+      "type": "object",
+      "properties": {
+        "bandedColumns": {
+          "type": ["boolean", "null"]
+        },
+        "bandedRows": {
+          "type": ["boolean", "null"]
+        },
+        "blankRows": {
+          "type": ["boolean", "null"]
+        },
+        "columnHeaders": {
+          "type": ["boolean", "null"]
+        },
+        "expandButtons": {
+          "type": ["boolean", "null"]
+        },
+        "fieldHeaders": {
+          "type": ["boolean", "null"]
+        },
+        "grandColumns": {
+          "type": ["boolean", "null"]
+        },
+        "grandRows": {
+          "type": ["boolean", "null"]
+        },
+        "indent": {
+          "type": ["integer", "null"],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "layout": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PivotLayout"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repeatLabels": {
+          "type": ["boolean", "null"]
+        },
+        "rowHeaders": {
+          "type": ["boolean", "null"]
+        },
+        "style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TableStylePreset"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "subtotals": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PivotSubtotals"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "PivotFilter": {
       "type": "object",
       "properties": {
@@ -5999,6 +6124,10 @@
       },
       "additionalProperties": false,
       "required": ["field", "selected"]
+    },
+    "PivotLayout": {
+      "type": "string",
+      "enum": ["compact", "outline", "tabular"]
     },
     "PivotMeasure": {
       "type": "object",
@@ -6122,6 +6251,10 @@
         }
       ]
     },
+    "PivotSubtotals": {
+      "type": "string",
+      "enum": ["top", "bottom", "none"]
+    },
     "PivotTable": {
       "type": "object",
       "properties": {
@@ -6135,6 +6268,16 @@
             "format": "uint32",
             "minimum": 0
           }
+        },
+        "design": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PivotDesign"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "filters": {
           "type": "array",
@@ -6156,6 +6299,9 @@
           "items": {
             "$ref": "#/$defs/PivotMeasure"
           }
+        },
+        "name": {
+          "type": ["string", "null"]
         },
         "rows": {
           "type": "array",
@@ -6873,6 +7019,16 @@
           "description": "The table whose rows it filters, as Excel's table slicer; then `field` is the table's\ncolumn, and `pivots` is empty.",
           "type": ["string", "null"]
         },
+        "timeline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timeline"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "width": {
           "type": "integer",
           "format": "uint32",
@@ -7300,6 +7456,29 @@
           "required": ["type", "formula"]
         }
       ]
+    },
+    "Timeline": {
+      "type": "object",
+      "properties": {
+        "days": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "period": {
+          "$ref": "#/$defs/TimelinePeriod"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["period"]
+    },
+    "TimelinePeriod": {
+      "type": "string",
+      "enum": ["years", "quarters", "months", "days"]
     },
     "Trendline": {
       "description": "A series' trendline, fitted to its points as Sheets fits it.",

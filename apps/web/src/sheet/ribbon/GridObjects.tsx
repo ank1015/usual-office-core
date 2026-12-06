@@ -10,6 +10,9 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useEditor } from '../editor.tsx';
 import { COLUMN_HEADER, ROW_HEADER, type GridAxis } from '../gridGeometry.ts';
 import type { useGridViewport } from '../useGridViewport.ts';
+import { useRibbonTab } from './commands.ts';
+import { useInkTools } from './draw/tools.ts';
+import { InkLayer } from './draw/InkLayer.tsx';
 import { closePane, usePaneId } from './hosts.tsx';
 import { DrawingFrame, type Floating, OBJECT_UI } from './insert/DrawingFrame.tsx';
 import { PIVOT_PANE } from './insert/pivot/PivotFieldsPane.tsx';
@@ -56,6 +59,8 @@ export function GridObjects({
   );
   const { draw, insert, drawing: selected, pivot } = useObjects();
   const paneId = usePaneId();
+  const tab = useRibbonTab();
+  const ink = useInkTools();
   const layer = useRef<HTMLDivElement>(null);
   const { x, y } = viewport.view;
 
@@ -130,6 +135,15 @@ export function GridObjects({
     return { x: Math.max(0, lx - scrolled.x), y: Math.max(0, ly - scrolled.y) };
   };
 
+  const toInkSheet: typeof toSheet = (cx, cy) => {
+    const point = toSheet(cx, cy);
+    const fixedX = point.x - x.logical,
+      fixedY = point.y - y.logical;
+    return {
+      x: fixedX < cols.offset(frozenColumns) ? Math.max(0, fixedX) : point.x,
+      y: fixedY < rows.offset(frozenRows) ? Math.max(0, fixedY) : point.y,
+    };
+  };
   const shown = drawings.filter(floating);
   return (
     <div ref={layer} className="sheet-object-layer">
@@ -163,6 +177,9 @@ export function GridObjects({
           origin={origin(entry.anchor)}
         />
       ))}
+      {tab.tab === 'Draw' && ink.tool !== 'select' && !draw && (
+        <InkLayer key={sheet + ink.tool} rows={rows} cols={cols} toSheet={toInkSheet} />
+      )}
       {draw === undefined ? null : (
         <DrawLayer request={draw} rows={rows} cols={cols} origin={scrolled} toSheet={toSheet} />
       )}

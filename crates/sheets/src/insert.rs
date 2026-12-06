@@ -18,12 +18,13 @@ pub use chart::{
 };
 
 pub use drawing::{
-    Drawing, DrawingContent, DrawingDetails, DrawingPlacement, DrawingStyle, ImageFormat,
+    Drawing, DrawingContent, DrawingDetails, DrawingPlacement, DrawingStyle, ImageFormat, InkTool,
     ShapePreset, shape_catalog,
 };
 pub use pivot::{
-    PivotAggregate, PivotData, PivotFilter, PivotMeasure, PivotRowItem, PivotShowAs, PivotSort,
-    PivotSource, PivotTable, PivotTopBy, PivotValueCondition, PivotValueFilter, Slicer,
+    PivotAggregate, PivotData, PivotDesign, PivotFilter, PivotLayout, PivotMeasure, PivotRowItem,
+    PivotShowAs, PivotSort, PivotSource, PivotSubtotals, PivotTable, PivotTopBy,
+    PivotValueCondition, PivotValueFilter, Slicer, Timeline, TimelinePeriod,
 };
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -284,10 +285,41 @@ impl Workbook {
                 insert.drawings.iter().any(|d| d.id == id)
             })?;
         }
+        let mut names: BTreeSet<_> = self
+            .sheets
+            .iter()
+            .flat_map(|sheet| {
+                sheet
+                    .objects
+                    .insert
+                    .pivots
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| {
+                        p.name
+                            .clone()
+                            .unwrap_or_else(|| format!("PivotTable{}", i + 1))
+                            .to_lowercase()
+                    })
+            })
+            .collect();
+        let mut serial = 1;
         for pivot in &mut objects.insert.pivots {
             pivot.id = claim("pivot table", &pivot.id, &|insert, id| {
                 insert.pivots.iter().any(|p| p.id == id)
             })?;
+            if let Some(name) = &mut pivot.name
+                && !names.insert(name.to_lowercase())
+            {
+                loop {
+                    let candidate = format!("PivotTable{serial}");
+                    serial += 1;
+                    if names.insert(candidate.to_lowercase()) {
+                        *name = candidate;
+                        break;
+                    }
+                }
+            }
             match &mut pivot.source {
                 PivotSource::Range { sheet, .. } if *sheet == source.id => copy.clone_into(sheet),
                 PivotSource::Table { table }

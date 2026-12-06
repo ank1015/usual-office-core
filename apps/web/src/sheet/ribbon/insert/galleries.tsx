@@ -25,7 +25,7 @@ function drawShape(shape: string, draw: boolean) {
   else insertDrawing(request);
 }
 
-export function shapesEntries(): MenuEntry[] {
+export function shapesEntries(onPick = drawShape): MenuEntry[] {
   const catalog = shapeCatalog();
   const sections: [string, string[]][] = [['Shapes', COMMON_SHAPES]];
   for (const preset of catalog) {
@@ -46,7 +46,7 @@ export function shapesEntries(): MenuEntry[] {
           className="insert-shape-tiles"
           name={(shape) => shape}
           render={(shape) => <ShapeTile shape={shape} />}
-          onPick={drawShape}
+          onPick={onPick}
         />
       ),
     },
@@ -189,7 +189,7 @@ export const CHART_SECTIONS: { name: string; types: ChartType[] }[] = [
 ];
 
 let catalog: ChartPreset[] | undefined;
-const presetNamed = (name: string) => {
+export const presetNamed = (name: string) => {
   catalog ??= insertChartCatalog();
   return catalog.find((p) => p.label === name);
 };
@@ -199,53 +199,59 @@ export function insertChartType(editor: Editor, type: ChartType) {
   insertChart(editor, preset, { excel: true });
 }
 
-function chartTiles(editor: Editor, section: (typeof CHART_SECTIONS)[number]) {
-  return (
-    <Tiles
-      label={section.name}
-      items={section.types}
-      columns={3}
-      className="insert-chart-tiles"
-      name={(type) => type.name}
-      render={(type) => <Icon icon={`insert:${type.icon}`} size={44} />}
-      onPick={(type) => insertChartType(editor, type)}
-    />
-  );
-}
-
-function chartEntries(editor: Editor, section: (typeof CHART_SECTIONS)[number]): MenuEntry[] {
+/** The same chart tiles insert from Insert or apply a preset to the selected chart. */
+function chartTiles(
+  section: (typeof CHART_SECTIONS)[number],
+  onPick: (type: ChartType) => void,
+): MenuEntry[] {
   return [
     { type: 'heading', label: section.name },
-    { type: 'custom', label: section.name, render: () => chartTiles(editor, section) },
+    {
+      type: 'custom',
+      label: section.name,
+      render: () => (
+        <Tiles
+          label={section.name}
+          items={section.types}
+          columns={3}
+          className="insert-chart-tiles"
+          name={(type) => type.name}
+          render={(type) => <Icon icon={'insert:' + type.icon} size={44} />}
+          onPick={onPick}
+        />
+      ),
+    },
   ];
 }
 
-/** One section's chart types: the ribbon's Column, Line… buttons drop these down. */
-export function chartSectionEntries(
-  editor: Editor,
+export function chartChoices(
   section: (typeof CHART_SECTIONS)[number],
+  onPick: (type: ChartType) => void,
 ): MenuEntry[] {
   if (section.name === 'Scatter') {
-    return [
-      ...chartEntries(editor, {
-        name: 'Scatter',
-        types: section.types.filter(({ preset }) => preset !== 'Bubble'),
-      }),
-      ...chartEntries(editor, {
-        name: 'Bubble',
-        types: section.types.filter(({ preset }) => preset === 'Bubble'),
-      }),
-    ];
+    return ['Scatter', 'Bubble'].flatMap((name) =>
+      chartTiles(
+        {
+          name,
+          types: section.types.filter((t) => (t.preset === 'Bubble') === (name === 'Bubble')),
+        },
+        onPick,
+      ),
+    );
   }
   if (section.name === 'Pie') {
     return section.types.flatMap((type) =>
-      chartEntries(editor, { name: type.name === 'Pie' ? '2-D Pie' : type.name, types: [type] }),
+      chartTiles({ name: type.name === 'Pie' ? '2-D Pie' : type.name, types: [type] }, onPick),
     );
   }
-  return chartEntries(editor, section);
+  return chartTiles(section, onPick);
 }
 
-/** The additional chart families in the Other Charts gallery. */
-export function chartGalleryEntries(editor: Editor): MenuEntry[] {
-  return CHART_SECTIONS.slice(7).flatMap((section) => chartEntries(editor, section));
+export function chartSectionEntries(editor: Editor, section: (typeof CHART_SECTIONS)[number]) {
+  return chartChoices(section, (type) => insertChartType(editor, type));
+}
+export function chartGalleryEntries(editor: Editor) {
+  return CHART_SECTIONS.slice(7).flatMap((section) =>
+    chartChoices(section, (type) => insertChartType(editor, type)),
+  );
 }

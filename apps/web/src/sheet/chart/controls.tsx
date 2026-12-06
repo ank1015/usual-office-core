@@ -132,8 +132,16 @@ export function Row({ label, children }: { label: string; children: ReactNode })
   );
 }
 
-export function Section({ title, children }: { title: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+export function Section({
+  title,
+  children,
+  initiallyOpen = false,
+}: {
+  title: string;
+  children: ReactNode;
+  initiallyOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(initiallyOpen);
   const id = useId();
   return (
     <section className="chart-section">

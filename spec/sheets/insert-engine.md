@@ -107,3 +107,33 @@ row items can be collapsed and expanded. Double-click a numeric report cell to o
 a Detail sheet of its contributing source rows. Show Values As includes totals,
 base-field and base-item comparisons, running totals, ranks, and Index. The Create
 PivotTable dialog highlights the source range.
+
+### SHEETS-OBJECTS-004: Contextual drawing and chart tools
+
+Selecting a floating chart, picture, shape or text box activates its contextual ribbon.
+Chart Design changes the selected chart's data, type and elements. Chart Format opens its
+format controls. Shape Format and Picture Format share the selected object's size, rotation,
+layer order, grouping and accessibility controls. Shape styles change fill and outline.
+Picture styles, borders, shadows and cropping survive native save and supported XLSX interchange.
+
+### SHEETS-PIVOT-003: PivotTable Analyze, Design and timelines
+
+Selecting a report opens its contextual tools. Analyze names, refreshes, moves and changes the
+report source, opens source details for the selected value and controls its field list, headings
+and expand buttons. Design and PivotTable Settings share subtotal position, grand totals, compact,
+outline or tabular form, repeated labels, blank lines, style, header and banding options.
+The Settings pane controls row-label indentation in single-column layout.
+A timeline filters a date field by an inclusive range at year, quarter, month or day granularity.
+Report settings and timelines persist in native workbooks and participate in normal undo.
+
+### SHEETS-DRAW-001: Drawing and erasing ink
+
+Draw follows Help on the single-line ribbon. Select, Eraser, black and red pens, a yellow
+highlighter and Draw with Touch appear in order. Choosing the active pen or highlighter opens
+its thickness slider, recent colors and standard colors. Mouse and pen can draw repeatedly.
+Draw with Touch enables finger drawing. Escape returns to Select.
+
+Each completed stroke is one floating drawing with its own cell anchor, bounds, color,
+thickness and ordered points. Highlighter ink is translucent. Select can move, resize,
+rotate and delete a stroke. Dragging the eraser removes the strokes it crosses in one edit.
+Ink participates in undo and redo and survives closing and reopening the workbook.

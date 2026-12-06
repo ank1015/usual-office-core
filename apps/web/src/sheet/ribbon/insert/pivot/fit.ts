@@ -48,8 +48,9 @@ export function reportLayout(
   pivot: PivotTable,
   data: PivotData,
   label?: (value: Value, field: number) => string,
+  collapsed?: (path: Value[]) => boolean,
 ): ReportLayout {
-  return layoutReport(pivot, data, display, pivotNumber(pivot), label);
+  return layoutReport(pivot, data, display, pivotNumber(pivot), label, collapsed);
 }
 
 /** The width each of the report's columns needs for what it shows. */

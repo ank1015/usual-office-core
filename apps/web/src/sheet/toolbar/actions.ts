@@ -9,7 +9,10 @@ import type { Editor } from '../editor.tsx';
 export function activeFormat(editor: Editor): CellFormat {
   const drawing = selectedDrawing(editor);
   if (drawing) {
-    const style = drawing.content.type === 'picture' ? undefined : drawing.content.style;
+    const style =
+      drawing.content.type === 'picture' || drawing.content.type === 'ink'
+        ? undefined
+        : drawing.content.style;
     return { ...style, fontFamily: style?.font } as CellFormat;
   }
   const { row, col } = editor.selection.active;
