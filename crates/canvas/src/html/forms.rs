@@ -121,7 +121,6 @@ impl FormText {
 
     /// The form offset of source offset `o`, past the edits before it (and, with `after`, the
     /// insertions at it).
-    #[allow(dead_code)]
     pub fn to_form(&self, o: usize, after: bool) -> usize {
         let mut shift: isize = 0;
         for e in &self.edits {
@@ -141,7 +140,6 @@ impl FormText {
     }
 
     /// The source offset a form offset comes from: inside an insertion, where it was inserted.
-    #[allow(dead_code)]
     pub fn to_source(&self, f: usize) -> usize {
         let mut shift: isize = 0;
         for e in &self.edits {

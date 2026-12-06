@@ -84,6 +84,12 @@ fn canvas_agent_016_stream_identity_by_start_tag_place() {
             .code(),
         "too_large"
     );
+    // CANVAS-AGENT-022: 1,000,000 bytes apply.
+    let mut whole = d.clone();
+    let mut env = Env::new(&mut b);
+    whole
+        .append_stream("f", &big[1..], &mut env, InlineCheck::Skip)
+        .unwrap();
     // Inline data in the joined chunk is refused.
     let data = format!("<img src=\"data:image/png;base64,{}\">", "A".repeat(4000));
     let mut env = Env::new(&mut b);

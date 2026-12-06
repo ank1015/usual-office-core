@@ -622,3 +622,56 @@ fn canvas_agent_014_select_and_matches() {
         .unwrap();
     assert_eq!(s.total, 1991);
 }
+
+#[test]
+fn canvas_el_001_decoded_text_and_spans() {
+    let d = doc("<p>a &amp; b</p>");
+    let p = node(&d, &el(&d, "p", 0));
+    assert_eq!(
+        d.child_nodes(p),
+        [ChildNode::Text {
+            text: "a & b".into()
+        }]
+    );
+    let t = d.element_tree(None, None, false);
+    assert!(t[0].implied && !t[3].implied);
+}
+
+#[test]
+fn canvas_el_003_tree_construction_examples() {
+    let shape = |src: &str| -> Vec<(String, usize, bool)> {
+        let d = doc(src);
+        d.element_tree(None, None, false)
+            .into_iter()
+            .skip(3)
+            .map(|e| (e.tag, e.depth, e.implied))
+            .collect()
+    };
+    let s = |t: &str, d: usize, i: bool| (t.to_string(), d, i);
+    assert_eq!(
+        shape("<table><tr><td>a</table>"),
+        // The spec's acceptance calls `tr` implied too, but it has a start tag here.
+        [
+            s("table", 2, false),
+            s("tbody", 3, true),
+            s("tr", 4, false),
+            s("td", 5, false)
+        ]
+    );
+    assert_eq!(
+        shape("<p><b>x<p>y"),
+        [
+            s("p", 2, false),
+            s("b", 3, false),
+            s("p", 2, false),
+            s("b", 3, true)
+        ]
+    );
+    let d = doc("<svg><foreignobject><div>a</div></foreignobject></svg>");
+    let t = d.element_tree(None, None, false);
+    let fo = t.iter().find(|e| e.tag == "foreignObject").unwrap();
+    assert_eq!(fo.namespace, crate::html::Namespace::Svg);
+    let div = t.iter().find(|e| e.tag == "div").unwrap();
+    assert_eq!(div.namespace, crate::html::Namespace::Html);
+    assert_eq!(div.parent.as_deref(), Some(fo.id.as_str()));
+}
