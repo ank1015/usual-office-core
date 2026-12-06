@@ -147,6 +147,8 @@ export class FrameHost {
 
   #connect(frame: string, mounted: Mounted): void {
     const bus = this.bus(frame);
+    // One port per load: the runtime adopts the first, and a design script can post `uo:ready`.
+    if (bus.ready) return;
     let rendered: Rendered;
     try {
       rendered = this.render(frame);
@@ -154,8 +156,15 @@ export class FrameHost {
       return;
     }
     const channel = new MessageChannel();
+    let standalone = false;
+    try {
+      standalone = this.session.canvas.frame(frame).standalone === true;
+    } catch {
+      /* A frame that is gone is not standalone. */
+    }
+    // The runtime writes its operations and join keys for this frame (runtime/protocol.ts).
     mounted.window?.postMessage(
-      { type: 'uo:port', unmarked: rendered.unmarked, basis: bus.basis },
+      { type: 'uo:port', frame, standalone, unmarked: rendered.unmarked, basis: bus.basis },
       '*',
       [channel.port2],
     );
