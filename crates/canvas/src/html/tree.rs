@@ -148,6 +148,9 @@ pub struct Tree {
     pub quirks: Quirks,
     /// Where the head was implied (no `head` start tag), for writing into it.
     pub head_implied_at: Option<usize>,
+    /// Formatting elements a Noah's Ark removal found equal (the pushed one and those it
+    /// counted): their kind keeps its ids out of the render form (CANVAS-EL-009).
+    pub ark: Vec<NodeId>,
 }
 
 impl Tree {
@@ -160,6 +163,7 @@ impl Tree {
             }],
             quirks: Quirks::NoQuirks,
             head_implied_at: None,
+            ark: Vec::new(),
         }
     }
 

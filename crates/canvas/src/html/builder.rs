@@ -610,6 +610,12 @@ impl<'a> Builder<'a> {
         if same.len() >= 3
             && let Some(&earliest) = same.last()
         {
+            self.tree.ark.push(node);
+            for &i in &same {
+                if let Fmt::El(m) = &self.active[i] {
+                    self.tree.ark.push(*m);
+                }
+            }
             self.active.remove(earliest);
         }
         self.active.push(Fmt::El(node));
@@ -2259,7 +2265,7 @@ impl<'a> Builder<'a> {
     }
 }
 
-fn same_attrs(a: &[Attr], b: &[Attr]) -> bool {
+pub(crate) fn same_attrs(a: &[Attr], b: &[Attr]) -> bool {
     a.len() == b.len()
         && a.iter()
             .all(|x| b.iter().any(|y| y.name == x.name && y.value == x.value))

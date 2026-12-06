@@ -61,7 +61,9 @@ fn canvas_el_004_corpus_matches_chromium() {
 }
 
 /// Parity over any directory of `.html` files with Chromium `.dom` dumps beside them, for
-/// larger fuzz runs than the corpus: `CANVAS_PARITY_DIR=… cargo test -- --ignored`.
+/// larger fuzz runs than the corpus: `CANVAS_PARITY_DIR=… cargo test -- --ignored`. Each
+/// document's render form (runtime slot and composed blocks included) must also parse to its
+/// tree (CANVAS-EL-009).
 #[test]
 #[ignore = "needs CANVAS_PARITY_DIR"]
 fn canvas_el_004_parity_dir() {
@@ -81,8 +83,41 @@ fn canvas_el_004_parity_dir() {
         }
         let html = fs::read_to_string(&path).unwrap();
         let dom = fs::read_to_string(path.with_extension("dom")).unwrap_or_default();
-        if dump(&parse_document(&html)) != dom {
+        let ours = parse_document(&html);
+        if dump(&ours) != dom {
             failures.push(path.display().to_string());
+        }
+        // The render form, runtime slot included, parses to the same tree plus ids.
+        let mut b = crate::html::Budget::new();
+        let d = crate::html::FrameDoc::open(html.clone(), &[], 1, &mut b)
+            .unwrap()
+            .0;
+        let ctx = crate::html::FormContext {
+            runtime: std::env::var("CANVAS_NO_RUNTIME")
+                .is_err()
+                .then_some("<script data-uo-runtime></script>"),
+            tokens_css: Some(":root{--a:1}"),
+            component_head: Some("<style data-uo-component-css>.a{}</style>"),
+            ..crate::html::FormContext::default()
+        };
+        let mut r = parse_document(&d.render(&ctx).html);
+        for n in r.elements().collect::<Vec<_>>() {
+            r.el_mut(n).attrs.retain(|a| a.name != "data-uo-id");
+        }
+        let runtime: Vec<_> = r
+            .elements()
+            .filter(|&n| {
+                let e = r.el(n);
+                ["data-uo-runtime", "data-uo-tokens", "data-uo-component-css"]
+                    .iter()
+                    .any(|a| e.attr(a).is_some())
+            })
+            .collect();
+        for n in runtime {
+            r.detach(n);
+        }
+        if dump(&r) != dump(&ours) {
+            failures.push(format!("{} (render form)", path.display()));
         }
     }
     failures.sort();
