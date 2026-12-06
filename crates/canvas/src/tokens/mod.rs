@@ -14,6 +14,9 @@ mod ops;
 mod rename;
 #[cfg(test)]
 mod tests;
+mod tree;
+#[cfg(test)]
+mod tree_tests;
 
 pub use css::{MAX_ISSUES, names_used, text_uses};
 pub use error::{Code, Error};
@@ -24,3 +27,6 @@ pub use model::{
 };
 pub use ops::{Applied, Change, ThemePlace, ThemeWrite, TokenOp, TokenRestore, apply};
 pub use rename::{Rewrite, rename_theme_attrs, rename_token_refs};
+pub use tree::{
+    HardcodedValue, THEME_ATTRIBUTE, ThemeSet, frame_theme, hardcoded_token_values, set_theme,
+};

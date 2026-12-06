@@ -11,6 +11,9 @@
 pub mod css;
 mod error;
 mod fold;
+mod frame;
+#[cfg(test)]
+pub(crate) mod frame_tests;
 mod infer;
 mod library;
 mod markup;
@@ -26,6 +29,11 @@ mod tree;
 
 pub use error::{Code, Error, Issue};
 pub use fold::{Folded, Reset, fold_main};
+pub use frame::{
+    ChangedInstances, Inserted, InstanceChange, InstanceCollapse, InstancePlace, MainSync, Where,
+    change_instances, detach_all_instances, find_main, insert_instance, main_document, move_marks,
+    scoped_css, scoped_css_from_template, source_style, sync_main,
+};
 pub use infer::{Inferred, MAX_INFERRED, align_rewrite, infer_props};
 pub use library::{
     Library, LibraryChange, LibraryLink, LibraryUpdate, NestedRef, Publication, PublishEntry,
@@ -60,7 +68,8 @@ pub use scope::{
     frame_stylesheets, scope_anchored, scope_matched, scope_of,
 };
 pub use tree::{
-    Detached, ElementTree, IdMemory, InstanceAt, Rerendered, TreeChild, ancestors, detach,
-    expand_uses, following, head, instances, propagate, read_fragment, rerender,
-    rerender_remembering, rerender_with, short_form, sweep_detached_css,
+    Detached, ElementTree, FrameMemory, IdMemory, InstanceAt, Rerendered, TreeChild, ancestors,
+    detach, expand_uses, expand_uses_remembering, following, head, instances, propagate,
+    propagate_remembering, prune_memory, read_fragment, remember_instances, rerender,
+    rerender_remembering, rerender_with, short_form, short_form_of, sweep_detached_css,
 };
