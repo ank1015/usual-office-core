@@ -89,6 +89,8 @@ impl FrameDoc {
                 "a stream chunk is at most 1,000,000 bytes; send it in smaller chunks",
             ));
         }
+        // spec: "locks on the frame" read as the frame lock; element locks would refuse every
+        // chunk that grows a locked element.
         if env.frame_locked && !env.consequential {
             return Err(HtmlError::locked("the frame is locked"));
         }

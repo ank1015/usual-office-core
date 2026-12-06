@@ -362,6 +362,8 @@ impl Parser {
         }
     }
 
+    // spec: `:is()` and `:where()` lists are parsed strictly (no forgiving parsing), and an
+    // unclosed bracket, parenthesis or string is invalid_selector.
     fn list(&mut self, nested: bool) -> Result<Vec<Complex>, HtmlError> {
         let mut list = vec![self.complex()?];
         loop {
@@ -588,6 +590,8 @@ impl Parser {
                 n if UNSUPPORTED_PSEUDO.contains(&n) => {
                     return Err(unsupported(&format!(":{n}()")));
                 }
+                // spec: an unknown pseudo-class does not parse (invalid_selector); only known ones
+                // the grammar leaves out are unsupported_selector.
                 n => return Err(invalid(format!("unknown pseudo-class :{n}()"))),
             };
             let arg = self.argument()?;
@@ -770,6 +774,8 @@ impl Matcher<'_> {
             .map(|a| a.value.clone())
     }
 
+    // spec: ids, classes and attribute values match case-sensitively as written, so neither
+    // quirks mode nor HTML's case-insensitive attribute list folds them (Chromium does).
     fn simple(&self, s: &Simple, n: NodeId) -> bool {
         let tree = self.tree;
         let e = tree.el(n);
