@@ -1,5 +1,6 @@
 import {
   memo,
+  useMemo,
   useState,
   useLayoutEffect,
   useRef,
@@ -138,73 +139,81 @@ export const SheetSession = memo(function SheetSession({
       gridTabHistory.delete(book);
     };
   }, [book, editor, session]);
-  const info: FileInfo = {
-    id: file.id,
-    book,
-    bookName: name,
-    name: file.name,
-    docs,
-    history: session.history,
-    createdAt: file.createdAt,
-    updatedAt: file.updatedAt,
-    status:
-      nameStatus === 'failed' || session.status === 'Not saved'
-        ? 'Not saved'
-        : nameStatus === 'saving'
-          ? 'Saving…'
-          : session.status,
-    flush: session.flush,
-    rename: (next) => {
-      requestedName.current = next;
-      setNameStatus('saving');
-      void renameWorkbook(book, next).then(
-        () => setNameStatus('saved'),
-        () => setNameStatus('failed'),
-      );
-    },
-    editName: () => titleRef.current?.focus(),
-    current: () => session.model.toJson(),
-    remove: async () => {
-      await deleteWorkbook(book);
-      navigate({ page: 'workspace' });
-    },
-    saveNow: () =>
-      void session
-        .flush()
-        .then(() => showToast('Saved'))
-        .catch(report),
-    versionHistory: () => openVersionHistory(session),
-    sheetExport: {
-      excel: () => {
-        try {
-          const { bytes, leftOut } = editor.exportExcel();
-          saveBlob(
-            new Blob([bytes], {
-              type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            }),
-            fileName(name, 'xlsx'),
-          );
-          if (docs.some((d) => !d.sheet)) leftOut.unshift('document tabs');
-          if (leftOut.length) showToast('Left out: ' + leftOut.join(', ') + '.');
-        } catch (error) {
-          report(error);
-        }
+  const { history } = session;
+  const status =
+    nameStatus === 'failed' || session.status === 'Not saved'
+      ? 'Not saved'
+      : nameStatus === 'saving'
+        ? 'Saving…'
+        : session.status;
+  // Kept while what it says is the same, as the editor is: what reads them is drawn again only
+  // when they change.
+  const info = useMemo<FileInfo>(
+    () => ({
+      id: file.id,
+      book,
+      bookName: name,
+      name: file.name,
+      docs,
+      history,
+      createdAt: file.createdAt,
+      updatedAt: file.updatedAt,
+      status,
+      flush: session.flush,
+      rename: (next) => {
+        requestedName.current = next;
+        setNameStatus('saving');
+        void renameWorkbook(book, next).then(
+          () => setNameStatus('saved'),
+          () => setNameStatus('failed'),
+        );
       },
-      csv: () =>
-        saveBlob(
-          new Blob([sheetCsv(editor)], { type: 'text/csv;charset=utf-8' }),
-          fileName(file.name, 'csv'),
-        ),
-      native: () =>
-        saveBlob(
-          new Blob([session.model.toJson()], { type: 'application/json' }),
-          fileName(name, 'usheet'),
-        ),
-      print: () => openPanel('print'),
-    },
-  };
+      editName: () => titleRef.current?.focus(),
+      current: () => session.model.toJson(),
+      remove: async () => {
+        await deleteWorkbook(book);
+        navigate({ page: 'workspace' });
+      },
+      saveNow: () =>
+        void session
+          .flush()
+          .then(() => showToast('Saved'))
+          .catch(report),
+      versionHistory: () => openVersionHistory(session),
+      sheetExport: {
+        excel: () => {
+          try {
+            const { bytes, leftOut } = editor.exportExcel();
+            saveBlob(
+              new Blob([bytes], {
+                type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              }),
+              fileName(name, 'xlsx'),
+            );
+            if (docs.some((d) => !d.sheet)) leftOut.unshift('document tabs');
+            if (leftOut.length) showToast('Left out: ' + leftOut.join(', ') + '.');
+          } catch (error) {
+            report(error);
+          }
+        },
+        csv: () =>
+          saveBlob(
+            new Blob([sheetCsv(editor)], { type: 'text/csv;charset=utf-8' }),
+            fileName(file.name, 'csv'),
+          ),
+        native: () =>
+          saveBlob(
+            new Blob([session.model.toJson()], { type: 'application/json' }),
+            fileName(name, 'usheet'),
+          ),
+        print: () => openPanel('print'),
+      },
+    }),
+    [file, book, name, docs, session, history, status, editor, titleRef],
+  );
+  const nameFailed = nameStatus === 'failed';
   useLayoutEffect(() => {
-    publish({ editor, info, requestedName, nameFailed: nameStatus === 'failed' });
-  });
+    publish({ editor, info, requestedName, nameFailed });
+  }, [publish, editor, info, nameFailed]);
   return null;
 });

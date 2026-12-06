@@ -66,6 +66,7 @@ import {
   type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
+  memo,
   type ReactNode,
   useContext,
   useEffect,
@@ -157,7 +158,7 @@ type Common = {
   keywords?: string[] | undefined;
 };
 
-function Face({
+const Face = memo(function Face({
   icon,
   text,
   label,
@@ -172,15 +173,15 @@ function Face({
       {text ? <span className="x-btn-text">{text === true ? label : text}</span> : null}
     </>
   );
-}
+});
 
-function Chevron() {
+const Chevron = memo(function Chevron() {
   return (
     <span className="x-chevron" aria-hidden="true">
       <Icon icon="chevron-down" size={12} />
     </span>
   );
-}
+});
 
 /** A named style option, with the same command in search and narrow-window overflow. */
 export function RibbonCheckbox({

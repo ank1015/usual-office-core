@@ -6,7 +6,7 @@ import { ruleMessage } from '../validation/ruleMessage.ts';
 // first.
 
 import { requestCellEdit } from '../protection/ManageProtection.tsx';
-import { single } from '../gridSelection.ts';
+import { indexCells, single } from '../gridSelection.ts';
 import {
   type CellRef,
   type Op,
@@ -489,7 +489,8 @@ export function useCellEditing(
     const lower = text.toLowerCase();
     const candidates = new Map<string, string>();
     if (autocomplete) {
-      for (const cell of editor.view.cells) {
+      // The column's own cells, in order: not the whole sheet's on each key.
+      for (const cell of indexCells(editor.view.cells).columnCells(active.col)) {
         if (
           cell.col !== active.col ||
           cell.row === active.row ||

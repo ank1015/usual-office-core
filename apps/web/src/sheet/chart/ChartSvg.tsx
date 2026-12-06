@@ -3,7 +3,7 @@
 // image named by its label, series and value, which the pointer shows as a tooltip.
 
 import type { Chart, ChartData, ChartSpec, LegendPosition } from '@usual-office/core/sheets';
-import { type ReactNode, useId } from 'react';
+import { memo, type ReactNode, useId } from 'react';
 
 import { Axes } from './axes.tsx';
 import {
@@ -139,80 +139,91 @@ function Message({ text, x, y }: { text: string; x: number; y: number }) {
   );
 }
 
-export function ChartSvg({ chart, data, formats, hover, onHover }: Props) {
-  const { spec, width, height } = chart;
-  const id = useId().replaceAll(':', '');
-  const background = spec.background ?? '#ffffff';
-  const children: ReactNode[] = [];
-  const box: Box = { left: 16, top: 12, right: width - 16, bottom: height - 12 };
+/** Drawn again only when what it draws changes: not when the cells around it are selected. */
+export const ChartSvg = memo(
+  function ChartSvg({ chart, data, formats, hover, onHover }: Props) {
+    const { spec, width, height } = chart;
+    const id = useId().replaceAll(':', '');
+    const background = spec.background ?? '#ffffff';
+    const children: ReactNode[] = [];
+    const box: Box = { left: 16, top: 12, right: width - 16, bottom: height - 12 };
 
-  const titleStyle = svgText(spec.appearance?.titleText, 17, MUTED);
-  const position = titlePosition(spec);
-  const title =
-    spec.title && position !== 'none' ? (
-      <text x={width / 2} y={box.top + titleStyle.fontSize} textAnchor="middle" {...titleStyle}>
-        {fit(spec.title, box.right - box.left, titleStyle.fontSize, titleStyle.fontWeight)}
-      </text>
-    ) : null;
-  if (title && position === 'above') box.top += titleStyle.fontSize + 11;
-  if (spec.subtitle) {
-    children.push(
-      <text key="subtitle" x={box.left} y={box.top + 12} fontSize={12} fill={MUTED}>
-        {fit(spec.subtitle, box.right - box.left, 12)}
-      </text>,
-    );
-    box.top += 20;
-  }
-  if (spec.subtitle) box.top += 4;
+    const titleStyle = svgText(spec.appearance?.titleText, 17, MUTED);
+    const position = titlePosition(spec);
+    const title =
+      spec.title && position !== 'none' ? (
+        <text x={width / 2} y={box.top + titleStyle.fontSize} textAnchor="middle" {...titleStyle}>
+          {fit(spec.title, box.right - box.left, titleStyle.fontSize, titleStyle.fontWeight)}
+        </text>
+      ) : null;
+    if (title && position === 'above') box.top += titleStyle.fontSize + 11;
+    if (spec.subtitle) {
+      children.push(
+        <text key="subtitle" x={box.left} y={box.top + 12} fontSize={12} fill={MUTED}>
+          {fit(spec.subtitle, box.right - box.left, 12)}
+        </text>,
+      );
+      box.top += 20;
+    }
+    if (spec.subtitle) box.top += 4;
 
-  const center = { x: width / 2, y: (box.top + box.bottom) / 2 };
-  let body: ReactNode;
-  if ('error' in data) {
-    body = <Message text="This chart's data can't be read" {...center} />;
-  } else {
-    body = (
-      <Plot
-        spec={spec}
-        data={data}
-        formats={formats}
-        box={box}
-        hover={hover}
-        onHover={onHover}
-        id={id}
-      />
-    );
-  }
-
-  const name = spec.title || 'Chart';
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      width={width}
-      height={height}
-      viewBox={`0 0 ${width} ${height}`}
-      fontFamily={spec.font ? `'${spec.font.replaceAll("'", '')}', ${FONT}` : FONT}
-      aria-label={name}
-      aria-description={spec.appearance?.altText}
-      role="group"
-      onPointerLeave={() => onHover?.(undefined)}
-    >
-      <rect width={width} height={height} fill={background} />
-      {spec.border ? (
-        <rect
-          x={0.5}
-          y={0.5}
-          width={Math.max(0, width - 1)}
-          height={Math.max(0, height - 1)}
-          fill="none"
-          stroke={spec.border}
+    const center = { x: width / 2, y: (box.top + box.bottom) / 2 };
+    let body: ReactNode;
+    if ('error' in data) {
+      body = <Message text="This chart's data can't be read" {...center} />;
+    } else {
+      body = (
+        <Plot
+          spec={spec}
+          data={data}
+          formats={formats}
+          box={box}
+          hover={hover}
+          onHover={onHover}
+          id={id}
         />
-      ) : null}
-      {children}
-      {body}
-      {title}
-    </svg>
-  );
-}
+      );
+    }
+
+    const name = spec.title || 'Chart';
+    return (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        fontFamily={spec.font ? `'${spec.font.replaceAll("'", '')}', ${FONT}` : FONT}
+        aria-label={name}
+        aria-description={spec.appearance?.altText}
+        role="group"
+        onPointerLeave={() => onHover?.(undefined)}
+      >
+        <rect width={width} height={height} fill={background} />
+        {spec.border ? (
+          <rect
+            x={0.5}
+            y={0.5}
+            width={Math.max(0, width - 1)}
+            height={Math.max(0, height - 1)}
+            fill="none"
+            stroke={spec.border}
+          />
+        ) : null}
+        {children}
+        {body}
+        {title}
+      </svg>
+    );
+  },
+  (a, b) =>
+    a.chart.spec === b.chart.spec &&
+    a.chart.width === b.chart.width &&
+    a.chart.height === b.chart.height &&
+    a.data === b.data &&
+    a.formats === b.formats &&
+    a.hover === b.hover &&
+    a.onHover === b.onHover,
+);
 
 /** The labels as shown: numbers and dates in the labels' format. */
 export function labelTexts(data: ChartData, formats: ChartFormats) {

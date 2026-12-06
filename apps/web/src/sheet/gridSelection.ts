@@ -232,14 +232,6 @@ export function parseSelection(input: string, rows: number, columns: number, all
   }
 }
 
-function insert(index: Map<number, number[]>, key: number, value: number) {
-  const entries = index.get(key);
-  if (entries) entries.push(value);
-  else index.set(key, [value]);
-}
-
-const keyOf = (row: number, col: number) => `${row}:${col}`;
-
 function intersects(values: number[] | undefined, low: number, high: number) {
   return (
     values !== undefined &&
@@ -247,22 +239,129 @@ function intersects(values: number[] | undefined, low: number, high: number) {
   );
 }
 
+export type CellIndex = ReturnType<typeof buildIndex>;
+
+/**
+ * The cells by place: one index per array of cells, kept while the array is (a workbook's read
+ * gives a new one after each change), and shared by everything that looks cells up in it.
+ */
+const indexes = new WeakMap<CellView[], CellIndex>();
+
 /** Workbook cells come in row then column order, so each axis index is already sorted. */
-export function indexCells(cells: CellView[]) {
-  const byPlace = new Map<string, CellView>();
-  const byRow = new Map<number, number[]>();
-  const byCol = new Map<number, number[]>();
+export function indexCells(cells: CellView[]): CellIndex {
+  let index = indexes.get(cells);
+  if (index === undefined) {
+    index = buildIndex(cells);
+    indexes.set(cells, index);
+  }
+  return index;
+}
+
+/** Whether the cells are in row then column order, each place once, as a workbook gives them. */
+function inOrder(cells: CellView[]) {
+  for (let i = 1; i < cells.length; i++) {
+    const a = cells[i - 1] as CellView;
+    const b = cells[i] as CellView;
+    if (a.row > b.row || (a.row === b.row && a.col >= b.col)) return false;
+  }
+  return true;
+}
+
+function buildIndex(given: CellView[]) {
+  // Cells put together some other way are put in order first; the last of a place counts, as
+  // when each was looked up by its place.
+  const cells = inOrder(given)
+    ? given
+    : [...new Map(given.map((cell) => [`${cell.row}:${cell.col}`, cell])).values()].toSorted(
+        (a, b) => a.row - b.row || a.col - b.col,
+      );
+  // Each row's cells are one run of the array: where the runs start, and each row's run. A
+  // sheet's million cells take a run per row, not an entry each.
+  const runOf = new Map<number, number>();
+  const starts: number[] = [];
   const end = { row: 0, col: 0 };
-  for (const cell of cells) {
-    byPlace.set(keyOf(cell.row, cell.col), cell);
-    insert(byRow, cell.row, cell.col);
-    insert(byCol, cell.col, cell.row);
-    end.row = Math.max(end.row, cell.row);
-    end.col = Math.max(end.col, cell.col);
+  let previous = -1;
+  for (let i = 0; i < cells.length; i++) {
+    const { row, col } = cells[i] as CellView;
+    if (row !== previous) {
+      runOf.set(row, starts.length);
+      starts.push(i);
+      previous = row;
+    }
+    if (row > end.row) end.row = row;
+    if (col > end.col) end.col = col;
+  }
+  starts.push(cells.length);
+
+  /** The first cell of the row's run at or after `col`, as an index into the cells. */
+  function seek(row: number, col: number, after = false) {
+    const run = runOf.get(row);
+    if (run === undefined) return undefined;
+    const start = starts[run] ?? 0;
+    const stop = starts[run + 1] ?? start;
+    return {
+      at:
+        start +
+        lowerBound(stop - start, (i) => {
+          const at = (cells[start + i] as CellView).col;
+          return after ? at > col : at >= col;
+        }),
+      stop,
+    };
+  }
+
+  function get(row: number, col: number): CellView | undefined {
+    const found = seek(row, col);
+    if (found === undefined || found.at >= found.stop) return undefined;
+    const cell = cells[found.at];
+    return cell?.col === col ? cell : undefined;
+  }
+
+  /** The columns with cells in a row, in order. */
+  function rowColumns(row: number): number[] | undefined {
+    const run = runOf.get(row);
+    if (run === undefined) return undefined;
+    const start = starts[run] ?? 0;
+    const stop = starts[run + 1] ?? start;
+    const cols: number[] = [];
+    for (let i = start; i < stop; i++) cols.push((cells[i] as CellView).col);
+    return cols;
+  }
+
+  // The cells of each column, in row order: each made when first asked for, from the rows' runs.
+  const byCol = new Map<number, CellView[]>();
+  const rowsOf = new Map<number, number[]>();
+  /** A column's cells, in row order. */
+  function columnCells(col: number): readonly CellView[] {
+    let found = byCol.get(col);
+    if (found === undefined) {
+      found = [];
+      for (let run = 0; run + 1 < starts.length; run++) {
+        const start = starts[run] ?? 0;
+        const stop = starts[run + 1] ?? start;
+        const at =
+          start + lowerBound(stop - start, (i) => (cells[start + i] as CellView).col >= col);
+        const cell = cells[at];
+        if (at < stop && cell?.col === col) found.push(cell);
+      }
+      byCol.set(col, found);
+    }
+    return found;
+  }
+  /** The rows with cells in a column, in order. */
+  function columnRows(col: number): number[] | undefined {
+    let rows = rowsOf.get(col);
+    if (rows === undefined) {
+      const found = columnCells(col);
+      if (found.length === 0) return undefined;
+      rows = found.map((cell) => cell.row);
+      rowsOf.set(col, rows);
+    }
+    return rows;
   }
 
   function jump(from: CellRef, axis: Dimension, delta: number, count: number): CellRef {
-    const values = (axis === 'row' ? byCol.get(from.col) : byRow.get(from.row)) ?? [];
+    const values = (axis === 'row' ? columnRows(from.col) : rowColumns(from.row)) ?? [];
     const start = from[axis];
     const edge = delta < 0 ? 0 : count - 1;
     const index = lowerBound(values.length, (i) => (values[i] ?? Infinity) >= start);
@@ -281,26 +380,47 @@ export function indexCells(cells: CellView[]) {
     const range = between(active, active);
     for (;;) {
       const before = { ...range };
-      if (intersects(byRow.get(range.startRow - 1), range.startCol, range.endCol)) range.startRow--;
-      if (intersects(byRow.get(range.endRow + 1), range.startCol, range.endCol)) range.endRow++;
-      if (intersects(byCol.get(range.startCol - 1), range.startRow, range.endRow)) range.startCol--;
-      if (intersects(byCol.get(range.endCol + 1), range.startRow, range.endRow)) range.endCol++;
+      if (intersects(rowColumns(range.startRow - 1), range.startCol, range.endCol))
+        range.startRow--;
+      if (intersects(rowColumns(range.endRow + 1), range.startCol, range.endCol)) range.endRow++;
+      if (intersects(columnRows(range.startCol - 1), range.startRow, range.endRow))
+        range.startCol--;
+      if (intersects(columnRows(range.endCol + 1), range.startRow, range.endRow)) range.endCol++;
       if (sameRange(before, range)) return range;
     }
   }
 
   function nextInputColumn(row: number, col: number) {
-    const values = byRow.get(row);
-    if (!values) return;
-    return values[lowerBound(values.length, (i) => (values[i] ?? Infinity) > col)];
+    const found = seek(row, col, true);
+    if (found === undefined || found.at >= found.stop) return undefined;
+    return cells[found.at]?.col;
+  }
+
+  /**
+   * Calls `visit` for each cell in the rows from `startRow` to `endRow`, in row then column
+   * order: the cells of a range of rows without going through the others.
+   */
+  function eachInRows(startRow: number, endRow: number, visit: (cell: CellView) => void) {
+    const first = lowerBound(starts.length - 1, (k) => {
+      const at = starts[k] ?? 0;
+      return (cells[at] as CellView).row >= startRow;
+    });
+    const from = starts[first] ?? cells.length;
+    for (let i = from; i < cells.length; i++) {
+      const cell = cells[i] as CellView;
+      if (cell.row > endRow) break;
+      visit(cell);
+    }
   }
 
   return {
-    get: (row: number, col: number) => byPlace.get(keyOf(row, col)),
+    get,
     end,
     jump,
     nextInputColumn,
     currentRegion,
+    columnCells,
+    eachInRows,
   };
 }
 
