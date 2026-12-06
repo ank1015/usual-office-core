@@ -40,9 +40,10 @@
     --x-fast: 167ms;
     --x-normal: 267ms;
     --x-slow: 367ms;
+    /* Selawik, standing in for Segoe UI, draws "…" as one dot: the chrome's own ellipsis. */
     --x-font:
-      'Segoe UI', 'Segoe UI Web (West European)', -apple-system, BlinkMacSystemFont, Roboto,
-      'Helvetica Neue', sans-serif;
+      'UI Ellipsis', 'Segoe UI', 'Segoe UI Web (West European)', -apple-system, BlinkMacSystemFont,
+      Roboto, 'Helvetica Neue', sans-serif;
     --x-cell-font: Calibri, Carlito, 'Helvetica Neue', Arial, sans-serif;
 
     /* The names the older parts of the editor use, given Excel's colours. */

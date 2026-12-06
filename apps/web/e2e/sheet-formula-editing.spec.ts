@@ -600,7 +600,8 @@ test('[SHEETS-FORMULA-010] outlines blocked and successful spills and shows the 
     'solid',
   );
   await expect(bar(page)).toHaveValue('=SEQUENCE(3)');
-  await expect(bar(page)).toHaveCSS('color', 'rgb(117, 117, 117)');
+  // Greyed, as Excel's (formula-entry 063).
+  await expect(bar(page)).toHaveCSS('color', 'rgb(189, 189, 189)');
   await expect(bar(page)).not.toBeEditable();
   await bar(page).click();
   await page.keyboard.press('Control+;');
@@ -626,29 +627,59 @@ test('autocomplete inserts a LAMBDA helper from the function catalog', async ({ 
   await expect(cell(page, 'B2')).toHaveText('4');
 });
 
-test('autocomplete shows the complete description of the selected function', async ({ page }) => {
+test('autocomplete keeps a long description to one line, ending in an ellipsis', async ({
+  page,
+}) => {
   await newSpreadsheet(page);
   await cell(page, 'A1').click();
   await page.keyboard.type('=TEXT');
   const selected = suggestions(page).getByRole('option', { name: 'TEXT', exact: true });
   await expect(selected).toHaveAttribute('aria-selected', 'true');
-  const description = selected.getByText(
-    'Converts a number into text according to a specified format.',
-  );
+  const about = 'Converts a number into text according to a specified format.';
+  const description = selected.getByText(about);
   await expect(description).toBeVisible();
-  expect(await description.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  // Cut, as Excel's is, with "…" from a font that has it, and in full on hover.
+  await expect(description).toHaveAttribute('title', about);
+  const shown = await description.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return {
+      cut: el.scrollWidth > el.clientWidth,
+      overflow: style.textOverflow,
+      wrap: style.whiteSpace,
+      font: style.fontFamily.split(',')[0],
+      height: el.getBoundingClientRect().height,
+    };
+  });
+  expect(shown).toMatchObject({ cut: true, overflow: 'ellipsis', wrap: 'nowrap' });
+  expect(shown.font).toContain('UI Ellipsis');
+  expect(shown.height).toBeLessThan(20);
 });
 
-test('TEXTSPLIT help highlights the description of the argument being edited', async ({ page }) => {
+test('[SHEETS-FORMULA-037] the help lists every argument and highlights the one being typed', async ({
+  page,
+}) => {
   await newSpreadsheet(page);
   await cell(page, 'A1').click();
   await page.keyboard.type('=TEXTSPLIT(B1,');
   const help = page.getByRole('tooltip', { name: 'TEXTSPLIT help' });
+  const rows = help.locator('.formula-help-arguments > div');
+  await expect(rows.locator('dt')).toHaveText([
+    'text',
+    'col_delimiter',
+    '[row_delimiter]',
+    '[ignore_empty]',
+    '[match_mode]',
+    '[pad_with]',
+  ]);
   const current = help.locator('.formula-help-arguments [data-current]');
+  await expect(current).toHaveCount(1);
   await expect(current).toContainText('col_delimiter');
   await expect(current).toContainText('where the text splits into columns');
 
   await page.keyboard.type('"x",');
   await expect(current).toContainText('row_delimiter');
   await expect(current).toContainText('where the text splits into rows');
+  await page.keyboard.type('";",TRUE,1,');
+  await expect(current).toContainText('pad_with');
+  await expect(current).toContainText('#N/A');
 });

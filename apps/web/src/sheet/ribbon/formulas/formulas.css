@@ -194,7 +194,11 @@
     max-height: min(676px, calc(100dvh - 92px));
   }
 
+  /* Header and buttons stay; the arguments between scroll when the window is too short for them
+     all, each row its full height. */
   .x-function-arguments .ribbon-dialog-fields {
+    grid-auto-rows: max-content;
+    align-content: start;
     gap: 8px;
     overflow-y: auto;
   }

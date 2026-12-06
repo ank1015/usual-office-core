@@ -547,7 +547,7 @@ test('the empty Name Box offers guidance and opens Name Manager', async ({ page 
   await expect(page.getByRole('dialog', { name: 'Name Manager' })).toBeVisible();
 });
 
-test('[SHEETS-FORMULA-017] all TEXTSPLIT arguments fit or can be scrolled into view', async ({
+test('[SHEETS-FORMULA-037] all TEXTSPLIT arguments fit or can be scrolled into view', async ({
   page,
 }) => {
   await newSpreadsheet(page);
@@ -568,7 +568,7 @@ test('[SHEETS-FORMULA-017] all TEXTSPLIT arguments fit or can be scrolled into v
     ['Ignore_empty', 'TRUE'],
     ['Match_mode', '1'],
     ['Pad_with', '"pad"'],
-  ]) {
+  ] as const) {
     await args.getByRole('textbox', { name, exact: true }).fill(input);
   }
   const pad = args.getByRole('textbox', { name: 'Pad_with' });
