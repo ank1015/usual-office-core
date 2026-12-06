@@ -1,0 +1,811 @@
+//! The design-system modules wired into the canvas: token and theme operations
+//! (CANVAS-TOKEN), the component operations that change only definitions and the publication
+//! (CANVAS-COMP), and the reads of both, and of prototype flows, that need no element tree.
+//!
+//! The modules decide; this file gives them the canvas's state, turns what they return into
+//! change records, reverses and issues, and carries renames through frame sources.
+//! SEAM (phase 2b, with the element tree): `setTheme`, instances (insert, change, detach,
+//! propagation, `restyle`), mains folded from frames, interaction attributes, `createComponent`
+//! and `updateComponent` with markup.
+
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+
+use crate::apply::Tx;
+use crate::change::{Cause, ChangeKind, Issue};
+use crate::components::{
+    self, ComponentDef, ComponentOp, LibraryUpdate, MainPlace, MainRef, PublishEntry, Revise,
+    Revision, Status, WriteMain,
+};
+use crate::doc;
+use crate::error::{Error, Result};
+use crate::model::{Rewrite, State};
+use crate::op::{CanvasOp, Op};
+use crate::prototypes::{self, FlowFrame, FlowPage, FlowStart, Interaction, ProtoOp, Prototype};
+use crate::tokens::{self, Stamp, Theme, Token, TokenKind, TokenOp};
+use crate::util::check_id;
+
+fn token_error(e: &tokens::Error) -> Error {
+    Error::new(e.code(), e.message())
+}
+
+fn component_error(e: &components::Error) -> Error {
+    Error::new(e.code(), e.message())
+}
+
+fn kind(name: &str) -> Result<ChangeKind> {
+    serde_json::from_value(serde_json::Value::String(name.to_owned()))
+        .map_err(|_| Error::invalid(format!("{name} is not a change kind")))
+}
+
+/// The frames whose source names a component's instances, by the marker attribute.
+fn instance_markers(state: &State, component: &str) -> (usize, usize) {
+    let mut instances = 0;
+    let mut frames = 0;
+    for frame in state.frames_in_order() {
+        let here = frame
+            .doc
+            .tags()
+            .iter()
+            .filter(|t| t.attr(components::attr::INSTANCE) == Some(component))
+            .count();
+        if here > 0 {
+            instances += here;
+            frames += 1;
+        }
+    }
+    (instances, frames)
+}
+
+impl Tx<'_> {
+    fn stamp(&self) -> Stamp {
+        #[allow(clippy::cast_precision_loss)]
+        Stamp {
+            by: self.cx.author.name.clone(),
+            at: self.cx.at as f64,
+        }
+    }
+
+    // CANVAS-TOKEN-006, -007, -009, -010, -015.
+    pub fn tokens_op(&mut self, op: &TokenOp) -> Result<()> {
+        match op {
+            TokenOp::SetTheme { .. } => {
+                return Err(Error::invalid(
+                    "setTheme writes an attribute on an element, which needs the element tree, \
+                     not in this build yet",
+                ));
+            }
+            TokenOp::CreateToken { id, .. } | TokenOp::CreateTheme { id, .. } => {
+                check_id(id)?;
+                if self.s.id_in_use(id) {
+                    return Err(Error::duplicate_id(id));
+                }
+            }
+            _ => {}
+        }
+        let stamp = self.stamp();
+        let applied = tokens::apply(&mut self.s.tokens, op, &stamp).map_err(|e| token_error(&e))?;
+        for c in &applied.changes {
+            let mut change = self.change(kind(c.kind)?).id(&c.id);
+            if !c.fields.is_empty() {
+                change = change.fields(c.fields.iter().map(|f| (*f).to_owned()).collect());
+            }
+            self.record(change);
+        }
+        self.undo_all(applied.reverse.into_iter().map(Op::Tokens).collect());
+        if let Some(rewrite) = applied.rewrite {
+            self.carry_rename(&rewrite);
+        }
+        Ok(())
+    }
+
+    /// A token or theme rename, through every frame's source and every own active component's
+    /// template and CSS, in this batch (CANVAS-TOKEN-007, -009). It reaches locked frames.
+    fn carry_rename(&mut self, rename: &tokens::Rewrite) {
+        let cause = match rename {
+            tokens::Rewrite::Token { .. } => Cause::Token,
+            tokens::Rewrite::Theme { .. } => Cause::Theme,
+        };
+        let frames: Vec<String> = self.s.frames_in_order().map(|f| f.id.clone()).collect();
+        for frame in frames {
+            if self.s.streams.contains_key(&frame) {
+                // Deferred to the stream's end (CANVAS-AGENT-020).
+                let rename = rename.clone();
+                self.rewrite(
+                    &frame,
+                    Rewrite {
+                        cause,
+                        run: Arc::new(move |d: &mut doc::FrameDoc| {
+                            if let Some(new) = rename.apply(d.source()) {
+                                let runs = d.runs();
+                                d.restore(&new, &runs);
+                            }
+                        }),
+                    },
+                )
+                .expect("the frame is there");
+                continue;
+            }
+            let f = self.s.frame(&frame).expect("listed above");
+            let Some(new) = rename.apply(f.doc.source()) else {
+                continue;
+            };
+            let before = f.doc.source().to_owned();
+            let runs = f.doc.runs();
+            self.edit_doc(&frame, Some(cause), false, |d| {
+                d.restore(&new, &runs);
+                Ok(())
+            })
+            .expect("the frame is there");
+            self.undo(CanvasOp::RestoreSource {
+                frame,
+                html: before,
+                element_ids: runs,
+                cause,
+            });
+        }
+        let stamp = self.stamp();
+        let ids: Vec<String> = self
+            .s
+            .components
+            .active()
+            .filter(|d| !d.is_library())
+            .map(|d| d.id.clone())
+            .collect();
+        for id in ids {
+            let def = self
+                .s
+                .components
+                .components
+                .iter_mut()
+                .find(|d| d.id == id)
+                .expect("listed above");
+            let template = rename.apply(&def.template);
+            let css = rename.apply(&def.css);
+            let raw_css = rename.apply(&def.raw_css);
+            if template.is_none() && css.is_none() && raw_css.is_none() {
+                continue;
+            }
+            let old = def.clone();
+            def.revise(
+                Revise {
+                    template,
+                    css,
+                    raw_css,
+                    ..Revise::default()
+                },
+                &stamp,
+            );
+            // SEAM (2b): the component's instances' marks move with the new revision, so they
+            // do not take the rename as overrides.
+            let change = self.change(ChangeKind::ComponentChanged).id(&id);
+            self.record(change);
+            self.undo(Op::Components(ComponentOp::PutComponent {
+                component: id,
+                value: Some(Box::new(old)),
+                index: None,
+            }));
+        }
+    }
+
+    /// `restoreSource`: a consequential rewrite's source put back.
+    pub fn restore_source(
+        &mut self,
+        frame: &str,
+        html: &str,
+        runs: &[[u64; 2]],
+        cause: Cause,
+    ) -> Result<()> {
+        self.s
+            .frame(frame)
+            .ok_or_else(|| Error::not_found("frame", frame))?;
+        self.written(html)?;
+        if self.s.streams.contains_key(frame) {
+            let (html, runs) = (html.to_owned(), runs.to_vec());
+            return self.rewrite(
+                frame,
+                Rewrite {
+                    cause,
+                    run: Arc::new(move |d: &mut doc::FrameDoc| d.restore(&html, &runs)),
+                },
+            );
+        }
+        let f = self.s.frame(frame).expect("found above");
+        if f.doc.source() == html && f.doc.runs() == runs {
+            return Ok(());
+        }
+        let (before, before_runs) = (f.doc.source().to_owned(), f.doc.runs());
+        self.edit_doc(frame, Some(cause), false, |d| {
+            d.restore(html, runs);
+            Ok(())
+        })?;
+        self.undo(CanvasOp::RestoreSource {
+            frame: frame.into(),
+            html: before,
+            element_ids: before_runs,
+            cause,
+        });
+        Ok(())
+    }
+
+    // CANVAS-COMP-019, -023, -024, -012, -028 to -032.
+    pub fn components_op(&mut self, op: &ComponentOp) -> Result<()> {
+        let stamp = self.stamp();
+        let mut next = self.s.components.clone();
+        let libraries = Arc::clone(&self.s.libraries);
+        let ctx = components::Context {
+            stamp: &stamp,
+            tokens: &self.s.tokens,
+            libraries: &libraries,
+        };
+        let applied = components::apply(&mut next, op, &ctx).map_err(|e| component_error(&e))?;
+        // Ids the operation adds are unique in the whole canvas (README).
+        for def in &next.components {
+            if self.s.components.get(&def.id).is_none() && self.s.id_in_use(&def.id) {
+                return Err(Error::duplicate_id(&def.id));
+            }
+        }
+        self.s.components = next;
+        for c in &applied.changes {
+            let mut change = self.change(kind(c.kind)?);
+            if !c.id.is_empty() {
+                change = change.id(&c.id);
+            }
+            self.record(change);
+        }
+        for i in &applied.issues {
+            self.issue(Issue {
+                frame: i.frame.clone(),
+                element: i.element.clone(),
+                id: i.id.clone(),
+                ..Issue::new(i.code, i.message.clone())
+            });
+        }
+        self.undo_all(applied.reverse.into_iter().map(Op::Components).collect());
+        for token_op in &applied.token_ops {
+            self.tokens_op(token_op)?;
+        }
+        for (_, asset) in &applied.assets {
+            if self.s.asset(asset).is_none() {
+                // spec: the operations carry asset ids but not their bytes, so an asset this
+                // tab lacks is reported, not copied.
+                self.issue(Issue {
+                    id: Some(asset.clone()),
+                    ..Issue::new(
+                        "asset_not_copied",
+                        format!(
+                            "asset {asset} is named by the component but this canvas does not \
+                             have it; add it with addAsset"
+                        ),
+                    )
+                });
+            }
+        }
+        for main in &applied.write_mains {
+            self.write_main(main)?;
+        }
+        // SEAM (2b): `applied.propagate` and `applied.restyle` re-render instances.
+        Ok(())
+    }
+
+    /// A main written from a definition, in a new frame (CANVAS-COMP-024, -031, -032).
+    ///
+    /// SEAM (2b): the main is the template as written, its root marked with
+    /// `data-uo-component`, after the component's stylesheet; the element tree's render of the
+    /// template replaces this.
+    fn write_main(&mut self, main: &WriteMain) -> Result<()> {
+        let def = self
+            .s
+            .components
+            .get(&main.component)
+            .expect("the module names its own components")
+            .clone();
+        let page = self.main_page(&main.place)?;
+        let id = &def.id;
+        let marked = mark_root(&def.template, id);
+        let html = format!(
+            "<style {}=\"{}\">{}</style>{marked}",
+            components::attr::COMPONENT_SOURCE,
+            components::escape_attribute(id),
+            def.raw_css
+        );
+        self.add_frame(CanvasOp::AddFrame {
+            id: main.place.frame.clone(),
+            page,
+            name: Some(def.name.clone()),
+            x: None,
+            y: None,
+            width: None,
+            height: None,
+            rotation: None,
+            hidden: None,
+            locked: None,
+            standalone: None,
+            html: Some(html),
+            index: None,
+        })?;
+        let element = self
+            .s
+            .frame(&main.place.frame)
+            .expect("just added")
+            .doc
+            .tags()
+            .into_iter()
+            .find(|t| t.attr(components::attr::COMPONENT) == Some(id))
+            .map(|t| t.id);
+        let def = self
+            .s
+            .components
+            .components
+            .iter_mut()
+            .find(|d| d.id == *id)
+            .expect("found above");
+        def.main = element.map(|element| MainRef {
+            frame: main.place.frame.clone(),
+            element,
+        });
+        Ok(())
+    }
+
+    /// The page a written main goes on: the one named, made as "Components" when it is new;
+    /// else the page named "Components".
+    // spec: with no `page`, the page named "Components" (ignoring case); with none, the
+    // operation is refused with invalid_value.
+    fn main_page(&mut self, place: &MainPlace) -> Result<String> {
+        if let Some(page) = &place.page {
+            if self.s.page(page).is_none() {
+                let taken = self
+                    .s
+                    .pages
+                    .iter()
+                    .any(|p| p.page.name.eq_ignore_ascii_case("Components"));
+                let name = (!taken).then(|| "Components".to_owned());
+                self.add_page(page, name, None)?;
+            }
+            return Ok(page.clone());
+        }
+        self.s
+            .pages
+            .iter()
+            .find(|p| p.page.name.eq_ignore_ascii_case("Components"))
+            .map(|p| p.page.id.clone())
+            .ok_or_else(|| {
+                Error::invalid(
+                    "there is no Components page: give main.page, the id of a page to make",
+                )
+            })
+    }
+
+    /// `setFlowStart` (CANVAS-PROTO-009, CANVAS-MODEL-006), as the prototypes module decides it.
+    pub fn flow_start_op(&mut self, page: &str, frame: Option<String>) -> Result<()> {
+        let slot = self
+            .s
+            .page(page)
+            .ok_or_else(|| Error::not_found("page", page))?;
+        if let Some(frame) = &frame
+            && self.s.frame(frame).is_none()
+        {
+            return Err(Error::not_found("frame", frame));
+        }
+        let current = slot.page.flow_start.clone();
+        let on_page: Vec<&str> = slot.stack.iter().map(String::as_str).collect();
+        let op = ProtoOp::SetFlowStart {
+            page: page.into(),
+            frame,
+        };
+        let write = prototypes::set_flow_start(&op, current.as_deref(), &on_page)
+            .map_err(|e| Error::new(e.code(), e.message()))?;
+        if write.changes.is_empty() {
+            return Ok(());
+        }
+        self.s.page_mut(page).expect("found").page.flow_start = write.flow_start;
+        let change = self.change(ChangeKind::FlowChanged).page(page);
+        self.record(change);
+        self.undo(CanvasOp::SetFlowStart {
+            page: page.into(),
+            frame: current,
+        });
+        Ok(())
+    }
+
+    /// `unknown_token` for each `var(--x)` a written source names that is no token, at most 10
+    /// per batch (CANVAS-TOKEN-015).
+    pub fn unknown_token_issues(&mut self, frames: &[String]) {
+        let mut found: Vec<(String, String)> = Vec::new();
+        for frame in frames {
+            let Some(f) = self.s.frame(frame) else {
+                continue;
+            };
+            for name in self.s.tokens.unknown_tokens(f.doc.source()) {
+                if found.len() < tokens::MAX_ISSUES && !found.iter().any(|(_, n)| *n == name) {
+                    found.push((frame.clone(), name));
+                }
+            }
+        }
+        for (frame, name) in found {
+            self.issue(Issue {
+                frame: Some(frame),
+                ..Issue::new(
+                    "unknown_token",
+                    format!("var({name}) names no token of this canvas"),
+                )
+            });
+        }
+    }
+}
+
+/// The template with `data-uo-component="<id>"` on its first element.
+fn mark_root(template: &str, id: &str) -> String {
+    let bytes = template.as_bytes();
+    let mut i = 0;
+    while let Some(p) = template[i..].find('<') {
+        let at = i + p;
+        if bytes.get(at + 1).is_some_and(u8::is_ascii_alphabetic) {
+            let name_end = template[at + 1..]
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+                .map_or(template.len(), |e| at + 1 + e);
+            return format!(
+                "{} {}=\"{}\"{}",
+                &template[..name_end],
+                components::attr::COMPONENT,
+                components::escape_attribute(id),
+                &template[name_end..]
+            );
+        }
+        i = at + 1;
+    }
+    template.to_owned()
+}
+
+// Reads.
+
+/// `tokenUsage(name)`: the frames and components that name a token (CANVAS-TOKEN-011).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+pub struct TokenUsage {
+    pub frames: Vec<TokenFrameUse>,
+    pub components: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+pub struct TokenFrameUse {
+    pub frame: String,
+    pub page: String,
+}
+
+/// `tokens({ kinds?, namePattern? })`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(rename_all = "camelCase")]
+pub struct TokensQuery {
+    #[serde(default)]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub kinds: Option<Vec<TokenKind>>,
+    #[serde(default)]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub name_pattern: Option<String>,
+}
+
+/// `components({ query?, status? })`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+pub struct ComponentsQuery {
+    #[serde(default)]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub query: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub status: Option<Status>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+pub struct Usage {
+    pub instances: usize,
+    pub frames: usize,
+}
+
+/// One entry of `components()` (CANVAS-COMP-027).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+pub struct CatalogEntry {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub signature: String,
+    #[serde(rename = "use")]
+    pub use_tag: String,
+    pub rev: u32,
+    pub main: Option<MainRef>,
+    pub source: Option<components::Source>,
+    pub status: Status,
+    pub usage: Usage,
+}
+
+/// `component(id)`: the definition with its parts. SEAM (2b): `parts` come from the parsed
+/// template and are empty until the element tree is merged.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+pub struct ComponentView {
+    #[serde(flatten)]
+    pub def: ComponentDef,
+    #[cfg_attr(feature = "tsify", tsify(type = "unknown[]"))]
+    pub parts: Vec<serde_json::Value>,
+}
+
+/// One entry of `componentRevisions(id, { full? })`, newest first; `template` and `rawCss`
+/// only with `full`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(rename_all = "camelCase")]
+pub struct RevisionEntry {
+    pub rev: u32,
+    pub render_rev: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub template: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub raw_css: Option<String>,
+    pub head: Vec<String>,
+    pub props: Vec<components::Prop>,
+    pub slots: Vec<components::Slot>,
+    pub saved: Stamp,
+}
+
+/// One interaction of `interactions(frame, element)`.
+pub type InteractionList = Vec<Interaction>;
+
+fn use_tag(def: &ComponentDef) -> String {
+    let mut out = format!(
+        "<uo-use component=\"{}\"",
+        components::escape_attribute(&def.name)
+    );
+    for prop in &def.props {
+        out.push(' ');
+        out.push_str(&prop.name);
+        out.push_str("=\"");
+        out.push_str(&components::escape_attribute(
+            prop.default.as_deref().unwrap_or(""),
+        ));
+        out.push('"');
+    }
+    out.push_str("></uo-use>");
+    out
+}
+
+fn contains_ci(text: &str, query: &str) -> bool {
+    text.to_ascii_lowercase()
+        .contains(&query.to_ascii_lowercase())
+}
+
+impl State {
+    pub fn tokens_read(&self, query: &TokensQuery) -> Vec<Token> {
+        self.tokens
+            .list(query.kinds.as_deref(), query.name_pattern.as_deref())
+            .into_iter()
+            .cloned()
+            .collect()
+    }
+
+    pub fn token_themes(&self) -> Vec<Theme> {
+        self.tokens.themes.clone()
+    }
+
+    pub fn token_usage(&self, name: &str) -> TokenUsage {
+        let name = tokens::normalize_name(name);
+        let frames = self
+            .frames_in_order()
+            .filter(|f| tokens::text_uses(f.doc.source(), &name))
+            .map(|f| TokenFrameUse {
+                frame: f.id.clone(),
+                page: f.page.clone(),
+            })
+            .collect();
+        let components = self
+            .components
+            .components
+            .iter()
+            .filter(|d| tokens::text_uses(&d.template, &name) || tokens::text_uses(&d.css, &name))
+            .map(|d| d.id.clone())
+            .collect();
+        TokenUsage { frames, components }
+    }
+
+    /// `frameTheme(frame)`: the theme id the frame's `<html>` (else `<body>`) names.
+    pub fn frame_theme(&self, frame: &str) -> Result<Option<String>> {
+        let f = self
+            .frame(frame)
+            .ok_or_else(|| Error::not_found("frame", frame))?;
+        let tags = f.doc.tags();
+        let root = |name: &str| {
+            tags.iter()
+                .find(|t| t.name == name)
+                .and_then(|t| t.attr("data-uo-theme").map(str::to_owned))
+        };
+        Ok(root("html")
+            .or_else(|| root("body"))
+            .and_then(|value| self.tokens.theme_for_attribute(&value).map(str::to_owned)))
+    }
+
+    /// The `<style data-uo-tokens>` block of a frame's render form (CANVAS-TOKEN-008), from its
+    /// source and the stylesheets of the components its instances name, or `None`.
+    pub fn token_block(&self, frame: &str) -> Result<Option<String>> {
+        let f = self
+            .frame(frame)
+            .ok_or_else(|| Error::not_found("frame", frame))?;
+        let mut used: Vec<&str> = Vec::new();
+        for tag in f.doc.tags() {
+            if let Some(component) = tag.attr(components::attr::INSTANCE)
+                && let Some(def) = self.components.get(component)
+                && !used.contains(&def.css.as_str())
+            {
+                used.push(&def.css);
+            }
+        }
+        let mut texts = vec![f.doc.source()];
+        texts.extend(used);
+        Ok(self.tokens.token_block(&texts))
+    }
+
+    pub fn components_read(&self, query: &ComponentsQuery) -> Vec<CatalogEntry> {
+        self.components
+            .components
+            .iter()
+            .filter(|d| query.status.unwrap_or(Status::Active) == d.status)
+            .filter(|d| {
+                query
+                    .query
+                    .as_deref()
+                    .is_none_or(|q| contains_ci(&d.name, q) || contains_ci(&d.description, q))
+            })
+            .map(|d| self.catalog_entry(d))
+            .collect()
+    }
+
+    fn catalog_entry(&self, d: &ComponentDef) -> CatalogEntry {
+        let (instances, frames) = instance_markers(self, &d.id);
+        CatalogEntry {
+            id: d.id.clone(),
+            name: d.name.clone(),
+            description: d.description.clone(),
+            signature: d.signature(),
+            use_tag: use_tag(d),
+            rev: d.rev,
+            main: d.main.clone(),
+            source: d.source.clone(),
+            status: d.status,
+            usage: Usage { instances, frames },
+        }
+    }
+
+    fn component_def(&self, id: &str) -> Result<&ComponentDef> {
+        self.components
+            .find(id)
+            .ok_or_else(|| Error::not_found("component", id))
+    }
+
+    pub fn component_read(&self, id: &str) -> Result<ComponentView> {
+        Ok(ComponentView {
+            def: self.component_def(id)?.clone(),
+            parts: Vec::new(),
+        })
+    }
+
+    pub fn component_signature(&self, id: &str) -> Result<String> {
+        Ok(self.component_def(id)?.signature())
+    }
+
+    pub fn component_revisions(&self, id: &str, full: bool) -> Result<Vec<RevisionEntry>> {
+        Ok(self
+            .component_def(id)?
+            .revisions
+            .iter()
+            .rev()
+            .map(|r: &Revision| RevisionEntry {
+                rev: r.rev,
+                render_rev: r.render_rev,
+                template: full.then(|| r.template.clone()),
+                raw_css: full.then(|| r.raw_css.clone()),
+                head: r.head.clone(),
+                props: r.props.clone(),
+                slots: r.slots.clone(),
+                saved: r.saved.clone(),
+            })
+            .collect())
+    }
+
+    pub fn publish_preview(&self, components: Option<&[String]>) -> Vec<PublishEntry> {
+        self.components.publish_plan(components).1
+    }
+
+    pub fn library_updates(&self) -> Vec<LibraryUpdate> {
+        self.components.library_updates(&self.libraries)
+    }
+
+    fn flow_frames(&self, page: &str) -> Vec<FlowFrame<'_>> {
+        self.page(page)
+            .map(|slot| {
+                slot.stack
+                    .iter()
+                    .filter_map(|id| self.frame(id))
+                    .map(|f| FlowFrame {
+                        id: &f.id,
+                        name: &f.name,
+                        x: f.x,
+                        y: f.y,
+                        hidden: f.hidden,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// `flowStart(page)` (CANVAS-PROTO-009).
+    pub fn flow_start_read(&self, page: &str) -> Result<Option<FlowStart>> {
+        let slot = self
+            .page(page)
+            .ok_or_else(|| Error::not_found("page", page))?;
+        Ok(prototypes::flow_start(
+            &self.flow_frames(page),
+            slot.page.flow_start.as_deref(),
+        ))
+    }
+
+    /// `interactions(frame, element)`. SEAM: elements are found by the rough scan of `doc`.
+    pub fn interactions_read(&self, frame: &str, element: &str) -> Result<InteractionList> {
+        let f = self
+            .frame(frame)
+            .ok_or_else(|| Error::not_found("frame", frame))?;
+        let tag = f
+            .doc
+            .tags()
+            .into_iter()
+            .find(|t| t.id == element)
+            .ok_or_else(|| Error::not_found("element", element))?;
+        Ok(prototypes::parse_attributes(&tag.attrs))
+    }
+
+    /// `prototype()` (CANVAS-PROTO-011). SEAM: elements and their labels come from the rough
+    /// scan of `doc`, which takes an element's text as the text right after its start tag.
+    pub fn prototype_read(&self) -> Prototype {
+        let pages: Vec<FlowPage<'_>> = self
+            .pages
+            .iter()
+            .map(|slot| FlowPage {
+                id: &slot.page.id,
+                name: &slot.page.name,
+                flow_start: slot.page.flow_start.as_deref(),
+                frames: self.flow_frames(&slot.page.id),
+            })
+            .collect();
+        let mut scanned: Vec<(String, String, String, Vec<Interaction>)> = Vec::new();
+        for slot in &self.pages {
+            for frame in slot.stack.iter().filter_map(|id| self.frame(id)) {
+                for tag in frame.doc.tags() {
+                    let interactions = prototypes::parse_attributes(&tag.attrs);
+                    if interactions.is_empty() {
+                        continue;
+                    }
+                    let label =
+                        prototypes::label(&tag.name, tag.attr("id"), &tag.text, tag.attr("class"));
+                    scanned.push((frame.id.clone(), tag.id, label, interactions));
+                }
+            }
+        }
+        let elements: Vec<prototypes::ScannedElement<'_>> = scanned
+            .iter()
+            .map(
+                |(frame, element, label, interactions)| prototypes::ScannedElement {
+                    frame,
+                    element,
+                    label: label.clone(),
+                    interactions: interactions.clone(),
+                },
+            )
+            .collect();
+        prototypes::prototype(&pages, &elements)
+    }
+}

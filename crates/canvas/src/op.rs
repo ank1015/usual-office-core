@@ -487,6 +487,15 @@ pub enum CanvasOp {
         anchor: Anchor,
         index: usize,
     },
+    /// spec: not in the spec. Puts a frame's source back as a consequential rewrite left it
+    /// before (a token or theme rename, CANVAS-TOKEN-009): it reaches locked frames as the
+    /// rewrite did, and is no direct edit (no `updatedBy`, no approval drop).
+    RestoreSource {
+        frame: String,
+        html: String,
+        element_ids: Vec<[u64; 2]>,
+        cause: crate::change::Cause,
+    },
 }
 
 /// The operations of each module, by `type`, for routing.
@@ -520,6 +529,8 @@ const TOKENS: &[&str] = &[
     "moveTheme",
     "deleteTheme",
     "setTheme",
+    "restoreTokens",
+    "restoreTheme",
 ];
 const PROTOTYPES: &[&str] = &[
     "setInteractions",
@@ -527,6 +538,7 @@ const PROTOTYPES: &[&str] = &[
     "changeInteraction",
     "removeInteraction",
     "connect",
+    "restoreInteractionAttributes",
 ];
 const COMPONENTS: &[&str] = &[
     "createComponent",
@@ -543,6 +555,8 @@ const COMPONENTS: &[&str] = &[
     "pullLibrary",
     "importComponents",
     "unlinkComponent",
+    "putComponent",
+    "putPublication",
 ];
 
 /// A module's operation, before its module is merged: its JSON as sent. SEAM.
@@ -565,12 +579,12 @@ pub enum Op {
     Canvas(CanvasOp),
     /// CANVAS-EL's operations and `replaceText` (SEAM: `html::Op`).
     Html(Pending),
-    /// CANVAS-TOKEN's (SEAM: `tokens::Op`).
-    Tokens(Pending),
-    /// CANVAS-PROTO's (SEAM: `prototypes::Op`).
-    Prototypes(Pending),
-    /// CANVAS-COMP's (SEAM: `components::Op`).
-    Components(Pending),
+    /// CANVAS-TOKEN's.
+    Tokens(crate::tokens::TokenOp),
+    /// CANVAS-PROTO's interaction operations (`setFlowStart` is a page's, in `CanvasOp`).
+    Prototypes(crate::prototypes::ProtoOp),
+    /// CANVAS-COMP's.
+    Components(crate::components::ComponentOp),
 }
 
 impl From<CanvasOp> for Op {
@@ -587,18 +601,24 @@ impl Op {
             .and_then(|t| t.as_str())
             .ok_or_else(|| Error::invalid("an operation has a string `type`"))?
             .to_owned();
-        let pending = || Pending(value.clone());
         if HTML.contains(&kind.as_str()) {
-            return Ok(Self::Html(pending()));
+            return Ok(Self::Html(Pending(value)));
         }
+        let read = |e: serde_json::Error| Error::invalid(format!("{kind}: {e}"));
         if TOKENS.contains(&kind.as_str()) {
-            return Ok(Self::Tokens(pending()));
+            return serde_json::from_value(value)
+                .map(Self::Tokens)
+                .map_err(read);
         }
         if PROTOTYPES.contains(&kind.as_str()) {
-            return Ok(Self::Prototypes(pending()));
+            return serde_json::from_value(value)
+                .map(Self::Prototypes)
+                .map_err(read);
         }
         if COMPONENTS.contains(&kind.as_str()) {
-            return Ok(Self::Components(pending()));
+            return serde_json::from_value(value)
+                .map(Self::Components)
+                .map_err(read);
         }
         serde_json::from_value::<CanvasOp>(value)
             .map(Self::Canvas)
@@ -614,15 +634,13 @@ impl Op {
 
     /// The `type` of the operation.
     pub fn kind(&self) -> String {
-        match self {
-            Self::Canvas(op) => serde_json::to_value(op)
-                .ok()
-                .and_then(|v| v.get("type").and_then(|t| t.as_str()).map(str::to_owned))
-                .unwrap_or_default(),
-            Self::Html(p) | Self::Tokens(p) | Self::Prototypes(p) | Self::Components(p) => {
-                p.kind().to_owned()
-            }
-        }
+        let value = match self {
+            Self::Html(p) => return p.kind().to_owned(),
+            other => serde_json::to_value(other).ok(),
+        };
+        value
+            .and_then(|v| v.get("type").and_then(|t| t.as_str()).map(str::to_owned))
+            .unwrap_or_default()
     }
 
     /// Takes the bytes that crossed beside the JSON for each `{ "$bytes": index }`.
@@ -665,9 +683,10 @@ impl Serialize for Op {
     fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
         match self {
             Self::Canvas(op) => op.serialize(s),
-            Self::Html(p) | Self::Tokens(p) | Self::Prototypes(p) | Self::Components(p) => {
-                p.0.serialize(s)
-            }
+            Self::Html(p) => p.0.serialize(s),
+            Self::Tokens(op) => op.serialize(s),
+            Self::Prototypes(op) => op.serialize(s),
+            Self::Components(op) => op.serialize(s),
         }
     }
 }
@@ -687,8 +706,13 @@ mod tests {
     fn operations_route_by_type() {
         let op = Op::route(serde_json::json!({ "type": "addPage", "id": "p2" })).unwrap();
         assert!(matches!(op, Op::Canvas(CanvasOp::AddPage { .. })));
-        let op = Op::route(serde_json::json!({ "type": "createToken", "id": "t" })).unwrap();
+        let op = Op::route(serde_json::json!({
+            "type": "createToken", "id": "t", "name": "--a", "kind": "color", "value": "#fff"
+        }))
+        .unwrap();
         assert!(matches!(op, Op::Tokens(_)));
+        let err = Op::route(serde_json::json!({ "type": "createToken", "id": "t" })).unwrap_err();
+        assert_eq!(err.code(), "invalid_value");
         let err = Op::route(serde_json::json!({ "type": "nope" })).unwrap_err();
         assert_eq!(err.code(), "invalid_value");
         let err = Op::route(serde_json::json!({ "type": "addPage" })).unwrap_err();

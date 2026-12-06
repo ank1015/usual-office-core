@@ -453,28 +453,6 @@ impl Tx<'_> {
         Ok(())
     }
 
-    pub fn set_flow_start(&mut self, page: &str, frame: Option<String>) -> Result<()> {
-        let old = self.page_or_err(page)?.page.flow_start.clone();
-        if let Some(frame) = &frame
-            && self.frame_or_err(frame)?.page != page
-        {
-            return Err(Error::invalid(format!(
-                "frame {frame:?} is not on page {page:?}"
-            )));
-        }
-        if frame == old {
-            return Ok(());
-        }
-        self.s.page_mut(page).expect("found").page.flow_start = frame;
-        let change = self.change(ChangeKind::FlowChanged).page(page);
-        self.record(change);
-        self.undo(CanvasOp::SetFlowStart {
-            page: page.into(),
-            frame: old,
-        });
-        Ok(())
-    }
-
     /// Clears a page's flow start when it is `frame` (CANVAS-MODEL-006), returning its reverse.
     fn clear_flow_start(&mut self, page: &str, frame: &str) -> Option<Op> {
         let slot = self.s.page_mut(page)?;

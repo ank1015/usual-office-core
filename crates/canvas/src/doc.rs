@@ -91,6 +91,134 @@ fn count_elements(html: &str) -> u64 {
     count
 }
 
+/// SEAM: a start tag as the rough scan finds it, with the id of its element: `html`, `head` and
+/// `body` take the first three ids, every other start tag the next, in source order. The
+/// elements builder's tree replaces this.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tag {
+    pub id: String,
+    pub name: String,
+    pub attrs: Vec<(String, String)>,
+    /// The text right after the start tag, up to the next tag (for labels).
+    pub text: String,
+}
+
+impl Tag {
+    pub fn attr(&self, name: &str) -> Option<&str> {
+        self.attrs
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+/// The attributes of a start tag from just after its name, and where the tag ends.
+fn read_attrs(html: &str, mut i: usize) -> (Vec<(String, String)>, usize) {
+    let bytes = html.as_bytes();
+    let mut attrs = Vec::new();
+    loop {
+        while i < bytes.len() && (bytes[i].is_ascii_whitespace() || bytes[i] == b'/') {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            return (attrs, i);
+        }
+        if bytes[i] == b'>' {
+            return (attrs, i + 1);
+        }
+        let start = i;
+        while i < bytes.len()
+            && !bytes[i].is_ascii_whitespace()
+            && !matches!(bytes[i], b'=' | b'>' | b'/')
+        {
+            i += 1;
+        }
+        let name = html[start..i].to_ascii_lowercase();
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let mut value = "";
+        if i < bytes.len() && bytes[i] == b'=' {
+            i += 1;
+            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            if i < bytes.len() && (bytes[i] == b'"' || bytes[i] == b'\'') {
+                let quote = bytes[i];
+                let end = html[i + 1..]
+                    .bytes()
+                    .position(|b| b == quote)
+                    .map_or(bytes.len(), |p| i + 1 + p);
+                value = &html[i + 1..end];
+                i = (end + 1).min(bytes.len());
+            } else {
+                let start = i;
+                while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' {
+                    i += 1;
+                }
+                value = &html[start..i];
+            }
+        }
+        if !name.is_empty() && !attrs.iter().any(|(n, _): &(String, String)| *n == name) {
+            attrs.push((name, crate::components::decode_entities(value)));
+        }
+    }
+}
+
+/// SEAM: the start tags of `html` with their elements' ids, as [`count_elements`] counts them.
+fn scan_tags(html: &str, ids: &[u64]) -> Vec<Tag> {
+    let bytes = html.as_bytes();
+    let mut tags = Vec::new();
+    let mut next = 3;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        let rest = &html[i..];
+        if rest.starts_with("<!--") {
+            i += rest.find("-->").map_or(rest.len(), |end| end + 3);
+            continue;
+        }
+        let name_len = rest[1..]
+            .bytes()
+            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'-')
+            .count();
+        if name_len == 0 || !bytes[i + 1].is_ascii_alphabetic() {
+            i += 1;
+            continue;
+        }
+        let name = rest[1..=name_len].to_ascii_lowercase();
+        let slot = match name.as_str() {
+            "html" => 0,
+            "head" => 1,
+            "body" => 2,
+            _ => {
+                next += 1;
+                next - 1
+            }
+        };
+        let (attrs, end) = read_attrs(html, i + 1 + name_len);
+        let text_end = html[end..].find('<').map_or(html.len(), |p| end + p);
+        if let Some(&id) = ids.get(slot) {
+            tags.push(Tag {
+                id: element_id(id),
+                name: name.clone(),
+                attrs,
+                text: crate::components::decode_entities(&html[end..text_end]),
+            });
+        }
+        i = end.max(i + 1);
+        if name == "script" || name == "style" {
+            let close = format!("</{name}");
+            let lower = html[i..].to_ascii_lowercase();
+            i += lower.find(&close).unwrap_or(lower.len());
+        }
+    }
+    tags
+}
+
 impl FrameDoc {
     /// A new document parsed from `html`, its elements numbered from `next`.
     pub fn parse(html: &str, next: u64) -> Self {
@@ -154,6 +282,11 @@ impl FrameDoc {
             .iter()
             .position(|&x| x == n)
             .is_some_and(|i| i >= 3)
+    }
+
+    /// SEAM: the start tags written in the source, with their elements' ids (the rough scan).
+    pub fn tags(&self) -> Vec<Tag> {
+        scan_tags(&self.source, &self.ids)
     }
 
     /// SEAM: an element's outer HTML in the stored source (a comment's snippet). Needs the tree.

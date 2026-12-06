@@ -5,14 +5,22 @@
 use std::collections::BTreeMap;
 
 use usual_canvas::comments::CommentsQuery;
+use usual_canvas::components::Library;
+use usual_canvas::design::{ComponentsQuery, TokensQuery};
 use usual_canvas::reads::{DesignContextQuery, ReadingOrderOptions, SummaryQuery};
+use usual_canvas::tokens::TokenKind;
 use usual_canvas::{Context, ContextInput, Op};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(typescript_custom_section)]
 const CANVAS_TYPES: &str = r#"
 /** An operation of any part of the canvas: the canvas root's, or one module's `{ type, … }`. */
-export type CanvasOp = CanvasCanvasOp | { type: string; [field: string]: unknown };
+export type CanvasOp =
+  | CanvasCanvasOp
+  | CanvasTokenOp
+  | CanvasComponentOp
+  | CanvasProtoOp
+  | { type: string; [field: string]: unknown };
 /** What `check` returns (CANVAS-AGENT-007). */
 export type CanvasChecked =
   | { ok: true; changes: CanvasChange[]; issues: CanvasIssue[] }
@@ -442,6 +450,233 @@ impl Canvas {
     pub fn design_context(&self, query_json: Option<String>) -> Result<String, JsError> {
         let query: DesignContextQuery = options(query_json.as_deref())?;
         out(&self.inner.state().design_context(&query))
+    }
+
+    /// `CanvasLibrary[]` as JSON: the publications of the workbook's other canvas tabs
+    /// (CANVAS-COMP-029).
+    ///
+    /// # Errors
+    ///
+    /// `invalid_value` when the libraries are not read.
+    #[wasm_bindgen(js_name = setLibraries)]
+    pub fn set_libraries(&mut self, libraries_json: &str) -> Result<(), JsError> {
+        let libraries: Vec<Library> = read(libraries_json)?;
+        self.inner.set_libraries(libraries);
+        Ok(())
+    }
+
+    /// `CanvasTokensQuery` in, `CanvasToken[]` out, as JSON.
+    ///
+    /// # Errors
+    ///
+    /// When the query is not read.
+    pub fn tokens(&self, query_json: Option<String>) -> Result<String, JsError> {
+        let query: TokensQuery = options(query_json.as_deref())?;
+        out(&self.inner.state().tokens_read(&query))
+    }
+
+    /// `CanvasTheme[]` as JSON.
+    ///
+    /// # Errors
+    ///
+    /// When the result cannot be written.
+    #[wasm_bindgen(js_name = tokenThemes)]
+    pub fn token_themes(&self) -> Result<String, JsError> {
+        out(&self.inner.state().token_themes())
+    }
+
+    /// The value a token comes to under a theme (an id or a name), or `undefined`.
+    #[wasm_bindgen(js_name = resolveToken)]
+    pub fn resolve_token(&self, name: &str, theme: Option<String>) -> Option<String> {
+        self.inner.state().tokens.resolve(name, theme.as_deref())
+    }
+
+    /// `--<stem>-N` with the smallest free N for a token kind.
+    ///
+    /// # Errors
+    ///
+    /// `invalid_value` for an unknown kind.
+    #[wasm_bindgen(js_name = nextTokenName)]
+    pub fn next_token_name(&self, kind: &str) -> Result<String, JsError> {
+        let kind: TokenKind = serde_json::from_value(serde_json::Value::String(kind.to_owned()))
+            .map_err(|e| invalid(format!("kind: {e}")))?;
+        Ok(self.inner.state().tokens.next_token_name(kind))
+    }
+
+    /// `CanvasTokenUsage` as JSON.
+    ///
+    /// # Errors
+    ///
+    /// When the result cannot be written.
+    #[wasm_bindgen(js_name = tokenUsage)]
+    pub fn token_usage(&self, name: &str) -> Result<String, JsError> {
+        out(&self.inner.state().token_usage(name))
+    }
+
+    /// The theme id a frame's root names, or `undefined`.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown frame.
+    #[wasm_bindgen(js_name = frameTheme)]
+    pub fn frame_theme(&self, frame: &str) -> Result<Option<String>, JsError> {
+        self.inner.state().frame_theme(frame).map_err(refusal)
+    }
+
+    /// The `<style data-uo-tokens>` block of a frame's render form, or `undefined`.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown frame.
+    #[wasm_bindgen(js_name = tokenBlock)]
+    pub fn token_block(&self, frame: &str) -> Result<Option<String>, JsError> {
+        self.inner.state().token_block(frame).map_err(refusal)
+    }
+
+    /// The token block for all tokens.
+    #[wasm_bindgen(js_name = tokensCss)]
+    pub fn tokens_css(&self) -> String {
+        self.inner.state().tokens.tokens_css()
+    }
+
+    /// The tokens as a Tailwind `@theme` block.
+    #[wasm_bindgen(js_name = tokensTailwind)]
+    pub fn tokens_tailwind(&self) -> String {
+        self.inner.state().tokens.tokens_tailwind()
+    }
+
+    /// The tokens as Markdown tables.
+    #[wasm_bindgen(js_name = tokensMarkdown)]
+    pub fn tokens_markdown(&self) -> String {
+        self.inner.state().tokens.tokens_markdown()
+    }
+
+    /// One paragraph on the tokens for an agent.
+    #[wasm_bindgen(js_name = tokensBrief)]
+    pub fn tokens_brief(&self) -> String {
+        self.inner.state().tokens.tokens_brief()
+    }
+
+    /// `CanvasComponentsQuery` in, `CanvasCatalogEntry[]` out, as JSON.
+    ///
+    /// # Errors
+    ///
+    /// When the query is not read.
+    pub fn components(&self, query_json: Option<String>) -> Result<String, JsError> {
+        let query: ComponentsQuery = options(query_json.as_deref())?;
+        out(&self.inner.state().components_read(&query))
+    }
+
+    /// `CanvasComponentView` as JSON.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown component.
+    pub fn component(&self, component: &str) -> Result<String, JsError> {
+        out(&self
+            .inner
+            .state()
+            .component_read(component)
+            .map_err(refusal)?)
+    }
+
+    /// The one-line signature of a component.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown component.
+    #[wasm_bindgen(js_name = componentSignature)]
+    pub fn component_signature(&self, component: &str) -> Result<String, JsError> {
+        self.inner
+            .state()
+            .component_signature(component)
+            .map_err(refusal)
+    }
+
+    /// `CanvasRevisionEntry[]` as JSON, newest first.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown component.
+    #[wasm_bindgen(js_name = componentRevisions)]
+    pub fn component_revisions(&self, component: &str, full: bool) -> Result<String, JsError> {
+        out(&self
+            .inner
+            .state()
+            .component_revisions(component, full)
+            .map_err(refusal)?)
+    }
+
+    /// `CanvasPublication | null` as JSON.
+    ///
+    /// # Errors
+    ///
+    /// When the result cannot be written.
+    pub fn publication(&self) -> Result<String, JsError> {
+        out(&self.inner.state().components.publication)
+    }
+
+    /// `string[] | null` in (the components to publish, or all), `CanvasPublishEntry[]` out.
+    ///
+    /// # Errors
+    ///
+    /// When the list is not read.
+    #[wasm_bindgen(js_name = publishPreview)]
+    pub fn publish_preview(&self, components_json: Option<String>) -> Result<String, JsError> {
+        let components: Option<Vec<String>> = options(components_json.as_deref())?;
+        out(&self.inner.state().publish_preview(components.as_deref()))
+    }
+
+    /// `CanvasLibraryLink[]` as JSON.
+    ///
+    /// # Errors
+    ///
+    /// When the result cannot be written.
+    #[wasm_bindgen(js_name = libraryLinks)]
+    pub fn library_links(&self) -> Result<String, JsError> {
+        out(&self.inner.state().components.library_links())
+    }
+
+    /// `CanvasLibraryUpdate[]` as JSON.
+    ///
+    /// # Errors
+    ///
+    /// When the result cannot be written.
+    #[wasm_bindgen(js_name = libraryUpdates)]
+    pub fn library_updates(&self) -> Result<String, JsError> {
+        out(&self.inner.state().library_updates())
+    }
+
+    /// `CanvasFlowStart | null` as JSON.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown page.
+    #[wasm_bindgen(js_name = flowStart)]
+    pub fn flow_start(&self, page: &str) -> Result<String, JsError> {
+        out(&self.inner.state().flow_start_read(page).map_err(refusal)?)
+    }
+
+    /// `CanvasInteraction[]` as JSON.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown frame or element.
+    pub fn interactions(&self, frame: &str, element: &str) -> Result<String, JsError> {
+        out(&self
+            .inner
+            .state()
+            .interactions_read(frame, element)
+            .map_err(refusal)?)
+    }
+
+    /// `CanvasPrototype` as JSON.
+    ///
+    /// # Errors
+    ///
+    /// When the result cannot be written.
+    pub fn prototype(&self) -> Result<String, JsError> {
+        out(&self.inner.state().prototype_read())
     }
 
     /// The bytes of frame HTML the engine has parsed (CANVAS-EL-035).

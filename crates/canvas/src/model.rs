@@ -322,13 +322,12 @@ pub struct State {
     pub frames: BTreeMap<String, Arc<Frame>>,
     pub guides: Vec<Guide>,
     pub assets: Vec<Arc<Asset>>,
-    /// SEAM: the components module's section, kept as the file has it.
-    pub components: Vec<serde_json::Value>,
-    /// SEAM: the components module's publication.
-    pub publication: Option<serde_json::Value>,
-    /// SEAM: the tokens module's sections.
-    pub tokens: Vec<serde_json::Value>,
-    pub themes: Vec<serde_json::Value>,
+    /// The component definitions and the publication (CANVAS-COMP-033).
+    pub components: crate::components::Components,
+    /// The tokens and themes (CANVAS-TOKEN-015).
+    pub tokens: crate::tokens::Tokens,
+    /// The other canvas tabs' publications, as `setLibraries` supplied them. Not stored.
+    pub libraries: Arc<Vec<crate::components::Library>>,
     pub comments: Vec<Arc<Thread>>,
     pub links: Vec<Link>,
     pub anchors: Vec<Anchor>,
@@ -352,10 +351,9 @@ impl Default for State {
             frames: BTreeMap::new(),
             guides: Vec::new(),
             assets: Vec::new(),
-            components: Vec::new(),
-            publication: None,
-            tokens: Vec::new(),
-            themes: Vec::new(),
+            components: crate::components::Components::default(),
+            tokens: crate::tokens::Tokens::default(),
+            libraries: Arc::new(Vec::new()),
             comments: Vec::new(),
             links: Vec::new(),
             anchors: Vec::new(),
@@ -417,9 +415,9 @@ impl State {
                 .any(|t| t.messages.iter().any(|m| m.id == id))
             || self.links.iter().any(|l| l.id == id)
             || self.anchors.iter().any(|a| a.id == id)
-            || self.components.iter().any(raw_id)
-            || self.tokens.iter().any(raw_id)
-            || self.themes.iter().any(raw_id)
+            || self.components.components.iter().any(|c| c.id == id)
+            || self.tokens.tokens.iter().any(|t| t.id == id)
+            || self.tokens.themes.iter().any(|t| t.id == id)
             || self.storybook.iter().any(raw_id)
     }
 }

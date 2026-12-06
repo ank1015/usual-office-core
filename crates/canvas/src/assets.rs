@@ -281,34 +281,41 @@ pub fn uses(state: &State, asset: &str) -> AssetUses {
             }
         }
     }
-    let sections: [(&str, &[serde_json::Value]); 2] =
-        [("components", &state.components), ("tokens", &state.tokens)];
-    for (section, items) in sections {
-        for item in items {
-            if names(&item.to_string(), asset) {
-                let id = item.get("id").and_then(|v| v.as_str()).unwrap_or("");
-                out.other.push(SectionUse {
-                    section: section.into(),
-                    id: id.into(),
-                });
-            }
+    for def in &state.components.components {
+        let texts = [
+            def.template.as_str(),
+            def.css.as_str(),
+            def.raw_css.as_str(),
+        ];
+        if texts.iter().any(|t| names(t, asset)) {
+            out.other.push(SectionUse {
+                section: "components".into(),
+                id: def.id.clone(),
+            });
         }
     }
-    if let Some(publication) = &state.publication
-        && names(&publication.to_string(), asset)
+    for token in &state.tokens.tokens {
+        if std::iter::once(&token.value)
+            .chain(token.themes.values())
+            .any(|v| names(v, asset))
+        {
+            out.other.push(SectionUse {
+                section: "tokens".into(),
+                id: token.id.clone(),
+            });
+        }
+    }
+    if let Some(publication) = &state.components.publication
+        && (publication.assets.iter().any(|a| a == asset)
+            || publication
+                .components
+                .iter()
+                .any(|c| c.texts().iter().any(|t| names(t, asset))))
     {
         out.other.push(SectionUse {
             section: "publication".into(),
             id: String::new(),
         });
-    }
-    for link in &state.links {
-        if link.cached_asset() == Some(asset) {
-            out.other.push(SectionUse {
-                section: "links".into(),
-                id: link.id.clone(),
-            });
-        }
     }
     out
 }

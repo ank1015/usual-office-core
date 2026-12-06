@@ -201,3 +201,37 @@ test('[CANVAS-MODEL-021] reading order', () => {
   expect(canvas.readingOrder('p1')).toEqual(['b', 'a']);
   expect(canvas.readingOrder('p1', { hidden: true })).toEqual(['b', 'a', 'h']);
 });
+
+test('[CANVAS-PROTO-009] [CANVAS-PROTO-011] flow starts and the prototype read', () => {
+  using canvas = Canvas.create();
+  canvas.apply(
+    [
+      {
+        type: 'addFrame',
+        id: 'f1',
+        page: 'p1',
+        x: 0,
+        y: 0,
+        html: '<button id="go" data-uo-on="click" data-uo-action="navigate:f2">Go</button><a data-uo-on="click" data-uo-action="navigate:gone">x</a>',
+      },
+      { type: 'addFrame', id: 'f2', page: 'p1', x: 500, y: 0, html: '<p>Two</p>' },
+    ],
+    at(1),
+  );
+  expect(canvas.flowStart('p1')).toMatchObject({ frame: 'f1', explicit: false });
+  const set = canvas.apply({ type: 'setFlowStart', page: 'p1', frame: 'f2' }, at(2));
+  expect(set.changes.map((c) => c.kind)).toEqual(['flow.changed']);
+  expect(canvas.flowStart('p1')).toMatchObject({ frame: 'f2', explicit: true });
+  canvas.apply(set.reverse, at(3));
+  expect(canvas.flowStart('p1')).toMatchObject({ frame: 'f1', explicit: false });
+
+  const prototype = canvas.prototype();
+  expect(prototype.pages).toMatchObject([
+    { id: 'p1', name: 'Page 1', start: 'f1', explicit: false },
+  ]);
+  expect(prototype.interactions).toHaveLength(2);
+  expect(prototype.interactions[0]).toMatchObject({ frame: 'f1', label: '#go', target: 'f2' });
+  expect(prototype.interactions[1]?.problem).toBe('target frame gone does not exist');
+  const element = prototype.interactions[0]?.element ?? '';
+  expect(canvas.interactions('f1', element)).toHaveLength(1);
+});

@@ -30,6 +30,7 @@ pub mod change;
 pub mod comments;
 pub mod components;
 pub mod context;
+pub mod design;
 pub mod doc;
 pub mod error;
 pub mod file;

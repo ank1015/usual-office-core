@@ -2591,3 +2591,340 @@ fn canvas_link_006_anchors() {
     let back = Canvas::from_json(&c.to_json(true).unwrap(), None).unwrap();
     assert_eq!(back.anchors(), c.anchors());
 }
+
+// CANVAS-TOKEN and CANVAS-COMP, as the canvas wires them (phase 2a).
+
+fn token(id: &str, name: &str, value: &str) -> Value {
+    json!({ "type": "createToken", "id": id, "name": name, "kind": "color", "value": value })
+}
+
+#[test]
+fn canvas_token_007_a_rename_reaches_every_frame_and_reverses() {
+    let mut c = Canvas::new();
+    apply(&mut c, token("t1", "--brand", "#0055ff"));
+    apply(
+        &mut c,
+        json!([
+            { "type": "addFrame", "id": "f1", "page": "p1",
+              "html": "<div style=\"color: var(--brand)\">A</div>" },
+            { "type": "addFrame", "id": "f2", "page": "p1", "locked": true,
+              "html": "<p style=\"background: var(--brand)\">B</p>" },
+            { "type": "addFrame", "id": "f3", "page": "p1", "html": "<p>C</p>" }
+        ]),
+    );
+    let applied = verify_reverse(
+        &mut c,
+        json!({ "type": "setToken", "token": "t1", "name": "--primary" }),
+    );
+    assert!(source(&c, "f1").contains("var(--primary)"));
+    assert!(
+        source(&c, "f2").contains("var(--primary)"),
+        "locked frames too"
+    );
+    assert_eq!(source(&c, "f3"), "<p>C</p>");
+    let frames: Vec<_> = applied
+        .changes
+        .iter()
+        .filter(|ch| ch.cause == Some(Cause::Token))
+        .filter_map(|ch| ch.frame.clone())
+        .collect();
+    assert_eq!(frames, ["f1", "f2"]);
+    assert_eq!(kinds(&applied)[0], "token.renamed");
+    assert_eq!(
+        c.state().tokens.resolve("--primary", None).as_deref(),
+        Some("#0055ff")
+    );
+}
+
+#[test]
+fn canvas_token_007_rename_carries_through_component_definitions() {
+    let mut c = Canvas::new();
+    apply(&mut c, token("t1", "--brand", "#0055ff"));
+    c.set_libraries(vec![library(
+        "lib",
+        1,
+        "<button class=\"b\">Go</button>",
+        ".b { color: var(--brand) }",
+    )]);
+    apply(
+        &mut c,
+        json!({ "type": "importComponents", "source": { "workbook": "w2", "tab": "lib" },
+                "components": [snapshot(1, "<button class=\"b\">Go</button>",
+                    ".b { color: var(--brand) }")],
+                "mains": { "c1": { "frame": "m1", "page": "comp" } } }),
+    );
+    let applied = verify_reverse(
+        &mut c,
+        json!({ "type": "setToken", "token": "t1", "name": "--primary" }),
+    );
+    let def = c.state().components.get("c1").unwrap();
+    assert!(def.css.contains("var(--primary)"));
+    assert!(kinds(&applied).contains(&"component.changed".to_owned()));
+}
+
+#[test]
+fn canvas_token_015_unknown_tokens_are_issues() {
+    let mut c = Canvas::new();
+    apply(&mut c, token("t1", "--brand", "#0055ff"));
+    let applied = apply(
+        &mut c,
+        json!({ "type": "addFrame", "id": "f1", "page": "p1",
+                "html": "<p style=\"color: var(--brand); margin: var(--nope)\">x</p>" }),
+    );
+    let codes: Vec<_> = applied.issues.iter().map(|i| i.code.as_str()).collect();
+    assert_eq!(codes, ["unknown_token"]);
+    assert_eq!(applied.issues[0].frame.as_deref(), Some("f1"));
+}
+
+#[test]
+fn canvas_token_001_ids_are_unique_across_the_canvas() {
+    let mut c = with_frames(&["f1"]);
+    assert_eq!(
+        refused(&mut c, token("f1", "--brand", "#000")),
+        "duplicate_id"
+    );
+    apply(&mut c, token("t1", "--brand", "#000"));
+    assert_eq!(
+        refused(
+            &mut c,
+            json!({ "type": "addFrame", "id": "t1", "page": "p1" })
+        ),
+        "duplicate_id"
+    );
+    assert_eq!(
+        refused(
+            &mut c,
+            json!({ "type": "createTheme", "id": "t1", "name": "dark" })
+        ),
+        "duplicate_id"
+    );
+}
+
+#[test]
+fn canvas_token_004_themes_round_trip_and_reverse() {
+    let mut c = Canvas::new();
+    apply(&mut c, token("t1", "--surface", "#fff"));
+    let applied = verify_reverse(
+        &mut c,
+        json!([
+            { "type": "createTheme", "id": "th1", "name": "dark" },
+            { "type": "setToken", "token": "t1", "themes": { "th1": "#111" } }
+        ]),
+    );
+    assert_eq!(kinds(&applied), ["theme.changed", "token.changed"]);
+    assert_eq!(
+        c.state()
+            .tokens
+            .resolve("--surface", Some("dark"))
+            .as_deref(),
+        Some("#111")
+    );
+    let again = Canvas::from_json(&c.to_json(true).unwrap(), None).unwrap();
+    assert_eq!(design(&again), design(&c));
+    assert_eq!(again.state().token_themes()[0].name, "dark");
+    assert_eq!(
+        refused(
+            &mut c,
+            json!({ "type": "setTheme", "frame": "f1", "theme": "dark" })
+        ),
+        "invalid_value",
+        "setTheme waits for the element tree"
+    );
+}
+
+#[test]
+fn canvas_token_008_token_block_of_a_frame() {
+    let mut c = Canvas::new();
+    apply(
+        &mut c,
+        json!([
+            token("t1", "--brand", "#0055ff"),
+            token("t2", "--unused", "#123456"),
+            { "type": "addFrame", "id": "f1", "page": "p1",
+              "html": "<p style=\"color: var(--brand)\">x</p>" },
+            { "type": "addFrame", "id": "f2", "page": "p1", "html": "<p>y</p>" }
+        ]),
+    );
+    let block = c.state().token_block("f1").unwrap().unwrap();
+    assert!(block.contains("--brand"));
+    assert!(!block.contains("--unused"));
+    assert_eq!(c.state().token_block("f2").unwrap(), None);
+    let usage = c.state().token_usage("--brand");
+    assert_eq!(usage.frames.len(), 1);
+    assert_eq!(usage.frames[0].frame, "f1");
+}
+
+fn snapshot(version: u32, template: &str, css: &str) -> Value {
+    json!({ "id": "c1", "name": "Button", "description": "", "template": template,
+            "css": css, "rawCss": css, "head": [], "props": [], "slots": [], "code": null,
+            "version": version, "nested": [] })
+}
+
+fn library(tab: &str, version: u32, template: &str, css: &str) -> crate::components::Library {
+    serde_json::from_value(json!({
+        "tab": tab, "name": "Kit",
+        "publication": { "version": version, "published": { "by": "Bo", "at": 1.0 },
+            "components": [snapshot(version, template, css)], "tokens": [], "assets": [] }
+    }))
+    .unwrap()
+}
+
+#[test]
+fn canvas_comp_029_using_and_pulling_a_library_component() {
+    let mut c = Canvas::new();
+    c.set_libraries(vec![library("lib", 1, "<button>Go</button>", "")]);
+    let applied = verify_reverse(
+        &mut c,
+        json!({ "type": "useLibraryComponent", "library": "lib", "component": "c1" }),
+    );
+    assert_eq!(kinds(&applied), ["component.created"]);
+    assert_eq!(
+        c.state().frames_in_order().count(),
+        0,
+        "a linked definition has no main"
+    );
+    let links = c.state().components.library_links();
+    assert_eq!(links.len(), 1);
+    assert!(c.state().library_updates().is_empty());
+    c.set_libraries(vec![library("lib", 2, "<button>Go now</button>", "")]);
+    assert_eq!(c.state().library_updates().len(), 1);
+    verify_reverse(&mut c, json!({ "type": "pullLibrary", "library": "lib" }));
+    assert_eq!(
+        c.state().components.get("c1").unwrap().template,
+        "<button>Go now</button>"
+    );
+    assert!(c.state().library_updates().is_empty());
+    c.set_libraries(Vec::new());
+    assert_eq!(
+        c.state().library_updates().len(),
+        1,
+        "a missing library is listed"
+    );
+}
+
+#[test]
+fn canvas_comp_028_publishing_and_unpublishing() {
+    let mut c = Canvas::new();
+    c.set_libraries(vec![library("lib", 1, "<b>x</b>", "")]);
+    apply(
+        &mut c,
+        json!({ "type": "importComponents", "source": { "workbook": "w2", "tab": "lib" },
+                "components": [snapshot(1, "<b>x</b>", "")],
+                "mains": { "c1": { "frame": "m1", "page": "comp" } } }),
+    );
+    assert_eq!(c.state().publish_preview(None).len(), 1);
+    let applied = verify_reverse(&mut c, json!({ "type": "publishLibrary" }));
+    assert!(!applied.changes.is_empty());
+    let version = c.state().components.publication.as_ref().unwrap().version;
+    let again = apply(&mut c, json!({ "type": "publishLibrary" }));
+    assert!(
+        again.changes.is_empty(),
+        "publishing nothing new changes nothing"
+    );
+    assert_eq!(
+        c.state().components.publication.as_ref().unwrap().version,
+        version
+    );
+    verify_reverse(&mut c, json!({ "type": "unpublishLibrary" }));
+    assert!(c.state().components.publication.is_none());
+    let reopened = Canvas::from_json(&c.to_json(true).unwrap(), None).unwrap();
+    assert_eq!(design(&reopened), design(&c));
+}
+
+#[test]
+fn canvas_comp_031_import_writes_a_main() {
+    let mut c = Canvas::new();
+    let applied = verify_reverse(
+        &mut c,
+        json!({ "type": "importComponents", "source": { "workbook": "w2", "tab": "lib" },
+                "components": [snapshot(1, "<button class=\"b\">Go</button>", ".b{}")],
+                "mains": { "c1": { "frame": "m1", "page": "comp" } } }),
+    );
+    assert!(kinds(&applied).contains(&"component.created".to_owned()));
+    let page = c.state().page("comp").unwrap();
+    assert_eq!(page.page.name, "Components");
+    assert!(source(&c, "m1").contains("data-uo-component=\"c1\""));
+    let def = c.state().components.get("c1").unwrap();
+    assert_eq!(def.main.as_ref().unwrap().frame, "m1");
+    let catalog = c
+        .state()
+        .components_read(&crate::design::ComponentsQuery::default());
+    assert_eq!(catalog.len(), 1);
+    assert_eq!(catalog[0].use_tag, "<uo-use component=\"Button\"></uo-use>");
+    assert_eq!(
+        c.state()
+            .components_read(&crate::design::ComponentsQuery {
+                query: Some("nothing".into()),
+                status: None,
+            })
+            .len(),
+        0
+    );
+}
+
+#[test]
+fn canvas_comp_019_definition_operations_and_reverses() {
+    let mut c = Canvas::new();
+    apply(
+        &mut c,
+        json!({ "type": "importComponents", "source": { "workbook": "w2", "tab": "lib" },
+                "components": [snapshot(1, "<b>x</b>", "")],
+                "mains": { "c1": { "frame": "m1", "page": "comp" } } }),
+    );
+    let applied = verify_reverse(
+        &mut c,
+        json!({ "type": "updateComponent", "component": "c1", "description": "Primary" }),
+    );
+    assert_eq!(kinds(&applied), ["component.changed"]);
+    verify_reverse(
+        &mut c,
+        json!({ "type": "deleteComponent", "component": "c1" }),
+    );
+    assert!(c.state().components.get("c1").unwrap().is_deleted());
+    verify_reverse(
+        &mut c,
+        json!({ "type": "restoreComponent", "component": "c1" }),
+    );
+    assert!(!c.state().components.get("c1").unwrap().is_deleted());
+    assert!(c.state().component_revisions("c1", false).is_ok());
+    assert_eq!(
+        refused(
+            &mut c,
+            json!({ "type": "insertInstance", "frame": "m1", "component": "c1" })
+        ),
+        "invalid_value",
+        "instances wait for the element tree"
+    );
+}
+
+#[test]
+fn canvas_proto_009_flow_start_and_prototype_read() {
+    let mut c = Canvas::new();
+    apply(
+        &mut c,
+        json!([
+            { "type": "addFrame", "id": "f1", "page": "p1",
+              "html": "<button id=\"go\" data-uo-on=\"click\" data-uo-action=\"navigate:f2\">Go</button>" },
+            { "type": "addFrame", "id": "f2", "page": "p1", "html": "<p>Two</p>" }
+        ]),
+    );
+    let start = serde_json::to_value(c.state().flow_start_read("p1").unwrap()).unwrap();
+    assert_eq!(start["frame"], "f1");
+    let applied = verify_reverse(
+        &mut c,
+        json!({ "type": "setFlowStart", "page": "p1", "frame": "f2" }),
+    );
+    assert_eq!(kinds(&applied), ["flow.changed"]);
+    let proto = serde_json::to_value(c.state().prototype_read()).unwrap();
+    assert_eq!(proto["interactions"].as_array().unwrap().len(), 1);
+    assert_eq!(proto["interactions"][0]["label"], "#go");
+    assert_eq!(proto["interactions"][0]["target"], "f2");
+    let element = proto["interactions"][0]["element"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        c.state().interactions_read("f1", &element).unwrap().len(),
+        1
+    );
+}

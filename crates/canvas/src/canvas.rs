@@ -243,4 +243,10 @@ impl Canvas {
     pub fn anchors(&self) -> &[crate::links::Anchor] {
         &self.state.anchors
     }
+
+    /// The publications of the workbook's other canvas tabs (CANVAS-COMP-029). Not an operation
+    /// and not stored: kept as handle state until set again.
+    pub fn set_libraries(&mut self, libraries: Vec<crate::components::Library>) {
+        self.state.libraries = std::sync::Arc::new(libraries);
+    }
 }
