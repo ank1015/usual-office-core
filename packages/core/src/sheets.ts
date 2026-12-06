@@ -1,26 +1,66 @@
 import { call } from './errors.ts';
 export { CoreError } from './errors.ts';
+import { patchCells } from './sheetCells.ts';
+import { instrument, measure } from './boundaryPerf.ts';
 import {
-  cellStyleCatalog as wasmCellStyleCatalog,
-  changeDecimals as wasmChangeDecimals,
+  cellStyleCatalog as rawCellStyleCatalog,
+  changeDecimals as rawChangeDecimals,
   fileVersion,
-  protectionHash as wasmProtectionHash,
-  formatNumber as wasmFormatNumber,
-  formattedEntryDisplay as wasmFormattedEntryDisplay,
-  fromA1 as wasmFromA1,
-  functionCatalog as wasmFunctionCatalog,
-  homeNumberFormat as wasmHomeNumberFormat,
-  insertChartCatalog as wasmInsertChartCatalog,
-  isValidNumberFormat as wasmIsValidNumberFormat,
-  numberFormatPattern as wasmNumberFormatPattern,
-  shapeCatalog as wasmShapeCatalog,
-  tableStyleCatalog as wasmTableStyleCatalog,
-  themeColors as wasmThemeColors,
-  toA1 as wasmToA1,
-  translateFormula as wasmTranslateFormula,
-  transposeFormula as wasmTransposeFormula,
+  protectionHash as rawProtectionHash,
+  formatNumber as rawFormatNumber,
+  formattedEntryDisplay as rawFormattedEntryDisplay,
+  fromA1 as rawFromA1,
+  functionCatalog as rawFunctionCatalog,
+  homeNumberFormat as rawHomeNumberFormat,
+  insertChartCatalog as rawInsertChartCatalog,
+  isValidNumberFormat as rawIsValidNumberFormat,
+  numberFormatPattern as rawNumberFormatPattern,
+  shapeCatalog as rawShapeCatalog,
+  tableStyleCatalog as rawTableStyleCatalog,
+  themeColors as rawThemeColors,
+  toA1 as rawToA1,
+  translateFormula as rawTranslateFormula,
+  transposeFormula as rawTransposeFormula,
   Workbook as WasmWorkbook,
 } from '../wasm/usual_wasm.js';
+
+// The opt-in boundary profiler (`boundaryPerf.ts`): Vite folds this away in ordinary builds.
+declare const UOC_BOUNDARY_PERF: boolean;
+const perf = typeof UOC_BOUNDARY_PERF !== 'undefined' && UOC_BOUNDARY_PERF;
+if (perf) instrument(WasmWorkbook);
+const timed = <T extends unknown[], R>(name: string, fn: (...args: T) => R) =>
+  perf ? measure(name, fn) : fn;
+const wasmCellStyleCatalog = timed('cellStyleCatalog', rawCellStyleCatalog);
+const wasmChangeDecimals = timed('changeDecimals', rawChangeDecimals);
+const wasmProtectionHash = timed('protectionHash', rawProtectionHash);
+const wasmFormatNumber = timed('formatNumber', rawFormatNumber);
+const wasmFormattedEntryDisplay = timed('formattedEntryDisplay', rawFormattedEntryDisplay);
+const wasmFromA1 = timed('fromA1', rawFromA1);
+const wasmFunctionCatalog = timed('functionCatalog', rawFunctionCatalog);
+const wasmHomeNumberFormat = timed('homeNumberFormat', rawHomeNumberFormat);
+const wasmInsertChartCatalog = timed('insertChartCatalog', rawInsertChartCatalog);
+const wasmIsValidNumberFormat = timed('isValidNumberFormat', rawIsValidNumberFormat);
+const wasmNumberFormatPattern = timed('numberFormatPattern', rawNumberFormatPattern);
+const wasmShapeCatalog = timed('shapeCatalog', rawShapeCatalog);
+const wasmTableStyleCatalog = timed('tableStyleCatalog', rawTableStyleCatalog);
+const wasmThemeColors = timed('themeColors', rawThemeColors);
+const wasmToA1 = timed('toA1', rawToA1);
+const wasmTranslateFormula = timed('translateFormula', rawTranslateFormula);
+const wasmTransposeFormula = timed('transposeFormula', rawTransposeFormula);
+
+// Operations cross to the engine as JSON, which it reads with the reader its files need. They
+// read as JavaScript values read: a property set to `undefined` as `null`, and a lone surrogate
+// (which JSON escapes, and the engine refuses) as U+FFFD, as strings crossing on their own do.
+const unsetAsNull = (_key: string, value: unknown) => (value === undefined ? null : value);
+const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+const wellFormed = (key: string, value: unknown) =>
+  typeof value === 'string' ? value.replace(loneSurrogate, '\uFFFD') : unsetAsNull(key, value);
+function opsJson(ops: Op[]): string {
+  const json = JSON.stringify(ops, unsetAsNull);
+  // A lone surrogate is written as an escape (a backslash written is doubled, so this can also
+  // match text that only looks like one: written again, it stays as it is).
+  return /\\u[dD][89a-fA-F]/.test(json) ? JSON.stringify(ops, wellFormed) : json;
+}
 import type {
   SheetBorderLines as BorderLines,
   SheetBorderRegions as BorderRegions,
@@ -299,6 +339,8 @@ export function protectionHash(password: string) {
 
 export class Workbook implements Disposable {
   #inner: WasmWorkbook;
+  /** The sheet whose cells `openCells` keeps in step, and its cells as last read. */
+  #open: { sheet: string; cells: CellView[] } | undefined;
 
   private constructor(inner: WasmWorkbook) {
     this.#inner = inner;
@@ -330,14 +372,14 @@ export class Workbook implements Disposable {
 
   /** Apply the operations as one edit. Apply the returned reverse to undo it. */
   apply(input: Op | Op[], clock: Clock = clockNow()): Applied {
-    return call(() => this.#inner.applyBatch(Array.isArray(input) ? input : [input], clock));
+    const ops = opsJson(Array.isArray(input) ? input : [input]);
+    return call(() => this.#inner.applyBatch(ops, clock));
   }
 
   /** Apply one edit and return its reverse, changed regions and local history summary. */
   applySummarized(input: Op | Op[], undo = false, clock: Clock = clockNow()): Summarized {
-    return call(() =>
-      this.#inner.applySummarized(Array.isArray(input) ? input : [input], undo, clock),
-    );
+    const ops = opsJson(Array.isArray(input) ? input : [input]);
+    return call(() => this.#inner.applySummarized(ops, undo, clock));
   }
 
   /**
@@ -417,6 +459,7 @@ export class Workbook implements Disposable {
     const next = call(() => WasmWorkbook.fromJson(file));
     this.#inner.free();
     this.#inner = next;
+    this.#open = undefined;
     this.#clocked();
   }
 
@@ -427,7 +470,33 @@ export class Workbook implements Disposable {
 
   /** The cells of a sheet that have an input, in row and then column order. */
   cells(sheet: string): CellView[] {
+    if (this.#open?.sheet === sheet) return this.openCells(sheet);
     return call(() => this.#inner.cells(sheet));
+  }
+
+  /**
+   * The cells of the sheet open in an editor, as `cells` gives them, kept in step with the
+   * workbook's changes: read again after an edit, only what the edit changed on the sheet comes
+   * from the engine, and the very same list comes back when nothing on it changed. One sheet at
+   * a time (opening another stops following the first). The list is shared: do not change it.
+   */
+  openCells(sheet: string): CellView[] {
+    const open = this.#open;
+    if (open?.sheet === sheet) {
+      let changes;
+      try {
+        changes = call(() => this.#inner.cellChanges());
+      } catch (error) {
+        this.#open = undefined;
+        throw error;
+      }
+      if (changes === undefined) return open.cells;
+      if (changes !== null) return (open.cells = patchCells(open.cells, changes));
+    }
+    this.#open = undefined;
+    const cells = JSON.parse(call(() => this.#inner.openCells(sheet))) as CellView[];
+    this.#open = { sheet, cells };
+    return cells;
   }
 
   /** One cell's set format attributes, or an empty object. */
@@ -639,6 +708,7 @@ export class Workbook implements Disposable {
   }
 
   free(): void {
+    this.#open = undefined;
     this.#inner.free();
   }
 
@@ -647,9 +717,22 @@ export class Workbook implements Disposable {
   }
 }
 
+/** Addresses made, by place (`toA1`). */
+const addresses = new Map<number, string>();
+
 /** A cell's address as people write it, such as `B3`. */
 export function toA1(row: number, col: number): string {
-  return call(() => wasmToA1(row, col));
+  // The grid asks for the same addresses on every draw: those of cells on a sheet are kept.
+  const inside = Number.isInteger(row) && Number.isInteger(col) && row >= 0 && col >= 0;
+  if (!inside || row >= 1_048_576 || col >= 16_384) return call(() => wasmToA1(row, col));
+  const key = row * 16_384 + col;
+  let address = addresses.get(key);
+  if (address === undefined) {
+    if (addresses.size >= 100_000) addresses.clear();
+    address = call(() => wasmToA1(row, col));
+    addresses.set(key, address);
+  }
+  return address;
 }
 
 /** The cell an address such as `B3` names. */

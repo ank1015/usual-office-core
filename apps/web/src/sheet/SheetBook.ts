@@ -15,6 +15,13 @@ import { currentAuthor } from './comments/author.ts';
 import { rangeText } from './ribbon/data/region.ts';
 
 type PendingEdit = { edit: SheetEdit; staged: Promise<boolean> | undefined };
+/**
+ * A workbook whose snapshot takes longer than this (ms) to make is large: each edit is stored at
+ * once by itself (staged), and the whole workbook is written again only after a pause of a few
+ * times that, for all the edits made by then. Smaller ones are written after each edit paints.
+ */
+const LARGE_SNAPSHOT_MS = 100;
+const snapshotPause = (ms: number) => Math.min(5000, Math.max(1000, 10 * ms));
 const stage = (edit: SheetEdit) =>
   stageSheetEdit(edit).then(
     () => true,
@@ -43,9 +50,13 @@ export class SheetBook {
   revision = 0;
   status = 'Saved to this device';
   private stamp = 0;
+  /** How long the last snapshot took to make, in ms. */
+  private snapshotMs = 0;
   constructor(record: StoredDocument) {
     this.id = record.id;
     this.base = record.content;
+    // Until one is made, a snapshot's time is guessed from its size (about 4 ms a megabyte).
+    this.snapshotMs = record.content.length / 250_000;
     this.model = Workbook.fromJson(record.content);
     this.ids = new Set(this.model.sheets().map((s) => s.id));
     this.versions = record.versions ?? [];
@@ -138,7 +149,16 @@ export class SheetBook {
     this.status = 'Saving…';
     this.notify();
     if (this.cancel || this.writing) return;
-    const save = () => void this.flush().catch(() => undefined);
+    this.schedule();
+  };
+  /** Starts the save of the pending edits: after this paints, or after a pause when large. */
+  private schedule() {
+    const save = () => void this.flush(true).catch(() => undefined);
+    if (this.snapshotMs > LARGE_SNAPSHOT_MS) {
+      const later = setTimeout(save, snapshotPause(this.snapshotMs));
+      this.cancel = () => clearTimeout(later);
+      return;
+    }
     let after: ReturnType<typeof setTimeout> | undefined;
     const frame = requestAnimationFrame(() => {
       after = setTimeout(save);
@@ -149,13 +169,17 @@ export class SheetBook {
       clearTimeout(after);
       clearTimeout(late);
     };
-  };
-  flush = async (): Promise<void> => {
+  }
+  /**
+   * Writes every pending edit into the snapshot. A scheduled save of a large workbook leaves
+   * the edits made while it wrote to the next pause; any other call writes them all now.
+   */
+  flush = async (scheduled = false): Promise<void> => {
     this.cancel?.();
     this.cancel = undefined;
     if (this.writing) {
       await this.writing;
-      return this.flush();
+      return this.flush(scheduled);
     }
     if (!this.pending.length) return;
     this.writing = this.write().finally(() => {
@@ -163,7 +187,10 @@ export class SheetBook {
       this.notify();
     });
     await this.writing;
-    if (this.pending.length) await this.flush();
+    if (!this.pending.length) return;
+    if (scheduled && this.snapshotMs > LARGE_SNAPSHOT_MS) {
+      if (!this.cancel) this.schedule();
+    } else await this.flush();
   };
 
   private async write() {
@@ -188,7 +215,9 @@ export class SheetBook {
       } while (this.pending.length !== count);
 
       batch = this.pending.splice(0);
+      const started = performance.now();
       const content = this.model.toJson();
+      this.snapshotMs = performance.now() - started;
       const keepVersion =
         Date.now() - this.lastVersion >= 300_000 ||
         batch.some(({ edit }) => edit.ops.some((op) => op.type === 'replaceWorkbook'));
