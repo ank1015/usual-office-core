@@ -11,6 +11,7 @@ caller of the engine (`@usual-office/core/canvas`). Four seams join its parts.
 | `frames/`                                              | The frame host: iframes, render forms, the message bus (shell)               |
 | `register.ts`                                          | One import per part, which registers its commands, panes and runtime at load |
 | `stage/`, `shell/`                                     | The chrome, camera, tools, frame selection and the rest of stage.md (shell)  |
+| `ui/`                                                  | The panel primitives every pane uses (shell)                                 |
 | `runtime/`, `design/`, `edit/`                         | The frame runtime, Design and HTML panes, element editing (editing)          |
 | `assets/`, `tokens/`, `prototype/`, `comments/`, `io/` | Design systems, comments, files (panels)                                     |
 
@@ -73,8 +74,8 @@ box and the Keyboard Shortcuts dialog list what is registered; `actions.run(id, 
 `registerSlot(name, Component)`; the component gets `{ session, frame? }`. Until one is
 registered the shell shows an empty pane. Slots: `left.assets`, `left.tokens`,
 `layers.elements` (element rows under an open frame row; gets `frame`), `right.design` (shown
-when a frame is selected or elements are picked; with nothing selected the shell shows the
-page's Background), `right.prototype`, `right.html`, `right.comments` (Comment mode), and
+while elements are picked; with only frames selected the shell shows their name, X, Y, W, H
+and rotation, and with nothing selected the page's Background), `right.prototype`, `right.html`, `right.comments` (Comment mode), and
 `stage.overlay` (drawn over the stage in its own coordinates; read the camera from the view).
 
 ## The frame host (`frames/`)
@@ -102,3 +103,52 @@ timeout?)` → `Promise<result | null>` (a reply is `{ type: '<type>-result', re
 - The runtime script: `setFrameRuntime(script)` from `frames/runtime.ts` (the runtime part
   calls it at load). Until then a stub runs that only connects and replaces the document on
   `uo:render`. A new script remounts the frames.
+
+## The stage (`stage/`)
+
+`stageOf(session)` is the session's `StageController`: `element`, `area()`, `toStage(client)`,
+the camera commands (`zoomTo`, `zoomBy`, `zoomToFit`, `zoomToSelection`, `flyTo(box)`,
+`centreOn(box)`), and the overlay store (`setOverlay`, `subscribeOverlay`, `getOverlay`). The
+editing part sets two hooks:
+
+- `framePress({ frame, point, event })`: a press inside the one selected frame or on picked
+  elements; return `true` to take it before the stage selects and moves frames.
+- `pickedBox()`: the picked elements' box on the page, for Zoom to Selection.
+
+Elements onto the bare page (CANVAS-STAGE-035, `stage/bare.ts`), each one batch:
+
+- `elementsOntoPage(session, { frame, elements: [{ element, box, scope? }], carried? })`: the
+  drag's drop outside every frame; `box` is each element's page box at the drop.
+- `pasteTarget(session)`: the one selected frame's body, `'page'` with nothing selected, or
+  `undefined` (picked elements or several frames: CANVAS-EDIT-039's rules).
+- `pasteOntoPage(session, { html, carried? })` and `pasteTextOntoPage(session, text)`: a paste
+  with nothing selected.
+
+`focusFrame(stage, frame)` (`stage/draw.ts`) gives a frame's iframe the keyboard; call it right
+after sending `uo:edit`.
+
+## Panel primitives (`ui/`)
+
+Every pane builds from these, imported from `ui/index.ts`, so the sidebars keep one look
+(stage.md, "The look"): white, hairlines between sections, 40 px headers, 28 px grey fields with
+no border until hover or focus, 16 px icons, an 8 px grid, hover fills.
+
+- `Section({ title?, actions?, label?, children })`: a header row and a body on the 8 px grid;
+  `actions` are `IconButton`s at the right. `SectionHeader({ title, children })` is the row alone.
+  `FieldGrid({ columns = 2 })` sets fields side by side.
+- `IconButton({ icon, label, shortcut?, size = 24 | 32, pressed?, tone? })`: `label` is its
+  accessible name and tooltip; `tone: 'accent'` fills it with the accent while pressed.
+- `Field({ label?, title?, unit?, value, mixed?, placeholder?, disabled?, onCommit(text) })`: a
+  text field; Enter, Tab or leaving commits, Escape restores. `mixed` shows "Mixed".
+- `NumberField`: `label`, `title?`, `unit?`, `value` (a number, `'mixed'` or `undefined`),
+  `step?`, `min?`, `max?`, `precision?`, `onCommit(n)`, `onScrub?(n, phase)`, `onClear?`.
+  Dragging the label scrubs (a step per px, ⇧ ten, Escape cancels); with `onScrub` the moves
+  come as `'move'` and the release as `'end'` or `'cancel'`, for one batch; without it the
+  release calls `onCommit`. ↑ and ↓ step. `parseNumber(text, unit?)` and
+  `formatNumber(n, precision?)` are its parsing and display.
+- `ColorField`: `title`, `color` (`#rrggbb`, `undefined` for none, or `'mixed'`), `none?`,
+  `opacity?`, `visible?`, `onPick(color | null)`, `onOpacity?`, `onVisible?`. Swatch (opening
+  the palette), hex, opacity % and eye in one field; leave `opacity` or `visible` out to hide
+  them.
+- `Tabs({ label, tabs: [{ id, label }], chosen, choose })`: a sidebar header's text tabs, the
+  chosen one in a grey pill; ← and → move between them.

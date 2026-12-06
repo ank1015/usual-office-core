@@ -3,10 +3,10 @@
 // Comment mode). Both resize by their inner edge; widths and the split are kept per browser.
 import { useRef, type ReactNode } from 'react';
 
-import { colorEntries } from '../../editor/ribbon/home/colors.tsx';
-import { Dropdown, MenuEntries, useDropdown } from '../../editor/ribbon/menu.tsx';
 import { useCanvasSession, type CanvasSession } from '../session.ts';
 import { Slot } from '../slots.tsx';
+import { ColorField, Section, Tabs } from '../ui/index.ts';
+import { FrameDesign } from './FrameDesign.tsx';
 import { LayersList } from './LayersList.tsx';
 import { PagesList } from './PagesList.tsx';
 import {
@@ -41,49 +41,6 @@ function resizeBy(
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
-}
-
-function Tabs<T extends string>({
-  label,
-  tabs,
-  chosen,
-  choose,
-}: {
-  label: string;
-  tabs: readonly { id: T; label: string }[];
-  chosen: T;
-  choose: (id: T) => void;
-}) {
-  return (
-    <div className="cv-tabs" role="tablist" aria-label={label}>
-      {tabs.map((t, i) => (
-        <button
-          key={t.id}
-          type="button"
-          role="tab"
-          className="cv-tab"
-          aria-selected={t.id === chosen}
-          tabIndex={t.id === chosen ? 0 : -1}
-          onClick={() => choose(t.id)}
-          onKeyDown={(e) => {
-            const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-            if (!step) return;
-            e.preventDefault();
-            const next = tabs[(i + step + tabs.length) % tabs.length];
-            if (next) {
-              choose(next.id);
-              (
-                e.currentTarget.parentElement?.children[tabs.indexOf(next)] as
-                  HTMLElement | undefined
-              )?.focus();
-            }
-          }}
-        >
-          {t.label}
-        </button>
-      ))}
-    </div>
-  );
 }
 
 export function LeftSidebar({
@@ -175,45 +132,48 @@ export function LeftSidebar({
   );
 }
 
-/** With nothing selected, the Design pane shows the page's Background (CANVAS-STAGE-027). */
+/** Backgrounds hidden with the eye, per session and page, to show again. */
+const hiddenBackgrounds = new WeakMap<CanvasSession, Map<string, string>>();
+
+/**
+ * With nothing selected, the Design pane shows the page's Background (CANVAS-STAGE-027) as
+ * Figma's Page row: a swatch, the hex, the opacity and an eye.
+ * spec: a page background is `#rrggbb` (CANVAS-MODEL-005), so the opacity reads 100 % and cannot
+ * change; the eye sets no colour, and shows the hidden colour again while the session lasts.
+ */
 function PageDesign({ session }: { session: CanvasSession }) {
   const view = useCanvasSession(session);
   const page = session.canvas.pages().find((p) => p.id === view.page);
-  const dropdown = useDropdown();
-  const pick = (color: string | null) =>
+  const hidden = hiddenBackgrounds.get(session)?.get(view.page);
+  const background = page?.background;
+  const pick = (color: string | null) => {
+    hiddenBackgrounds.get(session)?.delete(view.page);
     session.apply({ type: 'setPageBackground', page: view.page, color: color ?? undefined });
+  };
   return (
-    <div className="cv-design-page">
-      <div className="cv-pane-heading">
-        <span>Page</span>
-      </div>
-      <div className="cv-field-row">
-        <span id="cv-background-label">Background</span>
-        <button
-          type="button"
-          className="cv-swatch-button"
-          aria-labelledby="cv-background-label"
-          aria-haspopup="menu"
-          aria-expanded={dropdown.open}
-          disabled={session.viewing}
-          onClick={(e) => dropdown.toggle(e.currentTarget)}
-        >
-          <span
-            className="cv-swatch"
-            data-none={page?.background ? undefined : ''}
-            style={{ background: page?.background ?? undefined }}
-          />
-          <span>{page?.background ?? 'No Color'}</span>
-        </button>
-        <Dropdown state={dropdown} label="Background">
-          {() => (
-            <MenuEntries
-              entries={colorEntries({ value: page?.background, none: 'No Color', onPick: pick })}
-            />
-          )}
-        </Dropdown>
-      </div>
-    </div>
+    <Section title="Page">
+      <ColorField
+        title="Background"
+        color={background ?? hidden}
+        opacity={background || hidden ? 100 : undefined}
+        visible={background !== undefined || hidden === undefined}
+        disabled={session.viewing}
+        onPick={pick}
+        onVisible={
+          background || hidden
+            ? (show) => {
+                if (show && hidden) pick(hidden);
+                else if (!show && background) {
+                  const map = hiddenBackgrounds.get(session) ?? new Map<string, string>();
+                  map.set(view.page, background);
+                  hiddenBackgrounds.set(session, map);
+                  session.apply({ type: 'setPageBackground', page: view.page, color: undefined });
+                }
+              }
+            : undefined
+        }
+      />
+    </Section>
   );
 }
 
@@ -235,7 +195,6 @@ export function RightSidebar({
       : rightTab === 'prototype'
         ? 'design'
         : rightTab;
-  const something = view.selection.length > 0 || view.picked !== null;
   return (
     <aside className="cv-right" aria-label="Right sidebar" style={{ width: prefs.rightWidth }}>
       <div
@@ -292,8 +251,10 @@ export function RightSidebar({
           <Slot name="right.prototype" session={session} />
         ) : tab === 'html' ? (
           <Slot name="right.html" session={session} />
-        ) : something ? (
+        ) : view.picked !== null ? (
           <Slot name="right.design" session={session} />
+        ) : view.selection.length > 0 ? (
+          <FrameDesign session={session} />
         ) : (
           <PageDesign session={session} />
         )}

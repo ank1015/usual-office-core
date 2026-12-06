@@ -79,6 +79,11 @@ function dragGuide(
   });
 }
 
+/** About how wide a ruler label is drawn at 10 px. */
+function labelWidth(text: string): number {
+  return text.length * 6;
+}
+
 export function Rulers({ stage }: { stage: StageController }) {
   const session = stage.session;
   const view = useCanvasSession(session);
@@ -173,14 +178,26 @@ export function Rulers({ stage }: { stage: StageController }) {
         {top.minor.map((v) => (
           <line key={`m${v}`} x1={sx(v)} x2={sx(v)} y1={RULER_SIZE - 4} y2={RULER_SIZE} />
         ))}
-        {top.major.map((v) => (
-          <g key={v}>
-            <line x1={sx(v)} x2={sx(v)} y1={RULER_SIZE - 8} y2={RULER_SIZE} />
-            <text x={sx(v) + 3} y={10}>
-              {rulerLabel(v)}
-            </text>
-          </g>
-        ))}
+        {top.major.map((v) => {
+          // A label the selection's edge labels would cover is left out.
+          const from = sx(v) + 3;
+          const to = from + labelWidth(rulerLabel(v));
+          const covered =
+            box !== undefined &&
+            ((from < sx(0) + 3 + labelWidth('0') + 4 && to > sx(0) - 1) ||
+              (from < sx(box.width) + 1 &&
+                to > sx(box.width) - 3 - labelWidth(rulerLabel(box.width)) - 4));
+          return (
+            <g key={v}>
+              <line x1={sx(v)} x2={sx(v)} y1={RULER_SIZE - 8} y2={RULER_SIZE} />
+              {covered ? null : (
+                <text x={from} y={10}>
+                  {rulerLabel(v)}
+                </text>
+              )}
+            </g>
+          );
+        })}
         {box ? (
           <>
             <text className="cv-ruler-edge" x={sx(0) + 3} y={10}>

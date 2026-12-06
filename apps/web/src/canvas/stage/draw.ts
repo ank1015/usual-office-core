@@ -213,11 +213,21 @@ export function startText(stage: StageController, box: Box, target: FrameEntry |
   const session = stage.session;
   if (target) {
     const element = insertInto(session, target, 'text', box);
-    if (element)
-      void frameHost(session).bus(target.id).request('uo:edit', { element, selectAll: true });
+    if (!element) return;
+    // The runtime starts editing. The iframe takes the keyboard at once, before the runtime
+    // handles the request: a frame may move focus inside itself only while it holds it.
+    void frameHost(session).bus(target.id).request('uo:edit', { element, selectAll: true });
+    focusFrame(stage, target.id);
     return;
   }
   stage.setText({ box });
+}
+
+/** Puts the keyboard in a frame's iframe (text editing, CANVAS-EDIT). */
+export function focusFrame(stage: StageController, frame: string): void {
+  stage.element
+    ?.querySelector<HTMLIFrameElement>(`.cv-frame[data-frame="${CSS.escape(frame)}"] iframe`)
+    ?.focus({ preventScroll: true });
 }
 
 /** Ends the bare page's text box: a standalone "Text" frame when it holds text. */

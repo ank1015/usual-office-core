@@ -103,9 +103,10 @@ export function emptyCamera(area: Box): Camera {
  */
 export function enterCamera(box: Box | undefined, area: Box): Camera {
   if (!box) return emptyCamera(area);
-  const camera = fit(box, area, 1);
-  if (box.height * camera.zoom <= 2 * area.height) return camera;
+  // spec: "the fitted height" is the frames' height when their width is fitted (doop's
+  // fitColumnStart); a fit of the whole box is never taller than the stage.
   const zoom = clampZoom(Math.min(1, (area.width - 2 * FIT_MARGIN) / Math.max(box.width, 1e-6)));
+  if (box.height * zoom <= 2 * area.height) return fit(box, area, 1);
   return {
     zoom,
     x: area.x + (area.width - box.width * zoom) / 2 - box.x * zoom,

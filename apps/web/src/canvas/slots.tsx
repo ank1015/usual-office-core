@@ -12,7 +12,10 @@ export type SlotName =
   | 'left.tokens'
   /** The Layers tab's element rows under an open frame row (CANVAS-EDIT-041). */
   | 'layers.elements'
-  /** The right sidebar's Design pane (CANVAS-EDIT-011; the Page section is the shell's). */
+  /**
+   * The right sidebar's Design pane with elements picked (CANVAS-EDIT-011). With only frames
+   * selected, or nothing, the shell shows the frames' or the page's section.
+   */
   | 'right.design'
   /** The right sidebar's Prototype pane (CANVAS-PROTO-020). */
   | 'right.prototype'

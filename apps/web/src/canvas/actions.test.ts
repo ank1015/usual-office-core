@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 
-import { ActionRegistry, formatKey, isBareKey, keyMatches } from './actions.ts';
+import { ActionRegistry, formatKey, isBareKey, keyCaps, keyMatches } from './actions.ts';
 import type { CanvasSession } from './session.ts';
 
 const run = () => undefined;
@@ -61,4 +61,32 @@ test('[CANVAS-STAGE-001] an editing command is off in Viewing', () => {
   expect(
     registry.enabled(action, { session: { viewing: true } as CanvasSession, source: 'key' }),
   ).toBe(false);
+});
+
+test('[CANVAS-STAGE-033] of two commands on one key, the one that can run wins', () => {
+  const registry = new ActionRegistry();
+  let frames = false;
+  registry.register(
+    { id: 'elements', label: 'E', keys: ['ArrowLeft'], enabled: () => !frames, run },
+    { id: 'frames', label: 'F', keys: ['ArrowLeft'], enabled: () => frames, run },
+  );
+  const cx = { session: { viewing: false } as CanvasSession, source: 'key' as const };
+  const where = { inStage: true, inField: false };
+  expect(registry.match(key({ key: 'ArrowLeft' }), where, true, cx)?.id).toBe('elements');
+  frames = true;
+  expect(registry.match(key({ key: 'ArrowLeft' }), where, true, cx)?.id).toBe('frames');
+  // Neither can run: the first still takes the key from the browser.
+  registry.register({ id: 'frames', label: 'F', keys: ['ArrowLeft'], enabled: () => false, run });
+  frames = true;
+  expect(registry.match(key({ key: 'ArrowLeft' }), where, true, cx)?.id).toBe('elements');
+  // Bare keys only with the keyboard in the stage.
+  expect(registry.match(key({ key: 'ArrowLeft' }), { inStage: false, inField: false })).toBe(
+    undefined,
+  );
+});
+
+test('[CANVAS-STAGE-033] the shortcuts dialog shows key caps', () => {
+  expect(keyCaps('Mod+Shift+KeyH', true)).toEqual(['⇧', '⌘', 'H']);
+  expect(keyCaps('Mod+Shift+KeyH', false)).toEqual(['Ctrl', 'Shift', 'H']);
+  expect(keyCaps('other:Ctrl+h', true)).toBeUndefined();
 });

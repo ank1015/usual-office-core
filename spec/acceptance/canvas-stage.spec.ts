@@ -1,0 +1,244 @@
+// The canvas tab and its stage (spec/canvas/stage.md CANVAS-STAGE-001…035, and
+// spec/canvas/import-export.md CANVAS-IO-001, -002), in the app as it ships.
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+test.use({ viewport: { width: 1512, height: 806 } });
+
+/** A new workbook with a canvas tab added and shown. */
+async function newCanvas(page: Page): Promise<Locator> {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New workbook', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Document' }).click();
+  await page.getByRole('menuitem', { name: 'New Canvas' }).click();
+  const stage = page.getByRole('region', { name: 'Stage' });
+  await expect(stage).toBeVisible();
+  return stage;
+}
+
+const tool = (page: Page, name: string) =>
+  page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name, exact: true });
+const layer = (page: Page, name: string) =>
+  page.getByRole('tree', { name: 'Layers' }).getByRole('treeitem', { name: new RegExp(name) });
+const zoom = (page: Page) => page.getByRole('textbox', { name: 'Zoom percentage' });
+
+/** Drags on the stage between two points relative to its top-left. */
+async function drag(page: Page, stage: Locator, from: [number, number], to: [number, number]) {
+  const box = await stage.boundingBox();
+  if (!box) throw new Error('The stage is not shown');
+  await page.mouse.move(box.x + from[0], box.y + from[1]);
+  await page.mouse.down();
+  await page.mouse.move(box.x + (from[0] + to[0]) / 2, box.y + (from[1] + to[1]) / 2, { steps: 3 });
+  await page.mouse.move(box.x + to[0], box.y + to[1], { steps: 3 });
+  await page.mouse.up();
+}
+
+async function click(page: Page, stage: Locator, at: readonly [number, number], shift = false) {
+  const box = await stage.boundingBox();
+  if (!box) throw new Error('The stage is not shown');
+  if (shift) await page.keyboard.down('Shift');
+  await page.mouse.click(box.x + at[0], box.y + at[1]);
+  if (shift) await page.keyboard.up('Shift');
+}
+
+/** Two frames drawn with the Frame tool, at 100 % on an empty page. */
+async function twoFrames(page: Page, stage: Locator) {
+  await tool(page, 'Frame').click();
+  await drag(page, stage, [100, 100], [300, 250]);
+  await tool(page, 'Frame').click();
+  await drag(page, stage, [400, 100], [600, 250]);
+}
+
+test('CANVAS-STAGE-001 a canvas opens as a tab with its menubar, tools, sidebars and zoom', async ({
+  page,
+}) => {
+  await newCanvas(page);
+  await expect(page.getByRole('tab', { name: 'Canvas 1' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  const menubar = page.getByRole('menubar');
+  for (const name of ['File', 'Edit', 'View', 'Insert', 'Object', 'Text', 'Arrange', 'Help'])
+    await expect(menubar.getByRole('menuitem', { name, exact: true })).toBeVisible();
+  // The floating toolbar: Select (Hand in its menu), Frame, Shapes, Pen, Text and Comment.
+  for (const name of ['Select', 'Frame', 'Rectangle', 'Pen', 'Text', 'Comment'])
+    await expect(tool(page, name)).toBeVisible();
+  await expect(tool(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
+  await tool(page, 'Shape Tools').click();
+  await page.getByRole('menuitemradio', { name: /^Ellipse/ }).click();
+  await expect(tool(page, 'Ellipse')).toHaveAttribute('aria-pressed', 'true');
+  await expect(tool(page, 'Rectangle')).toHaveCount(0);
+  await tool(page, 'Select Tools').click();
+  await page.getByRole('menuitemradio', { name: /^Hand/ }).click();
+  await expect(tool(page, 'Hand')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('listbox', { name: 'Pages' }).getByRole('option')).toHaveText([
+    'Page 1',
+  ]);
+  await expect(page.getByRole('tab', { name: 'Layers' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Design' })).toHaveAttribute('aria-selected', 'true');
+  await expect(zoom(page)).toHaveValue('100%');
+});
+
+test('CANVAS-STAGE-002 a menu opens from the menubar and runs its command', async ({ page }) => {
+  const stage = await newCanvas(page);
+  await twoFrames(page, stage);
+  await page.getByRole('menubar').getByRole('menuitem', { name: 'Edit' }).click();
+  await page.getByRole('menuitem', { name: /^Select All/ }).click();
+  await expect(layer(page, 'Frame 1')).toHaveAttribute('aria-selected', 'true');
+  await expect(layer(page, 'Frame 2')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('CANVAS-STAGE-008 the Frame tool draws a frame, and one undo takes it away', async ({
+  page,
+}) => {
+  const stage = await newCanvas(page);
+  await tool(page, 'Frame').click();
+  await drag(page, stage, [100, 100], [300, 250]);
+  await expect(layer(page, 'Frame 1')).toHaveAttribute('aria-selected', 'true');
+  await expect(tool(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('textbox', { name: 'Width' })).toHaveValue('200');
+  await expect(page.getByRole('textbox', { name: 'Height' })).toHaveValue('150');
+  await stage.press('ControlOrMeta+z');
+  await expect(layer(page, 'Frame 1')).toHaveCount(0);
+});
+
+test('CANVAS-STAGE-010 ⇧-click adds a frame to the selection and takes it out', async ({
+  page,
+}) => {
+  const stage = await newCanvas(page);
+  await twoFrames(page, stage);
+  await click(page, stage, [150, 150]);
+  await click(page, stage, [450, 150], true);
+  await expect(layer(page, 'Frame 1')).toHaveAttribute('aria-selected', 'true');
+  await expect(layer(page, 'Frame 2')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('textbox', { name: 'X' })).toHaveAttribute('placeholder', 'Mixed');
+  await click(page, stage, [150, 150], true);
+  await expect(layer(page, 'Frame 1')).toHaveAttribute('aria-selected', 'false');
+  await expect(layer(page, 'Frame 2')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('CANVAS-STAGE-010 the Design pane moves the selected frame in one batch', async ({ page }) => {
+  const stage = await newCanvas(page);
+  await twoFrames(page, stage);
+  const x = page.getByRole('textbox', { name: 'X' });
+  const before = await x.inputValue();
+  await x.fill('500');
+  await x.press('Enter');
+  await expect(x).toHaveValue('500');
+  await stage.press('ControlOrMeta+z');
+  await expect(x).toHaveValue(before);
+});
+
+test('CANVAS-STAGE-011 a marquee touching one corner selects the frame', async ({ page }) => {
+  const stage = await newCanvas(page);
+  await twoFrames(page, stage);
+  await click(page, stage, [700, 500]);
+  await expect(layer(page, 'Frame 2')).toHaveAttribute('aria-selected', 'false');
+  await drag(page, stage, [700, 400], [580, 230]);
+  await expect(layer(page, 'Frame 2')).toHaveAttribute('aria-selected', 'true');
+  await expect(layer(page, 'Frame 1')).toHaveAttribute('aria-selected', 'false');
+});
+
+test('CANVAS-STAGE-003 the zoom box takes a typed zoom', async ({ page }) => {
+  await newCanvas(page);
+  await zoom(page).fill('250');
+  await zoom(page).press('Enter');
+  await expect(zoom(page)).toHaveValue('250%');
+  await page.getByRole('button', { name: 'Zoom Out' }).click();
+  await expect(zoom(page)).toHaveValue('200%');
+});
+
+test('CANVAS-STAGE-004 Zoom to Fit fits one small frame at 125 %', async ({ page }) => {
+  const stage = await newCanvas(page);
+  await tool(page, 'Frame').click();
+  await drag(page, stage, [100, 100], [200, 200]);
+  await stage.press('Shift+Digit1');
+  await expect(zoom(page)).toHaveValue('125%');
+});
+
+test('CANVAS-STAGE-029 Full Screen shows the stage alone, and Escape brings the rest back', async ({
+  page,
+}) => {
+  const stage = await newCanvas(page);
+  await page.getByRole('button', { name: 'Full Screen' }).click();
+  await expect(page.getByRole('menubar')).toBeHidden();
+  await expect(page.getByRole('toolbar', { name: 'Tools' })).toBeHidden();
+  await stage.press('Escape');
+  await expect(page.getByRole('menubar')).toBeVisible();
+});
+
+test('CANVAS-STAGE-026 a page added and switched to', async ({ page }) => {
+  const stage = await newCanvas(page);
+  await page.getByRole('button', { name: 'Add Page' }).click();
+  const pages = page.getByRole('listbox', { name: 'Pages' }).getByRole('option');
+  await expect(pages).toHaveText(['Page 1', 'Page 2']);
+  await expect(pages.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await pages.first().click();
+  await expect(pages.first()).toHaveAttribute('aria-selected', 'true');
+  await expect(stage).toBeVisible();
+});
+
+test('CANVAS-IO-002 a link to a frame opens its page and selects the frame', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const stage = await newCanvas(page);
+  await tool(page, 'Frame').click();
+  await drag(page, stage, [100, 100], [300, 250]);
+  await page.getByRole('button', { name: 'Add Page' }).click();
+  await page.getByRole('listbox', { name: 'Pages' }).getByRole('option').first().click();
+  await click(page, stage, [150, 150]);
+  await stage.press('ControlOrMeta+l');
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  expect(link).toMatch(/\?page=[\w-]+&frame=[\w-]+$/);
+  // Elsewhere in the workbook, the link brings the canvas, its page and the frame back.
+  await page.getByRole('listbox', { name: 'Pages' }).getByRole('option').nth(1).click();
+  await page.goto(link);
+  await page.reload();
+  await expect(
+    page.getByRole('listbox', { name: 'Pages' }).getByRole('option').first(),
+  ).toHaveAttribute('aria-selected', 'true');
+  await expect(layer(page, 'Frame 1')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('CANVAS-IO-001 File › New › New Canvas adds the next free "Canvas N"', async ({ page }) => {
+  await newCanvas(page);
+  await page.getByRole('menubar').getByRole('menuitem', { name: 'File' }).click();
+  await page.getByRole('menuitem', { name: 'New', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New Canvas' }).click();
+  await expect(page.getByRole('tab', { name: 'Canvas 2' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.getByRole('listbox', { name: 'Pages' }).getByRole('option')).toHaveText([
+    'Page 1',
+  ]);
+});
+
+test('CANVAS-STAGE-009 three clicks and Finish Path make a path; Escape makes nothing', async ({
+  page,
+}) => {
+  const stage = await newCanvas(page);
+  await tool(page, 'Pen').click();
+  for (const at of [
+    [100, 100],
+    [200, 100],
+    [150, 200],
+  ] as const)
+    await click(page, stage, at);
+  await page
+    .getByRole('toolbar', { name: 'Pen' })
+    .getByRole('button', { name: 'Finish Path' })
+    .click();
+  await expect(layer(page, 'Vector')).toHaveCount(1);
+  await tool(page, 'Pen').click();
+  for (const at of [
+    [300, 300],
+    [400, 300],
+    [350, 400],
+  ] as const)
+    await click(page, stage, at);
+  await stage.press('Escape');
+  await expect(page.getByRole('toolbar', { name: 'Pen' })).toBeHidden();
+  await expect(layer(page, 'Vector')).toHaveCount(1);
+});

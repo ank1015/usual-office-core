@@ -19,7 +19,14 @@ import {
   useDropdown,
   type MenuEntry as AppEntry,
 } from '../../editor/ribbon/menu.tsx';
-import { actions, MENUS, type ActionContext, type MenuEntry, type MenuId } from '../actions.ts';
+import {
+  actions,
+  MENUS,
+  shortcutOf,
+  type ActionContext,
+  type MenuEntry,
+  type MenuId,
+} from '../actions.ts';
 import type { CanvasSession } from '../session.ts';
 
 /** The registry's entries as the app's menus draw them. */
@@ -144,6 +151,7 @@ function MenuButton({
 export function Menubar({ session, present }: { session: CanvasSession; present: () => void }) {
   // Menus read the registry when they open; the bar redraws when commands are added.
   useSyncExternalStore(actions.subscribe, actions.version);
+  const presentAction = actions.get('view.present');
   const [open, setOpen] = useState<MenuKey>();
   const [keyboard, setKeyboard] = useState(false);
   const bar = useRef<HTMLDivElement>(null);
@@ -248,6 +256,7 @@ export function Menubar({ session, present }: { session: CanvasSession; present:
         className="cv-present"
         aria-label="Present"
         data-tip="Present"
+        data-tip-key={presentAction && shortcutOf(presentAction)}
         onPointerDown={(e) => e.preventDefault()}
         onClick={present}
       >
