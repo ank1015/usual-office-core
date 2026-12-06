@@ -29,7 +29,7 @@ export const relayHooks = {
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
-function readKey(event: KeyboardEvent) {
+export function readKey(event: KeyboardEvent) {
   return {
     key: String(apply(keyGetters.key, event, [])),
     code: String(apply(keyGetters.code, event, [])),

@@ -1,0 +1,213 @@
+// Geometry edits (CANVAS-EDIT-021): moves, nudges, alignment, rotation, flips and sizes, written
+// as the inline styles that put the element where it was asked to be.
+
+import type { GeometryEdit } from '../protocol.ts';
+import { rotateDegrees, round2, scaleValues } from './css.ts';
+import { designRect, geometryEnabled, canAlign, ownRotation, parentBounds } from './geometry.ts';
+import { patch } from './styles.ts';
+
+type Styled = Element & ElementCSSInlineStyle;
+
+const ALIGN = { start: 0, center: 0.5, end: 1 } as const;
+
+/** Whether an edit may apply: not `html`, not locked, geometry enabled. */
+export function movable(element: Element | null): element is Styled {
+  return element !== null && element !== document.documentElement && geometryEnabled(element);
+}
+
+function isAuto(element: Element, property: 'right' | 'bottom'): boolean {
+  try {
+    return String(element.computedStyleMap().get(property)) === 'auto';
+  } catch {
+    const value = (element as Styled).style.getPropertyValue(property);
+    return !value || value === 'auto';
+  }
+}
+
+/** An absolute or fixed element (not body) with `right` and `bottom` auto moves by left/top. */
+function offsetAnchored(element: Element, cs: CSSStyleDeclaration): boolean {
+  return (
+    (cs.position === 'absolute' || cs.position === 'fixed') &&
+    element !== document.body &&
+    isAuto(element, 'right') &&
+    isAuto(element, 'bottom')
+  );
+}
+
+/**
+ * Solves where `set(a, b)` must put the element so its rendered box's top-left lands at
+ * `(x, y)`: probes `set(0,0)`, `set(100,0)` and `set(0,100)` with transitions off, solves the
+ * 2 × 2 system, and restores the style in the same task. Null when the basis is singular.
+ */
+function probe(
+  element: Styled,
+  set: (a: number, b: number) => void,
+  x: number,
+  y: number,
+): [number, number] | null {
+  const original = element.getAttribute('style');
+  try {
+    element.style.setProperty('transition', 'none', 'important');
+    set(0, 0);
+    const zero = designRect(element);
+    set(100, 0);
+    const right = designRect(element);
+    set(0, 100);
+    const down = designRect(element);
+    const a = (right.x - zero.x) / 100;
+    const b = (right.y - zero.y) / 100;
+    const c = (down.x - zero.x) / 100;
+    const d = (down.y - zero.y) / 100;
+    const det = a * d - b * c;
+    if (Math.abs(det) < 1e-6) return null;
+    const px = x - zero.x;
+    const py = y - zero.y;
+    return [(d * px - c * py) / det, (a * py - b * px) / det];
+  } finally {
+    if (original === null) element.removeAttribute('style');
+    else element.setAttribute('style', original);
+  }
+}
+
+/** Moves the rendered box's top-left by `(dx, dy)` design pixels. */
+export function moveBy(element: Styled, dx: number, dy: number): boolean {
+  const cs = getComputedStyle(element);
+  const rect = designRect(element);
+  const x = rect.x + dx;
+  const y = rect.y + dy;
+  if (offsetAnchored(element, cs)) {
+    const left = Number.parseFloat(cs.left) || 0;
+    const top = Number.parseFloat(cs.top) || 0;
+    const solved = probe(
+      element,
+      (a, b) => {
+        element.style.setProperty('left', `${left + a}px`, 'important');
+        element.style.setProperty('top', `${top + b}px`, 'important');
+      },
+      x,
+      y,
+    );
+    if (!solved) return false;
+    patch(element, { left: `${round2(left + solved[0])}px`, top: `${round2(top + solved[1])}px` });
+    return true;
+  }
+  const parts = cs.translate.match(/calc\([^)]*\)|\S+/g) ?? [];
+  const z = parts.length === 3 ? ` ${parts[2]}` : '';
+  const solved = probe(
+    element,
+    (a, b) => element.style.setProperty('translate', `${a}px ${b}px${z}`, 'important'),
+    x,
+    y,
+  );
+  if (!solved) return false;
+  const [tx, ty] = solved.map(round2);
+  patch(element, { translate: `${tx}px ${ty}px${z}` });
+  return true;
+}
+
+/** The parent's flex main axis, when the element is a flex item: `width` or `height`. */
+export function flexMainAxis(element: Element): 'width' | 'height' | null {
+  const parent = element.parentElement;
+  if (!parent) return null;
+  const ps = getComputedStyle(parent);
+  if (ps.display !== 'flex' && ps.display !== 'inline-flex') return null;
+  const row = ps.flexDirection.startsWith('row');
+  const horizontal = ps.writingMode.startsWith('horizontal');
+  return row === horizontal ? 'width' : 'height';
+}
+
+/** Applies one geometry edit to the live element. */
+export function editGeometry(element: Styled, edit: GeometryEdit): boolean {
+  const cs = getComputedStyle(element);
+  switch (edit.kind) {
+    case 'rotate': {
+      const current = rotateDegrees(cs.rotate) ?? 0;
+      const own = ownRotation(element);
+      if (own === null || !Number.isFinite(edit.value)) return false;
+      patch(element, { rotate: `${round2(current + edit.value - own)}deg` });
+      return true;
+    }
+    case 'flip': {
+      const scale = scaleValues(cs.scale);
+      const sx = scale[0] ?? 1;
+      const sy = scale[1] ?? sx;
+      patch(element, { scale: edit.axis === 'x' ? `${-sx} ${sy}` : `${sx} ${-sy}` });
+      return true;
+    }
+    case 'size': {
+      const styles: Record<string, string> = {};
+      if (edit.width !== undefined && Number.isFinite(edit.width))
+        styles['width'] = `${round2(Math.max(0, edit.width))}px`;
+      if (edit.height !== undefined && Number.isFinite(edit.height))
+        styles['height'] = `${round2(Math.max(0, edit.height))}px`;
+      const main = flexMainAxis(element);
+      if (main && styles[main] !== undefined) {
+        styles['flex-grow'] = '0';
+        styles['flex-shrink'] = '0';
+        styles['flex-basis'] = 'auto';
+      }
+      patch(element, styles);
+      return true;
+    }
+    case 'nudge':
+      return (
+        Number.isFinite(edit.dx) && Number.isFinite(edit.dy) && moveBy(element, edit.dx, edit.dy)
+      );
+    case 'move': {
+      const rect = designRect(element);
+      return (
+        Number.isFinite(edit.x) &&
+        Number.isFinite(edit.y) &&
+        moveBy(element, edit.x - rect.x, edit.y - rect.y)
+      );
+    }
+    case 'position':
+    case 'align': {
+      const rect = designRect(element);
+      const bounds = parentBounds(element);
+      const size = edit.axis === 'x' ? 'width' : 'height';
+      let target: number;
+      if (edit.kind === 'position') {
+        if (!Number.isFinite(edit.value)) return false;
+        target = bounds[edit.axis] + edit.value;
+      } else {
+        if (!canAlign(element)) return false;
+        target = bounds[edit.axis] + (bounds[size] - rect[size]) * ALIGN[edit.edge];
+      }
+      const delta = target - rect[edit.axis];
+      return moveBy(element, edit.axis === 'x' ? delta : 0, edit.axis === 'y' ? delta : 0);
+    }
+  }
+}
+
+/**
+ * The elements a geometry gesture moves: movable ones, without those inside another (a picked
+ * parent carries its picked descendants).
+ */
+export function outermost(elements: readonly Element[]): Styled[] {
+  const ok = elements.filter(movable);
+  return ok.filter((el) => !ok.some((other) => other !== el && other.contains(el)));
+}
+
+/**
+ * Applies an edit to the picked elements: a move takes the first (the pressed one) to its place
+ * and the others by the same delta; other edits apply to each.
+ */
+export function editAll(elements: readonly Element[], edit: GeometryEdit): boolean {
+  const targets = outermost(elements);
+  const first = targets[0];
+  if (!first) return false;
+  if (edit.kind === 'move') {
+    const rect = designRect(first);
+    const dx = edit.x - rect.x;
+    const dy = edit.y - rect.y;
+    let moved = false;
+    for (const el of targets) moved = moveBy(el, dx, dy) || moved;
+    return moved;
+  }
+  let changed = false;
+  for (const el of edit.kind === 'nudge' ? targets : elements.filter(movable)) {
+    changed = editGeometry(el, edit) || changed;
+  }
+  return changed;
+}
