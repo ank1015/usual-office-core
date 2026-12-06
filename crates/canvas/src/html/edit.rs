@@ -360,6 +360,29 @@ impl FrameDoc {
         }
     }
 
+    /// `setAttribute` allowing the canvas-owned attributes (for the component engine).
+    pub(crate) fn set_attribute_owned(
+        &mut self,
+        frame: &str,
+        node: NodeId,
+        name: &str,
+        value: Option<&str>,
+        env: &mut Env,
+    ) -> Result<Applied, HtmlError> {
+        check_attribute(name, value, true)?;
+        let name = attribute_name(self.tree.el(node).ns, name);
+        let mut plan = self.plan();
+        self.attr_changes(&mut plan, node, &[(name, value.map(str::to_string))]);
+        self.commit(
+            frame,
+            "setAttribute",
+            plan,
+            Vec::new(),
+            env,
+            Finish::default(),
+        )
+    }
+
     fn plan(&self) -> Plan {
         Plan {
             splices: Vec::new(),
@@ -893,10 +916,48 @@ impl FrameDoc {
             Some((old_id, ns, &name)),
         );
         let id_map: BTreeMap<NodeId, u32> = f_elements.iter().copied().zip(ids).collect();
+        let region_ids = region.ids.clone();
+        self.replace_parsed(
+            frame,
+            node,
+            &stripped.text,
+            &f,
+            &tops,
+            &id_map,
+            env,
+            Finish {
+                region: Some(region_ids),
+                ..Finish::default()
+            },
+            [stripped.issues, issues].concat(),
+        )
+    }
+
+    /// Replaces `node` with a fragment parsed in its parent (`text` its source), elements
+    /// taking ids from `id_map`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn replace_parsed(
+        &mut self,
+        frame: &str,
+        node: NodeId,
+        text: &str,
+        f: &Tree,
+        tops: &[NodeId],
+        id_map: &BTreeMap<NodeId, u32>,
+        env: &mut Env,
+        finish: Finish,
+        issues: Vec<Issue>,
+    ) -> Result<Applied, HtmlError> {
+        let Some(parent) = self.tree.parent_element(node) else {
+            return Err(HtmlError::invalid_structure(
+                "replaceElement: the root cannot be replaced",
+            ));
+        };
+        let range = self.tree.outer_range(node);
         let mut plan = self.plan();
         let index = plan.tree.index_in_parent(parent, node).unwrap_or(0);
         plan.tree.detach(node);
-        for (i, n) in graft(&mut plan.tree, &f, &tops, &id_map)
+        for (i, n) in graft(&mut plan.tree, f, tops, id_map)
             .into_iter()
             .enumerate()
         {
@@ -905,25 +966,21 @@ impl FrameDoc {
         plan.splices.push(Splice {
             start: range.start,
             end: range.end,
-            text: stripped.text.clone(),
+            text: text.to_string(),
         });
         let fallbacks = vec![vec![Splice {
             start: range.start,
             end: range.end,
-            text: Self::serialized(&f, &tops),
+            text: Self::serialized(f, tops),
         }]];
-        let region_ids = region.ids.clone();
         self.commit_with(
             frame,
             "replaceElement",
             plan,
             fallbacks,
             env,
-            Finish {
-                region: Some(region_ids),
-                ..Finish::default()
-            },
-            [stripped.issues, issues].concat(),
+            finish,
+            issues,
             Vec::new(),
         )
     }
@@ -1056,8 +1113,69 @@ impl FrameDoc {
             let given = self.restoring_ids(ids, f_elements.len(), None)?;
             id_map = f_elements.iter().copied().zip(given).collect();
         }
+        self.insert_at_place(
+            frame, parent, index, offset, prev, &text, &f, &tops, &id_map, env, issues, renamed,
+        )
+    }
+
+    /// Inserts `html` (stripped of ids) as the child node `index` of `parent`, parsed there.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn insert_parsed(
+        &mut self,
+        frame: &str,
+        parent: NodeId,
+        index: usize,
+        text: &str,
+        f: &Tree,
+        tops: &[NodeId],
+        id_map: &BTreeMap<NodeId, u32>,
+        env: &mut Env,
+        issues: Vec<Issue>,
+    ) -> Result<Applied, HtmlError> {
+        let tree = &self.tree;
+        let children = &tree.node(parent).children;
+        let index = index.min(children.len());
+        let offset = if let Some(&c) = children.get(index) {
+            tree.start_of(c)
+        } else {
+            let start = tree.content_start(parent);
+            tree.content_end(parent).max(start)
+        };
+        let prev = index.checked_sub(1).map(|i| children[i]);
+        self.insert_at_place(
+            frame,
+            parent,
+            index,
+            offset,
+            prev,
+            text,
+            f,
+            tops,
+            id_map,
+            env,
+            issues,
+            Vec::new(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn insert_at_place(
+        &mut self,
+        frame: &str,
+        parent: NodeId,
+        index: usize,
+        offset: usize,
+        prev: Option<NodeId>,
+        text: &str,
+        f: &Tree,
+        tops: &[NodeId],
+        id_map: &BTreeMap<NodeId, u32>,
+        env: &mut Env,
+        issues: Vec<Issue>,
+        renamed: Vec<RenamedId>,
+    ) -> Result<Applied, HtmlError> {
         let mut plan = self.plan();
-        for (i, n) in graft(&mut plan.tree, &f, &tops, &id_map)
+        for (i, n) in graft(&mut plan.tree, f, tops, id_map)
             .into_iter()
             .enumerate()
         {
@@ -1067,7 +1185,7 @@ impl FrameDoc {
         plan.splices.push(Splice {
             start: offset,
             end: offset,
-            text: text.clone(),
+            text: text.to_string(),
         });
         let mut fallbacks = Vec::new();
         if !closers.is_empty() {
@@ -1080,7 +1198,7 @@ impl FrameDoc {
         fallbacks.push(vec![Splice {
             start: offset,
             end: offset,
-            text: format!("{closers}{}", Self::serialized(&f, &tops)),
+            text: format!("{closers}{}", Self::serialized(f, tops)),
         }]);
         self.commit_with(
             frame,

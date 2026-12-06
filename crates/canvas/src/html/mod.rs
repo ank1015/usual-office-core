@@ -56,6 +56,7 @@
 //! (CANVAS-AGENT-013, -014). Results are serde structs; the caller adds `revision`.
 
 mod builder;
+mod comp;
 mod doc;
 mod edit;
 mod entities;
@@ -74,6 +75,7 @@ mod tokenizer;
 mod tree;
 
 pub use builder::{FragmentContext, parse_document, parse_fragment};
+pub use comp::{ComponentTree, HtmlParser};
 pub use doc::{Env, FrameDoc, InlineCheck, WriteOptions, element_changes, element_id};
 pub use error::{Budget, HtmlError, Issue, limits};
 pub use forms::{AgentHook, AssetRef, FormContext, Rendered, Unmarked};
