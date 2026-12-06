@@ -7,6 +7,7 @@ import { colorEntries } from '../../editor/ribbon/home/colors.tsx';
 import { Dropdown, MenuEntries, useDropdown } from '../../editor/ribbon/menu.tsx';
 import { useCanvasSession, type CanvasSession } from '../session.ts';
 import { Slot } from '../slots.tsx';
+import { FrameDesign } from './FrameDesign.tsx';
 import { LayersList } from './LayersList.tsx';
 import { PagesList } from './PagesList.tsx';
 import {
@@ -235,7 +236,6 @@ export function RightSidebar({
       : rightTab === 'prototype'
         ? 'design'
         : rightTab;
-  const something = view.selection.length > 0 || view.picked !== null;
   return (
     <aside className="cv-right" aria-label="Right sidebar" style={{ width: prefs.rightWidth }}>
       <div
@@ -292,8 +292,10 @@ export function RightSidebar({
           <Slot name="right.prototype" session={session} />
         ) : tab === 'html' ? (
           <Slot name="right.html" session={session} />
-        ) : something ? (
+        ) : view.picked !== null ? (
           <Slot name="right.design" session={session} />
+        ) : view.selection.length > 0 ? (
+          <FrameDesign session={session} />
         ) : (
           <PageDesign session={session} />
         )}

@@ -57,6 +57,15 @@
   width: 18px;
 }
 
+/* The open canvas's workbook tab in the canvas accent (DOCS-BOOK-004). */
+.canvas-active .doc-tabs > button[aria-selected='true'] {
+  box-shadow: inset 0 -3px var(--cv-accent);
+}
+
+.canvas-active .doc-tabs > button[aria-selected='true']:not([data-tab-colour]) {
+  color: var(--cv-accent);
+}
+
 /* The menubar (CANVAS-STAGE-001, -002). */
 .cv-menubar {
   display: flex;
@@ -92,7 +101,8 @@
   display: grid;
   place-items: center;
   width: 28px;
-  height: 24px;
+  height: 28px;
+  margin-right: 2px;
   border: 0;
   border-radius: 4px;
   background: transparent;
@@ -213,6 +223,7 @@
   background: transparent;
   color: var(--x-text-3);
   font-size: 12px;
+  line-height: 16px;
 }
 
 .cv-tab:hover {
@@ -246,11 +257,12 @@
   flex: none;
   align-items: center;
   justify-content: space-between;
-  height: 30px;
-  padding: 0 6px 0 12px;
+  height: 32px;
+  padding: 0 6px 0 14px;
   color: var(--x-text);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
+  line-height: 16px;
 }
 
 .cv-icon-button {
@@ -439,7 +451,7 @@
   justify-content: space-between;
   gap: 8px;
   height: 30px;
-  padding: 0 12px;
+  padding: 0 12px 0 14px;
   font-size: 12px;
 }
 
@@ -466,6 +478,59 @@
 .cv-swatch[data-none] {
   background: linear-gradient(to top right, transparent 45%, var(--x-red) 45% 55%, transparent 55%)
     #fff;
+}
+
+/* The selected frames' section of the Design pane (CANVAS-STAGE-010). */
+.cv-design-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px 8px;
+  padding: 0 12px 12px 14px;
+}
+
+.cv-design-name {
+  grid-column: 1 / -1;
+}
+
+.cv-design-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--x-stroke-soft);
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.cv-design-field:hover {
+  border-color: var(--x-stroke);
+}
+
+.cv-design-field:focus-within {
+  border-color: var(--cv-accent);
+}
+
+.cv-design-field > span {
+  flex: none;
+  min-width: 12px;
+  color: var(--x-text-3);
+}
+
+.cv-design-field input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+}
+
+.editor .cv-design-field input:focus-visible {
+  outline: none;
 }
 
 /* The tool rail (CANVAS-STAGE-001). */
