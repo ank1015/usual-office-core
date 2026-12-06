@@ -11,6 +11,18 @@ const COMMIT_MS = 700;
 
 type Target = { frame: string; element: string | null };
 
+/**
+ * How many elements the browser reads some HTML as. An element's HTML must be one element.
+ */
+// spec: the engine's replaceElement takes `<p><div>…</div></p>` as three elements (an empty `p`,
+// the `div` and another `p`) instead of refusing it with invalid_structure (CANVAS-EDIT-020), so
+// the pane refuses HTML that the browser does not read as one element before sending it.
+export function rootCount(html: string): number {
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  return template.content.children.length;
+}
+
 function sourceOf(session: CanvasSession, target: Target): string {
   try {
     return target.element
@@ -48,6 +60,10 @@ function HtmlEditor({ session, target }: { session: CanvasSession; target: Targe
     if (html === sourceOf(session, { ...target, element })) {
       setError(null);
       return true;
+    }
+    if (element && rootCount(html) !== 1) {
+      setError('invalid_structure: The HTML must be one element, as the browser reads it.');
+      return false;
     }
     const op: Op = element
       ? { type: 'replaceElement', frame: target.frame, element, html }
