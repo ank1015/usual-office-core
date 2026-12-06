@@ -14,6 +14,7 @@ import type { MenuEntry } from '../menu.tsx';
 import { OBJECT_UI } from './DrawingFrame.tsx';
 import { anchorAt, type Box, boxAt, DRAG_START, type Point } from './geometry.ts';
 import { ObjectMenu, useObjectMenu } from './ObjectMenu.tsx';
+import { TimelineItems } from './pivot/Timeline.tsx';
 import { labelText } from './pivot/layout.ts';
 
 const sameValue = (a: Value, b: Value) => JSON.stringify(a) === JSON.stringify(b);
@@ -80,7 +81,17 @@ export function SlicerPanel({
     editor.apply({ type: 'removeSlicer', sheet, id: slicer.id });
     editor.focusGrid();
   };
-  const filtered = slicer.selected.length > 0;
+  const filtered = slicer.timeline
+    ? slicer.timeline.days !== undefined
+    : slicer.selected.length > 0;
+  const clear = () =>
+    slicer.timeline
+      ? editor.apply({
+          type: 'setSlicer',
+          sheet,
+          slicer: { ...slicer, timeline: { period: slicer.timeline.period } },
+        })
+      : update([]);
 
   function pick(value: Value, add: boolean) {
     const on = slicer.selected.some((v) => sameValue(v, value));
@@ -149,7 +160,7 @@ export function SlicerPanel({
       label: `Clear Filter From "${label}"`,
       icon: 'insert:clear-filter',
       disabled: !filtered,
-      run: () => update([]),
+      run: clear,
     },
     { type: 'divider' },
     { label: `Remove "${label}"`, icon: 'insert:delete', run: remove },
@@ -158,7 +169,7 @@ export function SlicerPanel({
   return (
     <section
       className="insert-slicer"
-      aria-label={`Slicer for ${label}`}
+      aria-label={`${slicer.timeline ? 'Timeline' : 'Slicer'} for ${label}`}
       tabIndex={-1}
       {...{ [OBJECT_UI]: '' }}
       style={{
@@ -189,42 +200,54 @@ export function SlicerPanel({
     >
       <header className="insert-slicer-heading" {...handlers(false)}>
         <h3>{label}</h3>
-        <button
-          type="button"
-          aria-label="Multi-Select"
-          aria-pressed={multi}
-          data-tip="Multi-Select"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => setMulti(!multi)}
-        >
-          <Icon icon="insert:multi-select" size={16} />
-        </button>
+        {!slicer.timeline && (
+          <button
+            type="button"
+            aria-label="Multi-Select"
+            aria-pressed={multi}
+            data-tip="Multi-Select"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => setMulti(!multi)}
+          >
+            <Icon icon="insert:multi-select" size={16} />
+          </button>
+        )}
         <button
           type="button"
           aria-label="Clear Filter"
           data-tip="Clear Filter"
           disabled={!filtered}
           onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => update([])}
+          onClick={clear}
         >
           <Icon icon="insert:clear-filter" size={16} />
         </button>
       </header>
-      <div className="insert-slicer-items" role="group" aria-label={label}>
-        {values.slice(0, 1000).map((value, index) => {
-          const on = !filtered || slicer.selected.some((v) => sameValue(v, value));
-          return (
-            <button
-              key={index}
-              type="button"
-              aria-pressed={on}
-              onClick={(e) => pick(value, multi || e.ctrlKey || e.metaKey)}
-            >
-              {labelText(value, display)}
-            </button>
-          );
-        })}
-      </div>
+      {slicer.timeline ? (
+        <TimelineItems
+          values={values}
+          timeline={slicer.timeline}
+          save={(timeline) =>
+            editor.apply({ type: 'setSlicer', sheet, slicer: { ...slicer, timeline } })
+          }
+        />
+      ) : (
+        <div className="insert-slicer-items" role="group" aria-label={label}>
+          {values.slice(0, 1000).map((value, index) => {
+            const on = !filtered || slicer.selected.some((v) => sameValue(v, value));
+            return (
+              <button
+                key={index}
+                type="button"
+                aria-pressed={on}
+                onClick={(e) => pick(value, multi || e.ctrlKey || e.metaKey)}
+              >
+                {labelText(value, display)}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <span className="insert-slicer-resize" aria-hidden="true" {...handlers(true)} />
       <ObjectMenu menu={menu} label={`Slicer for ${label} menu`} entries={entries} />
     </section>

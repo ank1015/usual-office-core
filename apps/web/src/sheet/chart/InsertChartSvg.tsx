@@ -3,7 +3,16 @@
 import type { Chart, ChartData, HierarchyNode, InsertChartData } from '@usual-office/core/sheets';
 import type { ReactNode } from 'react';
 
-import { FONT, GRID, SERIES_COLORS, fit, formatValue, svgText, MUTED } from './look.ts';
+import {
+  FONT,
+  GRID,
+  SERIES_COLORS,
+  fit,
+  formatValue,
+  titlePosition,
+  svgText,
+  MUTED,
+} from './look.ts';
 import { niceScale } from './scale.ts';
 
 const color = (index: number) => SERIES_COLORS[index % SERIES_COLORS.length] ?? '#4472c4';
@@ -470,8 +479,8 @@ function drawing(chart: Chart, data: InsertChartData, plot: Plot): ReactNode {
 
 export function InsertChartSvg({ chart, data }: { chart: Chart; data: InsertChartData }) {
   const { width, height, spec } = chart;
-  const titlePosition = spec.appearance?.titlePosition ?? 'above';
-  const title = titlePosition === 'none' ? undefined : spec.title;
+  const position = titlePosition(spec);
+  const title = position === 'none' ? undefined : spec.title;
   const titleStyle = svgText(spec.appearance?.titleText, 17, MUTED);
   const legends =
     data.type === 'waterfall'
@@ -497,7 +506,7 @@ export function InsertChartSvg({ chart, data }: { chart: Chart; data: InsertChar
       : legends.slice(0, Math.max(1, Math.floor(side ? (height - 35) / rowHeight : width / 85)));
   const atTop = at === 'top';
   const top =
-    (title && titlePosition === 'above' ? titleStyle.fontSize + 20 : 20) +
+    (title && position === 'above' ? titleStyle.fontSize + 20 : 20) +
     (shown.length > 0 && atTop ? rowHeight + 6 : 0);
   const plot = {
     left: 42 + (shown.length && at === 'left' ? sideW : 0),

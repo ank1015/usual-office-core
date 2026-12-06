@@ -102,6 +102,7 @@ test('[SHEETS-REVIEW-006] Review exposes grouped commands and a single Notes dro
     'Review',
     'View',
     'Help',
+    'Draw',
   ]);
   await openReview(page);
   const ribbon = tools(page);

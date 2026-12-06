@@ -4,11 +4,19 @@
 
 import type { ChartKind, ChartSpec, DataRange, Stacking } from '@usual-office/core/sheets';
 import { toA1 } from '@usual-office/core/sheets';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { closePanel, usePanel } from '../panels.ts';
-import { CHART_UI, leaveChart, requestedChartTab, useSelectedChart } from './chartStore.ts';
+import {
+  CHART_UI,
+  leaveChart,
+  useSelectedChart,
+  useChartPage,
+  setChartPage,
+  useChartRibbonPane,
+  useEditingChartTitle,
+} from './chartStore.ts';
 import { seriesColor, seriesName } from './ChartSvg.tsx';
 import { ChartCustomize } from './ChartCustomize.tsx';
 import { Check, Cross, Field, Row, Select } from './controls.tsx';
@@ -67,13 +75,11 @@ export function ChartEditor() {
   const editor = useEditor();
   const id = useSelectedChart();
   const view = useCharts().find((v) => v.chart.id === id);
+  const tab = useChartPage();
+  const editingTitle = useEditingChartTitle();
   const { opened } = usePanel();
-  const [tab, setTab] = useState(requestedChartTab);
-  const [opening, setOpening] = useState(opened);
-  if (opening !== opened) {
-    setOpening(opened);
-    setTab(requestedChartTab());
-  }
+  const ribbon = useChartRibbonPane();
+  const title = ribbon ? 'Chart' : 'Chart editor';
   const aside = useRef<HTMLElement>(null);
   const tabs = useId();
 
@@ -261,22 +267,23 @@ export function ChartEditor() {
   );
 
   return (
-    <aside ref={aside} className="chart-editor" aria-label="Chart editor" {...{ [CHART_UI]: '' }}>
+    <aside ref={aside} className="chart-editor" aria-label={title} {...{ [CHART_UI]: '' }}>
       <header className="chart-editor-head">
-        <h2>Chart editor</h2>
+        <h2>{title}</h2>
         <button
           type="button"
           className="chart-icon-button"
           aria-label="Close chart editor"
           onClick={() => {
-            leaveChart('chart');
+            if (ribbon) closePanel();
+            else leaveChart('chart');
             editor.focusGrid();
           }}
         >
           <Cross />
         </button>
       </header>
-      <div className="chart-tabs" role="tablist" aria-label="Chart editor">
+      <div className="chart-tabs" role="tablist" aria-label={title}>
         {(['setup', 'customize'] as const).map((t) => (
           <button
             key={t}
@@ -285,9 +292,9 @@ export function ChartEditor() {
             id={`${tabs}-${t}`}
             aria-selected={tab === t}
             aria-controls={`${tabs}-panel`}
-            onClick={() => setTab(t)}
+            onClick={() => setChartPage(t)}
           >
-            {t === 'setup' ? 'Setup' : 'Customize'}
+            {t === 'setup' ? (ribbon ? 'Data' : 'Setup') : ribbon ? 'Format' : 'Customize'}
           </button>
         ))}
       </div>
@@ -297,7 +304,17 @@ export function ChartEditor() {
         id={`${tabs}-panel`}
         aria-labelledby={`${tabs}-${tab}`}
       >
-        {tab === 'setup' ? setup : <ChartCustomize spec={spec} update={update} nameOf={nameOf} />}
+        {tab === 'setup' ? (
+          setup
+        ) : (
+          <ChartCustomize
+            key={opened}
+            editingTitle={editingTitle}
+            spec={spec}
+            update={update}
+            nameOf={nameOf}
+          />
+        )}
       </div>
     </aside>
   );

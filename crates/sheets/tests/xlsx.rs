@@ -403,6 +403,40 @@ fn oversized_blank_formatting_keeps_the_workbook_and_styled_data() {
     assert_eq!(again.format("sheet-1", 5, 4).unwrap().bold, Some(true));
 }
 
+/// SHEETS-OBJECTS-004.
+#[test]
+fn contextual_picture_and_chart_options_round_trip() {
+    let mut book: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/printing.json")).unwrap();
+    let drawing = &mut book["sheets"][0]["insert"]["drawings"][0];
+    drawing["details"] = serde_json::json!({"name":"Brand mark","altTitle":"Logo","crop":[2.,5.,0.,10.],"border":"#4472c4","shadow":true});
+    let expected = drawing["details"].clone();
+    let after = exported_sheet(&book.to_string());
+    assert_eq!(
+        after["sheets"][0]["insert"]["drawings"][0]["details"],
+        expected
+    );
+    let mut charts: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/objects.json")).unwrap();
+    charts["sheets"][0]["charts"][0]["spec"]["appearance"] =
+        serde_json::json!({"dataTable":true,"titlePosition":"overlay"});
+    charts["sheets"][0]["charts"][0]["spec"]["title"] = serde_json::json!("Sales");
+    charts["sheets"][0]["charts"][0]["spec"]["horizontalAxis"] = serde_json::json!({"hidden":true});
+    let after = exported_sheet(&charts.to_string());
+    assert_eq!(
+        after["sheets"][0]["charts"][0]["spec"]["horizontalAxis"]["hidden"],
+        true
+    );
+    assert_eq!(
+        after["sheets"][0]["charts"][0]["spec"]["insertOptions"]["overlayTitle"],
+        true
+    );
+    assert_eq!(
+        after["sheets"][0]["charts"][0]["spec"]["insertOptions"]["dataTable"],
+        true
+    );
+}
+
 // SHEETS-XLSX-003, SHEETS-XLSX-004
 #[test]
 fn conditional_data_bar_extensions_and_rule_priority_round_trip() {

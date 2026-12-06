@@ -43,6 +43,12 @@ pub struct Drawing {
 pub struct DrawingDetails {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub border: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub shadow: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -105,6 +111,13 @@ pub enum DrawingPlacement {
     deny_unknown_fields
 )]
 pub enum DrawingContent {
+    /// Points in the unit square of the floating drawing, in pen travel order.
+    Ink {
+        tool: InkTool,
+        color: String,
+        width: f64,
+        points: Vec<[f64; 2]>,
+    },
     Picture {
         format: ImageFormat,
         /// The image file, written as base64. A browser can show it as a `data:` URL.
@@ -452,8 +465,38 @@ fn short(text: &str) -> Result<(), Error> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum InkTool {
+    Pen,
+    Highlighter,
+}
+
+fn check_ink(color: &mut str, width: f64, points: &[[f64; 2]]) -> Result<(), Error> {
+    normalize_color(color)?;
+    if !(0.25..=64.0).contains(&width) {
+        return Err(Error::InvalidFormat(
+            "an ink stroke needs a thickness between 0.25 and 64 pixels",
+        ));
+    }
+    if points.is_empty()
+        || points.len() > 65_536
+        || points.iter().flatten().any(|v| !(0.0..=1.0).contains(v))
+    {
+        return Err(Error::InvalidFormat(
+            "an ink stroke needs 1 to 65536 points inside its bounds",
+        ));
+    }
+    Ok(())
+}
+
 impl Drawing {
     fn normalize(&mut self, bounds: Range) -> Result<(), Error> {
+        if let Some(border) = &mut self.details.border {
+            normalize_color(border)?;
+        }
         if let Some(name) = &mut self.details.name {
             *name = name.trim().into();
             if name.is_empty() {
@@ -509,6 +552,12 @@ impl Drawing {
             } => check_anchor(bounds, anchor, width, height)?,
         }
         match &mut self.content {
+            DrawingContent::Ink {
+                color,
+                width,
+                points,
+                ..
+            } => check_ink(color, *width, points),
             DrawingContent::Picture {
                 format,
                 bytes,

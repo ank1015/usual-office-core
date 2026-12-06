@@ -21,7 +21,13 @@ import {
 import { useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
-import { seriesColor, type ChartTextStyle } from './look.ts';
+import {
+  hasDataTable,
+  withDataTable,
+  titlePosition,
+  seriesColor,
+  type ChartTextStyle,
+} from './look.ts';
 import { Check, ColorButton, Field, Row, Section, Select } from './controls.tsx';
 
 const LEGENDS: [LegendPosition, string][] = [
@@ -258,11 +264,13 @@ function TextFormatting({
 }
 
 export function ChartCustomize({
+  editingTitle,
   spec,
   update,
   nameOf,
 }: {
   spec: ChartSpec;
+  editingTitle: boolean;
   update: (spec: ChartSpec) => boolean;
   nameOf: (i: number) => string;
 }) {
@@ -457,8 +465,8 @@ export function ChartCustomize({
           <div className="chart-checks">
             <Check
               label="Data Table"
-              checked={!!appearance.dataTable}
-              onChange={(dataTable) => setAppearance({ dataTable })}
+              checked={hasDataTable(spec)}
+              onChange={(show) => update(withDataTable(spec, show))}
             />
           </div>
         )}
@@ -501,7 +509,7 @@ export function ChartCustomize({
           </Row>
         </Section>
       ) : null}
-      <Section title="Chart & axis titles">
+      <Section title="Chart & axis titles" initiallyOpen={editingTitle}>
         <Select label="Title type" value={title} options={TITLES} onChange={setTitle} />
         <Row label="Title text">
           <Field
@@ -515,13 +523,13 @@ export function ChartCustomize({
             <Row label="Title position">
               <Select
                 label="Chart title position"
-                value={appearance.titlePosition ?? 'above'}
+                value={titlePosition(spec)}
                 options={[
                   ['none', 'None'],
                   ['above', 'Above'],
                   ['overlay', 'Overlay'],
                 ]}
-                onChange={(titlePosition) => setAppearance({ titlePosition })}
+                onChange={(position) => setAppearance({ titlePosition: position })}
               />
             </Row>
             <TextFormatting

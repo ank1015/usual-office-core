@@ -87,3 +87,31 @@ describe('layoutReport', () => {
     ]);
   });
 });
+
+test('SHEETS-PIVOT-003 tabular labels, bottom subtotals, blank rows and grand totals', () => {
+  const layout = layoutReport(
+    {
+      ...pivot,
+      design: {
+        layout: 'tabular',
+        subtotals: 'bottom',
+        grandColumns: false,
+        blankRows: true,
+        repeatLabels: true,
+      },
+    },
+    data,
+    display,
+    number,
+  );
+  if (layout.placeholder) throw new Error('expected report');
+  expect(texts(layout.rows)).toEqual([
+    ['Region', 'Rep', 'Sum of Sales'],
+    ['East', 'Ann', '10'],
+    ['East Total', '', '10'],
+    [],
+    ['(blank)', 'Bo', '20'],
+    ['(blank) Total', '', '20'],
+    [],
+  ]);
+});

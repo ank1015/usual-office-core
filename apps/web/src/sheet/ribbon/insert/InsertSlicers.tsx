@@ -9,6 +9,7 @@ import { type Editor, useEditor } from '../../editor.tsx';
 import { tableAt } from '../../table/tableModel.ts';
 import { sheetTables } from '../../table/tableActions.ts';
 import { openDialog, RibbonDialog } from '../controls.tsx';
+import { readKinds, sourceOf } from './pivot/model.ts';
 import { reportLayout } from './pivot/fit.ts';
 import { objects } from './objectStore.ts';
 
@@ -36,22 +37,33 @@ export function slicerSource(
   return undefined;
 }
 
-export function openInsertSlicers(editor: Editor) {
+export function openInsertSlicers(editor: Editor, timeline = false) {
   const source = slicerSource(editor);
   if (source === undefined) return;
-  openDialog((close) => <InsertSlicers close={close} source={source} />);
+  openDialog((close) => <InsertSlicers close={close} source={source} timeline={timeline} />);
 }
 
 function InsertSlicers({
   close,
   source,
+  timeline,
 }: {
   close: () => void;
+  timeline: boolean;
   source: NonNullable<ReturnType<typeof slicerSource>>;
 }) {
   const editor = useEditor();
   const [checked, setChecked] = useState<number[]>([]);
 
+  const owner = timeline
+    ? editor.workbook.pivotTables(editor.sheet).find((p) => p.id === source.id)
+    : undefined;
+  const kinds = owner
+    ? readKinds(editor.workbook, sourceOf(editor, owner), editor.version)
+    : undefined;
+  const fields = source.fields
+    .map((name, field) => ({ name, field }))
+    .filter((f) => !timeline || kinds?.(f.field) === 'date');
   function submit() {
     const { workbook, sheet } = editor;
     const { columnCount, rowCount } = editor.view.layout;
@@ -82,7 +94,9 @@ function InsertSlicers({
         field,
         selected: [],
         anchor: { row, col, dx: 16 + 28 * i, dy: 28 * i },
-        ...SLICER_SIZE,
+        ...(timeline
+          ? { width: 360, height: 116, timeline: { period: 'months' as const } }
+          : SLICER_SIZE),
       };
       return { type: 'setSlicer', sheet: editor.sheet, slicer };
     });
@@ -94,14 +108,21 @@ function InsertSlicers({
 
   return (
     <RibbonDialog
-      title="Insert Slicers"
+      title={timeline ? 'Insert Timelines' : 'Insert Slicers'}
+      disabled={timeline && !checked.length}
       close={close}
       action="OK"
       submit={submit}
       className="insert-slicers-dialog"
     >
       <div className="insert-slicer-fields" role="group" aria-label="Fields">
-        {source.fields.map((name, field) => (
+        {timeline && !fields.length && (
+          <p>
+            We can’t create a Timeline for this report because it doesn’t have a field formatted as
+            Date.
+          </p>
+        )}
+        {fields.map(({ name, field }) => (
           <label key={field} className="insert-check">
             <input
               type="checkbox"

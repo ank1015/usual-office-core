@@ -10,6 +10,8 @@ export function drawingKind(content: DrawingContent) {
       return content.shape;
     case 'textBox':
       return 'Text Box';
+    case 'ink':
+      return 'Ink';
     case 'picture':
       return 'Picture';
   }
@@ -45,6 +47,7 @@ export function addDrawing(
   content: DrawingContent,
   placement: Drawing['placement'],
   flips = {},
+  select = true,
 ) {
   const drawings = editor.workbook.drawings(editor.sheet);
   const id = crypto.randomUUID();
@@ -56,7 +59,7 @@ export function addDrawing(
     ...flips,
   };
   if (editor.apply({ type: 'setDrawing', sheet: editor.sheet, drawing })) {
-    selectDrawing(id);
+    if (select) selectDrawing(id);
     return id;
   }
 }
@@ -82,7 +85,12 @@ export function applyDrawingFormat(editor: Editor, format: FormatPatch): boolean
   if (selectedDrawing(editor) === undefined) return;
   const wanted = new Set(objects().drawings);
   const ops = editor.workbook.drawings(editor.sheet).flatMap((drawing) => {
-    if (!wanted.has(drawing.id) || drawing.content.type === 'picture') return [];
+    if (
+      !wanted.has(drawing.id) ||
+      drawing.content.type === 'picture' ||
+      drawing.content.type === 'ink'
+    )
+      return [];
     const style: DrawingStyle = { ...drawing.content.style };
     function change<K extends keyof DrawingStyle>(key: K, value: DrawingStyle[K] | null) {
       if (value === undefined) return;

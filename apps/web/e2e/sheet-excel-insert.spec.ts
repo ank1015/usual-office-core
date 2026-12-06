@@ -454,7 +454,7 @@ test('Pictures places a picture from this device over the cells, or in a cell', 
   const chooser = page.waitForEvent('filechooser');
   await menu(page, 'Place over Cells').getByRole('menuitem', { name: 'This Device...' }).click();
   await (await chooser).setFiles({ name: 'dot.png', mimeType: 'image/png', buffer: PNG });
-  const picture = page.getByRole('group', { name: 'Picture' });
+  const picture = page.getByRole('group', { name: 'Picture 1', exact: true });
   await expect(picture).toBeVisible();
   await expect(picture.getByRole('button', { name: 'Resize from the bottom right' })).toBeVisible();
   // Its aspect ratio is locked, as Excel's pictures are.
@@ -472,8 +472,8 @@ test('Pictures places a picture from this device over the cells, or in a cell', 
   await alt.getByRole('button', { name: 'OK' }).click();
   await expect(picture.getByRole('img', { name: 'A small dot' })).toBeVisible();
 
-  await picture.click({ button: 'right' });
-  await menu(page, 'Picture menu').getByRole('menuitem', { name: 'Crop', exact: true }).click();
+  await page.getByRole('tab', { name: 'Picture Format' }).click();
+  await page.getByRole('button', { name: 'Crop', exact: true }).click();
   const crop = dialog(page, 'Crop');
   await crop.getByRole('spinbutton', { name: 'Left (%)' }).fill('20');
   await crop.getByRole('button', { name: 'OK' }).click();
@@ -483,6 +483,7 @@ test('Pictures places a picture from this device over the cells, or in a cell', 
   await expect(picture.getByRole('img')).toHaveCSS('position', 'static');
 
   await cell(page, 'D6').click();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await insert(page).getByRole('button', { name: 'Pictures' }).click();
   await menu(page, 'Pictures').getByRole('menuitem', { name: 'Place in Cell' }).click();
   const inCell = page.waitForEvent('filechooser');
@@ -564,6 +565,7 @@ test('shapes are brought forward and sent backward from their menu', async ({ pa
     ['Rectangle', 'B2'],
     ['Isosceles Triangle', 'C3'],
   ] as const) {
+    await page.getByRole('tab', { name: 'Insert', exact: true }).click();
     await insert(page).getByRole('button', { name: 'Shapes' }).click();
     await menu(page, 'Shapes')
       .getByRole('group', { name: 'Shapes', exact: true })
@@ -661,7 +663,7 @@ test('Checkbox puts checkboxes in the selected cells', async ({ page }) => {
   await expect(checked).toHaveAttribute('aria-checked', 'false');
 });
 
-test('the chart buttons open galleries for their chart types', async ({ page }) => {
+test('the chart buttons open galleries for their chart types', async ({ page }, info) => {
   await newSpreadsheet(page);
   await typeRows(page, [
     ['Month', 'Sales'],
@@ -680,6 +682,28 @@ test('the chart buttons open galleries for their chart types', async ({ page }) 
   expect([Math.round(box?.width ?? 0), Math.round(box?.height ?? 0)]).toEqual([480, 288]);
   await expect(page.getByRole('complementary', { name: 'Chart editor' })).toHaveCount(0);
 
+  await expect(page.getByRole('tab', { name: 'Chart Design' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.screenshot({ path: info.outputPath('chart-design.png'), animations: 'disabled' });
+  await page.getByRole('button', { name: 'Data Table', exact: true }).click();
+  await menu(page, 'Data Table').getByText('Show Data Table', { exact: true }).click();
+  await expect(chart.getByRole('table', { name: 'Chart data table' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Chart Format' }).click();
+  await page.getByRole('button', { name: 'Format', exact: true }).click();
+  await expect(
+    page
+      .getByRole('complementary', { name: 'Chart', exact: true })
+      .getByRole('tab', { name: 'Format' }),
+  ).toHaveAttribute('aria-selected', 'true');
+  const formatPane = page.getByRole('complementary', { name: 'Chart', exact: true });
+  await formatPane.getByRole('button', { name: 'Chart style', exact: true }).click();
+  const dataTable = formatPane.getByRole('checkbox', { name: 'Data Table' });
+  await expect(dataTable).toBeChecked();
+  await dataTable.uncheck();
+  await expect(chart.getByRole('table', { name: 'Chart data table' })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await insert(page).getByRole('button', { name: 'Scatter', exact: true }).click();
   await expect(
     menu(page, 'Scatter').getByRole('group', { name: 'Bubble', exact: true }),
@@ -733,6 +757,7 @@ test('Slicer works on the selected PivotTable', async ({ page }) => {
   const pane = page.getByRole('complementary', { name: 'PivotTable Fields' });
   await pane.getByRole('checkbox', { name: 'Rep' }).check();
   await pane.getByRole('checkbox', { name: 'Sales' }).check();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await (await insertAction(page, 'Slicer')).click();
   const slicers = dialog(page, 'Insert Slicers');
   await slicers.getByRole('checkbox', { name: 'Region' }).check();
@@ -968,4 +993,96 @@ test('[SHEETS-INSERT-005] a histogram uses both columns of numeric observations'
   await insert(page).getByRole('button', { name: 'Statistical', exact: true }).click();
   await menu(page, 'Statistical').getByRole('menuitem', { name: 'Histogram', exact: true }).click();
   await expect(page.getByRole('figure').getByText('[1, 12]', { exact: true })).toBeVisible();
+});
+
+test('[SHEETS-OBJECTS-004] Shape Format edits the selected object and follows selection', async ({
+  page,
+}, info) => {
+  await newSpreadsheet(page);
+  await insert(page).getByRole('button', { name: 'Shapes' }).click();
+  await menu(page, 'Shapes')
+    .getByRole('group', { name: 'Shapes', exact: true })
+    .getByRole('menuitem', { name: 'Rectangle', exact: true })
+    .click();
+  const tab = page.getByRole('tab', { name: 'Shape Format' });
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Format Pane', exact: true }).click();
+  const pane = page.getByRole('complementary', { name: 'Format Shape' });
+  await pane.getByLabel('Width').fill('180');
+  await pane.getByLabel('Width').press('Enter');
+  const shape = page.getByRole('group', { name: 'Rectangle 1', exact: true });
+  await expect.poll(async () => Math.round((await shape.boundingBox())?.width ?? 0)).toBe(180);
+  await page.screenshot({ path: info.outputPath('shape-format.png') });
+  await cell(page, 'A1').click();
+  await expect(tab).toHaveCount(0);
+  await expect(pane).toHaveCount(0);
+});
+
+test('[SHEETS-PIVOT-003] analyze, style, move and filter a PivotTable by month', async ({
+  page,
+}, info) => {
+  const { pane } = await newPivot(page, [
+    ['Date', 'Sales'],
+    ['1/5/2024', '4'],
+    ['2/6/2024', '6'],
+  ]);
+  const analyze = page.getByRole('tab', { name: 'PivotTable Analyze', exact: true });
+  await expect(analyze).toHaveAttribute('aria-selected', 'true');
+  await pane.getByRole('checkbox', { name: 'Sales', exact: true }).check();
+  const name = page.getByRole('textbox', { name: 'PivotTable Name', exact: true });
+  await name.fill('MonthlySales');
+  await name.press('Enter');
+  const report = page.getByRole('region', { name: 'MonthlySales', exact: true });
+  await expect(report).toBeVisible();
+  await page.getByRole('button', { name: 'Insert Timeline', exact: true }).click();
+  const timelines = dialog(page, 'Insert Timelines');
+  await expect(timelines.getByRole('checkbox')).toHaveCount(1);
+  await timelines.getByRole('checkbox', { name: 'Date' }).check();
+  await timelines.getByRole('button', { name: 'OK' }).click();
+  const timeline = page.getByRole('region', { name: 'Timeline for Date' });
+  await timeline.getByRole('button', { name: 'Jan 2024' }).click();
+  await expect(report.getByRole('cell', { name: '4', exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'PivotTable Design' }).click();
+  await page.getByRole('checkbox', { name: 'Banded Rows' }).check();
+  await page.getByRole('button', { name: 'PivotTable Styles', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Pivot Style Dark 21', exact: true }).click();
+  await page.screenshot({ path: info.outputPath('pivot-design.png') });
+  await analyze.click();
+  await page.getByRole('button', { name: 'Move PivotTable', exact: true }).click();
+  const move = dialog(page, 'Move PivotTable');
+  await move.getByLabel('Location:').fill('B12');
+  await move.getByRole('button', { name: 'OK', exact: true }).click();
+  await expect(move).toHaveCount(0);
+  await report.getByRole('cell', { name: '4', exact: true }).click();
+  await page.getByRole('button', { name: 'Show Details', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Detail1', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+});
+
+test('[SHEETS-PIVOT-003] source and settings update the report and survive reopening', async ({
+  page,
+}) => {
+  const { pane, report } = await newPivot(page);
+  await pane.getByRole('checkbox', { name: 'Region', exact: true }).check();
+  await pane.getByRole('checkbox', { name: 'Sales', exact: true }).check();
+  const tools = page.getByRole('toolbar', { name: 'PivotTable Analyze tools' });
+  await tools.getByRole('button', { name: 'Change Data Source' }).click();
+  const source = dialog(page, 'Change PivotTable Data Source');
+  await source.getByLabel('Table/Range:').fill('Sheet1!A1:C3');
+  await source.getByRole('button', { name: 'OK' }).click();
+  await expect(report.getByRole('cell', { name: 'West', exact: true })).toHaveCount(0);
+  await expect(report.getByRole('cell', { name: 'Grand Total', exact: true })).toBeVisible();
+  await tools.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = page.getByRole('complementary', { name: 'PivotTable Settings' });
+  await settings.getByRole('spinbutton', { name: 'Indent row labels' }).fill('2');
+  await settings.getByLabel('Display row fields in').selectOption('separate');
+  await expect(settings.getByRole('spinbutton', { name: 'Indent row labels' })).toBeDisabled();
+  await settings.getByLabel('Show grand totals for columns').uncheck();
+  await expect(report.getByRole('cell', { name: 'Grand Total', exact: true })).toHaveCount(0);
+  await reload(page);
+  await report.getByRole('cell', { name: 'East', exact: true }).click();
+  await expect(tools).toBeVisible();
+  await expect(report.getByRole('cell', { name: 'Grand Total', exact: true })).toHaveCount(0);
 });
