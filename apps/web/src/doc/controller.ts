@@ -776,7 +776,15 @@ export class DocController {
         });
       };
 
-      if (html && !blocks && how !== 'text' && !index.container && /<table[\s>]/i.test(html)) {
+      if (
+        html &&
+        !blocks &&
+        how !== 'text' &&
+        // A link's copy carries its cells as a table too (LINK-SHEET-001): it pastes as the link.
+        how !== 'link' &&
+        !index.container &&
+        /<table[\s>]/i.test(html)
+      ) {
         const limit = pictureLimits(index, into, styles, start.at);
         void clipboardPictures(html, pictures, limit)
           .then(({ inline, extra }) => {
