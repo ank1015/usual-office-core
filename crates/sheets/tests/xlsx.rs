@@ -437,6 +437,33 @@ fn contextual_picture_and_chart_options_round_trip() {
     );
 }
 
+// SHEETS-PROTECT-001. Defaults and polarity from independently authored SpreadsheetML.
+#[test]
+fn reads_excel_sheet_restrictions_and_legacy_edit_range() {
+    use usual_sheets::AllowedAction;
+    let bytes = fixture(
+        r#"<sheetData/><sheetProtection sheet="1" objects="1" scenarios="1" selectLockedCells="1" formatRows="0"/><protectedRanges><protectedRange name="Input" sqref="B2:C4" password="83AF"/></protectedRanges>"#,
+        &[],
+        "",
+    );
+    let (mut book, omitted) = xlsx::read(&bytes).unwrap();
+    assert!(omitted.is_empty());
+    let sheet = book.sheets().remove(0);
+    let policy = sheet.protection.unwrap();
+    assert_eq!(
+        policy.allowed,
+        [
+            AllowedAction::SelectUnlockedCells,
+            AllowedAction::FormatRows
+        ]
+    );
+    let range = usual_sheets::parse_range("B2:C4").unwrap();
+    assert!(!book.editable_range(&sheet.id, range).unwrap());
+    book.access_protection(&sheet.id, Some("Input"), "password", false)
+        .unwrap();
+    assert!(book.editable_range(&sheet.id, range).unwrap());
+}
+
 // SHEETS-XLSX-003, SHEETS-XLSX-004
 #[test]
 fn conditional_data_bar_extensions_and_rule_priority_round_trip() {

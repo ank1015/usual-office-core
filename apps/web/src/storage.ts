@@ -297,15 +297,17 @@ function changeFile<T>(
 }
 
 export async function readFile(id: string): Promise<StoredDocument | undefined> {
+  const sheets = id.endsWith('/sheets');
+  const backedUp = sheets && sheetBackupIds(id).length > 0;
   const { file, queued } = await run('readonly', (tx) => {
     const store = tx.objectStore(FILES);
     const req: IDBRequest<StoredDocument | undefined> = store.get(id);
-    const count = id.endsWith('/sheets') ? store.count(sheetEditRange(id)) : undefined;
+    const count = sheets ? store.count(sheetEditRange(id)) : undefined;
     return () => ({ file: req.result?.book ? req.result : undefined, queued: count?.result ?? 0 });
   });
   if (file?.kind === 'sheets') {
     // A writer may have closed after committing its queue entry but before folding it in.
-    if (queued) return (await saveSheetEdits(id)).record;
+    if (queued || backedUp || sheetBackupIds(id).length) return (await saveSheetEdits(id)).record;
     remember(id, file);
   }
   return file;
@@ -511,7 +513,7 @@ async function editWorkbook<T>(
     put: (doc: StoredDocument, fields?: Metadata) => void,
     remove: (doc: StoredDocument) => void,
     snapshot: StoredDocument | undefined,
-    grid: () => Pick<Workbook, 'sheets' | 'apply' | 'toJson'>,
+    grid: () => Pick<Workbook, 'sheets' | 'apply' | 'toJson' | 'structureProtected'>,
   ) => T,
   flushSheets = true,
 ) {
@@ -540,6 +542,7 @@ async function editWorkbook<T>(
         function grid() {
           const wb = (model ??= snapshot ? Workbook.fromJson(snapshot.content) : Workbook.create());
           return {
+            structureProtected: () => wb.structureProtected(),
             sheets: () => wb.sheets(),
             toJson: () => wb.toJson(),
             apply: (ops: SheetOp | SheetOp[]) => {
@@ -561,6 +564,7 @@ async function editWorkbook<T>(
           if (doc.kind === 'sheets') {
             store.delete(sheetEditRange(doc.id));
             store.delete(sheetEditRange(doc.id, 'rejected'));
+            store.delete(sheetEditRange(doc.id, 'recovered'));
           }
           records.set(doc.id, undefined);
           notices.push({ file: doc.id, book, updatedAt: Date.now(), deleted: true });
@@ -581,6 +585,12 @@ async function editWorkbook<T>(
               t.sheet &&
               after.some((a) => a.id === t.id && (a.tab !== t.tab || a.group?.id !== t.group?.id)),
           );
+          if (
+            snapshot &&
+            (moved || order.length !== previousOrder.length) &&
+            grid().structureProtected()
+          )
+            throw new Error('The workbook structure is protected.');
           if (!order.length && snapshot) remove(snapshot);
           else if (
             order.length &&
@@ -613,7 +623,10 @@ async function editWorkbook<T>(
     throw failure ?? error;
   });
   if (history) gridTabHistory.get(book)?.(history);
-  for (const [id, record] of records) remember(id, record);
+  for (const [id, record] of records) {
+    remember(id, record);
+    if (!record && id.endsWith('/sheets')) sheetBackupIds(id).forEach(clearSheetBackup);
+  }
   for (const { file, updatedAt, book: affected, ...fields } of notices) {
     noteChange(file, { book: affected, ...fields });
     announce(file, updatedAt, { book: affected, ...fields });
@@ -1012,7 +1025,19 @@ export type SheetEdit = {
   history: HistoryEntry[];
   structure: boolean;
   positions: TabPosition[] | undefined;
+  snapshot?: { before: string; after: string };
 };
+
+/** The snapshot was produced by an authorized edit in the writer. Load it only over the
+ * exact state the writer edited. Rebase onto a changed workbook using current permissions. */
+export function replaySheetEdit(model: Workbook, { ops, snapshot }: SheetEdit) {
+  if (snapshot && model.toJson() === snapshot.before) {
+    model.reloadSnapshot(snapshot.after);
+    return () => model.reloadSnapshot(snapshot.before);
+  }
+  const { reverse } = model.apply(ops);
+  return () => model.apply(reverse);
+}
 
 let lastEditOrder = 0;
 
@@ -1033,10 +1058,43 @@ function sheetEditRange(id: string, folder = 'edits') {
 const rejectedSheetEditId = (id: string, editId: string) =>
   id + '/rejected' + editId.slice((id + '/edits').length);
 
+const sheetBackupKey = (id: string) => 'usual-office-sheet-edits/1/' + id;
+
+function sheetBackupIds(id: string): string[] {
+  try {
+    const prefix = sheetBackupKey(id) + '/edits/';
+    const storage = globalThis.window?.localStorage;
+    if (!storage) return [];
+    return Object.keys(storage)
+      .filter((key) => key.startsWith(prefix))
+      .map((key) => key.slice(sheetBackupKey('').length));
+  } catch {
+    return [];
+  }
+}
+
+function clearSheetBackup(editId: string) {
+  try {
+    globalThis.window?.localStorage.removeItem(sheetBackupKey(editId));
+  } catch {
+    // The IndexedDB journal does not depend on this storage being available.
+  }
+}
+
+const recoveredSheetEditId = (id: string, editId: string) =>
+  id + '/recovered' + editId.slice((id + '/edits').length);
+
 /** Start a durable write at edit time. Its single request can commit without any JS callbacks,
  * even if the page closes before the scheduled snapshot save. Queue entries have no workbook
  * metadata, so they never appear in file lists or as workbook tabs. */
 export function stageSheetEdit(edit: SheetEdit): Promise<void> {
+  // A renderer can close before IndexedDB even receives the transaction. Keep a synchronous
+  // copy until IndexedDB acknowledges it. Larger edits can still use IndexedDB on its own.
+  try {
+    globalThis.window?.localStorage.setItem(sheetBackupKey(edit.id), JSON.stringify(edit));
+  } catch {
+    // The localStorage quota is smaller than IndexedDB's.
+  }
   return run(
     'readwrite',
     (tx) => {
@@ -1046,7 +1104,7 @@ export function stageSheetEdit(edit: SheetEdit): Promise<void> {
     },
     [FILES],
     { durability: 'strict' },
-  );
+  ).finally(() => clearSheetBackup(edit.id));
 }
 
 type SheetSnapshot = { base: string; content: string; ids: Set<string>; keepVersion: boolean };
@@ -1108,11 +1166,14 @@ export async function saveSheetEdits(id: string, local?: SheetSnapshot) {
   const result = await run('readwrite', (tx) => {
     const store = tx.objectStore(FILES);
     const queued: IDBRequest<SheetEdit[]> = store.getAll(sheetEditRange(id));
+    const oldRejections = store.getAllKeys(sheetEditRange(id, 'rejected'));
+    const oldRecoveries = store.getAllKeys(sheetEditRange(id, 'recovered'));
     const req: IDBRequest<StoredDocument | undefined> = store.get(id);
     let saved: StoredDocument | undefined;
     let wroteSnapshot = false;
     let structure = false;
     let rejected = false;
+    let backups = new Set<string>();
 
     function abort(error: unknown) {
       failure = error;
@@ -1134,12 +1195,12 @@ export async function saveSheetEdits(id: string, local?: SheetSnapshot) {
           const documents = docs.filter((doc) => !doc.sheet);
           edits = edits.filter((edit) => {
             try {
-              const applied = model.apply(edit.ops);
+              const reverse = replaySheetEdit(model, edit);
               if (
                 edit.structure &&
                 model.sheets().some((sheet) => hasName(documents, sheet.name))
               ) {
-                model.apply(applied.reverse);
+                reverse();
                 throw new Error('This tab name is already in use.');
               }
               return true;
@@ -1148,7 +1209,8 @@ export async function saveSheetEdits(id: string, local?: SheetSnapshot) {
               // its sheet). Tell its writer without blocking the other edits or future reads.
               store.delete(edit.id);
               if (local?.ids.has(edit.id)) rejected = true;
-              else store.put({ id: rejectedSheetEditId(id, edit.id) });
+              if (!local?.ids.has(edit.id) || backups.has(edit.id))
+                store.put({ id: rejectedSheetEditId(id, edit.id) });
               return false;
             }
           });
@@ -1176,7 +1238,12 @@ export async function saveSheetEdits(id: string, local?: SheetSnapshot) {
         ].slice(0, 100);
         saved = { ...file, content, history, updatedAt: at };
         store.put(saved);
-        for (const edit of edits) store.delete(edit.id);
+        for (const edit of edits) {
+          store.delete(edit.id);
+          // A second reader might see the backup before this transaction can clear it. A
+          // late IndexedDB write of the same edit must also be ignored.
+          if (backups.has(edit.id)) store.put({ id: recoveredSheetEditId(id, edit.id) });
+        }
         wroteSnapshot = true;
       } catch (error) {
         abort(error);
@@ -1185,25 +1252,38 @@ export async function saveSheetEdits(id: string, local?: SheetSnapshot) {
 
     req.onsuccess = () => {
       const file = req.result;
+      backups = new Set(sheetBackupIds(id));
       if (file?.kind !== 'sheets') {
         store.delete(sheetEditRange(id));
         return;
       }
       saved = file;
-      const edits = queued.result;
-      if (local) {
-        const queuedIds = new Set(edits.map((edit) => edit.id));
-        for (const editId of local.ids) {
-          if (queuedIds.has(editId)) continue;
-          const key = rejectedSheetEditId(id, editId);
-          const receipt = store.getKey(key);
-          receipt.onsuccess = () => {
-            if (receipt.result === undefined) return;
-            rejected = true;
-            store.delete(key);
-          };
+      const completed = new Set(oldRecoveries.result);
+      const refused = new Set(oldRejections.result);
+      rejected = [...(local?.ids ?? [])].some((key) => refused.has(rejectedSheetEditId(id, key)));
+      const byId = new Map(queued.result.map((edit) => [edit.id, edit]));
+      for (const editId of backups) {
+        if (byId.has(editId)) continue;
+        try {
+          const data = globalThis.window?.localStorage.getItem(sheetBackupKey(editId));
+          const edit = data ? (JSON.parse(data) as SheetEdit | null) : null;
+          if (edit?.id === editId && Array.isArray(edit.ops) && Array.isArray(edit.history))
+            byId.set(editId, edit);
+        } catch {
+          // The IndexedDB entry remains the source of truth if the backup is unreadable.
         }
       }
+      const edits = [...byId.values()]
+        .filter((edit) => {
+          if (
+            !completed.has(recoveredSheetEditId(id, edit.id)) &&
+            !refused.has(rejectedSheetEditId(id, edit.id))
+          )
+            return true;
+          store.delete(edit.id);
+          return false;
+        })
+        .toSorted((a, b) => a.id.localeCompare(b.id));
       if (!edits.length) return;
       if (edits.some((edit) => edit.structure)) {
         const members: IDBRequest<StoredDocument[]> = store.getAll();
@@ -1215,11 +1295,12 @@ export async function saveSheetEdits(id: string, local?: SheetSnapshot) {
           );
       } else save(file, edits, []);
     };
-    return () => ({ record: saved, changed: wroteSnapshot, structure, rejected });
+    return () => ({ record: saved, changed: wroteSnapshot, structure, rejected, backups });
   }).catch((error) => {
     throw failure ?? error;
   });
   const { record } = result;
+  result.backups.forEach(clearSheetBackup);
   remember(id, record);
   if (record && result.changed)
     announce(id, record.updatedAt, result.structure ? { book: record.book } : undefined);

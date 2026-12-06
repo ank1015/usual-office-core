@@ -1,3 +1,4 @@
+import { may, mayDeleteLines, protectedSheet } from '../protection/policy.ts';
 // Inserting and deleting rows, columns and cells: the grid menu's items, the header menu's
 // actions (HeaderMenu.tsx), and their shortcuts. Each acts on the selection's last range.
 
@@ -139,6 +140,7 @@ export function insertLineItems(editor: Editor, axis: Axis, header = false): Men
   const noun = `${count} ${unit}${count === 1 ? '' : 's'}`;
   return [false, true].map((after) => ({
     label: `${header ? 'Insert ' : ''}${noun} ${axis === 'row' ? (after ? 'Below' : 'Above') : after ? 'Right' : 'Left'}`,
+    disabled: !may(editor, axis === 'row' ? 'insertRows' : 'insertColumns'),
     icon: axis === 'row' ? 'insert-rows' : 'insert-columns',
     run: () =>
       change(
@@ -156,6 +158,7 @@ export function insertLineItems(editor: Editor, axis: Axis, header = false): Men
 export function deleteLineItem(editor: Editor, axis: Axis, header = false): MenuEntry {
   return {
     label: `${header ? 'Delete ' : ''}${contextLineName(editor, axis)}`,
+    disabled: !mayDeleteLines(editor, axis),
     icon: axis === 'row' ? 'delete-rows' : 'delete-columns',
     run: () =>
       change(
@@ -175,7 +178,7 @@ export function rowColumnItems(editor: Editor): MenuEntry[] {
   const shift = (label: string, icon: string, op: 'insertCells' | 'deleteCells', axis: Axis) => ({
     label,
     icon,
-    ...(single ? { run: () => shiftCells(editor, op, axis) } : {}),
+    ...(!protectedSheet(editor) && single ? { run: () => shiftCells(editor, op, axis) } : {}),
   });
   return [
     {
@@ -195,7 +198,9 @@ export function rowColumnItems(editor: Editor): MenuEntry[] {
                 icon: 'insert-copied',
                 submenu: (['right', 'down'] as const).map((direction) => ({
                   label: direction === 'right' ? 'Shift Cells Right' : 'Shift Cells Down',
-                  ...(canInsertCopy(editor) ? { run: () => insertCopy(editor, direction) } : {}),
+                  ...(!protectedSheet(editor) && canInsertCopy(editor)
+                    ? { run: () => insertCopy(editor, direction) }
+                    : {}),
                 })),
               },
             ]

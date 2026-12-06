@@ -5,6 +5,8 @@ import { ruleMessage } from '../validation/ruleMessage.ts';
 // kept in the editor's `EditStore`; the grid draws it and gives the keys and the pointer here
 // first.
 
+import { requestCellEdit } from '../protection/ManageProtection.tsx';
+import { single } from '../gridSelection.ts';
 import {
   type CellRef,
   type Op,
@@ -167,20 +169,23 @@ export function useCellEditing(
     text: string | undefined,
     place: EditSession['place'] = 'cell',
     mode?: EditSession['mode'],
+    afterUnlock = text,
   ) {
     if (text === undefined) return store.set(undefined);
     if (store.get() !== undefined)
       return store.update({ text, caret: text.length, pointing: undefined });
-    store.set({
-      text,
-      origin: { sheet: editor.sheet, row: active.row, col: active.col },
-      initial: currentInput,
-      selection: editor.selection,
-      caret: text.length,
-      place,
-      mode,
-      placeCaret: place === 'cell',
-    });
+    const start = (value: string) =>
+      store.set({
+        text: value,
+        origin: { sheet: editor.sheet, row: active.row, col: active.col },
+        initial: currentInput,
+        selection: editor.selection,
+        caret: value.length,
+        place,
+        mode,
+        placeCaret: place === 'cell',
+      });
+    if (requestCellEdit(editor, single(active).last, () => start(afterUnlock ?? text))) start(text);
   }
 
   /**

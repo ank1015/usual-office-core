@@ -6,6 +6,12 @@ use usual_sheets::{
 };
 use wasm_bindgen::prelude::*;
 
+/// `SpreadsheetML` SHA-512 verifier with a caller-supplied random salt.
+#[wasm_bindgen(js_name=protectionHash, unchecked_return_type="SheetPasswordHash")]
+pub fn protection_hash(password: &str, salt: &[u8]) -> Result<JsValue, JsError> {
+    to_js(&usual_sheets::PasswordHash::new(password, salt, 100_000).map_err(error)?)
+}
+
 /// A workbook, held in the module's memory. Call `free()` when done with it.
 #[wasm_bindgen]
 #[derive(Debug, Default)]
@@ -69,6 +75,62 @@ impl Workbook {
     #[wasm_bindgen(js_name = toJson)]
     pub fn to_json(&self) -> String {
         usual_sheets::file::to_json(&self.inner)
+    }
+
+    #[wasm_bindgen(js_name=structureProtected)]
+    pub fn structure_protected(&self) -> bool {
+        self.inner.structure_protected()
+    }
+
+    #[wasm_bindgen(js_name=structurePasswordRequired)]
+    pub fn structure_password_required(&self) -> bool {
+        self.inner.structure_password_required()
+    }
+    #[wasm_bindgen(js_name=authorizeStructure)]
+    pub fn authorize_structure(&mut self, password: &str) -> Result<(), JsError> {
+        self.inner.authorize_structure(password).map_err(error)
+    }
+    #[wasm_bindgen(js_name=hasSessionProtectionAccess)]
+    pub fn has_session_protection_access(&self, restoring: bool) -> bool {
+        self.inner.has_session_protection_access(restoring)
+    }
+
+    #[wasm_bindgen(js_name=protectionPaused)]
+    pub fn protection_paused(&self, sheet: &str) -> bool {
+        self.inner.protection_paused(sheet)
+    }
+
+    #[wasm_bindgen(js_name=unlockedAreas, unchecked_return_type="SheetRange[]")]
+    pub fn unlocked_areas(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.unlocked_areas(sheet).map_err(error)?)
+    }
+
+    #[wasm_bindgen(js_name=editableRange)]
+    pub fn editable_range(
+        &self,
+        sheet: &str,
+        #[wasm_bindgen(unchecked_param_type = "SheetRange")] range: JsValue,
+    ) -> Result<bool, JsError> {
+        self.inner
+            .editable_range(sheet, from_js(range)?)
+            .map_err(error)
+    }
+
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "wasm-bindgen takes optional strings by value"
+    )]
+    #[wasm_bindgen(js_name=accessProtection)]
+    pub fn access_protection(
+        &mut self,
+        sheet: &str,
+        range: Option<String>,
+        password: &str,
+        resume: bool,
+    ) -> Result<(), JsError> {
+        self.inner
+            .access_protection(sheet, range.as_deref(), password, resume)
+            .map_err(error)
     }
 
     /// Applies an operation. Throws, having changed nothing, when it is refused.

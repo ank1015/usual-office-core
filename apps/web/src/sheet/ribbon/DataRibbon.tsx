@@ -1,3 +1,4 @@
+import { may, protectedSheet, selectionEditable } from '../protection/policy.ts';
 import { useSyncExternalStore } from 'react';
 
 import { useEditor } from '../editor.tsx';
@@ -78,18 +79,21 @@ export function DataRibbon() {
       <Group name="Sort">
         <Button
           label="Sort Ascending"
+          disabled={!may(editor, 'sort') || !selectionEditable(editor)}
           icon="sort-ascending"
           text={wide}
           onClick={() => quickSort(editor, true)}
         />
         <Button
           label="Sort Descending"
+          disabled={!may(editor, 'sort') || !selectionEditable(editor)}
           icon="sort-descending"
           text={wide}
           onClick={() => quickSort(editor, false)}
         />
         <Button
           label="Custom Sort"
+          disabled={!may(editor, 'sort') || !selectionEditable(editor)}
           icon="custom-sort"
           text={wide}
           onClick={() => openCustomSort(editor)}
@@ -98,6 +102,7 @@ export function DataRibbon() {
       <Group name="Filter">
         <Button
           label={filterLabel}
+          disabled={protectedSheet(editor)}
           icon="filter"
           text
           shortcut="mod+shift+l"
@@ -109,7 +114,7 @@ export function DataRibbon() {
           label="Clear"
           icon="clear-filter"
           text
-          disabled={!hasCriteria}
+          disabled={!may(editor, 'useAutoFilter') || !hasCriteria}
           onClick={() => {
             editor.apply({ type: 'clearFilterCriteria', sheet });
             editor.focusGrid();
@@ -119,7 +124,7 @@ export function DataRibbon() {
           label="Reapply"
           icon="reapply-filter"
           text
-          disabled={!filtering}
+          disabled={!may(editor, 'useAutoFilter') || !filtering}
           onClick={() => {
             editor.apply({ type: 'reapplyFilter', sheet });
             editor.focusGrid();
@@ -129,12 +134,14 @@ export function DataRibbon() {
       <Group name="Data Tools">
         <Button
           label="Split Text to Columns"
+          disabled={protectedSheet(editor)}
           icon="data:text-to-columns"
           text
           onClick={() => openTextToColumns()}
         />
         <Button
           label="Flash Fill"
+          disabled={protectedSheet(editor)}
           icon="data:flash-fill"
           text
           shortcut="mod+e"
@@ -142,12 +149,14 @@ export function DataRibbon() {
         />
         <Button
           label="Remove Duplicates"
+          disabled={protectedSheet(editor)}
           icon="data:remove-duplicates"
           text
           onClick={() => openRemoveDuplicates(editor)}
         />
         <Button
           label="Data Validation"
+          disabled={protectedSheet(editor)}
           icon="data:data-validation"
           text
           onClick={() => openDataValidation(editor)}
@@ -156,6 +165,7 @@ export function DataRibbon() {
       <Group name="Outline">
         <MenuButton
           label="Group"
+          disabled={protectedSheet(editor)}
           icon="data:group"
           text
           menu={() => [
@@ -173,7 +183,7 @@ export function DataRibbon() {
           label="Ungroup"
           icon="data:ungroup"
           text
-          disabled={!groups.length}
+          disabled={protectedSheet(editor) || !groups.length}
           menu={() => [
             {
               label: 'Ungroup Rows',

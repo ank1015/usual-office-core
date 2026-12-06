@@ -1,3 +1,5 @@
+import { showProtectionToast } from './toast.tsx';
+import { intersects, firstSelectable, resolvedPolicy } from './protection/policy.ts';
 import { clampZoom, readSheetZoom, saveSheetZoom } from './bottom/zoom.ts';
 import type { TabPosition } from '../storage.ts';
 import {
@@ -54,7 +56,13 @@ export type ApplyOptions = {
 };
 export type ChangeHandlers = {
   workbookId?: string;
-  onChange: (ops: Op[], summary: Summary, structure: boolean, positions?: TabPosition[]) => void;
+  onChange: (
+    ops: Op[],
+    summary: Summary,
+    structure: boolean,
+    positions?: TabPosition[],
+    recoveryBase?: string,
+  ) => void;
   navigate: (sheet: string) => void;
   tabCommand: (op: Op) => boolean;
   nameTaken?: (name: string) => boolean;
@@ -62,6 +70,7 @@ export type ChangeHandlers = {
 
 /** What the open sheet holds, read once per change. */
 export type SheetView = {
+  unlockedAreas: Range[];
   layout: SheetLayout;
   pageLayout: PageLayout;
   cells: CellView[];
@@ -96,6 +105,8 @@ export type Editor = {
   apply: (ops: Op | Op[], options?: ApplyOptions) => boolean;
   undo: () => void;
   redo: () => void;
+  accessProtection: (range: string | undefined, password: string, resume?: boolean) => void;
+  unlockedAreas: Range[];
   canUndo: boolean;
   tableExpansion: TableExpansion | undefined;
   canRedo: boolean;
@@ -147,6 +158,7 @@ function readView(workbook: Workbook, sheet: string, _version: number): SheetVie
   const regions = workbook.formatRegions(sheet);
   const merges = workbook.merges(sheet);
   return {
+    unlockedAreas: workbook.unlockedAreas(sheet),
     layout: workbook.layout(sheet),
     pageLayout: workbook.pageLayout(sheet),
     cells,
@@ -157,6 +169,9 @@ function readView(workbook: Workbook, sheet: string, _version: number): SheetVie
   };
 }
 
+function useSheetView(book: Workbook, sheet: string, version: number) {
+  return useMemo(() => readView(book, sheet, version), [book, sheet, version]);
+}
 function readSheets(book: Workbook, _version: number) {
   return book.sheets();
 }
@@ -193,8 +208,27 @@ export function useEditorState(
   const [selection, setSelectionState] = useState(() => single({ row: 0, col: 0 }));
   // The selection as last set, for others' changes that come between renders.
 
+  const policy = resolvedPolicy(sheets.find((s) => s.id === sheet)?.protection);
+  const guarded = policy?.enabled && !book.protectionPaused(sheet);
+  const view = useSheetView(book, sheet, version);
+  const { unlockedAreas } = view;
+  const lockedSelection = !guarded || policy.allowed.includes('selectLockedCells');
+  const unlockedSelection = !guarded || policy.allowed.includes('selectUnlockedCells');
+  function selectable(next: Selection) {
+    if (lockedSelection && unlockedSelection) return true;
+    if (!lockedSelection && !unlockedSelection) return false;
+    return [...next.prior, next.last].every((range) =>
+      lockedSelection
+        ? !unlockedAreas.some((area) => intersects(area, range))
+        : book.editableRange(sheet, range),
+    );
+  }
+  if (guarded && !selectable(selection)) {
+    const first = firstSelectable(unlockedAreas, lockedSelection, unlockedSelection);
+    if (first) setSelectionState(single(first));
+  }
   const setSelection = (next: Selection) => {
-    setSelectionState(next);
+    if (selectable(next)) setSelectionState(next);
   };
   if (lastRequested !== requested) {
     setLastRequested(requested);
@@ -217,8 +251,6 @@ export function useEditorState(
     }, TICK_MS);
     return () => clearInterval(timer);
   }, [book]);
-
-  const view = useMemo(() => readView(book, sheet, version), [book, sheet, version]);
 
   const [zooms, setZooms] = useState<Record<string, number>>({});
   const zoom =
@@ -275,6 +307,9 @@ export function useEditorState(
     positions?: TabPosition[],
   ): { applied: Applied } | { refused: unknown } {
     try {
+      const recoveryBase = book.hasSessionProtectionAccess(ops[0]?.type === 'restore')
+        ? book.toJson()
+        : undefined;
       const { applied, summary } = book.applySummarized(ops, undo);
       if (
         applied.changed.sheets &&
@@ -284,7 +319,13 @@ export function useEditorState(
         book.apply(applied.reverse);
         return { refused: new Error('A document already uses this sheet name.') };
       }
-      handlers.onChange(ops, summary, applied.changed.sheets || !!positions, positions);
+      handlers.onChange(
+        ops,
+        summary,
+        applied.changed.sheets || !!positions,
+        positions,
+        recoveryBase,
+      );
       return { applied };
     } catch (refused) {
       return { refused };
@@ -328,7 +369,7 @@ export function useEditorState(
     if (Array.isArray(input) && input.length === 0) return true;
     const entered = Array.isArray(input) ? input : [input];
     const typed = options?.typedEntry ? entered.find((op) => op.type === 'setCell') : undefined;
-    const ops = typed ? growTables(book, entered) : entered;
+    const ops = typed && !guarded ? growTables(book, entered) : [...entered];
     const resize = typed ? ops.find((op) => op.type === 'resizeTable') : undefined;
     const table =
       typed && resize
@@ -347,7 +388,7 @@ export function useEditorState(
       typed && resize && table && resize.range.endRow > table.range.endRow
         ? continuingFormulas(book, typed.sheet, typed.row, typed.col, table)
         : [];
-    if (typed) {
+    if (typed && (!guarded || policy.allowed.includes('formatColumns'))) {
       const width = widenNumberEntry(book, typed, ops);
       if (width) ops.push(width);
       ops.push(...continuation);
@@ -360,6 +401,11 @@ export function useEditorState(
     const result = commit(options?.replaceGroup && last ? [...last.ops, ...ops] : ops);
     if ('refused' in result) {
       const e = result.refused;
+      if (e instanceof CoreError && e.code === 'sheet_protected') {
+        setError(undefined);
+        showProtectionToast();
+        return false;
+      }
       // The engine says which operation it refused only by its message: the first is named.
       setError({
         operation: ops[0]?.type ?? 'setCell',
@@ -378,9 +424,13 @@ export function useEditorState(
     const joined = sameGroup
       ? [...undos.slice(0, -1), { ...last, ops: [...result.applied.reverse, ...last.ops] }]
       : [...undos, { ops: result.applied.reverse, sheet, group }].slice(-HISTORY);
-    record({ undos: joined, redos: [] });
+    const policyChange = ops.some(
+      (op) => op.type === 'setSheetProtection' || op.type === 'protectWorkbook',
+    );
+    record({ undos: policyChange ? [] : joined, redos: [] });
+    if (policyChange) edit.set(undefined);
     changed(result.applied.changed, ops, sheet);
-    const fill = typed ? calculatedColumn(book, typed) : [];
+    const fill = typed && !guarded ? calculatedColumn(book, typed) : [];
     const filled = fill.length > 0 && apply(fill);
     if (typed && table && resize) {
       const undo: Op[] = [{ type: 'resizeTable', table: table.id, range: table.range }];
@@ -451,6 +501,13 @@ export function useEditorState(
     apply,
     undo: () => travel('undo'),
     redo: () => travel('redo'),
+    unlockedAreas,
+    accessProtection: (range, password, resume = false) => {
+      book.accessProtection(sheet, range, password, resume);
+      edit.set(undefined);
+      setVersion((v) => v + 1);
+      record({ undos: [], redos: [] });
+    },
     canUndo: history.undos.length > 0,
     tableExpansion: tableExpansion?.version === version ? tableExpansion : undefined,
     canRedo: history.redos.length > 0,

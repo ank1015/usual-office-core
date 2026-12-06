@@ -1,5 +1,6 @@
 // Cut, copy, paste, paste special; and clearing formats.
 
+import { selectionEditable } from '../protection/policy.ts';
 import {
   canPaste,
   clearFormatting,
@@ -28,6 +29,7 @@ export function clipboardItems(editor: Editor): MenuEntry[] {
   return [
     {
       label: 'Cut',
+      disabled: !selectionEditable(editor),
       icon: 'cut',
       shortcut: shortcutText('mod+x'),
       run: () => copyFromMenu(editor, true),
@@ -40,6 +42,7 @@ export function clipboardItems(editor: Editor): MenuEntry[] {
     },
     {
       label: 'Paste',
+      disabled: !selectionEditable(editor),
       icon: 'paste',
       shortcut: shortcutText('mod+v'),
       run: () => void pasteFromMenu(editor, 'all'),

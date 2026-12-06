@@ -1,3 +1,4 @@
+import { protectedSheet, sheetPolicy, selectableLine } from './protection/policy.ts';
 import {
   type CellRef,
   type InsertShift,
@@ -386,7 +387,32 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
   function step(from: CellRef, axis: Dimension, delta: number): CellRef {
     const along = axis === 'row' ? rows : cols;
     const direction = delta < 0 ? -1 : 1;
-    return { ...from, [axis]: along.nearestShown(from[axis] + delta, direction) };
+    let next = along.nearestShown(from[axis] + delta, direction);
+    if (protectedSheet(editor)) {
+      const allowed = sheetPolicy(editor).allowed;
+      const locked = allowed.includes('selectLockedCells'),
+        unlocked = allowed.includes('selectUnlockedCells');
+      if (!locked && !unlocked) return from;
+      if (locked && unlocked) return { ...from, [axis]: next };
+      for (;;) {
+        const candidate = { ...from, [axis]: next };
+        const pos = selectableLine(
+          editor.unlockedAreas,
+          candidate.row,
+          candidate.col,
+          axis,
+          direction,
+          unlocked,
+        );
+        if (pos === undefined || pos < 0 || pos >= (axis === 'row' ? rowCount : columnCount))
+          return from;
+        if (pos === next) break;
+        const visible = along.nearestShown(pos, direction);
+        if ((visible - next) * direction <= 0) return from;
+        next = visible;
+      }
+    }
+    return { ...from, [axis]: next };
   }
 
   /** A cell reached by a jump, moved off hidden rows and columns the way it went. */
@@ -593,8 +619,9 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
       }
     } else if (e.key.length === 1 && !ctrl && !e.altKey && !ghost) {
       // Let the key go into an empty formula input, replacing the old contents.
-      e.currentTarget.value = '';
-      setEditing('');
+      setEditing('', 'cell', undefined, e.key);
+      if (editor.edit.get()) e.currentTarget.value = '';
+      else e.preventDefault();
     }
   }
 

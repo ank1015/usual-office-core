@@ -210,7 +210,18 @@ test('a committed cell survives when the closing page cannot finish its deferred
   await page.clock.install({ time: now });
   await page.clock.pauseAt(now + 1_000);
   await page.evaluate(() => {
-    // Simulate teardown without a paint, a timer, or a lifecycle callback.
+    // Simulate teardown before the browser receives the IndexedDB write or runs a callback.
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (stores, mode, options) {
+      if (mode === 'readwrite' && options?.durability === 'strict') {
+        return {
+          objectStore: () => ({ put: () => undefined }),
+          commit: () => undefined,
+          addEventListener: () => undefined,
+        } as unknown as IDBTransaction;
+      }
+      return transaction.call(this, stores, mode, options);
+    };
     for (const [target, name] of [
       [document, 'visibilitychange'],
       [window, 'pagehide'],

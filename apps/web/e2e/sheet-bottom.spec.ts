@@ -51,6 +51,7 @@ test('a sheet tab opens its workbook commands by right-clicking', async ({ page 
     'Rename…',
     'Reorder…',
     'Tab Color',
+    'Manage Protection',
     'Move to Group',
   ]);
   await page.keyboard.press('Escape');

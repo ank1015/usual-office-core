@@ -38,11 +38,11 @@ export function Entries({
         type="button"
         role="menuitem"
         tabIndex={-1}
-        aria-disabled={entry.run === undefined ? 'true' : undefined}
+        aria-disabled={entry.disabled || entry.run === undefined ? 'true' : undefined}
         onPointerDown={(e) => e.preventDefault()}
         onPointerEnter={() => setOpen(undefined)}
         onClick={() => {
-          if (entry.run === undefined) return;
+          if (entry.disabled || entry.run === undefined) return;
           close();
           entry.run();
         }}
@@ -168,7 +168,11 @@ function Submenu({
 }
 
 function enabled(entry: MenuEntry): boolean {
-  return entry !== 'divider' && (entry.run !== undefined || entry.submenu?.some(enabled) === true);
+  return (
+    entry !== 'divider' &&
+    !entry.disabled &&
+    (entry.run !== undefined || entry.submenu?.some(enabled) === true)
+  );
 }
 
 function menuItems(menu: HTMLElement) {

@@ -44,6 +44,7 @@ pub(super) fn sheet(
     note_omissions(sheet, omitted);
     settings(&mut xml, sheet);
     sheet_data(&mut xml, book, index, catalog, omitted);
+    crate::xlsx::protection::write(&mut xml, &sheet.protection);
     objects::filter(&mut xml, book, sheet, omitted);
     if !sheet.merges.is_empty() {
         xml.open("mergeCells", &[("count", &sheet.merges.len().to_string())]);

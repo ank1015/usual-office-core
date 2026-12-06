@@ -16,7 +16,7 @@ use crate::formula::Place;
 use crate::insert::DrawingContent;
 use crate::read::range_a1;
 use crate::restore::{RegionsRestore, Restore, SheetParts};
-use crate::reverse::{joined, opposite};
+use crate::reverse::{joined, separate_moves};
 use crate::{
     Applied, CalculationMode, CellRef, ClearMode, DataAxis, DeleteShift, DrawingPlacement, Error,
     InsertShift, MAX_COLS, MAX_ROWS, Op, Range, Workbook, cell::column_name,
@@ -321,9 +321,8 @@ impl Workbook {
             .collect();
         let mut plans: Vec<Vec<Piece>> = Vec::with_capacity(ops.len());
         let mut targets: BTreeMap<String, Vec<Range>> = BTreeMap::new();
-        let mut moving = false;
+        let moving = separate_moves(&ops);
         for op in &ops {
-            moving |= opposite(op).is_some();
             let pieces = self.pieces(op);
             for piece in &pieces {
                 if let Piece::Cells {
@@ -504,6 +503,16 @@ impl Workbook {
         };
         let sheet_obj = |sheet: &str| self.sheet(sheet).ok().map(|s| &s.objects);
         match op {
+            Op::SetSheetProtection { sheet, .. } => vec![words(
+                sheet,
+                format!("Changed protection on {}", name(sheet)),
+                None,
+            )],
+            Op::ProtectWorkbook { enabled } => vec![book(if *enabled {
+                "Protected workbook structure"
+            } else {
+                "Unprotected workbook structure"
+            })],
             Op::SetCell {
                 sheet, row, col, ..
             } => vec![cells(sheet, one(*row, *col), None)],
@@ -1560,6 +1569,7 @@ impl Workbook {
                 (parts.rows.is_some(), "rows"),
                 (parts.columns.is_some(), "columns"),
                 (parts.view.is_some(), "the worksheet view"),
+                (parts.protection.is_some(), "protection"),
                 (parts.cached.is_some(), "saved formula results"),
                 (parts.page_layout.is_some(), "the page layout"),
                 (parts.outlines.is_some(), "the outline"),
@@ -1595,6 +1605,13 @@ impl Workbook {
         };
         if restore.order.is_some() && restore.drop.is_empty() && restore.put.is_empty() {
             said.push(book("Moved sheets"));
+        }
+        if let Some(enabled) = restore.structure_protected {
+            said.push(book(if enabled {
+                "Protected workbook structure"
+            } else {
+                "Unprotected workbook structure"
+            }));
         }
         if restore.names.is_some() {
             said.push(book("Changed the defined names"));

@@ -5,6 +5,9 @@ use std::fmt;
 /// Why an operation, or a file, was refused. A refused operation changes nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
+    SheetProtected,
+    WorkbookProtected,
+    ProtectionPassword,
     /// A local edit supplied a non-finite formula clock.
     InvalidClock,
     /// No sheet has this ID.
@@ -16,7 +19,10 @@ pub enum Error {
     /// A sheet's ID is empty or too long.
     InvalidSheetId(String),
     /// A sheet's name is not one Excel would take: why is said.
-    InvalidSheetName { name: String, reason: &'static str },
+    InvalidSheetName {
+        name: String,
+        reason: &'static str,
+    },
     /// A workbook keeps at least one visible sheet.
     LastVisibleSheet,
     /// A format property or border is not valid.
@@ -26,23 +32,36 @@ pub enum Error {
     /// An operation's range, size, or position is outside its allowed bounds.
     Bounds(&'static str),
     /// The cell is past the sheet's last row or column.
-    OutOfBounds { row: u32, col: u32 },
+    OutOfBounds {
+        row: u32,
+        col: u32,
+    },
     /// Inserting would push cells that hold something past the sheet's last row or column.
     CellsOffSheet,
     /// Not an address such as `B3`.
     InvalidAddress(String),
     /// A cell's input is longer than a cell holds.
-    InputTooLong { len: usize },
+    InputTooLong {
+        len: usize,
+    },
     /// The file is not a workbook, or is broken: what is wrong is said.
     InvalidFile(String),
     /// The file was written by a newer version of the app than this one.
-    NewerFile { version: u32 },
+    NewerFile {
+        version: u32,
+    },
     /// An object's ID (a comment's, table's or chart's) is empty or too long.
     InvalidId(String),
     /// An object of this kind (`comment`, `table`, `chart`) has the ID already.
-    DuplicateId { kind: &'static str, id: String },
+    DuplicateId {
+        kind: &'static str,
+        id: String,
+    },
     /// No object of this kind (`comment`, `table`, `chart`) has the ID.
-    UnknownObject { kind: &'static str, id: String },
+    UnknownObject {
+        kind: &'static str,
+        id: String,
+    },
     /// A link's URL is not one a cell can open: why is said.
     InvalidLink(&'static str),
     /// A comment's author, text or time is not valid: why is said.
@@ -58,7 +77,10 @@ pub enum Error {
     /// A table has this name already. Names are compared without case.
     DuplicateTableName(String),
     /// A table's name is not one a formula could refer to: why is said.
-    InvalidTableName { name: String, reason: &'static str },
+    InvalidTableName {
+        name: String,
+        reason: &'static str,
+    },
     /// A workbook name or its definition violates a name rule.
     InvalidDefinedName(&'static str),
     /// A defined name or table already uses this name.
@@ -77,6 +99,9 @@ impl Error {
     /// A short name for the kind of error, which does not change between versions.
     pub fn code(&self) -> &'static str {
         match self {
+            Self::SheetProtected => "sheet_protected",
+            Self::WorkbookProtected => "workbook_protected",
+            Self::ProtectionPassword => "protection_password",
             Self::UnknownSheet(_) => "unknown_sheet",
             Self::DuplicateSheetId(_) => "duplicate_sheet_id",
             Self::DuplicateSheetName(_) => "duplicate_sheet_name",
@@ -116,6 +141,11 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::SheetProtected => f.write_str(
+                "This sheet is protected. Some parts may be view-only and can't be changed.",
+            ),
+            Self::WorkbookProtected => f.write_str("The workbook structure is protected."),
+            Self::ProtectionPassword => f.write_str("The password is incorrect."),
             Self::UnknownSheet(id) => write!(f, "no sheet has the ID {id:?}"),
             Self::DuplicateSheetId(id) => write!(f, "a sheet has the ID {id:?} already"),
             Self::DuplicateSheetName(name) => write!(f, "a sheet is named {name:?} already"),

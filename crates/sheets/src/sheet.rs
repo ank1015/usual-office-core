@@ -18,6 +18,7 @@ pub(crate) struct Sheet {
     pub(crate) name: String,
     pub(crate) color: Option<String>,
     pub(crate) hidden: bool,
+    pub(crate) protection: crate::Protection,
     pub(crate) cells: BTreeMap<CellRef, String>,
     pub(crate) cached: BTreeMap<CellRef, crate::Value>,
     pub(crate) formats: Regions<CellFormat>,
@@ -41,6 +42,7 @@ impl Sheet {
             name,
             color: None,
             hidden: false,
+            protection: crate::Protection::default(),
             cells: BTreeMap::new(),
             cached: BTreeMap::new(),
             formats: Regions::default(),
@@ -104,9 +106,28 @@ impl Sheet {
         Ok(())
     }
 
-    pub(crate) fn clear_format(&mut self, range: Range) -> Result<(), Error> {
+    pub(crate) fn clear_format(
+        &mut self,
+        range: Range,
+        preserve_protection: bool,
+    ) -> Result<(), Error> {
         range.check()?;
-        self.formats.set(range, None);
+        if preserve_protection {
+            self.formats.patch(
+                range,
+                |old| {
+                    let kept = CellFormat {
+                        locked: old.locked,
+                        hidden: old.hidden,
+                        ..Default::default()
+                    };
+                    (!kept.is_empty()).then_some(kept)
+                },
+                None,
+            );
+        } else {
+            self.formats.set(range, None);
+        }
         Ok(())
     }
 

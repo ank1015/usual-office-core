@@ -1,3 +1,4 @@
+import { may, protectedSheet } from '../protection/policy.ts';
 // A filter column's dropdown, as Excel for the web's: sort the filter by the column (by value
 // or by colour), clear the column's filter, filter by colour, Number / Text / Date Filters by
 // the column's kind (their "..." items open the Custom AutoFilter or Top 10 dialog), then a
@@ -368,19 +369,30 @@ export function FilterMenu({
         ? ['Sort Oldest to Newest', 'Sort Newest to Oldest']
         : ['Sort A to Z', 'Sort Z to A'];
 
+  const rows = { ...filter.range, startRow: filter.range.startRow + 1 };
+  const canSort =
+    may(editor, 'sort') &&
+    (!protectedSheet(editor) || rows.startRow > rows.endRow || workbook.editableRange(sheet, rows));
   const entries: MenuEntry[] = [
     {
       label: ascending,
+      disabled: !canSort,
       icon: 'sort-ascending',
       run: () => applyFilter({ type: 'sortFilter', sheet, column, ascending: true }),
     },
     {
       label: descending,
+      disabled: !canSort,
       icon: 'sort-descending',
       run: () => applyFilter({ type: 'sortFilter', sheet, column, ascending: false }),
     },
-    { label: 'Sort By Color', disabled: !anyColor, submenu: sortColorEntries },
-    { label: 'Custom Sort', icon: 'custom-sort', run: () => openCustomSort(editor, range) },
+    { label: 'Sort By Color', disabled: !canSort || !anyColor, submenu: sortColorEntries },
+    {
+      label: 'Custom Sort',
+      disabled: !canSort,
+      icon: 'custom-sort',
+      run: () => openCustomSort(editor, range),
+    },
     { type: 'divider' },
     { label: 'Sheet View', disabled: true, submenu: () => [] },
     {

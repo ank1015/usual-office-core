@@ -749,7 +749,7 @@ pub(super) fn drawn_cell(drawing: &Drawing) -> Option<CellRef> {
 }
 
 /// Image bytes use standard base64 with padding.
-pub(super) mod base64 {
+pub(crate) mod base64 {
     use serde::de::Error as _;
     use serde::{Deserialize, Deserializer, Serializer};
 
@@ -770,7 +770,7 @@ pub(super) mod base64 {
             .ok_or_else(|| D::Error::custom("the image is not base64"))
     }
 
-    pub(super) fn encode(bytes: &[u8]) -> String {
+    pub(crate) fn encode(bytes: &[u8]) -> String {
         let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
         for chunk in bytes.chunks(3) {
             let n = (u32::from(chunk[0]) << 16)
@@ -787,7 +787,7 @@ pub(super) mod base64 {
         out
     }
 
-    pub(super) fn decode(text: &str) -> Option<Vec<u8>> {
+    pub(crate) fn decode(text: &str) -> Option<Vec<u8>> {
         let text = text.as_bytes();
         if !text.len().is_multiple_of(4) {
             return None;

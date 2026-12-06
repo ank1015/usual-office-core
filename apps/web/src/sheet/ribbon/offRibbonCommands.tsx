@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
+import { may } from '../protection/policy.ts';
 import { insertChart } from '../chart/insertChart.ts';
 import { useEditor } from '../editor.tsx';
 import { type Command, registerCommand } from './commands.ts';
@@ -17,6 +18,7 @@ export function useOffRibbonCommands() {
       tab: 'Insert',
       group: 'Charts',
       label: 'Insert chart',
+      disabled: !may(editor, 'editObjects'),
       icon: 'insert:chart-column',
       run: () => insertChart(editor),
       offRibbon: true,
