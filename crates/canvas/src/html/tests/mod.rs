@@ -10,6 +10,7 @@
 )]
 
 mod components;
+mod html5lib;
 mod ops;
 mod parity;
 mod reads;

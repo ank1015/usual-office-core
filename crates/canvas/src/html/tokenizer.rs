@@ -374,7 +374,8 @@ impl<'a> Tokenizer<'a> {
         }
     }
 
-    /// Sets the state and the "last start tag" for the fragment case and raw-text elements.
+    /// Sets the "last start tag" (the html5lib tests' `lastStartTag`).
+    #[cfg(test)]
     pub fn set_last_start(&mut self, name: &str) {
         self.last_start = name.as_bytes().to_vec();
     }

@@ -239,7 +239,8 @@ pub(crate) fn parse_fragment_capped(
             _ => State::Data,
         };
     }
-    b.tok.set_last_start(&ctx.name);
+    // No start tag has come from this tokenizer, so no end tag is appropriate: in a `script`
+    // or `style` context, `</script>` is text (§13.2.5, "appropriate end tag").
     let root = b.create(Namespace::Html, "html".into(), None);
     b.tree.insert(DOCUMENT, None, root);
     b.open_push(root);
@@ -1422,7 +1423,10 @@ impl<'a> Builder<'a> {
             "nobr" => {
                 self.reconstruct_formatting();
                 if self.in_scope(Scope::Default, "nobr") {
-                    self.adoption_agency("nobr");
+                    // As the end tag: with no nobr after the last marker, "any other end tag".
+                    if !self.adoption_agency("nobr") {
+                        self.any_other_end("nobr");
+                    }
                     self.reconstruct_formatting();
                 }
                 let n = self.insert_html(&t);
@@ -1448,6 +1452,10 @@ impl<'a> Builder<'a> {
                 self.frameset_ok = false;
             }
             "input" => {
+                // In a fragment of a select, an input is ignored.
+                if self.context.is_some_and(|c| self.is(c, "select")) {
+                    return Next::Done;
+                }
                 if self.in_scope(Scope::Default, "select") {
                     self.pop_until_named("select");
                 }
