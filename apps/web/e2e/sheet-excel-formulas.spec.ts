@@ -561,6 +561,17 @@ test('[SHEETS-FORMULA-037] all TEXTSPLIT arguments fit or can be scrolled into v
   await expect(args.getByText('Formula result =', { exact: true })).toBeInViewport();
 
   await page.setViewportSize({ width: 1000, height: 520 });
+  // Short, the boxes scroll under the description, each row its full height: none overlap.
+  const tops = await args.locator('.x-function-about, .x-argument').evaluateAll((all) =>
+    all.map((el) => {
+      const { top, bottom } = el.getBoundingClientRect();
+      return { top, bottom };
+    }),
+  );
+  for (const [i, box] of tops.entries()) {
+    const next = tops[i + 1];
+    if (next) expect(next.top).toBeGreaterThanOrEqual(box.bottom);
+  }
   for (const [name, input] of [
     ['Text', '"oneXtwo;three"'],
     ['Col_delimiter', '"x"'],
