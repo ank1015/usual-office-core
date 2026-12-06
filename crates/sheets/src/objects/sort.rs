@@ -528,7 +528,7 @@ impl Workbook {
         let to = |line: u32| destinations[(line - block.start_row) as usize];
         let area = axis.orient(block);
         let data = &self.sheets[index];
-        let mut inputs = BTreeMap::new();
+        let mut rewritten = BTreeMap::new();
         let mut inherited_formats = Vec::new();
         for (&at, input) in data.cells.range(
             CellRef {
@@ -539,13 +539,10 @@ impl Workbook {
             if at.row > area.end_row {
                 break;
             }
-            let Some(dest) = relocate_cell(area, axis, &to, at) else {
-                continue;
-            };
-            if !area.has(at) {
+            if !input.starts_with('=') || !area.has(at) {
                 continue;
             }
-            let input = if input.starts_with('=') {
+            if let Some(dest) = relocate_cell(area, axis, &to, at) {
                 let place = Place { sheet: index, at };
                 if sorting
                     && dest != at
@@ -571,13 +568,12 @@ impl Workbook {
                 if len > MAX_INPUT_LEN {
                     return Err(Error::InputTooLong { len });
                 }
-                moved
-            } else {
-                input.clone()
-            };
-            inputs.insert(dest, input);
+                if moved != *input {
+                    rewritten.insert(at, moved);
+                }
+            }
         }
-        self.sheets[index].relocate_lines(block, axis, &to, inputs);
+        self.sheets[index].relocate_lines(block, axis, &to, rewritten);
         self.formulas.sheets_changed(&self.sheets);
         // A moved formula keeps its number format when its rewritten references would change it.
         for (at, number_format) in inherited_formats {
@@ -693,12 +689,31 @@ impl Sheet {
         block: Range,
         axis: DataAxis,
         to: &dyn Fn(u32) -> Option<u32>,
-        inputs: BTreeMap<CellRef, String>,
+        mut rewritten: BTreeMap<CellRef, String>,
     ) {
         let area = axis.orient(block);
-        self.cells.retain(|&at, _| !area.has(at));
-        self.cells.extend(inputs);
         let moved = |at: CellRef| relocate_cell(area, axis, to, at);
+        // Translation has succeeded for every formula. Move the existing strings rather
+        // than cloning the selected cells and then deleting their originals.
+        let mut relocated: BTreeMap<_, _> = self
+            .cells
+            .extract_if(area.cell_bounds(), |at, _| area.has(*at))
+            .filter_map(|(at, input)| {
+                moved(at).map(|dest| {
+                    let value = if input.starts_with('=') {
+                        rewritten.remove(&at).unwrap_or(input)
+                    } else {
+                        input
+                    };
+                    (dest, value)
+                })
+            })
+            .collect();
+        if relocated.len() > self.cells.len() {
+            self.cells.append(&mut relocated);
+        } else {
+            self.cells.extend(relocated);
+        }
         self.objects.links = std::mem::take(&mut self.objects.links)
             .into_iter()
             .filter_map(|(at, url)| moved(at).map(|at| (at, url)))

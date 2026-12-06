@@ -29,7 +29,7 @@ struct Cell {
     col: u32,
     input: String,
     #[serde(default)]
-    cached: Option<crate::Value>,
+    cached: Option<Box<crate::Value>>,
 }
 
 /// The file of a workbook, at the current version.
@@ -49,6 +49,14 @@ pub fn to_json(workbook: &Workbook) -> String {
 /// [`Error::NewerFile`] when a newer app wrote it, [`Error::InvalidFile`] when it is not a
 /// workbook, or holds one that operations could not make.
 pub fn from_json(json: &str) -> Result<Workbook, Error> {
+    let parsed = serde_json::from_str::<snapshot::File>(json);
+    let parsed = match parsed {
+        Ok(file) if file.format == FORMAT && file.version == VERSION => {
+            return snapshot::read(file);
+        }
+        other => other,
+    };
+    // Older, newer and malformed files retain the header error precedence.
     let header: FileHeader<'_> =
         serde_json::from_str(json).map_err(|e| Error::InvalidFile(e.to_string()))?;
     if header.format.as_deref() != Some(FORMAT) {
@@ -59,7 +67,7 @@ pub fn from_json(json: &str) -> Result<Workbook, Error> {
         .and_then(|v| u32::try_from(v).ok())
         .ok_or_else(|| Error::InvalidFile("it has no version".into()))?;
     match version {
-        VERSION => snapshot::read(json),
+        VERSION => snapshot::read(parsed.map_err(invalid)?),
         v if v > VERSION => Err(Error::NewerFile { version: v }),
         v => Err(Error::InvalidFile(format!("there is no version {v}"))),
     }
@@ -76,6 +84,31 @@ fn empty_workbook(empty: bool) -> Result<Workbook, Error> {
 
 fn read_cells(workbook: &mut Workbook, id: &str, cells: Vec<Cell>) -> Result<(), Error> {
     let sheet = workbook.sheet_mut(id).map_err(invalid)?;
+    // A file lists a new sheet's inputs in order, each once and none blank, as it writes them.
+    // Those are checked as below and then put in all at once, rather than one by one.
+    if sheet.cells.is_empty()
+        && sheet.cached.is_empty()
+        && cells
+            .windows(2)
+            .all(|pair| (pair[0].row, pair[0].col) < (pair[1].row, pair[1].col))
+        && cells.iter().all(|cell| !cell.input.trim().is_empty())
+    {
+        let mut inputs = Vec::with_capacity(cells.len());
+        for cell in cells {
+            let at = CellRef::new(cell.row, cell.col).map_err(invalid)?;
+            check_input_length(&cell.input).map_err(invalid)?;
+            if cell.cached.is_some() && !cell.input.starts_with('=') {
+                return Err(invalid("a cached result requires a formula"));
+            }
+            sheet.check_uncovered(at).map_err(invalid)?;
+            if let Some(v) = cell.cached {
+                sheet.cached.insert(at, *v);
+            }
+            inputs.push((at, cell.input));
+        }
+        sheet.cells = inputs.into_iter().collect();
+        return Ok(());
+    }
     for cell in cells {
         let at = CellRef::new(cell.row, cell.col).map_err(invalid)?;
         check_input_length(&cell.input).map_err(invalid)?;
@@ -86,7 +119,7 @@ fn read_cells(workbook: &mut Workbook, id: &str, cells: Vec<Cell>) -> Result<(),
         // until the workbook is built; a cached result from Excel is kept for it.
         sheet.set_cell(at, cell.input).map_err(invalid)?;
         if let Some(v) = cell.cached {
-            sheet.cached.insert(at, v);
+            sheet.cached.insert(at, *v);
         }
     }
     Ok(())
