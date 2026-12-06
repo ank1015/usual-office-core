@@ -184,7 +184,6 @@ export function DocumentScreen(
                   }
                   search={sheet ? sheetFrame && <SheetSearch /> : docFrame && <SearchBox />}
                   titleRef={titleRef}
-                  showSaveStatus={sheet}
                 />
               )}
               {props.file.importNote && (
@@ -565,7 +564,6 @@ function WorkbookHeader({
   focus,
   titleRef,
   search,
-  showSaveStatus,
 }: {
   info: FileInfo;
   requestedName: RefObject<string>;
@@ -573,7 +571,6 @@ function WorkbookHeader({
   nameFailed: boolean;
   focus: () => void;
   search: ReactNode;
-  showSaveStatus: boolean;
   titleRef: RefObject<HTMLInputElement | null>;
 }) {
   const cancelRename = useRef(false);
@@ -624,7 +621,7 @@ function WorkbookHeader({
       />
       <span
         role="status"
-        className={showSaveStatus ? 'editor-status x-saved x-sheet-saved' : 'editor-status x-saved'}
+        className="editor-status x-saved"
         data-state={state}
         data-tip={state === 'failed' ? NOT_SAVED_TIP : undefined}
       >

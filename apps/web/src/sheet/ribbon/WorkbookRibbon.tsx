@@ -16,14 +16,12 @@ import {
 
 import { type Editor, EditorContext, useEditor } from '../editor.tsx';
 import { useLatest } from '../useLatest.ts';
-import {
-  resetRibbonTab,
-  type RibbonDisplay,
-  setRibbonTab,
-  useRibbonTab,
-  useSearching,
-} from './commands.ts';
-import { TabContext } from './controls.tsx';
+import { resetRibbonTab, setRibbonTab, useRibbonTab, useSearching } from './commands.ts';
+import { MenuButton, TabContext } from './controls.tsx';
+import { openCommentsPane } from '../comments/CommentsPane.tsx';
+import { COMMENTS_PANE } from '../comments/navigate.ts';
+import { closePane, usePaneId } from './hosts.tsx';
+import { resetSheetMode, SHEET_MODES, setSheetMode, useSheetMode } from '../sheetMode.ts';
 import { useContextualTabs } from './contextualTabs.ts';
 import { DataRibbon } from './DataRibbon.tsx';
 import { useFileMenu } from './FileMenu.tsx';
@@ -97,7 +95,8 @@ const TabBody = memo(function TabBody({
  */
 export function Ribbon({ tabs }: { tabs: readonly RibbonTabSpec[] }) {
   const editor = useEditor();
-  const { tab: chosen, collapsed, display } = useRibbonTab();
+  const { tab: chosen, collapsed } = useRibbonTab();
+  const viewing = useSheetMode() === 'Viewing';
   const active = tabs.some((t) => t.name === chosen) ? chosen : tabs[0]?.name;
   const id = useId();
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
@@ -105,44 +104,22 @@ export function Ribbon({ tabs }: { tabs: readonly RibbonTabSpec[] }) {
   const area = useRef<HTMLDivElement>(null);
   const [moved, setMoved] = useState(false);
   const file = useDropdown();
-  const options = useDropdown();
   const fileEntries = useFileMenu();
   const index = Math.max(
     0,
     tabs.findIndex((t) => t.name === active),
   );
 
-  useEffect(() => resetRibbonTab, []);
+  useEffect(
+    () => () => {
+      resetRibbonTab();
+      resetSheetMode();
+    },
+    [],
+  );
   useLayoutEffect(() => {
     if (active && active !== chosen) setRibbonTab({ tab: active });
   }, [active, chosen]);
-
-  useEffect(() => {
-    if (display === 'always') return;
-    const compact = window.matchMedia('(max-height: 650px)');
-    function onResize() {
-      if (display === 'auto') setRibbonTab({ collapsed: compact.matches });
-    }
-    function onOutside(event: PointerEvent) {
-      if (event.target instanceof Node && area.current?.contains(event.target)) return;
-      if (display === 'tabs' || compact.matches) setRibbonTab({ collapsed: true });
-    }
-    compact.addEventListener('change', onResize);
-    window.addEventListener('pointerdown', onOutside);
-    return () => {
-      compact.removeEventListener('change', onResize);
-      window.removeEventListener('pointerdown', onOutside);
-    };
-  }, [display]);
-
-  function changeDisplay(next: RibbonDisplay) {
-    setRibbonTab({
-      display: next,
-      collapsed:
-        next === 'tabs' || (next === 'auto' && window.matchMedia('(max-height: 650px)').matches),
-    });
-    editor.focusGrid();
-  }
 
   // The green underline, under the chosen tab's text; it slides when another is chosen.
   useLayoutEffect(() => {
@@ -229,8 +206,28 @@ export function Ribbon({ tabs }: { tabs: readonly RibbonTabSpec[] }) {
             aria-hidden="true"
           />
         </div>
+        <div className="x-mode">
+          <ModeMenu />
+          <CommentsButton />
+        </div>
+        {/* After Editing and Comments: the ribbon collapsed to its tabs, or shown again. */}
+        <button
+          type="button"
+          className="x-ribbon-toggle"
+          aria-label={collapsed ? 'Expand the ribbon' : 'Collapse the ribbon'}
+          aria-expanded={!collapsed}
+          data-sheet-key-tip="ZR"
+          data-tip={collapsed ? 'Expand the ribbon' : 'Collapse the ribbon'}
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() => {
+            setRibbonTab({ collapsed: !collapsed });
+            editor.focusGrid();
+          }}
+        >
+          <Icon icon={collapsed ? 'chevron-down' : 'chevron-up'} size={16} />
+        </button>
       </div>
-      <div className="x-ribbon" hidden={collapsed}>
+      <div className="x-ribbon" hidden={collapsed} data-viewing={viewing || undefined}>
         {tabs.map(({ name, Commands }, at) => (
           <TabContext key={name} value={name}>
             <div
@@ -239,67 +236,54 @@ export function Ribbon({ tabs }: { tabs: readonly RibbonTabSpec[] }) {
               role="tabpanel"
               aria-labelledby={`${id}-tab-${at}`}
               hidden={active !== name}
+              inert={viewing}
             >
               <TabBody Commands={Commands} shown={active === name} />
             </div>
           </TabContext>
         ))}
-        <div className="x-ribbon-end">
-          <button
-            type="button"
-            className="x-btn"
-            aria-label="Ribbon Display Options"
-            data-sheet-key-tip="ZR"
-            aria-haspopup="menu"
-            aria-expanded={options.open}
-            data-tip="Ribbon Display Options"
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={(e) => options.toggle(e.currentTarget)}
-          >
-            <Icon icon="chevron-down" size={16} />
-          </button>
-          <Dropdown state={options} label="Ribbon Display Options">
-            {() => (
-              <MenuEntries
-                entries={[
-                  { type: 'heading', label: 'Show Ribbon' },
-                  {
-                    label: 'Always Show',
-                    checked: display === 'always',
-                    run: () => changeDisplay('always'),
-                  },
-                  {
-                    label: 'Show tabs only',
-                    checked: display === 'tabs',
-                    run: () => changeDisplay('tabs'),
-                  },
-                  {
-                    label: 'Automatically hide',
-                    checked: display === 'auto',
-                    run: () => changeDisplay('auto'),
-                  },
-                ]}
-              />
-            )}
-          </Dropdown>
-        </div>
       </div>
-      {collapsed ? (
-        <button
-          type="button"
-          className="x-ribbon-expand"
-          aria-label="Show the ribbon"
-          data-sheet-key-tip="ZR"
-          onPointerDown={(e) => e.preventDefault()}
-          onClick={() => {
-            setRibbonTab({ collapsed: false });
-            editor.focusGrid();
-          }}
-        >
-          <Icon icon="chevron-down" size={16} />
-        </button>
-      ) : null}
       <KeyTips area={area} />
     </div>
+  );
+}
+
+/** Excel for the web's mode menu: Editing, or Viewing, where nothing in the workbook changes. */
+const MODE_ICON = { Editing: 'review:editing', Viewing: 'review:viewing' } as const;
+
+function ModeMenu() {
+  const mode = useSheetMode();
+  return (
+    <MenuButton
+      label={mode}
+      text
+      icon={MODE_ICON[mode]}
+      menu={() =>
+        SHEET_MODES.map((choice) => ({
+          label: choice,
+          icon: MODE_ICON[choice],
+          checked: choice === mode,
+          run: () => setSheetMode(choice),
+        }))
+      }
+    />
+  );
+}
+
+/** The Comments pane, opened or closed, as Review › Show Comments. */
+function CommentsButton() {
+  const open = usePaneId() === COMMENTS_PANE;
+  return (
+    <button
+      type="button"
+      className="x-btn doc-comments-button"
+      aria-label="Comments"
+      aria-pressed={open}
+      onPointerDown={(e) => e.preventDefault()}
+      onClick={() => (open ? closePane() : openCommentsPane())}
+    >
+      <Icon icon="review:show-comments" size={16} />
+      <span>Comments</span>
+    </button>
   );
 }

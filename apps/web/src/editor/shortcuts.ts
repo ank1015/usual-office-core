@@ -295,6 +295,16 @@ export function displayChord(chord: string, mac = macPlatform()) {
     .map((k) => mods[k] ?? symbols[k] ?? k)
     .join(mac ? '' : '+');
 }
+/** A chord in words, as the search box's hint writes it: "Option + Q" on a Mac, "Alt + Q" elsewhere. */
+export function chordWords(chord: string, mac = macPlatform()) {
+  const mods: Record<string, string> = mac
+    ? { Meta: 'Cmd', Ctrl: 'Control', Alt: 'Option' }
+    : { Meta: 'Win' };
+  return chord
+    .split('+')
+    .map((k) => mods[k] ?? k)
+    .join(' + ');
+}
 export const insertedSymbols: Partial<Record<Shortcut['command'], string>> = {
   copyright: '©',
   registered: '®',

@@ -10,8 +10,8 @@ reference wins; this file says what is kept and what is left out.
 Top to bottom, at a 1512 × 806 window (positions in CSS pixels, within a few pixels):
 
 - **Top bar** (0–48): the Usual Office logo, where Excel has its app launcher, going back to
-  the workspace; the file name, editable; the saved status as Excel's cloud icon, its text in a tooltip
-  and to screen readers ("All changes saved", "Saving…", "Not saved"); centred, the search box
+  the workspace; the file name, editable; the saved status, to screen readers only until a save fails
+  (SHEETS-CHROME-002); centred, the search box
   (531–981 × 8–40), "Search for tools, help, and more (Option + Q)" (Alt + Q elsewhere). Option+Q
   or Alt+Q puts the keyboard in it. It finds every tab's commands, and the items of their menus,
   by name, and runs the one chosen on its tab. The right side of Excel's top bar is left out.

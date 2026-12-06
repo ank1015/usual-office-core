@@ -19,7 +19,8 @@ The header has, from the left: a link named "Back to the workspace", in the plac
 48px square of Excel's app launcher (with its hover), showing the app's logo (logo A, as on the
 workspace page), an image named "Usual Office", which opens the workspace; the text box "File
 name" and the local save status
-(`role="status"`). The status beside the title shows Saving…, Saved to this device, or Not saved.
+(`role="status"`): Saving…, Saved to this device, or Not saved, for screen readers only, as in
+Documents, until a save fails, when "Not saved" shows in red.
 
 ### SHEETS-CHROME-003: The toolbar
 
@@ -29,11 +30,14 @@ ribbon is narrow. See SHEETS-RIBBON-001 and SHEETS-RIBBON-002.
 
 ### SHEETS-CHROME-004: Collapsing the ribbon
 
-"Ribbon Display Options" at the ribbon's right end offers Always Show, Show tabs only, and
-Automatically hide. The tabs-only mode hides the command row until a tab is chosen or the
-expand button is used. It collapses again when the user clicks into the grid. Automatically
-hide keeps the row shown in a tall viewport and collapses it in a short viewport. The ribbon
-uses a single command row and reopening a workbook starts with Home shown.
+The tab row ends, as in Documents, with the mode menu ("Editing", or "Viewing"), the button
+"Comments", which opens or closes the Comments pane, and a chevron, "Collapse the ribbon" or
+"Expand the ribbon" (key tip ZR). Collapsed, the command row is hidden until a tab is chosen or the
+chevron is used, and the formula bar and the grid move up by its height. Reopening a workbook
+starts with the ribbon shown and Home chosen, Editing.
+
+Viewing changes nothing in the workbook: typing, the formula bar, undo, the menus and every
+ribbon command leave it as it was, and the ribbon's commands are shown off.
 
 ### SHEETS-CHROME-005: The formula bar
 

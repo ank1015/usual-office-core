@@ -126,18 +126,6 @@
   white-space: nowrap;
 }
 
-.editor.sheet-active .x-sheet-saved:not([data-state='failed']) {
-  display: flex;
-  align-items: center;
-  width: auto;
-  height: 24px;
-  margin-inline-start: 6px;
-  padding-inline: 4px;
-  clip-path: none;
-  color: var(--x-text-3);
-  font-size: 12px;
-}
-
 .editor.sheet-active .x-top-bar .editor-title {
   max-width: clamp(80px, calc((100vw - 460px) / 2 - 170px), 320px);
 }
