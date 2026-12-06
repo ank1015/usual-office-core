@@ -73,3 +73,24 @@ export function useRibbonTab(): TabState {
 export function resetRibbonTab() {
   tabState = { tab: 'Home', collapsed: false, display: 'always' };
 }
+
+// Whether the search box is open. The tabs not shown are not drawn again as the editor changes
+// (see `WorkbookRibbon.tsx`): while the search is open they are, so that it finds each command
+// as it is now (enabled or not, checked or not).
+let searching = false;
+const searchListeners = new Set<() => void>();
+
+function subscribeSearching(listener: () => void) {
+  searchListeners.add(listener);
+  return () => searchListeners.delete(listener);
+}
+
+export function setSearching(open: boolean) {
+  if (searching === open) return;
+  searching = open;
+  for (const listener of searchListeners) listener();
+}
+
+export function useSearching(): boolean {
+  return useSyncExternalStore(subscribeSearching, () => searching);
+}

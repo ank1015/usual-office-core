@@ -2,13 +2,13 @@
 // `data-tip-key`, its shortcut) fades in under it. One for the whole editor. They are for the
 // eye only: the control's accessible name says the same.
 
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 
 const DELAY = 500;
 
 type Shown = { text: string; key: string | undefined; x: number; y: number; above: boolean };
 
-export function Tooltips() {
+export const Tooltips = memo(function Tooltips() {
   const [shown, setShown] = useState<Shown>();
   const ref = useRef<HTMLDivElement>(null);
 
@@ -69,4 +69,4 @@ export function Tooltips() {
       {shown.key === undefined ? null : ` (${shown.key})`}
     </div>
   );
-}
+});

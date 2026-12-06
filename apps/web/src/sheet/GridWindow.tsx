@@ -11,7 +11,7 @@ import {
   toA1,
   type Value,
 } from '@usual-office/core/sheets';
-import { type CSSProperties, useMemo } from 'react';
+import { type CSSProperties, memo, useMemo } from 'react';
 
 import { CellEditor } from './CellEditor.tsx';
 import { FormulaErrorMark } from './FormulaErrorMark.tsx';
@@ -54,6 +54,7 @@ import { useSheetTables } from './table/tableActions.ts';
 import { tableAt } from './table/tableModel.ts';
 import { AutoCorrectOptions } from './table/AutoCorrectOptions.tsx';
 import { useGridResize } from './useGridResize.ts';
+import { useLatest } from './useLatest.ts';
 import { ValidationMarks } from './validation/ValidationMarks.tsx';
 import { useLinks } from './links/links.ts';
 import {
@@ -124,24 +125,75 @@ export function display(cell: CellView): string {
   return cell.display;
 }
 
-function selectionStyle(ranges: Range[], row: number, col: number, rows: GridAxis, cols: GridAxis) {
+/**
+ * The selection on one row: for each range over it, its columns and which of its edges are
+ * drawn on this row and at which columns. A range's edge is drawn on its outermost shown row or
+ * column. The same for every row inside a range, so that those rows are not drawn again when the
+ * range grows or the active cell moves elsewhere.
+ */
+type RowSelection = {
+  startCol: number;
+  endCol: number;
+  top: boolean;
+  bottom: boolean;
+  left: number | undefined;
+  right: number | undefined;
+}[];
+
+const NO_SELECTION: RowSelection = [];
+
+function rowSelection(ranges: Range[], row: number, rows: GridAxis, cols: GridAxis): RowSelection {
+  let segments: RowSelection | undefined;
+  for (const range of ranges) {
+    if (row < range.startRow || row > range.endRow) continue;
+    (segments ??= []).push({
+      startCol: range.startCol,
+      endCol: range.endCol,
+      top: row === rows.shown(range.startRow, 1),
+      bottom: row === rows.shown(range.endRow, -1),
+      left: cols.shown(range.startCol, 1),
+      right: cols.shown(range.endCol, -1),
+    });
+  }
+  return segments ?? NO_SELECTION;
+}
+
+function sameSelection(a: RowSelection, b: RowSelection) {
+  return (
+    a === b ||
+    (a.length === b.length &&
+      a.every((s, i) => {
+        const t = b[i];
+        return (
+          t !== undefined &&
+          s.startCol === t.startCol &&
+          s.endCol === t.endCol &&
+          s.top === t.top &&
+          s.bottom === t.bottom &&
+          s.left === t.left &&
+          s.right === t.right
+        );
+      }))
+  );
+}
+
+function selectionStyle(segments: RowSelection, col: number) {
   let selected = false;
   let top = false;
   let bottom = false;
   let left = false;
   let right = false;
-  for (const range of ranges) {
-    if (!contains(range, row, col)) continue;
+  for (const s of segments) {
+    if (col < s.startCol || col > s.endCol) continue;
     selected = true;
-    // A range's edge is drawn on its outermost shown row or column.
-    top ||= row === rows.shown(range.startRow, 1);
-    bottom ||= row === rows.shown(range.endRow, -1);
-    left ||= col === cols.shown(range.startCol, 1);
-    right ||= col === cols.shown(range.endCol, -1);
+    top ||= s.top;
+    bottom ||= s.bottom;
+    left ||= col === s.left;
+    right ||= col === s.right;
   }
   return {
     selected,
-    edges: `${top ? ' edge-top' : ''}${bottom ? ' edge-bottom' : ''}${left ? ' edge-left' : ''}${right ? ' edge-right' : ''}${sheetEdges(rows, cols, row, col)}`,
+    edges: `${top ? ' edge-top' : ''}${bottom ? ' edge-bottom' : ''}${left ? ' edge-left' : ''}${right ? ' edge-right' : ''}`,
   };
 }
 
@@ -492,178 +544,92 @@ function GridPane({
 }: PaneProps) {
   const placement = placementOf(rows, cols, renderedRows, renderedCols);
   const dropRect = drop && paneRect(drop, renderedRows, renderedCols);
-  const shownMerges = placement ? mergesIn(merges, placement.window) : [];
+  const window = placement?.window;
+  const startRow = window?.startRow;
+  const endRow = window?.endRow;
+  const startCol = window?.startCol;
+  const endCol = window?.endCol;
+  const shownMerges = useMemo(
+    () =>
+      startRow === undefined ||
+      endRow === undefined ||
+      startCol === undefined ||
+      endCol === undefined
+        ? []
+        : mergesIn(merges, { startRow, endRow, startCol, endCol }),
+    [merges, startRow, endRow, startCol, endCol],
+  );
   const editor = useEditor();
   const { showFormulas } = editor;
-  const conditions = useConditionalWindow(placement?.window);
+  const conditions = useConditionalWindow(window);
   const links = useLinks();
   const tableLook = useTableLook(rows);
   const filterRange = useSheetFilter().filter?.range;
-
-  function labelWidth(row: number, col: number, offset: number) {
-    let stop = nextInputColumn(row, col) ?? cols.count;
-    for (const m of shownMerges) {
-      if (m.startRow <= row && row <= m.endRow && m.startCol > col)
-        stop = Math.min(stop, m.startCol);
-    }
-    if (row === active.row && col < active.col && editing !== undefined) {
-      stop = Math.min(stop, active.col);
-    }
-    return cols.offset(stop) - offset - 1;
-  }
+  const latest = useLatest(editor);
+  // What every row draws with: a new one draws them all again.
+  const shared = useMemo<RowShared>(
+    () => ({
+      rows,
+      cols,
+      pictures,
+      cellAt,
+      formatAt,
+      nextInputColumn,
+      merges: shownMerges,
+      conditions,
+      links,
+      tableLook,
+      filterRange,
+      showFormulas,
+      toggleCheckbox: (row, col) => {
+        const current = latest();
+        current.apply({
+          type: 'toggleCheckboxes',
+          sheet: current.sheet,
+          ranges: [{ startRow: row, startCol: col, endRow: row, endCol: col }],
+        });
+        current.focusGrid();
+      },
+    }),
+    [
+      rows,
+      cols,
+      pictures,
+      cellAt,
+      formatAt,
+      nextInputColumn,
+      shownMerges,
+      conditions,
+      links,
+      tableLook,
+      filterRange,
+      showFormulas,
+      latest,
+    ],
+  );
 
   return (
     <div className={`grid-pane ${className}`} style={paneStyle}>
-      {renderedRows.map(({ index: row, top, size: height }) => (
-        <div
-          key={row}
-          role="row"
-          aria-rowindex={row + 2}
-          className="grid-row"
-          style={{ top, height }}
-        >
-          {renderedCols.map(({ index: col, offset: colOffset, left, size: width, label }) => {
-            // A merged cell is drawn whole by GridMerges.
-            if (mergeAt(shownMerges, row, col)) return null;
-            const cell = cellAt(row, col);
-            const input = cell?.input;
-            // With formulas shown (Ctrl+`), a formula is shown as text, as typed.
-            const asFormula = showFormulas && isFormula(input);
-            const value: Value | undefined =
-              asFormula && input !== undefined ? { type: 'text', value: input } : cell?.value;
-            const style = value?.type === 'error' ? 'formula-error' : (value?.type ?? '');
-            const isActive = row === active.row && col === active.col;
-            const shown = isActive && editing !== undefined;
-            const { selected, edges } = selectionStyle(ranges, row, col, rows, cols);
-            const key = cellKey(row, col);
-            const condition = conditions.get(key);
-            const format = effectiveCellFormat(formatAt(row, col), condition);
-            const renderedCell = withConditionalNumber(cell, condition);
-            const text = shown
-              ? editing
-              : cell === undefined
-                ? undefined
-                : asFormula
-                  ? input
-                  : condition?.hideValue
-                    ? undefined
-                    : format?.wrap === 'shrink'
-                      ? renderedCell?.display
-                      : fitNumber(renderedCell, format, width);
-            const look = cellLook(format, value, text, shown ? undefined : width);
-            const picture = pictures.get(key);
-            const table = tableLook(row, col, cell, value, `${label}${row + 1}`);
-            const filterHeader =
-              filterRange !== undefined &&
-              row === filterRange.startRow &&
-              col >= filterRange.startCol &&
-              col <= filterRange.endCol &&
-              width >= FILTER_BUTTON_ROOM - 2;
-            // Text overflows into the empty cells to its right, unless it wraps or is clipped.
-            const maxWidth = filterHeader
-              ? Math.max(0, width - FILTER_BUTTON_ROOM)
-              : !shown &&
-                  value?.type === 'text' &&
-                  text &&
-                  look.wrap === 'overflow' &&
-                  look.align === 'left'
-                ? labelWidth(row, col, colOffset)
-                : undefined;
-            return (
-              <div
-                key={col}
-                role="gridcell"
-                aria-colindex={col + 2}
-                aria-label={`${label}${row + 1}`}
-                aria-selected={selected}
-                className={`grid-cell ${shown ? 'editing' : style}${isActive ? ' active-cell' : ''}${edges}${links.has(cellKey(row, col)) ? ' linked' : ''} ${table?.className ?? ''}`}
-                style={{ ...table?.style, ...look.box, left, width }}
-              >
-                <ConditionMarks condition={condition} />
-                <CellDiagonals format={format} />
-                {shown ? (
-                  <CellEditor
-                    text={editing}
-                    look={look}
-                    width={width}
-                    height={height}
-                    room={viewRight - left}
-                  />
-                ) : picture ? (
-                  <Picture content={picture} />
-                ) : format?.checkbox && !asFormula && value?.type === 'bool' ? (
-                  <button
-                    type="button"
-                    className="grid-standalone-checkbox"
-                    role="checkbox"
-                    aria-label={`Checkbox ${label}${row + 1}`}
-                    aria-checked={value.value}
-                    onPointerDown={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                    }}
-                    onClick={() => {
-                      editor.apply({
-                        type: 'toggleCheckboxes',
-                        sheet: editor.sheet,
-                        ranges: [{ startRow: row, startCol: col, endRow: row, endCol: col }],
-                      });
-                      editor.focusGrid();
-                    }}
-                  >
-                    {value.value ? '✓' : ''}
-                  </button>
-                ) : table?.content !== undefined ? (
-                  table.content
-                ) : text ? (
-                  <span
-                    className={
-                      filterHeader
-                        ? 'grid-filter-label'
-                        : maxWidth === undefined
-                          ? undefined
-                          : 'grid-label'
-                    }
-                    style={{
-                      paddingInline: Math.min(4, (width - 1) / 2),
-                      ...look.text,
-                      // A number format's colour ([Red]) wins over the text colour, as in Sheets.
-                      ...(asFormula || renderedCell?.color === undefined || shown
-                        ? {}
-                        : { color: renderedCell.color }),
-                      maxWidth,
-                      ...(filterHeader
-                        ? {
-                            paddingInline: Math.max(
-                              0,
-                              Math.min(4, (width - FILTER_BUTTON_ROOM) / 2),
-                            ),
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'clip',
-                          }
-                        : {}),
-                    }}
-                  >
-                    {!asFormula &&
-                    renderedCell?.fill !== undefined &&
-                    text === renderedCell.display ? (
-                      <CellFill fill={renderedCell.fill} />
-                    ) : (
-                      text
-                    )}
-                  </span>
-                ) : null}
-                {isActive && !shown && value?.type === 'error' && text ? (
-                  <FormulaErrorMark message={text} />
-                ) : null}
-                {table?.extra}
-                <FillHandleMark fill={fill} row={row} col={col} />
-              </div>
-            );
-          })}
-        </div>
-      ))}
+      {renderedRows.map(({ index: row, top, size: height }) => {
+        // Only the active cell's row is given the edit, and only the fill handle's its handle:
+        // the other rows are the same as before, and are not drawn again.
+        const here = row === active.row;
+        return (
+          <GridRow
+            key={row}
+            row={row}
+            top={top}
+            height={height}
+            colItems={renderedCols}
+            shared={shared}
+            selection={rowSelection(ranges, row, rows, cols)}
+            activeCol={here ? active.col : -1}
+            editing={here ? editing : undefined}
+            viewRight={here ? viewRight : 0}
+            fill={fill.corner?.row === row ? fill : undefined}
+          />
+        );
+      })}
       {placement ? (
         <>
           <GridMerges
@@ -692,6 +658,248 @@ function GridPane({
     </div>
   );
 }
+
+/** What all the rows of a pane draw with. */
+type RowShared = {
+  rows: GridAxis;
+  cols: GridAxis;
+  pictures: Map<string, Extract<DrawingContent, { type: 'picture' }>>;
+  cellAt: (row: number, col: number) => CellView | undefined;
+  formatAt: (row: number, col: number) => CellFormat | undefined;
+  nextInputColumn: (row: number, col: number) => number | undefined;
+  /** The merged cells in the pane's view. */
+  merges: Range[];
+  conditions: ReturnType<typeof useConditionalWindow>;
+  links: ReturnType<typeof useLinks>;
+  tableLook: ReturnType<typeof useTableLook>;
+  filterRange: Range | undefined;
+  showFormulas: boolean;
+  toggleCheckbox: (row: number, col: number) => void;
+};
+
+type RowProps = {
+  row: number;
+  top: number;
+  height: number;
+  colItems: PaneColumn[];
+  shared: RowShared;
+  selection: RowSelection;
+  /** The active cell's column, when it is on this row; -1 when not. */
+  activeCol: number;
+  /** The edit under way, when its cell is on this row. */
+  editing: string | undefined;
+  viewRight: number;
+  /** The fill handle, when it is on this row. */
+  fill: FillHandle | undefined;
+};
+
+function sameColumns(a: PaneColumn[], b: PaneColumn[]) {
+  return (
+    a === b ||
+    (a.length === b.length &&
+      a.every((c, i) => {
+        const d = b[i];
+        return (
+          d !== undefined &&
+          c.index === d.index &&
+          c.offset === d.offset &&
+          c.size === d.size &&
+          c.left === d.left
+        );
+      }))
+  );
+}
+
+/** A row is drawn again only when what it shows changes: typing in a cell draws its row only. */
+const GridRow = memo(
+  function GridRow({
+    row,
+    top,
+    height,
+    colItems: renderedCols,
+    shared,
+    selection,
+    activeCol,
+    editing,
+    viewRight,
+    fill,
+  }: RowProps) {
+    const {
+      rows,
+      cols,
+      pictures,
+      cellAt,
+      formatAt,
+      nextInputColumn,
+      merges: shownMerges,
+      conditions,
+      links,
+      tableLook,
+      filterRange,
+      showFormulas,
+      toggleCheckbox,
+    } = shared;
+    const edges = sheetEdges(rows, cols, row, -1);
+
+    function labelWidth(col: number, offset: number) {
+      let stop = nextInputColumn(row, col) ?? cols.count;
+      for (const m of shownMerges) {
+        if (m.startRow <= row && row <= m.endRow && m.startCol > col)
+          stop = Math.min(stop, m.startCol);
+      }
+      if (col < activeCol && editing !== undefined) {
+        stop = Math.min(stop, activeCol);
+      }
+      return cols.offset(stop) - offset - 1;
+    }
+
+    return (
+      <div role="row" aria-rowindex={row + 2} className="grid-row" style={{ top, height }}>
+        {renderedCols.map(({ index: col, offset: colOffset, left, size: width, label }) => {
+          // A merged cell is drawn whole by GridMerges.
+          if (mergeAt(shownMerges, row, col)) return null;
+          const cell = cellAt(row, col);
+          const input = cell?.input;
+          // With formulas shown (Ctrl+`), a formula is shown as text, as typed.
+          const asFormula = showFormulas && isFormula(input);
+          const value: Value | undefined =
+            asFormula && input !== undefined ? { type: 'text', value: input } : cell?.value;
+          const style = value?.type === 'error' ? 'formula-error' : (value?.type ?? '');
+          const isActive = col === activeCol;
+          const shown = isActive && editing !== undefined;
+          const { selected, edges: selectionEdges } = selectionStyle(selection, col);
+          const key = cellKey(row, col);
+          const condition = conditions.get(key);
+          const format = effectiveCellFormat(formatAt(row, col), condition);
+          const renderedCell = withConditionalNumber(cell, condition);
+          const text = shown
+            ? editing
+            : cell === undefined
+              ? undefined
+              : asFormula
+                ? input
+                : condition?.hideValue
+                  ? undefined
+                  : format?.wrap === 'shrink'
+                    ? renderedCell?.display
+                    : fitNumber(renderedCell, format, width);
+          const look = cellLook(format, value, text, shown ? undefined : width);
+          const picture = pictures.get(key);
+          const table = tableLook(row, col, cell, value, `${label}${row + 1}`, isActive);
+          const filterHeader =
+            filterRange !== undefined &&
+            row === filterRange.startRow &&
+            col >= filterRange.startCol &&
+            col <= filterRange.endCol &&
+            width >= FILTER_BUTTON_ROOM - 2;
+          // Text overflows into the empty cells to its right, unless it wraps or is clipped.
+          const maxWidth = filterHeader
+            ? Math.max(0, width - FILTER_BUTTON_ROOM)
+            : !shown &&
+                value?.type === 'text' &&
+                text &&
+                look.wrap === 'overflow' &&
+                look.align === 'left'
+              ? labelWidth(col, colOffset)
+              : undefined;
+          return (
+            <div
+              key={col}
+              role="gridcell"
+              aria-colindex={col + 2}
+              aria-label={`${label}${row + 1}`}
+              aria-selected={selected}
+              className={`grid-cell ${shown ? 'editing' : style}${isActive ? ' active-cell' : ''}${selectionEdges}${edges}${col === cols.shown(0, 1) ? ' sheet-left' : ''}${links.has(key) ? ' linked' : ''} ${table?.className ?? ''}`}
+              style={{ ...table?.style, ...look.box, left, width }}
+            >
+              <ConditionMarks condition={condition} />
+              <CellDiagonals format={format} />
+              {shown ? (
+                <CellEditor
+                  text={editing}
+                  look={look}
+                  width={width}
+                  height={height}
+                  room={viewRight - left}
+                />
+              ) : picture ? (
+                <Picture content={picture} />
+              ) : format?.checkbox && !asFormula && value?.type === 'bool' ? (
+                <button
+                  type="button"
+                  className="grid-standalone-checkbox"
+                  role="checkbox"
+                  aria-label={`Checkbox ${label}${row + 1}`}
+                  aria-checked={value.value}
+                  onPointerDown={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                  }}
+                  onClick={() => toggleCheckbox(row, col)}
+                >
+                  {value.value ? '✓' : ''}
+                </button>
+              ) : table?.content !== undefined ? (
+                table.content
+              ) : text ? (
+                <span
+                  className={
+                    filterHeader
+                      ? 'grid-filter-label'
+                      : maxWidth === undefined
+                        ? undefined
+                        : 'grid-label'
+                  }
+                  style={{
+                    paddingInline: Math.min(4, (width - 1) / 2),
+                    ...look.text,
+                    // A number format's colour ([Red]) wins over the text colour, as in Sheets.
+                    ...(asFormula || renderedCell?.color === undefined || shown
+                      ? {}
+                      : { color: renderedCell.color }),
+                    maxWidth,
+                    ...(filterHeader
+                      ? {
+                          paddingInline: Math.max(0, Math.min(4, (width - FILTER_BUTTON_ROOM) / 2)),
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'clip',
+                        }
+                      : {}),
+                  }}
+                >
+                  {!asFormula &&
+                  renderedCell?.fill !== undefined &&
+                  text === renderedCell.display ? (
+                    <CellFill fill={renderedCell.fill} />
+                  ) : (
+                    text
+                  )}
+                </span>
+              ) : null}
+              {isActive && !shown && value?.type === 'error' && text ? (
+                <FormulaErrorMark message={text} />
+              ) : null}
+              {table?.extra}
+              {fill ? <FillHandleMark fill={fill} row={row} col={col} /> : null}
+            </div>
+          );
+        })}
+      </div>
+    );
+  },
+  (a, b) =>
+    a.row === b.row &&
+    a.top === b.top &&
+    a.height === b.height &&
+    a.shared === b.shared &&
+    a.activeCol === b.activeCol &&
+    a.editing === b.editing &&
+    a.viewRight === b.viewRight &&
+    a.fill === b.fill &&
+    sameColumns(a.colItems, b.colItems) &&
+    sameSelection(a.selection, b.selection),
+);
 
 function SpillOutline({
   spill,

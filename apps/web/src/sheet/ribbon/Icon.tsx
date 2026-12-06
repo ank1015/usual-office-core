@@ -9,12 +9,13 @@
 // Excel's colours: green #107c41 / #21a366, red #d13438, blue #0f6cbd / #2b88d8, yellow #ffb900
 // (`var(--x-icon-accent, …)` lets a disabled icon grey them).
 
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 
 /** A sprite icon's name, or something to show instead (a glyph drawn in CSS). */
 export type IconRef = string | ReactNode;
 
-export function Icon({ icon, size = 20 }: { icon: IconRef; size?: number }) {
+/** Kept while its icon is the same: the ribbon's controls draw many. */
+export const Icon = memo(function Icon({ icon, size = 20 }: { icon: IconRef; size?: number }) {
   if (typeof icon !== 'string') return icon;
   const colon = icon.indexOf(':');
   const href =
@@ -26,4 +27,4 @@ export function Icon({ icon, size = 20 }: { icon: IconRef; size?: number }) {
       <use href={href} />
     </svg>
   );
-}
+});

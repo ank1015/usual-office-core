@@ -1,7 +1,7 @@
 // Table styling, column filters, totals and the display of existing typed values.
 
-import type { CellView, Value } from '@usual-office/core/sheets';
-import type { CSSProperties, PointerEvent, ReactNode } from 'react';
+import type { CellView, TableView, Value } from '@usual-office/core/sheets';
+import { type CSSProperties, type PointerEvent, type ReactNode, useMemo } from 'react';
 
 import { type Editor, useEditor } from '../editor.tsx';
 import { single } from '../gridSelection.ts';
@@ -16,7 +16,12 @@ import {
   tableColor,
   valueText,
 } from './tableModel.ts';
-import { columnName, openFilterMenu, useSheetFilter } from '../filter/sheetFilter.ts';
+import {
+  columnName,
+  openFilterMenu,
+  type SheetFilter,
+  useSheetFilter,
+} from '../filter/sheetFilter.ts';
 import { FilterIcon } from '../filter/FilterMarks.tsx';
 import type { GridAxis } from '../gridGeometry.ts';
 import { sameRange } from '../gridSelection.ts';
@@ -24,6 +29,7 @@ import { tableDataRange } from './tableTotals.ts';
 import { tablePalette } from './tableStyles.ts';
 import { TotalCellMenu } from './TotalCellMenu.tsx';
 import { anchorOf, openTablePopup } from './tableStore.ts';
+import { useLatest } from '../useLatest.ts';
 import './table.css';
 
 export type TableLook = {
@@ -40,8 +46,9 @@ export type TableLook = {
  * the start of a drag; the control acts on the click that follows. While a cell is edited the
  * grid has the press, as for any cell.
  */
-function press(editor: Editor, row: number, col: number) {
+function press(latest: () => Editor, row: number, col: number) {
   return (e: PointerEvent) => {
+    const editor = latest();
     if (e.button !== 0 || editor.edit.get() !== undefined) return;
     e.preventDefault();
     e.stopPropagation();
@@ -142,9 +149,20 @@ function Warning({ reason, address }: { reason: string; address: string }) {
  * cell in none. `address` names the cell (`B3`), for the labels of its controls.
  */
 export function useTableLook(rows: GridAxis) {
-  const editor = useEditor();
+  // The editor as last drawn, for what the controls do when pressed: the look itself is kept
+  // while the tables are the same, so that the grid's rows are not drawn again for nothing.
+  const editor = useLatest(useEditor());
   const tables = useSheetTables();
   const { filter } = useSheetFilter();
+  return useMemo(() => tableLook(editor, tables, filter, rows), [editor, tables, filter, rows]);
+}
+
+function tableLook(
+  editor: () => Editor,
+  tables: TableView[],
+  filter: SheetFilter['filter'],
+  rows: GridAxis,
+) {
   const palettes = new Map(
     tables.map((table) => [
       table.id,
@@ -153,12 +171,14 @@ export function useTableLook(rows: GridAxis) {
   );
   if (tables.length === 0) return () => undefined;
 
+  /** `active`: whether the cell is the active cell. */
   return function look(
     row: number,
     col: number,
     cell: CellView | undefined,
     value: Value | undefined,
     address: string,
+    active: boolean,
   ): TableLook | undefined {
     const table = tableAt(tables, row, col);
     if (table === undefined) return;
@@ -245,7 +265,7 @@ export function useTableLook(rows: GridAxis) {
       } as CSSProperties,
     };
     if (total) {
-      if (row === editor.selection.active.row && col === editor.selection.active.col)
+      if (active)
         result.extra = <TotalCellMenu table={table} col={col} input={cell?.input ?? ''} />;
       return result;
     }
@@ -263,7 +283,7 @@ export function useTableLook(rows: GridAxis) {
             checked={checked}
             label={address}
             onPress={onPress}
-            onToggle={() => toggleCheckboxes(editor, [{ row, col }])}
+            onToggle={() => toggleCheckboxes(editor(), [{ row, col }])}
           />
         );
         break;
@@ -276,7 +296,13 @@ export function useTableLook(rows: GridAxis) {
             label={address}
             onPress={onPress}
             onSet={(stars) =>
-              editor.apply({ type: 'setCell', sheet: editor.sheet, row, col, input: String(stars) })
+              editor().apply({
+                type: 'setCell',
+                sheet: editor().sheet,
+                row,
+                col,
+                input: String(stars),
+              })
             }
           />
         );

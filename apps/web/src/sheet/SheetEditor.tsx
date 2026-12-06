@@ -3,7 +3,7 @@ import { useViewOptions } from './viewOptions.ts';
 import { VersionGrid, VersionBar, VersionContext } from './versions/VersionHistory.tsx';
 import type { SheetVersion } from '../storage.ts';
 import { usePaneId } from './ribbon/hosts.tsx';
-import { useState, useEffect, useRef } from 'react';
+import { memo, useState, useEffect, useMemo, useRef } from 'react';
 import { useRoute } from '../route.ts';
 import { goToRange } from './ribbon/home/menus.tsx';
 import { Grid } from './Grid.tsx';
@@ -25,7 +25,29 @@ import './sheet.css';
 import './ribbon/ribbon.css';
 import './excel.css';
 
-export function SheetEditor({ pending }: { pending: boolean }) {
+/** The parts drawn the same however the file's details change (its saving, its name). */
+const ribbon = <WorkbookRibbon />;
+const layers = (
+  <>
+    <GridMenu />
+    <SheetPanels />
+  </>
+);
+const overlays = (
+  <>
+    <NoteBoxes />
+    <LinkLayer />
+    <TablePopups />
+  </>
+);
+const hosts = (
+  <>
+    <DialogHost />
+    <Toasts />
+  </>
+);
+
+export const SheetEditor = memo(function SheetEditor({ pending }: { pending: boolean }) {
   const editor = useEditor();
   const info = useFileInfo();
   const route = useRoute();
@@ -83,8 +105,12 @@ export function SheetEditor({ pending }: { pending: boolean }) {
     },
     [],
   );
+  const gridKey = editor.sheet + ':' + editor.opening;
+  const grid = useMemo(() => <Grid key={gridKey} />, [gridKey]);
+  const comments = useMemo(() => <CommentCard pending={pending} />, [pending]);
+  const versions = useMemo(() => ({ viewing, view }), [viewing]);
   return (
-    <VersionContext value={{ viewing, view }}>
+    <VersionContext value={versions}>
       <div
         className="sheet-surface editor"
         inert={pending}
@@ -93,7 +119,7 @@ export function SheetEditor({ pending }: { pending: boolean }) {
         data-gridlines={gridlines ? undefined : 'hidden'}
       >
         <div className="x-ribbon-slot" inert={!!viewing}>
-          <WorkbookRibbon />
+          {ribbon}
         </div>
         {viewing ? (
           <>
@@ -109,20 +135,16 @@ export function SheetEditor({ pending }: { pending: boolean }) {
             <VersionGrid key={viewing.id} version={viewing} sheet={editor.sheet} />
           </>
         ) : (
-          <Grid key={editor.sheet + ':' + editor.opening} />
+          grid
         )}
         {!viewing && (
           <>
-            <GridMenu />
-            <SheetPanels />
-            <CommentCard pending={pending} />
-            <NoteBoxes />
-            <LinkLayer />
-            <TablePopups />
+            {layers}
+            {comments}
+            {overlays}
           </>
         )}
-        <DialogHost />
-        <Toasts />
+        {hosts}
         {editor.error && (
           <p className="sheet-error" role="alert">
             {editor.error.message}
@@ -131,4 +153,4 @@ export function SheetEditor({ pending }: { pending: boolean }) {
       </div>
     </VersionContext>
   );
-}
+});

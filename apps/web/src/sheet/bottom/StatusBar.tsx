@@ -2,10 +2,11 @@
 // the zoom and full screen on the right.
 
 import { toA1 } from '@usual-office/core/sheets';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { memo, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { activeMark, snapshot, subscribe } from '../clipboard.ts';
 import { useEditor } from '../editor.tsx';
+import type { EditSession } from '../formula/editStore.ts';
 import { useSheetFilter } from '../filter/sheetFilter.ts';
 import { filteredRowCount } from '../filter/visibleRows.ts';
 import { openDialog } from '../ribbon/controls.tsx';
@@ -26,19 +27,23 @@ function useFullScreen() {
   return on;
 }
 
-export function StatusBar() {
+function modeOf(entry: EditSession | undefined) {
+  return entry === undefined
+    ? 'Ready'
+    : entry.mode === 'edit'
+      ? 'Edit'
+      : entry.pointing
+        ? 'Point'
+        : 'Enter';
+}
+
+/** Kept when the screen around it is drawn again: it draws again for the editor's changes. */
+export const StatusBar = memo(function StatusBar() {
   const editor = useEditor();
   const { zoom, setZoom, focusGrid, workbook, sheet } = editor;
   const circular = workbook.circularReference(sheet);
-  const entry = useSyncExternalStore(editor.edit.subscribe, editor.edit.get);
-  const mode =
-    entry === undefined
-      ? 'Ready'
-      : entry.mode === 'edit'
-        ? 'Edit'
-        : entry.pointing
-          ? 'Point'
-          : 'Enter';
+  // The mode only: typing in a cell changes the edit, not the mode, and draws nothing here.
+  const mode = useSyncExternalStore(editor.edit.subscribe, () => modeOf(editor.edit.get()));
   const { filter, filtered } = useSheetFilter();
   const filterStatus =
     filter?.criteria.length === 1
@@ -185,4 +190,4 @@ export function StatusBar() {
       </button>
     </>
   );
-}
+});

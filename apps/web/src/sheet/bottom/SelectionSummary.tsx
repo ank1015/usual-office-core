@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { isDateFormat } from '../filter/filterRules.ts';
-import { contains } from '../gridSelection.ts';
+import { contains, indexCells } from '../gridSelection.ts';
 import { Icon } from '../ribbon/Icon.tsx';
 import { useSheetFilter } from '../filter/sheetFilter.ts';
 import { Dropdown, MenuEntries, useDropdown } from '../ribbon/menu.tsx';
@@ -66,21 +66,39 @@ export function summarize(
     max: -Infinity,
     format: undefined,
   };
-  for (const { row, col, value } of cells) {
+  const visit = ({ row, col, value }: CellView) => {
     if (
       value.type === 'empty' ||
       hidden?.has(row) ||
       !ranges.some((range) => contains(range, row, col))
     )
-      continue;
+      return;
     totals.count++;
-    if (value.type !== 'number') continue;
+    if (value.type !== 'number') return;
     if (totals.numbers === 0) totals.format = formats?.at(row, col)?.numberFormat;
     totals.numbers++;
     totals.sum += value.value;
     totals.min = Math.min(totals.min, value.value);
     totals.max = Math.max(totals.max, value.value);
+  };
+  // Only the rows the ranges are on, each once and in order: the cells are visited in the same
+  // order as a pass over them all, without the rest of the sheet.
+  const spans = ranges
+    .map((range) => [range.startRow, range.endRow] as const)
+    .toSorted((a, b) => a[0] - b[0]);
+  const index = indexCells(cells);
+  let from = -1;
+  let to = -2;
+  for (const [start, end] of spans) {
+    if (start <= to + 1) {
+      to = Math.max(to, end);
+      continue;
+    }
+    if (from <= to) index.eachInRows(from, to, visit);
+    from = start;
+    to = end;
   }
+  if (from <= to) index.eachInRows(from, to, visit);
   return totals;
 }
 
