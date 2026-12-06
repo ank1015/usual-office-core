@@ -4,9 +4,13 @@
 import { showToast } from '../../editor/toast.tsx';
 import type { CanvasSession } from '../session.ts';
 import { stageCenter } from './context.ts';
+import type { Canvas, Op } from '@usual-office/core/canvas';
+
 import {
   type Incoming,
+  failureMessage,
   importFiles,
+  planImport,
   incomingFile,
   incomingText,
   isHtmlText,
@@ -91,24 +95,75 @@ export async function importDropped(
   await land(session, await droppedFiles(data), at, 'Dropped image');
 }
 
+/** The batch an import makes, for a caller that applies it itself (one undo step). */
+export type ImportPlan = {
+  ops: Op[];
+  /** The new frames, to select once applied. */
+  frames: string[];
+  /** The files that could not be imported, and why, for a toast; undefined when none. */
+  message: string | undefined;
+};
+
+/** What a paste holds to import: files, else SVG text, else an HTML file's text. */
+function pastedFiles(data: DataTransfer): { files: Incoming[]; unnamed: string } | undefined {
+  const files = Array.from(data.files);
+  if (files.length) return { files: files.map(incomingFile), unnamed: 'Pasted image' };
+  const text = data.getData('text/plain');
+  if (text && isSvgText(text))
+    return { files: [incomingText(text, '', 'image/svg+xml')], unnamed: 'Vector' };
+  if (text && isHtmlText(text))
+    return { files: [incomingText(text, '', 'text/html')], unnamed: 'Pasted HTML' };
+  return undefined;
+}
+
+async function plan(
+  canvas: Canvas,
+  page: string,
+  files: Incoming[],
+  center: { x: number; y: number },
+  unnamed: string,
+): Promise<ImportPlan> {
+  const planned = await planImport(canvas, page, files, { center, unnamed });
+  return { ops: planned.ops, frames: planned.frames, message: failureMessage(planned.failures) };
+}
+
+/**
+ * Clipboard data as an import (CANVAS-IO-012, -016): pictures, SVG and HTML files, SVG text (a
+ * vector named "Vector") or an HTML file's text ("Pasted HTML"), as one batch of frames and
+ * assets centred on `center` (design px) on `page`. Reads `data` before it returns (call it in
+ * the paste event); undefined when the data holds none of these.
+ */
+export function clipboardImport(
+  canvas: Canvas,
+  page: string,
+  data: DataTransfer,
+  center: { x: number; y: number },
+): Promise<ImportPlan> | undefined {
+  const pasted = pastedFiles(data);
+  return pasted ? plan(canvas, page, pasted.files, center, pasted.unnamed) : undefined;
+}
+
+/**
+ * Dropped files (folders read through) as an import centred on the drop point. Reads `data`'s
+ * entries before its first await (call it in the drop event).
+ */
+export function dropImport(
+  canvas: Canvas,
+  page: string,
+  data: DataTransfer,
+  at: { x: number; y: number },
+): Promise<ImportPlan> {
+  const files = droppedFiles(data);
+  return files.then((list) => plan(canvas, page, list, at, 'Dropped image'));
+}
+
 /**
  * A paste on the page: files, else SVG text (a vector named "Vector"), else the text of an HTML
  * file ("Pasted HTML"). Returns whether it took the paste.
  */
 export function importPasted(session: CanvasSession, data: DataTransfer): boolean {
-  const files = Array.from(data.files);
-  if (files.length) {
-    void land(session, files.map(incomingFile), stageCenter(session), 'Pasted image');
-    return true;
-  }
-  const text = data.getData('text/plain');
-  if (text && isSvgText(text)) {
-    void land(session, [incomingText(text, '', 'image/svg+xml')], stageCenter(session), 'Vector');
-    return true;
-  }
-  if (text && isHtmlText(text)) {
-    void land(session, [incomingText(text, '', 'text/html')], stageCenter(session), 'Pasted HTML');
-    return true;
-  }
-  return false;
+  const pasted = pastedFiles(data);
+  if (!pasted) return false;
+  void land(session, pasted.files, stageCenter(session), pasted.unnamed);
+  return true;
 }

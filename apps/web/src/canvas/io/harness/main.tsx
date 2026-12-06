@@ -17,12 +17,12 @@ import { Toasts } from '../../../editor/toast.tsx';
 import { type ActionSource, actions } from '../../actions.ts';
 import { registerParts } from '../../register.ts';
 import { CanvasSession, localAuthor } from '../../session.ts';
-import { setIoContext } from '../context.ts';
+import { setIoContext, stageCenter } from '../context.ts';
 import { type ExportRequest, exportElement, exportFrames } from '../exportFrames.ts';
 import { type Incoming, importFiles } from '../importFiles.ts';
 import { copyFramesTo, pasteData } from '../clipboard.ts';
 import { type PasteHow, copyFrames, cutFrames, pasteFrames } from '../frameClipboard.ts';
-import { importPasted } from '../importCommands.ts';
+import { clipboardImport } from '../importCommands.ts';
 import { parseInteractions } from '../../prototype/interactions.ts';
 import { PresentWindow, present } from '../../prototype/present.tsx';
 import { PrototypePane } from '../../prototype/PrototypePane.tsx';
@@ -179,11 +179,15 @@ const harness = {
     const result = await importFiles(session, incoming, { center, unnamed: 'Dropped image' });
     return { ...result, entries: result.frames.map((id) => canvas.frame(id)) };
   },
-  /** Pastes as the stage does with this clipboard text or these files. */
-  paste(text: string) {
+  /** Pastes this clipboard text as the editing part's paste does: plans, then applies. */
+  async paste(text: string) {
     const data = new DataTransfer();
     data.setData('text/plain', text);
-    return importPasted(session, data);
+    const planned = clipboardImport(canvas, session.view.page, data, stageCenter(session));
+    if (!planned) return false;
+    const { ops, frames } = await planned;
+    if (ops.length) session.apply(ops, { select: frames });
+    return true;
   },
   /** Every pixel of an exported PNG or JPEG, as RGBA bytes. */
   async pixels(file: number) {
