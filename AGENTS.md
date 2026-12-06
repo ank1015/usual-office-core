@@ -1,6 +1,6 @@
 # Working on Usual Office Core
 
-This repository contains the local document and spreadsheet engines and the browser app. Read the instructions in the folder you change, the applicable requirement in `spec/docs/` or `spec/sheets/`, and the relevant decision in `docs/decisions/`.
+This repository contains the local document, spreadsheet and canvas engines and the browser app. Read the instructions in the folder you change, the applicable requirement in `spec/docs/`, `spec/sheets/` or `spec/canvas/`, and the relevant decision in `docs/decisions/`.
 
 ## Layout
 
@@ -8,7 +8,8 @@ This repository contains the local document and spreadsheet engines and the brow
 | --------------- | --------------------------------------------------------------------------- |
 | `crates/core`   | Pure Rust document model, operations, native files and Word interchange     |
 | `crates/sheets` | Pure Rust spreadsheet model, formulas, operations and native workbook files |
-| `crates/wasm`   | wasm-bindgen interface to both engines                                      |
+| `crates/canvas` | Pure Rust canvas model: pages, frames of HTML, element trees, components    |
+| `crates/wasm`   | wasm-bindgen interface to the engines                                       |
 | `packages/core` | Typed JavaScript interface and browser and Node loaders                     |
 | `apps/web`      | Local document list, editor, IndexedDB and offline assets                   |
 | `spec`          | Requirements, Word references and acceptance tests                          |

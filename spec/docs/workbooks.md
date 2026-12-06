@@ -1,6 +1,6 @@
 # Workbooks
 
-A workbook is the file people make, open, name and delete: one or more document or sheet tabs, in one order
+A workbook is the file people make, open, name and delete: one or more document, sheet or canvas tabs, in one order
 (decision 0033). Data links work within one workbook (`spec/links/links.md`).
 
 ## The workbook
@@ -13,14 +13,16 @@ workbook are not empty and differ from each other, ignoring case. A new workbook
 named "Document N", with the smallest N not used in it.
 
 A new sheet is named "SheetN", using the smallest positive N available among all tabs.
-Sheet names also follow SHEETS-TABS-004.
+Sheet names also follow SHEETS-TABS-004. A new canvas is named "Canvas N", with the smallest N
+no tab has, ignoring case (CANVAS-IO-001).
 
 Documents saved before workbooks (records with no workbook) are not listed or opened.
 
 ### DOCS-BOOK-002: Its address
 
-`#/book/<workbook>/<tab>` shows the document or sheet named by its tab record ID. A document
-address can add `?at=<anchor>` to select an anchor (LINK-UI-001). `#/book/<workbook>` opens
+`#/book/<workbook>/<tab>` shows the document, sheet or canvas named by its tab record ID. A document
+address can add `?at=<anchor>` to select an anchor (LINK-UI-001), and a canvas address a page or
+frame (CANVAS-IO-002). `#/book/<workbook>` opens
 the tab last shown in that workbook, or its first visible tab. Opening an address for a missing workbook or tab goes to Home.
 
 ### DOCS-BOOK-003: Saved, each document by itself
@@ -31,11 +33,12 @@ adds, renames, moves or deletes a document of the same workbook updates the tabs
 showing a document deleted elsewhere shows the workbook's first remaining document, or Home when
 none is left.
 
-The version 1 `documents` store in `usual-office-documents` holds both kinds. An absent
+The version 1 `documents` store in `usual-office-documents` holds every kind. An absent
 `kind` means a document. Each sheet tab has `kind: "sheet"`, its engine sheet ID in `sheet`,
 an empty `content`, and the same name, order and optional group fields as a document.
 One hidden `kind: "sheets"` record holds the native JSON for all grids. The first sheet creates
-it and deleting the last sheet removes it. Only tab records appear in Home, File's tab counts,
+it and deleting the last sheet removes it. A canvas tab has `kind: "canvas"` and its native
+canvas file as `content`, its assets in hidden `kind: "canvas-asset"` records (CANVAS-IO-001). Only tab records appear in Home, File's tab counts,
 tab menus and routes.
 
 Adding, renaming, duplicating, moving or removing a sheet updates the grid model and its tab
@@ -56,7 +59,7 @@ The status bar is 32 px tall. At its left, in order:
 
 - **The list button** (a list icon). While the tabs show, it is "Hide Document Tabs": clicking it
   folds the tabs away. While they are hidden it is **All Documents**: a menu of the workbook's
-  visible documents and sheets in tab order, the one showing checked (choosing one shows it), then "New", a submenu
+  visible documents, sheets and canvases in tab order, the one showing checked (choosing one shows it), then "New", a submenu
   with Add Document's items, and "Expand Tabs", which brings the tabs back. Add Document
   is hidden with the tabs. Hidden or not holds for every workbook until the page reloads.
 - **The tabs**, one per visible ungrouped tab or group, in order, as a `tablist`. The selected tab shows the open document or sheet. It is white, its name in the accent colour with a bar under it, as Excel's current sheet. Clicking a
@@ -65,11 +68,12 @@ The status bar is 32 px tall. At its left, in order:
   show the next and previous visible tab from anywhere in the editor. At the first or last tab
   they do nothing. Option or Alt with an arrow keeps moving by word.
 - **Add Document** (+): a menu of "New Document", which adds a document after the last tab and
-  shows it, "New Sheet", which adds and shows a sheet after the last tab, "Upload From Device…" (DOCS-BOOK-006) and "New Group…" (DOCS-BOOK-008).
+  shows it, "New Sheet", which adds and shows a sheet after the last tab, "New Canvas" (CANVAS-IO-001), "Upload From Device…" (DOCS-BOOK-006) and "New Group…" (DOCS-BOOK-008).
 
 Ctrl+PageUp and Ctrl+PageDown also move through visible tabs.
 
-For a sheet the right side shows selection statistics and zoom. For a document it shows "Page N of M" and the word count (DOCS-TAB-003), then the zoom
+For a sheet the right side shows selection statistics and zoom; for a canvas, its zoom and Full
+Screen (CANVAS-STAGE-001). For a document it shows "Page N of M" and the word count (DOCS-TAB-003), then the zoom
 and Focus.
 
 Switching tabs keeps the title bar and status bar mounted. Documents share their Word ribbon, and sheets share their Excel ribbon and formula bar. When switching between documents the current pages stay visible
@@ -92,8 +96,8 @@ Double-clicking a document tab selects it. Double-clicking a sheet tab edits its
 Dragging a tab moves it. Delete asks first, naming the tab. The workbook must keep at least one tab. Each of these changes the workbook at once and is not undone by the
 document's Undo.
 
-The sheet menu also offers Tab Color, Hide, and Unhide… for hidden sheets. Delete asks for
-confirmation. Hiding the last visible grid is refused. Groups can contain both kinds.
+A canvas tab's menu is a document's. The sheet menu also offers Tab Color, Hide, and Unhide… for hidden sheets. Delete asks for
+confirmation. Hiding the last visible grid is refused. Groups can contain every kind.
 
 ### DOCS-BOOK-006: A document from this device
 
@@ -103,7 +107,7 @@ shown. What was left out is reported as when opening a Word file (DOCS-FILE-011)
 
 ### DOCS-BOOK-008: Groups
 
-Documents and sheets can be put in groups. Each tab is in at most one group and groups do not nest. A group
+Documents, sheets and canvases can be put in groups. Each tab is in at most one group and groups do not nest. A group
 has a name, not empty and unlike the workbook's other groups, ignoring case. It exists while it
 has documents: removing, moving out or deleting its last document removes it. A group's documents
 are next to each other in the tab order, and the group sits where its first document is.
@@ -142,22 +146,23 @@ Version History and Options › AutoCorrect follow the kind of tab showing.
 - The title bar shows the workbook's name; editing it renames the workbook.
 - File › New › "Blank workbook" makes a new workbook (DOCS-BOOK-001) and shows it. Budget and
   To-do list each make a workbook with Document 1 and a filled-in sheet. The sheet opens first.
-  After them, "New Document" and "New Sheet" add a tab to this workbook and show it, as the tab
-  bar's Add Document items do.
+  After them, "New Document", "New Sheet" and "New Canvas" add a tab to this workbook and show it,
+  as the tab bar's Add Document items do.
 - File › Open lists recently opened workbooks; "Open files from this device" opens a Word file as a
   new workbook named after the file, holding one document of the same name, an Excel file as
   SHEETS-XLSX-005 says, or a workbook file (DOCS-BOOK-010).
 - File › Create a Copy › "Create a copy on this device" copies the whole workbook as "Copy of X",
-  with every sheet, group, document and its links (their `file` becomes the copy's ID). "Download a
+  with every sheet, canvas, group, document and its links (their `file` becomes the copy's ID). "Download a
   copy" downloads the whole workbook as a workbook file (DOCS-BOOK-010).
-- File › Export › "This Document" or "This Sheet", named for the tab showing, lists that tab's
-  formats: a document's Word, PDF, Markdown and Plain Text, a sheet's Excel (every sheet,
-  SHEETS-XLSX-005), CSV and PDF, then for either the tab alone as a workbook file
-  (DOCS-BOOK-010). "Choose Tabs…" exports several tabs (DOCS-BOOK-009).
-- File › Print prints the tab showing. File › Version History is a sheet's (DOCS-BOOK-003).
+- File › Export › "This Document", "This Sheet" or "This Canvas", named for the tab showing, lists
+  that tab's formats: a document's Word, PDF, Markdown and Plain Text, a sheet's Excel (every
+  sheet, SHEETS-XLSX-005), CSV and PDF, a canvas's PNG, JPEG, SVG, PDF and HTML (CANVAS-IO-003),
+  then for each the tab alone as a workbook file (DOCS-BOOK-010). "Choose Tabs…" exports several tabs (DOCS-BOOK-009).
+- File › Print prints the tab showing. File › Version History is a sheet's (DOCS-BOOK-003), or on a
+  canvas the selected frame's (CANVAS-STAGE-032).
 - File › Rename renames the workbook. File › Delete deletes the workbook and all its records,
-  after a confirmation that counts its documents and sheets.
-- File › Info shows the workbook's name, location, its document and sheet counts, its size (all of
+  after a confirmation that counts its documents, sheets and canvases.
+- File › Info shows the workbook's name, location, its document, sheet and canvas counts, its size (all of
   them), created and modified.
 - Home lists workbooks, each with its name and when it was last opened, and opens one at the
   tab last shown in it. Its Rename renames the workbook, its Delete deletes it as File ›
@@ -176,7 +181,8 @@ hold every ticked tab, in one file:
 | -------------- | ------------------------------------------------------------------------------------------------ |
 | Sheets only    | Excel Workbook (.xlsx), PDF (.pdf); CSV UTF-8 (.csv) when one sheet is ticked                    |
 | Documents only | PDF (.pdf), Markdown (.md), Plain Text (.txt); Word Document (.docx) when one document is ticked |
-| Both kinds     | PDF (.pdf)                                                                                       |
+| Canvases only  | PDF (.pdf) (CANVAS-IO-010)                                                                       |
+| Several kinds  | PDF (.pdf)                                                                                       |
 
 Usual Office Workbook (.uoffice) is offered last whatever is ticked (DOCS-BOOK-010).
 
@@ -199,7 +205,7 @@ ticked.
   level-one heading in Markdown, a line of its own in plain text, with a blank line between
   documents. With one document ticked the name is left out, as This Document › Markdown writes it.
 - **PDF** shows a print preview of every ticked tab in tab order, each document and each sheet with
-  its own page setup, the pages of all of them in one
+  its own page setup, each canvas's frames on pages of their own sizes (CANVAS-IO-010), the pages of all of them in one
   print. Print hands them to the browser's print, where "Save as PDF" saves one file. Documents
   are laid out by showing each ticked document in turn, under a "Preparing pages…" notice, then
   the tab that was showing comes back; Escape stops it.
@@ -209,11 +215,11 @@ ticked.
 A workbook file (`.uoffice`) holds a workbook, or some of its tabs, as UTF-8 JSON:
 `{ "format": "usual-office-workbook", "version": 1, "id", "name", "tabs": [...], "sheets" }`,
 `id` being the workbook's ID, as its links name it.
-`tabs` lists its tabs in tab order: `{ "kind": "document" | "sheet", "id", "name" }` with
-`group` (`{ id, name }`), `color` and `hidden` when set, a document's engine JSON as `content`
-and a sheet's engine sheet ID as `sheet`. `sheets` is the native grids JSON of those sheets, or
+`tabs` lists its tabs in tab order: `{ "kind": "document" | "sheet" | "canvas", "id", "name" }` with
+`group` (`{ id, name }`), `color` and `hidden` when set, a document's engine JSON as `content`,
+a sheet's engine sheet ID as `sheet` and a canvas's native file as `canvas` (CANVAS-IO-011). `sheets` is the native grids JSON of those sheets, or
 null when there is no sheet. "Download a copy" and Home's Download write every tab; Export ›
-This Document or This Sheet › "Download as Usual Office Workbook (.uoffice)" writes the tab
+This Document, This Sheet or This Canvas › "Download as Usual Office Workbook (.uoffice)" writes the tab
 showing, named after it, and Choose Tabs… the ticked tabs (DOCS-BOOK-009). Show Changes history, sheet versions and the last-opened times are not
 kept.
 

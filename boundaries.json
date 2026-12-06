@@ -1,5 +1,5 @@
 {
-  "$comment": "The local document and spreadsheet engines, wasm bridge, typed wrapper and browser app. Each part may depend only on the workspace and external packages listed here.",
+  "$comment": "The local document, spreadsheet and canvas engines, wasm bridge, typed wrapper and browser app. Each part may depend only on the workspace and external packages listed here.",
   "crates": {
     "usual-ooxml": { "workspace": [], "external": [] },
     "usual-core": {
@@ -7,8 +7,12 @@
       "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
     },
     "usual-wasm": {
-      "workspace": ["usual-core", "usual-sheets"],
+      "workspace": ["usual-core", "usual-sheets", "usual-canvas"],
       "external": ["serde", "serde-wasm-bindgen", "serde_json", "tsify", "wasm-bindgen"]
+    },
+    "usual-canvas": {
+      "workspace": [],
+      "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
     },
     "usual-sheets": {
       "workspace": ["usual-ooxml"],
