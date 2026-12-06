@@ -320,7 +320,6 @@ name = "usual-wasm"
 version = "0.6.0"
 dependencies = [
  "serde",
- "serde-wasm-bindgen",
  "serde_json",
  "tsify",
  "usual-canvas",

@@ -1,16 +1,42 @@
 //! Spreadsheet bindings in the shared wasm module.
-use super::{from_js, from_json, to_js};
-use crate::sheet_cells::OpenCells;
+use super::{from_json, to_json_str};
+use crate::sheet_cells::{ChangesRead, OpenCells};
 use usual_sheets::{
     CellRef, Clock, HomeNumberFormat, NumberFormat, Op, PrintPlanRequest, Range, SplitDelimiter,
     SplitOptions, Value, numfmt,
 };
 use wasm_bindgen::prelude::*;
 
-/// `SpreadsheetML` SHA-512 verifier with a caller-supplied random salt.
-#[wasm_bindgen(js_name=protectionHash, unchecked_return_type="SheetPasswordHash")]
-pub fn protection_hash(password: &str, salt: &[u8]) -> Result<JsValue, JsError> {
-    to_js(&usual_sheets::PasswordHash::new(password, salt, 100_000).map_err(error)?)
+/// `SpreadsheetML` SHA-512 verifier with a caller-supplied random salt (JSON).
+///
+/// # Errors
+/// When the password or salt is refused.
+#[wasm_bindgen(js_name = protectionHash)]
+pub fn protection_hash(password: &str, salt: &[u8]) -> Result<String, JsError> {
+    to_json_str(&usual_sheets::PasswordHash::new(password, salt, 100_000).map_err(error)?)
+}
+
+/// Result of exporting an `.xlsx` workbook: raw bytes plus omitted feature notes (JSON).
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct XlsxExport {
+    bytes: Vec<u8>,
+    omitted_json: String,
+}
+
+#[wasm_bindgen]
+impl XlsxExport {
+    /// Takes ownership of the `.xlsx` bytes without copying.
+    #[wasm_bindgen(js_name = takeBytes)]
+    pub fn take_bytes(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.bytes)
+    }
+
+    /// JSON array of omitted feature descriptions.
+    #[wasm_bindgen(js_name = omittedJson)]
+    pub fn omitted_json(&self) -> String {
+        self.omitted_json.clone()
+    }
 }
 
 /// A workbook, held in the module's memory. Call `free()` when done with it.
@@ -20,6 +46,22 @@ pub struct Workbook {
     inner: usual_sheets::Workbook,
     /// The sheet an editor has open, whose cells it keeps in step (`openCells`).
     open: Option<OpenCells>,
+}
+
+fn range_of(start_row: u32, start_col: u32, end_row: u32, end_col: u32) -> Range {
+    Range {
+        start_row,
+        start_col,
+        end_row,
+        end_col,
+    }
+}
+
+fn clock_of(unix_ms: f64, utc_offset_minutes: f64) -> Clock {
+    Clock {
+        unix_ms,
+        utc_offset_minutes,
+    }
 }
 
 #[wasm_bindgen]
@@ -42,15 +84,22 @@ impl Workbook {
             open: None,
         })
     }
-    /// Decode Excel on the importing worker.
-    #[wasm_bindgen(js_name=readXlsx,unchecked_return_type="[string, string[]]")]
-    pub fn read_xlsx(bytes: &[u8], prefix: &str) -> Result<JsValue, JsError> {
+
+    /// Decode Excel on the importing worker; returns JSON `[content, omitted]`.
+    ///
+    /// # Errors
+    /// When the bytes cannot be read as an Excel workbook.
+    #[wasm_bindgen(js_name = readXlsx)]
+    pub fn read_xlsx(bytes: &[u8], prefix: &str) -> Result<String, JsError> {
         let (book, omitted) = usual_sheets::xlsx::read_with_prefix(bytes, prefix).map_err(error)?;
-        to_js(&(usual_sheets::file::to_json(&book), omitted))
+        to_json_str(&(usual_sheets::file::to_json(&book), omitted))
     }
 
     /// Prepare a single replaceWorkbook edit containing all the new sheets.
-    #[wasm_bindgen(js_name=appendImported)]
+    ///
+    /// # Errors
+    /// When either workbook snapshot cannot be read or combined.
+    #[wasm_bindgen(js_name = appendImported)]
     pub fn append_imported(
         existing: &str,
         source: &str,
@@ -62,17 +111,17 @@ impl Workbook {
         Ok(usual_sheets::file::to_json(&combined))
     }
 
-    #[wasm_bindgen(js_name=toXlsx,unchecked_return_type="[Uint8Array<ArrayBuffer>, string[]]")]
-    pub fn to_xlsx(&self) -> Result<JsValue, JsError> {
-        struct Bytes(Vec<u8>);
-        impl serde::Serialize for Bytes {
-            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-                s.serialize_bytes(&self.0)
-            }
-        }
+    /// Writes the workbook to Excel `.xlsx` bytes and omitted notes.
+    ///
+    /// # Errors
+    /// When writing the workbook fails.
+    #[wasm_bindgen(js_name = toXlsx)]
+    pub fn to_xlsx(&self) -> Result<XlsxExport, JsError> {
         let (bytes, omitted) = usual_sheets::xlsx::write(&self.inner).map_err(error)?;
-        serde_wasm_bindgen::to_value(&(Bytes(bytes), omitted))
-            .map_err(|e| JsError::new(&e.to_string()))
+        Ok(XlsxExport {
+            bytes,
+            omitted_json: to_json_str(&omitted)?,
+        })
     }
 
     /// The workbook's file, at the current version.
@@ -81,52 +130,73 @@ impl Workbook {
         usual_sheets::file::to_json(&self.inner)
     }
 
-    #[wasm_bindgen(js_name=structureProtected)]
+    #[wasm_bindgen(js_name = structureProtected)]
     pub fn structure_protected(&self) -> bool {
         self.inner.structure_protected()
     }
 
-    #[wasm_bindgen(js_name=structurePasswordRequired)]
+    #[wasm_bindgen(js_name = structurePasswordRequired)]
     pub fn structure_password_required(&self) -> bool {
         self.inner.structure_password_required()
     }
-    #[wasm_bindgen(js_name=authorizeStructure)]
+
+    /// Authorizes workbook structure changes for the current session.
+    ///
+    /// # Errors
+    /// When the password does not match.
+    #[wasm_bindgen(js_name = authorizeStructure)]
     pub fn authorize_structure(&mut self, password: &str) -> Result<(), JsError> {
         self.inner.authorize_structure(password).map_err(error)?;
         self.invalidate();
         Ok(())
     }
-    #[wasm_bindgen(js_name=hasSessionProtectionAccess)]
+
+    #[wasm_bindgen(js_name = hasSessionProtectionAccess)]
     pub fn has_session_protection_access(&self, restoring: bool) -> bool {
         self.inner.has_session_protection_access(restoring)
     }
 
-    #[wasm_bindgen(js_name=protectionPaused)]
+    #[wasm_bindgen(js_name = protectionPaused)]
     pub fn protection_paused(&self, sheet: &str) -> bool {
         self.inner.protection_paused(sheet)
     }
 
-    #[wasm_bindgen(js_name=unlockedAreas, unchecked_return_type="SheetRange[]")]
-    pub fn unlocked_areas(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.unlocked_areas(sheet).map_err(error)?)
+    /// Unlocked ranges on a protected sheet (JSON).
+    ///
+    /// # Errors
+    /// When no sheet has the ID.
+    #[wasm_bindgen(js_name = unlockedAreas)]
+    pub fn unlocked_areas(&self, sheet: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.unlocked_areas(sheet).map_err(error)?)
     }
 
-    #[wasm_bindgen(js_name=editableRange)]
+    /// Whether every cell in the range can be edited.
+    ///
+    /// # Errors
+    /// When no sheet has the ID or the range is invalid.
+    #[wasm_bindgen(js_name = editableRange)]
     pub fn editable_range(
         &self,
         sheet: &str,
-        #[wasm_bindgen(unchecked_param_type = "SheetRange")] range: JsValue,
+        start_row: u32,
+        start_col: u32,
+        end_row: u32,
+        end_col: u32,
     ) -> Result<bool, JsError> {
         self.inner
-            .editable_range(sheet, from_js(range)?)
+            .editable_range(sheet, range_of(start_row, start_col, end_row, end_col))
             .map_err(error)
     }
 
+    /// Pauses or resumes sheet or range protection.
+    ///
+    /// # Errors
+    /// When the sheet, range or password is invalid.
     #[expect(
         clippy::needless_pass_by_value,
         reason = "wasm-bindgen takes optional strings by value"
     )]
-    #[wasm_bindgen(js_name=accessProtection)]
+    #[wasm_bindgen(js_name = accessProtection)]
     pub fn access_protection(
         &mut self,
         sheet: &str,
@@ -146,145 +216,156 @@ impl Workbook {
     /// # Errors
     ///
     /// Why the operation was refused, or that it is not an operation.
-    pub fn apply(&mut self, op: &str) -> Result<(), JsValue> {
+    pub fn apply(&mut self, op: &str) -> Result<(), JsError> {
         let op: Op = from_json(op)?;
         self.inner.apply(op).map_err(error)?;
         self.invalidate();
         Ok(())
     }
 
-    /// Apply one batch (operations as JSON) at the caller's clock and return its reverse in undo
-    /// order.
-    #[wasm_bindgen(js_name = applyBatch, unchecked_return_type = "SheetApplied")]
+    /// Apply one batch (operations as JSON) at the caller's clock and return `Applied` as JSON.
+    ///
+    /// # Errors
+    /// Why any operation was refused or malformed.
+    #[wasm_bindgen(js_name = applyBatch)]
     pub fn apply_batch(
         &mut self,
         ops: &str,
-        #[wasm_bindgen(unchecked_param_type = "SheetClock")] clock: JsValue,
-    ) -> Result<JsValue, JsValue> {
+        unix_ms: f64,
+        utc_offset_minutes: f64,
+    ) -> Result<String, JsError> {
         let applied = self
             .inner
-            .apply_ops_at(from_json(ops)?, from_js(clock)?)
+            .apply_ops_at(from_json(ops)?, clock_of(unix_ms, utc_offset_minutes))
             .map_err(error)?;
         self.note(&applied.changed);
-        Ok(to_js(&applied)?)
+        to_json_str(&applied)
     }
 
-    /// Apply a batch (operations as JSON) and describe what changed for the local history.
-    #[wasm_bindgen(js_name = applySummarized, unchecked_return_type = "SheetSummarized")]
+    /// Fast path for a single `setCell` edit without JSON-parsing `Op`.
+    ///
+    /// # Errors
+    /// When the edit is refused.
+    #[wasm_bindgen(js_name = applySetCell)]
+    pub fn apply_set_cell(
+        &mut self,
+        sheet: String,
+        row: u32,
+        col: u32,
+        input: String,
+        unix_ms: f64,
+        utc_offset_minutes: f64,
+    ) -> Result<String, JsError> {
+        let op = Op::SetCell {
+            sheet,
+            row,
+            col,
+            input,
+        };
+        let applied = self
+            .inner
+            .apply_ops_at(vec![op], clock_of(unix_ms, utc_offset_minutes))
+            .map_err(error)?;
+        self.note(&applied.changed);
+        to_json_str(&applied)
+    }
+
+    /// Apply a batch (operations as JSON) and return `Summarized` as JSON.
+    ///
+    /// # Errors
+    /// Why any operation was refused or malformed.
+    #[wasm_bindgen(js_name = applySummarized)]
     pub fn apply_summarized(
         &mut self,
         ops: &str,
         undo: bool,
-        #[wasm_bindgen(unchecked_param_type = "SheetClock")] clock: JsValue,
-    ) -> Result<JsValue, JsValue> {
+        unix_ms: f64,
+        utc_offset_minutes: f64,
+    ) -> Result<String, JsError> {
         let summarized = self
             .inner
-            .apply_ops_summarized_at(from_json(ops)?, undo, from_js(clock)?)
+            .apply_ops_summarized_at(from_json(ops)?, undo, clock_of(unix_ms, utc_offset_minutes))
             .map_err(error)?;
         self.note(&summarized.applied.changed);
-        Ok(to_js(&summarized)?)
+        to_json_str(&summarized)
     }
 
-    /// A range's values, inputs and formats by its address (`A1:D20`), on a sheet given by its
-    /// ID or name.
+    /// A range's values, inputs and formats by its address (`A1:D20`), as JSON.
     ///
     /// # Errors
     ///
     /// When there is no such sheet, it is not an address, or the range is too large to read.
-    #[wasm_bindgen(js_name = readRange, unchecked_return_type = "SheetRangeRead")]
-    pub fn read_range(&self, sheet: &str, address: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.read_range(sheet, address).map_err(error)?)
+    #[wasm_bindgen(js_name = readRange)]
+    pub fn read_range(&self, sheet: &str, address: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.read_range(sheet, address).map_err(error)?)
     }
 
-    /// What a sheet, given by its ID or name, holds, in short.
+    /// What a sheet, given by its ID or name, holds, in short (JSON).
     ///
     /// # Errors
     ///
     /// When there is no such sheet.
-    #[wasm_bindgen(js_name = sheetSummary, unchecked_return_type = "SheetSheetSummary")]
-    pub fn sheet_summary(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.sheet_summary(sheet).map_err(error)?)
+    #[wasm_bindgen(js_name = sheetSummary)]
+    pub fn sheet_summary(&self, sheet: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.sheet_summary(sheet).map_err(error)?)
     }
 
-    /// Applies an operation (as JSON) at a time, which the formulas it works out see in `TODAY`, `NOW` and
-    /// the random functions. Throws, having changed nothing, when it is refused.
+    /// Applies an operation (as JSON) at a time.
     ///
     /// # Errors
     ///
-    /// Why the operation was refused, or that it is not an operation or the time not a clock.
+    /// Why the operation was refused, or that it is not an operation.
     #[wasm_bindgen(js_name = applyAt)]
     pub fn apply_at(
         &mut self,
         op: &str,
-        #[wasm_bindgen(unchecked_param_type = "SheetClock")] clock: JsValue,
-    ) -> Result<(), JsValue> {
+        unix_ms: f64,
+        utc_offset_minutes: f64,
+    ) -> Result<(), JsError> {
         let op: Op = from_json(op)?;
-        let clock: Clock = from_js(clock)?;
-        self.inner.apply_at(op, clock).map_err(error)?;
+        self.inner
+            .apply_at(op, clock_of(unix_ms, utc_offset_minutes))
+            .map_err(error)?;
         self.invalidate();
         Ok(())
     }
 
-    /// Sets the date and time `TODAY`, `NOW` and the random functions see, and works out again
-    /// the formulas that use them.
-    ///
-    /// # Errors
-    ///
-    /// When it is not a clock.
+    /// Sets the date and time `TODAY`, `NOW` and the random functions see.
     #[wasm_bindgen(js_name = setClock)]
-    pub fn set_clock(
-        &mut self,
-        #[wasm_bindgen(unchecked_param_type = "SheetClock")] clock: JsValue,
-    ) -> Result<(), JsValue> {
-        let clock: Clock = from_js(clock)?;
-        self.inner.set_clock(clock);
+    pub fn set_clock(&mut self, unix_ms: f64, utc_offset_minutes: f64) {
+        self.inner.set_clock(clock_of(unix_ms, utc_offset_minutes));
         if let Some(open) = &mut self.open {
             open.recalculated();
         }
-        Ok(())
     }
 
-    /// Moves the clock on: formulas are worked out again only when the date has changed. Says
-    /// whether it did.
-    ///
-    /// # Errors
-    ///
-    /// When it is not a clock.
-    pub fn tick(
-        &mut self,
-        #[wasm_bindgen(unchecked_param_type = "SheetClock")] clock: JsValue,
-    ) -> Result<bool, JsValue> {
-        let clock: Clock = from_js(clock)?;
-        let changed = self.inner.tick(clock);
+    /// Moves the clock on: formulas are worked out again only when the date has changed.
+    pub fn tick(&mut self, unix_ms: f64, utc_offset_minutes: f64) -> bool {
+        let changed = self.inner.tick(clock_of(unix_ms, utc_offset_minutes));
         if changed && let Some(open) = &mut self.open {
             open.recalculated();
         }
-        Ok(changed)
+        changed
     }
 
-    /// The sheets, in order.
+    /// The sheets, in order (JSON).
     ///
     /// # Errors
-    ///
-    /// Never, in practice: only if the value cannot be made.
-    #[wasm_bindgen(unchecked_return_type = "SheetSheetInfo[]")]
-    pub fn sheets(&self) -> Result<JsValue, JsError> {
-        to_js(&self.inner.sheets())
+    /// When serialization fails.
+    pub fn sheets(&self) -> Result<String, JsError> {
+        to_json_str(&self.inner.sheets())
     }
 
-    /// The cells of a sheet that have an input, in row and then column order.
+    /// The cells of a sheet that have an input or spilled value, in compact wire JSON.
     ///
     /// # Errors
     ///
     /// When no sheet has the ID.
-    #[wasm_bindgen(unchecked_return_type = "SheetCellView[]")]
-    pub fn cells(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.cells(sheet).map_err(error)?)
+    pub fn cells(&self, sheet: &str) -> Result<String, JsError> {
+        self.inner.open_cells_compact(sheet).map_err(error)
     }
 
-    /// The cells of a sheet, as `cells` gives them but as JSON (parsed faster than a sheet's
-    /// worth of values is made), and from now on followed: `cellChanges` says what changed on
-    /// it. One sheet at a time.
+    /// The cells of a sheet in compact wire JSON, and from now on followed by `cellChanges`.
     ///
     /// # Errors
     ///
@@ -292,387 +373,348 @@ impl Workbook {
     #[wasm_bindgen(js_name = openCells)]
     pub fn open_cells(&mut self, sheet: &str) -> Result<String, JsError> {
         self.open = None;
-        let cells = self.inner.cells(sheet).map_err(error)?;
-        let computed = self.inner.computed_cells(sheet).map_err(error)?;
-        self.open = Some(OpenCells::new(sheet, computed));
-        serde_json::to_string(&cells).map_err(|e| JsError::new(&e.to_string()))
+        self.inner.track_recalc(false);
+        let encoded = self.inner.open_cells_compact(sheet).map_err(error)?;
+        self.inner.track_recalc(true);
+        self.open = Some(OpenCells::new(sheet));
+        Ok(encoded)
     }
 
     /// What changed on the sheet `openCells` follows since it or this was last called:
-    /// `undefined` when nothing did, `null` when it must be read whole again (or none is
-    /// followed), or the cells of the areas that changed and the formulas' cells that show
-    /// something new elsewhere.
+    /// `None` when it must be read whole again (or none is followed), `Some("")` when nothing
+    /// changed, or `Some(json)` with `{ areas, cells (compact), removed }`.
     ///
     /// # Errors
     ///
     /// When the followed sheet is gone, which then is no longer followed.
-    #[wasm_bindgen(
-        js_name = cellChanges,
-        unchecked_return_type = "{ areas: SheetRange[]; cells: SheetCellView[]; removed: SheetCellRef[] } | null | undefined"
-    )]
-    pub fn cell_changes(&mut self) -> Result<JsValue, JsError> {
+    #[wasm_bindgen(js_name = cellChanges)]
+    pub fn cell_changes(&mut self) -> Result<Option<String>, JsError> {
         let Some(open) = self.open.as_mut().filter(|open| !open.whole()) else {
-            return Ok(JsValue::NULL);
+            return Ok(None);
         };
-        match open.read(&self.inner) {
-            Ok(None) => Ok(JsValue::UNDEFINED),
-            Ok(Some(changes)) => to_js(&changes),
+        match open.read(&mut self.inner) {
+            Ok(ChangesRead::Unchanged) => Ok(Some(String::new())),
+            Ok(ChangesRead::Whole) => Ok(None),
+            Ok(ChangesRead::Delta(json)) => Ok(Some(json)),
             Err(e) => {
                 self.open = None;
+                self.inner.track_recalc(false);
                 Err(error(e))
             }
         }
     }
 
-    /// The selected cell's spill range and anchor formula.
+    /// The selected cell's spill range and anchor formula (JSON, or `None`).
     ///
     /// # Errors
-    ///
     /// When the cell or sheet is unknown.
-    #[wasm_bindgen(js_name = spillRange, unchecked_return_type = "SheetSpillRange | undefined")]
-    pub fn spill_range(
-        &self,
-        sheet: &str,
-        #[wasm_bindgen(unchecked_param_type = "SheetCellRef")] at: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        let at = from_js(at)?;
-        let range = self.inner.spill_range(sheet, at).map_err(error)?;
-        Ok(range.map_or(Ok(JsValue::UNDEFINED), |range| to_js(&range))?)
+    #[wasm_bindgen(js_name = spillRange)]
+    pub fn spill_range(&self, sheet: &str, row: u32, col: u32) -> Result<Option<String>, JsError> {
+        let range = self
+            .inner
+            .spill_range(sheet, CellRef { row, col })
+            .map_err(error)?;
+        range.map(|r| to_json_str(&r)).transpose()
     }
 
-    /// The first circular reference, preferring the current sheet.
+    /// The first circular reference, preferring the current sheet (JSON, or `None`).
     ///
     /// # Errors
-    ///
     /// When no sheet has the ID.
-    #[wasm_bindgen(js_name = circularReference, unchecked_return_type = "SheetCircularReference | undefined")]
-    pub fn circular_reference(&self, sheet: &str) -> Result<JsValue, JsError> {
+    #[wasm_bindgen(js_name = circularReference)]
+    pub fn circular_reference(&self, sheet: &str) -> Result<Option<String>, JsError> {
         let reference = self.inner.circular_reference(sheet).map_err(error)?;
-        reference.map_or(Ok(JsValue::UNDEFINED), |reference| to_js(&reference))
+        reference.map(|r| to_json_str(&r)).transpose()
     }
 
-    /// One cell's format.
+    /// One cell's format (JSON).
     ///
     /// # Errors
-    ///
     /// When no sheet has the ID, or the coordinate is outside the engine limits.
-    #[wasm_bindgen(unchecked_return_type = "SheetCellFormat")]
-    pub fn format(
-        &self,
-        sheet: &str,
-        #[wasm_bindgen(unchecked_param_type = "SheetCellRef")] at: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        let at: CellRef = from_js(at)?;
-        Ok(to_js(
-            &self.inner.format(sheet, at.row, at.col).map_err(error)?,
-        )?)
+    pub fn format(&self, sheet: &str, row: u32, col: u32) -> Result<String, JsError> {
+        to_json_str(&self.inner.format(sheet, row, col).map_err(error)?)
     }
 
-    /// The formatted cells, in row and then column order.
+    /// The formatted cells, in row and then column order (JSON).
     ///
     /// # Errors
-    ///
     /// When no sheet has the ID.
-    #[wasm_bindgen(unchecked_return_type = "SheetFormattedCell[]")]
-    pub fn formats(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.formats(sheet).map_err(error)?)
+    pub fn formats(&self, sheet: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.formats(sheet).map_err(error)?)
     }
 
-    /// The formatted cells, as rectangles of the same format.
+    /// The formatted cells, as rectangles of the same format (JSON).
     ///
     /// # Errors
-    ///
     /// When no sheet has the ID.
-    #[wasm_bindgen(unchecked_return_type = "SheetFormatRegion[]", js_name = formatRegions)]
-    pub fn format_regions(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.format_regions(sheet).map_err(error)?)
+    #[wasm_bindgen(js_name = formatRegions)]
+    pub fn format_regions(&self, sheet: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.format_regions(sheet).map_err(error)?)
     }
 
-    /// The marked border lines, as rectangles of the same line, horizontal and vertical.
+    /// The marked border lines, as rectangles of the same line (JSON).
     ///
     /// # Errors
-    ///
     /// When no sheet has the ID.
-    #[wasm_bindgen(unchecked_return_type = "SheetBorderRegions", js_name = borderRegions)]
-    pub fn border_regions(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.border_regions(sheet).map_err(error)?)
+    #[wasm_bindgen(js_name = borderRegions)]
+    pub fn border_regions(&self, sheet: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.border_regions(sheet).map_err(error)?)
     }
 
-    /// The marked border lines, horizontal and vertical.
+    /// The marked border lines, horizontal and vertical (JSON).
     ///
     /// # Errors
-    ///
     /// When no sheet has the ID.
-    #[wasm_bindgen(unchecked_return_type = "SheetBorderLines")]
-    pub fn borders(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.borders(sheet).map_err(error)?)
+    pub fn borders(&self, sheet: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.borders(sheet).map_err(error)?)
     }
 
-    /// The merged ranges, in top-left cell order.
+    /// The merged ranges, in top-left cell order (JSON).
     ///
     /// # Errors
-    ///
     /// When no sheet has the ID.
-    #[wasm_bindgen(unchecked_return_type = "SheetRange[]")]
-    pub fn merges(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.merges(sheet).map_err(error)?)
+    pub fn merges(&self, sheet: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.merges(sheet).map_err(error)?)
     }
 
-    /// The sheet size, row and column overrides, and frozen counts.
+    /// The sheet size, row and column overrides, and frozen counts (JSON).
     ///
     /// # Errors
-    ///
     /// When no sheet has the ID.
-    #[wasm_bindgen(unchecked_return_type = "SheetSheetLayout")]
-    pub fn layout(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.layout(sheet).map_err(error)?)
+    pub fn layout(&self, sheet: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.layout(sheet).map_err(error)?)
     }
 
-    /// The linked cells, in row and then column order.
+    /// The linked cells, in row and then column order (JSON).
     ///
     /// # Errors
-    ///
     /// When no sheet has the ID.
-    #[wasm_bindgen(unchecked_return_type = "SheetCellLink[]")]
-    pub fn links(&self, sheet: &str, stored_only: Option<bool>) -> Result<JsValue, JsError> {
+    pub fn links(&self, sheet: &str, stored_only: Option<bool>) -> Result<String, JsError> {
         let links = if stored_only.unwrap_or(false) {
             self.inner.stored_links(sheet)
         } else {
             self.inner.links(sheet)
         };
-        to_js(&links.map_err(error)?)
+        to_json_str(&links.map_err(error)?)
     }
 
-    /// The comment threads, by cell in row and then column order.
+    /// The comment threads, by cell in row and then column order (JSON).
     ///
     /// # Errors
-    ///
     /// When no sheet has the ID.
-    #[wasm_bindgen(unchecked_return_type = "SheetCommentThread[]")]
-    pub fn comments(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.comments(sheet).map_err(error)?)
+    pub fn comments(&self, sheet: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.comments(sheet).map_err(error)?)
     }
 
-    /// The sheet's filter, or null.
+    /// The sheet's filter, or null (JSON).
     ///
     /// # Errors
-    ///
     /// When no sheet has the ID.
-    #[wasm_bindgen(unchecked_return_type = "SheetFilter | null")]
-    pub fn filter(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.filter(sheet).map_err(error)?)
+    pub fn filter(&self, sheet: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.filter(sheet).map_err(error)?)
     }
 
     /// The rows the sheet's filter hides, in order.
     ///
     /// # Errors
-    ///
     /// When no sheet has the ID.
     #[wasm_bindgen(js_name = filteredRows)]
     pub fn filtered_rows(&self, sheet: &str) -> Result<Vec<u32>, JsError> {
         self.inner.filtered_rows(sheet).map_err(error)
     }
 
-    /// The tables, in the order they were added.
+    /// The tables, in the order they were added (JSON).
     ///
     /// # Errors
-    ///
     /// When no sheet has the ID.
-    #[wasm_bindgen(unchecked_return_type = "SheetTableView[]")]
-    pub fn tables(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.tables(sheet).map_err(error)?)
+    pub fn tables(&self, sheet: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.tables(sheet).map_err(error)?)
     }
 
-    /// The notes on this sheet.
+    /// The notes on this sheet (JSON).
     ///
     /// # Errors
-    ///
     /// When the sheet is unknown.
-    #[wasm_bindgen(unchecked_return_type = "SheetCellNote[]")]
-    pub fn notes(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.notes(sheet).map_err(error)?)
+    pub fn notes(&self, sheet: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.notes(sheet).map_err(error)?)
     }
 
-    /// The sheet's conditional rules in priority order.
+    /// The sheet's conditional rules in priority order (JSON).
     ///
     /// # Errors
-    ///
     /// When the sheet is unknown.
-    #[wasm_bindgen(js_name = conditionalRules, unchecked_return_type = "SheetConditionalRule[]")]
-    pub fn conditional_rules(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.conditional_rules(sheet).map_err(error)?)
+    #[wasm_bindgen(js_name = conditionalRules)]
+    pub fn conditional_rules(&self, sheet: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.conditional_rules(sheet).map_err(error)?)
     }
 
-    /// Conditional effects in the supplied area.
+    /// Conditional effects in the supplied area (JSON).
     ///
     /// # Errors
-    ///
     /// When the sheet or area is invalid.
-    #[wasm_bindgen(js_name = conditionalFormats, unchecked_return_type = "SheetConditionalFormat[]")]
+    #[wasm_bindgen(js_name = conditionalFormats)]
     pub fn conditional_formats(
         &self,
         sheet: &str,
-        #[wasm_bindgen(unchecked_param_type = "SheetRange")] area: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        let area: Range = from_js(area)?;
-        Ok(to_js(
-            &self.inner.conditional_formats(sheet, area).map_err(error)?,
-        )?)
+        start_row: u32,
+        start_col: u32,
+        end_row: u32,
+        end_col: u32,
+    ) -> Result<String, JsError> {
+        to_json_str(
+            &self
+                .inner
+                .conditional_formats(sheet, range_of(start_row, start_col, end_row, end_col))
+                .map_err(error)?,
+        )
     }
 
-    /// Captures the source range for a clipboard command.
+    /// Captures the source range for a clipboard command (JSON).
     ///
     /// # Errors
-    ///
     /// When the sheet or source is invalid.
-    #[wasm_bindgen(js_name = copyRange, unchecked_return_type = "SheetClipboardRange")]
+    #[wasm_bindgen(js_name = copyRange)]
     pub fn copy_range(
         &self,
         sheet: &str,
-        #[wasm_bindgen(unchecked_param_type = "SheetRange")] area: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        let area: Range = from_js(area)?;
-        Ok(to_js(&self.inner.copy_range(sheet, area).map_err(error)?)?)
+        start_row: u32,
+        start_col: u32,
+        end_row: u32,
+        end_col: u32,
+    ) -> Result<String, JsError> {
+        to_json_str(
+            &self
+                .inner
+                .copy_range(sheet, range_of(start_row, start_col, end_row, end_col))
+                .map_err(error)?,
+        )
     }
 
     /// Captures one sheet as a clipboard file.
     ///
     /// # Errors
-    ///
     /// When the sheet is unknown.
     #[wasm_bindgen(js_name = copySheet)]
     pub fn copy_sheet(&self, sheet: &str) -> Result<String, JsError> {
         self.inner.copy_sheet(sheet).map_err(error)
     }
 
-    /// The nearby range proposed by the `AutoSum` command, when there is one.
+    /// The nearby range proposed by the `AutoSum` command, when there is one (JSON).
     ///
     /// # Errors
-    ///
     /// When the sheet or address is invalid.
-    #[wasm_bindgen(js_name = autoSumRange, unchecked_return_type = "SheetRange | null")]
-    pub fn auto_sum_range(
-        &self,
-        sheet: &str,
-        #[wasm_bindgen(unchecked_param_type = "SheetCellRef")] at: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        let at: CellRef = from_js(at)?;
-        Ok(to_js(
-            &self.inner.auto_sum_range(sheet, at).map_err(error)?,
-        )?)
+    #[wasm_bindgen(js_name = autoSumRange)]
+    pub fn auto_sum_range(&self, sheet: &str, row: u32, col: u32) -> Result<String, JsError> {
+        to_json_str(
+            &self
+                .inner
+                .auto_sum_range(sheet, CellRef { row, col })
+                .map_err(error)?,
+        )
     }
 
-    /// The sheet's drawing objects.
+    /// The sheet's drawing objects (JSON).
     ///
     /// # Errors
-    ///
-    /// When the sheet or requested object is invalid.
-    #[wasm_bindgen(unchecked_return_type = "SheetDrawing[]")]
-    pub fn drawings(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.drawings(sheet).map_err(error)?)
+    /// When the sheet is invalid.
+    pub fn drawings(&self, sheet: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.drawings(sheet).map_err(error)?)
     }
 
-    /// The sheet's pivot table definitions.
+    /// The sheet's pivot table definitions (JSON).
     ///
     /// # Errors
-    ///
-    /// When the sheet or requested object is invalid.
-    #[wasm_bindgen(js_name = pivotTables, unchecked_return_type = "SheetPivotTable[]")]
-    pub fn pivot_tables(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.pivot_tables(sheet).map_err(error)?)
+    /// When the sheet is invalid.
+    #[wasm_bindgen(js_name = pivotTables)]
+    pub fn pivot_tables(&self, sheet: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.pivot_tables(sheet).map_err(error)?)
     }
 
-    /// The calculated pivot table report.
+    /// The calculated pivot table report (JSON).
     ///
     /// # Errors
-    ///
     /// When the sheet or requested object is invalid.
-    #[wasm_bindgen(js_name = pivotData, unchecked_return_type = "SheetPivotData")]
-    pub fn pivot_data(&self, sheet: &str, id: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.pivot_data(sheet, id).map_err(error)?)
+    #[wasm_bindgen(js_name = pivotData)]
+    pub fn pivot_data(&self, sheet: &str, id: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.pivot_data(sheet, id).map_err(error)?)
     }
 
-    /// The sheet's saved print settings.
+    /// The sheet's saved print settings (JSON).
     ///
     /// # Errors
     /// When the sheet does not exist.
-    #[wasm_bindgen(js_name = pageLayout, unchecked_return_type = "SheetPageLayout")]
-    pub fn page_layout(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(self.inner.page_layout(sheet).map_err(error)?)
+    #[wasm_bindgen(js_name = pageLayout)]
+    pub fn page_layout(&self, sheet: &str) -> Result<String, JsError> {
+        to_json_str(self.inner.page_layout(sheet).map_err(error)?)
     }
 
-    /// Plans the physical pages of a document.
+    /// Plans the physical pages of a document (JSON in/out).
     ///
     /// # Errors
     /// When the request is malformed or the engine refuses it.
-    #[wasm_bindgen(js_name = printPlan, unchecked_return_type = "SheetPrintPage[]")]
-    pub fn print_plan(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "SheetPrintPlanRequest")] request: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        let request: PrintPlanRequest = from_js(request)?;
-        Ok(to_js(&self.inner.print_plan(&request).map_err(error)?)?)
+    #[wasm_bindgen(js_name = printPlan)]
+    pub fn print_plan(&self, request: &str) -> Result<String, JsError> {
+        let request: PrintPlanRequest = from_json(request)?;
+        to_json_str(&self.inner.print_plan(&request).map_err(error)?)
     }
 
-    /// All workbook-scoped defined names.
+    /// All workbook-scoped defined names (JSON).
     ///
     /// # Errors
-    /// When serializing to JavaScript fails.
-    #[wasm_bindgen(js_name = definedNames, unchecked_return_type = "SheetDefinedName[]")]
-    pub fn defined_names(&self) -> Result<JsValue, JsError> {
-        to_js(&self.inner.defined_names())
+    /// When serialization fails.
+    #[wasm_bindgen(js_name = definedNames)]
+    pub fn defined_names(&self) -> Result<String, JsError> {
+        to_json_str(&self.inner.defined_names())
     }
 
-    /// What a sheet's cells, a defined name or a Sheet Table give a document (LINK-SHEET-001):
-    /// `at` is `{ anchor }`, a name's or table's ID, or `{ range }`, an address of the sheet.
+    /// What a sheet's cells, a defined name or a Sheet Table give a document (JSON in/out).
     ///
     /// # Errors
     /// `[missingAddress]` when there is no such sheet, anchor or address.
-    #[wasm_bindgen(js_name = linkValue, unchecked_return_type = "SheetLinkValue")]
-    pub fn link_value(
-        &self,
-        sheet: &str,
-        #[wasm_bindgen(unchecked_param_type = "SheetLinkAddress")] at: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        let at: usual_sheets::LinkAddress = from_js(at)?;
+    #[wasm_bindgen(js_name = linkValue)]
+    pub fn link_value(&self, sheet: &str, at: &str) -> Result<String, JsError> {
+        let at: usual_sheets::LinkAddress = from_json(at)?;
         let value = self
             .inner
             .link_value(sheet, &at)
             .map_err(|_| JsError::new("[missingAddress] Missing address"))?;
-        Ok(to_js(&value)?)
+        to_json_str(&value)
     }
 
-    /// The documents' anchors the workbook's formulas name, each with its cached value and the
-    /// cells that name it (LINK-SHEET-002).
+    /// The documents' anchors the workbook's formulas name (JSON).
     ///
     /// # Errors
-    /// When serializing to JavaScript fails.
-    #[wasm_bindgen(js_name = dataLinks, unchecked_return_type = "SheetDataLinkUse[]")]
-    pub fn data_links(&self) -> Result<JsValue, JsError> {
-        to_js(&self.inner.data_links())
+    /// When serialization fails.
+    #[wasm_bindgen(js_name = dataLinks)]
+    pub fn data_links(&self) -> Result<String, JsError> {
+        to_json_str(&self.inner.data_links())
     }
 
-    /// The places of a sheet a document can link to: its Sheet Tables and visible names.
+    /// The places of a sheet a document can link to (JSON).
     ///
     /// # Errors
     /// When no sheet has the ID.
-    #[wasm_bindgen(js_name = linkSources, unchecked_return_type = "SheetLinkSource[]")]
-    pub fn link_sources(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.link_sources(sheet).map_err(error)?)
+    #[wasm_bindgen(js_name = linkSources)]
+    pub fn link_sources(&self, sheet: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.link_sources(sheet).map_err(error)?)
     }
 
     /// The ID of the table or name a range of a sheet is exactly, if any.
     ///
     /// # Errors
-    /// When no sheet has the ID, or it is not a range.
+    /// When no sheet has the ID.
     #[wasm_bindgen(js_name = linkAnchorAt)]
     pub fn link_anchor_at(
         &self,
         sheet: &str,
-        #[wasm_bindgen(unchecked_param_type = "SheetRange")] range: JsValue,
-    ) -> Result<Option<String>, JsValue> {
-        let range: Range = from_js(range)?;
-        Ok(self.inner.link_anchor_at(sheet, range).map_err(error)?)
+        start_row: u32,
+        start_col: u32,
+        end_row: u32,
+        end_col: u32,
+    ) -> Result<Option<String>, JsError> {
+        self.inner
+            .link_anchor_at(sheet, range_of(start_row, start_col, end_row, end_col))
+            .map_err(error)
     }
 
     /// The name the next hidden link anchor takes (`_Link1`, `_Link2`, …).
@@ -681,331 +723,317 @@ impl Workbook {
         self.inner.next_link_name()
     }
 
-    /// The links a formula names by names the workbook has no link for yet, as written.
+    /// The links a formula names by names the workbook has no link for yet (JSON).
     ///
     /// # Errors
-    /// When serializing to JavaScript fails.
-    #[wasm_bindgen(js_name = unknownLinks, unchecked_return_type = "SheetLinkPlace[]")]
-    pub fn unknown_links(&self, input: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.unknown_links(input))
+    /// When serialization fails.
+    #[wasm_bindgen(js_name = unknownLinks)]
+    pub fn unknown_links(&self, input: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.unknown_links(input))
     }
 
-    /// The links one cell's formula names, each once.
+    /// The links one cell's formula names, each once (JSON).
     ///
     /// # Errors
     /// When no sheet has the ID.
-    #[wasm_bindgen(js_name = cellLinks, unchecked_return_type = "SheetLinkPlace[]")]
-    pub fn cell_links(&self, sheet: &str, row: u32, col: u32) -> Result<JsValue, JsError> {
-        to_js(
+    #[wasm_bindgen(js_name = cellLinks)]
+    pub fn cell_links(&self, sheet: &str, row: u32, col: u32) -> Result<String, JsError> {
+        to_json_str(
             &self
                 .inner
-                .cell_data_links(sheet, usual_sheets::CellRef { row, col })
+                .cell_data_links(sheet, CellRef { row, col })
                 .map_err(error)?,
         )
     }
 
-    /// The link the workbook keeps for a document's anchor, if any.
+    /// The link the workbook keeps for a document's anchor, if any (JSON, or `None`).
     ///
     /// # Errors
-    /// When serializing to JavaScript fails.
-    #[wasm_bindgen(js_name = dataLink, unchecked_return_type = "SheetDataLink | undefined")]
-    pub fn data_link(&self, part: &str, anchor: &str) -> Result<JsValue, JsError> {
-        match self.inner.data_link(part, anchor) {
-            Some(link) => to_js(&link),
-            None => Ok(JsValue::UNDEFINED),
-        }
+    /// When serialization fails.
+    #[wasm_bindgen(js_name = dataLink)]
+    pub fn data_link(&self, part: &str, anchor: &str) -> Result<Option<String>, JsError> {
+        self.inner
+            .data_link(part, anchor)
+            .map(|link| to_json_str(&link))
+            .transpose()
     }
 
-    /// The references of the links one sheet's formulas name, each once.
+    /// The references of the links one sheet's formulas name, each once (JSON).
     ///
     /// # Errors
     /// When no sheet has the ID.
-    #[wasm_bindgen(js_name = sheetLinkReferences, unchecked_return_type = "SheetLinkReference[]")]
-    pub fn sheet_link_references(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.sheet_link_references(sheet).map_err(error)?)
+    #[wasm_bindgen(js_name = sheetLinkReferences)]
+    pub fn sheet_link_references(&self, sheet: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.sheet_link_references(sheet).map_err(error)?)
     }
 
-    /// The cells a Sheet Table or defined name covers, by its ID.
+    /// The cells a Sheet Table or defined name covers, by its ID (JSON, or `None`).
     ///
     /// # Errors
-    /// When serializing to JavaScript fails.
-    #[wasm_bindgen(js_name = linkAnchorArea, unchecked_return_type = "SheetLinkArea | undefined")]
-    pub fn link_anchor_area(&self, anchor: &str) -> Result<JsValue, JsError> {
-        match self.inner.link_anchor_area(anchor) {
-            Some(area) => to_js(&area),
-            None => Ok(JsValue::UNDEFINED),
-        }
+    /// When serialization fails.
+    #[wasm_bindgen(js_name = linkAnchorArea)]
+    pub fn link_anchor_area(&self, anchor: &str) -> Result<Option<String>, JsError> {
+        self.inner
+            .link_anchor_area(anchor)
+            .map(|area| to_json_str(&area))
+            .transpose()
     }
 
-    /// What a formula gives in a cell without being put there, its values row by row.
+    /// What a formula gives in a cell without being put there (JSON).
     ///
     /// # Errors
     /// When the worksheet or address is invalid.
-    #[wasm_bindgen(js_name = evaluateFormula, unchecked_return_type = "SheetValue[]")]
+    #[wasm_bindgen(js_name = evaluateFormula)]
     pub fn evaluate_formula(
         &self,
         sheet: &str,
-        #[wasm_bindgen(unchecked_param_type = "SheetCellRef")] at: JsValue,
+        row: u32,
+        col: u32,
         input: &str,
-    ) -> Result<JsValue, JsValue> {
-        let at: CellRef = from_js(at)?;
-        Ok(to_js(
+    ) -> Result<String, JsError> {
+        to_json_str(
             &self
                 .inner
-                .evaluate_formula(sheet, at, input)
+                .evaluate_formula(sheet, CellRef { row, col }, input)
                 .map_err(error)?,
-        )?)
+        )
     }
 
-    /// The colours of the imported workbook's theme (light 1, dark 1, light 2, dark 2, accents 1
-    /// to 6, hyperlink, followed hyperlink), or null for the default theme.
+    /// The colours of the imported workbook's theme, or null (JSON).
     ///
     /// # Errors
-    /// When serializing to JavaScript fails.
-    #[wasm_bindgen(unchecked_return_type = "string[] | null")]
-    pub fn theme(&self) -> Result<JsValue, JsError> {
-        to_js(&self.inner.theme())
+    /// When serialization fails.
+    pub fn theme(&self) -> Result<String, JsError> {
+        to_json_str(&self.inner.theme())
     }
 
-    /// The workbook's calculation mode.
+    /// The workbook's calculation mode (JSON).
     ///
     /// # Errors
-    /// When serializing to JavaScript fails.
-    #[wasm_bindgen(js_name = calculationMode, unchecked_return_type = "SheetCalculationMode")]
-    pub fn calculation_mode(&self) -> Result<JsValue, JsError> {
-        to_js(&self.inner.calculation_mode())
+    /// When serialization fails.
+    #[wasm_bindgen(js_name = calculationMode)]
+    pub fn calculation_mode(&self) -> Result<String, JsError> {
+        to_json_str(&self.inner.calculation_mode())
     }
 
-    /// The worksheet's row and column outline groups.
+    /// The worksheet's row and column outline groups (JSON).
     ///
     /// # Errors
     /// When the sheet does not exist.
-    #[wasm_bindgen(js_name = outlineGroups, unchecked_return_type = "SheetOutlineGroup[]")]
-    pub fn outline_groups(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.outline_groups(sheet).map_err(error)?)
+    #[wasm_bindgen(js_name = outlineGroups)]
+    pub fn outline_groups(&self, sheet: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.outline_groups(sheet).map_err(error)?)
     }
 
-    /// The validation rule that applies to a cell.
+    /// The validation rule that applies to a cell (JSON).
     ///
     /// # Errors
     /// When the worksheet or address is invalid.
-    #[wasm_bindgen(js_name = dataValidation, unchecked_return_type = "SheetDataValidation | null")]
-    pub fn data_validation(
-        &self,
-        sheet: &str,
-        #[wasm_bindgen(unchecked_param_type = "SheetCellRef")] at: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        let at: CellRef = from_js(at)?;
-        Ok(to_js(
-            &self.inner.data_validation(sheet, at).map_err(error)?,
-        )?)
+    #[wasm_bindgen(js_name = dataValidation)]
+    pub fn data_validation(&self, sheet: &str, row: u32, col: u32) -> Result<String, JsError> {
+        to_json_str(
+            &self
+                .inner
+                .data_validation(sheet, CellRef { row, col })
+                .map_err(error)?,
+        )
     }
 
-    /// The choices a list rule offers in the cell's dropdown.
+    /// The choices a list rule offers in the cell's dropdown (JSON).
     ///
     /// # Errors
     /// When the worksheet or address is invalid.
-    #[wasm_bindgen(js_name = validationChoices, unchecked_return_type = "string[]")]
-    pub fn validation_choices(
-        &self,
-        sheet: &str,
-        #[wasm_bindgen(unchecked_param_type = "SheetCellRef")] at: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        let at: CellRef = from_js(at)?;
-        Ok(to_js(
-            &self.inner.validation_choices(sheet, at).map_err(error)?,
-        )?)
+    #[wasm_bindgen(js_name = validationChoices)]
+    pub fn validation_choices(&self, sheet: &str, row: u32, col: u32) -> Result<String, JsError> {
+        to_json_str(
+            &self
+                .inner
+                .validation_choices(sheet, CellRef { row, col })
+                .map_err(error)?,
+        )
     }
 
-    /// Checks a prospective input against the cell's validation rule.
+    /// Checks a prospective input against the cell's validation rule (JSON).
     ///
     /// # Errors
     /// When the worksheet, address or input is invalid.
-    #[wasm_bindgen(js_name = validateCellInput, unchecked_return_type = "SheetValidationResult")]
+    #[wasm_bindgen(js_name = validateCellInput)]
     pub fn validate_cell_input(
         &self,
         sheet: &str,
-        #[wasm_bindgen(unchecked_param_type = "SheetCellRef")] at: JsValue,
+        row: u32,
+        col: u32,
         input: &str,
-    ) -> Result<JsValue, JsValue> {
-        let at: CellRef = from_js(at)?;
-        Ok(to_js(
+    ) -> Result<String, JsError> {
+        to_json_str(
             &self
                 .inner
-                .validate_cell_input(sheet, at, input)
+                .validate_cell_input(sheet, CellRef { row, col }, input)
                 .map_err(error)?,
-        )?)
+        )
     }
 
-    /// Preview of a delimiter split, including the first occupied destination.
+    /// Preview of a delimiter split, including the first occupied destination (JSON).
     ///
     /// # Errors
     /// When the range, delimiters or output cells are invalid.
-    #[wasm_bindgen(js_name = splitTextPreview, unchecked_return_type = "SheetSplitTextPreview")]
+    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "wasm-bindgen takes optional strings by value"
+    )]
+    #[wasm_bindgen(js_name = splitTextPreview)]
     pub fn split_text_preview(
         &self,
         sheet: &str,
-        #[wasm_bindgen(unchecked_param_type = "SheetRange")] range: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "SheetSplitDelimiter[]")] delimiters: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "SheetSplitOptions | undefined")] options: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        let range: Range = from_js(range)?;
-        let delimiters: Vec<SplitDelimiter> = from_js(delimiters)?;
-        let options: SplitOptions = if options.is_undefined() || options.is_null() {
-            SplitOptions::default()
-        } else {
-            from_js(options)?
+        start_row: u32,
+        start_col: u32,
+        end_row: u32,
+        end_col: u32,
+        delimiters: &str,
+        options: Option<String>,
+    ) -> Result<String, JsError> {
+        let range = range_of(start_row, start_col, end_row, end_col);
+        let delimiters: Vec<SplitDelimiter> = from_json(delimiters)?;
+        let options: SplitOptions = match options {
+            Some(ref s) => from_json(s)?,
+            None => SplitOptions::default(),
         };
-        Ok(to_js(
+        to_json_str(
             &self
                 .inner
                 .split_text_preview(sheet, range, &delimiters, &options)
                 .map_err(error)?,
-        )?)
+        )
     }
 
-    /// Excel's Circle Invalid Data: the cells of the range that fail their validation rule,
-    /// row by row, at most 255.
+    /// Excel's Circle Invalid Data: the cells of the range that fail their validation rule (JSON).
     ///
     /// # Errors
     /// When the worksheet or range is invalid.
-    #[wasm_bindgen(js_name = invalidCells, unchecked_return_type = "SheetCellRef[]")]
+    #[wasm_bindgen(js_name = invalidCells)]
     pub fn invalid_cells(
         &self,
         sheet: &str,
-        #[wasm_bindgen(unchecked_param_type = "SheetRange")] range: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        let range: Range = from_js(range)?;
-        Ok(to_js(
-            &self.inner.invalid_cells(sheet, range).map_err(error)?,
-        )?)
+        start_row: u32,
+        start_col: u32,
+        end_row: u32,
+        end_col: u32,
+    ) -> Result<String, JsError> {
+        to_json_str(
+            &self
+                .inner
+                .invalid_cells(sheet, range_of(start_row, start_col, end_row, end_col))
+                .map_err(error)?,
+        )
     }
 
-    /// Writes Flash Fill can learn from the destination's examples.
+    /// Writes Flash Fill can learn from the destination's examples (JSON).
     ///
     /// # Errors
     /// When the range, destination or examples are invalid.
-    #[wasm_bindgen(js_name = flashFillPreview, unchecked_return_type = "SheetDataWrite[]")]
+    #[wasm_bindgen(js_name = flashFillPreview)]
     pub fn flash_fill_preview(
         &self,
         sheet: &str,
-        #[wasm_bindgen(unchecked_param_type = "SheetRange")] source: JsValue,
+        start_row: u32,
+        start_col: u32,
+        end_row: u32,
+        end_col: u32,
         output_column: u32,
-    ) -> Result<JsValue, JsValue> {
-        let source: Range = from_js(source)?;
-        Ok(to_js(
+    ) -> Result<String, JsError> {
+        to_json_str(
             &self
                 .inner
-                .flash_fill_preview(sheet, source, output_column)
+                .flash_fill_preview(
+                    sheet,
+                    range_of(start_row, start_col, end_row, end_col),
+                    output_column,
+                )
                 .map_err(error)?,
-        )?)
+        )
     }
 
     /// Rows that Remove Duplicates would remove from the selected range.
     ///
     /// # Errors
     /// When the worksheet, range or columns are invalid.
-    #[wasm_bindgen(js_name = duplicateRows, unchecked_return_type = "number[]")]
+    #[allow(clippy::too_many_arguments)]
+    #[wasm_bindgen(js_name = duplicateRows)]
     pub fn duplicate_rows(
         &self,
         sheet: &str,
-        #[wasm_bindgen(unchecked_param_type = "SheetRange")] range: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "number[]")] columns: JsValue,
+        start_row: u32,
+        start_col: u32,
+        end_row: u32,
+        end_col: u32,
+        columns: &[u32],
         has_header: bool,
-    ) -> Result<JsValue, JsValue> {
-        let range: Range = from_js(range)?;
-        let columns: Vec<u32> = from_js(columns)?;
-        Ok(to_js(
-            &self
-                .inner
-                .duplicate_rows(sheet, range, &columns, has_header)
-                .map_err(error)?,
-        )?)
+    ) -> Result<Vec<u32>, JsError> {
+        self.inner
+            .duplicate_rows(
+                sheet,
+                range_of(start_row, start_col, end_row, end_col),
+                columns,
+                has_header,
+            )
+            .map_err(error)
     }
 
-    /// The sheet's slicers.
+    /// The sheet's slicers (JSON).
     ///
     /// # Errors
+    /// When the sheet is invalid.
+    pub fn slicers(&self, sheet: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.slicers(sheet).map_err(error)?)
+    }
+
+    /// The distinct values a slicer can select (JSON).
     ///
+    /// # Errors
     /// When the sheet or requested object is invalid.
-    #[wasm_bindgen(unchecked_return_type = "SheetSlicer[]")]
-    pub fn slicers(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.slicers(sheet).map_err(error)?)
+    #[wasm_bindgen(js_name = slicerValues)]
+    pub fn slicer_values(&self, sheet: &str, id: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.slicer_values(sheet, id).map_err(error)?)
     }
 
-    /// The distinct values a slicer can select.
+    /// Chart data for an Insert gallery type (JSON).
     ///
     /// # Errors
-    ///
     /// When the sheet or requested object is invalid.
-    #[wasm_bindgen(js_name = slicerValues, unchecked_return_type = "SheetValue[]")]
-    pub fn slicer_values(&self, sheet: &str, id: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.slicer_values(sheet, id).map_err(error)?)
+    #[wasm_bindgen(js_name = insertChartData)]
+    pub fn insert_chart_data(&self, sheet: &str, id: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.insert_chart_data(sheet, id).map_err(error)?)
     }
 
-    /// Chart data for an Insert gallery type.
+    /// The charts, bottom to top (JSON).
     ///
     /// # Errors
-    ///
-    /// When the sheet or requested object is invalid.
-    #[wasm_bindgen(js_name = insertChartData, unchecked_return_type = "SheetInsertChartData")]
-    pub fn insert_chart_data(&self, sheet: &str, id: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.insert_chart_data(sheet, id).map_err(error)?)
-    }
-
-    /// The charts, bottom to top.
-    ///
-    /// # Errors
-    ///
     /// When no sheet has the ID.
-    #[wasm_bindgen(unchecked_return_type = "SheetChart[]")]
-    pub fn charts(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.charts(sheet).map_err(error)?)
+    pub fn charts(&self, sheet: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.charts(sheet).map_err(error)?)
     }
 
-    /// A chart's labels and series values, read from the cells.
+    /// A chart's labels and series values, read from the cells (JSON).
     ///
     /// # Errors
-    ///
     /// When no sheet has the ID, or no chart on it has `id`.
-    #[wasm_bindgen(js_name = chartData, unchecked_return_type = "SheetChartData")]
-    pub fn chart_data(&self, sheet: &str, id: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.chart_data(sheet, id).map_err(error)?)
+    #[wasm_bindgen(js_name = chartData)]
+    pub fn chart_data(&self, sheet: &str, id: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.chart_data(sheet, id).map_err(error)?)
     }
 }
 
-/// A cell's address as people write it, such as `B3`.
+/// Every function formulas can call, with its category, syntax and description (JSON).
 ///
 /// # Errors
-///
-/// When the cell is outside a sheet.
-#[wasm_bindgen(js_name = toA1)]
-pub fn to_a1(row: u32, col: u32) -> Result<String, JsError> {
-    Ok(CellRef::new(row, col).map_err(error)?.to_a1())
+/// When serialization fails.
+#[wasm_bindgen(js_name = functionCatalog)]
+pub fn function_catalog() -> Result<String, JsError> {
+    to_json_str(&usual_sheets::function_catalog())
 }
 
-/// The cell an address such as `B3` names.
-///
-/// # Errors
-///
-/// When it is not an address, or is outside a sheet.
-#[wasm_bindgen(js_name = fromA1, unchecked_return_type = "SheetCellRef")]
-pub fn from_a1(address: &str) -> Result<JsValue, JsError> {
-    to_js(&CellRef::from_a1(address).map_err(error)?)
-}
-
-/// Every function formulas can call, with its category, syntax and description.
-///
-/// # Errors
-///
-/// Never, in practice: only if the value cannot be made.
-#[wasm_bindgen(js_name = functionCatalog, unchecked_return_type = "SheetFunctionInfo[]")]
-pub fn function_catalog() -> Result<JsValue, JsError> {
-    to_js(&usual_sheets::function_catalog())
-}
-
-/// A formula as it is when copied `rows` down and `cols` right (negative: up, left). Any other
-/// input comes back as it is.
+/// A formula as it is when copied `rows` down and `cols` right (negative: up, left).
 #[wasm_bindgen(js_name = translateFormula)]
 pub fn translate_formula(input: &str, rows: i32, cols: i32) -> String {
     usual_sheets::translate_formula(input, i64::from(rows), i64::from(cols))
@@ -1033,32 +1061,35 @@ pub fn transpose_formula(
     )
 }
 
-/// A number as a format shows it (the automatic format for `null`): its text and colour.
+/// A number as a format shows it (automatic format when `format` is `None`), as JSON.
 ///
 /// # Errors
-///
 /// When the format is not a number format.
-#[wasm_bindgen(js_name = formatNumber, unchecked_return_type = "SheetShown")]
-pub fn format_number(
-    value: f64,
-    #[wasm_bindgen(unchecked_param_type = "SheetNumberFormat | null")] format: JsValue,
-) -> Result<JsValue, JsValue> {
-    let format: Option<NumberFormat> = from_js(format)?;
-    Ok(to_js(&numfmt::format_number(value, format.as_ref()))?)
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen takes optional strings by value"
+)]
+#[wasm_bindgen(js_name = formatNumber)]
+pub fn format_number(value: f64, format: Option<String>) -> Result<String, JsError> {
+    let format: Option<NumberFormat> = format.as_deref().map(from_json).transpose()?;
+    to_json_str(&numfmt::format_number(value, format.as_ref()))
 }
 
 /// The display of a typed formatted number, for choosing its column's width.
 ///
 /// # Errors
-///
 /// When the format is not a number format.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen takes optional strings by value"
+)]
 #[wasm_bindgen(js_name = formattedEntryDisplay)]
 pub fn formatted_entry_display(
     input: &str,
-    #[wasm_bindgen(unchecked_param_type = "SheetNumberFormat | null")] format: JsValue,
+    format: Option<String>,
     year: i32,
-) -> Result<Option<String>, JsValue> {
-    let format: Option<NumberFormat> = from_js(format)?;
+) -> Result<Option<String>, JsError> {
+    let format: Option<NumberFormat> = format.as_deref().map(from_json).transpose()?;
     Ok(numfmt::formatted_entry_display(
         input,
         format.as_ref(),
@@ -1066,16 +1097,13 @@ pub fn formatted_entry_display(
     ))
 }
 
-/// The pattern a number format shows by: its own, or its kind's; `undefined` for automatic.
+/// The pattern a number format shows by: its own, or its kind's; `None` for automatic.
 ///
 /// # Errors
-///
 /// When the format is not a number format.
 #[wasm_bindgen(js_name = numberFormatPattern)]
-pub fn number_format_pattern(
-    #[wasm_bindgen(unchecked_param_type = "SheetNumberFormat")] format: JsValue,
-) -> Result<Option<String>, JsValue> {
-    let format: NumberFormat = from_js(format)?;
+pub fn number_format_pattern(format: &str) -> Result<Option<String>, JsError> {
+    let format: NumberFormat = from_json(format)?;
     Ok(numfmt::pattern_of(&format))
 }
 
@@ -1085,87 +1113,80 @@ pub fn is_valid_number_format(pattern: &str) -> bool {
     numfmt::is_valid_pattern(pattern)
 }
 
-/// The number format after Increase (`more`) or Decrease decimal places, for a cell of this
-/// format and value; `undefined` when nothing changes.
+/// The number format after Increase (`more`) or Decrease decimal places (JSON, or `None`).
 ///
 /// # Errors
-///
 /// When the format or the value is not one.
-#[wasm_bindgen(js_name = changeDecimals, unchecked_return_type = "SheetNumberFormat | undefined")]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen takes optional strings by value"
+)]
+#[wasm_bindgen(js_name = changeDecimals)]
 pub fn change_decimals(
-    #[wasm_bindgen(unchecked_param_type = "SheetNumberFormat | undefined")] format: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "SheetValue | undefined")] value: JsValue,
+    format: Option<String>,
+    value: Option<String>,
     more: bool,
-) -> Result<JsValue, JsValue> {
-    let format: Option<NumberFormat> = from_js(format)?;
-    let value: Option<Value> = from_js(value)?;
-    match numfmt::change_decimals(format.as_ref(), value.as_ref(), more) {
-        Some(changed) => Ok(to_js(&changed)?),
-        None => Ok(JsValue::UNDEFINED),
-    }
+) -> Result<Option<String>, JsError> {
+    let format: Option<NumberFormat> = format.as_deref().map(from_json).transpose()?;
+    let value: Option<Value> = value.as_deref().map(from_json).transpose()?;
+    numfmt::change_decimals(format.as_ref(), value.as_ref(), more)
+        .map(|changed| to_json_str(&changed))
+        .transpose()
 }
 
-/// A Home number format preset.
+/// A Home number format preset (JSON in/out).
 ///
 /// # Errors
-///
 /// When the preset name is unknown.
-#[wasm_bindgen(js_name = homeNumberFormat, unchecked_return_type = "SheetNumberFormat")]
-pub fn home_number_format(
-    #[wasm_bindgen(unchecked_param_type = "SheetHomeNumberFormat")] preset: JsValue,
-) -> Result<JsValue, JsValue> {
-    let preset: HomeNumberFormat = from_js(preset)?;
-    Ok(to_js(&usual_sheets::home_number_format(preset))?)
+#[wasm_bindgen(js_name = homeNumberFormat)]
+pub fn home_number_format(preset: &str) -> Result<String, JsError> {
+    let preset: HomeNumberFormat = from_json(preset)?;
+    to_json_str(&usual_sheets::home_number_format(preset))
 }
 
-/// Named cell styles for the Home gallery.
+/// Named cell styles for the Home gallery (JSON).
 ///
 /// # Errors
-///
-/// Only if the JavaScript value cannot be made.
-#[wasm_bindgen(js_name = cellStyleCatalog, unchecked_return_type = "SheetCellStyle[]")]
-pub fn cell_style_catalog() -> Result<JsValue, JsError> {
-    to_js(&usual_sheets::cell_style_catalog())
+/// When serialization fails.
+#[wasm_bindgen(js_name = cellStyleCatalog)]
+pub fn cell_style_catalog() -> Result<String, JsError> {
+    to_json_str(&usual_sheets::cell_style_catalog())
 }
 
-/// Named table styles for the Home gallery.
+/// Named table styles for the Home gallery (JSON).
 ///
 /// # Errors
-///
-/// Only if the JavaScript value cannot be made.
-#[wasm_bindgen(js_name = tableStyleCatalog, unchecked_return_type = "SheetTableStylePreset[]")]
-pub fn table_style_catalog() -> Result<JsValue, JsError> {
-    to_js(&usual_sheets::table_style_catalog())
+/// When serialization fails.
+#[wasm_bindgen(js_name = tableStyleCatalog)]
+pub fn table_style_catalog() -> Result<String, JsError> {
+    to_json_str(&usual_sheets::table_style_catalog())
 }
 
-/// Colors for the default workbook theme's color picker.
+/// Colors for the default workbook theme's color picker (JSON).
 ///
 /// # Errors
-///
-/// Only if the JavaScript value cannot be made.
-#[wasm_bindgen(js_name = themeColors, unchecked_return_type = "SheetThemeColor[]")]
-pub fn theme_colors() -> Result<JsValue, JsError> {
-    to_js(&usual_sheets::theme_colors())
+/// When serialization fails.
+#[wasm_bindgen(js_name = themeColors)]
+pub fn theme_colors() -> Result<String, JsError> {
+    to_json_str(&usual_sheets::theme_colors())
 }
 
-/// Shape presets for the Insert gallery.
+/// Shape presets for the Insert gallery (JSON).
 ///
 /// # Errors
-///
-/// Only if the JavaScript value cannot be made.
-#[wasm_bindgen(js_name = shapeCatalog, unchecked_return_type = "SheetShapePreset[]")]
-pub fn shape_catalog() -> Result<JsValue, JsError> {
-    to_js(&usual_sheets::shape_catalog())
+/// When serialization fails.
+#[wasm_bindgen(js_name = shapeCatalog)]
+pub fn shape_catalog() -> Result<String, JsError> {
+    to_json_str(&usual_sheets::shape_catalog())
 }
 
-/// Chart presets for the Insert gallery.
+/// Chart presets for the Insert gallery (JSON).
 ///
 /// # Errors
-///
-/// Only if the JavaScript value cannot be made.
-#[wasm_bindgen(js_name = insertChartCatalog, unchecked_return_type = "SheetChartPreset[]")]
-pub fn insert_chart_catalog() -> Result<JsValue, JsError> {
-    to_js(&usual_sheets::insert_chart_catalog())
+/// When serialization fails.
+#[wasm_bindgen(js_name = insertChartCatalog)]
+pub fn insert_chart_catalog() -> Result<String, JsError> {
+    to_json_str(&usual_sheets::insert_chart_catalog())
 }
 
 /// The highest native workbook version this build supports.

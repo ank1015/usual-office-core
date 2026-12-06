@@ -213,3 +213,42 @@ test('patching keeps order, replaces in place and adds and removes', () => {
     [9, 0],
   ]);
 });
+
+const shown = (cells: CellView[], row: number, col: number) =>
+  cells.find((view) => view.row === row && view.col === col);
+
+const dataLink = (names: string): Op => ({
+  type: 'setDataLink',
+  link: {
+    link: { file: 'book-1', part: 'doc-1', at: { anchor: 'a-1' }, shown: names },
+    cached: { type: 'value', value: 21 },
+    checked: 1,
+  },
+});
+
+test('a workbook replaced by a version reads its formulas again', () => {
+  using book = Workbook.create();
+  const sheet = book.sheets()[0]?.id ?? '';
+  book.apply({ type: 'setCell', sheet, row: 0, col: 0, input: '1' });
+  book.apply({ type: 'setCell', sheet, row: 99, col: 25, input: '=A1*2' });
+  using version = Workbook.fromJson(book.toJson());
+  version.apply({ type: 'setCell', sheet, row: 0, col: 0, input: '5' });
+  expect(shown(book.openCells(sheet), 99, 25)?.display).toBe('2');
+  book.applySummarized({ type: 'replaceWorkbook', file: version.toJson() });
+  expect(shown(book.openCells(sheet), 99, 25)?.display).toBe('10');
+  using reopened = Workbook.fromJson(book.toJson());
+  expect(book.openCells(sheet)).toEqual(reopened.cells(sheet));
+});
+
+test('a link renamed shows its new names in the formulas that name it', () => {
+  using book = Workbook.create();
+  const sheet = book.sheets()[0]?.id ?? '';
+  book.apply(dataLink("'Q3 report'#Revenue summary"));
+  book.apply({ type: 'setCell', sheet, row: 5, col: 5, input: "='Q3 report'#Revenue summary" });
+  book.apply({ type: 'setCell', sheet, row: 7, col: 7, input: '=F6*2' });
+  expect(shown(book.openCells(sheet), 5, 5)?.input).toBe("='Q3 report'#Revenue summary");
+  book.applySummarized([dataLink('Results#Totals')]);
+  expect(shown(book.openCells(sheet), 5, 5)?.input).toBe('=Results#Totals');
+  using reopened = Workbook.fromJson(book.toJson());
+  expect(book.openCells(sheet)).toEqual(reopened.cells(sheet));
+});

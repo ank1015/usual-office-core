@@ -38,8 +38,11 @@ struct Cell {
 ///
 /// Never: a workbook holds only strings and numbers, which JSON always takes.
 pub fn to_json(workbook: &Workbook) -> String {
-    serde_json::to_string(&snapshot::FileRef::from(workbook))
-        .expect("a workbook's file is always JSON")
+    let total_cells: usize = workbook.sheets.iter().map(|s| s.cells.len()).sum();
+    let mut buf = Vec::with_capacity(total_cells.saturating_mul(40).saturating_add(4096));
+    serde_json::to_writer(&mut buf, &snapshot::FileRef::from(workbook))
+        .expect("a workbook's file is always JSON");
+    String::from_utf8(buf).expect("serde_json writes UTF-8")
 }
 
 /// The workbook a file holds, of the supported version.
@@ -85,29 +88,37 @@ fn empty_workbook(empty: bool) -> Result<Workbook, Error> {
 fn read_cells(workbook: &mut Workbook, id: &str, cells: Vec<Cell>) -> Result<(), Error> {
     let sheet = workbook.sheet_mut(id).map_err(invalid)?;
     // A file lists a new sheet's inputs in order, each once and none blank, as it writes them.
-    // Those are checked as below and then put in all at once, rather than one by one.
-    if sheet.cells.is_empty()
-        && sheet.cached.is_empty()
-        && cells
-            .windows(2)
-            .all(|pair| (pair[0].row, pair[0].col) < (pair[1].row, pair[1].col))
-        && cells.iter().all(|cell| !cell.input.trim().is_empty())
-    {
-        let mut inputs = Vec::with_capacity(cells.len());
-        for cell in cells {
-            let at = CellRef::new(cell.row, cell.col).map_err(invalid)?;
-            check_input_length(&cell.input).map_err(invalid)?;
-            if cell.cached.is_some() && !cell.input.starts_with('=') {
-                return Err(invalid("a cached result requires a formula"));
+    // Validate and collect in a single pass, falling back to set_cell only if unsorted or blank.
+    if sheet.cells.is_empty() && sheet.cached.is_empty() {
+        let mut fast = true;
+        let mut prev: Option<(u32, u32)> = None;
+        for cell in &cells {
+            let key = (cell.row, cell.col);
+            if prev.is_some_and(|p| p >= key) || cell.input.trim().is_empty() {
+                fast = false;
+                break;
             }
-            sheet.check_uncovered(at).map_err(invalid)?;
-            if let Some(v) = cell.cached {
-                sheet.cached.insert(at, *v);
-            }
-            inputs.push((at, cell.input));
+            prev = Some(key);
         }
-        sheet.cells = inputs.into_iter().collect();
-        return Ok(());
+        if fast {
+            let mut inputs = Vec::with_capacity(cells.len());
+            for cell in cells {
+                let at = CellRef::new(cell.row, cell.col).map_err(invalid)?;
+                check_input_length(&cell.input).map_err(invalid)?;
+                if cell.cached.is_some() && !cell.input.starts_with('=') {
+                    return Err(invalid("a cached result requires a formula"));
+                }
+                if !sheet.merges.is_empty() {
+                    sheet.check_uncovered(at).map_err(invalid)?;
+                }
+                if let Some(v) = cell.cached {
+                    sheet.cached.insert(at, *v);
+                }
+                inputs.push((at, cell.input));
+            }
+            sheet.cells = inputs.into_iter().collect();
+            return Ok(());
+        }
     }
     for cell in cells {
         let at = CellRef::new(cell.row, cell.col).map_err(invalid)?;

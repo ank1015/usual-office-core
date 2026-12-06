@@ -12,15 +12,37 @@ import { cellKey, useEditor } from '../editor.tsx';
 import { ConditionalIcon } from './ConditionalIcon.tsx';
 import { barFill, borderStroke } from './home/conditionalVisuals.tsx';
 
+const EMPTY_CONDITIONS = new Map<string, ConditionalFormat>();
+let rulesCache:
+  { workbook: Workbook; sheet: string; rulesVersion: number; hasRules: boolean } | undefined;
+
+function hasConditionalRules(workbook: Workbook, sheet: string, rulesVersion: number): boolean {
+  if (
+    rulesCache &&
+    rulesCache.workbook === workbook &&
+    rulesCache.sheet === sheet &&
+    rulesCache.rulesVersion === rulesVersion
+  ) {
+    return rulesCache.hasRules;
+  }
+  const hasRules = workbook.conditionalRules(sheet).length > 0;
+  rulesCache = { workbook, sheet, rulesVersion, hasRules };
+  return hasRules;
+}
+
 export function useConditionalWindow(window: Range | undefined) {
-  const { workbook, sheet, version } = useEditor();
+  const { workbook, sheet, version, parts } = useEditor();
+  const hasRules = hasConditionalRules(workbook, sheet, parts.conditionalRules);
   const startRow = window?.startRow,
     endRow = window?.endRow;
   const startCol = window?.startCol,
     endCol = window?.endCol;
   return useMemo(
-    () => readConditions(workbook, sheet, version, startRow, endRow, startCol, endCol),
-    [workbook, sheet, version, startRow, endRow, startCol, endCol],
+    () =>
+      hasRules
+        ? readConditions(workbook, sheet, version, startRow, endRow, startCol, endCol)
+        : EMPTY_CONDITIONS,
+    [hasRules, workbook, sheet, version, startRow, endRow, startCol, endCol],
   );
 }
 
@@ -40,12 +62,10 @@ function readConditions(
     endCol === undefined ||
     (endRow - startRow + 1) * (endCol - startCol + 1) > 1_000_000
   )
-    return new Map<string, ConditionalFormat>();
-  return new Map(
-    workbook
-      .conditionalFormats(sheet, { startRow, startCol, endRow, endCol })
-      .map((entry) => [cellKey(entry.row, entry.col), entry]),
-  );
+    return EMPTY_CONDITIONS;
+  const entries = workbook.conditionalFormats(sheet, { startRow, startCol, endRow, endCol });
+  if (entries.length === 0) return EMPTY_CONDITIONS;
+  return new Map(entries.map((entry) => [cellKey(entry.row, entry.col), entry]));
 }
 
 export function effectiveCellFormat(

@@ -89,7 +89,9 @@ if (group === 'startup') {
       name,
       3,
       (_, { w, op }) =>
-        name === 'fill' ? w.applyBatch(JSON.stringify(op), clock) : w.apply(JSON.stringify(op)),
+        name === 'fill'
+          ? w.applyBatch(JSON.stringify(op), clock.unixMs, clock.utcOffsetMinutes)
+          : w.apply(JSON.stringify(op)),
       () => {
         const w = Workbook.fromJson(json);
         const op =
@@ -100,7 +102,15 @@ if (group === 'startup') {
                   type: 'pasteRange',
                   sheet,
                   at: { row: rows, col: 0 },
-                  source: w.copyRange(sheet, { ...range, endRow: Math.min(rows, 1000) - 1 }),
+                  source: JSON.parse(
+                    w.copyRange(
+                      sheet,
+                      range.startRow,
+                      range.startCol,
+                      Math.min(rows, 1000) - 1,
+                      range.endCol,
+                    ),
+                  ),
                   mode: 'all',
                 }
               : {
@@ -125,15 +135,27 @@ if (group === 'startup') {
     undefined,
     (_, copy) => copy.free(),
   );
-  timed('xlsx_write', 3, () => w.toXlsx());
-  const [xlsx] = w.toXlsx();
+  timed('xlsx_write', 3, () => {
+    const exp = w.toXlsx();
+    const out = exp.takeBytes();
+    exp.free();
+    return out;
+  });
+  const exp = w.toXlsx();
+  const xlsx = exp.takeBytes();
+  exp.free();
   w.free();
   timed('xlsx_read_to_json', 3, () => Workbook.readXlsx(xlsx, ''));
   if (real) {
     const source = readFileSync(real);
-    const book = Workbook.fromJson(Workbook.readXlsx(source, '')[0]);
+    const book = Workbook.fromJson(JSON.parse(Workbook.readXlsx(source, ''))[0]);
     timed('real_xlsx_read_to_json', 5, () => Workbook.readXlsx(source, ''));
-    timed('real_xlsx_write', 5, () => book.toXlsx());
+    timed('real_xlsx_write', 5, () => {
+      const e = book.toXlsx();
+      const out = e.takeBytes();
+      e.free();
+      return out;
+    });
     book.free();
   }
 } else {

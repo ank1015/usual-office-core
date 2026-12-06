@@ -99,3 +99,30 @@ fn edits_that_can_change_derived_values_resolve_the_whole_view() {
         assert!(!patched(batch.clone()), "{batch}");
     }
 }
+
+#[test]
+fn formatting_text_patches_only_its_entry() {
+    for batch in [
+        // A list paragraph's label stays as it is.
+        json!([{ "type": "formatText", "paragraph": "l1", "from": 0, "to": 3, "marks": { "bold": true } }]),
+        json!([{ "type": "formatText", "paragraph": "l2", "from": 0, "to": 6, "marks": { "bold": true } }]),
+        // Across a note reference, which keeps its number.
+        json!([{ "type": "formatText", "paragraph": "body", "from": 0, "to": 9,
+                 "marks": { "italic": true, "color": "#FF0000" } }]),
+        json!([{ "type": "formatText", "paragraph": "cell", "from": 0, "to": 2,
+                 "marks": { "characterStyle": "Strong" } }]),
+        // Formatting and typing in a header.
+        json!([
+            { "type": "formatText", "paragraph": "head", "from": 0, "to": 6, "marks": { "size": 20 } },
+            { "type": "insertText", "paragraph": "head", "at": 0, "text": "x" }
+        ]),
+        json!([{ "type": "formatText", "paragraph": "np", "from": 0, "to": 1,
+                 "marks": { "link": "https://example.com" } }]),
+    ] {
+        assert!(patched(batch.clone()), "{batch}");
+    }
+    // A heading's entry in the table of contents is resolved with the whole view.
+    assert!(!patched(json!([
+        { "type": "formatText", "paragraph": "h1", "from": 0, "to": 6, "marks": { "bold": true } }
+    ])));
+}

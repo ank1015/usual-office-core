@@ -37,6 +37,7 @@ pub use border::{
     Border, BorderEdge, BorderLines, BorderPatch, BorderRegion, BorderRegions, BorderStyle,
 };
 pub use cell::{CellRef, FormulaError, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Value};
+pub use cell_reads::RecalcChanges;
 pub use data::*;
 pub use data_links::{
     DataLink, DataLinkUse, LINK_NAME_PREFIX, LinkAddress, LinkArea, LinkCell, LinkCellRef,

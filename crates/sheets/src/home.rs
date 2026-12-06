@@ -146,6 +146,28 @@ fn no_borders() -> BorderPatch {
 }
 
 impl Workbook {
+    fn apply_cell_style(
+        &mut self,
+        sheet: &str,
+        range: Range,
+        style: CellStyle,
+    ) -> Result<(), Error> {
+        if style == CellStyle::Normal {
+            return self.clear_selection(sheet, &[range], ClearMode::Formats);
+        }
+        let (format, borders) = style.patch()?;
+        range.check()?;
+        let changes_number_format = !matches!(format.number_format, Change::Keep);
+        let index = self.sheet_index(sheet)?;
+        let data = &mut self.sheets[index];
+        data.set_format(range, format)?;
+        data.set_borders(range, borders)?;
+        if changes_number_format {
+            self.formulas.note_format_change(index, range);
+        }
+        Ok(())
+    }
+
     pub(crate) fn apply_home(&mut self, op: Op) -> Result<(), Error> {
         match op {
             Op::ClearSelection {
@@ -174,17 +196,7 @@ impl Workbook {
                 sheet,
                 range,
                 style,
-            } => {
-                if style == CellStyle::Normal {
-                    self.clear_selection(&sheet, &[range], ClearMode::Formats)
-                } else {
-                    let (format, borders) = style.patch()?;
-                    range.check()?;
-                    let data = self.sheet_mut(&sheet)?;
-                    data.set_format(range, format)?;
-                    data.set_borders(range, borders)
-                }
-            }
+            } => self.apply_cell_style(&sheet, range, style),
             Op::SetConditionalRule { sheet, rule } => self.set_conditional_rule(&sheet, rule),
             Op::RemoveConditionalRule { sheet, id } => self.edit_rule_order(&sheet, &id, None),
             Op::MoveConditionalRule { sheet, id, to } => {
@@ -294,7 +306,8 @@ impl Workbook {
         for range in ranges {
             range.check()?;
         }
-        let protected = self.guarded(self.sheet(id)?);
+        let index = self.sheet_index(id)?;
+        let protected = self.guarded(&self.sheets[index]);
         self.prune_cells(id, |sheet| {
             if matches!(mode, ClearMode::All | ClearMode::Contents) {
                 sheet.clear_cells(ranges)?;
@@ -321,7 +334,13 @@ impl Workbook {
                 conditional::subtract_rules(&mut sheet.objects.conditional_rules, ranges);
             }
             Ok(())
-        })
+        })?;
+        if matches!(mode, ClearMode::All | ClearMode::Formats) {
+            for &range in ranges {
+                self.formulas.note_format_change(index, range);
+            }
+        }
+        Ok(())
     }
 
     fn set_note(&mut self, id: &str, at: CellRef, text: Option<String>) -> Result<(), Error> {

@@ -84,6 +84,22 @@ pub struct DataSortOptions {
     pub case_sensitive: bool,
 }
 
+/// Zero-allocation case-insensitive text comparison matching `x.to_lowercase().cmp(&y.to_lowercase())`.
+fn cmp_lower(x: &str, y: &str) -> Ordering {
+    if x.is_ascii() && y.is_ascii() {
+        for (a, b) in x.bytes().zip(y.bytes()) {
+            let ord = a.to_ascii_lowercase().cmp(&b.to_ascii_lowercase());
+            if ord.is_ne() {
+                return ord;
+            }
+        }
+        return x.len().cmp(&y.len());
+    }
+    x.chars()
+        .flat_map(char::to_lowercase)
+        .cmp(y.chars().flat_map(char::to_lowercase))
+}
+
 /// Empty values sort last in either direction.
 fn compare(a: &Value, b: &Value, ascending: bool, case_sensitive: bool) -> Ordering {
     let rank = |v: &Value| match v {
@@ -100,7 +116,7 @@ fn compare(a: &Value, b: &Value, ascending: bool, case_sensitive: bool) -> Order
     let order = ra.cmp(&rb).then_with(|| match (a, b) {
         (Value::Number(x), Value::Number(y)) => x.total_cmp(y),
         (Value::Text(x), Value::Text(y)) => {
-            let primary = x.to_lowercase().cmp(&y.to_lowercase());
+            let primary = cmp_lower(x, y);
             if case_sensitive {
                 primary.then_with(|| y.cmp(x))
             } else {

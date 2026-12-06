@@ -164,6 +164,8 @@ export function useTableLook(rows: GridAxis) {
   );
 }
 
+const NO_TABLE_LOOK = () => undefined;
+
 function tableLook(
   editor: () => Editor,
   tables: TableView[],
@@ -171,13 +173,13 @@ function tableLook(
   rows: GridAxis,
   accents: readonly string[],
 ) {
+  if (tables.length === 0) return NO_TABLE_LOOK;
   const palettes = new Map(
     tables.map((table) => [
       table.id,
       tablePalette(table.style.preset, tableColor(table, accents), table.style.cleared, accents),
     ]),
   );
-  if (tables.length === 0) return () => undefined;
 
   /** `active`: whether the cell is the active cell. */
   return function look(

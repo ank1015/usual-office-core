@@ -4,7 +4,7 @@
 // scrolls with them, in frozen rows or columns it stays put that way. Pressing on the cells
 // leaves the selected object.
 
-import { type Drawing, type Workbook } from '@usual-office/core/sheets';
+import { type Drawing } from '@usual-office/core/sheets';
 import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 
 import { useEditor } from '../editor.tsx';
@@ -28,16 +28,25 @@ import './insert/insert.css';
 
 export { Picture } from './insert/Picture.tsx';
 
-// Workbook reads depend on its edit version because apply mutates it in place.
-function readObjects(workbook: Workbook, sheet: string, _version: number) {
-  return {
-    drawings: workbook.drawings(sheet),
-    pivots: workbook.pivotTables(sheet),
-    slicers: workbook.slicers(sheet),
-  };
-}
-
 const floating = (drawing: Drawing): drawing is Floating => drawing.placement.type === 'overCells';
+
+function readDrawings(
+  workbook: ReturnType<typeof useEditor>['workbook'],
+  sheet: string,
+  _v: number,
+) {
+  return workbook.drawings(sheet);
+}
+function readPivots(workbook: ReturnType<typeof useEditor>['workbook'], sheet: string, _v: number) {
+  return workbook.pivotTables(sheet);
+}
+function readSlicers(
+  workbook: ReturnType<typeof useEditor>['workbook'],
+  sheet: string,
+  _v: number,
+) {
+  return workbook.slicers(sheet);
+}
 
 export function GridObjects({
   rows,
@@ -56,10 +65,18 @@ export function GridObjects({
   charts: ReactNode;
 }) {
   const editor = useEditor();
-  const { sheet, workbook, version, zoom } = editor;
-  const { drawings, pivots, slicers } = useMemo(
-    () => readObjects(workbook, sheet, version),
-    [workbook, sheet, version],
+  const { sheet, workbook, parts, zoom } = editor;
+  const drawings = useMemo(
+    () => readDrawings(workbook, sheet, parts.drawings),
+    [workbook, sheet, parts.drawings],
+  );
+  const pivots = useMemo(
+    () => readPivots(workbook, sheet, parts.pivots),
+    [workbook, sheet, parts.pivots],
+  );
+  const slicers = useMemo(
+    () => readSlicers(workbook, sheet, parts.slicers),
+    [workbook, sheet, parts.slicers],
   );
   const { draw, insert, drawing: selected, drawings: selectedIds, pivot, editing } = useObjects();
   const { headings } = useViewOptions();

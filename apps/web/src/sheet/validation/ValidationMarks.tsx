@@ -2,7 +2,7 @@
 // input message under it while it is selected, and, for a list with an in-cell dropdown, the
 // ⌄ button just right of it that opens the list. The list itself is `ValidationListPopup`.
 
-import type { CellRef, Range } from '@usual-office/core/sheets';
+import type { CellRef, DataValidation, Range, Workbook } from '@usual-office/core/sheets';
 import { useLayoutEffect, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
@@ -18,6 +18,38 @@ import './validation.css';
 
 const BUTTON = 16;
 
+let validationCache:
+  | {
+      workbook: Workbook;
+      sheet: string;
+      validationVersion: number;
+      row: number;
+      col: number;
+      rule: DataValidation | null;
+    }
+  | undefined;
+
+function cachedValidation(
+  workbook: Workbook,
+  sheet: string,
+  validationVersion: number,
+  at: CellRef,
+): DataValidation | null {
+  if (
+    validationCache &&
+    validationCache.workbook === workbook &&
+    validationCache.sheet === sheet &&
+    validationCache.validationVersion === validationVersion &&
+    validationCache.row === at.row &&
+    validationCache.col === at.col
+  ) {
+    return validationCache.rule;
+  }
+  const rule = workbook.dataValidation(sheet, at);
+  validationCache = { workbook, sheet, validationVersion, row: at.row, col: at.col, rule };
+  return rule;
+}
+
 export function ValidationMarks({
   active,
   own,
@@ -32,7 +64,7 @@ export function ValidationMarks({
     active.col >= r.startCol &&
     active.col <= r.endCol;
   if (!inside(window) || !inside(own) || rows.size(active.row) === 0) return null;
-  const rule = editor.workbook.dataValidation(editor.sheet, active);
+  const rule = cachedValidation(editor.workbook, editor.sheet, editor.parts.validation, active);
   if (rule === null) return null;
   const box = rangeBox(placement, {
     startRow: active.row,

@@ -19,6 +19,8 @@ import type {
   SheetLayout,
 } from '@usual-office/core/sheets';
 
+import { indexCells } from './gridSelection.ts';
+
 /** Excel's size: every sheet has as many rows and columns. */
 export const SHEET_ROWS = 1_048_576;
 export const SHEET_COLUMNS = 16_384;
@@ -190,19 +192,27 @@ export function usedEnd(
   formats: FormatRegion[],
   merges: Range[],
 ): CellRef | undefined {
-  let end: CellRef | undefined;
-  const take = (row: number, col: number) => {
-    end = { row: Math.max(end?.row ?? 0, row), col: Math.max(end?.col ?? 0, col) };
-  };
-  for (const cell of cells) take(cell.row, cell.col);
-  for (const merge of merges) take(merge.endRow, merge.endCol);
+  let maxRow = -1;
+  let maxCol = -1;
+  if (cells.length > 0) {
+    const { row, col } = indexCells(cells).end;
+    maxRow = row;
+    maxCol = col;
+  }
+  for (const merge of merges) {
+    if (merge.endRow > maxRow) maxRow = merge.endRow;
+    if (merge.endCol > maxCol) maxCol = merge.endCol;
+  }
   for (const { range } of formats) {
     const wholeColumns = range.endRow >= SHEET_ROWS - 1;
     const wholeRows = range.endCol >= SHEET_COLUMNS - 1;
     if (wholeColumns && wholeRows) continue;
-    take(wholeColumns ? 0 : range.endRow, wholeRows ? 0 : range.endCol);
+    const r = wholeColumns ? 0 : range.endRow;
+    const c = wholeRows ? 0 : range.endCol;
+    if (r > maxRow) maxRow = r;
+    if (c > maxCol) maxCol = c;
   }
-  return end;
+  return maxRow >= 0 ? { row: maxRow, col: maxCol } : undefined;
 }
 
 /**
