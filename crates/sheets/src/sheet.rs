@@ -81,8 +81,14 @@ impl Sheet {
         for range in ranges {
             range.check()?;
         }
-        self.cells
-            .retain(|&at, _| !ranges.iter().any(|range| range.has(at)));
+        if let [range] = ranges {
+            self.cells
+                .extract_if(range.cell_bounds(), |at, _| range.has(*at))
+                .for_each(drop);
+        } else {
+            self.cells
+                .retain(|&at, _| !ranges.iter().any(|range| range.has(at)));
+        }
         self.cached.retain(|at, _| self.cells.contains_key(at));
         self.objects.insert.clear_pictures(ranges);
         // Clearing a cell takes its link off, as in Sheets.
