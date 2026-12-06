@@ -1,0 +1,425 @@
+//! What a canvas holds (CANVAS-MODEL-001): pages with their stacks of frames, frames, ruler
+//! guides, assets, and the sections other files own, plus the open streams.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+
+use crate::comments::Thread;
+use crate::context::Author;
+use crate::doc::FrameDoc;
+use crate::links::{Anchor, Link};
+use crate::util::{is_false, is_zero, num};
+
+pub const MAX_PAGES: usize = 100;
+pub const MAX_FRAMES: usize = 5_000;
+pub const MAX_GUIDES: usize = 500;
+pub const MAX_ASSETS: usize = 2_000;
+pub const MAX_ASSET_BYTES: usize = 500 * 1024 * 1024;
+pub const MAX_VERSIONS: usize = 50;
+pub const MAX_VERSION_BYTES: usize = 30_000_000;
+pub const MAX_SOURCE_BYTES: usize = 3_000_000;
+
+/// A page. Its frames' stack is kept beside it in the canvas.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(rename_all = "camelCase")]
+pub struct Page {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub background: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub flow_start: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageSlot {
+    pub page: Page,
+    /// Frame ids, back to front.
+    pub stack: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(rename_all = "lowercase")]
+pub enum Axis {
+    Vertical,
+    Horizontal,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+pub struct Guide {
+    pub id: String,
+    pub page: String,
+    pub axis: Axis,
+    #[serde(serialize_with = "num")]
+    pub at: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(rename_all = "lowercase")]
+pub enum FontStyle {
+    Normal,
+    Italic,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+pub struct FontFace {
+    pub family: String,
+    pub weight: String,
+    pub style: FontStyle,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asset {
+    pub id: String,
+    pub name: String,
+    pub mime: String,
+    pub font: Option<FontFace>,
+    pub bytes: Arc<Vec<u8>>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(rename_all = "lowercase")]
+pub enum VersionReason {
+    Replace,
+    Stream,
+    Restore,
+    Saved,
+}
+
+/// An earlier state of a frame (CANVAS-MODEL-018).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(rename_all = "camelCase")]
+pub struct Version {
+    pub id: String,
+    pub saved_at: u64,
+    pub saved_by: Author,
+    pub reason: VersionReason,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub label: Option<String>,
+    #[serde(serialize_with = "num")]
+    pub width: f64,
+    #[serde(serialize_with = "num")]
+    pub height: f64,
+    pub html: String,
+    pub element_ids: Vec<[u64; 2]>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalStatus {
+    ReadyForDev,
+    NeedsReview,
+}
+
+/// A person's sign-off (CANVAS-AGENT-025).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+pub struct Approval {
+    pub status: ApprovalStatus,
+    pub by: Author,
+    pub via: Option<Author>,
+    pub at: u64,
+    pub revision: u64,
+}
+
+/// A frame: an HTML document shown as a box on a page (CANVAS-MODEL-007).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Frame {
+    pub id: String,
+    pub page: String,
+    pub name: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub rotation: f64,
+    pub hidden: bool,
+    pub locked: bool,
+    pub standalone: bool,
+    pub doc: FrameDoc,
+    pub revision: u64,
+    pub created_at: u64,
+    pub created_by: Author,
+    pub updated_at: u64,
+    pub updated_by: Author,
+    pub approval: Option<Approval>,
+    pub versions: Vec<Arc<Version>>,
+    pub next_version: u64,
+}
+
+/// A frame as the native file writes it (CANVAS-MODEL-002), and as `restoreFrame` takes it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(rename_all = "camelCase")]
+pub struct FrameRecord {
+    pub id: String,
+    pub page: String,
+    pub name: String,
+    #[serde(serialize_with = "num")]
+    pub x: f64,
+    #[serde(serialize_with = "num")]
+    pub y: f64,
+    #[serde(serialize_with = "num")]
+    pub width: f64,
+    #[serde(serialize_with = "num")]
+    pub height: f64,
+    #[serde(default, skip_serializing_if = "is_zero", serialize_with = "num")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub rotation: f64,
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub hidden: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub locked: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub standalone: bool,
+    pub html: String,
+    pub element_ids: Vec<[u64; 2]>,
+    pub next_element_id: u64,
+    pub revision: u64,
+    pub created_at: u64,
+    pub created_by: Author,
+    pub updated_at: u64,
+    pub updated_by: Author,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub approval: Option<Approval>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub versions: Vec<Version>,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub next_version: u64,
+}
+
+fn one() -> u64 {
+    1
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_one(value: &u64) -> bool {
+    *value == 1
+}
+
+impl Frame {
+    pub fn record(&self) -> FrameRecord {
+        FrameRecord {
+            id: self.id.clone(),
+            page: self.page.clone(),
+            name: self.name.clone(),
+            x: self.x,
+            y: self.y,
+            width: self.width,
+            height: self.height,
+            rotation: self.rotation,
+            hidden: self.hidden,
+            locked: self.locked,
+            standalone: self.standalone,
+            html: self.doc.source().to_owned(),
+            element_ids: self.doc.runs(),
+            next_element_id: self.doc.next_element_id(),
+            revision: self.revision,
+            created_at: self.created_at,
+            created_by: self.created_by.clone(),
+            updated_at: self.updated_at,
+            updated_by: self.updated_by.clone(),
+            approval: self.approval.clone(),
+            versions: self.versions.iter().map(|v| (**v).clone()).collect(),
+            next_version: self.next_version,
+        }
+    }
+
+    /// A frame from its record, as it stands (checks are the caller's).
+    pub fn from_record(record: FrameRecord) -> Self {
+        Self {
+            doc: FrameDoc::open(record.html, &record.element_ids, record.next_element_id),
+            id: record.id,
+            page: record.page,
+            name: record.name,
+            x: record.x,
+            y: record.y,
+            width: record.width,
+            height: record.height,
+            rotation: record.rotation,
+            hidden: record.hidden,
+            locked: record.locked,
+            standalone: record.standalone,
+            revision: record.revision,
+            created_at: record.created_at,
+            created_by: record.created_by,
+            updated_at: record.updated_at,
+            updated_by: record.updated_by,
+            approval: record.approval,
+            versions: record.versions.into_iter().map(Arc::new).collect(),
+            next_version: record.next_version,
+        }
+    }
+
+    pub fn source_bytes(&self) -> usize {
+        self.doc.source().len()
+    }
+}
+
+/// A Storybook source the canvas imported from (CANVAS-IO-018), kept as the file has it.
+pub type StorybookSource = serde_json::Value;
+
+/// A consequential rewrite of a frame's document, to run now or when its stream ends
+/// (CANVAS-AGENT-020). The module that causes it supplies the rewrite.
+#[derive(Clone)]
+pub struct Rewrite {
+    pub cause: crate::change::Cause,
+    pub run: Arc<dyn Fn(&mut FrameDoc) + Send + Sync>,
+}
+
+impl std::fmt::Debug for Rewrite {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Rewrite")
+            .field("cause", &self.cause)
+            .finish_non_exhaustive()
+    }
+}
+
+/// An open stream (CANVAS-AGENT-016).
+#[derive(Debug, Clone)]
+pub struct Stream {
+    pub owner: Author,
+    pub started_at: u64,
+    pub last_at: u64,
+    /// The frame's source and ids before the stream began.
+    pub base_html: String,
+    pub base_ids: Vec<[u64; 2]>,
+    /// Whether the first non-empty chunk was escaped HTML (CANVAS-AGENT-023), once known.
+    pub escaped: Option<bool>,
+    /// The base's forms, joined, for the inline-data check of chunks (CANVAS-AGENT-021).
+    pub held: Arc<String>,
+    /// Consequential rewrites waiting for the end (CANVAS-AGENT-020).
+    pub pending: Vec<Rewrite>,
+}
+
+/// Everything a canvas holds. Cheap to clone: frames, versions, assets and threads are shared
+/// until changed, so a batch runs on a copy and replaces the canvas only when it succeeds.
+#[derive(Debug, Clone)]
+pub struct State {
+    pub revision: u64,
+    pub pages: Vec<PageSlot>,
+    pub frames: BTreeMap<String, Arc<Frame>>,
+    pub guides: Vec<Guide>,
+    pub assets: Vec<Arc<Asset>>,
+    /// SEAM: the components module's section, kept as the file has it.
+    pub components: Vec<serde_json::Value>,
+    /// SEAM: the components module's publication.
+    pub publication: Option<serde_json::Value>,
+    /// SEAM: the tokens module's sections.
+    pub tokens: Vec<serde_json::Value>,
+    pub themes: Vec<serde_json::Value>,
+    pub comments: Vec<Arc<Thread>>,
+    pub links: Vec<Link>,
+    pub anchors: Vec<Anchor>,
+    pub storybook: Vec<StorybookSource>,
+    pub streams: BTreeMap<String, Stream>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            revision: 0,
+            pages: vec![PageSlot {
+                page: Page {
+                    id: "p1".into(),
+                    name: "Page 1".into(),
+                    background: None,
+                    flow_start: None,
+                },
+                stack: Vec::new(),
+            }],
+            frames: BTreeMap::new(),
+            guides: Vec::new(),
+            assets: Vec::new(),
+            components: Vec::new(),
+            publication: None,
+            tokens: Vec::new(),
+            themes: Vec::new(),
+            comments: Vec::new(),
+            links: Vec::new(),
+            anchors: Vec::new(),
+            storybook: Vec::new(),
+            streams: BTreeMap::new(),
+        }
+    }
+}
+
+impl State {
+    pub fn page_index(&self, id: &str) -> Option<usize> {
+        self.pages.iter().position(|p| p.page.id == id)
+    }
+
+    pub fn page(&self, id: &str) -> Option<&PageSlot> {
+        self.pages.iter().find(|p| p.page.id == id)
+    }
+
+    pub fn page_mut(&mut self, id: &str) -> Option<&mut PageSlot> {
+        self.pages.iter_mut().find(|p| p.page.id == id)
+    }
+
+    pub fn frame(&self, id: &str) -> Option<&Frame> {
+        self.frames.get(id).map(AsRef::as_ref)
+    }
+
+    pub fn frame_mut(&mut self, id: &str) -> Option<&mut Frame> {
+        self.frames.get_mut(id).map(Arc::make_mut)
+    }
+
+    /// The frame's place in its page's stack.
+    pub fn stack_index(&self, frame: &str) -> Option<usize> {
+        let page = &self.frame(frame)?.page;
+        self.page(page)?.stack.iter().position(|f| f == frame)
+    }
+
+    pub fn asset(&self, id: &str) -> Option<&Asset> {
+        self.assets.iter().find(|a| a.id == id).map(AsRef::as_ref)
+    }
+
+    /// Frames in page order, back to front within each page.
+    pub fn frames_in_order(&self) -> impl Iterator<Item = &Frame> {
+        self.pages
+            .iter()
+            .flat_map(|p| p.stack.iter())
+            .filter_map(|id| self.frame(id))
+    }
+
+    /// Whether a caller-supplied id is used anywhere in the canvas (README).
+    pub fn id_in_use(&self, id: &str) -> bool {
+        let raw_id = |v: &serde_json::Value| v.get("id").and_then(|x| x.as_str()) == Some(id);
+        self.pages.iter().any(|p| p.page.id == id)
+            || self.frames.contains_key(id)
+            || self.guides.iter().any(|g| g.id == id)
+            || self.assets.iter().any(|a| a.id == id)
+            || self
+                .comments
+                .iter()
+                .any(|t| t.messages.iter().any(|m| m.id == id))
+            || self.links.iter().any(|l| l.id == id)
+            || self.anchors.iter().any(|a| a.id == id)
+            || self.components.iter().any(raw_id)
+            || self.tokens.iter().any(raw_id)
+            || self.themes.iter().any(raw_id)
+            || self.storybook.iter().any(raw_id)
+    }
+}
