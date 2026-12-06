@@ -176,7 +176,7 @@ type Item = {
   standalone: boolean;
 };
 
-const sameBytes = (a: Uint8Array, b: Uint8Array) =>
+export const sameBytes = (a: Uint8Array, b: Uint8Array) =>
   a.length === b.length && a.every((byte, i) => byte === b[i]);
 
 /** The assets of one import: existing ones reused by their bytes, new ones added once. */

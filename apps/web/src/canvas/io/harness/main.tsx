@@ -20,6 +20,8 @@ import { CanvasSession, localAuthor } from '../../session.ts';
 import { setIoContext } from '../context.ts';
 import { type ExportRequest, exportElement, exportFrames } from '../exportFrames.ts';
 import { type Incoming, importFiles } from '../importFiles.ts';
+import { handleClipboardEvent } from '../clipboard.ts';
+import { type PasteHow, copyFrames, cutFrames, pasteFrames } from '../frameClipboard.ts';
 import { importPasted } from '../importCommands.ts';
 import './harness.css';
 
@@ -31,8 +33,8 @@ const context = () => ({
   at: Date.now(),
 });
 
-const canvas = Canvas.create();
-const session = new CanvasSession(canvas, { author: localAuthor('You') });
+let canvas = Canvas.create();
+let session = new CanvasSession(canvas, { author: localAuthor('You') });
 setIoContext(session, { tabName: () => 'Design' });
 
 /** The parts a test can show on the page, by name. */
@@ -182,6 +184,34 @@ const harness = {
     if (!ctx) throw new Error('no 2d context');
     ctx.drawImage(bitmap, 0, 0);
     return Array.from(ctx.getImageData(0, 0, bitmap.width, bitmap.height).data);
+  },
+  /** Opens another canvas tab: `canvas` and `session` are the new tab's from now on. */
+  newTab(name = 'Second') {
+    canvas = Canvas.create();
+    session = new CanvasSession(canvas, { author: localAuthor('You') });
+    setIoContext(session, { tabName: () => name });
+    refresh();
+  },
+  /** Copies the selected frames as ⌘C does; gives the system clipboard's HTML and text. */
+  async copy(cut = false) {
+    const copied = cut ? cutFrames(session) : copyFrames(session);
+    await copied?.saved;
+    return copied && { html: copied.html, text: copied.text };
+  },
+  pasteFrames(html: string, how?: PasteHow) {
+    return pasteFrames(session, html, how);
+  },
+  /** Sends the stage a copy, cut or paste event; gives whether it was taken and the data. */
+  clipboardEvent(type: 'copy' | 'cut' | 'paste', data: Record<string, string> = {}) {
+    const clipboardData = new DataTransfer();
+    for (const [key, value] of Object.entries(data)) clipboardData.setData(key, value);
+    const event = new ClipboardEvent(type, { clipboardData, cancelable: true });
+    const took = handleClipboardEvent(session, event);
+    return {
+      took,
+      html: clipboardData.getData('text/html'),
+      text: clipboardData.getData('text/plain'),
+    };
   },
   pixel(file: number, x: number, y: number) {
     const blob = lastFiles[file];
