@@ -226,3 +226,93 @@ test('CANVAS-IO-010: a canvas of 41 frames, pictures among them, is refused a PD
   await expect(dialog.getByText('A PDF holds at most 40 canvas frames.')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Export', exact: true })).toBeDisabled();
 });
+
+test('CANVAS-IO-010: a canvas page of a workbook PDF draws a Google font the app holds, read from no network', async ({
+  page,
+  context,
+}) => {
+  const family = 'Space Mono';
+  const file = 'https://fonts.gstatic.com/test/fixture.woff2';
+  const fontBytes = readFileSync(
+    new URL('../../apps/web/public/fonts/selawkb.woff2', import.meta.url),
+  );
+  const requests: string[] = [];
+  await context.route('https://fonts.googleapis.com/**', (route) => {
+    requests.push(route.request().url());
+    return route.fulfill({
+      contentType: 'text/css',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: `@font-face { font-family: '${family}'; font-style: normal; font-weight: 400;
+        src: url(${file}) format('woff2'); unicode-range: U+0000-00FF; }`,
+    });
+  });
+  await context.route('https://fonts.gstatic.com/**', (route) => {
+    requests.push(route.request().url());
+    return route.fulfill({
+      contentType: 'font/woff2',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: fontBytes,
+    });
+  });
+  // The document downloads the family; then its text goes, so only the canvas draws it.
+  await newDocument(page);
+  await page.keyboard.insertText('Font sample');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.getByRole('combobox', { name: 'Font', exact: true }).fill('space mono');
+  await page
+    .getByRole('menu', { name: 'Font', exact: true })
+    .getByRole('menuitemradio', { name: family, exact: true })
+    .click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (name) => [...document.fonts].some((f) => f.family === name && f.status === 'loaded'),
+        family,
+      ),
+    )
+    .toBe(true);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Delete');
+  const held = requests.length;
+
+  await page.getByRole('button', { name: 'Add Document' }).click();
+  await page.getByRole('menuitem', { name: 'New Canvas' }).click();
+  await expect(page.getByRole('region', { name: 'Stage' })).toBeVisible();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('menuitem', { name: 'Insert', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Import/ }).click();
+  await (
+    await chooser
+  ).setFiles({
+    name: 'Mono.html',
+    mimeType: 'text/html',
+    buffer: Buffer.from(
+      `<!DOCTYPE html><html><body style="margin:0"><p style="font-family: '${family}', monospace">Mono sample</p></body></html>`,
+    ),
+  });
+  await expect(frameRows(page)).toHaveCount(1);
+  await page.getByRole('tab', { name: 'Document 1' }).click();
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page
+    .getByRole('menu', { name: 'File', exact: true })
+    .getByRole('menuitem', { name: 'Export', exact: true })
+    .click();
+  await page.getByRole('menuitem', { name: 'Choose Tabs…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export' });
+  await dialog.getByRole('checkbox', { name: 'Canvas 1' }).check();
+  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Print Preview' })).toBeVisible({
+    timeout: 30_000,
+  });
+  const frame = page
+    .getByRole('document', { name: 'Printed pages' })
+    .locator('.canvas-print-page iframe');
+  await expect(frame).toHaveAttribute(
+    'srcdoc',
+    /@font-face\{font-family:"Space Mono";src:url\(data:font\/woff2;base64,/,
+  );
+  await page.emulateMedia({ media: 'print' });
+  const pdf = (await page.pdf({ preferCSSPageSize: true })).toString('latin1');
+  expect(pdf).toMatch(/\/FontName\s*\/[A-Z]{6}\+Selawik/);
+  expect(requests).toHaveLength(held);
+});

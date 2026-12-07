@@ -7,6 +7,7 @@
 import type { Canvas } from '@usual-office/core/canvas';
 
 import { EXPORT_RUNTIME } from './exportRuntime.ts';
+import { heldFontFaces } from './fontFaces.ts';
 import { type Box, pixelSize, unionBounds } from './exportNames.ts';
 
 /** What an export reads from the canvas: the handle and the faces of fonts it does not hold. */
@@ -53,10 +54,14 @@ export async function assetDataUrls(canvas: Canvas, html: string): Promise<Recor
   return urls;
 }
 
-/** The frame's render form with its assets as `data:` URLs and the given runtime slot. */
+/**
+ * The frame's render form with its assets as `data:` URLs and the given runtime slot. Without the
+ * source's own `fontFaces`, the Google Fonts faces the app holds for the families it names.
+ */
 export async function renderWithData(source: ExportSource, frame: string, runtime?: string) {
-  const { canvas, fontFaces } = source;
-  const bare = canvas.renderFrame(frame, fontFaces ? { fontFaces } : {});
+  const { canvas } = source;
+  const bare = canvas.renderFrame(frame, source.fontFaces ? { fontFaces: source.fontFaces } : {});
+  const fontFaces = source.fontFaces ?? (await heldFontFaces(bare.html));
   const assetUrls = await assetDataUrls(canvas, bare.html);
   return canvas.renderFrame(frame, {
     assetUrls,
