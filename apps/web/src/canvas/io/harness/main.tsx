@@ -170,20 +170,36 @@ const harness = {
   },
   /** Imports files as a drop or pick does, the row centred on `center`. */
   async importFiles(
-    files: { name: string; type?: string; base64?: string; text?: string; path?: string }[],
+    files: {
+      name: string;
+      type?: string;
+      base64?: string;
+      text?: string;
+      path?: string;
+      /** The size the file claims, to test limits without its bytes. */
+      size?: number;
+    }[],
     center = { x: 0, y: 0 },
   ) {
-    const incoming: Incoming[] = files.map((file) => ({
-      name: file.name,
-      type: file.type ?? '',
-      path: file.path ?? file.name,
-      bytes: async () =>
+    const read: string[] = [];
+    const incoming: Incoming[] = files.map((file) => {
+      const bytes =
         file.base64 !== undefined
           ? Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0))
-          : new TextEncoder().encode(file.text ?? ''),
-    }));
+          : new TextEncoder().encode(file.text ?? '');
+      return {
+        name: file.name,
+        type: file.type ?? '',
+        path: file.path ?? file.name,
+        size: file.size ?? bytes.length,
+        bytes: async () => {
+          read.push(file.name);
+          return bytes;
+        },
+      };
+    });
     const result = await importFiles(session, incoming, { center, unnamed: 'Dropped image' });
-    return { ...result, entries: result.frames.map((id) => canvas.frame(id)) };
+    return { ...result, read, entries: result.frames.map((id) => canvas.frame(id)) };
   },
   /** Pastes this clipboard text as the editing part's paste does: plans, then applies. */
   async paste(text: string) {

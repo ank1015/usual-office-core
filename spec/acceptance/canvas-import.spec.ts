@@ -329,6 +329,48 @@ test('CANVAS-IO-016: data: URLs in any case and with parameters become assets; a
   expect(out.result.message).toBe("1 file couldn't be imported: bad.html (it can't be read).");
 });
 
+test('CANVAS-IO-012: a picture, SVG or HTML file over its limit is refused before it is read', async ({
+  page,
+}) => {
+  await openHarness(page);
+  const out = await page.evaluate(async () => {
+    const png = await window.harness.makePng(4, 4);
+    return window.harness.importFiles([
+      { name: 'huge.png', type: 'image/png', base64: png, size: 21 * 1024 * 1024 },
+      { name: 'huge.svg', type: 'image/svg+xml', text: '<svg/>', size: 21 * 1024 * 1024 },
+      { name: 'huge.html', type: 'text/html', text: '<html></html>', size: 70 * 1024 * 1024 },
+      { name: 'ok.png', type: 'image/png', base64: png },
+    ]);
+  });
+  expect(out.read).toEqual(['ok.png']);
+  expect(out.entries.map((f) => f.name)).toEqual(['ok']);
+  expect(out.message).toBe(
+    "3 files couldn't be imported: huge.html (it is over 3 MB), huge.png (over 20 MB), huge.svg (over 20 MB).",
+  );
+});
+
+test('CANVAS-IO-016: an HTML file beside one it shows in an iframe leaves that file to import as its own frame', async ({
+  page,
+}) => {
+  await openHarness(page);
+  const out = await page.evaluate(() =>
+    window.harness.importFiles([
+      {
+        name: 'a.html',
+        path: 'site/a.html',
+        text: '<!doctype html><html><body><iframe src="b.html"></iframe></body></html>',
+      },
+      {
+        name: 'b.html',
+        path: 'site/b.html',
+        text: '<!doctype html><html><body><h1>B</h1></body></html>',
+      },
+    ]),
+  );
+  expect(out.message).toBeUndefined();
+  expect(out.entries.map((f) => f.name)).toEqual(['a', 'b']);
+});
+
 test('CANVAS-IO-016: pasting <!DOCTYPE html> text makes "Pasted HTML", 1280 wide, as tall as its content', async ({
   page,
 }) => {
