@@ -121,6 +121,20 @@ test.describe('CANVAS-EDIT design pane', () => {
     await expect(frame.locator('.p')).toHaveCSS('padding-top', '0px');
   });
 
+  test('CANVAS-EDIT-015 clearing padding held by a shorthand stores what is shown', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(page, '<div class="p" style="padding:8px">Box</div>');
+    await clickIn(page, frame, '.p');
+    await type(page, 'Horizontal padding', '');
+    await expect(frame.locator('.p')).toHaveCSS('padding-left', '0px');
+    await expectSource(page, 'padding-top: 8px', 'padding-bottom: 8px');
+    await page.getByRole('tab', { name: 'HTML' }).click();
+    await expect(page.getByRole('textbox', { name: 'Element HTML' })).not.toHaveValue(
+      /padding-left|padding:/,
+    );
+  });
+
   test('CANVAS-EDIT-016 choosing a Google font writes it with its generic family', async ({
     page,
   }) => {
