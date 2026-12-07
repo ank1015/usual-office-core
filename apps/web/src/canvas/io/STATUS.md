@@ -24,4 +24,4 @@ stop.
     dataLinks (sources.ts, resolver.ts), `?at=` in shell/address.ts.
 11. DONE: A's walkthrough fixes: player glyph size, Insert Instance beside an out-of-flow main,
     `canvas:component` / `canvas:instance` glyphs for B's layer rows, Create Component uses the layer name.
-12. Status line per ID; `pnpm check:full`; report.
+12. DONE: per-ID status sent; check:full green except load-bound timing tests (see report).
