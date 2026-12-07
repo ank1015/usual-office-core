@@ -4,11 +4,19 @@
 // closes the composer or the thread, then leaves Comment mode for the mode before it.
 
 import type { CommentAnchor, ThreadView } from '@usual-office/core/canvas';
-import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
+import {
+  memo,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import { hrefOf, parseRoute } from '../../route.ts';
 import { frameHost } from '../frames/host.ts';
-import { type CanvasMode, type CanvasSession, useCanvasView } from '../session.ts';
+import { usePageComments } from '../mirror.ts';
+import { type CanvasMode, type CanvasSession, useCanvasCamera, useCanvasView } from '../session.ts';
 import type { SlotProps } from '../slots.tsx';
 import { toScreen } from '../stage/camera.ts';
 import { stageOf } from '../stage/controller.ts';
@@ -43,27 +51,32 @@ function pinCursor(color: string): string {
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 2 22, crosshair`;
 }
 
+const EMPTY_LOCATED = new Map<string, Point | null>();
+
 /** The element pins' places, found again when the page changes or a frame (re)loads. */
-function useLocated(session: CanvasSession, page: string, revision: number, on: boolean) {
-  const [located, setLocated] = useState<Map<string, Point | null>>(new Map());
+function useLocated(
+  session: CanvasSession,
+  page: string,
+  comments: readonly ThreadView[],
+  revision: number,
+  on: boolean,
+) {
+  const [located, setLocated] = useState<Map<string, Point | null>>(EMPTY_LOCATED);
   const [loads, setLoads] = useState(0);
+  const hasElementAnchor = comments.some((t) => t.anchor.kind === 'element');
   useEffect(() => {
-    if (!on) return;
-    // `revision`: a new element thread's frame is listened to as well.
-    if (revision < 0) return;
+    if (!on || !hasElementAnchor) return;
     const host = frameHost(session);
     const frames = new Set(
-      session.canvas
-        .comments({ page })
-        .flatMap((t) => (t.anchor.kind === 'element' ? [t.anchor.frame] : [])),
+      comments.flatMap((t) => (t.anchor.kind === 'element' ? [t.anchor.frame] : [])),
     );
     const stops = [...frames].map((f) => host.bus(f).onReady(() => setLoads((n) => n + 1)));
     return () => {
       for (const stop of stops) stop();
     };
-  }, [session, page, revision, on]);
+  }, [session, comments, hasElementAnchor, on]);
   useEffect(() => {
-    if (!on) return;
+    if (!on || !hasElementAnchor) return;
     let alive = true;
     // `loads`, `revision` and `page` ask for the places again.
     if (loads < 0 || revision < 0 || page === '\0') return;
@@ -74,32 +87,34 @@ function useLocated(session: CanvasSession, page: string, revision: number, on: 
     return () => {
       alive = false;
     };
-  }, [session, page, revision, loads, on]);
-  return located;
+  }, [session, page, hasElementAnchor, revision, loads, on]);
+  return hasElementAnchor ? located : EMPTY_LOCATED;
 }
 
-export function CommentLayer({ session }: SlotProps) {
+export const CommentLayer = memo(function CommentLayer({ session }: SlotProps) {
   const mode = useCanvasView(session, (v) => v.mode);
   const page = useCanvasView(session, (v) => v.page);
-  const camera = useCanvasView(session, (v) => v.camera);
   const revision = useCanvasView(session, (v) => v.generation);
+  const pageComments = usePageComments(session, page);
   const { open, hidden, filter } = useCommentState(session);
   const [placed, setComposer] = useState<Composer & { page: string }>();
   const [draft, setDraft] = useState('');
   const [drag, setDrag] = useState<Drag>();
-  const [before, setBefore] = useState<CanvasMode>('editing');
+  const beforeRef = useRef<CanvasMode>('editing');
   const card = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLDivElement>(null);
   const commenting = mode === 'comment';
+  useEffect(() => {
+    if (!commenting) beforeRef.current = mode;
+  }, [commenting, mode]);
   // Pins show while editing or commenting; Prototype mode draws its own layer.
   const showing = mode === 'editing' || mode === 'viewing' || commenting;
-  const located = useLocated(session, page, revision, showing);
+  const located = useLocated(session, page, pageComments, revision, showing);
 
-  if (!commenting && before !== mode) setBefore(mode);
   // A composer belongs to its page, and goes with the modes without pins.
   const composer = placed && placed.page === page && showing ? placed : undefined;
   const stage = stageOf(session);
-  const pins = showing ? pagePins(session, filter, located) : [];
+  const pins = showing && pageComments.length > 0 ? pagePins(session, filter, located) : [];
   const openPin = open === undefined ? undefined : pins.find((p) => p.thread.id === open);
   const author = session.author;
 
@@ -108,7 +123,7 @@ export function CommentLayer({ session }: SlotProps) {
   useEffect(() => {
     const route = parseRoute(window.location.hash);
     if (route.page !== 'doc' || !route.comment) return;
-    const thread = session.canvas.comments().find((t) => t.id === route.comment);
+    const thread = session.mirror.allComments().find((t) => t.id === route.comment);
     if (!thread) return;
     const { comment: _comment, ...rest } = route;
     history.replaceState(history.state, '', hrefOf(rest));
@@ -124,7 +139,7 @@ export function CommentLayer({ session }: SlotProps) {
   }, [session, showing]);
   // A thread that is gone, not on this page, or without a pin closes.
   const openThread =
-    open === undefined ? undefined : session.canvas.comments({ page }).find((t) => t.id === open);
+    open === undefined ? undefined : session.mirror.pageComments(page).find((t) => t.id === open);
   const gone = open !== undefined && (!openThread || !hasPin(openThread, filter));
   useEffect(() => {
     if (gone) setCommentState(session, { open: undefined });
@@ -150,14 +165,14 @@ export function CommentLayer({ session }: SlotProps) {
       if (composing) {
         if (empty) setComposer(undefined);
       } else if (open !== undefined) setCommentState(session, { open: undefined });
-      else if (commenting) session.setMode(before);
+      else if (commenting) session.setMode(beforeRef.current);
       else return;
       e.preventDefault();
       e.stopImmediatePropagation();
     };
     addEventListener('keydown', onKey, true);
     return () => removeEventListener('keydown', onKey, true);
-  }, [session, commenting, composing, empty, open, before]);
+  }, [session, commenting, composing, empty, open]);
 
   // A click outside closes the thread, and an empty composer.
   useEffect(() => {
@@ -173,7 +188,7 @@ export function CommentLayer({ session }: SlotProps) {
     return () => removeEventListener('pointerdown', onDown, true);
   }, [session, composing, empty, open]);
 
-  if (!showing) return null;
+  if (!showing || (!commenting && pins.length === 0 && !composer)) return null;
 
   const press = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || held.space || held.z) return;
@@ -188,6 +203,82 @@ export function CommentLayer({ session }: SlotProps) {
       setComposer({ at, anchor, page });
     });
   };
+
+  const post = () => {
+    if (!composer) return;
+    const id = postThread(session, composer.anchor, draft);
+    if (!id) return;
+    setComposer(undefined);
+    setDraft('');
+    setCommentState(session, { open: id });
+  };
+
+  return (
+    <div className="cm-layer">
+      {commenting ? (
+        <div
+          className="cm-capture"
+          style={{ cursor: pinCursor(authorColor(author.id)) }}
+          onPointerDown={press}
+        />
+      ) : null}
+      {pins.length > 0 || composer ? (
+        <CommentPins
+          session={session}
+          pins={pins}
+          open={open}
+          openPin={openPin}
+          hidden={hidden}
+          drag={drag}
+          setDrag={setDrag}
+          composer={composer}
+          setComposer={setComposer}
+          draft={draft}
+          setDraft={setDraft}
+          post={post}
+          card={card}
+          composerRef={composerRef}
+        />
+      ) : null}
+    </div>
+  );
+});
+
+/** Camera-dependent pins, open thread popover, and composer: mounted only when non-empty. */
+function CommentPins({
+  session,
+  pins,
+  open,
+  openPin,
+  hidden,
+  drag,
+  setDrag,
+  composer,
+  setComposer,
+  draft,
+  setDraft,
+  post,
+  card,
+  composerRef,
+}: {
+  session: CanvasSession;
+  pins: ReturnType<typeof pagePins>;
+  open: string | undefined;
+  openPin: ReturnType<typeof pagePins>[number] | undefined;
+  hidden: boolean;
+  drag: Drag | undefined;
+  setDrag: (next: Drag | undefined) => void;
+  composer: (Composer & { page: string }) | undefined;
+  setComposer: (next: (Composer & { page: string }) | undefined) => void;
+  draft: string;
+  setDraft: (next: string) => void;
+  post: () => void;
+  card: RefObject<HTMLDivElement | null>;
+  composerRef: RefObject<HTMLDivElement | null>;
+}) {
+  const camera = useCanvasCamera(session);
+  const stage = stageOf(session);
+  const author = session.author;
 
   const pinDown = (thread: ThreadView) => (e: ReactPointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0) return;
@@ -229,16 +320,8 @@ export function CommentLayer({ session }: SlotProps) {
     }
   };
 
-  const post = () => {
-    if (!composer) return;
-    const id = postThread(session, composer.anchor, draft);
-    if (!id) return;
-    setComposer(undefined);
-    setDraft('');
-    setCommentState(session, { open: id });
-  };
-
   const area = stage.area();
+  const stageRect = drag?.moved ? stage.rect() : undefined;
   const cardAt = (pin: Point) => {
     const left = pin.x + PIN + CARD.gap;
     const flip = left + CARD.width > area.x + area.width;
@@ -249,22 +332,14 @@ export function CommentLayer({ session }: SlotProps) {
   };
 
   return (
-    <div className="cm-layer">
-      {commenting ? (
-        <div
-          className="cm-capture"
-          style={{ cursor: pinCursor(authorColor(author.id)) }}
-          onPointerDown={press}
-        />
-      ) : null}
+    <>
       {pins.map(({ thread, at }) => {
         const shown = hidden && thread.id !== open;
         if (shown) return null;
         const dragged = drag?.thread === thread.id && drag.moved;
         const s = toScreen(camera, at);
-        const rect = stage.element?.getBoundingClientRect();
-        const x = dragged && rect ? drag.x - rect.left : s.x;
-        const y = dragged && rect ? drag.y - rect.top : s.y;
+        const x = dragged && stageRect ? drag.x - stageRect.left : s.x;
+        const y = dragged && stageRect ? drag.y - stageRect.top : s.y;
         const first = thread.messages[0]?.author;
         return (
           <button
@@ -342,6 +417,6 @@ export function CommentLayer({ session }: SlotProps) {
           </div>
         </div>
       ) : null}
-    </div>
+    </>
   );
 }

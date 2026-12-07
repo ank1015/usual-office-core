@@ -4,9 +4,37 @@
 // 720 px sheet around it: a button alone in its cell would otherwise be a speck in a card.
 
 import type { Canvas } from '@usual-office/core/canvas';
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 
 import { ASSET_REF, assetDataUrls } from '../io/frameImage.ts';
+
+type PreviewMessage = {
+  type?: unknown;
+  left?: unknown;
+  top?: unknown;
+  width?: unknown;
+  height?: unknown;
+};
+
+/** Single shared `message` listener multiplexed across all mounted ComponentPreview iframes. */
+const previewListeners = new Set<
+  (source: MessageEventSource | null, data: PreviewMessage) => void
+>();
+const onPreviewMessage = (e: MessageEvent) => {
+  const data = e.data as PreviewMessage | null;
+  if (!data || (data.type !== 'uo:preview-size' && data.type !== 'uo:preview-box')) return;
+  for (const listener of previewListeners) listener(e.source, data);
+};
+function subscribePreviewMessages(
+  listener: (source: MessageEventSource | null, data: PreviewMessage) => void,
+): () => void {
+  if (previewListeners.size === 0) addEventListener('message', onPreviewMessage);
+  previewListeners.add(listener);
+  return () => {
+    previewListeners.delete(listener);
+    if (previewListeners.size === 0) removeEventListener('message', onPreviewMessage);
+  };
+}
 
 /** The preview sheet's width, and a cell's least height (CANVAS-COMP-027). */
 const SHEET = { width: 720, height: 170 };
@@ -75,7 +103,16 @@ export function fit(
   };
 }
 
-export function ComponentPreview({
+/** The nearest ancestor that scrolls (null: the viewport). */
+function scroller(node: Element): Element | null {
+  for (let at = node.parentElement; at; at = at.parentElement) {
+    const { overflowY } = getComputedStyle(at);
+    if (overflowY === 'auto' || overflowY === 'scroll') return at;
+  }
+  return null;
+}
+
+export const ComponentPreview = memo(function ComponentPreview({
   canvas,
   component,
   keyed,
@@ -90,48 +127,61 @@ export function ComponentPreview({
   const [html, setHtml] = useState<string>();
   const [size, setSize] = useState(SHEET);
   const [drawn, setDrawn] = useState<Box>();
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined');
+  const wellRef = useRef<HTMLSpanElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
 
-  // `keyed` asks for a new sheet.
-  const [asked, setAsked] = useState('');
-  const want = `${component}\n${keyed}`;
-  if (asked !== want) setAsked(want);
   useEffect(() => {
+    if (visible) return;
+    const node = wellRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      // The panel's scroll area, so previews just below what shows draw before they scroll in.
+      { root: scroller(node), rootMargin: '200px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [visible]);
+
+  useEffect(() => {
+    if (!visible) return;
     let alive = true;
-    void previewHtml(canvas, asked.slice(0, asked.indexOf('\n'))).then((h) => alive && setHtml(h));
+    void previewHtml(canvas, component).then((h) => alive && setHtml(h));
     return () => {
       alive = false;
     };
-  }, [canvas, asked]);
+  }, [visible, canvas, component, keyed]);
 
   useEffect(() => {
-    const onMessage = (e: MessageEvent) => {
-      if (e.source !== frame.current?.contentWindow) return;
-      const data = e.data as {
-        type?: unknown;
-        left?: unknown;
-        top?: unknown;
-        width?: unknown;
-        height?: unknown;
-      } | null;
-      const width = Number(data?.width);
-      const height = Number(data?.height);
+    if (html === undefined) return;
+    return subscribePreviewMessages((source, data) => {
+      if (source !== frame.current?.contentWindow) return;
+      const width = Number(data.width);
+      const height = Number(data.height);
       if (!(width > 0 && height > 0)) return;
-      if (data?.type === 'uo:preview-size') setSize({ width, height });
-      if (data?.type === 'uo:preview-box') {
+      if (data.type === 'uo:preview-size') setSize({ width, height });
+      if (data.type === 'uo:preview-box') {
         const left = Number(data.left);
         const top = Number(data.top);
         if (Number.isFinite(left) && Number.isFinite(top)) setDrawn({ left, top, width, height });
       }
-    };
-    addEventListener('message', onMessage);
-    return () => removeEventListener('message', onMessage);
-  }, []);
+    });
+  }, [html]);
 
-  if (html === undefined) return <span className="as-well" data-empty="" aria-hidden="true" />;
+  if (html === undefined)
+    return <span ref={wellRef} className="as-well" data-empty="" aria-hidden="true" />;
   const { scale, left, top } = fit(size, drawn, well);
   return (
-    <span className="as-well" aria-hidden="true">
+    <span ref={wellRef} className="as-well" aria-hidden="true">
       <iframe
         ref={frame}
         title=""
@@ -146,4 +196,4 @@ export function ComponentPreview({
       />
     </span>
   );
-}
+});

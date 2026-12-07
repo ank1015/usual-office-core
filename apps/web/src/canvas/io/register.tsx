@@ -77,7 +77,7 @@ export function register() {
     group: 'File',
     keys: ['Mod+Shift+e'],
     keywords: ['png', 'jpg', 'svg', 'pdf', 'html', 'download'],
-    enabled: ({ session }) => session.canvas.frames({ page: session.view.page }).length > 0,
+    enabled: ({ session }) => session.mirror.framesOnPage(session.view.page).length > 0,
     run: ({ session }) => openExport(session),
   });
   actions.register({
@@ -86,7 +86,7 @@ export function register() {
     group: 'File',
     keys: ['Mod+p'],
     anywhere: true,
-    enabled: ({ session }) => session.canvas.frames({ page: session.view.page }).length > 0,
+    enabled: ({ session }) => session.mirror.framesOnPage(session.view.page).length > 0,
     run: ({ session }) => printPage(session),
   });
   actions.register({

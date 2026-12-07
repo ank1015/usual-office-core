@@ -97,15 +97,11 @@ export function FrameDesign({ session }: { session: CanvasSession }) {
 
 /** The frame's `html` and `body` elements. */
 function rootsOf(session: CanvasSession, frame: string): [string, string] | undefined {
-  try {
-    const tree = session.canvas.elementTree(frame);
-    const root = (tag: string) => tree.find((e) => e.tag === tag && e.namespace === 'html')?.id;
-    const html = root('html'),
-      body = root('body');
-    return html && body ? [html, body] : undefined;
-  } catch {
-    return undefined;
-  }
+  const tree = session.mirror.frameTree(frame);
+  const root = (tag: string) => tree.find((e) => e.tag === tag && e.namespace === 'html')?.id;
+  const html = root('html'),
+    body = root('body');
+  return html && body ? [html, body] : undefined;
 }
 
 type Roots = {

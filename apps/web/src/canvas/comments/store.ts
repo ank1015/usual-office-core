@@ -16,12 +16,30 @@ export type CommentState = {
 
 const INITIAL: CommentState = { open: undefined, hidden: false, filter: 'all' };
 
-type Store = { state: CommentState; listeners: Set<() => void> };
+type Store = {
+  state: CommentState;
+  listeners: Set<() => void>;
+  subscribe: (listener: () => void) => () => void;
+  getSnapshot: () => CommentState;
+};
 const stores = new WeakMap<CanvasSession, Store>();
 
 function storeOf(session: CanvasSession): Store {
   let store = stores.get(session);
-  if (!store) stores.set(session, (store = { state: INITIAL, listeners: new Set() }));
+  if (!store) {
+    const listeners = new Set<() => void>();
+    const created: Store = {
+      state: INITIAL,
+      listeners,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      getSnapshot: () => created.state,
+    };
+    store = created;
+    stores.set(session, created);
+  }
   return store;
 }
 
@@ -37,11 +55,5 @@ export function setCommentState(session: CanvasSession, patch: Partial<CommentSt
 
 export function useCommentState(session: CanvasSession): CommentState {
   const store = storeOf(session);
-  return useSyncExternalStore(
-    (listener) => {
-      store.listeners.add(listener);
-      return () => store.listeners.delete(listener);
-    },
-    () => store.state,
-  );
+  return useSyncExternalStore(store.subscribe, store.getSnapshot);
 }

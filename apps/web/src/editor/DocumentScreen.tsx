@@ -112,6 +112,41 @@ function SessionContexts({
     </EditorFocus>
   );
 }
+/** How many canvas tabs of a workbook stay open while another tab shows (most recent kept). */
+const KEPT_CANVASES = 4;
+
+/**
+ * The canvas tabs kept open: the shown one and those shown before it in this workbook, so going
+ * back to one is instant (its session, frames and view are kept, hidden). In the order they were
+ * first opened, which never changes for those kept: moving an iframe in the DOM reloads it.
+ */
+function useKeptCanvases(file: FileRecord, docs: FileRecord[]): FileRecord[] {
+  const [kept, setKept] = useState<{ files: FileRecord[]; used: string[] }>({
+    files: [],
+    used: [],
+  });
+  let { files, used } = kept;
+  const live = new Set(docs.filter((d) => d.kind === 'canvas' && !d.hidden).map((d) => d.id));
+  if (file.kind === 'canvas') live.add(file.id);
+  if (files.some((f) => !live.has(f.id))) {
+    files = files.filter((f) => live.has(f.id));
+    used = used.filter((id) => live.has(id));
+  }
+  if (file.kind === 'canvas') {
+    const at = files.findIndex((f) => f.id === file.id);
+    if (at === -1) files = [...files, file];
+    else if (files[at] !== file) files = files.with(at, file);
+    if (used.at(-1) !== file.id) used = [...used.filter((id) => id !== file.id), file.id];
+    if (used.length > KEPT_CANVASES) {
+      const gone = new Set(used.slice(0, used.length - KEPT_CANVASES));
+      used = used.filter((id) => !gone.has(id));
+      files = files.filter((f) => !gone.has(f.id));
+    }
+  }
+  if (files !== kept.files || used !== kept.used) setKept({ files, used });
+  return files;
+}
+
 const noFocus = () => undefined;
 const emptySubscription = () => noFocus;
 
@@ -143,6 +178,7 @@ export function DocumentScreen(
   // A canvas tab (CANVAS-IO-001) publishes its own top bar and status bar parts.
   const canvas = props.file.kind === 'canvas';
   const [publishedCanvas, publishCanvas] = useState<CanvasFrame>();
+  const keptCanvases = useKeptCanvases(props.file, props.docs);
   const canvasFrame =
     canvas && publishedCanvas?.info.id === props.file.id ? publishedCanvas : undefined;
   const frame = canvas
@@ -228,16 +264,17 @@ export function DocumentScreen(
                 />
               )}
               {sheet && sheetFrame ? <SheetEditor pending={!props.contentReady} /> : null}
-              {canvas && (
+              {keptCanvases.map((kept) => (
                 <CanvasTab
-                  key={props.file.id}
-                  file={props.file}
+                  key={kept.id}
+                  file={kept}
                   docs={props.docs}
                   publish={publishCanvas}
                   titleRef={titleRef}
-                  pending={!props.contentReady}
+                  pending={kept.id === props.file.id && !props.contentReady}
+                  active={canvas && kept.id === props.file.id}
                 />
-              )}
+              ))}
               {!sheet && !canvas && docFrame && (
                 <div
                   className="x-ribbon-slot"

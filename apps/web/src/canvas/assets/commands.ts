@@ -20,11 +20,11 @@ export function componentAt(session: CanvasSession): ComponentContext | undefine
   const picked = session.view.picked;
   const element = picked?.elements[0];
   if (!picked || element === undefined) return undefined;
-  return componentContext(session.canvas, picked.frame, element);
+  return componentContext(session.canvas, picked.frame, element, session.mirror);
 }
 
 const deleted = (session: CanvasSession, component: string) =>
-  session.canvas.components({ status: 'deleted' }).some((c) => c.id === component);
+  session.mirror.deletedComponents.some((c) => c.id === component);
 
 const NOT_COMPONENTS = new Set(['html', 'head', 'body']);
 
@@ -36,11 +36,8 @@ export function canCreateComponent(session: CanvasSession): boolean {
   const picked = session.view.picked;
   const element = picked?.elements[0];
   if (!picked || element === undefined || picked.elements.length !== 1) return false;
-  try {
-    if (NOT_COMPONENTS.has(session.canvas.element(picked.frame, element).tag)) return false;
-  } catch {
-    return false;
-  }
+  const tag = session.mirror.frameTreeMap(picked.frame).get(element)?.tag;
+  if (tag === undefined || NOT_COMPONENTS.has(tag)) return false;
   const context = componentAt(session);
   if (context?.kind === 'instance') return false;
   return !(context?.kind === 'main' && context.root === element);

@@ -118,6 +118,7 @@ export class StageController {
   pickedBox: (() => Box | undefined) | undefined;
   #flight = 0;
   #toolbar = false;
+  #rect: DOMRect | null = null;
   #overlay: Overlay = {};
   #overlayListeners = new Set<() => void>();
   /**
@@ -139,9 +140,37 @@ export class StageController {
   /** Keeps the mounted stage element; the returned function lets it go. */
   attach(element: HTMLElement): () => void {
     this.element = element;
-    return () => {
-      if (this.element === element) this.element = null;
+    this.#rect = null;
+    const invalidate = () => {
+      this.#rect = null;
     };
+    const ro = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(invalidate);
+    ro?.observe(element);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', invalidate);
+      window.addEventListener('scroll', invalidate, true);
+    }
+    return () => {
+      ro?.disconnect();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('resize', invalidate);
+        window.removeEventListener('scroll', invalidate, true);
+      }
+      if (this.element === element) {
+        this.element = null;
+        this.#rect = null;
+      }
+    };
+  }
+
+  /** Cached bounding rect of the stage element; invalidated on resize and scroll. */
+  rect(): DOMRect | undefined {
+    const el = this.element;
+    if (!el) return undefined;
+    if (this.#rect && (this.#rect.width > 0 || this.#rect.height > 0)) return this.#rect;
+    const measured = el.getBoundingClientRect();
+    this.#rect = measured;
+    return measured;
   }
 
   /** Fits the page shown the first time a stage mounts (CANVAS-STAGE-003). */
@@ -177,7 +206,7 @@ export class StageController {
 
   /** The stage's area for fitting, in stage coordinates (the rulers left out). */
   area(): Box {
-    const rect = this.element?.getBoundingClientRect();
+    const rect = this.rect();
     const width = rect?.width ?? 1000,
       height = rect?.height ?? 800;
     const r = this.rulers ? RULER_SIZE : 0;
@@ -203,7 +232,7 @@ export class StageController {
 
   /** The visible frames' boxes of a page, for fitting. */
   pageBox(page = this.session.view.page): Box | undefined {
-    const frames = this.session.canvas.frames({ page }).filter((f) => !f.hidden);
+    const frames = this.session.mirror.framesOnPage(page).filter((f) => !f.hidden);
     return unionBox(frames.map((f) => fitBoxOf(f, !f.standalone)));
   }
 
@@ -215,7 +244,7 @@ export class StageController {
       if (picked) return picked;
     }
     const ids = new Set(view.selection);
-    const frames = this.session.canvas.frames({ page: view.page }).filter((f) => ids.has(f.id));
+    const frames = this.session.mirror.framesOnPage(view.page).filter((f) => ids.has(f.id));
     return unionBox(frames.map((f) => fitBoxOf(f, !f.standalone)));
   }
 
@@ -300,7 +329,7 @@ export class StageController {
 
   /** The stage point (relative to the stage element) of a client point. */
   toStage(client: { clientX: number; clientY: number }): Point {
-    const rect = this.element?.getBoundingClientRect();
+    const rect = this.rect();
     return { x: client.clientX - (rect?.left ?? 0), y: client.clientY - (rect?.top ?? 0) };
   }
 }

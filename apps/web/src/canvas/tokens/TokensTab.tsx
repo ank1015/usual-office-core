@@ -2,11 +2,12 @@
 // table of the tokens by kind with a column of values per theme. Picking a theme switches the
 // selected frames (else every frame on the page) to it in one step.
 
-import type { Token, TokenKind } from '@usual-office/core/canvas';
-import { useRef, useState } from 'react';
+import type { Theme, Token, TokenKind } from '@usual-office/core/canvas';
+import { useMemo, useRef, useState } from 'react';
 
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
-import { type CanvasSession, useCanvasView } from '../session.ts';
+import { useCanvasThemes, useCanvasTokens, usePageFrames } from '../mirror.ts';
+import { type CanvasSession, type CanvasView, useCanvasView } from '../session.ts';
 import { useContextMenu } from '../shell/ContextMenu.tsx';
 import type { SlotProps } from '../slots.tsx';
 import { newId } from '../stage/frames.ts';
@@ -19,12 +20,12 @@ import {
   nextThemeName,
   pickThemeOps,
   shownName,
-  shownTheme,
   themeValue,
-  tokensByKind,
 } from './logic.ts';
 import { openTokenDialog } from './TokenDialog.tsx';
 import './tokens.css';
+
+const selectViewing = (v: { mode: string }) => v.mode === 'viewing';
 
 const MAX_THEMES = 8;
 
@@ -69,15 +70,16 @@ function ValueCell({ token, theme, picked }: { token: Token; theme: string; pick
 
 function ThemesSection({
   session,
+  themes,
   picked,
   pick,
 }: {
   session: CanvasSession;
+  themes: readonly Theme[];
   picked: string;
   pick: (theme: string) => void;
 }) {
   const { canvas } = session;
-  const themes = canvas.tokenThemes();
   const [renaming, setRenaming] = useState<string>();
   const menu = useContextMenu();
   const rows = [{ id: DEFAULT_THEME, name: 'default' }, ...themes];
@@ -167,15 +169,29 @@ function ThemesSection({
   );
 }
 
-function TokensSection({ session, picked }: { session: CanvasSession; picked: string }) {
-  const { canvas } = session;
-  const themes = canvas.tokenThemes();
-  const groups = tokensByKind(canvas);
+function TokensSection({
+  session,
+  themes,
+  picked,
+}: {
+  session: CanvasSession;
+  themes: readonly Theme[];
+  picked: string;
+}) {
+  const tokens = useCanvasTokens(session);
+  const groups = useMemo(
+    () =>
+      KINDS.map((info) => ({
+        info,
+        tokens: tokens.filter((t) => t.kind === info.kind),
+      })).filter((g) => g.tokens.length > 0),
+    [tokens],
+  );
   const [folded, setFolded] = useState<ReadonlySet<TokenKind>>(new Set());
   const add = useRef<HTMLButtonElement>(null);
   const more = useRef<HTMLButtonElement>(null);
   const menu = useContextMenu();
-  const columns = [{ id: DEFAULT_THEME, name: 'default' }, ...themes];
+  const columns = useMemo(() => [{ id: DEFAULT_THEME, name: 'default' }, ...themes], [themes]);
 
   const rowMenu = (token: Token): MenuEntry[] => [
     { label: 'Edit', run: () => openTokenDialog(session, token.kind, token) },
@@ -186,7 +202,7 @@ function TokensSection({ session, picked }: { session: CanvasSession; picked: st
         session.apply({
           type: 'createToken',
           id: newId('t'),
-          name: copyName(canvas.tokens(), token.name),
+          name: copyName(tokens, token.name),
           kind: token.kind,
           value: token.value,
           themes: Object.fromEntries(
@@ -248,7 +264,7 @@ function TokensSection({ session, picked }: { session: CanvasSession; picked: st
                 ))}
               </tr>
             </thead>
-            {groups.map(({ info, tokens }) => {
+            {groups.map(({ info, tokens: groupTokens }) => {
               const closed = folded.has(info.kind);
               return (
                 <tbody key={info.kind}>
@@ -272,13 +288,13 @@ function TokensSection({ session, picked }: { session: CanvasSession; picked: st
                         </span>
                         <TokenGlyph name={info.kind} />
                         <span>{info.label}</span>
-                        <span className="tk-count">{tokens.length}</span>
+                        <span className="tk-count">{groupTokens.length}</span>
                       </button>
                     </th>
                   </tr>
                   {closed
                     ? null
-                    : tokens.map((token) => (
+                    : groupTokens.map((token) => (
                         <tr
                           key={token.id}
                           className="tk-row"
@@ -318,20 +334,26 @@ function TokensSection({ session, picked }: { session: CanvasSession; picked: st
   );
 }
 
+const selectPage = (v: CanvasView) => v.page;
+const selectSelection = (v: CanvasView) => v.selection;
+
 export function TokensTab({ session }: SlotProps) {
-  const page = useCanvasView(session, (v) => v.page);
-  const selection = useCanvasView(session, (v) => v.selection);
-  useCanvasView(session, (v) => v.generation);
-  const { canvas } = session;
+  const page = useCanvasView(session, selectPage);
+  // Viewing turns the editing controls off.
+  useCanvasView(session, selectViewing);
+  const selection = useCanvasView(session, selectSelection);
+  const pageFrames = usePageFrames(session, page);
+  const themes = useCanvasThemes(session);
+  const { canvas, mirror } = session;
   const frames = selection.length
     ? [...selection]
-    : canvas
-        .frames({ page })
-        .filter((f) => !f.hidden)
-        .map((f) => f.id);
+    : pageFrames.filter((f) => !f.hidden).map((f) => f.id);
   const [chosen, setChosen] = useState(DEFAULT_THEME);
-  const themes = canvas.tokenThemes();
-  const shown = frames.length ? shownTheme(canvas, frames) : chosen;
+  const shown = (() => {
+    if (frames.length === 0) return chosen;
+    const seen = new Set(frames.map((f) => mirror.frameTheme(f) ?? DEFAULT_THEME));
+    return seen.size === 1 ? [...seen][0] : undefined;
+  })();
   const picked = shown !== undefined && themes.some((t) => t.id === shown) ? shown : DEFAULT_THEME;
 
   const pick = (theme: string) => {
@@ -342,8 +364,13 @@ export function TokensTab({ session }: SlotProps) {
 
   return (
     <div className="tk-tab">
-      <ThemesSection session={session} picked={shown === undefined ? '' : picked} pick={pick} />
-      <TokensSection session={session} picked={picked} />
+      <ThemesSection
+        session={session}
+        themes={themes}
+        picked={shown === undefined ? '' : picked}
+        pick={pick}
+      />
+      <TokensSection session={session} themes={themes} picked={picked} />
     </div>
   );
 }

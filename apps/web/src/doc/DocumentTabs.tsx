@@ -118,7 +118,7 @@ export function DocumentTabs({
     setRenameError('');
     setEditing(id);
   }, []);
-  function measureTabs() {
+  const measureTabs = useCallback(() => {
     const el = strip.current;
     if (!el) return;
     const left = el.scrollLeft > 1;
@@ -126,7 +126,7 @@ export function DocumentTabs({
     setScroll((previous) =>
       previous.left === left && previous.right === right ? previous : { left, right },
     );
-  }
+  }, []);
   const drag = useRef<Drag | null>(null);
   const tabsHidden = useTabsHidden();
   // The tab asked for is selected at once; its document follows when it is ready.
@@ -138,15 +138,17 @@ export function DocumentTabs({
       ?.querySelector('[aria-selected="true"]')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [showing, info?.docs]);
+  // Observed again when the tab list changes (a tab shown, hidden, grouped), not on every render.
+  const tabList = info?.docs;
   useLayoutEffect(() => {
     const el = strip.current;
-    if (!el || tabsHidden) return;
+    if (!el || tabsHidden || !tabList) return;
     const observer = new ResizeObserver(measureTabs);
     observer.observe(el);
     for (const tab of el.children) observer.observe(tab);
     measureTabs();
     return () => observer.disconnect();
-  });
+  }, [tabsHidden, tabList, measureTabs]);
   useLayoutEffect(() => {
     if (editing) input.current?.select();
   }, [editing]);

@@ -5,7 +5,7 @@
 // saves (it may have published).
 
 import { Canvas, type Library, type LibraryAsset } from '@usual-office/core/canvas';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { type FileRecord, readCanvasAssets, readFile, watchSaves } from '../../storage.ts';
 import type { CanvasSession } from '../session.ts';
@@ -103,11 +103,59 @@ export function useLibraries(session: CanvasSession): readonly LibraryTab[] {
   return librariesOf(session);
 }
 
-/** A canvas tab's stored file, read now: its JSON and its asset bytes. */
-async function readTab(id: string) {
-  const record = await readFile(id);
+type SiblingRead = {
+  consumer: ConsumerTab;
+  library?: LibraryTab;
+  assets: LibraryAsset[];
+};
+
+async function readSibling(doc: FileRecord, currentTab: string): Promise<SiblingRead | undefined> {
+  const record = await readFile(doc.id).catch(() => undefined);
   if (!record) return undefined;
-  return { content: record.content, assets: await readCanvasAssets(id) };
+  const hasPublication = record.content.includes('"publication"');
+  const mentionsThisTab = record.content.includes(currentTab);
+  // Fast skip: neither publishes a library nor can link any component from `currentTab`.
+  if (!hasPublication && !mentionsThisTab) {
+    return { consumer: { tab: doc.id, name: doc.name, links: [] }, assets: [] };
+  }
+  const storedAssets = await readCanvasAssets(doc.id).catch(() => new Map<string, Uint8Array>());
+  let canvas: Canvas;
+  try {
+    canvas = Canvas.fromJson(record.content, storedAssets);
+  } catch {
+    return undefined;
+  }
+  const consumer: ConsumerTab = {
+    tab: doc.id,
+    name: doc.name,
+    links: mentionsThisTab
+      ? canvas
+          .libraryLinks()
+          .filter((l) => l.library === currentTab)
+          .map(({ component, version }) => ({ component, version }))
+      : [],
+  };
+  const publication = hasPublication ? canvas.publication() : undefined;
+  if (!publication) {
+    canvas.free();
+    return { consumer, assets: [] };
+  }
+  const assets: LibraryAsset[] = [];
+  const known = new Map(canvas.assets().map((a) => [a.id, a]));
+  for (const id of publication.assets) {
+    const asset = known.get(id);
+    const bytes = storedAssets.get(id);
+    if (!asset || !bytes) continue;
+    assets.push({
+      tab: doc.id,
+      id,
+      name: asset.name,
+      mime: asset.mime,
+      ...(asset.font && { font: asset.font }),
+      bytes,
+    });
+  }
+  return { consumer, library: { tab: doc.id, name: doc.name, publication, canvas }, assets };
 }
 
 /**
@@ -117,47 +165,16 @@ async function readTab(id: string) {
 export async function readLibraries(
   workbook: CanvasWorkbook,
 ): Promise<{ libraries: LibraryTab[]; assets: LibraryAsset[]; consumers: ConsumerTab[] }> {
+  const siblings = workbook.docs.filter((d) => d.kind === 'canvas' && d.id !== workbook.tab);
+  const results = await Promise.all(siblings.map((doc) => readSibling(doc, workbook.tab)));
   const libraries: LibraryTab[] = [];
   const assets: LibraryAsset[] = [];
   const consumers: ConsumerTab[] = [];
-  for (const doc of workbook.docs) {
-    if (doc.kind !== 'canvas' || doc.id === workbook.tab) continue;
-    const stored = await readTab(doc.id).catch(() => undefined);
-    if (!stored) continue;
-    let canvas: Canvas;
-    try {
-      canvas = Canvas.fromJson(stored.content, stored.assets);
-    } catch {
-      continue;
-    }
-    consumers.push({
-      tab: doc.id,
-      name: doc.name,
-      links: canvas
-        .libraryLinks()
-        .filter((l) => l.library === workbook.tab)
-        .map(({ component, version }) => ({ component, version })),
-    });
-    const publication = canvas.publication();
-    if (!publication) {
-      canvas.free();
-      continue;
-    }
-    libraries.push({ tab: doc.id, name: doc.name, publication, canvas });
-    const known = new Map(canvas.assets().map((a) => [a.id, a]));
-    for (const id of publication.assets) {
-      const asset = known.get(id);
-      const bytes = stored.assets.get(id);
-      if (!asset || !bytes) continue;
-      assets.push({
-        tab: doc.id,
-        id,
-        name: asset.name,
-        mime: asset.mime,
-        ...(asset.font && { font: asset.font }),
-        bytes,
-      });
-    }
+  for (const item of results) {
+    if (!item) continue;
+    consumers.push(item.consumer);
+    if (item.library) libraries.push(item.library);
+    for (const asset of item.assets) assets.push(asset);
   }
   return { libraries, assets, consumers };
 }
@@ -166,12 +183,17 @@ export async function readLibraries(
 async function sync(session: CanvasSession, workbook: CanvasWorkbook, alive: () => boolean) {
   const { libraries, assets, consumers } = await readLibraries(workbook);
   const entry = entries.get(session);
-  if (!alive() || !entry || entry.workbook !== workbook) {
+  if (
+    !alive() ||
+    !entry ||
+    entry.workbook.book !== workbook.book ||
+    entry.workbook.tab !== workbook.tab
+  ) {
     for (const l of libraries) l.canvas.free();
     return;
   }
   try {
-    session.canvas.setLibraries(
+    session.setLibraries(
       libraries.map(({ tab, name, publication }) => ({ tab, name, publication })),
       assets,
     );
@@ -179,7 +201,13 @@ async function sync(session: CanvasSession, workbook: CanvasWorkbook, alive: () 
     // A canvas reloaded meanwhile: the next sync gives them.
   }
   for (const l of entry.libraries) l.canvas.free();
-  entries.set(session, { workbook, libraries, assets, consumers, version: entry.version + 1 });
+  entries.set(session, {
+    workbook: entry.workbook,
+    libraries,
+    assets,
+    consumers,
+    version: entry.version + 1,
+  });
   changed();
 }
 
@@ -187,6 +215,11 @@ async function sync(session: CanvasSession, workbook: CanvasWorkbook, alive: () 
 export function resyncLibraries(session: CanvasSession) {
   const workbook = workbookOf(session);
   if (workbook) void sync(session, workbook, () => workbookOf(session) === workbook);
+}
+
+/** What the parts show of a workbook's tabs: their ids, names, kinds and order. */
+function tabsKey(docs: readonly FileRecord[]): string {
+  return docs.map((d) => `${d.id}\0${d.name}\0${d.kind ?? ''}\0${d.hidden ? 1 : 0}`).join('\n');
 }
 
 /**
@@ -198,10 +231,23 @@ export function useCanvasWorkbook(
   file: FileRecord,
   docs: readonly FileRecord[],
 ) {
+  const docsRef = useRef(docs);
+
+  // Keep the workbook record current (e.g., for LinkDialogs) without re-reading libraries.
   useEffect(() => {
+    docsRef.current = docs;
     if (!session) return;
     const workbook: CanvasWorkbook = { book: file.book, tab: file.id, docs };
     const before = entries.get(session);
+    if (before && before.workbook.book === file.book && before.workbook.tab === file.id) {
+      const same = tabsKey(before.workbook.docs) === tabsKey(docs);
+      before.workbook = workbook;
+      // The same tabs: nothing shown changes. A renamed or added tab is shown (library names).
+      if (same) return;
+      entries.set(session, { ...before, version: before.version + 1 });
+      changed();
+      return;
+    }
     entries.set(session, {
       workbook,
       libraries: before?.libraries ?? [],
@@ -210,18 +256,55 @@ export function useCanvasWorkbook(
       version: (before?.version ?? 0) + 1,
     });
     changed();
+  }, [session, file.book, file.id, docs]);
+
+  // Only re-read libraries when the sibling canvas tab set (ids/names) changes.
+  const siblingsKey = docs
+    .filter((d) => d.kind === 'canvas' && d.id !== file.id)
+    .map((d) => `${d.id}\0${d.name}`)
+    .join('\n');
+
+  useEffect(() => {
+    if (!session) return;
     const unmark = markOpen(file.id, session);
     let alive = true;
     const isAlive = () => alive;
-    void sync(session, workbook, isAlive);
-    const others = new Set(
-      docs.filter((d) => d.kind === 'canvas' && d.id !== file.id).map((d) => d.id),
-    );
+    const currentWorkbook = (): CanvasWorkbook => {
+      const existing = entries.get(session)?.workbook;
+      if (existing && existing.book === file.book && existing.tab === file.id) return existing;
+      return { book: file.book, tab: file.id, docs: docsRef.current };
+    };
+    const siblingIds = siblingsKey
+      ? siblingsKey.split('\n').map((row) => row.slice(0, row.indexOf('\0')))
+      : [];
+    const runSync = () => void sync(session, currentWorkbook(), isAlive);
+    if (siblingIds.length > 0) {
+      runSync();
+    } else {
+      const entry = entries.get(session);
+      if (entry && (entry.libraries.length || entry.consumers.length || entry.assets.length)) {
+        try {
+          session.setLibraries([], []);
+        } catch {
+          // A canvas reloaded meanwhile.
+        }
+        for (const l of entry.libraries) l.canvas.free();
+        entries.set(session, {
+          ...entry,
+          libraries: [],
+          assets: [],
+          consumers: [],
+          version: entry.version + 1,
+        });
+        changed();
+      }
+    }
+    const others = new Set(siblingIds);
     let soon: ReturnType<typeof setTimeout> | undefined;
     const stop = watchSaves((notice) => {
       if (!others.has(notice.file)) return;
       clearTimeout(soon);
-      soon = setTimeout(() => void sync(session, workbook, isAlive), 50);
+      soon = setTimeout(runSync, 50);
     });
     return () => {
       alive = false;
@@ -229,5 +312,5 @@ export function useCanvasWorkbook(
       stop();
       unmark();
     };
-  }, [session, file.book, file.id, docs]);
+  }, [session, file.book, file.id, siblingsKey]);
 }

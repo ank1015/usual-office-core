@@ -3,20 +3,22 @@
 // update is a `refreshLink` applied outside the undo stack; in Viewing it is shown and not saved.
 // Updates that come in together are one batch.
 
-import type { Op } from '@usual-office/core/canvas';
-import { useEffect } from 'react';
+import type { LinkView, Op } from '@usual-office/core/canvas';
+import { memo, useEffect } from 'react';
 
 import { resolver, setCanvasAnchors } from '../../dataLinks/resolver.ts';
 import type { Resolution } from '../../dataLinks/sources.ts';
+import { usePageLinks } from '../mirror.ts';
 import { type CanvasSession, useCanvasView } from '../session.ts';
 import type { SlotProps } from '../slots.tsx';
 import { elementAnchor, shownTab } from './anchors.ts';
-import { changes, pageLinks, referenceOf, refreshOp } from './logic.ts';
+import { changes, referenceOf, refreshOp } from './logic.ts';
 
 /** The watched links of a page as one key: `[id, reference]` pairs, in order. */
-function watchedKey(session: CanvasSession, page: string): string {
+function watchedKey(links: readonly LinkView[]): string {
+  if (links.length === 0) return '';
   return JSON.stringify(
-    pageLinks(session.canvas, page).flatMap((l) => {
+    links.flatMap((l) => {
       const ref = referenceOf(l);
       return ref ? [[l.id, ref]] : [];
     }),
@@ -25,7 +27,7 @@ function watchedKey(session: CanvasSession, page: string): string {
 
 /** Applies resolutions that change their links, as one batch out of the undo history. */
 export function applyUpdates(session: CanvasSession, results: Map<string, Resolution>) {
-  const views = new Map(session.canvas.links().map((l) => [l.id, l]));
+  const views = new Map(session.mirror.links.map((l) => [l.id, l]));
   const ops: Op[] = [];
   for (const [id, r] of results) {
     const view = views.get(id);
@@ -34,11 +36,10 @@ export function applyUpdates(session: CanvasSession, results: Map<string, Resolu
   if (ops.length) session.apply(ops, { undo: false, viewing: true });
 }
 
-export function LinkWatcher({ session }: SlotProps) {
+export const LinkWatcher = memo(function LinkWatcher({ session }: SlotProps) {
   const page = useCanvasView(session, (v) => v.page);
-  // Read again on each revision: links made or broken change what is watched.
-  useCanvasView(session, (v) => v.generation);
-  const key = watchedKey(session, page);
+  const links = usePageLinks(session, page);
+  const key = watchedKey(links);
 
   // The resolver makes this tab's element anchors through it while it shows (CANVAS-LINK-008).
   useEffect(() => {
@@ -49,6 +50,7 @@ export function LinkWatcher({ session }: SlotProps) {
   }, [session]);
 
   useEffect(() => {
+    if (!key) return;
     const watched = JSON.parse(key) as [string, Parameters<typeof resolver.watch>[0]][];
     const pending = new Map<string, Resolution>();
     let queued = false;
@@ -69,4 +71,4 @@ export function LinkWatcher({ session }: SlotProps) {
   }, [session, key]);
 
   return null;
-}
+});

@@ -27,7 +27,7 @@ export function newId(prefix: string): string {
 
 /** The shown page's frames, back first. */
 export function pageFrames(session: CanvasSession, page = session.view.page): FrameEntry[] {
-  return session.canvas.frames({ page }).toSorted((a, b) => a.order - b.order);
+  return session.mirror.framesOnPage(page).toSorted((a, b) => a.order - b.order);
 }
 
 /** The selected frames of the shown page, back first. */

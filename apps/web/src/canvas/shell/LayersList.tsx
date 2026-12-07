@@ -3,24 +3,35 @@
 // ⌘-click and ⇧-click select; double-click renames; keys move, open, fly, delete and restack;
 // a dragged row places the selected frames; the search box filters by name.
 import type { FrameEntry, Op } from '@usual-office/core/canvas';
-import { useRef, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { isMac } from '../actions.ts';
-import { useCanvasSession, type CanvasSession } from '../session.ts';
+import { usePageFrames } from '../mirror.ts';
+import { useCanvasView, type CanvasSession, type CanvasView } from '../session.ts';
 import { Slot } from '../slots.tsx';
 import { fitBoxOf } from '../stage/camera.ts';
 import { stageOf } from '../stage/controller.ts';
-import { deleteFrames, pageFrames } from '../stage/frames.ts';
+import { deleteFrames } from '../stage/frames.ts';
 
-export function LayersList({
+const selectPage = (v: CanvasView) => v.page;
+const selectSelection = (v: CanvasView) => v.selection;
+const selectMode = (v: CanvasView) => v.mode;
+const selectPickedFrame = (v: CanvasView) => v.picked?.frame;
+
+export const LayersList = memo(function LayersList({
   session,
   onContextMenu,
 }: {
   session: CanvasSession;
   onContextMenu: (e: React.MouseEvent, frame: string) => void;
 }) {
-  const view = useCanvasSession(session);
+  const page = useCanvasView(session, selectPage);
+  const selection = useCanvasView(session, selectSelection);
+  useCanvasView(session, selectMode);
+  const pickedFrame = useCanvasView(session, selectPickedFrame);
+  const pageFramesList = usePageFrames(session, page);
+  const view = { page, selection, picked: pickedFrame ? { frame: pickedFrame } : null };
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [renaming, setRenaming] = useState<string>();
@@ -28,18 +39,15 @@ export function LayersList({
   const anchor = useRef<string | undefined>(undefined);
   const list = useRef<HTMLDivElement>(null);
   // Front first.
-  const frames = pageFrames(session, view.page).toReversed();
+  const frames = useMemo(
+    () => pageFramesList.toSorted((a, b) => b.order - a.order),
+    [pageFramesList],
+  );
   const words = query.trim().toLowerCase();
   const matching = (f: FrameEntry) => {
     if (!words || f.name.toLowerCase().includes(words)) return true;
     // Frames holding a matching element stay.
-    try {
-      return session.canvas
-        .elementTree(f.id)
-        .some((e) => (e.name ?? '').toLowerCase().includes(words));
-    } catch {
-      return false;
-    }
+    return session.mirror.frameTree(f.id).some((e) => (e.name ?? '').toLowerCase().includes(words));
   };
   const shown = frames.filter(matching);
   const selected = new Set(view.selection);
@@ -302,7 +310,7 @@ export function LayersList({
       </div>
     </div>
   );
-}
+});
 
 function RowToggle({
   on,

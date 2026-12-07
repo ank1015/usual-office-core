@@ -1,7 +1,9 @@
 // Version History (CANVAS-STAGE-032): a frame's saved versions, newest first after the current
 // one, with a preview that runs no scripts; Save Version… and Restore This Version.
 import type { Canvas } from '@usual-office/core/canvas';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+
+import { useCanvasFrame } from '../mirror.ts';
 
 import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
@@ -88,15 +90,24 @@ function VersionHistory({
   frame: string;
   close: () => void;
 }) {
-  const [, redraw] = useState(0);
+  const [redrawTick, redraw] = useState(0);
   const [chosen, setChosen] = useState<string>('current');
   const [naming, setNaming] = useState(false);
   const [label, setLabel] = useState('');
   const canvas = session.canvas;
-  const entry = canvas.frame(frame);
-  const versions = canvas.versions(frame).toSorted((a, b) => b.savedAt - a.savedAt);
+  const entry = useCanvasFrame(session, frame) ?? canvas.frame(frame);
+  const versions = useMemo(
+    () =>
+      entry.versionCount >= 0 && redrawTick >= 0
+        ? canvas.versions(frame).toSorted((a, b) => b.savedAt - a.savedAt)
+        : [],
+    [canvas, frame, entry.versionCount, redrawTick],
+  );
   const version = versions.find((v) => v.id === chosen);
-  const html = previewHtml(canvas, frame, version?.id);
+  const html = useMemo(
+    () => (entry.revision >= 0 ? previewHtml(canvas, frame, version?.id) : ''),
+    [canvas, frame, version?.id, entry.revision],
+  );
   const width = version?.width ?? entry.width;
   const height = version?.height ?? entry.height;
   const scale = Math.min(1, PREVIEW_WIDTH / Math.max(1, width));

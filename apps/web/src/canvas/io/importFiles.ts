@@ -5,6 +5,7 @@
 
 import { Canvas, type Op } from '@usual-office/core/canvas';
 
+import { fastBytesHash, type CanvasMirror } from '../mirror.ts';
 import type { CanvasSession } from '../session.ts';
 import {
   FONT_TYPES,
@@ -13,6 +14,7 @@ import {
   faceFromFileName,
   fontMime,
   readFontFace,
+  validVariationSettings,
 } from './fontFile.ts';
 import { snapshotFrame } from './frameImage.ts';
 import { type AssetMaker, cleanSvgMarkup, readSvg, svgSize } from './svgImport.ts';
@@ -268,9 +270,11 @@ class Assets {
   readonly added = new Map<string, { mime: string; bytes: Uint8Array }>();
   private readonly faces: { id: string; face: FontFace }[] = [];
   private readonly canvas: Canvas;
+  private readonly mirror: CanvasMirror | undefined;
 
-  constructor(canvas: Canvas) {
+  constructor(canvas: Canvas, mirror?: CanvasMirror) {
     this.canvas = canvas;
+    this.mirror = mirror;
   }
 
   /** Where the assets stand, so that a file that fails takes back the assets it added. */
@@ -287,13 +291,18 @@ class Assets {
   /** The id of an asset with these bytes: the canvas's own when it has one, else a new one. */
   picture(mime: string, bytes: Uint8Array, name: string): string {
     for (const [id, asset] of this.added) if (sameBytes(asset.bytes, bytes)) return id;
-    for (const asset of this.canvas.assets()) {
-      if (
-        asset.size === bytes.length &&
-        asset.mime === mime &&
-        sameBytes(this.canvas.assetBytes(asset.id), bytes)
-      ) {
-        return asset.id;
+    if (this.mirror) {
+      const match = this.mirror.findAssetByBytes(bytes, mime);
+      if (match) return match;
+    } else {
+      for (const asset of this.canvas.assets()) {
+        if (
+          asset.size === bytes.length &&
+          asset.mime === mime &&
+          sameBytes(this.canvas.assetBytes(asset.id), bytes)
+        ) {
+          return asset.id;
+        }
       }
     }
     const id = newId('a');
@@ -302,12 +311,7 @@ class Assets {
     return id;
   }
 
-  font(
-    mime: string,
-    bytes: Uint8Array,
-    name: string,
-    face: { family: string; weight: string; style: 'normal' | 'italic' },
-  ): string | null {
+  font(mime: string, bytes: Uint8Array, name: string, face: FontFace): string | null {
     for (const family of this.canvas.fonts()) {
       if (family.family.toLowerCase() !== face.family.toLowerCase()) continue;
       for (const f of family.faces)
@@ -338,10 +342,13 @@ class Assets {
 
   /** The face of the canvas's font asset with these bytes (CANVAS-IO-013), if it has one. */
   fontOf(bytes: Uint8Array): FontFace | undefined {
-    for (const asset of this.canvas.assets()) {
+    const hash = this.mirror ? fastBytesHash(bytes) : undefined;
+    const list = this.mirror ? this.mirror.assets : this.canvas.assets();
+    for (const asset of list) {
       if (
         asset.font &&
         asset.size === bytes.length &&
+        (!this.mirror || this.mirror.assetHashes[asset.id] === hash) &&
         sameBytes(this.canvas.assetBytes(asset.id), bytes)
       ) {
         return asset.font;
@@ -384,6 +391,8 @@ export type ImportOptions = {
    */
   askFaces?:
     ((asks: readonly { name: string; face: FontFace }[]) => Promise<FontFace[] | null>) | undefined;
+  /** Optional mirror for zero-transfer asset deduplication by content hash. */
+  mirror?: CanvasMirror | undefined;
 };
 
 export type ImportResult = { frames: string[]; message: string | undefined };
@@ -433,7 +442,7 @@ export async function planImport(
   files: readonly Incoming[],
   options: ImportOptions,
 ): Promise<{ ops: Op[]; frames: string[]; failures: Failure[]; fonts: FontsAdded }> {
-  const assets = new Assets(canvas);
+  const assets = new Assets(canvas, options.mirror);
   const failures: Failure[] = [];
   const items: Item[] = [];
   /** Font files by themselves, in order, their faces as read (CANVAS-IO-013). */
@@ -650,7 +659,7 @@ export async function importFiles(
     session.canvas,
     session.view.page,
     files,
-    options,
+    { ...options, mirror: session.mirror },
   );
   let landed: string[] = [];
   let applied = true;
@@ -684,7 +693,13 @@ function faceOf(block: string): FontFace | null {
   const weight = weightRaw === 'normal' ? '400' : weightRaw === 'bold' ? '700' : weightRaw;
   if (!/^\d{1,4}( \d{1,4})?$/.test(weight)) return null;
   const style = /font-style\s*:\s*italic/i.test(block) ? 'italic' : 'normal';
-  return { family: family.slice(0, 100), weight, style };
+  const settings = /font-variation-settings\s*:\s*([^;}]+)/i.exec(block)?.[1]?.trim();
+  return {
+    family: family.slice(0, 100),
+    weight,
+    style,
+    ...(settings && validVariationSettings(settings) && { variationSettings: settings }),
+  };
 }
 
 /**

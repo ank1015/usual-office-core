@@ -1,7 +1,7 @@
 // The font family field (CANVAS-EDIT-016), as Figma's font picker: the field shows the family;
 // it opens a list with a search box, the families in their groups (tokens, canvas fonts, the
 // frame's, device, Google Fonts). The list draws only the rows in view, as it holds thousands.
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { placeUnder } from '../../editor/ribbon/menu.tsx';
@@ -52,8 +52,11 @@ export function FontPicker({
   const [scrolled, setScrolled] = useState(0);
 
   const q = query.trim().toLowerCase();
-  const matching = q ? options.filter((o) => o.label.toLowerCase().includes(q)) : options;
-  const rows = rowsOf(matching);
+  const matching = useMemo(
+    () => (!open ? [] : q ? options.filter((o) => o.label.toLowerCase().includes(q)) : options),
+    [open, options, q],
+  );
+  const rows = useMemo(() => (open ? rowsOf(matching) : []), [open, matching]);
   const shown =
     value === 'mixed'
       ? MIXED

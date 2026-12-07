@@ -4,6 +4,7 @@
 // (CANVAS-EDIT-034, -036).
 import type { FrameEntry } from '@usual-office/core/canvas';
 import {
+  memo,
   useEffect,
   useRef,
   useState,
@@ -16,7 +17,8 @@ import {
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import type { FormatCommand, Located, Rect } from '../runtime/protocol.ts';
 import { frameHost } from '../frames/host.ts';
-import { useCanvasCamera, useCanvasSession, type CanvasSession } from '../session.ts';
+import { useCanvasCamera, useCanvasView, type CanvasSession, type Picked } from '../session.ts';
+import { useCanvasFrame } from '../mirror.ts';
 import { useSessionView } from '../shell/prefs.ts';
 import type { Camera } from '../session.ts';
 import { toScreen } from '../stage/camera.ts';
@@ -96,15 +98,15 @@ function toolCursor(tool: string): string | null {
   return 'crosshair';
 }
 
-export function EditOverlay({ session }: { session: CanvasSession }) {
-  const view = useCanvasSession(session);
-  const camera = useCanvasCamera(session);
+export const EditOverlay = memo(function EditOverlay({ session }: { session: CanvasSession }) {
+  const tool = useCanvasView(session, (v) => v.tool);
+  const picked = useCanvasView(session, (v) => v.picked);
   const edit = editOf(session);
   // Outline view and the tool's cursor reach every frame (CANVAS-EDIT-001).
   const { outlines } = useSessionView();
   useEffect(() => {
-    frameHost(session).setView({ outline: outlines, cursor: toolCursor(view.tool) });
-  }, [session, outlines, view.tool]);
+    frameHost(session).setView({ outline: outlines, cursor: toolCursor(tool) });
+  }, [session, outlines, tool]);
   const state = useEditState(edit);
   const menu = useElementMenu(session);
   useFileDrop(session);
@@ -137,23 +139,51 @@ export function EditOverlay({ session }: { session: CanvasSession }) {
     };
   }, [edit, session]);
 
-  const picked = view.picked;
-  const frame = picked ? edit.frame(picked.frame) : undefined;
-  const hoverFrame = state.hover ? edit.frame(state.hover.frame) : undefined;
+  return (
+    <div className="cv-ed-overlay">
+      {picked || state.hover ? (
+        <EditOverlayVisuals session={session} edit={edit} picked={picked} state={state} />
+      ) : null}
+      {menu}
+    </div>
+  );
+});
+
+/** Camera-dependent overlays: mounted only while an element is hovered or picked. */
+function EditOverlayVisuals({
+  session,
+  edit,
+  picked,
+  state,
+}: {
+  session: CanvasSession;
+  edit: EditController;
+  picked: Picked | null;
+  state: ReturnType<EditController['getState']>;
+}) {
+  const camera = useCanvasCamera(session);
+  const viewing = useCanvasView(session, (v) => v.mode === 'viewing');
+  const frame = useCanvasFrame(session, picked?.frame);
+  const hoverFrame = useCanvasFrame(session, state.hover?.frame);
   const zoom = camera.zoom;
   const one = picked?.elements.length === 1 ? state.boxes.get(picked.elements[0] ?? '') : undefined;
   // No grips on a locked element (or one under a locked parent).
+  const oneLocked =
+    one && picked
+      ? (session.mirror.frameTreeMap(picked.frame).get(one.id)?.locked ??
+        isLocked(session.canvas, picked.frame, one.id))
+      : false;
   const grips =
     one &&
     one.sizable &&
     picked &&
-    !isLocked(session.canvas, picked.frame, one.id) &&
+    !oneLocked &&
     !state.editing &&
     !state.tool &&
-    !session.viewing &&
+    !viewing &&
     !state.drop;
   return (
-    <div className="cv-ed-overlay">
+    <>
       {hoverFrame && state.hover ? (
         <FrameSpace frame={hoverFrame} camera={camera}>
           <div className="cv-ed-hover" style={rectStyle(state.hover.rect, zoom)} />
@@ -205,8 +235,7 @@ export function EditOverlay({ session }: { session: CanvasSession }) {
           ) : null}
         </FrameSpace>
       ) : null}
-      {menu}
-    </div>
+    </>
   );
 }
 

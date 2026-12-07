@@ -65,18 +65,18 @@ export function setCanvasPrefs(change: Partial<CanvasPrefs>): void {
   for (const listener of listeners) listener();
 }
 
+const onStorage = (e: StorageEvent) => {
+  if (e.key !== KEY) return;
+  prefs = read();
+  for (const listener of listeners) listener();
+};
+
 function subscribe(listener: () => void) {
+  if (listeners.size === 0) window.addEventListener('storage', onStorage);
   listeners.add(listener);
-  // Another browser tab changed them.
-  const storage = (e: StorageEvent) => {
-    if (e.key !== KEY) return;
-    prefs = read();
-    listener();
-  };
-  window.addEventListener('storage', storage);
   return () => {
     listeners.delete(listener);
-    window.removeEventListener('storage', storage);
+    if (listeners.size === 0) window.removeEventListener('storage', onStorage);
   };
 }
 
@@ -99,12 +99,10 @@ export function setSessionView(change: Partial<SessionView>): void {
 export function getSessionView(): SessionView {
   return sessionView;
 }
+function subscribeSessionView(listener: () => void) {
+  sessionListeners.add(listener);
+  return () => sessionListeners.delete(listener);
+}
 export function useSessionView(): SessionView {
-  return useSyncExternalStore(
-    (l) => {
-      sessionListeners.add(l);
-      return () => sessionListeners.delete(l);
-    },
-    () => sessionView,
-  );
+  return useSyncExternalStore(subscribeSessionView, getSessionView);
 }

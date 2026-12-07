@@ -89,7 +89,7 @@ export class CanvasSync {
     this.#session = session;
     this.#saver.attach(session);
     if (!session) return;
-    this.#savedAssets = new Set(session.canvas.assets().map((a) => a.id));
+    this.#savedAssets = new Set(session.mirror.assets.map((a) => a.id));
     this.#stopRecording = session.onApplied(({ batches }) => {
       if (batches?.length) this.#log.push(batches);
     });
@@ -178,7 +178,7 @@ export class CanvasSync {
 
   #snapshot(session: CanvasSession): CanvasSnapshot {
     const canvas = session.canvas;
-    const assets = canvas.assets().map((a) => a.id);
+    const assets = session.mirror.assets.map((a) => a.id);
     const now = new Set(assets);
     return {
       content: canvas.toJson({ assetData: false }),

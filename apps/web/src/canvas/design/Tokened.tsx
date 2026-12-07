@@ -52,16 +52,12 @@ export function tokenName(text: string): string {
 }
 
 function themeOf(writer: Writer): string | undefined {
-  try {
-    return writer.edit.session.canvas.frameTheme(writer.frame) ?? undefined;
-  } catch {
-    return undefined;
-  }
+  return writer.edit.session.mirror.frameTheme(writer.frame) ?? undefined;
 }
 
 function resolved(writer: Writer, name: string): string | null {
   try {
-    return writer.edit.session.canvas.resolveToken(name, themeOf(writer));
+    return writer.edit.session.mirror.resolveToken(name, themeOf(writer));
   } catch {
     return null;
   }
@@ -82,13 +78,7 @@ function TokenMenu({
   const card = useDropdown();
   const anchor = useRef<HTMLButtonElement>(null);
   const session = writer.edit.session;
-  const tokens = () => {
-    try {
-      return session.canvas.tokens({ kinds: [binding.kind] });
-    } catch {
-      return [];
-    }
-  };
+  const tokens = () => session.mirror.tokensOfKind(binding.kind);
   return (
     <>
       <IconButton
