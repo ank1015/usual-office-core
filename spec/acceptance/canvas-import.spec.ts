@@ -178,6 +178,39 @@ test('CANVAS-IO-014: an SVG imports without its onload and scripts', async ({ pa
   expect(html).toContain('data-uo-drawing="path"');
 });
 
+test('CANVAS-IO-014: an SVG keeps SVG elements and attributes only: no XHTML, and no script URL however it is spelt', async ({
+  page,
+}) => {
+  await openHarness(page);
+  const out = await page.evaluate(async () => {
+    const bad =
+      '<iframe xmlns="http://www.w3.org/1999/xhtml" srcdoc="&lt;script&gt;top.ran = true&lt;/script&gt;"></iframe>' +
+      '<a href="java&#9;script:top.ran=true"><rect width="10" height="10"/></a>' +
+      '<a xlink:href=" JAVASCRIPT:top.ran=true"><set attributeName="href" to="javascript:top.ran=true"/><circle r="2"/></a>' +
+      '<rect width="1" height="1" formaction="x" data-x="y"/>';
+    const file = (body: string) =>
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="70">${bad}${body}</svg>`;
+    // Read as layers, and (over the element limit) kept as one cleaned picture.
+    const paths = Array.from({ length: 7000 }, (_, i) => `<path d="M${i % 100} 0h1v1h-1z"/>`);
+    const result = await window.harness.importFiles([
+      { name: 'small.svg', text: file('') },
+      { name: 'many.svg', text: file(paths.join('')) },
+    ]);
+    const [asset] = window.harness.canvas.assets();
+    return {
+      vector: window.harness.canvas.frameHtml(result.frames[0] ?? ''),
+      picture: new TextDecoder().decode(window.harness.canvas.assetBytes(asset?.id ?? '')),
+    };
+  });
+  for (const text of [out.vector, out.picture]) {
+    expect(text.replaceAll(/\s/g, '').toLowerCase()).not.toContain('script:');
+    expect(text).not.toContain('iframe');
+    expect(text).not.toContain('<set');
+    expect(text).not.toContain('formaction');
+  }
+  expect(out.picture).toContain('<path');
+});
+
 test('CANVAS-IO-014: an embedded base64 PNG becomes one picture asset, with no data: left', async ({
   page,
 }) => {

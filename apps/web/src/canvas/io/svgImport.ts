@@ -273,13 +273,94 @@ function rootSize(svg: Element): { width: number; height: number } {
 
 /* ---- preparing the tree ---- */
 
-/** Scripts, handlers and foreign content never come along; nothing of a
- *  file runs while it is read or after it lands. */
+/** The SVG elements a file keeps; any other, and anything outside the SVG namespace, goes. */
+const SVG_ELEMENTS = new Set(
+  (
+    'a animate animateMotion animateTransform circle clipPath defs desc ellipse feBlend ' +
+    'feColorMatrix feComponentTransfer feComposite feConvolveMatrix feDiffuseLighting ' +
+    'feDisplacementMap feDistantLight feDropShadow feFlood feFuncA feFuncB feFuncG feFuncR ' +
+    'feGaussianBlur feImage feMerge feMergeNode feMorphology feOffset fePointLight ' +
+    'feSpecularLighting feSpotLight feTile feTurbulence filter g image line linearGradient ' +
+    'marker mask metadata mpath path pattern polygon polyline radialGradient rect set stop ' +
+    'style svg switch symbol text textPath title tspan use view'
+  ).split(' '),
+);
+
+/** The SVG attributes a file keeps (SVG 2's, presentation attributes included). */
+const SVG_ATTRIBUTES = new Set(
+  (
+    'accumulate additive alignment-baseline amplitude attributeName attributeType azimuth ' +
+    'baseFrequency baseline-shift begin bias by calcMode class clip clip-path clip-rule ' +
+    'clipPathUnits color color-interpolation color-interpolation-filters color-rendering cx cy ' +
+    'd diffuseConstant direction display divisor dominant-baseline dur dx dy edgeMode elevation ' +
+    'end exponent fill fill-opacity fill-rule filter filterUnits flood-color flood-opacity ' +
+    'font-family font-size font-size-adjust font-stretch font-style font-variant font-weight fr ' +
+    'from fx fy gradientTransform gradientUnits height href id image-rendering in in2 ' +
+    'intercept k k1 k2 k3 k4 kernelMatrix kernelUnitLength keyPoints keySplines keyTimes lang ' +
+    'lengthAdjust letter-spacing lighting-color limitingConeAngle marker-end marker-mid ' +
+    'marker-start markerHeight markerUnits markerWidth mask mask-type maskContentUnits ' +
+    'maskUnits max media method min mode numOctaves offset opacity operator order orient ' +
+    'origin overflow paint-order path pathLength patternContentUnits patternTransform ' +
+    'patternUnits pointer-events points pointsAtX pointsAtY pointsAtZ preserveAlpha ' +
+    'preserveAspectRatio primitiveUnits r radius refX refY repeatCount repeatDur restart ' +
+    'result rotate rx ry scale seed shape-rendering side spacing specularConstant ' +
+    'specularExponent spreadMethod startOffset stdDeviation stitchTiles stop-color ' +
+    'stop-opacity stroke stroke-dasharray stroke-dashoffset stroke-linecap stroke-linejoin ' +
+    'stroke-miterlimit stroke-opacity stroke-width style surfaceScale systemLanguage tabindex ' +
+    'tableValues target targetX targetY text-anchor text-decoration text-rendering textLength ' +
+    'to transform transform-box transform-origin type unicode-bidi values vector-effect ' +
+    'version viewBox visibility width word-spacing writing-mode x x1 x2 xChannelSelector ' +
+    'y y1 y2 yChannelSelector z zoomAndPan'
+  ).split(' '),
+);
+const ANIMATIONS = new Set(['set', 'animate', 'animateTransform', 'animateMotion']);
+const XLINK_NS = 'http://www.w3.org/1999/xlink';
+const XML_NS = 'http://www.w3.org/XML/1998/namespace';
+const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
+
+/** Attributes whose value is a URL. */
+const URL_ATTRIBUTES = /^(href|xlink:href|src|action|formaction|to|from|values|by)$/i;
+
+/**
+ * Whether a URL value is one a file may keep: a fragment, a relative path, http(s), or a `data:`
+ * value (which the store step makes an asset or removes). Its scheme is read with white space
+ * and control characters taken out, as the browser reads it.
+ */
+export function safeUrl(value: string): boolean {
+  // oxlint-disable-next-line no-control-regex
+  const bare = value.replaceAll(/[\u0000-\u0020\u007f]/g, '').toLowerCase();
+  const scheme = /^([a-z][a-z0-9+.-]*):/.exec(bare)?.[1];
+  return scheme === undefined || scheme === 'http' || scheme === 'https' || scheme === 'data';
+}
+
+/** Whether an element is one a file keeps. */
+const keep = (el: Element) => el.namespaceURI === SVG_NS && SVG_ELEMENTS.has(el.localName);
+
+/**
+ * The cleaning on store (CANVAS-IO-014), as an allow-list: SVG elements and SVG attributes only,
+ * nothing of another namespace (XHTML included), no `on*` handler, and no URL of another scheme
+ * (`javascript:` however it is spelt). An animation that would set a URL attribute goes too.
+ */
 function sanitize(root: Element) {
-  for (const el of Array.from(root.querySelectorAll('script, foreignObject'))) el.remove();
+  for (const el of Array.from(root.querySelectorAll('*'))) {
+    if (!el.isConnected) continue;
+    const target = (el.getAttribute('attributeName') ?? '').trim();
+    const setsUrl =
+      ANIMATIONS.has(el.localName) &&
+      (URL_ATTRIBUTES.test(target) || /^on/i.test(target) || target.includes(':'));
+    if (!keep(el) || setsUrl) el.remove();
+  }
   for (const el of [root, ...root.querySelectorAll('*')]) {
     for (const attr of Array.from(el.attributes)) {
-      if (/^on/i.test(attr.name) || /^\s*javascript:/i.test(attr.value))
+      const ns = attr.namespaceURI;
+      const allowed =
+        ns === null
+          ? SVG_ATTRIBUTES.has(attr.name)
+          : (ns === XLINK_NS && attr.localName === 'href') ||
+            ns === XML_NS ||
+            (ns === XMLNS_NS && (attr.value === SVG_NS || attr.value === XLINK_NS));
+      const url = URL_ATTRIBUTES.test(attr.name) || ns === XLINK_NS;
+      if (!allowed || /^on/i.test(attr.localName) || (url && !safeUrl(attr.value)))
         el.removeAttribute(attr.name);
     }
   }
