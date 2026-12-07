@@ -204,6 +204,32 @@ test('CANVAS-IO-002 a link to a frame opens its page and selects the frame', asy
   await expect(layer(page, 'Frame 1')).toHaveAttribute('aria-selected', 'true');
 });
 
+/** The shown canvas tab's anchors as last saved. */
+function savedAnchors(page: Page): Promise<{ id: string; name: string }[]> {
+  const tab = decodeURIComponent(new URL(page.url()).hash.split('/')[3]?.split('?')[0] ?? '');
+  return page.evaluate(
+    (id) =>
+      new Promise<{ id: string; name: string }[]>((resolve, reject) => {
+        const open = indexedDB.open('usual-office-documents');
+        open.addEventListener('error', () => reject(open.error));
+        open.addEventListener('success', () => {
+          const db = open.result;
+          const get = db.transaction('documents').objectStore('documents').get(id);
+          get.addEventListener('error', () => reject(get.error));
+          get.addEventListener('success', () => {
+            db.close();
+            const content = (get.result as { content?: string } | undefined)?.content;
+            const file = content
+              ? (JSON.parse(content) as { anchors?: { id: string; name: string }[] })
+              : {};
+            resolve(file.anchors ?? []);
+          });
+        });
+      }),
+    tab,
+  );
+}
+
 test('CANVAS-IO-002 a link to an element selects it and flies to it', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const stage = await newCanvas(page);
@@ -221,21 +247,23 @@ test('CANVAS-IO-002 a link to an element selects it and flies to it', async ({ p
   if (!at) throw new Error('no h3');
   await page.mouse.click(at.x + 20, at.y + at.height / 2);
   await expect(layer(page, 'Pro')).toHaveAttribute('aria-selected', 'true');
-  // The element menu's Copy Link (CANVAS-LINK-008). The clipboard is the machine's: a parallel
-  // test can take it, so a copy that did not land is made again (it finds the same anchor).
-  let link = '';
+  // The element menu's Copy Link (CANVAS-LINK-008) makes the element's anchor. The clipboard is
+  // the machine's, which parallel tests share, so the address is made from the saved anchor.
+  // A right-click the frame does not answer in time gets the frame's menu: then it is made again.
+  let anchor = '';
   await expect(async () => {
+    await page.mouse.click(at.x + 20, at.y + at.height / 2);
     await page.mouse.click(at.x + 20, at.y + at.height / 2, { button: 'right' });
-    await page
-      .getByRole('menu', { name: 'Context menu' })
-      .getByRole('menuitem', { name: 'Copy Link', exact: true })
-      .click();
+    const menu = page.getByRole('menu', { name: 'Context menu' });
+    await expect(menu.getByRole('menuitem', { name: 'Create Component' })).toBeVisible({
+      timeout: 1000,
+    });
+    await menu.getByRole('menuitem', { name: 'Copy Link', exact: true }).click();
     await expect
-      .poll(async () => (link = await page.evaluate(() => navigator.clipboard.readText())), {
-        timeout: 2000,
-      })
-      .toMatch(/\?at=[\w-]+$/);
+      .poll(async () => (anchor = (await savedAnchors(page))[0]?.id ?? ''), { timeout: 3000 })
+      .not.toBe('');
   }).toPass();
+  const link = `${page.url().split('?')[0]}?at=${anchor}`;
   await page.goto(link);
   await page.reload();
   await expect(layer(page, 'Pro')).toHaveAttribute('aria-selected', 'true');
