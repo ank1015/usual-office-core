@@ -430,19 +430,38 @@ function canvasRecordsOf(json: string, tab: string) {
 }
 
 /**
- * Every link to this workbook's tabs in this JSON, a document's or the grids', pointed at the
- * new workbook and its tabs: a reference's `file`, and any `part` naming one of the tabs.
+ * Every link to this workbook's tabs in this JSON, a document's, the grids' or a canvas's, pointed
+ * at the new workbook and its tabs: a reference's `file`, and any `part` naming one of the tabs;
+ * in a canvas, a component's library source (`{ kind: 'library', tab }`), a copy's source from
+ * this workbook (`{ kind: 'copy', workbook, tab }`) and a snapshot's nested `library: <tab>`.
  */
-function relinked(json: string, from: string, to: string, ids: ReadonlyMap<string, string>) {
+export function relinked(json: string, from: string, to: string, ids: ReadonlyMap<string, string>) {
   if (!json.includes(from) && ![...ids.keys()].some((id) => json.includes(id))) return json;
+  const tab = (id: unknown) => (typeof id === 'string' ? ids.get(id) : undefined);
   return JSON.stringify(
     JSON.parse(json, (_key, value: unknown) => {
       if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
-      const fields = value as { file?: unknown; part?: unknown };
-      const part = typeof fields.part === 'string' ? ids.get(fields.part) : undefined;
-      const file = fields.file === from ? to : undefined;
-      if (part === undefined && file === undefined) return value;
-      return { ...value, ...(file !== undefined && { file }), ...(part !== undefined && { part }) };
+      const fields = value as {
+        file?: unknown;
+        part?: unknown;
+        kind?: unknown;
+        tab?: unknown;
+        workbook?: unknown;
+        library?: unknown;
+        component?: unknown;
+      };
+      const out: Record<string, unknown> = {};
+      const part = tab(fields.part);
+      if (part !== undefined) out.part = part;
+      if (fields.file === from) out.file = to;
+      if (fields.kind === 'library' && tab(fields.tab) !== undefined) out.tab = tab(fields.tab);
+      if (fields.kind === 'copy' && fields.workbook === from) {
+        out.workbook = to;
+        if (tab(fields.tab) !== undefined) out.tab = tab(fields.tab);
+      }
+      if (typeof fields.component === 'string' && tab(fields.library) !== undefined)
+        out.library = tab(fields.library);
+      return Object.keys(out).length ? { ...value, ...out } : value;
     }),
   );
 }
