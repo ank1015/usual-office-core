@@ -77,6 +77,20 @@ test.describe('CANVAS-EDIT element editing', () => {
     await expect(frame.locator('div')).toHaveCount(0);
   });
 
+  test('CANVAS-EDIT-020 the HTML tab wraps a long line at the panel edge', async ({ page }) => {
+    const words = 'word '.repeat(60);
+    const { frame } = await canvasWith(page, `<p class="long" style="margin:0">${words}</p>`);
+    await clickIn(page, frame, '.long');
+    await page.getByRole('tab', { name: 'HTML' }).click();
+    const code = page.getByRole('textbox', { name: 'Element HTML' });
+    await expect(code).toHaveValue(/word word/);
+    const { scroll, client } = await code.evaluate((el) => ({
+      scroll: el.scrollWidth,
+      client: el.clientWidth,
+    }));
+    expect(scroll).toBeLessThanOrEqual(client);
+  });
+
   test('CANVAS-EDIT-020 changing the tag keeps the field in use, and the typing is one step', async ({
     page,
   }) => {

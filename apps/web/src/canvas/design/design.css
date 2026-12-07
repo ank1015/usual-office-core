@@ -19,7 +19,8 @@
     SFMono-Regular,
     Menlo,
     monospace;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   resize: none;
   tab-size: 2;
 }

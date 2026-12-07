@@ -647,6 +647,7 @@ Doop: `src/frame-runtime/styles.ts`, `cssValues.ts`.
 - **Frame code editor** (a frame selected, the HTML tab): the frame's whole source form,
   committed 700 ms after the last key as `setDocument` (join key `code:<frame>`). Copy HTML
   copies the source form. Export is CANVAS-IO.
+- Both wrap long lines at the panel's edge; the text is not reformatted.
 
 A refused commit leaves the text as typed, shows the refusal's message under the editor, and
 tries again on the next key.
