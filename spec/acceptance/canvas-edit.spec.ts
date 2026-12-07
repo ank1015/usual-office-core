@@ -528,7 +528,7 @@ test.describe('CANVAS-EDIT element editing', () => {
     await page.getByRole('menuitem', { name: 'New Canvas' }).click();
     const stage = page.getByRole('region', { name: 'Stage' });
     await expect(stage).toBeVisible();
-    await expect(page.locator('.cv-frame')).toHaveCount(0);
+    await expect(page.locator('.cv-frame:visible')).toHaveCount(0);
     await page.getByRole('button', { name: 'Frame', exact: true }).click();
     const box = await stage.boundingBox();
     if (!box) throw new Error('no stage');
@@ -537,10 +537,10 @@ test.describe('CANVAS-EDIT element editing', () => {
     await page.mouse.move(box.x + 400, box.y + 300, { steps: 4 });
     await page.mouse.move(box.x + 600, box.y + 420, { steps: 4 });
     await page.mouse.up();
-    await expect(page.locator('.cv-frame')).toHaveCount(1);
+    await expect(page.locator('.cv-frame:visible')).toHaveCount(1);
     await stage.focus();
     await page.keyboard.press('ControlOrMeta+v');
-    const copy = page.frameLocator('.cv-frame iframe').locator('img.pic');
+    const copy = page.frameLocator('.cv-frame:visible iframe').locator('img.pic');
     await expect(copy).toHaveCount(1);
     await expect.poll(() => copy.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
   });

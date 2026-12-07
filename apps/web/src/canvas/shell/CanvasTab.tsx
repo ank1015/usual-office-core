@@ -186,17 +186,22 @@ export const CanvasTab = memo(function CanvasTab({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [file.id, saver]);
 
-  // Leaving the tab (or hiding it): settle while the frames are still in the DOM. A layout
-  // effect's cleanup runs before React removes the frames' iframes; the passive one above runs
-  // after.
+  // Leaving the tab (or hiding it): settle while the frames are still in the DOM, then save, as
+  // a kept canvas is not closed. A layout effect's cleanup runs before React removes the frames'
+  // iframes; the passive one above runs after.
   useLayoutEffect(() => {
     if (!session || !active) return;
     return () => {
-      settling.set(session, session.settle());
+      const settled = session.settle();
+      settling.set(session, settled);
+      void settled
+        .catch(() => undefined)
+        .then(() => saver.flush())
+        .catch(() => undefined);
       // A dialog opened on this canvas reads its session: it goes with it.
       closeDialog();
     };
-  }, [session, active]);
+  }, [session, active, saver]);
 
   // Hidden or closed pages save at once; then again once the frames have sent what they still
   // hold (the text typed last), which comes down their ports after this.
