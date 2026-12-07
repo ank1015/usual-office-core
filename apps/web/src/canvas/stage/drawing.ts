@@ -48,6 +48,8 @@ export type DrawOptions = {
   text?: string;
   /** A path's `d` and viewBox size. */
   path?: { d: string; width: number; height: number };
+  /** A text placed by a click: no width or height, so the box hugs its text. */
+  hug?: boolean;
 };
 
 /** CANVAS-EDIT-025's markup for one drawing, placed at `box` (whole px) or at `inset: 0`. */
@@ -55,7 +57,9 @@ export function drawingMarkup(kind: DrawKind, box: Box, options: DrawOptions = {
   const ink = options.dark ? DARK_INK : LIGHT_INK;
   const place = options.inset
     ? 'position: absolute; inset: 0; margin: 0;'
-    : `position: absolute; left: ${Math.round(box.x)}px; top: ${Math.round(box.y)}px; width: ${Math.round(box.width)}px; height: ${Math.round(box.height)}px; margin: 0;`;
+    : options.hug && kind === 'text'
+      ? `position: absolute; left: ${Math.round(box.x)}px; top: ${Math.round(box.y)}px; margin: 0;`
+      : `position: absolute; left: ${Math.round(box.x)}px; top: ${Math.round(box.y)}px; width: ${Math.round(box.width)}px; height: ${Math.round(box.height)}px; margin: 0;`;
   const attrs = `data-uo-drawing="${kind}" data-uo-name="${escapeAttr(DRAW_NAMES[kind])}"`;
   switch (kind) {
     case 'rectangle':

@@ -807,7 +807,8 @@ The stage's drawing tools draw into the target frame CANVAS-STAGE-008 names. The
 appended to `body` with `insertElements`, one batch and one undo step,
 and is picked. Common attributes are `data-uo-drawing="<kind>"`, `data-uo-name`, and
 `style="position: absolute; left: Xpx; top: Ypx; width: Wpx; height: Hpx; margin: 0;"`, in whole
-pixels from the body's placement origin.
+pixels from the body's placement origin. A text placed by a click, not a drag, has no `width` or `height`, so its
+box hugs its text.
 
 | Tool      | Markup                                                                                                                                                                                                                                    |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

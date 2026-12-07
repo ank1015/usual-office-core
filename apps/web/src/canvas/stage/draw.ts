@@ -196,7 +196,7 @@ export function drawBox(stage: StageController, e: PointerEvent, tool: ToolId): 
       };
       session.setTool('select');
       if (kind === 'frame') return addDrawnFrame(session, placed);
-      if (kind === 'text') return startText(stage, placed, target);
+      if (kind === 'text') return startText(stage, placed, target, !box);
       if (target) insertInto(session, target, kind, placed);
       else addStandalone(session, kind, placed);
     },
@@ -209,10 +209,16 @@ export function drawBox(stage: StageController, e: PointerEvent, tool: ToolId): 
  * frame (CANVAS-EDIT-026); on the bare page the stage's own text box takes the typing, and the
  * frame is made when it ends with text.
  */
-export function startText(stage: StageController, box: Box, target: FrameEntry | undefined): void {
+export function startText(
+  stage: StageController,
+  box: Box,
+  target: FrameEntry | undefined,
+  hug = false,
+): void {
   const session = stage.session;
   if (target) {
-    const element = insertInto(session, target, 'text', box);
+    // A click (no drag) makes a text that hugs its content; a dragged box keeps its size.
+    const element = insertInto(session, target, 'text', box, { hug });
     if (!element) return;
     // The runtime starts editing. The iframe takes the keyboard at once, before the runtime
     // handles the request: a frame may move focus inside itself only while it holds it.

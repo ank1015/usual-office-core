@@ -310,6 +310,32 @@ test.describe('CANVAS-EDIT gestures', () => {
     expect(await shown()).toEqual(before);
   });
 
+  test('CANVAS-STAGE-008 a text placed by a click hugs its text; a dragged one keeps its box', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(page, '<div style="height:300px"></div>');
+    const body = await boxOf(frame.locator('body'));
+    const tools = page.getByRole('toolbar', { name: 'Tools' });
+    await tools.getByRole('button', { name: 'Text', exact: true }).click();
+    await page.mouse.click(body.x + 40, body.y + 40);
+    const text = frame.locator('p[data-uo-drawing="text"]');
+    await expect(text).toBeFocused();
+    await page.keyboard.type('Hi');
+    await expect(text).toHaveText('Hi');
+    const small = await boxOf(text);
+    expect(small.width).toBeLessThan(60);
+    await page.keyboard.type(' there, a longer line');
+    await expect.poll(async () => (await boxOf(text)).width).toBeGreaterThan(small.width + 100);
+    await page.keyboard.press('Escape');
+    await tools.getByRole('button', { name: 'Text', exact: true }).click();
+    await page.mouse.move(body.x + 40, body.y + 150);
+    await page.mouse.down();
+    await page.mouse.move(body.x + 140, body.y + 180, { steps: 4 });
+    await page.mouse.move(body.x + 240, body.y + 210, { steps: 4 });
+    await page.mouse.up();
+    await expect(text.nth(1)).toHaveCSS('width', '200px');
+  });
+
   test('CANVAS-EDIT-036 a press on the panels leaves the path editor, keeping the change', async ({
     page,
   }) => {

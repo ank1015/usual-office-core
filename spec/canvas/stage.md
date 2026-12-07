@@ -237,7 +237,8 @@ press whose `body` is not locked, else the bare page. The Frame tool always draw
 
 - A drag draws a box from the press to the pointer; Shift makes it square (the ellipse a circle);
   dragging back from the press works. A click without a drag places the default size with its
-  top-left at the press: frame 640 × 480, rectangle and ellipse 120 × 120, text 240 × 40. Points
+  top-left at the press: frame 640 × 480, rectangle and ellipse 120 × 120, text 240 × 40 (in a
+  frame, a clicked text has no width or height, so it hugs its text). Points
   snap to ruler guides (CANVAS-STAGE-018) unless ⌥ is held, and land on whole design px.
 - **Into a frame:** one `insertElements` with the markup of CANVAS-EDIT-025, the box mapped into
   the frame's design px through its rotation. The new element is picked.
