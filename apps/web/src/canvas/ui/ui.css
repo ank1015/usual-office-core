@@ -160,6 +160,16 @@
   line-height: 16px;
 }
 
+.cv-ui-tab-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--cv-accent, #7719aa);
+  vertical-align: middle;
+}
+
 .cv-ui-tab:hover {
   color: var(--cv-ui-text);
 }

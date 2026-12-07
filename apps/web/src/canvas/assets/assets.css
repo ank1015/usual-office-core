@@ -220,3 +220,30 @@
 .as-kind {
   color: #8a8a8a;
 }
+
+/* Publish's checklist (CANVAS-COMP-034). */
+.as-publish-list {
+  display: grid;
+  gap: 4px;
+  min-width: 320px;
+  max-height: 320px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.as-publish-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.as-publish-list .cv-ui-check {
+  flex: 1;
+}
+
+.as-publish-change {
+  color: #8a8a8a;
+}

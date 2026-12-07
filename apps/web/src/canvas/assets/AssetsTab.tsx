@@ -2,11 +2,12 @@
 // to be published, and a card per component with a live preview. A click places an instance; a
 // drag places it in the frame under the pointer, or as a new frame on empty canvas.
 
-import type { CatalogEntry } from '@usual-office/core/canvas';
+import type { Canvas, CatalogEntry } from '@usual-office/core/canvas';
 import { useRef, useState } from 'react';
 
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
+import { navigate } from '../../route.ts';
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { showToast } from '../../editor/toast.tsx';
 import { stageCenter } from '../io/context.ts';
@@ -16,13 +17,23 @@ import type { SlotProps } from '../slots.tsx';
 import { toDesign } from '../stage/camera.ts';
 import { stageOf } from '../stage/controller.ts';
 import { frameAt, newId } from '../stage/frames.ts';
-import { IconButton, Section } from '../ui/index.ts';
+import { Check, IconButton, Section } from '../ui/index.ts';
+import {
+  behindTabs,
+  libraryCards,
+  pendingUpdates,
+  pullAllOps,
+  updateEverywhere,
+  updateReport,
+  type PublishedSnapshot,
+} from './library.ts';
 import {
   DELETE_CONFIRM,
   EMPTY,
   LOCKED,
   NEW_FRAME,
   type PlaceTarget,
+  adoptAndPlaceOps,
   clickTarget,
   linked,
   lockedTarget,
@@ -32,6 +43,13 @@ import {
   unpublishedCount,
 } from './logic.ts';
 import { ComponentPreview } from './Preview.tsx';
+import {
+  type LibraryTab,
+  consumersOf,
+  resyncLibraries,
+  useLibraries,
+  workbookOf,
+} from './workbook.ts';
 import './assets.css';
 
 /** A short hash of a text, to key previews by the tab's token values. */
@@ -79,20 +97,31 @@ function dropTarget(
   return { kind: 'new', page: session.view.page, at: { x: p.x, y: p.y } };
 }
 
+/** A card: an own component, or a library tab's snapshot this tab does not use yet. */
+type CardItem = {
+  id: string;
+  name: string;
+  description: string;
+  /** Wears the book mark. */
+  book: boolean;
+  /** The canvas whose preview sheet shows it, and what asks for a new one. */
+  canvas: Canvas;
+  keyed: string;
+  place: (target: PlaceTarget) => void;
+};
+
 function Card({
   session,
   card,
-  keyed,
   renaming,
   setRenaming,
   openMenu,
 }: {
   session: CanvasSession;
-  card: CatalogEntry;
-  keyed: string;
+  card: CardItem;
   renaming: boolean;
   setRenaming: (id: string | undefined) => void;
-  openMenu: (at: { clientX: number; clientY: number }, card: CatalogEntry) => void;
+  openMenu: (at: { clientX: number; clientY: number }) => void;
 }) {
   const more = useRef<HTMLButtonElement>(null);
   const [ghost, setGhost] = useState<{ x: number; y: number }>();
@@ -113,11 +142,11 @@ function Card({
       removeEventListener('pointerup', up);
       setGhost(undefined);
       if (!dragging) {
-        place(session, card, clickTarget(session.view, stageCenter(session)));
+        card.place(clickTarget(session.view, stageCenter(session)));
         return;
       }
       const target = dropTarget(session, u);
-      if (target) place(session, card, target);
+      if (target) card.place(target);
     };
     addEventListener('pointermove', move);
     addEventListener('pointerup', up);
@@ -133,12 +162,12 @@ function Card({
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        openMenu(e, card);
+        openMenu(e);
       }}
     >
-      <ComponentPreview canvas={session.canvas} component={card.id} keyed={keyed} well={WELL} />
+      <ComponentPreview canvas={card.canvas} component={card.id} keyed={card.keyed} well={WELL} />
       <span className="as-card-foot">
-        {linked(card) ? (
+        {card.book ? (
           <span className="as-book" aria-label="From a library" title="From a library" />
         ) : null}
         {renaming ? (
@@ -171,7 +200,7 @@ function Card({
           label={`${card.name} options`}
           onClick={() => {
             const r = more.current?.getBoundingClientRect();
-            if (r) openMenu({ clientX: r.left, clientY: r.bottom }, card);
+            if (r) openMenu({ clientX: r.left, clientY: r.bottom });
           }}
         />
       </span>
@@ -226,20 +255,115 @@ function goToMain(session: CanvasSession, card: CatalogEntry) {
   stageOf(session).flyTo(frame);
 }
 
+/** Publish: the checklist of what would change, Publish and Stop sharing (CANVAS-COMP-034). */
+function openPublish(session: CanvasSession) {
+  openDialog((close) => <PublishDialog session={session} close={close} />);
+}
+
+const CHANGE_LABEL = { new: 'New', changed: 'Changed', unchanged: 'Published', removed: 'Removed' };
+
+function PublishDialog({ session, close }: { session: CanvasSession; close: () => void }) {
+  const { canvas } = session;
+  const entries = canvas.publishPreview();
+  const open = entries.filter((e) => e.change === 'new' || e.change === 'changed');
+  const [chosen, setChosen] = useState(() => new Set(open.map((e) => e.component)));
+  const shared = canvas.publication() !== null;
+  const all = open.every((e) => chosen.has(e.component));
+  return (
+    <RibbonDialog
+      title="Publish Library"
+      className="as-dialog as-publish"
+      close={close}
+      action="Publish"
+      disabled={
+        session.viewing || (chosen.size === 0 && !entries.some((e) => e.change === 'removed'))
+      }
+      buttons={
+        shared ? (
+          <button
+            type="button"
+            disabled={session.viewing}
+            onClick={() => {
+              close();
+              session.apply({ type: 'unpublishLibrary' });
+            }}
+          >
+            Stop sharing
+          </button>
+        ) : null
+      }
+      submit={() => {
+        close();
+        session.apply(
+          all ? { type: 'publishLibrary' } : { type: 'publishLibrary', components: [...chosen] },
+        );
+      }}
+    >
+      <ul className="as-publish-list" aria-label="Components to publish">
+        {entries.map((e) => {
+          const pending = e.change === 'new' || e.change === 'changed';
+          return (
+            <li key={e.component}>
+              <Check
+                label={e.name}
+                checked={pending ? chosen.has(e.component) : e.change === 'unchanged'}
+                disabled={!pending}
+                onChange={(on) =>
+                  setChosen((before) => {
+                    const next = new Set(before);
+                    if (on) next.add(e.component);
+                    else next.delete(e.component);
+                    return next;
+                  })
+                }
+              />
+              <span className="as-publish-change">{CHANGE_LABEL[e.change]}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </RibbonDialog>
+  );
+}
+
+/** Go to the library tab a card comes from. */
+function openLibraryTab(session: CanvasSession, tab: string) {
+  const workbook = workbookOf(session);
+  if (workbook) navigate({ page: 'doc', book: workbook.book, id: tab });
+}
+
 export function AssetsTab({ session }: SlotProps) {
   useCanvasView(session, (v) => v.revision);
+  const libraries = useLibraries(session);
   const { canvas } = session;
   const [query, setQuery] = useState('');
   const [renaming, setRenaming] = useState<string>();
+  const [updating, setUpdating] = useState(false);
   const menu = useContextMenu();
   const own = ownCards(canvas);
   const cards = matching(own, query);
   const waiting = unpublishedCount(canvas);
+  const updates = pendingUpdates(canvas);
+  const publication = canvas.publication();
+  const consumers = consumersOf(session);
+  const behind = behindTabs(publication, consumers);
+  const workbook = workbookOf(session);
   const tokens = hash(canvas.tokensCss());
+  const off = session.viewing;
+
+  const ownItem = (card: CatalogEntry): CardItem => ({
+    id: card.id,
+    name: card.name,
+    description: card.description,
+    book: linked(card),
+    canvas,
+    keyed: `${card.rev}:${tokens}`,
+    place: (target) => place(session, card, target),
+  });
 
   const cardMenu = (card: CatalogEntry): MenuEntry[] => {
     const isLinked = linked(card);
-    const off = session.viewing;
+    const library = card.source?.kind === 'library' ? (card.source as { tab: string }).tab : '';
     return [
       {
         label: 'Insert Instance',
@@ -252,25 +376,24 @@ export function AssetsTab({ session }: SlotProps) {
         run: () => setRenaming(card.id),
       },
       isLinked
-        ? { label: 'Open Library Tab', disabled: true }
+        ? {
+            label: 'Open Library Tab',
+            disabled: !libraries.some((l) => l.tab === library),
+            run: () => openLibraryTab(session, library),
+          }
         : { label: 'Go to Main', disabled: !card.main, run: () => goToMain(session, card) },
       { type: 'divider' },
       {
         label: 'Publish to Library…',
         disabled: off || isLinked,
-        run: () => session.apply({ type: 'publishLibrary', components: [card.id] }),
+        run: () => openPublish(session),
       },
-      ...(isLinked && card.source?.kind === 'library'
+      ...(isLinked
         ? [
             {
               label: 'Pull Update',
-              disabled: off,
-              run: () =>
-                session.apply({
-                  type: 'pullLibrary',
-                  library: (card.source as { tab: string }).tab,
-                  components: [card.id],
-                }),
+              disabled: off || !updates.some((u) => u.component === card.id),
+              run: () => session.apply({ type: 'pullLibrary', library, components: [card.id] }),
             },
           ]
         : []),
@@ -283,6 +406,60 @@ export function AssetsTab({ session }: SlotProps) {
       { label: 'Delete Component', disabled: off, run: () => confirmDelete(session, card) },
     ];
   };
+
+  const libraryItem = (library: LibraryTab, snap: PublishedSnapshot): CardItem => ({
+    id: snap.id,
+    name: snap.name,
+    description: snap.description,
+    book: true,
+    canvas: library.canvas,
+    keyed: `${library.publication.version}:${snap.version}`,
+    place: (target) => {
+      if (lockedTarget(canvas, target)) {
+        showToast(LOCKED);
+        return;
+      }
+      const frame = newId('f');
+      session.apply(
+        adoptAndPlaceOps(library.tab, snap.id, snap.name, target, frame),
+        target.kind === 'new' ? { select: [frame] } : {},
+      );
+    },
+  });
+
+  const libraryMenu = (library: LibraryTab, item: CardItem): MenuEntry[] => [
+    {
+      label: 'Insert Instance',
+      disabled: off,
+      run: () => item.place(clickTarget(session.view, stageCenter(session))),
+    },
+    { label: 'Open Library Tab', run: () => openLibraryTab(session, library.tab) },
+  ];
+
+  const updateAll = () => {
+    const ops = pullAllOps(canvas);
+    if (ops.length) session.apply(ops);
+  };
+
+  const updateEverywhereNow = () => {
+    if (!workbook) return;
+    const name = workbook.docs.find((d) => d.id === workbook.tab)?.name ?? '';
+    setUpdating(true);
+    void updateEverywhere(session, { tab: workbook.tab, name }, consumers)
+      .then((reports) => {
+        showToast(updateReport(reports));
+        resyncLibraries(session);
+      })
+      .finally(() => setUpdating(false));
+  };
+
+  const sections = libraries.map((library) => ({
+    library,
+    items: matching(
+      libraryCards(canvas, library).map((snap) => libraryItem(library, snap)),
+      query,
+    ),
+  }));
 
   return (
     <div className="as-tab">
@@ -309,10 +486,37 @@ export function AssetsTab({ session }: SlotProps) {
           <button
             type="button"
             className="as-link-button"
-            disabled={session.viewing}
-            onClick={() => session.apply({ type: 'publishLibrary' })}
+            disabled={off}
+            onClick={() => openPublish(session)}
           >
             Publish
+          </button>
+        </div>
+      ) : null}
+      {updates.length > 0 ? (
+        <div className="as-waiting">
+          <span>
+            {updates.length === 1 ? '1 library update' : `${updates.length} library updates`}
+          </span>
+          <button type="button" className="as-link-button" disabled={off} onClick={updateAll}>
+            Update all
+          </button>
+        </div>
+      ) : null}
+      {behind.length > 0 ? (
+        <div className="as-waiting">
+          <span>
+            {behind.length === 1
+              ? '1 tab is on an older version'
+              : `${behind.length} tabs are on an older version`}
+          </span>
+          <button
+            type="button"
+            className="as-link-button"
+            disabled={off || updating}
+            onClick={updateEverywhereNow}
+          >
+            Update everywhere
           </button>
         </div>
       ) : null}
@@ -325,15 +529,32 @@ export function AssetsTab({ session }: SlotProps) {
               <Card
                 key={card.id}
                 session={session}
-                card={card}
-                keyed={`${card.rev}:${tokens}`}
+                card={ownItem(card)}
                 renaming={renaming === card.id}
                 setRenaming={setRenaming}
-                openMenu={(at, c) => menu.open(at, cardMenu(c))}
+                openMenu={(at) => menu.open(at, cardMenu(card))}
               />
             ))}
           </div>
         </Section>
+      )}
+      {sections.map(({ library, items }) =>
+        items.length ? (
+          <Section key={library.tab} title={library.name}>
+            <div className="as-grid" role="list" aria-label={library.name}>
+              {items.map((item) => (
+                <Card
+                  key={item.id}
+                  session={session}
+                  card={item}
+                  renaming={false}
+                  setRenaming={setRenaming}
+                  openMenu={(at) => menu.open(at, libraryMenu(library, item))}
+                />
+              ))}
+            </div>
+          </Section>
+        ) : null,
       )}
       {menu.element}
     </div>

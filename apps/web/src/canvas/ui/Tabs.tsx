@@ -9,7 +9,8 @@ export function Tabs<T extends string>({
   choose,
 }: {
   label: string;
-  tabs: readonly { id: T; label: string }[];
+  /** `dot`: something waits there (CANVAS-COMP-034). */
+  tabs: readonly { id: T; label: string; dot?: boolean | undefined }[];
   chosen: T;
   choose: (id: T) => void;
 }) {
@@ -37,6 +38,7 @@ export function Tabs<T extends string>({
           }}
         >
           {t.label}
+          {t.dot ? <span className="cv-ui-tab-dot" aria-hidden="true" /> : null}
         </button>
       ))}
     </div>
