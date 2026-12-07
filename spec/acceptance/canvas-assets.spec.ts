@@ -236,6 +236,32 @@ test('CANVAS-COMP-035: the main shows its reach, and Make a prop binds the picke
   await expect(page.getByRole('list', { name: 'Props' })).toContainText('card-title');
 });
 
+test("CANVAS-COMP-035: the main's Description caption sits above its field, apart from the placeholder", async ({
+  page,
+}) => {
+  await openHarness(page);
+  await page.evaluate((html) => {
+    const h = window.harness;
+    const pageId = h.canvas.pages()[0]?.id ?? '';
+    h.apply([
+      { type: 'addFrame', id: 'a', page: pageId, name: 'A', width: 400, height: 300, html },
+    ]);
+    const card = h.canvas.select('a', '.card').elements[0] ?? '';
+    h.apply([
+      { type: 'createComponent', id: 'c1', name: 'Card', from: { frame: 'a', element: card } },
+    ]);
+    h.session.pick({ frame: 'a', elements: [card] });
+    h.show('component-section');
+  }, doc('<div class="card"><h3>Pro</h3></div>'));
+  const field = page.getByRole('textbox', { name: 'Description' });
+  await expect(field).toHaveAttribute('placeholder', 'When should this be used?');
+  // Nothing else shares the field's box.
+  await expect(field.locator('xpath=..')).toHaveText('');
+  const caption = page.getByText('Description', { exact: true });
+  const [above, box] = await Promise.all([caption.boundingBox(), field.boundingBox()]);
+  expect((above?.y ?? 0) + (above?.height ?? 0)).toBeLessThanOrEqual(box?.y ?? 0);
+});
+
 test('CANVAS-COMP-031: Import from another workbook copies a component with a main', async ({
   page,
 }) => {

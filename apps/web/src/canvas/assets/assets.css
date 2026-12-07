@@ -171,6 +171,16 @@
   color: #8a8a8a;
 }
 
+.as-caption {
+  display: block;
+  margin: 0 0 4px;
+  color: #8a8a8a;
+}
+
+.as-description {
+  margin-bottom: 8px;
+}
+
 .as-props {
   display: grid;
   gap: 8px;

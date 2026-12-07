@@ -174,8 +174,12 @@ function MainSection({
             ? 'No instances on this canvas.'
             : 'No instances yet.'}
       </p>
+      <span className="as-caption" aria-hidden="true">
+        Description
+      </span>
       <Field
-        label="Description"
+        title="Description"
+        className="as-description"
         placeholder="When should this be used?"
         value={entry.description}
         disabled={off}
