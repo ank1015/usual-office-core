@@ -4,7 +4,7 @@
 import type { FrameEntry, Op } from '@usual-office/core/canvas';
 
 import type { FramePreview } from '../frames/FrameLayer.tsx';
-import type { Camera, CanvasSession } from '../session.ts';
+import { revisionsOf, type Camera, type CanvasSession } from '../session.ts';
 import { fit, pinchCamera, toDesign, type Box, type Point } from './camera.ts';
 import type { StageController } from './controller.ts';
 import { newId, pageFrames } from './frames.ts';
@@ -306,7 +306,7 @@ export function moveFrames(stage: StageController, e: PointerEvent, lead: FrameE
         }));
         session.apply(
           { type: 'duplicateFrames', frames: copies },
-          { select: copies.map((c) => c.id) },
+          { select: copies.map((c) => c.id), ifRevision: revisionsOf(frames) },
         );
         return;
       }
@@ -317,6 +317,7 @@ export function moveFrames(stage: StageController, e: PointerEvent, lead: FrameE
           x: f.x + delta.x,
           y: f.y + delta.y,
         })),
+        { ifRevision: revisionsOf(frames) },
       );
     },
     cancel: () => stage.setOverlay(null),
@@ -361,14 +362,17 @@ export function resizeFrame(
         box.height === frame.height
       )
         return;
-      session.apply({
-        type: 'updateFrame',
-        frame: frame.id,
-        x: box.x,
-        y: box.y,
-        width: box.width,
-        height: box.height,
-      });
+      session.apply(
+        {
+          type: 'updateFrame',
+          frame: frame.id,
+          x: box.x,
+          y: box.y,
+          width: box.width,
+          height: box.height,
+        },
+        { ifRevision: revisionsOf([frame]) },
+      );
     },
     cancel: () => stage.setOverlay(null),
   });
@@ -389,7 +393,10 @@ export function rotateFrame(stage: StageController, e: PointerEvent, frame: Fram
     up: () => {
       stage.setOverlay(null);
       if (rotation !== frame.rotation)
-        session.apply({ type: 'updateFrame', frame: frame.id, rotation });
+        session.apply(
+          { type: 'updateFrame', frame: frame.id, rotation },
+          { ifRevision: revisionsOf([frame]) },
+        );
     },
     cancel: () => stage.setOverlay(null),
   });

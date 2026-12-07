@@ -414,6 +414,88 @@ test('CANVAS-IO-001 two browser tabs renaming two frames at once keep both names
   await expect(layer(page, 'Beta')).toBeVisible();
 });
 
+test('CANVAS-AGENT-004 a drag on a frame moved meanwhile in another tab is refused and said', async ({
+  page,
+  context,
+}) => {
+  const stage = await newCanvas(page);
+  await tool(page, 'Frame').click();
+  await drag(page, stage, [100, 100], [300, 250]);
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await expect(layer(other, 'Frame 1')).toBeVisible();
+  const x = page.getByRole('tabpanel', { name: 'Design' }).getByRole('textbox', {
+    name: 'X',
+    exact: true,
+  });
+  const x0 = Number(await x.inputValue());
+  // The other tab has the frame selected; its nudge below comes without taking the focus, as
+  // an agent's or another window's change would.
+  await layer(other, 'Frame 1').click();
+  await page.bringToFront();
+  // Unselected, a press on the frame moves it (CANVAS-STAGE-013).
+  await stage.press('Escape');
+  const box = await stage.boundingBox();
+  if (!box) throw new Error('The stage is not shown');
+  // The drag begins here…
+  await page.mouse.move(box.x + 200, box.y + 180);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 260, box.y + 220, { steps: 4 });
+  // …the other tab moves the frame, and this one shows it…
+  await other.evaluate(() =>
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }),
+    ),
+  );
+  await expect(x).toHaveValue(String(x0 + 10));
+  // …and the drag lands on a frame that is no longer what it began from.
+  await page.mouse.up();
+  await expect(page.getByRole('alert')).toHaveText(
+    'This frame changed elsewhere while you were editing it. Try again.',
+  );
+  await expect(x).toHaveValue(String(x0 + 10));
+  await other.close();
+});
+
+test('CANVAS-AGENT-004 HTML typed while another tab changed the frame is refused once', async ({
+  page,
+  context,
+}) => {
+  const stage = await newCanvas(page);
+  await tool(page, 'Frame').click();
+  await drag(page, stage, [100, 100], [300, 250]);
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await layer(other, 'Frame 1').click();
+  await page.bringToFront();
+  await page.getByRole('tab', { name: 'HTML' }).click();
+  const code = page.getByRole('textbox', { name: 'Frame HTML' });
+  await code.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type('<!-- a -->');
+  // The other tab moves the frame without taking the focus.
+  await other.evaluate(() =>
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }),
+    ),
+  );
+  const alert = page.getByRole('alert');
+  await expect(alert).toHaveText(
+    'This frame changed elsewhere while you were editing it. Try again.',
+  );
+  await expect(code).toHaveValue(/<!-- a -->$/);
+  // Typing on goes on from the frame as it is now.
+  await page.keyboard.type('<!-- b -->');
+  await expect(alert).toBeHidden();
+  await expect(code).toHaveValue(/<!-- a --><!-- b -->$/);
+  await expect(other.getByRole('tab', { name: 'HTML' })).toBeVisible();
+  await other.getByRole('tab', { name: 'HTML' }).click();
+  await expect(other.getByRole('textbox', { name: 'Frame HTML' })).toHaveValue(
+    /<!-- a --><!-- b -->$/,
+  );
+  await other.close();
+});
+
 test('CANVAS-IO-001 File › New › New Canvas adds the next free "Canvas N"', async ({ page }) => {
   await newCanvas(page);
   await page.getByRole('menubar').getByRole('menuitem', { name: 'File' }).click();

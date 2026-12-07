@@ -1,10 +1,11 @@
 // The HTML tab (CANVAS-EDIT-020): the primary picked element's source form, or with a frame
 // selected the frame's whole source. Typing commits 700 ms after the last key and on leaving the
 // field, joined into one undo step; a refusal leaves the text and shows its message.
-import type { Op } from '@usual-office/core/canvas';
+import { CoreError, type Op } from '@usual-office/core/canvas';
 import { useEffect, useRef, useState } from 'react';
 
 import {
+  GESTURE_CONFLICT,
   useCanvasSession,
   useCanvasView,
   type CanvasSession,
@@ -60,7 +61,11 @@ function HtmlEditor({ session, target }: { session: CanvasSession; target: Targe
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // The frame's revision the typing began from (CANVAS-AGENT-004): a change from elsewhere since
+  // refuses the next commit once, and the typing then goes on from what is stored.
+  const shown = useRef<number | undefined>(undefined);
   const stored = sourceOf(session, { ...target, element });
+  const revision = () => session.canvas.frames().find((f) => f.id === target.frame)?.revision;
 
   /** Applies the text; whether it is stored now. */
   const commit = (html: string): boolean => {
@@ -77,9 +82,12 @@ function HtmlEditor({ session, target }: { session: CanvasSession; target: Targe
       ? { type: 'replaceElement', frame: target.frame, element, html }
       : { type: 'setDocument', frame: target.frame, html };
     try {
+      const began = shown.current ?? revision();
       const applied = session.applyOrThrow(op, {
         join: element ? `html:${target.frame}:${element}` : `code:${target.frame}`,
+        ...(began !== undefined && { ifRevision: { [target.frame]: began } }),
       });
+      shown.current = revision();
       setError(null);
       // Identity keeps the element's id (CANVAS-EL-007); when it was replaced, follow the new one.
       const change = applied.changes.find((c) => c.frame === target.frame)?.elements;
@@ -90,6 +98,11 @@ function HtmlEditor({ session, target }: { session: CanvasSession; target: Targe
       }
       return true;
     } catch (e) {
+      if (e instanceof CoreError && e.code === 'conflict') {
+        shown.current = revision();
+        setError(GESTURE_CONFLICT);
+        return false;
+      }
       setError(e instanceof Error ? e.message : String(e));
       return false;
     }
@@ -107,12 +120,16 @@ function HtmlEditor({ session, target }: { session: CanvasSession; target: Targe
         readOnly={session.viewing}
         onChange={(e) => {
           const html = e.currentTarget.value;
+          if (draft === null) shown.current = revision();
           setDraft(html);
           clearTimeout(timer.current);
           timer.current = setTimeout(() => commit(html), COMMIT_MS);
         }}
         onBlur={(e) => {
-          if (commit(e.currentTarget.value)) setDraft(null);
+          if (commit(e.currentTarget.value)) {
+            setDraft(null);
+            shown.current = undefined;
+          }
         }}
         onKeyDown={(e) => e.stopPropagation()}
       />

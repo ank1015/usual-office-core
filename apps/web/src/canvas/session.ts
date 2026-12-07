@@ -58,7 +58,20 @@ export type ApplyOptions = {
    * (CANVAS-LINK-004). In Viewing such a batch is shown and not saved.
    */
   undo?: false | undefined;
+  /**
+   * The frames' revisions the editor showed when the gesture began (CANVAS-AGENT-004): a frame
+   * changed since (another browser tab, an agent) refuses the batch with `conflict`.
+   */
+  ifRevision?: Readonly<Record<string, number>> | undefined;
 };
+
+/** Said when a gesture's frames changed elsewhere while it ran (CANVAS-AGENT-004). */
+export const GESTURE_CONFLICT =
+  'This frame changed elsewhere while you were editing it. Try again.';
+
+/** The revisions of frames as shown now, for `ifRevision`. */
+export const revisionsOf = (frames: readonly { id: string; revision: number }[]) =>
+  Object.fromEntries(frames.map((f) => [f.id, f.revision]));
 
 /** Why a batch reached the canvas. */
 export type AppliedSource = 'edit' | 'undo' | 'redo' | 'reload';
@@ -253,8 +266,12 @@ export class CanvasSession {
 
   // Changing the canvas.
 
-  #context() {
-    return { author: this.author, at: (this.#options.now ?? Date.now)() };
+  #context(options: ApplyOptions = {}) {
+    return {
+      author: this.author,
+      at: (this.#options.now ?? Date.now)(),
+      ...(options.ifRevision && { ifRevision: { ...options.ifRevision } }),
+    };
   }
 
   /**
@@ -263,7 +280,7 @@ export class CanvasSession {
    */
   apply(ops: Op | Op[], options: ApplyOptions = {}): Applied | undefined {
     if (this.viewing && !options.viewing) return undefined;
-    const context = this.#context();
+    const context = this.#context(options);
     let applied: Applied;
     try {
       applied = this.#canvas.apply(ops, context);
@@ -283,7 +300,7 @@ export class CanvasSession {
    */
   applyOrThrow(ops: Op | Op[], options: ApplyOptions = {}): Applied {
     if (this.viewing && !options.viewing) throw new CoreError('viewing', 'Viewing changes nothing');
-    const context = this.#context();
+    const context = this.#context(options);
     const applied = this.#canvas.apply(ops, context);
     if (options.undo !== false)
       this.#history.record(applied.reverse, applied.changes, options.join, context.at);
@@ -297,6 +314,12 @@ export class CanvasSession {
   }
 
   #refused(error: unknown): void {
+    if (error instanceof CoreError && error.code === 'conflict') {
+      // What the gesture began from is gone: show the canvas as it is now, and say so.
+      this.#set({ generation: this.#view.generation + 1 });
+      this.#options.report?.(GESTURE_CONFLICT);
+      return;
+    }
     const message =
       error instanceof CoreError
         ? error.message
