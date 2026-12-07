@@ -126,17 +126,17 @@ Messages from the editor to the runtime. Those with a reply answer with `<type>-
 
 Messages from the runtime to the editor (no reply):
 
-| Message            | Fields                       | Meaning                                                     |
-| ------------------ | ---------------------------- | ----------------------------------------------------------- |
-| `uo:commit`        | `ops, basis, join, discrete` | Operations to apply (CANVAS-EDIT-004)                       |
-| `uo:frame-updated` | —                            | A font, image or stylesheet loaded: measure again           |
-| `uo:key`           | `key, code, modifiers`       | A key pressed in the frame (CANVAS-EDIT-007)                |
-| `uo:wheel`         | `dx, dy, x, y, modifiers`    | A wheel the stage handles (zoom, or pan while editing text) |
-| `uo:text-state`    | `element, commands, style`   | Toolbar and panel state while editing text                  |
-| `uo:edit-ended`    | `reason`                     | Text editing ended in the frame (click outside, Escape)     |
-| `uo:esc`           | —                            | Escape pressed with no text editing                         |
-| `uo:follow`        | `href`                       | Cmd+click on a link (CANVAS-EDIT-006)                       |
-| `uo:unload`        | —                            | The document goes, after its pending text is sent           |
+| Message            | Fields                       | Meaning                                                                                                                                         |
+| ------------------ | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uo:commit`        | `ops, basis, join, discrete` | Operations to apply (CANVAS-EDIT-004)                                                                                                           |
+| `uo:frame-updated` | —                            | A font, image or stylesheet loaded, or the document or any scroller in it scrolled or resized (at most once per animation frame): measure again |
+| `uo:key`           | `key, code, modifiers`       | A key pressed in the frame (CANVAS-EDIT-007)                                                                                                    |
+| `uo:wheel`         | `dx, dy, x, y, modifiers`    | A wheel the stage handles (zoom, or pan while editing text)                                                                                     |
+| `uo:text-state`    | `element, commands, style`   | Toolbar and panel state while editing text                                                                                                      |
+| `uo:edit-ended`    | `reason`                     | Text editing ended in the frame (click outside, Escape)                                                                                         |
+| `uo:esc`           | —                            | Escape pressed with no text editing                                                                                                             |
+| `uo:follow`        | `href`                       | Cmd+click on a link (CANVAS-EDIT-006)                                                                                                           |
+| `uo:unload`        | —                            | The document goes, after its pending text is sent                                                                                               |
 
 Doop: `src/frame-runtime/protocol.ts`, `commands.ts`.
 

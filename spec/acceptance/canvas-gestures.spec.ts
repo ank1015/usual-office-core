@@ -158,6 +158,21 @@ test.describe('CANVAS-EDIT gestures', () => {
       .toBeLessThanOrEqual(1);
   });
 
+  test('CANVAS-EDIT-003 the pick outline follows its element when the frame scrolls', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div class="tall" style="height:2000px"><p class="p" style="margin:120px 0 0 40px;width:100px">Text</p></div>',
+    );
+    await clickIn(page, frame, '.p');
+    const outline = page.locator('.cv-ed-picked');
+    await expect(outline).toHaveCount(1);
+    await frame.locator('body').evaluate(() => window.scrollTo(0, 80));
+    const p = await boxOf(frame.locator('.p'));
+    await expect.poll(async () => (await boxOf(outline)).y).toBeCloseTo(p.y, 0);
+  });
+
   test('CANVAS-EDIT-024 a press and drag at once on an unpicked box moves it', async ({ page }) => {
     const { frame } = await canvasWith(page, BOXES);
     await expect(page.locator('.cv-ed-picked')).toHaveCount(0);
