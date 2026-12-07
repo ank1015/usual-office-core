@@ -315,10 +315,10 @@ test('CANVAS-IO-001 an edit made just before switching tabs is saved', async ({ 
   await page.clock.pauseAt(Date.now() + 1000);
   await page.evaluate(() => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
-    const tab = [...document.querySelectorAll('[role="tab"]')].find(
+    const doc = [...document.querySelectorAll('[role="tab"]')].find(
       (t) => t.textContent?.trim() === 'Document 1',
     );
-    (tab as HTMLElement).click();
+    (doc as HTMLElement).click();
   });
   await expect(page.getByRole('tab', { name: 'Document 1' })).toHaveAttribute(
     'aria-selected',
@@ -330,6 +330,31 @@ test('CANVAS-IO-001 an edit made just before switching tabs is saved', async ({ 
   await page.getByRole('tab', { name: 'Canvas 1' }).click();
   await expect(page.getByRole('region', { name: 'Stage' })).toBeVisible();
   await expect(page.getByRole('tree', { name: 'Layers' }).getByRole('treeitem')).toHaveCount(0);
+});
+
+test('CANVAS-IO-001 two browser tabs editing one canvas keep both their frames', async ({
+  page,
+  context,
+}) => {
+  const stage = await newCanvas(page);
+  const other = await context.newPage();
+  await other.goto(page.url());
+  const otherStage = other.getByRole('region', { name: 'Stage' });
+  await expect(otherStage).toBeVisible();
+  // The second tab's frame is saved; the first, told, shows it.
+  await tool(other, 'Frame').click();
+  await drag(other, otherStage, [400, 100], [600, 250]);
+  await expect(layer(page, 'Frame 1')).toBeVisible();
+  // Each tab draws one more at once: neither is lost.
+  await tool(page, 'Frame').click();
+  await tool(other, 'Frame').click();
+  await Promise.all([
+    drag(page, stage, [100, 300], [250, 450]),
+    drag(other, otherStage, [400, 300], [550, 450]),
+  ]);
+  for (const p of [page, other])
+    await expect(p.getByRole('tree', { name: 'Layers' }).getByRole('treeitem')).toHaveCount(3);
+  await other.close();
 });
 
 test('CANVAS-IO-001 File › New › New Canvas adds the next free "Canvas N"', async ({ page }) => {

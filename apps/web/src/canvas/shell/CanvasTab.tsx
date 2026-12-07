@@ -24,7 +24,8 @@ import { printPage } from '../io/PrintPreview.tsx';
 import { registerParts } from '../register.ts';
 import { CanvasSession, localAuthor } from '../session.ts';
 import { CanvasEditor } from './CanvasEditor.tsx';
-import { CanvasSaver, type SaveStatus } from './canvasSaver.ts';
+import type { SaveStatus } from './canvasSaver.ts';
+import { CanvasSync } from './canvasSync.ts';
 
 /** What the workbook screen shows of the canvas tab: the top bar's and status bar's parts. */
 export type CanvasFrame = {
@@ -68,27 +69,26 @@ export const CanvasTab = memo(function CanvasTab({
     if (titleRef.current) titleRef.current.value = name;
   }, [name, titleRef]);
 
-  // The save: after paint, at most one write in flight, flushed when hidden, left or asked;
-  // retried with a growing pause when it fails (canvasSaver.ts).
+  // The save and other browser tabs' saves (canvasSync.ts): after paint, at most one write in
+  // flight, flushed when hidden, left or asked, retried with a growing pause when it fails.
   const saver = useMemo(
     () =>
-      new CanvasSaver(
-        (s: CanvasSession) => {
-          const canvas = s.canvas;
-          return {
-            content: canvas.toJson({ assetData: false }),
-            assets: canvas.assets().map((a) => a.id),
-            bytesOf: (asset: string) => canvas.assetBytes(asset),
-          };
-        },
+      new CanvasSync(
+        file.content,
         {
-          write: ({ content, assets, bytesOf }) => saveCanvas(file.id, content, assets, bytesOf),
-          checkpoint: ({ content, assets, bytesOf }) =>
-            checkpointCanvas(file.id, content, assets, bytesOf, Date.now()),
-          status: setStatus,
-          report: showToast,
+          save: (s) =>
+            saveCanvas(file.id, s.content, s.assets, s.bytesOf, Date.now(), {
+              base: s.base,
+              removed: s.removed,
+            }),
+          checkpoint: (s) => checkpointCanvas(file.id, s.content, s.assets, s.bytesOf, Date.now()),
+          read: () => readFile(file.id).then((record) => record?.content),
+          open: (content) => openCanvas(file.id, content),
         },
+        { status: setStatus, report: showToast },
       ),
+    // One per tab: later content comes through `pull`.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
     [file.id],
   );
 
@@ -153,33 +153,16 @@ export const CanvasTab = memo(function CanvasTab({
     };
   }, [saver]);
 
-  // Saved in another browser tab: save ours first, then read it again (CANVAS-IO-001).
+  // Saved in another browser tab: read it again, keeping this tab's unsaved edits
+  // (CANVAS-IO-001, canvasSync.ts). Names, places and colours need no reload.
   useEffect(() => {
     if (!session) return;
-    let live = true;
-    const stop = watchSaves((notice) => {
+    return watchSaves((notice) => {
       if (!notice.remote || notice.file !== file.id) return;
       // Deleted elsewhere: nothing more is saved or retried.
-      if (notice.deleted) {
-        saver.stop();
-        return;
-      }
-      void (async () => {
-        if (saver.dirty) await saver.flush();
-        const record = await readFile(file.id);
-        if (!live || !record) return;
-        const canvas = await openCanvas(file.id, record.content);
-        if (!live) {
-          canvas.free();
-          return;
-        }
-        session.reload(canvas);
-      })().catch(() => undefined);
+      if (notice.deleted) saver.stop();
+      else if (notice.content) void saver.pull().catch(() => undefined);
     });
-    return () => {
-      live = false;
-      stop();
-    };
   }, [session, file.id, saver]);
 
   // The workbook's other tabs: libraries (CANVAS-COMP-029) and link sources.

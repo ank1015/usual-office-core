@@ -187,6 +187,8 @@ type SaveNotice = Metadata & {
   updatedAt: number;
   /** Set when the file was deleted. */
   deleted?: true;
+  /** Set when a canvas tab's content was written (not only its name, place or colour). */
+  content?: true;
   /** Set by a closing page's write, which could not read the record first: what it wrote. */
   closing?: Metadata & { name: string; importNote: boolean };
 };
@@ -854,9 +856,20 @@ export async function readCanvasAssets(tab: string): Promise<Map<string, Uint8Ar
 /** The asset ids saved for a canvas tab (the bytes of an asset never change, CANVAS-MODEL-016). */
 const savedCanvasAssets = new Map<string, Set<string>>();
 
+/** What a canvas save checks and removes (CANVAS-IO-001, two browser tabs). */
+export type CanvasSaveOptions = {
+  /**
+   * The stored content this save was made from. When the record holds other content (another
+   * browser tab saved since), nothing is written and the save says `conflict`.
+   */
+  base?: string | undefined;
+  /** Assets this tab removed since `base`: their records go. No other asset record is removed. */
+  removed?: readonly string[] | undefined;
+};
+
 /**
- * Saves a canvas tab: its content, and the asset records the content needs: those it has not
- * saved yet are written, those it no longer has are removed, in the same transaction.
+ * Saves a canvas tab: its content, and the asset records the content needs that are not stored
+ * yet, in one transaction; the records of `removed` assets the content no longer has go.
  */
 export async function saveCanvas(
   id: string,
@@ -864,36 +877,44 @@ export async function saveCanvas(
   assets: readonly string[],
   bytesOf: (asset: string) => Uint8Array,
   updatedAt = Date.now(),
-): Promise<void> {
+  options: CanvasSaveOptions = {},
+): Promise<'saved' | 'conflict'> {
   const wanted = new Set(assets);
-  const saved = found(
-    await run('readwrite', (tx) => {
-      const store = tx.objectStore(FILES);
-      let result: StoredDocument | undefined;
-      const request: IDBRequest<StoredDocument | undefined> = store.get(id);
-      request.addEventListener('success', () => {
-        const file = request.result;
-        remember(id, file);
-        if (!file?.book) return;
-        Object.assign(file, { content, updatedAt });
-        store.put(file);
-        result = file;
-        const keys: IDBRequest<IDBValidKey[]> = store.getAllKeys(canvasAssetRange(id));
-        keys.addEventListener('success', () => {
-          const have = new Set(
-            keys.result.map((k) => String(k).slice((id + '/canvas-asset/').length)),
-          );
-          for (const asset of have) if (!wanted.has(asset)) store.delete(canvasAssetId(id, asset));
-          for (const asset of wanted)
-            if (!have.has(asset)) store.put(canvasAssetRecord(id, asset, bytesOf(asset)));
-          savedCanvasAssets.set(id, wanted);
-        });
+  let conflict = false;
+  const saved = await run('readwrite', (tx) => {
+    const store = tx.objectStore(FILES);
+    let result: StoredDocument | undefined;
+    const request: IDBRequest<StoredDocument | undefined> = store.get(id);
+    request.addEventListener('success', () => {
+      const file = request.result;
+      remember(id, file);
+      if (!file?.book) return;
+      if (options.base !== undefined && file.content !== options.base) {
+        conflict = true;
+        return;
+      }
+      Object.assign(file, { content, updatedAt });
+      store.put(file);
+      result = file;
+      const keys: IDBRequest<IDBValidKey[]> = store.getAllKeys(canvasAssetRange(id));
+      keys.addEventListener('success', () => {
+        const have = new Set(
+          keys.result.map((k) => String(k).slice((id + '/canvas-asset/').length)),
+        );
+        for (const asset of options.removed ?? [])
+          if (have.has(asset) && !wanted.has(asset)) store.delete(canvasAssetId(id, asset));
+        for (const asset of wanted)
+          if (!have.has(asset)) store.put(canvasAssetRecord(id, asset, bytesOf(asset)));
+        savedCanvasAssets.set(id, wanted);
       });
-      return () => result;
-    }),
-  );
-  remember(id, saved);
-  announce(id, saved.updatedAt, { book: saved.book });
+    });
+    return () => result;
+  });
+  if (conflict) return 'conflict';
+  const file = found(saved);
+  remember(id, file);
+  announce(id, file.updatedAt, { book: file.book, content: true });
+  return 'saved';
 }
 
 function canvasAssetRecord(tab: string, asset: string, bytes: Uint8Array): CanvasAssetRecord {
@@ -930,6 +951,7 @@ export function checkpointCanvas(
   remember(id, record);
   announce(id, record.updatedAt, {
     book: record.book,
+    content: true,
     closing: {
       bookName: record.bookName,
       tab: record.tab,

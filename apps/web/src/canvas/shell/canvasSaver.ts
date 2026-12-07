@@ -1,12 +1,19 @@
 // A canvas tab's save (CANVAS-IO-001): after paint, at most one write in flight, flushed when
 // hidden, left or asked. A failing write is retried with a growing pause and said once; a tab
-// deleted elsewhere stops saving.
+// deleted elsewhere stops saving. A write refused because storage changed under it (`conflict`)
+// waits for `conflict()` to bring the newer content in, then writes again.
 
 export type SaveStatus = 'saved' | 'saving' | 'failed';
 
 export type SaverDeps<S> = {
-  /** Writes what `snapshot` took. */
-  write: (snapshot: S) => Promise<void>;
+  /** Writes what `snapshot` took; `conflict` when storage holds newer content. */
+  write: (snapshot: S) => Promise<void | 'conflict'>;
+  /** After a conflict: brings the stored content in, so the next write is made from it. */
+  conflict?: (() => Promise<void>) | undefined;
+  /** Work no write may overlap (a reload from storage); writes wait for it. */
+  gate?: (() => Promise<void> | undefined) | undefined;
+  /** A write landed. */
+  wrote?: ((snapshot: S) => void) | undefined;
   /** While the page is hidden or closed: a write that needs no read, or none when it can't. */
   checkpoint?: ((snapshot: S) => Promise<void> | undefined) | undefined;
   status: (status: SaveStatus) => void;
@@ -22,6 +29,8 @@ export type SaverDeps<S> = {
 export const FIRST_RETRY_MS = 1000;
 export const MAX_RETRY_MS = 30_000;
 export const SAVE_FAILED = "This canvas couldn't be saved. It will try again.";
+/** Conflicts in a row before a write counts as failed (two tabs saving at once, again and again). */
+export const MAX_CONFLICTS = 5;
 
 const laterByTimer = (f: () => void, ms: number) => {
   const timer = setTimeout(f, ms);
@@ -51,6 +60,7 @@ export class CanvasSaver<Source, S> {
   #writing: Promise<void> | undefined;
   #cancel: (() => void) | undefined;
   #failures = 0;
+  #conflicts = 0;
   #reported = false;
   #stopped = false;
 
@@ -68,6 +78,11 @@ export class CanvasSaver<Source, S> {
     return this.#dirty;
   }
 
+  /** Resolves when no write is in flight (whatever its outcome). */
+  idle(): Promise<void> {
+    return this.#writing?.catch(() => undefined) ?? Promise.resolve();
+  }
+
   /** How many writes in a row have failed. */
   get failures(): number {
     return this.#failures;
@@ -81,39 +96,71 @@ export class CanvasSaver<Source, S> {
     this.#schedule();
   }
 
-  /** Writes now (after the write in flight); resolves when what was unsaved is written. */
-  flush = (): Promise<void> => {
-    this.#cancel?.();
-    this.#cancel = undefined;
-    if (this.#stopped || !this.#dirty || !this.#source) return this.#writing ?? Promise.resolve();
-    if (this.#writing) return this.#writing.then(this.flush);
-    this.#dirty = false;
-    const snapshot = this.#snapshot(this.#source);
-    if (this.#failures === 0) this.#deps.status('saving');
-    this.#writing = this.#deps
-      .write(snapshot)
-      .then(
-        () => {
-          this.#failures = 0;
-          this.#reported = false;
-          this.#deps.status(this.#dirty ? 'saving' : 'saved');
-        },
-        () => {
-          this.#dirty = true;
-          this.#failures += 1;
-          this.#deps.status('failed');
-          if (!this.#reported && !this.#stopped) {
-            this.#reported = true;
-            this.#deps.report(SAVE_FAILED);
-          }
-        },
-      )
-      .finally(() => {
+  /**
+   * Writes now (after the write in flight and any reload); resolves when what was unsaved is
+   * written, rejects when the write failed (a retry is scheduled).
+   */
+  flush = async (): Promise<void> => {
+    for (;;) {
+      this.#cancel?.();
+      this.#cancel = undefined;
+      if (this.#writing) {
+        await this.#writing.catch(() => undefined);
+        continue;
+      }
+      const gate = this.#deps.gate?.();
+      if (gate) {
+        await gate.catch(() => undefined);
+        continue;
+      }
+      if (this.#stopped || !this.#dirty || !this.#source) return;
+      this.#dirty = false;
+      const snapshot = this.#snapshot(this.#source);
+      if (this.#failures === 0) this.#deps.status('saving');
+      const attempt = this.#deps.write(snapshot);
+      this.#writing = attempt.then(
+        () => undefined,
+        () => undefined,
+      );
+      let outcome: void | 'conflict';
+      try {
+        outcome = await attempt;
+      } catch (error) {
         this.#writing = undefined;
-        if (this.#dirty) this.#schedule();
-      });
-    return this.#writing;
+        this.#failed();
+        throw error;
+      }
+      this.#writing = undefined;
+      if (outcome === 'conflict') {
+        this.#dirty = true;
+        this.#conflicts += 1;
+        if (this.#conflicts > MAX_CONFLICTS || !this.#deps.conflict) {
+          this.#conflicts = 0;
+          this.#failed();
+          throw new Error('conflict');
+        }
+        await this.#deps.conflict();
+        continue;
+      }
+      this.#conflicts = 0;
+      this.#failures = 0;
+      this.#reported = false;
+      this.#deps.wrote?.(snapshot);
+      this.#deps.status(this.#dirty ? 'saving' : 'saved');
+      if (!this.#dirty) return;
+    }
   };
+
+  #failed(): void {
+    this.#dirty = true;
+    this.#failures += 1;
+    this.#deps.status('failed');
+    if (!this.#reported && !this.#stopped) {
+      this.#reported = true;
+      this.#deps.report(SAVE_FAILED);
+    }
+    this.#schedule();
+  }
 
   /** While the page is hidden or closed: a write that needs no read. */
   closing(): void {
@@ -122,7 +169,7 @@ export class CanvasSaver<Source, S> {
     if (this.#stopped || !this.#dirty || !this.#source) return;
     const done = this.#deps.checkpoint?.(this.#snapshot(this.#source));
     if (!done) {
-      void this.flush();
+      void this.flush().catch(() => undefined);
       return;
     }
     this.#dirty = false;
@@ -143,7 +190,7 @@ export class CanvasSaver<Source, S> {
     if (this.#cancel || this.#stopped) return;
     const run = () => {
       this.#cancel = undefined;
-      void this.flush();
+      void this.flush().catch(() => undefined);
     };
     if (this.#failures > 0) {
       const pause = Math.min(MAX_RETRY_MS, FIRST_RETRY_MS * 2 ** (this.#failures - 1));

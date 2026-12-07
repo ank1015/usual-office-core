@@ -56,7 +56,12 @@ export type ApplyOptions = {
 
 /** Why a batch reached the canvas. */
 export type AppliedSource = 'edit' | 'undo' | 'redo' | 'reload';
-export type AppliedEvent = { applied: Applied | undefined; source: AppliedSource };
+export type AppliedEvent = {
+  applied: Applied | undefined;
+  source: AppliedSource;
+  /** The batches applied, in order (none for a reload): what replays the change elsewhere. */
+  batches?: readonly (readonly Op[])[] | undefined;
+};
 
 export const UNDO_REFUSED = "This change can't be undone because the frame has changed since.";
 
@@ -249,7 +254,7 @@ export class CanvasSession {
     }
     if (options.undo !== false)
       this.#history.record(applied.reverse, applied.changes, options.join, context.at);
-    this.#after({ applied, source: 'edit' }, options);
+    this.#after({ applied, source: 'edit', batches: [asBatch(ops)] }, options);
     return applied;
   }
 
@@ -263,7 +268,7 @@ export class CanvasSession {
     const applied = this.#canvas.apply(ops, context);
     if (options.undo !== false)
       this.#history.record(applied.reverse, applied.changes, options.join, context.at);
-    this.#after({ applied, source: 'edit' }, options);
+    this.#after({ applied, source: 'edit', batches: [asBatch(ops)] }, options);
     return applied;
   }
 
@@ -340,8 +345,9 @@ export class CanvasSession {
       const context = this.#context();
       this.#canvas.beginUnit();
       let combined: Applied;
+      const batches = step.reverses.toReversed();
       try {
-        for (const reverse of step.reverses.toReversed()) this.#canvas.apply(reverse, context);
+        for (const reverse of batches) this.#canvas.apply(reverse, context);
         combined = this.#canvas.commitUnit();
       } catch {
         this.#canvas.rollbackUnit();
@@ -359,7 +365,7 @@ export class CanvasSession {
       else this.#history.pushUndo(back);
       // CANVAS-STAGE-034: show the page the step changed, with the frames it changed selected.
       const { page, frames } = this.#shownBy(combined.changes);
-      this.#after({ applied: combined, source: kind }, { page, select: frames });
+      this.#after({ applied: combined, source: kind, batches }, { page, select: frames });
     } finally {
       this.#busy = false;
     }
@@ -397,6 +403,8 @@ export class CanvasSession {
     this.#canvas.free();
   }
 }
+
+const asBatch = (ops: Op | Op[]): Op[] => (Array.isArray(ops) ? ops : [ops]);
 
 /** Reads part of the session's view; re-renders only when that part changes. */
 export function useCanvasView<T>(session: CanvasSession, select: (view: CanvasView) => T): T {
