@@ -5,6 +5,9 @@ import { expect, test, type FrameLocator, type Locator, type Page } from '@playw
 
 import { addFrame, canvasWith, clickIn, layerRow } from './canvas-edit-fixture.ts';
 
+/** Replace: ⌥⌘F on a Mac, Ctrl+H elsewhere (CANVAS-STAGE-028). */
+const REPLACE_KEY = process.platform === 'darwin' ? 'Meta+Alt+KeyF' : 'Control+h';
+
 const design = (page: Page) => page.getByRole('tabpanel', { name: 'Design' });
 const stage = (page: Page) => page.getByRole('region', { name: 'Stage' });
 
@@ -503,7 +506,7 @@ test.describe('CANVAS-EDIT gestures', () => {
     await page.keyboard.press('ControlOrMeta+Shift+l');
     await page.keyboard.press('Escape');
     await stage(page).focus();
-    await page.keyboard.press('ControlOrMeta+Alt+f');
+    await page.keyboard.press(REPLACE_KEY);
     const dialog = page.getByRole('dialog', { name: 'Find and Replace' });
     await dialog.getByRole('textbox', { name: 'Find what' }).fill('Log in');
     await dialog.getByRole('textbox', { name: 'Replace with' }).fill('Sign in');
@@ -523,10 +526,11 @@ test.describe('CANVAS-EDIT gestures', () => {
   }) => {
     const { frame } = await canvasWith(page, '<p class="a">Log in</p>');
     await stage(page).focus();
-    await page.keyboard.press('ControlOrMeta+Alt+f');
+    await page.keyboard.press(REPLACE_KEY);
     const dialog = page.getByRole('dialog', { name: 'Find and Replace' });
     const within = dialog.getByRole('combobox', { name: 'Within' });
-    await expect(within.locator('xpath=..')).toHaveClass(/cv-ui-select/);
+    // The panels' select draws its own chevron, not the system's.
+    await expect(within).toHaveCSS('appearance', 'none');
     await expect(within).toHaveValue('page');
     await within.selectOption('canvas');
     await expect(within).toHaveValue('canvas');
