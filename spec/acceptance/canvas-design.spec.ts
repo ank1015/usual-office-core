@@ -165,6 +165,25 @@ test.describe('CANVAS-EDIT design pane', () => {
     );
   });
 
+  test('CANVAS-EDIT-018 an ellipse reads its radius as 50%, and a typed radius stays a percentage', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div class="e" style="width:80px;height:60px;border-radius:50%;background:#ccc"></div>',
+    );
+    await clickIn(page, frame, '.e');
+    const radius = design(page).getByRole('textbox', { name: 'Corner radius', exact: true });
+    await expect(radius).toHaveValue('50');
+    const field = design(page).locator('label', {
+      has: page.getByRole('textbox', { name: 'Corner radius', exact: true }),
+    });
+    await expect(field.locator('.cv-ui-field-unit')).toHaveText('%');
+    await type(page, 'Corner radius', '25');
+    await expect(frame.locator('.e')).toHaveCSS('border-top-left-radius', '25%');
+    await expectSource(page, /border-radius: ?25%/);
+  });
+
   test('CANVAS-EDIT-016 choosing a Google font writes it with its generic family', async ({
     page,
   }) => {

@@ -79,6 +79,11 @@ function textValues(run: Element, layer: Element): Record<TextField, string> {
 }
 
 /** Whether a box holds only inline content, `br`, or `li` in a list: a text block. */
+/** A corner radius's unit: `%` when written as a percentage. */
+function radiusUnit(value: string): 'px' | '%' {
+  return value.trim().split(/\s+/)[0]?.endsWith('%') ? '%' : 'px';
+}
+
 export function isTextBlock(element: Element): boolean {
   if (hasOwnText(element) || element.hasAttribute('data-uo-text')) return true;
   if (element.getAttribute('data-uo-drawing') === 'text') return true;
@@ -209,6 +214,12 @@ export function inspect(element: Element): ElementInfo | null {
       px(cs.borderTopRightRadius),
       px(cs.borderBottomRightRadius),
       px(cs.borderBottomLeftRadius),
+    ],
+    radiusUnits: [
+      radiusUnit(cs.borderTopLeftRadius),
+      radiusUnit(cs.borderTopRightRadius),
+      radiusUnit(cs.borderBottomRightRadius),
+      radiusUnit(cs.borderBottomLeftRadius),
     ],
     boxShadow: cs.boxShadow,
     filter: cs.filter,

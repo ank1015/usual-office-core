@@ -150,6 +150,8 @@ export interface ElementInfo {
   borderStyle: string;
   borderColor: string;
   radii: [number, number, number, number];
+  /** Each corner's unit as written: `%` for a percentage radius (`50%` on an ellipse). */
+  radiusUnits: ['px' | '%', 'px' | '%', 'px' | '%', 'px' | '%'];
   boxShadow: string;
   filter: string;
   backdropFilter: string;

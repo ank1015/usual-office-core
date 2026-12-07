@@ -204,7 +204,7 @@ Doop: `src/frame-runtime/morph.ts`.
   aspectRatio, naturalAspectRatio, minWidth, maxWidth, minHeight, maxHeight,
   rowGap, columnGap, padding: [t, r, b, l], margin: [t, r, b, l], opacity, visibility,
   clipsContent, backgroundColor, image, borderWidths: [t, r, b, l], borderStyle,
-  borderColor, radii: [tl, tr, br, bl], boxShadow, filter, backdropFilter, mixBlendMode,
+  borderColor, radii: [tl, tr, br, bl], radiusUnits, boxShadow, filter, backdropFilter, mixBlendMode,
   vector, color, fontFamily, fontSize, fontWeight, lineHeight, letterSpacing, textAlign,
   textDecorationLine, textTransform, textMixed, fontFamilies }
 ```
@@ -568,7 +568,9 @@ While text is being edited with part of it selected, these fields apply to the s
     `backdrop-filter`. Other functions in those properties are kept.
   - "−" removes an effect.
 - **Corner radius:** one value → `border-radius: Npx` (slider 0–100; typed values may be
-  larger), or per corner (`border-top-left-radius`, …).
+  larger), or per corner (`border-top-left-radius`, …). A corner written as a percentage reads
+  with `%` (an ellipse's `50%`), and a value typed there is written as a percentage
+  (ElementInfo `radiusUnits`).
 - **Opacity:** 0–100 % → `opacity: 0–1`.
 - **Blend:** `normal`, `multiply`, `screen`, `overlay`, `darken`, `lighten`, `color-dodge`,
   `color-burn`, `hard-light`, `soft-light`, `difference`, `exclusion`, `hue`, `saturation`,
@@ -581,6 +583,7 @@ While text is being edited with part of it selected, these fields apply to the s
 - Adding a drop shadow and then an inner shadow writes
   `box-shadow: 0px 4px 4px 0px #00000040, inset 0px 4px 4px 0px #00000040`.
 - A layer blur of 4 on `filter: saturate(2)` writes `filter: saturate(2) blur(4px)`.
+- An ellipse's corner radius reads `50` `%`; typing 25 writes `border-radius: 25%`.
 
 ### CANVAS-EDIT-019: Style gestures and the `!important` rescue
 

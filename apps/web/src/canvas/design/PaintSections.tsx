@@ -52,7 +52,12 @@ const BLENDS = [
 
 const CORNERS = ['top-left', 'top-right', 'bottom-right', 'bottom-left'] as const;
 
-const all = (n: number | null) => ({ 'border-radius': n === null ? null : px(Math.max(0, n)) });
+/** A radius in its unit: `%` keeps a percentage radius one (an ellipse's `50%`). */
+const inUnit = (n: number, unit: 'px' | '%' | undefined) =>
+  unit === '%' ? `${Math.max(0, n)}%` : px(Math.max(0, n));
+const all = (n: number | null, unit?: 'px' | '%') => ({
+  'border-radius': n === null ? null : inUnit(n, unit),
+});
 
 export function AppearanceSection({ writer }: { writer: Writer }) {
   const { infos, disabled } = writer;
@@ -61,6 +66,9 @@ export function AppearanceSection({ writer }: { writer: Writer }) {
   const [split, setSplit] = useState<boolean | null>(null);
   const corners = split ?? (radii === 'mixed' || (Array.isArray(radii) && !uniform));
   const radius = radii === 'mixed' ? 'mixed' : uniform ? radii?.[0] : 'mixed';
+  const units = shared(infos, (i) => i.radiusUnits);
+  const unitAt = (n: number) => (units === 'mixed' ? undefined : units?.[n]);
+  const unit = units !== 'mixed' && units?.every((u) => u === '%') ? '%' : undefined;
   const visible = shared(infos, (i) => i.visibility !== 'hidden');
   const opacity = shared(infos, (i) => Math.round(i.opacity * 100));
   const clips = shared(infos, (i) => i.clipsContent);
@@ -127,7 +135,7 @@ export function AppearanceSection({ writer }: { writer: Writer }) {
           <FieldGrid columns={4}>
             {CORNERS.map((corner, n) => {
               const write = (v: number | null) => ({
-                [`border-${corner}-radius`]: v === null ? null : px(Math.max(0, v)),
+                [`border-${corner}-radius`]: v === null ? null : inUnit(v, unitAt(n)),
               });
               return (
                 <NumberField
@@ -144,6 +152,7 @@ export function AppearanceSection({ writer }: { writer: Writer }) {
                     </span>
                   }
                   title={`${titleCase(corner)} radius`}
+                  unit={unitAt(n) === '%' ? '%' : undefined}
                   value={shared(infos, (i) => i.radii[n] ?? 0)}
                   min={0}
                   disabled={disabled}
@@ -164,17 +173,18 @@ export function AppearanceSection({ writer }: { writer: Writer }) {
                 properties: CORNERS.map((c) => `border-${c}-radius`),
                 shorthand: 'border-radius',
                 write: (v) => ({ 'border-radius': v }),
-                current: typeof radius === 'number' ? px(radius) : undefined,
+                current: typeof radius === 'number' ? inUnit(radius, unit) : undefined,
               }}
             >
               <NumberField
                 label={label('radius')}
                 title="Corner radius"
+                unit={unit}
                 value={radius}
                 min={0}
                 disabled={disabled}
-                onCommit={(v) => writer.style(all(v))}
-                onScrub={(v, phase) => writer.scrub(phase, all(Math.min(100, v)))}
+                onCommit={(v) => writer.style(all(v, unit))}
+                onScrub={(v, phase) => writer.scrub(phase, all(Math.min(100, v), unit))}
                 onClear={() => writer.style(all(null))}
               />
             </Tokened>
@@ -186,7 +196,7 @@ export function AppearanceSection({ writer }: { writer: Writer }) {
               step={1}
               value={typeof radius === 'number' ? Math.min(100, radius) : 0}
               disabled={disabled}
-              onChange={(e) => writer.style(all(Number(e.currentTarget.value)))}
+              onChange={(e) => writer.style(all(Number(e.currentTarget.value), unit))}
             />
           </div>
         )}
