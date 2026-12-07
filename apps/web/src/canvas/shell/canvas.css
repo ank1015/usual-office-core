@@ -859,7 +859,16 @@
 
 .cv-guide {
   position: absolute;
+  z-index: 1;
+}
+
+/* What the parts draw over the stage (comment pins and popups, element editing) sits above the
+   ruler guides. */
+.cv-stage-overlay {
+  position: absolute;
+  inset: 0;
   z-index: 2;
+  pointer-events: none;
 }
 
 .cv-guide[data-axis='vertical'] {

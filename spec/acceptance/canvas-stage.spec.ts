@@ -993,3 +993,75 @@ test('CANVAS-STAGE-030 Present opens and closes with no React error, keeping the
   await expect(layer(page, 'Hello')).toHaveAttribute('aria-selected', 'true');
   expect(errors.filter((e) => /Cannot update a component/.test(e))).toEqual([]);
 });
+
+/** What the window shows at a point: the element and the classes of it and its ancestors. */
+const topAt = (page: Page, x: number, y: number) =>
+  page.evaluate(
+    ([px, py]) => {
+      const classes: string[] = [];
+      for (let el = document.elementFromPoint(px, py); el; el = el.parentElement)
+        classes.push(...el.classList);
+      return classes;
+    },
+    [x, y] as const,
+  );
+
+test('CANVAS-STAGE-006 with an element picked, the size badge and rulers give its size', async ({
+  page,
+}) => {
+  const stage = await newCanvas(page);
+  await frameWith(page, stage, '<p style="margin:40px;width:200px;height:30px">Hello</p>');
+  await stage.press('Shift+R');
+  const at = await page.frameLocator('.cv-frame iframe').locator('p').boundingBox();
+  if (!at) throw new Error('no p');
+  await page.mouse.click(at.x + 20, at.y + at.height / 2);
+  await page.mouse.click(at.x + 20, at.y + at.height / 2);
+  await expect(layer(page, 'Hello')).toHaveAttribute('aria-selected', 'true');
+  await expect(stage.getByText(/^\d+ × \d+$/)).toHaveText('200 × 30');
+  // The top ruler's shading spans the element.
+  const shading = await page.locator('.cv-ruler-top .cv-ruler-extent').boundingBox();
+  expect(Math.round(shading?.width ?? 0)).toBe(Math.round(at.width));
+});
+
+test('CANVAS-STAGE-006 a frame name label does not draw over another frame', async ({ page }) => {
+  const stage = await newCanvas(page);
+  await tool(page, 'Frame').click();
+  await drag(page, stage, [100, 100], [600, 450]);
+  // The second frame's label sits over the first frame.
+  await tool(page, 'Frame').click();
+  await drag(page, stage, [200, 250], [400, 350]);
+  await stage.press('Escape');
+  const label = await page.locator('.cv-label').filter({ hasText: 'Frame 2' }).boundingBox();
+  if (!label) throw new Error('no label');
+  const classes = await topAt(page, label.x + 10, label.y + label.height / 2);
+  expect(classes).toContain('cv-frame');
+  expect(classes).not.toContain('cv-label');
+});
+
+test('CANVAS-STAGE-020 a comment popup sits above a ruler guide', async ({ page }) => {
+  const stage = await newCanvas(page);
+  await tool(page, 'Frame').click();
+  await drag(page, stage, [100, 100], [700, 500]);
+  await stage.press('Shift+R');
+  // A vertical guide at x 300 on the stage, dragged out of the left ruler.
+  const box = await stage.boundingBox();
+  if (!box) throw new Error('The stage is not shown');
+  await page.mouse.move(box.x + 10, box.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 200, box.y + 300, { steps: 4 });
+  await page.mouse.move(box.x + 300, box.y + 300, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.locator('.cv-guide[data-axis="vertical"]')).toHaveCount(1);
+  const guide = await page.locator('.cv-guide[data-axis="vertical"]').boundingBox();
+  if (!guide) throw new Error('no guide');
+  // The composer opens left of the guide, and so runs across it.
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await page.mouse.click(guide.x - 150, box.y + 200);
+  const composer = page.getByRole('textbox', { name: 'Comment', exact: true });
+  await expect(composer).toBeFocused();
+  const card = await composer.boundingBox();
+  if (!card) throw new Error('no composer');
+  expect(card.x < guide.x + 3 && card.x + card.width > guide.x + 3).toBe(true);
+  const classes = await topAt(page, guide.x + 3, card.y + card.height / 2);
+  expect(classes).not.toContain('cv-guide');
+});

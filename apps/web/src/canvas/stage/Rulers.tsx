@@ -15,7 +15,10 @@ type Axis = 'vertical' | 'horizontal';
 
 /** The rulers' origin: the selection's top-left, else the design origin. */
 function originOf(stage: StageController): Point & { box?: ReturnType<typeof unionBox> } {
-  const box = unionBox(selectedFrames(stage.session).map((f) => shownBox(f)));
+  // The selection is the picked elements while there are some (their box once the frame said it).
+  const box =
+    (stage.session.view.picked ? stage.pickedBox?.() : undefined) ??
+    unionBox(selectedFrames(stage.session).map((f) => shownBox(f)));
   return box ? { x: box.x, y: box.y, box } : { x: 0, y: 0 };
 }
 

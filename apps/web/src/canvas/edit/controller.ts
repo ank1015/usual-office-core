@@ -147,6 +147,8 @@ export class EditController {
   set(change: Partial<EditState>): void {
     this.#state = { ...this.#state, ...change };
     for (const listener of this.#listeners) listener();
+    // The stage's size badge and rulers show the picked elements' box.
+    if (change.boxes) this.stage.pickedMoved();
   }
 
   subscribe = (listener: () => void): (() => void) => {

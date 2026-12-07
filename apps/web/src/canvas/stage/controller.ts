@@ -200,6 +200,11 @@ export class StageController {
     this.session.setCamera(camera);
   }
 
+  /** The picked elements' boxes changed (`pickedBox`): what shows them draws again. */
+  pickedMoved(): void {
+    this.setOverlay({});
+  }
+
   /** Stops a flight where it is. */
   land(): void {
     cancelAnimationFrame(this.#flight);

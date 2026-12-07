@@ -134,6 +134,8 @@ export const Stage = memo(function Stage({
   const selected = new Set(view.selection);
   const one =
     view.selection.length === 1 ? shown.find((f) => f.id === view.selection[0]) : undefined;
+  // With elements picked, the badge is theirs (their box on the page, once the frame said it).
+  const picked = view.picked ? stage.pickedBox?.() : undefined;
   const preview = overlay.preview;
   const boxOf = (f: FrameEntry): FrameEntry => {
     const p = preview?.get(f.id);
@@ -231,6 +233,20 @@ export const Stage = memo(function Stage({
         onContextMenu(e, { frame: hit });
       }}
     >
+      {/* Under the frames: a label never covers another frame's content. */}
+      <div className="cv-labels">
+        {shown.map((f) =>
+          f.standalone && overlay.rename !== f.id ? null : (
+            <Label
+              key={f.id}
+              stage={stage}
+              frame={boxOf(f)}
+              selected={selected.has(f.id)}
+              renaming={overlay.rename === f.id}
+            />
+          ),
+        )}
+      </div>
       <div
         ref={world}
         className="cv-world"
@@ -318,25 +334,18 @@ export const Stage = memo(function Stage({
           );
         })}
       </svg>
-      <div className="cv-labels">
-        {shown.map((f) =>
-          f.standalone && overlay.rename !== f.id ? null : (
-            <Label
-              key={f.id}
-              stage={stage}
-              frame={boxOf(f)}
-              selected={selected.has(f.id)}
-              renaming={overlay.rename === f.id}
-            />
-          ),
-        )}
-      </div>
       {one && !one.locked && !session.viewing && !overlay.preview && !view.picked ? (
         <Grips stage={stage} frame={one} />
       ) : null}
-      {one ? <SizeBadge camera={camera} frame={boxOf(one)} /> : null}
+      {picked ? (
+        <SizeBadge camera={camera} box={picked} />
+      ) : one ? (
+        <SizeBadge camera={camera} box={shownBox(boxOf(one))} size={boxOf(one)} />
+      ) : null}
       {overlay.text ? <TextDraft stage={stage} box={overlay.text.box} /> : null}
-      <Slot name="stage.overlay" session={session} />
+      <div className="cv-stage-overlay">
+        <Slot name="stage.overlay" session={session} />
+      </div>
       {overlay.pen && overlay.pen.anchors.length > 0 ? (
         // The pen's hint bar (CANVAS-STAGE-009).
         <div className="cv-hint-bar" role="toolbar" aria-label="Pen">
@@ -544,18 +553,20 @@ function Label({
   );
 }
 
+/** "W × H" under a box (`size`, when it differs from the box shown: a turned frame's own). */
 function SizeBadge({
   camera,
-  frame,
+  box,
+  size = box,
 }: {
   camera: { x: number; y: number; zoom: number };
-  frame: FrameEntry;
+  box: Box;
+  size?: { width: number; height: number };
 }) {
-  const box = shownBox(frame);
   const p = toScreen(camera, { x: box.x + box.width / 2, y: box.y + box.height });
   return (
     <div className="cv-size" style={{ left: p.x, top: p.y + 6 }}>
-      {Math.round(frame.width)} × {Math.round(frame.height)}
+      {Math.round(size.width)} × {Math.round(size.height)}
     </div>
   );
 }
