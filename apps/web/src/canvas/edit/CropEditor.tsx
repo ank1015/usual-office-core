@@ -38,6 +38,7 @@ export function CropEditor({
   useEffect(() => {
     const bus = edit.bus(tool.frame);
     let alive = true;
+    done.current = false;
     void bus.request('uo:crop', { element: tool.element, phase: 'begin' }).then((reply) => {
       if (!alive) return;
       if (!reply?.start) {
@@ -48,7 +49,8 @@ export function CropEditor({
       latest.current = reply.start.picture;
       setPicture(reply.start.picture);
     });
-    const finish = async (apply: boolean) => {
+    /** Ends the crop; `close` leaves the tool, which an unmount does not (StrictMode remounts). */
+    const finish = async (apply: boolean, close = true) => {
       if (done.current) return;
       done.current = true;
       const crop = latest.current;
@@ -58,7 +60,7 @@ export function CropEditor({
         ...(apply && crop && { crop: { picture: crop } }),
       });
       edit.applyLive(tool.frame, reply?.ops ?? []);
-      if (edit.state.tool?.element === tool.element) edit.set({ tool: null });
+      if (close && edit.state.tool?.element === tool.element) edit.set({ tool: null });
     };
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Enter' && e.key !== 'Escape') return;
@@ -82,7 +84,7 @@ export function CropEditor({
       alive = false;
       window.removeEventListener('keydown', key, true);
       window.removeEventListener('pointerdown', outside, true);
-      void finish(false);
+      void finish(false, false);
     };
   }, [edit, tool, done, latest, root]);
 

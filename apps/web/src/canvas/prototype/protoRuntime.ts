@@ -322,9 +322,11 @@ function protoRuntime(parser: typeof interactionParser) {
     true,
   );
   // Escape goes to the player only once the design's own scripts have had it and none
-  // prevented it; a script that stops it keeps it from here too.
+  // prevented it; a script that stops it keeps it from here too. It goes whether or not this
+  // screen has heard it is on top: the player takes the focus to a screen uncovered by a closed
+  // overlay before its `uo:proto { on }` arrives, and it drops what a covered screen sends.
   addEventListener('keydown', (event) => {
-    if (!on || event.key !== 'Escape') return;
+    if (event.key !== 'Escape') return;
     setTimeout(() => {
       if (!event.defaultPrevented) send({ type: 'uo:proto-escape' });
     }, 0);
