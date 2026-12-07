@@ -7,10 +7,13 @@ import {
   type Applied,
   type Author,
   type Change,
+  type Library,
+  type LibraryAsset,
   type Op,
 } from '@usual-office/core/canvas';
 import { useCallback, useRef, useSyncExternalStore } from 'react';
 
+import { CanvasMirror } from './mirror.ts';
 import { UndoHistory, type Step } from './undo.ts';
 
 /** CANVAS-STAGE-001's modes. */
@@ -114,6 +117,7 @@ const CAMERAS = 64;
 
 export class CanvasSession {
   #canvas: Canvas;
+  readonly mirror: CanvasMirror;
   readonly author: Author;
   #view: CanvasView;
   #settled: CanvasView;
@@ -126,12 +130,15 @@ export class CanvasSession {
   #cameras = new Map<string, Camera>();
   #options: SessionOptions;
   #busy = false;
+  #deltaSynced = false;
 
   constructor(canvas: Canvas, options: SessionOptions) {
     this.#canvas = canvas;
+    this.mirror = new CanvasMirror(canvas);
+    this.#attachCanvas(canvas);
     this.author = options.author;
     this.#options = options;
-    const pages = canvas.pages();
+    const pages = this.mirror.pages;
     const page = pages.find((p) => p.id === options.page)?.id ?? pages[0]?.id ?? 'p1';
     this.#view = {
       page,
@@ -203,7 +210,7 @@ export class CanvasSession {
 
   showPage(page: string): void {
     if (page === this.#view.page) return;
-    if (!this.#canvas.pages().some((p) => p.id === page)) return;
+    if (!this.mirror.pageById.has(page)) return;
     this.#rememberCamera();
     const camera = this.#cameras.get(page) ?? this.fitPage?.(page);
     this.#set({ page, selection: [], picked: null, ...(camera && { camera }) });
@@ -239,13 +246,21 @@ export class CanvasSession {
 
   /** Selects frames of the shown page (unknown ids are left out) and drops the picked elements. */
   select(frames: readonly string[]): void {
-    const onPage = new Set(this.#canvas.frames({ page: this.#view.page }).map((f) => f.id));
+    const onPage = new Set(this.mirror.framesOnPage(this.#view.page).map((f) => f.id));
     const selection = [...new Set(frames)].filter((f) => onPage.has(f));
     const same =
       selection.length === this.#view.selection.length &&
       selection.every((f, i) => f === this.#view.selection[i]);
     if (same && this.#view.picked === null) return;
-    this.#set({ selection, picked: null });
+    this.#set({ selection: same ? this.#view.selection : selection, picked: null });
+  }
+
+  /** Supplies sibling workbook libraries to the engine and patches the mirror incrementally. */
+  setLibraries(libraries: Library[], assets: LibraryAsset[] = []): void {
+    this.#libraries = { libraries, assets };
+    this.#canvas.setLibraries(libraries, assets);
+    const delta = this.#canvas.consumeEditorDelta();
+    if (delta) this.mirror.applyDelta(delta);
   }
 
   /** Picks elements of one frame (CANVAS-EDIT-008); `null` drops them. Selects that frame. */
@@ -291,6 +306,7 @@ export class CanvasSession {
     if (this.viewing && !options.viewing) return undefined;
     const context = this.#context(options);
     let applied: Applied;
+    this.#deltaSynced = false;
     try {
       applied = this.#canvas.apply(ops, context);
     } catch (error) {
@@ -318,6 +334,7 @@ export class CanvasSession {
   applyOrThrow(ops: Op | Op[], options: ApplyOptions = {}): Applied {
     if (this.viewing && !options.viewing) throw new CoreError('viewing', 'Viewing changes nothing');
     const context = this.#context(options);
+    this.#deltaSynced = false;
     const applied = this.#canvas.apply(ops, context);
     if (options.undo !== false)
       this.#history.record(applied.reverse, applied.changes, options.join, context.at);
@@ -341,6 +358,7 @@ export class CanvasSession {
   #refused(error: unknown): void {
     if (error instanceof CoreError && error.code === 'conflict') {
       // What the gesture began from is gone: show the canvas as it is now, and say so.
+      this.mirror.syncAll(this.#canvas);
       this.#set({ generation: this.#view.generation + 1 });
       this.#options.report?.(GESTURE_CONFLICT);
       return;
@@ -364,22 +382,42 @@ export class CanvasSession {
     if (!picked || !onPage.has(picked.frame)) return null;
     if (options.select === undefined) return picked;
     if (!options.select.includes(picked.frame)) return null;
-    const there = new Set(this.#canvas.elementTree(picked.frame).map((e) => e.id));
+    const there = this.mirror.frameTreeMap(picked.frame);
     const elements = picked.elements.filter((e) => there.has(e));
     if (elements.length === 0) return null;
     return elements.length === picked.elements.length ? picked : { ...picked, elements };
   }
 
-  #after(event: AppliedEvent, options: ApplyOptions = {}): void {
-    const pages = this.#canvas.pages();
+  #syncMirror(source: AppliedSource): void {
+    if (source === 'reload') {
+      this.#deltaSynced = false;
+      this.mirror.syncAll(this.#canvas);
+      return;
+    }
+    if (this.#deltaSynced) {
+      this.#deltaSynced = false;
+      return;
+    }
+    const delta = this.#canvas.consumeEditorDelta();
+    if (delta) this.mirror.applyDelta(delta);
+    else this.mirror.syncAll(this.#canvas);
+  }
+
+  #after(event: AppliedEvent, options: ApplyOptions = {}, synced = false): void {
+    if (!synced) this.#syncMirror(event.source);
+    const pages = this.mirror.pages;
     let page = options.page ?? this.#view.page;
-    if (!pages.some((p) => p.id === page)) page = pages[0]?.id ?? page;
+    if (!this.mirror.pageById.has(page)) page = pages[0]?.id ?? page;
     if (page !== this.#view.page) this.#rememberCamera();
-    const onPage = this.#canvas.frames({ page });
+    const onPage = this.mirror.framesOnPage(page);
     const ids = new Set(onPage.map((f) => f.id));
-    const selection = (
+    const filtered = (
       options.select ?? (page === this.#view.page ? this.#view.selection : [])
     ).filter((f) => ids.has(f));
+    const sameSelection =
+      filtered.length === this.#view.selection.length &&
+      filtered.every((f, i) => f === this.#view.selection[i]);
+    const selection = sameSelection ? this.#view.selection : filtered;
     const picked = this.#keptPick(ids, options);
     const camera =
       page !== this.#view.page ? (this.#cameras.get(page) ?? this.fitPage?.(page)) : undefined;
@@ -424,6 +462,7 @@ export class CanvasSession {
       if (!step) return;
       const context = this.#context();
       this.#canvas.beginUnit();
+      this.#deltaSynced = false;
       let combined: Applied;
       const batches = step.reverses.toReversed();
       try {
@@ -431,6 +470,8 @@ export class CanvasSession {
         combined = this.#canvas.commitUnit();
       } catch {
         this.#canvas.rollbackUnit();
+        // Rolling back puts the reverses back, and the frames' revisions count on with no delta.
+        this.mirror.syncAll(this.#canvas);
         this.#options.report?.(UNDO_REFUSED);
         this.#set({ canUndo: this.#history.canUndo, canRedo: this.#history.canRedo });
         return;
@@ -444,18 +485,20 @@ export class CanvasSession {
       if (kind === 'undo') this.#history.pushRedo(back);
       else this.#history.pushUndo(back);
       // CANVAS-STAGE-034: show the page the step changed, with the frames it changed selected.
+      this.#syncMirror(kind);
       const { page, frames } = this.#shownBy(combined.changes);
-      this.#after({ applied: combined, source: kind, batches }, { page, select: frames });
+      this.#after({ applied: combined, source: kind, batches }, { page, select: frames }, true);
     } finally {
       this.#busy = false;
     }
   }
 
   #shownBy(changes: Change[]): { page: string | undefined; frames: string[] } {
-    const pages = new Set(this.#canvas.pages().map((p) => p.id));
-    const page = changes.map((c) => c.page).find((p) => p !== undefined && pages.has(p));
+    const page = changes
+      .map((c) => c.page)
+      .find((p) => p !== undefined && this.mirror.pageById.has(p));
     if (page === undefined) return { page: undefined, frames: [...this.#view.selection] };
-    const onPage = new Set(this.#canvas.frames({ page }).map((f) => f.id));
+    const onPage = new Set(this.mirror.framesOnPage(page).map((f) => f.id));
     const frames = [...new Set(changes.map((c) => c.frame))].filter(
       (f): f is string => f !== undefined && onPage.has(f),
     );
@@ -467,9 +510,23 @@ export class CanvasSession {
    * CANVAS-IO-001): keeps the shown page, camera and the selection that still exists, and
    * clears the undo history (CANVAS-STAGE-034).
    */
+  #attachCanvas(canvas: Canvas): void {
+    canvas.setDeltaListener((delta) => {
+      this.mirror.applyDelta(delta);
+      this.#deltaSynced = true;
+    });
+  }
+
+  /** The libraries last given (`setLibraries`): the engine keeps none in its file. */
+  #libraries: { libraries: Library[]; assets: LibraryAsset[] } | undefined;
+
   reload(canvas: Canvas): void {
     const old = this.#canvas;
+    old.setDeltaListener(undefined);
+    // A canvas read again from storage has no libraries: those this one was given go on.
+    if (this.#libraries) canvas.setLibraries(this.#libraries.libraries, this.#libraries.assets);
     this.#canvas = canvas;
+    this.#attachCanvas(canvas);
     this.#history.clear();
     this.#after({ applied: undefined, source: 'reload' });
     old.free();
@@ -490,6 +547,7 @@ export class CanvasSession {
     this.#listeners.clear();
     this.#appliedListeners.clear();
     this.#settlers.clear();
+    this.#canvas.setDeltaListener(undefined);
     this.#canvas.free();
   }
 }
