@@ -23,7 +23,7 @@ async function priceCard(page: Page, newWorkbook = true) {
   );
   await code.blur();
   await page.getByRole('tab', { name: 'Design' }).click();
-  const frame = page.frameLocator('.cv-frame iframe');
+  const frame = page.frameLocator('.cv-frame:visible iframe');
   const card = await frame.locator('.price-card').first().boundingBox();
   if (!card) throw new Error('no card');
   // A click on the card's padding picks the card.
@@ -140,13 +140,13 @@ test('CANVAS-COMP-034: dropping a library card on a frame adopts the component a
     .getByRole('list', { name: 'Canvas 1' })
     .getByRole('listitem', { name: 'Price Card' });
   await expect(card).toBeVisible();
-  const target = await page.locator('.cv-frame').first().boundingBox();
+  const target = await page.locator('.cv-frame:visible').first().boundingBox();
   if (!target) throw new Error('no frame');
   await card.hover();
   await page.mouse.down();
   await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 8 });
   await page.mouse.up();
-  const frame = page.frameLocator('.cv-frame iframe');
+  const frame = page.frameLocator('.cv-frame:visible iframe');
   await expect(frame.locator('[data-uo-instance]')).toHaveCount(1);
   await expect(frame.locator('.price-card')).toHaveCount(1);
   await expect(
@@ -168,15 +168,25 @@ test('CANVAS-COMP-035: a main with no instances here but linked from another tab
   // Canvas 2 places one from the library.
   await page.getByRole('button', { name: 'Add Document' }).click();
   await page.getByRole('menuitem', { name: 'New Canvas' }).click();
+  await expect(page.getByRole('tab', { name: 'Canvas 2' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await drawFrame(page);
   await page.getByRole('tab', { name: 'Assets' }).click();
   await page
     .getByRole('list', { name: 'Canvas 1' })
     .getByRole('listitem', { name: 'Price Card' })
     .click();
-  await expect(page.frameLocator('.cv-frame iframe').locator('[data-uo-instance]')).toHaveCount(1);
+  await expect(
+    page.frameLocator('.cv-frame:visible iframe').locator('[data-uo-instance]'),
+  ).toHaveCount(1);
 
   await page.getByRole('tab', { name: 'Canvas 1' }).click();
+  await expect(page.getByRole('tab', { name: 'Canvas 1' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await page.getByRole('tab', { name: 'Design' }).click();
   const card = await frame.locator('.price-card').first().boundingBox();
   if (!card) throw new Error('no card');
