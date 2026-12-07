@@ -35,10 +35,13 @@ test.describe('CANVAS-EDIT-002 the trusted channel', () => {
       const [hover, click] = await answers;
       return { hover, click, lag, waited: performance.now() - t };
     });
-    expect(result.lag).toBeLessThan(500);
+    // Bounds set against the frame's 5 s block, not wall time, so a loaded machine passes: an
+    // editor held by the frame would lag about 5 s, and answers that waited for the frame
+    // rather than the 2 s timeout would come after it.
+    expect(result.lag).toBeLessThan(2500);
     expect(result.hover).toBeNull();
     expect(result.click).toBeNull();
     expect(result.waited).toBeGreaterThanOrEqual(1990);
-    expect(result.waited).toBeLessThan(3000);
+    expect(result.waited).toBeLessThan(4500);
   });
 });

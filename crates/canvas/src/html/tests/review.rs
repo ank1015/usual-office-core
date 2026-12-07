@@ -36,45 +36,72 @@ fn canvas_agent_015_escaped_find_matches_a_literal_angle() {
     assert_eq!(d.source(), "<p title=\"c\">x</p>");
 }
 
-/// Time for `f`, against a bound for release builds (debug builds get ten times as long).
-fn timed(what: &str, release_ms: u128, f: impl FnOnce()) {
-    let t = std::time::Instant::now();
-    f();
-    let ms = t.elapsed().as_millis();
-    let bound = if cfg!(debug_assertions) {
-        release_ms * 10
-    } else {
-        release_ms
-    };
-    assert!(ms < bound, "{what}: {ms} ms, over {bound} ms");
+/// The best of three runs of `run` on `input`, in seconds.
+fn best<T>(input: &T, run: &impl Fn(&T)) -> f64 {
+    (0..3)
+        .map(|_| {
+            let t = std::time::Instant::now();
+            run(input);
+            t.elapsed().as_secs_f64()
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// `run` grows about linearly: on four times the input it takes under eight times as long
+/// (quadratic would be sixteen). Ratios, not wall time, so a loaded machine or a slow runner
+/// doesn't fail it; times under 5 ms count as 5 ms so noise can't make a ratio. The 60 s
+/// backstop only catches a hang. Returns the ratio.
+fn linear<T>(what: &str, n: usize, make: impl Fn(usize) -> T, run: impl Fn(&T)) -> f64 {
+    let start = std::time::Instant::now();
+    let small = best(&make(n), &run).max(0.005);
+    let large = best(&make(4 * n), &run).max(0.005);
+    let ratio = large / small;
+    eprintln!(
+        "{what}: {small:.3} s at {n}, {large:.3} s at {}, {ratio:.1}x",
+        4 * n
+    );
+    assert!(ratio < 8.0, "{what}: 4x the input took {ratio:.1}x as long");
+    let total = start.elapsed().as_secs();
+    assert!(total < 60, "{what}: {total} s");
+    ratio
 }
 
 /// Duplicate attributes are found in one look past a few (CANVAS-EL-002).
 #[test]
 fn canvas_el_002_many_attributes_parse_in_linear_time() {
-    let mut src = String::from("<p");
-    for i in 0..200_000 {
-        write!(src, " a{i}").unwrap();
-    }
-    src.push_str(" a5>x</p>");
-    timed("200,000 attributes", 1000, || {
-        let t = parse_document(&src);
-        let p = t.elements().find(|&n| t.el(n).is("p")).unwrap();
-        assert_eq!(t.el(p).attrs.len(), 200_000);
+    let attributes = |n: usize| {
+        let mut src = String::from("<p");
+        for i in 0..n {
+            write!(src, " a{i}").unwrap();
+        }
+        src.push_str(" a5>x</p>");
+        (n, src)
+    };
+    linear("attributes", 50_000, attributes, |(n, src)| {
+        let t = parse_document(src);
+        let p = t.elements().find(|&e| t.el(e).is("p")).unwrap();
+        assert_eq!(t.el(p).attrs.len(), *n);
     });
 }
 
 /// No lookup walks the stack of open elements (CANVAS-EL-003).
 #[test]
 fn canvas_el_003_deep_stacks_parse_in_linear_time() {
-    let cases = [
-        format!("<table>{}", "x<b>".repeat(100_000)),
-        "<b><div></b>x".repeat(100_000),
-        format!("<p>{}", "<span><div>".repeat(50_000)),
-        format!("{}{}", "<span>".repeat(100_000), "</q>".repeat(100_000)),
+    type Source = fn(usize) -> String;
+    let cases: [(&str, Source); 4] = [
+        ("x<b> in a table", |n| {
+            format!("<table>{}", "x<b>".repeat(n))
+        }),
+        ("<b><div></b>", |n| "<b><div></b>x".repeat(n)),
+        ("<span><div> in a p", |n| {
+            format!("<p>{}", "<span><div>".repeat(n / 2))
+        }),
+        ("unmatched </q>", |n| {
+            format!("{}{}", "<span>".repeat(n), "</q>".repeat(n))
+        }),
     ];
-    for src in &cases {
-        timed(&src[..12], 1000, || {
+    for (what, make) in cases {
+        linear(what, 25_000, make, |src| {
             parse_document(src);
         });
     }
@@ -83,18 +110,20 @@ fn canvas_el_003_deep_stacks_parse_in_linear_time() {
 /// The held text's data URIs are read once (CANVAS-AGENT-021).
 #[test]
 fn canvas_agent_021_many_data_uris_check_in_linear_time() {
-    let mut held = String::new();
-    for i in 0..156_000 {
-        write!(
-            held,
-            "<i style=\"background:url(data:image/png;base64,Q{i:07})\"></i>"
-        )
-        .unwrap();
-    }
-    held.truncate(held.rfind("<i").unwrap());
-    let submitted = held.clone();
-    timed("156,000 held data URIs", 1000, || {
-        assert!(crate::html::added_inline_data(&submitted, held.as_str()).is_empty());
+    let uris = |n: usize| {
+        let mut held = String::new();
+        for i in 0..n {
+            write!(
+                held,
+                "<i style=\"background:url(data:image/png;base64,Q{i:07})\"></i>"
+            )
+            .unwrap();
+        }
+        held.truncate(held.rfind("<i").unwrap());
+        (held.clone(), held)
+    };
+    linear("held data URIs", 39_000, uris, |(submitted, held)| {
+        assert!(crate::html::added_inline_data(submitted, held.as_str()).is_empty());
     });
     // One held only as the start of a longer one is held; one not held is added.
     let held = "url(data:image/png;base64,QUJDRA==)";
@@ -138,12 +167,15 @@ fn canvas_el_005_counter_never_wraps() {
 /// The parse stops at the element limit (CANVAS-EL-035).
 #[test]
 fn canvas_el_035_element_limit_stops_the_parse() {
-    let src = "<i>".repeat(1_000_000);
-    let mut d = doc("<p>x</p>");
-    timed("1,000,000 elements", 1000, || {
+    // Both sizes are past the 100,000-element limit, so a parse that stops there costs about
+    // the same on either; one that read on would take about four times as long.
+    let set = |src: &String| {
+        let mut d = doc("<p>x</p>");
         let e = try_apply(&mut d, json!({"type": "setDocument", "html": src})).unwrap_err();
         assert_eq!(e.code(), "too_large");
-    });
+    };
+    let ratio = linear("past the element limit", 250_000, |n| "<i>".repeat(n), set);
+    assert!(ratio < 2.0, "4x the input took {ratio:.1}x as long");
 }
 
 /// A source ending inside a doctype gets the render form's blocks after it, the doctype and
