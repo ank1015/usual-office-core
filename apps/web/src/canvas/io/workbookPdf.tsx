@@ -7,6 +7,7 @@ import { Canvas } from '@usual-office/core/canvas';
 import { type FileRecord, readCanvasAssets, readFile } from '../../storage.ts';
 import { MAX_PDF_FRAMES, pdfPageSize } from './exportNames.ts';
 import { renderWithData } from './frameImage.ts';
+import { printableHtml } from './printReady.ts';
 import { FrameOnPage, type PrintPage } from './PrintPreview.tsx';
 
 export const TOO_MANY_CANVAS_FRAMES = `A PDF holds at most ${MAX_PDF_FRAMES} canvas frames.`;
@@ -46,7 +47,7 @@ export async function canvasPdfPages(tab: FileRecord): Promise<PrintPage[]> {
       width: entry.width,
       height: entry.height,
       page,
-      html: rendered.html,
+      html: printableHtml(rendered.html),
     });
   }
   return pages;

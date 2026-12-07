@@ -4,10 +4,11 @@
 // drawn off screen, are kept; then the tab that was showing comes back and the preview opens.
 
 import type { Workbook } from '@usual-office/core/sheets';
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 
 import type { PrintPage as CanvasPage } from '../canvas/io/PrintPreview.tsx';
+import { lateFrames, usePrintReady } from '../canvas/io/printReady.ts';
 import { CanvasPdfPart } from '../canvas/io/workbookPdf.tsx';
 import { printDocument } from '../doc/print.ts';
 import { navigate } from '../route.ts';
@@ -240,6 +241,9 @@ function Preparing({ done, of }: { done: number; of: number }) {
 
 function Preview({ state, workbook }: { state: PdfJob; workbook: Workbook | undefined }) {
   const modal = useRef<HTMLDialogElement>(null);
+  // A canvas tab's frames print once they have loaded (CANVAS-IO-010).
+  const [printed, setPrinted] = useState<HTMLDivElement | null>(null);
+  const print = usePrintReady(printed, String(state.made));
   useLayoutEffect(() => {
     const dialog = modal.current;
     dialog?.showModal();
@@ -266,18 +270,25 @@ function Preview({ state, workbook }: { state: PdfJob; workbook: Workbook | unde
             <button
               type="button"
               className="x-btn doc-print-button"
+              disabled={!print.ready}
               onClick={() => printDocument(state.name)}
             >
               Print
             </button>
           </div>
         </header>
+        {print.late ? <p role="alert">{lateFrames(print.late)}</p> : null}
         <section className="doc-print-preview-pages" aria-label="Preview pages">
           <Pages state={state} workbook={workbook} />
         </section>
       </dialog>
       {createPortal(
-        <div className="workbook-print-root" role="document" aria-label="Printed pages">
+        <div
+          ref={setPrinted}
+          className="workbook-print-root"
+          role="document"
+          aria-label="Printed pages"
+        >
           <Pages state={state} workbook={workbook} />
         </div>,
         document.body,

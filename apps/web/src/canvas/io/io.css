@@ -278,8 +278,13 @@
   pointer-events: none;
 }
 
+/* Laid out off screen, not hidden, so that its frames load their fonts and pictures before
+   Print is offered (CANVAS-IO-006). */
 .canvas-print-root {
-  display: none;
+  position: fixed;
+  top: 0;
+  left: -100000px;
+  pointer-events: none;
 }
 
 @media print {
@@ -288,6 +293,7 @@
   }
 
   .canvas-print-root {
+    position: static;
     display: block;
     print-color-adjust: exact;
   }

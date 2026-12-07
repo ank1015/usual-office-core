@@ -11,6 +11,7 @@ import { expect, test } from '@playwright/test';
 
 import { readStoredZip } from '../../apps/web/src/canvas/io/zip.ts';
 import { doc, openHarness, RED_PNG } from './canvas-panels-fixtures.ts';
+import { pdfPageTexts } from './pdf-text.ts';
 
 test('CANVAS-IO-004: a 640 × 480 frame at 2x gives a 1280 × 960 PNG of what it shows', async ({
   page,
@@ -550,4 +551,57 @@ test('CANVAS-IO-006: a 30,000 px wide frame prints on a page 19,200 px wide', as
     .evaluate((el) => [(el as HTMLElement).offsetWidth, (el as HTMLElement).offsetHeight]);
   expect(size).toEqual([19_200, 384]);
   expect(pdfPages(await page.pdf({ preferCSSPageSize: true }))).toEqual([[14_400, 288]]);
+});
+
+test('CANVAS-IO-006: Print waits for each frame to load, fonts included, and the PDF has every frame’s text', async ({
+  page,
+}) => {
+  // The frames' font is held until the test lets it go.
+  const held: import('@playwright/test').Route[] = [];
+  await page.route('https://fonts.example.test/**', (route) => {
+    held.push(route);
+  });
+  await openHarness(page);
+  const face =
+    '<style>@font-face{font-family:Held;src:url(https://fonts.example.test/held.woff2);font-display:block}p{font-family:Held,sans-serif;font-size:20px}</style>';
+  await page.evaluate(
+    (frames) => {
+      window.harness.apply(
+        frames.map((f, i) => ({
+          type: 'addFrame' as const,
+          id: f.id,
+          page: 'p1',
+          name: f.name,
+          x: i * 300,
+          y: 0,
+          width: 240,
+          height: 120,
+          html: f.html,
+        })),
+      );
+      window.harness.session.select(frames.map((f) => f.id));
+      window.harness.run('file.export');
+    },
+    ['Alpha', 'Bravo', 'Charlie'].map((text, i) => ({
+      id: `f${i + 1}`,
+      name: text,
+      html: doc(`${face}<p>${text}</p>`),
+    })),
+  );
+  const dialog = page.getByRole('dialog', { name: 'Export' });
+  await dialog.getByRole('radio', { name: 'PDF' }).check();
+  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Print Preview' });
+  await expect(preview.getByRole('figure')).toHaveCount(3);
+  await expect.poll(() => held.length).toBeGreaterThanOrEqual(3);
+  await expect(preview.getByRole('button', { name: 'Print' })).toBeDisabled();
+  for (const route of held.splice(0)) await route.fulfill({ status: 404 });
+  await page.unroute('https://fonts.example.test/**');
+  await expect(preview.getByRole('button', { name: 'Print' })).toBeEnabled();
+  await page.emulateMedia({ media: 'print' });
+  const texts = pdfPageTexts(await page.pdf({ preferCSSPageSize: true }));
+  expect(texts).toHaveLength(3);
+  expect(texts[0]).toContain('Alpha');
+  expect(texts[1]).toContain('Bravo');
+  expect(texts[2]).toContain('Charlie');
 });
