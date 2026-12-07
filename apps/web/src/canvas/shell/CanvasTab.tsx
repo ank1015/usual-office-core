@@ -22,6 +22,7 @@ import { useCanvasWorkbook } from '../assets/workbook.ts';
 import { openExport } from '../io/register.tsx';
 import { printPage } from '../io/PrintPreview.tsx';
 import { registerParts } from '../register.ts';
+import { setIoContext } from '../io/context.ts';
 import { CanvasSession, localAuthor } from '../session.ts';
 import { CanvasEditor } from './CanvasEditor.tsx';
 
@@ -145,6 +146,12 @@ export const CanvasTab = memo(function CanvasTab({
     };
   }, [file.id]);
 
+  // The tab's name as it is now, for the file features' names (CANVAS-IO-003, -006).
+  const tabName = useRef(file.name);
+  useLayoutEffect(() => {
+    tabName.current = file.name;
+  }, [file.name]);
+
   // Open the canvas once per tab.
   useEffect(() => {
     let live = true;
@@ -160,6 +167,7 @@ export const CanvasTab = memo(function CanvasTab({
           changed: saver.changed,
           report: showToast,
         });
+        setIoContext(opened, { tabName: () => tabName.current });
         saver.attach(opened);
         setSession(opened);
       })

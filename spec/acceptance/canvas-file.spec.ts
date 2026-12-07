@@ -194,6 +194,33 @@ test("CANVAS-IO-006: a canvas tab's print preview prints in the canvas accent, i
   expect(Math.abs(sheet.x + sheet.width / 2 - (pages.x + pages.width / 2))).toBeLessThan(10);
 });
 
+test('CANVAS-IO-003: two frames exported from the tab "Canvas 1" come as "Canvas 1 - Page 1.zip"', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New workbook', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Document' }).click();
+  await page.getByRole('menuitem', { name: 'New Canvas' }).click();
+  const stage = page.getByRole('region', { name: 'Stage' });
+  const box = await stage.boundingBox();
+  if (!box) throw new Error('no stage');
+  for (const x of [80, 400]) {
+    await page.getByRole('button', { name: 'Frame', exact: true }).click();
+    await page.mouse.move(box.x + x, box.y + 120);
+    await page.mouse.down();
+    await page.mouse.move(box.x + x + 200, box.y + 260, { steps: 4 });
+    await page.mouse.up();
+  }
+  await expect(frameRows(page)).toHaveCount(2);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('ControlOrMeta+Shift+e');
+  const dialog = page.getByRole('dialog', { name: 'Export' });
+  await dialog.getByRole('radio', { name: 'PNG' }).check();
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+  expect((await download).suggestedFilename()).toBe('Canvas 1 - Page 1.zip');
+});
+
 test('CANVAS-IO-010: in the preview of chosen tabs, a canvas page is centred on a hairline as a document page is', async ({
   page,
 }) => {
