@@ -3,7 +3,14 @@
 
 import type { GeometryEdit } from '../protocol.ts';
 import { rotateDegrees, round2, scaleValues } from './css.ts';
-import { designRect, geometryEnabled, canAlign, ownRotation, parentBounds } from './geometry.ts';
+import {
+  designRect,
+  geometryEnabled,
+  canAlign,
+  ownRotation,
+  parentBounds,
+  renderScale,
+} from './geometry.ts';
 import { patch } from './styles.ts';
 
 type Styled = Element & ElementCSSInlineStyle;
@@ -116,6 +123,16 @@ export function flexMainAxis(element: Element): 'width' | 'height' | null {
   return row === horizontal ? 'width' : 'height';
 }
 
+function pixels(value: string): number {
+  const n = Number.parseFloat(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** A size written from a rendered length: the scale `k` off, then `padding` off. */
+function writtenSize(value: number, k: number, padding: number): string {
+  return `${round2(Math.max(0, value / (k > 0 ? k : 1) - padding))}px`;
+}
+
 /** Applies one geometry edit to the live element. */
 export function editGeometry(element: Styled, edit: GeometryEdit): boolean {
   const cs = getComputedStyle(element);
@@ -135,11 +152,22 @@ export function editGeometry(element: Styled, edit: GeometryEdit): boolean {
       return true;
     }
     case 'size': {
+      // The edit gives the rendered border box: the scales come off, then a content box's
+      // padding and border.
+      const scale = renderScale(element, designRect(element));
+      const content = cs.boxSizing !== 'border-box';
+      const extra = (a: string, b: string) =>
+        content
+          ? pixels(cs.getPropertyValue(`padding-${a}`)) +
+            pixels(cs.getPropertyValue(`padding-${b}`)) +
+            pixels(cs.getPropertyValue(`border-${a}-width`)) +
+            pixels(cs.getPropertyValue(`border-${b}-width`))
+          : 0;
       const styles: Record<string, string> = {};
       if (edit.width !== undefined && Number.isFinite(edit.width))
-        styles['width'] = `${round2(Math.max(0, edit.width))}px`;
+        styles['width'] = writtenSize(edit.width, scale.x, extra('left', 'right'));
       if (edit.height !== undefined && Number.isFinite(edit.height))
-        styles['height'] = `${round2(Math.max(0, edit.height))}px`;
+        styles['height'] = writtenSize(edit.height, scale.y, extra('top', 'bottom'));
       const main = flexMainAxis(element);
       if (main && styles[main] !== undefined) {
         styles['flex-grow'] = '0';

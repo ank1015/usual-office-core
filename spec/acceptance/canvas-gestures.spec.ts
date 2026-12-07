@@ -82,6 +82,34 @@ test.describe('CANVAS-EDIT gestures', () => {
     await expect(frame.locator('img.i')).toHaveCSS('width', '125px');
   });
 
+  test('CANVAS-EDIT-022 a content box with padding and border grows by the drag alone', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div class="p" style="position:absolute;left:40px;top:40px;width:100px;height:60px;padding:20px;border:5px solid #000;background:#ccc"></div>',
+    );
+    await clickIn(page, frame, '.p');
+    const e = await grip(page, 'e');
+    await drag(page, e, { x: e.x + 30, y: e.y });
+    await expect(frame.locator('.p')).toHaveCSS('width', '130px');
+    await expect(frame.locator('.p')).toHaveCSS('height', '60px');
+  });
+
+  test('CANVAS-EDIT-022 a child of a scale(2) box grows by the drag divided by the scale', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div style="position:absolute;left:0;top:0;transform:scale(2);transform-origin:0 0">' +
+        '<div class="s" style="width:100px;height:50px;background:#ccc"></div></div>',
+    );
+    await clickIn(page, frame, '.s');
+    const e = await grip(page, 'e');
+    await drag(page, e, { x: e.x + 40, y: e.y });
+    await expect(frame.locator('.s')).toHaveCSS('width', '120px');
+  });
+
   test('CANVAS-EDIT-022 Shift-dragging a corner of a 200 × 100 box keeps 2:1', async ({ page }) => {
     const { frame } = await canvasWith(
       page,

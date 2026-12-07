@@ -664,6 +664,9 @@ a rotate zone just outside each corner.
 - The drag is turned into the element's own axes and divided by the render scale.
 - Size = computed size + delta, rounded to whole pixels, at least 1. Pulling a west or north
   grip still grows the box, and flow layout keeps its left or top.
+- The `size` edit carries the rendered border box. The runtime divides out the render scale,
+  then takes away padding and border when `box-sizing` is `content-box`, so a padded box grows
+  by the drag alone.
 - Shift keeps the ratio. On a corner, the larger move leads.
 - Edges snap to ruler guides and smart guides (CANVAS-STAGE). Option frees them.
 - A badge shows `W × H`. Escape restores and applies nothing.
@@ -680,6 +683,8 @@ Doop: `src/components/ElementResizeHandles.tsx`, `src/lib/elementResize.ts`,
 
 - Dragging the east edge of a 100 px wide `img` by 50 screen px at zoom 2 writes `width: 125px`.
 - Shift-dragging a corner of a 200 × 100 box keeps 2:1.
+- Dragging the east edge of a `width: 100px; padding: 20px` content box by 30 px writes
+  `width: 130px`; under a `scale(2)` ancestor a 40 px drag adds 20 px.
 
 ### CANVAS-EDIT-023: Nudging
 
