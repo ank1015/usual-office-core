@@ -3,6 +3,7 @@
 
 import type {
   EditorMessage,
+  PlacedAt,
   PortMessage,
   RequestType,
   Requests,
@@ -79,7 +80,7 @@ export const handlers: { [K in RequestType]: Handler<K> } = {
     return ops === undefined ? {} : { ops };
   },
   'uo:move-target': (m) => moveTarget(list(m.elements), Number(m.x), Number(m.y)),
-  'uo:placements': (m) => placementsIn(list(m.elements), String(m.parent)),
+  'uo:placements': (m) => placementsIn(list(m.elements), String(m.parent), placedAt(m.at)),
   'uo:edit': (m) => startEdit(m),
   'uo:edit-end': () => {
     endEdit(null);
@@ -105,6 +106,19 @@ export const renderListeners = new Set<() => void>();
 function afterRender(): void {
   for (const listener of renderListeners) listener();
   checkBleed();
+}
+
+/** The `at` list of `uo:placements`: finite points for named elements. */
+function placedAt(value: unknown): PlacedAt[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (v): v is PlacedAt =>
+      typeof v === 'object' &&
+      v !== null &&
+      typeof v.element === 'string' &&
+      Number.isFinite(v.x) &&
+      Number.isFinite(v.y),
+  );
 }
 
 function list(value: unknown): string[] {

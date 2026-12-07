@@ -234,6 +234,41 @@ test.describe('CANVAS-EDIT gestures', () => {
     await expect.poll(order).toBe('BCA');
   });
 
+  test('CANVAS-EDIT-024 a box dragged into another frame lands where it was let go', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div class="a" style="position:absolute;left:40px;top:40px;width:60px;height:60px;background:#ccc"></div>',
+    );
+    const other = await addFrame(
+      page,
+      '<div class="home" style="position:absolute;left:10px;top:10px;width:30px;height:30px;background:#999"></div>',
+      { x: 760, y: 120 },
+      { x: 1000, y: 320 },
+    );
+    // A press on the bare first frame selects it; the next picks the box.
+    const body = await boxOf(frame.locator('body'));
+    await page.mouse.click(body.x + 300, body.y + 300);
+    await expect(page.getByRole('treeitem', { name: /Frame 1$/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await clickIn(page, frame, '.a');
+    await expect(page.locator('.cv-ed-picked')).toHaveCount(1);
+    const a = await boxOf(frame.locator('.a'));
+    const home = await boxOf(other.frame.locator('.home'));
+    const from = { x: a.x + a.width / 2 + 12, y: a.y + a.height / 2 + 8 };
+    // Let go so that the box's corner is 50, 60 px into the other frame's corner.
+    const to = { x: home.x - 10 + 50 + (from.x - a.x), y: home.y - 10 + 60 + (from.y - a.y) };
+    await drag(page, from, to);
+    const moved = other.frame.locator('.a');
+    await expect(moved).toHaveCount(1);
+    await expect(frame.locator('.a')).toHaveCount(0);
+    await expect(moved).toHaveCSS('left', '50px');
+    await expect(moved).toHaveCSS('top', '60px');
+  });
+
   test('CANVAS-EDIT-036 a saved path keeps its place and stroke width, its own transform applied once', async ({
     page,
   }) => {

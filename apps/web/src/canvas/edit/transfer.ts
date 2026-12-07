@@ -1,14 +1,14 @@
 // spec: CANVAS-EDIT-041 (row drags), CANVAS-EDIT-024 (moving to another frame)
 // Rows dropped in the layers panel: within the frame, a move with the placement the runtime works
 // out; into another frame, the elements' source form and carried CSS there and their removal
-// here; at the root, a standalone frame. Each is one batch.
+// here, then their placement there, in one undo step; at the root, a standalone frame.
 import type { Op } from '@usual-office/core/canvas';
 
 import type { CanvasSession } from '../session.ts';
 import type { Box } from '../stage/camera.ts';
 import { elementsOntoPage } from '../stage/bare.ts';
 import { carriedOps, carriedOf } from './clipboard.ts';
-import { editOf, outermostIds } from './controller.ts';
+import { editOf, outermostIds, toLocal } from './controller.ts';
 import { isLocked, treeOrder } from './model.ts';
 
 /** Containers a drop goes into (CANVAS-EDIT-024). */
@@ -34,12 +34,18 @@ function parentOf(session: CanvasSession, frame: string, to: RowDrop): string | 
   return editOf(session).ancestors(frame, to.element)[0];
 }
 
-/** Moves rows within their frame or into another one. Returns whether anything moved. */
+let transfers = 0;
+
+/**
+ * Moves rows within their frame or into another one. Returns whether anything moved. Into
+ * another frame, a floating element shows where it was on the page, or at its `placed` box.
+ */
 export async function dropRows(
   session: CanvasSession,
   from: string,
   ids: readonly string[],
   to: RowDrop,
+  placed?: readonly { element: string; box: Box }[],
 ): Promise<boolean> {
   const canvas = session.canvas;
   const moving = roots(session, from, ids);
@@ -71,6 +77,15 @@ export async function dropRows(
     }
     return session.apply(ops) !== undefined;
   }
+  const edit = editOf(session);
+  // Where each shows on the page now, unless the drag says where it was let go.
+  const source = canvas.frame(from);
+  const located = placed ? null : await edit.bus(from).request('uo:locate', { elements: moving });
+  const pageAt = moving.map((element) => {
+    const given = placed?.find((p) => p.element === element)?.box;
+    const rect = located?.find((l) => l.id === element)?.rect;
+    return given ?? (rect ? { x: source.x + rect.x, y: source.y + rect.y } : null);
+  });
   const { parts, css } = carriedOf(session, from, moving);
   const html = parts.join('');
   const ops: Op[] = [
@@ -85,11 +100,30 @@ export async function dropRows(
   const block = carriedOps(canvas, to.frame, html, css, 'clashes');
   if (block) ops.push(block);
   ops.push({ type: 'removeElements', frame: from, elements: moving });
-  const applied = session.apply(ops);
+  // The placement needs the elements laid out in the destination: a second batch, one step.
+  const join = `transfer:${++transfers}`;
+  const applied = session.apply(ops, { join });
   if (!applied) return false;
-  const edit = editOf(session);
   const added = applied.changes.find((c) => c.frame === to.frame)?.elements?.added ?? [];
   const picked = outermostIds(added, (id) => edit.ancestors(to.frame, id));
+  const target = canvas.frame(to.frame);
+  const at = picked.flatMap((element, i) => {
+    const page = pageAt[i];
+    return page ? [{ element, ...toLocal(target, page) }] : [];
+  });
+  const placements = await edit
+    .bus(to.frame)
+    .request('uo:placements', { elements: picked, parent, at });
+  const placing: Op[] = (placements ?? [])
+    .filter((p) => Object.keys(p.styles).length > 0)
+    .map((p): Op => ({
+      type: 'setStyle',
+      frame: to.frame,
+      element: p.element,
+      styles: p.styles,
+      ...(p.important && p.important.length > 0 && { important: p.important }),
+    }));
+  if (placing.length > 0) session.apply(placing, { join });
   if (picked.length > 0) edit.pick(to.frame, picked);
   return true;
 }

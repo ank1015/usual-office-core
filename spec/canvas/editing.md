@@ -766,8 +766,11 @@ elements are not copied.
 
 **Moving to another frame:** one batch of `insertElements` in the destination (the elements'
 source form, `renameIds: 'clashes'`), `setHeadBlock` with the carried CSS (CANVAS-EDIT-039),
-and `removeElements` in the source. The moved elements get new ids in the destination, and
-comments anchored to them stay with the old ids (CANVAS-COMMENT). Dragging out of every frame
+and `removeElements` in the source. Then the destination places them as a layers-panel drop
+would (`uo:placements`), a floating element at the page position it was let go at (or, for
+rows, where it showed), in a second batch joined into the same undo step. The moved elements
+get new ids in the destination, and comments anchored to them stay with the old ids
+(CANVAS-COMMENT). Dragging out of every frame
 onto the canvas makes a standalone frame (CANVAS-STAGE).
 
 Doop: `src/frame-runtime/drop.ts`, `src/lib/layers.ts` (`placeInFlow`), `src/lib/layerEdits.ts`.
@@ -780,6 +783,8 @@ Doop: `src/frame-runtime/drop.ts`, `src/lib/layers.ts` (`placeInFlow`), `src/lib
 - Option-dragging an element leaves the original and adds a copy where it is dropped, in one
   undo step.
 - Dropping a pick of a layer and a locked sibling past the last item moves the layer alone.
+- Dragging an absolute box into another frame and letting go 50, 60 px from its corner gives
+  `left: 50px; top: 60px` there.
 
 ### CANVAS-EDIT-025: Drawing inside a frame
 

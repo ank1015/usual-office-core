@@ -181,6 +181,13 @@ export interface ElementInfo {
 }
 
 /** One element `uo:locate` finds. */
+/** Where an element's box is to show: its top-left in design pixels. */
+export interface PlacedAt {
+  element: string;
+  x: number;
+  y: number;
+}
+
 export interface Located {
   id: string;
   rect: Rect | null;
@@ -346,9 +353,10 @@ export interface Requests {
     reply: { free: boolean } | { drop: Drop };
   };
   // spec: rows dropped in the layers panel (CANVAS-EDIT-041): each element's placement styles in
-  // `parent`, or null when the content rules keep them out.
+  // `parent`, or null when the content rules keep them out. `at` gives where a floating element
+  // is to show (its box's top-left in design pixels), for elements moved in from another frame.
   'uo:placements': {
-    send: { elements: string[]; parent: string };
+    send: { elements: string[]; parent: string; at?: PlacedAt[] };
     reply: Placement[] | null;
   };
   'uo:edit': {

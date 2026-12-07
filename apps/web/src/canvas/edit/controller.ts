@@ -759,11 +759,22 @@ export class EditController {
         ? this.#containerOf(other.id, hit.id)
         : bodyOf(session.canvas, other.id);
       if (container)
-        await dropRows(session, frame.id, moving, {
-          frame: other.id,
-          element: container,
-          place: 'last',
-        });
+        await dropRows(
+          session,
+          frame.id,
+          moving,
+          { frame: other.id, element: container, place: 'last' },
+          located.flatMap((l) =>
+            l.rect
+              ? [
+                  {
+                    element: l.id,
+                    box: { ...l.rect, x: frame.x + l.rect.x, y: frame.y + l.rect.y },
+                  },
+                ]
+              : [],
+          ),
+        );
       return;
     }
     if (other) return;
