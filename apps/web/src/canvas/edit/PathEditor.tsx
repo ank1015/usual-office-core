@@ -136,11 +136,38 @@ export function PathEditor({
           l.info.paint.strokeWidth,
           l.turn,
           group,
+          l.info.paint.scalingStroke,
         );
         if (save) {
           const frame = tool.frame;
+          // The new `d` already holds the path's own transform: it goes, or it would apply twice.
+          const own = (() => {
+            try {
+              return edit.session.canvas.element(frame, l.path).attributes;
+            } catch {
+              return [];
+            }
+          })();
+          const pathStyles: Record<string, string | null> = {};
+          if (/(^|;)\s*transform\s*:/i.test(own.find((a) => a.name === 'style')?.value ?? ''))
+            pathStyles['transform'] = null;
+          if (save.strokeWidth !== undefined) pathStyles['stroke-width'] = `${save.strokeWidth}px`;
           const ops: Op[] = [
             { type: 'setAttribute', frame, element: l.path, name: 'd', value: save.d },
+            ...(own.some((a) => a.name === 'transform')
+              ? [
+                  {
+                    type: 'setAttribute' as const,
+                    frame,
+                    element: l.path,
+                    name: 'transform',
+                    value: undefined,
+                  },
+                ]
+              : []),
+            ...(Object.keys(pathStyles).length > 0
+              ? [{ type: 'setStyle' as const, frame, element: l.path, styles: pathStyles }]
+              : []),
             {
               type: 'setAttribute',
               frame,

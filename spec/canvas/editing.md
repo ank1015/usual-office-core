@@ -1054,7 +1054,8 @@ Doop: `src/lib/svgPath.ts`.
 
 An **editable path** is an `svg[data-uo-drawing=path]`, not inside another `svg` and not
 locked, with exactly one `path` child (a `defs` beside it is allowed). `uo:path` returns
-`{ d, screenMatrix, layoutMatrix, paint, groupBox }`, with the bleed removed.
+`{ d, screenMatrix, layoutMatrix, paint, groupBox }`, with the bleed removed. `paint.scalingStroke`
+says whether the path's stroke scales with its transform (no `vector-effect: non-scaling-stroke`).
 
 - The anchors of every subpath are shown, with cubic handles. Dragging moves anchors and
   handles. Handles mirror unless Option is held. Shift constrains to 45°.
@@ -1066,7 +1067,11 @@ locked, with exactly one `path` child (a `defs` beside it is allowed). `uo:path`
 
 **Saving** is one batch and one undo step:
 
-- `setAttribute` of `d` (in the `svg`'s coordinates after the move);
+- `setAttribute` of `d` (in the `svg`'s coordinates after the move). The `d` already holds the
+  path's own transform, so the path's `transform` attribute, and a `transform` in its `style`,
+  are removed;
+- `setStyle` of `stroke-width` on the path (px, 2 decimals) when the old user space scaled the
+  stroke, so it keeps its drawn width (not with `vector-effect: non-scaling-stroke`);
 - `setAttribute` of `viewBox` and `preserveAspectRatio="none"` on the `svg`;
 - `setStyle` of `left`, `top`, `width` and `height` for the new bounds, padded for the stroke
   under rotation and scale. The affine transform is kept. A shape inside a group is placed in

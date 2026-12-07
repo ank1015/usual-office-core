@@ -49,6 +49,7 @@ export function pathInfo(m: { element: string; editing?: boolean }): PathInfo | 
       stroke: css.stroke,
       strokeWidth: Number.parseFloat(css.strokeWidth) || 0,
       fill: css.fill,
+      scalingStroke: css.getPropertyValue('vector-effect') !== 'non-scaling-stroke',
     },
     groupBox: group ? designRect(group) : null,
   };

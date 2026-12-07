@@ -211,6 +211,47 @@ test.describe('CANVAS-EDIT gestures', () => {
     expect((await boxOf(frame.locator('.a'))).y).toBeCloseTo(a.y, 0);
   });
 
+  test('CANVAS-EDIT-036 a saved path keeps its place and stroke width, its own transform applied once', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<svg data-uo-drawing="path" viewBox="0 0 100 50" preserveAspectRatio="none" ' +
+        'style="position:absolute;left:40px;top:40px;width:200px;height:100px;overflow:visible">' +
+        '<path transform="translate(10 0)" d="M0 10 L50 40 L90 10" stroke="#000" stroke-width="2" fill="none"/></svg>',
+    );
+    // The first point on screen, and the stroke as drawn (its width times the user-space scale).
+    const shown = () =>
+      frame.locator('path').evaluate((path: SVGPathElement) => {
+        const m = path.getScreenCTM();
+        const p = new DOMPoint(0, 10);
+        const first = path.getPointAtLength(0);
+        const at = m ? new DOMPoint(first.x, first.y).matrixTransform(m) : p;
+        const scale = m ? Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) : 1;
+        return {
+          x: Math.round(at.x),
+          y: Math.round(at.y),
+          stroke: Math.round(parseFloat(getComputedStyle(path).strokeWidth) * scale * 100) / 100,
+        };
+      });
+    const before = await shown();
+    await clickIn(page, frame, 'svg');
+    await clickIn(page, frame, 'svg', { clickCount: 2 });
+    const anchors = page.locator('.cv-ed-path-anchor');
+    await expect(anchors).toHaveCount(3);
+    const middle = await boxOf(anchors.nth(1));
+    await drag(
+      page,
+      { x: middle.x + middle.width / 2, y: middle.y + middle.height / 2 },
+      { x: middle.x + middle.width / 2, y: middle.y + middle.height / 2 + 20 },
+    );
+    await page.keyboard.press('Enter');
+    await expect(anchors).toHaveCount(0);
+    await expect(frame.locator('path')).not.toHaveAttribute('transform', /.*/);
+    await expect(frame.locator('svg')).not.toHaveAttribute('viewBox', '0 0 100 50');
+    expect(await shown()).toEqual(before);
+  });
+
   test('CANVAS-EDIT-024 Ctrl snaps a dragged box to a ruler guide', async ({ page }) => {
     const { frame } = await canvasWith(page, BOXES);
     const a = await boxOf(frame.locator('.a'));

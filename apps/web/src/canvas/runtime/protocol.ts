@@ -196,7 +196,8 @@ export interface PathInfo {
   screenMatrix: number[];
   /** The `svg`'s user space to its layout box. */
   layoutMatrix: number[];
-  paint: { stroke: string; strokeWidth: number; fill: string };
+  /** `scalingStroke`: false when the stroke keeps its width (`vector-effect: non-scaling-stroke`). */
+  paint: { stroke: string; strokeWidth: number; fill: string; scalingStroke: boolean };
   /** The box of the canvas group holding the drawing, or null. */
   groupBox: Rect | null;
 }

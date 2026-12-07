@@ -150,7 +150,12 @@ test.describe('CANVAS-EDIT-036 the path editor', () => {
     expect(info.d).toBe('M0 0 L100 50');
     expect(info.screenMatrix).toEqual([2, 0, 0, 2, 10, 20]);
     expect(info.layoutMatrix).toEqual([2, 0, 0, 2, 0, 0]);
-    expect(info.paint).toEqual({ stroke: 'rgb(0, 0, 0)', strokeWidth: 2, fill: 'none' });
+    expect(info.paint).toEqual({
+      stroke: 'rgb(0, 0, 0)',
+      strokeWidth: 2,
+      fill: 'none',
+      scalingStroke: true,
+    });
     await expect(frame.locator('svg')).toHaveCSS('visibility', 'hidden');
     await request(page, 'f1', 'uo:path', { element: id, editing: false });
     await expect(frame.locator('svg')).toHaveCSS('visibility', 'visible');
