@@ -111,15 +111,251 @@ export function scoped(selector: string, scope: string): string {
 }
 
 /**
- * The carried CSS for some copied subtrees: each rule with a selector that matches an element in
- * them (states such as `:hover` kept), scoped to `scope`, in its group rules; then the keyframes,
- * font faces and custom properties those rules read.
+ * A copied subtree, as the carried CSS reads it: its elements in tree order, the root first.
+ * `matched` gives the members a selector matches in the source frame, `local` those it matches
+ * in the copy alone (detached), and `path` a member's place under the root as `:nth-child()`
+ * steps.
  */
-export function carryCss(
-  sheets: readonly string[],
-  matches: (selector: string) => boolean,
-  scope: string,
-): string {
+export type Subtree = {
+  matched(selector: string): ReadonlySet<number>;
+  local(selector: string): ReadonlySet<number>;
+  path(index: number): string[];
+  /** Whether the root matches `selector` in the source frame. */
+  rootMatches(selector: string): boolean;
+};
+
+/** A complex selector's compounds and the combinators between them, at the top level. */
+export function compounds(part: string): { items: string[]; joins: string[] } {
+  const items: string[] = [];
+  const joins: string[] = [];
+  let depth = 0;
+  let quote = '';
+  let start = 0;
+  for (let i = 0; i < part.length; i++) {
+    const c = part[i] ?? '';
+    if (c === '\\') {
+      i++;
+      continue;
+    }
+    if (quote) {
+      if (c === quote) quote = '';
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth--;
+    else if (depth === 0 && /[\s>+~]/.test(c)) {
+      let j = i;
+      while (j < part.length && /[\s>+~]/.test(part[j] ?? '')) j++;
+      if (i > start) {
+        items.push(part.slice(start, i));
+        joins.push(part.slice(i, j).trim() || ' ');
+      }
+      start = j;
+      i = j - 1;
+    }
+  }
+  items.push(part.slice(start));
+  return { items, joins };
+}
+
+function joined(items: readonly string[], joins: readonly string[], from: number): string {
+  return items
+    .slice(from)
+    .map((item, i) => {
+      if (i === 0) return item;
+      const join = joins[from + i - 1] ?? ' ';
+      return `${join === ' ' ? ' ' : ` ${join} `}${item}`;
+    })
+    .join('');
+}
+
+/** One compound's top-level pseudo-classes, whole (`:not(:hover)`); pseudo-elements left out. */
+export function pseudoClasses(compound: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let quote = '';
+  for (let i = 0; i < compound.length; i++) {
+    const c = compound[i] ?? '';
+    if (c === '\\') {
+      i++;
+      continue;
+    }
+    if (quote) {
+      if (c === quote) quote = '';
+      continue;
+    }
+    if (c === '"' || c === "'") quote = c;
+    else if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth--;
+    else if (c === ':' && depth === 0) {
+      const element = compound[i + 1] === ':';
+      let j = i + (element ? 2 : 1);
+      while (j < compound.length && /[\w-]/.test(compound[j] ?? '')) j++;
+      if (compound[j] === '(') {
+        let d = 0;
+        do {
+          const ch = compound[j];
+          if (ch === '\\') j++;
+          else if (ch === '(') d++;
+          else if (ch === ')') d--;
+          j++;
+        } while (j < compound.length && d > 0);
+      }
+      if (!element) out.push(compound.slice(i, j));
+      i = j - 1;
+    }
+  }
+  return out;
+}
+
+type Weight = [number, number, number];
+
+const add = (a: Weight, b: Weight): Weight => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const higher = (a: Weight, b: Weight): Weight =>
+  a[0] !== b[0]
+    ? a[0] > b[0]
+      ? a
+      : b
+    : a[1] !== b[1]
+      ? a[1] > b[1]
+        ? a
+        : b
+      : a[2] >= b[2]
+        ? a
+        : b;
+
+function listWeight(list: string): Weight {
+  return splitSelectors(list)
+    .map((part) => compounds(part).items.reduce<Weight>((sum, c) => add(sum, weight(c)), [0, 0, 0]))
+    .reduce<Weight>(higher, [0, 0, 0]);
+}
+
+/** A compound's specificity: `:is()`, `:not()` and `:has()` as their heaviest argument. */
+export function weight(compound: string): Weight {
+  let total: Weight = [0, 0, 0];
+  let rest = compound;
+  for (const pseudo of pseudoClasses(compound)) {
+    rest = rest.replace(pseudo, '');
+    const m = /^:(not|is|has|where|nth-child|nth-last-child)\((.*)\)$/s.exec(pseudo);
+    if (!m) total = add(total, [0, 1, 0]);
+    else if (m[1] === 'where') continue;
+    else if (m[1] === 'nth-child' || m[1] === 'nth-last-child') {
+      total = add(total, [0, 1, 0]);
+      const of = /\sof\s+(.*)$/s.exec(m[2] ?? '');
+      if (of) total = add(total, listWeight(of[1] ?? ''));
+    } else total = add(total, listWeight(m[2] ?? ''));
+  }
+  const bare = rest.replace(/\\./g, 'x').replace(/\[[^\]]*\]/g, '[]');
+  const ids = (bare.match(/#[\w-]+/g) ?? []).length;
+  const classes = (bare.match(/\.[\w-]+/g) ?? []).length + (bare.match(/\[\]/g) ?? []).length;
+  const types =
+    (bare.match(/(^|[\s>+~])[a-zA-Z][\w-]*/g) ?? []).length +
+    (bare.match(/::[\w-]+/g) ?? []).length;
+  return add(total, [ids, classes, types]);
+}
+
+/** Steps that match everything and weigh `w`: no element has these id, class or tag. */
+function padding([ids, classes, types]: Weight): string {
+  return ':not(#\\0)'.repeat(ids) + ':not(.\\0)'.repeat(classes) + ':not(uo-nil)'.repeat(types);
+}
+
+const POSITIONAL = /^:(nth-|first-|last-|only-)/;
+const STATE = new RegExp(`^${STATES.source}`);
+
+/**
+ * A root's pseudo-class with its old place among its siblings resolved, as it stood in the
+ * source: a positional check it passed goes, and so do the positional arguments of `:not()`.
+ * In `:is()` or `:where()`, a positional argument it matched satisfied the whole.
+ */
+function resolvePositional(pseudo: string, subtree: Subtree): string {
+  if (POSITIONAL.test(pseudo)) return '';
+  const m = /^:(not|is|where)\((.*)\)$/s.exec(pseudo);
+  if (!m) return pseudo;
+  const args = splitSelectors(m[2] ?? '');
+  const rest = args.filter((a) => !POSITIONAL.test(a));
+  if (m[1] !== 'not') {
+    const met = args.some((a) => POSITIONAL.test(a) && subtree.rootMatches(a));
+    if (met || rest.length === 0) return '';
+  }
+  return rest.length > 0 ? `:${m[1]}(${rest.join(', ')})` : '';
+}
+
+/** The root's compound with its sibling position resolved, and the weight that went. */
+function onRoot(compound: string, subtree: Subtree): { text: string; lost: Weight } {
+  const all = pseudoClasses(compound);
+  if (!all.some((p) => POSITIONAL.test(p) || /^:(not|is|where)\(/.test(p)))
+    return { text: compound, lost: [0, 0, 0] };
+  const base = all.reduce((rest, p) => rest.replace(p, ''), compound) || '*';
+  const kept = all.map((p) => resolvePositional(p, subtree)).join('');
+  return { text: `${base}${kept ? `:where(${kept})` : ''}`, lost: weight(all.join('')) };
+}
+
+const stateful = (compound: string) => pseudoClasses(compound).some((p) => STATE.test(p));
+
+const sameSet = (a: ReadonlySet<number>, b: ReadonlySet<number>) =>
+  a.size === b.size && [...a].every((i) => b.has(i));
+
+/**
+ * A selector cut down to the copied subtree (CANVAS-EDIT-039), or '' when it reaches nothing
+ * there or rests on a state of an ancestor left behind. The longest suffix that matches the same
+ * members in the copy alone stays, padded with the weight of the compounds cut off. When every
+ * suffix reaches other members, each matched member is pinned by its path under the root. The
+ * root's positional pseudo-classes are resolved as they stood.
+ */
+export function localized(part: string, subtree: Subtree, scope: string): string {
+  const { test, base, pseudo } = selectorParts(part);
+  const matched = subtree.matched(test);
+  if (matched.size === 0) return '';
+  const { items, joins } = compounds(base);
+  const subject = items.length - 1;
+  const lostBefore = (k: number) =>
+    items.slice(0, k).reduce<Weight>((sum, c) => add(sum, weight(c)), [0, 0, 0]);
+  let from: number | null = null;
+  for (let k = 0; k < items.length; k++) {
+    const local = subtree.local(selectorParts(joined(items, joins, k)).test);
+    if (local.size === 0) continue;
+    if (!sameSet(local, matched)) {
+      // Whole, it reaches fewer here than in the source: a shorter one may reach them all.
+      if (k === 0) continue;
+      break;
+    }
+    if (items.slice(0, k).some(stateful)) return '';
+    from = k;
+    break;
+  }
+  const mark = `[data-uo-carried-scope="${scope}"]`;
+  const subjectText = items[subject] ?? '*';
+  if (from !== null) {
+    const kept = joined(items, joins, from);
+    const head = kept.slice(0, kept.length - subjectText.length);
+    const lost = lostBefore(from);
+    // The root's place among its old siblings is gone: a subject that matched it is resolved
+    // there, and the rule keeps its checks for the members below.
+    const resolved = matched.has(0) ? onRoot(subjectText, subtree) : null;
+    if (!resolved || resolved.text === subjectText) return `${kept}${padding(lost)}${pseudo}`;
+    const root = `${head}${resolved.text}:where(${mark})${padding(add(lost, resolved.lost))}${pseudo}`;
+    return matched.size > 1
+      ? `${kept}:not(:where(${mark}))${padding(lost)}${pseudo}, ${root}`
+      : root;
+  }
+  // Every suffix reaches other members: pin each matched one by its path under the root.
+  if (items.slice(0, subject).some(stateful)) return '';
+  const lost = lostBefore(subject);
+  return [...matched]
+    .map((i) => {
+      const own =
+        i === 0 ? onRoot(subjectText, subtree) : { text: subjectText, lost: [0, 0, 0] as Weight };
+      const path = [mark, ...subtree.path(i)].join(' > ');
+      return `${own.text}:where(${path})${padding(add(lost, own.lost))}${pseudo}`;
+    })
+    .join(', ');
+}
+
+/**
+ * The carried CSS for a copied subtree: each rule with a selector that matches an element in it
+ * (states such as `:hover` kept), cut down to it and scoped to `scope`, in its group rules; then
+ * the keyframes, font faces and custom properties those rules read.
+ */
+export function carryCss(sheets: readonly string[], subtree: Subtree, scope: string): string {
   const rules = sheets.flatMap(parseCss);
   const declared = new Map<string, string>();
   const keyframes = new Map<string, string>();
@@ -144,11 +380,12 @@ export function carryCss(
         const inner = keep(r.rules);
         if (inner.length > 0) out.push(`${r.prelude} {\n${inner.join('\n')}\n}`);
       } else if (r.kind === 'style') {
-        const kept = splitSelectors(r.selector).filter((s) => {
+        const kept = splitSelectors(r.selector).flatMap((s) => {
           try {
-            return matches(selectorParts(s).test);
+            const cut = localized(s, subtree, scope);
+            return cut ? splitSelectors(cut) : [];
           } catch {
-            return false;
+            return [];
           }
         });
         if (kept.length === 0) continue;

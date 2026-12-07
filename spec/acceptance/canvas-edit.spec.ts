@@ -161,6 +161,30 @@ test.describe('CANVAS-EDIT element editing', () => {
     await expect(frame.locator('#hero-copy')).toHaveCSS('color', 'rgb(119, 25, 170)');
   });
 
+  test('CANVAS-EDIT-039 a copy styled through an ancestor keeps its look in another frame', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div class="wrap" style="padding:20px"><div class="card">Card <b class="t">T</b></div></div>' +
+        '<style>.wrap .card { color: rgb(255, 0, 0); } .wrap .card .t { color: rgb(0, 0, 255); }' +
+        ' .card { color: rgb(0, 128, 0); }</style>',
+    );
+    const other = await addFrame(
+      page,
+      '<p class="here">Here</p>',
+      { x: 760, y: 120 },
+      { x: 1100, y: 400 },
+    );
+    await clickIn(page, frame, '.wrap', { clickCount: 2 });
+    await expect(layerRow(page, 'div .card')).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ControlOrMeta+c');
+    await clickIn(page, other.frame, '.here');
+    await page.keyboard.press('ControlOrMeta+v');
+    await expect(other.frame.locator('.card')).toHaveCSS('color', 'rgb(255, 0, 0)');
+    await expect(other.frame.locator('.card .t')).toHaveCSS('color', 'rgb(0, 0, 255)');
+  });
+
   test('CANVAS-PROTO-010 a pasted frame that navigates to itself navigates to its copy', async ({
     page,
   }) => {

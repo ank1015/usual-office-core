@@ -17,6 +17,7 @@ import {
   predictRenames,
   renameIds,
   stylesOf,
+  type Subtree,
 } from './carry.ts';
 import { editOf, outermostIds } from './controller.ts';
 import { bodyOf, isLocked, treeOrder } from './model.ts';
@@ -160,17 +161,65 @@ export function carriedOf(session: CanvasSession, frame: string, ids: readonly s
   };
   const { sheets } = stylesOf(canvas.frameHtml(frame, { form: 'source' }));
   const css = ids
-    .map((id, i) => {
-      const members = subtree(id);
-      return carryCss(
-        sheets,
-        (selector) => members.some((m) => canvas.matches(frame, m, selector)),
-        scopes[i] ?? scope(),
-      );
-    })
+    .map((id, i) => carryCss(sheets, subtreeOf(canvas, frame, subtree(id)), scopes[i] ?? scope()))
     .filter(Boolean)
     .join('\n');
   return { parts, scopes, css };
+}
+
+/**
+ * A copied subtree for the carried CSS (CANVAS-EDIT-039): matched in the frame by the engine, and
+ * alone in a detached copy of its source. When the copy's elements do not line up with the
+ * frame's, the copy is taken to match as the frame does.
+ */
+function subtreeOf(
+  canvas: CanvasSession['canvas'],
+  frame: string,
+  members: readonly string[],
+): Subtree {
+  const indexes = (test: (i: number) => boolean) => {
+    const out = new Set<number>();
+    members.forEach((_, i) => {
+      if (test(i)) out.add(i);
+    });
+    return out;
+  };
+  const engine = (id: string | undefined, selector: string) => {
+    try {
+      return id !== undefined && canvas.matches(frame, id, selector);
+    } catch {
+      return false;
+    }
+  };
+  const matched = (selector: string) => indexes((i) => engine(members[i], selector));
+  const template = document.createElement('template');
+  template.innerHTML = members[0] ? canvas.elementHtml(frame, members[0], { form: 'source' }) : '';
+  const root = template.content.firstElementChild;
+  const detached = root ? [root, ...root.querySelectorAll('*')] : [];
+  const aligned = detached.length === members.length;
+  return {
+    matched,
+    local: (selector) =>
+      aligned
+        ? indexes((i) => {
+            try {
+              return detached[i]?.matches(selector) ?? false;
+            } catch {
+              return false;
+            }
+          })
+        : matched(selector),
+    path: (index) => {
+      const steps: string[] = [];
+      for (let el = detached[index]; el && el !== root; el = el.parentElement ?? undefined) {
+        const parent = el.parentElement;
+        if (!parent) break;
+        steps.unshift(`:nth-child(${[...parent.children].indexOf(el) + 1})`);
+      }
+      return steps;
+    },
+    rootMatches: (selector) => engine(members[0], selector),
+  };
 }
 
 /** The picked elements' clipboard: marked roots, their carried CSS, then their HTML. */

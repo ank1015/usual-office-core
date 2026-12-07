@@ -1159,8 +1159,13 @@ CSS** goes with them, collected from the frame's `style` elements (not external 
 
 - the rules whose selector matches an element in the copied subtrees. States such as `:hover`
   are kept;
-- selectors cut to the subtree, keeping the ancestors' weight with `:where()`. Positional
-  pseudo-classes of the root are resolved;
+- selectors cut to the subtree. The longest suffix that matches, in a detached copy of the
+  subtree, the same elements the whole selector matched in the frame is kept, and the weight of
+  the compounds cut off is kept with steps that match everything (`:not(.\0)`). A suffix
+  that would reach more elements pins each matched one by its place under the root
+  (`:where([data-uo-carried-scope="s"] > :nth-child(n))`). A rule that rests on a state of a
+  cut ancestor (`.wrap:hover .card`) is left behind. The root's positional pseudo-classes are
+  resolved as they stood in the frame (a `:first-child` it passed goes, its weight kept);
 - the `@keyframes`, `@font-face` and custom properties those rules read;
 - each rule wrapped as `:is([data-uo-carried-scope="s"], [data-uo-carried-scope="s"] *):is(<selector>)`,
   inside the same group rules (`@media`, `@supports`, `@layer`).
@@ -1197,6 +1202,7 @@ Doop: `src/lib/elementClipboard.ts`, `src/lib/styleCarry.ts`, `src/lib/canvasCli
 
 - Copying a button styled by `.btn:hover` and pasting it into another frame keeps its look and
   hover style. The other frame's own `.btn` elements do not change.
+- Copying `.card` styled by `.wrap .card` and pasting it into another frame keeps its look.
 - Cut and then paste in the same frame gives the element back with a fresh id, in two undo
   steps.
 
