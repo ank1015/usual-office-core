@@ -329,6 +329,22 @@ export class CanvasSession {
     this.#options.report?.(message);
   }
 
+  /**
+   * The pick after a batch: kept while its frame is on the page shown. A batch that selects
+   * frames (undo, redo) keeps it when it selects the pick's frame, with the picked elements that
+   * still exist.
+   */
+  #keptPick(onPage: ReadonlySet<string>, options: ApplyOptions): Picked | null {
+    const picked = this.#view.picked;
+    if (!picked || !onPage.has(picked.frame)) return null;
+    if (options.select === undefined) return picked;
+    if (!options.select.includes(picked.frame)) return null;
+    const there = new Set(this.#canvas.elementTree(picked.frame).map((e) => e.id));
+    const elements = picked.elements.filter((e) => there.has(e));
+    if (elements.length === 0) return null;
+    return elements.length === picked.elements.length ? picked : { ...picked, elements };
+  }
+
   #after(event: AppliedEvent, options: ApplyOptions = {}): void {
     const pages = this.#canvas.pages();
     let page = options.page ?? this.#view.page;
@@ -339,10 +355,7 @@ export class CanvasSession {
     const selection = (
       options.select ?? (page === this.#view.page ? this.#view.selection : [])
     ).filter((f) => ids.has(f));
-    const picked =
-      this.#view.picked && ids.has(this.#view.picked.frame) && options.select === undefined
-        ? this.#view.picked
-        : null;
+    const picked = this.#keptPick(ids, options);
     const camera =
       page !== this.#view.page ? (this.#cameras.get(page) ?? this.fitPage?.(page)) : undefined;
     this.#set({

@@ -970,3 +970,26 @@ test('CANVAS-EDIT-043 a right-click on a busy frame waits for its answer', async
   });
   await expect(menu.getByRole('menuitem', { name: 'Version History…' })).toHaveCount(0);
 });
+
+test('CANVAS-STAGE-030 Present opens and closes with no React error, keeping the picked element', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  const stage = await newCanvas(page);
+  await frameWith(page, stage, '<p style="margin:40px;width:200px">Hello</p>');
+  const at = await page.frameLocator('.cv-frame iframe').locator('p').boundingBox();
+  if (!at) throw new Error('no p');
+  await page.mouse.click(at.x + 20, at.y + at.height / 2);
+  await page.mouse.click(at.x + 20, at.y + at.height / 2);
+  await expect(layer(page, 'Hello')).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Present' }).click();
+  const player = page.getByRole('dialog', { name: 'Prototype' });
+  await expect(player).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(player).toBeHidden();
+  await expect(layer(page, 'Hello')).toHaveAttribute('aria-selected', 'true');
+  expect(errors.filter((e) => /Cannot update a component/.test(e))).toEqual([]);
+});

@@ -44,3 +44,34 @@ test('CANVAS-AGENT-004 a gesture on a frame changed since it began is refused an
   );
   expect(session.canvas.frame('f1').x).toBe(10);
 });
+
+test('CANVAS-STAGE-034 undo and redo keep the picked element while it exists', async () => {
+  const author = localAuthor('Ana');
+  const canvas = Canvas.create();
+  canvas.apply(
+    {
+      type: 'addFrame',
+      id: 'f1',
+      page: 'p1',
+      html: '<!DOCTYPE html><html><head></head><body><p>Hi</p><b>Gone</b></body></html>',
+    },
+    { author, at: 1 },
+  );
+  const session = new CanvasSession(canvas, { author });
+  const [p] = session.canvas.select('f1', 'p').elements;
+  const [b] = session.canvas.select('f1', 'b').elements;
+  if (!p || !b) throw new Error('no elements');
+  session.pick({ frame: 'f1', elements: [p] });
+  session.apply({ type: 'updateFrame', frame: 'f1', x: 40 });
+  await session.undo();
+  expect(session.view.picked).toEqual({ frame: 'f1', elements: [p] });
+  await session.redo();
+  expect(session.view.picked).toEqual({ frame: 'f1', elements: [p] });
+  // An element the step takes away leaves the pick; the rest stay.
+  session.pick({ frame: 'f1', elements: [p, b] });
+  session.apply({ type: 'removeElements', frame: 'f1', elements: [b] });
+  await session.undo();
+  expect(session.view.picked).toEqual({ frame: 'f1', elements: [p, b] });
+  await session.redo();
+  expect(session.view.picked).toEqual({ frame: 'f1', elements: [p] });
+});

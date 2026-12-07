@@ -38,6 +38,10 @@ export type CanvasFrame = {
   focus: () => void;
 };
 
+// The parts' commands, panes and runtime, before any canvas renders: registering notifies what
+// shows the commands (the menubar), which must not happen while a component renders.
+registerParts();
+
 /** A closing session's settle, begun while its frames were mounted. */
 const settling = new WeakMap<CanvasSession, Promise<void>>();
 
@@ -59,7 +63,6 @@ export const CanvasTab = memo(function CanvasTab({
   titleRef: RefObject<HTMLInputElement | null>;
   pending: boolean;
 }) {
-  registerParts();
   const [session, setSession] = useState<CanvasSession>();
   const [error, setError] = useState<string>();
   const [status, setStatus] = useState<SaveStatus>('saved');
