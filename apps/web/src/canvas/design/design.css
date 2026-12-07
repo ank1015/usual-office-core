@@ -121,7 +121,7 @@
 .cv-de-slider > .cv-ui-field,
 .cv-de-slider > .cv-de-tokened {
   flex: none;
-  width: 72px;
+  width: 94px;
 }
 
 .cv-de-slider input[type='range'] {
@@ -182,27 +182,31 @@
 }
 
 /* Token binding (CANVAS-TOKEN-014): the button over the field's unit, and a bound token's chip. */
+/* A field that can take a token: the token button sits beside it, in its own 20 px, as Figma's
+   variable button does, so it never covers the value. It shows on hover. */
 .cv-de-tokened {
-  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cv-de-tokened > :first-child {
+  flex: 1;
   min-width: 0;
 }
 
 .cv-de-tokened > .cv-de-token-button {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  background: var(--cv-ui-fill, #f5f5f5);
+  flex: none;
+  width: 20px;
   opacity: 0;
 }
 
 .cv-de-tokened:hover > .cv-de-token-button,
+.cv-de-tokened:focus-within > .cv-de-token-button,
 .cv-de-tokened > .cv-de-token-button:focus-visible,
 .cv-de-tokened > .cv-de-token-button[aria-expanded='true'] {
   opacity: 1;
-}
-
-.cv-de-tokened:focus-within > .cv-de-token-button {
-  background: #fff;
 }
 
 .cv-de-chip {
