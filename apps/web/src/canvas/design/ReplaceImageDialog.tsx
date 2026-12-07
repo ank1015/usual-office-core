@@ -5,6 +5,7 @@ import { RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import type { EditController } from '../edit/controller.ts';
 import type { ElementInfo, ImageFill } from '../runtime/protocol.ts';
+import { DIALOG } from '../ui/index.ts';
 import { imageFromUrl, replaceImage } from './image.ts';
 
 const CHANGED = 'The picture changed while the dialog was open.';
@@ -46,6 +47,7 @@ function ReplaceImage({
   return (
     <RibbonDialog
       title="Replace Image"
+      className={DIALOG}
       close={close}
       action="Replace"
       busy={busy}

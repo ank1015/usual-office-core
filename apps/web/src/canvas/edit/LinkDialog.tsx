@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import type { CanvasSession } from '../session.ts';
+import { DIALOG } from '../ui/index.ts';
 
 /** A typed address as an href: a bare host (`example.com`) gets `https://`. */
 export function hrefOf(typed: string): string {
@@ -58,6 +59,7 @@ function LinkDialog({
   return (
     <RibbonDialog
       title="Link"
+      className={DIALOG}
       close={close}
       action="Save"
       disabled={!href}

@@ -104,6 +104,19 @@ test('CANVAS-COMP-034: clicking a card with an element selected inserts an insta
   await expect(frame.locator('.price-card').nth(1)).toHaveAttribute('data-uo-instance', /.+/);
 });
 
+test('CANVAS-COMP-035: the layers list marks a main and an instance with their own glyphs', async ({
+  page,
+}) => {
+  const { frame, made } = await priceCard(page);
+  await made.click();
+  await expect(frame.locator('[data-uo-instance]')).toHaveCount(1);
+  await page.getByRole('tab', { name: 'Layers' }).click();
+  const glyph = (role: string) =>
+    page.locator(`[role="treeitem"][data-component="${role}"] .cv-ed-kind use`);
+  await expect(glyph('main')).toHaveAttribute('href', /#component$/);
+  await expect(glyph('instance')).toHaveAttribute('href', /#instance$/);
+});
+
 test('CANVAS-COMP-034: dropping a library card on a frame adopts the component and places an instance there', async ({
   page,
 }) => {
