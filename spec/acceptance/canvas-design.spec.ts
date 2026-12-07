@@ -45,6 +45,13 @@ async function type(page: Page, name: string, value: string) {
 }
 
 /** Expects the primary picked element's stored source, as the HTML tab shows it, to match. */
+/** Picks a family in the font picker: opened, searched for `search`, its option clicked. */
+async function pickFont(page: Page, search: string, option: string | RegExp) {
+  await design(page).getByRole('button', { name: 'Font family' }).click();
+  await page.getByRole('combobox', { name: 'Search fonts' }).fill(search);
+  await page.getByRole('option', { name: option, exact: typeof option === 'string' }).click();
+}
+
 async function expectSource(page: Page, ...patterns: (RegExp | string)[]) {
   await page.getByRole('tab', { name: 'HTML' }).click();
   const code = page.getByRole('textbox', { name: 'Element HTML' });
@@ -189,9 +196,8 @@ test.describe('CANVAS-EDIT design pane', () => {
   }) => {
     const { frame } = await canvasWith(page, '<p class="t">Words</p>');
     await clickIn(page, frame, '.t');
-    const family = design(page).getByRole('combobox', { name: 'Font family' });
-    await expect(family.locator('option', { hasText: /^Inter$/ })).toHaveCount(1);
-    await family.selectOption({ label: 'Inter' });
+    await pickFont(page, 'Inter', 'Inter');
+    await expect(design(page).getByRole('button', { name: 'Font family' })).toHaveText('Inter');
     await expect(frame.locator('.t')).toHaveCSS('font-family', /^"?Inter"?, sans-serif$/);
     await expectSource(page, /font-family: ?(&quot;|")Inter(&quot;|"), sans-serif/);
   });
@@ -202,29 +208,97 @@ test.describe('CANVAS-EDIT design pane', () => {
     await stubGoogleFonts(page);
     const { frame } = await canvasWith(page, '<p class="t">Words</p>');
     await clickIn(page, frame, '.t');
-    const family = design(page).getByRole('combobox', { name: 'Font family' });
-    await family.selectOption({ label: 'Space Mono' });
+    await pickFont(page, 'space mono', 'Space Mono');
     await expect(frame.locator('.t')).toHaveCSS('font-family', /^"?Space Mono"?, monospace$/);
     await expect.poll(() => facesIn(frame, 'Space Mono')).toBeGreaterThan(0);
     // A font the app bundles renders too.
-    await family.selectOption({ label: 'Inter' });
+    await pickFont(page, 'Inter', 'Inter');
     await expect.poll(() => facesIn(frame, 'Inter')).toBeGreaterThan(0);
+  });
+
+  test('CANVAS-EDIT-016 the font picker searches the families, drawing the rows in view', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(page, '<p class="t">Words</p>');
+    await clickIn(page, frame, '.t');
+    await design(page).getByRole('button', { name: 'Font family' }).click();
+    const list = page.getByRole('listbox', { name: 'Font family' });
+    await expect(list.getByRole('option', { name: 'Inter', exact: true })).toBeAttached();
+    expect(await list.getByRole('option').count()).toBeLessThan(100);
+    const search = page.getByRole('combobox', { name: 'Search fonts' });
+    await expect(search).toBeFocused();
+    await search.fill('mono');
+    const second = (await list.getByRole('option').nth(1).textContent()) ?? '';
+    expect(second.toLowerCase()).toContain('mono');
+    await search.press('ArrowDown');
+    await search.press('Enter');
+    await expect(list).toHaveCount(0);
+    await expect(design(page).getByRole('button', { name: 'Font family' })).toHaveText(second);
+    await expect(frame.locator('.t')).toHaveCSS(
+      'font-family',
+      new RegExp(`^"?${second.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"?,`),
+    );
+  });
+
+  test('CANVAS-EDIT-011 Display and Blend choose from the app menus', async ({ page }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div class="b" style="width:80px;height:40px"></div>',
+    );
+    await clickIn(page, frame, '.b');
+    const pane = design(page);
+    await pane.getByRole('button', { name: 'Display' }).click();
+    await page.getByRole('menuitemradio', { name: 'Flex', exact: true }).click();
+    await expect(frame.locator('.b')).toHaveCSS('display', 'flex');
+    await expect(pane.getByRole('button', { name: 'Display' })).toHaveText('Flex');
+    await pane.getByRole('button', { name: 'Blend' }).click();
+    await expect(page.getByRole('menuitemradio', { name: 'Normal' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await page.getByRole('menuitemradio', { name: 'Multiply' }).click();
+    await expect(frame.locator('.b')).toHaveCSS('mix-blend-mode', 'multiply');
+  });
+
+  test('CANVAS-EDIT-011 paired fields share the grid: X, W, Gap, Padding, Margin, Opacity, Blend', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div class="b" style="width:80px;height:40px"></div>',
+    );
+    await clickIn(page, frame, '.b');
+    const pane = design(page);
+    await expect(pane.getByRole('textbox', { name: 'Width', exact: true })).toBeVisible();
+    await expect(pane.locator('.cv-de-group .cv-ui-field')).toHaveCount(6);
+    // The widths of W, H, X, Opacity, Blend and the six Gap, Padding and Margin fields, at once.
+    const widths = () =>
+      pane.evaluate((el) => {
+        const fields = [
+          ...['Width', 'Height', 'X', 'Opacity', 'Blend'].map((name) =>
+            el.querySelector(`[aria-label="${name}"]`)?.closest('.cv-ui-field'),
+          ),
+          ...el.querySelectorAll('.cv-de-group .cv-ui-field'),
+        ];
+        return [...new Set(fields.map((f) => Math.round(f?.getBoundingClientRect().width ?? 0)))];
+      });
+    await expect.poll(widths).toHaveLength(1);
+    expect((await widths())[0]).toBeGreaterThan(80);
+    const slider = pane.getByRole('slider', { name: 'Corner radius slider' });
+    expect((await slider.boundingBox())?.height).toBeLessThanOrEqual(12);
   });
 
   test('CANVAS-EDIT-004 a style the canvas refuses is taken off the live element too', async ({
     page,
   }) => {
     // A frame font whose name is longer than a style value may be (CANVAS-EL-016).
-    const long = 'Long' + 'a'.repeat(10_000);
     const { frame } = await canvasWith(
       page,
       '<p class="t" style="font-family: serif">Words</p>' +
         "<script>document.fonts.add(new FontFace('Long' + 'a'.repeat(10000), 'local(Arial)'));</script>",
     );
     await clickIn(page, frame, '.t');
-    const family = design(page).getByRole('combobox', { name: 'Font family' });
-    await expect(family.locator('option', { hasText: /^Longa+$/ })).toHaveCount(1);
-    await family.selectOption({ value: `"${long}"` });
+    await pickFont(page, 'Longaaa', /^Longa+$/);
     await expect(frame.locator('.t')).toHaveCSS('font-family', 'serif');
   });
 

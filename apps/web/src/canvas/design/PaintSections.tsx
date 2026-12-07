@@ -22,6 +22,7 @@ import { BACKGROUND_SIZINGS, IMG_SIZINGS, isStandalone, sizingOf, sizingStyles }
 import { label } from './LayoutSection.tsx';
 import { openReplaceImage } from './ReplaceImageDialog.tsx';
 import { Line } from './Line.tsx';
+import { MenuSelect } from './MenuSelect.tsx';
 import { Tokened } from './Tokened.tsx';
 import { shared, type Writer } from './writer.ts';
 
@@ -31,23 +32,14 @@ const titleCase = (v: string) => v.charAt(0).toUpperCase() + v.slice(1).replaceA
 // ---------------------------------------------------------------------------------------------
 // Appearance
 
+/** Blend modes in Figma's groups: normal, darken, lighten, contrast, inversion, component. */
 const BLENDS = [
-  'normal',
-  'multiply',
-  'screen',
-  'overlay',
-  'darken',
-  'lighten',
-  'color-dodge',
-  'color-burn',
-  'hard-light',
-  'soft-light',
-  'difference',
-  'exclusion',
-  'hue',
-  'saturation',
-  'color',
-  'luminosity',
+  ['normal'],
+  ['darken', 'multiply', 'color-burn'],
+  ['lighten', 'screen', 'color-dodge'],
+  ['overlay', 'soft-light', 'hard-light'],
+  ['difference', 'exclusion'],
+  ['hue', 'saturation', 'color', 'luminosity'],
 ] as const;
 
 const CORNERS = ['top-left', 'top-right', 'bottom-right', 'bottom-left'] as const;
@@ -120,11 +112,13 @@ export function AppearanceSection({ writer }: { writer: Writer }) {
               onClear={() => writer.style({ opacity: null })}
             />
           </Tokened>
-          <Select
+          <MenuSelect
             label={label('blend')}
             title="Blend"
             value={shared(infos, (i) => i.mixBlendMode)}
-            options={BLENDS.map((b) => ({ value: b, label: titleCase(b) }))}
+            options={BLENDS.flatMap((group, g) =>
+              group.map((b) => ({ value: b, label: titleCase(b), group: String(g) })),
+            )}
             disabled={disabled}
             onChange={(b) => writer.set({ 'mix-blend-mode': b === 'normal' ? null : b })}
           />

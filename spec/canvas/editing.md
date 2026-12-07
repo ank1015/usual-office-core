@@ -413,10 +413,18 @@ also sets `fill-opacity: 1`.
 The panel is the right sidebar's Design tab; the HTML tab beside it is the HTML pane, and the
 Prototype tab is CANVAS-PROTO-020's (CANVAS-STAGE-001). The sidebar remembers the last tab used.
 
+The look is Figma UI3's grid: each row has two equal field columns and a 24 px column for the
+row's icon button. Paired fields (X and Y, W and H, Gap, Padding, Margin, Opacity and Blend)
+take the two columns, a field alone in a row (Rotation, Corner radius) the first. A field that
+can bind a token is as wide as any other; its token button shows over its right end on hover.
+Choices (Display, Blend) open the app's menus, not the system's. The radius slider is a thin
+track with a small knob.
+
 **Acceptance:**
 
 - With two paragraphs of sizes 14 and 16 picked, Font size reads "Mixed". Typing 18 gives
   both `font-size: 18px` in one batch and one undo step.
+- X, W, Gap, Padding, Margin, Opacity and Blend fields are all the same width.
 
 ### CANVAS-EDIT-012: Position
 
@@ -506,7 +514,8 @@ Doop: `src/components/FlexLayoutControls.tsx`, `src/lib/flexLayout.ts` (`flexAxe
 
 Shown when the element has text.
 
-- **Font family**, from a menu grouped as tokens (`var(--x)`), the canvas's custom fonts
+- **Font family**, from a font picker (a search field over the list, drawing only the rows in
+  view; arrows move, Enter picks) grouped as tokens (`var(--x)`), the canvas's custom fonts
   (CANVAS-MODEL; only their uploaded weights are offered), fonts the frame declares with
   `@font-face`, Google Fonts (the app's module), and device fonts (`system-ui, sans-serif`,
   `ui-monospace, monospace`). Choosing a Google font writes the family as
@@ -528,6 +537,8 @@ While text is being edited with part of it selected, these fields apply to the s
 - Choosing Inter writes `font-family: "Inter", sans-serif`, and the text renders in Inter once
   the font loads.
 - Choosing Space Mono gives the frame's document a Space Mono face once the font loads.
+- Typing "mono" in the font picker, then Down and Enter, writes the second family that matches;
+  the list draws fewer than 100 rows of the more than 1,000 families.
 
 ### CANVAS-EDIT-017: Fill
 

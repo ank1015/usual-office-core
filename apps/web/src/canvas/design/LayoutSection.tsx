@@ -26,6 +26,7 @@ import {
   type Styles,
 } from './cssValues.ts';
 import { Line } from './Line.tsx';
+import { MenuSelect } from './MenuSelect.tsx';
 import { Tokened } from './Tokened.tsx';
 import { shared, type Shared, type Writer } from './writer.ts';
 
@@ -488,7 +489,7 @@ export function LayoutSection({ writer }: { writer: Writer }) {
       <Size writer={writer} />
       {minMax || anyMinMax ? <MinMax writer={writer} /> : null}
       <Line>
-        <Select
+        <MenuSelect
           label="Display"
           title="Display"
           value={display}

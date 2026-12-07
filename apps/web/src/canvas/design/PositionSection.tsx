@@ -117,7 +117,7 @@ export function PositionSection({ writer, reading }: { writer: Writer; reading: 
         {xy('x')}
         {xy('y')}
       </FieldGrid>
-      <div className="cv-de-row">
+      <div className="cv-de-row" data-split="">
         <NumberField
           label={<span aria-hidden="true">↻</span>}
           title="Rotation"
