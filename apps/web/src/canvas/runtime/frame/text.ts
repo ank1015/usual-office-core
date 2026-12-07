@@ -1100,7 +1100,7 @@ function onKeyDown(event: KeyboardEvent): void {
   if (!session || !isTrusted(event)) return;
   const k = readKey(event);
   const mod = IS_MAC ? k.meta : k.ctrl;
-  if (!mod || k.alt) return;
+  if (k.composing || !mod || k.alt) return;
   let command: FormatCommand | undefined;
   if (!k.shift) command = FORMAT_KEYS[k.code.replace(/^Key/, '').toLowerCase()];
   else if (k.code === 'KeyX') command = 'strikethrough';

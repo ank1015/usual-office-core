@@ -64,6 +64,7 @@ export const keyGetters = {
   ctrlKey: getter(KeyboardEvent.prototype, 'ctrlKey'),
   metaKey: getter(KeyboardEvent.prototype, 'metaKey'),
   repeat: getter(KeyboardEvent.prototype, 'repeat'),
+  isComposing: getter(KeyboardEvent.prototype, 'isComposing'),
 };
 
 export function isTrusted(event: Event): boolean {

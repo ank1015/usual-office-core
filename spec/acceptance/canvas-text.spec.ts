@@ -212,6 +212,29 @@ test.describe('CANVAS-EDIT-027 the text commit', () => {
     expect(await page.evaluate(() => window.uoHarness.frameHtml('f1'))).toBe(before);
   });
 
+  test('CANVAS-EDIT-027 Escape during an input method composition leaves editing on', async ({
+    page,
+  }) => {
+    await open(page);
+    const frame = await add(page, 'f1', '<p class="a">Hello</p>');
+    await edit(page, frame, 'p');
+    await page.keyboard.press('ArrowRight');
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.imeSetComposition', {
+      text: 'ka',
+      selectionStart: 2,
+      selectionEnd: 2,
+    });
+    await page.keyboard.press('Escape');
+    await cdp.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+    await page.keyboard.type('x');
+    await expect.poll(async () => (await commits(page)).length).toBe(1);
+    expect(await events(page, 'uo:edit-ended')).toHaveLength(0);
+    expect(await events(page, 'uo:esc')).toHaveLength(0);
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await events(page, 'uo:edit-ended')).length).toBe(1);
+  });
+
   test('CANVAS-EDIT-027 a link update to the edited paragraph ends editing, its text winning', async ({
     page,
   }) => {

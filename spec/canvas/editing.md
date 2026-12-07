@@ -307,7 +307,9 @@ Backspace and Delete are never relayed, so the design keeps its own clipboard an
 The runtime calls `preventDefault` for Space (no scroll) and for every canvas Cmd chord (so
 Ctrl+D, Ctrl+K, zoom and Cmd+[ do not reach the browser). Escape ends text editing
 (`uo:edit-ended`), or else sends `uo:esc`. Before relaying an app chord (Cmd+1–9, Cmd+,, Cmd+N),
-the runtime sends any pending commit.
+the runtime sends any pending commit. A key that is part of an input method's composition
+(`isComposing`, or the key `Process`) belongs to the input method: nothing is relayed, and
+Escape cancels the composition without ending text editing.
 
 Wheels with Cmd or Ctrl, and every wheel while text is edited, are relayed in design pixels so
 the stage zooms or pans. Shift turns a vertical wheel sideways. A wheel over a scrollable
@@ -862,6 +864,7 @@ update; `uo:render` without `local`) that changes the edited element's content e
 - Typing "abc" in 1 s gives one `replaceChildren` 400 ms after the "c".
 - After editing a paragraph in two pauses and pressing Escape, one Cmd+Z restores the
   paragraph's old bytes.
+- Escape during an input method composition leaves editing on; the next Escape ends it.
 - A `span` that a design script inserted into the paragraph before editing is not in the
   commit.
 - Text typed and followed at once by a page switch is in the engine when the page shows again.
