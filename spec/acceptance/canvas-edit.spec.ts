@@ -77,6 +77,30 @@ test.describe('CANVAS-EDIT element editing', () => {
     await expect(frame.locator('div')).toHaveCount(0);
   });
 
+  test('CANVAS-EDIT-020 changing the tag keeps the field in use, and the typing is one step', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(page, '<p class="a">One</p>');
+    await clickIn(page, frame, 'p.a');
+    await expect(page.locator('.cv-ed-picked')).toHaveCount(1);
+    await page.getByRole('tab', { name: 'HTML' }).click();
+    const code = page.getByRole('textbox', { name: 'Element HTML' });
+    await code.click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('<h2 class="a">One</h2>');
+    await expect(frame.locator('h2.a')).toHaveText('One');
+    // The element has a new id; the field is the same one, still typed in.
+    await expect(code).toBeFocused();
+    for (let i = 0; i < '</h2>'.length; i++) await page.keyboard.press('ArrowLeft');
+    await page.keyboard.type(' more');
+    await expect(frame.locator('h2.a')).toHaveText('One more');
+    await expect(code).toBeFocused();
+    await page.getByRole('region', { name: 'Stage' }).focus();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(frame.locator('p.a')).toHaveText('One');
+    await expect(frame.locator('h2')).toHaveCount(0);
+  });
+
   test('CANVAS-EDIT-041 dragging a row into a p shows no drop; into a div moves it there', async ({
     page,
   }) => {

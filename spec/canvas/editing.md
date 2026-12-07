@@ -609,8 +609,10 @@ Doop: `src/frame-runtime/styles.ts`, `cssValues.ts`.
 - **HTML tab:** a text editor holding the primary element's outer HTML in source form. Typing
   commits 700 ms after the last key, and on leaving the tab, as `replaceElement` (identity
   keeps the element and unchanged descendants, CANVAS-EL-007). Commits join (key
-  `html:<frame>:<element>`). A change from elsewhere replaces the text unless the field is
-  being typed in.
+  `html:<frame>:<element>`, the element it was opened on). A change from elsewhere replaces
+  the text unless the field is being typed in. A commit that changes the tag gives the element
+  a new id: the pick and the editor follow it, and the editor stays as it is, focus and caret
+  included. Text still waiting to commit when the editor goes is committed then.
 - **Frame code editor** (a frame selected, the HTML tab): the frame's whole source form,
   committed 700 ms after the last key as `setDocument` (join key `code:<frame>`). Copy HTML
   copies the source form. Export is CANVAS-IO.
@@ -623,6 +625,8 @@ tries again on the next key.
 - Changing a class in the HTML tab keeps the element's id and its comments' anchors.
 - Typing a `<div>` into a `<p>` in the HTML tab shows the `invalid_structure` message, and the
   frame does not change.
+- Retyping a `<p>` as an `<h2>` and going on typing keeps the field focused, and one undo
+  brings the `<p>` back.
 
 ### CANVAS-EDIT-021: Geometry edits
 
