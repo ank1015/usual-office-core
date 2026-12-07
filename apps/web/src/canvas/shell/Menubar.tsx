@@ -96,6 +96,14 @@ function MenuButton({
     if (!open && shown) popover.current?.hidePopover();
   }, [open, shown, show, popover]);
   const at = label.indexOf(letter);
+  // A command run from the menu closes it for the menubar too, or the bar would open it again.
+  const state = {
+    ...dropdown,
+    close: () => {
+      setOpen((was) => (was === id ? undefined : was));
+      dropdown.close();
+    },
+  };
   return (
     <>
       <button
@@ -135,7 +143,7 @@ function MenuButton({
         )}
       </button>
       <Dropdown
-        state={dropdown}
+        state={state}
         label={label}
         className={id === 'file' ? 'x-file-menu' : 'cv-menu'}
         onDismiss={() => setOpen((was) => (was === id ? undefined : was))}

@@ -137,6 +137,8 @@ export const CanvasEditor = memo(function CanvasEditor({
       if (e.defaultPrevented || e.isComposing) return;
       if (document.querySelector('dialog:modal')) return;
       const target = e.target instanceof HTMLElement ? e.target : null;
+      // A menu or dropdown has its own keys: Escape closes it rather than running a command.
+      if (target?.closest(':popover-open')) return;
       const inField = typing(target);
       const inStage =
         !inField &&

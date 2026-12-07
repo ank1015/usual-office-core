@@ -21,6 +21,11 @@ export type FileInfo = {
   rename: (name: string) => void;
   versionHistory?: () => void;
   sheetExport?: { excel: () => void; csv: () => void; print: () => void };
+  /** A canvas tab's File › Export › This Canvas and Print (CANVAS-IO-003, -009). */
+  canvasExport?: {
+    open: (format: 'png' | 'jpg' | 'svg' | 'pdf' | 'html') => void;
+    print: () => void;
+  };
   saveNow: () => void;
   editName: () => void;
   remove: () => Promise<void>;

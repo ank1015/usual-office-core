@@ -18,6 +18,8 @@ import {
   watchSaves,
   type FileRecord,
 } from '../../storage.ts';
+import { openExport } from '../io/register.tsx';
+import { printPage } from '../io/PrintPreview.tsx';
 import { registerParts } from '../register.ts';
 import { CanvasSession, localAuthor } from '../session.ts';
 import { CanvasEditor } from './CanvasEditor.tsx';
@@ -243,6 +245,10 @@ export const CanvasTab = memo(function CanvasTab({
           );
         },
         editName: () => titleRef.current?.focus(),
+        canvasExport: {
+          open: (format) => openExport(session, format),
+          print: () => printPage(session),
+        },
         current: () => session.canvas.toJson(),
         remove: async () => {
           await saver.flush().catch(() => undefined);

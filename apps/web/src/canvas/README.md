@@ -1,19 +1,64 @@
 # The canvas editor
 
-The editor of a canvas tab (spec/canvas: stage.md, editing.md, import-export.md). It is one
-caller of the engine (`@usual-office/core/canvas`). Four seams join its parts.
+The editor of a canvas tab: a design tool for frames of HTML, in the app's theme
+(spec/canvas). It is one caller of the engine (`@usual-office/core/canvas`), which holds the
+canvas and checks every change; the editor shows it and turns gestures into operations.
 
-| Folder or file                                         | Owner                                                                        |
-| ------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| `session.ts`                                           | The open canvas: view state, `apply`, undo (shell)                           |
-| `actions.ts`                                           | The command registry (shell)                                                 |
-| `slots.tsx`                                            | The sidebars' slots (shell)                                                  |
-| `frames/`                                              | The frame host: iframes, render forms, the message bus (shell)               |
-| `register.ts`                                          | One import per part, which registers its commands, panes and runtime at load |
-| `stage/`, `shell/`                                     | The chrome, camera, tools, frame selection and the rest of stage.md (shell)  |
-| `ui/`                                                  | The panel primitives every pane uses (shell)                                 |
-| `runtime/`, `design/`, `edit/`                         | The frame runtime, Design and HTML panes, element editing (editing)          |
-| `assets/`, `tokens/`, `prototype/`, `comments/`, `io/` | Design systems, comments, files (panels)                                     |
+## How a change travels
+
+1. A gesture or a command: a tool on the stage, a field in a pane, a menu item, a shortcut.
+2. Frame-level changes (`addFrame`, `updateFrame`, tokens, components, comments) are built
+   in the editor. Element changes are asked of the frame's **runtime**, the script inside each
+   frame's sandboxed iframe: it previews the change live in the frame's DOM and answers with
+   the operations (`uo:style`, `uo:geometry`, `uo:commit`, `runtime/protocol.ts`).
+3. `session.apply(ops)` sends them to the engine as one batch, which is one undo step.
+4. The engine's new revision reaches every subscriber: the panes re-read, and the frame host
+   sends each changed frame its new render (`uo:render`).
+
+Undo and redo replay the engine's reverses of a step the same way. Nothing else writes the
+canvas, so what the engine stores is what is shown, saved and exported.
+
+## The parts
+
+| Folder or file          | What it is                                                                   | Spec                 |
+| ----------------------- | ---------------------------------------------------------------------------- | -------------------- |
+| `session.ts`            | The open canvas: view state, `apply`, undo                                   | stage.md             |
+| `actions.ts`, `undo.ts` | The command registry; the undo stack                                         | stage.md (033)       |
+| `slots.tsx`             | The sidebars' slots, which the parts fill                                    | stage.md             |
+| `register.ts`           | One `register()` per part, run before the first editor shows                 |                      |
+| `frames/`               | The frame host: iframes, render forms, the message bus                       | editing.md (001–003) |
+| `shell/`                | The tab, menubar, toolbar, sidebars, Pages, Layers, Frame and Page sections  | stage.md             |
+| `stage/`                | The camera, tools, frame selection, rulers, guides, drawing, bare-page moves | stage.md             |
+| `ui/`                   | The panel primitives every pane uses (below)                                 | stage.md, "The look" |
+| `runtime/`              | The frame runtime: hit testing, style and geometry gestures, text editing    | editing.md           |
+| `edit/`                 | Picking, the element overlay, drags, grips, crop, paths, clipboard, layers   | editing.md           |
+| `design/`               | The Design pane with elements picked, and the HTML tab                       | editing.md (011–020) |
+| `tokens/`               | The Tokens tab and dialog; token binding is in `design/Tokened.tsx`          | tokens.md            |
+| `assets/`               | The Assets tab, components and instances                                     | components.md        |
+| `prototype/`            | The Prototype pane, connectors, and the player behind Present                | prototypes.md        |
+| `comments/`             | Pins, threads, the composer and the Comments pane                            | comments.md          |
+| `links/`                | Links between canvases and to other tabs                                     | links.md             |
+| `io/`                   | Export, Print, Copy as PNG, Import and Picture…                              | import-export.md     |
+
+Each part registers its commands with `actions`, fills its slots with `registerSlot` and
+draws over the stage through the `stage.overlay` slot; parts call each other only through the
+entry points the sections below name. Tests: `spec/acceptance/canvas-*.spec.ts` (Playwright,
+in the app) and `canvas-*.test.ts` (Vitest, against the engine); unit tests sit next to the
+pure modules they test.
+
+Where the parts meet:
+
+- The tab (`shell/CanvasTab.tsx`) opens the session, saves it, and gives the File menu its
+  Export › This Canvas and Print (`io/`).
+- The stage hands presses inside the selected frame to element editing
+  (`stageOf(session).framePress`); files dropped on the stage go to `io/`'s `dropImport`
+  (`edit/fileDrop.ts`).
+- Clipboard commands (`edit.cut`, `edit.copy`, `edit.paste`, …) are `edit/`'s, for frames and
+  elements; a paste with nothing selected lands on the bare page through `stage/bare.ts`.
+- The Design pane is the shell's while only frames are selected (Frame, its Fill) and with
+  nothing selected (Page), and `design/`'s while elements are picked.
+- Present opens `prototype/`'s player; comments' pins and prototype connectors are stage
+  overlays shown in their modes.
 
 ## `CanvasSession` (`session.ts`)
 

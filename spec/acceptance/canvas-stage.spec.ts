@@ -339,3 +339,33 @@ test('CANVAS-EDIT-017 a frame fill is added, previewed in More Colors…, stored
   await stage.press('ControlOrMeta+z');
   await expect(hex).toHaveValue('FFFFFF');
 });
+
+test('CANVAS-STAGE-002 after a menu command runs, the menu opens again; Escape closes it', async ({
+  page,
+}) => {
+  const stage = await newCanvas(page);
+  await twoFrames(page, stage);
+  const edit = page.getByRole('menubar').getByRole('menuitem', { name: 'Edit' });
+  await edit.click();
+  await page.getByRole('menuitem', { name: /^Undo/ }).click();
+  await expect(layer(page, 'Frame 2')).toHaveCount(0);
+  await edit.click();
+  const menu = page.getByRole('menu', { name: 'Edit' });
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(layer(page, 'Frame 1')).toHaveCount(1);
+});
+
+test('CANVAS-IO-003 File › Export › This Canvas opens the Export dialog with the format chosen', async ({
+  page,
+}) => {
+  const stage = await newCanvas(page);
+  await twoFrames(page, stage);
+  await page.getByRole('menubar').getByRole('menuitem', { name: 'File' }).click();
+  await page.getByRole('menuitem', { name: 'Export', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'This Document' })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'This Canvas' }).click();
+  await page.getByRole('menuitem', { name: 'Download as SVG (.svg)' }).click();
+  await expect(page.getByRole('dialog', { name: 'Export' })).toBeVisible();
+});
