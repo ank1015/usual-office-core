@@ -94,8 +94,10 @@ export async function exportTabs(
     case 'pdf': {
       await file.flush();
       const canvases = new Map<string, Awaited<ReturnType<typeof canvasPdfPages>>>();
+      // At most MAX_PDF_FRAMES canvas frames, whether or not the dialog had counted them yet.
+      const room = { left: MAX_PDF_FRAMES };
       for (const tab of tabs)
-        if (tab.kind === 'canvas') canvases.set(tab.id, await canvasPdfPages(tab));
+        if (tab.kind === 'canvas') canvases.set(tab.id, await canvasPdfPages(tab, room));
       startPdf(file.book, name, file.id, tabs, canvases);
       return;
     }

@@ -164,3 +164,65 @@ test('CANVAS-IO-010: the PDF of a 2-page document and a canvas of 3 frames has 5
     sizes.map(({ w, h }) => [Math.round(w * 0.75), Math.round(h * 0.75)]),
   );
 });
+
+/** A workbook of a one-paragraph document and "Canvas 1" with these files imported, its Choose Tabs dialog open with both ticked. */
+async function documentAndImports(
+  page: Page,
+  files: readonly { name: string; mimeType: string; buffer: Buffer }[],
+) {
+  await newDocument(page);
+  await page.keyboard.insertText('One');
+  await expect(paragraphs(page)).toHaveText(['One']);
+  await page.getByRole('button', { name: 'Add Document' }).click();
+  await page.getByRole('menuitem', { name: 'New Canvas' }).click();
+  await expect(page.getByRole('region', { name: 'Stage' })).toBeVisible();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('menuitem', { name: 'Insert', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Import/ }).click();
+  await (await chooser).setFiles([...files]);
+  await expect(frameRows(page)).toHaveCount(files.length, { timeout: 30_000 });
+  await page.getByRole('tab', { name: 'Document 1' }).click();
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page
+    .getByRole('menu', { name: 'File', exact: true })
+    .getByRole('menuitem', { name: 'Export', exact: true })
+    .click();
+  await page.getByRole('menuitem', { name: 'Choose Tabs…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export' });
+  await dialog.getByRole('checkbox', { name: 'Canvas 1' }).check();
+  return dialog;
+}
+
+test('CANVAS-IO-010: a canvas with a picture is printed with it, read with its stored pictures', async ({
+  page,
+}) => {
+  const dialog = await documentAndImports(page, [
+    { name: 'logo.png', mimeType: 'image/png', buffer: PNG },
+    { name: 'Pricing.html', mimeType: 'text/html', buffer: Buffer.from(HTML) },
+  ]);
+  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Print Preview' });
+  await expect(preview).toBeVisible({ timeout: 30_000 });
+  await page.emulateMedia({ media: 'print' });
+  const printed = page.getByRole('document', { name: 'Printed pages' });
+  await expect(printed.locator('.canvas-print-page')).toHaveCount(2);
+  await expect(
+    printed.locator('.canvas-print-page iframe[srcdoc*="data:image/png;base64,"]'),
+  ).toHaveCount(1);
+  expect(pdfPages(await page.pdf({ preferCSSPageSize: true }))).toHaveLength(3);
+});
+
+test('CANVAS-IO-010: a canvas of 41 frames, pictures among them, is refused a PDF', async ({
+  page,
+}) => {
+  const dialog = await documentAndImports(
+    page,
+    Array.from({ length: 41 }, (_, i) => ({
+      name: `logo${i}.png`,
+      mimeType: 'image/png',
+      buffer: PNG,
+    })),
+  );
+  await expect(dialog.getByText('A PDF holds at most 40 canvas frames.')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Export', exact: true })).toBeDisabled();
+});
