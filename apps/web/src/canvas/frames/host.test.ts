@@ -46,3 +46,45 @@ test('CANVAS-STAGE-006 a removed frame drops its bus; one brought back gets a ne
   expect(host.buses).toBe(0);
   s.dispose();
 });
+
+test('CANVAS-STAGE-006 a batch renders again only the frames it may change', () => {
+  const s = session();
+  const host = frameHost(s);
+  s.apply([
+    { type: 'addFrame', id: 'f1', page: 'p1', html: '<p>one</p>' },
+    { type: 'addFrame', id: 'f2', page: 'p1', html: '<p style="color:var(--ink)">two</p>' },
+  ]);
+  for (const f of ['f1', 'f2']) host.attach(f, null, '');
+  const rendered: string[] = [];
+  const render = host.render.bind(host);
+  host.render = (frame) => {
+    rendered.push(frame);
+    return render(frame);
+  };
+  const p = s.canvas.select('f1', 'p').elements[0] ?? '';
+  // A comment, a guide and an anchor change no render.
+  const quiet = s.apply([
+    {
+      type: 'addComment',
+      id: 'c1',
+      anchor: { kind: 'frame', frame: 'f1', x: 1, y: 1 },
+      text: 'Hi',
+    },
+    { type: 'addGuide', id: 'g1', page: 'p1', axis: 'vertical', at: 10 },
+    { type: 'addAnchor', id: 'a1', frame: 'f1', element: p },
+  ]);
+  expect(quiet).toBeDefined();
+  expect(rendered).toEqual([]);
+  // A frame's own change renders that frame.
+  expect(
+    s.apply({ type: 'setText', frame: 'f1', element: p, index: 0, text: 'uno' }),
+  ).toBeDefined();
+  expect(rendered).toEqual(['f1']);
+  rendered.length = 0;
+  // A token may change any frame.
+  expect(
+    s.apply({ type: 'createToken', id: 'tk', name: '--ink', kind: 'color', value: '#112233' }),
+  ).toBeDefined();
+  expect(rendered.toSorted()).toEqual(['f1', 'f2']);
+  s.dispose();
+});

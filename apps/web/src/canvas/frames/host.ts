@@ -17,17 +17,10 @@ const COMMITTABLE = new Set([
   'replaceElement',
 ]);
 
-/** Change kinds that only touch the frames they name. Others may change any frame's render. */
-const FRAME_ONLY = new Set([
-  'frame.created',
-  'frame.deleted',
-  'frame.meta',
+/** Change kinds that change no frame's render form (CANVAS-STAGE-006): nothing is re-rendered. */
+const NO_RENDER = new Set([
   'frame.order',
-  'frame.restored',
-  'frame.html',
   'frame.approval',
-  'stream.started',
-  'stream.ended',
   'version.saved',
   'version.dropped',
   'guide.created',
@@ -41,6 +34,35 @@ const FRAME_ONLY = new Set([
   'interaction.changed',
   'interaction.deleted',
   'flow.changed',
+  'comment.created',
+  'comment.changed',
+  'comment.resolved',
+  'comment.reopened',
+  'comment.deleted',
+  'anchor.created',
+  'anchor.changed',
+  'anchor.deleted',
+  'library.published',
+]);
+
+/** Kinds whose render effect is on the assets' frames: those that name the asset. */
+const ASSET = new Set(['asset.created', 'asset.changed', 'asset.deleted']);
+
+/**
+ * Kinds that may change any frame (tokens, themes, fonts, the canvas's own settings): every
+ * mounted frame is rendered again, and sent the new form only when it differs.
+ */
+const ANY_FRAME = new Set([
+  'canvas.changed',
+  'token.created',
+  'token.changed',
+  'token.renamed',
+  'token.deleted',
+  'theme.changed',
+  'font.created',
+  'font.changed',
+  'font.deleted',
+  'library.pulled',
 ]);
 
 type Mounted = { window: WindowProxy | null; html: string };
@@ -212,11 +234,39 @@ export class FrameHost {
       const frames = new Set(this.session.canvas.frames().map((f) => f.id));
       for (const frame of this.#buses.keys()) if (!frames.has(frame)) this.#drop(frame);
     }
-    const all = !applied || applied.changes.some((c) => !FRAME_ONLY.has(c.kind));
-    const frames = all
-      ? this.mounted()
-      : [...new Set(applied.changes.map((c) => c.frame).filter((f) => f !== undefined))];
-    for (const frame of frames) this.refresh(frame);
+    for (const frame of this.#touched(applied)) this.refresh(frame);
+  }
+
+  /** The mounted frames whose render form a batch may have changed (all, for a reload). */
+  #touched(applied: Applied | undefined): Iterable<string> {
+    const mounted = this.mounted();
+    if (!applied) return mounted;
+    const frames = new Set<string>();
+    const canvas = this.session.canvas;
+    for (const change of applied.changes) {
+      if (NO_RENDER.has(change.kind)) continue;
+      if (ANY_FRAME.has(change.kind)) return mounted;
+      if (ASSET.has(change.kind) && change.id) {
+        const asset = change.id;
+        for (const frame of mounted) {
+          try {
+            if (canvas.frameAssets(frame).refs.some((r) => r.asset === asset)) frames.add(frame);
+          } catch {
+            /* A frame that is gone has no assets. */
+          }
+        }
+      } else if (change.kind.startsWith('component.') && change.id) {
+        // A component's main and every instance of it.
+        if (change.frame) frames.add(change.frame);
+        try {
+          for (const use of canvas.componentUsages(change.id)) frames.add(use.frame);
+        } catch {
+          return mounted;
+        }
+      } else if (change.frame) frames.add(change.frame);
+      else return mounted;
+    }
+    return frames;
   }
 
   /** A runtime's commit (CANVAS-EDIT-004): applied as one batch, then the render echoed. */
