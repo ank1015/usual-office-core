@@ -42,7 +42,8 @@ The runtime runs first in the head. Before the rest of the document loads it:
      opacity 0.25;
    - the **cursor sheet** `* { cursor: <c> !important }` while a stage tool other than Select
      is active and no text is being edited.
-4. posts `{ type: 'uo:ready' }` to `parent` once the document has parsed.
+4. posts `{ type: 'uo:ready' }` with its port to `parent` at once, before any design script can
+   run, and starts the port once the document has parsed.
 
 The runtime's timers all go through one module. It marks elements only with `data-uo-rt-*`
 attributes, and with `contenteditable` while it edits text. It never serializes the document.
@@ -67,11 +68,20 @@ Doop: `src/frame-runtime/main.ts`, `channel.ts`, `sheets.ts`, `bleed.ts`, `timer
 
 ### CANVAS-EDIT-002: The trusted channel
 
-On `uo:ready` from a frame's iframe (checked by `event.source`), the editor sends
-`{ type: 'uo:port', unmarked, basis }` with a `MessagePort` transferred. The runtime adopts the
-first port it receives and ignores later ones. From then on, every message either way goes over
-that port, and the runtime ignores window messages. A design script has no reference to the
-port. It can only post to the window, and the runtime and editor do not listen there.
+The runtime makes a `MessageChannel` and posts `{ type: 'uo:ready' }` to `parent` with one of
+its ports transferred. On `uo:ready` from a frame's iframe (checked by `event.source`), the
+editor takes that port and sends `{ type: 'uo:port', unmarked, basis }` as its first message on
+it. From then on, every message either way goes over that port, and nothing comes in on the
+window, where a design script can listen (and `document.open()` removes every listener). A design
+script has no reference to the port. It can only post to the window, and the editor listens there
+for `uo:ready` alone.
+
+The editor takes one `uo:ready` per load of an iframe: the runtime's, which comes first. A design
+script can replace the document in the same window (a navigation, a reload, `document.open()`),
+so a later `uo:ready` from that window is ignored. A second `load` of the iframe, or the
+runtime's `uo:unload` (on `pagehide`), is such a replacement: the editor drops the connection
+and loads the frame again from its render form. A design that does this more than 5 times in
+10 s is left disconnected.
 
 Requests carry a `reqId`, and replies echo it. The editor waits 2,000 ms for a reply
 (15,000 ms for `uo:snapshot`). After that, the reply counts as `null`, and the gesture that
@@ -85,6 +95,9 @@ Doop: `src/frame-runtime/channel.ts`, `protocol.ts`, `src/lib/frameBridge.ts`.
   effect.
 - A frame whose scripts block the main thread for 5 s: hover and click answers time out, and
   the editor stays responsive.
+- A design script that stops `DOMContentLoaded` and then navigates its iframe, or replaces its
+  document with `document.open()`, gets no port: its forged keys delete nothing.
+- A frame that reloads is loaded again and answers requests.
 
 ### CANVAS-EDIT-003: The protocol
 
@@ -113,16 +126,17 @@ Messages from the editor to the runtime. Those with a reply answer with `<type>-
 
 Messages from the runtime to the editor (no reply):
 
-| Message            | Fields                       | Meaning                                                     |
-| ------------------ | ---------------------------- | ----------------------------------------------------------- |
-| `uo:commit`        | `ops, basis, join, discrete` | Operations to apply (CANVAS-EDIT-004)                       |
-| `uo:frame-updated` | —                            | A font, image or stylesheet loaded: measure again           |
-| `uo:key`           | `key, code, modifiers`       | A key pressed in the frame (CANVAS-EDIT-007)                |
-| `uo:wheel`         | `dx, dy, x, y, modifiers`    | A wheel the stage handles (zoom, or pan while editing text) |
-| `uo:text-state`    | `element, commands, style`   | Toolbar and panel state while editing text                  |
-| `uo:edit-ended`    | `reason`                     | Text editing ended in the frame (click outside, Escape)     |
-| `uo:esc`           | —                            | Escape pressed with no text editing                         |
-| `uo:follow`        | `href`                       | Cmd+click on a link (CANVAS-EDIT-006)                       |
+| Message            | Fields                       | Meaning                                                                                                                                         |
+| ------------------ | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uo:commit`        | `ops, basis, join, discrete` | Operations to apply (CANVAS-EDIT-004)                                                                                                           |
+| `uo:frame-updated` | —                            | A font, image or stylesheet loaded, or the document or any scroller in it scrolled or resized (at most once per animation frame): measure again |
+| `uo:key`           | `key, code, modifiers`       | A key pressed in the frame (CANVAS-EDIT-007)                                                                                                    |
+| `uo:wheel`         | `dx, dy, x, y, modifiers`    | A wheel the stage handles (zoom, or pan while editing text)                                                                                     |
+| `uo:text-state`    | `element, commands, style`   | Toolbar and panel state while editing text                                                                                                      |
+| `uo:edit-ended`    | `reason`                     | Text editing ended in the frame (click outside, Escape)                                                                                         |
+| `uo:esc`           | —                            | Escape pressed with no text editing                                                                                                             |
+| `uo:follow`        | `href`                       | Cmd+click on a link (CANVAS-EDIT-006)                                                                                                           |
+| `uo:unload`        | —                            | The document goes, after its pending text is sent                                                                                               |
 
 Doop: `src/frame-runtime/protocol.ts`, `commands.ts`.
 
@@ -146,7 +160,9 @@ The runtime never stores anything itself. When a gesture inside the frame finish
 `basis` counts the runtime's own commits. The runtime ignores a `uo:render` whose `basis` is
 older than its latest commit, so a slow echo never undoes newer live work. When the batch is
 refused (for example the element was locked meanwhile), the editor posts the current render,
-and the live DOM goes back to the stored state.
+and the live DOM goes back to the stored state. The same holds for every batch made from a
+runtime reply to changes it already made live (a gesture's or a style's commit, a format, a
+crop, a path, a nudge, a drag): refused, the frame gets the current render again.
 
 **Updating a running frame.** On `uo:render`, the runtime parses `html` with `DOMParser` and
 morphs the live document, holding the still sheet:
@@ -171,6 +187,8 @@ Doop: `src/frame-runtime/morph.ts`.
 - Changing one word in the design panel's HTML tab updates the iframe without a reload: a
   script-made `canvas` and the scroll position survive.
 - A commit refused with `locked` leaves the live DOM equal to the stored state.
+- A font family the canvas refuses (a value over the length limit), chosen in the Design pane,
+  is taken off the live element too.
 - No `uo:commit` ever contains a whole document.
 
 ### CANVAS-EDIT-005: Inspection
@@ -186,7 +204,7 @@ Doop: `src/frame-runtime/morph.ts`.
   aspectRatio, naturalAspectRatio, minWidth, maxWidth, minHeight, maxHeight,
   rowGap, columnGap, padding: [t, r, b, l], margin: [t, r, b, l], opacity, visibility,
   clipsContent, backgroundColor, image, borderWidths: [t, r, b, l], borderStyle,
-  borderColor, radii: [tl, tr, br, bl], boxShadow, filter, backdropFilter, mixBlendMode,
+  borderColor, radii: [tl, tr, br, bl], radiusUnits, boxShadow, filter, backdropFilter, mixBlendMode,
   vector, color, fontFamily, fontSize, fontWeight, lineHeight, letterSpacing, textAlign,
   textDecorationLine, textTransform, textMixed, fontFamilies }
 ```
@@ -265,7 +283,8 @@ Doop: `src/frame-runtime/inspect.ts`, `geometry.ts`, `server/screenshot.ts` (`in
 href?, linkRect? }`. `text` is at most 80 characters with whitespace collapsed. `snippet` is
 the outer HTML cut to 397 characters plus `...`.
 
-**Following links.** Cmd+click on a link sends `uo:follow`. A link to an address of this canvas
+**Following links.** Cmd+click on a link sends `uo:follow`; on the stage, where clicks do not
+reach the frame, Cmd+click follows the `href` a `hover` hit reports. A link to an address of this canvas
 (CANVAS-IO-002) shows that page or frame. `#anchor` scrolls the frame smoothly to that anchor.
 `http:`, `https:` and `mailto:` open outside the app. Any other scheme (`javascript:`,
 `data:`, `blob:`, `file:`, …) is never followed.
@@ -288,7 +307,9 @@ Backspace and Delete are never relayed, so the design keeps its own clipboard an
 The runtime calls `preventDefault` for Space (no scroll) and for every canvas Cmd chord (so
 Ctrl+D, Ctrl+K, zoom and Cmd+[ do not reach the browser). Escape ends text editing
 (`uo:edit-ended`), or else sends `uo:esc`. Before relaying an app chord (Cmd+1–9, Cmd+,, Cmd+N),
-the runtime sends any pending commit.
+the runtime sends any pending commit. A key that is part of an input method's composition
+(`isComposing`, or the key `Process`) belongs to the input method: nothing is relayed, and
+Escape cancels the composition without ending text editing.
 
 Wheels with Cmd or Ctrl, and every wheel while text is edited, are relayed in design pixels so
 the stage zooms or pans. Shift turns a vertical wheel sideways. A wheel over a scrollable
@@ -309,6 +330,9 @@ and a primary (the last picked). Picking an element deselects frames (CANVAS-STA
 - **Click** on a frame's content picks the hit element. The click waits for the double-click
   interval (500 ms), so a double-click can act instead. **Shift+click** adds or removes the hit
   element. Picks must be in one frame: Shift+click in another frame starts a new pick there.
+  Presses are answered in order, each from the pick the one before left, so a quick
+  Shift+click adds to the pick a click just made. A press let go before its hit is answered
+  still counts: a click as a click, a drag as the whole drag.
 - **Keyboard walk:**
   - Enter goes to the first child layer, or to the frame's first layer when a frame is
     selected.
@@ -364,7 +388,10 @@ hiding the element being text-edited ends text editing.
 
 With elements picked, the design panel shows the sections below for the primary's frame. It
 reads `uo:inspect` 120 ms after the pick changes, and keeps showing the previous values for up
-to 400 ms while it waits. With several elements picked, a field whose values differ reads
+to 400 ms while it waits. A write in that time goes to the current pick: one worked out from
+each element's values reads them first, and Crop acts on the current element. Align for
+several and the 90° turns, which work from the shown values, are off until the read lands.
+With several elements picked, a field whose values differ reads
 "Mixed". Setting it sets all of them in one batch.
 
 Each field commits in one of these ways:
@@ -386,10 +413,18 @@ also sets `fill-opacity: 1`.
 The panel is the right sidebar's Design tab; the HTML tab beside it is the HTML pane, and the
 Prototype tab is CANVAS-PROTO-020's (CANVAS-STAGE-001). The sidebar remembers the last tab used.
 
+The look is Figma UI3's grid: each row has two equal field columns and a 24 px column for the
+row's icon button. Paired fields (X and Y, W and H, Gap, Padding, Margin, Opacity and Blend)
+take the two columns, a field alone in a row (Rotation, Corner radius) the first. A field that
+can bind a token is as wide as any other; its token button shows over its right end on hover.
+Choices (Display, Blend) open the app's menus, not the system's. The radius slider is a thin
+track with a small knob.
+
 **Acceptance:**
 
 - With two paragraphs of sizes 14 and 16 picked, Font size reads "Mixed". Typing 18 gives
   both `font-size: 18px` in one batch and one undo step.
+- X, W, Gap, Padding, Margin, Opacity and Blend fields are all the same width.
 
 ### CANVAS-EDIT-012: Position
 
@@ -410,8 +445,11 @@ Prototype tab is CANVAS-PROTO-020's (CANVAS-STAGE-001). The sidebar remembers th
 
 ### CANVAS-EDIT-013: Size
 
-- **Width and height,** each with a mode:
-  - `fixed` writes `Npx` (≥ 0, 2 decimals).
+- **Width and height,** each with a mode. W and H read the rendered size, the border box (as
+  the grips take it, CANVAS-EDIT-022): a `content-box` element's `width` plus its padding and
+  border, so adding a stroke grows W with the box.
+  - `fixed` writes `Npx` (≥ 0, 2 decimals), less the padding and border for a `content-box`
+    element, so that the box renders N px.
   - `fill` writes `100%`, or `calc(100% - Xpx)` for a content box with padding and border
     X. On the flex main axis it writes `auto` and
     `flex-grow: 1; flex-shrink: 1; flex-basis: 0px; min-<width|height>: 0px` instead.
@@ -439,6 +477,7 @@ Doop: `src/lib/cssValues.ts` (`sizeMode`, `aspectRatio`, `lengthValue`).
   `width: auto; flex-grow: 1; flex-shrink: 1; flex-basis: 0px; min-width: 0px`.
 - With Keep ratio on at 200 × 100, typing width 300 writes `width: 300px` and `height: auto`
   with `aspect-ratio: 200 / 100`.
+- A 300 px wide `div` given a 1 px stroke reads W 302; typing 250 renders it 250 px wide.
 
 ### CANVAS-EDIT-014: Layout
 
@@ -479,12 +518,15 @@ Doop: `src/components/FlexLayoutControls.tsx`, `src/lib/flexLayout.ts` (`flexAxe
 
 Shown when the element has text.
 
-- **Font family**, from a menu grouped as tokens (`var(--x)`), the canvas's custom fonts
+- **Font family**, from a font picker (a search field over the list, drawing only the rows in
+  view; arrows move, Enter picks) grouped as tokens (`var(--x)`), the canvas's custom fonts
   (CANVAS-MODEL; only their uploaded weights are offered), fonts the frame declares with
   `@font-face`, Google Fonts (the app's module), and device fonts (`system-ui, sans-serif`,
   `ui-monospace, monospace`). Choosing a Google font writes the family as
   `"Family", sans-serif|serif|monospace`. Nothing else is written: the render form composes
-  the faces (CANVAS-MODEL-017).
+  the faces (CANVAS-MODEL-017). The frame host gives `renderFrame` the faces of the app's fonts
+  that the frame names, inline as `data:` sources: a Google family once loaded (naming it asks
+  for it), or a font the app bundles. Frames render again when a family's faces are ready.
 - **Weight** (100–900, or a token), **size** (`Npx`, at least 1), **line height** (unitless,
   `Npx` or `N%`), **letter spacing** (`Npx` or `Nem`), and **colour** (CANVAS-EDIT-017).
 - **Align:** left, center, right or justify → `text-align`.
@@ -498,6 +540,9 @@ While text is being edited with part of it selected, these fields apply to the s
 
 - Choosing Inter writes `font-family: "Inter", sans-serif`, and the text renders in Inter once
   the font loads.
+- Choosing Space Mono gives the frame's document a Space Mono face once the font loads.
+- Typing "mono" in the font picker, then Down and Enter, writes the second family that matches;
+  the list draws fewer than 100 rows of the more than 1,000 families.
 
 ### CANVAS-EDIT-017: Fill
 
@@ -506,7 +551,8 @@ While text is being edited with part of it selected, these fields apply to the s
 - **Vector fill** (an `svg`, `g` or shape): `fill` and `fill-opacity`. They are written on each
   shape (`path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`) inside the
   element, one `setStyle` per shape. `defs`, `clipPath`, `mask`, `symbol`, `pattern`, `marker`,
-  gradients, `filter`, `foreignObject`, `text` and `[data-uo-defs]` are skipped.
+  gradients, `filter`, `foreignObject`, `text` and `[data-uo-defs]` are skipped. Fill and
+  stroke read "Mixed" when the shapes do not share them.
   Doop: `src/frame-runtime/vector.ts`.
 - **Image fill:** CANVAS-EDIT-033.
 - **Remove fill** (Option+/): `background-color: transparent; background-image: none`
@@ -537,7 +583,9 @@ While text is being edited with part of it selected, these fields apply to the s
     `backdrop-filter`. Other functions in those properties are kept.
   - "−" removes an effect.
 - **Corner radius:** one value → `border-radius: Npx` (slider 0–100; typed values may be
-  larger), or per corner (`border-top-left-radius`, …).
+  larger), or per corner (`border-top-left-radius`, …). A corner written as a percentage reads
+  with `%` (an ellipse's `50%`), and a value typed there is written as a percentage
+  (ElementInfo `radiusUnits`).
 - **Opacity:** 0–100 % → `opacity: 0–1`.
 - **Blend:** `normal`, `multiply`, `screen`, `overlay`, `darken`, `lighten`, `color-dodge`,
   `color-burn`, `hard-light`, `soft-light`, `difference`, `exclusion`, `hue`, `saturation`,
@@ -550,6 +598,7 @@ While text is being edited with part of it selected, these fields apply to the s
 - Adding a drop shadow and then an inner shadow writes
   `box-shadow: 0px 4px 4px 0px #00000040, inset 0px 4px 4px 0px #00000040`.
 - A layer blur of 4 on `filter: saturate(2)` writes `filter: saturate(2) blur(4px)`.
+- An ellipse's corner radius reads `50` `%`; typing 25 writes `border-radius: 25%`.
 
 ### CANVAS-EDIT-019: Style gestures and the `!important` rescue
 
@@ -560,7 +609,8 @@ A **style gesture** previews in the iframe and stores once. `uo:style` takes `ta
 - `begin`: sends any pending commit, snapshots each target's `style` text, and holds the still
   sheet.
 - `preview`: applies the patch to the live DOM only.
-- `apply`: a one-shot preview, then commit.
+- `apply`: a one-shot preview, then commit. While another gesture runs (a scrub), `apply`
+  stores on its own and that gesture goes on; its cancel keeps what `apply` stored.
 - `commit`: replies with the operations, which the editor applies as one batch.
 - `cancel`: restores each touched declaration with its priority, and the followers' and
   shapes' original `style`.
@@ -570,7 +620,8 @@ inline value is written with `!important` too, so the edit shows. This covers th
 longhands, `all`, and the logical equivalents (inline and block sizes, margins, paddings,
 borders and insets, logical radii). Media-gated rules and `@import`ed sheets count. The
 runtime's own sheets and cross-origin sheets do not. Going back to a gesture's original value
-restores its original priority. Rescued properties go in the operation's `important` list.
+restores its original priority, the values compared as the browser serializes them (`#fff` is
+`rgb(255, 255, 255)`). Rescued properties go in the operation's `important` list.
 
 **Followers.** In a multi-element geometry gesture, the other picked elements move by the same
 design-pixel delta. These are the ones that are movable, unlocked, and not inside or around the
@@ -582,6 +633,9 @@ Doop: `src/frame-runtime/styles.ts`, `cssValues.ts`.
 
 - With a stylesheet rule `.x { color: red !important }`, setting the colour of `.x` to blue
   writes `color: #0000ff !important`, and the text shows blue.
+- Writing `#fff` over an inline `color: #ffffff !important` leaves it as it was, `!important`.
+- A colour applied during an opacity scrub is stored, the scrub's preview stays, and cancelling
+  the scrub leaves the colour.
 - Scrubbing opacity from 100 to 40 and pressing Escape restores the old `style` bytes, and no
   batch is applied.
 
@@ -590,11 +644,14 @@ Doop: `src/frame-runtime/styles.ts`, `cssValues.ts`.
 - **HTML tab:** a text editor holding the primary element's outer HTML in source form. Typing
   commits 700 ms after the last key, and on leaving the tab, as `replaceElement` (identity
   keeps the element and unchanged descendants, CANVAS-EL-007). Commits join (key
-  `html:<frame>:<element>`). A change from elsewhere replaces the text unless the field is
-  being typed in.
+  `html:<frame>:<element>`, the element it was opened on). A change from elsewhere replaces
+  the text unless the field is being typed in. A commit that changes the tag gives the element
+  a new id: the pick and the editor follow it, and the editor stays as it is, focus and caret
+  included. Text still waiting to commit when the editor goes is committed then.
 - **Frame code editor** (a frame selected, the HTML tab): the frame's whole source form,
   committed 700 ms after the last key as `setDocument` (join key `code:<frame>`). Copy HTML
   copies the source form. Export is CANVAS-IO.
+- Both wrap long lines at the panel's edge; the text is not reformatted.
 
 A refused commit leaves the text as typed, shows the refusal's message under the editor, and
 tries again on the next key.
@@ -604,6 +661,8 @@ tries again on the next key.
 - Changing a class in the HTML tab keeps the element's id and its comments' anchors.
 - Typing a `<div>` into a `<p>` in the HTML tab shows the `invalid_structure` message, and the
   frame does not change.
+- Retyping a `<p>` as an `<h2>` and going on typing keeps the field focused, and one undo
+  brings the `<p>` back.
 
 ### CANVAS-EDIT-021: Geometry edits
 
@@ -643,12 +702,17 @@ Doop: `src/frame-runtime/move.ts`, `geometry.ts`.
 ### CANVAS-EDIT-022: Resize and rotate grips
 
 A sizable picked element shows 4 corner grips (6 screen px) and 4 grabbable edges (6 px), and
-a rotate zone just outside each corner.
+a rotate zone just outside each corner. A locked one (or one under a locked parent) shows none.
 
 - A press that travels less than 2 screen px is a click.
 - The drag is turned into the element's own axes and divided by the render scale.
 - Size = computed size + delta, rounded to whole pixels, at least 1. Pulling a west or north
   grip still grows the box, and flow layout keeps its left or top.
+- The `size` edit carries the rendered border box. The runtime divides out the render scale,
+  then takes away padding and border when `box-sizing` is `content-box`, so a padded box grows
+  by the drag alone. The scale is the rendered box over the unrounded layout box (not the
+  whole-pixel offset size), so a box left at a fractional width by one preview scales right in
+  the next.
 - Shift keeps the ratio. On a corner, the larger move leads.
 - Edges snap to ruler guides and smart guides (CANVAS-STAGE). Option frees them.
 - A badge shows `W × H`. Escape restores and applies nothing.
@@ -665,6 +729,8 @@ Doop: `src/components/ElementResizeHandles.tsx`, `src/lib/elementResize.ts`,
 
 - Dragging the east edge of a 100 px wide `img` by 50 screen px at zoom 2 writes `width: 125px`.
 - Shift-dragging a corner of a 200 × 100 box keeps 2:1.
+- Dragging the east edge of a `width: 100px; padding: 20px` content box by 30 px writes
+  `width: 130px`; under a `scale(2)` ancestor a 40 px drag adds 20 px.
 
 ### CANVAS-EDIT-023: Nudging
 
@@ -679,11 +745,14 @@ all of them, committed as one batch. Presses join into one undo step (key
 
 ### CANVAS-EDIT-024: Moving layers by dragging
 
-Dragging a picked element (after 3 screen px) moves it and its followers. On each pointer move,
+Dragging a picked element (after 3 screen px) moves it and its followers. Locked layers do not
+move: pressing one starts no drag, and the locked layers of a pick stay out of the move and the
+drop's `moveElements`. On each pointer move,
 `uo:move-target` answers with a free move or a drop:
 
-- **Free:** a translate or left/top move (CANVAS-EDIT-021). Shift holds one axis, positions land
-  on whole design pixels, and Ctrl snaps to ruler guides.
+- **Free:** a translate or left/top move (CANVAS-EDIT-021). The pointer's travel is turned into
+  the frame's own axes first, so in a turned frame the layer follows the pointer. Shift holds
+  one axis, positions land on whole design pixels, and Ctrl snaps to ruler guides.
 - **Drop:** a new parent and place, with a placement.
   - **Containers** are HTML elements that are unlocked, not dragged or inside a dragged one,
     and not `display: contents`. Drawings count only when they are a `group`. `ul` and `ol`
@@ -728,8 +797,11 @@ elements are not copied.
 
 **Moving to another frame:** one batch of `insertElements` in the destination (the elements'
 source form, `renameIds: 'clashes'`), `setHeadBlock` with the carried CSS (CANVAS-EDIT-039),
-and `removeElements` in the source. The moved elements get new ids in the destination, and
-comments anchored to them stay with the old ids (CANVAS-COMMENT). Dragging out of every frame
+and `removeElements` in the source. Then the destination places them as a layers-panel drop
+would (`uo:placements`), a floating element at the page position it was let go at (or, for
+rows, where it showed), in a second batch joined into the same undo step. The moved elements
+get new ids in the destination, and comments anchored to them stay with the old ids
+(CANVAS-COMMENT). Dragging out of every frame
 onto the canvas makes a standalone frame (CANVAS-STAGE).
 
 Doop: `src/frame-runtime/drop.ts`, `src/lib/layers.ts` (`placeInFlow`), `src/lib/layerEdits.ts`.
@@ -741,6 +813,9 @@ Doop: `src/frame-runtime/drop.ts`, `src/lib/layers.ts` (`placeInFlow`), `src/lib
 - Dragging a `div` over a `p` shows no drop line inside the `p`.
 - Option-dragging an element leaves the original and adds a copy where it is dropped, in one
   undo step.
+- Dropping a pick of a layer and a locked sibling past the last item moves the layer alone.
+- Dragging an absolute box into another frame and letting go 50, 60 px from its corner gives
+  `left: 50px; top: 60px` there.
 
 ### CANVAS-EDIT-025: Drawing inside a frame
 
@@ -748,7 +823,8 @@ The stage's drawing tools draw into the target frame CANVAS-STAGE-008 names. The
 appended to `body` with `insertElements`, one batch and one undo step,
 and is picked. Common attributes are `data-uo-drawing="<kind>"`, `data-uo-name`, and
 `style="position: absolute; left: Xpx; top: Ypx; width: Wpx; height: Hpx; margin: 0;"`, in whole
-pixels from the body's placement origin.
+pixels from the body's placement origin. A text placed by a click, not a drag, has no `width` or `height`, so its
+box hugs its text.
 
 | Tool      | Markup                                                                                                                                                                                                                                    |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -806,24 +882,39 @@ A text edit is stored as `replaceChildren` of the text root, with its live inner
 - elements keep their `data-uo-id`, so unchanged runs keep their ids (CANVAS-EL-007). A
   duplicated id (the browser split a run) keeps it on the first copy only;
 - the runtime's marks (`data-uo-rt-*`, and the `contenteditable` it added) are left out;
-- script-made nodes (CANVAS-EDIT-004) inside the root are left out;
+- script-made nodes (CANVAS-EDIT-004) inside the root are left out: those there when editing
+  starts, and those a script adds while it goes on. A `MutationObserver` watches the root for
+  the whole session; the runtime's own handlers (its listeners and the editor's messages) and the
+  browser's editing (taken at `input`) take their mutations when they end, so what reaches the
+  observer is a script's;
 - the commit also sets `data-uo-text=""` on the root the first time it is edited.
 
 **When.** The first input marks the root as typed in. The commit is sent 400 ms after the last
-input, and at once when editing ends, before a formatting command, on `uo:settle`, and before an
-app chord. Paragraph normalization (CANVAS-EDIT-030) runs first.
+input, and at once when editing ends, before a formatting command, on `uo:settle`, before an
+app chord, and when the frame's document goes (`pagehide`: a page or tab switch, a hidden frame);
+the editor keeps a frame's port for 1 s after its iframe goes, or until `uo:unload`, to apply it.
+Paragraph normalization (CANVAS-EDIT-030) runs first.
 
 **Undo.** While editing, Cmd+Z and Shift+Cmd+Z are the browser's own undo inside the element.
 Every commit of one editing session of one element joins one undo step (key
 `text:<frame>:<element>:<session>`), so after editing ends, one Cmd+Z undoes the whole session.
+The editor's own Undo and Redo (menu, toolbar) end text editing first.
+
+**Other batches.** A render of a batch not made in this editor (undo, redo, a reload, a link's
+update; `uo:render` without `local`) that changes the edited element's content ends the editing
+(`uo:edit-ended` with reason `changed`): that content wins, and text not yet sent is dropped.
 
 **Acceptance:**
 
 - Typing "abc" in 1 s gives one `replaceChildren` 400 ms after the "c".
 - After editing a paragraph in two pauses and pressing Escape, one Cmd+Z restores the
   paragraph's old bytes.
+- Escape during an input method composition leaves editing on; the next Escape ends it.
 - A `span` that a design script inserted into the paragraph before editing is not in the
   commit.
+- Text typed and followed at once by a page switch is in the engine when the page shows again.
+- A link's update to the paragraph being edited ends the editing; the stored text is the
+  update's, not what was typed.
 
 ### CANVAS-EDIT-028: Formatting text
 
@@ -874,7 +965,8 @@ applies it once by the steps above. Cancel unwraps made spans and restores runs.
 inline style of every run inside it. Formatting tags it replaces become a `span` with the same
 attributes: `b` and `strong` for `font-weight`, `i` and `em` for `font-style`, and `u`, `s`
 and `strike` for `text-decoration-line`. This is one batch: `setStyle` on the layer and
-`replaceChildren` of it.
+`replaceChildren` of it (`replaceElement` when the layer is a `p` holding blocks, stored
+normalized as a text commit is, CANVAS-EDIT-030).
 
 Doop: `src/frame-runtime/text.ts` (`styleTextRange`, `restoreSpaces`, `clearTextRuns`).
 
@@ -973,7 +1065,7 @@ crop box over it. The original is hidden meanwhile (`data-uo-rt-crop-hidden`, or
   it.
 - Corner and edge handles scale the picture, keeping its natural ratio and always covering the
   box. The zoom slider is logarithmic, up to 20×. The crop box is at least 16 px.
-- Enter or a click outside applies, and Escape cancels.
+- Enter or a press outside (on the stage or the panels) applies, and Escape cancels.
 
 **Result**, as `setStyle`, percentages rounded with an epsilon of 0.5 px:
 
@@ -1014,19 +1106,24 @@ Doop: `src/lib/svgPath.ts`.
 
 An **editable path** is an `svg[data-uo-drawing=path]`, not inside another `svg` and not
 locked, with exactly one `path` child (a `defs` beside it is allowed). `uo:path` returns
-`{ d, screenMatrix, layoutMatrix, paint, groupBox }`, with the bleed removed.
+`{ d, screenMatrix, layoutMatrix, paint, groupBox }`, with the bleed removed. `paint.scalingStroke`
+says whether the path's stroke scales with its transform (no `vector-effect: non-scaling-stroke`).
 
 - The anchors of every subpath are shown, with cubic handles. Dragging moves anchors and
   handles. Handles mirror unless Option is held. Shift constrains to 45°.
 - A click on the outline adds an anchor, splitting the segment without changing its shape.
 - Backspace or Delete removes the selected anchors. A subpath keeps at least 2 anchors, or goes
   whole when other subpaths remain.
-- Escape or Enter leaves. The original stays laid out but hidden (`data-uo-rt-path-hidden`)
-  while editing.
+- Escape, Enter or a press on the panels leaves. The original stays laid out but hidden
+  (`data-uo-rt-path-hidden`) while editing.
 
 **Saving** is one batch and one undo step:
 
-- `setAttribute` of `d` (in the `svg`'s coordinates after the move);
+- `setAttribute` of `d` (in the `svg`'s coordinates after the move). The `d` already holds the
+  path's own transform, so the path's `transform` attribute, and a `transform` in its `style`,
+  are removed;
+- `setStyle` of `stroke-width` on the path (px, 2 decimals) when the old user space scaled the
+  stroke, so it keeps its drawn width (not with `vector-effect: non-scaling-stroke`);
 - `setAttribute` of `viewBox` and `preserveAspectRatio="none"` on the `svg`;
 - `setStyle` of `left`, `top`, `width` and `height` for the new bounds, padded for the stroke
   under rotation and scale. The affine transform is kept. A shape inside a group is placed in
@@ -1067,31 +1164,41 @@ Each is one batch and one undo step.
   `ul`, `ol` or `dl`. In a grid parent, grouping is refused with "Can't group inside a grid".
   The wrapper's style:
   - **All picked are absolute:** the wrapper is a canvas group (`data-uo-drawing="group"`)
-    with `position: absolute; left; top` at their bounds. It is either pinned (`width` and
-    `height` in px, children's `left` and `top` re-based) or flex. The flex form is
-    `display: flex; flex-direction; align-items; gap; width: max-content`, with children
-    shedding `position`, `left`, `top`, `right`, `bottom` and `translate`, and getting
-    `flex-shrink: 0` (or `!important` overrides when a stylesheet placed them).
+    with `position: absolute; left; top` at their bounds: the union of their border boxes,
+    each placed with its margin and `translate`. Group makes it pinned (`width` and `height`
+    in px, children's `left` and `top` re-based). Add auto layout makes it flex:
+    `display: flex; flex-direction; align-items; gap; width: max-content`. The direction is
+    the row or column the boxes run in without overlapping (the wider spread when both or
+    neither fit), the gap is the rounded mean space between neighbours, `align-items` is the
+    start, centre or end they share most closely, and the children are put in the flow's
+    order. The children shed `position`, `left`, `top`, `right`, `bottom` and `translate`, and
+    get `flex-shrink: 0`. When a stylesheet placed them, `position: relative` and `auto`
+    offsets are written `!important` instead.
   - **Otherwise:** in a flex parent, the wrapper copies its `display`, `flex-direction`,
     `flex-wrap`, `align-items`, `justify-content` and `gap`. Elsewhere it gets no style.
 - **Ungroup** (Shift+Cmd+G, Cmd+Backspace): `unwrapElements` of each picked box. It must have
   element children, no text of its own, not be an image or a non-group drawing, not be locked,
   and not have a table or list parent. Children freed from an absolute group get
-  `position: absolute; left; top` re-based. Flex items also lose `width` and `flex-shrink`.
-  An absolute group that is turned or scaled cannot be ungrouped.
+  `position: absolute; left; top` from where their border boxes are measured in the group, so
+  they stay where they are seen. Children of a flex group also lose `flex-shrink`, and one
+  whose own `width` is not in px gets its used width in px, so it keeps its size. An absolute
+  group that is turned or scaled cannot be ungrouped.
 - **Add auto layout** (Shift+A):
   - One picked box with children and not already flex or grid gets
     `display: flex; flex-direction; gap`. The direction and gap come from its first two
     children: side by side means row, and the gap is the rounded space, at least 0. The
     children's margins along the flow become 0.
-  - Otherwise the picked layers are wrapped in a "Frame" flex box. Their outer margins move to
-    it, and their margins along the flow become 0.
+  - Otherwise the picked layers are wrapped in a "Frame" flex box, its direction and gap from
+    the first two as above. Their outer margins move to it: the first layer's at the flow's
+    start, the last's at its end, and the largest across the flow on each side. The layers'
+    margins become 0.
   - Absolute layers become a flex canvas group, as above.
 - **Remove auto layout** (Option+Shift+A): `display: block` (`inline-block` for
   `inline-flex`), removing `flex-direction` and `gap`.
 
-Each is one batch (`wrapElements` or `unwrapElements` with the `setStyle`s, using
-`{ new: n }`) and one undo step. The new wrapper is picked.
+Each is one batch (`wrapElements` or `unwrapElements` with the `setStyle`s and any
+`moveElements`, using `{ new: n }`) and one undo step. The new wrapper is picked. A command
+that cannot run changes nothing and says why in a toast when there is a reason to give.
 
 Doop: `src/lib/groupLayout.ts`, `src/lib/layers.ts`.
 
@@ -1102,6 +1209,9 @@ Doop: `src/lib/groupLayout.ts`, `src/lib/layers.ts`.
 - Cmd+G on two `li` is refused, and nothing changes.
 - Shift+A on a box whose two children sit side by side 16 px apart writes
   `display: flex; flex-direction: row; gap: 16px`.
+- Shift+A on two absolute boxes side by side makes one flex canvas group, they do not move on
+  screen, and one undo takes it away. Ungrouping it leaves each where it is seen.
+- Shift+A on two picked `p` in a grid changes nothing.
 
 ### CANVAS-EDIT-039: The clipboard
 
@@ -1112,27 +1222,49 @@ CSS** goes with them, collected from the frame's `style` elements (not external 
 
 - the rules whose selector matches an element in the copied subtrees. States such as `:hover`
   are kept;
-- selectors cut to the subtree, keeping the ancestors' weight with `:where()`. Positional
-  pseudo-classes of the root are resolved;
+- selectors cut to the subtree. The longest suffix that matches, in a detached copy of the
+  subtree, the same elements the whole selector matched in the frame is kept, and the weight of
+  the compounds cut off is kept with steps that match everything (`:not(.\0)`). A suffix
+  that would reach more elements pins each matched one by its place under the root
+  (`:where([data-uo-carried-scope="s"] > :nth-child(n))`). A rule that rests on a state of a
+  cut ancestor (`.wrap:hover .card`) is left behind. The root's positional pseudo-classes are
+  resolved as they stood in the frame (a `:first-child` it passed goes, its weight kept);
 - the `@keyframes`, `@font-face` and custom properties those rules read;
 - each rule wrapped as `:is([data-uo-carried-scope="s"], [data-uo-carried-scope="s"] *):is(<selector>)`,
   inside the same group rules (`@media`, `@supports`, `@layer`).
 
 The system clipboard gets `text/html` (a `<meta name="uo-clipboard" content="elements">`, the
-carried `style`, then the elements) and `text/plain` (the elements' HTML).
+carried `style`, then the elements) and `text/plain` (the elements' HTML), and the same HTML as
+`web application/x-uo-canvas` where the browser has custom formats: Chromium drops the marker
+from `text/html` read through the async clipboard. Read HTML without the marker whose
+`text/plain` equals this tab's last copy is taken as that copy. A paste waits for a copy still being
+written, so Copy then Paste at once pastes the copy.
 
 **Paste** (Cmd+V) into a frame:
 
 - Our elements go after the primary pick (or at the end of `body`) with
-  `insertElements` (`renameIds: 'clashes'`, fresh scopes). The carried CSS merges into the
-  frame's `data-uo-carried` block with `setHeadBlock`. Rules are de-duplicated, clashing
-  `@keyframes` and font names are renamed, and `#id` and `url(#id)` follow the id renames.
-- Other HTML is pasted the same way, without carried CSS.
-- An image file becomes an asset and an `img` (CANVAS-EDIT-033).
+  `insertElements` (`renameIds: 'clashes'`, fresh scopes). The carried CSS (the `style` that
+  leads the copy; a copied element's own `style` children stay in it) merges into the frame's
+  `data-uo-carried` block with `setHeadBlock`. Rules are de-duplicated, clashing `@keyframes`
+  and font names are renamed, and `#id` and `url(#id)` follow the id renames.
+- The assets the copied elements name go with the copy: stored in local storage under a token
+  in the marker (`content="elements <token>"`), as copied frames' are (CANVAS-IO-017). Pasted
+  into a canvas that lacks one, it is added in the same batch; one whose id holds other bytes
+  there gets a new id.
+- Other HTML is pasted the same way, without carried CSS. Its `data:` pictures become assets
+  named "Image" in the same batch, so the paste is not refused for inline data.
+- An image file becomes an asset and an `img` (CANVAS-EDIT-033), named from the file name
+  without its extension ("Image" for none, or for the `image.png` the browser gives a copied
+  picture). It is absolute, at the picture's size fitted into the frame, centred on the
+  context menu's point or the stage's centre and kept inside the frame; more than one step
+  20 px down and right.
 - SVG text is cleaned as CANVAS-IO's SVG import says.
 - Plain text becomes a text drawing (CANVAS-EDIT-025).
 
-The pasted elements are picked. With no frame picked, paste is CANVAS-STAGE's.
+The pasted elements are picked. Pasted floating (absolute or fixed) elements whose bounds show
+partly outside the frame, as a copy from a larger frame can, are moved together so that their
+bounds are centred in it, in a second batch joined into the paste's undo step. With no frame
+picked, paste is CANVAS-STAGE's.
 
 - **Paste over** (Shift+Cmd+V) pastes at the same place in the frame as the copy came from.
 - **Paste to replace** (Shift+Cmd+R) inserts the copies where the first picked element is and
@@ -1147,8 +1279,13 @@ Doop: `src/lib/elementClipboard.ts`, `src/lib/styleCarry.ts`, `src/lib/canvasCli
 
 - Copying a button styled by `.btn:hover` and pasting it into another frame keeps its look and
   hover style. The other frame's own `.btn` elements do not change.
+- Copying `.card` styled by `.wrap .card` and pasting it into another frame keeps its look.
 - Cut and then paste in the same frame gives the element back with a fresh id, in two undo
   steps.
+- A copied 40 × 30 picture pasted with the keyboard is an `img` named "Image", 40 × 30 px,
+  centred on the stage.
+- A 60 × 40 box at `left: 400px; top: 300px` pasted into a 240 × 200 frame lands at
+  `left: 90px; top: 80px`, and one undo removes it.
 
 ### CANVAS-EDIT-040: Copying properties and picking colours
 
@@ -1183,8 +1320,13 @@ component?, children }`:
   text, its text (at most 60 characters, cut to 57 plus "…"). Otherwise the tag.
 - **Detail:** the first class as `.x`, else the `#id`.
 - **Kind:** `svg` (in the SVG namespace; its children are not listed), `image` (`img`,
-  `picture`, `video`, `canvas`), `text` (has its own text) or `box`, each with its icon
-  (14 px).
+  `picture`, `video`, `canvas`), `text` (has its own text), else from the element: `autoLayout`
+  or `autoLayoutColumn` (an inline `display: flex` or `inline-flex`, by its `flex-direction`),
+  `ellipse` (`data-uo-drawing="ellipse"`), `group` (`data-uo-drawing="group"`, or the name
+  "Group" Cmd+G gives), `frame` (the name "Frame" Option+Cmd+G gives) or `box`. Each has its
+  icon (14 px): a line T, a picture, a curve, a circle, a dashed square, a `#`, two bars along
+  the axis, a square.
+- A main component's row shows its component's name. Mains and instances are drawn in purple.
 - `component` fields: CANVAS-COMP.
 
 **Rows** indent 16 px per level. Rows of hidden ancestors are faded. The eye and lock show on
@@ -1222,6 +1364,8 @@ Doop: `src/components/LayersPanel.tsx`, `LayerKindIcon.tsx`, `src/lib/layers.ts`
 
 - `canvas.layers(f)` for `<body><h1>Hi</h1><script>…</script></body>` returns one layer, label
   "Hi", kind `text`.
+- A drawn ellipse, a Cmd+G group and a Shift+A auto layout frame each show their own icon, and
+  the main made from `.price-card` shows "Price Card".
 - Dragging a row into a `p` shows no drop, and dragging it into a `div` moves it there.
 - Shift+Cmd+H on two layers, one hidden, hides both.
 

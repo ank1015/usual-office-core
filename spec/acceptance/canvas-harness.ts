@@ -7,6 +7,8 @@ export type Harness = {
   request(frame: string, type: string, fields?: Record<string, unknown>): Promise<unknown>;
   send(frame: string, message: Record<string, unknown>): void;
   apply(ops: unknown[], join?: string): boolean;
+  update(ops: unknown[]): boolean;
+  undo(): Promise<void>;
   frameHtml(frame: string): string;
   events: { frame: string; message: { type: string; [field: string]: unknown } }[];
 };

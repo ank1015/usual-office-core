@@ -1,8 +1,10 @@
 // The HTML tab (CANVAS-EDIT-020): the primary picked element's source form, or with a frame
 // selected the frame's whole source. Typing commits 700 ms after the last key and on leaving the
-// field, joined into one undo step; a refusal leaves the text and shows its message.
+// field, joined into one undo step; a refusal leaves the text and shows its message. A
+// tag-changing replaceElement gives the element a new id: the editor follows it without remounting,
+// and text still waiting to commit is committed before the editor goes.
 import { CoreError, type Op } from '@usual-office/core/canvas';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   GESTURE_CONFLICT,
@@ -48,14 +50,43 @@ export function HtmlPane({ session }: { session: CanvasSession }) {
     : view.selection.length === 1 && view.selection[0]
       ? { frame: view.selection[0], element: null }
       : null;
-  const key = target ? `${target.frame}:${target.element ?? ''}` : '';
-  return target ? <HtmlEditor key={key} session={session} target={target} /> : null;
+  // An element the editor replaced keeps the key it was opened with.
+  const [followed, setFollowed] = useState<{ frame: string; to: string; key: string } | null>(null);
+  const plain = target ? `${target.frame}:${target.element ?? ''}` : '';
+  const key =
+    followed && target && target.frame === followed.frame && target.element === followed.to
+      ? followed.key
+      : plain;
+  const follow = useCallback(
+    (frame: string, to: string, opened: string) => setFollowed({ frame, to, key: opened }),
+    [],
+  );
+  return target ? (
+    <HtmlEditor key={key} session={session} target={target} opened={key} onFollow={follow} />
+  ) : null;
 }
 
-function HtmlEditor({ session, target }: { session: CanvasSession; target: Target }) {
+function HtmlEditor({
+  session,
+  target,
+  opened,
+  onFollow,
+}: {
+  session: CanvasSession;
+  target: Target;
+  /** The key the editor was mounted with. */
+  opened: string;
+  onFollow: (frame: string, to: string, opened: string) => void;
+}) {
   // The source is read again when the canvas changes, not when the stage pans or zooms.
   useCanvasView(session, selectGeneration);
   const [element, setElement] = useState(target.element);
+  // One undo step for the whole session of typing, across a replacement's new id.
+  const [join] = useState(() =>
+    target.element ? `html:${target.frame}:${target.element}` : `code:${target.frame}`,
+  );
+  // The typed text not yet committed, for the flush when the editor goes.
+  const pending = useRef<string | null>(null);
   // The text as typed, while it differs from what is stored; else the stored source shows, so a
   // change from elsewhere replaces it unless the field is being typed in.
   const [draft, setDraft] = useState<string | null>(null);
@@ -67,9 +98,10 @@ function HtmlEditor({ session, target }: { session: CanvasSession; target: Targe
   const stored = sourceOf(session, { ...target, element });
   const revision = () => session.canvas.frames().find((f) => f.id === target.frame)?.revision;
 
-  /** Applies the text; whether it is stored now. */
-  const commit = (html: string): boolean => {
+  /** Applies the text; whether it is stored now. `follow` picks an element that replaced it. */
+  const commit = (html: string, follow = true): boolean => {
     clearTimeout(timer.current);
+    pending.current = null;
     if (html === sourceOf(session, { ...target, element })) {
       setError(null);
       return true;
@@ -84,7 +116,7 @@ function HtmlEditor({ session, target }: { session: CanvasSession; target: Targe
     try {
       const began = shown.current ?? revision();
       const applied = session.applyOrThrow(op, {
-        join: element ? `html:${target.frame}:${element}` : `code:${target.frame}`,
+        join,
         ...(began !== undefined && { ifRevision: { [target.frame]: began } }),
       });
       shown.current = revision();
@@ -92,8 +124,9 @@ function HtmlEditor({ session, target }: { session: CanvasSession; target: Targe
       // Identity keeps the element's id (CANVAS-EL-007); when it was replaced, follow the new one.
       const change = applied.changes.find((c) => c.frame === target.frame)?.elements;
       const next = change?.added[0];
-      if (element && change?.removed.includes(element) && next) {
+      if (element && change?.removed.includes(element) && next && follow) {
         setElement(next);
+        onFollow(target.frame, next, opened);
         session.pick({ frame: target.frame, elements: [next] });
       }
       return true;
@@ -108,7 +141,18 @@ function HtmlEditor({ session, target }: { session: CanvasSession; target: Targe
     }
   };
 
-  useEffect(() => () => clearTimeout(timer.current), []);
+  // Leaving with text still waiting: commit it now, without moving the pick.
+  const flush = useRef(commit);
+  useEffect(() => {
+    flush.current = commit;
+  });
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      if (pending.current !== null) flush.current(pending.current, false);
+    },
+    [],
+  );
 
   return (
     <div className="cv-ed-html">
@@ -122,6 +166,7 @@ function HtmlEditor({ session, target }: { session: CanvasSession; target: Targe
           const html = e.currentTarget.value;
           if (draft === null) shown.current = revision();
           setDraft(html);
+          pending.current = html;
           clearTimeout(timer.current);
           timer.current = setTimeout(() => commit(html), COMMIT_MS);
         }}

@@ -2,7 +2,27 @@
 // filter, rows, ranges and drops. Pure.
 import type { LayerEntry } from '@usual-office/core/canvas';
 
-export type LayerKind = 'svg' | 'image' | 'text' | 'box';
+export type LayerKind =
+  | 'svg'
+  | 'image'
+  | 'text'
+  | 'ellipse'
+  | 'group'
+  | 'frame'
+  | 'autoLayout'
+  | 'autoLayoutColumn'
+  | 'box';
+
+const KINDS: ReadonlySet<string> = new Set<LayerKind>([
+  'svg',
+  'image',
+  'text',
+  'ellipse',
+  'group',
+  'frame',
+  'autoLayout',
+  'autoLayoutColumn',
+]);
 
 export interface Layer {
   id: string;
@@ -27,7 +47,7 @@ export function fromEngine(entries: readonly LayerEntry[]): Layer[] {
     tag: e.tag,
     label: e.label,
     detail: e.detail ?? '',
-    kind: (['svg', 'image', 'text'].includes(e.kind) ? e.kind : 'box') as LayerKind,
+    kind: (KINDS.has(e.kind) ? e.kind : 'box') as LayerKind,
     hidden: e.hidden,
     hiddenByAncestor: e.hiddenByAncestor,
     locked: e.locked,

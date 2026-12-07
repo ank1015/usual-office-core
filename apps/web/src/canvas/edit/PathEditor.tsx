@@ -136,11 +136,38 @@ export function PathEditor({
           l.info.paint.strokeWidth,
           l.turn,
           group,
+          l.info.paint.scalingStroke,
         );
         if (save) {
           const frame = tool.frame;
+          // The new `d` already holds the path's own transform: it goes, or it would apply twice.
+          const own = (() => {
+            try {
+              return edit.session.canvas.element(frame, l.path).attributes;
+            } catch {
+              return [];
+            }
+          })();
+          const pathStyles: Record<string, string | null> = {};
+          if (/(^|;)\s*transform\s*:/i.test(own.find((a) => a.name === 'style')?.value ?? ''))
+            pathStyles['transform'] = null;
+          if (save.strokeWidth !== undefined) pathStyles['stroke-width'] = `${save.strokeWidth}px`;
           const ops: Op[] = [
             { type: 'setAttribute', frame, element: l.path, name: 'd', value: save.d },
+            ...(own.some((a) => a.name === 'transform')
+              ? [
+                  {
+                    type: 'setAttribute' as const,
+                    frame,
+                    element: l.path,
+                    name: 'transform',
+                    value: undefined,
+                  },
+                ]
+              : []),
+            ...(Object.keys(pathStyles).length > 0
+              ? [{ type: 'setStyle' as const, frame, element: l.path, styles: pathStyles }]
+              : []),
             {
               type: 'setAttribute',
               frame,
@@ -157,7 +184,7 @@ export function PathEditor({
             },
             { type: 'setStyle', frame, element: tool.element, styles: save.styles },
           ];
-          edit.session.apply(ops);
+          edit.applyLive(frame, ops);
         }
       }
       void bus.request('uo:path', { element: tool.element, editing: false });
@@ -170,10 +197,18 @@ export function PathEditor({
         if (edit.state.tool?.element === tool.element) edit.set({ tool: null });
       }
     };
+    // A press outside the stage (the panels) leaves too; the stage's own presses pick.
+    const outside = (e: PointerEvent) => {
+      if (edit.stage.element?.contains(e.target as Node)) return;
+      leave();
+      if (edit.state.tool?.element === tool.element) edit.set({ tool: null });
+    };
     window.addEventListener('keydown', keys, true);
+    window.addEventListener('pointerdown', outside, true);
     return () => {
       alive = false;
       window.removeEventListener('keydown', keys, true);
+      window.removeEventListener('pointerdown', outside, true);
       leave();
     };
   }, [edit, tool, changed, latest]);

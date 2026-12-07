@@ -525,10 +525,6 @@
   background: transparent;
 }
 
-.cv-frames[data-outlines] iframe {
-  visibility: hidden;
-}
-
 .cv-pixel-grid {
   position: absolute;
   inset: 0;

@@ -1,5 +1,5 @@
-// The trusted channel to one frame's runtime (CANVAS-EDIT-002): a `MessagePort` handed over
-// once on `uo:ready`, then every message either way over it. Requests carry a `reqId` and
+// The trusted channel to one frame's runtime (CANVAS-EDIT-002): the `MessagePort` the runtime
+// sends with `uo:ready`, then every message either way over it. Requests carry a `reqId` and
 // their replies, `<type>-result`, echo it.
 
 import type {
@@ -31,6 +31,8 @@ export class FrameBus {
   #pending = new Map<number, Pending>();
   #handlers = new Map<string, Set<(message: FrameMessage) => void>>();
   #readyListeners = new Set<() => void>();
+  #draining = new Map<MessagePort, ReturnType<typeof setTimeout>>();
+  #drainWaiters: (() => void)[] = [];
   #nextId = 1;
   /** The runtime's latest commit `basis` seen (CANVAS-EDIT-004). */
   basis = 0;
@@ -44,21 +46,44 @@ export class FrameBus {
     return this.#port !== undefined;
   }
 
-  /** Called by the frame host when the runtime said `uo:ready` and the port was sent. */
-  connect(port: MessagePort): void {
+  /**
+   * Called by the frame host with the port the runtime sent with `uo:ready`; `first` goes before
+   * anything queued.
+   */
+  connect(port: MessagePort, first?: FrameMessage): void {
     this.#port?.close();
     this.#port = port;
-    port.addEventListener('message', (event: MessageEvent<unknown>) => this.#receive(event.data));
+    port.addEventListener('message', (event: MessageEvent<unknown>) => {
+      // A port let go of still gives its last messages, until the runtime says it unloaded.
+      if (port !== this.#port) {
+        const data = event.data as { type?: unknown } | null;
+        if (data?.type === 'uo:unload') this.#closeDrained(port);
+        else this.#receive(event.data);
+        return;
+      }
+      this.#receive(event.data);
+    });
     port.start();
+    if (first) port.postMessage(first, []);
     const queued = this.#queue;
     this.#queue = [];
     for (const message of queued) port.postMessage(message, []);
     for (const listener of this.#readyListeners) listener();
   }
 
-  /** Called when the iframe goes away or reloads. Pending requests resolve `null`. */
-  disconnect(): void {
-    this.#port?.close();
+  /**
+   * Called when the iframe goes away or reloads. Pending requests resolve `null`. With `drain`,
+   * the port is kept that many ms, or until the runtime's `uo:unload`, for what the runtime sends
+   * as its document goes: the text typed last (CANVAS-EDIT-027).
+   */
+  disconnect(drain = 0): void {
+    const port = this.#port;
+    if (port && drain > 0)
+      this.#draining.set(
+        port,
+        setTimeout(() => this.#closeDrained(port), drain),
+      );
+    else port?.close();
     this.#port = undefined;
     this.#queue = [];
     for (const [id, pending] of this.#pending) {
@@ -117,6 +142,22 @@ export class FrameBus {
   onReady(listener: () => void): () => void {
     this.#readyListeners.add(listener);
     return () => this.#readyListeners.delete(listener);
+  }
+
+  #closeDrained(port: MessagePort): void {
+    clearTimeout(this.#draining.get(port));
+    this.#draining.delete(port);
+    port.close();
+    if (this.#draining.size > 0) return;
+    const waiting = this.#drainWaiters;
+    this.#drainWaiters = [];
+    for (const done of waiting) done();
+  }
+
+  /** Resolves once no port let go of is still giving its last messages. */
+  drained(): Promise<void> {
+    if (this.#draining.size === 0) return Promise.resolve();
+    return new Promise((resolve) => this.#drainWaiters.push(resolve));
   }
 
   #receive(data: unknown): void {

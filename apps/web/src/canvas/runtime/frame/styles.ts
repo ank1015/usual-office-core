@@ -112,6 +112,18 @@ function parsed(styleText: string | null): CSSStyleDeclaration {
   return style;
 }
 
+const probe = document.createElement('div').style;
+
+/** Whether `value` serializes as the declaration `original` holds for `name`. */
+function sameValue(name: string, value: string, original: CSSStyleDeclaration): boolean {
+  const held = original.getPropertyValue(name);
+  if (value === held) return true;
+  if (!held) return false;
+  probe.cssText = '';
+  probe.setProperty(name, value);
+  return probe.getPropertyValue(name) === held;
+}
+
 function entryOf(element: Element & ElementCSSInlineStyle): Entry {
   let entry = gesture?.entries.get(element);
   if (!entry) {
@@ -164,8 +176,8 @@ export function writeStyles(
       style.removeProperty(name);
       continue;
     }
-    let priority =
-      value === original.getPropertyValue(name) ? original.getPropertyPriority(name) : '';
+    // The same value in another form (`#fff` for `rgb(255, 255, 255)`) keeps its priority.
+    let priority = sameValue(name, value, original) ? original.getPropertyPriority(name) : '';
     if (!priority && rescued(matchOn, name, value)) priority = 'important';
     style.setProperty(name, value, priority);
   }
@@ -260,6 +272,42 @@ export function end(cancelled: boolean): FrameOp[] {
   return ops;
 }
 
+/**
+ * A one-shot write while another gesture runs (a value typed during a scrub): it stores on its
+ * own and the running gesture goes on. Where both touch an element, the running gesture's
+ * original takes in what this one stored, so its cancel keeps it.
+ */
+function applyBeside(id: number, run: () => void): FrameOp[] {
+  const outer = gesture;
+  if (!outer || outer.id === id) {
+    begin(id);
+    run();
+    return end(false);
+  }
+  styleHooks.flush();
+  const inner: Gesture = { id, entries: new Map(), parts: new Map() };
+  gesture = inner;
+  try {
+    run();
+    const ops = [...operations(), ...[...inner.parts.values()].flatMap((part) => part.ops())];
+    for (const entry of inner.entries.values()) {
+      const held = outer.entries.get(entry.element);
+      if (!held) continue;
+      const kept = parsed(held.original);
+      const live = entry.element.style;
+      for (const name of entry.written.keys()) {
+        const value = live.getPropertyValue(name);
+        if (value === '') kept.removeProperty(name);
+        else kept.setProperty(name, value, live.getPropertyPriority(name));
+      }
+      held.original = kept.cssText === '' ? null : kept.cssText;
+    }
+    return ops;
+  } finally {
+    gesture = outer;
+  }
+}
+
 export function active(id: number): boolean {
   return gesture?.id === id;
 }
@@ -285,9 +333,7 @@ export function phase(id: number, step: GesturePhase, run: () => void): FrameOp[
       run();
       return undefined;
     case 'apply':
-      begin(id);
-      run();
-      return end(false);
+      return applyBeside(id, run);
     case 'commit':
       if (!active(id)) return [];
       run();

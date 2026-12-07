@@ -79,6 +79,11 @@ function textValues(run: Element, layer: Element): Record<TextField, string> {
 }
 
 /** Whether a box holds only inline content, `br`, or `li` in a list: a text block. */
+/** A corner radius's unit: `%` when written as a percentage. */
+function radiusUnit(value: string): 'px' | '%' {
+  return value.trim().split(/\s+/)[0]?.endsWith('%') ? '%' : 'px';
+}
+
 export function isTextBlock(element: Element): boolean {
   if (hasOwnText(element) || element.hasAttribute('data-uo-text')) return true;
   if (element.getAttribute('data-uo-drawing') === 'text') return true;
@@ -136,8 +141,12 @@ export function inspect(element: Element): ElementInfo | null {
       : media.videoWidth && media.videoHeight
         ? media.videoWidth / media.videoHeight
         : null;
-  const shape = vectorShapes(element)[0];
+  const shapes = vectorShapes(element);
+  const shape = shapes[0];
   const shapeStyle = shape ? getComputedStyle(shape) : null;
+  // A paint the shapes do not share reads `mixed`.
+  const across = (read: (style: CSSStyleDeclaration) => string, held: string): string =>
+    shapes.some((s) => read(getComputedStyle(s)) !== held) ? 'mixed' : held;
   return {
     id,
     tag: element.localName,
@@ -206,6 +215,12 @@ export function inspect(element: Element): ElementInfo | null {
       px(cs.borderBottomRightRadius),
       px(cs.borderBottomLeftRadius),
     ],
+    radiusUnits: [
+      radiusUnit(cs.borderTopLeftRadius),
+      radiusUnit(cs.borderTopRightRadius),
+      radiusUnit(cs.borderBottomRightRadius),
+      radiusUnit(cs.borderBottomLeftRadius),
+    ],
     boxShadow: cs.boxShadow,
     filter: cs.filter,
     backdropFilter: cs.backdropFilter,
@@ -213,9 +228,9 @@ export function inspect(element: Element): ElementInfo | null {
     vector: isVector(element),
     vectorPaint: shapeStyle
       ? {
-          fill: shapeStyle.fill,
+          fill: across((style) => style.fill, shapeStyle.fill),
           fillOpacity: px(shapeStyle.fillOpacity),
-          stroke: shapeStyle.stroke,
+          stroke: across((style) => style.stroke, shapeStyle.stroke),
           strokeWidth: px(shapeStyle.strokeWidth),
           inlineFill: shape?.style.getPropertyValue('fill') ?? '',
           inlineStroke: shape?.style.getPropertyValue('stroke') ?? '',

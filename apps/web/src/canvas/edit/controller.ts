@@ -17,14 +17,25 @@ import type {
   Reply,
   StyleTarget,
 } from '../runtime/protocol.ts';
-import type { CanvasSession, Picked } from '../session.ts';
+import type { ApplyOptions, CanvasSession, Picked } from '../session.ts';
 import type { Point } from '../stage/camera.ts';
 import { stageOf, type StageController } from '../stage/controller.ts';
 import { frameAt } from '../stage/frames.ts';
 import { onFrame } from '../stage/geometry.ts';
-import { bodyOf } from './model.ts';
+import { bodyOf, isLocked } from './model.ts';
+import { followLink } from './follow.ts';
 import { guideTargets, snapAxis } from './snap.ts';
 import { CONTAINER_TAGS, dropRows, rowsOntoPage } from './transfer.ts';
+
+const nothing = (): void => undefined;
+
+/** A press followed until it is a click or a drag. */
+type Follow = {
+  stop(): void;
+  onClick(run: () => void): void;
+  /** `released` is the pointerup when the press was let go before its hit was answered. */
+  onDrag(run: (from: PointerEvent, e: PointerEvent, released?: PointerEvent) => void): void;
+};
 
 /** The double-click interval (CANVAS-EDIT-008). */
 export const DOUBLE_MS = 500;
@@ -68,6 +79,17 @@ export function toLocal(frame: FrameEntry, p: Point): Point {
   };
 }
 
+/** A point in a frame's own pixels as a design point on the page (the frame turned). */
+export function fromLocal(frame: FrameEntry, p: Point): Point {
+  const r = ((frame.rotation || 0) * Math.PI) / 180;
+  const dx = p.x - frame.width / 2;
+  const dy = p.y - frame.height / 2;
+  return {
+    x: frame.x + frame.width / 2 + dx * Math.cos(r) - dy * Math.sin(r),
+    y: frame.y + frame.height / 2 + dx * Math.sin(r) + dy * Math.cos(r),
+  };
+}
+
 /** The outermost of some ids, given each one's ancestors. */
 export function outermostIds(
   ids: readonly string[],
@@ -77,6 +99,8 @@ export function outermostIds(
   return ids.filter((id) => !ancestors(id).some((a) => set.has(a)));
 }
 
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+
 let gestures = 1;
 /** A fresh style gesture id. */
 export function nextGesture(): number {
@@ -84,11 +108,20 @@ export function nextGesture(): number {
   return gestures;
 }
 
-/** Rebases a frame op onto the n-th created element of a batch. */
-function onNew(op: FrameOp, map: ReadonlyMap<string, number>): FrameOp {
-  if (!('element' in op) || typeof op.element !== 'string') return op;
-  const n = map.get(op.element);
-  return n === undefined ? op : ({ ...op, element: { new: n } } as FrameOp);
+/**
+ * Rebases a frame op onto the created elements of a batch (the n-th for each id in `map`): its
+ * `element` and its `elements` (a drop's `moveElements`).
+ */
+export function onNew(op: FrameOp, map: ReadonlyMap<string, number>): FrameOp {
+  const ref = (id: unknown) => {
+    const n = typeof id === 'string' ? map.get(id) : undefined;
+    return n === undefined ? id : { new: n };
+  };
+  let out: Record<string, unknown> = { ...op };
+  if ('element' in op && typeof op.element === 'string') out = { ...out, element: ref(op.element) };
+  if ('elements' in op && Array.isArray(op.elements))
+    out = { ...out, elements: (op.elements as unknown[]).map(ref) };
+  return out as FrameOp;
 }
 
 export class EditController {
@@ -108,6 +141,8 @@ export class EditController {
   /** Buses already wired: by object, as the host makes a new one for a frame that comes back. */
   #wired = new WeakSet<object>();
   #lastPress: { at: number; x: number; y: number; frame: string } | null = null;
+  /** Settles once the press being answered has picked: the next one reads that pick. */
+  #pressing: Promise<void> = Promise.resolve();
   #locating = 0;
   #layout = new Set<() => void>();
   #scrub: { end: (commit: boolean) => Promise<void>; kind: 'style' | 'geometry' } | null = null;
@@ -129,6 +164,8 @@ export class EditController {
         this.#pickChanged(before);
       }
     });
+    // Undo and redo end text editing first, so the reverted text is not typed back over.
+    session.addSettler(() => this.endText());
     session.onApplied(() => {
       this.#prune();
       requestAnimationFrame(() => {
@@ -168,6 +205,17 @@ export class EditController {
     }
   }
 
+  /**
+   * Stores a batch the runtime made from what it already changed live. Refused, the frame gets
+   * its stored render back, so the live document does not keep what was not stored.
+   */
+  applyLive(frame: string, ops: Op[], options: ApplyOptions = {}) {
+    if (ops.length === 0) return undefined;
+    const applied = this.session.apply(ops, options);
+    if (!applied) this.host.restore(frame);
+    return applied;
+  }
+
   /** The frame's bus, with the runtime's events wired to the editor once. */
   bus(frame: string) {
     const bus = this.host.bus(frame);
@@ -178,6 +226,8 @@ export class EditController {
         if (!this.#state.editing) actions.run('edit.selectNone', this.#cx('key'));
       });
       bus.on('uo:edit-ended', (m) => this.#ended(frame, m));
+      bus.on('uo:wheel', (m) => this.#wheel(frame, m));
+      bus.on('uo:follow', (m) => void followLink(this.session, frame, m.href));
       bus.on('uo:text-state', (m) => {
         this.#textState(frame, m);
         this.#laidOut();
@@ -218,6 +268,34 @@ export class EditController {
     if (!action) return;
     if (m.repeat && !action.id.includes('nudge')) return;
     actions.run(action, cx);
+  }
+
+  /**
+   * A wheel relayed from inside a frame (CANVAS-EDIT-007): the stage's own wheel (zoom about the
+   * point, or pan), as if it had come at that point of the stage.
+   */
+  #wheel(frame: string, m: Events['uo:wheel']): void {
+    const entry = this.frame(frame);
+    const element = this.stage.element;
+    if (!entry || !element) return;
+    const camera = this.session.view.camera;
+    const at = fromLocal(entry, { x: m.x, y: m.y });
+    const rect = element.getBoundingClientRect();
+    element.dispatchEvent(
+      new WheelEvent('wheel', {
+        deltaX: m.dx,
+        deltaY: m.dy,
+        deltaMode: 0,
+        clientX: rect.left + camera.x + at.x * camera.zoom,
+        clientY: rect.top + camera.y + at.y * camera.zoom,
+        ctrlKey: m.modifiers.ctrl,
+        metaKey: m.modifiers.meta,
+        shiftKey: m.modifiers.shift,
+        altKey: m.modifiers.alt,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
   }
 
   // Picking (CANVAS-EDIT-008).
@@ -364,13 +442,38 @@ export class EditController {
       event.timeStamp - last.at < DOUBLE_MS &&
       Math.hypot(last.x - local.x, last.y - local.y) < 4;
     this.#lastPress = double ? null : { at: event.timeStamp, ...local, frame: frame.id };
-    void this.#pressAt(frame, local, event, double);
+    // The pointer is followed from the press; the hit waits for the press before it, so a
+    // quick Shift+click adds to the pick the first click made.
+    const drag = this.#follow(event);
+    const before = this.#pressing;
+    let landed: () => void = nothing;
+    this.#pressing = new Promise<void>((resolve) => {
+      landed = resolve;
+    });
+    void before
+      .then(() => this.#pressAt(frame, local, event, double, drag, landed))
+      .catch(() => undefined)
+      .finally(landed);
     return true;
   }
 
-  async #pressAt(frame: FrameEntry, local: Point, event: PointerEvent, double: boolean) {
+  async #pressAt(
+    frame: FrameEntry,
+    local: Point,
+    event: PointerEvent,
+    double: boolean,
+    drag: Follow,
+    landed: () => void,
+  ) {
     const picked = this.picked?.frame === frame.id ? [...this.picked.elements] : [];
-    const drag = this.#follow(event);
+    // Cmd+click on a link follows it (CANVAS-EDIT-006).
+    if ((IS_MAC ? event.metaKey : event.ctrlKey) && !event.shiftKey && !double) {
+      const over = await this.bus(frame.id).request('uo:hit', { ...local, mode: 'hover', picked });
+      if (over?.href && followLink(this.session, frame.id, over.href)) {
+        drag.stop();
+        return;
+      }
+    }
     const hit = await this.bus(frame.id).request('uo:hit', {
       ...local,
       mode: 'click',
@@ -385,6 +488,7 @@ export class EditController {
     if (double) {
       drag.stop();
       this.pick(frame.id, [hit.id]);
+      landed();
       await this.doubleClick(frame, hit, local);
       return;
     }
@@ -398,17 +502,19 @@ export class EditController {
       drag.onClick(() => this.pick(frame.id, [hit.id]));
     } else next = [hit.id];
     this.pick(frame.id, next);
+    landed();
     if (!event.shiftKey && next.length > 0 && !this.session.viewing)
-      drag.onDrag((from, e) => this.#drag(frame, next, from, e));
+      drag.onDrag((from, e, released) => this.#drag(frame, next, from, e, hit, released));
     else drag.stop();
   }
 
   /** Follows a press: a click when it travels less than 3 screen px, else a drag. */
-  #follow(press: PointerEvent) {
+  #follow(press: PointerEvent): Follow {
     let click: (() => void) | undefined;
     let dragging: ((from: PointerEvent, e: PointerEvent) => void) | undefined;
     let moved: PointerEvent | undefined;
     let done = false;
+    let released: PointerEvent | undefined;
     const move = (e: PointerEvent) => {
       if (Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) < DRAG_PX) return;
       moved = e;
@@ -417,8 +523,9 @@ export class EditController {
         dragging(press, e);
       }
     };
-    const up = () => {
+    const up = (e: PointerEvent) => {
       stop();
+      released = e;
       if (!moved) click?.();
     };
     const stop = () => {
@@ -432,13 +539,15 @@ export class EditController {
       stop,
       onClick: (run: () => void) => {
         click = run;
+        // Released before the hit was answered: the click has happened.
+        if (released && !moved) run();
       },
-      onDrag: (run: (from: PointerEvent, e: PointerEvent) => void) => {
+      onDrag: (run: (from: PointerEvent, e: PointerEvent, released?: PointerEvent) => void) => {
         dragging = run;
         if (moved && !done) {
           stop();
           run(press, moved);
-        }
+        } else if (moved && released) run(press, moved, released);
       },
     };
   }
@@ -474,25 +583,41 @@ export class EditController {
 
   // Drags (CANVAS-EDIT-024).
 
-  #drag(frame: FrameEntry, ids: string[], from: PointerEvent, first: PointerEvent): void {
+  #drag(
+    frame: FrameEntry,
+    ids: string[],
+    from: PointerEvent,
+    first: PointerEvent,
+    hit: HitInfo,
+    released?: PointerEvent,
+  ): void {
     const session = this.session;
     const bus = this.bus(frame.id);
     const tree = (id: string) => this.ancestors(frame.id, id);
-    const moving = outermostIds(ids, tree).filter((id) => {
-      const box = this.#state.boxes.get(id);
-      return box !== undefined;
-    });
+    // A press picks and drags at once, before the pick's boxes are located: the pressed
+    // element's rect comes with its hit.
+    const rectOf = (id: string): Rect | undefined =>
+      this.#state.boxes.get(id)?.rect ?? (id === hit.id ? hit.rect : undefined);
+    // Locked layers stay where they are; the rest of the pick moves (followers, CANVAS-EDIT-021).
+    if (isLocked(session.canvas, frame.id, hit.id)) return;
+    const moving = outermostIds(ids, tree).filter(
+      (id) => rectOf(id) !== undefined && !isLocked(session.canvas, frame.id, id),
+    );
     if (moving.length === 0) return;
-    const starts = new Map(moving.map((id) => [id, this.#state.boxes.get(id)?.rect]));
+    const starts = new Map(moving.map((id) => [id, rectOf(id)]));
     const gesture = nextGesture();
     const zoom = session.view.camera.zoom;
     let drop: Drop | null = null;
     let last = first;
     let inflight: Promise<void> | null = null;
     let ended = false;
+    // The drag in the frame's own axes: a turned frame's turn comes off first.
+    const turn = (-(frame.rotation || 0) * Math.PI) / 180;
     const targets = (e: PointerEvent): StyleTarget[] => {
-      let dx = (e.clientX - from.clientX) / zoom;
-      let dy = (e.clientY - from.clientY) / zoom;
+      const mx = (e.clientX - from.clientX) / zoom;
+      const my = (e.clientY - from.clientY) / zoom;
+      let dx = mx * Math.cos(turn) - my * Math.sin(turn);
+      let dy = mx * Math.sin(turn) + my * Math.cos(turn);
       if (e.shiftKey) {
         if (Math.abs(dx) > Math.abs(dy)) dy = 0;
         else dx = 0;
@@ -590,13 +715,13 @@ export class EditController {
           { type: 'duplicateElements', frame: frame.id, elements: moving, renameIds: 'all' },
           ...ops.map((op) => onNew(op, order)),
         ];
-        const applied = session.apply(batch);
+        const applied = this.applyLive(frame.id, batch);
         const added = applied?.changes.find((c) => c.frame === frame.id)?.elements?.added ?? [];
         const roots = [...order.values()].map((n) => added[n]).filter((id): id is string => !!id);
         if (roots.length > 0) this.pick(frame.id, roots);
         return;
       }
-      session.apply(ops);
+      this.applyLive(frame.id, ops);
     };
     const up = (e: PointerEvent) => void finish(true, e);
     const key = (e: KeyboardEvent) => {
@@ -605,6 +730,12 @@ export class EditController {
       e.stopPropagation();
       void finish(false, null);
     };
+    if (released) {
+      // Let go before the press was answered: the whole drag lands at once.
+      last = released;
+      void step().then(() => finish(true, released));
+      return;
+    }
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('keydown', key, true);
@@ -631,11 +762,22 @@ export class EditController {
         ? this.#containerOf(other.id, hit.id)
         : bodyOf(session.canvas, other.id);
       if (container)
-        await dropRows(session, frame.id, moving, {
-          frame: other.id,
-          element: container,
-          place: 'last',
-        });
+        await dropRows(
+          session,
+          frame.id,
+          moving,
+          { frame: other.id, element: container, place: 'last' },
+          located.flatMap((l) =>
+            l.rect
+              ? [
+                  {
+                    element: l.id,
+                    box: { ...l.rect, x: frame.x + l.rect.x, y: frame.y + l.rect.y },
+                  },
+                ]
+              : [],
+          ),
+        );
       return;
     }
     if (other) return;
@@ -741,7 +883,7 @@ export class EditController {
           edit: latest,
           elements: [...elements],
         });
-        if (reply?.ops && reply.ops.length > 0) this.session.apply(reply.ops);
+        this.applyLive(frame, reply?.ops ?? []);
       },
     };
   }
@@ -756,8 +898,7 @@ export class EditController {
       edit,
       elements: [...picked.elements],
     });
-    if (reply?.ops && reply.ops.length > 0)
-      this.session.apply(reply.ops, join === undefined ? {} : { join });
+    this.applyLive(picked.frame, reply?.ops ?? [], join === undefined ? {} : { join });
   }
 
   /** Listens for what may change the picked elements' computed values: batches, loads, text. */
@@ -794,8 +935,7 @@ export class EditController {
           return;
         }
         const reply = await bus.request('uo:style', { gesture, phase: 'commit', targets: latest });
-        if (reply?.ops && reply.ops.length > 0)
-          this.session.apply(reply.ops, join === undefined ? {} : { join });
+        this.applyLive(frame, reply?.ops ?? [], join === undefined ? {} : { join });
       },
     };
   }
@@ -881,8 +1021,7 @@ export class EditController {
       phase: 'apply',
       targets,
     });
-    if (reply?.ops && reply.ops.length > 0)
-      this.session.apply(reply.ops, join === undefined ? {} : { join });
+    this.applyLive(picked.frame, reply?.ops ?? [], join === undefined ? {} : { join });
   }
 
   // Text editing (CANVAS-EDIT-026).

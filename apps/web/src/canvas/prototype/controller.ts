@@ -296,6 +296,9 @@ export class PlayerController {
 
   // --- Screens -------------------------------------------------------------------------------
 
+  /** The render form each iframe took its port for. */
+  #readied = new WeakMap<HTMLIFrameElement, string>();
+
   /** A screen's iframe (React calls it again with every render, so it never closes ports). */
   setFrame(key: number, frame: HTMLIFrameElement | null) {
     if (frame) this.#frames.set(key, frame);
@@ -307,24 +310,26 @@ export class PlayerController {
     else this.#wrappers.delete(key);
   }
 
-  /** A runtime's `uo:ready`: it gets its port. */
+  /** A runtime's `uo:ready`, with its port: one per load of the render form. */
   onWindowMessage = (event: MessageEvent) => {
     const data = event.data as { type?: unknown } | null;
     if (data?.type !== 'uo:ready') return;
     for (const [key, frame] of this.#frames) {
       if (event.source !== frame.contentWindow || this.#links.has(key)) continue;
-      const channel = new MessageChannel();
-      const link = new ScreenLink(channel.port1, frame);
+      // One per load of the render form: the runtime posts it first, and a later one is from a
+      // document a design script put in the same window (CANVAS-EDIT-002).
+      const port = event.ports[0];
+      if (!port || this.#readied.get(frame) === frame.srcdoc) return;
+      this.#readied.set(frame, frame.srcdoc);
+      const link = new ScreenLink(port, frame);
       link.shown = frame.srcdoc;
       this.#links.set(key, link);
-      channel.port1.addEventListener('message', (message) => {
+      port.addEventListener('message', (message) => {
         const m = (message.data ?? {}) as Record<string, unknown>;
         if (!link.settle(m)) this.#onMessage(key, m);
       });
-      channel.port1.start();
-      frame.contentWindow?.postMessage({ type: 'uo:port', unmarked: [], basis: 0 }, '*', [
-        channel.port2,
-      ]);
+      port.start();
+      port.postMessage({ type: 'uo:port', unmarked: [], basis: 0 }, []);
       link.send({ type: 'uo:proto', on: key === this.topScreen.key });
       if (this.#state.commenting) link.send({ type: 'uo:proto-comment', on: true });
       return;

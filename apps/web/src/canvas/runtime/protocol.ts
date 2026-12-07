@@ -150,12 +150,14 @@ export interface ElementInfo {
   borderStyle: string;
   borderColor: string;
   radii: [number, number, number, number];
+  /** Each corner's unit as written: `%` for a percentage radius (`50%` on an ellipse). */
+  radiusUnits: ['px' | '%', 'px' | '%', 'px' | '%', 'px' | '%'];
   boxShadow: string;
   filter: string;
   backdropFilter: string;
   mixBlendMode: string;
   vector: boolean;
-  /** The first shape's paint, for a vector. */
+  /** The first shape's paint, for a vector; `fill` and `stroke` are `mixed` when shapes differ. */
   vectorPaint: {
     fill: string;
     fillOpacity: number;
@@ -180,6 +182,13 @@ export interface ElementInfo {
   fontFamilies: string[];
 }
 
+/** Where an element's box is to show: its top-left in design pixels. */
+export interface PlacedAt {
+  element: string;
+  x: number;
+  y: number;
+}
+
 /** One element `uo:locate` finds. */
 export interface Located {
   id: string;
@@ -196,7 +205,8 @@ export interface PathInfo {
   screenMatrix: number[];
   /** The `svg`'s user space to its layout box. */
   layoutMatrix: number[];
-  paint: { stroke: string; strokeWidth: number; fill: string };
+  /** `scalingStroke`: false when the stroke keeps its width (`vector-effect: non-scaling-stroke`). */
+  paint: { stroke: string; strokeWidth: number; fill: string; scalingStroke: boolean };
   /** The box of the canvas group holding the drawing, or null. */
   groupBox: Rect | null;
 }
@@ -309,7 +319,10 @@ type Ops = { ops?: FrameOp[] };
 /** Requests from the editor: each is answered with `<type>-result` carrying `result`. */
 export interface Requests {
   'uo:render': {
-    send: { html: string; unmarked: Unmarked[]; basis: number };
+    // spec: `local` marks the render of a batch made in this editor. Any other (undo, redo, a
+    // reload, a link's update) that changes the element being edited ends the editing, its
+    // content winning (CANVAS-EDIT-027).
+    send: { html: string; unmarked: Unmarked[]; basis: number; local?: boolean };
     reply: { applied: boolean };
   };
   // spec: `enter` asks for the hit one level into a picked group, for double-click (CANVAS-EDIT-009).
@@ -342,9 +355,10 @@ export interface Requests {
     reply: { free: boolean } | { drop: Drop };
   };
   // spec: rows dropped in the layers panel (CANVAS-EDIT-041): each element's placement styles in
-  // `parent`, or null when the content rules keep them out.
+  // `parent`, or null when the content rules keep them out. `at` gives where a floating element
+  // is to show (its box's top-left in design pixels), for elements moved in from another frame.
   'uo:placements': {
-    send: { elements: string[]; parent: string };
+    send: { elements: string[]; parent: string; at?: PlacedAt[] };
     reply: Placement[] | null;
   };
   'uo:edit': {
@@ -392,7 +406,7 @@ export interface Events {
   // spec: a right-click's point comes along, so the editor opens its menu there, and a click's
   // outside the text, so the editor picks what it hit (CANVAS-EDIT-026).
   'uo:edit-ended': {
-    reason: 'outside' | 'escape' | 'context' | 'locked' | 'editor';
+    reason: 'outside' | 'escape' | 'context' | 'locked' | 'editor' | 'changed';
     x?: number;
     y?: number;
   };
@@ -400,6 +414,8 @@ export interface Events {
   'uo:follow': { href: string };
   // spec: the margin a standalone shape frame's strokes need past its box (CANVAS-EDIT-001).
   'uo:bleed': { px: number };
+  // spec: the runtime's document goes (pagehide): the editor loads the frame again.
+  'uo:unload': None;
 }
 
 export type RequestType = keyof Requests;
@@ -421,7 +437,10 @@ export type RuntimeMessage =
 export type EventType = keyof Events;
 export type EventOf<K extends EventType> = { type: K } & Events[K];
 
-/** The window messages: the only two that do not travel over the port. */
+/**
+ * The handshake: `uo:ready` goes to the window carrying the runtime's port, and `uo:port` is the
+ * editor's first message on it.
+ */
 export interface ReadyMessage {
   type: 'uo:ready';
 }

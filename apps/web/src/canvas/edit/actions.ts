@@ -295,17 +295,19 @@ async function nudge(cx: ActionContext, dx: number, dy: number): Promise<void> {
     edit: { kind: 'nudge', dx: dx * step, dy: dy * step },
     elements: ids,
   });
-  if (reply?.ops && reply.ops.length > 0)
-    cx.session.apply(reply.ops, { join: `nudge:${p.frame}:${ids.toSorted().join(',')}` });
+  edit.applyLive(p.frame, reply?.ops ?? [], {
+    join: `nudge:${p.frame}:${ids.toSorted().join(',')}`,
+  });
 }
 
 async function format(cx: ActionContext, command: FormatCommand): Promise<void> {
   const p = pickedOf(cx);
   if (!p) return;
-  const reply = await editOf(cx.session)
+  const edit = editOf(cx.session);
+  const reply = await edit
     .bus(p.frame)
     .request('uo:format', { command, elements: unlocked(cx.session, p) });
-  if (reply?.ops && reply.ops.length > 0) cx.session.apply(reply.ops);
+  edit.applyLive(p.frame, reply?.ops ?? []);
 }
 
 // Grouping and auto layout (CANVAS-EDIT-038).
@@ -328,77 +330,281 @@ function px(value: string | undefined): number {
   return Number.parseFloat(value ?? '') || 0;
 }
 
-async function group(cx: ActionContext, name: 'Group' | 'Frame'): Promise<void> {
-  const p = pickedOf(cx);
-  if (!p) return;
-  const session = cx.session;
+type Bus = ReturnType<ReturnType<typeof editOf>['bus']>;
+
+/** What grouping reads of a layer: its placement and its border box, in its parent's space. */
+type Measured = {
+  id: string;
+  position: string;
+  left: number;
+  top: number;
+  margin: { top: number; right: number; bottom: number; left: number };
+  /** The used `width`, as `width: Npx` would give it. */
+  width: number;
+  /** The border box, placed with its margin and translate. */
+  box: { x: number; y: number; width: number; height: number };
+};
+
+const MEASURED = [
+  'position',
+  'left',
+  'top',
+  'width',
+  'height',
+  'box-sizing',
+  'translate',
+  ...['top', 'right', 'bottom', 'left'].flatMap((s) => [
+    `margin-${s}`,
+    `padding-${s}`,
+    `border-${s}-width`,
+  ]),
+];
+
+async function measure(bus: Bus, ids: readonly string[]): Promise<Measured[]> {
+  const computed =
+    (await bus.request('uo:computed', {
+      elements: [...ids],
+      properties: MEASURED,
+      fromTextRun: false,
+    })) ?? [];
+  return computed.map(({ id, values: v }) => {
+    const content = v['box-sizing'] !== 'border-box';
+    const extra = (a: string, b: string) =>
+      content
+        ? px(v[`padding-${a}`]) +
+          px(v[`padding-${b}`]) +
+          px(v[`border-${a}-width`]) +
+          px(v[`border-${b}-width`])
+        : 0;
+    const [tx = '0', ty = '0'] = (v['translate'] ?? 'none').split(/\s+/);
+    const margin = {
+      top: px(v['margin-top']),
+      right: px(v['margin-right']),
+      bottom: px(v['margin-bottom']),
+      left: px(v['margin-left']),
+    };
+    const left = px(v['left']);
+    const top = px(v['top']);
+    return {
+      id,
+      position: v['position'] ?? '',
+      left,
+      top,
+      margin,
+      width: px(v['width']),
+      box: {
+        x: left + margin.left + (v['translate'] === 'none' ? 0 : px(tx)),
+        y: top + margin.top + (v['translate'] === 'none' ? 0 : px(ty)),
+        width: px(v['width']) + extra('left', 'right'),
+        height: px(v['height']) + extra('top', 'bottom'),
+      },
+    };
+  });
+}
+
+type Box = { x: number; y: number; width: number; height: number };
+
+const spread = (values: number[]) => Math.max(...values) - Math.min(...values);
+
+function bounds(boxes: readonly Box[]): Box {
+  const x = Math.min(...boxes.map((b) => b.x));
+  const y = Math.min(...boxes.map((b) => b.y));
+  const right = Math.max(...boxes.map((b) => b.x + b.width));
+  const bottom = Math.max(...boxes.map((b) => b.y + b.height));
+  return { x, y, width: right - x, height: bottom - y };
+}
+
+/**
+ * The flow that lays boxes out as they are seen: a row or a column (the wider spread when both
+ * fit, or when they overlap either way), the rounded mean space between neighbours as the gap,
+ * the cross alignment they share most closely, and their order along the flow.
+ */
+function flowOf(items: readonly { id: string; box: Box }[]) {
+  const run = (row: boolean) => {
+    const start = (b: Box) => (row ? b.x : b.y);
+    const size = (b: Box) => (row ? b.width : b.height);
+    const sorted = items.toSorted((a, b) => start(a.box) - start(b.box));
+    const spaces: number[] = [];
+    let fits = true;
+    let prev: Box | undefined;
+    for (const { box } of sorted) {
+      if (prev) {
+        const space = start(box) - (start(prev) + size(prev));
+        if (space < -1) fits = false;
+        spaces.push(Math.max(0, space));
+      }
+      prev = box;
+    }
+    return { order: sorted.map((i) => i.id), spaces: fits ? spaces : null };
+  };
+  const boxes = items.map((i) => i.box);
+  const all = bounds(boxes);
+  const rows = run(true);
+  const columns = run(false);
+  const row =
+    rows.spaces && columns.spaces
+      ? all.width >= all.height
+      : rows.spaces
+        ? true
+        : columns.spaces
+          ? false
+          : all.width >= all.height;
+  const flow = row ? rows : columns;
+  const spaces = flow.spaces ?? [];
+  const gap = spaces.length > 0 ? spaces.reduce((sum, s) => sum + s, 0) / spaces.length : 0;
+  const cross = (b: Box) => (row ? b.y : b.x);
+  const crossSize = (b: Box) => (row ? b.height : b.width);
+  const aligns: [string, number][] = [
+    ['start', spread(boxes.map(cross))],
+    ['center', spread(boxes.map((b) => cross(b) + crossSize(b) / 2))],
+    ['end', spread(boxes.map((b) => cross(b) + crossSize(b)))],
+  ];
+  const align = aligns.reduce((best, next) => (next[1] < best[1] - 0.5 ? next : best))[0];
+  return { row, gap: Math.max(0, Math.round(gap)), align, order: flow.order };
+}
+
+const r2 = (n: number) => `${Math.round(n * 100) / 100}px`;
+
+/** Whether the layer's own `style` sets its position (else a stylesheet placed it). */
+function inlinePosition(session: CanvasSession, frame: string, id: string): boolean {
+  const style = attributeOf(session.canvas, frame, id, 'style') ?? '';
+  return /(^|;)\s*position\s*:/i.test(style);
+}
+
+/**
+ * The batch that wraps the picked layers (CANVAS-EDIT-038): a pinned canvas group, a flex canvas
+ * group (`auto`, absolute layers), a "Frame" flex box (`auto`, others), or a plain wrapper. A
+ * string is the reason it is refused; null refuses without one.
+ */
+async function groupBatch(
+  session: CanvasSession,
+  p: Picked,
+  name: 'Group' | 'Frame',
+  auto: boolean,
+): Promise<Op[] | string | null> {
   const canvas = session.canvas;
   const ids = treeOrder(canvas, p.frame, p.elements);
-  if (anyLocked(session, p)) return;
+  if (anyLocked(session, p)) return null;
   const parents = new Set(ids.map((id) => canvas.element(p.frame, id).parent));
-  if (parents.size !== 1) return;
+  if (parents.size !== 1) return null;
   const parent = [...parents][0];
-  if (!parent || NO_GROUP.has(canvas.element(p.frame, parent).tag)) return;
+  if (!parent || NO_GROUP.has(canvas.element(p.frame, parent).tag)) return null;
   const bus = editOf(session).bus(p.frame);
   const infos = (await bus.request('uo:inspect', { elements: ids })) ?? [];
-  if (infos.length !== ids.length) return;
+  if (infos.length !== ids.length) return null;
   const display = infos[0]?.layoutParent?.display ?? '';
-  if (display === 'grid' || display === 'inline-grid') {
-    showToast("Can't group inside a grid");
-    return;
-  }
-  const ops: Op[] = [
-    {
-      type: 'wrapElements',
-      frame: p.frame,
-      elements: ids,
-      tag: 'div',
-      attributes: {
-        'data-uo-name': name,
-        ...(infos.every((i) => i.position === 'absolute') && { 'data-uo-drawing': 'group' }),
-      },
+  if (display === 'grid' || display === 'inline-grid') return "Can't group inside a grid";
+  const measured = await measure(bus, ids);
+  if (measured.length !== ids.length) return null;
+  const absolute = infos.every((i) => i.position === 'absolute');
+  const wrap: Op = {
+    type: 'wrapElements',
+    frame: p.frame,
+    elements: ids,
+    tag: 'div',
+    attributes: {
+      'data-uo-name': name,
+      ...(absolute && { 'data-uo-drawing': 'group' }),
     },
-  ];
-  if (infos.every((i) => i.position === 'absolute')) {
-    // A pinned canvas group at the children's bounds; the children re-based inside it.
-    const computed =
-      (await bus.request('uo:computed', {
-        elements: ids,
-        properties: ['left', 'top', 'width', 'height'],
-        fromTextRun: false,
-      })) ?? [];
-    const boxes = computed.map((c) => ({
-      id: c.id,
-      left: px(c.values['left']),
-      top: px(c.values['top']),
-      width: px(c.values['width']),
-      height: px(c.values['height']),
-    }));
-    const left = Math.min(...boxes.map((b) => b.left));
-    const top = Math.min(...boxes.map((b) => b.top));
-    const right = Math.max(...boxes.map((b) => b.left + b.width));
-    const bottom = Math.max(...boxes.map((b) => b.top + b.height));
-    ops.push({
-      type: 'setStyle',
-      frame: p.frame,
-      element: { new: 0 },
-      styles: {
-        position: 'absolute',
-        left: `${Math.round(left)}px`,
-        top: `${Math.round(top)}px`,
-        width: `${Math.round(right - left)}px`,
-        height: `${Math.round(bottom - top)}px`,
-      },
+  };
+  const ops: Op[] = [wrap];
+  const wrapper = { new: 0 };
+  const style = (element: string | { new: number }, styles: Record<string, string | null>) =>
+    ops.push({ type: 'setStyle', frame: p.frame, element, styles });
+  const boxes = measured.map((m) => m.box);
+  const all = bounds(boxes);
+  if (absolute && !auto) {
+    // A pinned canvas group at the layers' border boxes; each re-based inside it.
+    style(wrapper, {
+      position: 'absolute',
+      left: r2(all.x),
+      top: r2(all.y),
+      width: r2(all.width),
+      height: r2(all.height),
     });
-    for (const b of boxes) {
-      ops.push({
-        type: 'setStyle',
-        frame: p.frame,
-        element: b.id,
-        styles: { left: `${Math.round(b.left - left)}px`, top: `${Math.round(b.top - top)}px` },
-      });
+    for (const m of measured) style(m.id, { left: r2(m.left - all.x), top: r2(m.top - all.y) });
+    return ops;
+  }
+  if (absolute) {
+    // A flex canvas group where the layers were; they leave their placement to the flow.
+    const flow = flowOf(measured);
+    style(wrapper, {
+      display: 'flex',
+      'flex-direction': flow.row ? 'row' : 'column',
+      'align-items': flow.align,
+      gap: `${flow.gap}px`,
+      position: 'absolute',
+      left: r2(all.x),
+      top: r2(all.y),
+      width: 'max-content',
+    });
+    for (const m of measured) {
+      const shed = { right: null, bottom: null, translate: null, 'flex-shrink': '0' };
+      if (inlinePosition(session, p.frame, m.id))
+        style(m.id, { ...shed, position: null, left: null, top: null });
+      else
+        ops.push({
+          type: 'setStyle',
+          frame: p.frame,
+          element: m.id,
+          styles: {
+            ...shed,
+            position: 'relative',
+            left: 'auto',
+            top: 'auto',
+            right: 'auto',
+            bottom: 'auto',
+          },
+          important: ['position', 'left', 'top', 'right', 'bottom'],
+        });
     }
-  } else if (display === 'flex' || display === 'inline-flex') {
+    reorder(ops, p.frame, flow.order, ids);
+    return ops;
+  }
+  if (auto) {
+    // A "Frame" flex box: the direction and gap from the first two, the outer margins on it.
+    const located = (await bus.request('uo:locate', { elements: ids.slice(0, 2) })) ?? [];
+    const [a, b] = located.map((l) => l.rect);
+    const row = !!a && !!b && b.x >= a.x + a.width - 1;
+    const gap = a && b ? (row ? b.x - (a.x + a.width) : b.y - (a.y + a.height)) : 0;
+    const [first] = measured;
+    const last = measured.at(-1);
+    if (!first || !last) return null;
+    const most = (side: 'top' | 'right' | 'bottom' | 'left') =>
+      Math.max(...measured.map((m) => m.margin[side]));
+    const margins = row
+      ? {
+          top: most('top'),
+          right: last.margin.right,
+          bottom: most('bottom'),
+          left: first.margin.left,
+        }
+      : {
+          top: first.margin.top,
+          right: most('right'),
+          bottom: last.margin.bottom,
+          left: most('left'),
+        };
+    style(wrapper, {
+      display: 'flex',
+      'flex-direction': row ? 'row' : 'column',
+      gap: `${Math.max(0, Math.round(gap))}px`,
+      ...Object.fromEntries(
+        Object.entries(margins)
+          .filter(([, v]) => v !== 0)
+          .map(([side, v]) => [`margin-${side}`, r2(v)]),
+      ),
+    });
+    for (const m of measured)
+      style(m.id, {
+        'margin-top': '0px',
+        'margin-right': '0px',
+        'margin-bottom': '0px',
+        'margin-left': '0px',
+      });
+    return ops;
+  }
+  if (display === 'flex' || display === 'inline-flex') {
     const [values] =
       (await bus.request('uo:computed', {
         elements: [parent],
@@ -412,15 +618,59 @@ async function group(cx: ActionContext, name: 'Group' | 'Frame'): Promise<void> 
         ],
         fromTextRun: false,
       })) ?? [];
-    if (values)
-      ops.push({ type: 'setStyle', frame: p.frame, element: { new: 0 }, styles: values.values });
+    if (values) style(wrapper, values.values);
   }
-  const applied = session.apply(ops);
+  return ops;
+}
+
+/** Puts the wrapped layers in `order` inside the new wrapper, when it is not their tree order. */
+function reorder(ops: Op[], frame: string, order: readonly string[], tree: readonly string[]) {
+  if (order.every((id, i) => id === tree[i])) return;
+  for (const id of order)
+    ops.push({
+      type: 'moveElements',
+      frame,
+      elements: [id],
+      to: { element: { new: 0 }, place: 'last' },
+    });
+}
+
+/** Whether the layer's own `style` gives it a width in px. */
+function fixedWidth(session: CanvasSession, frame: string, id: string): boolean {
+  const style = attributeOf(session.canvas, frame, id, 'style') ?? '';
+  return /(^|;)\s*width\s*:\s*-?[\d.]+px\s*(;|$|!)/i.test(style);
+}
+
+/** Runs a grouping command, saying why when it cannot. */
+async function grouping(run: () => Promise<void>): Promise<void> {
+  try {
+    await run();
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : String(error));
+  }
+}
+
+async function wrapPicked(cx: ActionContext, name: 'Group' | 'Frame', auto: boolean) {
+  const p = pickedOf(cx);
+  if (!p) return;
+  const session = cx.session;
+  const batch = await groupBatch(session, p, name, auto);
+  if (typeof batch === 'string') showToast(batch);
+  if (!Array.isArray(batch)) return;
+  const applied = session.apply(batch);
   const added = applied?.changes.find((c) => c.frame === p.frame)?.elements?.added[0];
   if (added) editOf(session).pick(p.frame, [added]);
 }
 
-async function ungroup(cx: ActionContext): Promise<void> {
+function group(cx: ActionContext, name: 'Group' | 'Frame'): Promise<void> {
+  return grouping(() => wrapPicked(cx, name, false));
+}
+
+function ungroup(cx: ActionContext): Promise<void> {
+  return grouping(() => ungroupPicked(cx));
+}
+
+async function ungroupPicked(cx: ActionContext): Promise<void> {
   const p = pickedOf(cx);
   if (!p) return;
   const session = cx.session;
@@ -439,27 +689,31 @@ async function ungroup(cx: ActionContext): Promise<void> {
     const [info] = (await bus.request('uo:inspect', { elements: [id] })) ?? [];
     if (info?.position === 'absolute' && drawing === 'group') {
       if (info.rotation !== 0 || info.scaleX !== 1 || info.scaleY !== 1) continue;
-      const [self] =
-        (await bus.request('uo:computed', {
-          elements: [id],
-          properties: ['left', 'top'],
-          fromTextRun: false,
-        })) ?? [];
-      const kids =
-        (await bus.request('uo:computed', {
-          elements: entry.children,
-          properties: ['left', 'top', 'position'],
-          fromTextRun: false,
-        })) ?? [];
+      // Each child lands where it is seen: its border box's offset in the group, measured.
+      const [self] = await measure(bus, [id]);
+      const kids = await measure(bus, entry.children);
+      const located = (await bus.request('uo:locate', { elements: [id, ...entry.children] })) ?? [];
+      const at = new Map(located.map((l) => [l.id, l.rect]));
+      const groupRect = at.get(id);
+      const flex = /flex/.test(info.display);
+      if (!self || !groupRect) continue;
       for (const k of kids) {
+        const rect = at.get(k.id);
+        if (!rect) continue;
+        // The border box sits at the group's place plus its offset; left and top leave out the
+        // child's margin and translate.
+        const x = self.box.x + (rect.x - groupRect.x) - (k.box.x - k.left);
+        const y = self.box.y + (rect.y - groupRect.y) - (k.box.y - k.top);
         ops.push({
           type: 'setStyle',
           frame: p.frame,
           element: k.id,
           styles: {
             position: 'absolute',
-            left: `${Math.round(px(k.values['left']) + px(self?.values['left']))}px`,
-            top: `${Math.round(px(k.values['top']) + px(self?.values['top']))}px`,
+            left: r2(x),
+            top: r2(y),
+            ...(flex && { 'flex-shrink': null }),
+            ...(flex && !fixedWidth(session, p.frame, k.id) && { width: r2(k.width) }),
           },
         });
       }
@@ -519,12 +773,7 @@ async function addAutoLayout(cx: ActionContext): Promise<void> {
       return;
     }
   }
-  await group(cx, 'Frame');
-  const wrapper = session.view.picked?.elements[0];
-  if (!wrapper || wrapper === p.primary) return;
-  await editOf(session).style([
-    { element: wrapper, styles: { display: 'flex', 'flex-direction': 'row', gap: '0px' } },
-  ]);
+  await wrapPicked(cx, 'Frame', true);
 }
 
 async function removeAutoLayout(cx: ActionContext): Promise<void> {
@@ -879,7 +1128,7 @@ export function elementActions(): CanvasAction[] {
         const p = pickedOf(cx);
         return p !== null && cx.session.canvas.frame(p.frame).standalone;
       },
-      run: (cx) => addAutoLayout(cx),
+      run: (cx) => grouping(() => addAutoLayout(cx)),
     }),
     edits('element.removeAutoLayout', {
       label: 'Remove Auto Layout',

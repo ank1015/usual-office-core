@@ -38,6 +38,7 @@ export function readKey(event: KeyboardEvent) {
     ctrl: Boolean(apply(keyGetters.ctrlKey, event, [])),
     meta: Boolean(apply(keyGetters.metaKey, event, [])),
     repeat: Boolean(apply(keyGetters.repeat, event, [])),
+    composing: Boolean(apply(keyGetters.isComposing, event, [])),
   };
 }
 
@@ -53,6 +54,9 @@ function onKey(event: KeyboardEvent): void {
   if (!connected() || !isTrusted(event)) return;
   const up = apply(readType, event, []) === 'keyup';
   const k = readKey(event);
+  // A key that belongs to an input method's composition is the IME's: Escape cancels the
+  // composition, Enter accepts it, and nothing is relayed.
+  if (k.composing || k.key === 'Process') return;
   const mod = IS_MAC ? k.meta : k.ctrl;
   if (k.key === 'Escape') {
     // Escape is never relayed as a key: it ends text editing, or else it is `uo:esc`.

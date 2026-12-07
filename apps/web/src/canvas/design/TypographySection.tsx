@@ -16,6 +16,7 @@ import {
   type SelectOption,
 } from '../ui/index.ts';
 import { colorParts, lengthValue, pickedColor, withAlpha } from './cssValues.ts';
+import { FontPicker } from './FontPicker.tsx';
 import { Tokened } from './Tokened.tsx';
 import { shared, type Shared, type Writer } from './writer.ts';
 
@@ -185,7 +186,7 @@ export function TypographySection({ writer }: { writer: Writer }) {
 
   return (
     <Section title="Typography">
-      <Select
+      <FontPicker
         title="Font family"
         value={shownFamily}
         options={options}

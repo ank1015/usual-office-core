@@ -1,7 +1,7 @@
 // Where dragged layers land (CANVAS-EDIT-024): a free move, or a drop into a container with the
 // styles that place each dragged element there. Worked out here, where layout is known.
 
-import type { Drop, Placement, Rect, Reply } from '../protocol.ts';
+import type { Drop, PlacedAt, Placement, Rect, Reply } from '../protocol.ts';
 import { bleed, frameHeight, frameWidth } from './bleed.ts';
 import { matrixOf } from './css.ts';
 import { byId, DRAWING, idOf, isLocked } from './dom.ts';
@@ -163,10 +163,11 @@ function keptTransform(element: Element & ElementCSSInlineStyle, out: Placement)
   }
 }
 
-function absolutePlacement(element: HTMLElement, parent: Element): Placement {
+function absolutePlacement(element: HTMLElement, parent: Element, at?: PlacedAt): Placement {
   const id = idOf(element) ?? '';
   const origin = placementOrigin(parent);
-  const rect = designRect(element);
+  const shown = designRect(element);
+  const rect = at ? { ...shown, x: at.x, y: at.y } : shown;
   const cs = getComputedStyle(element);
   // By the centre, which a turn or scale about it leaves in place; the transform's own move stays.
   const shift = new DOMMatrix(cs.transform === 'none' ? undefined : cs.transform);
@@ -384,10 +385,14 @@ export function moveTarget(ids: readonly string[], x: number, y: number): Reply<
 /**
  * `uo:placements`: the styles that place rows dropped in the layers panel (CANVAS-EDIT-041) into
  * `parent`. In flex or grid, a floating element becomes an `order: 0` item; in a freeform parent
- * it goes absolute where it shows; otherwise nothing changes. `null` when the content rules
- * (CANVAS-EL-014) keep them out.
+ * it goes absolute where it shows, or at its `at`; otherwise only a floating element with an
+ * `at` changes, placed there. `null` when the content rules (CANVAS-EL-014) keep them out.
  */
-export function placementsIn(ids: readonly string[], parentId: string): Placement[] | null {
+export function placementsIn(
+  ids: readonly string[],
+  parentId: string,
+  at: readonly PlacedAt[] = [],
+): Placement[] | null {
   const parent = byId(parentId);
   const dragged = outermost(ids.map(byId).filter((el): el is Element => el !== null)).filter(
     (el): el is HTMLElement => el instanceof HTMLElement,
@@ -397,7 +402,11 @@ export function placementsIn(ids: readonly string[], parentId: string): Placemen
   const display = getComputedStyle(parent).display;
   if (display.includes('flex') || display.includes('grid'))
     return dragged.filter(floating).map((element) => flowPlacement(element, parent, '0'));
+  const atOf = (element: Element) => at.find((a) => a.element === idOf(element));
   if (freeform(parent, dragged))
-    return dragged.map((element) => absolutePlacement(element, parent));
-  return [];
+    return dragged.map((element) => absolutePlacement(element, parent, atOf(element)));
+  return dragged.flatMap((element) => {
+    const where = atOf(element);
+    return where && floating(element) ? [absolutePlacement(element, parent, where)] : [];
+  });
 }

@@ -805,7 +805,7 @@ impl FrameDoc {
         let mut s = current.clone().unwrap_or_default();
         for (prop, value) in &edits {
             let imp = important.contains(prop);
-            s = style::set_property(&s, prop, value.as_deref().map(|v| (v, imp)));
+            s = style::edit_property(&s, prop, value.as_deref().map(|v| (v, imp)));
         }
         if s == current.clone().unwrap_or_default() {
             return Ok(Applied::default());

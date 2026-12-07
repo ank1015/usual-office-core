@@ -11,11 +11,21 @@ import type {
   TextField,
 } from '../protocol.ts';
 import { bleed } from './bleed.ts';
-import { apply, connected, emit, isTrusted, prevent, readTarget, stop } from './channel.ts';
+import {
+  apply,
+  afterMessage,
+  beforeGone,
+  connected,
+  emit,
+  isTrusted,
+  prevent,
+  readTarget,
+  stop,
+} from './channel.ts';
 import { addFlusher, commit, frameId, joinKey } from './commit.ts';
 import { adopted, byId, ID, idOf, isLocked, LOCKED, RT_PREFIX } from './dom.ts';
 import { isTextBlock } from './inspect.ts';
-import { morphHooks } from './morph.ts';
+import { lastRender, morphHooks, withoutMarks } from './morph.ts';
 import { readKey, relayHooks } from './relay.ts';
 import { hasOwnText, runDecoration, textNodes } from './runs.ts';
 import { syncCursor } from './sheets.ts';
@@ -99,6 +109,8 @@ interface Session {
   editable: string | null;
   dirty: boolean;
   timer: number | null;
+  /** The root's content as the last render form had it: a render that changes it ends editing. */
+  rendered: string | null;
 }
 
 let session: Session | null = null;
@@ -267,6 +279,39 @@ function cleaned(
     : { html: top.outerHTML, replaced: true };
 }
 
+/**
+ * Nodes a design script adds to the edited root while it is edited (CANVAS-EDIT-027): mutations
+ * the runtime's own handlers and the browser's editing make are taken at the end of the handler
+ * that made them (`ownMutations`), so what reaches the observer came from elsewhere.
+ */
+const watcher = new MutationObserver((records) => {
+  const s = session;
+  if (!s) return;
+  for (const record of records) {
+    for (const node of record.addedNodes) {
+      if (!(node instanceof Element)) continue;
+      s.made.add(node);
+      for (const inner of node.querySelectorAll('*')) s.made.add(inner);
+    }
+  }
+});
+
+/** Takes the mutations made so far as the runtime's or the browser's editing. */
+function ownMutations(): void {
+  watcher.takeRecords();
+}
+
+/** A runtime listener whose mutations are its own. */
+function own<E extends Event>(listener: (event: E) => void): (event: E) => void {
+  return (event) => {
+    try {
+      listener(event);
+    } finally {
+      ownMutations();
+    }
+  };
+}
+
 /** The elements a design script made inside a root: no id of their own, and not the runtime's. */
 function scriptMade(root: Element): WeakSet<Node> {
   const out = new WeakSet<Node>();
@@ -350,7 +395,9 @@ function begin(root: HTMLElement): void {
   endEdit(null);
   sessions += 1;
   const id = idOf(root) ?? '';
+  const known = id && lastRender?.querySelector(`[${ID}="${CSS.escape(id)}"]`);
   session = {
+    rendered: known ? known.innerHTML : withoutMarks(root.innerHTML),
     root,
     key: joinKey('text', `${id}:${sessionPrefix}${sessions}`),
     made: scriptMade(root),
@@ -363,6 +410,8 @@ function begin(root: HTMLElement): void {
   prepare(root);
   root.setAttribute(ACTIVE, '');
   root.contentEditable = 'true';
+  ownMutations();
+  watcher.observe(root, { childList: true, subtree: true });
   setEditing(root);
   syncCursor();
   root.focus({ preventScroll: true });
@@ -403,6 +452,7 @@ export function endEdit(reason: EndReason | null, at?: { x: number; y: number })
   if (!s) return;
   flushText(true);
   session = null;
+  watcher.disconnect();
   const root = s.root;
   clearHover();
   if (s.editable === null) root.removeAttribute('contenteditable');
@@ -863,13 +913,19 @@ function layerPart(): LayerClear | null {
         for (const [root, made] of part.roots) {
           const id = idOf(root);
           if (id === null) continue;
-          const { html } = cleaned(
+          const { html, replaced } = cleaned(
             root,
             made,
             session?.root === root ? session.editable : undefined,
           );
           adoptAll(root, made);
-          out.push({ type: 'replaceChildren', frame: frameId(), element: id, html });
+          // A root that holds blocks is stored normalized, whole (as a text commit is).
+          out.push({
+            type: replaced ? 'replaceElement' : 'replaceChildren',
+            frame: frameId(),
+            element: id,
+            html,
+          });
         }
         return out;
       },
@@ -1044,7 +1100,7 @@ function onKeyDown(event: KeyboardEvent): void {
   if (!session || !isTrusted(event)) return;
   const k = readKey(event);
   const mod = IS_MAC ? k.meta : k.ctrl;
-  if (!mod || k.alt) return;
+  if (k.composing || !mod || k.alt) return;
   let command: FormatCommand | undefined;
   if (!k.shift) command = FORMAT_KEYS[k.code.replace(/^Key/, '').toLowerCase()];
   else if (k.code === 'KeyX') command = 'strikethrough';
@@ -1114,12 +1170,26 @@ function onSelection(): void {
 }
 
 /** Ends editing when a render locks or hides the edited element, before the morph. */
-function beforeRender(doc: Document): void {
+function beforeRender(doc: Document, local: boolean): void {
   const s = session;
   if (!s) return;
   const id = idOf(s.root);
   const next = id === null ? null : doc.querySelector(`[${ID}="${CSS.escape(id)}"]`);
-  if (!next || next.closest(`${LOCKED},[data-uo-hidden="true"]`)) endEdit('locked');
+  if (!next || next.closest(`${LOCKED},[data-uo-hidden="true"]`)) {
+    endEdit('locked');
+    return;
+  }
+  const now = next.innerHTML;
+  // A batch not made here (undo, redo, a link's update) changed the element's content: its content wins, and the text
+  // not yet sent is dropped, so it never overwrites that batch (CANVAS-EDIT-027).
+  if (!local && now !== s.rendered) {
+    clearTimeout(s.timer);
+    s.timer = null;
+    s.dirty = false;
+    endEdit('changed');
+    return;
+  }
+  s.rendered = now;
 }
 
 export function installText(): void {
@@ -1132,15 +1202,20 @@ export function installText(): void {
   styleHooks.flush = () => flushText();
   morphHooks.before = beforeRender;
   addFlusher(() => flushText());
+  // The iframe goes (a page or tab switch, a hidden frame): the text typed last is sent first.
+  beforeGone(() => flushText(true));
+  // What the runtime's handlers and the browser's editing change is not a script's: each takes
+  // its mutations when it ends. The browser's own editing comes before `input`, taken there.
+  afterMessage(ownMutations);
   const capture = { capture: true };
-  window.addEventListener('input', onInput, capture);
-  window.addEventListener('keydown', onKeyDown, capture);
+  window.addEventListener('input', own(onInput), capture);
+  window.addEventListener('keydown', own(onKeyDown), capture);
   for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'dblclick', 'auxclick']) {
-    window.addEventListener(type, onPointer as EventListener, capture);
+    window.addEventListener(type, own(onPointer) as EventListener, capture);
   }
-  window.addEventListener('click', onClick, capture);
-  window.addEventListener('mousemove', onMove, capture);
-  window.addEventListener('contextmenu', onContextMenu, capture);
-  window.addEventListener('paste', onPaste, capture);
-  document.addEventListener('selectionchange', onSelection);
+  window.addEventListener('click', own(onClick), capture);
+  window.addEventListener('mousemove', own(onMove), capture);
+  window.addEventListener('contextmenu', own(onContextMenu), capture);
+  window.addEventListener('paste', own(onPaste), capture);
+  document.addEventListener('selectionchange', own(onSelection));
 }

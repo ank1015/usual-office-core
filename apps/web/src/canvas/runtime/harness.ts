@@ -90,6 +90,10 @@ const harness = {
   apply(ops: Op[], join?: string): boolean {
     return session.apply(ops, join === undefined ? {} : { join }) !== undefined;
   },
+  /** Applies a batch as a link's update does: left out of the history. */
+  update(ops: Op[]): boolean {
+    return session.apply(ops, { undo: false }) !== undefined;
+  },
   frameHtml(frame: string): string {
     return session.canvas.frameHtml(frame);
   },

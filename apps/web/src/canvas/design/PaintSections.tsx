@@ -22,6 +22,7 @@ import { BACKGROUND_SIZINGS, IMG_SIZINGS, isStandalone, sizingOf, sizingStyles }
 import { label } from './LayoutSection.tsx';
 import { openReplaceImage } from './ReplaceImageDialog.tsx';
 import { Line } from './Line.tsx';
+import { MenuSelect } from './MenuSelect.tsx';
 import { Tokened } from './Tokened.tsx';
 import { shared, type Writer } from './writer.ts';
 
@@ -31,28 +32,24 @@ const titleCase = (v: string) => v.charAt(0).toUpperCase() + v.slice(1).replaceA
 // ---------------------------------------------------------------------------------------------
 // Appearance
 
+/** Blend modes in Figma's groups: normal, darken, lighten, contrast, inversion, component. */
 const BLENDS = [
-  'normal',
-  'multiply',
-  'screen',
-  'overlay',
-  'darken',
-  'lighten',
-  'color-dodge',
-  'color-burn',
-  'hard-light',
-  'soft-light',
-  'difference',
-  'exclusion',
-  'hue',
-  'saturation',
-  'color',
-  'luminosity',
+  ['normal'],
+  ['darken', 'multiply', 'color-burn'],
+  ['lighten', 'screen', 'color-dodge'],
+  ['overlay', 'soft-light', 'hard-light'],
+  ['difference', 'exclusion'],
+  ['hue', 'saturation', 'color', 'luminosity'],
 ] as const;
 
 const CORNERS = ['top-left', 'top-right', 'bottom-right', 'bottom-left'] as const;
 
-const all = (n: number | null) => ({ 'border-radius': n === null ? null : px(Math.max(0, n)) });
+/** A radius in its unit: `%` keeps a percentage radius one (an ellipse's `50%`). */
+const inUnit = (n: number, unit: 'px' | '%' | undefined) =>
+  unit === '%' ? `${Math.max(0, n)}%` : px(Math.max(0, n));
+const all = (n: number | null, unit?: 'px' | '%') => ({
+  'border-radius': n === null ? null : inUnit(n, unit),
+});
 
 export function AppearanceSection({ writer }: { writer: Writer }) {
   const { infos, disabled } = writer;
@@ -61,6 +58,9 @@ export function AppearanceSection({ writer }: { writer: Writer }) {
   const [split, setSplit] = useState<boolean | null>(null);
   const corners = split ?? (radii === 'mixed' || (Array.isArray(radii) && !uniform));
   const radius = radii === 'mixed' ? 'mixed' : uniform ? radii?.[0] : 'mixed';
+  const units = shared(infos, (i) => i.radiusUnits);
+  const unitAt = (n: number) => (units === 'mixed' ? undefined : units?.[n]);
+  const unit = units !== 'mixed' && units?.every((u) => u === '%') ? '%' : undefined;
   const visible = shared(infos, (i) => i.visibility !== 'hidden');
   const opacity = shared(infos, (i) => Math.round(i.opacity * 100));
   const clips = shared(infos, (i) => i.clipsContent);
@@ -112,11 +112,13 @@ export function AppearanceSection({ writer }: { writer: Writer }) {
               onClear={() => writer.style({ opacity: null })}
             />
           </Tokened>
-          <Select
+          <MenuSelect
             label={label('blend')}
             title="Blend"
             value={shared(infos, (i) => i.mixBlendMode)}
-            options={BLENDS.map((b) => ({ value: b, label: titleCase(b) }))}
+            options={BLENDS.flatMap((group, g) =>
+              group.map((b) => ({ value: b, label: titleCase(b), group: String(g) })),
+            )}
             disabled={disabled}
             onChange={(b) => writer.set({ 'mix-blend-mode': b === 'normal' ? null : b })}
           />
@@ -127,7 +129,7 @@ export function AppearanceSection({ writer }: { writer: Writer }) {
           <FieldGrid columns={4}>
             {CORNERS.map((corner, n) => {
               const write = (v: number | null) => ({
-                [`border-${corner}-radius`]: v === null ? null : px(Math.max(0, v)),
+                [`border-${corner}-radius`]: v === null ? null : inUnit(v, unitAt(n)),
               });
               return (
                 <NumberField
@@ -144,6 +146,7 @@ export function AppearanceSection({ writer }: { writer: Writer }) {
                     </span>
                   }
                   title={`${titleCase(corner)} radius`}
+                  unit={unitAt(n) === '%' ? '%' : undefined}
                   value={shared(infos, (i) => i.radii[n] ?? 0)}
                   min={0}
                   disabled={disabled}
@@ -164,17 +167,18 @@ export function AppearanceSection({ writer }: { writer: Writer }) {
                 properties: CORNERS.map((c) => `border-${c}-radius`),
                 shorthand: 'border-radius',
                 write: (v) => ({ 'border-radius': v }),
-                current: typeof radius === 'number' ? px(radius) : undefined,
+                current: typeof radius === 'number' ? inUnit(radius, unit) : undefined,
               }}
             >
               <NumberField
                 label={label('radius')}
                 title="Corner radius"
+                unit={unit}
                 value={radius}
                 min={0}
                 disabled={disabled}
-                onCommit={(v) => writer.style(all(v))}
-                onScrub={(v, phase) => writer.scrub(phase, all(Math.min(100, v)))}
+                onCommit={(v) => writer.style(all(v, unit))}
+                onScrub={(v, phase) => writer.scrub(phase, all(Math.min(100, v), unit))}
                 onClear={() => writer.style(all(null))}
               />
             </Tokened>
@@ -186,7 +190,7 @@ export function AppearanceSection({ writer }: { writer: Writer }) {
               step={1}
               value={typeof radius === 'number' ? Math.min(100, radius) : 0}
               disabled={disabled}
-              onChange={(e) => writer.style(all(Number(e.currentTarget.value)))}
+              onChange={(e) => writer.style(all(Number(e.currentTarget.value), unit))}
             />
           </div>
         )}
@@ -234,7 +238,10 @@ function ImageFill({ writer, info }: { writer: Writer; info: ElementInfo }) {
           icon="design:crop"
           label="Crop"
           disabled={disabled || writer.ids.length !== 1}
-          onClick={() => edit.set({ tool: { kind: 'crop', frame, element: info.id } })}
+          onClick={() => {
+            const element = writer.ids[0];
+            if (element) edit.set({ tool: { kind: 'crop', frame, element } });
+          }}
         />
         <IconButton
           icon="design:replace"

@@ -123,7 +123,7 @@ export async function snapshotFrame(
       rect: Snapshot['rect'];
       contentHeight: number | null;
     }>((resolve, reject) => {
-      const channel = new MessageChannel();
+      let port: MessagePort | undefined;
       const timer = setTimeout(
         () => reject(new Error('The frame took too long to draw.')),
         SNAPSHOT_MS,
@@ -134,9 +134,9 @@ export async function snapshotFrame(
         clearTimeout(timer);
         signal?.removeEventListener('abort', abort);
         removeEventListener('message', onReady);
-        channel.port1.close();
+        port?.close();
       };
-      channel.port1.addEventListener('message', (event) => {
+      const onResult = (event: MessageEvent) => {
         const data = event.data as {
           type?: string;
           html?: unknown;
@@ -150,19 +150,20 @@ export async function snapshotFrame(
           rect: validRect(data.rect),
           contentHeight: finite(data.contentHeight),
         });
-      });
-      channel.port1.start();
+      };
       let sent = false;
+      // The runtime's `uo:ready` comes first, with its port; a later one is from a document a
+      // design script put there (CANVAS-EDIT-002).
       const onReady = (event: MessageEvent) => {
         if (sent || event.source !== iframe.contentWindow) return;
         if ((event.data as { type?: unknown } | null)?.type !== 'uo:ready') return;
         sent = true;
-        iframe.contentWindow?.postMessage(
-          { type: 'uo:port', unmarked: rendered.unmarked, basis: 0 },
-          '*',
-          [channel.port2],
-        );
-        channel.port1.postMessage({ type: 'uo:snapshot', reqId: 1, element: options.element });
+        port = event.ports[0];
+        if (!port) return;
+        port.addEventListener('message', onResult);
+        port.start();
+        port.postMessage({ type: 'uo:port', unmarked: rendered.unmarked, basis: 0 }, []);
+        port.postMessage({ type: 'uo:snapshot', reqId: 1, element: options.element }, []);
       };
       addEventListener('message', onReady);
       iframe.srcdoc = rendered.html;

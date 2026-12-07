@@ -6,6 +6,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from 'react';
 
 import { Icon } from '../../editor/ribbon/Icon.tsx';
@@ -66,25 +67,49 @@ function findLayer(layers: readonly Layer[], id: string): Layer | undefined {
   return undefined;
 }
 
+/** Each kind's glyph, on a 14 px grid in Figma's line style. */
+const KIND_GLYPHS: Record<LayerKind, ReactNode> = {
+  text: <path d="M3 3.5h8M7 3.5v8" strokeWidth={1.2} />,
+  image: (
+    <>
+      <rect x={2} y={2.5} width={10} height={9} rx={1} />
+      <path d="M2.5 10l3-3 2.5 2.5 1.5-1.5 2.5 2.5" />
+    </>
+  ),
+  svg: <path d="M2.5 11.5C4 6 6 4 11.5 2.5M2.5 11.5h2M11.5 2.5v2" />,
+  ellipse: <circle cx={7} cy={7} r={4.5} />,
+  // Figma's group: a square drawn in dashes.
+  group: <rect x={2.5} y={2.5} width={9} height={9} rx={1} strokeDasharray="2 1.5" />,
+  frame: <path d="M4.5 1.5v11M9.5 1.5v11M1.5 4.5h11M1.5 9.5h11" />,
+  // Auto layout: the children as bars along the axis.
+  autoLayout: (
+    <>
+      <rect x={2.5} y={3.5} width={3} height={7} rx={0.5} />
+      <rect x={8.5} y={3.5} width={3} height={7} rx={0.5} />
+    </>
+  ),
+  autoLayoutColumn: (
+    <>
+      <rect x={3.5} y={2.5} width={7} height={3} rx={0.5} />
+      <rect x={3.5} y={8.5} width={7} height={3} rx={0.5} />
+    </>
+  ),
+  box: <rect x={2.5} y={2.5} width={9} height={9} rx={1} />,
+};
+
 function KindIcon({ kind }: { kind: LayerKind }) {
   return (
-    <svg className="cv-ed-kind" width={14} height={14} viewBox="0 0 14 14" aria-hidden="true">
-      {kind === 'text' ? (
-        <path d="M3 3.5h8M7 3.5v8" stroke="currentColor" fill="none" strokeWidth={1.2} />
-      ) : kind === 'image' ? (
-        <>
-          <rect x={2} y={2.5} width={10} height={9} rx={1} stroke="currentColor" fill="none" />
-          <path d="M2.5 10l3-3 2.5 2.5 1.5-1.5 2.5 2.5" stroke="currentColor" fill="none" />
-        </>
-      ) : kind === 'svg' ? (
-        <path
-          d="M2.5 11.5C4 6 6 4 11.5 2.5M2.5 11.5h2M11.5 2.5v2"
-          stroke="currentColor"
-          fill="none"
-        />
-      ) : (
-        <rect x={2.5} y={2.5} width={9} height={9} rx={1} stroke="currentColor" fill="none" />
-      )}
+    <svg
+      className="cv-ed-kind"
+      width={14}
+      height={14}
+      viewBox="0 0 14 14"
+      aria-hidden="true"
+      data-kind={kind}
+      stroke="currentColor"
+      fill="none"
+    >
+      {KIND_GLYPHS[kind]}
     </svg>
   );
 }
@@ -169,6 +194,12 @@ export function LayerRows({ session, frame, query = '' }: SlotProps) {
   const rename = (layer: Layer, name: string) => {
     const value = name.trim();
     if (value === (layer.named ? layer.label : '')) return;
+    // A main's layer shows its component's name: renaming it renames the component.
+    if (layer.component?.role === 'main') {
+      if (value)
+        session.apply({ type: 'updateComponent', component: layer.component.id, name: value });
+      return;
+    }
     session.apply({
       type: 'setAttribute',
       frame,
@@ -314,6 +345,7 @@ export function LayerRows({ session, frame, query = '' }: SlotProps) {
             aria-selected={selected}
             aria-expanded={layer.children.length > 0 ? isOpen : undefined}
             data-element={layer.id}
+            data-component={layer.component?.role}
             data-hidden={layer.hidden || layer.hiddenByAncestor || undefined}
             data-locked={layer.locked || undefined}
             data-drop={

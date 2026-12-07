@@ -4,7 +4,7 @@
 // ahead of all of this and of any design script.
 
 import { installBleed } from './bleed.ts';
-import { listen, postReady } from './channel.ts';
+import { listen } from './channel.ts';
 import { handle, started } from './commands.ts';
 import { installFrameUpdates } from './updates.ts';
 import { installLinks } from './links.ts';
@@ -18,7 +18,5 @@ installRelay();
 installLinks();
 installFrameUpdates();
 installText();
+// `uo:ready` at once, not on DOMContentLoaded, which a design script can stop (CANVAS-EDIT-002).
 listen(started, handle);
-if (document.readyState === 'loading')
-  document.addEventListener('DOMContentLoaded', postReady, { once: true });
-else postReady();

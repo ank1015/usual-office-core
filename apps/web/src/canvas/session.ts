@@ -75,9 +75,11 @@ export const revisionsOf = (frames: readonly { id: string; revision: number }[])
 
 /** Why a batch reached the canvas. */
 export type AppliedSource = 'edit' | 'undo' | 'redo' | 'reload';
+/** `undo: false` marks a batch left out of the history (a link's update). */
 export type AppliedEvent = {
   applied: Applied | undefined;
   source: AppliedSource;
+  undo?: false;
   /** The batches applied, in order (none for a reload): what replays the change elsewhere. */
   batches?: readonly (readonly Op[])[] | undefined;
 };
@@ -290,7 +292,15 @@ export class CanvasSession {
     }
     if (options.undo !== false)
       this.#history.record(applied.reverse, applied.changes, options.join, context.at);
-    this.#after({ applied, source: 'edit', batches: [asBatch(ops)] }, options);
+    this.#after(
+      {
+        applied,
+        source: 'edit',
+        batches: [asBatch(ops)],
+        ...(options.undo === false && { undo: false }),
+      },
+      options,
+    );
     return applied;
   }
 
@@ -304,7 +314,15 @@ export class CanvasSession {
     const applied = this.#canvas.apply(ops, context);
     if (options.undo !== false)
       this.#history.record(applied.reverse, applied.changes, options.join, context.at);
-    this.#after({ applied, source: 'edit', batches: [asBatch(ops)] }, options);
+    this.#after(
+      {
+        applied,
+        source: 'edit',
+        batches: [asBatch(ops)],
+        ...(options.undo === false && { undo: false }),
+      },
+      options,
+    );
     return applied;
   }
 

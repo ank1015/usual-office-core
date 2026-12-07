@@ -77,6 +77,17 @@ export const FrameLayer = memo(function FrameLayer({
   );
 });
 
+/** Remounts of one frame within 10 s before it is left disconnected. */
+const REMOUNTS = 5;
+
+function renderedHtml(host: ReturnType<typeof frameHost>, frame: string): string {
+  try {
+    return host.render(frame).html;
+  } catch {
+    return '';
+  }
+}
+
 const FrameView = memo(
   function FrameView({
     session,
@@ -89,19 +100,26 @@ const FrameView = memo(
   }) {
     const host = frameHost(session);
     const ref = useRef<HTMLIFrameElement>(null);
-    // The iframe loads once; later changes reach the runtime as `uo:render` (no reload).
-    const [html] = useState(() => {
-      try {
-        return host.render(frame.id).html;
-      } catch {
-        return '';
-      }
-    });
+    // The iframe loads once; later changes reach the runtime as `uo:render` (no reload). When its
+    // document is replaced (a navigation), a new iframe loads from the render form.
+    const [mount, setMount] = useState(() => ({ n: 0, html: renderedHtml(host, frame.id) }));
+    const remounts = useRef<number[]>([]);
+    useEffect(
+      () =>
+        host.onNavigated(frame.id, () => {
+          // A design that navigates on every load is left disconnected after a few tries.
+          const now = Date.now();
+          remounts.current = [...remounts.current.filter((t) => now - t < 10_000), now];
+          if (remounts.current.length > REMOUNTS) return;
+          setMount((m) => ({ n: m.n + 1, html: renderedHtml(host, frame.id) }));
+        }),
+      [host, frame.id],
+    );
     useLayoutEffect(() => {
       const window = ref.current?.contentWindow ?? null;
-      host.attach(frame.id, window, html);
+      host.attach(frame.id, window, mount.html);
       return () => host.detach(frame.id, window);
-    }, [host, frame.id, html]);
+    }, [host, frame.id, mount]);
     // CANVAS-EDIT-001's bleed: a standalone frame's iframe grows on every side by what the
     // runtime asks, and the runtime is told the bleed it got.
     const [bleed, setBleed] = useState(0);
@@ -129,10 +147,12 @@ const FrameView = memo(
         }}
       >
         <iframe
+          key={mount.n}
           ref={ref}
           title={frame.name}
           sandbox="allow-scripts"
-          srcDoc={html}
+          srcDoc={mount.html}
+          onLoad={(event) => host.loaded(frame.id, event.currentTarget.contentWindow)}
           tabIndex={-1}
           style={{
             ...(bleed && {

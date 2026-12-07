@@ -294,6 +294,8 @@ export interface PathSave {
   d: string;
   viewBox: string;
   styles: Record<string, string>;
+  /** The path's stroke width in the new user space, when the old one scaled it. */
+  strokeWidth?: number;
 }
 
 /**
@@ -301,7 +303,8 @@ export interface PathSave {
  * svg's layout box (px); `box` is the svg's layout box in its containing block (left, top, width,
  * height); `turn` the 2 × 2 part of its own transform about its centre. The new box holds the
  * path padded for the stroke; the box moves so the path renders where it was. In a group, the
- * box is written in percentages of the group's size.
+ * box is written in percentages of the group's size. `layout` includes the path's own transform,
+ * which the caller removes.
  */
 export function savePath(
   edited: readonly Subpath[],
@@ -310,12 +313,14 @@ export function savePath(
   strokeWidth: number,
   turn: [number, number, number, number] = [1, 0, 0, 1],
   group: { width: number; height: number } | null = null,
+  scalingStroke = true,
 ): PathSave | null {
   const inLayout = transformSubpaths(edited, layout);
   const bounds = pathBounds(inLayout);
   if (!bounds) return null;
   const scale = Math.sqrt(Math.abs(layout[0] * layout[3] - layout[1] * layout[2]));
-  const pad = (strokeWidth * scale) / 2;
+  const shown = scalingStroke ? strokeWidth * scale : strokeWidth;
+  const pad = shown / 2;
   const x0 = Math.floor(bounds.x - pad);
   const y0 = Math.floor(bounds.y - pad);
   const width = Math.max(1, Math.ceil(bounds.x + bounds.width + pad) - x0);
@@ -343,7 +348,14 @@ export function savePath(
         width: `${width}px`,
         height: `${height}px`,
       };
-  return { d: writePath(local), viewBox: `0 0 ${width} ${height}`, styles };
+  // The new user space is px, so a stroke that scaled with the old one is written at its width.
+  const restroke = scalingStroke && strokeWidth > 0 && Math.abs(scale - 1) > 1e-6;
+  return {
+    d: writePath(local),
+    viewBox: `0 0 ${width} ${height}`,
+    styles,
+    ...(restroke && { strokeWidth: Math.round(shown * 100) / 100 }),
+  };
 }
 
 /** Screen points (design px) into the path's user space, through its screen matrix. */

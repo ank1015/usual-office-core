@@ -15,7 +15,9 @@ import {
 
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import type { FormatCommand, Located, Rect } from '../runtime/protocol.ts';
+import { frameHost } from '../frames/host.ts';
 import { useCanvasCamera, useCanvasSession, type CanvasSession } from '../session.ts';
+import { useSessionView } from '../shell/prefs.ts';
 import type { Camera } from '../session.ts';
 import { toScreen } from '../stage/camera.ts';
 import { designAt } from '../stage/gestures.ts';
@@ -25,6 +27,7 @@ import { editOf, type EditController, type Grip } from './controller.ts';
 import { CropEditor } from './CropEditor.tsx';
 import { useElementMenu } from './ElementMenu.tsx';
 import { useFileDrop } from './fileDrop.ts';
+import { isLocked } from './model.ts';
 import { PathEditor } from './PathEditor.tsx';
 import { smartTargets, snapAxis } from './snap.ts';
 import './edit.css';
@@ -85,10 +88,23 @@ export function rectStyle(rect: Rect, zoom: number): CSSProperties {
   };
 }
 
+/** The stage tool's cursor inside frames (CANVAS-EDIT-001's cursor sheet); Select has none. */
+function toolCursor(tool: string): string | null {
+  if (tool === 'select') return null;
+  if (tool === 'hand') return 'grab';
+  if (tool === 'text') return 'text';
+  return 'crosshair';
+}
+
 export function EditOverlay({ session }: { session: CanvasSession }) {
   const view = useCanvasSession(session);
   const camera = useCanvasCamera(session);
   const edit = editOf(session);
+  // Outline view and the tool's cursor reach every frame (CANVAS-EDIT-001).
+  const { outlines } = useSessionView();
+  useEffect(() => {
+    frameHost(session).setView({ outline: outlines, cursor: toolCursor(view.tool) });
+  }, [session, outlines, view.tool]);
   const state = useEditState(edit);
   const menu = useElementMenu(session);
   useFileDrop(session);
@@ -126,8 +142,16 @@ export function EditOverlay({ session }: { session: CanvasSession }) {
   const hoverFrame = state.hover ? edit.frame(state.hover.frame) : undefined;
   const zoom = camera.zoom;
   const one = picked?.elements.length === 1 ? state.boxes.get(picked.elements[0] ?? '') : undefined;
+  // No grips on a locked element (or one under a locked parent).
   const grips =
-    one && one.sizable && !state.editing && !state.tool && !session.viewing && !state.drop;
+    one &&
+    one.sizable &&
+    picked &&
+    !isLocked(session.canvas, picked.frame, one.id) &&
+    !state.editing &&
+    !state.tool &&
+    !session.viewing &&
+    !state.drop;
   return (
     <div className="cv-ed-overlay">
       {hoverFrame && state.hover ? (

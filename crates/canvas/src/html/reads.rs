@@ -58,7 +58,8 @@ pub struct LayerEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub detail: Option<String>,
-    /// `svg`, `image`, `text` or `box`.
+    /// `svg`, `image`, `text`, `ellipse`, `group`, `frame`, `autoLayout` (a row),
+    /// `autoLayoutColumn` or `box`.
     pub kind: String,
     pub hidden: bool,
     pub hidden_by_ancestor: bool,
@@ -70,6 +71,41 @@ pub struct LayerEntry {
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub component: Option<LayerComponent>,
     pub children: Vec<LayerEntry>,
+}
+
+/// The value of one property in an inline `style`, lower case: the last that is set.
+fn inline_value(style: &str, property: &str) -> Option<String> {
+    style
+        .split(';')
+        .filter_map(|decl| decl.split_once(':'))
+        .filter(|(p, _)| p.trim().eq_ignore_ascii_case(property))
+        .map(|(_, v)| {
+            v.trim()
+                .trim_end_matches("!important")
+                .trim()
+                .to_ascii_lowercase()
+        })
+        .next_back()
+}
+
+/// A box layer's kind (CANVAS-EDIT-041): an auto layout (inline `display: flex`), an ellipse or
+/// a group the editor drew, a frame or group the editor wrapped, else a box.
+fn shape_kind(drawing: Option<&str>, name: Option<&str>, style: Option<&str>) -> &'static str {
+    let display = style.and_then(|s| inline_value(s, "display"));
+    if matches!(display.as_deref(), Some("flex" | "inline-flex")) {
+        let direction = style.and_then(|s| inline_value(s, "flex-direction"));
+        return if direction.is_some_and(|d| d.starts_with("column")) {
+            "autoLayoutColumn"
+        } else {
+            "autoLayout"
+        };
+    }
+    match (drawing, name) {
+        (Some("ellipse"), _) => "ellipse",
+        (Some("group"), _) | (None, Some("Group")) => "group",
+        (None, Some("Frame")) => "frame",
+        _ => "box",
+    }
 }
 
 /// Elements the layers panel leaves out (CANVAS-EDIT-041).
@@ -496,7 +532,7 @@ impl FrameDoc {
         } else if own_text {
             "text"
         } else {
-            "box"
+            shape_kind(e.attr("data-uo-drawing"), name, e.attr("style"))
         };
         let component = e
             .attr("data-uo-component")

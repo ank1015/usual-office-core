@@ -19,7 +19,8 @@
     SFMono-Regular,
     Menlo,
     monospace;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   resize: none;
   tab-size: 2;
 }
@@ -75,6 +76,19 @@
   flex: 1;
 }
 
+/* Figma UI3's grid: two equal field columns, then a 24 px column for a row's icon. A row's own
+   grid spans the two field columns; a field or grid on its own stops where they end. */
+.cv-de .cv-ui-section-body > :is(.cv-ui-grid, .cv-ui-field, .cv-de-tokened),
+.cv-de-effect > :is(.cv-ui-grid, .cv-ui-field, .cv-de-tokened) {
+  margin-right: 32px;
+}
+
+/* A field in the first column, buttons from the second (Rotation). */
+.cv-de-row[data-split] > :first-child {
+  flex: none;
+  width: calc((100% - 40px) / 2);
+}
+
 .cv-de-spacer {
   flex: none !important;
   width: 24px;
@@ -121,18 +135,67 @@
 .cv-de-slider > .cv-ui-field,
 .cv-de-slider > .cv-de-tokened {
   flex: none;
-  width: 94px;
+  width: calc((100% - 8px) / 2);
 }
 
+/* A quiet slider, as Figma's: a hairline track and a small white knob. */
 .cv-de-slider input[type='range'] {
   flex: 1;
   min-width: 0;
-  accent-color: var(--cv-accent, #7719aa);
+  height: 12px;
+  margin: 0;
+  background: transparent;
+  appearance: none;
+}
+
+.cv-de-slider input[type='range']::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 1px;
+  background: #e6e6e6;
+}
+
+.cv-de-slider input[type='range']::-moz-range-track {
+  height: 2px;
+  border-radius: 1px;
+  background: #e6e6e6;
+}
+
+.cv-de-slider input[type='range']::-webkit-slider-thumb {
+  width: 10px;
+  height: 10px;
+  margin-top: -4px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 20%),
+    0 1px 2px rgb(0 0 0 / 15%);
+  appearance: none;
+}
+
+.cv-de-slider input[type='range']::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 20%),
+    0 1px 2px rgb(0 0 0 / 15%);
+}
+
+.cv-de-slider input[type='range']:focus-visible {
+  outline: none;
+}
+
+.cv-de-slider input[type='range']:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 2px var(--cv-accent, #7719aa);
 }
 
 /* The 3 × 3 alignment of auto layout: dots, the chosen one a bar in the accent. */
 .cv-de-row[data-align] {
   align-items: stretch;
+  margin-right: 32px;
 }
 
 .cv-de-cells {
@@ -181,24 +244,19 @@
   gap: 8px;
 }
 
-/* Token binding (CANVAS-TOKEN-014): the button over the field's unit, and a bound token's chip. */
-/* A field that can take a token: the token button sits beside it, in its own 20 px, as Figma's
-   variable button does, so it never covers the value. It shows on hover. */
+/* Token binding (CANVAS-TOKEN-014): a field that can take a token is as wide as any other; the
+   token button shows over its right end on hover, over the unit, as Figma's variable button. */
 .cv-de-tokened {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-}
-
-.cv-de-tokened > :first-child {
-  flex: 1;
+  position: relative;
   min-width: 0;
 }
 
 .cv-de-tokened > .cv-de-token-button {
-  flex: none;
+  position: absolute;
+  top: 4px;
+  right: 2px;
   width: 20px;
+  height: 20px;
   opacity: 0;
 }
 
@@ -207,6 +265,7 @@
 .cv-de-tokened > .cv-de-token-button:focus-visible,
 .cv-de-tokened > .cv-de-token-button[aria-expanded='true'] {
   opacity: 1;
+  background: var(--cv-ui-fill, #f5f5f5);
 }
 
 .cv-de-chip {
@@ -239,4 +298,98 @@
   gap: 8px;
   width: 220px;
   padding: 8px;
+}
+
+/* A field that opens the app's menu (MenuSelect): the value as a button across it. */
+.cv-de-menu-select > button {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 24px 0 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cv-de-menu-select > button:focus-visible {
+  outline: none;
+}
+
+.cv-de-menu-select:has(> button:focus-visible) {
+  border-color: var(--cv-accent, #7719aa);
+}
+
+/* The font picker (FontPicker): a search field over a list drawn as it scrolls. */
+.x-menu.cv-de-font-picker {
+  width: 240px;
+  padding: 8px 0 4px;
+  overflow: hidden;
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.cv-de-font-search {
+  gap: 6px;
+  margin: 0 8px 4px;
+  color: #8a8a8a;
+}
+
+.cv-de-font-search > input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #1e1e1e;
+  font: inherit;
+}
+
+.cv-de-font-list {
+  position: relative;
+  overflow-y: auto;
+}
+
+.cv-de-font-list > div {
+  position: relative;
+}
+
+.cv-de-font-heading,
+.cv-de-font-option {
+  position: absolute;
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.cv-de-font-heading {
+  padding-left: 30px;
+  color: #8a8a8a;
+}
+
+.cv-de-font-option {
+  color: #1e1e1e;
+  cursor: default;
+}
+
+.cv-de-font-option[data-active] {
+  background: var(--cv-accent-soft, #f3eaf8);
+}
+
+.cv-de-font-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  margin-right: 6px;
 }

@@ -237,7 +237,8 @@ press whose `body` is not locked, else the bare page. The Frame tool always draw
 
 - A drag draws a box from the press to the pointer; Shift makes it square (the ellipse a circle);
   dragging back from the press works. A click without a drag places the default size with its
-  top-left at the press: frame 640 × 480, rectangle and ellipse 120 × 120, text 240 × 40. Points
+  top-left at the press: frame 640 × 480, rectangle and ellipse 120 × 120, text 240 × 40 (in a
+  frame, a clicked text has no width or height, so it hugs its text). Points
   snap to ruler guides (CANVAS-STAGE-018) unless ⌥ is held, and land on whole design px.
 - **Into a frame:** one `insertElements` with the markup of CANVAS-EDIT-025, the box mapped into
   the frame's design px through its rotation. The new element is picked.
@@ -658,7 +659,8 @@ dialog on its Find or Replace tab, over the stage without dimming it, as a sheet
 - **Rulers** (⇧R): CANVAS-STAGE-019.
 - **Pixel Grid** (⇧'): a hairline on every design px from zoom 3, fading in to full at zoom 5,
   `#000000` at 8% opacity. On by default, remembered per browser.
-- **Outlines** (⌘Y, Mac only): frames drawn as 1 px outlines with their labels, iframes not shown.
+- **Outlines** (⌘Y, Mac only): frames drawn as 1 px outlines with their labels, and their
+  elements as outlines too (the outline sheet, CANVAS-EDIT-001).
   Not remembered.
 - **Pages and Layers** (⌥1) and **Right Sidebar** (⌥2): show or hide the left and right sidebars,
   remembered per browser.

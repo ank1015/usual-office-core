@@ -26,6 +26,7 @@ import {
   type Styles,
 } from './cssValues.ts';
 import { Line } from './Line.tsx';
+import { MenuSelect } from './MenuSelect.tsx';
 import { Tokened } from './Tokened.tsx';
 import { shared, type Shared, type Writer } from './writer.ts';
 
@@ -80,8 +81,20 @@ const CELLS = ['top', 'middle', 'bottom'].flatMap((row) =>
 const title = (value: string) =>
   value.charAt(0).toUpperCase() + value.slice(1).replaceAll('-', ' ');
 
-/** The styles a typed size writes, Keep ratio and the flex main axis followed. */
-function typedSize(info: ElementInfo, axis: Axis, px: number): Styles {
+/** What a content box's `width` or `height` leaves out: its padding and border on the axis. */
+const extrasOf = (info: ElementInfo, axis: Axis) =>
+  info.boxSizing === 'content-box' ? info.boxExtras[axis] : 0;
+
+/** W and H read the rendered (border box) size, as the grips take it. */
+const shownSize = (info: ElementInfo, axis: Axis) =>
+  Math.round((info[axis] + extrasOf(info, axis)) * 100) / 100;
+
+/**
+ * The styles a typed size writes, Keep ratio and the flex main axis followed. The size typed is
+ * the border box: a content box is written without its padding and border.
+ */
+function typedSize(info: ElementInfo, axis: Axis, typed: number): Styles {
+  const px = Math.max(0, Math.round((typed - extrasOf(info, axis)) * 100) / 100);
   const ratio = ratioIsOn(info) ? ratioOf(info.aspectRatio, info.naturalAspectRatio) : null;
   const other: Axis = axis === 'width' ? 'height' : 'width';
   const main = mainAxisOf(info) === axis;
@@ -106,7 +119,7 @@ function Size({ writer }: { writer: Writer }) {
     <NumberField
       label={axis === 'width' ? 'W' : 'H'}
       title={axis === 'width' ? 'Width' : 'Height'}
-      value={shared(infos, (i) => Math.round(i[axis] * 100) / 100)}
+      value={shared(infos, (i) => shownSize(i, axis))}
       min={0}
       disabled={!sizable}
       onCommit={(px) => writer.style((i) => typedSize(i, axis, px), [axis])}
@@ -488,7 +501,7 @@ export function LayoutSection({ writer }: { writer: Writer }) {
       <Size writer={writer} />
       {minMax || anyMinMax ? <MinMax writer={writer} /> : null}
       <Line>
-        <Select
+        <MenuSelect
           label="Display"
           title="Display"
           value={display}

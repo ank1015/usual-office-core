@@ -65,7 +65,7 @@ async function arrange(writer: Writer, axis: 'x' | 'y', edge: Edge) {
       ...(await writer.edit.geometryOps(writer.frame, { kind: 'move', x: t.x, y: t.y }, [t.id])),
     );
   }
-  if (ops.length > 0) writer.edit.session.apply(ops);
+  writer.edit.applyLive(writer.frame, ops);
 }
 
 function offset(info: ElementInfo, parents: Reading['parents'], axis: 'x' | 'y'): number {
@@ -78,7 +78,10 @@ export function PositionSection({ writer, reading }: { writer: Writer; reading: 
   const { infos, disabled } = writer;
   const geometry = !disabled && infos.every((i) => i.geometry.enabled);
   const several = writer.ids.length > 1;
-  const canAlign = !disabled && (several ? geometry : infos.every((i) => i.geometry.canAlign));
+  // Aligning several and turning by 90° work from the shown values: not while those are the
+  // previous pick's (`stale`).
+  const canAlign =
+    !disabled && (several ? geometry && !writer.stale : infos.every((i) => i.geometry.canAlign));
   const rotation = shared(infos, (i) => i.rotation ?? 0);
   const primary = infos.at(-1);
   const turn = (by: number) =>
@@ -114,7 +117,7 @@ export function PositionSection({ writer, reading }: { writer: Writer; reading: 
         {xy('x')}
         {xy('y')}
       </FieldGrid>
-      <div className="cv-de-row">
+      <div className="cv-de-row" data-split="">
         <NumberField
           label={<span aria-hidden="true">↻</span>}
           title="Rotation"
@@ -134,7 +137,7 @@ export function PositionSection({ writer, reading }: { writer: Writer; reading: 
             label="Rotate"
             aria-haspopup="menu"
             aria-expanded={menu.open}
-            disabled={!geometry}
+            disabled={!geometry || writer.stale}
             onClick={(e) => menu.toggle(e.currentTarget)}
           />
           <Dropdown state={menu} label="Rotate">

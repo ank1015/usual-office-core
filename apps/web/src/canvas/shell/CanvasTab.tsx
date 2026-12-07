@@ -20,6 +20,7 @@ import {
   type FileRecord,
 } from '../../storage.ts';
 import { useCanvasWorkbook } from '../assets/workbook.ts';
+import { frameHost } from '../frames/host.ts';
 import { openExport } from '../io/register.tsx';
 import { printPage } from '../io/PrintPreview.tsx';
 import { registerParts } from '../register.ts';
@@ -128,9 +129,11 @@ export const CanvasTab = memo(function CanvasTab({
       live = false;
       if (opened) {
         const closing = opened;
-        // The frames' pending work lands first (started while they were still mounted, below),
-        // then the save, and only then does the tab let go of the session.
+        // The frames' pending work lands first: what they settle while still mounted (below),
+        // then the last commits they send as their iframes go (the text typed last); then the
+        // save, and only then does the tab let go of the session.
         void (settling.get(closing) ?? closing.settle())
+          .then(() => frameHost(closing).drained())
           .then(() => saver.flush())
           .catch(() => undefined)
           .finally(() => {
