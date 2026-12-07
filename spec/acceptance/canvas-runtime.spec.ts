@@ -235,6 +235,27 @@ test.describe('CANVAS-EDIT-005 inspection', () => {
     expect(info?.padding).toEqual([6, 6, 6, 6]);
   });
 
+  test('CANVAS-EDIT-005 a vector whose shapes paint differently reads mixed', async ({ page }) => {
+    await open(page);
+    const frame = await add(
+      page,
+      'f1',
+      '<svg id="v" width="40" height="20"><rect width="10" height="10" fill="#ff0000" stroke="#000"/>' +
+        '<rect x="20" width="10" height="10" fill="#0000ff" stroke="#000"/></svg>' +
+        '<svg id="w" width="40" height="20"><rect width="10" height="10" fill="#ff0000"/>' +
+        '<rect x="20" width="10" height="10" fill="#ff0000"/></svg>',
+    );
+    const infos = await request<{ vectorPaint: { fill: string; stroke: string } | null }[]>(
+      page,
+      'f1',
+      'uo:inspect',
+      { elements: [await idOf(frame, '#v'), await idOf(frame, '#w')] },
+    );
+    expect(infos[0]?.vectorPaint?.fill).toBe('mixed');
+    expect(infos[0]?.vectorPaint?.stroke).toBe('rgb(0, 0, 0)');
+    expect(infos[1]?.vectorPaint?.fill).toBe('rgb(255, 0, 0)');
+  });
+
   test('CANVAS-EDIT-005 an element inside a perspective parent has no geometry', async ({
     page,
   }) => {

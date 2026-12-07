@@ -533,7 +533,8 @@ While text is being edited with part of it selected, these fields apply to the s
 - **Vector fill** (an `svg`, `g` or shape): `fill` and `fill-opacity`. They are written on each
   shape (`path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`) inside the
   element, one `setStyle` per shape. `defs`, `clipPath`, `mask`, `symbol`, `pattern`, `marker`,
-  gradients, `filter`, `foreignObject`, `text` and `[data-uo-defs]` are skipped.
+  gradients, `filter`, `foreignObject`, `text` and `[data-uo-defs]` are skipped. Fill and
+  stroke read "Mixed" when the shapes do not share them.
   Doop: `src/frame-runtime/vector.ts`.
 - **Image fill:** CANVAS-EDIT-033.
 - **Remove fill** (Option+/): `background-color: transparent; background-image: none`

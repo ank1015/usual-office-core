@@ -136,8 +136,12 @@ export function inspect(element: Element): ElementInfo | null {
       : media.videoWidth && media.videoHeight
         ? media.videoWidth / media.videoHeight
         : null;
-  const shape = vectorShapes(element)[0];
+  const shapes = vectorShapes(element);
+  const shape = shapes[0];
   const shapeStyle = shape ? getComputedStyle(shape) : null;
+  // A paint the shapes do not share reads `mixed`.
+  const across = (read: (style: CSSStyleDeclaration) => string, held: string): string =>
+    shapes.some((s) => read(getComputedStyle(s)) !== held) ? 'mixed' : held;
   return {
     id,
     tag: element.localName,
@@ -213,9 +217,9 @@ export function inspect(element: Element): ElementInfo | null {
     vector: isVector(element),
     vectorPaint: shapeStyle
       ? {
-          fill: shapeStyle.fill,
+          fill: across((style) => style.fill, shapeStyle.fill),
           fillOpacity: px(shapeStyle.fillOpacity),
-          stroke: shapeStyle.stroke,
+          stroke: across((style) => style.stroke, shapeStyle.stroke),
           strokeWidth: px(shapeStyle.strokeWidth),
           inlineFill: shape?.style.getPropertyValue('fill') ?? '',
           inlineStroke: shape?.style.getPropertyValue('stroke') ?? '',

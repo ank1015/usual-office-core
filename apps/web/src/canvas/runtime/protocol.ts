@@ -155,7 +155,7 @@ export interface ElementInfo {
   backdropFilter: string;
   mixBlendMode: string;
   vector: boolean;
-  /** The first shape's paint, for a vector. */
+  /** The first shape's paint, for a vector; `fill` and `stroke` are `mixed` when shapes differ. */
   vectorPaint: {
     fill: string;
     fillOpacity: number;

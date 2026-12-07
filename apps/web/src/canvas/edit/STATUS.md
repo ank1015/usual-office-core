@@ -31,8 +31,8 @@ Review, batch 1 (runtime trust), commit per item:
 - [x] 13 `uo:wheel` (stage) and `uo:follow` (followTarget) wired; stage Cmd+click follows too.
 - [x] 19 `uo:view` outline and cursor sent from the stage (outline view shows iframes now).
 
-Review, batch 2 (editing): [x] 1, 2, 4–14, 16–26, EDIT-034/-036 panel press. Left:
-vectorPaint mixed; #3 verify only; #15 is batch 1's item 4.
+Review, batch 2 (editing): [x] 1, 2, 4–14, 16–26, EDIT-034/-036 panel press, vectorPaint mixed.
+Left: #3 verify only (A's undo.ts); #15 is batch 1's item 4.
 
 Review, batch 3 (QA): [x] #1 paste marker (own `web` format, text match). Then batch 2, then 2–12: auto
 layout (= batch 2 #7), Google fonts load or hide, radius unit, text hugs content, paste clamps
