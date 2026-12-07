@@ -9,7 +9,7 @@ import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import type { CanvasSession } from '../session.ts';
 import { fitBoxOf } from '../stage/camera.ts';
 import { stageOf } from '../stage/controller.ts';
-import { DIALOG } from '../ui/index.ts';
+import { DIALOG, Select, type SelectOption } from '../ui/index.ts';
 
 export type FindOptions = {
   query: string;
@@ -30,6 +30,11 @@ export type FindMatch = {
   text: string;
   locked: boolean;
 };
+
+const WITHIN: SelectOption<FindOptions['within']>[] = [
+  { value: 'page', label: 'Page' },
+  { value: 'canvas', label: 'Canvas' },
+];
 
 const SKIPPED = new Set(['noscript', 'title', 'textarea', 'script', 'style', 'template']);
 const WORD = /[\p{L}\p{N}_]/u;
@@ -262,7 +267,6 @@ function FindDialog({
       close={close}
       modeless
       className={`${DIALOG} cv-find`}
-      closeLabel="Close"
       submit={() => step(1)}
     >
       <div className="cv-find-tabs" role="tablist" aria-label="Find and Replace">
@@ -305,16 +309,15 @@ function FindDialog({
             />
           </label>
         ) : null}
-        <label>
+        <div className="cv-find-row">
           <span>Within</span>
-          <select
+          <Select
+            title="Within"
             value={options.within}
-            onChange={(e) => change({ within: e.currentTarget.value as 'page' | 'canvas' })}
-          >
-            <option value="page">Page</option>
-            <option value="canvas">Canvas</option>
-          </select>
-        </label>
+            options={WITHIN}
+            onChange={(within) => change({ within })}
+          />
+        </div>
         <label className="cv-check">
           <input
             type="checkbox"

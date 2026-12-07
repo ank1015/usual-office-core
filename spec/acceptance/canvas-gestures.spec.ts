@@ -518,6 +518,28 @@ test.describe('CANVAS-EDIT gestures', () => {
     await expect(other.frame.locator('p.t')).toHaveText('Log in');
   });
 
+  test('CANVAS-STAGE-028 Find and Replace: Within is a panel select; Cancel is the quiet button', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(page, '<p class="a">Log in</p>');
+    await stage(page).focus();
+    await page.keyboard.press('ControlOrMeta+Alt+f');
+    const dialog = page.getByRole('dialog', { name: 'Find and Replace' });
+    const within = dialog.getByRole('combobox', { name: 'Within' });
+    await expect(within.locator('xpath=..')).toHaveClass(/cv-ui-select/);
+    await expect(within).toHaveValue('page');
+    await within.selectOption('canvas');
+    await expect(within).toHaveValue('canvas');
+    await expect(dialog.getByRole('button', { name: 'OK' })).toHaveClass(/primary/);
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).not.toHaveClass(/primary/);
+    await dialog.getByRole('textbox', { name: 'Find what' }).fill('Log');
+    await dialog.getByRole('button', { name: 'Find Next' }).click();
+    await expect(dialog.getByRole('status')).toHaveText('1 of 1 results');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(frame.locator('p.a')).toHaveText('Log in');
+  });
+
   test('CANVAS-EDIT-044 a chord works from the stage and from inside the frame', async ({
     page,
   }) => {

@@ -946,7 +946,8 @@
   gap: 8px;
 }
 
-.cv-find-fields label {
+.cv-find-fields > label,
+.cv-find-row {
   display: grid;
   grid-template-columns: 96px 1fr;
   align-items: center;
@@ -954,7 +955,7 @@
   font-size: 12px;
 }
 
-.cv-find-fields label.cv-check {
+.cv-find-fields > label.cv-check {
   display: flex;
 }
 
