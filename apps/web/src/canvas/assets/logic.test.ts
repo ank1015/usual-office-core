@@ -9,11 +9,14 @@ import {
   clickTarget,
   componentContext,
   componentName,
+  droppedAt,
   elementStem,
+  flowPlace,
   lockedTarget,
   matching,
   placeOps,
   propStem,
+  rootStyle,
   toPropName,
 } from './logic.ts';
 
@@ -131,6 +134,87 @@ describe('placing beside a drawn shape', () => {
     expect(c.elementHtml('f1', main, { form: 'source' })).toMatch(/left:\s*100px/);
     c.apply(applied.reverse, at(4));
     expect(c.select('f1', '[data-uo-instance]').elements).toHaveLength(0);
+  });
+});
+
+describe('CANVAS-COMP-034: dropping a card in a frame', () => {
+  it('reads the root style of a template', () => {
+    expect(rootStyle('<div data-uo-key="k1" style="position: absolute; left: 4px">x</div>')).toBe(
+      'position: absolute; left: 4px',
+    );
+    expect(rootStyle("<img alt='a>b' style='top: 1px'>")).toBe('top: 1px');
+    expect(rootStyle('<div class="card"><p style="left: 1px"></p></div>')).toBeUndefined();
+  });
+
+  it('centres a root out of flow on the drop point, and leaves one in flow', () => {
+    expect(
+      droppedAt('position: absolute; left: 43px; top: 73px; width: 100px; height: 80px', {
+        x: 300,
+        y: 200,
+      }),
+    ).toEqual({ left: '250px', top: '160px' });
+    expect(droppedAt('width: 100px', { x: 300, y: 200 })).toBeUndefined();
+  });
+
+  it('drops before or after the element under the pointer, or at the end of a container', () => {
+    const hit = { id: 'e1', rect: { x: 0, y: 100, width: 200, height: 40 } };
+    expect(flowPlace(hit, { x: 10, y: 110 }, false)).toEqual({ element: 'e1', place: 'before' });
+    expect(flowPlace(hit, { x: 10, y: 130 }, false)).toEqual({ element: 'e1', place: 'after' });
+    expect(flowPlace(hit, { x: 10, y: 110 }, true)).toEqual({ element: 'e1', place: 'last' });
+  });
+
+  it("puts a drawn rectangle's instance at the drop point in another frame, one undo step", () => {
+    using c = Canvas.create();
+    c.apply(
+      [
+        {
+          type: 'addFrame',
+          id: 'f1',
+          page: 'p1',
+          html: '<div data-uo-name="Rectangle" style="position: absolute; left: 43px; top: 73px; width: 100px; height: 80px"></div>',
+        },
+        { type: 'addFrame', id: 'f2', page: 'p1', x: 2000, html: '<p>x</p>' },
+      ],
+      at(1),
+    );
+    const rect = c.select('f1', 'div').elements[0] ?? '';
+    c.apply(
+      {
+        type: 'createComponent',
+        id: 'r1',
+        name: 'Rectangle',
+        from: { frame: 'f1', element: rect },
+      },
+      at(2),
+    );
+    const target = { kind: 'frame', frame: 'f2', at: { x: 300, y: 200 } } as const;
+    const ops = placeOps('r1', 'Rectangle', target, 'fx', c, c.component('r1').template);
+    const applied = c.apply(ops, at(3));
+    const instance = c.select('f2', '[data-uo-instance]').elements[0] ?? '';
+    const html = c.elementHtml('f2', instance, { form: 'source' });
+    expect(html).toMatch(/left:\s*250px/);
+    expect(html).toMatch(/top:\s*160px/);
+    c.apply(applied.reverse, at(4));
+    expect(c.select('f2', '[data-uo-instance]').elements).toHaveLength(0);
+  });
+
+  it('inserts an instance in flow at the drop line', () => {
+    const { c } = withCard();
+    using canvas = c;
+    const p = canvas.select('f2', 'p').elements[0] ?? '';
+    canvas.apply(
+      placeOps(
+        'c1',
+        'Price Card',
+        { kind: 'frame', frame: 'f2', at: { x: 5, y: 5 }, to: { element: p, place: 'before' } },
+        'nf',
+        canvas,
+        canvas.component('c1').template,
+      ),
+      at(3),
+    );
+    const html = canvas.frameHtml('f2');
+    expect(html.indexOf('data-uo-instance')).toBeLessThan(html.indexOf('<p'));
   });
 });
 

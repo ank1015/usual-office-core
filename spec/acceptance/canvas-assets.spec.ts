@@ -292,3 +292,63 @@ test('CANVAS-COMP-035: a drawn rectangle made a component is "Rectangle", and In
   expect(copy?.left).toBe((main?.right ?? 0) + 40);
   expect(copy?.top).toBe(main?.top);
 });
+
+test("CANVAS-COMP-034: dragging a drawn rectangle's card into another frame centres the instance on the pointer and picks it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1512, height: 806 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New workbook', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Document' }).click();
+  await page.getByRole('menuitem', { name: 'New Canvas' }).click();
+  const stage = page.getByRole('region', { name: 'Stage' });
+  await expect(stage).toBeVisible();
+  const box = await stage.boundingBox();
+  if (!box) throw new Error('no stage');
+  await drawFrame(page, { x: 40, y: 80 });
+  await page.keyboard.press('r');
+  await page.mouse.move(box.x + 80, box.y + 150);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 180, box.y + 230, { steps: 4 });
+  await page.mouse.up();
+  const frames = page.locator('.cv-frame iframe');
+  await expect(
+    page.frameLocator('.cv-frame iframe').first().locator('[data-uo-drawing="rectangle"]'),
+  ).toHaveCount(1);
+  await page.getByRole('tab', { name: 'Assets' }).click();
+  const made = page
+    .getByRole('list', { name: 'Components' })
+    .getByRole('listitem', { name: 'Rectangle' });
+  await expect(async () => {
+    await page.keyboard.press('ControlOrMeta+Alt+KeyK');
+    await expect(made).toBeVisible({ timeout: 500 });
+  }).toPass();
+
+  // A second frame, then the card dragged onto it.
+  await page.getByRole('button', { name: 'Frame', exact: true }).click();
+  await page.mouse.move(box.x + 600, box.y + 80);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 940, box.y + 480, { steps: 6 });
+  await page.mouse.up();
+  await expect(frames).toHaveCount(2);
+  const second = page.frameLocator('.cv-frame iframe').nth(1);
+  await expect(second.locator('body')).toBeAttached();
+  const drop = { x: box.x + 800, y: box.y + 300 };
+  await made.hover();
+  await page.mouse.down();
+  await page.mouse.move(drop.x, drop.y, { steps: 8 });
+  await page.mouse.up();
+
+  const instance = second.locator('[data-uo-instance]');
+  await expect(instance).toHaveCount(1);
+  await expect
+    .poll(async () => {
+      const r = await instance.boundingBox();
+      return r
+        ? Math.round(Math.hypot(r.x + r.width / 2 - drop.x, r.y + r.height / 2 - drop.y))
+        : -1;
+    })
+    .toBeLessThanOrEqual(1);
+  await page.getByRole('tab', { name: 'Design' }).click();
+  await expect(page.getByText('Instance', { exact: true })).toBeVisible();
+});
