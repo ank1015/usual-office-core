@@ -165,6 +165,50 @@ test('CANVAS-IO-010: the PDF of a 2-page document and a canvas of 3 frames has 5
   );
 });
 
+test("CANVAS-IO-006: a canvas tab's print preview prints in the canvas accent, its pages centred", async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New workbook', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Document' }).click();
+  await page.getByRole('menuitem', { name: 'New Canvas' }).click();
+  const stage = page.getByRole('region', { name: 'Stage' });
+  const box = await stage.boundingBox();
+  if (!box) throw new Error('no stage');
+  await page.getByRole('button', { name: 'Frame', exact: true }).click();
+  await page.mouse.move(box.x + 120, box.y + 120);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 360, box.y + 280, { steps: 4 });
+  await page.mouse.up();
+  await expect(frameRows(page)).toHaveCount(1);
+  await page.getByRole('menuitem', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Print', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Print Preview' });
+  await expect(preview.getByRole('button', { name: 'Print' })).toHaveCSS(
+    'background-color',
+    'rgb(119, 25, 170)',
+  );
+  const pages = await preview.getByRole('region', { name: 'Preview pages' }).boundingBox();
+  const sheet = await preview.getByRole('figure').boundingBox();
+  if (!pages || !sheet) throw new Error('no preview');
+  expect(Math.abs(sheet.x + sheet.width / 2 - (pages.x + pages.width / 2))).toBeLessThan(10);
+});
+
+test('CANVAS-IO-010: in the preview of chosen tabs, a canvas page is centred on a hairline as a document page is', async ({
+  page,
+}) => {
+  const dialog = await documentAndCanvas(page, [{ w: 240, h: 160 }]);
+  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Print Preview' });
+  await expect(preview).toBeVisible({ timeout: 30_000 });
+  const pages = await preview.getByRole('region', { name: 'Preview pages' }).boundingBox();
+  const sheet = preview.locator('.canvas-print-page');
+  await expect(sheet).toHaveCSS('box-shadow', 'rgb(210, 210, 210) 0px 0px 0px 1px');
+  const box = await sheet.boundingBox();
+  if (!pages || !box) throw new Error('no preview');
+  expect(Math.abs(box.x + box.width / 2 - (pages.x + pages.width / 2))).toBeLessThan(10);
+});
+
 /** A workbook of a one-paragraph document and "Canvas 1" with these files imported, its Choose Tabs dialog open with both ticked. */
 async function documentAndImports(
   page: Page,

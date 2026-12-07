@@ -221,9 +221,10 @@
 
 .canvas-print-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px 20px;
-  padding: 8px 16px;
+  padding: 10px 20px;
   border-bottom: 1px solid var(--x-stroke, #d1d1d1);
   background: var(--x-surface, #fff);
 }
@@ -240,9 +241,15 @@
   margin-inline-start: auto;
 }
 
+/* One look for canvas pages, here and in Choose Tabs' preview (the shared one, whose Print is
+   the workbook's): the toolbar's layout, pages centred on a hairline, Print in the canvas accent. */
 .canvas-print-toolbar .canvas-print-button {
-  background: var(--x-green, #7719aa);
+  background: var(--cv-accent, #7719aa);
   color: white;
+}
+
+.canvas-print-toolbar .canvas-print-button:hover:not(:disabled) {
+  background: #66158f;
 }
 
 .canvas-print-note {
@@ -259,11 +266,17 @@
   padding: 16px;
 }
 
-.canvas-print-sheet {
+.canvas-print-sheet,
+.doc-print-preview-pages .canvas-print-page {
+  flex: none;
   margin: 0;
   overflow: hidden;
   background: #fff;
-  box-shadow: var(--x-shadow-card);
+  box-shadow: 0 0 0 1px #d2d2d2;
+}
+
+.doc-print-preview-pages .canvas-print-page {
+  margin: 0 auto 16px;
 }
 
 .canvas-print-sheet > div {
