@@ -3,7 +3,7 @@
 // back to remove them.
 import { useState, useSyncExternalStore } from 'react';
 
-import { useCanvasSession } from '../session.ts';
+import { useCanvasCamera, useCanvasSession } from '../session.ts';
 import { toDesign, unionBox, type Point } from './camera.ts';
 import type { StageController } from './controller.ts';
 import { newId, pageFrames, selectedFrames } from './frames.ts';
@@ -87,9 +87,9 @@ function labelWidth(text: string): number {
 export function Rulers({ stage }: { stage: StageController }) {
   const session = stage.session;
   const view = useCanvasSession(session);
+  const camera = useCanvasCamera(session);
   const overlay = useSyncExternalStore(stage.subscribeOverlay, stage.getOverlay);
   const [chosen, setChosen] = useState<string>();
-  const { camera } = view;
   const rect = stage.element?.getBoundingClientRect();
   const width = rect?.width ?? 0,
     height = rect?.height ?? 0;

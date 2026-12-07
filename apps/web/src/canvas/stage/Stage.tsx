@@ -13,7 +13,7 @@ import {
 } from 'react';
 
 import { FrameLayer } from '../frames/FrameLayer.tsx';
-import { useCanvasSession, type CanvasSession } from '../session.ts';
+import { useCanvasCamera, useCanvasSession, type CanvasSession } from '../session.ts';
 import { Slot } from '../slots.tsx';
 import { clampZoom, MAX_ZOOM, toScreen, wheelFactor, type Box, type Point } from './camera.ts';
 import { stageOf, type StageController } from './controller.ts';
@@ -54,11 +54,11 @@ export const Stage = memo(function Stage({
   const stage = stageOf(session);
   stage.rulers = rulers;
   const view = useCanvasSession(session);
+  const camera = useCanvasCamera(session);
   const overlay = useSyncExternalStore(stage.subscribeOverlay, stage.getOverlay);
   const ref = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const keys = useHeld();
-  const { camera } = view;
 
   // The world's layout zoom settles 250 ms after the zoom stops changing.
   const [layoutZoom, setLayoutZoom] = useState(() => layoutZoomFor(camera.zoom, MAX_ZOOM));

@@ -15,7 +15,7 @@ import {
 
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import type { FormatCommand, Located, Rect } from '../runtime/protocol.ts';
-import { useCanvasSession, type CanvasSession } from '../session.ts';
+import { useCanvasCamera, useCanvasSession, type CanvasSession } from '../session.ts';
 import type { Camera } from '../session.ts';
 import { toScreen } from '../stage/camera.ts';
 import { designAt } from '../stage/gestures.ts';
@@ -87,6 +87,7 @@ export function rectStyle(rect: Rect, zoom: number): CSSProperties {
 
 export function EditOverlay({ session }: { session: CanvasSession }) {
   const view = useCanvasSession(session);
+  const camera = useCanvasCamera(session);
   const edit = editOf(session);
   const state = useEditState(edit);
   const menu = useElementMenu(session);
@@ -123,19 +124,19 @@ export function EditOverlay({ session }: { session: CanvasSession }) {
   const picked = view.picked;
   const frame = picked ? edit.frame(picked.frame) : undefined;
   const hoverFrame = state.hover ? edit.frame(state.hover.frame) : undefined;
-  const zoom = view.camera.zoom;
+  const zoom = camera.zoom;
   const one = picked?.elements.length === 1 ? state.boxes.get(picked.elements[0] ?? '') : undefined;
   const grips =
     one && one.sizable && !state.editing && !state.tool && !session.viewing && !state.drop;
   return (
     <div className="cv-ed-overlay">
       {hoverFrame && state.hover ? (
-        <FrameSpace frame={hoverFrame} camera={view.camera}>
+        <FrameSpace frame={hoverFrame} camera={camera}>
           <div className="cv-ed-hover" style={rectStyle(state.hover.rect, zoom)} />
         </FrameSpace>
       ) : null}
       {frame && picked ? (
-        <FrameSpace frame={frame} camera={view.camera}>
+        <FrameSpace frame={frame} camera={camera}>
           {state.drop ? (
             <>
               <div className="cv-ed-container" style={rectStyle(state.drop.container, zoom)} />

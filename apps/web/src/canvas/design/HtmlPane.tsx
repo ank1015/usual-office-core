@@ -4,7 +4,14 @@
 import type { Op } from '@usual-office/core/canvas';
 import { useEffect, useRef, useState } from 'react';
 
-import { useCanvasSession, type CanvasSession } from '../session.ts';
+import {
+  useCanvasSession,
+  useCanvasView,
+  type CanvasSession,
+  type CanvasView,
+} from '../session.ts';
+
+const selectGeneration = (view: CanvasView) => view.generation;
 import './design.css';
 
 const COMMIT_MS = 700;
@@ -45,7 +52,8 @@ export function HtmlPane({ session }: { session: CanvasSession }) {
 }
 
 function HtmlEditor({ session, target }: { session: CanvasSession; target: Target }) {
-  useCanvasSession(session);
+  // The source is read again when the canvas changes, not when the stage pans or zooms.
+  useCanvasView(session, selectGeneration);
   const [element, setElement] = useState(target.element);
   // The text as typed, while it differs from what is stored; else the stored source shows, so a
   // change from elsewhere replaces it unless the field is being typed in.

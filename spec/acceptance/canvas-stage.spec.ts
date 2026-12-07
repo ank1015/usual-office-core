@@ -581,3 +581,100 @@ test("CANVAS-LINK-010 the design panel shows a linked element's source in its te
     .getByRole('region', { name: 'Link' });
   await expect(link.getByRole('link')).toHaveText(/A1/);
 });
+
+/**
+ * Counts, per sidebar, the components React renders (a render counter on React's devtools
+ * hook): a function or class component that did work in a commit, placed by its first element.
+ */
+async function countRenders(page: Page) {
+  await page.addInitScript(() => {
+    type Fiber = {
+      tag: number;
+      flags: number;
+      child: Fiber | null;
+      sibling: Fiber | null;
+      stateNode: unknown;
+    };
+    const counts: Record<string, number> = {};
+    let last = new Set<Fiber>();
+    const where = (fiber: Fiber): string => {
+      let f: Fiber | null = fiber;
+      while (f && f.tag !== 5) f = f.child;
+      const el = f?.stateNode;
+      if (!(el instanceof Element)) return 'none';
+      return el.closest('aside')?.getAttribute('aria-label') ?? 'other';
+    };
+    // The tags of function, class and memo components; PerformedWork is the flag 1.
+    const components = new Set([0, 1, 11, 14, 15]);
+    (window as unknown as Record<string, unknown>)['__REACT_DEVTOOLS_GLOBAL_HOOK__'] = {
+      supportsFiber: true,
+      renderers: new Map(),
+      inject: () => 1,
+      onCommitFiberUnmount: () => undefined,
+      onPostCommitFiberRoot: () => undefined,
+      onScheduleFiberRoot: () => undefined,
+      checkDCE: () => undefined,
+      onCommitFiberRoot: (_: number, root: { current: Fiber }) => {
+        const now = new Set<Fiber>();
+        const walk = (start: Fiber | null) => {
+          const stack: Fiber[] = start ? [start] : [];
+          while (stack.length > 0) {
+            const f = stack.pop() as Fiber;
+            now.add(f);
+            // A fiber kept from the last commit was not rendered again, whatever its flags.
+            if (components.has(f.tag) && f.flags & 1 && !last.has(f)) {
+              const key = where(f);
+              counts[key] = (counts[key] ?? 0) + 1;
+            }
+            if (f.sibling) stack.push(f.sibling);
+            if (f.child) stack.push(f.child);
+          }
+        };
+        walk(root.current);
+        last = now;
+      },
+    };
+    (window as unknown as Record<string, unknown>).renders = counts;
+  });
+  return {
+    reset: () =>
+      page.evaluate(() => {
+        const counts = (window as unknown as { renders: Record<string, number> }).renders;
+        for (const key of Object.keys(counts)) delete counts[key];
+      }),
+    read: () =>
+      page.evaluate(() => ({
+        ...(window as unknown as { renders: Record<string, number> }).renders,
+      })),
+  };
+}
+
+for (const pane of ['Design', 'HTML'] as const) {
+  test(`CANVAS-STAGE-005 panning and zooming render neither sidebar (${pane})`, async ({
+    page,
+  }) => {
+    const renders = await countRenders(page);
+    const stage = await newCanvas(page);
+    await twoFrames(page, stage);
+    await page.getByRole('tab', { name: pane }).click();
+    if (pane === 'HTML')
+      await expect(page.getByRole('textbox', { name: 'Frame HTML' })).toBeVisible();
+    const box = await stage.boundingBox();
+    if (!box) throw new Error('The stage is not shown');
+    await page.mouse.move(box.x + 700, box.y + 400);
+    // The counter sees the editor: the stage renders when it pans.
+    await renders.reset();
+    await page.mouse.wheel(40, 30);
+    await expect.poll(async () => (await renders.read()).other ?? 0).toBeGreaterThan(0);
+    await renders.reset();
+    for (let i = 0; i < 5; i++) await page.mouse.wheel(0, 40);
+    await page.keyboard.down('ControlOrMeta');
+    await page.mouse.wheel(0, -60);
+    await page.keyboard.up('ControlOrMeta');
+    await expect(zoom(page)).not.toHaveValue('100%');
+    const counted = await renders.read();
+    expect(counted.other ?? 0).toBeGreaterThan(0);
+    expect(counted['Pages and Layers'] ?? 0).toBe(0);
+    expect(counted['Right sidebar'] ?? 0).toBe(0);
+  });
+}

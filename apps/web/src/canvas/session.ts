@@ -41,6 +41,9 @@ export type CanvasView = {
   canRedo: boolean;
 };
 
+/** The view as `useCanvasSession` gives it: everything but the camera. */
+export type SettledView = Omit<CanvasView, 'camera'>;
+
 export type ApplyOptions = {
   /** The join key (CANVAS-EDIT-045): batches with the same key within 1,500 ms are one step. */
   join?: string | undefined;
@@ -92,6 +95,7 @@ export class CanvasSession {
   #canvas: Canvas;
   readonly author: Author;
   #view: CanvasView;
+  #settled: CanvasView;
   #history = new UndoHistory();
   #listeners = new Set<() => void>();
   #appliedListeners = new Set<(event: AppliedEvent) => void>();
@@ -118,6 +122,7 @@ export class CanvasSession {
       canUndo: false,
       canRedo: false,
     };
+    this.#settled = this.#view;
   }
 
   /** The engine handle. Read from it freely; change it only through `apply`. */
@@ -139,6 +144,9 @@ export class CanvasSession {
 
   getView = (): CanvasView => this.#view;
 
+  /** The view as of its last change other than the camera's (`useCanvasSession`). */
+  getSettledView = (): SettledView => this.#settled;
+
   /** Called after every batch that reached the canvas, with its changes. */
   onApplied(listener: (event: AppliedEvent) => void): () => void {
     this.#appliedListeners.add(listener);
@@ -156,6 +164,8 @@ export class CanvasSession {
 
   #set(next: Partial<CanvasView>): void {
     this.#view = { ...this.#view, ...next };
+    // Panning and zooming change only the camera: what draws without it does not re-render.
+    if (Object.keys(next).some((key) => key !== 'camera')) this.#settled = this.#view;
     for (const listener of this.#listeners) listener();
   }
 
@@ -435,7 +445,17 @@ export function useCanvasView<T>(session: CanvasSession, select: (view: CanvasVi
   return useSyncExternalStore(session.subscribe, get);
 }
 
-/** The whole view; re-renders on every change. */
-export function useCanvasSession(session: CanvasSession): CanvasView {
-  return useSyncExternalStore(session.subscribe, session.getView);
+/**
+ * The view without the camera; re-renders on every change except panning and zooming. What
+ * draws with the camera reads it with `useCanvasCamera`.
+ */
+export function useCanvasSession(session: CanvasSession): SettledView {
+  return useSyncExternalStore(session.subscribe, session.getSettledView);
 }
+
+/** The camera; re-renders on every pan and zoom. */
+export function useCanvasCamera(session: CanvasSession): Camera {
+  return useCanvasView(session, selectCamera);
+}
+
+const selectCamera = (view: CanvasView) => view.camera;
