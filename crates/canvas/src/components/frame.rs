@@ -51,7 +51,7 @@ pub struct InstancePlace {
 impl InstancePlace {
     /// Reads `to` as the operation carries it.
     pub fn from_value(value: &Value) -> Result<Self, Error> {
-        serde_json::from_value(value.clone()).map_err(|e| {
+        serde_json::from_str(&value.to_string()).map_err(|e| {
             Error::invalid(format!(
                 "to is {{ element, place }}, place one of before, after, first, last: {e}"
             ))
@@ -68,7 +68,7 @@ pub struct Inserted {
 }
 
 /// The parent and child-node index an element stands at (`None` parent: the document).
-fn locate<T: ElementTree + ?Sized>(tree: &T, element: &str) -> Option<(Option<String>, usize)> {
+fn locate(tree: &dyn ElementTree, element: &str) -> Option<(Option<String>, usize)> {
     let mut stack: Vec<Option<String>> = vec![None];
     while let Some(parent) = stack.pop() {
         for (index, child) in tree.children(parent.as_deref()).into_iter().enumerate() {
@@ -84,16 +84,13 @@ fn locate<T: ElementTree + ?Sized>(tree: &T, element: &str) -> Option<(Option<St
 }
 
 /// The body, else `None`.
-fn body<T: ElementTree + ?Sized>(tree: &T) -> Option<String> {
+fn body(tree: &dyn ElementTree) -> Option<String> {
     let html = child_tagged(tree, None, "html")?;
     child_tagged(tree, Some(&html), "body")
 }
 
 /// The element and child index an instance goes to; refused outside the body.
-fn place_of<T: ElementTree + ?Sized>(
-    tree: &T,
-    to: Option<&InstancePlace>,
-) -> Result<(String, usize), Error> {
+fn place_of(tree: &dyn ElementTree, to: Option<&InstancePlace>) -> Result<(String, usize), Error> {
     let Some(to) = to else {
         let body = body(tree).ok_or_else(|| Error::invalid("the frame has no body"))?;
         let at = tree.children(Some(&body)).len();
@@ -144,8 +141,8 @@ fn place_of<T: ElementTree + ?Sized>(
 /// `insertInstance` (CANVAS-COMP-020): the instance rendered with `props` (checked as
 /// CANVAS-COMP-006 checks them; `''` leaves a prop unset) at `to`, else last in the body.
 /// `component` is an id or a name, as `<uo-use>` takes it.
-pub fn insert_instance<T: ElementTree + ?Sized>(
-    tree: &mut T,
+pub fn insert_instance(
+    tree: &mut dyn ElementTree,
     renderer: &mut Renderer<'_>,
     component: &str,
     props: Option<&BTreeMap<String, String>>,
@@ -214,7 +211,7 @@ pub struct InstanceChange {
 impl InstanceChange {
     /// Reads one change as the operation carries it.
     pub fn from_value(value: &Value) -> Result<Self, Error> {
-        serde_json::from_value(value.clone()).map_err(|e| {
+        serde_json::from_str(&value.to_string()).map_err(|e| {
             Error::invalid(format!(
                 "a change is {{ instance, props?, overrides?, reset?, detach? }}: {e}"
             ))
@@ -235,8 +232,8 @@ pub struct ChangedInstances {
 /// instance `not_found`; an instance of a deleted or unknown component takes only `detach`,
 /// `deleted` otherwise; props as CANVAS-COMP-006; override keys must be the template's parts),
 /// then applied innermost first. Detached instances leave the frame's memory.
-pub fn change_instances<T: ElementTree + ?Sized>(
-    tree: &mut T,
+pub fn change_instances(
+    tree: &mut dyn ElementTree,
     renderer: &mut Renderer<'_>,
     changes: &[Value],
     memory: &mut FrameMemory,
@@ -325,8 +322,8 @@ pub fn change_instances<T: ElementTree + ?Sized>(
 /// `detachAllInstances` (CANVAS-COMP-022) on one frame: every instance of the component
 /// (an id or a name), innermost first; returned in document order. The canvas calls it for
 /// every frame of the tab in one batch. A deleted component's instances detach too.
-pub fn detach_all_instances<T: ElementTree + ?Sized>(
-    tree: &mut T,
+pub fn detach_all_instances(
+    tree: &mut dyn ElementTree,
     components: &Components,
     component: &str,
     memory: &mut FrameMemory,
@@ -471,9 +468,9 @@ pub fn main_document(
 
 /// The element of the tree that is the component's main: the first carrying its marker, not
 /// inside an instance (CANVAS-COMP-002).
-pub fn find_main<T: ElementTree + ?Sized>(tree: &T, component: &str) -> Option<String> {
+pub fn find_main(tree: &dyn ElementTree, component: &str) -> Option<String> {
     let mut found = None;
-    walk(tree, |id, attrs, inside| {
+    walk(tree, &mut |id, attrs, inside| {
         if found.is_some() {
             return false;
         }
@@ -513,8 +510,8 @@ pub struct MainSync {
 /// never overwritten. Nothing happens when the frame has no main of it.
 ///
 /// spec: a main behind by more than the kept revisions is not written again.
-pub fn sync_main<T: ElementTree + ?Sized>(
-    tree: &mut T,
+pub fn sync_main(
+    tree: &mut dyn ElementTree,
     renderer: &mut Renderer<'_>,
     def: &ComponentDef,
 ) -> MainSync {
@@ -555,11 +552,11 @@ pub fn sync_main<T: ElementTree + ?Sized>(
 }
 
 /// The source style's text made `rawCss`, the style added at the end of the head when missing.
-fn sync_source_style<T: ElementTree + ?Sized>(tree: &mut T, def: &ComponentDef) -> bool {
+fn sync_source_style(tree: &mut dyn ElementTree, def: &ComponentDef) -> bool {
     let mut found = None;
     {
-        let tree: &T = tree;
-        walk(tree, |id, attrs, _| {
+        let tree: &dyn ElementTree = tree;
+        walk(tree, &mut |id, attrs, _| {
             if found.is_none()
                 && tree.tag(id).as_deref() == Some("style")
                 && attrs
@@ -614,7 +611,7 @@ pub(crate) fn variant_attrs(def: &ComponentDef) -> Vec<String> {
 /// The component's `css` scoped again from its `rawCss` against its main in this frame
 /// (CANVAS-COMP-014): what the canvas sets as `css` when an operation changed `rawCss` alone
 /// (`restoreComponentVersion`, a restyle). `None` when the frame holds no main of it.
-pub fn scoped_css<T: ElementTree + ?Sized>(tree: &T, def: &ComponentDef) -> Option<ComponentCss> {
+pub fn scoped_css(tree: &dyn ElementTree, def: &ComponentDef) -> Option<ComponentCss> {
     let main = find_main(tree, &def.id)?;
     let fragment = read_fragment(tree, &main);
     let root = *fragment.roots.first()?;
@@ -665,12 +662,7 @@ pub fn scoped_css_from_template(renderer: &mut Renderer<'_>, def: &ComponentDef)
 ///
 /// spec: only instances marked with the revision the rename started from move; an instance
 /// marked older keeps its mark and is reconciled against the revision it names.
-pub fn move_marks<T: ElementTree + ?Sized>(
-    tree: &mut T,
-    component: &str,
-    from: u32,
-    to: u32,
-) -> Vec<String> {
+pub fn move_marks(tree: &mut dyn ElementTree, component: &str, from: u32, to: u32) -> Vec<String> {
     if from == to {
         return Vec::new();
     }

@@ -75,6 +75,14 @@ pub struct FontFace {
     pub family: String,
     pub weight: String,
     pub style: FontStyle,
+    /// The face's `font-variation-settings` (`"opsz" 36`): its axes' values wherever it is used.
+    #[serde(
+        rename = "variationSettings",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub variation_settings: Option<String>,
 }
 
 /// `addAsset`'s font face: a part left out is read from the font file (CANVAS-MODEL-017).
@@ -90,6 +98,14 @@ pub struct FontFaceInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub style: Option<FontStyle>,
+    /// Never read from the file: a face has none unless given.
+    #[serde(
+        rename = "variationSettings",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub variation_settings: Option<String>,
 }
 
 impl From<FontFace> for FontFaceInput {
@@ -98,6 +114,7 @@ impl From<FontFace> for FontFaceInput {
             family: Some(face.family),
             weight: Some(face.weight),
             style: Some(face.style),
+            variation_settings: face.variation_settings,
         }
     }
 }
@@ -394,9 +411,9 @@ pub struct State {
     pub guides: Vec<Guide>,
     pub assets: Vec<Arc<Asset>>,
     /// The component definitions and the publication (CANVAS-COMP-033).
-    pub components: crate::components::Components,
+    pub components: Arc<crate::components::Components>,
     /// The tokens and themes (CANVAS-TOKEN-015).
-    pub tokens: crate::tokens::Tokens,
+    pub tokens: Arc<crate::tokens::Tokens>,
     /// The other canvas tabs' publications, as `setLibraries` supplied them. Not stored.
     pub libraries: Arc<Vec<crate::components::Library>>,
     /// The libraries' assets, as `setLibraries` supplied them. Not stored.
@@ -464,25 +481,37 @@ impl Retired {
                 add(&mut retired.frames, id, crate::html::retired_data(was, now));
             }
         }
-        for old in &before.components.components {
-            let new = after.components.get(&old.id);
-            let texts = |d: &crate::components::ComponentDef| {
-                let mut t = vec![d.template.clone(), d.css.clone(), d.raw_css.clone()];
-                t.extend(d.head.iter().cloned());
-                t
-            };
-            let was = texts(old);
-            let now = new.map(texts).unwrap_or_default();
-            if was == now {
-                continue;
+        if !Arc::ptr_eq(&before.components, &after.components) {
+            for old in &before.components.components {
+                let new = after.components.get(&old.id);
+                let unchanged = new.is_some_and(|n| {
+                    n.template == old.template
+                        && n.css == old.css
+                        && n.raw_css == old.raw_css
+                        && n.head == old.head
+                });
+                if unchanged {
+                    continue;
+                }
+                let old_slices = [
+                    old.template.as_str(),
+                    old.css.as_str(),
+                    old.raw_css.as_str(),
+                ];
+                let new_slices =
+                    new.map(|n| [n.template.as_str(), n.css.as_str(), n.raw_css.as_str()]);
+                let held_in_new = |item: &str| {
+                    new_slices.is_some_and(|s| s.iter().any(|x| x.contains(item)))
+                        || new.is_some_and(|n| n.head.iter().any(|h| h.contains(item)))
+                };
+                let items: Vec<String> = old_slices
+                    .into_iter()
+                    .chain(old.head.iter().map(String::as_str))
+                    .flat_map(|w| crate::html::retired_data(w, ""))
+                    .filter(|item| !held_in_new(item.as_str()))
+                    .collect();
+                add(&mut retired.components, &old.id, items);
             }
-            let joined = now.join("\n");
-            let items: Vec<String> = was
-                .iter()
-                .flat_map(|w| crate::html::retired_data(w, ""))
-                .filter(|item| !joined.contains(item.as_str()))
-                .collect();
-            add(&mut retired.components, &old.id, items);
         }
         after.retired = retired;
     }
@@ -504,8 +533,8 @@ impl Default for State {
             frames: BTreeMap::new(),
             guides: Vec::new(),
             assets: Vec::new(),
-            components: crate::components::Components::default(),
-            tokens: crate::tokens::Tokens::default(),
+            components: Arc::default(),
+            tokens: Arc::default(),
             libraries: Arc::new(Vec::new()),
             library_assets: Arc::new(Vec::new()),
             comments: Vec::new(),

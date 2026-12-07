@@ -4,6 +4,8 @@
 
 use serde_json::Value;
 
+use std::sync::Arc;
+
 use crate::apply::Tx;
 use crate::change::{Cause, ChangeKind};
 use crate::components::{
@@ -204,7 +206,9 @@ impl Tx<'_> {
             for i in &made.issues {
                 self.issue(component_issue(i, None));
             }
-            self.s.components.components.push(made.def);
+            Arc::make_mut(&mut self.s.components)
+                .components
+                .push(made.def);
             self.record(self.change(ChangeKind::ComponentCreated).id(id));
             self.undo(Op::Components(ComponentOp::PutComponent {
                 component: id.clone(),
@@ -305,7 +309,7 @@ impl Tx<'_> {
                 tree.set_attribute(el, name, Some(value));
             }
         })?;
-        self.s.components.components.push(def);
+        Arc::make_mut(&mut self.s.components).components.push(def);
         self.record(self.change(ChangeKind::ComponentCreated).id(id));
         self.undo(Op::Components(ComponentOp::PutComponent {
             component: id.clone(),

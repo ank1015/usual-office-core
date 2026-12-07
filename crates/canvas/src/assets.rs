@@ -1,7 +1,6 @@
 //! Assets and fonts (CANVAS-MODEL-016, -017): what a file must be to be kept, picture sizes
 //! read from headers, and what still uses an asset.
 
-use crate::doc;
 use crate::error::{Error, Result};
 use crate::model::{FontFace, State};
 use crate::util::{same_name, utf16_len};
@@ -236,7 +235,42 @@ fn check_face(face: &FontFace) -> Result<()> {
             face.weight
         )));
     }
+    if let Some(settings) = &face.variation_settings
+        && !variation_settings_ok(settings)
+    {
+        return Err(Error::invalid(format!(
+            "{settings:?} is not a font's variation settings: axes as \"opsz\" 36, comma-separated"
+        )));
+    }
     Ok(())
+}
+
+/// `font-variation-settings` as a face holds it: one to 16 `"tag" number`, comma-separated,
+/// each tag four printable ASCII characters (no quote or backslash).
+fn variation_settings_ok(settings: &str) -> bool {
+    if settings.len() > 400 {
+        return false;
+    }
+    let axes: Vec<&str> = settings.split(',').map(str::trim).collect();
+    (1..=16).contains(&axes.len())
+        && axes.iter().all(|axis| {
+            let Some(rest) = axis.strip_prefix('"') else {
+                return false;
+            };
+            let Some((tag, value)) = rest.split_once('"') else {
+                return false;
+            };
+            let value = value.trim();
+            tag.len() == 4
+                && tag
+                    .bytes()
+                    .all(|b| (0x20..0x7f).contains(&b) && b != b'"' && b != b'\\')
+                && !value.is_empty()
+                && value.parse::<f64>().is_ok_and(f64::is_finite)
+                && value
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'-' | b'+' | b'e' | b'E'))
+        })
 }
 
 /// Two faces with the same family (ignoring case), weight and style are refused.
@@ -285,7 +319,21 @@ pub struct SectionUse {
 }
 
 fn names(text: &str, asset: &str) -> bool {
-    doc::asset_refs(text).iter().any(|a| a == asset)
+    let mut from = 0;
+    while let Some(pos) = text[from..].find("asset:") {
+        let start = from + pos + 6;
+        let rest = &text[start..];
+        if rest.starts_with(asset)
+            && !rest
+                .as_bytes()
+                .get(asset.len())
+                .is_some_and(|&b| crate::util::is_id_byte(b))
+        {
+            return true;
+        }
+        from = start;
+    }
+    false
 }
 
 pub fn uses(state: &State, asset: &str) -> AssetUses {
@@ -342,18 +390,50 @@ pub fn uses(state: &State, asset: &str) -> AssetUses {
     out
 }
 
-/// Something that uses the asset, named for a refusal's message.
+/// Something that uses the asset, named for a refusal's message (early exit on first match).
 pub fn first_use(state: &State, asset: &str) -> Option<String> {
-    let uses = uses(state, asset);
-    if let Some(frame) = uses.frames.first() {
-        return Some(format!("frame {frame:?}"));
+    for frame in state.frames_in_order() {
+        if names(frame.doc.source(), asset) {
+            return Some(format!("frame {:?}", frame.id));
+        }
     }
-    if let Some(v) = uses.versions.first() {
-        return Some(format!("version {} of frame {:?}", v.version, v.frame));
+    for frame in state.frames_in_order() {
+        for version in &frame.versions {
+            if names(&version.html, asset) {
+                return Some(format!("version {} of frame {:?}", version.id, frame.id));
+            }
+        }
     }
-    uses.other
-        .first()
-        .map(|o| format!("{} {:?}", o.section, o.id))
+    for def in &state.components.components {
+        if [
+            def.template.as_str(),
+            def.css.as_str(),
+            def.raw_css.as_str(),
+        ]
+        .iter()
+        .any(|t| names(t, asset))
+        {
+            return Some(format!("components {:?}", def.id));
+        }
+    }
+    for token in &state.tokens.tokens {
+        if std::iter::once(&token.value)
+            .chain(token.themes.values())
+            .any(|v| names(v, asset))
+        {
+            return Some(format!("tokens {:?}", token.id));
+        }
+    }
+    if let Some(publication) = &state.components.publication
+        && (publication.assets.iter().any(|a| a == asset)
+            || publication
+                .components
+                .iter()
+                .any(|c| c.texts().iter().any(|t| names(t, asset))))
+    {
+        return Some("publication \"\"".into());
+    }
+    None
 }
 
 #[cfg(test)]
@@ -408,6 +488,7 @@ pub mod tests {
             family: "Inter".into(),
             weight: w.into(),
             style: crate::model::FontStyle::Normal,
+            variation_settings: None,
         };
         assert!(check("font/woff2", b"wOF2....", Some(&face("400"))).is_ok());
         assert!(check("font/woff2", b"wOF2....", Some(&face("100 900"))).is_ok());

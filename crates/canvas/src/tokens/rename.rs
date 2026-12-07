@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::model::{ends_reference, name_at, var_calls};
 
 /// One rename to carry through CSS and HTML text.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Rewrite {
     /// `var(--from` followed by spaces, `,` or `)` becomes `var(--to` (CANVAS-TOKEN-009).
@@ -17,6 +17,50 @@ pub enum Rewrite {
     /// `data-uo-theme="from"` (quoted either way) and `[data-uo-theme=from]` become `to`
     /// (CANVAS-TOKEN-007). `from` and `to` are theme names.
     Theme { from: String, to: String },
+}
+
+impl<'de> Deserialize<'de> for Rewrite {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = Rewrite;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a rename rewrite")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Rewrite, A::Error> {
+                let mut kind: Option<String> = None;
+                let mut from: Option<String> = None;
+                let mut to: Option<String> = None;
+                while let Some(k) = map.next_key::<std::borrow::Cow<'de, str>>()? {
+                    match k.as_ref() {
+                        "kind" => kind = Some(map.next_value()?),
+                        "from" => from = Some(map.next_value()?),
+                        "to" => to = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                let from = from.ok_or_else(|| serde::de::Error::missing_field("from"))?;
+                let to = to.ok_or_else(|| serde::de::Error::missing_field("to"))?;
+                match kind
+                    .as_deref()
+                    .ok_or_else(|| serde::de::Error::missing_field("kind"))?
+                {
+                    "token" => Ok(Rewrite::Token { from, to }),
+                    "theme" => Ok(Rewrite::Theme { from, to }),
+                    other => Err(serde::de::Error::unknown_variant(
+                        other,
+                        &["token", "theme"],
+                    )),
+                }
+            }
+        }
+        d.deserialize_map(V)
+    }
 }
 
 impl Rewrite {

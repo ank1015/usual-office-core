@@ -405,8 +405,8 @@ and exports inline the bytes (CANVAS-IO).
   comments and doctype, is `<svg`. A font collection (`ttcf`) is refused. Otherwise
   `invalid_value`.
 - A picture is at most 20 MiB, a video 100 MiB and a font file 10 MiB (`too_large`).
-- A font asset has `font: { family, weight, style }`, read from the file where `addAsset`
-  leaves it out (CANVAS-MODEL-017); a picture or video has none.
+- A font asset has `font: { family, weight, style, variationSettings? }`, read from the file
+  where `addAsset` leaves it out (CANVAS-MODEL-017); a picture or video has none.
 - A video is shown by `<video src="asset:<id>">` or `<source src="asset:<id>">` inside a
   `<video>`, with a picture asset as its `poster`; these are mapped to URLs as every reference
   is (CANVAS-EL-009).
@@ -440,7 +440,10 @@ A canvas's own fonts are font assets. `font` is `{ family, weight, style }`: `fa
 characters; `weight` a whole number 1–1000 as a string (`'400'`), or a variable range of two
 (`'100 900'`, the first smaller); `style` `normal` or `italic`. Two faces with the same family
 (ignoring case), weight and style are refused with `duplicate_font`; the editor replaces a face by
-removing the old one and adding the new in one batch.
+removing the old one and adding the new in one batch. `variationSettings`, optional, is the
+face's `font-variation-settings` descriptor (`"opsz" 36`): 1–16 axes, each a quoted four-character
+tag and a number, comma-separated, at most 400 characters; otherwise `invalid_value`. It is never
+read from the file.
 
 `addAsset`'s `font` may leave out any of `family`, `weight` and `style`, or be left out: the
 engine reads what is missing from the file (the name table's typographic family, else its
@@ -452,7 +455,7 @@ opens Brotli, else asks, CANVAS-IO-013). A part neither given nor read refuses
 the operation with `invalid_value` naming it. The reverse and the file hold the whole face.
 (doop: `server/fontFile.ts`, which runs in the browser.)
 
-- `canvas.fonts()` is `[{ family, faces: [{ asset, weight, style, mime }] }]`, families in
+- `canvas.fonts()` is `[{ family, faces: [{ asset, weight, style, mime, variationSettings? }] }]`, families in
   alphabetical order ignoring case, faces by weight then style.
 - `canvas.fontFamilies({ frame? })` is `[{ family, frames: [frame id], canvasFont }]`: the font
   families that frames' CSS names (in `font-family`, the `font` shorthand and custom properties
@@ -464,7 +467,7 @@ the operation with `invalid_value` naming it. The reverse and the file hold the 
 - Font faces are composed, never stored. The render form (CANVAS-EL-009) has one
   `style data-uo-fonts` block, right after the token block, with an `@font-face` rule for each
   face of each canvas family the frame names, its `src` `url(asset:<id>)` mapped as other assets
-  are, followed by the `fontFaces` the caller gives `renderFrame`. A family that is not the
+  are and its `font-variation-settings` when it has them, followed by the `fontFaces` the caller gives `renderFrame`. A family that is not the
   canvas's is drawn by the browser: an installed font, or a Google Fonts family whose faces the
   app's Google Fonts module supplies as those `fontFaces` when File › Options › Download Google
   Fonts when used is on (DOCS-FONT-008). The source and agent forms have no font block, and a

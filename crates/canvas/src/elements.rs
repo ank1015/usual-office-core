@@ -2,7 +2,6 @@
 //! CANVAS-AGENT-009 to -014, -027): the html module's reads, given the frame's revision, the
 //! form the stream shows (CANVAS-AGENT-017) and the blocks the canvas composes.
 
-use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -41,15 +40,27 @@ impl State {
         &'a self,
         frame: &str,
         meter: &mut Meter,
-    ) -> Result<(&'a Frame, Cow<'a, html::FrameDoc>)> {
+    ) -> Result<(&'a Frame, &'a html::FrameDoc)> {
         let f = self
             .frame(frame)
             .ok_or_else(|| Error::not_found("frame", frame))?;
-        if let Some(display) = f.doc.stream_display() {
-            meter.budget.parsed += display.source().len() as u64;
-            return Ok((f, Cow::Owned(display)));
+        if let Some((display, newly)) = f.doc.stream_display() {
+            if newly {
+                meter.budget.parsed += display.source().len() as u64;
+            }
+            return Ok((f, display));
         }
-        Ok((f, Cow::Borrowed(f.doc.get(&mut meter.budget)?)))
+        Ok((f, f.doc.get(&mut meter.budget)?))
+    }
+
+    /// Runs `read` with the agent-form context (instance collapse only; skips composed blocks).
+    pub fn with_agent_form<R>(&self, read: impl FnOnce(&FormContext<'_>) -> R) -> R {
+        let collapse = InstanceCollapse::new(&self.components, &HtmlParser);
+        let ctx = FormContext {
+            hook: Some(&collapse),
+            ..FormContext::default()
+        };
+        read(&ctx)
     }
 
     /// Runs `read` with the form context of a frame: its composed blocks, the instance collapse
@@ -314,9 +325,7 @@ impl State {
         if form == Form::Render {
             return Ok(self.with_forms(frame, &RenderOptions::default(), |ctx| d.render(ctx).html));
         }
-        Ok(self.with_forms(frame, &RenderOptions::default(), |ctx| {
-            d.frame_html(form, opts.ids.unwrap_or(true), Some(ctx))
-        }))
+        Ok(self.with_agent_form(|ctx| d.frame_html(form, opts.ids.unwrap_or(true), Some(ctx))))
     }
 
     /// `renderFrame(frame, { assetUrls?, runtime?, fontFaces? })` (CANVAS-EL-009).
@@ -389,34 +398,36 @@ impl State {
         let form = opts.form.unwrap_or(Form::Source);
         let mut meter = self.meter();
         let (_, d) = if form == Form::Source {
-            let (f, d) = self.read_doc(frame, &mut meter)?;
-            (f, Cow::Borrowed(d))
+            self.read_doc(frame, &mut meter)?
         } else {
             self.form_doc(frame, &mut meter)?
         };
         let node = d
             .node(element)
             .map_err(|_| Error::not_found("element", element))?;
-        self.with_forms(frame, &RenderOptions::default(), |ctx| {
-            d.element_html(node, form, opts.inner, Some(ctx))
-        })
+        if form == Form::Source {
+            d.element_html(node, form, opts.inner, None)
+        } else {
+            self.with_agent_form(|ctx| d.element_html(node, form, opts.inner, Some(ctx)))
+        }
         .map_err(html_error)
     }
 
     /// `readHtml(frame, { … })` (CANVAS-AGENT-009, -010).
     pub fn read_html(&self, frame: &str, opts: &ReadHtmlOptions) -> Result<Revised<ReadHtml>> {
         let mut meter = self.meter();
-        let (f, d) = if opts.form == Some(Form::Source) {
-            let (f, d) = self.read_doc(frame, &mut meter)?;
-            (f, Cow::Borrowed(d))
+        let is_source = opts.form == Some(Form::Source);
+        let (f, d) = if is_source {
+            self.read_doc(frame, &mut meter)?
         } else {
             self.form_doc(frame, &mut meter)?
         };
-        let value = self
-            .with_forms(frame, &RenderOptions::default(), |ctx| {
-                d.read_html(opts, Some(ctx))
-            })
-            .map_err(html_error)?;
+        let value = if is_source {
+            d.read_html(opts, None)
+        } else {
+            self.with_agent_form(|ctx| d.read_html(opts, Some(ctx)))
+        }
+        .map_err(html_error)?;
         Ok(Revised {
             revision: f.revision,
             value,
@@ -428,9 +439,7 @@ impl State {
         let mut meter = self.meter();
         let (f, d) = self.form_doc(frame, &mut meter)?;
         let value = self
-            .with_forms(frame, &RenderOptions::default(), |ctx| {
-                d.outline(opts, f.locked, Some(ctx))
-            })
+            .with_agent_form(|ctx| d.outline(opts, f.locked, Some(ctx)))
             .map_err(html_error)?;
         Ok(Revised {
             revision: f.revision,
@@ -476,16 +485,18 @@ impl State {
         let mut meter = self.meter();
         for frame in frames {
             let (f, d) = if form == Form::Source {
-                let (f, d) = self.read_doc(&frame, &mut meter)?;
-                (f, Cow::Borrowed(d))
+                self.read_doc(&frame, &mut meter)?
             } else {
                 self.form_doc(&frame, &mut meter)?
             };
-            let hits = self
-                .with_forms(&frame, &RenderOptions::default(), |ctx| {
+            let hits = if form == Form::Source {
+                d.search(query, form, within, opts.case_sensitive, None)
+            } else {
+                self.with_agent_form(|ctx| {
                     d.search(query, form, within, opts.case_sensitive, Some(ctx))
                 })
-                .map_err(html_error)?;
+            }
+            .map_err(html_error)?;
             if hits.is_empty() {
                 continue;
             }
@@ -575,15 +586,17 @@ impl State {
             truncated: false,
         };
         let mut meter = self.meter();
+        let mut returned = 0usize;
         for frame in ids {
             let (f, d) = self.read_doc(&frame, &mut meter)?;
             let found = d.select_nodes(&selector, None);
             out.total += found.len();
-            let room = limit.saturating_sub(out.results.iter().map(|r| r.elements.len()).sum());
+            let room = limit.saturating_sub(returned);
             if found.len() > room {
                 out.truncated = true;
             }
             let elements: Vec<String> = found.iter().take(room).map(|&n| d.id_of(n)).collect();
+            returned += elements.len();
             if !found.is_empty() {
                 out.results.push(FrameSelection {
                     frame: frame.clone(),
@@ -600,6 +613,35 @@ impl State {
         let mut meter = self.meter();
         let (_, d, node) = self.element_node(frame, element, &mut meter)?;
         d.matches(node, selector).map_err(html_error)
+    }
+
+    /// Evaluates `selectors` against `elements` in `frame` in one call: returns, for each
+    /// selector, the indices in `elements` that match it. Invalid or unsupported selectors yield
+    /// an empty list.
+    pub fn match_selectors(
+        &self,
+        frame: &str,
+        elements: &[String],
+        selectors: &[String],
+    ) -> Result<Vec<Vec<usize>>> {
+        let mut meter = self.meter();
+        let (_, d) = self.read_doc(frame, &mut meter)?;
+        let nodes: Vec<Option<NodeId>> = elements.iter().map(|id| d.node(id).ok()).collect();
+        let mut out = Vec::with_capacity(selectors.len());
+        for selector in selectors {
+            let mut hits = Vec::new();
+            if let Ok(parsed) = html::Selector::parse(selector) {
+                for (i, node) in nodes.iter().enumerate() {
+                    if let Some(n) = *node
+                        && d.matches_parsed(n, &parsed)
+                    {
+                        hits.push(i);
+                    }
+                }
+            }
+            out.push(hits);
+        }
+        Ok(out)
     }
 
     /// `versionHtml(frame, version, options)` (CANVAS-MODEL-019) in any form.

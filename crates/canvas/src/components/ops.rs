@@ -37,7 +37,8 @@ pub struct CopySource {
 ///
 /// `putComponent` and `putPublication` are what reverse batches use: they put a definition (or
 /// the publication) back exactly, `null` removing it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(PartialEq))]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
 #[serde(
     tag = "type",
@@ -75,7 +76,7 @@ pub enum ComponentOp {
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
-            with = "double_option"
+            serialize_with = "double_option::serialize"
         )]
         #[cfg_attr(feature = "tsify", tsify(optional, type = "CanvasCodeLink | null"))]
         code: Option<Option<CodeLink>>,
@@ -182,8 +183,132 @@ pub enum ComponentOp {
     },
 }
 
+impl ComponentOp {
+    pub(crate) fn type_name(&self) -> &'static str {
+        match self {
+            Self::CreateComponent { .. } => "createComponent",
+            Self::UpdateComponent { .. } => "updateComponent",
+            Self::InsertInstance { .. } => "insertInstance",
+            Self::ChangeInstances { .. } => "changeInstances",
+            Self::DetachAllInstances { .. } => "detachAllInstances",
+            Self::DeleteComponent { .. } => "deleteComponent",
+            Self::RestoreComponent { .. } => "restoreComponent",
+            Self::RestoreComponentVersion { .. } => "restoreComponentVersion",
+            Self::PublishLibrary { .. } => "publishLibrary",
+            Self::UnpublishLibrary {} => "unpublishLibrary",
+            Self::UseLibraryComponent { .. } => "useLibraryComponent",
+            Self::PullLibrary { .. } => "pullLibrary",
+            Self::ImportComponents { .. } => "importComponents",
+            Self::UnlinkComponent { .. } => "unlinkComponent",
+            Self::PutComponent { .. } => "putComponent",
+            Self::PutPublication { .. } => "putPublication",
+        }
+    }
+
+    pub(crate) fn from_json_kind(
+        kind: &str,
+        raw: &crate::de::RawObj<'_>,
+    ) -> Result<Self, serde_json::Error> {
+        use crate::de::de_map;
+        match kind {
+            "createComponent" => de_map!(raw, Self, allow, {
+                req "id" => id: String,
+                req "name" => name: String,
+                opt "description" => description: String,
+                opt "props" => props: Vec<Prop>,
+                opt "code" => code: CodeLink,
+                req "from" => from: Value,
+                opt "inferProps" => infer_props: bool
+            }, Self::CreateComponent { id, name, description, props, code, from, infer_props }),
+            "updateComponent" => de_map!(raw, Self, allow, {
+                req "component" => component: String,
+                opt "name" => name: String,
+                opt "description" => description: String,
+                opt_null "code" => code: CodeLink,
+                opt "props" => props: Vec<Prop>,
+                opt "html" => html: String,
+                opt "find" => find: String,
+                opt "replace" => replace: String,
+                opt "css" => css: String,
+                opt "head" => head: Vec<String>,
+                opt "expectedRev" => expected_rev: u32,
+                opt "main" => main: MainPlace
+            }, Self::UpdateComponent { component, name, description, code, props, html, find, replace, css, head, expected_rev, main }),
+            "insertInstance" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "component" => component: String,
+                opt "props" => props: BTreeMap<String, String>,
+                opt "to" => to: Value
+            }, Self::InsertInstance { frame, component, props, to }),
+            "changeInstances" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "changes" => changes: Vec<Value>
+            }, Self::ChangeInstances { frame, changes }),
+            "detachAllInstances" => de_map!(raw, Self, allow, {
+                req "component" => component: String
+            }, Self::DetachAllInstances { component }),
+            "deleteComponent" => de_map!(raw, Self, allow, {
+                req "component" => component: String
+            }, Self::DeleteComponent { component }),
+            "restoreComponent" => de_map!(raw, Self, allow, {
+                req "component" => component: String,
+                opt "main" => main: MainPlace
+            }, Self::RestoreComponent { component, main }),
+            "restoreComponentVersion" => de_map!(raw, Self, allow, {
+                req "component" => component: String,
+                req "rev" => rev: u32
+            }, Self::RestoreComponentVersion { component, rev }),
+            "publishLibrary" => de_map!(raw, Self, allow, {
+                opt "components" => components: Vec<String>
+            }, Self::PublishLibrary { components }),
+            "unpublishLibrary" => de_map!(raw, Self, allow, {}, Self::UnpublishLibrary {}),
+            "useLibraryComponent" => de_map!(raw, Self, allow, {
+                req "library" => library: String,
+                req "component" => component: String
+            }, Self::UseLibraryComponent { library, component }),
+            "pullLibrary" => de_map!(raw, Self, allow, {
+                req "library" => library: String,
+                opt "components" => components: Vec<String>
+            }, Self::PullLibrary { library, components }),
+            "importComponents" => de_map!(raw, Self, allow, {
+                req "source" => source: CopySource,
+                req "components" => components: Vec<Snapshot>,
+                opt "tokens" => tokens: Vec<super::library::PublishedToken>,
+                opt "assets" => assets: Vec<String>,
+                def "mains" => mains: BTreeMap<String, MainPlace>
+            }, Self::ImportComponents { source, components, tokens, assets, mains }),
+            "unlinkComponent" => de_map!(raw, Self, allow, {
+                req "component" => component: String,
+                req "main" => main: MainPlace
+            }, Self::UnlinkComponent { component, main }),
+            "putComponent" => de_map!(raw, Self, allow, {
+                req "component" => component: String,
+                opt "value" => value: Box<ComponentDef>,
+                opt "index" => index: u32
+            }, Self::PutComponent { component, value, index }),
+            "putPublication" => de_map!(raw, Self, allow, {
+                opt "value" => value: Publication
+            }, Self::PutPublication { value }),
+            other => Err(serde::de::Error::unknown_variant(other, &[])),
+        }
+    }
+}
+
+#[cfg(test)]
+impl<'de> Deserialize<'de> for ComponentOp {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = serde_json::Value::deserialize(d)?;
+        let raw = v.to_string();
+        let obj = crate::de::scan_object(&raw).map_err(serde::de::Error::custom)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| serde::de::Error::missing_field("type"))?;
+        Self::from_json_kind(&kind, &obj).map_err(serde::de::Error::custom)
+    }
+}
+
 mod double_option {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use serde::{Serialize, Serializer};
 
     #[allow(clippy::ref_option, clippy::option_option)]
     pub fn serialize<T: Serialize, S: Serializer>(
@@ -194,13 +319,6 @@ mod double_option {
             Some(inner) => inner.serialize(serializer),
             None => serializer.serialize_none(),
         }
-    }
-
-    #[allow(clippy::option_option)]
-    pub fn deserialize<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Option<Option<T>>, D::Error> {
-        Option::<T>::deserialize(deserializer).map(Some)
     }
 }
 
@@ -219,7 +337,8 @@ pub struct WriteMain {
 }
 
 /// What applying one operation did, and what the canvas does next in the same batch.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, Default)]
+#[cfg_attr(test, derive(PartialEq))]
 pub struct Applied {
     /// The operations that undo the definition and publication changes, in order. The frames'
     /// own reverses come from their writes.

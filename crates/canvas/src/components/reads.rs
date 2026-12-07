@@ -223,8 +223,8 @@ pub struct UsageRead {
 }
 
 /// The instances of one frame, in document order, of `component` alone when given.
-pub fn usages<T: ElementTree + ?Sized>(
-    tree: &T,
+pub fn usages(
+    tree: &dyn ElementTree,
     components: &Components,
     frame: &str,
     page: &str,

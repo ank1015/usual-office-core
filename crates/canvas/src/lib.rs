@@ -31,6 +31,7 @@ pub mod comments;
 pub mod components;
 pub mod context;
 mod create;
+pub(crate) mod de;
 pub mod design;
 pub mod doc;
 pub mod elements;

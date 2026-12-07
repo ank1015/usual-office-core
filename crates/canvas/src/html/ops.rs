@@ -10,12 +10,60 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use super::error::Issue;
 
 /// An element named by id (`e12`), or, within a batch, the element the batch created `n`-th.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
 #[serde(untagged)]
 pub enum ElementRef {
     Id(String),
     New { new: usize },
+}
+
+const NO_ELEMENT_REF: &str = "data did not match any variant of untagged enum ElementRef";
+
+impl<'de> Deserialize<'de> for ElementRef {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = ElementRef;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("an element id string or { new: number }")
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<ElementRef, E> {
+                Ok(ElementRef::Id(v.to_owned()))
+            }
+            fn visit_string<E: serde::de::Error>(self, v: String) -> Result<ElementRef, E> {
+                Ok(ElementRef::Id(v))
+            }
+            // As the untagged enum this replaces read them: `{ new }`, or `[new]`, else one
+            // message for any other shape.
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<ElementRef, A::Error> {
+                let mut new_idx: Option<serde_json::Value> = None;
+                while let Some(k) = map.next_key::<std::borrow::Cow<'de, str>>()? {
+                    if k == "new" {
+                        new_idx = Some(map.next_value()?);
+                    } else {
+                        map.next_value::<serde::de::IgnoredAny>()?;
+                    }
+                }
+                new_idx
+                    .and_then(|v| serde_json::from_value::<usize>(v).ok())
+                    .map(|new| ElementRef::New { new })
+                    .ok_or_else(|| serde::de::Error::custom(NO_ELEMENT_REF))
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<ElementRef, A::Error> {
+                let first: Option<serde_json::Value> = seq.next_element()?;
+                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                first
+                    .and_then(|v| serde_json::from_value::<usize>(v).ok())
+                    .map(|new| ElementRef::New { new })
+                    .ok_or_else(|| serde::de::Error::custom(NO_ELEMENT_REF))
+            }
+        }
+        d.deserialize_any(V)
+    }
 }
 
 impl From<&str> for ElementRef {
@@ -125,16 +173,9 @@ pub struct SourceEdit {
     pub text: String,
 }
 
-/// Deserializes a field that may be absent (outer `None`), `null` (`Some(None)`) or a value.
-#[allow(clippy::option_option)]
-fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-    d: D,
-) -> Result<Option<Option<T>>, D::Error> {
-    Option::<T>::deserialize(d).map(Some)
-}
-
 /// An element operation. Every one names its `frame`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(PartialEq))]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
 #[serde(tag = "type", rename_all = "camelCase")]
 #[allow(clippy::option_option)]
@@ -260,11 +301,7 @@ pub enum ElementOp {
         frame: String,
         elements: Vec<ElementRef>,
         href: Option<String>,
-        #[serde(
-            default,
-            deserialize_with = "nullable",
-            skip_serializing_if = "Option::is_none"
-        )]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "tsify", tsify(optional, type = "string | null"))]
         target: Option<Option<String>>,
     },
@@ -318,6 +355,151 @@ pub enum ElementOp {
         frame: String,
         elements: Vec<TagRestore>,
     },
+}
+
+impl ElementOp {
+    pub(crate) fn from_json_kind(
+        kind: &str,
+        raw: &crate::de::RawObj<'_>,
+    ) -> Result<Self, serde_json::Error> {
+        use crate::de::de_map;
+        match kind {
+            "setAttribute" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "element" => element: ElementRef,
+                req "name" => name: String,
+                opt "value" => value: String
+            }, Self::SetAttribute { frame, element, name, value }),
+            "setClass" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "element" => element: ElementRef,
+                def "add" => add: Vec<String>,
+                def "remove" => remove: Vec<String>
+            }, Self::SetClass { frame, element, add, remove }),
+            "setStyle" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "element" => element: ElementRef,
+                req_alias "styles" | "style" => styles: OrderedMap<Option<String>>,
+                def "important" => important: Vec<String>
+            }, Self::SetStyle { frame, element, styles, important }),
+            "setText" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "element" => element: ElementRef,
+                req "index" => index: usize,
+                req "text" => text: String
+            }, Self::SetText { frame, element, index, text }),
+            "replaceChildren" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "element" => element: ElementRef,
+                req "html" => html: String
+            }, Self::ReplaceChildren { frame, element, html }),
+            "replaceElement" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "element" => element: ElementRef,
+                req "html" => html: String
+            }, Self::ReplaceElement { frame, element, html }),
+            "insertElements" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "to" => to: Place,
+                req "html" => html: String,
+                opt "renameIds" => rename_ids: RenameIds,
+                opt "ids" => ids: Vec<String>
+            }, Self::InsertElements { frame, to, html, rename_ids, ids }),
+            "removeElements" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "elements" => elements: Vec<ElementRef>
+            }, Self::RemoveElements { frame, elements }),
+            "moveElements" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "elements" => elements: Vec<ElementRef>,
+                req "to" => to: Place
+            }, Self::MoveElements { frame, elements, to }),
+            "reorderElements" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "elements" => elements: Vec<ElementRef>,
+                req "move" => restack: Restack
+            }, Self::ReorderElements { frame, elements, restack }),
+            "duplicateElements" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "elements" => elements: Vec<ElementRef>,
+                opt "renameIds" => rename_ids: RenameIds
+            }, Self::DuplicateElements { frame, elements, rename_ids }),
+            "wrapElements" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "elements" => elements: Vec<ElementRef>,
+                opt "tag" => tag: String,
+                opt "attributes" => attributes: OrderedMap<String>
+            }, Self::WrapElements { frame, elements, tag, attributes }),
+            "unwrapElements" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "elements" => elements: Vec<ElementRef>
+            }, Self::UnwrapElements { frame, elements }),
+            "setHidden" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "elements" => elements: Vec<ElementRef>,
+                req "hidden" => hidden: bool
+            }, Self::SetHidden { frame, elements, hidden }),
+            "setLocked" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "elements" => elements: Vec<ElementRef>,
+                req "locked" => locked: bool
+            }, Self::SetLocked { frame, elements, locked }),
+            "setHyperlink" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "elements" => elements: Vec<ElementRef>,
+                opt "href" => href: String,
+                opt_null "target" => target: String
+            }, Self::SetHyperlink { frame, elements, href, target }),
+            "setHeadBlock" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                opt "html" => html: String
+            }, Self::SetHeadBlock { frame, html }),
+            "setDocument" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "html" => html: String,
+                opt "ids" => ids: Vec<String>
+            }, Self::SetDocument { frame, html, ids }),
+            "replaceText" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "find" => find: String,
+                req "replace" => replace: String,
+                opt "form" => form: Form
+            }, Self::ReplaceText { frame, find, replace, form }),
+            "restoreHtml" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "edits" => edits: Vec<SourceEdit>,
+                req "ids" => ids: Vec<[u32; 2]>
+            }, Self::RestoreHtml { frame, edits, ids }),
+            "restoreRegion" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "edit" => edit: SourceEdit,
+                req "ids" => ids: Vec<[u32; 2]>,
+                req "state" => state: String,
+                opt "region" => region: RegionGuard
+            }, Self::RestoreRegion { frame, edit, ids, state, region }),
+            "restoreAttributes" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "elements" => elements: Vec<TagRestore>
+            }, Self::RestoreAttributes { frame, elements }),
+            other => Err(serde::de::Error::unknown_variant(other, &[])),
+        }
+    }
+
+    pub(crate) fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = crate::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| serde::de::Error::missing_field("type"))?;
+        Self::from_json_kind(&kind, &obj)
+    }
+}
+
+#[cfg(test)]
+impl<'de> Deserialize<'de> for ElementOp {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = serde_json::Value::deserialize(d)?;
+        Self::from_json_str(&v.to_string()).map_err(serde::de::Error::custom)
+    }
 }
 
 /// Where a region of a frame's source starts: at an edge of an element's tags.
@@ -479,7 +661,8 @@ impl ElementChanges {
 }
 
 /// What applying one operation did.
-#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
+#[cfg_attr(test, derive(PartialEq))]
 #[serde(rename_all = "camelCase")]
 pub struct Applied {
     /// The operations that undo it, in the order to apply them (empty when nothing changed).

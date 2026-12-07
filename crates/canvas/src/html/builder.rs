@@ -69,26 +69,38 @@ impl OpenIndex {
             bounds,
             specials,
         } = self;
-        let mut lists: Vec<&mut Vec<NodeId>> = Vec::new();
+        let p = at[n as usize];
+        let update = |list: &mut Vec<NodeId>| {
+            if add {
+                if list.last().is_none_or(|&x| at[x as usize] < p) {
+                    list.push(n);
+                } else {
+                    let k = list.partition_point(|&x| at[x as usize] < p);
+                    list.insert(k, n);
+                }
+            } else if list.last() == Some(&n) {
+                list.pop();
+            } else {
+                let k = list.partition_point(|&x| at[x as usize] < p);
+                if list.get(k) == Some(&n) {
+                    list.remove(k);
+                }
+            }
+        };
         if e.ns == Namespace::Html {
-            lists.push(named.entry(e.name.clone()).or_default());
+            if let Some(list) = named.get_mut(&e.name) {
+                update(list);
+            } else if add {
+                named.insert(e.name.clone(), vec![n]);
+            }
         }
         for (scope, list) in SCOPES.iter().zip(bounds.iter_mut()) {
             if names::bounds_scope(*scope, e.ns, &e.name) {
-                lists.push(list);
+                update(list);
             }
         }
         if names::is_special(e.ns, &e.name) {
-            lists.push(specials);
-        }
-        let p = at[n as usize];
-        for list in lists {
-            let k = list.partition_point(|&x| at[x as usize] < p);
-            if add {
-                list.insert(k, n);
-            } else if list.get(k) == Some(&n) {
-                list.remove(k);
-            }
+            update(specials);
         }
     }
 

@@ -569,19 +569,51 @@ impl FrameDoc {
         }
     }
 
-    /// `element` (CANVAS-EL-033).
+    /// `element` (CANVAS-EL-033). O(depth + siblings), never walks the whole tree.
     pub fn element(&self, n: NodeId, frame_locked: bool) -> ElementEntry {
         let tree = &self.tree;
-        let f = self.flags(frame_locked);
+        let e = tree.el(n);
+        let parent = tree.parent_element(n);
+        let own_lock = e.attr("data-uo-locked") == Some("true");
+        let hidden = e.attr("data-uo-hidden") == Some("true");
+        let mut depth = 0usize;
+        let mut locked = frame_locked || own_lock;
+        let mut hidden_by_ancestor = false;
+        let mut anc = parent;
+        while let Some(a) = anc {
+            depth += 1;
+            let ae = tree.el(a);
+            if !locked && ae.attr("data-uo-locked") == Some("true") {
+                locked = true;
+            }
+            if !hidden_by_ancestor && ae.attr("data-uo-hidden") == Some("true") {
+                hidden_by_ancestor = true;
+            }
+            anc = tree.parent_element(a);
+        }
         let siblings: Vec<NodeId> = match tree.node(n).parent {
             Some(p) => tree.element_children(p).collect(),
             None => vec![n],
         };
         let index = siblings.iter().position(|&s| s == n).unwrap_or(0);
+        let entry = TreeEntry {
+            id: self.id_of(n),
+            tag: e.name.clone(),
+            namespace: e.ns,
+            parent: parent.map(|p| self.id_of(p)),
+            depth,
+            child_count: tree.element_children(n).count(),
+            implied: e.implied(),
+            name: e.attr("data-uo-name").map(str::to_string),
+            locked,
+            own_lock,
+            hidden,
+            hidden_by_ancestor,
+            drawing: e.attr("data-uo-drawing").map(str::to_string),
+        };
         ElementEntry {
-            entry: self.entry(n, &f),
-            attributes: tree
-                .el(n)
+            entry,
+            attributes: e
                 .attrs
                 .iter()
                 .map(|a| AttributeEntry {
@@ -965,54 +997,115 @@ impl FrameDoc {
         } else {
             Form::Agent
         };
-        let ft = self.form_text(form, true, ctx);
-        let q: Vec<u16> = query.encode_utf16().collect();
-        let ranges = self.element_ranges();
         let tree = &self.tree;
-        // Text and attribute-value spans of the source, for `where`.
-        let mut places: Vec<(Range<usize>, String, bool, bool)> = Vec::new();
-        let excluded = excluded_text(tree);
-        for n in tree.descendants(super::tree::DOCUMENT) {
-            match &tree.node(n).data {
-                NodeData::Text { spans, .. } => {
-                    let shown = !excluded[n as usize];
-                    let raw = tree.node(n).parent.is_some_and(|p| {
-                        super::serialize::text_mode(tree, p) == super::serialize::TextMode::Raw
-                    });
-                    for s in spans {
-                        places.push((s.clone(), "text".into(), shown, raw));
+        let ascii_query = query.is_ascii();
+        let query_lower_bytes: Vec<u8> = if ascii_query && !case_sensitive {
+            query.bytes().map(|b| b.to_ascii_lowercase()).collect()
+        } else {
+            Vec::new()
+        };
+        let find_ascii_bytes = |hay: &str| -> Vec<usize> {
+            let mut out = Vec::new();
+            let hb = hay.as_bytes();
+            let qlen = query.len();
+            if qlen == 0 || qlen > hb.len() {
+                return out;
+            }
+            if case_sensitive {
+                let mut from = 0;
+                while let Some(pos) = hay[from..].find(query) {
+                    let at = from + pos;
+                    out.push(at);
+                    from = at + qlen;
+                }
+            } else {
+                let mut i = 0;
+                let end = hb.len() - qlen;
+                let first_lo = query_lower_bytes[0];
+                let first_hi = first_lo.to_ascii_uppercase();
+                while i <= end {
+                    let b = hb[i];
+                    if (b == first_lo || b == first_hi)
+                        && hb[i..i + qlen].eq_ignore_ascii_case(query.as_bytes())
+                    {
+                        out.push(i);
+                        i += qlen;
+                    } else {
+                        i += 1;
                     }
                 }
-                NodeData::Element(e) => {
-                    for a in &e.attrs {
-                        if let Some(v) = a.src.as_ref().and_then(|s| s.value_span.clone()) {
+            }
+            out
+        };
+        let build_places = |shown_only: bool| -> Vec<(Range<usize>, String, bool, bool)> {
+            let mut places: Vec<(Range<usize>, String, bool, bool)> = Vec::new();
+            let excluded = excluded_text(tree);
+            for n in tree.descendants(super::tree::DOCUMENT) {
+                match &tree.node(n).data {
+                    NodeData::Text { spans, .. } => {
+                        let shown = !excluded[n as usize];
+                        if shown_only && !shown {
+                            continue;
+                        }
+                        let raw = tree.node(n).parent.is_some_and(|p| {
+                            super::serialize::text_mode(tree, p) == super::serialize::TextMode::Raw
+                        });
+                        for s in spans {
+                            places.push((s.clone(), "text".into(), shown, raw));
+                        }
+                    }
+                    NodeData::Element(e) => {
+                        for a in &e.attrs {
                             let shown = matches!(
                                 a.name.as_str(),
                                 "alt" | "placeholder" | "aria-label" | "title"
                             );
-                            places.push((v, format!("attr:{}", a.name), shown, false));
+                            if shown_only && !shown {
+                                continue;
+                            }
+                            if let Some(v) = a.src.as_ref().and_then(|s| s.value_span.clone()) {
+                                places.push((v, format!("attr:{}", a.name), shown, false));
+                            }
                         }
                     }
+                    _ => {}
                 }
-                _ => {}
             }
-        }
-        places.sort_by_key(|p| p.0.start);
+            places.sort_by_key(|p| p.0.start);
+            places
+        };
         let mut hits: Vec<(usize, usize, String, usize)> = Vec::new(); // (form byte start, form byte end, where, source)
-        match within {
+        let ft = match within {
             SearchIn::Html => {
-                let units: Vec<u16> = ft.text.encode_utf16().collect();
-                let starts = find_all(&units, &q, case_sensitive);
-                let bytes = utf16_to_bytes(
-                    &ft.text,
-                    &starts
-                        .iter()
-                        .flat_map(|&s| [s, s + q.len()])
-                        .collect::<Vec<_>>(),
-                );
-                let starts: Vec<usize> = bytes.iter().step_by(2).copied().collect();
+                let ft = self.form_text(form, true, ctx);
+                let byte_pairs: Vec<usize> = if ascii_query && ft.text.is_ascii() {
+                    let starts = find_ascii_bytes(&ft.text);
+                    if starts.is_empty() {
+                        return Ok(Vec::new());
+                    }
+                    starts
+                        .into_iter()
+                        .flat_map(|s| [s, s + query.len()])
+                        .collect()
+                } else {
+                    let q: Vec<u16> = query.encode_utf16().collect();
+                    let units: Vec<u16> = ft.text.encode_utf16().collect();
+                    let starts = find_all(&units, &q, case_sensitive);
+                    if starts.is_empty() {
+                        return Ok(Vec::new());
+                    }
+                    utf16_to_bytes(
+                        &ft.text,
+                        &starts
+                            .iter()
+                            .flat_map(|&s| [s, s + q.len()])
+                            .collect::<Vec<_>>(),
+                    )
+                };
+                let places = build_places(false);
+                let starts: Vec<usize> = byte_pairs.iter().step_by(2).copied().collect();
                 let sources = ft.to_source_sweep(&starts);
-                for (pair, &src) in bytes.chunks(2).zip(&sources) {
+                for (pair, &src) in byte_pairs.chunks(2).zip(&sources) {
                     let i = places.partition_point(|p| p.0.start <= src);
                     let place = i
                         .checked_sub(1)
@@ -1021,17 +1114,29 @@ impl FrameDoc {
                         .map_or_else(|| "markup".to_string(), |p| p.1.clone());
                     hits.push((pair[0], pair[1], place, src));
                 }
+                ft
             }
             SearchIn::Text => {
-                for (span, place, shown, raw_text) in &places {
-                    if !shown {
+                let places = build_places(true);
+                let mut q_u16: Option<Vec<u16>> = None;
+                for (span, place, _, raw_text) in &places {
+                    let raw = &self.source[span.clone()];
+                    if ascii_query && raw.is_ascii() && (*raw_text || !raw.contains('&')) {
+                        for s in find_ascii_bytes(raw) {
+                            hits.push((
+                                span.start + s,
+                                span.start + s + query.len(),
+                                place.clone(),
+                                span.start + s,
+                            ));
+                        }
                         continue;
                     }
-                    let raw = &self.source[span.clone()];
+                    let q = q_u16.get_or_insert_with(|| query.encode_utf16().collect());
                     let in_attr = place != "text";
                     let (decoded, map) = decode_with_map(raw, in_attr, *raw_text);
                     let units: Vec<u16> = decoded.encode_utf16().collect();
-                    for s in find_all(&units, &q, case_sensitive) {
+                    for s in find_all(&units, q, case_sensitive) {
                         // From the start of what the first unit was read from to the end of
                         // what the last was: whole characters and character references.
                         let ds = map[s].0;
@@ -1044,6 +1149,10 @@ impl FrameDoc {
                         ));
                     }
                 }
+                if hits.is_empty() {
+                    return Ok(Vec::new());
+                }
+                let ft = self.form_text(form, true, ctx);
                 // Source offsets into the form, swept in order (two hits in one character
                 // reference both cover it whole, so the ends need not be in order).
                 let points: Vec<usize> = hits.iter().flat_map(|h| [h.0, h.1]).collect();
@@ -1059,11 +1168,17 @@ impl FrameDoc {
                     h.1 = f[1];
                 }
                 hits.sort_by_key(|h| h.0);
+                ft
             }
-        }
+        };
+        let ranges = self.element_ranges();
         let mut byte_points: Vec<usize> = hits.iter().flat_map(|h| [h.0, h.1]).collect();
         byte_points.sort_unstable();
-        let u16s = utf16_offsets(&ft.text, &byte_points);
+        let u16s = if ft.text.is_ascii() {
+            byte_points.clone()
+        } else {
+            utf16_offsets(&ft.text, &byte_points)
+        };
         let to16 = |b: usize| u16s[byte_points.partition_point(|&x| x < b)];
         Ok(hits
             .into_iter()

@@ -148,7 +148,7 @@ impl From<&Interaction> for InteractionInput {
 }
 
 /// An interaction named by its id or by its index on the element.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
 #[serde(untagged)]
 pub enum At {
@@ -156,11 +156,57 @@ pub enum At {
     Index { index: usize },
 }
 
+const NO_AT: &str = "data did not match any variant of untagged enum At";
+
+fn at_of(id: Option<serde_json::Value>, index: Option<serde_json::Value>) -> Option<At> {
+    if let Some(serde_json::Value::String(id)) = id {
+        return Some(At::Id { id });
+    }
+    index
+        .and_then(|v| serde_json::from_value::<usize>(v).ok())
+        .map(|index| At::Index { index })
+}
+
+impl<'de> Deserialize<'de> for At {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = At;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("{ id } or { index }")
+            }
+            // As the untagged enum this replaces read them: `{ id }` if its id is a string,
+            // else `{ index }`; the array forms too; else one message for any other shape.
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<At, A::Error> {
+                let mut id: Option<serde_json::Value> = None;
+                let mut index: Option<serde_json::Value> = None;
+                while let Some(k) = map.next_key::<std::borrow::Cow<'de, str>>()? {
+                    match k.as_ref() {
+                        "id" => id = Some(map.next_value()?),
+                        "index" => index = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                at_of(id, index).ok_or_else(|| serde::de::Error::custom(NO_AT))
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<At, A::Error> {
+                let first: Option<serde_json::Value> = seq.next_element()?;
+                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                at_of(first.clone(), first).ok_or_else(|| serde::de::Error::custom(NO_AT))
+            }
+        }
+        d.deserialize_map(V)
+    }
+}
+
 /// A prototype operation.
 ///
 /// `restoreInteractionAttributes` is what reverse batches use: it puts an element's interaction
 /// attributes back exactly as they were (`null` removes one).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(PartialEq))]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
 #[serde(
     tag = "type",
@@ -212,6 +258,88 @@ pub enum ProtoOp {
     },
 }
 
+impl ProtoOp {
+    pub(crate) fn type_name(&self) -> &'static str {
+        match self {
+            Self::SetInteractions { .. } => "setInteractions",
+            Self::AddInteraction { .. } => "addInteraction",
+            Self::ChangeInteraction { .. } => "changeInteraction",
+            Self::RemoveInteraction { .. } => "removeInteraction",
+            Self::Connect { .. } => "connect",
+            Self::SetFlowStart { .. } => "setFlowStart",
+            Self::RestoreInteractionAttributes { .. } => "restoreInteractionAttributes",
+        }
+    }
+
+    pub(crate) fn from_json_kind(
+        kind: &str,
+        raw: &crate::de::RawObj<'_>,
+    ) -> Result<Self, serde_json::Error> {
+        use crate::de::de_map;
+        match kind {
+            "setInteractions" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "element" => element: String,
+                req "interactions" => interactions: Vec<InteractionInput>
+            }, Self::SetInteractions { frame, element, interactions }),
+            "addInteraction" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "element" => element: String,
+                req "interaction" => interaction: InteractionInput,
+                opt "index" => index: usize
+            }, Self::AddInteraction { frame, element, interaction, index }),
+            "changeInteraction" => {
+                let (frame, element, at) = de_map!(raw, (String, String, At), allow, {
+                    req "frame" => frame: String,
+                    req "element" => element: String,
+                    req "at" => at: At
+                }, (frame, element, at))?;
+                let fields: InteractionInput = serde_json::from_str(raw.raw)?;
+                Ok(Self::ChangeInteraction {
+                    frame,
+                    element,
+                    at,
+                    fields,
+                })
+            }
+            "removeInteraction" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "element" => element: String,
+                req "at" => at: At
+            }, Self::RemoveInteraction { frame, element, at }),
+            "connect" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "element" => element: String,
+                req "target" => target: String,
+                opt "id" => id: String
+            }, Self::Connect { frame, element, target, id }),
+            "setFlowStart" => de_map!(raw, Self, allow, {
+                req "page" => page: String,
+                opt "frame" => frame: String
+            }, Self::SetFlowStart { page, frame }),
+            "restoreInteractionAttributes" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "element" => element: String,
+                req "attributes" => attributes: BTreeMap<String, Option<String>>
+            }, Self::RestoreInteractionAttributes { frame, element, attributes }),
+            other => Err(serde::de::Error::unknown_variant(other, &[])),
+        }
+    }
+}
+
+#[cfg(test)]
+impl<'de> Deserialize<'de> for ProtoOp {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = serde_json::Value::deserialize(d)?;
+        let raw = v.to_string();
+        let obj = crate::de::scan_object(&raw).map_err(serde::de::Error::custom)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| serde::de::Error::missing_field("type"))?;
+        Self::from_json_kind(&kind, &obj).map_err(serde::de::Error::custom)
+    }
+}
+
 /// A change record's kind and id; the canvas adds the time, author and frame.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Change {
@@ -220,7 +348,8 @@ pub struct Change {
 }
 
 /// What an interaction operation comes to on its element.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
+#[cfg_attr(test, derive(PartialEq))]
 pub struct AttributeWrite {
     pub frame: String,
     pub element: String,
@@ -236,7 +365,8 @@ pub struct AttributeWrite {
 }
 
 /// What `setFlowStart` comes to on its page.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
+#[cfg_attr(test, derive(PartialEq))]
 pub struct FlowStartWrite {
     pub page: String,
     pub flow_start: Option<String>,

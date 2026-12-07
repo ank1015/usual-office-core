@@ -26,6 +26,8 @@ pub struct FrameDoc {
     /// While a stream is open: the text received, parsed only when something reads it
     /// (CANVAS-AGENT-016). `tree` then caches a parse of it.
     stream: Option<Arc<html::StreamDoc>>,
+    /// Cached `display_doc` for an open stream, dropped whenever a chunk arrives.
+    display: OnceLock<Arc<html::FrameDoc>>,
 }
 
 impl std::fmt::Debug for FrameDoc {
@@ -95,6 +97,7 @@ impl FrameDoc {
             stored: Arc::new(Stored { source, runs, next }),
             tree: OnceLock::new(),
             stream: None,
+            display: OnceLock::new(),
         }
     }
 
@@ -106,6 +109,7 @@ impl FrameDoc {
             stored: Arc::default(),
             tree,
             stream: None,
+            display: OnceLock::new(),
         }
     }
 
@@ -118,6 +122,7 @@ impl FrameDoc {
             stored: Arc::default(),
             tree,
             stream: Some(Arc::new(stream)),
+            display: OnceLock::new(),
         }
     }
 
@@ -129,12 +134,20 @@ impl FrameDoc {
     pub fn stream_mut(&mut self) -> Option<&mut html::StreamDoc> {
         let stream = self.stream.as_mut()?;
         self.tree = OnceLock::new();
+        self.display = OnceLock::new();
         Some(Arc::make_mut(stream))
     }
 
-    /// The display document of an open stream (CANVAS-AGENT-017), parsed now.
-    pub fn stream_display(&self) -> Option<html::FrameDoc> {
-        self.stream.as_ref().map(|s| (**s).clone().display_doc())
+    /// The display document of an open stream (CANVAS-AGENT-017), cached per chunk.
+    /// Returns `(doc, newly_parsed)`.
+    pub fn stream_display(&self) -> Option<(&html::FrameDoc, bool)> {
+        let stream = self.stream.as_ref()?;
+        let mut newly = false;
+        let doc = self.display.get_or_init(|| {
+            newly = true;
+            Arc::new((**stream).clone().display_doc())
+        });
+        Some((doc, newly))
     }
 
     /// Ends the stream: the document of everything received, parsed once.
@@ -346,9 +359,16 @@ pub fn scan_tags(html: &str) -> Vec<Tag> {
         });
         i = end.max(i + 1);
         if name == "script" || name == "style" {
-            let close = format!("</{name}");
-            let lower = html[i..].to_ascii_lowercase();
-            i += lower.find(&close).unwrap_or(lower.len());
+            let needle: &[u8] = if name == "script" {
+                b"</script"
+            } else {
+                b"</style"
+            };
+            let rest = &bytes[i..];
+            let found = rest
+                .windows(needle.len())
+                .position(|w| w.eq_ignore_ascii_case(needle));
+            i += found.unwrap_or(rest.len());
         }
     }
     tags
@@ -374,45 +394,64 @@ pub fn asset_refs(source: &str) -> Vec<String> {
     out
 }
 
+#[inline]
+fn find_ci(haystack: &[u8], needle_lower: &[u8]) -> Option<usize> {
+    let first = *needle_lower.first()?;
+    let n = needle_lower.len();
+    if haystack.len() < n {
+        return None;
+    }
+    let end = haystack.len() - n + 1;
+    let mut i = 0;
+    while i < end {
+        if (haystack[i] | 0x20) == first && haystack[i..i + n].eq_ignore_ascii_case(needle_lower) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
 /// The authored CSS of a source: its `style` attribute values and `<style>` elements' text, in
 /// source order, by a scan that needs no parse (CANVAS-MODEL-017 reads the stored source).
 pub fn css_texts(source: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let lower = source.to_ascii_lowercase();
-    let bytes = lower.as_bytes();
+    let bytes = source.as_bytes();
     let mut i = 0;
-    while let Some(pos) = lower[i..].find('<') {
+    while let Some(pos) = source[i..].find('<') {
         let tag_start = i + pos;
-        let Some(end) = lower[tag_start..].find('>') else {
+        let Some(end) = source[tag_start..].find('>') else {
             break;
         };
         let tag_end = tag_start + end;
         let tag = &source[tag_start..tag_end];
-        let tag_lower = &lower[tag_start..tag_end];
+        let tag_bytes = tag.as_bytes();
         let mut search = 0;
-        while let Some(p) = tag_lower[search..].find("style") {
+        while let Some(p) = find_ci(&tag_bytes[search..], b"style") {
             let at = search + p;
             search = at + 5;
-            let before_ok = at > 0 && tag_lower.as_bytes()[at - 1].is_ascii_whitespace();
-            let rest = tag_lower[at + 5..].trim_start();
+            let before_ok = at > 0 && tag_bytes[at - 1].is_ascii_whitespace();
+            let rest = tag[at + 5..].trim_start();
             if !before_ok || !rest.starts_with('=') {
                 continue;
             }
             let value_start = tag.len() - rest.len() + 1;
             let value = tag[value_start..].trim_start();
-            let text = match value.chars().next() {
-                Some(q @ ('"' | '\'')) => value[1..].split(q).next().unwrap_or(""),
+            let text = match value.as_bytes().first() {
+                Some(&b'"') => value[1..].split('"').next().unwrap_or(""),
+                Some(&b'\'') => value[1..].split('\'').next().unwrap_or(""),
                 _ => value.split(char::is_whitespace).next().unwrap_or(""),
             };
             out.push(decode_basic(text));
         }
         i = tag_end + 1;
-        if tag_lower.starts_with("<style")
+        if tag_bytes.len() >= 6
+            && tag_bytes[..6].eq_ignore_ascii_case(b"<style")
             && bytes
                 .get(tag_start + 6)
                 .is_some_and(|b| b.is_ascii_whitespace() || *b == b'>')
         {
-            let close = lower[i..].find("</style").map_or(lower.len(), |c| i + c);
+            let close = find_ci(&bytes[i..], b"</style").map_or(bytes.len(), |c| i + c);
             out.push(source[i..close].to_owned());
             i = close;
         }

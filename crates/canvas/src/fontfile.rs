@@ -19,6 +19,7 @@ impl ReadFace {
             family: self.family?,
             weight: self.weight?,
             style: self.style?,
+            variation_settings: None,
         })
     }
 }

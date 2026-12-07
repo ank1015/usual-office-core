@@ -49,6 +49,8 @@ struct HtmlSlot {
     cause: Option<Cause>,
     direct: bool,
     renamed: Vec<HtmlIdRename>,
+    /// Cached `element_changes` when the frame was edited exactly once in this batch.
+    single_changes: Option<html::ElementChanges>,
 }
 
 /// An edit made on a copy of a frame's document, not yet put in the frame.
@@ -70,7 +72,7 @@ pub(crate) struct Tx<'c> {
     created: BTreeSet<String>,
     /// The `frame.meta` record of each frame, which later field changes join.
     meta: BTreeMap<String, usize>,
-    /// Each frame as the batch found it, for what changed net.
+    /// Each frame whose metadata changed, as the batch found it, for what changed net.
     start: BTreeMap<String, Arc<crate::model::Frame>>,
     /// Each operation's reverse, in the order to apply it.
     groups: Vec<Vec<Op>>,
@@ -166,7 +168,7 @@ impl<'c> Tx<'c> {
             frames: BTreeMap::new(),
             created: BTreeSet::new(),
             meta: BTreeMap::new(),
-            start: s.frames.clone(),
+            start: BTreeMap::new(),
             groups: Vec::new(),
             trailing: Vec::new(),
             issues: Vec::new(),
@@ -236,6 +238,15 @@ impl<'c> Tx<'c> {
             .entry(frame.to_owned())
             .or_default()
             .approval_set = true;
+    }
+
+    /// Captures a frame's pre-batch state before its metadata is mutated (once per frame).
+    pub fn capture_start(&mut self, frame: &str) {
+        if !self.start.contains_key(frame)
+            && let Some(f) = self.s.frames.get(frame)
+        {
+            self.start.insert(frame.to_owned(), Arc::clone(f));
+        }
     }
 
     /// Records frame field changes, joining the batch's `frame.meta` record for the frame.
@@ -316,7 +327,19 @@ impl<'c> Tx<'c> {
         if let Some(held) = self.frames.get(frame).and_then(|f| f.held.clone()) {
             return held;
         }
-        let held = Arc::new(self.s.composed(frame).held());
+        // An earlier edit of the batch changed the frame: what it held is read from the document
+        // it had before the batch.
+        let before = self
+            .frames
+            .get(frame)
+            .and_then(|f| match f.html.as_ref()?.before {
+                Before::Doc(ref doc) => Some(Arc::clone(doc)),
+                Before::Appended(_) => None,
+            });
+        let held = Arc::new(match before {
+            Some(doc) => self.s.composed_of(doc.source()).held(),
+            None => self.s.composed(frame).held(),
+        });
         self.frames.entry(frame.to_owned()).or_default().held = Some(Arc::clone(&held));
         held
     }
@@ -331,7 +354,18 @@ impl<'c> Tx<'c> {
         forms: Option<&FormContext>,
         edit: impl FnOnce(&mut html::FrameDoc, &mut Env) -> Result<html::Applied, HtmlError>,
     ) -> Result<Option<Edited>> {
-        let held = self.held(frame);
+        // Compute pre-batch composed blocks eagerly only when this frame was already edited
+        // earlier in the same batch (so `self.s` may no longer match pre-batch); on the first
+        // edit to a frame, pass a lazy closure that runs only if inline data is actually touched.
+        let eager_held = if self.created.contains(frame) {
+            Some(Arc::default())
+        } else if let Some(h) = self.frames.get(frame).and_then(|f| f.held.clone()) {
+            Some(h)
+        } else if self.frames.get(frame).is_some_and(|f| f.html.is_some()) {
+            Some(self.held(frame))
+        } else {
+            None
+        };
         let current = self
             .s
             .frames
@@ -345,7 +379,11 @@ impl<'c> Tx<'c> {
             .get(frame)
             .map(|f| f.new_ids.clone())
             .unwrap_or_default();
-        let held: Vec<&str> = held.iter().map(String::as_str).collect();
+        let held: Vec<&str> = eager_held
+            .as_ref()
+            .map(|h| h.iter().map(String::as_str).collect())
+            .unwrap_or_default();
+        let lazy_held = || self.s.composed(frame).held();
         let retired = self
             .s
             .retired
@@ -360,6 +398,9 @@ impl<'c> Tx<'c> {
             frame_locked: locked,
             consequential: cause.is_some_and(|c| c != Cause::Stream),
             held: &held,
+            held_extra: eager_held
+                .is_none()
+                .then_some(&lazy_held as &dyn Fn() -> Vec<String>),
             retired: &retired,
             forms,
         };
@@ -399,8 +440,12 @@ impl<'c> Tx<'c> {
                 cause: None,
                 direct: false,
                 renamed: Vec::new(),
+                single_changes: Some(edited.applied.changes.clone()),
             });
             self.changes.push(None);
+        } else if let Some(slot) = entry.html.as_mut() {
+            // Multiple edits to the same frame in one batch: compute net changes in finish().
+            slot.single_changes = None;
         }
         let entry = self.frames.get_mut(frame).expect("made above");
         entry.touched = true;
@@ -474,8 +519,11 @@ impl<'c> Tx<'c> {
                 cause: Some(Cause::Stream),
                 direct: true,
                 renamed: Vec::new(),
+                single_changes: None,
             });
             self.changes.push(None);
+        } else if let Some(slot) = entry.html.as_mut() {
+            slot.single_changes = None;
         }
         let entry = self.frames.get_mut(frame).expect("made above");
         entry.touched = true;
@@ -1024,43 +1072,53 @@ impl<'c> Tx<'c> {
                 && changed
             {
                 source_changed = slot.direct;
-                let (mut elements, size) = match &slot.before {
-                    Before::Doc(before) => {
-                        let after = frame
-                            .doc
-                            .get(&mut self.meter.budget)
-                            .expect("an edited frame is parsed");
-                        (
-                            html::element_changes(before, after),
-                            crate::html::edit_size(before.source(), frame.doc.source()),
-                        )
-                    }
-                    // spec: a batch whose first write is a stream chunk records no element
-                    // changes (the stream's elements are parsed when something reads them, not
-                    // per chunk); its size is the append.
-                    &Before::Appended(before) => {
-                        let after = self
-                            .s
-                            .streams
-                            .get(id)
-                            .map_or_else(|| frame.doc.source().encode_utf16().count(), |s| s.len16);
-                        let kind = if 2 * before >= after {
-                            html::EditKind::Tweak
-                        } else {
-                            html::EditKind::Rewrite
-                        };
-                        (
-                            html::ElementChanges::default(),
-                            html::EditSize {
-                                before,
-                                after,
-                                prefix: before.min(after),
-                                suffix: 0,
-                                kind,
-                            },
-                        )
-                    }
-                };
+                let (mut elements, size) =
+                    match &slot.before {
+                        Before::Doc(before) => {
+                            // The edit's own record serves when it names one element: with
+                            // more, the diff gives them in tree order.
+                            let elements =
+                                if let Some(cached) = slot.single_changes.as_ref().filter(|c| {
+                                    c.added.len() + c.removed.len() + c.changed.len() <= 1
+                                }) {
+                                    cached.clone()
+                                } else {
+                                    let after = frame
+                                        .doc
+                                        .get(&mut self.meter.budget)
+                                        .expect("an edited frame is parsed");
+                                    html::element_changes(before, after)
+                                };
+                            (
+                                elements,
+                                crate::html::edit_size(before.source(), frame.doc.source()),
+                            )
+                        }
+                        // spec: a batch whose first write is a stream chunk records no element
+                        // changes (the stream's elements are parsed when something reads them, not
+                        // per chunk); its size is the append.
+                        &Before::Appended(before) => {
+                            let after = self.s.streams.get(id).map_or_else(
+                                || frame.doc.source().encode_utf16().count(),
+                                |s| s.len16,
+                            );
+                            let kind = if 2 * before >= after {
+                                html::EditKind::Tweak
+                            } else {
+                                html::EditKind::Rewrite
+                            };
+                            (
+                                html::ElementChanges::default(),
+                                html::EditSize {
+                                    before,
+                                    after,
+                                    prefix: before.min(after),
+                                    suffix: 0,
+                                    kind,
+                                },
+                            )
+                        }
+                    };
                 elements.renamed_html_ids.clone_from(&slot.renamed);
                 let change = Change {
                     elements: Some(elements),

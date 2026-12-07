@@ -527,8 +527,8 @@ fn attributes_reverse(
     }
     tags.sort_by_key(|&(_, m)| at.el(m).start.as_ref().map_or(0, |t| t.span.start));
     // The tags alone must make the difference, and only through their own attributes.
-    let mut restored = String::with_capacity(before.source.len());
-    let mut from = 0;
+    let mut a_from = 0usize;
+    let mut b_from = 0usize;
     for &(n, m) in &tags {
         let (e, f) = (bt.el(n), at.el(m));
         let own = |el: &super::tree::Element| {
@@ -542,13 +542,15 @@ fn attributes_reverse(
         if !own(e) || !own(f) {
             return None;
         }
-        let span = f.start.as_ref().expect("explicit").span.clone();
-        restored.push_str(&after.source[from..span.start]);
-        restored.push_str(&before.source[e.start.as_ref().expect("explicit").span.clone()]);
-        from = span.end;
+        let a_span = f.start.as_ref().expect("explicit").span.clone();
+        let b_span = e.start.as_ref().expect("explicit").span.clone();
+        if after.source[a_from..a_span.start] != before.source[b_from..b_span.start] {
+            return None;
+        }
+        a_from = a_span.end;
+        b_from = b_span.end;
     }
-    restored.push_str(&after.source[from..]);
-    if restored != before.source {
+    if after.source[a_from..] != before.source[b_from..] {
         return None;
     }
     let elements = tags

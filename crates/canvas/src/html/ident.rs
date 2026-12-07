@@ -25,6 +25,31 @@ pub(crate) struct Stripped {
     /// `data-uo-id` values by the offset, in `text`, of the start tag that carried them.
     pub claims: BTreeMap<usize, String>,
     pub issues: Vec<Issue>,
+    /// The parsed tree of `text` if `strip` already parsed the final text.
+    pub tree: Option<Tree>,
+}
+
+/// Fast ASCII check for any attribute name `strip` actually removes (excluding stored markers
+/// like `data-uo-name`, `data-uo-instance`, `data-uo-component`, `data-uo-hidden`, `data-uo-locked`,
+/// `data-uo-on`, `data-uo-link`).
+fn may_have_strippable(text: &str) -> bool {
+    const NEEDLES: [&[u8]; 7] = [
+        b"data-uo-id",
+        b"data-uo-rt-",
+        b"data-uo-runtime",
+        b"data-uo-tokens",
+        b"data-uo-fonts",
+        b"data-uo-component-css",
+        b"data-uo-component-head",
+    ];
+    let b = text.as_bytes();
+    // Quick outer scan: almost every canvas HTML without `data-uo-` skips immediately.
+    if !b.windows(8).any(|w| w.eq_ignore_ascii_case(b"data-uo-")) {
+        return false;
+    }
+    NEEDLES
+        .iter()
+        .any(|n| b.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n)))
 }
 
 fn is_html_space(c: u8) -> bool {
@@ -77,7 +102,7 @@ pub(crate) fn strip(
         text: text.to_string(),
         ..Stripped::default()
     };
-    if !text.contains("data-uo-") {
+    if !may_have_strippable(text) {
         return Ok(out);
     }
     // Claims as offsets into the current text.
@@ -139,6 +164,7 @@ pub(crate) fn strip(
             }
         }
         if removals.is_empty() {
+            out.tree = Some(tree);
             break;
         }
         removals.sort_by_key(|r| (r.start, r.end));

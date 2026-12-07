@@ -127,6 +127,9 @@ pub struct FontFaceEntry {
     pub weight: String,
     pub style: FontStyle,
     pub mime: String,
+    #[serde(rename = "variationSettings", skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub variation_settings: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -217,6 +220,10 @@ impl State {
     }
 
     pub fn frame_entry(&self, frame: &Frame) -> FrameEntry {
+        self.frame_entry_at(frame, self.stack_index(&frame.id).unwrap_or(0))
+    }
+
+    pub(crate) fn frame_entry_at(&self, frame: &Frame, order: usize) -> FrameEntry {
         FrameEntry {
             id: frame.id.clone(),
             page: frame.page.clone(),
@@ -226,7 +233,7 @@ impl State {
             width: frame.width,
             height: frame.height,
             rotation: frame.rotation,
-            order: self.stack_index(&frame.id).unwrap_or(0),
+            order,
             hidden: frame.hidden,
             locked: frame.locked,
             standalone: frame.standalone,
@@ -254,23 +261,32 @@ impl State {
         {
             return Err(Error::not_found("page", page));
         }
-        let frames = self
-            .frames_in_order()
-            .filter(|f| query.page.as_ref().is_none_or(|p| f.page == *p))
-            .filter(|f| match query.approval {
-                None => true,
-                Some(ApprovalFilter::Draft) => f.approval.is_none(),
-                Some(ApprovalFilter::ReadyForDev) => f
-                    .approval
-                    .as_ref()
-                    .is_some_and(|a| a.status == ApprovalStatus::ReadyForDev),
-                Some(ApprovalFilter::NeedsReview) => f
-                    .approval
-                    .as_ref()
-                    .is_some_and(|a| a.status == ApprovalStatus::NeedsReview),
-            })
-            .map(|f| self.frame_entry(f))
-            .collect();
+        let mut frames = Vec::new();
+        for slot in &self.pages {
+            if query.page.as_deref().is_some_and(|p| slot.page.id != p) {
+                continue;
+            }
+            for (order, id) in slot.stack.iter().enumerate() {
+                let Some(f) = self.frame(id) else {
+                    continue;
+                };
+                let keep = match query.approval {
+                    None => true,
+                    Some(ApprovalFilter::Draft) => f.approval.is_none(),
+                    Some(ApprovalFilter::ReadyForDev) => f
+                        .approval
+                        .as_ref()
+                        .is_some_and(|a| a.status == ApprovalStatus::ReadyForDev),
+                    Some(ApprovalFilter::NeedsReview) => f
+                        .approval
+                        .as_ref()
+                        .is_some_and(|a| a.status == ApprovalStatus::NeedsReview),
+                };
+                if keep {
+                    frames.push(self.frame_entry_at(f, order));
+                }
+            }
+        }
         Ok(Summary {
             revision: self.revision,
             pages: (0..self.pages.len())
@@ -333,6 +349,7 @@ impl State {
                 weight: face.weight.clone(),
                 style: face.style,
                 mime: asset.mime.clone(),
+                variation_settings: face.variation_settings.clone(),
             };
             match families
                 .iter_mut()
@@ -372,19 +389,27 @@ impl State {
         {
             return Err(Error::not_found("frame", frame));
         }
+        let has_canvas_fonts = self.assets.iter().any(|a| a.font.is_some());
         let mut out: Vec<FamilyUse> = Vec::new();
         for f in self
             .frames_in_order()
             .filter(|f| frame.is_none_or(|id| f.id == id))
         {
             for css in doc::css_texts(f.doc.source()) {
-                let through_variables = custom_property_items(&css).into_iter().filter(|item| {
-                    self.assets.iter().any(|a| {
-                        a.font
-                            .as_ref()
-                            .is_some_and(|face| same_name(&face.family, item))
-                    })
-                });
+                let through_variables = if has_canvas_fonts && css.contains("--") {
+                    custom_property_items(&css)
+                        .into_iter()
+                        .filter(|item| {
+                            self.assets.iter().any(|a| {
+                                a.font
+                                    .as_ref()
+                                    .is_some_and(|face| same_name(&face.family, item))
+                            })
+                        })
+                        .collect::<Vec<_>>()
+                } else {
+                    Vec::new()
+                };
                 for family in css_families(&css, false)
                     .into_iter()
                     .chain(through_variables)
@@ -521,20 +546,26 @@ pub fn css_families(css: &str, first_only: bool) -> Vec<String> {
         let Some((property, value)) = declaration.split_once(':') else {
             continue;
         };
-        let property = property.trim().to_ascii_lowercase();
+        let property = property.trim();
+        let pb = property.as_bytes();
+        let is_font_family = property.eq_ignore_ascii_case("font-family");
+        let is_custom_font =
+            !first_only && pb.len() >= 6 && pb[..6].eq_ignore_ascii_case(b"--font");
+        let is_font = !first_only && property.eq_ignore_ascii_case("font");
+        if !is_font_family && !is_custom_font && !is_font {
+            continue;
+        }
         let value = value.trim();
         let value = value
             .strip_suffix("!important")
             .map_or(value, str::trim_end);
-        let list = if property == "font-family" || (property.starts_with("--font") && !first_only) {
+        let list = if is_font_family || is_custom_font {
             value
-        } else if property == "font" && !first_only {
+        } else {
             match font_shorthand_families(value) {
                 Some(list) => list,
                 None => continue,
             }
-        } else {
-            continue;
         };
         for family in list.split(',') {
             let family = family.trim();
@@ -544,13 +575,13 @@ pub fn css_families(css: &str, first_only: bool) -> Vec<String> {
                 .or_else(|| family.strip_prefix('\'').and_then(|f| f.strip_suffix('\'')))
                 .unwrap_or(family)
                 .trim();
+            let ub = unquoted.as_bytes();
             let skip = unquoted.is_empty()
-                || unquoted.to_ascii_lowercase().starts_with("var(")
-                || (unquoted == family
-                    && GENERIC.contains(&unquoted.to_ascii_lowercase().as_str()))
+                || (ub.len() >= 4 && ub[..4].eq_ignore_ascii_case(b"var("))
+                || (unquoted == family && GENERIC.iter().any(|g| unquoted.eq_ignore_ascii_case(g)))
                 || (first_only
-                    && ["-apple-system", "blinkmacsystemfont"]
-                        .contains(&unquoted.to_ascii_lowercase().as_str()));
+                    && (unquoted.eq_ignore_ascii_case("-apple-system")
+                        || unquoted.eq_ignore_ascii_case("blinkmacsystemfont")));
             if first_only {
                 if !skip {
                     out.push(unquoted.to_owned());
@@ -576,7 +607,9 @@ pub fn custom_property_items(css: &str) -> Vec<String> {
             continue;
         };
         let property = property.trim();
-        if !property.starts_with("--") || property.to_ascii_lowercase().starts_with("--font") {
+        let pb = property.as_bytes();
+        if !property.starts_with("--") || (pb.len() >= 6 && pb[..6].eq_ignore_ascii_case(b"--font"))
+        {
             continue;
         }
         for item in value.trim().trim_end_matches("!important").split(',') {
@@ -735,27 +768,33 @@ pub fn hex_colours(css: &str) -> Vec<String> {
     let bytes = css.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] != b'#' {
-            i += 1;
-            continue;
+    while let Some(rel) = css[i..].find('#') {
+        i += rel;
+        let start = i + 1;
+        let mut digits = 0;
+        while start + digits < bytes.len() && bytes[start + digits].is_ascii_hexdigit() {
+            digits += 1;
         }
-        let digits = bytes[i + 1..]
-            .iter()
-            .take_while(|b| b.is_ascii_hexdigit())
-            .count();
-        let next = bytes.get(i + 1 + digits);
+        let next = bytes.get(start + digits);
         let ends = next.is_none_or(|b| !(b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_'));
         if ends && matches!(digits, 3 | 4 | 6 | 8) {
-            let hex = css[i + 1..i + 1 + digits].to_ascii_lowercase();
-            let full = if digits <= 4 {
-                hex.chars().flat_map(|c| [c, c]).collect()
+            let cap = if digits <= 4 {
+                digits * 2 + 1
             } else {
-                hex
+                digits + 1
             };
-            out.push(format!("#{full}"));
+            let mut s = String::with_capacity(cap);
+            s.push('#');
+            for &b in &bytes[start..start + digits] {
+                let c = b.to_ascii_lowercase() as char;
+                s.push(c);
+                if digits <= 4 {
+                    s.push(c);
+                }
+            }
+            out.push(s);
         }
-        i += 1 + digits;
+        i = start + digits;
     }
     out
 }
@@ -824,7 +863,7 @@ impl State {
                 })
             })
             .collect();
-        let custom = self
+        let custom: Vec<CustomFont> = self
             .assets
             .iter()
             .filter_map(|a| {
@@ -836,56 +875,54 @@ impl State {
                 })
             })
             .collect();
-        let other = self
-            .font_families(None)
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|f| !f.canvas_font)
-            .map(|f| f.family)
-            .collect();
+        let mut other: Vec<String> = Vec::new();
+        let mut style_colours: Vec<Vec<String>> = Vec::new();
+        let mut style_fonts: Vec<Vec<String>> = Vec::new();
+        let mut style_frames = 0usize;
+        for f in self.frames_in_order() {
+            let css_list = doc::css_texts(f.doc.source());
+            for css in &css_list {
+                for family in css_families(css, false) {
+                    if !custom.iter().any(|c| same_name(&c.family, &family))
+                        && !other.iter().any(|o| same_name(o, &family))
+                    {
+                        other.push(family);
+                    }
+                }
+            }
+            let is_components_page = self
+                .page(&f.page)
+                .is_some_and(|p| same_name(&p.page.name, "Components"));
+            if !is_components_page {
+                style_frames += 1;
+                style_colours.push(css_list.iter().flat_map(|c| hex_colours(c)).collect());
+                style_fonts.push(
+                    css_list
+                        .iter()
+                        .flat_map(|c| css_families(c, true))
+                        .collect(),
+                );
+            }
+        }
+        let shared_style = (style_frames >= 2).then(|| SharedStyle {
+            frames: style_frames,
+            colours: top(&style_colours, 8, false)
+                .into_iter()
+                .map(|(value, frames)| ColourCount { value, frames })
+                .collect(),
+            fonts: top(&style_fonts, 4, true)
+                .into_iter()
+                .map(|(family, frames)| FamilyCount { family, frames })
+                .collect(),
+        });
         DesignContext {
             tokens,
             themes: self.tokens.themes.clone(),
             components,
             libraries: self.library_updates(),
             fonts: DesignFonts { custom, other },
-            shared_style: self.shared_style(),
+            shared_style,
         }
-    }
-
-    fn shared_style(&self) -> Option<SharedStyle> {
-        let frames: Vec<&Frame> = self
-            .frames_in_order()
-            .filter(|f| {
-                self.page(&f.page)
-                    .is_none_or(|p| !same_name(&p.page.name, "Components"))
-            })
-            .collect();
-        if frames.len() < 2 {
-            return None;
-        }
-        let mut colours = Vec::new();
-        let mut fonts = Vec::new();
-        for frame in &frames {
-            let css = doc::css_texts(frame.doc.source());
-            colours.push(css.iter().flat_map(|c| hex_colours(c)).collect::<Vec<_>>());
-            fonts.push(
-                css.iter()
-                    .flat_map(|c| css_families(c, true))
-                    .collect::<Vec<_>>(),
-            );
-        }
-        Some(SharedStyle {
-            frames: frames.len(),
-            colours: top(&colours, 8, false)
-                .into_iter()
-                .map(|(value, frames)| ColourCount { value, frames })
-                .collect(),
-            fonts: top(&fonts, 4, true)
-                .into_iter()
-                .map(|(family, frames)| FamilyCount { family, frames })
-                .collect(),
-        })
     }
 }
 

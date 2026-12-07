@@ -29,7 +29,7 @@ fn is_locked(attrs: &[(String, String)]) -> bool {
 }
 
 /// An element under `data-uo-locked="true"` (itself or an ancestor; CANVAS-EL-012).
-fn element_locked<T: ElementTree + ?Sized>(tree: &T, element: &str) -> bool {
+fn element_locked(tree: &dyn ElementTree, element: &str) -> bool {
     is_locked(&tree.attributes(element))
         || ancestors(tree, element)
             .iter()
@@ -42,8 +42,8 @@ fn element_locked<T: ElementTree + ?Sized>(tree: &T, element: &str) -> bool {
 /// `locked` under a lock (`frame_locked` for the frame's own). Returns what it wrote: its
 /// `reverse` restores the element's interaction attributes exactly, its `changes` are the
 /// records (`interaction.*`).
-pub fn apply_interaction_op<T: ElementTree + ?Sized>(
-    tree: &mut T,
+pub fn apply_interaction_op(
+    tree: &mut dyn ElementTree,
     op: &ProtoOp,
     frame_locked: bool,
 ) -> Result<AttributeWrite, Error> {
@@ -68,8 +68,8 @@ pub fn apply_interaction_op<T: ElementTree + ?Sized>(
 }
 
 /// `interactions(frame, element)`: the element's interactions as read from its attributes.
-pub fn element_interactions<T: ElementTree + ?Sized>(
-    tree: &T,
+pub fn element_interactions(
+    tree: &dyn ElementTree,
     element: &str,
 ) -> Result<Vec<Interaction>, Error> {
     if tree.tag(element).is_none() {
@@ -83,7 +83,7 @@ pub fn element_interactions<T: ElementTree + ?Sized>(
 
 /// The text an element holds (not that of `style`, `script` or `template`), up to
 /// [`LABEL_TEXT`] bytes.
-fn text_of<T: ElementTree + ?Sized>(tree: &T, element: &str) -> String {
+fn text_of(tree: &dyn ElementTree, element: &str) -> String {
     let mut text = String::new();
     let mut stack: Vec<TreeChild> = tree.children(Some(element));
     stack.reverse();
@@ -114,7 +114,7 @@ fn text_of<T: ElementTree + ?Sized>(tree: &T, element: &str) -> String {
 /// An element's label in `prototype()` (CANVAS-PROTO-011): `#<html id>`, else the first 40
 /// characters of its text in quotes, else `.<first class>`, else its tag. `None` for an element
 /// the tree lacks.
-pub fn element_label<T: ElementTree + ?Sized>(tree: &T, element: &str) -> Option<String> {
+pub fn element_label(tree: &dyn ElementTree, element: &str) -> Option<String> {
     let tag = tree.tag(element)?;
     let attrs = tree.attributes(element);
     let get = |name: &str| {
@@ -142,7 +142,7 @@ pub struct WiredElement {
 /// Every element of the frame that carries interactions, in document order, with its label:
 /// what `prototype()` reads of each frame (give them to [`prototype`](super::prototype) as
 /// [`ScannedElement`](super::ScannedElement)s).
-pub fn wired_elements<T: ElementTree + ?Sized>(tree: &T) -> Vec<WiredElement> {
+pub fn wired_elements(tree: &dyn ElementTree) -> Vec<WiredElement> {
     let mut out = Vec::new();
     let mut stack: Vec<String> = element_ids(tree, None);
     stack.reverse();
@@ -163,7 +163,7 @@ pub fn wired_elements<T: ElementTree + ?Sized>(tree: &T) -> Vec<WiredElement> {
     out
 }
 
-fn element_ids<T: ElementTree + ?Sized>(tree: &T, parent: Option<&str>) -> Vec<String> {
+fn element_ids(tree: &dyn ElementTree, parent: Option<&str>) -> Vec<String> {
     tree.children(parent)
         .into_iter()
         .filter_map(|c| match c {
@@ -176,14 +176,21 @@ fn element_ids<T: ElementTree + ?Sized>(tree: &T, parent: Option<&str>) -> Vec<S
 /// Points the frame targets of a copied frame's interactions at the copies (CANVAS-PROTO-010):
 /// `map` gives the copy of a copied frame. Returns the elements written. A consequential write
 /// of the duplicate operation.
-pub fn remap_frame_targets<T: ElementTree + ?Sized>(
-    tree: &mut T,
+pub fn remap_frame_targets(
+    tree: &mut dyn ElementTree,
     map: impl Fn(&str) -> Option<String>,
+) -> Vec<String> {
+    remap_frame_targets_dyn(tree, &map)
+}
+
+fn remap_frame_targets_dyn(
+    tree: &mut dyn ElementTree,
+    map: &dyn Fn(&str) -> Option<String>,
 ) -> Vec<String> {
     let mut writes: Vec<(String, Vec<(String, String)>)> = Vec::new();
     let mut stack: Vec<String> = element_ids(&*tree, None);
     while let Some(id) = stack.pop() {
-        let set = remap_targets(&tree.attributes(&id), &map);
+        let set = remap_targets(&tree.attributes(&id), map);
         if !set.is_empty() {
             writes.push((id.clone(), set));
         }

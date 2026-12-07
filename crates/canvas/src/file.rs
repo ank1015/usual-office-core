@@ -70,36 +70,155 @@ struct CanvasFile {
     storybook: Option<Storybook>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FileAssetRef<'a> {
+    id: &'a str,
+    name: &'a str,
+    mime: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    font: Option<&'a FontFace>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    data: Option<String>,
+}
+
+#[derive(Serialize)]
+struct StorybookRef<'a> {
+    sources: &'a [serde_json::Value],
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FrameRecordRef<'a> {
+    id: &'a str,
+    page: &'a str,
+    name: &'a str,
+    #[serde(serialize_with = "crate::util::num")]
+    x: f64,
+    #[serde(serialize_with = "crate::util::num")]
+    y: f64,
+    #[serde(serialize_with = "crate::util::num")]
+    width: f64,
+    #[serde(serialize_with = "crate::util::num")]
+    height: f64,
+    #[serde(
+        skip_serializing_if = "crate::util::is_zero",
+        serialize_with = "crate::util::num"
+    )]
+    rotation: f64,
+    #[serde(skip_serializing_if = "crate::util::is_false")]
+    hidden: bool,
+    #[serde(skip_serializing_if = "crate::util::is_false")]
+    locked: bool,
+    #[serde(skip_serializing_if = "crate::util::is_false")]
+    standalone: bool,
+    html: &'a str,
+    element_ids: Vec<[u32; 2]>,
+    next_element_id: u32,
+    revision: u64,
+    created_at: u64,
+    created_by: &'a crate::context::Author,
+    updated_at: u64,
+    updated_by: &'a crate::context::Author,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    approval: Option<&'a crate::model::Approval>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    versions: Vec<&'a crate::model::Version>,
+    #[serde(skip_serializing_if = "is_one")]
+    next_version: u64,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_one(value: &u64) -> bool {
+    *value == 1
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CanvasFileRef<'a> {
+    format: &'static str,
+    version: u64,
+    revision: u64,
+    pages: Vec<&'a Page>,
+    frames: Vec<FrameRecordRef<'a>>,
+    guides: &'a [Guide],
+    assets: Vec<FileAssetRef<'a>>,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    components: &'a [crate::components::ComponentDef],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    publication: Option<&'a crate::components::Publication>,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    tokens: &'a [crate::tokens::Token],
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    themes: &'a [crate::tokens::Theme],
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    comments: Vec<&'a Thread>,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    links: &'a [Link],
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    anchors: &'a [Anchor],
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    removed_anchors: &'a BTreeSet<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    storybook: Option<StorybookRef<'a>>,
+}
+
 /// Writes the file. With `asset_data` false, assets' bytes are left out.
 pub fn to_json(state: &State, asset_data: bool) -> String {
-    let file = CanvasFile {
-        format: FORMAT.into(),
+    let file = CanvasFileRef {
+        format: FORMAT,
         version: VERSION,
         revision: state.revision,
-        pages: state.pages.iter().map(|p| p.page.clone()).collect(),
-        frames: state.frames_in_order().map(Frame::record).collect(),
-        guides: state.guides.clone(),
+        pages: state.pages.iter().map(|p| &p.page).collect(),
+        frames: state
+            .frames_in_order()
+            .map(|f| FrameRecordRef {
+                id: &f.id,
+                page: &f.page,
+                name: &f.name,
+                x: f.x,
+                y: f.y,
+                width: f.width,
+                height: f.height,
+                rotation: f.rotation,
+                hidden: f.hidden,
+                locked: f.locked,
+                standalone: f.standalone,
+                html: f.doc.source(),
+                element_ids: f.doc.runs(),
+                next_element_id: f.doc.next_element_id(),
+                revision: f.revision,
+                created_at: f.created_at,
+                created_by: &f.created_by,
+                updated_at: f.updated_at,
+                updated_by: &f.updated_by,
+                approval: f.approval.as_ref(),
+                versions: f.versions.iter().map(AsRef::as_ref).collect(),
+                next_version: f.next_version,
+            })
+            .collect(),
+        guides: &state.guides,
         assets: state
             .assets
             .iter()
-            .map(|a| FileAsset {
-                id: a.id.clone(),
-                name: a.name.clone(),
-                mime: a.mime.clone(),
-                font: a.font.clone(),
+            .map(|a| FileAssetRef {
+                id: &a.id,
+                name: &a.name,
+                mime: &a.mime,
+                font: a.font.as_ref(),
                 data: asset_data.then(|| base64_encode(&a.bytes)),
             })
             .collect(),
-        components: state.components.components.clone(),
-        publication: state.components.publication.clone(),
-        tokens: state.tokens.tokens.clone(),
-        themes: state.tokens.themes.clone(),
-        comments: state.comments.iter().map(|t| (**t).clone()).collect(),
-        links: state.links.clone(),
-        anchors: state.anchors.clone(),
-        removed_anchors: state.removed_anchors.clone(),
-        storybook: (!state.storybook.is_empty()).then(|| Storybook {
-            sources: state.storybook.clone(),
+        components: &state.components.components,
+        publication: state.components.publication.as_ref(),
+        tokens: &state.tokens.tokens,
+        themes: &state.tokens.themes,
+        comments: state.comments.iter().map(AsRef::as_ref).collect(),
+        links: &state.links,
+        anchors: &state.anchors,
+        removed_anchors: &state.removed_anchors,
+        storybook: (!state.storybook.is_empty()).then_some(StorybookRef {
+            sources: &state.storybook,
         }),
     };
     serde_json::to_string(&file).expect("a canvas serializes")
@@ -216,8 +335,12 @@ pub fn from_json(json: &str, asset_data: Option<&BTreeMap<String, Vec<u8>>>) -> 
             "this is not a {FORMAT} file of version {VERSION}"
         )));
     }
-    let file: CanvasFile = serde_json::from_value(value.clone())
-        .map_err(|e| bad(format!("the file is not a canvas: {e}")))?;
+    let file: CanvasFile = serde_json::from_str(json).map_err(|e| {
+        bad(format!(
+            "the file is not a canvas: {}",
+            crate::util::json_message(&e)
+        ))
+    })?;
     let state = read(file, asset_data).map_err(|e| {
         if e.code() == "invalid_file" {
             e
@@ -226,9 +349,10 @@ pub fn from_json(json: &str, asset_data: Option<&BTreeMap<String, Vec<u8>>>) -> 
         }
     })?;
     // A file is taken as it is or not at all: one that would not be written back the same is
-    // refused, never fixed on the way in.
+    // refused, never fixed on the way in. Asset bytes are omitted because `comparable` strips
+    // `data` anyway (avoiding base64-encoding up to 500 MiB on every open).
     let back: serde_json::Value =
-        serde_json::from_str(&to_json(&state, true)).expect("a canvas serializes");
+        serde_json::from_str(&to_json(&state, false)).expect("a canvas serializes");
     if let Some(path) = first_difference(&comparable(value), &comparable(back), "") {
         return Err(bad(format!(
             "{path} is not as this engine writes it; the file is not taken"
@@ -490,16 +614,18 @@ fn read(file: CanvasFile, asset_data: Option<&BTreeMap<String, Vec<u8>>>) -> Res
             claim(id, "object")?;
         }
     }
-    state.tokens = crate::tokens::Tokens::from_parts(file.tokens, file.themes)
-        .map_err(|e| bad(format!("tokens: {}", e.message())))?;
-    state.components = crate::components::Components {
+    state.tokens = Arc::new(
+        crate::tokens::Tokens::from_parts(file.tokens, file.themes)
+            .map_err(|e| bad(format!("tokens: {}", e.message())))?,
+    );
+    let components = crate::components::Components {
         components: file.components,
         publication: file.publication,
     };
-    state
-        .components
+    components
         .check()
         .map_err(|e| bad(format!("components: {}", e.message())))?;
+    state.components = Arc::new(components);
     state.comments = file.comments.into_iter().map(Arc::new).collect();
     state.links = file.links;
     state.anchors = file.anchors;

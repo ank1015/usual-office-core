@@ -631,7 +631,7 @@ pub(crate) fn strip_ids(markup: &str) -> String {
 
 /// A state with its markup (slot content, `html`) in comparable form: ids out, white space
 /// collapsed.
-fn comparable(state: &InstanceState) -> String {
+fn normalize_state(state: &InstanceState) -> InstanceState {
     let mut copy = state.clone();
     for part in copy.parts.values_mut() {
         if let Some(html) = &part.html {
@@ -641,12 +641,14 @@ fn comparable(state: &InstanceState) -> String {
             part.slot = Some(collapse(&strip_ids(slot)));
         }
         if let Some(nested) = &part.use_ {
-            part.use_ = Some(Box::new(
-                serde_json::from_str(&comparable(nested)).unwrap_or_default(),
-            ));
+            part.use_ = Some(Box::new(normalize_state(nested)));
         }
     }
-    stable_json(&copy)
+    copy
+}
+
+fn comparable(state: &InstanceState) -> String {
+    stable_json(&normalize_state(state))
 }
 
 impl InstanceState {
