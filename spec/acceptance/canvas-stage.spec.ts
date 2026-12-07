@@ -367,5 +367,22 @@ test('CANVAS-IO-003 File › Export › This Canvas opens the Export dialog with
   await expect(page.getByRole('menuitem', { name: 'This Document' })).toHaveCount(0);
   await page.getByRole('menuitem', { name: 'This Canvas' }).click();
   await page.getByRole('menuitem', { name: 'Download as SVG (.svg)' }).click();
-  await expect(page.getByRole('dialog', { name: 'Export' })).toBeVisible();
+  const dialog = page.getByRole('dialog', { name: 'Export' });
+  await expect(dialog.getByRole('radio', { name: 'SVG' })).toBeChecked();
+});
+
+test('CANVAS-STAGE-033 Escape in an open dropdown closes it and leaves the selection', async ({
+  page,
+}) => {
+  const stage = await newCanvas(page);
+  await tool(page, 'Frame').click();
+  await drag(page, stage, [100, 100], [300, 250]);
+  await expect(layer(page, 'Frame 1')).toHaveAttribute('aria-selected', 'true');
+  await tool(page, 'Shape Tools').click();
+  const menu = page.getByRole('menu', { name: 'Shape Tools' });
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  // The canvas's own Escape (Select None) did not run.
+  await expect(layer(page, 'Frame 1')).toHaveAttribute('aria-selected', 'true');
 });
