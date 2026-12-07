@@ -185,4 +185,83 @@ test.describe('CANVAS-EDIT element editing', () => {
     await expect(code).toHaveValue(new RegExp(`navigate:${copy}"`));
     await expect(code).toHaveValue(/navigate:elsewhere/);
   });
+
+  test('CANVAS-EDIT-006 Cmd+click on an http link opens it in a new tab', async ({ page }) => {
+    await page
+      .context()
+      .route('https://example.test/**', (route) =>
+        route.fulfill({ contentType: 'text/html', body: '<p>Out</p>' }),
+      );
+    const { frame } = await canvasWith(
+      page,
+      '<p style="padding:20px"><a href="https://example.test/page">Away</a></p>',
+    );
+    const popup = page.waitForEvent('popup');
+    await page.keyboard.down('ControlOrMeta');
+    await clickIn(page, frame, 'a');
+    await page.keyboard.up('ControlOrMeta');
+    const opened = await popup;
+    await opened.waitForLoadState();
+    expect(opened.url()).toBe('https://example.test/page');
+    await expect(page.locator('.cv-ed-picked')).toHaveCount(0);
+  });
+
+  test('CANVAS-EDIT-006 Cmd+click on a javascript: link follows nothing and picks', async ({
+    page,
+  }) => {
+    let opened = false;
+    page.on('popup', () => (opened = true));
+    page.on('dialog', () => (opened = true));
+    const { frame } = await canvasWith(
+      page,
+      '<p style="padding:20px"><a href="javascript:alert(1)">Run</a></p>',
+    );
+    await page.keyboard.down('ControlOrMeta');
+    await clickIn(page, frame, 'a');
+    await page.keyboard.up('ControlOrMeta');
+    await expect(page.locator('.cv-ed-picked')).toHaveCount(1);
+    expect(opened).toBe(false);
+  });
+
+  test('CANVAS-EDIT-006 Cmd+click on a link to a page of this canvas shows that page', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(page, '<p style="padding:20px"><a>Go</a></p>');
+    const pages = page.getByRole('listbox', { name: 'Pages' }).getByRole('option');
+    await page.getByRole('button', { name: 'Add Page' }).click();
+    await expect(pages.nth(1)).toHaveAttribute('aria-selected', 'true');
+    const address = page.url();
+    await pages.first().click();
+    await expect(pages.first()).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('treeitem', { name: /Frame 1/ }).click();
+    await page.getByRole('tab', { name: 'HTML' }).click();
+    const code = page.getByRole('textbox', { name: 'Frame HTML' });
+    await code.fill(
+      `<!DOCTYPE html><html><head></head><body style="margin:0"><p style="padding:20px"><a href="${address}">Go</a></p></body></html>`,
+    );
+    await code.blur();
+    await page.getByRole('tab', { name: 'Design' }).click();
+    await expect(frame.locator('a[href]')).toBeVisible();
+    await page.keyboard.down('ControlOrMeta');
+    await clickIn(page, frame, 'a');
+    await page.keyboard.up('ControlOrMeta');
+    await expect(pages.nth(1)).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('CANVAS-EDIT-007 Cmd+wheel over a frame whose text is edited zooms the stage', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(page, '<p style="padding:8px">Hello</p>');
+    await clickIn(page, frame, 'p', { clickCount: 2 });
+    await expect(page.locator('.cv-frame[data-uo-editing]')).toHaveCount(1);
+    const zoom = page.getByRole('textbox', { name: 'Zoom percentage' });
+    const before = await zoom.inputValue();
+    const box = await frame.locator('p').boundingBox();
+    if (!box) throw new Error('no p');
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, -300);
+    await page.keyboard.up('Control');
+    await expect(zoom).not.toHaveValue(before);
+  });
 });

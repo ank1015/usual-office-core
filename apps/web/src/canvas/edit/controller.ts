@@ -23,6 +23,7 @@ import { stageOf, type StageController } from '../stage/controller.ts';
 import { frameAt } from '../stage/frames.ts';
 import { onFrame } from '../stage/geometry.ts';
 import { bodyOf } from './model.ts';
+import { followLink } from './follow.ts';
 import { guideTargets, snapAxis } from './snap.ts';
 import { CONTAINER_TAGS, dropRows, rowsOntoPage } from './transfer.ts';
 
@@ -68,6 +69,17 @@ export function toLocal(frame: FrameEntry, p: Point): Point {
   };
 }
 
+/** A point in a frame's own pixels as a design point on the page (the frame turned). */
+export function fromLocal(frame: FrameEntry, p: Point): Point {
+  const r = ((frame.rotation || 0) * Math.PI) / 180;
+  const dx = p.x - frame.width / 2;
+  const dy = p.y - frame.height / 2;
+  return {
+    x: frame.x + frame.width / 2 + dx * Math.cos(r) - dy * Math.sin(r),
+    y: frame.y + frame.height / 2 + dx * Math.sin(r) + dy * Math.cos(r),
+  };
+}
+
 /** The outermost of some ids, given each one's ancestors. */
 export function outermostIds(
   ids: readonly string[],
@@ -76,6 +88,8 @@ export function outermostIds(
   const set = new Set(ids);
   return ids.filter((id) => !ancestors(id).some((a) => set.has(a)));
 }
+
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
 let gestures = 1;
 /** A fresh style gesture id. */
@@ -177,6 +191,8 @@ export class EditController {
         if (!this.#state.editing) actions.run('edit.selectNone', this.#cx('key'));
       });
       bus.on('uo:edit-ended', (m) => this.#ended(frame, m));
+      bus.on('uo:wheel', (m) => this.#wheel(frame, m));
+      bus.on('uo:follow', (m) => void followLink(this.session, frame, m.href));
       bus.on('uo:text-state', (m) => {
         this.#textState(frame, m);
         this.#laidOut();
@@ -217,6 +233,34 @@ export class EditController {
     if (!action) return;
     if (m.repeat && !action.id.includes('nudge')) return;
     actions.run(action, cx);
+  }
+
+  /**
+   * A wheel relayed from inside a frame (CANVAS-EDIT-007): the stage's own wheel (zoom about the
+   * point, or pan), as if it had come at that point of the stage.
+   */
+  #wheel(frame: string, m: Events['uo:wheel']): void {
+    const entry = this.frame(frame);
+    const element = this.stage.element;
+    if (!entry || !element) return;
+    const camera = this.session.view.camera;
+    const at = fromLocal(entry, { x: m.x, y: m.y });
+    const rect = element.getBoundingClientRect();
+    element.dispatchEvent(
+      new WheelEvent('wheel', {
+        deltaX: m.dx,
+        deltaY: m.dy,
+        deltaMode: 0,
+        clientX: rect.left + camera.x + at.x * camera.zoom,
+        clientY: rect.top + camera.y + at.y * camera.zoom,
+        ctrlKey: m.modifiers.ctrl,
+        metaKey: m.modifiers.meta,
+        shiftKey: m.modifiers.shift,
+        altKey: m.modifiers.alt,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
   }
 
   // Picking (CANVAS-EDIT-008).
@@ -370,6 +414,14 @@ export class EditController {
   async #pressAt(frame: FrameEntry, local: Point, event: PointerEvent, double: boolean) {
     const picked = this.picked?.frame === frame.id ? [...this.picked.elements] : [];
     const drag = this.#follow(event);
+    // Cmd+click on a link follows it (CANVAS-EDIT-006).
+    if ((IS_MAC ? event.metaKey : event.ctrlKey) && !event.shiftKey && !double) {
+      const over = await this.bus(frame.id).request('uo:hit', { ...local, mode: 'hover', picked });
+      if (over?.href && followLink(this.session, frame.id, over.href)) {
+        drag.stop();
+        return;
+      }
+    }
     const hit = await this.bus(frame.id).request('uo:hit', {
       ...local,
       mode: 'click',

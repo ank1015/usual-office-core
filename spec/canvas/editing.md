@@ -279,7 +279,8 @@ Doop: `src/frame-runtime/inspect.ts`, `geometry.ts`, `server/screenshot.ts` (`in
 href?, linkRect? }`. `text` is at most 80 characters with whitespace collapsed. `snippet` is
 the outer HTML cut to 397 characters plus `...`.
 
-**Following links.** Cmd+click on a link sends `uo:follow`. A link to an address of this canvas
+**Following links.** Cmd+click on a link sends `uo:follow`; on the stage, where clicks do not
+reach the frame, Cmd+click follows the `href` a `hover` hit reports. A link to an address of this canvas
 (CANVAS-IO-002) shows that page or frame. `#anchor` scrolls the frame smoothly to that anchor.
 `http:`, `https:` and `mailto:` open outside the app. Any other scheme (`javascript:`,
 `data:`, `blob:`, `file:`, …) is never followed.

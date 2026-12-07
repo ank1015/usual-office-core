@@ -28,7 +28,7 @@ Review, batch 1 (runtime trust), commit per item:
       load, remount on a second load or `uo:unload`; C's hosts and runtimes follow. 17 reload: same.
 - [x] 4 flush pending text on unmount (pagehide hook + port drain; CanvasTab waits).
 - [x] 7 undo/redo ends text editing; a render not made here that changes the edited element ends editing.
-- [ ] 13 `uo:wheel` (stage) and `uo:follow` (followTarget) wired.
+- [x] 13 `uo:wheel` (stage) and `uo:follow` (followTarget) wired; stage Cmd+click follows too.
 - [ ] 19 `uo:view` outline and cursor sent from the stage.
 
 Review, batch 2 (editing), after batch 1: items 1, 2, 4–14, 16–26, EDIT-034 outside click,
