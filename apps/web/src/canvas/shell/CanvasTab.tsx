@@ -19,6 +19,7 @@ import {
   type FileRecord,
 } from '../../storage.ts';
 import { useCanvasWorkbook } from '../assets/workbook.ts';
+import { frameHost } from '../frames/host.ts';
 import { openExport } from '../io/register.tsx';
 import { printPage } from '../io/PrintPreview.tsx';
 import { registerParts } from '../register.ts';
@@ -168,9 +169,13 @@ export const CanvasTab = memo(function CanvasTab({
       live = false;
       if (opened) {
         const closing = opened;
-        saver.attach(undefined);
-        void saver
-          .flush()
+        // The frames' last commits (the text typed last) come as their iframes go.
+        void frameHost(closing)
+          .drained()
+          .then(() => {
+            saver.attach(undefined);
+            return saver.flush();
+          })
           .catch(() => undefined)
           .finally(() => closing.dispose());
       }

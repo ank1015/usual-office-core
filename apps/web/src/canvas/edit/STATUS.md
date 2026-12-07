@@ -23,9 +23,10 @@
 LINK-010 source text, copyLink and layer icons: A wires them on canvas-stage.
 
 Review, batch 1 (runtime trust), commit per item:
+
 - [x] 1 port hijack: reversed handshake (runtime sends its port with `uo:ready`), one ready per
-  load, remount on a second load or `uo:unload`; C's hosts and runtimes follow. 17 reload: same.
-- [ ] 4 flush pending text on unmount (pagehide hook + port drain).
+      load, remount on a second load or `uo:unload`; C's hosts and runtimes follow. 17 reload: same.
+- [x] 4 flush pending text on unmount (pagehide hook + port drain; CanvasTab waits).
 - [ ] 7 undo/redo ends text editing; a render that changes the edited element ends editing.
 - [ ] 13 `uo:wheel` (stage) and `uo:follow` (followTarget) wired.
 - [ ] 19 `uo:view` outline and cursor sent from the stage.

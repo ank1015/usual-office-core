@@ -11,7 +11,16 @@ import type {
   TextField,
 } from '../protocol.ts';
 import { bleed } from './bleed.ts';
-import { apply, connected, emit, isTrusted, prevent, readTarget, stop } from './channel.ts';
+import {
+  apply,
+  beforeGone,
+  connected,
+  emit,
+  isTrusted,
+  prevent,
+  readTarget,
+  stop,
+} from './channel.ts';
 import { addFlusher, commit, frameId, joinKey } from './commit.ts';
 import { adopted, byId, ID, idOf, isLocked, LOCKED, RT_PREFIX } from './dom.ts';
 import { isTextBlock } from './inspect.ts';
@@ -1132,6 +1141,8 @@ export function installText(): void {
   styleHooks.flush = () => flushText();
   morphHooks.before = beforeRender;
   addFlusher(() => flushText());
+  // The iframe goes (a page or tab switch, a hidden frame): the text typed last is sent first.
+  beforeGone(() => flushText(true));
   const capture = { capture: true };
   window.addEventListener('input', onInput, capture);
   window.addEventListener('keydown', onKeyDown, capture);

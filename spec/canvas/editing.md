@@ -42,8 +42,8 @@ The runtime runs first in the head. Before the rest of the document loads it:
      opacity 0.25;
    - the **cursor sheet** `* { cursor: <c> !important }` while a stage tool other than Select
      is active and no text is being edited.
-4. posts `{ type: 'uo:ready' }` to `parent` at once, before any design script can run, and holds
-   the port it gets until the document has parsed.
+4. posts `{ type: 'uo:ready' }` with its port to `parent` at once, before any design script can
+   run, and starts the port once the document has parsed.
 
 The runtime's timers all go through one module. It marks elements only with `data-uo-rt-*`
 attributes, and with `contenteditable` while it edits text. It never serializes the document.
@@ -68,11 +68,13 @@ Doop: `src/frame-runtime/main.ts`, `channel.ts`, `sheets.ts`, `bleed.ts`, `timer
 
 ### CANVAS-EDIT-002: The trusted channel
 
-On `uo:ready` from a frame's iframe (checked by `event.source`), the editor sends
-`{ type: 'uo:port', unmarked, basis }` with a `MessagePort` transferred. The runtime adopts the
-first port it receives and ignores later ones. From then on, every message either way goes over
-that port, and the runtime ignores window messages. A design script has no reference to the
-port. It can only post to the window, and the runtime and editor do not listen there.
+The runtime makes a `MessageChannel` and posts `{ type: 'uo:ready' }` to `parent` with one of
+its ports transferred. On `uo:ready` from a frame's iframe (checked by `event.source`), the
+editor takes that port and sends `{ type: 'uo:port', unmarked, basis }` as its first message on
+it. From then on, every message either way goes over that port, and nothing comes in on the
+window, where a design script can listen (and `document.open()` removes every listener). A design
+script has no reference to the port. It can only post to the window, and the editor listens there
+for `uo:ready` alone.
 
 The editor takes one `uo:ready` per load of an iframe: the runtime's, which comes first. A design
 script can replace the document in the same window (a navigation, a reload, `document.open()`),
@@ -822,8 +824,10 @@ A text edit is stored as `replaceChildren` of the text root, with its live inner
 - the commit also sets `data-uo-text=""` on the root the first time it is edited.
 
 **When.** The first input marks the root as typed in. The commit is sent 400 ms after the last
-input, and at once when editing ends, before a formatting command, on `uo:settle`, and before an
-app chord. Paragraph normalization (CANVAS-EDIT-030) runs first.
+input, and at once when editing ends, before a formatting command, on `uo:settle`, before an
+app chord, and when the frame's document goes (`pagehide`: a page or tab switch, a hidden frame);
+the editor keeps a frame's port for 1 s after its iframe goes, or until `uo:unload`, to apply it.
+Paragraph normalization (CANVAS-EDIT-030) runs first.
 
 **Undo.** While editing, Cmd+Z and Shift+Cmd+Z are the browser's own undo inside the element.
 Every commit of one editing session of one element joins one undo step (key
@@ -836,6 +840,7 @@ Every commit of one editing session of one element joins one undo step (key
   paragraph's old bytes.
 - A `span` that a design script inserted into the paragraph before editing is not in the
   commit.
+- Text typed and followed at once by a page switch is in the engine when the page shows again.
 
 ### CANVAS-EDIT-028: Formatting text
 

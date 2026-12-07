@@ -48,6 +48,12 @@ const FRAME_ONLY = new Set([
  * many times it loaded. A design script shares the window with the runtime and can replace the
  * document (a navigation, `document.open()`), so the window alone says nothing about who posts.
  */
+/**
+ * How long a frame's port is kept after its iframe goes, for the runtime's last commit (the text
+ * typed last), sent as its document goes and followed by `uo:unload`.
+ */
+const DRAIN_MS = 1000;
+
 type Mounted = {
   window: WindowProxy | null;
   html: string;
@@ -136,7 +142,7 @@ export class FrameHost {
 
   /** Called by `FrameView` when its iframe is in the DOM, with the HTML it loads. */
   attach(frame: string, window: WindowProxy | null, html: string): void {
-    this.bus(frame).disconnect();
+    this.bus(frame).disconnect(DRAIN_MS);
     this.#mounted.set(frame, { window, html, readied: false, loads: 0, navigated: false });
   }
 
@@ -168,7 +174,7 @@ export class FrameHost {
     if (!mounted || mounted.navigated) return;
     mounted.navigated = true;
     mounted.readied = true;
-    this.#buses.get(frame)?.disconnect();
+    this.#buses.get(frame)?.disconnect(DRAIN_MS);
     this.#remounts.get(frame)?.();
   }
 
@@ -177,7 +183,7 @@ export class FrameHost {
     const mounted = this.#mounted.get(frame);
     if (mounted && mounted.window !== window) return;
     this.#mounted.delete(frame);
-    this.#buses.get(frame)?.disconnect();
+    this.#buses.get(frame)?.disconnect(DRAIN_MS);
   }
 
   #windowMessage(event: MessageEvent<unknown>): void {
@@ -304,6 +310,11 @@ export class FrameHost {
         .filter((b): b is FrameBus => b?.ready === true)
         .map((b) => b.request('uo:settle')),
     );
+  }
+
+  /** Resolves once every frame that went has given its last messages (the text typed last). */
+  async drained(): Promise<void> {
+    await Promise.all([...this.#buses.values()].map((b) => b.drained()));
   }
 
   /** Sends a message to every connected frame (`uo:view`, for example). */
