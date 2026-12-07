@@ -105,10 +105,28 @@ export function renderScale(element: Element, rect: Rect): { x: number; y: numbe
   };
 }
 
-/** The layout size: offset sizes for HTML, the bounding box for SVG. */
+const sidePx = (cs: CSSStyleDeclaration, property: string): number =>
+  Number.parseFloat(cs.getPropertyValue(property)) || 0;
+
+/**
+ * The layout size: the border box for HTML, unrounded (offset sizes are whole pixels, which
+ * skews a scale read from a fractional box), the bounding box for SVG.
+ */
 export function layoutSize(element: Element): { w: number; h: number } {
-  if (element instanceof HTMLElement) return { w: element.offsetWidth, h: element.offsetHeight };
   const cs = getComputedStyle(element);
+  if (element instanceof HTMLElement) {
+    const w = Number.parseFloat(cs.width);
+    const h = Number.parseFloat(cs.height);
+    if (cs.display === 'inline' || !Number.isFinite(w) || !Number.isFinite(h))
+      return { w: element.offsetWidth, h: element.offsetHeight };
+    if (cs.boxSizing === 'border-box') return { w, h };
+    const extra = (a: string, b: string) =>
+      sidePx(cs, `padding-${a}`) +
+      sidePx(cs, `padding-${b}`) +
+      sidePx(cs, `border-${a}-width`) +
+      sidePx(cs, `border-${b}-width`);
+    return { w: w + extra('left', 'right'), h: h + extra('top', 'bottom') };
+  }
   const w = Number.parseFloat(cs.width);
   const h = Number.parseFloat(cs.height);
   if (Number.isFinite(w) && Number.isFinite(h)) return { w, h };

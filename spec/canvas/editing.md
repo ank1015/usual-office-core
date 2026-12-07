@@ -676,7 +676,9 @@ a rotate zone just outside each corner.
   grip still grows the box, and flow layout keeps its left or top.
 - The `size` edit carries the rendered border box. The runtime divides out the render scale,
   then takes away padding and border when `box-sizing` is `content-box`, so a padded box grows
-  by the drag alone.
+  by the drag alone. The scale is the rendered box over the unrounded layout box (not the
+  whole-pixel offset size), so a box left at a fractional width by one preview scales right in
+  the next.
 - Shift keeps the ratio. On a corner, the larger move leads.
 - Edges snap to ruler guides and smart guides (CANVAS-STAGE). Option frees them.
 - A badge shows `W × H`. Escape restores and applies nothing.
