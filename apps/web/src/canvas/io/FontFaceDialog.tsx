@@ -20,11 +20,22 @@ const weightOf = (text: string) =>
     .replace(/^bold$/, '700')
     .replace(/\s*[-–—,]\s*|\s+/g, ' ');
 
-const faceOf = (face: FontFace): FontFace => ({
-  family: face.family.trim(),
-  weight: weightOf(face.weight),
-  style: face.style,
-});
+/** Typed variation settings: curly quotes as straight ones, a bare tag quoted. */
+const settingsOf = (text: string) =>
+  text
+    .trim()
+    .replace(/[“”‘’']/g, '"')
+    .replace(/(^|,)\s*([A-Za-z0-9]{4})\s+(?=[-+.\d])/g, '$1"$2" ');
+
+const faceOf = (face: FontFace): FontFace => {
+  const settings = settingsOf(face.variationSettings ?? '');
+  return {
+    family: face.family.trim(),
+    weight: weightOf(face.weight),
+    style: face.style,
+    ...(settings && { variationSettings: settings }),
+  };
+};
 
 /** Asks for the faces of `asks`, in order; null when cancelled. */
 export function askFontFaces(asks: readonly FaceAsk[]): Promise<FontFace[] | null> {
@@ -93,7 +104,11 @@ function FontFaces({
       {asks.map((ask, i) => {
         const face = faces[i] ?? ask.face;
         const family = face.family.trim();
-        const weightOk = validFace({ ...faceOf(face), family: 'x' });
+        const { variationSettings, ...rest } = faceOf(face);
+        const weightOk = validFace({ ...rest, family: 'x' });
+        const settingsOk =
+          variationSettings === undefined ||
+          validFace({ ...rest, family: 'x', weight: '400', variationSettings });
         return (
           <fieldset key={i} className="canvas-font-face">
             <legend title={ask.name}>{ask.name}</legend>
@@ -124,6 +139,15 @@ function FontFaces({
                   { value: 'italic', label: 'Italic' },
                 ]}
                 onChange={(style) => set(i, { style })}
+              />
+            </RibbonField>
+            <RibbonField label="Variation settings">
+              <input
+                value={face.variationSettings ?? ''}
+                placeholder={'"opsz" 36'}
+                spellCheck={false}
+                aria-invalid={!settingsOk || undefined}
+                onChange={(e) => set(i, { variationSettings: e.currentTarget.value })}
               />
             </RibbonField>
           </fieldset>

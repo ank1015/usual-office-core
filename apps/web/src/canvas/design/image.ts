@@ -93,7 +93,7 @@ const UNNAMED = new Set(['Image', 'Pasted image', 'Dropped image', 'Video']);
 function sourceName(edit: EditController, ref: string | undefined): string | undefined {
   if (!ref) return undefined;
   const asset = /^asset:(.+)$/.exec(ref.trim())?.[1];
-  if (asset !== undefined) return edit.session.canvas.assets().find((a) => a.id === asset)?.name;
+  if (asset !== undefined) return edit.session.mirror.asset(asset)?.name;
   try {
     return decodeURIComponent(new URL(ref, 'https://x.invalid/').pathname.split('/').pop() ?? '');
   } catch {
@@ -253,6 +253,63 @@ export async function replaceImage(
       value: `asset:${asset}`,
     });
   }
+  return edit.session.apply(ops) !== undefined;
+}
+
+/** The attributes of an inline `svg` an `img` in its place keeps (CANVAS-EDIT-033). */
+const KEPT_ON_IMG = /^(id|class|style|title|width|height|hidden|data-(?!uo-id$)[\w.:-]+)$/;
+
+const attributeText = (value: string) =>
+  value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+/**
+ * Replaces a picked inline `svg` with a picture file (CANVAS-EDIT-033): an `img` of the asset
+ * in its place, the same element (its id, class, style and layer name kept), its layout fixed at
+ * the svg's box as a replaced `img`'s is.
+ */
+export async function replaceSvg(
+  edit: EditController,
+  frame: string,
+  info: ElementInfo,
+  given: File,
+): Promise<boolean> {
+  const file = await withSvgNamespace(given);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let attributes: { name: string; value: string }[];
+  try {
+    attributes = edit.session.canvas.element(frame, info.id).attributes;
+  } catch {
+    return false;
+  }
+  const asset = newId('a');
+  const kept = attributes
+    .filter((a) => KEPT_ON_IMG.test(a.name))
+    .map((a) => ` ${a.name}="${attributeText(a.value)}"`)
+    .join('');
+  const label = attributes.find((a) => a.name === 'aria-label')?.value ?? '';
+  const width = Math.max(1, Math.round(info.width));
+  const height = Math.max(1, Math.round(info.height));
+  const ops: Op[] = [
+    { type: 'addAsset', id: asset, name: file.name || 'image', mime: file.type, bytes },
+    ...renamedOps(edit, frame, info.id, undefined, file.name),
+    {
+      type: 'replaceElement',
+      frame,
+      element: info.id,
+      html: `<img data-uo-id="${info.id}" src="asset:${asset}" alt="${attributeText(label)}"${kept}>`,
+    },
+    {
+      type: 'setStyle',
+      frame,
+      element: info.id,
+      styles: {
+        'aspect-ratio': `${width} / ${height}`,
+        'contain-intrinsic-size': `${width}px ${height}px`,
+        contain: 'size',
+      },
+      important: ['aspect-ratio', 'contain-intrinsic-size', 'contain'],
+    },
+  ];
   return edit.session.apply(ops) !== undefined;
 }
 

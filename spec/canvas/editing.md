@@ -1061,7 +1061,11 @@ repeat }`. Gradients and stacked backgrounds give none.
 
 **Replace** (the Image fill section, or dropping an image file on a picked image) asks for a
 file. A drop replaces the picked image whose box holds the drop point, whatever is drawn over
-it; with no picked image there, the file is dropped as CANVAS-IO-012 says. A font file dropped
+it; with no picked image there, the file is dropped as CANVAS-IO-012 says. A picked inline
+`svg` there is replaced too: it becomes `<img src="asset:<id>">`, the same element (its
+`data-uo-id` given), keeping its `id`, `class`, `style`, `title`, `width`, `height`, `hidden` and
+`data-` attributes, its `aria-label` as `alt`, and its layout fixed as an `img`'s is below at the
+svg's box. A font file dropped
 anywhere, on a frame or a picked image too, replaces nothing and goes into no frame: it becomes
 a canvas font (CANVAS-IO-013), the drop's pictures and videos landing on the page as an import's.
 The batch is the asset added (CANVAS-MODEL), then:
@@ -1334,7 +1338,9 @@ written, so Copy then Paste at once pastes the copy.
   without its extension ("Image" for none, or for the `image.png` the browser gives a copied
   picture). It is absolute, at the picture's size fitted into the frame, centred on the
   context menu's point or the stage's centre and kept inside the frame; more than one step
-  20 px down and right.
+  20 px down and right. An SVG file is a vector instead, its cleaned `svg` placed the same way;
+  its size is its root's `width` and `height`, else its `viewBox`'s (CANVAS-IO-014), not the
+  300 px wide default the browser gives one as a picture.
 - A video file (where the browser gives one, which ⌘V's clipboard read does not) is placed the
   same way as a `video` (CANVAS-EDIT-033).
 - SVG text is cleaned as CANVAS-IO's SVG import says.
