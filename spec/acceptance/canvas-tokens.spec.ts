@@ -1,4 +1,6 @@
-// The Tokens tab (spec/canvas/tokens.md CANVAS-TOKEN-013), in the app.
+// The Tokens tab (spec/canvas/tokens.md CANVAS-TOKEN-012, -013), in the app.
+import { readFileSync } from 'node:fs';
+
 import { type Page, expect, test } from '@playwright/test';
 
 test.use({ viewport: { width: 1512, height: 806 } });
@@ -89,4 +91,45 @@ test('CANVAS-TOKEN-013: adding a radius token opens the dialog named radius-1 wi
   await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('radius-1');
   await expect(dialog.getByRole('textbox', { name: 'Value' })).toHaveValue('8');
   await expect(dialog.getByRole('combobox', { name: 'Unit' })).toHaveValue('px');
+});
+
+test('CANVAS-TOKEN-012: the Tokens menu copies as CSS, Tailwind and Markdown, and exports a .md file', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await newCanvas(page);
+  await page.getByRole('tab', { name: 'Tokens' }).click();
+  await page.getByRole('button', { name: 'Token Options' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Copy as CSS' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Add Token' }).click();
+  await page.getByRole('menuitem', { name: 'Color' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New Token' });
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('primary');
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  await expect(dialog).toBeHidden();
+
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+  const copyAs = async (item: string) => {
+    await page.getByRole('button', { name: 'Token Options' }).click();
+    await page.getByRole('menuitem', { name: item }).click();
+  };
+  await copyAs('Copy as CSS');
+  await expect.poll(clipboard).toBe(':root{--primary:#111111}');
+  await copyAs('Copy as Tailwind');
+  await expect.poll(clipboard).toBe('@theme {\n  --color-primary: #111111;\n}');
+  await copyAs('Copy as Markdown');
+  await expect.poll(clipboard).toContain('| `--primary` | `#111111` |');
+  const markdown = await clipboard();
+
+  await copyAs('Export…');
+  const exporting = page.getByRole('dialog', { name: 'Export Tokens' });
+  await exporting.getByRole('combobox', { name: 'Format' }).selectOption('md');
+  const download = page.waitForEvent('download');
+  await exporting.getByRole('button', { name: 'Export', exact: true }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/ tokens\.md$/);
+  expect(readFileSync(await file.path(), 'utf8')).toBe(markdown);
+  await expect(exporting).toBeHidden();
 });

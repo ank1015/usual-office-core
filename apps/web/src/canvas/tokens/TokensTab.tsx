@@ -11,6 +11,7 @@ import { useContextMenu } from '../shell/ContextMenu.tsx';
 import type { SlotProps } from '../slots.tsx';
 import { newId } from '../stage/frames.ts';
 import { IconButton, Section } from '../ui/index.ts';
+import { exportMenu } from './exports.tsx';
 import { Swatch, TokenGlyph } from './glyphs.tsx';
 import {
   DEFAULT_THEME,
@@ -172,6 +173,7 @@ function TokensSection({ session, picked }: { session: CanvasSession; picked: st
   const groups = tokensByKind(canvas);
   const [folded, setFolded] = useState<ReadonlySet<TokenKind>>(new Set());
   const add = useRef<HTMLButtonElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
   const menu = useContextMenu();
   const columns = [{ id: DEFAULT_THEME, name: 'default' }, ...themes];
 
@@ -208,16 +210,27 @@ function TokensSection({ session, picked }: { session: CanvasSession; picked: st
     <Section
       title="Tokens"
       actions={
-        <IconButton
-          ref={add}
-          icon="canvas:add"
-          label="Add Token"
-          disabled={session.viewing}
-          onClick={() => {
-            const r = add.current?.getBoundingClientRect();
-            if (r) menu.open({ clientX: r.left, clientY: r.bottom }, kindMenu(session));
-          }}
-        />
+        <>
+          <IconButton
+            ref={more}
+            icon="design:more"
+            label="Token Options"
+            onClick={() => {
+              const r = more.current?.getBoundingClientRect();
+              if (r) menu.open({ clientX: r.left, clientY: r.bottom }, exportMenu(session));
+            }}
+          />
+          <IconButton
+            ref={add}
+            icon="canvas:add"
+            label="Add Token"
+            disabled={session.viewing}
+            onClick={() => {
+              const r = add.current?.getBoundingClientRect();
+              if (r) menu.open({ clientX: r.left, clientY: r.bottom }, kindMenu(session));
+            }}
+          />
+        </>
       }
     >
       {groups.length ? (
