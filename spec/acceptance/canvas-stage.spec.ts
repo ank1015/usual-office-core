@@ -856,3 +856,117 @@ test('CANVAS-IO-003 leaving the canvas with Export open closes the dialog', asyn
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('tab', { name: 'Canvas 1' })).toBeVisible();
 });
+
+/** A frame filling most of the stage whose HTML is `body`, left unselected. */
+async function frameWith(page: Page, stage: Locator, body: string) {
+  await tool(page, 'Frame').click();
+  await drag(page, stage, [100, 80], [1000, 700]);
+  await page.getByRole('tab', { name: 'HTML' }).click();
+  const code = page.getByRole('textbox', { name: 'Frame HTML' });
+  await code.fill(`<!DOCTYPE html><html><head></head><body style="margin:0">${body}</body></html>`);
+  await code.blur();
+  await page.getByRole('tab', { name: 'Design' }).click();
+  await stage.press('Escape');
+  await expect(layer(page, 'Frame 1')).toHaveAttribute('aria-selected', 'false');
+}
+
+/** Whether a menu shows whole in the window, without scrolling. */
+const fits = (menu: Locator) =>
+  menu.evaluate((m) => {
+    const r = m.getBoundingClientRect();
+    return (
+      r.top >= 0 &&
+      r.bottom <= innerHeight &&
+      r.right <= innerWidth &&
+      m.scrollHeight <= m.clientHeight
+    );
+  });
+
+test('CANVAS-EDIT-043 right-click on an element of an unselected frame opens the element menu', async ({
+  page,
+}) => {
+  const stage = await newCanvas(page);
+  await frameWith(page, stage, '<p style="margin:40px;width:200px">Hello</p>');
+  const at = await page.frameLocator('.cv-frame iframe').locator('p').boundingBox();
+  if (!at) throw new Error('no p');
+  await page.mouse.click(at.x + 20, at.y + at.height / 2, { button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Context menu' });
+  await expect(menu.getByRole('menuitem', { name: 'Create Component' })).toBeVisible();
+  await expect(layer(page, 'Hello')).toHaveAttribute('aria-selected', 'true');
+  // The orders are one submenu; the instance and link items show only where they apply.
+  await expect(menu.getByRole('menuitem', { name: 'Bring to Front' })).toHaveCount(0);
+  await expect(menu.getByRole('menuitem', { name: 'Detach Instance' })).toHaveCount(0);
+  await expect(menu.getByRole('menuitem', { name: 'Break Link' })).toHaveCount(0);
+  await menu.getByRole('menuitem', { name: 'Order' }).hover();
+  await expect(page.getByRole('menuitem', { name: 'Bring to Front' })).toBeVisible();
+  expect(await fits(menu)).toBe(true);
+});
+
+test('CANVAS-EDIT-043 the element menu opened low in the window fits it, without scrolling', async ({
+  page,
+}) => {
+  const stage = await newCanvas(page);
+  await frameWith(
+    page,
+    stage,
+    '<div style="position:absolute;left:40px;bottom:10px;width:200px;height:30px">Low</div>',
+  );
+  const at = await page.frameLocator('.cv-frame iframe').locator('div').boundingBox();
+  if (!at) throw new Error('no div');
+  await page.mouse.click(at.x + 20, at.y + at.height / 2, { button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Context menu' });
+  await expect(menu.getByRole('menuitem', { name: 'Create Component' })).toBeVisible();
+  expect(await fits(menu)).toBe(true);
+  // Its rows are compact.
+  const row = await menu.getByRole('menuitem', { name: 'Duplicate' }).boundingBox();
+  expect(row?.height).toBeLessThanOrEqual(26);
+});
+
+test('CANVAS-STAGE-031 the frame menu opened mid-window fits it, without scrolling', async ({
+  page,
+}) => {
+  const stage = await newCanvas(page);
+  // A frame whose name label is near the window's middle height.
+  await tool(page, 'Frame').click();
+  await drag(page, stage, [100, 340], [300, 500]);
+  const label = page.locator('.cv-label').filter({ hasText: 'Frame 1' });
+  const at = await label.boundingBox();
+  expect(at && at.y > 300 && at.y < 500).toBe(true);
+  await label.click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Context menu' });
+  await expect(menu.getByRole('menuitem', { name: 'Version History…' })).toBeVisible();
+  // Not room below: it is moved up rather than scrolled.
+  expect(await fits(menu)).toBe(true);
+  const row = await menu.getByRole('menuitem', { name: 'Rename' }).boundingBox();
+  expect(row?.height).toBeLessThanOrEqual(26);
+});
+
+test('CANVAS-STAGE-031 right-click on a frame name label opens the frame menu', async ({
+  page,
+}) => {
+  const stage = await newCanvas(page);
+  await twoFrames(page, stage);
+  await stage.press('Escape');
+  await page.locator('.cv-label').filter({ hasText: 'Frame 1' }).click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Context menu' });
+  await expect(menu.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
+  await expect(layer(page, 'Frame 1')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('CANVAS-EDIT-043 a right-click on a busy frame waits for its answer', async ({ page }) => {
+  const stage = await newCanvas(page);
+  // The frame's own script keeps it busy 2.5 s at a time: longer than a reply's usual wait.
+  await frameWith(
+    page,
+    stage,
+    '<p style="margin:40px;width:200px">Busy</p><script>setInterval(() => { const t = Date.now(); while (Date.now() - t < 2500); }, 2600)</script>',
+  );
+  const at = await page.frameLocator('.cv-frame iframe').locator('p').boundingBox();
+  if (!at) throw new Error('no p');
+  await page.mouse.click(at.x + 20, at.y + at.height / 2, { button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Context menu' });
+  await expect(menu.getByRole('menuitem', { name: 'Create Component' })).toBeVisible({
+    timeout: 6000,
+  });
+  await expect(menu.getByRole('menuitem', { name: 'Version History…' })).toHaveCount(0);
+});

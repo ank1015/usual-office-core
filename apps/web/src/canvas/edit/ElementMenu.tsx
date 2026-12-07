@@ -1,6 +1,8 @@
-// The element context menu (CANVAS-EDIT-043): a right-click inside the selected frame asks the
-// runtime what is under it (hit `context`, which reaches locked elements) and opens the element
-// commands there. Items that would change a locked element are off.
+// The element context menu (CANVAS-EDIT-043): a right-click on a frame asks the runtime what is
+// under it (hit `context`, which reaches locked elements) and opens the element commands there,
+// whether or not the frame was selected; with nothing under it, the frame's menu opens. The
+// menu waits for the frame's answer (a frame still loading answers once it is ready), and a
+// press made meanwhile drops it. Items that would change a locked element are off.
 import type { FrameEntry } from '@usual-office/core/canvas';
 import { useEffect, useRef } from 'react';
 
@@ -16,6 +18,25 @@ import { editOf, toLocal } from './controller.ts';
 /** A right-click passed back to the stage (nothing under it): marked so it is let through. */
 const PASSED = new WeakSet<Event>();
 
+/** How long a right-click waits for the frame to say what is under it. */
+export const HIT_MS = 5000;
+
+/** Resolves when the frame's runtime is connected, or after `ms`. */
+function ready(bus: { ready: boolean; onReady: (f: () => void) => () => void }, ms: number) {
+  if (bus.ready) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const stop = bus.onReady(() => {
+      clearTimeout(timer);
+      stop();
+      resolve();
+    });
+    const timer = setTimeout(() => {
+      stop();
+      resolve();
+    }, ms);
+  });
+}
+
 export function useElementMenu(session: CanvasSession) {
   const menu = useContextMenu();
   const edit = editOf(session);
@@ -27,13 +48,24 @@ export function useElementMenu(session: CanvasSession) {
   useEffect(() => {
     const stage = edit.stage.element;
     if (!stage) return;
+    // Each right-click and press counts; an answer for an older one is dropped.
+    let asked = 0;
     const show = async (frame: FrameEntry, local: { x: number; y: number }, at: MouseEvent) => {
+      const ask = ++asked;
+      const bus = edit.bus(frame.id);
+      const started = performance.now();
+      await ready(bus, HIT_MS);
       const picked = session.view.picked;
-      const hit = await edit.bus(frame.id).request('uo:hit', {
-        ...local,
-        mode: 'context',
-        picked: picked?.frame === frame.id ? [...picked.elements] : [],
-      });
+      const hit = await bus.request(
+        'uo:hit',
+        {
+          ...local,
+          mode: 'context',
+          picked: picked?.frame === frame.id ? [...picked.elements] : [],
+        },
+        Math.max(0, HIT_MS - (performance.now() - started)),
+      );
+      if (ask !== asked) return;
       if (!hit) {
         const again = new MouseEvent('contextmenu', {
           bubbles: true,
@@ -60,17 +92,27 @@ export function useElementMenu(session: CanvasSession) {
       if (PASSED.has(e) || session.view.tool !== 'select') return;
       const p = designAt(edit.stage, e);
       const frame = frameAt(session, p, { locked: true });
+      if (!frame) return;
       const view = session.view;
       const owns =
-        frame &&
-        (view.picked?.frame === frame.id ||
-          (view.selection.length === 1 && view.selection[0] === frame.id));
-      if (!frame || !owns) return;
+        view.picked?.frame === frame.id ||
+        (view.selection.length === 1 && view.selection[0] === frame.id);
+      // One of several selected frames, or a locked frame not chosen: the frame menu
+      // (CANVAS-STAGE-031).
+      if (
+        !owns &&
+        (frame.locked || (view.selection.length > 1 && view.selection.includes(frame.id)))
+      )
+        return;
       e.preventDefault();
       e.stopPropagation();
       void show(frame, toLocal(frame, p), e);
     };
+    const press = () => {
+      asked += 1;
+    };
     stage.addEventListener('contextmenu', context, true);
+    stage.addEventListener('pointerdown', press, true);
     // A right-click while text is edited ends it in the frame, which says where.
     const stopContext = edit.setContextHandler((frame, local) => {
       const rect = edit.stage.element?.getBoundingClientRect();
@@ -90,6 +132,7 @@ export function useElementMenu(session: CanvasSession) {
     });
     return () => {
       stage.removeEventListener('contextmenu', context, true);
+      stage.removeEventListener('pointerdown', press, true);
       stopContext();
     };
   }, [edit, session]);

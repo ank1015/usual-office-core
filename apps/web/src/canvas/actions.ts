@@ -17,6 +17,12 @@ export const MENUS: readonly { id: MenuId | 'file'; label: string; letter: strin
 ];
 
 /** Where a command was run from. */
+/**
+ * One item of a context menu: a command's id ('?id' shows it only while it is enabled), or a
+ * submenu of commands under a label.
+ */
+export type ContextItem = string | { readonly label: string; readonly ids: readonly string[] };
+
 export type ActionSource = 'menu' | 'key' | 'search' | 'context' | 'button';
 
 export type ActionContext = {

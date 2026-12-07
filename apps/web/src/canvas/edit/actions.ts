@@ -4,7 +4,7 @@
 import type { Op } from '@usual-office/core/canvas';
 
 import { showToast } from '../../editor/toast.tsx';
-import { actions, type ActionContext, type CanvasAction } from '../actions.ts';
+import { actions, type ActionContext, type CanvasAction, type ContextItem } from '../actions.ts';
 import type { FormatCommand, StyleTarget } from '../runtime/protocol.ts';
 import type { CanvasSession } from '../session.ts';
 import { idRules, predictRenames, stylesOf } from './carry.ts';
@@ -657,8 +657,14 @@ const CASES = [
   ['none', 'No Case', null],
 ] as const;
 
-/** The element context menu's commands (CANVAS-EDIT-043), in order; '-' is a line. */
-export const ELEMENT_MENU = [
+/**
+ * The element context menu's commands (CANVAS-EDIT-043), in order; '-' is a line, '?id' an item
+ * shown only while it applies.
+ */
+// spec: EDIT-043 lists the items flat; as Figma does, the four orders are one Order › submenu,
+// and the component items and a linked element's link items show only where they apply, so the
+// menu fits an 806 px window without scrolling.
+export const ELEMENT_MENU: readonly ContextItem[] = [
   'edit.copy',
   'edit.cut',
   'edit.paste',
@@ -671,16 +677,12 @@ export const ELEMENT_MENU = [
   'element.addAutoLayout',
   '-',
   'component.create',
-  'component.goToMain',
-  'component.resetOverrides',
-  'component.detach',
-  'component.restore',
+  '?component.goToMain',
+  '?component.resetOverrides',
+  '?component.detach',
+  '?component.restore',
   '-',
-  'element.front',
-  'element.forward',
-  'element.backward',
-  'element.back',
-  '-',
+  { label: 'Order', ids: ['element.front', 'element.forward', 'element.backward', 'element.back'] },
   'element.flipH',
   'element.flipV',
   '-',
@@ -689,13 +691,13 @@ export const ELEMENT_MENU = [
   '-',
   'element.copyLink',
   'element.pasteLink',
-  'link.update',
-  'link.openSource',
-  'link.break',
+  '?link.update',
+  '?link.openSource',
+  '?link.break',
   '-',
   'file.export',
   'element.delete',
-] as const;
+];
 
 /** Commands that do not change a locked element (enabled on one). */
 export const LOCKED_OK = new Set([

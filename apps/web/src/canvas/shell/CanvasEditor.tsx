@@ -7,7 +7,7 @@ import { setFocusView, useFocusView } from '../../doc/focusView.ts';
 import { FocusExit } from '../../editor/FocusExit.tsx';
 import type { MenuEntry as AppEntry } from '../../editor/ribbon/menu.tsx';
 import type { FileRecord } from '../../storage.ts';
-import { actions, type ActionContext } from '../actions.ts';
+import { actions, type ActionContext, type ContextItem } from '../actions.ts';
 import { useCanvasSession, type CanvasSession } from '../session.ts';
 import { toDesign } from '../stage/camera.ts';
 import { stageOf } from '../stage/controller.ts';
@@ -62,16 +62,34 @@ const LOCKED = new Set([
   'file.versionHistory',
 ]);
 
-/** A context menu's entries from command ids; unknown ids are left out. */
-export function contextEntries(ids: readonly string[], cx: ActionContext): AppEntry[] {
+/**
+ * A context menu's entries from command ids; unknown ids are left out, and so is a '?id' while
+ * it is off. A `{ label, ids }` item is a submenu of those commands.
+ */
+export function contextEntries(items: readonly ContextItem[], cx: ActionContext): AppEntry[] {
   const out: AppEntry[] = [];
-  for (const id of ids) {
-    if (id === LINE) {
+  for (const item of items) {
+    if (typeof item !== 'string') {
+      const inner = contextEntries(item.ids, cx);
+      if (inner.length === 0) continue;
+      out.push({
+        label: item.label,
+        disabled: !inner.some(
+          (e) => (e.type ?? 'item') === 'item' && !('disabled' in e && e.disabled),
+        ),
+        submenu: inner,
+      });
+      continue;
+    }
+    if (item === LINE) {
       if (out.length > 0 && out.at(-1)?.type !== 'divider') out.push({ type: 'divider' });
       continue;
     }
+    const optional = item.startsWith('?');
+    const id = optional ? item.slice(1) : item;
     const action = actions.get(id);
     if (!action || action.hidden?.(cx)) continue;
+    if (optional && !actions.enabled(action, cx)) continue;
     // A command with a submenu of commands (Order ›, Move to Page ›) shows it.
     const submenu = actions
       .all()

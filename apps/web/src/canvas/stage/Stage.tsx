@@ -222,8 +222,13 @@ export const Stage = memo(function Stage({
       onPointerLeave={() => overlay.hover && stage.setOverlay({ hover: undefined })}
       onContextMenu={(e) => {
         e.preventDefault();
-        const hit = frameAt(session, designAt(stage, e.nativeEvent), { locked: true });
-        onContextMenu(e, { frame: hit?.id });
+        // A frame's name label stands for its frame.
+        const label =
+          e.target instanceof Element
+            ? e.target.closest<HTMLElement>('.cv-label')?.dataset['frame']
+            : undefined;
+        const hit = label ?? frameAt(session, designAt(stage, e.nativeEvent), { locked: true })?.id;
+        onContextMenu(e, { frame: hit });
       }}
     >
       <div
@@ -480,6 +485,7 @@ function Label({
   return (
     <div
       className="cv-label"
+      data-frame={frame.id}
       data-selected={selected || undefined}
       style={style}
       onPointerDown={(e) => {
