@@ -62,6 +62,7 @@ test.describe('CANVAS-EDIT-038 grouping and auto layout', () => {
     const before = await boxes(frame, '.a', '.b');
     await clickIn(page, frame, '.b');
     await clickIn(page, frame, '.a', { shift: true });
+    await expect(page.locator('.cv-ed-picked')).toHaveCount(2);
     await press(page, 'Shift+A');
     const group = frame.locator('[data-uo-drawing="group"]');
     await expect(group).toHaveCSS('display', 'flex');
@@ -88,6 +89,7 @@ test.describe('CANVAS-EDIT-038 grouping and auto layout', () => {
     );
     const before = await boxes(frame, '.a', '.b');
     await clickIn(page, frame, '.b');
+    await expect(page.locator('.cv-ed-picked')).toHaveCount(1);
     await press(page, 'ControlOrMeta+Shift+g');
     await expect(frame.locator('[data-uo-drawing="group"]')).toHaveCount(0);
     await expect(frame.locator('.b')).toHaveCSS('position', 'absolute');
