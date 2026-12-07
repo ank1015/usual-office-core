@@ -354,6 +354,27 @@ test.describe('CANVAS-EDIT-029 run styles', () => {
     expect(html).toBe('Hello <span style="font-size: 32px;">big</span> world');
   });
 
+  test('CANVAS-EDIT-029 a colour on a layer whose text holds a new line stores it normalized', async ({
+    page,
+  }) => {
+    await open(page);
+    const frame = await add(page, 'f1', '<p>Hello <b style="color: blue">there</b></p>');
+    const id = await edit(page, frame, 'p', false);
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Two');
+    await expect(frame.locator('p div')).toHaveCount(1);
+    const reply = await request<{ ops: Op[] }>(page, 'f1', 'uo:style', {
+      gesture: 7,
+      phase: 'apply',
+      targets: [{ element: id, styles: { color: '#ff0000' } }],
+    });
+    const whole = reply.ops.filter((op) => op.html !== undefined);
+    expect(whole).toHaveLength(1);
+    expect(whole[0]).toMatchObject({ type: 'replaceElement', element: id });
+    expect(whole[0]?.html).toMatch(/^<div /);
+  });
+
   test('CANVAS-EDIT-029 a weight on the layer turns its <b> into a span with the same id', async ({
     page,
   }) => {

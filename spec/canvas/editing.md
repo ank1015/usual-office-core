@@ -912,7 +912,8 @@ applies it once by the steps above. Cancel unwraps made spans and restores runs.
 inline style of every run inside it. Formatting tags it replaces become a `span` with the same
 attributes: `b` and `strong` for `font-weight`, `i` and `em` for `font-style`, and `u`, `s`
 and `strike` for `text-decoration-line`. This is one batch: `setStyle` on the layer and
-`replaceChildren` of it.
+`replaceChildren` of it (`replaceElement` when the layer is a `p` holding blocks, stored
+normalized as a text commit is, CANVAS-EDIT-030).
 
 Doop: `src/frame-runtime/text.ts` (`styleTextRange`, `restoreSpaces`, `clearTextRuns`).
 

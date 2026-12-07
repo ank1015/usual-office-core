@@ -913,13 +913,19 @@ function layerPart(): LayerClear | null {
         for (const [root, made] of part.roots) {
           const id = idOf(root);
           if (id === null) continue;
-          const { html } = cleaned(
+          const { html, replaced } = cleaned(
             root,
             made,
             session?.root === root ? session.editable : undefined,
           );
           adoptAll(root, made);
-          out.push({ type: 'replaceChildren', frame: frameId(), element: id, html });
+          // A root that holds blocks is stored normalized, whole (as a text commit is).
+          out.push({
+            type: replaced ? 'replaceElement' : 'replaceChildren',
+            frame: frameId(),
+            element: id,
+            html,
+          });
         }
         return out;
       },
