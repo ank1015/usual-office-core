@@ -594,7 +594,8 @@ inline value is written with `!important` too, so the edit shows. This covers th
 longhands, `all`, and the logical equivalents (inline and block sizes, margins, paddings,
 borders and insets, logical radii). Media-gated rules and `@import`ed sheets count. The
 runtime's own sheets and cross-origin sheets do not. Going back to a gesture's original value
-restores its original priority. Rescued properties go in the operation's `important` list.
+restores its original priority, the values compared as the browser serializes them (`#fff` is
+`rgb(255, 255, 255)`). Rescued properties go in the operation's `important` list.
 
 **Followers.** In a multi-element geometry gesture, the other picked elements move by the same
 design-pixel delta. These are the ones that are movable, unlocked, and not inside or around the
@@ -606,6 +607,7 @@ Doop: `src/frame-runtime/styles.ts`, `cssValues.ts`.
 
 - With a stylesheet rule `.x { color: red !important }`, setting the colour of `.x` to blue
   writes `color: #0000ff !important`, and the text shows blue.
+- Writing `#fff` over an inline `color: #ffffff !important` leaves it as it was, `!important`.
 - Scrubbing opacity from 100 to 40 and pressing Escape restores the old `style` bytes, and no
   batch is applied.
 

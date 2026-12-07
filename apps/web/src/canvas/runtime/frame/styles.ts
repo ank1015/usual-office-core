@@ -112,6 +112,18 @@ function parsed(styleText: string | null): CSSStyleDeclaration {
   return style;
 }
 
+const probe = document.createElement('div').style;
+
+/** Whether `value` serializes as the declaration `original` holds for `name`. */
+function sameValue(name: string, value: string, original: CSSStyleDeclaration): boolean {
+  const held = original.getPropertyValue(name);
+  if (value === held) return true;
+  if (!held) return false;
+  probe.cssText = '';
+  probe.setProperty(name, value);
+  return probe.getPropertyValue(name) === held;
+}
+
 function entryOf(element: Element & ElementCSSInlineStyle): Entry {
   let entry = gesture?.entries.get(element);
   if (!entry) {
@@ -164,8 +176,8 @@ export function writeStyles(
       style.removeProperty(name);
       continue;
     }
-    let priority =
-      value === original.getPropertyValue(name) ? original.getPropertyPriority(name) : '';
+    // The same value in another form (`#fff` for `rgb(255, 255, 255)`) keeps its priority.
+    let priority = sameValue(name, value, original) ? original.getPropertyPriority(name) : '';
     if (!priority && rescued(matchOn, name, value)) priority = 'important';
     style.setProperty(name, value, priority);
   }

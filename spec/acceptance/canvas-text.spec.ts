@@ -44,6 +44,34 @@ async function edit(page: Page, frame: Frame, selector: string, selectAll = true
 }
 
 test.describe('CANVAS-EDIT-019 style gestures', () => {
+  test('CANVAS-EDIT-019 rewriting an !important colour in another form keeps it important', async ({
+    page,
+  }) => {
+    await open(page);
+    const frame = await add(
+      page,
+      'f1',
+      '<p class="x" style="color: #ffffff !important; background-color: red">Hi</p>',
+    );
+    const id = await idOf(frame, 'p');
+    const reply = await request<{ ops: Op[] }>(page, 'f1', 'uo:style', {
+      gesture: 1,
+      phase: 'apply',
+      targets: [{ element: id, styles: { color: '#fff', 'background-color': '#0000ff' } }],
+    });
+    expect(reply.ops).toEqual([
+      {
+        type: 'setStyle',
+        frame: 'f1',
+        element: id,
+        styles: { 'background-color': '#0000ff' },
+      },
+    ]);
+    expect(await frame.locator('p').evaluate((el) => el.style.getPropertyPriority('color'))).toBe(
+      'important',
+    );
+  });
+
   test('CANVAS-EDIT-019 an !important author rule is rescued, and the text shows the new colour', async ({
     page,
   }) => {
