@@ -26,11 +26,31 @@ export function componentAt(session: CanvasSession): ComponentContext | undefine
 const deleted = (session: CanvasSession, component: string) =>
   session.canvas.components({ status: 'deleted' }).some((c) => c.id === component);
 
+const NOT_COMPONENTS = new Set(['html', 'head', 'body']);
+
+/**
+ * Whether Create Component takes the picked element (CANVAS-COMP-016): one element, not the
+ * document's `html`, `head` or `body`, not already a main, not an instance or inside one.
+ */
+export function canCreateComponent(session: CanvasSession): boolean {
+  const picked = session.view.picked;
+  const element = picked?.elements[0];
+  if (!picked || element === undefined || picked.elements.length !== 1) return false;
+  try {
+    if (NOT_COMPONENTS.has(session.canvas.element(picked.frame, element).tag)) return false;
+  } catch {
+    return false;
+  }
+  const context = componentAt(session);
+  if (context?.kind === 'instance') return false;
+  return !(context?.kind === 'main' && context.root === element);
+}
+
 /** Create Component from the picked element, named at once (CANVAS-COMP-016, -035). */
 export function createComponent(session: CanvasSession): boolean {
   const picked = session.view.picked;
   const element = picked?.elements[0];
-  if (!picked || element === undefined) return false;
+  if (!picked || element === undefined || !canCreateComponent(session)) return false;
   const { canvas } = session;
   const entry = canvas.element(picked.frame, element);
   const taken = [
@@ -119,10 +139,7 @@ export function componentActions(): CanvasAction[] {
       group: 'Object',
       keys: ['Mod+Alt+KeyK'],
       edits: true,
-      enabled: ({ session }) => {
-        const picked = session.view.picked;
-        return picked?.elements.length === 1 && componentAt(session)?.kind !== 'instance';
-      },
+      enabled: ({ session }) => canCreateComponent(session),
       run: ({ session }) => void createComponent(session),
     },
     {

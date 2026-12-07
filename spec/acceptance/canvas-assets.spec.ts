@@ -59,6 +59,20 @@ test('CANVAS-COMP-035: ⌘⌥K on a .price-card makes a component named "Price C
   await priceCard(page);
 });
 
+test('CANVAS-COMP-016: Create Component is off for an element that is already a main', async ({
+  page,
+}) => {
+  await priceCard(page);
+  await page.getByRole('tab', { name: 'Design' }).click();
+  await expect(page.getByRole('region', { name: 'Main' })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Object', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: /^Create Component/ })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ControlOrMeta+Alt+KeyK');
+  await page.getByRole('tab', { name: 'Assets' }).click();
+  await expect(page.getByRole('list', { name: 'Components' }).getByRole('listitem')).toHaveCount(1);
+});
+
 test('CANVAS-COMP-034: clicking a card with an element selected inserts an instance right after it', async ({
   page,
 }) => {
@@ -331,22 +345,36 @@ test("CANVAS-COMP-034: dragging a drawn rectangle's card into another frame cent
   await page.mouse.move(box.x + 940, box.y + 480, { steps: 6 });
   await page.mouse.up();
   await expect(frames).toHaveCount(2);
-  const second = page.frameLocator('.cv-frame iframe').nth(1);
-  await expect(second.locator('body')).toBeAttached();
+  // The stage orders its frames by stacking: find the second by what it holds.
   const drop = { x: box.x + 800, y: box.y + 300 };
   await made.hover();
   await page.mouse.down();
   await page.mouse.move(drop.x, drop.y, { steps: 8 });
   await page.mouse.up();
 
-  const instance = second.locator('[data-uo-instance]');
-  await expect(instance).toHaveCount(1);
+  const holding = async () => {
+    const out: {
+      main: boolean;
+      instance: { x: number; y: number; width: number; height: number } | null;
+    }[] = [];
+    for (const i of [0, 1]) {
+      const frame = page.frameLocator('.cv-frame iframe').nth(i);
+      const main = (await frame.locator('[data-uo-component]').count()) > 0;
+      const instance = frame.locator('[data-uo-instance]');
+      out.push({
+        main,
+        instance: (await instance.count()) === 1 ? await instance.boundingBox() : null,
+      });
+    }
+    return out;
+  };
+  // In the other frame, not the main's, centred on the drop point.
   await expect
     .poll(async () => {
-      const r = await instance.boundingBox();
-      return r
-        ? Math.round(Math.hypot(r.x + r.width / 2 - drop.x, r.y + r.height / 2 - drop.y))
-        : -1;
+      const held = await holding();
+      const r = held.find((f) => !f.main)?.instance;
+      if (!r || held.some((f) => f.main && f.instance)) return Number.POSITIVE_INFINITY;
+      return Math.round(Math.hypot(r.x + r.width / 2 - drop.x, r.y + r.height / 2 - drop.y));
     })
     .toBeLessThanOrEqual(1);
   await page.getByRole('tab', { name: 'Design' }).click();
