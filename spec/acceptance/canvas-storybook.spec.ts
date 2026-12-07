@@ -123,6 +123,31 @@ test('CANVAS-IO-018: importing Button and Card makes two components and the them
   await expect.poll(async () => (await stored(page))?.tokens?.length ?? 0).toBe(0);
 });
 
+test('CANVAS-COMP-034: an imported Storybook button fills its Assets card, not a speck of it', async ({
+  page,
+}) => {
+  await newCanvas(page);
+  await importAll(page, FIXTURE);
+  await page.getByRole('tab', { name: 'Assets' }).click();
+  const card = page
+    .getByRole('list', { name: 'Components' })
+    .getByRole('listitem', { name: 'Button' });
+  const well = card.locator('.as-well');
+  const button = well.frameLocator('iframe').getByRole('button', { name: 'Button' });
+  await expect(button).toBeVisible();
+  const wellBox = await well.boundingBox();
+  if (!wellBox) throw new Error('no well');
+  await expect
+    .poll(async () => ((await button.boundingBox())?.width ?? 0) / wellBox.width)
+    .toBeGreaterThan(0.5);
+  const drawn = await button.boundingBox();
+  if (!drawn) throw new Error('no button');
+  // Inside the well, centred.
+  expect(drawn.x).toBeGreaterThanOrEqual(wellBox.x);
+  expect(drawn.x + drawn.width).toBeLessThanOrEqual(wellBox.x + wellBox.width + 0.5);
+  expect(Math.abs(drawn.x + drawn.width / 2 - (wellBox.x + wellBox.width / 2))).toBeLessThan(2);
+});
+
 test('CANVAS-IO-018: a script in the build that reads parent.document throws a security error', async ({
   page,
 }) => {
