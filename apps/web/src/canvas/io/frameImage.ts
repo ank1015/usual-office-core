@@ -353,7 +353,13 @@ class FrameViewport {
   }
 }
 
-const SCRIPT_URL = /^\s*(javascript|vbscript):/i;
+/** A script URL, read as the browser reads it: white space and control characters taken out. */
+// oxlint-disable-next-line no-control-regex
+const CONTROL_OR_SPACE = /[\u0000-\u0020\u007f]/g;
+const isScriptUrl = (value: string) =>
+  /^(javascript|vbscript):/i.test(value.replaceAll(CONTROL_OR_SPACE, ''));
+/** SMIL elements, which set another attribute over time. */
+const ANIMATIONS = new Set(['set', 'animate', 'animatetransform', 'animatemotion']);
 const URL_ATTRS = ['href', 'xlink:href', 'src', 'action', 'formaction'] as const;
 const NAME_START =
   'A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D' +
@@ -368,15 +374,33 @@ function clean(root: Document | DocumentFragment) {
   const found: Node[] = [];
   while (comments.nextNode()) found.push(comments.currentNode);
   for (const comment of found) comment.parentNode?.removeChild(comment);
-  for (const el of root.querySelectorAll('*')) {
+  for (const el of Array.from(root.querySelectorAll('*'))) {
     for (const attr of Array.from(el.attributes)) {
       const name = attr.name.toLowerCase();
       if (name.startsWith('on') || (attr.namespaceURI === null && !XML_ATTR_NAME.test(attr.name))) {
         el.removeAttributeNode(attr);
       }
     }
-    for (const name of URL_ATTRS) {
-      if (SCRIPT_URL.test(el.getAttribute(name) ?? '')) el.removeAttribute(name);
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.localName.toLowerCase();
+      if ((URL_ATTRS as readonly string[]).includes(name) && isScriptUrl(attr.value))
+        el.removeAttributeNode(attr);
+    }
+    // An animation that sets a URL or a handler, or animates to a script URL, would run it.
+    if (ANIMATIONS.has(el.localName.toLowerCase())) {
+      // SVG attribute names keep their case: `attributeName`.
+      const target = (el.getAttribute('attributeName') ?? el.getAttribute('attributename') ?? '')
+        .trim()
+        .toLowerCase();
+      const values = ['to', 'from', 'by', 'values'].map((n) => el.getAttribute(n) ?? '');
+      if (
+        /(^|:)(href|src|action|formaction)$/.test(target) ||
+        target.startsWith('on') ||
+        values.some((v) => v.split(';').some(isScriptUrl))
+      ) {
+        el.remove();
+        continue;
+      }
     }
     if (el instanceof HTMLTemplateElement) clean(el.content);
   }

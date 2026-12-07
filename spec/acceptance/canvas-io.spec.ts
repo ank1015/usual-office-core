@@ -148,6 +148,45 @@ test('CANVAS-IO-004: One Image of frames at (0, 0) and (1000, 500) is 1100 × 60
   expect(out.b).toEqual([255, 0, 0, 255]);
 });
 
+test('CANVAS-IO-005: an exported SVG keeps no animation that sets a link, and no script URL split by white space', async ({
+  page,
+}) => {
+  await openHarness(page);
+  const svg = await page.evaluate(
+    async ([source]) => {
+      window.harness.apply([
+        {
+          type: 'addFrame',
+          id: 'f1',
+          page: 'p1',
+          name: 'A',
+          width: 300,
+          height: 200,
+          html: source,
+        },
+      ]);
+      const out = await window.harness.exportFrames({
+        frames: ['f1'],
+        format: 'svg',
+        scale: 1,
+        page: { name: 'Page 1' },
+      });
+      return out.files[0]?.text ?? '';
+    },
+    [
+      doc(
+        '<p>Kept</p><svg width="20" height="20"><a><set attributeName="href" to="https://example.test/"/>' +
+          '<animate attributeName="fill" values="red;java&#9;script:alert(1)"/><rect width="20" height="20"/></a></svg>' +
+          '<a href="java&#9;script:alert(2)">link</a>',
+      ),
+    ] as const,
+  );
+  expect(svg).toContain('Kept');
+  expect(svg).not.toMatch(/<set\b/);
+  expect(svg).not.toMatch(/<animate\b/);
+  expect(svg.replaceAll(/\s|&#9;|&#x9;/gi, '').toLowerCase()).not.toContain('script:');
+});
+
 test('CANVAS-IO-005: an exported SVG shows the frame and its picture from a file, with no request', async ({
   page,
 }) => {
