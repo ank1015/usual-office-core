@@ -180,6 +180,22 @@ test('CANVAS-LINK-008: Copy Link twice on one element makes one anchor, _Ref1', 
   expect(text).toMatch(/\?at=an/);
 });
 
+test("CANVAS-LINK-008: the element menu's Copy Link copies the element it was opened on", async ({
+  page,
+  context,
+}) => {
+  await pickedHeading(page, context);
+  const h3 = await page.frameLocator('.cv-frame iframe').locator('h3').boundingBox();
+  if (!h3) throw new Error('no h3');
+  await page.mouse.click(h3.x + h3.width / 2, h3.y + h3.height / 2, { button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Context menu' });
+  await menu.getByRole('menuitem', { name: 'Copy Link', exact: true }).click();
+  await expect
+    .poll(() => storedAnchors(page))
+    .toEqual([expect.objectContaining({ name: '_Ref1' })]);
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/\?at=an/);
+});
+
 test('CANVAS-LINK-008: pasting the link into a document shows the element text as an inline link', async ({
   page,
   context,

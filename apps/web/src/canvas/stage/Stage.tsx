@@ -38,6 +38,21 @@ import { Rulers } from './Rulers.tsx';
 import { pixelGridStrength } from './rulers.ts';
 import { held, useHeld } from './held.ts';
 
+/**
+ * Whether an event is the stage's own, not that of a menu or dialog its overlays opened. A
+ * context menu is a popover in the stage's DOM (shown in the top layer), and React passes events
+ * up through portals: a press on either would otherwise reach the stage's handlers, and pick,
+ * deselect or start a marquee under it.
+ */
+function inStage(e: React.SyntheticEvent<HTMLElement>): boolean {
+  const target = e.target;
+  return (
+    target instanceof Element &&
+    e.currentTarget.contains(target) &&
+    !target.closest('[popover], dialog')
+  );
+}
+
 export const Stage = memo(function Stage({
   session,
   outlines,
@@ -143,6 +158,7 @@ export const Stage = memo(function Stage({
   };
 
   function press(e: React.PointerEvent<HTMLDivElement>) {
+    if (!inStage(e)) return;
     if (e.button !== 0 && e.button !== 1) return;
     ref.current?.focus({ preventScroll: true });
     const native = e.nativeEvent;
@@ -180,6 +196,7 @@ export const Stage = memo(function Stage({
   }
 
   function hover(e: React.PointerEvent<HTMLDivElement>) {
+    if (!inStage(e)) return;
     pointer.current = { clientX: e.clientX, clientY: e.clientY };
     if (view.tool === 'pen') penHover(stage, e.nativeEvent);
     if (e.buttons !== 0) return;
@@ -223,6 +240,7 @@ export const Stage = memo(function Stage({
       onPointerMove={hover}
       onPointerLeave={() => overlay.hover && stage.setOverlay({ hover: undefined })}
       onContextMenu={(e) => {
+        if (!inStage(e)) return;
         e.preventDefault();
         // A frame's name label stands for its frame.
         const label =
