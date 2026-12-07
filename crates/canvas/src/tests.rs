@@ -2418,7 +2418,8 @@ fn canvas_comment_003_when_the_anchor_goes() {
             { "type": "resolveThread", "comment": "c2", "resolved": true },
         ]),
     );
-    // A whole-document write that drops the element detaches its thread.
+    // A whole-document write that drops the element detaches its thread. Its new div has no
+    // id to keep, so the write also says it assigned one (CANVAS-EL-007).
     let applied = apply(
         &mut c,
         json!({ "type": "setDocument", "frame": "f1", "html": "<div>new</div>" }),
@@ -2429,7 +2430,7 @@ fn canvas_comment_003_when_the_anchor_goes() {
             .iter()
             .map(|i| i.code.as_str())
             .collect::<Vec<_>>(),
-        ["comment_anchor_lost"]
+        ["element_ids_assigned", "comment_anchor_lost"]
     );
     assert!(c.comment("c1").unwrap().detached);
     c.apply(applied.reverse, &at(2)).unwrap();
