@@ -658,7 +658,8 @@ dialog on its Find or Replace tab, over the stage without dimming it, as a sheet
 - **Rulers** (⇧R): CANVAS-STAGE-019.
 - **Pixel Grid** (⇧'): a hairline on every design px from zoom 3, fading in to full at zoom 5,
   `#000000` at 8% opacity. On by default, remembered per browser.
-- **Outlines** (⌘Y, Mac only): frames drawn as 1 px outlines with their labels, iframes not shown.
+- **Outlines** (⌘Y, Mac only): frames drawn as 1 px outlines with their labels, and their
+  elements as outlines too (the outline sheet, CANVAS-EDIT-001).
   Not remembered.
 - **Pages and Layers** (⌥1) and **Right Sidebar** (⌥2): show or hide the left and right sidebars,
   remembered per browser.

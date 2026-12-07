@@ -78,6 +78,8 @@ export class FrameHost {
   /** Data URLs of assets by id, made once: frames in opaque origins can load them. */
   #assetUrls = new Map<string, string>();
   #remounts = new Map<string, () => void>();
+  /** What every frame is told with `uo:view` (CANVAS-EDIT-001): outline view, the tool's cursor. */
+  #view: { outline: boolean; cursor: string | null } = { outline: false, cursor: null };
   /**
    * Whether the batch being sent was made here: not undo, redo, a reload or a link's update,
    * whose renders end text editing in an element they change (CANVAS-EDIT-027).
@@ -235,6 +237,8 @@ export class FrameHost {
       unmarked: rendered.unmarked,
       basis: bus.basis,
     });
+    if (this.#view.outline || this.#view.cursor !== null)
+      bus.send({ type: 'uo:view', ...this.#view });
     // The canvas changed between the load and the runtime's start.
     if (rendered.html !== mounted.html) this.#send(frame, rendered);
   }
@@ -328,6 +332,13 @@ export class FrameHost {
   /** Resolves once every frame that went has given its last messages (the text typed last). */
   async drained(): Promise<void> {
     await Promise.all([...this.#buses.values()].map((b) => b.drained()));
+  }
+
+  /** Sets outline view and the tool cursor in every frame, now and as each connects. */
+  setView(view: { outline: boolean; cursor: string | null }): void {
+    if (view.outline === this.#view.outline && view.cursor === this.#view.cursor) return;
+    this.#view = { ...view };
+    this.broadcast({ type: 'uo:view', ...view });
   }
 
   /** Sends a message to every connected frame (`uo:view`, for example). */

@@ -264,4 +264,35 @@ test.describe('CANVAS-EDIT element editing', () => {
     await page.keyboard.up('Control');
     await expect(zoom).not.toHaveValue(before);
   });
+
+  test('CANVAS-EDIT-001 View › Outlines outlines elements in frames; a tool sets their cursor', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(page, '<div><p>One</p><span>Two</span></div>');
+    const outlines = () =>
+      frame
+        .locator('body')
+        .evaluate(() =>
+          [...document.body.querySelectorAll('*')].map((el) => getComputedStyle(el).outlineStyle),
+        );
+    const view = page.getByRole('menubar').getByRole('menuitem', { name: 'View' });
+    await view.click();
+    await page.getByRole('menuitemcheckbox', { name: /^Outlines/ }).click();
+    await expect.poll(outlines).toEqual(['solid', 'solid', 'solid']);
+    await expect(page.locator('.cv-frame iframe')).toBeVisible();
+    await view.click();
+    await page.getByRole('menuitemcheckbox', { name: /^Outlines/ }).click();
+    await expect.poll(outlines).toEqual(['none', 'none', 'none']);
+    const cursor = () => frame.locator('p').evaluate((el) => getComputedStyle(el).cursor);
+    await page
+      .getByRole('toolbar', { name: 'Tools' })
+      .getByRole('button', { name: 'Frame', exact: true })
+      .click();
+    await expect.poll(cursor).toBe('crosshair');
+    await page
+      .getByRole('toolbar', { name: 'Tools' })
+      .getByRole('button', { name: 'Select', exact: true })
+      .click();
+    await expect.poll(cursor).toBe('auto');
+  });
 });

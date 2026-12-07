@@ -29,7 +29,7 @@ Review, batch 1 (runtime trust), commit per item:
 - [x] 4 flush pending text on unmount (pagehide hook + port drain; CanvasTab waits).
 - [x] 7 undo/redo ends text editing; a render not made here that changes the edited element ends editing.
 - [x] 13 `uo:wheel` (stage) and `uo:follow` (followTarget) wired; stage Cmd+click follows too.
-- [ ] 19 `uo:view` outline and cursor sent from the stage.
+- [x] 19 `uo:view` outline and cursor sent from the stage (outline view shows iframes now).
 
 Review, batch 2 (editing), after batch 1: items 1, 2, 4–14, 16–26, EDIT-034 outside click,
 vectorPaint mixed; #3 verify only; #15 is batch 1's item 4.

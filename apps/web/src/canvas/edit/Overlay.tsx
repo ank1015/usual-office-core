@@ -15,7 +15,9 @@ import {
 
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import type { FormatCommand, Located, Rect } from '../runtime/protocol.ts';
+import { frameHost } from '../frames/host.ts';
 import { useCanvasSession, type CanvasSession } from '../session.ts';
+import { useSessionView } from '../shell/prefs.ts';
 import type { Camera } from '../session.ts';
 import { toScreen } from '../stage/camera.ts';
 import { designAt } from '../stage/gestures.ts';
@@ -85,9 +87,22 @@ export function rectStyle(rect: Rect, zoom: number): CSSProperties {
   };
 }
 
+/** The stage tool's cursor inside frames (CANVAS-EDIT-001's cursor sheet); Select has none. */
+function toolCursor(tool: string): string | null {
+  if (tool === 'select') return null;
+  if (tool === 'hand') return 'grab';
+  if (tool === 'text') return 'text';
+  return 'crosshair';
+}
+
 export function EditOverlay({ session }: { session: CanvasSession }) {
   const view = useCanvasSession(session);
   const edit = editOf(session);
+  // Outline view and the tool's cursor reach every frame (CANVAS-EDIT-001).
+  const { outlines } = useSessionView();
+  useEffect(() => {
+    frameHost(session).setView({ outline: outlines, cursor: toolCursor(view.tool) });
+  }, [session, outlines, view.tool]);
   const state = useEditState(edit);
   const menu = useElementMenu(session);
   useFileDrop(session);
