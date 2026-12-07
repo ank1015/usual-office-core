@@ -830,7 +830,11 @@ A text edit is stored as `replaceChildren` of the text root, with its live inner
 - elements keep their `data-uo-id`, so unchanged runs keep their ids (CANVAS-EL-007). A
   duplicated id (the browser split a run) keeps it on the first copy only;
 - the runtime's marks (`data-uo-rt-*`, and the `contenteditable` it added) are left out;
-- script-made nodes (CANVAS-EDIT-004) inside the root are left out;
+- script-made nodes (CANVAS-EDIT-004) inside the root are left out: those there when editing
+  starts, and those a script adds while it goes on. A `MutationObserver` watches the root for
+  the whole session; the runtime's own handlers (its listeners and the editor's messages) and the
+  browser's editing (taken at `input`) take their mutations when they end, so what reaches the
+  observer is a script's;
 - the commit also sets `data-uo-text=""` on the root the first time it is edited.
 
 **When.** The first input marks the root as typed in. The commit is sent 400 ms after the last

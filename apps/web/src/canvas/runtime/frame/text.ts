@@ -13,6 +13,7 @@ import type {
 import { bleed } from './bleed.ts';
 import {
   apply,
+  afterMessage,
   beforeGone,
   connected,
   emit,
@@ -278,6 +279,39 @@ function cleaned(
     : { html: top.outerHTML, replaced: true };
 }
 
+/**
+ * Nodes a design script adds to the edited root while it is edited (CANVAS-EDIT-027): mutations
+ * the runtime's own handlers and the browser's editing make are taken at the end of the handler
+ * that made them (`ownMutations`), so what reaches the observer came from elsewhere.
+ */
+const watcher = new MutationObserver((records) => {
+  const s = session;
+  if (!s) return;
+  for (const record of records) {
+    for (const node of record.addedNodes) {
+      if (!(node instanceof Element)) continue;
+      s.made.add(node);
+      for (const inner of node.querySelectorAll('*')) s.made.add(inner);
+    }
+  }
+});
+
+/** Takes the mutations made so far as the runtime's or the browser's editing. */
+function ownMutations(): void {
+  watcher.takeRecords();
+}
+
+/** A runtime listener whose mutations are its own. */
+function own<E extends Event>(listener: (event: E) => void): (event: E) => void {
+  return (event) => {
+    try {
+      listener(event);
+    } finally {
+      ownMutations();
+    }
+  };
+}
+
 /** The elements a design script made inside a root: no id of their own, and not the runtime's. */
 function scriptMade(root: Element): WeakSet<Node> {
   const out = new WeakSet<Node>();
@@ -376,6 +410,8 @@ function begin(root: HTMLElement): void {
   prepare(root);
   root.setAttribute(ACTIVE, '');
   root.contentEditable = 'true';
+  ownMutations();
+  watcher.observe(root, { childList: true, subtree: true });
   setEditing(root);
   syncCursor();
   root.focus({ preventScroll: true });
@@ -416,6 +452,7 @@ export function endEdit(reason: EndReason | null, at?: { x: number; y: number })
   if (!s) return;
   flushText(true);
   session = null;
+  watcher.disconnect();
   const root = s.root;
   clearHover();
   if (s.editable === null) root.removeAttribute('contenteditable');
@@ -1161,15 +1198,18 @@ export function installText(): void {
   addFlusher(() => flushText());
   // The iframe goes (a page or tab switch, a hidden frame): the text typed last is sent first.
   beforeGone(() => flushText(true));
+  // What the runtime's handlers and the browser's editing change is not a script's: each takes
+  // its mutations when it ends. The browser's own editing comes before `input`, taken there.
+  afterMessage(ownMutations);
   const capture = { capture: true };
-  window.addEventListener('input', onInput, capture);
-  window.addEventListener('keydown', onKeyDown, capture);
+  window.addEventListener('input', own(onInput), capture);
+  window.addEventListener('keydown', own(onKeyDown), capture);
   for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'dblclick', 'auxclick']) {
-    window.addEventListener(type, onPointer as EventListener, capture);
+    window.addEventListener(type, own(onPointer) as EventListener, capture);
   }
-  window.addEventListener('click', onClick, capture);
-  window.addEventListener('mousemove', onMove, capture);
-  window.addEventListener('contextmenu', onContextMenu, capture);
-  window.addEventListener('paste', onPaste, capture);
-  document.addEventListener('selectionchange', onSelection);
+  window.addEventListener('click', own(onClick), capture);
+  window.addEventListener('mousemove', own(onMove), capture);
+  window.addEventListener('contextmenu', own(onContextMenu), capture);
+  window.addEventListener('paste', own(onPaste), capture);
+  document.addEventListener('selectionchange', own(onSelection));
 }

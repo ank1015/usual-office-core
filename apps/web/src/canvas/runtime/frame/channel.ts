@@ -107,6 +107,13 @@ export function beforeGone(hook: () => void): void {
   goneHooks.push(hook);
 }
 
+const afterHooks: (() => void)[] = [];
+
+/** Runs `hook` after each message from the editor is handled (its synchronous part). */
+export function afterMessage(hook: () => void): void {
+  afterHooks.push(hook);
+}
+
 // Messages on the port wait until the document has parsed: the port starts then, by a listener
 // added before any design script, on the window and in the capture phase, so none can stop it.
 let parsed = document.readyState !== 'loading';
@@ -162,7 +169,11 @@ function gone(event: Event): void {
 function received(own: MessagePort, event: Event): void {
   const data = apply(readData, event, []) as { type?: unknown } | null;
   if (port) {
-    onMessage?.(data);
+    try {
+      onMessage?.(data);
+    } finally {
+      for (const hook of afterHooks) hook();
+    }
     return;
   }
   if (typeof data !== 'object' || data === null || !hasOwn(data, 'type') || data.type !== 'uo:port')

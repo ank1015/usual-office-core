@@ -270,6 +270,30 @@ test.describe('CANVAS-EDIT-027 the text commit', () => {
     const html = (await commits(page))[0]?.ops.find((op) => op.type === 'replaceChildren')?.html;
     expect(html).toBe('Oh Hello');
   });
+  test('CANVAS-EDIT-027 a span a design script inserts while the text is edited is not in the commit', async ({
+    page,
+  }) => {
+    await open(page);
+    const frame = await add(
+      page,
+      'f1',
+      '<p id="p">Hello</p><script>addEventListener("focusin", () => setTimeout(() => {' +
+        ' const s = document.createElement("span"); s.className = "late"; s.innerHTML = "<i>late</i>";' +
+        ' document.getElementById("p").append(s); }, 50));</script>',
+    );
+    await edit(page, frame, 'p');
+    await expect(frame.locator('p span.late')).toHaveCount(1);
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.type('Oh ');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Two');
+    await request(page, 'f1', 'uo:settle');
+    const all = await commits(page);
+    const html = all.at(-1)?.ops.find((op) => op.html !== undefined)?.html ?? '';
+    // The line the Enter made is the browser's editing, kept; the script's span is not.
+    expect(html).toMatch(/Oh(&nbsp;| )<div>TwoHello<\/div>/);
+    expect(html).not.toContain('late');
+  });
 });
 
 test.describe('CANVAS-EDIT-028 formatting text', () => {
