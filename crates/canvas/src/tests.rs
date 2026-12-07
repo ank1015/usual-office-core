@@ -3415,3 +3415,106 @@ fn canvas_agent_021_crafted_restore_with_new_data_is_refused() {
     );
     assert!(!c.state().retired.frames.contains_key("G"));
 }
+
+#[test]
+fn canvas_comp_027_usages_instances_preview_and_candidates() {
+    let mut c = chip_canvas();
+    apply(
+        &mut c,
+        json!([
+            { "type": "insertInstance", "frame": "F", "component": "chip" },
+            { "type": "addFrame", "id": "G", "page": "p1", "html": "<main></main>" },
+            { "type": "insertInstance", "frame": "G", "component": "chip" }
+        ]),
+    );
+    let s = c.state();
+    let usages = s.component_usages("chip").unwrap();
+    assert_eq!(usages.len(), 3);
+    assert_eq!(
+        usages.iter().filter(|u| u.frame == "F").count(),
+        2,
+        "{usages:?}"
+    );
+    assert!(
+        usages
+            .iter()
+            .all(|u| !u.nested && !u.deleted && u.component == "chip")
+    );
+    let in_g = s.instances_read("G").unwrap();
+    assert_eq!(in_g.len(), 1);
+    assert_eq!(in_g[0].page, "p1");
+    assert!(s.component_usages("nope").is_err());
+
+    let mut props = std::collections::BTreeMap::new();
+    let one = s.component_preview("chip", &props).unwrap();
+    assert_eq!(one.matches("data-uo-cell=").count(), 1);
+    assert!(one.contains("uo:preview-size"));
+    assert!(one.contains("data-uo-component-css=\"chip\""));
+    props.insert(
+        "label".to_owned(),
+        crate::components::PreviewValue::Many(vec!["A".into(), "B".into()]),
+    );
+    let two = s.component_preview("chip", &props).unwrap();
+    assert_eq!(two.matches("data-uo-cell=").count(), 2);
+    assert!(two.contains(">A<") && two.contains(">B<"), "{two}");
+
+    let mut d = Canvas::new();
+    let card = "<div class=\"card\"><h2>T</h2><p>x</p></div>";
+    apply(
+        &mut d,
+        json!([
+            { "type": "addFrame", "id": "a", "page": "p1", "html": format!("<main>{card}</main>") },
+            { "type": "addFrame", "id": "b", "page": "p1", "html": format!("<main><nav></nav>{card}</main>") }
+        ]),
+    );
+    let found = d
+        .state()
+        .component_candidates(crate::components::CandidateOptions::default())
+        .unwrap();
+    let top = found.first().expect("a candidate");
+    assert_eq!(top.occurrences, 2);
+    assert_eq!(top.frames, 2);
+    assert_eq!(top.suggested_name, "Card");
+}
+
+#[test]
+fn canvas_io_018_storybook_source_reverses_and_round_trips() {
+    let mut c = Canvas::new();
+    let first = json!({ "type": "setStorybookSource", "id": "sb1", "folder": "storybook-static",
+        "importedAt": 1000.0,
+        "components": [{ "title": "Example/Button", "story": "example-button--primary",
+            "component": "button", "hash": "h1" }],
+        "tokens": ["t1"] });
+    let before = c.to_json(true).unwrap();
+    let added = verify_reverse(&mut c, first);
+    assert!(
+        added.changes.iter().any(
+            |ch| ch.kind == crate::ChangeKind::CanvasChanged && ch.id.as_deref() == Some("sb1")
+        )
+    );
+    assert_eq!(c.state().storybook.len(), 1);
+    let file = c.to_json(true).unwrap();
+    let back = Canvas::from_json(&file, None).unwrap();
+    assert_eq!(back.to_json(true).unwrap(), file);
+    assert_ne!(file, before);
+    // Replacing keeps one source; the reverse puts the first back.
+    let again = verify_reverse(
+        &mut c,
+        json!({ "type": "setStorybookSource", "id": "sb1", "folder": "storybook-static",
+            "importedAt": 2000.0, "components": [], "tokens": [] }),
+    );
+    assert_eq!(c.state().storybook.len(), 1);
+    assert_eq!(c.state().storybook[0]["importedAt"], json!(2000.0));
+    c.apply(again.reverse, &at(3000)).unwrap();
+    assert_eq!(c.state().storybook, back.state().storybook);
+    c.apply(added.reverse, &at(3001)).unwrap();
+    assert!(c.state().storybook.is_empty());
+    // An id another object holds is refused.
+    apply(&mut c, json!({ "type": "addPage", "id": "pg" }));
+    let code = refused(
+        &mut c,
+        json!({ "type": "setStorybookSource", "id": "pg", "folder": "x", "importedAt": 1.0,
+            "components": [], "tokens": [] }),
+    );
+    assert_eq!(code, "duplicate_id");
+}

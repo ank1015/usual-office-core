@@ -79,6 +79,8 @@ One per open canvas tab. It owns the engine handle (`session.canvas`) and frees 
   subscribers. A refused batch shows its message as a toast and returns `undefined`; in Viewing
   it returns `undefined` without applying. `applyOrThrow` throws the `CoreError` instead.
   `select`/`page` say what to show after it. `sealStep()` makes the next batch a new step.
+  `{ undo: false }` keeps the batch out of the undo history (a link's update from its source,
+  CANVAS-LINK-004); with `viewing: true` in Viewing it is shown and not saved.
 - `session.undo()` and `redo()` (async) first run every settler (`addSettler`), apply the
   step's reverses as one engine unit, and show the page the step changed with its frames
   selected. A refused reverse drops the step and says "This change can't be undone because the
@@ -86,6 +88,15 @@ One per open canvas tab. It owns the engine handle (`session.canvas`) and frees 
 - `session.onApplied(({ applied, source }) => …)` runs after every batch that reached the canvas
   (`source`: `'edit' | 'undo' | 'redo' | 'reload'`; `applied` is `undefined` on reload, when
   another browser tab's save replaced the canvas).
+
+## The workbook around a canvas (`assets/workbook.ts`)
+
+`shell/CanvasTab.tsx` calls `useCanvasWorkbook(session, file, docs)` once. It records the
+workbook, this tab and the workbook's tabs for the parts that reach other tabs (`workbookOf`),
+and gives the engine the other canvas tabs' publications with `canvas.setLibraries` when the
+canvas opens and whenever another canvas tab of the workbook saves (CANVAS-COMP-029).
+`useLibraries(session)` re-renders on a change; `consumersOf(session)` says what each other tab
+links from this tab's library.
 
 ## Commands (`actions.ts`)
 

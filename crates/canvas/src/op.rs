@@ -557,6 +557,38 @@ pub enum CanvasOp {
         frame: String,
         chunk: String,
     },
+    /// CANVAS-IO-018: the record of a Storybook import, added under its id or replacing the
+    /// source of that id.
+    SetStorybookSource {
+        id: String,
+        folder: String,
+        imported_at: f64,
+        components: Vec<StorybookComponent>,
+        tokens: Vec<String>,
+    },
+    /// spec: not in the spec. The reverse of `setStorybookSource`: the source of that id put
+    /// back as it was at `index`, or taken away when `source` is `null`.
+    RestoreStorybookSource {
+        id: String,
+        #[cfg_attr(feature = "tsify", tsify(type = "unknown"))]
+        source: Option<serde_json::Value>,
+        index: usize,
+    },
+}
+
+/// One component of a Storybook source (CANVAS-IO-018).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StorybookComponent {
+    /// The story title it came from.
+    pub title: String,
+    /// The story it was captured from.
+    pub story: String,
+    /// The component id it made.
+    pub component: String,
+    /// The captured content's hash.
+    pub hash: String,
 }
 
 /// The operations of each module, by `type`, for routing.

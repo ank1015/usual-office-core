@@ -1,26 +1,21 @@
 // The component commands and the design panel's component section (spec/canvas/components.md,
 // CANVAS-COMP-035): Create Component in the app, the section on the canvas panels' harness page.
-import { expect, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 
 import { doc, openHarness } from './canvas-panels-fixtures.ts';
 
-test('CANVAS-COMP-035: ⌘⌥K on a .price-card makes a component named "Price Card"', async ({
-  page,
-}) => {
+/** A canvas tab with a frame holding a `.price-card`, made a component with ⌘⌥K. */
+async function priceCard(page: Page, newWorkbook = true) {
   await page.setViewportSize({ width: 1512, height: 806 });
-  await page.goto('/');
-  await page.getByRole('button', { name: 'New workbook', exact: true }).click();
+  if (newWorkbook) {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'New workbook', exact: true }).click();
+  }
   await page.getByRole('button', { name: 'Add Document' }).click();
   await page.getByRole('menuitem', { name: 'New Canvas' }).click();
   const stage = page.getByRole('region', { name: 'Stage' });
   await expect(stage).toBeVisible();
-  await page.getByRole('button', { name: 'Frame', exact: true }).click();
-  const box = await stage.boundingBox();
-  if (!box) throw new Error('no stage');
-  await page.mouse.move(box.x + 200, box.y + 120);
-  await page.mouse.down();
-  await page.mouse.move(box.x + 680, box.y + 520, { steps: 6 });
-  await page.mouse.up();
+  await drawFrame(page);
   await page.getByRole('tab', { name: 'HTML' }).click();
   const code = page.getByRole('textbox', { name: 'Frame HTML' });
   await code.fill(
@@ -29,18 +24,85 @@ test('CANVAS-COMP-035: ⌘⌥K on a .price-card makes a component named "Price C
   await code.blur();
   await page.getByRole('tab', { name: 'Design' }).click();
   const frame = page.frameLocator('.cv-frame iframe');
-  const card = await frame.locator('.price-card').boundingBox();
+  const card = await frame.locator('.price-card').first().boundingBox();
   if (!card) throw new Error('no card');
   // A click on the card's padding picks the card.
   await page.mouse.click(card.x + 8, card.y + 8);
   await page.getByRole('tab', { name: 'Assets' }).click();
-  const made = page.getByRole('listitem').filter({ hasText: 'Price Card' });
+  const made = page
+    .getByRole('list', { name: 'Components' })
+    .getByRole('listitem', { name: 'Price Card' });
   // The pick lands once the frame's runtime answers; the command is off until then.
   await expect(async () => {
     await page.keyboard.press('ControlOrMeta+Alt+KeyK');
     await expect(made).toBeVisible({ timeout: 500 });
   }).toPass();
   await expect(made).toHaveCount(1);
+  return { frame, made };
+}
+
+/** Draws a frame on the empty stage. */
+async function drawFrame(page: Page, at = { x: 200, y: 120 }) {
+  const stage = page.getByRole('region', { name: 'Stage' });
+  await page.getByRole('button', { name: 'Frame', exact: true }).click();
+  const box = await stage.boundingBox();
+  if (!box) throw new Error('no stage');
+  await page.mouse.move(box.x + at.x, box.y + at.y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + at.x + 480, box.y + at.y + 400, { steps: 6 });
+  await page.mouse.up();
+}
+
+test('CANVAS-COMP-035: ⌘⌥K on a .price-card makes a component named "Price Card"', async ({
+  page,
+}) => {
+  await priceCard(page);
+});
+
+test('CANVAS-COMP-034: clicking a card with an element selected inserts an instance right after it', async ({
+  page,
+}) => {
+  const { frame, made } = await priceCard(page);
+  await made.click();
+  await expect(frame.locator('.price-card')).toHaveCount(2);
+  await expect(frame.locator('.price-card').nth(1)).toHaveAttribute('data-uo-instance', /.+/);
+});
+
+test('CANVAS-COMP-034: dropping a library card on a frame adopts the component and places an instance there', async ({
+  page,
+}) => {
+  await priceCard(page);
+  // Publish Canvas 1's components.
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Publish Library' });
+  await expect(dialog.getByRole('checkbox', { name: 'Price Card' })).toBeChecked();
+  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByText(/unpublished change/)).toHaveCount(0);
+  // A second canvas tab offers it under Canvas 1.
+  await page.getByRole('button', { name: 'Add Document' }).click();
+  await page.getByRole('menuitem', { name: 'New Canvas' }).click();
+  await expect(page.getByRole('tab', { name: 'Canvas 2' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await drawFrame(page);
+  await page.getByRole('tab', { name: 'Assets' }).click();
+  const card = page
+    .getByRole('list', { name: 'Canvas 1' })
+    .getByRole('listitem', { name: 'Price Card' });
+  await expect(card).toBeVisible();
+  const target = await page.locator('.cv-frame').first().boundingBox();
+  if (!target) throw new Error('no frame');
+  await card.hover();
+  await page.mouse.down();
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 8 });
+  await page.mouse.up();
+  const frame = page.frameLocator('.cv-frame iframe');
+  await expect(frame.locator('[data-uo-instance]')).toHaveCount(1);
+  await expect(frame.locator('.price-card')).toHaveCount(1);
+  await expect(
+    page.getByRole('list', { name: 'Components' }).getByRole('listitem', { name: 'Price Card' }),
+  ).toBeVisible();
 });
 
 test('CANVAS-COMP-035: typing in an instance prop field changes data-uo-props, one undo step per burst', async ({
@@ -124,4 +186,75 @@ test('CANVAS-COMP-035: the main shows its reach, and Make a prop binds the picke
   await expect(page.getByText('No instances yet.')).toBeVisible();
   await page.getByRole('button', { name: 'Make a prop' }).click();
   await expect(page.getByRole('list', { name: 'Props' })).toContainText('card-title');
+});
+
+test('CANVAS-COMP-031: Import from another workbook copies a component with a main', async ({
+  page,
+}) => {
+  await priceCard(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New workbook', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Document' }).click();
+  await page.getByRole('menuitem', { name: 'New Canvas' }).click();
+  await expect(page.getByRole('region', { name: 'Stage' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Assets' }).click();
+  await page.getByRole('button', { name: 'Import from another workbook…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Import Components' });
+  await expect(dialog.getByRole('combobox', { name: 'Source' })).toHaveValue(/.+/);
+  await dialog.getByRole('checkbox', { name: 'Price Card' }).check();
+  await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const made = page
+    .getByRole('list', { name: 'Components' })
+    .getByRole('listitem', { name: 'Price Card' });
+  await expect(made).toBeVisible();
+  await made.click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Go to Main' })).toBeEnabled();
+});
+
+test('CANVAS-COMP-035: a drawn rectangle made a component is "Rectangle", and Insert Instance puts the copy beside it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1512, height: 806 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New workbook', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Document' }).click();
+  await page.getByRole('menuitem', { name: 'New Canvas' }).click();
+  const stage = page.getByRole('region', { name: 'Stage' });
+  await expect(stage).toBeVisible();
+  await drawFrame(page);
+  const box = await stage.boundingBox();
+  if (!box) throw new Error('no stage');
+  await page.keyboard.press('r');
+  await page.mouse.move(box.x + 240, box.y + 160);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 340, box.y + 240, { steps: 4 });
+  await page.mouse.up();
+  const frame = page.frameLocator('.cv-frame iframe');
+  await expect(frame.locator('[data-uo-drawing="rectangle"]')).toHaveCount(1);
+  await page.getByRole('tab', { name: 'Assets' }).click();
+  const made = page
+    .getByRole('list', { name: 'Components' })
+    .getByRole('listitem', { name: 'Rectangle' });
+  await expect(async () => {
+    await page.keyboard.press('ControlOrMeta+Alt+KeyK');
+    await expect(made).toBeVisible({ timeout: 500 });
+  }).toPass();
+  await page.getByRole('tab', { name: 'Design' }).click();
+  await expect(page.getByText('Rectangle', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Div', { exact: true })).toHaveCount(0);
+
+  await page.getByRole('tab', { name: 'Assets' }).click();
+  await made.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Insert Instance' }).click();
+  const shapes = frame.locator('[data-uo-drawing="rectangle"]');
+  await expect(shapes).toHaveCount(2);
+  const [main, copy] = await shapes.evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top };
+    }),
+  );
+  expect(copy?.left).toBe((main?.right ?? 0) + 40);
+  expect(copy?.top).toBe(main?.top);
 });

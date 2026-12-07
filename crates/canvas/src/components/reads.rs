@@ -215,6 +215,7 @@ pub struct UsageRead {
     pub instance: String,
     /// Inside another instance?
     pub nested: bool,
+    #[cfg_attr(feature = "tsify", tsify(type = "Record<string, string>"))]
     pub props: BTreeMap<String, String>,
     pub overridden_parts: Vec<String>,
     /// Is its component deleted (or not on the tab)?

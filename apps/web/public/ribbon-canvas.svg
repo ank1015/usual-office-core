@@ -22,4 +22,6 @@
   <symbol id="zoom-in" viewBox="0 0 20 20"><path d="M10 5V15M5 10H15" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round"/></symbol>
   <symbol id="zoom-out" viewBox="0 0 20 20"><path d="M5 10H15" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round"/></symbol>
   <symbol id="search" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="4.5" fill="none" stroke="currentColor" stroke-width="1"/><path d="M12 12L16 16" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round"/></symbol>
+  <symbol id="component" viewBox="0 0 20 20"><path d="M10 2.5L12.5 5L10 7.5L7.5 5ZM15 7.5L17.5 10L15 12.5L12.5 10ZM10 12.5L12.5 15L10 17.5L7.5 15ZM5 7.5L7.5 10L5 12.5L2.5 10Z" fill="var(--x-icon-accent, #7719aa)"/></symbol>
+  <symbol id="instance" viewBox="0 0 20 20"><path d="M10 3.5L16.5 10L10 16.5L3.5 10Z" fill="none" stroke="var(--x-icon-accent, #7719aa)" stroke-width="1.25" stroke-linejoin="round"/></symbol>
 </svg>

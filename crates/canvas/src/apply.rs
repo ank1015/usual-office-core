@@ -12,6 +12,7 @@ use crate::error::{Error, Result};
 use crate::html::{self, ElementOp, Env, FormContext, HtmlError};
 use crate::model::{ApprovalStatus, MAX_SOURCE_BYTES, Rewrite, State, VersionReason};
 use crate::op::{CanvasOp, Op};
+use crate::util::check_id;
 
 /// The HTML one batch may write, all operations together (CANVAS-EL-035).
 pub const MAX_BATCH_HTML: usize = 16_000_000;
@@ -772,7 +773,101 @@ impl<'c> Tx<'c> {
             } => self.restore_source(&frame, *restore, cause),
             C::RenameInFrame { frame, rename } => self.rename_back_in_frame(&frame, &rename),
             C::TruncateSource { frame, chunk } => self.truncate_source(&frame, &chunk),
+            C::SetStorybookSource {
+                id,
+                folder,
+                imported_at,
+                components,
+                tokens,
+            } => self.set_storybook_source(&id, &folder, imported_at, &components, &tokens),
+            C::RestoreStorybookSource { id, source, index } => {
+                self.restore_storybook_source(&id, source, index)
+            }
         }
+    }
+
+    // CANVAS-IO-018: the Storybook record.
+    fn set_storybook_source(
+        &mut self,
+        id: &str,
+        folder: &str,
+        imported_at: f64,
+        components: &[crate::op::StorybookComponent],
+        tokens: &[String],
+    ) -> Result<()> {
+        check_id(id)?;
+        let at = self.storybook_index(id);
+        if at.is_none() && self.s.id_in_use(id) {
+            return Err(Error::duplicate_id(id));
+        }
+        if folder.trim().is_empty() {
+            return Err(Error::invalid("a Storybook source names its folder"));
+        }
+        if !imported_at.is_finite() {
+            return Err(Error::invalid("importedAt is a time"));
+        }
+        let record = serde_json::json!({
+            "id": id,
+            "folder": folder,
+            "importedAt": imported_at,
+            "components": components,
+            "tokens": tokens,
+        });
+        self.put_storybook_source(id, Some(record), at.unwrap_or(self.s.storybook.len()));
+        Ok(())
+    }
+
+    fn restore_storybook_source(
+        &mut self,
+        id: &str,
+        source: Option<serde_json::Value>,
+        index: usize,
+    ) -> Result<()> {
+        if let Some(record) = &source
+            && record.get("id").and_then(|v| v.as_str()) != Some(id)
+        {
+            return Err(Error::invalid("the source's id is the one named"));
+        }
+        if self.storybook_index(id).is_none() && source.is_some() && self.s.id_in_use(id) {
+            return Err(Error::duplicate_id(id));
+        }
+        self.put_storybook_source(id, source, index);
+        Ok(())
+    }
+
+    fn storybook_index(&self, id: &str) -> Option<usize> {
+        self.s
+            .storybook
+            .iter()
+            .position(|v| v.get("id").and_then(|x| x.as_str()) == Some(id))
+    }
+
+    /// Puts a source at `index` (replacing the one of its id) or takes it away, recording
+    /// `canvas.changed` and the reverse.
+    fn put_storybook_source(&mut self, id: &str, source: Option<serde_json::Value>, index: usize) {
+        let at = self.storybook_index(id);
+        let old = at.map(|i| self.s.storybook[i].clone());
+        if old == source {
+            return;
+        }
+        match (at, source) {
+            (Some(i), Some(record)) => self.s.storybook[i] = record,
+            (Some(i), None) => {
+                self.s.storybook.remove(i);
+            }
+            (None, Some(record)) => {
+                let i = index.min(self.s.storybook.len());
+                self.s.storybook.insert(i, record);
+            }
+            (None, None) => {}
+        }
+        let change = self.change(ChangeKind::CanvasChanged).id(id);
+        self.record(change);
+        self.undo(CanvasOp::RestoreStorybookSource {
+            id: id.to_owned(),
+            source: old,
+            index: at.unwrap_or(index),
+        });
     }
 
     /// The elements module's operations (CANVAS-EL-015 to -031), `replaceText`

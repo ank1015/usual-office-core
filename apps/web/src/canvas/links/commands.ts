@@ -1,4 +1,4 @@
-// Linking a canvas element (CANVAS-LINK-010): Paste Link onto the picked element from a link or
+// Linking a canvas element (CANVAS-LINK-010): Copy Link (CANVAS-LINK-008), Paste Link onto the picked element from a link or
 // cells copied in this workbook, Update Link, Open Source and Break Link. Each change is one
 // batch through the session.
 
@@ -13,6 +13,8 @@ import { hrefOf, navigate } from '../../route.ts';
 import type { CanvasAction } from '../actions.ts';
 import type { CanvasSession } from '../session.ts';
 import { newId } from '../stage/frames.ts';
+import { copyElementLink } from './anchors.ts';
+import { openEditLinks, openLinkToData } from './LinkDialogs.tsx';
 import { canShow, errorText, kindOf, pasteLinkOps, referenceOf, refreshOp } from './logic.ts';
 
 /** The one picked element, when there is one. */
@@ -99,6 +101,17 @@ export function breakLink(session: CanvasSession): boolean {
 export function linkActions(): CanvasAction[] {
   return [
     {
+      id: 'element.copyLink',
+      // The element menu's Copy Link; elsewhere it says what it copies, as the frame's does.
+      label: ({ source }) => (source === 'context' ? 'Copy Link' : 'Copy Link to Element'),
+      group: 'Edit',
+      enabled: ({ session }) => !!pickedOne(session),
+      run: ({ session }) => {
+        const target = pickedOne(session);
+        if (target) void copyElementLink(session, target);
+      },
+    },
+    {
       id: 'element.pasteLink',
       label: 'Paste Link',
       menu: 'edit',
@@ -110,9 +123,31 @@ export function linkActions(): CanvasAction[] {
       run: ({ session }) => void pasteLink(session),
     },
     {
+      id: 'link.toData',
+      label: 'Link to Data…',
+      menu: 'insert',
+      section: 'link',
+      order: 900,
+      group: 'Edit',
+      edits: true,
+      enabled: ({ session }) => !!pickedOne(session),
+      run: ({ session }) => openLinkToData(session),
+    },
+    {
+      id: 'link.editLinks',
+      label: 'Edit Links to Files…',
+      menu: 'edit',
+      section: 'links',
+      order: 900,
+      group: 'Edit',
+      enabled: ({ session }) => session.canvas.links().some((l) => l.uses.length > 0),
+      run: ({ session }) => openEditLinks(session, linkOfPicked(session)?.id),
+    },
+    {
       id: 'link.update',
       label: 'Update Link',
       group: 'Edit',
+      keys: ['F9'],
       edits: true,
       enabled: ({ session }) => !!linkOfPicked(session),
       run: ({ session }) => {

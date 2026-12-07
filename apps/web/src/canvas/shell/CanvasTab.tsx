@@ -18,6 +18,7 @@ import {
   watchSaves,
   type FileRecord,
 } from '../../storage.ts';
+import { useCanvasWorkbook } from '../assets/workbook.ts';
 import { openExport } from '../io/register.tsx';
 import { printPage } from '../io/PrintPreview.tsx';
 import { registerParts } from '../register.ts';
@@ -215,6 +216,9 @@ export const CanvasTab = memo(function CanvasTab({
       stop();
     };
   }, [session, file.id, saver]);
+
+  // The workbook's other tabs: libraries (CANVAS-COMP-029) and link sources.
+  useCanvasWorkbook(session, file, docs);
 
   const stateText =
     status === 'failed' || nameStatus === 'failed'

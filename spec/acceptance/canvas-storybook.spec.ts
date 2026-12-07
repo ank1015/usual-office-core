@@ -1,0 +1,177 @@
+// Insert › Storybook… (spec/canvas/import-export.md CANVAS-IO-018), in the app, with the fixture
+// build `fixtures/storybook-static`.
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import { type Page, expect, test } from '@playwright/test';
+
+test.use({ viewport: { width: 1512, height: 806 } });
+
+const FIXTURE = fileURLToPath(new URL('./fixtures/storybook-static', import.meta.url));
+
+type Stored = {
+  components: {
+    id: string;
+    name: string;
+    css: string;
+    status: string;
+    props: { name: string; options?: string[] }[];
+  }[];
+  tokens?: { id: string; name: string; kind: string }[];
+  themes?: { id: string; name: string }[];
+  storybook?: {
+    sources: { folder: string; components: { title: string; component: string; hash: string }[] }[];
+  };
+};
+
+/** The shown canvas tab's file as last saved. */
+function stored(page: Page): Promise<Stored | undefined> {
+  const tab = decodeURIComponent(new URL(page.url()).hash.split('/')[3]?.split('?')[0] ?? '');
+  return page.evaluate(
+    (id) =>
+      new Promise<Stored | undefined>((resolve, reject) => {
+        const open = indexedDB.open('usual-office-documents');
+        open.addEventListener('error', () => reject(open.error));
+        open.addEventListener('success', () => {
+          const db = open.result;
+          const get = db.transaction('documents').objectStore('documents').get(id);
+          get.addEventListener('error', () => reject(get.error));
+          get.addEventListener('success', () => {
+            db.close();
+            const record = get.result as { content?: string } | undefined;
+            resolve(record?.content ? (JSON.parse(record.content) as Stored) : undefined);
+          });
+        });
+      }),
+    tab,
+  );
+}
+
+const active = (file: Stored | undefined) =>
+  (file?.components ?? []).filter((c) => c.status === 'active');
+
+const record = (file: Stored | undefined, title: string) =>
+  file?.storybook?.sources[0]?.components.find((c) => c.title === title);
+
+async function newCanvas(page: Page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New workbook', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Document' }).click();
+  await page.getByRole('menuitem', { name: 'New Canvas' }).click();
+  await expect(page.getByRole('region', { name: 'Stage' })).toBeVisible();
+}
+
+/** Opens Insert › Storybook… and picks `folder` with the button named `button`. */
+async function pickFolder(page: Page, folder: string, button = 'Choose Folder…') {
+  await page.getByRole('menuitem', { name: 'Insert', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Storybook…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Storybook' });
+  const chooser = page.waitForEvent('filechooser');
+  await dialog.getByRole('button', { name: button }).click();
+  await (await chooser).setFiles(folder);
+  return dialog;
+}
+
+async function importAll(page: Page, folder: string) {
+  const dialog = await pickFolder(page, folder);
+  await expect(dialog.getByRole('combobox', { name: 'Button story' })).toHaveValue(
+    'example-button--primary',
+  );
+  await dialog.getByRole('checkbox', { name: 'Select All' }).check();
+  await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(dialog).toHaveCount(0, { timeout: 20_000 });
+}
+
+test('CANVAS-IO-018: importing Button and Card makes two components and the theme tokens, one undo step', async ({
+  page,
+}) => {
+  await newCanvas(page);
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { parentAccess: string[] }).parentAccess = seen;
+    addEventListener('message', (e: MessageEvent) => {
+      const d = e.data as { type?: unknown; name?: unknown } | null;
+      if (d?.type === 'fixture:parent-access') seen.push(String(d.name));
+    });
+  });
+  await importAll(page, FIXTURE);
+
+  await page.getByRole('tab', { name: 'Assets' }).click();
+  const list = page.getByRole('list', { name: 'Components' });
+  await expect(list.getByRole('listitem', { name: 'Button' })).toBeVisible();
+  await expect(list.getByRole('listitem', { name: 'Card' })).toBeVisible();
+
+  await expect.poll(async () => active(await stored(page)).length).toBe(2);
+  const file = await stored(page);
+  const button = active(file).find((c) => c.name === 'Button');
+  expect(button?.props.find((p) => p.name === 'variant')?.options).toEqual([
+    'primary',
+    'secondary',
+    'ghost',
+  ]);
+  const names = (file?.tokens ?? []).filter((t) => t.kind === 'color').map((t) => t.name);
+  expect(names.toSorted()).toEqual(['--color-primary', '--color-surface']);
+  expect(file?.themes?.map((t) => t.name)).toContain('dark');
+  expect(file?.storybook?.sources.map((s) => s.folder)).toEqual(['storybook-static']);
+
+  // One undo step takes it all back.
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Undo/ }).click();
+  await expect(list.getByRole('listitem')).toHaveCount(0);
+  await expect.poll(async () => (await stored(page))?.tokens?.length ?? 0).toBe(0);
+});
+
+test('CANVAS-IO-018: a script in the build that reads parent.document throws a security error', async ({
+  page,
+}) => {
+  await newCanvas(page);
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { parentAccess: string[] }).parentAccess = seen;
+    addEventListener('message', (e: MessageEvent) => {
+      const d = e.data as { type?: unknown; name?: unknown } | null;
+      if (d?.type === 'fixture:parent-access') seen.push(String(d.name));
+    });
+  });
+  await importAll(page, FIXTURE);
+  expect(
+    await page.evaluate(() => (window as unknown as { parentAccess: string[] }).parentAccess),
+  ).toContain('SecurityError');
+});
+
+test('CANVAS-IO-018: syncing after the Button CSS changed updates Button and skips Card', async ({
+  page,
+}) => {
+  const folder = test.info().outputPath('storybook-static');
+  cpSync(FIXTURE, folder, { recursive: true });
+  await newCanvas(page);
+  await importAll(page, folder);
+  await expect.poll(async () => active(await stored(page)).length).toBe(2);
+  const before = await stored(page);
+
+  const theme = `${folder}/assets/theme.css`;
+  writeFileSync(theme, readFileSync(theme, 'utf8').replace('color: #ffffff;', 'color: #fafa00;'));
+  const dialog = await pickFolder(page, folder, 'Sync from storybook-static');
+  await expect(dialog).toHaveCount(0, { timeout: 20_000 });
+
+  await expect
+    .poll(async () => record(await stored(page), 'Example/Button')?.hash)
+    .not.toBe(record(before, 'Example/Button')?.hash);
+  const after = await stored(page);
+  expect(record(after, 'Example/Card')).toEqual(record(before, 'Example/Card'));
+  expect(record(after, 'Example/Button')?.component).toBe(
+    record(before, 'Example/Button')?.component,
+  );
+  expect(active(after).find((c) => c.name === 'Button')?.css).toContain('rgb(250, 250, 0)');
+  expect(active(after)).toHaveLength(2);
+});
+
+test('CANVAS-IO-018: a folder without index.json is refused with the message', async ({ page }) => {
+  const folder = test.info().outputPath('not-storybook');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(`${folder}/iframe.html`, '<!doctype html><html><body></body></html>');
+  await newCanvas(page);
+  const dialog = await pickFolder(page, folder);
+  await expect(dialog.getByRole('alert')).toHaveText("This folder isn't a Storybook build.");
+  await expect(dialog.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
+});

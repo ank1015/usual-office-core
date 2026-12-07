@@ -47,6 +47,11 @@ export type ApplyOptions = {
   page?: string | undefined;
   /** Applies even in Viewing (for reads that need a unit, never for edits). */
   viewing?: boolean | undefined;
+  /**
+   * `false` leaves the batch out of the undo history: a link's update from its source
+   * (CANVAS-LINK-004). In Viewing such a batch is shown and not saved.
+   */
+  undo?: false | undefined;
 };
 
 /** Why a batch reached the canvas. */
@@ -242,7 +247,8 @@ export class CanvasSession {
       this.#refused(error);
       return undefined;
     }
-    this.#history.record(applied.reverse, applied.changes, options.join, context.at);
+    if (options.undo !== false)
+      this.#history.record(applied.reverse, applied.changes, options.join, context.at);
     this.#after({ applied, source: 'edit' }, options);
     return applied;
   }
@@ -255,7 +261,8 @@ export class CanvasSession {
     if (this.viewing && !options.viewing) throw new CoreError('viewing', 'Viewing changes nothing');
     const context = this.#context();
     const applied = this.#canvas.apply(ops, context);
-    this.#history.record(applied.reverse, applied.changes, options.join, context.at);
+    if (options.undo !== false)
+      this.#history.record(applied.reverse, applied.changes, options.join, context.at);
     this.#after({ applied, source: 'edit' }, options);
     return applied;
   }
@@ -301,7 +308,8 @@ export class CanvasSession {
       canRedo: this.#history.canRedo,
     });
     for (const listener of this.#appliedListeners) listener(event);
-    if (event.source !== 'reload') this.#options.changed?.();
+    const unsaved = options.undo === false && this.viewing;
+    if (event.source !== 'reload' && !unsaved) this.#options.changed?.();
   }
 
   // Undo and redo.

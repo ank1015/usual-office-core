@@ -56,7 +56,7 @@ function InstanceSection({
       },
       { join: `instance-prop:${context.root}:${name}` },
     );
-  const count = Object.keys(context.props).length + Object.keys(context.overrides).length;
+  const count = Object.keys(context.props).length + context.overridden.length;
   return (
     <Section title="Instance">
       <p className="as-name">{entry.name}</p>
@@ -109,9 +109,7 @@ function InstanceSection({
         <button
           type="button"
           className="as-button"
-          disabled={
-            off || context.part === undefined || context.overrides[context.part] === undefined
-          }
+          disabled={off || context.part === undefined || !context.overridden.includes(context.part)}
           onClick={() =>
             context.part !== undefined && resetOverrides(session, context, [context.part])
           }

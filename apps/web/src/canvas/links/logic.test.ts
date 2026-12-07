@@ -71,6 +71,12 @@ describe('Paste Link', () => {
     if (!view) throw new Error('no link');
     expect(changes(view, { value: { type: 'value', value: 1 } })).toBe(false);
     expect(changes(view, { value: { type: 'value', value: 2 } })).toBe(true);
+    expect(
+      changes(
+        { ...view, cached: { value: 1, type: 'value' } },
+        { value: { type: 'value', value: 1 } },
+      ),
+    ).toBe(false);
     c.apply(refreshOp(view, { value: { type: 'value', value: 2 } }, 9), at(3));
     expect(c.frameHtml('f1').match(/>2</g)).toHaveLength(2);
     c.apply(breakAllOps(view), at(4));

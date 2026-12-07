@@ -916,6 +916,103 @@ impl State {
             .collect())
     }
 
+    /// `componentUsages(id)` (CANVAS-COMP-027): its instances in every frame, pages in order,
+    /// parsing only the frames whose marker scan names it.
+    pub fn component_usages(&self, id: &str) -> Result<Vec<components::UsageRead>> {
+        let def = self.component_def(id)?;
+        let mut out = Vec::new();
+        let mut meter = self.meter();
+        for f in self.frames_in_order() {
+            if !f
+                .doc
+                .tags()
+                .iter()
+                .any(|t| t.attr(components::attr::INSTANCE) == Some(def.id.as_str()))
+            {
+                continue;
+            }
+            let (_, d) = self.read_doc(&f.id, &mut meter)?;
+            out.extend(components::usages(
+                &ReadTree(d),
+                &self.components,
+                &f.id,
+                &f.page,
+                Some(&def.id),
+            ));
+        }
+        Ok(out)
+    }
+
+    /// `instances(frame)` (CANVAS-COMP-027): every instance of a frame, in document order.
+    pub fn instances_read(&self, frame: &str) -> Result<Vec<components::UsageRead>> {
+        let mut meter = self.meter();
+        let (f, d) = self.read_doc(frame, &mut meter)?;
+        Ok(components::usages(
+            &ReadTree(d),
+            &self.components,
+            &f.id,
+            &f.page,
+            None,
+        ))
+    }
+
+    /// `componentPreview(id, { props? })` (CANVAS-COMP-027): the preview sheet's render-form
+    /// document, its head the token block and the component blocks its template needs.
+    pub fn component_preview(
+        &self,
+        id: &str,
+        props: &std::collections::BTreeMap<String, components::PreviewValue>,
+    ) -> Result<String> {
+        let def = self.component_def(id)?;
+        let cells = components::preview_cells(def, props).map_err(|e| component_error(&e))?;
+        let closure = self.components.closure(&def.id);
+        let mut texts: Vec<&str> = vec![def.template.as_str()];
+        for dep in &closure {
+            if let Some(d) = self.components.get(dep) {
+                texts.push(&d.css);
+            }
+        }
+        let mut head = self.tokens.token_block(&texts).unwrap_or_default();
+        head.push_str(&components::component_blocks(
+            &self.components,
+            std::slice::from_ref(&def.id),
+        ));
+        let mut renderer = components::Renderer::new(&self.components, &html::HtmlParser);
+        Ok(components::preview_document(
+            &mut renderer,
+            def,
+            &cells,
+            &head,
+        ))
+    }
+
+    /// `componentCandidates(options)` (CANVAS-COMP-027) over every frame's `<body>`.
+    pub fn component_candidates(
+        &self,
+        options: components::CandidateOptions,
+    ) -> Result<Vec<components::Candidate>> {
+        use components::{ElementTree as _, TreeChild};
+        let mut meter = self.meter();
+        let mut fragments: Vec<(String, components::Fragment)> = Vec::new();
+        for f in self.frames_in_order() {
+            let (_, d) = self.read_doc(&f.id, &mut meter)?;
+            let tree = ReadTree(d);
+            let child = |parent: Option<&str>, tag: &str| {
+                tree.children(parent).into_iter().find_map(|c| match c {
+                    TreeChild::Element(id) if tree.tag(&id).as_deref() == Some(tag) => Some(id),
+                    _ => None,
+                })
+            };
+            let Some(body) = child(None, "html").and_then(|html| child(Some(&html), "body")) else {
+                continue;
+            };
+            fragments.push((f.id.clone(), components::read_fragment(&tree, &body)));
+        }
+        let frames: Vec<(String, &components::Fragment)> =
+            fragments.iter().map(|(id, f)| (id.clone(), f)).collect();
+        Ok(components::candidates(&frames, options))
+    }
+
     pub fn publish_preview(&self, components: Option<&[String]>) -> Vec<PublishEntry> {
         self.components.publish_plan(components).1
     }

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { Canvas, type Context } from '../../../../../packages/core/src/canvas.ts';
 import {
   adoptAndPlaceOps,
+  besideLeft,
   bindingName,
   clickTarget,
   componentContext,
@@ -93,6 +94,46 @@ describe('placing a card', () => {
   });
 });
 
+describe('placing beside a drawn shape', () => {
+  it('reads left and width of an element out of flow, and leaves one in flow', () => {
+    expect(besideLeft('position: absolute; left: 100px; top: 40px; width: 200px')).toBe('340px');
+    expect(besideLeft('left: 100px; width: 200px')).toBeUndefined();
+    expect(besideLeft(undefined)).toBeUndefined();
+  });
+
+  it('puts an instance of a drawn rectangle to its right, one undo step', () => {
+    using c = Canvas.create();
+    c.apply(
+      {
+        type: 'addFrame',
+        id: 'f1',
+        page: 'p1',
+        html: '<div data-uo-name="Rectangle" style="position: absolute; left: 100px; top: 40px; width: 200px; height: 120px"></div>',
+      },
+      at(1),
+    );
+    const rect = c.select('f1', 'div').elements[0] ?? '';
+    c.apply(
+      {
+        type: 'createComponent',
+        id: 'r1',
+        name: 'Rectangle',
+        from: { frame: 'f1', element: rect },
+      },
+      at(2),
+    );
+    const main = c.select('f1', '[data-uo-component]').elements[0] ?? rect;
+    const ops = placeOps('r1', 'Rectangle', { kind: 'after', frame: 'f1', element: main }, 'fx', c);
+    const applied = c.apply(ops, at(3));
+    const instance = c.select('f1', '[data-uo-instance]').elements[0] ?? '';
+    const html = c.elementHtml('f1', instance, { form: 'source' });
+    expect(html).toMatch(/left:\s*340px/);
+    expect(c.elementHtml('f1', main, { form: 'source' })).toMatch(/left:\s*100px/);
+    c.apply(applied.reverse, at(4));
+    expect(c.select('f1', '[data-uo-instance]').elements).toHaveLength(0);
+  });
+});
+
 describe('names', () => {
   const el = (tag: string, attrs: Record<string, string> = {}) => ({
     tag,
@@ -107,6 +148,9 @@ describe('names', () => {
       'Hero Banner',
     );
     expect(componentName(elementStem(el('nav')), [])).toBe('Nav');
+    expect(
+      componentName(elementStem(el('div', { 'data-uo-name': 'Rectangle', class: 'box' })), []),
+    ).toBe('Rectangle');
   });
   it('names a prop from data-name, else the last class, else the tag', () => {
     expect(propStem(el('span', { class: 'card title' }))).toBe('title');

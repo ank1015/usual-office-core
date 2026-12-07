@@ -11,6 +11,7 @@ import { ExportRefused, exportElement, exportFrames } from './exportFrames.ts';
 import { exportSettings } from './exportSettings.ts';
 import { insertImport, insertPicture } from './importCommands.ts';
 import { printPage } from './PrintPreview.tsx';
+import { openStorybook } from './storybook/StorybookDialog.tsx';
 
 /** Opens the Export dialog, with a format chosen ("Download as PNG Image") or the last one. */
 export function openExport(session: CanvasSession, format?: ExportFormat) {
@@ -122,5 +123,16 @@ export function register() {
     edits: true,
     keywords: ['html', 'svg', 'picture', 'file'],
     run: ({ session }) => insertImport(session),
+  });
+  actions.register({
+    id: 'insert.storybook',
+    label: 'Storybook…',
+    menu: 'insert',
+    section: 'files',
+    order: 220,
+    group: 'Insert',
+    edits: true,
+    keywords: ['components', 'design system', 'import'],
+    run: ({ session }) => openStorybook(session),
   });
 }

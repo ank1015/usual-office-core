@@ -42,7 +42,10 @@ export function useCanvasAddress(session: CanvasSession, tab: string): void {
     const route = parseRoute(window.location.hash);
     if (route.page !== 'doc' || route.id !== tab) return;
     const canvas = session.canvas;
-    const frame = route.frame ? canvas.frames().find((f) => f.id === route.frame) : undefined;
+    // `?at=` names an element's anchor (CANVAS-LINK-008): its frame, with the element picked.
+    const anchor = route.at ? canvas.anchors().find((a) => a.id === route.at) : undefined;
+    const named = route.frame ?? anchor?.frame;
+    const frame = named ? canvas.frames().find((f) => f.id === named) : undefined;
     const page = frame?.page ?? canvas.pages().find((p) => p.id === route.canvasPage)?.id;
     const stage = stageOf(session);
     if (page) {
@@ -51,7 +54,8 @@ export function useCanvasAddress(session: CanvasSession, tab: string): void {
       session.showPage(page);
     }
     if (frame) {
-      session.select([frame.id]);
+      if (anchor?.frame === frame.id) session.pick({ frame: frame.id, elements: [anchor.element] });
+      else session.select([frame.id]);
       requestAnimationFrame(() =>
         stage.flyToCamera(fit(fitBoxOf(frame, !frame.standalone), stage.area(), 1), false),
       );

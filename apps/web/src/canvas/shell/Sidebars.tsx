@@ -3,6 +3,7 @@
 // Comment mode). Both resize by their inner edge; widths and the split are kept per browser.
 import { useRef, type ReactNode } from 'react';
 
+import { useAssetsWaiting } from '../assets/library.ts';
 import { useCanvasSession, type CanvasSession } from '../session.ts';
 import { Slot } from '../slots.tsx';
 import { stageOf } from '../stage/controller.ts';
@@ -53,6 +54,7 @@ export function LeftSidebar({
 }) {
   const prefs = useCanvasPrefs();
   const { leftTab } = useSessionView();
+  const assetsWaiting = useAssetsWaiting(session);
   const body = useRef<HTMLDivElement>(null);
   const split = (value: number) => {
     const total = body.current?.clientHeight ?? 600;
@@ -97,7 +99,7 @@ export function LeftSidebar({
             label="Left sidebar"
             tabs={[
               { id: 'layers', label: 'Layers' },
-              { id: 'assets', label: 'Assets' },
+              { id: 'assets', label: 'Assets', dot: assetsWaiting },
               { id: 'tokens', label: 'Tokens' },
             ]}
             chosen={leftTab}

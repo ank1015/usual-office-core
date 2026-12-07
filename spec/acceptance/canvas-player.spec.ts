@@ -359,6 +359,23 @@ test('CANVAS-PROTO-018: on the third of five frames the pager reads 3 / 5 and â€
   await showing(page, 'A');
 });
 
+test('CANVAS-PROTO-018: the player toolbar glyphs keep their 16 px size', async ({ page }) => {
+  await openHarness(page);
+  await frames(page, [
+    { id: 'a', html: doc('<p>a</p>') },
+    { id: 'b', html: doc('<p>b</p>') },
+  ]);
+  await page.evaluate(() => window.harness.present('a'));
+  const next = player(page).getByRole('button', { name: 'Next Frame' });
+  await expect(next).toBeVisible();
+  const sizes = await player(page)
+    .locator('.proto-button .proto-glyph')
+    .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)));
+  expect(sizes.length).toBeGreaterThan(2);
+  expect(new Set(sizes)).toEqual(new Set([16]));
+  if (process.env['SHOTS']) await player(page).screenshot({ path: process.env['SHOTS'] });
+});
+
 test('CANVAS-PROTO-019: Present with nothing selected starts on the page flow start', async ({
   page,
 }) => {

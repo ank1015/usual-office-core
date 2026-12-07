@@ -113,11 +113,13 @@
     print-color-adjust: exact;
   }
 
-  .workbook-print-root :is(.doc-print-page, .print-page) {
+  .workbook-print-root :is(.doc-print-page, .print-page, .canvas-print-page) {
     break-after: page;
   }
 
-  .workbook-print-root > :last-child :is(.doc-print-page, .print-page):last-child {
+  .workbook-print-root
+    > :last-child
+    :is(.doc-print-page, .print-page, .canvas-print-page):last-child {
     break-after: auto;
   }
 }

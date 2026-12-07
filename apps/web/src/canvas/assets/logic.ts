@@ -55,14 +55,39 @@ export function lockedTarget(canvas: Canvas, target: PlaceTarget): boolean {
   }
 }
 
+/** The gap between an element placed out of flow and the copy placed beside it, in px. */
+export const BESIDE_GAP = 40;
+
+/**
+ * Where an instance placed after an element out of flow (`position: absolute` or `fixed` with
+ * `left` and `width` in px, as a drawn shape is) goes so that it does not cover it: to its
+ * right, `BESIDE_GAP` px away. Undefined for an element in flow, which the instance follows.
+ */
+export function besideLeft(style: string | undefined): string | undefined {
+  if (!style || !/(^|;)\s*position\s*:\s*(absolute|fixed)\b/i.test(style)) return undefined;
+  const px = (name: string) => {
+    const m = new RegExp(`(^|;)\\s*${name}\\s*:\\s*(-?[\\d.]+)px`, 'i').exec(style);
+    return m ? Number(m[2]) : undefined;
+  };
+  const left = px('left');
+  const width = px('width');
+  if (left === undefined || width === undefined) return undefined;
+  return `${Math.round(left + width + BESIDE_GAP)}px`;
+}
+
 /** The batch that places an instance of `component` (named `name`) at a target. */
 export function placeOps(
   component: string,
   name: string,
   target: PlaceTarget,
   frameId: string,
+  canvas?: Canvas,
 ): Op[] {
-  if (target.kind === 'after')
+  if (target.kind === 'after') {
+    const style = canvas
+      ?.element(target.frame, target.element)
+      .attributes.find((a) => a.name === 'style')?.value;
+    const left = besideLeft(style);
     return [
       {
         type: 'insertInstance',
@@ -70,7 +95,12 @@ export function placeOps(
         component,
         to: { element: target.element, place: 'after' },
       },
+      // The new instance's root is the batch's first new element.
+      ...(left
+        ? [{ type: 'setStyle', frame: target.frame, element: { new: 0 }, styles: { left } } as Op]
+        : []),
     ];
+  }
   if (target.kind === 'frame') return [{ type: 'insertInstance', frame: target.frame, component }];
   return [
     {
@@ -93,10 +123,11 @@ export function adoptAndPlaceOps(
   name: string,
   target: PlaceTarget,
   frameId: string,
+  canvas?: Canvas,
 ): Op[] {
   return [
     { type: 'useLibraryComponent', library, component },
-    ...placeOps(component, name, target, frameId),
+    ...placeOps(component, name, target, frameId, canvas),
   ];
 }
 
@@ -112,13 +143,16 @@ export function titleCase(text: string): string {
     .join(' ');
 }
 
-/** The element's own name: `data-name`, else its first class, else its tag. */
+/**
+ * The element's own name: `data-name`, else its layer name (`data-uo-name`, a drawn shape's
+ * "Rectangle"), else its first class, else its tag.
+ */
 export function elementStem(element: {
   tag: string;
   attributes: { name: string; value: string }[];
 }) {
   const attr = (n: string) => element.attributes.find((a) => a.name === n)?.value.trim();
-  const named = attr('data-name');
+  const named = attr('data-name') || attr('data-uo-name');
   if (named) return named;
   const first = attr('class')?.split(/\s+/).find(Boolean);
   return first ?? element.tag;
@@ -191,7 +225,8 @@ export type ComponentContext =
       element: string;
       part: string | undefined;
       props: Record<string, string>;
-      overrides: Record<string, unknown>;
+      /** The part keys it overrides. */
+      overridden: string[];
     }
   | { kind: 'main'; frame: string; root: string; component: string; element: string };
 
@@ -203,17 +238,13 @@ function attributesOf(canvas: Canvas, frame: string, element: string) {
   }
 }
 
-const readJson = (text: string | undefined): Record<string, never> => {
-  if (!text) return {};
+function instancesOf(canvas: Canvas, frame: string) {
   try {
-    const value: unknown = JSON.parse(text);
-    return value && typeof value === 'object' && !Array.isArray(value)
-      ? (value as Record<string, never>)
-      : {};
+    return canvas.instances(frame);
   } catch {
-    return {};
+    return [];
   }
-};
+}
 
 /** The component the picked element is in, walking up from it: an instance over a main. */
 export function componentContext(
@@ -240,7 +271,8 @@ export function componentContext(
     const attrs = attributesOf(canvas, frame, id);
     const get = (name: string) => attrs.find((a) => a.name === name)?.value;
     const instance = get('data-uo-instance');
-    if (instance)
+    if (instance) {
+      const usage = instancesOf(canvas, frame).find((u) => u.instance === id);
       return {
         kind: 'instance',
         frame,
@@ -248,9 +280,10 @@ export function componentContext(
         component: instance,
         element,
         part,
-        props: readJson(get('data-uo-props')),
-        overrides: readJson(get('data-uo-overrides')),
+        props: usage?.props ?? {},
+        overridden: usage?.overriddenParts ?? [],
       };
+    }
     const component = get('data-uo-component');
     if (component && !main) main = { kind: 'main', frame, root: id, component, element };
   }

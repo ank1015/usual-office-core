@@ -11,11 +11,18 @@ import {
 import { DocIndex, lengthOf, samePlace } from '../doc/model.ts';
 import { allParagraphs } from '../doc/parts/indexes.ts';
 import { documentHeadings } from '../doc/headings.ts';
+import { Canvas } from '@usual-office/core/canvas';
 import { Workbook } from '@usual-office/core/sheets';
-import { readFile, sheetsId } from '../storage.ts';
+import { readCanvasAssets, readFile, sheetsId } from '../storage.ts';
 import { resolveSheet, sheetPlaces, type SheetTab } from './sheetSources.ts';
 
-export type Place = { id: string; name: string; kind: 'Heading' | 'Bookmark' | 'Table' | 'Name' };
+export type Place = {
+  id: string;
+  name: string;
+  kind: 'Heading' | 'Bookmark' | 'Table' | 'Name';
+  /** A canvas anchor's frame name (CANVAS-LINK-008). */
+  frame?: string;
+};
 export type Entry = { target: LinkTarget; state: LinkState };
 export type Resolution = { value?: LinkValue; error?: LinkError; shown?: string };
 export type Query = { book: string; ref: LinkReference; consumer?: string | undefined };
@@ -114,9 +121,64 @@ async function storedSheet(
   const tab: SheetTab = { id: record.id, name: record.name, sheet: record.sheet };
   return { tab, workbook: Workbook.fromJson(sheets.content) };
 }
+/**
+ * A canvas's anchors (CANVAS-LINK-008): named ones, then hidden ones (`_Ref1`), each in page,
+ * frame and source order, with its frame's name.
+ */
+export function canvasPlaces(canvas: Canvas): Place[] {
+  const frames = canvas.pages().flatMap((p) => canvas.frames({ page: p.id }));
+  const order = new Map(frames.map((f, i) => [f.id, i]));
+  const trees = new Map<string, Map<string, number>>();
+  const at = (frame: string, element: string) => {
+    let tree = trees.get(frame);
+    if (!tree) {
+      tree = new Map(canvas.elementTree(frame).map((e, i) => [e.id, i]));
+      trees.set(frame, tree);
+    }
+    return tree.get(element) ?? Number.MAX_SAFE_INTEGER;
+  };
+  const last = Number.MAX_SAFE_INTEGER;
+  return canvas
+    .anchors()
+    .filter((a) => order.has(a.frame))
+    .toSorted(
+      (a, b) =>
+        Number(a.name.startsWith('_')) - Number(b.name.startsWith('_')) ||
+        (order.get(a.frame) ?? last) - (order.get(b.frame) ?? last) ||
+        at(a.frame, a.element) - at(b.frame, b.element),
+    )
+    .map((a) => ({
+      id: a.id,
+      name: a.name,
+      kind: 'Bookmark' as const,
+      frame: frames.find((f) => f.id === a.frame)?.name ?? '',
+    }));
+}
+
+/** A canvas tab's file from storage, its pictures' bytes included. */
+async function storedCanvas(record: NonNullable<Awaited<ReturnType<typeof readFile>>>) {
+  return Canvas.fromJson(record.content, await readCanvasAssets(record.id));
+}
+
+/** What a link to a canvas anchor gives (CANVAS-LINK-007, -008). */
+export function resolveCanvas(canvas: Canvas, name: string, anchor: string): Resolution {
+  const found = canvas.anchors().find((a) => a.id === anchor);
+  if (!found) return { error: 'missingAddress' };
+  try {
+    // The canvas engine gives the same value as LINK-VALUE-001, typed apart.
+    return { value: canvas.linkValue(anchor) as LinkValue, shown: shown(name, found.name) };
+  } catch {
+    return { error: 'missingAddress' };
+  }
+}
+
 export async function listPlaces(book: string, file: string) {
   const record = await readFile(file);
   if (record?.book !== book || record.kind === 'sheets') return [];
+  if (record.kind === 'canvas') {
+    using canvas = await storedCanvas(record);
+    return canvasPlaces(canvas);
+  }
   if (record.kind === 'sheet') {
     const sheet = await storedSheet(record);
     if (!sheet) return [];
@@ -194,6 +256,12 @@ export async function resolveBatch(queries: Query[], read = readFile): Promise<R
           if (!workbook) return { error: 'missingFile' };
           const tab = { id: stored.id, name: stored.name, sheet: stored.sheet };
           return resolveSheet(workbook, tab, ref);
+        }
+        if (stored?.kind === 'canvas' && stored.book === book) {
+          if (!('anchor' in ref.at)) return { error: 'missingAddress' };
+          if (ref.part === consumer) return { error: 'cycle' };
+          using canvas = await storedCanvas(stored);
+          return resolveCanvas(canvas, stored.name, ref.at.anchor);
         }
         const s = await load(ref.part);
         if (s?.book !== book) return { error: 'missingFile' };

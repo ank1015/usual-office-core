@@ -176,9 +176,10 @@ export class FrameHost {
   #send(frame: string, rendered: Rendered): void {
     const mounted = this.#mounted.get(frame);
     if (!mounted) return;
-    mounted.html = rendered.html;
     const bus = this.bus(frame);
+    // Before the runtime is ready, `#connect` sends what changed since the load.
     if (!bus.ready) return;
+    mounted.html = rendered.html;
     bus.send({
       type: 'uo:render',
       html: rendered.html,

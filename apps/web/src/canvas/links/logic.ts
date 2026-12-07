@@ -102,11 +102,20 @@ export function pasteLinkOps(
   return ops;
 }
 
+/** A value as JSON with its keys sorted, so equal values read the same. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value ?? null, (_, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : v,
+  );
+}
+
 /** Whether a resolution changes what a link holds. */
 export function changes(view: LinkView, r: Resolution): boolean {
   if ((view.error ?? undefined) !== (r.error ?? undefined)) return true;
   if (r.shown && r.shown !== view.shown) return true;
-  return !r.error && JSON.stringify(view.cached ?? null) !== JSON.stringify(r.value ?? null);
+  return !r.error && canonical(view.cached) !== canonical(r.value);
 }
 
 /** The `refreshLink` a resolution makes. */
