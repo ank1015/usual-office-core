@@ -3,7 +3,8 @@
 // (more of the path when two clash), each with its base story.
 
 /** A story of the build. */
-export type Story = { id: string; name: string; title: string };
+/** A story; `importPath` is its stories file, as the index names it. */
+export type Story = { id: string; name: string; title: string; importPath?: string };
 
 /** A component of the build: its stories and the one to capture. */
 export type StoryComponent = { title: string; name: string; stories: Story[]; base: string };
@@ -33,6 +34,7 @@ export function parseIndex(text: string): Story[] {
       title?: unknown;
       kind?: unknown;
       type?: unknown;
+      importPath?: unknown;
       parameters?: { docsOnly?: unknown };
     };
     if (entry.type === 'docs' || entry.parameters?.docsOnly === true) continue;
@@ -42,6 +44,7 @@ export function parseIndex(text: string): Story[] {
       id: typeof entry.id === 'string' ? entry.id : key,
       name: typeof entry.name === 'string' ? entry.name : key,
       title,
+      ...(typeof entry.importPath === 'string' && { importPath: entry.importPath }),
     });
   }
   return stories;

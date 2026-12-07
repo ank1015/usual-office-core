@@ -4,7 +4,7 @@
 // the pane's open row and the player's layer show it.
 
 import type { Author, ThreadView } from '@usual-office/core/canvas';
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { showToast } from '../../editor/toast.tsx';
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
@@ -20,7 +20,7 @@ import {
   setResolved,
 } from './commands.ts';
 import { CommentGlyph } from './glyphs.tsx';
-import { MAX_TEXT, authorColor, initialsOf, messageTime } from './logic.ts';
+import { MAX_TEXT, authorColor, initialsOf, messageTime, relativeTime } from './logic.ts';
 import './comments.css';
 
 /** Enter posts (not while an input method composes); Shift+Enter is a new line. */
@@ -42,7 +42,31 @@ export function Avatar({ author, size = 24 }: { author: Author; size?: number })
   );
 }
 
+/** The minute, ticking while any byline is shown: one timer for them all. */
+const minute = {
+  now: Date.now(),
+  listeners: new Set<() => void>(),
+  timer: undefined as ReturnType<typeof setInterval> | undefined,
+  subscribe(listener: () => void) {
+    // The first byline in a while reads the time afresh.
+    if (minute.listeners.size === 0) minute.now = Date.now();
+    minute.listeners.add(listener);
+    minute.timer ??= setInterval(() => {
+      minute.now = Date.now();
+      for (const l of minute.listeners) l();
+    }, 30_000);
+    return () => {
+      minute.listeners.delete(listener);
+      if (minute.listeners.size === 0 && minute.timer !== undefined) {
+        clearInterval(minute.timer);
+        minute.timer = undefined;
+      }
+    };
+  },
+};
+
 export function Byline({ author, at }: { author: Author; at: number }) {
+  const now = useSyncExternalStore(minute.subscribe, () => minute.now);
   return (
     <span className="cm-byline">
       <span className="cm-name">{author.name}</span>
@@ -51,7 +75,9 @@ export function Byline({ author, at }: { author: Author; at: number }) {
           <CommentGlyph name="agent" size={12} />
         </span>
       ) : null}
-      <span className="cm-time">{messageTime(at)}</span>
+      <time className="cm-time" dateTime={new Date(at).toISOString()} title={messageTime(at)}>
+        {relativeTime(at, now)}
+      </time>
     </span>
   );
 }

@@ -25,3 +25,10 @@ stop.
 11. DONE: A's walkthrough fixes: player glyph size, Insert Instance beside an out-of-flow main,
     `canvas:component` / `canvas:instance` glyphs for B's layer rows, Create Component uses the layer name.
 12. DONE: per-ID status sent; check:full green except load-bound timing tests (see report).
+13. DONE: the review list (items 1–20, TOKEN-012 Tokens menu, IO-018 network isolation, Storybook
+    card thumbnails fit what the component draws, "No instances on this canvas.").
+14. DONE: hands-on QA 1–9: Assets drag lands at the pointer and picks the instance; interactions
+    on a main reach its instances (engine, systems.rs); Create Component off on a main;
+    Description caption; canvas dialogs at the panels' scale (ui/dialog.css, `DIALOG`); one look
+    for printed canvas pages; player pickers as dark menus (prototype/PlayerPicker.tsx); comment
+    times in words and element locations; the tab's name reaches exports (shell/CanvasTab.tsx).

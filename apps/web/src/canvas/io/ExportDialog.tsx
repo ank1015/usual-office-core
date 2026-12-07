@@ -7,6 +7,7 @@ import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
 import { Select } from '../../editor/ribbon/Select.tsx';
 import { showToast } from '../../editor/toast.tsx';
 import type { CanvasSession } from '../session.ts';
+import { DIALOG } from '../ui/index.ts';
 import { exportSource, tabName } from './context.ts';
 import {
   EXPORT_FORMATS,
@@ -152,7 +153,7 @@ export function ExportDialog({
   return (
     <RibbonDialog
       title="Export"
-      className="canvas-export-dialog"
+      className={`${DIALOG} canvas-export-dialog`}
       close={close}
       submit={() => void submit()}
       action="Export"

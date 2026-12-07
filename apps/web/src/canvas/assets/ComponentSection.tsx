@@ -7,6 +7,7 @@ import type { CanvasSession } from '../session.ts';
 import { useCanvasView } from '../session.ts';
 import { Check, Field, FieldGrid, Section, Select } from '../ui/index.ts';
 import { componentAt, detachInstance, goToMain, makeBinding, resetOverrides } from './commands.ts';
+import { consumersOf, useLibraries } from './workbook.ts';
 import './assets.css';
 
 function InstanceSection({
@@ -152,20 +153,33 @@ function MainSection({
   context: Extract<ReturnType<typeof componentAt>, { kind: 'main' }>;
 }) {
   const { canvas } = session;
+  useLibraries(session);
+  const consumers = consumersOf(session);
   const entry = canvas.components().find((c) => c.id === context.component);
   if (!entry) return null;
   const view = canvas.component(context.component);
   const off = session.viewing;
   const n = entry.usage.instances;
+  // Another tab that links it from this library has its own instances, which this count leaves
+  // out: "yet" would be wrong there.
+  const elsewhere = consumers.some((c) => c.links.some((l) => l.component === entry.id));
   const inside = context.element !== context.root;
   return (
     <Section title="Main">
       <p className="as-name">{entry.name}</p>
       <p className="as-note">
-        {n === 0 ? 'No instances yet.' : `Changes here reach ${n} instance${n === 1 ? '' : 's'}.`}
+        {n > 0
+          ? `Changes here reach ${n} instance${n === 1 ? '' : 's'}.`
+          : elsewhere
+            ? 'No instances on this canvas.'
+            : 'No instances yet.'}
       </p>
+      <span className="as-caption" aria-hidden="true">
+        Description
+      </span>
       <Field
-        label="Description"
+        title="Description"
+        className="as-description"
         placeholder="When should this be used?"
         value={entry.description}
         disabled={off}

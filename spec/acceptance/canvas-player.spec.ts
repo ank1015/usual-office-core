@@ -157,7 +157,8 @@ test('CANVAS-PROTO-013: a 390 × 844 frame on a 1440 × 900 viewport shows at sc
   await expect(frame).toBeVisible();
   const box = await frame.boundingBox();
   expect(box).toMatchObject({ width: 390, height: 844 });
-  await player(page).getByRole('combobox', { name: 'Scaling' }).selectOption('Fill');
+  await player(page).getByRole('combobox', { name: 'Scaling' }).click();
+  await player(page).getByRole('option', { name: 'Fill' }).click();
   await expect.poll(async () => (await frame.boundingBox())?.width).toBeCloseTo(1440, 0);
 });
 
@@ -355,8 +356,53 @@ test('CANVAS-PROTO-018: on the third of five frames the pager reads 3 / 5 and �
   await player(page).getByRole('button', { name: 'Next Frame' }).click();
   await showing(page, 'D');
   await expect(player(page).getByLabel('Frame of page')).toHaveText('4 / 5');
-  await player(page).getByRole('combobox', { name: 'Go to Frame' }).selectOption('A');
+  await player(page).getByRole('combobox', { name: 'Go to Frame' }).click();
+  await player(page).getByRole('option', { name: 'A', exact: true }).click();
   await showing(page, 'A');
+});
+
+test("CANVAS-PROTO-018: Go to Frame and Scaling are menus in the player's look, by pointer or keys", async ({
+  page,
+}) => {
+  await openHarness(page);
+  await frames(
+    page,
+    ['a', 'b', 'c'].map((id) => ({ id, html: doc(`<p>${id}</p>`) })),
+  );
+  await page.evaluate(() => window.harness.present('a'));
+  await showing(page, 'A');
+  const goTo = player(page).getByRole('combobox', { name: 'Go to Frame' });
+  await expect(goTo).toHaveText('A');
+  await goTo.click();
+  const list = player(page).getByRole('listbox', { name: 'Go to Frame' });
+  await expect(list).toHaveCSS('background-color', 'rgb(44, 44, 44)');
+  await expect(list.getByRole('group', { name: 'Page 1' }).getByRole('option')).toHaveText([
+    'A',
+    'B',
+    'C',
+  ]);
+  await expect(list.getByRole('option', { name: 'A', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  // Escape closes the menu, not the player.
+  await page.keyboard.press('Escape');
+  await expect(list).toBeHidden();
+  await expect(player(page)).toBeVisible();
+  await expect(goTo).toBeFocused();
+  // By keys: down twice, Enter.
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await showing(page, 'C');
+  await expect(goTo).toHaveText('C');
+
+  const scaling = player(page).getByRole('combobox', { name: 'Scaling' });
+  await scaling.click();
+  await player(page).getByRole('option', { name: 'Fill' }).click();
+  await expect(scaling).toHaveText('Fill');
+  await expect(player(page).getByRole('listbox')).toHaveCount(0);
 });
 
 test('CANVAS-PROTO-018: the player toolbar glyphs keep their 16 px size', async ({ page }) => {
@@ -423,6 +469,38 @@ test('CANVAS-PROTO-019: editing a frame while the present window shows it update
     window.harness.edit([{ type: 'replaceChildren', frame: 'a', element, html: 'After' }]);
   });
   await expect(screen(page, 'A').getByText('After')).toBeVisible();
+});
+
+test('CANVAS-PROTO-013: edits re-render the shown screen without encoding its pictures again, and the last edit wins', async ({
+  page,
+}) => {
+  await openHarness(page);
+  await page.evaluate(async () => window.harness.addPng('a1', await window.harness.makePng(4, 4)));
+  await frames(page, [
+    { id: 'a', html: doc(`<img src="asset:a1" alt=""><p>Edit 0</p>${go('B')}`) },
+    { id: 'b', html: doc('<p>B</p>') },
+  ]);
+  await page.evaluate(() => window.harness.presentWindow('a'));
+  await expect(screen(page, 'A').getByText('Edit 0')).toBeVisible();
+  await page.evaluate(() => {
+    const canvas = window.harness.canvas as unknown as {
+      assetBytes: (id: string) => Uint8Array;
+      reads?: number;
+    };
+    const read = canvas.assetBytes.bind(canvas);
+    canvas.reads = 0;
+    canvas.assetBytes = (id: string) => {
+      canvas.reads = (canvas.reads ?? 0) + 1;
+      return read(id);
+    };
+    const element = window.harness.canvas.select('a', 'p').elements[0] ?? '';
+    for (let i = 1; i <= 5; i++)
+      window.harness.edit([{ type: 'replaceChildren', frame: 'a', element, html: `Edit ${i}` }]);
+  });
+  await expect(screen(page, 'A').getByText('Edit 5')).toBeVisible();
+  expect(
+    await page.evaluate(() => (window.harness.canvas as unknown as { reads?: number }).reads ?? 0),
+  ).toBe(0);
 });
 
 /** Shows the Prototype pane with an element of a frame picked. */

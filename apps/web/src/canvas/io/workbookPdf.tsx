@@ -7,6 +7,7 @@ import { Canvas } from '@usual-office/core/canvas';
 import { type FileRecord, readCanvasAssets, readFile } from '../../storage.ts';
 import { MAX_PDF_FRAMES, pdfPageSize } from './exportNames.ts';
 import { renderWithData } from './frameImage.ts';
+import { printableHtml } from './printReady.ts';
 import { FrameOnPage, type PrintPage } from './PrintPreview.tsx';
 
 export const TOO_MANY_CANVAS_FRAMES = `A PDF holds at most ${MAX_PDF_FRAMES} canvas frames.`;
@@ -22,20 +23,32 @@ async function opened(tab: FileRecord): Promise<Canvas> {
   return Canvas.fromJson(record.content, await readCanvasAssets(tab.id));
 }
 
-/** How many frames a canvas tab puts in a PDF. */
+/** How many frames a canvas tab puts in a PDF: the stored file, opened with its pictures. */
 export async function canvasFrameCount(tab: string): Promise<number> {
   const record = await readFile(tab);
   if (!record) return 0;
-  using canvas = Canvas.fromJson(record.content);
+  using canvas = Canvas.fromJson(record.content, await readCanvasAssets(tab));
   return framesOf(canvas).length;
 }
 
-/** A canvas tab's PDF pages: its frames' render forms, a frame too large for a page left out. */
-export async function canvasPdfPages(tab: FileRecord): Promise<PrintPage[]> {
+/** The canvas frames a PDF still has room for, shared by the canvas tabs of one export. */
+export type FrameRoom = { left: number };
+
+/**
+ * A canvas tab's PDF pages: its frames' render forms, a frame too large for a page left out. Its
+ * frames take their room from `room`; more than there is refuses the PDF with TOO_MANY.
+ */
+export async function canvasPdfPages(
+  tab: FileRecord,
+  room: FrameRoom = { left: MAX_PDF_FRAMES },
+): Promise<PrintPage[]> {
   using canvas = await opened(tab);
+  const frames = framesOf(canvas);
+  if (frames.length > room.left) throw new Error(TOO_MANY_CANVAS_FRAMES);
+  room.left -= frames.length;
   const source = { canvas, live: () => Promise.resolve(null) };
   const pages: PrintPage[] = [];
-  for (const id of framesOf(canvas)) {
+  for (const id of frames) {
     const entry = canvas.frame(id);
     const page = pdfPageSize(entry);
     if (!page) continue;
@@ -46,7 +59,7 @@ export async function canvasPdfPages(tab: FileRecord): Promise<PrintPage[]> {
       width: entry.width,
       height: entry.height,
       page,
-      html: rendered.html,
+      html: printableHtml(rendered.html),
     });
   }
   return pages;

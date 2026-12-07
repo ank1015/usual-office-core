@@ -1065,19 +1065,3 @@ test('CANVAS-STAGE-020 a comment popup sits above a ruler guide', async ({ page 
   const classes = await topAt(page, guide.x + 3, card.y + card.height / 2);
   expect(classes).not.toContain('cv-guide');
 });
-
-test('CANVAS-IO-003 PNG of two frames downloads a zip named after the tab and page', async ({
-  page,
-}) => {
-  const stage = await newCanvas(page);
-  await twoFrames(page, stage);
-  await stage.press('ControlOrMeta+a');
-  await page.getByRole('menubar').getByRole('menuitem', { name: 'File' }).click();
-  await page.getByRole('menuitem', { name: 'Export', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'This Canvas' }).click();
-  await page.getByRole('menuitem', { name: 'Download as PNG Image (.png)' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Export' });
-  const download = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
-  expect((await download).suggestedFilename()).toBe('Canvas 1 - Page 1.zip');
-});

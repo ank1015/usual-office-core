@@ -2,7 +2,7 @@
 // to be published, and a card per component with a live preview. A click places an instance; a
 // drag places it in the frame under the pointer, or as a new frame on empty canvas.
 
-import type { Canvas, CatalogEntry } from '@usual-office/core/canvas';
+import type { Canvas, CatalogEntry, Op } from '@usual-office/core/canvas';
 import { useRef, useState } from 'react';
 
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
@@ -10,6 +10,8 @@ import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
 import { navigate } from '../../route.ts';
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { showToast } from '../../editor/toast.tsx';
+import { editOf, toLocal } from '../edit/controller.ts';
+import { CONTAINER_TAGS } from '../edit/transfer.ts';
 import { stageCenter } from '../io/context.ts';
 import { type CanvasSession, useCanvasView } from '../session.ts';
 import { useContextMenu } from '../shell/ContextMenu.tsx';
@@ -17,7 +19,7 @@ import type { SlotProps } from '../slots.tsx';
 import { toDesign } from '../stage/camera.ts';
 import { stageOf } from '../stage/controller.ts';
 import { frameAt, newId } from '../stage/frames.ts';
-import { Check, IconButton, Section } from '../ui/index.ts';
+import { Check, DIALOG, IconButton, Section } from '../ui/index.ts';
 import {
   behindTabs,
   libraryCards,
@@ -35,6 +37,7 @@ import {
   type PlaceTarget,
   adoptAndPlaceOps,
   clickTarget,
+  flowPlace,
   linked,
   lockedTarget,
   matching,
@@ -63,6 +66,29 @@ function hash(text: string): string {
 /** The preview well's size in px. */
 const WELL = { width: 100, height: 72 };
 
+/** A component's template, or undefined. */
+function templateOf(canvas: Canvas, component: string): string | undefined {
+  try {
+    return canvas.component(component).template;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Applies a placing batch; a new frame is selected, and an instance placed in a frame that was
+ * there is picked (the batch's first new element in it).
+ */
+function applyPlace(session: CanvasSession, ops: Op[], target: PlaceTarget, frame: string) {
+  if (target.kind === 'new') {
+    session.apply(ops, { select: [frame] });
+    return;
+  }
+  const applied = session.apply(ops);
+  const root = applied?.changes.find((c) => c.frame === target.frame)?.elements?.added[0];
+  if (root) editOf(session).pick(target.frame, [root]);
+}
+
 /** Places an instance at a target, or says why it cannot. */
 function place(session: CanvasSession, card: CatalogEntry, target: PlaceTarget) {
   if (lockedTarget(session.canvas, target)) {
@@ -70,17 +96,24 @@ function place(session: CanvasSession, card: CatalogEntry, target: PlaceTarget) 
     return;
   }
   const frame = newId('f');
-  session.apply(
-    placeOps(card.id, card.name, target, frame, session.canvas),
-    target.kind === 'new' ? { select: [frame] } : {},
+  const template = templateOf(session.canvas, card.id);
+  applyPlace(
+    session,
+    placeOps(card.id, card.name, target, frame, session.canvas, template),
+    target,
+    frame,
   );
 }
 
-/** Where a drop at a client point places: the frame under it, or a new frame there. */
-function dropTarget(
+/**
+ * Where a drop at a client point places: in the frame under it, at the pointer (centred there
+ * when the component's root is out of flow, else at the drop line: before or after the element
+ * under the pointer, or at the end of the container it is), or a new frame there.
+ */
+async function dropTarget(
   session: CanvasSession,
   client: { clientX: number; clientY: number },
-): PlaceTarget | undefined {
+): Promise<PlaceTarget | undefined> {
   const stage = stageOf(session);
   const element = stage.element;
   if (!element) return undefined;
@@ -94,8 +127,50 @@ function dropTarget(
     return undefined;
   const p = toDesign(session.view.camera, stage.toStage(client));
   const frame = frameAt(session, p, { locked: true });
-  if (frame) return { kind: 'frame', frame: frame.id };
-  return { kind: 'new', page: session.view.page, at: { x: p.x, y: p.y } };
+  if (!frame) return { kind: 'new', page: session.view.page, at: { x: p.x, y: p.y } };
+  const at = toLocal(frame, p);
+  const edit = editOf(session);
+  const hit = await edit
+    .bus(frame.id)
+    .request('uo:hit', { ...at, mode: 'move', picked: [] })
+    .catch(() => null);
+  if (!hit) return { kind: 'frame', frame: frame.id, at };
+  // Inside an instance, the drop goes beside the outermost instance around it.
+  const canvas = session.canvas;
+  const chain = [hit.id, ...edit.ancestors(frame.id, hit.id)];
+  const isInstance = (id: string) => {
+    try {
+      return canvas.element(frame.id, id).attributes.some((a) => a.name === 'data-uo-instance');
+    } catch {
+      return false;
+    }
+  };
+  const instance = chain.findLast(isInstance);
+  if (instance !== undefined) {
+    const located = await edit.bus(frame.id).request('uo:locate', { elements: [instance] });
+    const rect = located?.[0]?.rect;
+    if (rect)
+      return {
+        kind: 'frame',
+        frame: frame.id,
+        at,
+        to: flowPlace({ id: instance, rect }, at, false),
+      };
+  }
+  const tag = (() => {
+    try {
+      return canvas.element(frame.id, hit.id).tag;
+    } catch {
+      return '';
+    }
+  })();
+  const body = tag === 'html' || tag === 'body';
+  return {
+    kind: 'frame',
+    frame: frame.id,
+    at,
+    ...(!body && { to: flowPlace(hit, at, CONTAINER_TAGS.has(tag)) }),
+  };
 }
 
 /** A card: an own component, or a library tab's snapshot this tab does not use yet. */
@@ -146,8 +221,7 @@ function Card({
         card.place(clickTarget(session.view, stageCenter(session)));
         return;
       }
-      const target = dropTarget(session, u);
-      if (target) card.place(target);
+      void dropTarget(session, u).then((target) => target && card.place(target));
     };
     addEventListener('pointermove', move);
     addEventListener('pointerup', up);
@@ -232,7 +306,7 @@ function confirmDelete(session: CanvasSession, card: CatalogEntry) {
   openDialog((close) => (
     <RibbonDialog
       title="Delete Component"
-      className="as-dialog"
+      className={`${DIALOG} as-dialog`}
       close={close}
       action="Delete"
       submit={() => {
@@ -273,7 +347,7 @@ function PublishDialog({ session, close }: { session: CanvasSession; close: () =
   return (
     <RibbonDialog
       title="Publish Library"
-      className="as-dialog as-publish"
+      className={`${DIALOG} as-dialog as-publish`}
       close={close}
       action="Publish"
       disabled={
@@ -421,9 +495,11 @@ export function AssetsTab({ session }: SlotProps) {
         return;
       }
       const frame = newId('f');
-      session.apply(
-        adoptAndPlaceOps(library.tab, snap.id, snap.name, target, frame, canvas),
-        target.kind === 'new' ? { select: [frame] } : {},
+      applyPlace(
+        session,
+        adoptAndPlaceOps(library.tab, snap.id, snap.name, target, frame, canvas, snap.template),
+        target,
+        frame,
       );
     },
   });

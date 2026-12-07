@@ -1,9 +1,13 @@
 // The document a Storybook build runs in (CANVAS-IO-018): its `iframe.html` for a hidden iframe
 // sandboxed with `allow-scripts` only, every file it loads given from the picked folder, never
-// the network. Paths resolve against a base that does not exist; an import map gives each module
-// as a `data:` URL (its relative imports and `import.meta.url` made absolute on that base), style
-// sheets are inlined, and a first script answers `fetch` of the folder's files, stands in for
-// style sheets a script adds, and captures the shown story for the app (`agent.ts`).
+// the network: a Content-Security-Policy lets it load only `data:` and `blob:` resources, so an
+// absolute URL in the build goes nowhere. Paths resolve against a base that does not exist; an
+// import map gives each module as a `data:` URL (its relative imports and `import.meta.url` made
+// absolute on that base), style sheets are inlined, and a first script answers `fetch` of the
+// folder's files, stands in for style sheets a script adds, and captures the shown story for the
+// app (`agent.ts`). Only what the chosen stories need comes along: the modules the page reaches,
+// less the chunks of stories files not chosen; the style sheets and text files those name; never
+// a source map; at most MAX_DOCUMENT bytes in all.
 
 import { AGENT } from './agent.ts';
 
@@ -13,8 +17,22 @@ export const BASE = 'https://storybook.invalid/';
 /** The folder's files by path from its root (`a/b.js`), as picked. */
 export type Folder = ReadonlyMap<string, Blob>;
 
-const JS = /\.(?:m?js|cjs)$/i;
-const TEXT = /\.(?:json|css|txt|svg|html|map)$/i;
+/** The most one frame document holds, every file given to the build together. */
+export const MAX_DOCUMENT = 64 * 1024 * 1024;
+export const TOO_LARGE = 'This Storybook build is too large to import.';
+
+/** What the build may load: only what the document gives it, nothing from the network. */
+const POLICY =
+  "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob:; " +
+  "style-src 'unsafe-inline' data: blob:; img-src data: blob:; font-src data: blob:; " +
+  "media-src data: blob:; worker-src data: blob:; connect-src 'none'; frame-src 'none'; " +
+  `form-action 'none'; base-uri ${BASE}`;
+
+/** A quoted path to a module, style sheet or text file, as built code names them. */
+const QUOTED = /(["'`])((?:\.{1,2}\/|\/)?[\w@~$+\-./]*?\.(m?js|cjs|css|json|svg|txt))\1/g;
+const SOURCE_MAP = /\/[/*][#@]\s*sourceMappingURL=[^\s*]*(?:\s*\*\/)?/g;
+/** A chunk built from a stories or docs file (`Button.stories-a1b2.js`). */
+const STORY_CHUNK = /\.(?:stories|mdx)(?=[-.])/i;
 const MIME: Record<string, string> = {
   js: 'text/javascript',
   mjs: 'text/javascript',
@@ -91,55 +109,89 @@ async function rewriteCss(text: string, path: string, folder: Folder): Promise<s
   });
 }
 
-/** The modules reachable from `entries` by relative imports, each read once. */
-async function moduleGraph(entries: readonly string[], folder: Folder) {
+/** A stories file's stem, as its chunks start: `./src/Button.stories.ts` → `button.stories`. */
+export function storyStem(importPath: string): string {
+  return (importPath.split('/').pop() ?? '')
+    .replace(/\.(?:[mc]?[jt]sx?|mdx|svelte|vue)$/i, '')
+    .toLowerCase();
+}
+
+/** What a document holds: the folder's files read once each, and their total size. */
+class Budget {
+  #used = 0;
+  take(bytes: number) {
+    this.#used += bytes;
+    if (this.#used > MAX_DOCUMENT) throw new Error(TOO_LARGE);
+  }
+}
+
+/**
+ * The files `text` (at `path`) names: a relative or root path, or a path from the root that the
+ * folder has (built code lists its chunks so); a chunk of a stories file not `wanted` left out.
+ */
+function named(text: string, path: string, folder: Folder, wanted: (path: string) => boolean) {
+  const out: { path: string; kind: string }[] = [];
+  for (const m of text.matchAll(QUOTED)) {
+    const ref = m[2] ?? '';
+    const relative = /^\.{1,2}\/|^\//.test(ref);
+    const resolved = relative ? resolvePath(path, ref) : folder.has(ref) ? ref : undefined;
+    if (resolved === undefined || !folder.has(resolved) || !wanted(resolved)) continue;
+    out.push({ path: resolved, kind: (m[3] ?? '').toLowerCase() });
+  }
+  return out;
+}
+
+/** The modules reachable from `entries`, each read once, with the other files they name. */
+async function moduleGraph(
+  entries: readonly string[],
+  folder: Folder,
+  wanted: (path: string) => boolean,
+  budget: Budget,
+) {
   const texts = new Map<string, string>();
+  const sheets = new Set<string>();
+  const files = new Set<string>();
   const queue = [...entries];
   while (queue.length) {
     const path = queue.shift() as string;
     if (texts.has(path)) continue;
     const blob = folder.get(path);
     if (!blob) continue;
-    const text = await blob.text();
+    budget.take(blob.size);
+    const text = (await blob.text()).replaceAll(SOURCE_MAP, '');
     texts.set(path, text);
-    for (const m of text.matchAll(/(["'`])(\.{1,2}\/[^"'`\n]*?\.m?js)\1/g)) {
-      const next = resolvePath(path, m[2] ?? '');
-      if (next && !texts.has(next)) queue.push(next);
+    for (const ref of named(text, path, folder, wanted)) {
+      if (ref.kind === 'css') sheets.add(ref.path);
+      else if (JS.test(ref.path)) {
+        if (!texts.has(ref.path)) queue.push(ref.path);
+      } else files.add(ref.path);
     }
   }
-  return texts;
+  return { texts, sheets, files };
 }
+
+const JS = /\.(?:m?js|cjs)$/i;
 
 const escapeScript = (text: string) => text.replace(/<\/(script)/gi, '<\\/$1');
 
 /**
  * The frame document for a build: `iframe.html` with the folder's files given from memory.
- * Refused when the folder has no `iframe.html`.
+ * `stories` are the stories files of the chosen stories (`importPath`s); without them, every
+ * stories chunk comes along. Refused when the folder has no `iframe.html`, or with TOO_LARGE.
  */
-export async function frameDocument(folder: Folder): Promise<string> {
+export async function frameDocument(folder: Folder, stories?: readonly string[]): Promise<string> {
   const page = folder.get('iframe.html');
   if (!page) throw new Error("This folder isn't a Storybook build.");
+  const budget = new Budget();
+  budget.take(page.size);
   const doc = new DOMParser().parseFromString(await page.text(), 'text/html');
-
-  // Style sheets inlined, their urls from the folder.
-  const sheets: Record<string, string> = {};
-  for (const [path, blob] of folder) {
-    if (path.toLowerCase().endsWith('.css'))
-      sheets[path] = await rewriteCss(await blob.text(), path, folder);
-  }
-  for (const link of doc.querySelectorAll('link[rel~="stylesheet"][href]')) {
-    const path = resolvePath('iframe.html', link.getAttribute('href') ?? '');
-    const css = path === undefined ? undefined : sheets[path];
-    if (css === undefined) {
-      link.remove();
-      continue;
-    }
-    const style = doc.createElement('style');
-    style.textContent = css;
-    link.replaceWith(style);
-  }
-  for (const link of doc.querySelectorAll('link[rel="modulepreload"], link[rel="preload"]'))
-    link.remove();
+  const stems = stories?.map(storyStem);
+  const wanted = (path: string) => {
+    const name = (path.split('/').pop() ?? '').toLowerCase();
+    if (name.endsWith('.map')) return false;
+    if (!stems || !STORY_CHUNK.test(name)) return true;
+    return stems.some((stem) => name.startsWith(stem));
+  };
 
   // Scripts: modules through the import map, classic ones as data URLs.
   const entries: string[] = [];
@@ -160,6 +212,7 @@ export async function frameDocument(folder: Folder): Promise<string> {
         inline.textContent = `import ${JSON.stringify(BASE + path)};`;
         script.replaceWith(inline);
       } else {
+        budget.take(blob.size * 2);
         script.setAttribute('src', await dataUrl(blob, 'text/javascript'));
       }
     } else if (module) {
@@ -169,23 +222,60 @@ export async function frameDocument(folder: Folder): Promise<string> {
       script.textContent = text;
     }
   }
-  const modules = await moduleGraph(entries, folder);
+  const graph = await moduleGraph(entries, folder, wanted, budget);
   const imports: Record<string, string> = {};
-  for (const [path, text] of modules) {
+  for (const [path, text] of graph.texts) {
     const rewritten = rewriteModule(text, path);
+    budget.take(rewritten.length);
     imports[BASE + path] = await dataUrl(new Blob([rewritten]), 'text/javascript');
   }
 
-  // Small text files for fetch (the story index, JSON, SVG).
+  // Style sheets: the page's and those its modules name, inlined, their urls from the folder.
+  const sheets: Record<string, string> = {};
+  const linked = [...doc.querySelectorAll('link[rel~="stylesheet"][href]')];
+  const sheetPaths = new Set(graph.sheets);
+  for (const link of linked) {
+    const path = resolvePath('iframe.html', link.getAttribute('href') ?? '');
+    if (path !== undefined && folder.has(path)) sheetPaths.add(path);
+  }
+  for (const path of sheetPaths) {
+    const blob = folder.get(path);
+    if (!blob) continue;
+    budget.take(blob.size);
+    const css = await rewriteCss((await blob.text()).replaceAll(SOURCE_MAP, ''), path, folder);
+    budget.take(css.length);
+    sheets[path] = css;
+  }
+  for (const link of linked) {
+    const path = resolvePath('iframe.html', link.getAttribute('href') ?? '');
+    const css = path === undefined ? undefined : sheets[path];
+    if (css === undefined) {
+      link.remove();
+      continue;
+    }
+    const style = doc.createElement('style');
+    style.textContent = css;
+    link.replaceWith(style);
+  }
+  for (const link of doc.querySelectorAll('link[rel="modulepreload"], link[rel="preload"]'))
+    link.remove();
+
+  // Text files for fetch: the story index, and the JSON, SVG and text the modules name.
   const files: Record<string, string> = {};
-  for (const [path, blob] of folder) {
-    if (TEXT.test(path) && !JS.test(path) && blob.size <= 2_000_000)
-      files[path] = path.endsWith('.css') ? (sheets[path] ?? '') : await blob.text();
+  for (const path of ['index.json', 'stories.json', ...graph.files]) {
+    const blob = folder.get(path);
+    if (!blob || blob.size > 2_000_000) continue;
+    budget.take(blob.size);
+    files[path] = await blob.text();
   }
 
   const head = doc.head;
   const first = head.firstChild;
   const add = (node: Node) => head.insertBefore(node, first);
+  const policy = doc.createElement('meta');
+  policy.httpEquiv = 'Content-Security-Policy';
+  policy.content = POLICY;
+  add(policy);
   const base = doc.createElement('base');
   base.href = BASE;
   add(base);

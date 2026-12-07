@@ -20,6 +20,8 @@ import { CanvasSession, localAuthor } from '../../session.ts';
 import { setIoContext, stageCenter } from '../context.ts';
 import { type ExportRequest, exportElement, exportFrames } from '../exportFrames.ts';
 import { type Incoming, importFiles } from '../importFiles.ts';
+import { frameDocument } from '../storybook/frame.ts';
+import { type Captured, importBatch } from '../storybook/write.ts';
 import { copyFramesTo, pasteData } from '../clipboard.ts';
 import { type PasteHow, copyFrames, cutFrames, pasteFrames } from '../frameClipboard.ts';
 import { clipboardImport } from '../importCommands.ts';
@@ -168,22 +170,56 @@ const harness = {
     for (const byte of bytes) text += String.fromCharCode(byte);
     return btoa(text);
   },
+  /** The frame document of a Storybook build of these files (CANVAS-IO-018). */
+  storybookDocument(files: Record<string, string | number>, stories?: string[]) {
+    // A number is a file of that many zero bytes.
+    const folder = new Map(
+      Object.entries(files).map(([path, body]) => [
+        path,
+        new Blob([typeof body === 'number' ? new Uint8Array(body) : body]),
+      ]),
+    );
+    return frameDocument(folder, stories);
+  },
+  /** A Storybook import's batch for these captures, applied (CANVAS-IO-018). */
+  async storybookImport(captured: Captured[], folder = 'storybook-static') {
+    let n = 0;
+    const written = await importBatch(canvas, folder, captured, undefined, (p) => `${p}${++n}`);
+    session.applyOrThrow(written.ops);
+    return { tokensLeftOut: written.tokensLeftOut, created: written.created };
+  },
   /** Imports files as a drop or pick does, the row centred on `center`. */
   async importFiles(
-    files: { name: string; type?: string; base64?: string; text?: string; path?: string }[],
+    files: {
+      name: string;
+      type?: string;
+      base64?: string;
+      text?: string;
+      path?: string;
+      /** The size the file claims, to test limits without its bytes. */
+      size?: number;
+    }[],
     center = { x: 0, y: 0 },
   ) {
-    const incoming: Incoming[] = files.map((file) => ({
-      name: file.name,
-      type: file.type ?? '',
-      path: file.path ?? file.name,
-      bytes: async () =>
+    const read: string[] = [];
+    const incoming: Incoming[] = files.map((file) => {
+      const bytes =
         file.base64 !== undefined
           ? Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0))
-          : new TextEncoder().encode(file.text ?? ''),
-    }));
+          : new TextEncoder().encode(file.text ?? '');
+      return {
+        name: file.name,
+        type: file.type ?? '',
+        path: file.path ?? file.name,
+        size: file.size ?? bytes.length,
+        bytes: async () => {
+          read.push(file.name);
+          return bytes;
+        },
+      };
+    });
     const result = await importFiles(session, incoming, { center, unnamed: 'Dropped image' });
-    return { ...result, entries: result.frames.map((id) => canvas.frame(id)) };
+    return { ...result, read, entries: result.frames.map((id) => canvas.frame(id)) };
   },
   /** Pastes this clipboard text as the editing part's paste does: plans, then applies. */
   async paste(text: string) {

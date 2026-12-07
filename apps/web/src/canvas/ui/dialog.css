@@ -1,0 +1,82 @@
+/* The canvas editor's dialogs at the panels' scale, as Figma's are (spec/canvas/stage.md, "The
+   look"): 12 px text, a 13 px title, 28 px buttons and fields, the canvas accent. The shared
+   dialog (RibbonDialog) is sized for the documents' ribbons; `cv-dialog` brings it down. */
+
+.x-dialog.editor-dialog.cv-dialog {
+  --x-green: var(--cv-accent, #7719aa);
+  --x-green-hover: #66158f;
+  --x-green-pressed: #561278;
+  width: auto;
+  min-width: 320px;
+  max-width: min(480px, calc(100vw - 32px));
+  padding: 12px 16px 16px;
+  border-radius: 12px;
+  font-size: 12px;
+  line-height: 16px;
+  accent-color: var(--cv-accent, #7719aa);
+}
+
+.x-dialog.cv-dialog .x-dialog-header {
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.x-dialog.cv-dialog .x-dialog-header h2 {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.x-dialog.cv-dialog button.x-dialog-close {
+  width: 24px;
+  height: 24px;
+  margin: 0 -4px 0 0;
+  border-radius: 5px;
+}
+
+.x-dialog.cv-dialog .x-dialog-close svg {
+  width: 12px;
+  height: 12px;
+}
+
+.x-dialog.cv-dialog .ribbon-dialog-actions {
+  margin-top: 16px;
+}
+
+.editor-dialog.cv-dialog .editor-dialog-buttons button {
+  min-width: 0;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.editor-dialog.cv-dialog .editor-dialog-buttons .primary:not(:disabled) {
+  border-color: transparent;
+  background: var(--cv-accent, #7719aa);
+  color: #fff;
+}
+
+.editor-dialog.cv-dialog .editor-dialog-buttons .primary:hover:not(:disabled) {
+  background: #66158f;
+}
+
+.x-dialog.cv-dialog :is(p, li, label, legend, span) {
+  font-size: inherit;
+}
+
+.x-dialog.cv-dialog .ribbon-field > span {
+  font-size: 11px;
+}
+
+.x-dialog.cv-dialog .ribbon-field > :is(input, .x-select, textarea),
+.x-dialog.cv-dialog .ribbon-dialog-fields [type='search'] {
+  min-height: 28px;
+  font-size: 11px;
+}
+
+.x-dialog.cv-dialog .x-select {
+  min-height: 28px;
+  font-size: 11px;
+}

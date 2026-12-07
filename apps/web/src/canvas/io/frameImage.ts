@@ -7,6 +7,7 @@
 import type { Canvas } from '@usual-office/core/canvas';
 
 import { EXPORT_RUNTIME } from './exportRuntime.ts';
+import { heldFontFaces } from './fontFaces.ts';
 import { type Box, pixelSize, unionBounds } from './exportNames.ts';
 
 /** What an export reads from the canvas: the handle and the faces of fonts it does not hold. */
@@ -39,24 +40,43 @@ function blobDataUrl(blob: Blob): Promise<string> {
   });
 }
 
+/** Each canvas's assets as `data:` URLs, made once (an asset's bytes never change under its id). */
+const encoded = new WeakMap<Canvas, Map<string, Promise<string>>>();
+
 /** A `data:` URL of each asset the frame's render form names (its fonts and components too). */
 export async function assetDataUrls(canvas: Canvas, html: string): Promise<Record<string, string>> {
   const ids = new Set(Array.from(html.matchAll(ASSET_REF), (m) => m[1] ?? ''));
   const known = new Map(canvas.assets().map((a) => [a.id, a]));
+  let cache = encoded.get(canvas);
+  if (!cache) {
+    cache = new Map();
+    encoded.set(canvas, cache);
+  }
   const urls: Record<string, string> = {};
   for (const id of ids) {
     const asset = known.get(id);
     if (!asset) continue;
-    const bytes = canvas.assetBytes(id);
-    urls[id] = await blobDataUrl(new Blob([bytes as BlobPart], { type: asset.mime }));
+    // An id taken away and added again with other bytes has another size or type.
+    const key = `${id}\n${asset.mime}\n${asset.size}`;
+    let url = cache.get(key);
+    if (!url) {
+      url = blobDataUrl(new Blob([canvas.assetBytes(id) as BlobPart], { type: asset.mime }));
+      cache.set(key, url);
+      url.catch(() => cache.delete(key));
+    }
+    urls[id] = await url;
   }
   return urls;
 }
 
-/** The frame's render form with its assets as `data:` URLs and the given runtime slot. */
+/**
+ * The frame's render form with its assets as `data:` URLs and the given runtime slot. Without the
+ * source's own `fontFaces`, the Google Fonts faces the app holds for the families it names.
+ */
 export async function renderWithData(source: ExportSource, frame: string, runtime?: string) {
-  const { canvas, fontFaces } = source;
-  const bare = canvas.renderFrame(frame, fontFaces ? { fontFaces } : {});
+  const { canvas } = source;
+  const bare = canvas.renderFrame(frame, source.fontFaces ? { fontFaces: source.fontFaces } : {});
+  const fontFaces = source.fontFaces ?? (await heldFontFaces(bare.html));
   const assetUrls = await assetDataUrls(canvas, bare.html);
   return canvas.renderFrame(frame, {
     assetUrls,
@@ -348,7 +368,13 @@ class FrameViewport {
   }
 }
 
-const SCRIPT_URL = /^\s*(javascript|vbscript):/i;
+/** A script URL, read as the browser reads it: white space and control characters taken out. */
+// oxlint-disable-next-line no-control-regex
+const CONTROL_OR_SPACE = /[\u0000-\u0020\u007f]/g;
+const isScriptUrl = (value: string) =>
+  /^(javascript|vbscript):/i.test(value.replaceAll(CONTROL_OR_SPACE, ''));
+/** SMIL elements, which set another attribute over time. */
+const ANIMATIONS = new Set(['set', 'animate', 'animatetransform', 'animatemotion']);
 const URL_ATTRS = ['href', 'xlink:href', 'src', 'action', 'formaction'] as const;
 const NAME_START =
   'A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D' +
@@ -363,15 +389,33 @@ function clean(root: Document | DocumentFragment) {
   const found: Node[] = [];
   while (comments.nextNode()) found.push(comments.currentNode);
   for (const comment of found) comment.parentNode?.removeChild(comment);
-  for (const el of root.querySelectorAll('*')) {
+  for (const el of Array.from(root.querySelectorAll('*'))) {
     for (const attr of Array.from(el.attributes)) {
       const name = attr.name.toLowerCase();
       if (name.startsWith('on') || (attr.namespaceURI === null && !XML_ATTR_NAME.test(attr.name))) {
         el.removeAttributeNode(attr);
       }
     }
-    for (const name of URL_ATTRS) {
-      if (SCRIPT_URL.test(el.getAttribute(name) ?? '')) el.removeAttribute(name);
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.localName.toLowerCase();
+      if ((URL_ATTRS as readonly string[]).includes(name) && isScriptUrl(attr.value))
+        el.removeAttributeNode(attr);
+    }
+    // An animation that sets a URL or a handler, or animates to a script URL, would run it.
+    if (ANIMATIONS.has(el.localName.toLowerCase())) {
+      // SVG attribute names keep their case: `attributeName`.
+      const target = (el.getAttribute('attributeName') ?? el.getAttribute('attributename') ?? '')
+        .trim()
+        .toLowerCase();
+      const values = ['to', 'from', 'by', 'values'].map((n) => el.getAttribute(n) ?? '');
+      if (
+        /(^|:)(href|src|action|formaction)$/.test(target) ||
+        target.startsWith('on') ||
+        values.some((v) => v.split(';').some(isScriptUrl))
+      ) {
+        el.remove();
+        continue;
+      }
     }
     if (el instanceof HTMLTemplateElement) clean(el.content);
   }

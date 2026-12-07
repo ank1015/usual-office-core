@@ -11,6 +11,7 @@ import { expect, test } from '@playwright/test';
 
 import { readStoredZip } from '../../apps/web/src/canvas/io/zip.ts';
 import { doc, openHarness, RED_PNG } from './canvas-panels-fixtures.ts';
+import { pdfPageTexts } from './pdf-text.ts';
 
 test('CANVAS-IO-004: a 640 × 480 frame at 2x gives a 1280 × 960 PNG of what it shows', async ({
   page,
@@ -145,6 +146,45 @@ test('CANVAS-IO-004: One Image of frames at (0, 0) and (1000, 500) is 1100 × 60
   expect(out.a).toEqual([255, 0, 0, 255]);
   expect(out.gap[3]).toBe(0);
   expect(out.b).toEqual([255, 0, 0, 255]);
+});
+
+test('CANVAS-IO-005: an exported SVG keeps no animation that sets a link, and no script URL split by white space', async ({
+  page,
+}) => {
+  await openHarness(page);
+  const svg = await page.evaluate(
+    async ([source]) => {
+      window.harness.apply([
+        {
+          type: 'addFrame',
+          id: 'f1',
+          page: 'p1',
+          name: 'A',
+          width: 300,
+          height: 200,
+          html: source,
+        },
+      ]);
+      const out = await window.harness.exportFrames({
+        frames: ['f1'],
+        format: 'svg',
+        scale: 1,
+        page: { name: 'Page 1' },
+      });
+      return out.files[0]?.text ?? '';
+    },
+    [
+      doc(
+        '<p>Kept</p><svg width="20" height="20"><a><set attributeName="href" to="https://example.test/"/>' +
+          '<animate attributeName="fill" values="red;java&#9;script:alert(1)"/><rect width="20" height="20"/></a></svg>' +
+          '<a href="java&#9;script:alert(2)">link</a>',
+      ),
+    ] as const,
+  );
+  expect(svg).toContain('Kept');
+  expect(svg).not.toMatch(/<set\b/);
+  expect(svg).not.toMatch(/<animate\b/);
+  expect(svg.replaceAll(/\s|&#9;|&#x9;/gi, '').toLowerCase()).not.toContain('script:');
 });
 
 test('CANVAS-IO-005: an exported SVG shows the frame and its picture from a file, with no request', async ({
@@ -438,6 +478,23 @@ test('CANVAS-IO-003: Export… ticks the selected frames, and PNG 2x as separate
   await expect(dialog).toBeHidden();
 });
 
+test("CANVAS-IO-003: the Export dialog is at the panels' scale, in the canvas accent", async ({
+  page,
+}) => {
+  await openHarness(page);
+  await twoFrames(page);
+  await page.evaluate(() => {
+    window.harness.session.select(['f1']);
+    window.harness.run('file.export');
+  });
+  const dialog = page.getByRole('dialog', { name: 'Export' });
+  await expect(dialog).toHaveCSS('font-size', '12px');
+  await expect(dialog.getByRole('heading', { name: 'Export' })).toHaveCSS('font-size', '13px');
+  const button = dialog.getByRole('button', { name: 'Export', exact: true });
+  await expect(button).toHaveCSS('height', '28px');
+  await expect(button).toHaveCSS('background-color', 'rgb(119, 25, 170)');
+});
+
 test('CANVAS-IO-003: a custom scale of "0,5" exports at 0.5x', async ({ page }) => {
   await openHarness(page);
   await twoFrames(page);
@@ -550,4 +607,57 @@ test('CANVAS-IO-006: a 30,000 px wide frame prints on a page 19,200 px wide', as
     .evaluate((el) => [(el as HTMLElement).offsetWidth, (el as HTMLElement).offsetHeight]);
   expect(size).toEqual([19_200, 384]);
   expect(pdfPages(await page.pdf({ preferCSSPageSize: true }))).toEqual([[14_400, 288]]);
+});
+
+test('CANVAS-IO-006: Print waits for each frame to load, fonts included, and the PDF has every frame’s text', async ({
+  page,
+}) => {
+  // The frames' font is held until the test lets it go.
+  const held: import('@playwright/test').Route[] = [];
+  await page.route('https://fonts.example.test/**', (route) => {
+    held.push(route);
+  });
+  await openHarness(page);
+  const face =
+    '<style>@font-face{font-family:Held;src:url(https://fonts.example.test/held.woff2);font-display:block}p{font-family:Held,sans-serif;font-size:20px}</style>';
+  await page.evaluate(
+    (frames) => {
+      window.harness.apply(
+        frames.map((f, i) => ({
+          type: 'addFrame' as const,
+          id: f.id,
+          page: 'p1',
+          name: f.name,
+          x: i * 300,
+          y: 0,
+          width: 240,
+          height: 120,
+          html: f.html,
+        })),
+      );
+      window.harness.session.select(frames.map((f) => f.id));
+      window.harness.run('file.export');
+    },
+    ['Alpha', 'Bravo', 'Charlie'].map((text, i) => ({
+      id: `f${i + 1}`,
+      name: text,
+      html: doc(`${face}<p>${text}</p>`),
+    })),
+  );
+  const dialog = page.getByRole('dialog', { name: 'Export' });
+  await dialog.getByRole('radio', { name: 'PDF' }).check();
+  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Print Preview' });
+  await expect(preview.getByRole('figure')).toHaveCount(3);
+  await expect.poll(() => held.length).toBeGreaterThanOrEqual(3);
+  await expect(preview.getByRole('button', { name: 'Print' })).toBeDisabled();
+  for (const route of held.splice(0)) await route.fulfill({ status: 404 });
+  await page.unroute('https://fonts.example.test/**');
+  await expect(preview.getByRole('button', { name: 'Print' })).toBeEnabled();
+  await page.emulateMedia({ media: 'print' });
+  const texts = pdfPageTexts(await page.pdf({ preferCSSPageSize: true }));
+  expect(texts).toHaveLength(3);
+  expect(texts[0]).toContain('Alpha');
+  expect(texts[1]).toContain('Bravo');
+  expect(texts[2]).toContain('Charlie');
 });

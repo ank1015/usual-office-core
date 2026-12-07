@@ -269,3 +269,37 @@ export function requestGoogleFonts(families: Iterable<string>, retry = false) {
     () => undefined,
   );
 }
+
+/**
+ * A Google family's faces as the app holds them, read from the font cache and never downloaded:
+ * each file's bytes with its descriptors. Empty for a family the app does not hold. Canvas exports
+ * inline these (CANVAS-IO-007).
+ */
+export async function heldGoogleFontFaces(
+  family: string,
+): Promise<{ bytes: ArrayBuffer; descriptors: FontFaceDescriptors }[]> {
+  if (isBundledFont(fontKey(family))) return [];
+  const font = (await googleFontCatalogue().catch(() => undefined))?.get(fontKey(family));
+  const cache = await globalThis.caches?.open(CACHE).catch(() => undefined);
+  if (!font || !cache) return [];
+  try {
+    const css = await cache.match(stylesheetURL(font));
+    if (!css) return [];
+    const files = new Map<string, Promise<ArrayBuffer>>();
+    return await Promise.all(
+      fontRules(await css.text(), font.family).map(async ({ url, descriptors }) => {
+        let bytes = files.get(url);
+        if (!bytes) {
+          bytes = cache.match(url).then((stored) => {
+            if (!stored) throw new Error('Missing cached font file');
+            return stored.arrayBuffer();
+          });
+          files.set(url, bytes);
+        }
+        return { bytes: await bytes, descriptors };
+      }),
+    );
+  } catch {
+    return [];
+  }
+}

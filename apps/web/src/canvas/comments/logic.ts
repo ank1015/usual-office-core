@@ -3,7 +3,13 @@
 // to, and the operations each command applies. (doop: src/lib/comments.ts, commentMove.ts,
 // shared/comments.ts `elementCommentPosition`.)
 
-import type { Canvas, CommentAnchor, FrameEntry, ThreadView } from '@usual-office/core/canvas';
+import type {
+  Canvas,
+  CommentAnchor,
+  FrameEntry,
+  LayerEntry,
+  ThreadView,
+} from '@usual-office/core/canvas';
 
 export type Point = { x: number; y: number };
 export type Rect = Point & { width: number; height: number };
@@ -204,20 +210,85 @@ export function deleteOps(
   return ids.map((comment) => ({ type: 'deleteComment', comment }));
 }
 
-/** Where a thread is, for its row: the frame's name, "Page", or "Element removed". */
+/** Each frame's layer names by element id, read once per revision of the canvas. */
+const layerNames = new WeakMap<
+  Canvas,
+  { revision: number; frames: Map<string, Map<string, string>> }
+>();
+
+/** An element's layer name, as the layers list shows it (CANVAS-EDIT-041), or undefined. */
+export function layerName(canvas: Canvas, frame: string, element: string): string | undefined {
+  const revision = canvas.revision();
+  let known = layerNames.get(canvas);
+  if (known?.revision !== revision) {
+    known = { revision, frames: new Map() };
+    layerNames.set(canvas, known);
+  }
+  let names = known.frames.get(frame);
+  if (!names) {
+    const found = new Map<string, string>();
+    const walk = (list: readonly LayerEntry[]) => {
+      for (const layer of list) {
+        found.set(layer.id, layer.label);
+        walk(layer.children);
+      }
+    };
+    try {
+      walk(canvas.layers(frame));
+    } catch {
+      /* A frame that is gone has no layers. */
+    }
+    names = found;
+    known.frames.set(frame, names);
+  }
+  return names.get(element);
+}
+
+/**
+ * Where a thread is, for its row: the element's layer name in its frame ("Button in Frame 1"),
+ * the frame's name, "Page", or "Element removed".
+ */
 export function whereLabel(canvas: Canvas, thread: ThreadView): string {
   if (thread.detached) return 'Element removed';
-  if (thread.anchor.kind === 'page') return 'Page';
+  const { anchor } = thread;
+  if (anchor.kind === 'page') return 'Page';
+  let frame: string;
   try {
-    return canvas.frame(thread.anchor.frame).name;
+    frame = canvas.frame(anchor.frame).name;
   } catch {
     return 'Page';
   }
+  if (anchor.kind !== 'element') return frame;
+  const element = layerName(canvas, anchor.frame, anchor.element);
+  return element ? `${element} in ${frame}` : frame;
 }
 
-/** A message's time as the app shows them: the local date and time. */
+/** A message's full time, for its tooltip: the local date and time. */
 export function messageTime(at: number): string {
   return new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+const yearOf = (t: number) => new Date(t).getFullYear();
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/**
+ * A message's time as a design tool shows it: "just now", "5 min ago", "3 hr ago", "2 days ago",
+ * then the date ("Mar 4", with the year when it is not this one's).
+ */
+export function relativeTime(at: number, now = Date.now()): string {
+  const ago = Math.max(0, now - at);
+  if (ago < MINUTE) return 'just now';
+  if (ago < HOUR) return `${Math.floor(ago / MINUTE)} min ago`;
+  if (ago < DAY) return `${Math.floor(ago / HOUR)} hr ago`;
+  const days = Math.floor(ago / DAY);
+  if (days < 7) return days === 1 ? '1 day ago' : `${days} days ago`;
+  return new Date(at).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    ...(yearOf(at) === yearOf(now) ? {} : { year: 'numeric' }),
+  });
 }
 
 /** The pin's tooltip: the author, the first text and the reply count. */

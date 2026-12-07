@@ -37,15 +37,24 @@ function propName(label: string): string {
 
 /** The canvas's Storybook sources. */
 export function storybookSources(canvas: Canvas): SourceRecord[] {
+  const revision = canvas.revision();
+  const known = sourcesRead.get(canvas);
+  if (known?.revision === revision) return known.sources;
+  let sources: SourceRecord[] = [];
   try {
     const file = JSON.parse(canvas.toJson({ assetData: false })) as {
       storybook?: { sources?: SourceRecord[] };
     };
-    return file.storybook?.sources ?? [];
+    sources = file.storybook?.sources ?? [];
   } catch {
-    return [];
+    /* A canvas that cannot be written has no sources to show. */
   }
+  sourcesRead.set(canvas, { revision, sources });
+  return sources;
 }
+
+/** The sources read at a canvas's revision: the file is written once per change, not per render. */
+const sourcesRead = new WeakMap<Canvas, { revision: number; sources: SourceRecord[] }>();
 
 /** The style rules of a CSS text, as the browser reads them. */
 function rulesOf(css: string): CSSRule[] {
@@ -200,7 +209,17 @@ export function tokenKind(
   return undefined;
 }
 
-export type Written = { ops: Op[]; created: number; updated: number; skipped: number };
+export type Written = {
+  ops: Op[];
+  created: number;
+  updated: number;
+  skipped: number;
+  /** Custom properties not made tokens: the tab had no room for them. */
+  tokensLeftOut: number;
+};
+
+/** spec: CANVAS-TOKEN (tokens.md) — a tab holds at most 500 tokens. */
+export const MAX_TOKENS = 500;
 
 /**
  * The import's batch. `previous` is this folder's earlier source (a sync), `newId` makes ids.
@@ -216,6 +235,8 @@ export async function importBatch(
   const madeTokens = new Set(previous?.tokens ?? []);
   const tokens = canvas.tokens();
   const tokenIds: string[] = [...madeTokens].filter((id) => tokens.some((t) => t.id === id));
+  let room = MAX_TOKENS - tokens.length;
+  let tokensLeftOut = 0;
 
   // Tokens, with a dark theme for dark values.
   const light = new Map<string, string>();
@@ -243,6 +264,12 @@ export async function importBatch(
         ops.push({ type: 'setToken', token: existing.id, value, ...(themes && { themes }) });
       continue;
     }
+    // What fits is made; the rest is counted, so the import is not refused whole.
+    if (room <= 0) {
+      tokensLeftOut++;
+      continue;
+    }
+    room--;
     const id = newId('tk');
     tokenIds.push(id);
     ops.push({ type: 'createToken', id, name, kind, value, ...(themes && { themes }) });
@@ -275,6 +302,7 @@ export async function importBatch(
   const components = canvas.components({ status: 'active' });
   const page = canvas.pages().find((p) => p.name === 'Components')?.id ?? newId('pg');
   const records = new Map((previous?.components ?? []).map((r) => [r.title, r]));
+  const made = new Set<string>();
   let created = 0;
   let updated = 0;
   let skipped = 0;
@@ -316,6 +344,7 @@ export async function importBatch(
       from: { html, css, frame: newId('f'), page },
     } as Op);
     records.set(c.title, { title: c.title, story: c.story, component: id, hash });
+    made.add(id);
     created++;
   }
 
@@ -324,10 +353,13 @@ export async function importBatch(
     id: previous?.id ?? newId('sb'),
     folder,
     importedAt: Date.now(),
-    components: [...records.values()],
+    // The engine takes only components the canvas has: one deleted since is not recorded.
+    components: [...records.values()].filter(
+      (r) => made.has(r.component) || components.some((d) => d.id === r.component),
+    ),
     tokens: tokenIds,
   });
-  return { ops, created, updated, skipped };
+  return { ops, created, updated, skipped, tokensLeftOut };
 }
 
 export { propName };

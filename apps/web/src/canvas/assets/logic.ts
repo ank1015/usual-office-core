@@ -18,8 +18,67 @@ type Point = { x: number; y: number };
 /** Where a card lands: the editor's selection, or a drop. */
 export type PlaceTarget =
   | { kind: 'after'; frame: string; element: string }
-  | { kind: 'frame'; frame: string }
+  | {
+      kind: 'frame';
+      frame: string;
+      /** A drop's point in the frame: an out-of-flow instance is centred on it. */
+      at?: Point;
+      /** A drop's place in the flow; the end of the frame without it. */
+      to?: { element: string; place: 'before' | 'after' | 'last' };
+    }
   | { kind: 'new'; page: string; at: Point };
+
+/** The `style` attribute of a template's root element. */
+export function rootStyle(template: string): string | undefined {
+  const tag =
+    /^\s*<[a-z][^\s/>]*((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*\/?>/i.exec(
+      template,
+    );
+  if (!tag) return undefined;
+  for (const a of (tag[1] ?? '').matchAll(
+    /\s+([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g,
+  ))
+    if (a[1]?.toLowerCase() === 'style') return a[2] ?? a[3] ?? a[4] ?? '';
+  return undefined;
+}
+
+/** A px value of an inline style, or undefined. */
+function px(style: string, name: string): number | undefined {
+  const m = new RegExp(`(^|;)\\s*${name}\\s*:\\s*(-?[\\d.]+)px`, 'i').exec(style);
+  return m ? Number(m[2]) : undefined;
+}
+
+/**
+ * Where an instance whose root is out of flow (`position: absolute` or `fixed` inline, as a
+ * drawn shape's is) goes when dropped at `at`: centred on it. Undefined for a root in flow.
+ */
+export function droppedAt(
+  style: string | undefined,
+  at: Point,
+): { left: string; top: string } | undefined {
+  if (!style || !/(^|;)\s*position\s*:\s*(absolute|fixed)\b/i.test(style)) return undefined;
+  const width = px(style, 'width') ?? 0;
+  const height = px(style, 'height') ?? 0;
+  return {
+    left: `${Math.round(at.x - width / 2)}px`,
+    top: `${Math.round(at.y - height / 2)}px`,
+  };
+}
+
+/**
+ * Where a drop on an element `hit` in flow goes: before or after it, by which half of it the
+ * pointer is in along `vertical` (else across), or at the end of it when it is a container.
+ */
+export function flowPlace(
+  hit: { id: string; rect: { x: number; y: number; width: number; height: number } },
+  at: Point,
+  container: boolean,
+  horizontal = false,
+): { element: string; place: 'before' | 'after' | 'last' } {
+  if (container) return { element: hit.id, place: 'last' };
+  const mid = horizontal ? hit.rect.x + hit.rect.width / 2 : hit.rect.y + hit.rect.height / 2;
+  return { element: hit.id, place: (horizontal ? at.x : at.y) < mid ? 'before' : 'after' };
+}
 
 /**
  * Where a click places an instance: after the picked element, else at the end of the selected
@@ -65,12 +124,8 @@ export const BESIDE_GAP = 40;
  */
 export function besideLeft(style: string | undefined): string | undefined {
   if (!style || !/(^|;)\s*position\s*:\s*(absolute|fixed)\b/i.test(style)) return undefined;
-  const px = (name: string) => {
-    const m = new RegExp(`(^|;)\\s*${name}\\s*:\\s*(-?[\\d.]+)px`, 'i').exec(style);
-    return m ? Number(m[2]) : undefined;
-  };
-  const left = px('left');
-  const width = px('width');
+  const left = px(style, 'left');
+  const width = px(style, 'width');
   if (left === undefined || width === undefined) return undefined;
   return `${Math.round(left + width + BESIDE_GAP)}px`;
 }
@@ -82,6 +137,8 @@ export function placeOps(
   target: PlaceTarget,
   frameId: string,
   canvas?: Canvas,
+  /** The component's template: a drop centres an out-of-flow root on the pointer. */
+  template?: string,
 ): Op[] {
   if (target.kind === 'after') {
     const style = canvas
@@ -101,7 +158,23 @@ export function placeOps(
         : []),
     ];
   }
-  if (target.kind === 'frame') return [{ type: 'insertInstance', frame: target.frame, component }];
+  if (target.kind === 'frame') {
+    const spot =
+      target.at && droppedAt(template === undefined ? undefined : rootStyle(template), target.at);
+    if (spot)
+      return [
+        { type: 'insertInstance', frame: target.frame, component },
+        { type: 'setStyle', frame: target.frame, element: { new: 0 }, styles: spot } as Op,
+      ];
+    return [
+      {
+        type: 'insertInstance',
+        frame: target.frame,
+        component,
+        ...(target.to && { to: target.to }),
+      },
+    ];
+  }
   return [
     {
       type: 'addFrame',
@@ -124,10 +197,11 @@ export function adoptAndPlaceOps(
   target: PlaceTarget,
   frameId: string,
   canvas?: Canvas,
+  template?: string,
 ): Op[] {
   return [
     { type: 'useLibraryComponent', library, component },
-    ...placeOps(component, name, target, frameId, canvas),
+    ...placeOps(component, name, target, frameId, canvas, template),
   ];
 }
 

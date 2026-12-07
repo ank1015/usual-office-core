@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 import { type Page, expect, test } from '@playwright/test';
 
+import { openHarness } from './canvas-panels-fixtures.ts';
+
 test.use({ viewport: { width: 1512, height: 806 } });
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/storybook-static', import.meta.url));
@@ -121,6 +123,31 @@ test('CANVAS-IO-018: importing Button and Card makes two components and the them
   await expect.poll(async () => (await stored(page))?.tokens?.length ?? 0).toBe(0);
 });
 
+test('CANVAS-COMP-034: an imported Storybook button fills its Assets card, not a speck of it', async ({
+  page,
+}) => {
+  await newCanvas(page);
+  await importAll(page, FIXTURE);
+  await page.getByRole('tab', { name: 'Assets' }).click();
+  const card = page
+    .getByRole('list', { name: 'Components' })
+    .getByRole('listitem', { name: 'Button' });
+  const well = card.locator('.as-well');
+  const button = well.frameLocator('iframe').getByRole('button', { name: 'Button' });
+  await expect(button).toBeVisible();
+  const wellBox = await well.boundingBox();
+  if (!wellBox) throw new Error('no well');
+  await expect
+    .poll(async () => ((await button.boundingBox())?.width ?? 0) / wellBox.width)
+    .toBeGreaterThan(0.5);
+  const drawn = await button.boundingBox();
+  if (!drawn) throw new Error('no button');
+  // Inside the well, centred.
+  expect(drawn.x).toBeGreaterThanOrEqual(wellBox.x);
+  expect(drawn.x + drawn.width).toBeLessThanOrEqual(wellBox.x + wellBox.width + 0.5);
+  expect(Math.abs(drawn.x + drawn.width / 2 - (wellBox.x + wellBox.width / 2))).toBeLessThan(2);
+});
+
 test('CANVAS-IO-018: a script in the build that reads parent.document throws a security error', async ({
   page,
 }) => {
@@ -174,4 +201,115 @@ test('CANVAS-IO-018: a folder without index.json is refused with the message', a
   const dialog = await pickFolder(page, folder);
   await expect(dialog.getByRole('alert')).toHaveText("This folder isn't a Storybook build.");
   await expect(dialog.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
+});
+
+test('CANVAS-IO-018: a build of more custom properties than a tab holds imports the tokens that fit and counts the rest', async ({
+  page,
+}) => {
+  await openHarness(page);
+  const out = await page.evaluate(async () => {
+    const light = Object.fromEntries(
+      Array.from({ length: 503 }, (_, i) => [`--radius-${i}`, '4px']),
+    );
+    const base = { html: '<button>B</button>', css: '', light, dark: {} };
+    const result = await window.harness.storybookImport([
+      {
+        title: 'Example/Button',
+        name: 'Button',
+        story: 'example-button--primary',
+        base,
+        variants: [],
+        texts: [],
+      },
+    ]);
+    return { ...result, tokens: window.harness.canvas.tokens().length };
+  });
+  expect(out).toEqual({ tokensLeftOut: 3, created: 1, tokens: 500 });
+});
+
+test('CANVAS-IO-018: the build gets only what the chosen stories need: no other stories chunk, no source map, within a limit', async ({
+  page,
+}) => {
+  await openHarness(page);
+  const out = await page.evaluate(async () => {
+    const files = {
+      'iframe.html':
+        '<!doctype html><html><head><link rel="stylesheet" href="./assets/main.css"></head>' +
+        '<body><script type="module" src="./assets/main.js"></script></body></html>',
+      'index.json': '{"v":5,"entries":{}}',
+      'assets/main.css': '.main{color:red}/*# sourceMappingURL=main.css.map */',
+      'assets/main.js':
+        'const importers = { "./src/Button.stories.ts": () => import("./Button.stories-a1.js"),' +
+        ' "./src/Card.stories.ts": () => import("./Card.stories-b2.js") };\n' +
+        'const deps = ["assets/Button-c3.css", "assets/Card-d4.css"];\n//# sourceMappingURL=main.js.map',
+      'assets/main.js.map': 'MAP-CONTENT',
+      'assets/Button.stories-a1.js': 'export const marker = "BUTTON-CHUNK";',
+      'assets/Card.stories-b2.js': 'export const marker = "CARD-CHUNK";',
+      'assets/Button-c3.css': '.button-sheet{color:blue}',
+      'assets/Card-d4.css': '.card-sheet{color:green}',
+      'assets/unused.css': '.unused-sheet{color:pink}',
+    };
+    // In the page, so it cannot move out.
+    // oxlint-disable-next-line consistent-function-scoping
+    const decode = (html: string) =>
+      [...html.matchAll(/data:text\/javascript;base64,([A-Za-z0-9+/=]+)/g)]
+        .map((m) => atob(m[1] ?? ''))
+        .join('\n') + html;
+    const chosen = decode(
+      await window.harness.storybookDocument(files, ['./src/Button.stories.ts']),
+    );
+    const all = decode(await window.harness.storybookDocument(files));
+    const huge = await window.harness
+      .storybookDocument({ ...files, 'assets/main.js': 70 * 1024 * 1024 })
+      .then(
+        () => '',
+        (e: unknown) => (e instanceof Error ? e.message : String(e)),
+      );
+    return { chosen, all, huge };
+  });
+  expect(out.chosen).toContain('BUTTON-CHUNK');
+  expect(out.chosen).not.toContain('CARD-CHUNK');
+  expect(out.all).toContain('CARD-CHUNK');
+  for (const html of [out.chosen, out.all]) {
+    expect(html).not.toContain('MAP-CONTENT');
+    expect(html).not.toContain('sourceMappingURL');
+    expect(html).not.toContain('unused-sheet');
+    expect(html).toContain('button-sheet');
+    expect(html).toContain('Content-Security-Policy');
+  }
+  expect(out.huge).toBe('This Storybook build is too large to import.');
+});
+
+test('CANVAS-IO-018: absolute URLs in the build reach no network', async ({ page, context }) => {
+  const folder = test.info().outputPath('storybook-static');
+  cpSync(FIXTURE, folder, { recursive: true });
+  const html = `${folder}/iframe.html`;
+  writeFileSync(
+    html,
+    readFileSync(html, 'utf8').replace(
+      '</body>',
+      '<img src="https://net.example.test/a.png" alt="">' +
+        '<link rel="stylesheet" href="https://net.example.test/s.css">' +
+        '<script src="./net.js"></script></body>',
+    ),
+  );
+  writeFileSync(
+    `${folder}/net.js`,
+    "fetch('https://net.example.test/x').catch(function () {});" +
+      "new Image().src = 'https://net.example.test/b.png';" +
+      "import('https://net.example.test/m.js').catch(function () {});",
+  );
+  const reached: string[] = [];
+  await context.route('https://net.example.test/**', (route) => {
+    reached.push(route.request().url());
+    return route.fulfill({ status: 404, body: '' });
+  });
+  await context.route('https://storybook.invalid/**', (route) => {
+    reached.push(route.request().url());
+    return route.fulfill({ status: 404, body: '' });
+  });
+  await newCanvas(page);
+  await importAll(page, folder);
+  await expect.poll(async () => active(await stored(page)).length).toBe(2);
+  expect(reached).toEqual([]);
 });

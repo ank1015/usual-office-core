@@ -178,6 +178,39 @@ test('CANVAS-IO-014: an SVG imports without its onload and scripts', async ({ pa
   expect(html).toContain('data-uo-drawing="path"');
 });
 
+test('CANVAS-IO-014: an SVG keeps SVG elements and attributes only: no XHTML, and no script URL however it is spelt', async ({
+  page,
+}) => {
+  await openHarness(page);
+  const out = await page.evaluate(async () => {
+    const bad =
+      '<iframe xmlns="http://www.w3.org/1999/xhtml" srcdoc="&lt;script&gt;top.ran = true&lt;/script&gt;"></iframe>' +
+      '<a href="java&#9;script:top.ran=true"><rect width="10" height="10"/></a>' +
+      '<a xlink:href=" JAVASCRIPT:top.ran=true"><set attributeName="href" to="javascript:top.ran=true"/><circle r="2"/></a>' +
+      '<rect width="1" height="1" formaction="x" data-x="y"/>';
+    const file = (body: string) =>
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="70">${bad}${body}</svg>`;
+    // Read as layers, and (over the element limit) kept as one cleaned picture.
+    const paths = Array.from({ length: 7000 }, (_, i) => `<path d="M${i % 100} 0h1v1h-1z"/>`);
+    const result = await window.harness.importFiles([
+      { name: 'small.svg', text: file('') },
+      { name: 'many.svg', text: file(paths.join('')) },
+    ]);
+    const [asset] = window.harness.canvas.assets();
+    return {
+      vector: window.harness.canvas.frameHtml(result.frames[0] ?? ''),
+      picture: new TextDecoder().decode(window.harness.canvas.assetBytes(asset?.id ?? '')),
+    };
+  });
+  for (const text of [out.vector, out.picture]) {
+    expect(text.replaceAll(/\s/g, '').toLowerCase()).not.toContain('script:');
+    expect(text).not.toContain('iframe');
+    expect(text).not.toContain('<set');
+    expect(text).not.toContain('formaction');
+  }
+  expect(out.picture).toContain('<path');
+});
+
 test('CANVAS-IO-014: an embedded base64 PNG becomes one picture asset, with no data: left', async ({
   page,
 }) => {
@@ -298,6 +331,94 @@ test('CANVAS-IO-016: other base64 data is refused', async ({ page }) => {
   );
   expect(out.frames).toEqual([]);
   expect(out.message).toBe("1 file couldn't be imported: z.html (it has embedded data).");
+});
+
+test('CANVAS-IO-016: data: URLs in any case and with parameters become assets; a file that cannot be read fails alone', async ({
+  page,
+}) => {
+  await openHarness(page);
+  const out = await page.evaluate(async () => {
+    const png = await window.harness.makePng(6, 6);
+    const result = await window.harness.importFiles([
+      {
+        name: 'upper.html',
+        text: `<!doctype html><html><body><img src="DATA:image/png;name=x.png;BASE64,${png}"></body></html>`,
+      },
+      {
+        name: 'bad.html',
+        text: '<!doctype html><html><body><img src="data:image/png;base64,QQ=Q"></body></html>',
+      },
+      { name: 'ok.png', type: 'image/png', base64: png },
+    ]);
+    return {
+      result,
+      html: window.harness.canvas.frameHtml(result.frames[0] ?? ''),
+      assets: window.harness.canvas.assets().length,
+    };
+  });
+  expect(out.result.entries.map((f) => f.name)).toEqual(['upper', 'ok']);
+  expect(out.html).not.toMatch(/data:/i);
+  expect(out.assets).toBe(1);
+  expect(out.result.message).toBe("1 file couldn't be imported: bad.html (it can't be read).");
+});
+
+test('CANVAS-IO-012: a picture, SVG or HTML file over its limit is refused before it is read', async ({
+  page,
+}) => {
+  await openHarness(page);
+  const out = await page.evaluate(async () => {
+    const png = await window.harness.makePng(4, 4);
+    return window.harness.importFiles([
+      { name: 'huge.png', type: 'image/png', base64: png, size: 21 * 1024 * 1024 },
+      { name: 'huge.svg', type: 'image/svg+xml', text: '<svg/>', size: 21 * 1024 * 1024 },
+      { name: 'huge.html', type: 'text/html', text: '<html></html>', size: 70 * 1024 * 1024 },
+      { name: 'ok.png', type: 'image/png', base64: png },
+    ]);
+  });
+  expect(out.read).toEqual(['ok.png']);
+  expect(out.entries.map((f) => f.name)).toEqual(['ok']);
+  expect(out.message).toBe(
+    "3 files couldn't be imported: huge.html (it is over 3 MB), huge.png (over 20 MB), huge.svg (over 20 MB).",
+  );
+});
+
+test('CANVAS-IO-016: an HTML file beside one it shows in an iframe leaves that file to import as its own frame', async ({
+  page,
+}) => {
+  await openHarness(page);
+  const out = await page.evaluate(() =>
+    window.harness.importFiles([
+      {
+        name: 'a.html',
+        path: 'site/a.html',
+        text: '<!doctype html><html><body><iframe src="b.html"></iframe></body></html>',
+      },
+      {
+        name: 'b.html',
+        path: 'site/b.html',
+        text: '<!doctype html><html><body><h1>B</h1></body></html>',
+      },
+    ]),
+  );
+  expect(out.message).toBeUndefined();
+  expect(out.entries.map((f) => f.name)).toEqual(['a', 'b']);
+});
+
+test('CANVAS-IO-014: an SVG picture whose base64 does not decode is dropped from the vector, not thrown', async ({
+  page,
+}) => {
+  await openHarness(page);
+  const out = await page.evaluate(() =>
+    window.harness.importFiles([
+      {
+        name: 'bad.svg',
+        type: 'image/svg+xml',
+        text: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20"/><image href="data:image/png;base64,QQ=Q" width="5" height="5"/></svg>',
+      },
+    ]),
+  );
+  expect(out.message).toBeUndefined();
+  expect(out.entries.map((f) => f.name)).toEqual(['bad']);
 });
 
 test('CANVAS-IO-016: pasting <!DOCTYPE html> text makes "Pasted HTML", 1280 wide, as tall as its content', async ({

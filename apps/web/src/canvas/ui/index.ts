@@ -6,3 +6,8 @@ export { IconButton, type IconButtonProps } from './IconButton.tsx';
 export { FieldGrid, Section, SectionHeader } from './Section.tsx';
 export { Check, Select, type SelectGroup, type SelectOption } from './Select.tsx';
 export { Tabs } from './Tabs.tsx';
+
+import './dialog.css';
+
+/** The class that brings a canvas dialog (`RibbonDialog`) to the panels' scale. */
+export const DIALOG = 'cv-dialog';

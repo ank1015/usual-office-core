@@ -11,6 +11,7 @@ import type { CanvasSession } from '../session.ts';
 import { exportSource, tabName } from './context.ts';
 import { MAX_PDF_FRAMES, pdfPageSize } from './exportNames.ts';
 import { renderWithData } from './frameImage.ts';
+import { lateFrames, printableHtml, usePrintReady } from './printReady.ts';
 import './io.css';
 
 export type PrintPage = {
@@ -56,6 +57,8 @@ function CanvasPrintPreview({
   const [pages, setPages] = useState<PrintPage[]>();
   const [left, setLeft] = useState<string[]>([]);
   const modal = useRef<HTMLDialogElement>(null);
+  const [printed, setPrinted] = useState<HTMLDivElement | null>(null);
+  const print = usePrintReady(printed, pages?.map((p) => p.id).join(' ') ?? '');
 
   useEffect(() => {
     let live = true;
@@ -77,7 +80,7 @@ function CanvasPrintPreview({
           width: entry.width,
           height: entry.height,
           page,
-          html: rendered.html,
+          html: printableHtml(rendered.html),
         });
       }
       if (!live) return;
@@ -115,13 +118,18 @@ function CanvasPrintPreview({
             <button
               type="button"
               className="x-btn canvas-print-button"
-              disabled={!pages?.length}
+              disabled={!pages?.length || !print.ready}
               onClick={() => printDocument(name)}
             >
               Print
             </button>
           </div>
         </header>
+        {print.late ? (
+          <p className="canvas-print-note" role="alert">
+            {lateFrames(print.late)}
+          </p>
+        ) : null}
         {left.map((frame) => (
           <p key={frame} className="canvas-print-note" role="status">
             {tooLargeForPage(frame)}
@@ -135,7 +143,12 @@ function CanvasPrintPreview({
       </dialog>
       {pages
         ? createPortal(
-            <div className="canvas-print-root" role="document" aria-label="Printed pages">
+            <div
+              ref={setPrinted}
+              className="canvas-print-root"
+              role="document"
+              aria-label="Printed pages"
+            >
               <style>
                 {pages
                   .map(

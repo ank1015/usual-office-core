@@ -20,10 +20,10 @@ import {
   type FileRecord,
 } from '../../storage.ts';
 import { useCanvasWorkbook } from '../assets/workbook.ts';
-import { setIoContext } from '../io/context.ts';
 import { openExport } from '../io/register.tsx';
 import { printPage } from '../io/PrintPreview.tsx';
 import { registerParts } from '../register.ts';
+import { setIoContext } from '../io/context.ts';
 import { CanvasSession, localAuthor } from '../session.ts';
 import { CanvasEditor } from './CanvasEditor.tsx';
 import { CanvasErrorBoundary } from './CanvasErrorBoundary.tsx';
@@ -70,11 +70,6 @@ export const CanvasTab = memo(function CanvasTab({
   const [nameStatus, setNameStatus] = useState<SaveStatus>('saved');
   const name = docs[0]?.bookName ?? file.bookName;
   const requestedName = useRef(name);
-  // The tab's name as shown now, for what the file features name after it (zip and PDF names).
-  const tabName = useRef(file.name);
-  useLayoutEffect(() => {
-    tabName.current = file.name;
-  }, [file.name]);
   useLayoutEffect(() => {
     requestedName.current = name;
     if (titleRef.current) titleRef.current.value = name;
@@ -102,6 +97,12 @@ export const CanvasTab = memo(function CanvasTab({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
     [file.id],
   );
+
+  // The tab's name as it is now, for the file features' names (CANVAS-IO-003, -006).
+  const tabName = useRef(file.name);
+  useLayoutEffect(() => {
+    tabName.current = file.name;
+  }, [file.name]);
 
   // Open the canvas once per tab.
   useEffect(() => {

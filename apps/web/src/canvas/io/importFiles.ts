@@ -12,6 +12,11 @@ import { type AssetMaker, cleanSvgMarkup, readSvg, svgSize } from './svgImport.t
 export const MAX_PICTURE_BYTES = 20 * 1024 * 1024;
 /** The most bytes an HTML frame may have (CANVAS-EL-035). */
 export const MAX_HTML_BYTES = 3_000_000;
+/**
+ * The largest HTML file read at all. spec: the 3 MB limit applies after embedded pictures and
+ * fonts become assets, so a file may be larger as read; this bounds the read itself.
+ */
+export const MAX_HTML_FILE_BYTES = 64 * 1024 * 1024;
 /** Between imported items, in design px (doop `IMAGE_ROW_GAP`). */
 export const ROW_GAP = 40;
 /** The longest side of an imported picture's frame (doop `MAX_PASTE_DIM`). */
@@ -150,6 +155,8 @@ export type Incoming = {
   name: string;
   type: string;
   bytes: () => Promise<Uint8Array>;
+  /** The file's size in bytes, known before it is read: limits refuse a file unread. */
+  size: number;
   path?: string;
 };
 
@@ -158,12 +165,14 @@ export function incomingFile(file: File): Incoming {
     name: file.name,
     type: file.type,
     bytes: async () => new Uint8Array(await file.arrayBuffer()),
+    size: file.size,
     path: file.webkitRelativePath || file.name,
   };
 }
 
 export function incomingText(text: string, name: string, type: string): Incoming {
-  return { name, type, bytes: async () => new TextEncoder().encode(text) };
+  const bytes = new TextEncoder().encode(text);
+  return { name, type, bytes: async () => bytes, size: bytes.length };
 }
 
 type Item = {
@@ -188,6 +197,17 @@ class Assets {
 
   constructor(canvas: Canvas) {
     this.canvas = canvas;
+  }
+
+  /** Where the assets stand, so that a file that fails takes back the assets it added. */
+  mark(): { ops: number; faces: number; added: ReadonlySet<string> } {
+    return { ops: this.ops.length, faces: this.faces.length, added: new Set(this.added.keys()) };
+  }
+
+  rollback(mark: ReturnType<Assets['mark']>) {
+    this.ops.length = mark.ops;
+    this.faces.length = mark.faces;
+    for (const id of this.added.keys()) if (!mark.added.has(id)) this.added.delete(id);
   }
 
   /** The id of an asset with these bytes: the canvas's own when it has one, else a new one. */
@@ -294,50 +314,36 @@ export async function planImport(
       failures.push({ name: shown, why: "it isn't a picture, SVG or HTML file" });
       continue;
     }
-    const bytes = await file.bytes();
-    if (kind === 'picture') {
-      if (bytes.length > MAX_PICTURE_BYTES) {
-        failures.push({ name: shown, why: 'over 20 MB' });
-        continue;
-      }
-      const mime = pictureMime(bytes);
-      if (!mime) {
-        failures.push({ name: shown, why: "it isn't a picture this app can read" });
-        continue;
-      }
-      const name = nameFromFile(file.name, options.unnamed ?? 'Pasted image');
-      const asset = assets.picture(mime, bytes, file.name || name);
-      const size = pictureFrameSize(await bitmapSize(bytes, mime));
-      items.push({
-        kind: 'picture',
-        order,
-        name,
-        ...size,
-        html: pictureSource(asset),
-        standalone: true,
-      });
-    } else if (kind === 'svg') {
-      const markup = new TextDecoder().decode(bytes);
-      const name = nameFromFile(file.name, 'Vector');
-      const read = readSvg(
-        markup,
-        name,
-        (mime, data) => assets.picture(mime, data, `${name} picture`),
-        newId('s'),
-      );
-      if (read.kind === 'unreadable') {
-        failures.push({ name: shown, why: "this SVG can't be read" });
-        continue;
-      }
-      if (read.kind === 'picture') {
-        const clean = cleanSvgMarkup(markup);
-        const data = new TextEncoder().encode(clean ?? markup);
-        if (data.length > MAX_PICTURE_BYTES) {
-          failures.push({ name: shown, why: 'over 20 MB' });
+    // One file that fails fails alone, taking back the assets it added (CANVAS-IO-012).
+    const mark = assets.mark();
+    const fail = (why: string) => {
+      assets.rollback(mark);
+      failures.push({ name: shown, why });
+    };
+    // A file over its limit is refused before it is read.
+    if ((kind === 'picture' || kind === 'svg') && file.size > MAX_PICTURE_BYTES) {
+      fail('over 20 MB');
+      continue;
+    }
+    if (kind === 'html' && file.size > MAX_HTML_FILE_BYTES) {
+      fail('it is over 3 MB');
+      continue;
+    }
+    try {
+      const bytes = await file.bytes();
+      if (kind === 'picture') {
+        if (bytes.length > MAX_PICTURE_BYTES) {
+          fail('over 20 MB');
           continue;
         }
-        const asset = assets.picture('image/svg+xml', data, file.name || name);
-        const size = pictureFrameSize(svgSize(markup));
+        const mime = pictureMime(bytes);
+        if (!mime) {
+          fail("it isn't a picture this app can read");
+          continue;
+        }
+        const name = nameFromFile(file.name, options.unnamed ?? 'Pasted image');
+        const asset = assets.picture(mime, bytes, file.name || name);
+        const size = pictureFrameSize(await bitmapSize(bytes, mime));
         items.push({
           kind: 'picture',
           order,
@@ -346,26 +352,63 @@ export async function planImport(
           html: pictureSource(asset),
           standalone: true,
         });
-        continue;
+      } else if (kind === 'svg') {
+        if (bytes.length > MAX_PICTURE_BYTES) {
+          fail('over 20 MB');
+          continue;
+        }
+        const markup = new TextDecoder().decode(bytes);
+        const name = nameFromFile(file.name, 'Vector');
+        const read = readSvg(
+          markup,
+          name,
+          (mime, data) => assets.picture(mime, data, `${name} picture`),
+          newId('s'),
+        );
+        if (read.kind === 'unreadable') {
+          fail("this SVG can't be read");
+          continue;
+        }
+        if (read.kind === 'picture') {
+          const clean = cleanSvgMarkup(markup);
+          const data = new TextEncoder().encode(clean ?? markup);
+          if (data.length > MAX_PICTURE_BYTES) {
+            fail('over 20 MB');
+            continue;
+          }
+          const asset = assets.picture('image/svg+xml', data, file.name || name);
+          const size = pictureFrameSize(svgSize(markup));
+          items.push({
+            kind: 'picture',
+            order,
+            name,
+            ...size,
+            html: pictureSource(asset),
+            standalone: true,
+          });
+          continue;
+        }
+        const size = pictureFrameSize({ width: read.width, height: read.height });
+        items.push({ kind: 'vector', order, name, ...size, html: read.html, standalone: true });
+      } else {
+        const made = await htmlFrame(file, bytes, siblings, assets, used);
+        if ('why' in made) {
+          fail(made.why);
+          continue;
+        }
+        const height = await measureHeight(made.html, assets);
+        items.push({
+          kind: 'html',
+          order,
+          name: nameFromFile(file.name, 'Pasted HTML'),
+          width: HTML_WIDTH,
+          height,
+          html: made.html,
+          standalone: false,
+        });
       }
-      const size = pictureFrameSize({ width: read.width, height: read.height });
-      items.push({ kind: 'vector', order, name, ...size, html: read.html, standalone: true });
-    } else {
-      const made = await htmlFrame(file, bytes, siblings, assets, used);
-      if ('why' in made) {
-        failures.push({ name: shown, why: made.why });
-        continue;
-      }
-      const height = await measureHeight(made.html, assets);
-      items.push({
-        kind: 'html',
-        order,
-        name: nameFromFile(file.name, 'Pasted HTML'),
-        width: HTML_WIDTH,
-        height,
-        html: made.html,
-        standalone: false,
-      });
+    } catch {
+      fail("it can't be read");
     }
   }
   const rank = { vector: 0, html: 1, picture: 2 } as const;
@@ -415,7 +458,12 @@ export async function importFiles(
 
 // --- HTML files ---------------------------------------------------------------------------
 
-const DATA_URL = /data:([\w.+/-]+)(;charset=[\w-]+)?;base64,([A-Za-z0-9+/=\s]*)/g;
+/**
+ * A base64 `data:` URI as the engine finds one (crates/canvas/src/html/guard.rs `data_uri_at`):
+ * `data:` in any case, an optional type, any `;name=value` parameters, then `;base64,` in any case.
+ */
+const DATA_URL =
+  /data:([a-z0-9.+-]+\/[a-z0-9.+-]+)?(?:;[a-z0-9-]+=[^;,"'()\s]*)*;base64,([a-z0-9+/=_-]*)/gi;
 const FONT_TYPES: Record<string, string> = {
   woff2: 'font/woff2',
   woff: 'font/woff',
@@ -423,8 +471,11 @@ const FONT_TYPES: Record<string, string> = {
   otf: 'font/otf',
 };
 
+/** Base64 or base64url bytes; throws on text that is neither. */
 const fromBase64 = (data: string) =>
-  Uint8Array.from(atob(data.replaceAll(/\s/g, '')), (c) => c.charCodeAt(0));
+  Uint8Array.from(atob(data.replaceAll(/\s/g, '').replaceAll('-', '+').replaceAll('_', '/')), (c) =>
+    c.charCodeAt(0),
+  );
 
 type FontFace = { family: string; weight: string; style: 'normal' | 'italic' };
 
@@ -463,21 +514,36 @@ async function htmlFrame(
     }
     return siblings.get(out.join('/'));
   };
+  /**
+   * A picture or font beside the file, made an asset. Only a file of those kinds is the HTML
+   * file's own (and not imported by itself); any other is left to import as it is.
+   */
   const resource = async (ref: string, face: FontFace | null): Promise<string | null> => {
     const found = sibling(ref);
     if (!found) return null;
-    used.add(found);
-    const data = await found.bytes();
     const ext = extension(found.name);
     const fontType = FONT_TYPES[ext];
     if (fontType) {
-      if (!face) return null;
+      if (!face || found.size > MAX_PICTURE_BYTES) return null;
+      const data = await found.bytes();
       const id = assets.font(fontType, data, found.name, face);
-      return id ? `asset:${id}` : null;
+      if (!id) return null;
+      used.add(found);
+      return `asset:${id}`;
     }
-    const mime = pictureMime(data) ?? (ext === 'svg' ? 'image/svg+xml' : null);
-    if (!mime || data.length > MAX_PICTURE_BYTES) return null;
+    const kind = fileKind(found);
+    if ((kind !== 'picture' && kind !== 'svg') || found.size > MAX_PICTURE_BYTES) return null;
+    const data = await found.bytes();
+    const mime = pictureMime(data) ?? (kind === 'svg' ? 'image/svg+xml' : null);
+    if (!mime) return null;
+    used.add(found);
     return `asset:${assets.picture(mime, data, found.name)}`;
+  };
+  /** The text of a stylesheet or script beside the file, unread when over the HTML limit. */
+  const besideText = async (found: Incoming): Promise<string | null> => {
+    if (found.size > MAX_HTML_BYTES) return null;
+    used.add(found);
+    return new TextDecoder().decode(await found.bytes());
   };
   const css = async (text: string, inFace: FontFace | null = null): Promise<string> => {
     // Each @font-face's fonts take its face; other url()s are pictures.
@@ -506,18 +572,18 @@ async function htmlFrame(
     const doc = new DOMParser().parseFromString(html, 'text/html');
     for (const link of Array.from(doc.querySelectorAll('link[rel~="stylesheet"][href]'))) {
       const found = sibling(link.getAttribute('href') ?? '');
-      if (!found) continue;
-      used.add(found);
+      const text = found ? await besideText(found) : null;
+      if (text === null) continue;
       const style = doc.createElement('style');
-      style.textContent = await css(new TextDecoder().decode(await found.bytes()));
+      style.textContent = await css(text);
       link.replaceWith(style);
     }
     for (const script of Array.from(doc.querySelectorAll('script[src]'))) {
       const found = sibling(script.getAttribute('src') ?? '');
-      if (!found) continue;
-      used.add(found);
+      const text = found ? await besideText(found) : null;
+      if (text === null) continue;
       script.removeAttribute('src');
-      script.textContent = new TextDecoder().decode(await found.bytes());
+      script.textContent = text;
     }
     for (const el of Array.from(doc.querySelectorAll('[src], [href], [poster]'))) {
       for (const name of ['src', 'href', 'poster']) {
@@ -558,7 +624,7 @@ async function htmlFrame(
   const replacements: { from: number; to: number; text: string }[] = [];
   for (const m of html.matchAll(DATA_URL)) {
     const mime = (m[1] ?? '').toLowerCase();
-    const data = fromBase64(m[3] ?? '');
+    const data = fromBase64(m[2] ?? '');
     if (mime.startsWith('image/')) {
       const real = mime === 'image/svg+xml' ? mime : pictureMime(data);
       if (!real || data.length > MAX_PICTURE_BYTES) {

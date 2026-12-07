@@ -2,6 +2,7 @@
 // (other files dropped on the stage are imported where they land).
 import { useEffect } from 'react';
 
+import { showToast } from '../../editor/toast.tsx';
 import { replaceImage } from '../design/image.ts';
 import { dropImport } from '../io/importCommands.ts';
 import type { CanvasSession } from '../session.ts';
@@ -34,6 +35,7 @@ export function useFileDrop(session: CanvasSession): void {
       const land = async () => {
         const plan = await planned;
         if (plan.ops.length > 0) session.apply(plan.ops, { select: plan.frames });
+        if (plan.message) showToast(plan.message);
       };
       const picked = session.view.picked;
       const frame = frameAt(session, at);

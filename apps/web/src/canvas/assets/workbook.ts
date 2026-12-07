@@ -32,6 +32,8 @@ export type ConsumerTab = {
 type Entry = {
   workbook: CanvasWorkbook;
   libraries: readonly LibraryTab[];
+  /** The assets the libraries publish, as given to `setLibraries`. */
+  assets: readonly LibraryAsset[];
   consumers: readonly ConsumerTab[];
   version: number;
 };
@@ -46,6 +48,38 @@ function changed() {
 /** The workbook of a session's canvas, when it is a workbook's tab. */
 export function workbookOf(session: CanvasSession): CanvasWorkbook | undefined {
   return entries.get(session)?.workbook;
+}
+
+/** The canvas tabs open in this page, by tab id: a change to one goes through its session. */
+const openTabs = new Map<string, CanvasSession>();
+
+/** The session of a canvas tab open in this page, if it is. */
+export function openTab(tab: string): CanvasSession | undefined {
+  return openTabs.get(tab);
+}
+
+/** Marks a canvas tab open in this page with its session; returns the unmark. */
+export function markOpen(tab: string, session: CanvasSession): () => void {
+  openTabs.set(tab, session);
+  return () => {
+    if (openTabs.get(tab) === session) openTabs.delete(tab);
+  };
+}
+
+/** The libraries a session gives its engine, with their assets, for a change to one of them. */
+export function suppliedLibraries(session: CanvasSession): {
+  libraries: readonly Library[];
+  assets: readonly LibraryAsset[];
+} {
+  const entry = entries.get(session);
+  return {
+    libraries: (entry?.libraries ?? []).map(({ tab, name, publication }) => ({
+      tab,
+      name,
+      publication,
+    })),
+    assets: entry?.assets ?? [],
+  };
 }
 
 /** The other canvas tabs of the workbook that publish a library. */
@@ -145,7 +179,7 @@ async function sync(session: CanvasSession, workbook: CanvasWorkbook, alive: () 
     // A canvas reloaded meanwhile: the next sync gives them.
   }
   for (const l of entry.libraries) l.canvas.free();
-  entries.set(session, { workbook, libraries, consumers, version: entry.version + 1 });
+  entries.set(session, { workbook, libraries, assets, consumers, version: entry.version + 1 });
   changed();
 }
 
@@ -171,10 +205,12 @@ export function useCanvasWorkbook(
     entries.set(session, {
       workbook,
       libraries: before?.libraries ?? [],
+      assets: before?.assets ?? [],
       consumers: before?.consumers ?? [],
       version: (before?.version ?? 0) + 1,
     });
     changed();
+    const unmark = markOpen(file.id, session);
     let alive = true;
     const isAlive = () => alive;
     void sync(session, workbook, isAlive);
@@ -191,6 +227,7 @@ export function useCanvasWorkbook(
       alive = false;
       clearTimeout(soon);
       stop();
+      unmark();
     };
   }, [session, file.book, file.id, docs]);
 }

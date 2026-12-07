@@ -78,6 +78,22 @@ test('CANVAS-COMMENT-008: in Comment mode a click on a button and posting starts
   await expect(pin(page, 'Too small')).toBeVisible();
 });
 
+test('CANVAS-COMMENT-010: a row says when in words, the date in its tooltip, and names the element in its frame', async ({
+  page,
+}) => {
+  const { frame } = await canvasWith(page, BUTTON);
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await commentOn(page, frame, 'button', 'Bigger');
+  await page.keyboard.press('Escape');
+  const row = rows(page).first();
+  const time = row.locator('time');
+  await expect(time).toHaveText('just now');
+  const full = await time.getAttribute('title');
+  expect(full).toMatch(/\d/);
+  expect(full).not.toBe('just now');
+  await expect(row).toContainText('Buy in Frame 1');
+});
+
 test('CANVAS-COMMENT-009: resolving removes the pin; Reopen in the pane brings it back', async ({
   page,
 }) => {

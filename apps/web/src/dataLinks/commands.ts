@@ -83,11 +83,14 @@ export async function copyLink(model: Document, table?: string) {
       const range = !table && collapsed(selected) && model.resolveAnchor(id)?.range;
       const copy = range ? { anchor: range.from, focus: range.to } : selected;
       const data = clipboardSelection(index, copy, stylesByName(styles));
-      const html = document.createElement('div');
-      html.dataset['usualOfficeLink'] = JSON.stringify(state);
-      html.innerHTML = data.html;
+      // Written as text, not parsed into this document, where pasted markup could run.
+      const attribute = JSON.stringify(state)
+        .replaceAll('&', '&amp;')
+        .replaceAll('"', '&quot;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;');
       const url = sourceUrl(link);
-      return { link, html: html.outerHTML, url };
+      return { link, html: `<div data-usual-office-link="${attribute}">${data.html}</div>`, url };
     });
     const item: Record<string, Promise<Blob>> = {
       'text/plain': blobs.then((b) => new Blob([b.url], { type: 'text/plain' })),

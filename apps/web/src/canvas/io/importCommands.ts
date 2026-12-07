@@ -29,9 +29,17 @@ async function land(
   unnamed: string,
 ) {
   if (files.length === 0) return;
-  const result = await importFiles(session, files, { center, unnamed });
-  if (result.message) showToast(result.message);
+  try {
+    const result = await importFiles(session, files, { center, unnamed });
+    if (result.message) showToast(result.message);
+  } catch (error) {
+    showToast(importError(error));
+  }
 }
+
+/** The toast of an import that failed as a whole (a file system or engine error). */
+const importError = (error: unknown) =>
+  `The import failed: ${error instanceof Error ? error.message : String(error)}`;
 
 /** Opens the system's file picker; `accept` as an input takes it. */
 function pick(accept: string, multiple: boolean): Promise<File[]> {
@@ -92,7 +100,14 @@ export async function importDropped(
   data: DataTransfer,
   at: { x: number; y: number },
 ) {
-  await land(session, await droppedFiles(data), at, 'Dropped image');
+  let files: Incoming[];
+  try {
+    files = await droppedFiles(data);
+  } catch (error) {
+    showToast(importError(error));
+    return;
+  }
+  await land(session, files, at, 'Dropped image');
 }
 
 /** The batch an import makes, for a caller that applies it itself (one undo step). */
@@ -123,8 +138,12 @@ async function plan(
   center: { x: number; y: number },
   unnamed: string,
 ): Promise<ImportPlan> {
-  const planned = await planImport(canvas, page, files, { center, unnamed });
-  return { ops: planned.ops, frames: planned.frames, message: failureMessage(planned.failures) };
+  try {
+    const planned = await planImport(canvas, page, files, { center, unnamed });
+    return { ops: planned.ops, frames: planned.frames, message: failureMessage(planned.failures) };
+  } catch (error) {
+    return { ops: [], frames: [], message: importError(error) };
+  }
 }
 
 /**
@@ -154,7 +173,10 @@ export function dropImport(
   at: { x: number; y: number },
 ): Promise<ImportPlan> {
   const files = droppedFiles(data);
-  return files.then((list) => plan(canvas, page, list, at, 'Dropped image'));
+  return files.then(
+    (list) => plan(canvas, page, list, at, 'Dropped image'),
+    (error: unknown) => ({ ops: [], frames: [], message: importError(error) }),
+  );
 }
 
 /**
