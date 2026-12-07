@@ -56,8 +56,8 @@ const harness = {
     iframe.title = id;
     iframe.name = id;
     iframe.style.cssText = `position:absolute;left:${x}px;top:${y}px;width:${width}px;height:${height}px;border:0`;
-    const { html: srcdoc } = host.render(id);
-    iframe.srcdoc = srcdoc;
+    const initial = host.renderInitial(id);
+    iframe.srcdoc = initial.srcDoc;
     document.body.append(iframe);
     // A standalone frame's iframe grows by the bleed its strokes need (CANVAS-EDIT-001).
     bus.on('uo:bleed', (message) => {
@@ -68,7 +68,7 @@ const harness = {
       iframe.style.height = `${height + 2 * px}px`;
       bus.send({ type: 'uo:view', bleed: px });
     });
-    host.attach(id, iframe.contentWindow, srcdoc);
+    host.attach(id, iframe.contentWindow, initial);
     return new Promise((resolve) => {
       if (bus.ready) resolve();
       const stop = bus.onReady(() => {

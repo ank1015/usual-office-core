@@ -53,21 +53,26 @@ export async function assetDataUrls(canvas: Canvas, html: string): Promise<Recor
     encoded.set(canvas, cache);
   }
   const urls: Record<string, string> = {};
-  for (const id of ids) {
-    const asset = known.get(id);
-    if (!asset) continue;
-    // An id taken away and added again with other bytes has another size or type.
-    const key = `${id}\n${asset.mime}\n${asset.size}`;
-    let url = cache.get(key);
-    if (!url) {
-      url = blobDataUrl(new Blob([canvas.assetBytes(id) as BlobPart], { type: asset.mime }));
-      cache.set(key, url);
-      url.catch(() => cache.delete(key));
-    }
-    urls[id] = await url;
-  }
+  await Promise.all(
+    [...ids].map(async (id) => {
+      const asset = known.get(id);
+      if (!asset) return;
+      // An id taken away and added again with other bytes has another size or type.
+      const key = `${id}\n${asset.mime}\n${asset.size}`;
+      let url = cache.get(key);
+      if (!url) {
+        url = blobDataUrl(new Blob([canvas.assetBytes(id) as BlobPart], { type: asset.mime }));
+        cache.set(key, url);
+        url.catch(() => cache.delete(key));
+      }
+      urls[id] = await url;
+    }),
+  );
   return urls;
 }
+
+const EXPORT_SENTINEL = '__UO_EXP_A_';
+const EXPORT_RUNTIME_SLOT = '<script data-uo-runtime></script>';
 
 /**
  * The frame's render form with its assets as `data:` URLs and the given runtime slot. Without the
@@ -75,14 +80,37 @@ export async function assetDataUrls(canvas: Canvas, html: string): Promise<Recor
  */
 export async function renderWithData(source: ExportSource, frame: string, runtime?: string) {
   const { canvas } = source;
+  // The families the frame names, from its form without assets or runtime; then the form with
+  // those faces where the engine puts them (first in its font sheet), assets and runtime as
+  // short sentinels the engine passes through, and the data put in here.
   const bare = canvas.renderFrame(frame, source.fontFaces ? { fontFaces: source.fontFaces } : {});
   const fontFaces = source.fontFaces ?? (await heldFontFaces(bare.html));
-  const assetUrls = await assetDataUrls(canvas, bare.html);
-  return canvas.renderFrame(frame, {
-    assetUrls,
-    ...(runtime === undefined ? {} : { runtime }),
+  const assets = canvas.assets();
+  const sentinelMap: Record<string, string> | undefined =
+    assets.length > 0
+      ? Object.fromEntries(assets.map((a) => [a.id, `${EXPORT_SENTINEL}${a.id}__`]))
+      : undefined;
+  const rendered = canvas.renderFrame(frame, {
+    ...(sentinelMap !== undefined && { assetUrls: sentinelMap }),
+    ...(runtime !== undefined && { runtime: EXPORT_RUNTIME_SLOT }),
     ...(fontFaces ? { fontFaces } : {}),
   });
+  let html = rendered.html;
+  if (sentinelMap !== undefined && html.includes(EXPORT_SENTINEL)) {
+    const used = assets
+      .filter((a) => html.includes(`${EXPORT_SENTINEL}${a.id}__`))
+      .map((a) => a.id);
+    if (used.length > 0) {
+      const assetUrls = await assetDataUrls(canvas, used.map((id) => `asset:${id}`).join(' '));
+      const ids = used
+        .toSorted((a, b) => b.length - a.length)
+        .map((id) => id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+      const pattern = new RegExp(`${EXPORT_SENTINEL}(${ids.join('|')})__`, 'g');
+      html = html.replace(pattern, (whole, id: string) => assetUrls[id] ?? whole);
+    }
+  }
+  if (runtime !== undefined) html = html.replace(EXPORT_RUNTIME_SLOT, () => runtime);
+  return { ...rendered, html };
 }
 
 export type Snapshot = {

@@ -7,12 +7,25 @@ import { byId, drawingAround, idOf, isGroup, isLocked, isRoot, LOCKED, stored } 
 import { designRect, geometryEnabled, ownRotation, renderedBox, sizable } from './geometry.ts';
 import { editing, standalone } from './state.ts';
 
-export function hitInfo(element: Element): HitInfo | null {
+export function hitInfo(element: Element, light = false): HitInfo | null {
   const id = idOf(element);
   if (id === null) return null;
+  const rect = designRect(element);
+  if (light) {
+    return {
+      id,
+      tag: element.localName,
+      text: '',
+      snippet: '',
+      rect,
+      box: { width: rect.width, height: rect.height },
+      rotation: null,
+      sizable: false,
+      locked: false,
+    };
+  }
   let snippet = element.outerHTML;
   if (snippet.length > 400) snippet = snippet.slice(0, 397) + '...';
-  const rect = designRect(element);
   const canSize = sizable(element);
   return {
     id,
@@ -175,10 +188,11 @@ export function hitAt(
   mode: HitMode,
   picks: readonly string[],
   enter = false,
+  light = false,
 ): HitInfo | null {
   const element = target(x, y, mode, picks, enter);
   if (!element) return null;
-  const info = hitInfo(element);
+  const info = hitInfo(element, light && mode === 'hover');
   if (!info) return null;
   if (mode === 'move') info.snapRects = snapRects(element);
   if (mode === 'hover') {

@@ -86,11 +86,25 @@ export function checkBleed(): void {
   }, 100);
 }
 
+let observer: MutationObserver | null = null;
+
+/** Attaches the bleed observer only on standalone shape frames, avoiding subtree MO overhead elsewhere. */
+export function syncBleedWatcher(enabled: boolean): void {
+  if (enabled && !observer) {
+    observer = new MutationObserver(checkBleed);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      childList: true,
+      subtree: true,
+    });
+    window.addEventListener('resize', checkBleed);
+  } else if (!enabled && observer) {
+    observer.disconnect();
+    observer = null;
+    window.removeEventListener('resize', checkBleed);
+  }
+}
+
 export function installBleed(): void {
-  new MutationObserver(checkBleed).observe(document.documentElement, {
-    attributes: true,
-    childList: true,
-    subtree: true,
-  });
-  window.addEventListener('resize', checkBleed);
+  syncBleedWatcher(standalone);
 }

@@ -169,6 +169,19 @@ async function carryLive(live: Element, copy: Element): Promise<void> {
             if (data) twin.setAttribute('src', data);
           }),
         );
+      return;
+    }
+    // A picture this frame holds as a Blob URL (a large one, or one added after it loaded) is
+    // only readable here: a poster, an SVG image or an image input's goes as data.
+    for (const name of ['poster', 'href', 'xlink:href', 'src']) {
+      const value = twin.getAttribute(name);
+      if (!value?.startsWith('blob:')) continue;
+      if (name === 'src' && !(element instanceof HTMLInputElement)) continue;
+      waits.push(
+        dataUrl(value).then((data) => {
+          if (data) twin.setAttribute(name, data);
+        }),
+      );
     }
   });
   await Promise.all(waits);

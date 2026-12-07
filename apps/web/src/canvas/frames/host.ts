@@ -1,12 +1,15 @@
 // The frame host (CANVAS-STAGE-006, CANVAS-EDIT-001…004): one bus per frame, the render form
 // each iframe loads and is sent after every change, the runtime's port taken from `uo:ready`, and
 // the runtime's commits applied through the session. See README.md.
-import type { Applied, Op, Rendered } from '@usual-office/core/canvas';
+import type { Applied, AssetEntry, Op, RenderBundle, Rendered } from '@usual-office/core/canvas';
 
-import { googleFaces, onGoogleFaces } from '../design/googleFaces.ts';
+import { googleFacesForFamilies, onGoogleFaces } from '../design/googleFaces.ts';
 import type { CanvasSession } from '../session.ts';
 import { FrameBus, type FrameMessage } from './bus.ts';
 import { frameRuntime, onFrameRuntime } from './runtime.ts';
+
+/** Tiny 34-byte runtime placeholder sent through WASM and `uo:render` updates (instead of 196 KB). */
+const RUNTIME_PLACEHOLDER = '<script data-uo-runtime></script>';
 
 /** The operations a runtime commit may carry (CANVAS-EDIT-004). */
 const COMMITTABLE = new Set([
@@ -20,6 +23,7 @@ const COMMITTABLE = new Set([
 
 /** Change kinds that change no frame's render form (CANVAS-STAGE-006): nothing is re-rendered. */
 const NO_RENDER = new Set([
+  'frame.meta',
   'frame.order',
   'frame.approval',
   'version.saved',
@@ -77,12 +81,51 @@ const ANY_FRAME = new Set([
  */
 const DRAIN_MS = 1000;
 
+/** How often a hidden frame's iframe is checked for having gone (its window closed). */
+const PARK_CHECK_MS = 5000;
+
+export type MountedRender = {
+  /** Full HTML loaded into `iframe.srcDoc` (with runtime script + inline data URLs + gfonts). */
+  srcDoc: string;
+  /** Compact bare HTML with asset sentinels + 34-byte runtime placeholder (used for change diffing). */
+  bareHtml: string;
+  unmarked: Rendered['unmarked'];
+  revision: number;
+  renderEpoch: number;
+  gfontsVersion: number;
+  gfontsCss: string;
+  nonCanvasFamilies: readonly string[];
+  assetIds: readonly string[];
+  /** The assets `srcDoc` holds as `data:` URLs; the others it names by sentinel. */
+  inlined: ReadonlySet<string>;
+};
+
+/**
+ * The largest asset a frame's first load inlines as a `data:` URL. Larger ones, and every video,
+ * come over the port once the runtime starts (iframe-local Blob URLs): a 20 MB video inlined
+ * makes a 27 MB `srcDoc` that the main thread encodes and the frame then parses.
+ */
+const INLINE_MAX = 2 * 1024 * 1024;
+
 type Mounted = {
   window: WindowProxy | null;
   html: string;
+  initial: MountedRender | undefined;
   readied: boolean;
   loads: number;
   navigated: boolean;
+  /** A render changed while the iframe loaded (before `uo:ready`): sent when it connects. */
+  stale: boolean;
+  /** Assets already delivered via `uo:asset` to this iframe's runtime. */
+  sentAssets: Set<string>;
+  /** The assets its loaded document inlines (`MountedRender.inlined`). */
+  inlined: ReadonlySet<string>;
+  /** Last Google/app `@font-face` CSS delivered to this iframe. */
+  sentGfonts: string;
+  /** Non-canvas font families referenced by the frame's CSS. */
+  nonCanvasFamilies: readonly string[];
+  /** Asset ids referenced by this frame (source + canvas fonts). */
+  assetIds: readonly string[];
 };
 
 const hosts = new WeakMap<CanvasSession, FrameHost>();
@@ -115,8 +158,21 @@ export class FrameHost {
   readonly session: CanvasSession;
   #buses = new Map<string, FrameBus>();
   #mounted = new Map<string, Mounted>();
-  /** Data URLs of assets by id, made once: frames in opaque origins can load them. */
+  /** Per-host sentinel prefix so `renderFrameBundle` never touches multi-MB base64 strings. */
+  #sentinelPrefix = `__UO_A_${Math.random().toString(36).slice(2, 10)}_`;
+  /** Cached sentinel map keyed on `mirror.assets` identity. */
+  #sentinelCache: { assets: readonly AssetEntry[]; map: Record<string, string> } | undefined;
+  /**
+   * Raw asset bytes and mime by id, read from the engine at most once per asset. An asset's bytes
+   * never change under its id (a rename changes its name only), so these stay until it goes.
+   */
+  #assetBytes = new Map<string, { mime: string; bytes: Uint8Array }>();
+  /** Data URLs of assets by id, made lazily for the assets a first load inlines. */
   #assetUrls = new Map<string, string>();
+  /** Incremented whenever a global render-affecting change happens (tokens, fonts, reload, etc.). */
+  #renderEpoch = 0;
+  /** Incremented whenever a Google/app font finishes loading. */
+  #gfontsVersion = 0;
   #remounts = new Map<string, () => void>();
   /** What every frame is told with `uo:view` (CANVAS-EDIT-001): outline view, the tool's cursor. */
   #view: { outline: boolean; cursor: string | null } = { outline: false, cursor: null };
@@ -145,9 +201,12 @@ export class FrameHost {
       session.onDispose(() => this.dispose()),
       // A new runtime script needs a fresh load: frames remount (FrameView keys on it).
       onFrameRuntime(() => undefined),
-      // A Google family a frame names has loaded: its faces go into the render form.
+      // A Google family a frame names has loaded: refresh ONLY mounted frames using non-canvas fonts.
       onGoogleFaces(() => {
-        for (const frame of this.mounted()) this.refresh(frame);
+        this.#gfontsVersion += 1;
+        for (const [frame, mounted] of this.#mounted) {
+          if (mounted.nonCanvasFamilies.length > 0) this.#refreshFonts(frame, mounted);
+        }
       }),
     );
   }
@@ -168,60 +227,208 @@ export class FrameHost {
     return [...this.#mounted.keys()];
   }
 
-  /** The render form an iframe loads: the frame's HTML, the runtime, asset URLs. */
-  render(frame: string): Rendered {
-    const canvas = this.session.canvas;
-    const assetUrls: Record<string, string> = {};
-    try {
-      for (const ref of canvas.frameAssets(frame).refs) {
-        if (ref.missing || assetUrls[ref.asset] !== undefined) continue;
-        const url = this.#assetUrl(ref.asset);
-        if (url) assetUrls[ref.asset] = url;
-      }
-      // The font block the engine composes names the faces of the canvas families the frame
-      // uses (CANVAS-MODEL-017); they are not among the source's own references.
-      const used = new Set(
-        canvas
-          .fontFamilies({ frame })
-          .filter((f) => f.canvasFont)
-          .map((f) => f.family.toLowerCase()),
-      );
-      for (const family of canvas.fonts())
-        if (used.has(family.family.toLowerCase()))
-          for (const face of family.faces) {
-            const url = assetUrls[face.asset] ?? this.#assetUrl(face.asset);
-            if (url) assetUrls[face.asset] = url;
-          }
-    } catch {
-      /* A frame that is gone has no assets. */
-    }
-    const fontFaces = googleFaces(canvas, frame);
-    return canvas.renderFrame(frame, {
-      runtime: frameRuntime(),
-      assetUrls,
-      ...(fontFaces !== undefined && { fontFaces }),
-    });
+  #sentinel(assetId: string): string {
+    return `${this.#sentinelPrefix}${assetId}__`;
   }
+
+  #sentinelMap(): Record<string, string> | undefined {
+    const assets = this.session.mirror.assets;
+    if (assets.length === 0) return undefined;
+    if (this.#sentinelCache?.assets === assets) return this.#sentinelCache.map;
+    const map: Record<string, string> = {};
+    for (const a of assets) map[a.id] = this.#sentinel(a.id);
+    this.#sentinelCache = { assets, map };
+    return map;
+  }
+
+  #assetData(assetId: string): { mime: string; bytes: Uint8Array } | undefined {
+    const known = this.#assetBytes.get(assetId);
+    if (known) return known;
+    const entry = this.session.mirror.asset(assetId);
+    if (!entry) return undefined;
+    const bytes = this.session.canvas.assetBytes(assetId);
+    const data = { mime: entry.mime, bytes };
+    this.#assetBytes.set(assetId, data);
+    return data;
+  }
+
+  /** Renders one frame via 1 single `renderFrameBundle` WASM call with tiny asset/runtime sentinels. */
+  #bundle(frame: string): {
+    bundle: RenderBundle;
+    assetIds: string[];
+    nonCanvasFamilies: string[];
+    gfontsCss: string;
+  } {
+    const sentinelMap = this.#sentinelMap();
+    const bundle = this.session.canvas.renderFrameBundle(frame, {
+      runtime: RUNTIME_PLACEHOLDER,
+      ...(sentinelMap !== undefined && { assetUrls: sentinelMap }),
+    });
+    const assetIds = [...bundle.assets];
+    const usedCanvasFonts = new Set<string>();
+    const nonCanvasFamilies: string[] = [];
+    for (const f of bundle.fontFamilies) {
+      if (f.canvasFont) usedCanvasFonts.add(f.family.toLowerCase());
+      else nonCanvasFamilies.push(f.family);
+    }
+    if (usedCanvasFonts.size > 0) {
+      for (const family of this.session.mirror.fonts) {
+        if (usedCanvasFonts.has(family.family.toLowerCase())) {
+          for (const face of family.faces) {
+            if (!assetIds.includes(face.asset)) assetIds.push(face.asset);
+          }
+        }
+      }
+    }
+    const gfontsCss = googleFacesForFamilies(nonCanvasFamilies) ?? '';
+    return { bundle, assetIds, nonCanvasFamilies, gfontsCss };
+  }
+
+  /**
+   * Builds the initial `srcDoc` for a newly mounted iframe (zero base64/runtime/gfonts cross WASM).
+   * Stored on `attach` so `#connect` skips re-rendering when nothing changed while loading.
+   */
+  renderInitial(frame: string): MountedRender {
+    const { bundle, assetIds, nonCanvasFamilies, gfontsCss } = this.#bundle(frame);
+    // The assets first, in one pass over the bare HTML (small: no data yet, no runtime).
+    const inlined = new Set<string>();
+    const wanted = new Set(assetIds);
+    const prefix = this.#sentinelPrefix;
+    // Longest first, so an id that begins another never takes its sentinel.
+    const order = [...wanted].toSorted((a, b) => b.length - a.length);
+    let html = bundle.html;
+    if (wanted.size > 0 && html.includes(prefix)) {
+      const ids = order.map((id) => id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+      const pattern = new RegExp(`${prefix}(${ids.join('|')})__`, 'g');
+      html = html.replace(pattern, (whole, id: string) => {
+        const entry = this.session.mirror.asset(id);
+        if (!entry || entry.mime.startsWith('video/') || entry.size > INLINE_MAX) return whole;
+        const url = this.#assetUrl(id);
+        if (!url) return whole;
+        inlined.add(id);
+        return url;
+      });
+    }
+    let srcDoc = html.replace(RUNTIME_PLACEHOLDER, () => frameRuntime());
+    if (gfontsCss) {
+      const styleTag = `<style data-uo-gfonts>${gfontsCss.replaceAll('</style', '<\\/style')}</style>`;
+      const rtEnd = srcDoc.indexOf('</script>');
+      if (rtEnd !== -1) {
+        srcDoc = srcDoc.slice(0, rtEnd + 9) + styleTag + srcDoc.slice(rtEnd + 9);
+      } else {
+        srcDoc = styleTag + srcDoc;
+      }
+    }
+    return {
+      srcDoc,
+      bareHtml: bundle.html,
+      unmarked: bundle.unmarked,
+      revision: bundle.revision,
+      renderEpoch: this.#renderEpoch,
+      gfontsVersion: this.#gfontsVersion,
+      gfontsCss,
+      nonCanvasFamilies,
+      assetIds,
+      inlined,
+    };
+  }
+
+  /** The compact render form sent over `uo:render` (and used by tests spying on `render`). */
+  render(frame: string): Rendered {
+    const { bundle, assetIds, nonCanvasFamilies, gfontsCss } = this.#bundle(frame);
+    const mounted = this.#mounted.get(frame);
+    if (mounted) {
+      mounted.assetIds = assetIds;
+      mounted.nonCanvasFamilies = nonCanvasFamilies;
+      this.#pendingGfonts.set(frame, gfontsCss);
+    }
+    return {
+      html: bundle.html,
+      unmarked: bundle.unmarked,
+      missingAssets: bundle.missingAssets,
+    };
+  }
+
+  #pendingGfonts = new Map<string, string>();
 
   #assetUrl(asset: string): string | undefined {
     const known = this.#assetUrls.get(asset);
     if (known) return known;
-    const canvas = this.session.canvas;
-    const entry = canvas.assets().find((a) => a.id === asset);
-    if (!entry) return undefined;
-    const bytes = canvas.assetBytes(asset);
+    const data = this.#assetData(asset);
+    if (!data) return undefined;
+    const { bytes, mime } = data;
     let binary = '';
     for (let i = 0; i < bytes.length; i += 0x8000)
       binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    const url = `data:${entry.mime};base64,${btoa(binary)}`;
+    const url = `data:${mime};base64,${btoa(binary)}`;
     this.#assetUrls.set(asset, url);
     return url;
   }
 
-  /** Called by `FrameView` when its iframe is in the DOM, with the HTML it loads. */
-  attach(frame: string, window: WindowProxy | null, html: string): void {
+  #syncPortAssets(frame: string, mounted: Mounted, bus: FrameBus): void {
+    for (const id of mounted.assetIds) {
+      if (mounted.sentAssets.has(id)) continue;
+      const sentinel = this.#sentinel(id);
+      const url = mounted.inlined.has(id) ? this.#assetUrls.get(id) : undefined;
+      if (url !== undefined) {
+        mounted.sentAssets.add(id);
+        bus.send({ type: 'uo:asset', id, sentinel, mime: '', url });
+        continue;
+      }
+      const data = this.#assetData(id);
+      if (!data) continue;
+      mounted.sentAssets.add(id);
+      bus.send({ type: 'uo:asset', id, sentinel, mime: data.mime, bytes: data.bytes });
+    }
+    const gfonts = this.#pendingGfonts.get(frame);
+    if (gfonts !== undefined && gfonts !== mounted.sentGfonts) {
+      mounted.sentGfonts = gfonts;
+      bus.send({ type: 'uo:gfonts', css: gfonts });
+    }
+  }
+
+  #refreshFonts(frame: string, mounted: Mounted): void {
+    const bus = this.#buses.get(frame);
+    if (!bus?.ready) return;
+    const css = googleFacesForFamilies(mounted.nonCanvasFamilies) ?? '';
+    if (css === mounted.sentGfonts) return;
+    mounted.sentGfonts = css;
+    bus.send({ type: 'uo:gfonts', css });
+  }
+
+  /** Called by `FrameView` when its iframe is in the DOM, with the HTML or initial render it loads. */
+  attach(frame: string, window: WindowProxy | null, htmlOrInitial: string | MountedRender): void {
+    // Shown again after being hidden (a canvas tab kept while another shows): the same iframe,
+    // still connected. What changed meanwhile is sent now.
+    const parked = this.#parked.get(frame);
+    if (parked) {
+      this.#parked.delete(frame);
+      clearTimeout(parked.timer);
+      if (window !== null && parked.mounted.window === window && !parked.mounted.navigated) {
+        this.#mounted.set(frame, parked.mounted);
+        const bus = this.#buses.get(frame);
+        if (bus?.ready && (this.#view.outline || this.#view.cursor !== null))
+          bus.send({ type: 'uo:view', ...this.#view });
+        this.refresh(frame);
+        return;
+      }
+    }
     this.bus(frame).disconnect(DRAIN_MS);
-    this.#mounted.set(frame, { window, html, readied: false, loads: 0, navigated: false });
+    const initial = typeof htmlOrInitial === 'string' ? undefined : htmlOrInitial;
+    this.#mounted.set(frame, {
+      window,
+      html: typeof htmlOrInitial === 'string' ? htmlOrInitial : htmlOrInitial.bareHtml,
+      initial,
+      readied: false,
+      loads: 0,
+      navigated: false,
+      stale: false,
+      sentAssets: new Set(),
+      inlined: initial?.inlined ?? new Set(),
+      sentGfonts: initial?.gfontsCss ?? '',
+      nonCanvasFamilies: initial?.nonCanvasFamilies ?? [],
+      assetIds: initial?.assetIds ?? [],
+    });
   }
 
   /**
@@ -256,13 +463,44 @@ export class FrameHost {
     this.#remounts.get(frame)?.();
   }
 
-  /** Called by `FrameView` when its iframe leaves the DOM. */
+  /**
+   * Called by `FrameView` when its iframe leaves the DOM, or is hidden with it (React's Activity
+   * runs the same cleanup then). Which one is known once the commit is done: an iframe that is
+   * still there keeps its document, so its connection is parked for `attach`; one that went
+   * drains as before (its last commit comes with `uo:unload`).
+   */
   detach(frame: string, window: WindowProxy | null): void {
     const mounted = this.#mounted.get(frame);
     if (mounted && mounted.window !== window) return;
     this.#mounted.delete(frame);
-    this.#buses.get(frame)?.disconnect(DRAIN_MS);
+    const bus = this.#buses.get(frame);
+    if (!mounted || window === null || !bus?.ready || mounted.navigated) {
+      bus?.disconnect(DRAIN_MS);
+      return;
+    }
+    const check = () => {
+      const parked = this.#parked.get(frame);
+      if (parked?.mounted !== mounted) return;
+      if (!window.closed) {
+        parked.timer = setTimeout(check, PARK_CHECK_MS);
+        return;
+      }
+      this.#parked.delete(frame);
+      if (this.#buses.get(frame) === bus) bus.disconnect(DRAIN_MS);
+    };
+    this.#parked.set(frame, { mounted, timer: setTimeout(check, PARK_CHECK_MS) });
+    // Once the commit is done: an iframe that went drains now, as one that is not parked.
+    queueMicrotask(() => {
+      const parked = this.#parked.get(frame);
+      if (parked?.mounted !== mounted || !window.closed) return;
+      clearTimeout(parked.timer);
+      this.#parked.delete(frame);
+      if (this.#buses.get(frame) === bus && !this.#mounted.has(frame)) bus.disconnect(DRAIN_MS);
+    });
   }
+
+  /** Frames hidden with their iframes, still connected (see `detach`). */
+  #parked = new Map<string, { mounted: Mounted; timer: ReturnType<typeof setTimeout> }>();
 
   #windowMessage(event: MessageEvent<unknown>): void {
     const data = event.data as FrameMessage | null;
@@ -280,31 +518,51 @@ export class FrameHost {
 
   #connect(frame: string, mounted: Mounted, port: MessagePort): void {
     const bus = this.bus(frame);
-    let rendered: Rendered;
-    try {
-      rendered = this.render(frame);
-    } catch {
+    const entry = this.session.mirror.frame(frame);
+    if (!entry) {
       port.close();
       return;
     }
-    let standalone = false;
-    try {
-      standalone = this.session.canvas.frame(frame).standalone === true;
-    } catch {
-      /* A frame that is gone is not standalone. */
+    const standalone = entry.standalone === true;
+    const initial = mounted.initial;
+    const stillFresh =
+      initial !== undefined &&
+      !mounted.stale &&
+      initial.revision === entry.revision &&
+      initial.renderEpoch === this.#renderEpoch;
+    let rendered: Rendered | undefined;
+    if (!stillFresh) {
+      try {
+        rendered = this.render(frame);
+      } catch {
+        port.close();
+        return;
+      }
     }
+    const unmarked = rendered ? rendered.unmarked : (initial?.unmarked ?? []);
     // The runtime writes its operations and join keys for this frame (runtime/protocol.ts).
     bus.connect(port, {
       type: 'uo:port',
       frame,
       standalone,
-      unmarked: rendered.unmarked,
+      unmarked,
       basis: bus.basis,
     });
     if (this.#view.outline || this.#view.cursor !== null)
       bus.send({ type: 'uo:view', ...this.#view });
-    // The canvas changed between the load and the runtime's start.
-    if (rendered.html !== mounted.html) this.#send(frame, rendered);
+    // Every asset's URL at once: those the load named by sentinel (videos, large pictures) are
+    // put in place now, and later renders resolve to the same URLs.
+    this.#syncPortAssets(frame, mounted, bus);
+    if (rendered && rendered.html !== mounted.html) {
+      // The canvas changed between the load and the runtime's start.
+      this.#send(frame, rendered);
+    } else if (
+      initial &&
+      initial.gfontsVersion !== this.#gfontsVersion &&
+      mounted.nonCanvasFamilies.length > 0
+    ) {
+      this.#refreshFonts(frame, mounted);
+    }
   }
 
   #send(frame: string, rendered: Rendered): void {
@@ -312,7 +570,11 @@ export class FrameHost {
     if (!mounted) return;
     const bus = this.bus(frame);
     // Before the runtime is ready, `#connect` sends what changed since the load.
-    if (!bus.ready) return;
+    if (!bus.ready) {
+      mounted.stale = true;
+      return;
+    }
+    this.#syncPortAssets(frame, mounted, bus);
     mounted.html = rendered.html;
     bus.send({
       type: 'uo:render',
@@ -325,25 +587,39 @@ export class FrameHost {
 
   /** Sends the frame its render form again when it changed. */
   refresh(frame: string): void {
-    if (!this.#mounted.has(frame)) return;
+    const mounted = this.#mounted.get(frame);
+    if (!mounted) return;
     let rendered: Rendered;
     try {
       rendered = this.render(frame);
     } catch {
       return;
     }
-    if (rendered.html !== this.#mounted.get(frame)?.html) this.#send(frame, rendered);
+    if (rendered.html !== mounted.html) {
+      this.#send(frame, rendered);
+    } else {
+      // Even when bare HTML didn't change, an updated asset or Google font may need delivery.
+      const bus = this.#buses.get(frame);
+      if (bus?.ready) this.#syncPortAssets(frame, mounted, bus);
+    }
   }
 
   #applied(applied: Applied | undefined): void {
+    let globalRenderChange = !applied;
     for (const change of applied?.changes ?? []) {
-      if (change.kind === 'asset.changed' || change.kind === 'asset.deleted')
-        if (change.id) this.#assetUrls.delete(change.id);
+      // A removed asset's bytes are let go; one that comes back (undo) has the same bytes.
+      if (change.kind === 'asset.deleted' && change.id) {
+        this.#assetUrls.delete(change.id);
+        this.#assetBytes.delete(change.id);
+      }
+      if (ANY_FRAME.has(change.kind)) globalRenderChange = true;
       if (change.kind === 'frame.deleted' && change.frame) this.#drop(change.frame);
     }
-    // A reload: the buses of frames the new canvas does not have go.
+    if (globalRenderChange) this.#renderEpoch += 1;
+    // A reload: drop buses of frames the new canvas does not have. Assets keep their bytes
+    // under their ids, so what is cached of them stays.
     if (!applied) {
-      const frames = new Set(this.session.canvas.frames().map((f) => f.id));
+      const frames = this.session.mirror.frameById;
       for (const frame of this.#buses.keys()) if (!frames.has(frame)) this.#drop(frame);
     }
     for (const frame of this.#touched(applied)) this.refresh(frame);
@@ -415,7 +691,10 @@ export class FrameHost {
     try {
       const rendered = this.render(frame);
       const mounted = this.#mounted.get(frame);
-      if (mounted) mounted.html = rendered.html;
+      if (mounted) {
+        this.#syncPortAssets(frame, mounted, bus);
+        mounted.html = rendered.html;
+      }
       bus.send({
         type: 'uo:render',
         html: rendered.html,
@@ -467,6 +746,8 @@ export class FrameHost {
   }
 
   dispose(): void {
+    for (const parked of this.#parked.values()) clearTimeout(parked.timer);
+    this.#parked.clear();
     for (const stop of this.#stop) stop();
     for (const bus of this.#buses.values()) bus.disconnect();
     this.#buses.clear();
