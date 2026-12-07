@@ -201,3 +201,90 @@ test('CANVAS-IO-018: a build of more custom properties than a tab holds imports 
   });
   expect(out).toEqual({ tokensLeftOut: 3, created: 1, tokens: 500 });
 });
+
+test('CANVAS-IO-018: the build gets only what the chosen stories need: no other stories chunk, no source map, within a limit', async ({
+  page,
+}) => {
+  await openHarness(page);
+  const out = await page.evaluate(async () => {
+    const files = {
+      'iframe.html':
+        '<!doctype html><html><head><link rel="stylesheet" href="./assets/main.css"></head>' +
+        '<body><script type="module" src="./assets/main.js"></script></body></html>',
+      'index.json': '{"v":5,"entries":{}}',
+      'assets/main.css': '.main{color:red}/*# sourceMappingURL=main.css.map */',
+      'assets/main.js':
+        'const importers = { "./src/Button.stories.ts": () => import("./Button.stories-a1.js"),' +
+        ' "./src/Card.stories.ts": () => import("./Card.stories-b2.js") };\n' +
+        'const deps = ["assets/Button-c3.css", "assets/Card-d4.css"];\n//# sourceMappingURL=main.js.map',
+      'assets/main.js.map': 'MAP-CONTENT',
+      'assets/Button.stories-a1.js': 'export const marker = "BUTTON-CHUNK";',
+      'assets/Card.stories-b2.js': 'export const marker = "CARD-CHUNK";',
+      'assets/Button-c3.css': '.button-sheet{color:blue}',
+      'assets/Card-d4.css': '.card-sheet{color:green}',
+      'assets/unused.css': '.unused-sheet{color:pink}',
+    };
+    // In the page, so it cannot move out.
+    // oxlint-disable-next-line consistent-function-scoping
+    const decode = (html: string) =>
+      [...html.matchAll(/data:text\/javascript;base64,([A-Za-z0-9+/=]+)/g)]
+        .map((m) => atob(m[1] ?? ''))
+        .join('\n') + html;
+    const chosen = decode(
+      await window.harness.storybookDocument(files, ['./src/Button.stories.ts']),
+    );
+    const all = decode(await window.harness.storybookDocument(files));
+    const huge = await window.harness
+      .storybookDocument({ ...files, 'assets/main.js': 70 * 1024 * 1024 })
+      .then(
+        () => '',
+        (e: unknown) => (e instanceof Error ? e.message : String(e)),
+      );
+    return { chosen, all, huge };
+  });
+  expect(out.chosen).toContain('BUTTON-CHUNK');
+  expect(out.chosen).not.toContain('CARD-CHUNK');
+  expect(out.all).toContain('CARD-CHUNK');
+  for (const html of [out.chosen, out.all]) {
+    expect(html).not.toContain('MAP-CONTENT');
+    expect(html).not.toContain('sourceMappingURL');
+    expect(html).not.toContain('unused-sheet');
+    expect(html).toContain('button-sheet');
+    expect(html).toContain('Content-Security-Policy');
+  }
+  expect(out.huge).toBe('This Storybook build is too large to import.');
+});
+
+test('CANVAS-IO-018: absolute URLs in the build reach no network', async ({ page, context }) => {
+  const folder = test.info().outputPath('storybook-static');
+  cpSync(FIXTURE, folder, { recursive: true });
+  const html = `${folder}/iframe.html`;
+  writeFileSync(
+    html,
+    readFileSync(html, 'utf8').replace(
+      '</body>',
+      '<img src="https://net.example.test/a.png" alt="">' +
+        '<link rel="stylesheet" href="https://net.example.test/s.css">' +
+        '<script src="./net.js"></script></body>',
+    ),
+  );
+  writeFileSync(
+    `${folder}/net.js`,
+    "fetch('https://net.example.test/x').catch(function () {});" +
+      "new Image().src = 'https://net.example.test/b.png';" +
+      "import('https://net.example.test/m.js').catch(function () {});",
+  );
+  const reached: string[] = [];
+  await context.route('https://net.example.test/**', (route) => {
+    reached.push(route.request().url());
+    return route.fulfill({ status: 404, body: '' });
+  });
+  await context.route('https://storybook.invalid/**', (route) => {
+    reached.push(route.request().url());
+    return route.fulfill({ status: 404, body: '' });
+  });
+  await newCanvas(page);
+  await importAll(page, folder);
+  await expect.poll(async () => active(await stored(page)).length).toBe(2);
+  expect(reached).toEqual([]);
+});

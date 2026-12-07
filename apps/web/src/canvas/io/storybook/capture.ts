@@ -63,9 +63,12 @@ export class StoryFrame {
     addEventListener('message', this.#onMessage);
   }
 
-  /** Loads the build hidden and waits until its preview has read the story index. */
-  static async open(folder: Folder): Promise<StoryFrame> {
-    const html = await frameDocument(folder);
+  /**
+   * Loads the build hidden and waits until its preview has read the story index; `stories` are
+   * the stories files it needs (all when not given).
+   */
+  static async open(folder: Folder, stories?: readonly string[]): Promise<StoryFrame> {
+    const html = await frameDocument(folder, stories);
     const iframe = document.createElement('iframe');
     iframe.setAttribute('sandbox', 'allow-scripts');
     iframe.setAttribute('aria-hidden', 'true');

@@ -20,6 +20,7 @@ import { CanvasSession, localAuthor } from '../../session.ts';
 import { setIoContext, stageCenter } from '../context.ts';
 import { type ExportRequest, exportElement, exportFrames } from '../exportFrames.ts';
 import { type Incoming, importFiles } from '../importFiles.ts';
+import { frameDocument } from '../storybook/frame.ts';
 import { type Captured, importBatch } from '../storybook/write.ts';
 import { copyFramesTo, pasteData } from '../clipboard.ts';
 import { type PasteHow, copyFrames, cutFrames, pasteFrames } from '../frameClipboard.ts';
@@ -168,6 +169,17 @@ const harness = {
     let text = '';
     for (const byte of bytes) text += String.fromCharCode(byte);
     return btoa(text);
+  },
+  /** The frame document of a Storybook build of these files (CANVAS-IO-018). */
+  storybookDocument(files: Record<string, string | number>, stories?: string[]) {
+    // A number is a file of that many zero bytes.
+    const folder = new Map(
+      Object.entries(files).map(([path, body]) => [
+        path,
+        new Blob([typeof body === 'number' ? new Uint8Array(body) : body]),
+      ]),
+    );
+    return frameDocument(folder, stories);
   },
   /** A Storybook import's batch for these captures, applied (CANVAS-IO-018). */
   async storybookImport(captured: Captured[], folder = 'storybook-static') {

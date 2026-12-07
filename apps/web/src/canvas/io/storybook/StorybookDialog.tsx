@@ -66,7 +66,14 @@ async function captureAll(
   files: Folder,
   chosen: readonly { component: StoryComponent; story: string }[],
 ): Promise<Captured[]> {
-  const frame = await StoryFrame.open(files);
+  // Only the chosen stories' files come along; a story the index gives no file for takes all.
+  const paths = chosen.map(
+    ({ component, story }) => component.stories.find((s) => s.id === story)?.importPath,
+  );
+  const frame = await StoryFrame.open(
+    files,
+    paths.every((p) => p !== undefined) ? [...new Set(paths)] : undefined,
+  );
   try {
     const out: Captured[] = [];
     for (const { component, story } of chosen) {
