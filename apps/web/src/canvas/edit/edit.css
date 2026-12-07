@@ -299,3 +299,9 @@
   outline: 1px solid var(--cv-accent);
   outline-offset: -1px;
 }
+
+/* A row dragged onto another frame's rows, a frame row or the root (CANVAS-EDIT-041). */
+[data-element-drop] {
+  outline: 2px solid #7719aa;
+  outline-offset: -2px;
+}

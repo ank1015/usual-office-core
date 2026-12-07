@@ -1,0 +1,303 @@
+/* The canvas's file features: the Export dialog and the print preview (CANVAS-IO-003, -006). */
+
+.canvas-export-dialog {
+  width: min(440px, calc(100vw - 32px));
+  font-size: 11px;
+  accent-color: var(--cv-accent, #7719aa);
+}
+
+.canvas-export-dialog .ribbon-dialog-fields {
+  display: grid;
+  gap: 16px;
+}
+
+.canvas-export-frames {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.canvas-export-frames legend,
+.canvas-export-row > span:first-child {
+  padding: 0 0 8px;
+  color: #8a8a8a;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.canvas-export-row > span:first-child {
+  padding: 0;
+}
+
+.canvas-export-list {
+  display: grid;
+  max-height: 200px;
+  overflow: auto;
+  padding: 4px;
+  border-radius: 6px;
+  background: #f5f5f5;
+}
+
+.canvas-export-list label {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 5px;
+  color: #1e1e1e;
+}
+
+.canvas-export-list label:hover {
+  background: #ececec;
+}
+
+.canvas-export-list input {
+  margin: 0;
+  accent-color: var(--cv-accent, #7719aa);
+}
+
+.canvas-export-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.canvas-export-size {
+  color: #8a8a8a;
+  font-variant-numeric: tabular-nums;
+}
+
+.canvas-export-all {
+  display: flex;
+  gap: 4px;
+}
+
+.canvas-export-all .x-btn {
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--cv-accent, #7719aa);
+  font: inherit;
+  font-weight: 500;
+}
+
+.canvas-export-all .x-btn:hover {
+  background: #f3eaf7;
+}
+
+.canvas-export-row {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A grey switch with the chosen option in a white pill, as Figma's segmented controls. */
+.canvas-segments {
+  display: inline-flex;
+  justify-self: start;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: #f5f5f5;
+}
+
+.canvas-segments label {
+  position: relative;
+}
+
+.canvas-segments input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+}
+
+.canvas-segments span {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 5px;
+  color: #8a8a8a;
+  font-weight: 500;
+  cursor: default;
+}
+
+.canvas-segments input:checked + span {
+  background: #fff;
+  box-shadow: 0 0 0 1px #e6e6e6;
+  color: #1e1e1e;
+}
+
+.canvas-segments input:focus-visible + span {
+  outline: 2px solid var(--cv-accent, #7719aa);
+  outline-offset: -2px;
+}
+
+.canvas-export-scale {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.canvas-export-scale .x-select {
+  width: 96px;
+}
+
+.canvas-export-dialog .canvas-export-scale .x-select,
+.canvas-export-scale input {
+  min-height: 28px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: #f5f5f5;
+}
+
+.canvas-export-scale input {
+  width: 80px;
+  padding: 2px 8px;
+  font: inherit;
+  outline: none;
+}
+
+.canvas-export-scale input:focus {
+  border-color: var(--cv-accent, #7719aa);
+  background: #fff;
+}
+
+.canvas-export-scale input[aria-invalid='true'] {
+  border-color: #c42b1c;
+}
+
+.canvas-export-note {
+  margin: 0;
+  color: #616161;
+}
+
+.canvas-export-unread p {
+  margin: 0 0 4px;
+}
+
+.canvas-export-unread ul {
+  margin: 4px 0 0;
+  padding-inline-start: 16px;
+  max-height: 96px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: #8a8a8a;
+}
+
+.canvas-export-dialog .editor-dialog-buttons .primary:not(:disabled) {
+  border-color: var(--cv-accent, #7719aa);
+  background: var(--cv-accent, #7719aa);
+}
+
+/* The print preview */
+
+.canvas-print-preview {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: var(--x-page, #f5f5f5);
+  color: var(--x-text, #242424);
+  font-size: 12px;
+}
+
+.canvas-print-preview[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.canvas-print-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px 20px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--x-stroke, #d1d1d1);
+  background: var(--x-surface, #fff);
+}
+
+.canvas-print-toolbar h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.canvas-print-toolbar > div {
+  display: flex;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+.canvas-print-toolbar .canvas-print-button {
+  background: var(--x-green, #7719aa);
+  color: white;
+}
+
+.canvas-print-note {
+  margin: 8px 16px 0;
+}
+
+.canvas-print-pages {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  overflow: auto;
+  padding: 16px;
+}
+
+.canvas-print-sheet {
+  margin: 0;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: var(--x-shadow-card);
+}
+
+.canvas-print-sheet > div {
+  transform-origin: 0 0;
+}
+
+.canvas-print-sheet iframe,
+.canvas-print-page iframe {
+  display: block;
+  border: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.canvas-print-root {
+  display: none;
+}
+
+@media print {
+  body:has(> .canvas-print-root) > :not(.canvas-print-root) {
+    display: none !important;
+  }
+
+  .canvas-print-root {
+    display: block;
+    print-color-adjust: exact;
+  }
+
+  .canvas-print-page {
+    overflow: hidden;
+    break-after: page;
+  }
+
+  .canvas-print-page:last-child {
+    break-after: auto;
+  }
+}

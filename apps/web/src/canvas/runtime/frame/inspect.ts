@@ -217,6 +217,8 @@ export function inspect(element: Element): ElementInfo | null {
           fillOpacity: px(shapeStyle.fillOpacity),
           stroke: shapeStyle.stroke,
           strokeWidth: px(shapeStyle.strokeWidth),
+          inlineFill: shape?.style.getPropertyValue('fill') ?? '',
+          inlineStroke: shape?.style.getPropertyValue('stroke') ?? '',
         }
       : null,
     color: text.color,

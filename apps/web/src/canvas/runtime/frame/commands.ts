@@ -19,7 +19,7 @@ import { imageFill } from './images.ts';
 import { computed, inspectIds, locate } from './inspect.ts';
 import { scrollToAnchor } from './links.ts';
 import { crop } from './crop.ts';
-import { moveTarget } from './drop.ts';
+import { moveTarget, placementsIn } from './drop.ts';
 import { inspectFrame } from './inspectFrame.ts';
 import { editAll, editGeometry, movable } from './move.ts';
 import { pathInfo } from './paths.ts';
@@ -79,6 +79,7 @@ export const handlers: { [K in RequestType]: Handler<K> } = {
     return ops === undefined ? {} : { ops };
   },
   'uo:move-target': (m) => moveTarget(list(m.elements), Number(m.x), Number(m.y)),
+  'uo:placements': (m) => placementsIn(list(m.elements), String(m.parent)),
   'uo:edit': (m) => startEdit(m),
   'uo:edit-end': () => {
     endEdit(null);

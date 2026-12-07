@@ -41,8 +41,13 @@ export default defineConfig({
   build: {
     target: 'es2024',
     rolldownOptions: {
-      // The canvas frame runtime's own page, for the browser tests (canvas/runtime/harness.ts).
-      input: { main: 'index.html', 'canvas-runtime': 'harness/canvas-runtime.html' },
+      // Harness pages: parts of the canvas editor on their own, for the browser tests
+      // (canvas/runtime/harness.ts, canvas/io/harness/main.tsx).
+      input: {
+        main: 'index.html',
+        'canvas-runtime': 'harness/canvas-runtime.html',
+        'canvas-panels': 'harness/canvas-panels.html',
+      },
     },
   },
 });

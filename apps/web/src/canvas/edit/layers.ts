@@ -1,5 +1,6 @@
-// The layers panel's element tree (CANVAS-EDIT-041), built from the engine's element tree. Pure
-// apart from the reads it is handed.
+// The layers panel's element tree (CANVAS-EDIT-041), from the engine's `canvas.layers`: its
+// filter, rows, ranges and drops. Pure.
+import type { LayerEntry } from '@usual-office/core/canvas';
 
 export type LayerKind = 'svg' | 'image' | 'text' | 'box';
 
@@ -14,91 +15,27 @@ export interface Layer {
   locked: boolean;
   ownLock: boolean;
   named: boolean;
+  /** A component's main or an instance of it (CANVAS-COMP-035). */
+  component?: { role: string; id: string };
   children: Layer[];
 }
 
-/** What the tree is built from: the engine's `elementTree` entries. */
-export interface TreeItem {
-  id: string;
-  tag: string;
-  namespace: 'html' | 'svg' | 'mathml';
-  parent: string | undefined;
-  name: string | undefined;
-  locked: boolean;
-  ownLock: boolean;
-  hidden: boolean;
-  hiddenByAncestor: boolean;
-}
-
-/** An element's attributes and child nodes, read on demand. */
-export interface ElementReads {
-  attributes(id: string): { name: string; value: string }[];
-  /** Its direct text, joined. */
-  ownText(id: string): string;
-}
-
-const NOT_LAYERS = new Set([
-  'script',
-  'style',
-  'link',
-  'meta',
-  'title',
-  'noscript',
-  'template',
-  'br',
-  'wbr',
-]);
-const IMAGES = new Set(['img', 'picture', 'video', 'canvas']);
-
-function attribute(list: { name: string; value: string }[], name: string): string | undefined {
-  return list.find((a) => a.name === name)?.value;
-}
-
-/** At most 60 characters, cut to 57 plus "…". */
-export function clip(text: string): string {
-  const t = text.replace(/\s+/g, ' ').trim();
-  return t.length > 60 ? `${t.slice(0, 57)}…` : t;
-}
-
-export function buildLayers(items: readonly TreeItem[], reads: ElementReads): Layer[] {
-  const body = items.find((i) => i.tag === 'body' && i.namespace === 'html');
-  if (!body) return [];
-  const children = new Map<string, TreeItem[]>();
-  for (const item of items) {
-    if (item.parent === undefined) continue;
-    const list = children.get(item.parent);
-    if (list) list.push(item);
-    else children.set(item.parent, [item]);
-  }
-  const make = (item: TreeItem): Layer | null => {
-    if (NOT_LAYERS.has(item.tag)) return null;
-    const attrs = reads.attributes(item.id);
-    if (attribute(attrs, 'data-uo-defs') !== undefined) return null;
-    const svg = item.namespace === 'svg';
-    const kids = svg
-      ? []
-      : (children.get(item.id) ?? []).map(make).filter((l): l is Layer => l !== null);
-    const text = reads.ownText(item.id).trim();
-    const elementKids = (children.get(item.id) ?? []).some((c) => !NOT_LAYERS.has(c.tag));
-    const name = item.name ?? attribute(attrs, 'data-uo-name');
-    const label = name ?? (!elementKids && text ? clip(text) : item.tag);
-    const cls = (attribute(attrs, 'class') ?? '').trim().split(/\s+/)[0];
-    const id = attribute(attrs, 'id');
-    return {
-      id: item.id,
-      tag: item.tag,
-      label,
-      detail: cls ? `.${cls}` : id ? `#${id}` : '',
-      kind: svg ? 'svg' : IMAGES.has(item.tag) ? 'image' : text ? 'text' : 'box',
-      hidden: item.hidden,
-      hiddenByAncestor: item.hiddenByAncestor,
-      locked: item.locked,
-      ownLock: item.ownLock,
-      named: name !== undefined,
-      children: kids,
-    };
-  };
-  return (children.get(body.id) ?? []).map(make).filter((l): l is Layer => l !== null);
+/** The engine's layers (`canvas.layers`, CANVAS-EDIT-041) as the panel keeps them. */
+export function fromEngine(entries: readonly LayerEntry[]): Layer[] {
+  return entries.map((e) => ({
+    id: e.id,
+    tag: e.tag,
+    label: e.label,
+    detail: e.detail ?? '',
+    kind: (['svg', 'image', 'text'].includes(e.kind) ? e.kind : 'box') as LayerKind,
+    hidden: e.hidden,
+    hiddenByAncestor: e.hiddenByAncestor,
+    locked: e.locked,
+    ownLock: e.ownLock,
+    named: e.named,
+    ...(e.component && { component: { role: e.component.role, id: e.component.id } }),
+    children: fromEngine(e.children),
+  }));
 }
 
 /** The rows whose label or detail match, with their ancestors. */

@@ -5,6 +5,7 @@
 .cv-ui-section,
 .cv-ui-tabs,
 .cv-ui-field,
+.cv-ui-check,
 .cv-ui-icon-button {
   --cv-ui-text: #1e1e1e;
   --cv-ui-muted: #8a8a8a;
@@ -308,10 +309,10 @@
   color: var(--cv-ui-muted);
 }
 
-/* A choice: a native select in the field, a chevron at the right. */
+/* A select in a field's look: the native list, the chevron drawn over its right edge. */
 .cv-ui-select {
   position: relative;
-  padding-right: 4px;
+  padding-right: 0;
 }
 
 .cv-ui-select select {
@@ -319,7 +320,7 @@
   width: 100%;
   min-width: 0;
   height: 100%;
-  padding: 0 16px 0 0;
+  padding: 0 24px 0 0;
   border: 0;
   outline: none;
   appearance: none;
@@ -335,7 +336,32 @@
 
 .cv-ui-select-chevron {
   position: absolute;
-  right: 8px;
+  top: 0;
+  right: 6px;
+  bottom: 0;
+  display: grid;
+  place-items: center;
   color: var(--cv-ui-muted);
   pointer-events: none;
+}
+
+/* A checkbox row. */
+.cv-ui-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  color: var(--cv-ui-text);
+  font-size: 11px;
+}
+
+.cv-ui-check input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--cv-ui-accent);
+}
+
+.cv-ui-check[data-disabled] {
+  color: var(--cv-ui-muted);
 }

@@ -380,3 +380,24 @@ export function moveTarget(ids: readonly string[], x: number, y: number): Reply<
     },
   };
 }
+
+/**
+ * `uo:placements`: the styles that place rows dropped in the layers panel (CANVAS-EDIT-041) into
+ * `parent`. In flex or grid, a floating element becomes an `order: 0` item; in a freeform parent
+ * it goes absolute where it shows; otherwise nothing changes. `null` when the content rules
+ * (CANVAS-EL-014) keep them out.
+ */
+export function placementsIn(ids: readonly string[], parentId: string): Placement[] | null {
+  const parent = byId(parentId);
+  const dragged = outermost(ids.map(byId).filter((el): el is Element => el !== null)).filter(
+    (el): el is HTMLElement => el instanceof HTMLElement,
+  );
+  if (!parent) return null;
+  if (!allowed(parent, dragged)) return null;
+  const display = getComputedStyle(parent).display;
+  if (display.includes('flex') || display.includes('grid'))
+    return dragged.filter(floating).map((element) => flowPlacement(element, parent, '0'));
+  if (freeform(parent, dragged))
+    return dragged.map((element) => absolutePlacement(element, parent));
+  return [];
+}

@@ -236,4 +236,53 @@ test.describe('CANVAS-EDIT design pane', () => {
     await pane.getByRole('button', { name: 'Fill token' }).click();
     await expect(page.getByRole('menuitem', { name: /^color-1/ })).toHaveCount(0);
   });
+
+  test('CANVAS-TOKEN-014 a vector fill bound to a token shows the token', async ({ page }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<svg class="i" width="80" height="80" viewBox="0 0 24 24"><path d="M2 2H22V22Z" fill="#7719aa"/></svg>',
+    );
+    await clickIn(page, frame, 'svg.i path');
+    await layerRow(page, /^svg/).click();
+    await expect(layerRow(page, /^svg/)).toHaveAttribute('aria-selected', 'true');
+    const pane = design(page);
+    await pane.getByRole('button', { name: 'Fill token' }).click();
+    await page.getByRole('menuitem', { name: 'Create Token...' }).click();
+    await page.getByRole('textbox', { name: 'Token name' }).press('Enter');
+    await expect(frame.locator('path')).toHaveAttribute('style', /fill: ?var\(--color-1\)/);
+    await expect(pane.getByRole('group', { name: 'Fill' }).getByText('color-1')).toBeVisible();
+    await expect(pane.getByRole('button', { name: 'Unlink token' })).toBeVisible();
+  });
+
+  test('CANVAS-EDIT-033 Replace by URL refuses a data: URL with inline_data', async ({ page }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<img class="pic" width="60" height="40" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2240%22%3E%3Crect width=%2260%22 height=%2240%22 fill=%22red%22/%3E%3C/svg%3E">',
+    );
+    await clickIn(page, frame, 'img.pic');
+    await design(page).getByRole('button', { name: 'Replace image' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Replace Image' });
+    await dialog.getByRole('textbox', { name: 'Image URL' }).fill('data:image/png;base64,AAAA');
+    await dialog.getByRole('button', { name: 'Replace' }).click();
+    await expect(dialog.getByRole('alert')).toHaveText(/^inline_data/);
+  });
+
+  test('CANVAS-EDIT-016 while text is edited, the fields read the selected run', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<p class="t" style="font-size:16px">Small <span style="font-size:32px">big</span></p>',
+    );
+    await clickIn(page, frame, 'p.t', { clickCount: 2 });
+    await expect(page.locator('.cv-frame[data-uo-editing]')).toHaveCount(1);
+    const size = design(page).getByRole('textbox', { name: 'Font size', exact: true });
+    await clickIn(page, frame, 'p.t span', { clickCount: 2 });
+    await expect(size).toHaveValue('32');
+    await clickIn(page, frame, 'p.t', { clickCount: 1 });
+    const small = await frame.locator('p.t').boundingBox();
+    if (!small) throw new Error('no p');
+    await page.mouse.dblclick(small.x + 10, small.y + small.height / 2);
+    await expect(size).toHaveValue('16');
+  });
 });

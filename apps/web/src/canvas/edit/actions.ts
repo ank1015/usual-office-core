@@ -4,9 +4,12 @@
 import type { Op } from '@usual-office/core/canvas';
 
 import { showToast } from '../../editor/toast.tsx';
-import type { ActionContext, CanvasAction } from '../actions.ts';
+import { actions, type ActionContext, type CanvasAction } from '../actions.ts';
 import type { FormatCommand, StyleTarget } from '../runtime/protocol.ts';
 import type { CanvasSession } from '../session.ts';
+import { idRules, predictRenames, stylesOf } from './carry.ts';
+import { openLink } from './LinkDialog.tsx';
+import { carriedOps, htmlIds } from './clipboard.ts';
 import { editOf, outermostIds } from './controller.ts';
 import { toggleAll } from './layers.ts';
 import { attributeOf, indexLayers, isLocked, layersOf, treeOrder } from './model.ts';
@@ -140,12 +143,19 @@ function duplicatePicked(cx: ActionContext): void {
   const session = cx.session;
   const ids = outer(session, p).filter((id) => !isLocked(session.canvas, p.frame, id));
   if (ids.length === 0) return;
-  const applied = session.apply({
-    type: 'duplicateElements',
-    frame: p.frame,
-    elements: ids,
-    renameIds: 'all',
-  });
+  const ops: Op[] = [
+    { type: 'duplicateElements', frame: p.frame, elements: ids, renameIds: 'all' },
+  ];
+  // The copies' carried CSS: the frame's rules naming the renamed ids (CANVAS-EDIT-039).
+  const canvas = session.canvas;
+  const html = ids.map((id) => canvas.elementHtml(p.frame, id, { form: 'source' })).join('');
+  const source = canvas.frameHtml(p.frame, { form: 'source' });
+  const { sheets } = stylesOf(source);
+  const used = new Set(htmlIds(source));
+  const css = idRules(sheets, predictRenames(used, htmlIds(html), 'all'));
+  const block = css ? carriedOps(canvas, p.frame, '', css, 'all') : null;
+  if (block) ops.push(block);
+  const applied = session.apply(ops);
   const added = applied?.changes.find((c) => c.frame === p.frame)?.elements?.added ?? [];
   const roots = outermostIds(added, (id) => editOf(session).ancestors(p.frame, id));
   if (roots.length > 0) editOf(session).pick(p.frame, roots);
@@ -225,6 +235,29 @@ async function styleEach(
     if (s) targets.push({ element: id, styles: s });
   }
   await editOf(cx.session).style(targets, join);
+}
+
+type Dropper = new () => { open: () => Promise<{ sRGBHex: string }> };
+const dropper = (): Dropper | undefined =>
+  (globalThis as unknown as { EyeDropper?: Dropper }).EyeDropper;
+
+/** Pick colour (CANVAS-EDIT-040): the EyeDropper's colour to the clipboard and the pick. */
+async function pickColor(cx: ActionContext): Promise<void> {
+  const p = pickedOf(cx);
+  const Picker = dropper();
+  if (!p || !Picker) return;
+  let hex: string;
+  try {
+    hex = (await new Picker().open()).sRGBHex;
+  } catch {
+    return;
+  }
+  void navigator.clipboard?.writeText(hex).catch(() => undefined);
+  const ids = unlocked(cx.session, p);
+  const infos =
+    (await editOf(cx.session).bus(p.frame).request('uo:inspect', { elements: ids })) ?? [];
+  const text = new Set(infos.filter((i) => i.hasText).map((i) => i.id));
+  await styleEach(cx, (id) => (text.has(id) ? { color: hex } : { 'background-color': hex }));
 }
 
 function styleJoin(p: Picked, properties: string): string {
@@ -637,6 +670,12 @@ export const ELEMENT_MENU = [
   'element.ungroup',
   'element.addAutoLayout',
   '-',
+  'component.create',
+  'component.goToMain',
+  'component.resetOverrides',
+  'component.detach',
+  'component.restore',
+  '-',
   'element.front',
   'element.forward',
   'element.backward',
@@ -648,6 +687,13 @@ export const ELEMENT_MENU = [
   'element.hide',
   'element.lock',
   '-',
+  'edit.copyLink',
+  'element.pasteLink',
+  'link.update',
+  'link.openSource',
+  'link.break',
+  '-',
+  'file.export',
   'element.delete',
 ] as const;
 
@@ -656,6 +702,7 @@ export const LOCKED_OK = new Set([
   'edit.copy',
   'element.copyAs',
   'element.copyAs.html',
+  'element.copyAs.png',
   'element.copyAs.properties',
   'element.hide',
   'element.lock',
@@ -905,6 +952,25 @@ export function elementActions(): CanvasAction[] {
       group: 'Arrange',
       keys: ['Mod+Shift+h'],
       run: (cx) => setFlag(cx, 'hidden'),
+    }),
+    edits('element.pickColor', {
+      label: 'Pick Color',
+      group: 'Object',
+      keys: ['mac:Ctrl+KeyC'],
+      enabled: () => dropper() !== undefined,
+      run: (cx) => pickColor(cx),
+    }),
+    reads('element.copyAs.png', {
+      label: 'Copy as PNG',
+      submenu: 'Copy/Paste as',
+      hidden: () => actions.get('edit.copyPng') === undefined,
+      run: (cx) => void actions.run('edit.copyPng', cx),
+    }),
+    edits('element.link', {
+      label: 'Link…',
+      group: 'Object',
+      keys: ['Mod+Shift+u'],
+      run: (cx) => openLink(cx.session),
     }),
     edits('element.hideOthers', {
       label: 'Hide Others',

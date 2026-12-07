@@ -12,8 +12,8 @@ use crate::doc::{self, Meter};
 use crate::error::{Error, Result};
 use crate::html::{
     self, Ancestor, AssetRef, ChildNode, ElementEntry, Form, FormContext, HtmlParser, Hyperlink,
-    NodeId, Outline, OutlineOptions, ReadHtml, ReadHtmlOptions, Rendered, SearchHit, SearchIn,
-    Selected, TreeEntry,
+    LayerEntry, NodeId, Outline, OutlineOptions, ReadHtml, ReadHtmlOptions, Rendered, SearchHit,
+    SearchIn, Selected, TreeEntry,
 };
 use crate::model::{Frame, State};
 
@@ -316,6 +316,13 @@ impl State {
             None => None,
         };
         Ok(d.element_tree(from, opts.depth, f.locked))
+    }
+
+    /// `layers(frame)` (CANVAS-EDIT-041): the frame's layers, `body`'s element descendants.
+    pub fn layers(&self, frame: &str) -> Result<Vec<LayerEntry>> {
+        let mut meter = self.meter();
+        let (f, d) = self.read_doc(frame, &mut meter)?;
+        Ok(d.layers(f.locked))
     }
 
     /// `element(frame, element)` (CANVAS-EL-033).

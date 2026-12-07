@@ -23,6 +23,49 @@ fn utf16_slice(s: &str, start: usize, len: usize) -> String {
 }
 
 #[test]
+fn canvas_edit_041_layers() {
+    let d = doc("<body><h1>Hi</h1><script>x()</script></body>");
+    let l = d.layers(false);
+    assert_eq!(l.len(), 1);
+    assert_eq!(l[0].label, "Hi");
+    assert_eq!(l[0].kind, "text");
+    assert!(l[0].children.is_empty());
+
+    let long = "word ".repeat(20);
+    let d = doc(&format!(
+        "<div class=\"card big\" data-uo-hidden=\"true\"><p id=\"x\">{long}</p><img src=\"a.png\"><svg><path d=\"M0 0\"/></svg><br><style>p{{}}</style><div data-uo-defs></div><section data-uo-name=\"Hero\" data-uo-instance=\"c1\"><span>a</span></section></div>"
+    ));
+    let l = d.layers(false);
+    assert_eq!(l.len(), 1);
+    let card = &l[0];
+    assert_eq!(
+        (
+            card.label.as_str(),
+            card.detail.as_deref(),
+            card.kind.as_str()
+        ),
+        ("div", Some(".card"), "box")
+    );
+    assert!(card.hidden && !card.hidden_by_ancestor);
+    let kids: Vec<&str> = card.children.iter().map(|c| c.kind.as_str()).collect();
+    assert_eq!(kids, ["text", "image", "svg", "box"]);
+    let p = &card.children[0];
+    assert_eq!(p.label.chars().count(), 58);
+    assert!(p.label.ends_with('…'));
+    assert_eq!(p.detail.as_deref(), Some("#x"));
+    assert!(p.hidden_by_ancestor);
+    assert!(card.children[2].children.is_empty());
+    let hero = &card.children[3];
+    assert!(hero.named);
+    assert_eq!(hero.label, "Hero");
+    assert_eq!(
+        hero.component.as_ref().map(|c| c.role.as_str()),
+        Some("instance")
+    );
+    assert_eq!(hero.children[0].label, "a");
+}
+
+#[test]
 fn canvas_el_032_element_tree() {
     let d = doc("<p>hi</p>");
     let t = d.element_tree(None, None, false);
