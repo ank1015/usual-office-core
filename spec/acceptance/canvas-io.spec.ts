@@ -478,6 +478,23 @@ test('CANVAS-IO-003: Export… ticks the selected frames, and PNG 2x as separate
   await expect(dialog).toBeHidden();
 });
 
+test("CANVAS-IO-003: the Export dialog is at the panels' scale, in the canvas accent", async ({
+  page,
+}) => {
+  await openHarness(page);
+  await twoFrames(page);
+  await page.evaluate(() => {
+    window.harness.session.select(['f1']);
+    window.harness.run('file.export');
+  });
+  const dialog = page.getByRole('dialog', { name: 'Export' });
+  await expect(dialog).toHaveCSS('font-size', '12px');
+  await expect(dialog.getByRole('heading', { name: 'Export' })).toHaveCSS('font-size', '13px');
+  const button = dialog.getByRole('button', { name: 'Export', exact: true });
+  await expect(button).toHaveCSS('height', '28px');
+  await expect(button).toHaveCSS('background-color', 'rgb(119, 25, 170)');
+});
+
 test('CANVAS-IO-003: a custom scale of "0,5" exports at 0.5x', async ({ page }) => {
   await openHarness(page);
   await twoFrames(page);

@@ -9,7 +9,15 @@ import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
 import type { CanvasSession } from '../session.ts';
 import { newId } from '../stage/frames.ts';
-import { ColorField, Field, IconButton, NumberField, Select, parseHex } from '../ui/index.ts';
+import {
+  ColorField,
+  DIALOG,
+  Field,
+  IconButton,
+  NumberField,
+  Select,
+  parseHex,
+} from '../ui/index.ts';
 import { TokenGlyph } from './glyphs.tsx';
 import { DEFAULT_THEME, kindInfo, normalName, shownName, themeEntry, varOf } from './logic.ts';
 import './tokens.css';
@@ -196,7 +204,7 @@ function TokenDialog({
   return (
     <RibbonDialog
       title={token ? 'Edit Token' : 'New Token'}
-      className="tk-dialog"
+      className={`${DIALOG} tk-dialog`}
       close={close}
       action={token ? 'Save' : 'Create'}
       submit={save}

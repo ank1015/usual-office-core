@@ -19,7 +19,7 @@ import type { SlotProps } from '../slots.tsx';
 import { toDesign } from '../stage/camera.ts';
 import { stageOf } from '../stage/controller.ts';
 import { frameAt, newId } from '../stage/frames.ts';
-import { Check, IconButton, Section } from '../ui/index.ts';
+import { Check, DIALOG, IconButton, Section } from '../ui/index.ts';
 import {
   behindTabs,
   libraryCards,
@@ -306,7 +306,7 @@ function confirmDelete(session: CanvasSession, card: CatalogEntry) {
   openDialog((close) => (
     <RibbonDialog
       title="Delete Component"
-      className="as-dialog"
+      className={`${DIALOG} as-dialog`}
       close={close}
       action="Delete"
       submit={() => {
@@ -347,7 +347,7 @@ function PublishDialog({ session, close }: { session: CanvasSession; close: () =
   return (
     <RibbonDialog
       title="Publish Library"
-      className="as-dialog as-publish"
+      className={`${DIALOG} as-dialog as-publish`}
       close={close}
       action="Publish"
       disabled={

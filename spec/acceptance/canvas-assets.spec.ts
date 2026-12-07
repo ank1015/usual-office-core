@@ -73,6 +73,28 @@ test('CANVAS-COMP-016: Create Component is off for an element that is already a 
   await expect(page.getByRole('list', { name: 'Components' }).getByRole('listitem')).toHaveCount(1);
 });
 
+test("CANVAS-COMP-034: the Publish Library dialog is at the panels' scale; its New tag no larger than the names", async ({
+  page,
+}) => {
+  await priceCard(page);
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Publish Library' });
+  await expect(dialog).toHaveCSS('font-size', '12px');
+  await expect(dialog.getByRole('heading', { name: 'Publish Library' })).toHaveCSS(
+    'font-size',
+    '13px',
+  );
+  await expect(dialog.getByRole('button', { name: 'Publish', exact: true })).toHaveCSS(
+    'height',
+    '28px',
+  );
+  const size = (text: string) =>
+    dialog
+      .getByText(text, { exact: true })
+      .evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
+  expect(await size('New')).toBeLessThanOrEqual(await size('Price Card'));
+});
+
 test('CANVAS-COMP-034: clicking a card with an element selected inserts an instance right after it', async ({
   page,
 }) => {

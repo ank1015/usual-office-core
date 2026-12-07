@@ -11,7 +11,7 @@ import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import { showToast } from '../../editor/toast.tsx';
 import { tabName } from '../io/context.ts';
 import type { CanvasSession } from '../session.ts';
-import { Select } from '../ui/index.ts';
+import { DIALOG, Select } from '../ui/index.ts';
 
 type Format = 'css' | 'md';
 
@@ -51,7 +51,7 @@ function ExportTokens({ session, close }: { session: CanvasSession; close: () =>
   return (
     <RibbonDialog
       title="Export Tokens"
-      className="tk-export"
+      className={`${DIALOG} tk-export`}
       close={close}
       action="Export"
       submit={() => {

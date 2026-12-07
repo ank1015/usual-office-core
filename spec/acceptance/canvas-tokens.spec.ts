@@ -133,3 +133,19 @@ test('CANVAS-TOKEN-012: the Tokens menu copies as CSS, Tailwind and Markdown, an
   expect(readFileSync(await file.path(), 'utf8')).toBe(markdown);
   await expect(exporting).toBeHidden();
 });
+
+test("CANVAS-TOKEN-013: the New Token dialog is a labelled dialog at the panels' scale", async ({
+  page,
+}) => {
+  await newCanvas(page);
+  await page.getByRole('tab', { name: 'Tokens' }).click();
+  await page.getByRole('button', { name: 'Add Token' }).click();
+  await page.getByRole('menuitem', { name: 'Color' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New Token' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveCSS('font-size', '12px');
+  await expect(dialog.getByRole('heading', { name: 'New Token' })).toHaveCSS('font-size', '13px');
+  const create = dialog.getByRole('button', { name: 'Create' });
+  await expect(create).toHaveCSS('height', '28px');
+  await expect(create).toHaveCSS('background-color', 'rgb(119, 25, 170)');
+});

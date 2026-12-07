@@ -10,7 +10,7 @@ import { showToast } from '../../../editor/toast.tsx';
 import { openDialog } from '../../../editor/ribbon/hosts.tsx';
 import type { CanvasSession } from '../../session.ts';
 import { newId } from '../../stage/frames.ts';
-import { Check, Select } from '../../ui/index.ts';
+import { Check, DIALOG, Select } from '../../ui/index.ts';
 import { StoryFrame, isTextArg, variantValues } from './capture.ts';
 import type { Folder } from './frame.ts';
 import {
@@ -186,7 +186,7 @@ function StorybookDialog({ session, close }: { session: CanvasSession; close: ()
   return (
     <RibbonDialog
       title="Storybook"
-      className="as-dialog sb-dialog"
+      className={`${DIALOG} as-dialog sb-dialog`}
       close={close}
       action={busy ? 'Importing…' : 'Import'}
       disabled={busy || session.viewing || !picked || chosen.size === 0}

@@ -12,7 +12,7 @@ import { isWorkbookFile } from '../../file/workbookFile.ts';
 import { listFiles, readCanvasAssets, readFile } from '../../storage.ts';
 import type { CanvasSession } from '../session.ts';
 import { newId } from '../stage/frames.ts';
-import { Check, Select } from '../ui/index.ts';
+import { Check, DIALOG, Select } from '../ui/index.ts';
 import { importOps, importable, type Source } from './importing.ts';
 import { ComponentPreview } from './Preview.tsx';
 import { workbookOf } from './workbook.ts';
@@ -121,7 +121,7 @@ function ImportDialog({ session, close }: { session: CanvasSession; close: () =>
   return (
     <RibbonDialog
       title="Import Components"
-      className="as-dialog as-import"
+      className={`${DIALOG} as-dialog as-import`}
       close={close}
       action="Import"
       disabled={session.viewing || !canvas || chosen.size === 0}
