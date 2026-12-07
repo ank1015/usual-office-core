@@ -1241,7 +1241,10 @@ written, so Copy then Paste at once pastes the copy.
 - SVG text is cleaned as CANVAS-IO's SVG import says.
 - Plain text becomes a text drawing (CANVAS-EDIT-025).
 
-The pasted elements are picked. With no frame picked, paste is CANVAS-STAGE's.
+The pasted elements are picked. Pasted floating (absolute or fixed) elements whose bounds show
+partly outside the frame, as a copy from a larger frame can, are moved together so that their
+bounds are centred in it, in a second batch joined into the paste's undo step. With no frame
+picked, paste is CANVAS-STAGE's.
 
 - **Paste over** (Shift+Cmd+V) pastes at the same place in the frame as the copy came from.
 - **Paste to replace** (Shift+Cmd+R) inserts the copies where the first picked element is and
@@ -1259,6 +1262,8 @@ Doop: `src/lib/elementClipboard.ts`, `src/lib/styleCarry.ts`, `src/lib/canvasCli
 - Copying `.card` styled by `.wrap .card` and pasting it into another frame keeps its look.
 - Cut and then paste in the same frame gives the element back with a fresh id, in two undo
   steps.
+- A 60 × 40 box at `left: 400px; top: 300px` pasted into a 240 × 200 frame lands at
+  `left: 90px; top: 80px`, and one undo removes it.
 
 ### CANVAS-EDIT-040: Copying properties and picking colours
 

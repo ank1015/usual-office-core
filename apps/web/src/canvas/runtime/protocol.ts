@@ -182,7 +182,6 @@ export interface ElementInfo {
   fontFamilies: string[];
 }
 
-/** One element `uo:locate` finds. */
 /** Where an element's box is to show: its top-left in design pixels. */
 export interface PlacedAt {
   element: string;
@@ -190,6 +189,7 @@ export interface PlacedAt {
   y: number;
 }
 
+/** One element `uo:locate` finds. */
 export interface Located {
   id: string;
   rect: Rect | null;

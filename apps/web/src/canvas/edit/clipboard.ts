@@ -532,10 +532,59 @@ function pasteIntoFrame(
     if (target.some((id) => isLocked(canvas, frame, id))) return;
     ops.push({ type: 'removeElements', frame, elements: target });
   }
-  const applied = session.apply(ops);
+  const join = `paste:${++pastes}`;
+  const applied = session.apply(ops, { join });
   const added = applied?.changes.find((c) => c.frame === frame)?.elements?.added ?? [];
   const roots = outermostIds(added, (id) => editOf(session).ancestors(frame, id));
-  if (roots.length > 0) editOf(session).pick(frame, roots);
+  if (roots.length === 0) return;
+  editOf(session).pick(frame, roots);
+  void keepInside(session, frame, roots, join);
+}
+
+let pastes = 0;
+
+/**
+ * Pasted floating elements that show partly outside the frame (copied from a larger one) are
+ * moved, together, so that their bounds are centred in it: a second batch, the same undo step.
+ */
+async function keepInside(
+  session: CanvasSession,
+  frame: string,
+  roots: readonly string[],
+  join: string,
+): Promise<void> {
+  const edit = editOf(session);
+  const bus = edit.bus(frame);
+  const [located, computed] = await Promise.all([
+    bus.request('uo:locate', { elements: [...roots] }),
+    bus.request('uo:computed', {
+      elements: [...roots],
+      properties: ['position'],
+      fromTextRun: false,
+    }),
+  ]);
+  const floating = new Set(
+    (computed ?? [])
+      .filter((c) => c.values.position === 'absolute' || c.values.position === 'fixed')
+      .map((c) => c.id),
+  );
+  const rects = (located ?? []).flatMap((l) => (floating.has(l.id) && l.rect ? [l.rect] : []));
+  if (rects.length === 0) return;
+  let size: { width: number; height: number };
+  try {
+    size = session.canvas.frame(frame);
+  } catch {
+    return;
+  }
+  const left = Math.min(...rects.map((r) => r.x));
+  const top = Math.min(...rects.map((r) => r.y));
+  const right = Math.max(...rects.map((r) => r.x + r.width));
+  const bottom = Math.max(...rects.map((r) => r.y + r.height));
+  if (left >= 0 && top >= 0 && right <= size.width && bottom <= size.height) return;
+  const dx = Math.round(size.width / 2 - (left + right) / 2);
+  const dy = Math.round(size.height / 2 - (top + bottom) / 2);
+  const ops = await edit.geometryOps(frame, { kind: 'nudge', dx, dy }, [...floating]);
+  edit.applyLive(frame, ops, { join });
 }
 
 /** Copied elements with nothing selected: a new 640 × 480 frame holding them (STAGE-035). */

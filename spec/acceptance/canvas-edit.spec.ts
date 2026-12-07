@@ -209,6 +209,33 @@ test.describe('CANVAS-EDIT element editing', () => {
     await expect(other.frame.locator('.card .t')).toHaveCSS('color', 'rgb(0, 0, 255)');
   });
 
+  test('CANVAS-EDIT-039 a floating copy pasted into a smaller frame is centred in it, one step', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div class="box" style="position:absolute;left:400px;top:300px;width:60px;height:40px;background:#c00"></div>',
+    );
+    await clickIn(page, frame, '.box');
+    await expect(layerRow(page, 'div .box')).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ControlOrMeta+c');
+    const other = await addFrame(
+      page,
+      '<p class="here">Here</p>',
+      { x: 760, y: 120 },
+      { x: 1000, y: 320 },
+    );
+    await clickIn(page, other.frame, '.here');
+    await page.keyboard.press('ControlOrMeta+v');
+    const box = other.frame.locator('.box');
+    // The frame is 240 × 200: the 60 × 40 box at its centre.
+    await expect(box).toHaveCSS('left', '90px');
+    await expect(box).toHaveCSS('top', '80px');
+    await page.getByRole('region', { name: 'Stage' }).focus();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(box).toHaveCount(0);
+  });
+
   test('CANVAS-PROTO-010 a pasted frame that navigates to itself navigates to its copy', async ({
     page,
   }) => {
