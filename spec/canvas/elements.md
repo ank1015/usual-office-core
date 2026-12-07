@@ -391,6 +391,14 @@ An operation marks the nodes it changes. Only those are rewritten, as follows:
   (ignoring whitespace), a `;` is written first. A new declaration is separated from the
   previous one by one space. A list left empty or blank removes the attribute.
   Values are kept as given: no colour, length or shorthand normalization, and `var()` stays.
+  One exception keeps shorthands right. Before a property is set or removed, each declared
+  shorthand that sets it is written as its longhands, in its place and with its priority. The
+  shorthands are `border`, `border-top`, `-right`, `-bottom` and `-left`, `border-width`,
+  `border-style`, `border-color`, `border-radius`, `margin`, `padding`, `inset` and `gap`.
+  `border` gives `border-width`, `border-style` and `border-color`, each of which is split
+  again when a side is edited. A value with `var()`, `env()`, `attr()` or a comment, or one the
+  shorthand does not take, is not split. Setting or removing a shorthand also removes the
+  longhands it sets.
 - **Text.** A changed text node is written with `&`, `<`, `>` and U+00A0 escaped. In raw-text
   parents (`script`, `style`, `xmp`, `iframe`, `noembed`, `noframes`, `noscript`,
   `plaintext`) it is written raw. In `textarea` and `title`, `&` and `<` are escaped.
@@ -409,6 +417,8 @@ An operation marks the nodes it changes. Only those are rewritten, as follows:
 - `setStyle` of `color: red` on `<p style="margin:0">` gives `<p style="margin:0; color: red;">`.
 - `setStyle` of `margin: null` on `<p style="margin:0; color: red;">` gives
   `<p style="color: red;">`. Removing `color` as well removes the attribute.
+- `setStyle` of `padding-top: null` on `<p style="padding:8px">` gives
+  `<p style="padding-right: 8px; padding-bottom: 8px; padding-left: 8px">`.
 - `setAttribute` of `title` to `a<b` gives `title="a&lt;b"`.
 - Moving `<li>one` (no end tag) to after its next sibling writes `<li>one</li>`.
 

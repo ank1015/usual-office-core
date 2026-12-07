@@ -12,6 +12,7 @@ use crate::error::{Error, Result};
 use crate::html::{self, ElementOp, Env, FormContext, HtmlError};
 use crate::model::{ApprovalStatus, MAX_SOURCE_BYTES, Rewrite, State, VersionReason};
 use crate::op::{CanvasOp, Op};
+use crate::util::check_id;
 
 /// The HTML one batch may write, all operations together (CANVAS-EL-035).
 pub const MAX_BATCH_HTML: usize = 16_000_000;
@@ -772,7 +773,116 @@ impl<'c> Tx<'c> {
             } => self.restore_source(&frame, *restore, cause),
             C::RenameInFrame { frame, rename } => self.rename_back_in_frame(&frame, &rename),
             C::TruncateSource { frame, chunk } => self.truncate_source(&frame, &chunk),
+            C::SetStorybookSource {
+                id,
+                folder,
+                imported_at,
+                components,
+                tokens,
+            } => self.set_storybook_source(&id, &folder, imported_at, &components, &tokens),
+            C::RestoreStorybookSource { id, source, index } => {
+                self.restore_storybook_source(&id, source, index)
+            }
         }
+    }
+
+    // CANVAS-IO-018: the Storybook record.
+    fn set_storybook_source(
+        &mut self,
+        id: &str,
+        folder: &str,
+        imported_at: f64,
+        components: &[crate::op::StorybookComponent],
+        tokens: &[String],
+    ) -> Result<()> {
+        check_id(id)?;
+        let at = self.storybook_index(id);
+        if at.is_none() && self.s.id_in_use(id) {
+            return Err(Error::duplicate_id(id));
+        }
+        check_storybook_fields(folder, imported_at, components, tokens)?;
+        for c in components {
+            if self.s.components.get(&c.component).is_none() {
+                return Err(Error::not_found("component", &c.component));
+            }
+        }
+        for t in tokens {
+            if self.s.tokens.token(t).is_none() {
+                return Err(Error::not_found("token", t));
+            }
+        }
+        let record = serde_json::json!({
+            "id": id,
+            "folder": folder,
+            "importedAt": imported_at,
+            "components": components,
+            "tokens": tokens,
+        });
+        self.put_storybook_source(id, Some(record), at.unwrap_or(self.s.storybook.len()));
+        Ok(())
+    }
+
+    fn restore_storybook_source(
+        &mut self,
+        id: &str,
+        source: Option<serde_json::Value>,
+        index: usize,
+    ) -> Result<()> {
+        if let Some(record) = &source {
+            // A source put back is one `setStorybookSource` could have written.
+            let read: StorybookRecord = serde_json::from_value(record.clone())
+                .map_err(|e| Error::invalid(format!("a Storybook source: {e}")))?;
+            if read.id != id {
+                return Err(Error::invalid("the source's id is the one named"));
+            }
+            check_id(&read.id)?;
+            check_storybook_fields(
+                &read.folder,
+                read.imported_at,
+                &read.components,
+                &read.tokens,
+            )?;
+        }
+        if self.storybook_index(id).is_none() && source.is_some() && self.s.id_in_use(id) {
+            return Err(Error::duplicate_id(id));
+        }
+        self.put_storybook_source(id, source, index);
+        Ok(())
+    }
+
+    fn storybook_index(&self, id: &str) -> Option<usize> {
+        self.s
+            .storybook
+            .iter()
+            .position(|v| v.get("id").and_then(|x| x.as_str()) == Some(id))
+    }
+
+    /// Puts a source at `index` (replacing the one of its id) or takes it away, recording
+    /// `canvas.changed` and the reverse.
+    fn put_storybook_source(&mut self, id: &str, source: Option<serde_json::Value>, index: usize) {
+        let at = self.storybook_index(id);
+        let old = at.map(|i| self.s.storybook[i].clone());
+        if old == source {
+            return;
+        }
+        match (at, source) {
+            (Some(i), Some(record)) => self.s.storybook[i] = record,
+            (Some(i), None) => {
+                self.s.storybook.remove(i);
+            }
+            (None, Some(record)) => {
+                let i = index.min(self.s.storybook.len());
+                self.s.storybook.insert(i, record);
+            }
+            (None, None) => {}
+        }
+        let change = self.change(ChangeKind::CanvasChanged).id(id);
+        self.record(change);
+        self.undo(CanvasOp::RestoreStorybookSource {
+            id: id.to_owned(),
+            source: old,
+            index: at.unwrap_or(index),
+        });
     }
 
     /// The elements module's operations (CANVAS-EL-015 to -031), `replaceText`
@@ -1056,4 +1166,61 @@ impl<'c> Tx<'c> {
         };
         (self.s, applied)
     }
+}
+
+/// A Storybook source as the canvas file holds it (CANVAS-IO-018).
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct StorybookRecord {
+    id: String,
+    folder: String,
+    imported_at: f64,
+    components: Vec<crate::op::StorybookComponent>,
+    tokens: Vec<String>,
+}
+
+/// The most components and tokens one Storybook source names.
+const MAX_STORYBOOK_ITEMS: usize = 5_000;
+
+/// A Storybook source's fields: a folder name of at most 255 characters, a time, and at most
+/// `MAX_STORYBOOK_ITEMS` components and tokens, each named once, with short texts.
+fn check_storybook_fields(
+    folder: &str,
+    imported_at: f64,
+    components: &[crate::op::StorybookComponent],
+    tokens: &[String],
+) -> Result<()> {
+    if folder.trim().is_empty() {
+        return Err(Error::invalid("a Storybook source names its folder"));
+    }
+    crate::util::check_text_len(folder, 255, "folder")?;
+    if !imported_at.is_finite() {
+        return Err(Error::invalid("importedAt is a time"));
+    }
+    if components.len() > MAX_STORYBOOK_ITEMS || tokens.len() > MAX_STORYBOOK_ITEMS {
+        return Err(Error::too_large(format!(
+            "a Storybook source names at most {MAX_STORYBOOK_ITEMS} components and tokens"
+        )));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for c in components {
+        check_id(&c.component)?;
+        crate::util::check_text_len(&c.title, 1000, "story title")?;
+        crate::util::check_text_len(&c.story, 1000, "story id")?;
+        crate::util::check_text_len(&c.hash, 200, "hash")?;
+        if !seen.insert(c.component.as_str()) {
+            return Err(Error::invalid(format!(
+                "component {:?} is named twice",
+                c.component
+            )));
+        }
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for t in tokens {
+        check_id(t)?;
+        if !seen.insert(t.as_str()) {
+            return Err(Error::invalid(format!("token {t:?} is named twice")));
+        }
+    }
+    Ok(())
 }

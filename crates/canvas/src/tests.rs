@@ -3303,6 +3303,87 @@ fn canvas_comp_011_instance_edit_becomes_an_override_in_the_batch() {
     );
 }
 
+/// The first element of a frame a selector matches.
+fn first(c: &Canvas, frame: &str, selector: &str) -> String {
+    c.state()
+        .select(frame, selector, &crate::elements::SelectOptions::default())
+        .unwrap()
+        .value
+        .elements[0]
+        .clone()
+}
+
+#[test]
+fn canvas_proto_008_an_interaction_on_a_main_reaches_its_instances() {
+    let mut c = Canvas::new();
+    apply(
+        &mut c,
+        json!([
+            { "type": "addFrame", "id": "A", "page": "p1", "html": "<button class=\"b\">Go</button>" },
+            { "type": "addFrame", "id": "B", "page": "p1", "x": 900, "html": "<main></main>" },
+            { "type": "addFrame", "id": "T", "page": "p1", "x": 1800 }
+        ]),
+    );
+    let main = first(&c, "A", ".b");
+    apply(
+        &mut c,
+        json!([
+            { "type": "createComponent", "id": "go", "name": "Go", "from": { "frame": "A", "element": main } },
+            { "type": "insertInstance", "frame": "A", "component": "go" },
+            { "type": "insertInstance", "frame": "B", "component": "go" }
+        ]),
+    );
+    let main = first(&c, "A", "[data-uo-component]");
+    let applied = verify_reverse(
+        &mut c,
+        json!({ "type": "addInteraction", "frame": "A", "element": main,
+                "interaction": { "trigger": "click", "action": "navigate", "target": "T" } }),
+    );
+    assert!(
+        kinds(&applied).contains(&"component.changed".to_owned()),
+        "{:?}",
+        kinds(&applied)
+    );
+    let template = &c.state().components.get("go").unwrap().template;
+    assert!(
+        template.contains("data-uo-action=\"navigate:T\""),
+        "{template}"
+    );
+    for frame in ["A", "B"] {
+        let html = source(&c, frame);
+        let instance = html
+            .split("<button")
+            .find(|b| b.contains("data-uo-instance"))
+            .unwrap_or_default();
+        assert!(
+            instance.contains("data-uo-action=\"navigate:T\""),
+            "{frame}: {html}"
+        );
+    }
+}
+
+#[test]
+fn canvas_proto_008_an_interaction_inside_an_instance_is_its_override() {
+    let mut c = chip_canvas();
+    let root = first(&c, "F", "[data-uo-instance]");
+    verify_reverse(
+        &mut c,
+        json!({ "type": "addInteraction", "frame": "F", "element": root,
+                "interaction": { "trigger": "click", "action": "back" } }),
+    );
+    let html = source(&c, "F");
+    assert!(html.contains("data-uo-overrides="), "{html}");
+    assert!(html.contains("data-uo-action=\"back\""), "{html}");
+    assert!(
+        !c.state()
+            .components
+            .get("chip")
+            .unwrap()
+            .template
+            .contains("data-uo-on")
+    );
+}
+
 #[test]
 fn canvas_comp_027_a_use_written_is_undone_exactly() {
     let mut c = chip_canvas();
@@ -3414,4 +3495,187 @@ fn canvas_agent_021_crafted_restore_with_new_data_is_refused() {
         json!({ "type": "duplicateFrames", "frames": [{ "frame": "F", "id": "G" }] }),
     );
     assert!(!c.state().retired.frames.contains_key("G"));
+}
+
+#[test]
+fn canvas_comp_027_a_preview_holds_the_tokens_of_the_components_it_nests() {
+    let mut c = Canvas::new();
+    apply(
+        &mut c,
+        json!([
+            { "type": "createToken", "id": "t1", "name": "--inner", "kind": "color", "value": "#ff0000" },
+            { "type": "createToken", "id": "t2", "name": "--unused", "kind": "color", "value": "#00ff00" },
+            { "type": "importComponents", "source": { "workbook": "Kit", "tab": "UI" },
+              "components": [
+                { "id": "inner", "name": "Inner", "description": "",
+                  "template": "<span class=\"in\" data-uo-part=\"k1\" style=\"color: var(--inner)\">I</span>",
+                  "css": "", "rawCss": "", "head": [], "props": [], "slots": [], "code": null,
+                  "version": 1, "nested": [] },
+                { "id": "outer", "name": "Outer", "description": "",
+                  "template": "<div class=\"out\" data-uo-part=\"k1\"><uo-use component=\"inner\"></uo-use></div>",
+                  "css": ".out { padding: 2px }", "rawCss": ".out { padding: 2px }", "head": [],
+                  "props": [], "slots": [], "code": null, "version": 1,
+                  "nested": [{ "component": "inner" }] }
+              ],
+              "mains": { "inner": { "frame": "m-inner", "page": "comp" },
+                         "outer": { "frame": "m-outer", "page": "comp" } } }
+        ]),
+    );
+    let preview = c
+        .state()
+        .component_preview("outer", &std::collections::BTreeMap::new())
+        .unwrap();
+    let block = preview
+        .split("<style data-uo-tokens>")
+        .nth(1)
+        .and_then(|rest| rest.split("</style>").next())
+        .unwrap_or_default();
+    assert!(block.contains("--inner:"), "{preview}");
+    assert!(!block.contains("--unused"), "{preview}");
+}
+
+#[test]
+fn canvas_comp_027_usages_instances_preview_and_candidates() {
+    let mut c = chip_canvas();
+    apply(
+        &mut c,
+        json!([
+            { "type": "insertInstance", "frame": "F", "component": "chip" },
+            { "type": "addFrame", "id": "G", "page": "p1", "html": "<main></main>" },
+            { "type": "insertInstance", "frame": "G", "component": "chip" }
+        ]),
+    );
+    let s = c.state();
+    let usages = s.component_usages("chip").unwrap();
+    assert_eq!(usages.len(), 3);
+    assert_eq!(
+        usages.iter().filter(|u| u.frame == "F").count(),
+        2,
+        "{usages:?}"
+    );
+    assert!(
+        usages
+            .iter()
+            .all(|u| !u.nested && !u.deleted && u.component == "chip")
+    );
+    let in_g = s.instances_read("G").unwrap();
+    assert_eq!(in_g.len(), 1);
+    assert_eq!(in_g[0].page, "p1");
+    assert!(s.component_usages("nope").is_err());
+
+    let mut props = std::collections::BTreeMap::new();
+    let one = s.component_preview("chip", &props).unwrap();
+    assert_eq!(one.matches("data-uo-cell=").count(), 1);
+    assert!(one.contains("uo:preview-size"));
+    assert!(one.contains("data-uo-component-css=\"chip\""));
+    props.insert(
+        "label".to_owned(),
+        crate::components::PreviewValue::Many(vec!["A".into(), "B".into()]),
+    );
+    let two = s.component_preview("chip", &props).unwrap();
+    assert_eq!(two.matches("data-uo-cell=").count(), 2);
+    assert!(two.contains(">A<") && two.contains(">B<"), "{two}");
+
+    let mut d = Canvas::new();
+    let card = "<div class=\"card\"><h2>T</h2><p>x</p></div>";
+    apply(
+        &mut d,
+        json!([
+            { "type": "addFrame", "id": "a", "page": "p1", "html": format!("<main>{card}</main>") },
+            { "type": "addFrame", "id": "b", "page": "p1", "html": format!("<main><nav></nav>{card}</main>") }
+        ]),
+    );
+    let found = d
+        .state()
+        .component_candidates(crate::components::CandidateOptions::default())
+        .unwrap();
+    let top = found.first().expect("a candidate");
+    assert_eq!(top.occurrences, 2);
+    assert_eq!(top.frames, 2);
+    assert_eq!(top.suggested_name, "Card");
+}
+
+#[test]
+fn canvas_io_018_storybook_source_reverses_and_round_trips() {
+    let mut c = chip_canvas();
+    apply(&mut c, token("t1", "--brand", "#0055ff"));
+    let first = json!({ "type": "setStorybookSource", "id": "sb1", "folder": "storybook-static",
+        "importedAt": 1000.0,
+        "components": [{ "title": "Example/Button", "story": "example-button--primary",
+            "component": "chip", "hash": "h1" }],
+        "tokens": ["t1"] });
+    let before = c.to_json(true).unwrap();
+    let added = verify_reverse(&mut c, first);
+    assert!(
+        added.changes.iter().any(
+            |ch| ch.kind == crate::ChangeKind::CanvasChanged && ch.id.as_deref() == Some("sb1")
+        )
+    );
+    assert_eq!(c.state().storybook.len(), 1);
+    let file = c.to_json(true).unwrap();
+    let back = Canvas::from_json(&file, None).unwrap();
+    assert_eq!(back.to_json(true).unwrap(), file);
+    assert_ne!(file, before);
+    // Replacing keeps one source; the reverse puts the first back.
+    let again = verify_reverse(
+        &mut c,
+        json!({ "type": "setStorybookSource", "id": "sb1", "folder": "storybook-static",
+            "importedAt": 2000.0, "components": [], "tokens": [] }),
+    );
+    assert_eq!(c.state().storybook.len(), 1);
+    assert_eq!(c.state().storybook[0]["importedAt"], json!(2000.0));
+    c.apply(again.reverse, &at(3000)).unwrap();
+    assert_eq!(c.state().storybook, back.state().storybook);
+    c.apply(added.reverse, &at(3001)).unwrap();
+    assert!(c.state().storybook.is_empty());
+    // An id another object holds is refused.
+    apply(&mut c, json!({ "type": "addPage", "id": "pg" }));
+    let code = refused(
+        &mut c,
+        json!({ "type": "setStorybookSource", "id": "pg", "folder": "x", "importedAt": 1.0,
+            "components": [], "tokens": [] }),
+    );
+    assert_eq!(code, "duplicate_id");
+}
+
+#[test]
+fn canvas_io_018_a_storybook_source_names_what_the_canvas_has_and_is_checked_when_put_back() {
+    let mut c = chip_canvas();
+    apply(&mut c, token("t1", "--brand", "#0055ff"));
+    let source = |components: serde_json::Value, tokens: serde_json::Value, folder: &str| {
+        json!({ "type": "setStorybookSource", "id": "sb1", "folder": folder, "importedAt": 1.0,
+            "components": components, "tokens": tokens })
+    };
+    let one = json!([{ "title": "A", "story": "a--b", "component": "chip", "hash": "h" }]);
+    let ghost = json!([{ "title": "A", "story": "a--b", "component": "ghost", "hash": "h" }]);
+    assert_eq!(refused(&mut c, source(ghost, json!([]), "sb")), "not_found");
+    assert_eq!(
+        refused(&mut c, source(one.clone(), json!(["nope"]), "sb")),
+        "not_found"
+    );
+    let twice = json!([
+        { "title": "A", "story": "a--b", "component": "chip", "hash": "h" },
+        { "title": "B", "story": "b--c", "component": "chip", "hash": "h" }
+    ]);
+    assert_eq!(
+        refused(&mut c, source(twice, json!([]), "sb")),
+        "invalid_value"
+    );
+    assert_eq!(
+        refused(&mut c, source(one.clone(), json!([]), &"x".repeat(100_000))),
+        "invalid_value"
+    );
+    verify_reverse(&mut c, source(one, json!(["t1"]), "sb"));
+    // A source put back is a source's shape, nothing else.
+    for bad in [
+        json!({ "id": "sb2", "anything": true }),
+        json!({ "id": "sb2", "folder": "sb", "importedAt": 1.0, "components": [], "tokens": [], "more": 1 }),
+        json!({ "id": "sb2", "folder": "", "importedAt": 1.0, "components": [], "tokens": [] }),
+    ] {
+        let code = refused(
+            &mut c,
+            json!({ "type": "restoreStorybookSource", "id": "sb2", "source": bad, "index": 0 }),
+        );
+        assert_eq!(code, "invalid_value");
+    }
 }

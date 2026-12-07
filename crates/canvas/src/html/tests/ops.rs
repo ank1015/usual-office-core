@@ -580,6 +580,35 @@ fn canvas_el_019_replace_element() {
 }
 
 #[test]
+fn canvas_edit_020_markup_not_read_as_written_is_refused() {
+    let mut d = doc("<div><p class=\"a\">One</p></div>");
+    let p = el(&d, "p", 0);
+    let before = d.source().to_string();
+    let r = try_apply(
+        &mut d,
+        json!({"type": "replaceElement", "element": p, "html": "<p class=\"a\"><div>Two</div></p>"}),
+    );
+    assert_eq!(code(r), "invalid_structure");
+    let div = el(&d, "div", 0);
+    let r = try_apply(
+        &mut d,
+        json!({"type": "replaceChildren", "element": div, "html": "<p><div>x</div></p>"}),
+    );
+    assert_eq!(code(r), "invalid_structure");
+    let r = try_apply(
+        &mut d,
+        json!({"type": "insertElements", "to": {"element": div, "place": "last"}, "html": "<p><div>x</div></p>"}),
+    );
+    assert_eq!(code(r), "invalid_structure");
+    assert_eq!(d.source(), before);
+    // Several roots, optional end tags and table parts the parser adds are fine.
+    apply(
+        &mut d,
+        json!({"type": "replaceChildren", "element": div, "html": "<ul><li>a<li>b</ul><table><tr><td>c</td></tr></table>"}),
+    );
+}
+
+#[test]
 fn canvas_el_020_insert_elements() {
     let mut d = doc("<ul><li>a</li><li>b</li></ul>");
     let a = el(&d, "li", 0);

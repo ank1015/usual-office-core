@@ -279,6 +279,265 @@ pub(crate) fn set_property(style: &str, property: &str, value: Option<(&str, boo
     }
 }
 
+/// Shorthands expanded when an edit touches one of their longhands, outermost first, so the
+/// longhands an expansion writes are themselves expanded after it (CANVAS-EL-013).
+const SHORTHANDS: [&str; 13] = [
+    "border",
+    "border-top",
+    "border-right",
+    "border-bottom",
+    "border-left",
+    "border-width",
+    "border-style",
+    "border-color",
+    "border-radius",
+    "margin",
+    "padding",
+    "inset",
+    "gap",
+];
+
+const SIDES: [&str; 4] = ["top", "right", "bottom", "left"];
+const CORNERS: [&str; 4] = ["top-left", "top-right", "bottom-right", "bottom-left"];
+const WIDE: [&str; 5] = ["inherit", "initial", "unset", "revert", "revert-layer"];
+const LINE_STYLES: [&str; 10] = [
+    "none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset",
+];
+
+/// A shorthand's own longhands, in the order its values give them.
+fn longhands(shorthand: &str) -> Option<Vec<String>> {
+    let sides = |f: &dyn Fn(&str) -> String| Some(SIDES.iter().map(|s| f(s)).collect());
+    match shorthand {
+        "margin" | "padding" => sides(&|s| format!("{shorthand}-{s}")),
+        "inset" => sides(&|s| s.to_string()),
+        "border-width" | "border-style" | "border-color" => {
+            let kind = &shorthand["border-".len()..];
+            sides(&|s| format!("border-{s}-{kind}"))
+        }
+        "border-radius" => Some(
+            CORNERS
+                .iter()
+                .map(|c| format!("border-{c}-radius"))
+                .collect(),
+        ),
+        "gap" => Some(vec!["row-gap".into(), "column-gap".into()]),
+        "border" => Some(vec![
+            "border-width".into(),
+            "border-style".into(),
+            "border-color".into(),
+        ]),
+        "border-top" | "border-right" | "border-bottom" | "border-left" => Some(
+            ["width", "style", "color"]
+                .iter()
+                .map(|k| format!("{shorthand}-{k}"))
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
+/// Every property a shorthand sets, through the shorthands it sets.
+fn descendants(shorthand: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for l in longhands(shorthand).unwrap_or_default() {
+        out.extend(descendants(&l));
+        out.push(l);
+    }
+    out
+}
+
+/// The value split at top-level whitespace, and at `/` when `slash` (kept as its own token).
+fn tokens(value: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut depth = 0usize;
+    let mut quote = None;
+    for c in value.chars() {
+        if let Some(q) = quote {
+            cur.push(c);
+            if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '"' | '\'' => {
+                quote = Some(c);
+                cur.push(c);
+            }
+            '(' => {
+                depth += 1;
+                cur.push(c);
+            }
+            ')' => {
+                depth = depth.saturating_sub(1);
+                cur.push(c);
+            }
+            '/' if depth == 0 => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+                out.push("/".into());
+            }
+            c if c.is_ascii_whitespace() && depth == 0 => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+            }
+            c => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+/// One to four values given for four sides or corners.
+fn four(values: &[String]) -> Option<[String; 4]> {
+    let v = |i: usize| values[i].clone();
+    Some(match values.len() {
+        1 => [v(0), v(0), v(0), v(0)],
+        2 => [v(0), v(1), v(0), v(1)],
+        3 => [v(0), v(1), v(2), v(1)],
+        4 => [v(0), v(1), v(2), v(3)],
+        _ => return None,
+    })
+}
+
+fn is_width(token: &str) -> bool {
+    let t = token.to_ascii_lowercase();
+    matches!(t.as_str(), "thin" | "medium" | "thick")
+        || t.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '.' | '+' | '-'))
+            && !t.starts_with("--")
+        || ["calc(", "min(", "max(", "clamp("]
+            .iter()
+            .any(|f| t.starts_with(f))
+}
+
+/// The longhand values of a shorthand's value, or `None` when the value cannot be split without
+/// computing it (a `var()`, a comment, or a value the shorthand does not take).
+fn expanded(shorthand: &str, value: &str) -> Option<Vec<String>> {
+    let lower = value.to_ascii_lowercase();
+    if lower.contains("var(")
+        || lower.contains("env(")
+        || lower.contains("attr(")
+        || lower.contains("/*")
+    {
+        return None;
+    }
+    let names = longhands(shorthand)?;
+    let t = tokens(value);
+    if t.len() == 1 && WIDE.contains(&lower.trim()) {
+        return Some(vec![t[0].clone(); names.len()]);
+    }
+    match shorthand {
+        "border-radius" => {
+            let at = t.iter().position(|x| x == "/");
+            let (h, v) = match at {
+                Some(i) => (&t[..i], Some(&t[i + 1..])),
+                None => (&t[..], None),
+            };
+            if h.contains(&"/".to_string()) || v.is_some_and(|v| v.iter().any(|x| x == "/")) {
+                return None;
+            }
+            let h = four(h)?;
+            let v = match v {
+                Some(v) => Some(four(v)?),
+                None => None,
+            };
+            Some(
+                (0..4)
+                    .map(|i| match &v {
+                        Some(v) if v[i] != h[i] => format!("{} {}", h[i], v[i]),
+                        _ => h[i].clone(),
+                    })
+                    .collect(),
+            )
+        }
+        "gap" => match t.as_slice() {
+            [a] => Some(vec![a.clone(), a.clone()]),
+            [a, b] => Some(vec![a.clone(), b.clone()]),
+            _ => None,
+        },
+        "border" | "border-top" | "border-right" | "border-bottom" | "border-left" => {
+            let (mut width, mut line, mut color) = (None, None, None);
+            for x in &t {
+                let slot = if LINE_STYLES.contains(&x.to_ascii_lowercase().as_str()) {
+                    &mut line
+                } else if is_width(x) {
+                    &mut width
+                } else if x == "/" {
+                    return None;
+                } else {
+                    &mut color
+                };
+                if slot.replace(x.clone()).is_some() {
+                    return None;
+                }
+            }
+            if t.is_empty() {
+                return None;
+            }
+            Some(vec![
+                width.unwrap_or_else(|| "medium".into()),
+                line.unwrap_or_else(|| "none".into()),
+                color.unwrap_or_else(|| "currentcolor".into()),
+            ])
+        }
+        _ => {
+            if t.iter().any(|x| x == "/") {
+                return None;
+            }
+            Some(four(&t)?.to_vec())
+        }
+    }
+}
+
+/// Writes each declaration of `shorthand` as its longhands, in its place and with its priority.
+/// A declaration whose value cannot be split stays.
+fn expand(style: &str, shorthand: &str) -> String {
+    let Some(names) = longhands(shorthand) else {
+        return style.to_string();
+    };
+    let mut s = style.to_string();
+    for d in parse_decls(style).into_iter().rev() {
+        if d.name != shorthand {
+            continue;
+        }
+        let Some(values) = expanded(shorthand, &d.value) else {
+            continue;
+        };
+        let bang = if d.important { " !important" } else { "" };
+        let written: Vec<String> = names
+            .iter()
+            .zip(values)
+            .map(|(n, v)| format!("{n}: {v}{bang}"))
+            .collect();
+        s.replace_range(d.start..d.content_end, &written.join("; "));
+    }
+    s
+}
+
+/// Sets or removes a property as [`set_property`] does, keeping the declared shorthands right:
+/// a shorthand that sets the property is first written as its longhands, and setting or removing
+/// a shorthand removes the longhands it sets (CANVAS-EL-013).
+pub(crate) fn edit_property(style: &str, property: &str, value: Option<(&str, bool)>) -> String {
+    let mut s = style.to_string();
+    for shorthand in SHORTHANDS {
+        if shorthand != property
+            && descendants(shorthand).iter().any(|d| d == property)
+            && parse_decls(&s).iter().any(|d| d.name == shorthand)
+        {
+            s = expand(&s, shorthand);
+        }
+    }
+    for longhand in descendants(property) {
+        s = set_property(&s, &longhand, None);
+    }
+    set_property(&s, property, value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -313,6 +572,72 @@ mod tests {
         assert_eq!(
             get_property("display: flex !IMPORTANT", "display"),
             Some(("flex".into(), true))
+        );
+    }
+
+    #[test]
+    fn canvas_el_013_shorthands_expand_for_a_longhand() {
+        assert_eq!(
+            edit_property("padding:8px", "padding-top", None),
+            "padding-right: 8px; padding-bottom: 8px; padding-left: 8px"
+        );
+        assert_eq!(
+            edit_property(
+                "padding: 8px 4px; color: red",
+                "padding-left",
+                Some(("2px", false))
+            ),
+            "padding-top: 8px; padding-right: 4px; padding-bottom: 8px; padding-left: 2px; color: red"
+        );
+        assert_eq!(
+            edit_property(
+                "border-radius: 4px 8px / 2px",
+                "border-top-left-radius",
+                None
+            ),
+            "border-top-right-radius: 8px 2px; border-bottom-right-radius: 4px 2px; border-bottom-left-radius: 8px 2px"
+        );
+        assert_eq!(
+            edit_property("border: 2px solid red", "border-top-width", None),
+            "border-right-width: 2px; border-bottom-width: 2px; border-left-width: 2px; border-style: solid; border-color: red"
+        );
+        assert_eq!(
+            edit_property("border: 1px solid red", "border-width", None),
+            "border-style: solid; border-color: red"
+        );
+        assert_eq!(
+            edit_property("margin: 0 !important", "margin-top", Some(("4px", false))),
+            "margin-top: 4px; margin-right: 0 !important; margin-bottom: 0 !important; margin-left: 0 !important"
+        );
+        assert_eq!(
+            edit_property("gap: 4px 8px", "row-gap", None),
+            "column-gap: 8px"
+        );
+        // A shorthand set or removed takes its longhands with it.
+        assert_eq!(
+            edit_property(
+                "padding-top: 2px; padding: 8px; padding-left: 1px",
+                "padding",
+                None
+            ),
+            ""
+        );
+        assert_eq!(
+            edit_property(
+                "padding-top: 2px; color: red",
+                "padding",
+                Some(("4px", false))
+            ),
+            "color: red; padding: 4px;"
+        );
+        // A value that cannot be split is kept; the longhand is written after it.
+        assert_eq!(
+            edit_property("padding: var(--p)", "padding-top", Some(("4px", false))),
+            "padding: var(--p); padding-top: 4px;"
+        );
+        assert_eq!(
+            edit_property("color: red", "padding-top", None),
+            "color: red"
         );
     }
 

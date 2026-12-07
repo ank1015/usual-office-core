@@ -89,8 +89,13 @@
   box-shadow: 0 0 0 1px #d2d2d2;
 }
 
+/* Laid out off screen, not hidden, so that a canvas tab's frames load their fonts and pictures
+   before Print is offered (CANVAS-IO-010). */
 .workbook-print-root {
-  display: none;
+  position: fixed;
+  top: 0;
+  left: -100000px;
+  pointer-events: none;
 }
 
 .doc-print[data-capture] {
@@ -107,17 +112,23 @@
     display: none !important;
   }
 
+  .workbook-print-root {
+    position: static;
+  }
+
   .workbook-print-root,
   .workbook-print-root .doc-print {
     display: block;
     print-color-adjust: exact;
   }
 
-  .workbook-print-root :is(.doc-print-page, .print-page) {
+  .workbook-print-root :is(.doc-print-page, .print-page, .canvas-print-page) {
     break-after: page;
   }
 
-  .workbook-print-root > :last-child :is(.doc-print-page, .print-page):last-child {
+  .workbook-print-root
+    > :last-child
+    :is(.doc-print-page, .print-page, .canvas-print-page):last-child {
     break-after: auto;
   }
 }

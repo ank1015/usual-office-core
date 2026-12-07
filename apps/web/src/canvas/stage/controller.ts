@@ -1,0 +1,278 @@
+// The stage of a session (CANVAS-STAGE-003…005): its area on screen, and the camera commands
+// that need it (zooming about the centre, fitting, flying). One per session; the Stage element
+// attaches itself.
+import type { FrameEntry } from '@usual-office/core/canvas';
+
+import type { FramePreview } from '../frames/FrameLayer.tsx';
+import type { CanvasSession, Camera } from '../session.ts';
+import {
+  between,
+  centre,
+  easeInOut,
+  enterCamera,
+  fit,
+  fitBoxOf,
+  unionBox,
+  zoomAbout,
+  type Box,
+  type Point,
+} from './camera.ts';
+import type { Anchor } from './drawing.ts';
+import type { SnapLine } from './geometry.ts';
+import { RULER_SIZE } from './rulers.ts';
+
+/** A measured distance (CANVAS-STAGE-021), in design px; `dashed` is an edge's extension. */
+export type MeasureLine = {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  length?: number;
+  dashed?: boolean;
+};
+
+/** What a gesture shows over the stage before anything is applied. */
+export type Overlay = {
+  /** Frames shown moved, resized or turned. */
+  preview?: ReadonlyMap<string, FramePreview> | undefined;
+  /** Where ⌥-dragged frames' copies leave their originals. */
+  ghosts?: readonly FrameEntry[] | undefined;
+  lines?: readonly SnapLine[] | undefined;
+  /** The marquee, the box being drawn, or the Zoom tool's box, in design px. */
+  marquee?: Box | undefined;
+  draw?: { box: Box; ellipse: boolean } | undefined;
+  zoomBox?: Box | undefined;
+  /** A ruler guide being dragged out or moved. */
+  guide?: { axis: 'vertical' | 'horizontal'; at: number; id?: string | undefined } | undefined;
+  measure?: readonly MeasureLine[] | undefined;
+  /** The frame under the pointer. */
+  hover?: string | undefined;
+  /** A pan by hand is under way (the closed hand). */
+  panning?: boolean | undefined;
+  /** ⌥ held while dragging frames (the doubled cursor). */
+  copying?: boolean | undefined;
+  /** The bare page's text box being typed in (CANVAS-STAGE-008). */
+  text?: { box: Box } | undefined;
+  /** A frame whose label is being renamed (the frame menu's Rename). */
+  rename?: string | undefined;
+  /** The page's background being picked, shown and not applied (CANVAS-STAGE-027). */
+  background?: string | undefined;
+  /** The pen's draft path (CANVAS-STAGE-009). */
+  pen?: { anchors: readonly Anchor[]; cursor?: Point | undefined } | undefined;
+};
+
+/** Zoom to Fit's and the frames' fit limits (CANVAS-STAGE-004). */
+export const FIT_MAX = 1.25;
+export const SELECTION_MAX = 16;
+const FLY_MS = 700;
+
+/** The stage's foot the toolbar takes: 12 px below it, 50 px of bar, 8 px above. */
+export const TOOLBAR_CLEARANCE = 70;
+
+const controllers = new WeakMap<CanvasSession, StageController>();
+
+export function stageOf(session: CanvasSession): StageController {
+  let controller = controllers.get(session);
+  if (!controller) controllers.set(session, (controller = new StageController(session)));
+  return controller;
+}
+
+export class StageController {
+  readonly session: CanvasSession;
+  /** The stage element, while mounted. */
+  element: HTMLElement | null = null;
+  /** Whether the rulers take the stage's top and left 20 px. */
+  rulers = false;
+  /**
+   * The picked elements' box on the page in design px, for Zoom to Selection
+   * (CANVAS-EDIT sets it); `undefined` uses the selected frames.
+   */
+  pickedBox: (() => Box | undefined) | undefined;
+  #flight = 0;
+  #toolbar = false;
+  #overlay: Overlay = {};
+  #overlayListeners = new Set<() => void>();
+  /**
+   * A press on a frame inside the one selected frame or on picked elements: CANVAS-EDIT's code
+   * may take it (return true) before the stage selects and moves frames.
+   */
+  framePress:
+    ((press: { frame: FrameEntry; point: Point; event: PointerEvent }) => boolean) | undefined;
+  /** Whether the first page shown was fitted (a later mount keeps the camera). */
+  fittedOnce = false;
+  /** The selected guide (Delete removes it, CANVAS-STAGE-020). */
+  guide: string | undefined;
+
+  constructor(session: CanvasSession) {
+    this.session = session;
+    session.fitPage = (page) => this.enterCamera(page);
+  }
+
+  /** Keeps the mounted stage element; the returned function lets it go. */
+  attach(element: HTMLElement): () => void {
+    this.element = element;
+    return () => {
+      if (this.element === element) this.element = null;
+    };
+  }
+
+  /** Fits the page shown the first time a stage mounts (CANVAS-STAGE-003). */
+  enterOnce(): void {
+    if (this.fittedOnce) return;
+    this.fittedOnce = true;
+    this.session.setCamera(this.enterCamera(this.session.view.page));
+  }
+
+  get overlay(): Overlay {
+    return this.#overlay;
+  }
+
+  setOverlay(change: Partial<Overlay> | null): void {
+    this.#overlay = change === null ? {} : { ...this.#overlay, ...change };
+    for (const listener of this.#overlayListeners) listener();
+  }
+
+  subscribeOverlay = (listener: () => void): (() => void) => {
+    this.#overlayListeners.add(listener);
+    return () => this.#overlayListeners.delete(listener);
+  };
+
+  getOverlay = (): Overlay => this.#overlay;
+
+  get text(): Overlay['text'] {
+    return this.#overlay.text;
+  }
+
+  setText(text: Overlay['text']): void {
+    this.setOverlay({ text });
+  }
+
+  /** The stage's area for fitting, in stage coordinates (the rulers left out). */
+  area(): Box {
+    const rect = this.element?.getBoundingClientRect();
+    const width = rect?.width ?? 1000,
+      height = rect?.height ?? 800;
+    const r = this.rulers ? RULER_SIZE : 0;
+    const foot = this.#toolbar ? TOOLBAR_CLEARANCE : 0;
+    return {
+      x: r,
+      y: r,
+      width: Math.max(1, width - r),
+      height: Math.max(1, height - r - foot),
+    };
+  }
+
+  /** Whether the toolbar floats over the stage's foot (not in Full Screen). */
+  setToolbar(shown: boolean): void {
+    this.#toolbar = shown;
+  }
+
+  /** The stage's centre in stage coordinates. */
+  centre(): Point {
+    const a = this.area();
+    return { x: a.x + a.width / 2, y: a.y + a.height / 2 };
+  }
+
+  /** The visible frames' boxes of a page, for fitting. */
+  pageBox(page = this.session.view.page): Box | undefined {
+    const frames = this.session.canvas.frames({ page }).filter((f) => !f.hidden);
+    return unionBox(frames.map((f) => fitBoxOf(f, !f.standalone)));
+  }
+
+  /** The selection's box for fitting: picked elements, else the selected frames. */
+  selectionBox(): Box | undefined {
+    const view = this.session.view;
+    if (view.picked) {
+      const picked = this.pickedBox?.();
+      if (picked) return picked;
+    }
+    const ids = new Set(view.selection);
+    const frames = this.session.canvas.frames({ page: view.page }).filter((f) => ids.has(f.id));
+    return unionBox(frames.map((f) => fitBoxOf(f, !f.standalone)));
+  }
+
+  enterCamera(page: string): Camera {
+    return enterCamera(this.pageBox(page), this.area());
+  }
+
+  set(camera: Camera): void {
+    this.land();
+    this.session.setCamera(camera);
+  }
+
+  /** The picked elements' boxes changed (`pickedBox`): what shows them draws again. */
+  pickedMoved(): void {
+    this.setOverlay({});
+  }
+
+  /** Stops a flight where it is. */
+  land(): void {
+    cancelAnimationFrame(this.#flight);
+    this.#flight = 0;
+  }
+
+  zoomTo(zoom: number, about: Point = this.centre()): void {
+    this.set(zoomAbout(this.session.view.camera, zoom, about));
+  }
+
+  zoomBy(factor: number, about: Point = this.centre()): void {
+    this.zoomTo(this.session.view.camera.zoom * factor, about);
+  }
+
+  /** Zoom to Fit (⇧1): the page's visible frames, at most 1.25; an empty page at its origin. */
+  zoomToFit(): void {
+    this.set(this.fitPageCamera());
+  }
+
+  fitPageCamera(): Camera {
+    const box = this.pageBox();
+    const area = this.area();
+    return box ? fit(box, area, FIT_MAX) : { zoom: 1, x: area.x + 80, y: area.y + 80 };
+  }
+
+  /** Zoom to Selection (⇧2): at most 16. */
+  zoomToSelection(): void {
+    const box = this.selectionBox();
+    if (box) this.set(fit(box, this.area(), SELECTION_MAX));
+  }
+
+  /** Fly-to (CANVAS-STAGE-004): fits the box at most at zoom 1 over 700 ms. */
+  flyTo(box: Box, max = 1): void {
+    this.flyToCamera(fit(box, this.area(), max));
+  }
+
+  /** Centres a box without changing zoom (End and Home). */
+  centreOn(box: Box): void {
+    this.flyToCamera(centre(this.session.view.camera, box, this.area()), false);
+  }
+
+  flyToCamera(target: Camera, animate = true): void {
+    this.land();
+    const reduced =
+      typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const from = this.session.view.camera;
+    if (!animate || reduced || !this.element) {
+      this.session.setCamera(target);
+      return;
+    }
+    const start = performance.now();
+    const page = this.session.view.page;
+    const step = (now: number) => {
+      // A flight belongs to its page: showing another page ends it.
+      if (this.session.view.page !== page) {
+        this.#flight = 0;
+        return;
+      }
+      const t = Math.min(1, (now - start) / FLY_MS);
+      this.session.setCamera(t >= 1 ? target : between(from, target, easeInOut(t)));
+      this.#flight = t >= 1 ? 0 : requestAnimationFrame(step);
+    };
+    this.#flight = requestAnimationFrame(step);
+  }
+
+  /** The stage point (relative to the stage element) of a client point. */
+  toStage(client: { clientX: number; clientY: number }): Point {
+    const rect = this.element?.getBoundingClientRect();
+    return { x: client.clientX - (rect?.left ?? 0), y: client.clientY - (rect?.top ?? 0) };
+  }
+}

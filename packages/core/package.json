@@ -2,6 +2,7 @@
   "name": "@usual-office/core",
   "description": "The local document, spreadsheet and canvas engines, with typed wasm interfaces and browser and Node loaders.",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

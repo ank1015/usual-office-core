@@ -2,16 +2,21 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+import { canvasRuntime } from './src/canvas/runtime/vitePlugin.ts';
+
 export default defineConfig({
   define: { UOC_BOUNDARY_PERF: JSON.stringify(process.env['VITE_BOUNDARY_PERF'] === '1') },
   plugins: [
     react(),
+    // The canvas frame runtime, built into one script (CANVAS-EDIT-001).
+    canvasRuntime(),
     // The app works offline: the service worker keeps every file it is built of, the engine's
     // .wasm too, and serves them when there is no network.
     VitePWA({
       registerType: 'autoUpdate',
       workbox: {
         globPatterns: ['**/*.{js,css,html,wasm,svg,png,woff,woff2,webmanifest}'],
+        globIgnores: ['harness/**'],
         // The browser suite runs offline against the dev engine, including its function names.
         maximumFileSizeToCacheInBytes: 32 * 1024 * 1024,
         navigateFallback: 'index.html',
@@ -33,5 +38,16 @@ export default defineConfig({
   ],
   // The engine's files are in packages/core, outside this folder.
   server: { fs: { allow: ['../..'] } },
-  build: { target: 'es2024' },
+  build: {
+    target: 'es2024',
+    rolldownOptions: {
+      // Harness pages: parts of the canvas editor on their own, for the browser tests
+      // (canvas/runtime/harness.ts, canvas/io/harness/main.tsx).
+      input: {
+        main: 'index.html',
+        'canvas-runtime': 'harness/canvas-runtime.html',
+        'canvas-panels': 'harness/canvas-panels.html',
+      },
+    },
+  },
 });

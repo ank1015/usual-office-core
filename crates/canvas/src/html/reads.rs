@@ -35,6 +35,97 @@ pub struct TreeEntry {
     pub drawing: Option<String>,
 }
 
+/// A main or an instance on a layer (CANVAS-COMP-035).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+pub struct LayerComponent {
+    /// `main` or `instance`.
+    pub role: String,
+    /// The component id.
+    pub id: String,
+}
+
+/// One layer of `layers` (CANVAS-EDIT-041).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)]
+pub struct LayerEntry {
+    pub id: String,
+    pub tag: String,
+    pub label: String,
+    /// The first class as `.x`, else the `#id`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub detail: Option<String>,
+    /// `svg`, `image`, `text`, `ellipse`, `group`, `frame`, `autoLayout` (a row),
+    /// `autoLayoutColumn` or `box`.
+    pub kind: String,
+    pub hidden: bool,
+    pub hidden_by_ancestor: bool,
+    pub locked: bool,
+    pub own_lock: bool,
+    /// Whether the label is a `data-uo-name`.
+    pub named: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub component: Option<LayerComponent>,
+    pub children: Vec<LayerEntry>,
+}
+
+/// The value of one property in an inline `style`, lower case: the last that is set.
+fn inline_value(style: &str, property: &str) -> Option<String> {
+    style
+        .split(';')
+        .filter_map(|decl| decl.split_once(':'))
+        .filter(|(p, _)| p.trim().eq_ignore_ascii_case(property))
+        .map(|(_, v)| {
+            v.trim()
+                .trim_end_matches("!important")
+                .trim()
+                .to_ascii_lowercase()
+        })
+        .next_back()
+}
+
+/// A box layer's kind (CANVAS-EDIT-041): an auto layout (inline `display: flex`), an ellipse or
+/// a group the editor drew, a frame or group the editor wrapped, else a box.
+fn shape_kind(drawing: Option<&str>, name: Option<&str>, style: Option<&str>) -> &'static str {
+    let display = style.and_then(|s| inline_value(s, "display"));
+    if matches!(display.as_deref(), Some("flex" | "inline-flex")) {
+        let direction = style.and_then(|s| inline_value(s, "flex-direction"));
+        return if direction.is_some_and(|d| d.starts_with("column")) {
+            "autoLayoutColumn"
+        } else {
+            "autoLayout"
+        };
+    }
+    // spec: Frame Selection of absolute layers makes a canvas group (`data-uo-drawing="group"`)
+    // named "Frame"; the name Option+Cmd+G gives decides, so it reads as the frame it made.
+    match (drawing, name) {
+        (Some("ellipse"), _) => "ellipse",
+        (None | Some("group"), Some("Frame")) => "frame",
+        (Some("group"), _) | (None, Some("Group")) => "group",
+        _ => "box",
+    }
+}
+
+/// Elements the layers panel leaves out (CANVAS-EDIT-041).
+const NOT_LAYERS: [&str; 9] = [
+    "script", "style", "link", "meta", "title", "noscript", "template", "br", "wbr",
+];
+
+/// A layer's text label: whitespace collapsed, at most 60 characters (57 and "…").
+pub(crate) fn layer_text(text: &str) -> String {
+    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.chars().count() <= 60 {
+        return collapsed;
+    }
+    let mut cut: String = collapsed.chars().take(57).collect();
+    cut.push('…');
+    cut
+}
+
 /// An attribute as `element` reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
@@ -364,6 +455,118 @@ impl FrameDoc {
             .filter(|&n| depth.is_none_or(|d| f.depth[n as usize] - base <= d))
             .map(|n| self.entry(n, &f))
             .collect()
+    }
+
+    /// `layers` (CANVAS-EDIT-041): the tree of `body`'s element descendants that are layers.
+    pub fn layers(&self, frame_locked: bool) -> Vec<LayerEntry> {
+        let tree = &self.tree;
+        let Some(body) = tree.elements().find(|&n| {
+            let e = tree.el(n);
+            e.ns == Namespace::Html && e.name == "body"
+        }) else {
+            return Vec::new();
+        };
+        let f = self.flags(frame_locked);
+        self.layer_children(body, &f)
+    }
+
+    fn layer_children(&self, n: NodeId, f: &Flags) -> Vec<LayerEntry> {
+        let tree = &self.tree;
+        tree.element_children(n)
+            .filter(|&c| {
+                let e = tree.el(c);
+                !(e.ns == Namespace::Html && NOT_LAYERS.contains(&e.name.as_str()))
+                    && e.attr("data-uo-defs").is_none()
+            })
+            .map(|c| self.layer(c, f))
+            .collect()
+    }
+
+    fn layer(&self, n: NodeId, f: &Flags) -> LayerEntry {
+        let tree = &self.tree;
+        let e = tree.el(n);
+        let texts: Vec<&str> = tree
+            .node(n)
+            .children
+            .iter()
+            .filter_map(|&c| match &tree.node(c).data {
+                NodeData::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        let own_text = texts.iter().any(|t| !t.trim().is_empty());
+        let has_children = tree.element_children(n).next().is_some();
+        let svg = e.ns == Namespace::Svg;
+        let name = e.attr("data-uo-name").filter(|v| !v.is_empty());
+        let text_label = || -> Option<String> {
+            if has_children {
+                return None;
+            }
+            let all: String = tree
+                .descendants(n)
+                .filter_map(|c| match &tree.node(c).data {
+                    NodeData::Text { text, .. } => Some(text.as_str()),
+                    _ => None,
+                })
+                .collect();
+            let label = layer_text(&all);
+            (!label.is_empty()).then_some(label)
+        };
+        let label = name
+            .map(str::to_string)
+            .or_else(text_label)
+            .unwrap_or_else(|| e.name.clone());
+        let detail = e
+            .attr("class")
+            .and_then(|c| c.split_whitespace().next())
+            .map(|c| format!(".{c}"))
+            .or_else(|| {
+                e.attr("id")
+                    .filter(|v| !v.is_empty())
+                    .map(|v| format!("#{v}"))
+            });
+        let kind = if svg {
+            "svg"
+        } else if e.ns == Namespace::Html
+            && matches!(e.name.as_str(), "img" | "picture" | "video" | "canvas")
+        {
+            "image"
+        } else if own_text {
+            "text"
+        } else {
+            shape_kind(e.attr("data-uo-drawing"), name, e.attr("style"))
+        };
+        let component = e
+            .attr("data-uo-component")
+            .map(|id| LayerComponent {
+                role: "main".to_string(),
+                id: id.to_string(),
+            })
+            .or_else(|| {
+                e.attr("data-uo-instance").map(|id| LayerComponent {
+                    role: "instance".to_string(),
+                    id: id.to_string(),
+                })
+            });
+        let parent = tree.parent_element(n);
+        LayerEntry {
+            id: self.id_of(n),
+            tag: e.name.clone(),
+            label,
+            detail,
+            kind: kind.to_string(),
+            hidden: e.attr("data-uo-hidden") == Some("true"),
+            hidden_by_ancestor: parent.is_some_and(|p| f.hidden[p as usize]),
+            locked: f.locked[n as usize],
+            own_lock: e.attr("data-uo-locked") == Some("true"),
+            named: name.is_some(),
+            component,
+            children: if svg {
+                Vec::new()
+            } else {
+                self.layer_children(n, f)
+            },
+        }
     }
 
     /// `element` (CANVAS-EL-033).

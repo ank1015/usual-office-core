@@ -27,4 +27,4 @@ Open http://localhost:5173. The dev command builds the engine for the browser. T
 
 Read [the architecture](docs/architecture.md) for the file format and editing path, [the specifications](spec/README.md) for behavior, and [AGENTS.md](AGENTS.md) for contributor instructions.
 
-License status: UNLICENSED. The owner will choose a license.
+Licensed under the [GNU Affero General Public License, version 3](LICENSE) (`AGPL-3.0-only`). Test fixtures under `spec/acceptance/fixtures/` that carry their own LICENSE keep it.

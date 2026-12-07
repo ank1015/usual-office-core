@@ -1,0 +1,377 @@
+/* The canvas editor's panel primitives (spec/canvas/stage.md, "The look"): quiet and roomy, as
+   Figma's panels are. 16 px icons, an 8 px grid, hover fills rather than outlines. */
+
+.cv-editor,
+.cv-ui-section,
+.cv-ui-tabs,
+.cv-ui-field,
+.cv-ui-check,
+.cv-ui-icon-button {
+  --cv-ui-text: #1e1e1e;
+  --cv-ui-muted: #8a8a8a;
+  --cv-ui-fill: #f5f5f5;
+  --cv-ui-hover: #f0f0f0;
+  --cv-ui-pressed: #e6e6e6;
+  --cv-ui-line: #e6e6e6;
+  --cv-ui-accent: var(--cv-accent, #7719aa);
+}
+
+/* Sections: a 40 px header row, the body on the 8 px grid, hairlines between them. */
+.cv-ui-section {
+  color: var(--cv-ui-text);
+  font-size: 11px;
+}
+
+.cv-ui-section + .cv-ui-section {
+  border-top: 1px solid var(--cv-ui-line);
+}
+
+.cv-ui-section-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 8px 0 16px;
+}
+
+.cv-ui-section-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--cv-ui-text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cv-ui-section-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0;
+}
+
+.cv-ui-section-body {
+  display: grid;
+  gap: 8px;
+  padding: 0 16px 16px;
+}
+
+.cv-ui-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cv-ui-columns, 2), minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cv-ui-grid[data-columns='1'] {
+  --cv-ui-columns: 1;
+}
+
+.cv-ui-grid[data-columns='3'] {
+  --cv-ui-columns: 3;
+}
+
+.cv-ui-grid[data-columns='4'] {
+  --cv-ui-columns: 4;
+}
+
+/* Icon buttons: 24 px in panels, 28 px in the menubar, 36 px in the toolbar. */
+.cv-ui-icon-button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--cv-ui-text);
+}
+
+.cv-ui-icon-button[data-size='28'] {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+}
+
+.cv-ui-icon-button[data-size='32'] {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+
+.cv-ui-icon-button[data-size='36'] {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+}
+
+.cv-ui-icon-button .x-icon {
+  color: inherit;
+}
+
+.cv-ui-icon-button:hover:not(:disabled) {
+  background: var(--cv-ui-hover);
+}
+
+.cv-ui-icon-button[aria-pressed='true'] {
+  background: var(--cv-ui-pressed);
+}
+
+.cv-ui-icon-button[data-tone='accent'][aria-pressed='true'] {
+  background: var(--cv-ui-accent);
+  color: #fff;
+}
+
+.cv-ui-icon-button:disabled {
+  color: var(--x-disabled, #bdbdbd);
+}
+
+.editor .cv-ui-icon-button:focus-visible {
+  outline: 2px solid var(--cv-ui-accent);
+  outline-offset: -2px;
+}
+
+/* A sidebar header's tabs: text, the chosen one in a light grey pill. */
+.cv-ui-tabs {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 40px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--cv-ui-line);
+}
+
+.cv-ui-tab {
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--cv-ui-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.cv-ui-tab-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--cv-accent, #7719aa);
+  vertical-align: middle;
+}
+
+.cv-ui-tab:hover {
+  color: var(--cv-ui-text);
+}
+
+.cv-ui-tab[aria-selected='true'] {
+  background: var(--cv-ui-hover);
+  color: var(--cv-ui-text);
+}
+
+.editor .cv-ui-tab:focus-visible {
+  outline: 2px solid var(--cv-ui-accent);
+  outline-offset: -2px;
+}
+
+/* Fields: 28 px, a light grey fill, a border only when hovered or focused. */
+.cv-ui-field {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: var(--cv-ui-fill);
+  color: var(--cv-ui-text);
+  font-size: 11px;
+}
+
+.cv-ui-field:hover:not([data-disabled]) {
+  border-color: var(--cv-ui-line);
+}
+
+.cv-ui-field:focus-within {
+  border-color: var(--cv-ui-accent);
+  background: #fff;
+}
+
+.cv-ui-field[data-disabled] {
+  color: var(--cv-ui-muted);
+}
+
+.cv-ui-field input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.editor .cv-ui-field input:focus-visible {
+  outline: none;
+}
+
+.cv-ui-field input::placeholder {
+  color: var(--cv-ui-muted);
+  opacity: 1;
+}
+
+.cv-ui-field-label {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-width: 16px;
+  margin-right: 4px;
+  color: var(--cv-ui-muted);
+  user-select: none;
+}
+
+.cv-ui-field-label[data-scrub] {
+  cursor: ew-resize;
+}
+
+.cv-ui-field[data-scrubbing] {
+  border-color: var(--cv-ui-accent);
+}
+
+.cv-ui-field-unit {
+  flex: none;
+  margin-left: 4px;
+  color: var(--cv-ui-muted);
+  user-select: none;
+}
+
+/* A colour: swatch, hex, opacity and eye in one field. */
+.cv-ui-color {
+  gap: 8px;
+  padding-right: 2px;
+}
+
+.cv-ui-swatch {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+}
+
+.cv-ui-swatch > span {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 10%);
+  background: #fff;
+}
+
+.cv-ui-swatch > span[data-none] {
+  background: linear-gradient(to top right, transparent 46%, #e5484d 46% 54%, transparent 54%) #fff;
+}
+
+.cv-ui-swatch > span[data-mixed] {
+  background: conic-gradient(#e5484d 0 25%, #f5b400 0 50%, #2f9e44 0 75%, #1c7ed6 0);
+}
+
+.cv-ui-color-hex {
+  text-transform: uppercase;
+}
+
+.cv-ui-color-hex::placeholder {
+  text-transform: none;
+}
+
+.cv-ui-color-opacity {
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: 44px;
+  height: 100%;
+  padding-left: 8px;
+  border-left: 1px solid var(--cv-ui-line);
+}
+
+.cv-ui-color-opacity input {
+  text-align: right;
+}
+
+.cv-ui-color[data-hidden] .cv-ui-color-hex,
+.cv-ui-color[data-hidden] .cv-ui-color-opacity {
+  color: var(--cv-ui-muted);
+}
+
+/* A select in a field's look: the native list, the chevron drawn over its right edge. */
+.cv-ui-select {
+  position: relative;
+  padding-right: 0;
+}
+
+.cv-ui-select select {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0 24px 0 0;
+  border: 0;
+  outline: none;
+  appearance: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+}
+
+.editor .cv-ui-select select:focus-visible {
+  outline: none;
+}
+
+.cv-ui-select-chevron {
+  position: absolute;
+  top: 0;
+  right: 6px;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  color: var(--cv-ui-muted);
+  pointer-events: none;
+}
+
+/* A checkbox row. */
+.cv-ui-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  color: var(--cv-ui-text);
+  font-size: 11px;
+}
+
+.cv-ui-check input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--cv-ui-accent);
+}
+
+.cv-ui-check[data-disabled] {
+  color: var(--cv-ui-muted);
+}

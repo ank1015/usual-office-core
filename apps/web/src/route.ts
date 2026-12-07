@@ -1,9 +1,25 @@
 import { useSyncExternalStore } from 'react';
-export type Route = { page: 'workspace' } | { page: 'doc'; book: string; id?: string; at?: string };
+export type Route =
+  | { page: 'workspace' }
+  | {
+      page: 'doc';
+      book: string;
+      id?: string;
+      at?: string;
+      /** A canvas's page and frame (CANVAS-IO-002): `?page=` and `&frame=`. */
+      canvasPage?: string;
+      frame?: string;
+      /** A canvas comment thread to open (CANVAS-COMMENT-012): `&comment=`. */
+      comment?: string;
+    };
 export function parseRoute(hash: string): Route {
   const [path, query] = hash.split('?');
   const match = /^#\/book\/([^/]+)(?:\/([^/]+))?$/.exec(path ?? '');
-  const at = new URLSearchParams(query).get('at');
+  const params = new URLSearchParams(query);
+  const at = params.get('at');
+  const canvasPage = params.get('page');
+  const frame = params.get('frame');
+  const comment = params.get('comment');
   try {
     if (match?.[1])
       return {
@@ -11,6 +27,9 @@ export function parseRoute(hash: string): Route {
         book: decodeURIComponent(match[1]),
         ...(match[2] && { id: decodeURIComponent(match[2]) }),
         ...(at && { at }),
+        ...(canvasPage && { canvasPage }),
+        ...(frame && { frame }),
+        ...(comment && { comment }),
       };
   } catch {
     /* Invalid URL escape. */
@@ -23,7 +42,16 @@ export function hrefOf(route: Route) {
     : '#/book/' +
         encodeURIComponent(route.book) +
         (route.id ? '/' + encodeURIComponent(route.id) : '') +
-        (route.at ? '?' + new URLSearchParams({ at: route.at }) : '');
+        searchOf(route);
+}
+function searchOf(route: Extract<Route, { page: 'doc' }>): string {
+  const params = new URLSearchParams();
+  if (route.canvasPage) params.set('page', route.canvasPage);
+  if (route.frame) params.set('frame', route.frame);
+  if (route.comment) params.set('comment', route.comment);
+  if (route.at) params.set('at', route.at);
+  const text = params.toString();
+  return text ? '?' + text : '';
 }
 // The address changes synchronously. Publish it before the browser's later hashchange
 // so the next pointer or keyboard event reaches the newly selected grid.

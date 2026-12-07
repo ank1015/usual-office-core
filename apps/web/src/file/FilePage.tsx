@@ -98,7 +98,7 @@ export function FilePage({ book, id }: Address) {
       const openedFile = initial ? await openFile(book, file.id) : file;
       if (!live || token !== refreshId || !openedFile) return;
       const previous = active.current;
-      const replace = !file.sheet && previous?.file.id !== file.id;
+      const replace = !file.sheet && file.kind !== 'canvas' && previous?.file.id !== file.id;
       const model = replace ? LocalDocument.openEditor(openedFile.content) : undefined;
       // Opening a document focuses its text. Keep a later keyboard move in the shared tab list.
       const focus = document.activeElement;

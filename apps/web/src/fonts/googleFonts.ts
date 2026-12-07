@@ -156,18 +156,55 @@ function fontRules(css: string, family: string) {
   return rules;
 }
 
+// The faces of each loaded family, for documents that cannot share this one's `document.fonts`
+// (a canvas frame's iframe): `@font-face` rules with the files inline.
+const loadedFaces = new Map<string, { descriptors: FontFaceDescriptors; bytes: ArrayBuffer }[]>();
+const faceCss = new Map<string, string>();
+
+function base64(bytes: ArrayBuffer) {
+  const view = new Uint8Array(bytes);
+  let binary = '';
+  for (let i = 0; i < view.length; i += 0x8000)
+    binary += String.fromCharCode(...view.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+/** The loaded family's `@font-face` rules with `data:` sources, or undefined before it loads. */
+export function googleFontFaceCss(family: string) {
+  const key = fontKey(family);
+  const known = faceCss.get(key);
+  if (known !== undefined) return known;
+  const faces = loadedFaces.get(key);
+  if (!faces) return undefined;
+  const name = JSON.stringify(family.trim());
+  const css = faces
+    .map(
+      ({ descriptors: d, bytes }) =>
+        `@font-face{font-family:${name};font-style:${d.style ?? 'normal'};font-weight:${d.weight ?? 'normal'};font-stretch:${d.stretch ?? 'normal'};unicode-range:${d.unicodeRange ?? 'U+0-10FFFF'};font-display:swap;src:url(data:font/woff2;base64,${base64(bytes)}) format("woff2")}`,
+    )
+    .join('\n');
+  faceCss.set(key, css);
+  return css;
+}
+
 async function readFaces(css: string, family: string, read: (url: string) => Promise<ArrayBuffer>) {
   const files = new Map<string, Promise<ArrayBuffer>>();
-  return Promise.all(
+  const kept: { descriptors: FontFaceDescriptors; bytes: ArrayBuffer }[] = [];
+  const faces = await Promise.all(
     fontRules(css, family).map(async ({ url, descriptors }) => {
       let bytes = files.get(url);
       if (bytes === undefined) {
         bytes = read(url);
         files.set(url, bytes);
       }
-      return new FontFace(family, await bytes, descriptors).load();
+      const data = await bytes;
+      kept.push({ descriptors, bytes: data });
+      return new FontFace(family, data, descriptors).load();
     }),
   );
+  loadedFaces.set(fontKey(family), kept);
+  faceCss.delete(fontKey(family));
+  return faces;
 }
 
 async function installFont(font: GoogleFont, signal: AbortSignal): Promise<GoogleFontStatus> {
@@ -268,4 +305,38 @@ export function requestGoogleFonts(families: Iterable<string>, retry = false) {
     },
     () => undefined,
   );
+}
+
+/**
+ * A Google family's faces as the app holds them, read from the font cache and never downloaded:
+ * each file's bytes with its descriptors. Empty for a family the app does not hold. Canvas exports
+ * inline these (CANVAS-IO-007).
+ */
+export async function heldGoogleFontFaces(
+  family: string,
+): Promise<{ bytes: ArrayBuffer; descriptors: FontFaceDescriptors }[]> {
+  if (isBundledFont(fontKey(family))) return [];
+  const font = (await googleFontCatalogue().catch(() => undefined))?.get(fontKey(family));
+  const cache = await globalThis.caches?.open(CACHE).catch(() => undefined);
+  if (!font || !cache) return [];
+  try {
+    const css = await cache.match(stylesheetURL(font));
+    if (!css) return [];
+    const files = new Map<string, Promise<ArrayBuffer>>();
+    return await Promise.all(
+      fontRules(await css.text(), font.family).map(async ({ url, descriptors }) => {
+        let bytes = files.get(url);
+        if (!bytes) {
+          bytes = cache.match(url).then((stored) => {
+            if (!stored) throw new Error('Missing cached font file');
+            return stored.arrayBuffer();
+          });
+          files.set(url, bytes);
+        }
+        return { bytes: await bytes, descriptors };
+      }),
+    );
+  } catch {
+    return [];
+  }
 }

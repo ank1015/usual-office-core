@@ -10,13 +10,21 @@ one undo step.
 
 The look is a design tool's, in the app's theme: the app's top bar, menus, dialogs, fields, motion
 and status bar (DOCS-BOOK-004), with a small menubar where the other tabs have their tab row and
-ribbon, a tool rail, and docked sidebars on both sides of the stage, as in doop's docked layout.
+ribbon, a floating toolbar at the foot of the stage, and docked sidebars on both sides of it, as in
+doop's docked layout and Figma's.
 The canvas's accent is `#7719aa` (OneNote's purple) where Word has blue and Excel green (the chosen
 tool, the chosen sidebar tab, the primary button, selection, handles and snap lines). Positions
 are CSS pixels; "screen px" are at the current zoom, "design px" are the canvas's own (README).
 
 Stored data: none in the canvas file. View state (camera, rulers, pixel grid, sidebar widths,
 export settings) is per browser or per session, as each requirement says.
+
+**The look.** Quiet and roomy, as Figma's panels are: white sidebars with hairline dividers
+between sections; each section a 40 px header row with its title (semibold, 12 px) and its
+actions as 24 px icon buttons at the right (+ to add, ⋯ for more); fields 28 px tall with a light
+grey fill and no border until hovered or focused, labels and units inside them; 16 px icons, 8 px
+grid spacing, and hover fills rather than outlines. Tabs in a sidebar header are text, the chosen
+one in a light grey pill. Nothing in the chrome explains itself in prose.
 
 ## The editor
 
@@ -35,12 +43,16 @@ Top to bottom:
     (CANVAS-COMP) and Tokens (CANVAS-TOKEN). The split between them is dragged; Pages is at least
     62 px and the tabs at least 144 px; ↑ and ↓ on the focused splitter move it 10 px. The width
     and split are kept per browser. (doop: `src/lib/pagesSplit.ts`.)
-  - **The tool rail**, 40 px: the tools of CANVAS-STAGE-007 as icon buttons, top to bottom
-    Select, Hand, a divider, Frame, Rectangle, Ellipse, Pen, Text, a divider and Comment. The
-    chosen tool's button has the accent tint; each button's tooltip gives its name and letter.
-    Comment carries the page's count of active threads as a badge (CANVAS-COMMENT-010).
   - **The stage**: the rest, at least 320 px. Its ground is the page's background
     (CANVAS-MODEL-005), else `#f5f5f5`.
+  - **The toolbar** floats over the stage, centred 12 px above its foot: a white, rounded bar
+    (12 px corners, a hairline edge and a soft shadow) of 32 px icon buttons. Left to right:
+    Select (with Hand in its ⌄ menu), Frame, Shapes (Rectangle and Ellipse in its ⌄ menu; the
+    button shows the last one chosen), Pen, Text, Comment. The chosen tool's button is filled
+    with the accent and its icon is white; a ⌄ beside a button opens that group's menu, each
+    item with its letter. Each button's tooltip gives its name and letter. Comment carries the
+    page's count of active threads as a badge (CANVAS-COMMENT-010). Fitting and flying
+    (CANVAS-STAGE-004) keep clear of it.
   - **The right sidebar**, 280 px, resizable from 240 to 400 px by its left edge, kept per
     browser. Its header holds the tabs **Design**, **Prototype** and **HTML**; below them is the
     chosen tab's pane: the Design pane (CANVAS-EDIT-011, CANVAS-STAGE-027), the Prototype pane
@@ -53,7 +65,7 @@ Top to bottom:
 
 The editor has four modes. **Editing** is the default. **Prototype** is chosen by the right
 sidebar's Prototype tab (CANVAS-PROTO-020); Design or HTML returns to Editing. **Comment** is
-chosen by the rail's Comment tool or C (CANVAS-COMMENT-008). **Viewing** is View › Viewing Mode.
+chosen by the toolbar's Comment tool or C (CANVAS-COMMENT-008). **Viewing** is View › Viewing Mode.
 It changes nothing: the tools are Select and Hand only, and every command that would apply a
 batch is shown off; selecting, zooming, presenting, finding and exporting work. A workbook opens
 in Editing.
@@ -65,7 +77,7 @@ and closes with Escape. The page never scrolls.
 **Acceptance (Chromium, 1512 × 806):**
 
 - A canvas tab shows File, Edit, View, Insert, Object, Text, Arrange and Help in the menubar and
-  no ribbon; Select is chosen on the rail with the accent tint.
+  no ribbon; Select is chosen on the toolbar, filled with the accent.
 - The left sidebar is 240 px wide with Pages above the Layers, Assets and Tokens tabs; dragging
   its edge to 600 stops at 400; the width is the same after a reload.
 - The right sidebar shows Design chosen; choosing Prototype shows the Prototype pane, and
@@ -203,7 +215,7 @@ The box of a frame includes a strip 30 design px above it for its name label.
 ### CANVAS-STAGE-007: Tools
 
 Select (V), Hand (H), Frame (F), Rectangle (R), Ellipse (O), Pen (P) and Text (T) are on the tool
-rail (CANVAS-STAGE-001); Zoom is Z held (CANVAS-STAGE-005); C chooses Comment mode (CANVAS-COMMENT-008). A letter
+toolbar (CANVAS-STAGE-001); Zoom is Z held (CANVAS-STAGE-005); C chooses Comment mode (CANVAS-COMMENT-008). A letter
 chooses its tool only with no modifier and not while typing. Escape returns to Select. After a
 shape, a text or a frame is drawn, the tool returns to Select. The cursor shows the tool: an
 arrow, a hand (closed while dragging), a crosshair, a pen nib, an I-beam.
@@ -225,7 +237,8 @@ press whose `body` is not locked, else the bare page. The Frame tool always draw
 
 - A drag draws a box from the press to the pointer; Shift makes it square (the ellipse a circle);
   dragging back from the press works. A click without a drag places the default size with its
-  top-left at the press: frame 640 × 480, rectangle and ellipse 120 × 120, text 240 × 40. Points
+  top-left at the press: frame 640 × 480, rectangle and ellipse 120 × 120, text 240 × 40 (in a
+  frame, a clicked text has no width or height, so it hugs its text). Points
   snap to ruler guides (CANVAS-STAGE-018) unless ⌥ is held, and land on whole design px.
 - **Into a frame:** one `insertElements` with the markup of CANVAS-EDIT-025, the box mapped into
   the frame's design px through its rotation. The new element is picked.
@@ -646,12 +659,13 @@ dialog on its Find or Replace tab, over the stage without dimming it, as a sheet
 - **Rulers** (⇧R): CANVAS-STAGE-019.
 - **Pixel Grid** (⇧'): a hairline on every design px from zoom 3, fading in to full at zoom 5,
   `#000000` at 8% opacity. On by default, remembered per browser.
-- **Outlines** (⌘Y, Mac only): frames drawn as 1 px outlines with their labels, iframes not shown.
+- **Outlines** (⌘Y, Mac only): frames drawn as 1 px outlines with their labels, and their
+  elements as outlines too (the outline sheet, CANVAS-EDIT-001).
   Not remembered.
 - **Pages and Layers** (⌥1) and **Right Sidebar** (⌥2): show or hide the left and right sidebars,
   remembered per browser.
 - **Full Screen** (⌘. or ⌘\, Ctrl+. or Ctrl+\ elsewhere; View; the status bar's last button): the
-  top bar, menubar, sidebars, tool rail and status bar are hidden and the stage fills the window, as a
+  top bar, menubar, sidebars, toolbar and status bar are hidden and the stage fills the window, as a
   sheet's Full Screen (SHEETS-CHROME-010), sharing its workbook state. A ✕ "Exit Full Screen" at
   the top right, or Escape with nothing else to cancel, brings them back.
 

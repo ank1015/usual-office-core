@@ -1,3 +1,4 @@
+import { Canvas } from '@usual-office/core/canvas';
 import {
   Workbook,
   type Chart,
@@ -8,7 +9,7 @@ import {
 /** A named group of a workbook's documents (DOCS-BOOK-008). */
 export type DocGroup = { id: string; name: string };
 export type FileRecord = {
-  kind?: 'doc' | 'sheet' | 'sheets';
+  kind?: 'doc' | 'sheet' | 'sheets' | 'canvas';
   sheet?: string;
   color?: string | null;
   hidden?: boolean;
@@ -186,6 +187,8 @@ type SaveNotice = Metadata & {
   updatedAt: number;
   /** Set when the file was deleted. */
   deleted?: true;
+  /** Set when a canvas tab's content was written (not only its name, place or colour). */
+  content?: true;
   /** Set by a closing page's write, which could not read the record first: what it wrote. */
   closing?: Metadata & { name: string; importNote: boolean };
 };
@@ -401,7 +404,7 @@ export type WorkbookFile = {
   sheets: string | null;
 };
 export type WorkbookFileTab = {
-  kind: 'document' | 'sheet';
+  kind: 'document' | 'sheet' | 'canvas';
   id: string;
   name: string;
   group?: DocGroup;
@@ -409,22 +412,58 @@ export type WorkbookFileTab = {
   hidden?: boolean;
   content?: string;
   sheet?: string;
+  /** A canvas tab's native file, with its assets' bytes (CANVAS-IO-011). */
+  canvas?: string;
 };
 
+/** A canvas tab's native file with its assets' bytes, from its record and asset records. */
+async function canvasFileOf(tab: FileRecord): Promise<string> {
+  using canvas = Canvas.fromJson(tab.content, await readCanvasAssets(tab.id));
+  return canvas.toJson();
+}
+
+/** A canvas tab's record content (no asset bytes) and its asset records, from its native file. */
+function canvasRecordsOf(json: string, tab: string) {
+  using canvas = Canvas.fromJson(json);
+  return {
+    content: canvas.toJson({ assetData: false }),
+    assets: canvas.assets().map((a) => canvasAssetRecord(tab, a.id, canvas.assetBytes(a.id))),
+  };
+}
+
 /**
- * Every link to this workbook's tabs in this JSON, a document's or the grids', pointed at the
- * new workbook and its tabs: a reference's `file`, and any `part` naming one of the tabs.
+ * Every link to this workbook's tabs in this JSON, a document's, the grids' or a canvas's, pointed
+ * at the new workbook and its tabs: a reference's `file`, and any `part` naming one of the tabs;
+ * in a canvas, a component's library source (`{ kind: 'library', tab }`), a copy's source from
+ * this workbook (`{ kind: 'copy', workbook, tab }`) and a snapshot's nested `library: <tab>`.
  */
-function relinked(json: string, from: string, to: string, ids: ReadonlyMap<string, string>) {
+export function relinked(json: string, from: string, to: string, ids: ReadonlyMap<string, string>) {
   if (!json.includes(from) && ![...ids.keys()].some((id) => json.includes(id))) return json;
+  const tab = (id: unknown) => (typeof id === 'string' ? ids.get(id) : undefined);
   return JSON.stringify(
     JSON.parse(json, (_key, value: unknown) => {
       if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
-      const fields = value as { file?: unknown; part?: unknown };
-      const part = typeof fields.part === 'string' ? ids.get(fields.part) : undefined;
-      const file = fields.file === from ? to : undefined;
-      if (part === undefined && file === undefined) return value;
-      return { ...value, ...(file !== undefined && { file }), ...(part !== undefined && { part }) };
+      const fields = value as {
+        file?: unknown;
+        part?: unknown;
+        kind?: unknown;
+        tab?: unknown;
+        workbook?: unknown;
+        library?: unknown;
+        component?: unknown;
+      };
+      const out: Record<string, unknown> = {};
+      const part = tab(fields.part);
+      if (part !== undefined) out.part = part;
+      if (fields.file === from) out.file = to;
+      if (fields.kind === 'library' && tab(fields.tab) !== undefined) out.tab = tab(fields.tab);
+      if (fields.kind === 'copy' && fields.workbook === from) {
+        out.workbook = to;
+        if (tab(fields.tab) !== undefined) out.tab = tab(fields.tab);
+      }
+      if (typeof fields.component === 'string' && tab(fields.library) !== undefined)
+        out.library = tab(fields.library);
+      return Object.keys(out).length ? { ...value, ...out } : value;
     }),
   );
 }
@@ -439,15 +478,21 @@ export async function workbookFile(book: string): Promise<WorkbookFile> {
     version: 1,
     id: book,
     name: first.bookName,
-    tabs: tabs.map((t) => ({
-      kind: t.sheet ? 'sheet' : 'document',
-      id: t.id,
-      name: t.name,
-      ...(t.group && { group: t.group }),
-      ...(t.color && { color: t.color }),
-      ...(t.hidden && { hidden: true }),
-      ...(t.sheet ? { sheet: t.sheet } : { content: t.content }),
-    })),
+    tabs: await Promise.all(
+      tabs.map(async (t): Promise<WorkbookFileTab> => ({
+        kind: t.kind === 'canvas' ? 'canvas' : t.sheet ? 'sheet' : 'document',
+        id: t.id,
+        name: t.name,
+        ...(t.group && { group: t.group }),
+        ...(t.color && { color: t.color }),
+        ...(t.hidden && { hidden: true }),
+        ...(t.kind === 'canvas'
+          ? { canvas: await canvasFileOf(t) }
+          : t.sheet
+            ? { sheet: t.sheet }
+            : { content: t.content }),
+      })),
+    ),
     sheets: grids?.content ?? null,
   };
 }
@@ -457,20 +502,26 @@ export function openWorkbookFile(file: WorkbookFile) {
   const book = crypto.randomUUID();
   const ids = new Map(file.tabs.map((t) => [t.id, crypto.randomUUID()]));
   const from = file.id;
-  const records: StoredDocument[] = file.tabs.map((t, i) => ({
-    ...newRecord(
-      book,
-      file.name,
-      t.name,
-      t.sheet ? '' : relinked(t.content ?? '', from, book, ids),
-    ),
-    id: found(ids.get(t.id)),
-    tab: i,
-    ...(t.group && { group: t.group }),
-    ...(t.color && { color: t.color }),
-    ...(t.hidden && { hidden: true }),
-    ...(t.kind === 'sheet' && { kind: 'sheet' as const, sheet: t.sheet }),
-  }));
+  const assets: CanvasAssetRecord[] = [];
+  const records: StoredDocument[] = file.tabs.map((t, i) => {
+    const id = found(ids.get(t.id));
+    let content = t.sheet ? '' : relinked(t.content ?? '', from, book, ids);
+    if (t.kind === 'canvas') {
+      const canvas = canvasRecordsOf(relinked(t.canvas ?? '', from, book, ids), id);
+      content = canvas.content;
+      assets.push(...canvas.assets);
+    }
+    return {
+      ...newRecord(book, file.name, t.name, content),
+      id,
+      tab: i,
+      ...(t.group && { group: t.group }),
+      ...(t.color && { color: t.color }),
+      ...(t.hidden && t.kind !== 'canvas' && { hidden: true }),
+      ...(t.kind === 'sheet' && { kind: 'sheet' as const, sheet: t.sheet }),
+      ...(t.kind === 'canvas' && { kind: 'canvas' as const }),
+    };
+  });
   if (file.sheets !== null) {
     const first = found(records[0]);
     records.push({
@@ -482,7 +533,7 @@ export function openWorkbookFile(file: WorkbookFile) {
     });
   }
   const active = found(records.find((r) => r.kind !== 'sheets' && !r.hidden) ?? records[0]);
-  return storeNewWorkbook(active, records);
+  return storeNewWorkbook(active, records, assets);
 }
 
 export async function importExcelWorkbook(
@@ -571,10 +622,15 @@ export async function importExcelWorkbook(
   return storeNewWorkbook(active, [snapshot, ...tabs]);
 }
 
-async function storeNewWorkbook(active: StoredDocument, records: StoredDocument[]) {
+async function storeNewWorkbook(
+  active: StoredDocument,
+  records: StoredDocument[],
+  assets: readonly CanvasAssetRecord[] = [],
+) {
   await run('readwrite', (tx) => {
     const store = tx.objectStore(FILES);
     for (const record of records) store.add(record);
+    for (const asset of assets) store.add(asset);
     return () => undefined;
   });
   announce(active.id, active.updatedAt, { book: active.book });
@@ -659,6 +715,7 @@ async function editWorkbook<T>(
         };
         const remove = (doc: StoredDocument) => {
           store.delete(doc.id);
+          if (doc.kind === 'canvas') store.delete(canvasAssetRange(doc.id));
           if (doc.kind === 'sheets') {
             store.delete(sheetEditRange(doc.id));
             store.delete(sheetEditRange(doc.id, 'rejected'));
@@ -764,6 +821,183 @@ export function addDocument(book: string, content: string, name?: string, note?:
   });
 }
 export const sheetsId = (book: string) => book + '/sheets';
+
+// Canvas tabs (CANVAS-IO-001): the tab record holds the native file without asset bytes; each
+// asset's bytes are a hidden record `{ id, kind: 'canvas-asset', tab, asset, bytes }` with no
+// `book`, so lists, menus and routes never see it.
+
+/** A canvas asset's bytes, stored beside its tab. */
+export type CanvasAssetRecord = {
+  id: string;
+  kind: 'canvas-asset';
+  tab: string;
+  asset: string;
+  bytes: Blob;
+};
+const canvasAssetId = (tab: string, asset: string) => tab + '/canvas-asset/' + asset;
+/** Every asset record of a canvas tab: ids `<tab>/canvas-asset/…`. */
+function canvasAssetRange(tab: string) {
+  return IDBKeyRange.bound(tab + '/canvas-asset/', tab + '/canvas-asset/\uffff');
+}
+
+/** "Canvas N" with the smallest N ≥ 1 that no tab of the workbook has, ignoring case. */
+export function nextCanvasName(docs: FileRecord[]): string {
+  for (let n = 1; ; n++) if (!hasName(docs, 'Canvas ' + n)) return 'Canvas ' + n;
+}
+
+/** Adds a canvas tab after the last tab (CANVAS-IO-001). */
+export function addCanvas(book: string, content: string) {
+  return editWorkbook(book, (docs, put) => {
+    const file: StoredDocument = {
+      ...newRecord(book, found(docs[0]).bookName, nextCanvasName(docs), content),
+      kind: 'canvas',
+    };
+    file.createdAt = Math.min(...docs.map((doc) => doc.createdAt));
+    put(file, { tab: Math.max(...docs.map((d) => d.tab)) + 1 });
+    return file;
+  });
+}
+
+/** A canvas tab's asset bytes, by asset id. */
+export async function readCanvasAssets(tab: string): Promise<Map<string, Uint8Array>> {
+  const records = await run('readonly', (tx) => {
+    const req: IDBRequest<CanvasAssetRecord[]> = tx
+      .objectStore(FILES)
+      .getAll(canvasAssetRange(tab));
+    return () => req.result;
+  });
+  const assets = new Map<string, Uint8Array>();
+  for (const record of records)
+    assets.set(record.asset, new Uint8Array(await record.bytes.arrayBuffer()));
+  return assets;
+}
+
+/** The asset ids saved for a canvas tab (the bytes of an asset never change, CANVAS-MODEL-016). */
+const savedCanvasAssets = new Map<string, Set<string>>();
+
+/** What a canvas save checks and removes (CANVAS-IO-001, two browser tabs). */
+export type CanvasSaveOptions = {
+  /**
+   * The stored content this save was made from. When the record holds other content (another
+   * browser tab saved since), nothing is written and the save says `conflict`.
+   */
+  base?: string | undefined;
+  /** Assets this tab removed since `base`: their records go. No other asset record is removed. */
+  removed?: readonly string[] | undefined;
+};
+
+/**
+ * Saves a canvas tab: its content, and the asset records the content needs that are not stored
+ * yet, in one transaction; the records of `removed` assets the content no longer has go.
+ */
+export async function saveCanvas(
+  id: string,
+  content: string,
+  assets: readonly string[],
+  bytesOf: (asset: string) => Uint8Array,
+  updatedAt = Date.now(),
+  options: CanvasSaveOptions = {},
+): Promise<'saved' | 'conflict'> {
+  const wanted = new Set(assets);
+  let conflict = false;
+  const saved = await run('readwrite', (tx) => {
+    const store = tx.objectStore(FILES);
+    let result: StoredDocument | undefined;
+    const request: IDBRequest<StoredDocument | undefined> = store.get(id);
+    request.addEventListener('success', () => {
+      const file = request.result;
+      remember(id, file);
+      if (!file?.book) return;
+      if (options.base !== undefined && file.content !== options.base) {
+        conflict = true;
+        return;
+      }
+      Object.assign(file, { content, updatedAt });
+      store.put(file);
+      result = file;
+      const keys: IDBRequest<IDBValidKey[]> = store.getAllKeys(canvasAssetRange(id));
+      keys.addEventListener('success', () => {
+        const have = new Set(
+          keys.result.map((k) => String(k).slice((id + '/canvas-asset/').length)),
+        );
+        for (const asset of options.removed ?? [])
+          if (have.has(asset) && !wanted.has(asset)) store.delete(canvasAssetId(id, asset));
+        for (const asset of wanted)
+          if (!have.has(asset)) store.put(canvasAssetRecord(id, asset, bytesOf(asset)));
+        savedCanvasAssets.set(id, wanted);
+      });
+    });
+    return () => result;
+  });
+  if (conflict) return 'conflict';
+  const file = found(saved);
+  remember(id, file);
+  announce(id, file.updatedAt, { book: file.book, content: true });
+  return 'saved';
+}
+
+function canvasAssetRecord(tab: string, asset: string, bytes: Uint8Array): CanvasAssetRecord {
+  return {
+    id: canvasAssetId(tab, asset),
+    kind: 'canvas-asset',
+    tab,
+    asset,
+    bytes: new Blob([bytes as Uint8Array<ArrayBuffer>]),
+  };
+}
+
+/**
+ * A canvas tab's save while the page is hidden or closed, without a read first (as
+ * `checkpointSave`): the record as last known, and the asset records not saved yet.
+ */
+export function checkpointCanvas(
+  id: string,
+  content: string,
+  assets: readonly string[],
+  bytesOf: (asset: string) => Uint8Array,
+  updatedAt: number,
+): Promise<void> | undefined {
+  const file = known.get(id);
+  if (!connected || !file) return undefined;
+  const tx = connected.transaction(FILES, 'readwrite', { durability: 'strict' });
+  const store = tx.objectStore(FILES);
+  const record: StoredDocument = { ...file, content, updatedAt };
+  store.put(record);
+  const saved = savedCanvasAssets.get(id) ?? new Set<string>();
+  for (const asset of assets)
+    if (!saved.has(asset)) store.put(canvasAssetRecord(id, asset, bytesOf(asset)));
+  tx.commit();
+  remember(id, record);
+  announce(id, record.updatedAt, {
+    book: record.book,
+    content: true,
+    closing: {
+      bookName: record.bookName,
+      tab: record.tab,
+      group: record.group ?? null,
+      color: record.color ?? null,
+      name: record.name,
+      importNote: !!record.importNote,
+    },
+  });
+  return new Promise((resolve, reject) => {
+    tx.addEventListener('complete', () => resolve());
+    tx.addEventListener('abort', () => reject(tx.error ?? new Error('File transaction aborted')));
+  });
+}
+
+/** Copies a canvas tab's asset records to another tab (Duplicate). */
+async function copyCanvasAssets(from: string, to: string): Promise<void> {
+  await run('readwrite', (tx) => {
+    const store = tx.objectStore(FILES);
+    const req: IDBRequest<CanvasAssetRecord[]> = store.getAll(canvasAssetRange(from));
+    req.addEventListener('success', () => {
+      for (const record of req.result)
+        store.put({ ...record, id: canvasAssetId(to, record.asset), tab: to });
+    });
+    return () => undefined;
+  });
+}
 
 export function addSheet(
   book: string,
@@ -986,7 +1220,12 @@ export function reorderSheet(book: string, id: string, before?: string) {
   });
 }
 
-export function duplicateDocument(book: string, id: string) {
+export async function duplicateDocument(book: string, id: string) {
+  const copy = await duplicateTab(book, id);
+  if (copy.kind === 'canvas') await copyCanvasAssets(id, copy.id);
+  return copy;
+}
+function duplicateTab(book: string, id: string) {
   return editWorkbook(book, (docs, put, _remove, _snapshot, grid) => {
     const original = found(docs.find((d) => d.id === id));
     const copy = {
@@ -1027,10 +1266,13 @@ export function removeDocument(book: string, id: string) {
     if (doc === docs.at(-1)) put(found(remaining[0]));
   });
 }
-export function copyWorkbook(book: string, active: string) {
-  return editWorkbook(book, (docs, put, _remove, snapshot) => {
+export async function copyWorkbook(book: string, active: string) {
+  const canvases: [string, string][] = [];
+  const copied = await editWorkbook(book, (docs, put, _remove, snapshot) => {
     const newBook = crypto.randomUUID();
     const ids = new Map(docs.map((doc) => [doc.id, crypto.randomUUID()]));
+    for (const doc of docs)
+      if (doc.kind === 'canvas') canvases.push([doc.id, found(ids.get(doc.id))]);
     if (snapshot)
       put({
         ...snapshot,
@@ -1052,6 +1294,9 @@ export function copyWorkbook(book: string, active: string) {
     }
     return { book: newBook, id: found(ids.get(active)) };
   });
+  // A canvas's asset bytes are records of their own (CANVAS-IO-001): the copy gets its own.
+  for (const [from, to] of canvases) await copyCanvasAssets(from, to);
+  return copied;
 }
 export async function saveDocument(
   id: string,

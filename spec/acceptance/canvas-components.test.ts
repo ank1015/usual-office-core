@@ -766,3 +766,44 @@ test('[CANVAS-COMP-011] [CANVAS-COMP-031] an unkeyed snapshot is keyed on import
   expect(tab.frameHtml('F')).toContain('data-uo-overrides=');
   expect(tab.frameHtml('F')).toContain('color: red');
 });
+
+test('[CANVAS-COMP-027] componentUsages, instances, a two-cell preview and candidates', () => {
+  using tab = chipTab();
+  tab.apply(
+    [
+      { type: 'insertInstance', frame: 'F', component: 'chip' },
+      { type: 'insertInstance', frame: 'F', component: 'chip' },
+      { type: 'addFrame', id: 'G', page: 'p1', html: '<main></main>' },
+      { type: 'insertInstance', frame: 'G', component: 'chip', props: { label: 'G' } },
+    ],
+    at(2),
+  );
+  const usages = tab.componentUsages('chip');
+  expect(usages).toHaveLength(3);
+  expect(new Set(usages.map((u) => u.frame))).toEqual(new Set(['F', 'G']));
+  expect(tab.components()[0]?.usage).toEqual({ instances: 3, frames: 2 });
+  const inG = tab.instances('G');
+  expect(inG).toHaveLength(1);
+  expect(inG[0]).toMatchObject({ component: 'chip', nested: false, deleted: false });
+  expect(inG[0]?.props).toEqual({ label: 'G' });
+  expect(refusal(() => tab.componentUsages('nope')).code).toBe('not_found');
+
+  const one = tab.componentPreview('chip');
+  expect(one.match(/data-uo-cell=/g)).toHaveLength(1);
+  const two = tab.componentPreview('chip', { props: { label: ['Primary', 'Ghost'] } });
+  expect(two.match(/data-uo-cell=/g)).toHaveLength(2);
+  expect(two).toContain('uo:preview-size');
+
+  using cards = Canvas.create();
+  const page = cards.pages()[0]?.id ?? 'p1';
+  const shape = '<div class="card"><h2>Title</h2><p>Text</p></div>';
+  cards.apply(
+    [
+      { type: 'addFrame', id: 'a', page, html: `<main>${shape}</main>` },
+      { type: 'addFrame', id: 'b', page, html: `<main><nav></nav>${shape}</main>` },
+    ],
+    at(1),
+  );
+  const [top] = cards.componentCandidates();
+  expect(top).toMatchObject({ suggestedName: 'Card', occurrences: 2, frames: 2 });
+});

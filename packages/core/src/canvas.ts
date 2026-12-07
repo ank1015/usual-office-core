@@ -48,6 +48,10 @@ import type {
   CanvasPrototype as Prototype,
   CanvasPublication as Publication,
   CanvasPublishEntry as PublishEntry,
+  CanvasUsageRead as UsageRead,
+  CanvasPreviewValue as PreviewValue,
+  CanvasCandidate as Candidate,
+  CanvasCandidateOptions as CandidateOptions,
   CanvasReadHtml as ReadHtml,
   CanvasReadHtmlOptions as ReadHtmlOptions,
   CanvasReadingOrderOptions as ReadingOrderOptions,
@@ -70,6 +74,7 @@ import type {
   CanvasTokenUsage as TokenUsage,
   CanvasTreeEntry as TreeEntry,
   CanvasTreeOptions as TreeOptions,
+  CanvasLayerEntry as LayerEntry,
   CanvasVersionEntry as VersionEntry,
   CanvasVersionHtmlOptions as VersionHtmlOptions,
 } from '../wasm/usual_wasm.js';
@@ -99,6 +104,8 @@ export type {
   CanvasSelectOptions as SelectOptions,
   CanvasTreeEntry as TreeEntry,
   CanvasTreeOptions as TreeOptions,
+  CanvasLayerEntry as LayerEntry,
+  CanvasLayerComponent as LayerComponent,
   CanvasVersionHtmlOptions as VersionHtmlOptions,
   CanvasAnchor as Anchor,
   CanvasApplied as Applied,
@@ -141,6 +148,10 @@ export type {
   CanvasPrototype as Prototype,
   CanvasPublication as Publication,
   CanvasPublishEntry as PublishEntry,
+  CanvasUsageRead as UsageRead,
+  CanvasPreviewValue as PreviewValue,
+  CanvasCandidate as Candidate,
+  CanvasCandidateOptions as CandidateOptions,
   CanvasReadingOrderOptions as ReadingOrderOptions,
   CanvasRevisionEntry as RevisionEntry,
   CanvasSlot as Slot,
@@ -375,6 +386,11 @@ export class Canvas implements Disposable {
     return read(() => this.#inner.renderFrame(frame, optional(options)));
   }
 
+  /** The frame's layers: `body`'s element descendants that are layers (CANVAS-EDIT-041). */
+  layers(frame: string): LayerEntry[] {
+    return read(() => this.#inner.layers(frame));
+  }
+
   elementTree(frame: string, options?: TreeOptions): TreeEntry[] {
     return read(() => this.#inner.elementTree(frame, optional(options)));
   }
@@ -592,6 +608,22 @@ export class Canvas implements Disposable {
 
   componentRevisions(id: string, options: { full?: boolean } = {}): RevisionEntry[] {
     return read(() => this.#inner.componentRevisions(id, options.full ?? false));
+  }
+
+  componentUsages(id: string): UsageRead[] {
+    return read(() => this.#inner.componentUsages(id));
+  }
+
+  instances(frame: string): UsageRead[] {
+    return read(() => this.#inner.instances(frame));
+  }
+
+  componentPreview(id: string, options: { props?: Record<string, PreviewValue> } = {}): string {
+    return call(() => this.#inner.componentPreview(id, toJson(options)));
+  }
+
+  componentCandidates(options: Partial<CandidateOptions> = {}): Candidate[] {
+    return read(() => this.#inner.componentCandidates(toJson(options)));
   }
 
   publication(): Publication | null {

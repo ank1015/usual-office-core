@@ -4,9 +4,12 @@
 // drawn off screen, are kept; then the tab that was showing comes back and the preview opens.
 
 import type { Workbook } from '@usual-office/core/sheets';
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 
+import type { PrintPage as CanvasPage } from '../canvas/io/PrintPreview.tsx';
+import { lateFrames, usePrintReady } from '../canvas/io/printReady.ts';
+import { CanvasPdfPart } from '../canvas/io/workbookPdf.tsx';
 import { printDocument } from '../doc/print.ts';
 import { navigate } from '../route.ts';
 import { PrintPage } from '../sheet/print/PrintPage.tsx';
@@ -27,6 +30,8 @@ type PdfJob = {
   docs: readonly string[];
   at: number;
   pages: ReadonlyMap<string, DocPages>;
+  /** Each ticked canvas tab's pages (CANVAS-IO-010), made before the job starts. */
+  canvases: ReadonlyMap<string, readonly CanvasPage[]>;
   phase: 'preparing' | 'preview';
   /** When Export was chosen: what a sheet's header date and time show. */
   made: number;
@@ -44,8 +49,14 @@ function set(next: PdfJob | undefined) {
 }
 
 /** Starts the PDF of these tabs, in tab order. */
-export function startPdf(book: string, name: string, back: string, tabs: readonly FileRecord[]) {
-  const docs = tabs.filter((t) => !t.sheet).map((t) => t.id);
+export function startPdf(
+  book: string,
+  name: string,
+  back: string,
+  tabs: readonly FileRecord[],
+  canvases: ReadonlyMap<string, readonly CanvasPage[]> = new Map(),
+) {
+  const docs = tabs.filter((t) => !t.sheet && t.kind !== 'canvas').map((t) => t.id);
   // The document showing is laid out first: it is already drawn.
   const ordered = docs.includes(back) ? [back, ...docs.filter((d) => d !== back)] : docs;
   set({
@@ -56,6 +67,7 @@ export function startPdf(book: string, name: string, back: string, tabs: readonl
     docs: ordered,
     at: 0,
     pages: new Map(),
+    canvases,
     phase: ordered.length ? 'preparing' : 'preview',
     made: Date.now(),
   });
@@ -188,7 +200,9 @@ function SheetPart({
 }
 
 function Pages({ state, workbook }: { state: PdfJob; workbook: Workbook | undefined }) {
-  return state.tabs.map((tab) => {
+  return state.tabs.map((tab, i) => {
+    const canvas = state.canvases.get(tab.id);
+    if (canvas) return <CanvasPdfPart key={tab.id} pages={canvas} part={i} />;
     if (tab.sheet)
       return workbook ? (
         <SheetPart key={tab.id} workbook={workbook} tab={tab} name={state.name} made={state.made} />
@@ -227,6 +241,9 @@ function Preparing({ done, of }: { done: number; of: number }) {
 
 function Preview({ state, workbook }: { state: PdfJob; workbook: Workbook | undefined }) {
   const modal = useRef<HTMLDialogElement>(null);
+  // A canvas tab's frames print once they have loaded (CANVAS-IO-010).
+  const [printed, setPrinted] = useState<HTMLDivElement | null>(null);
+  const print = usePrintReady(printed, String(state.made));
   useLayoutEffect(() => {
     const dialog = modal.current;
     dialog?.showModal();
@@ -253,18 +270,25 @@ function Preview({ state, workbook }: { state: PdfJob; workbook: Workbook | unde
             <button
               type="button"
               className="x-btn doc-print-button"
+              disabled={!print.ready}
               onClick={() => printDocument(state.name)}
             >
               Print
             </button>
           </div>
         </header>
+        {print.late ? <p role="alert">{lateFrames(print.late)}</p> : null}
         <section className="doc-print-preview-pages" aria-label="Preview pages">
           <Pages state={state} workbook={workbook} />
         </section>
       </dialog>
       {createPortal(
-        <div className="workbook-print-root" role="document" aria-label="Printed pages">
+        <div
+          ref={setPrinted}
+          className="workbook-print-root"
+          role="document"
+          aria-label="Printed pages"
+        >
           <Pages state={state} workbook={workbook} />
         </div>,
         document.body,

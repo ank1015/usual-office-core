@@ -1,0 +1,522 @@
+// The open canvas of a canvas tab: the engine handle, what the editor shows and has selected,
+// and the one way to change the canvas, `apply`, which records the undo step and schedules the
+// save (CANVAS-EDIT-045, CANVAS-STAGE-034). See README.md.
+import {
+  Canvas,
+  CoreError,
+  type Applied,
+  type Author,
+  type Change,
+  type Op,
+} from '@usual-office/core/canvas';
+import { useCallback, useRef, useSyncExternalStore } from 'react';
+
+import { UndoHistory, type Step } from './undo.ts';
+
+/** CANVAS-STAGE-001's modes. */
+export type CanvasMode = 'editing' | 'prototype' | 'comment' | 'viewing';
+/** CANVAS-STAGE-007's tools (Zoom is a held key, Comment a mode). */
+export type ToolId = 'select' | 'hand' | 'frame' | 'rectangle' | 'ellipse' | 'pen' | 'text';
+/** Picked elements: of one frame (CANVAS-EDIT-008). */
+export type Picked = { frame: string; elements: readonly string[] };
+/** CANVAS-STAGE-003: design point `p` is drawn at stage origin + (x, y) + p × zoom. */
+export type Camera = { x: number; y: number; zoom: number };
+
+/** What the editor shows and has selected. A new object on every change. */
+export type CanvasView = {
+  page: string;
+  /** Selected frames of the shown page, in the order they were selected. */
+  selection: readonly string[];
+  /** Picked elements, set by the frame editing code (CANVAS-EDIT); `null` when none. */
+  picked: Picked | null;
+  mode: CanvasMode;
+  tool: ToolId;
+  camera: Camera;
+  /**
+   * Counts this session's changes to the canvas: every applied batch, undo, redo and reload. Local,
+   * so two canvases (before and after a reload) never share one, as their engine revisions may.
+   */
+  generation: number;
+  canUndo: boolean;
+  canRedo: boolean;
+};
+
+/** The view as `useCanvasSession` gives it: everything but the camera. */
+export type SettledView = Omit<CanvasView, 'camera'>;
+
+export type ApplyOptions = {
+  /** The join key (CANVAS-EDIT-045): batches with the same key within 1,500 ms are one step. */
+  join?: string | undefined;
+  /** Frames to select after the batch (on the page shown then). */
+  select?: readonly string[] | undefined;
+  /** Shows this page after the batch. */
+  page?: string | undefined;
+  /** Applies even in Viewing (for reads that need a unit, never for edits). */
+  viewing?: boolean | undefined;
+  /**
+   * `false` leaves the batch out of the undo history: a link's update from its source
+   * (CANVAS-LINK-004). In Viewing such a batch is shown and not saved.
+   */
+  undo?: false | undefined;
+  /**
+   * The frames' revisions the editor showed when the gesture began (CANVAS-AGENT-004): a frame
+   * changed since (another browser tab, an agent) refuses the batch with `conflict`.
+   */
+  ifRevision?: Readonly<Record<string, number>> | undefined;
+};
+
+/** Said when a gesture's frames changed elsewhere while it ran (CANVAS-AGENT-004). */
+export const GESTURE_CONFLICT =
+  'This frame changed elsewhere while you were editing it. Try again.';
+
+/** The revisions of frames as shown now, for `ifRevision`. */
+export const revisionsOf = (frames: readonly { id: string; revision: number }[]) =>
+  Object.fromEntries(frames.map((f) => [f.id, f.revision]));
+
+/** Why a batch reached the canvas. */
+export type AppliedSource = 'edit' | 'undo' | 'redo' | 'reload';
+/** `undo: false` marks a batch left out of the history (a link's update). */
+export type AppliedEvent = {
+  applied: Applied | undefined;
+  source: AppliedSource;
+  undo?: false;
+  /** The batches applied, in order (none for a reload): what replays the change elsewhere. */
+  batches?: readonly (readonly Op[])[] | undefined;
+};
+
+export const UNDO_REFUSED = "This change can't be undone because the frame has changed since.";
+
+/** The person at this browser (README "Operations"). */
+export function localAuthor(name: string): Author {
+  return { id: 'local', kind: 'person', name: name.trim().slice(0, 100) || 'You' };
+}
+
+export type SessionOptions = {
+  author: Author;
+  /** Called after every change to the canvas: schedules the save. */
+  changed?: (() => void) | undefined;
+  /** Says a refusal to the person (a toast). */
+  report?: ((message: string) => void) | undefined;
+  /** The clock (tests). */
+  now?: (() => number) | undefined;
+  /** The page to show first. */
+  page?: string | undefined;
+};
+
+/** How many pages' cameras are kept (CANVAS-STAGE-003). */
+const CAMERAS = 64;
+
+export class CanvasSession {
+  #canvas: Canvas;
+  readonly author: Author;
+  #view: CanvasView;
+  #settled: CanvasView;
+  #disposed = false;
+  #history = new UndoHistory();
+  #listeners = new Set<() => void>();
+  #appliedListeners = new Set<(event: AppliedEvent) => void>();
+  #settlers = new Set<() => Promise<void>>();
+  #disposers = new Set<() => void>();
+  #cameras = new Map<string, Camera>();
+  #options: SessionOptions;
+  #busy = false;
+
+  constructor(canvas: Canvas, options: SessionOptions) {
+    this.#canvas = canvas;
+    this.author = options.author;
+    this.#options = options;
+    const pages = canvas.pages();
+    const page = pages.find((p) => p.id === options.page)?.id ?? pages[0]?.id ?? 'p1';
+    this.#view = {
+      page,
+      selection: [],
+      picked: null,
+      mode: 'editing',
+      tool: 'select',
+      camera: { x: 80, y: 80, zoom: 1 },
+      generation: 0,
+      canUndo: false,
+      canRedo: false,
+    };
+    this.#settled = this.#view;
+  }
+
+  /**
+   * The engine handle. Read from it freely; change it only through `apply`. A reload replaces it
+   * and frees the one before, so read it here each time rather than keeping it.
+   */
+  get canvas(): Canvas {
+    if (this.#disposed) throw new Error('This canvas was closed.');
+    return this.#canvas;
+  }
+
+  get view(): CanvasView {
+    return this.#view;
+  }
+
+  // Subscriptions.
+
+  /** For `useSyncExternalStore`: called after every change of `view`. */
+  subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  };
+
+  getView = (): CanvasView => this.#view;
+
+  /** The view as of its last change other than the camera's (`useCanvasSession`). */
+  getSettledView = (): SettledView => this.#settled;
+
+  /** Called after every batch that reached the canvas, with its changes. */
+  onApplied(listener: (event: AppliedEvent) => void): () => void {
+    this.#appliedListeners.add(listener);
+    return () => this.#appliedListeners.delete(listener);
+  }
+
+  /**
+   * Work to finish before undo or redo (CANVAS-EDIT-045: each frame's pending commit). The
+   * frame host adds one that sends `uo:settle` to every frame.
+   */
+  addSettler(settle: () => Promise<void>): () => void {
+    this.#settlers.add(settle);
+    return () => this.#settlers.delete(settle);
+  }
+
+  #set(next: Partial<CanvasView>): void {
+    this.#view = { ...this.#view, ...next };
+    // Panning and zooming change only the camera: what draws without it does not re-render.
+    if (Object.keys(next).some((key) => key !== 'camera')) this.#settled = this.#view;
+    for (const listener of this.#listeners) listener();
+  }
+
+  // View state.
+
+  get viewing(): boolean {
+    return this.#view.mode === 'viewing';
+  }
+
+  showPage(page: string): void {
+    if (page === this.#view.page) return;
+    if (!this.#canvas.pages().some((p) => p.id === page)) return;
+    this.#rememberCamera();
+    const camera = this.#cameras.get(page) ?? this.fitPage?.(page);
+    this.#set({ page, selection: [], picked: null, ...(camera && { camera }) });
+  }
+
+  /**
+   * The camera of a page shown for the first time (CANVAS-STAGE-004's entering), set by the
+   * stage; without it the camera stays as it was.
+   */
+  fitPage: ((page: string) => Camera | undefined) | undefined;
+
+  /** The camera the page had when last shown this session, if any (CANVAS-STAGE-003). */
+  cameraOf(page: string): Camera | undefined {
+    return page === this.#view.page ? this.#view.camera : this.#cameras.get(page);
+  }
+
+  setCamera(camera: Camera): void {
+    const old = this.#view.camera;
+    if (old.x === camera.x && old.y === camera.y && old.zoom === camera.zoom) return;
+    this.#set({ camera });
+  }
+
+  #rememberCamera(): void {
+    const page = this.#view.page;
+    this.#cameras.delete(page);
+    this.#cameras.set(page, this.#view.camera);
+    while (this.#cameras.size > CAMERAS) {
+      const oldest = this.#cameras.keys().next().value;
+      if (oldest === undefined) break;
+      this.#cameras.delete(oldest);
+    }
+  }
+
+  /** Selects frames of the shown page (unknown ids are left out) and drops the picked elements. */
+  select(frames: readonly string[]): void {
+    const onPage = new Set(this.#canvas.frames({ page: this.#view.page }).map((f) => f.id));
+    const selection = [...new Set(frames)].filter((f) => onPage.has(f));
+    const same =
+      selection.length === this.#view.selection.length &&
+      selection.every((f, i) => f === this.#view.selection[i]);
+    if (same && this.#view.picked === null) return;
+    this.#set({ selection, picked: null });
+  }
+
+  /** Picks elements of one frame (CANVAS-EDIT-008); `null` drops them. Selects that frame. */
+  pick(picked: Picked | null): void {
+    if (picked === null || picked.elements.length === 0) {
+      if (this.#view.picked !== null) this.#set({ picked: null });
+      return;
+    }
+    this.#set({
+      picked: { frame: picked.frame, elements: [...picked.elements] },
+      selection: [picked.frame],
+    });
+  }
+
+  setMode(mode: CanvasMode): void {
+    if (mode === this.#view.mode) return;
+    const tool = mode === 'viewing' && this.#view.tool !== 'hand' ? 'select' : this.#view.tool;
+    this.#set({ mode, tool });
+  }
+
+  setTool(tool: ToolId): void {
+    if (this.viewing && tool !== 'select' && tool !== 'hand') return;
+    if (tool === this.#view.tool) return;
+    this.#set({ tool });
+  }
+
+  // Changing the canvas.
+
+  #context(options: ApplyOptions = {}) {
+    return {
+      author: this.author,
+      at: (this.#options.now ?? Date.now)(),
+      ...(options.ifRevision && { ifRevision: { ...options.ifRevision } }),
+    };
+  }
+
+  /**
+   * Applies one batch as the local person, records its undo step, schedules the save and tells
+   * the subscribers. Refused (or in Viewing): says why and returns `undefined`.
+   */
+  apply(ops: Op | Op[], options: ApplyOptions = {}): Applied | undefined {
+    if (this.viewing && !options.viewing) return undefined;
+    const context = this.#context(options);
+    let applied: Applied;
+    try {
+      applied = this.#canvas.apply(ops, context);
+    } catch (error) {
+      this.#refused(error);
+      return undefined;
+    }
+    if (options.undo !== false)
+      this.#history.record(applied.reverse, applied.changes, options.join, context.at);
+    this.#after(
+      {
+        applied,
+        source: 'edit',
+        batches: [asBatch(ops)],
+        ...(options.undo === false && { undo: false }),
+      },
+      options,
+    );
+    return applied;
+  }
+
+  /**
+   * As `apply`, but throws the engine's `CoreError` for a refused batch, for callers that say
+   * the refusal themselves.
+   */
+  applyOrThrow(ops: Op | Op[], options: ApplyOptions = {}): Applied {
+    if (this.viewing && !options.viewing) throw new CoreError('viewing', 'Viewing changes nothing');
+    const context = this.#context(options);
+    const applied = this.#canvas.apply(ops, context);
+    if (options.undo !== false)
+      this.#history.record(applied.reverse, applied.changes, options.join, context.at);
+    this.#after(
+      {
+        applied,
+        source: 'edit',
+        batches: [asBatch(ops)],
+        ...(options.undo === false && { undo: false }),
+      },
+      options,
+    );
+    return applied;
+  }
+
+  /** Ends joining, so the next batch is a step of its own whatever its key. */
+  sealStep(): void {
+    this.#history.seal();
+  }
+
+  #refused(error: unknown): void {
+    if (error instanceof CoreError && error.code === 'conflict') {
+      // What the gesture began from is gone: show the canvas as it is now, and say so.
+      this.#set({ generation: this.#view.generation + 1 });
+      this.#options.report?.(GESTURE_CONFLICT);
+      return;
+    }
+    const message =
+      error instanceof CoreError
+        ? error.message
+        : error instanceof Error
+          ? error.message
+          : String(error);
+    this.#options.report?.(message);
+  }
+
+  /**
+   * The pick after a batch: kept while its frame is on the page shown. A batch that selects
+   * frames (undo, redo) keeps it when it selects the pick's frame, with the picked elements that
+   * still exist.
+   */
+  #keptPick(onPage: ReadonlySet<string>, options: ApplyOptions): Picked | null {
+    const picked = this.#view.picked;
+    if (!picked || !onPage.has(picked.frame)) return null;
+    if (options.select === undefined) return picked;
+    if (!options.select.includes(picked.frame)) return null;
+    const there = new Set(this.#canvas.elementTree(picked.frame).map((e) => e.id));
+    const elements = picked.elements.filter((e) => there.has(e));
+    if (elements.length === 0) return null;
+    return elements.length === picked.elements.length ? picked : { ...picked, elements };
+  }
+
+  #after(event: AppliedEvent, options: ApplyOptions = {}): void {
+    const pages = this.#canvas.pages();
+    let page = options.page ?? this.#view.page;
+    if (!pages.some((p) => p.id === page)) page = pages[0]?.id ?? page;
+    if (page !== this.#view.page) this.#rememberCamera();
+    const onPage = this.#canvas.frames({ page });
+    const ids = new Set(onPage.map((f) => f.id));
+    const selection = (
+      options.select ?? (page === this.#view.page ? this.#view.selection : [])
+    ).filter((f) => ids.has(f));
+    const picked = this.#keptPick(ids, options);
+    const camera =
+      page !== this.#view.page ? (this.#cameras.get(page) ?? this.fitPage?.(page)) : undefined;
+    this.#set({
+      page,
+      selection,
+      picked,
+      ...(camera && { camera }),
+      generation: this.#view.generation + 1,
+      canUndo: this.#history.canUndo,
+      canRedo: this.#history.canRedo,
+    });
+    for (const listener of this.#appliedListeners) listener(event);
+    const unsaved = options.undo === false && this.viewing;
+    if (event.source !== 'reload' && !unsaved) this.#options.changed?.();
+  }
+
+  // Undo and redo.
+
+  /**
+   * Lets every frame's pending work land (CANVAS-EDIT-045): before undo and redo, and before the
+   * tab closes. What a settler can do at once it does before this returns its promise.
+   */
+  async settle(): Promise<void> {
+    await Promise.all([...this.#settlers].map((s) => s().catch(() => undefined)));
+  }
+
+  async undo(): Promise<void> {
+    await this.#step('undo');
+  }
+
+  async redo(): Promise<void> {
+    await this.#step('redo');
+  }
+
+  async #step(kind: 'undo' | 'redo'): Promise<void> {
+    if (this.viewing || this.#busy) return;
+    this.#busy = true;
+    try {
+      await this.settle();
+      const step = kind === 'undo' ? this.#history.takeUndo() : this.#history.takeRedo();
+      if (!step) return;
+      const context = this.#context();
+      this.#canvas.beginUnit();
+      let combined: Applied;
+      const batches = step.reverses.toReversed();
+      try {
+        for (const reverse of batches) this.#canvas.apply(reverse, context);
+        combined = this.#canvas.commitUnit();
+      } catch {
+        this.#canvas.rollbackUnit();
+        this.#options.report?.(UNDO_REFUSED);
+        this.#set({ canUndo: this.#history.canUndo, canRedo: this.#history.canRedo });
+        return;
+      }
+      const back: Step = {
+        reverses: [combined.reverse],
+        key: undefined,
+        last: context.at,
+        changes: combined.changes,
+      };
+      if (kind === 'undo') this.#history.pushRedo(back);
+      else this.#history.pushUndo(back);
+      // CANVAS-STAGE-034: show the page the step changed, with the frames it changed selected.
+      const { page, frames } = this.#shownBy(combined.changes);
+      this.#after({ applied: combined, source: kind, batches }, { page, select: frames });
+    } finally {
+      this.#busy = false;
+    }
+  }
+
+  #shownBy(changes: Change[]): { page: string | undefined; frames: string[] } {
+    const pages = new Set(this.#canvas.pages().map((p) => p.id));
+    const page = changes.map((c) => c.page).find((p) => p !== undefined && pages.has(p));
+    if (page === undefined) return { page: undefined, frames: [...this.#view.selection] };
+    const onPage = new Set(this.#canvas.frames({ page }).map((f) => f.id));
+    const frames = [...new Set(changes.map((c) => c.frame))].filter(
+      (f): f is string => f !== undefined && onPage.has(f),
+    );
+    return { page, frames };
+  }
+
+  /**
+   * Replaces the canvas with the one storage holds (another browser tab saved it,
+   * CANVAS-IO-001): keeps the shown page, camera and the selection that still exists, and
+   * clears the undo history (CANVAS-STAGE-034).
+   */
+  reload(canvas: Canvas): void {
+    const old = this.#canvas;
+    this.#canvas = canvas;
+    this.#history.clear();
+    this.#after({ applied: undefined, source: 'reload' });
+    old.free();
+  }
+
+  /** Called once when the session is disposed (the frame host lets go of the window). */
+  onDispose(listener: () => void): () => void {
+    this.#disposers.add(listener);
+    return () => this.#disposers.delete(listener);
+  }
+
+  /** Frees the engine handle, after telling what hangs on the session. */
+  dispose(): void {
+    if (this.#disposed) return;
+    for (const listener of this.#disposers) listener();
+    this.#disposed = true;
+    this.#disposers.clear();
+    this.#listeners.clear();
+    this.#appliedListeners.clear();
+    this.#settlers.clear();
+    this.#canvas.free();
+  }
+}
+
+const asBatch = (ops: Op | Op[]): Op[] => (Array.isArray(ops) ? ops : [ops]);
+
+/** Reads part of the session's view; re-renders only when that part changes. */
+export function useCanvasView<T>(session: CanvasSession, select: (view: CanvasView) => T): T {
+  const last = useRef<{ view: CanvasView; value: T } | undefined>(undefined);
+  const get = useCallback(() => {
+    const view = session.getView();
+    if (last.current?.view === view) return last.current.value;
+    const value = select(view);
+    if (last.current !== undefined && Object.is(last.current.value, value)) {
+      last.current = { view, value: last.current.value };
+      return last.current.value;
+    }
+    last.current = { view, value };
+    return value;
+  }, [session, select]);
+  return useSyncExternalStore(session.subscribe, get);
+}
+
+/**
+ * The view without the camera; re-renders on every change except panning and zooming. What
+ * draws with the camera reads it with `useCanvasCamera`.
+ */
+export function useCanvasSession(session: CanvasSession): SettledView {
+  return useSyncExternalStore(session.subscribe, session.getSettledView);
+}
+
+/** The camera; re-renders on every pan and zoom. */
+export function useCanvasCamera(session: CanvasSession): Camera {
+  return useCanvasView(session, selectCamera);
+}
+
+const selectCamera = (view: CanvasView) => view.camera;

@@ -1,0 +1,257 @@
+// A canvas tab of a workbook (CANVAS-IO-001): opens the stored canvas into a session, saves it
+// after paint and when the page is hidden or left, follows saves from other browser tabs, and
+// gives the workbook screen what its top bar and status bar show.
+import { Canvas } from '@usual-office/core/canvas';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+
+import { currentAuthor } from '../../editor/comments/author.ts';
+import { closeDialog } from '../../editor/ribbon/hosts.tsx';
+import type { FileInfo } from '../../editor/fileInfo.ts';
+import { showToast } from '../../editor/toast.tsx';
+import { navigate } from '../../route.ts';
+import {
+  checkpointCanvas,
+  deleteWorkbook,
+  readCanvasAssets,
+  readFile,
+  renameWorkbook,
+  saveCanvas,
+  watchSaves,
+  type FileRecord,
+} from '../../storage.ts';
+import { useCanvasWorkbook } from '../assets/workbook.ts';
+import { frameHost } from '../frames/host.ts';
+import { openExport } from '../io/register.tsx';
+import { printPage } from '../io/PrintPreview.tsx';
+import { registerParts } from '../register.ts';
+import { setIoContext } from '../io/context.ts';
+import { CanvasSession, localAuthor } from '../session.ts';
+import { CanvasEditor } from './CanvasEditor.tsx';
+import { CanvasErrorBoundary } from './CanvasErrorBoundary.tsx';
+import type { SaveStatus } from './canvasSaver.ts';
+import { CanvasSync } from './canvasSync.ts';
+
+/** What the workbook screen shows of the canvas tab: the top bar's and status bar's parts. */
+export type CanvasFrame = {
+  session: CanvasSession;
+  info: FileInfo;
+  requestedName: RefObject<string>;
+  nameFailed: boolean;
+  focus: () => void;
+};
+
+// The parts' commands, panes and runtime, before any canvas renders: registering notifies what
+// shows the commands (the menubar), which must not happen while a component renders.
+registerParts();
+
+/** A closing session's settle, begun while its frames were mounted. */
+const settling = new WeakMap<CanvasSession, Promise<void>>();
+
+async function openCanvas(id: string, content: string): Promise<Canvas> {
+  const assets = await readCanvasAssets(id);
+  return Canvas.fromJson(content, assets);
+}
+
+export const CanvasTab = memo(function CanvasTab({
+  file,
+  docs,
+  publish,
+  titleRef,
+  pending,
+}: {
+  file: FileRecord;
+  docs: FileRecord[];
+  publish: (frame: CanvasFrame | undefined) => void;
+  titleRef: RefObject<HTMLInputElement | null>;
+  pending: boolean;
+}) {
+  const [session, setSession] = useState<CanvasSession>();
+  const [error, setError] = useState<string>();
+  const [status, setStatus] = useState<SaveStatus>('saved');
+  const [nameStatus, setNameStatus] = useState<SaveStatus>('saved');
+  const name = docs[0]?.bookName ?? file.bookName;
+  const requestedName = useRef(name);
+  useLayoutEffect(() => {
+    requestedName.current = name;
+    if (titleRef.current) titleRef.current.value = name;
+  }, [name, titleRef]);
+
+  // The save and other browser tabs' saves (canvasSync.ts): after paint, at most one write in
+  // flight, flushed when hidden, left or asked, retried with a growing pause when it fails.
+  const saver = useMemo(
+    () =>
+      new CanvasSync(
+        file.content,
+        {
+          save: (s) =>
+            saveCanvas(file.id, s.content, s.assets, s.bytesOf, Date.now(), {
+              base: s.base,
+              removed: s.removed,
+            }),
+          checkpoint: (s) => checkpointCanvas(file.id, s.content, s.assets, s.bytesOf, Date.now()),
+          read: () => readFile(file.id).then((record) => record?.content),
+          open: (content) => openCanvas(file.id, content),
+        },
+        { status: setStatus, report: showToast },
+      ),
+    // One per tab: later content comes through `pull`.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    [file.id],
+  );
+
+  // The tab's name as it is now, for the file features' names (CANVAS-IO-003, -006).
+  const tabName = useRef(file.name);
+  useLayoutEffect(() => {
+    tabName.current = file.name;
+  }, [file.name]);
+
+  // Open the canvas once per tab.
+  useEffect(() => {
+    let live = true;
+    let opened: CanvasSession | undefined;
+    void openCanvas(file.id, file.content)
+      .then((canvas) => {
+        if (!live) {
+          canvas.free();
+          return;
+        }
+        opened = new CanvasSession(canvas, {
+          author: localAuthor(currentAuthor()),
+          changed: () => saver.changed(),
+          report: showToast,
+        });
+        setIoContext(opened, { tabName: () => tabName.current });
+        saver.attach(opened);
+        setSession(opened);
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    return () => {
+      live = false;
+      if (opened) {
+        const closing = opened;
+        // The frames' pending work lands first: what they settle while still mounted (below),
+        // then the last commits they send as their iframes go (the text typed last); then the
+        // save, and only then does the tab let go of the session.
+        void (settling.get(closing) ?? closing.settle())
+          .then(() => frameHost(closing).drained())
+          .then(() => saver.flush())
+          .catch(() => undefined)
+          .finally(() => {
+            saver.attach(undefined);
+            closing.dispose();
+          });
+      }
+    };
+    // Opened once per tab: later content comes through `reload`.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [file.id, saver]);
+
+  // Leaving the tab: settle while the frames are still in the DOM. A layout effect's cleanup
+  // runs before React removes the frames' iframes; the passive one above runs after.
+  useLayoutEffect(() => {
+    if (!session) return;
+    return () => {
+      settling.set(session, session.settle());
+      // A dialog opened on this canvas reads its session: it goes with it.
+      closeDialog();
+    };
+  }, [session]);
+
+  // Hidden or closed pages save at once.
+  useEffect(() => {
+    const hide = () => {
+      if (document.visibilityState === 'hidden') saver.closing();
+    };
+    const leave = () => saver.closing();
+    document.addEventListener('visibilitychange', hide);
+    window.addEventListener('pagehide', leave);
+    return () => {
+      document.removeEventListener('visibilitychange', hide);
+      window.removeEventListener('pagehide', leave);
+    };
+  }, [saver]);
+
+  // Saved in another browser tab: read it again, keeping this tab's unsaved edits
+  // (CANVAS-IO-001, canvasSync.ts). Names, places and colours need no reload.
+  useEffect(() => {
+    if (!session) return;
+    return watchSaves((notice) => {
+      if (!notice.remote || notice.file !== file.id) return;
+      // Deleted elsewhere: nothing more is saved or retried.
+      if (notice.deleted) saver.stop();
+      else if (notice.content) void saver.pull().catch(() => undefined);
+    });
+  }, [session, file.id, saver]);
+
+  // The workbook's other tabs: libraries (CANVAS-COMP-029) and link sources.
+  useCanvasWorkbook(session, file, docs);
+
+  const stateText =
+    status === 'failed' || nameStatus === 'failed'
+      ? 'Not saved'
+      : status === 'saving' || nameStatus === 'saving'
+        ? 'Saving…'
+        : 'Saved to this device';
+  const focusStage = useRef<() => void>(() => undefined);
+  const info = useMemo<FileInfo | undefined>(
+    () =>
+      session && {
+        id: file.id,
+        book: file.book,
+        bookName: name,
+        name: file.name,
+        docs,
+        history: [],
+        createdAt: file.createdAt,
+        updatedAt: file.updatedAt,
+        status: stateText,
+        flush: () => saver.flush(),
+        rename: (next) => {
+          requestedName.current = next;
+          setNameStatus('saving');
+          void renameWorkbook(file.book, next).then(
+            () => setNameStatus('saved'),
+            () => setNameStatus('failed'),
+          );
+        },
+        editName: () => titleRef.current?.focus(),
+        canvasExport: {
+          open: (format) => openExport(session, format),
+          print: () => printPage(session),
+        },
+        current: () => session.canvas.toJson(),
+        remove: async () => {
+          await saver.flush().catch(() => undefined);
+          await deleteWorkbook(file.book);
+          navigate({ page: 'workspace' });
+        },
+        saveNow: () => {
+          titleRef.current?.blur();
+          void saver.flush().then(
+            () => showToast('Saved'),
+            () => undefined,
+          );
+        },
+      },
+    [session, file, name, docs, stateText, saver, titleRef],
+  );
+  const nameFailed = nameStatus === 'failed';
+  useLayoutEffect(() => {
+    if (!session || !info) return;
+    publish({ session, info, requestedName, nameFailed, focus: () => focusStage.current() });
+  }, [publish, session, info, nameFailed]);
+  useLayoutEffect(() => () => publish(undefined), [publish]);
+
+  if (error)
+    return (
+      <p role="alert" className="cv-error">
+        {error}
+      </p>
+    );
+  if (!session) return <div className="cv-body" aria-busy="true" />;
+  return (
+    <CanvasErrorBoundary>
+      <CanvasEditor session={session} file={file} pending={pending} focusRef={focusStage} />
+    </CanvasErrorBoundary>
+  );
+});

@@ -4,6 +4,12 @@
 import { Document as LocalDocument, Workbook } from '@usual-office/core';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import {
+  TOO_MANY_CANVAS_FRAMES,
+  canvasFrameCount,
+  canvasPdfPages,
+} from '../canvas/io/workbookPdf.tsx';
+import { MAX_PDF_FRAMES } from '../canvas/io/exportNames.ts';
 import { readDoc } from '../doc/controller.ts';
 import { RibbonDialog, RibbonField } from '../editor/ribbon/controls.tsx';
 import { fileName, saveBlob } from '../editor/ribbon/download.ts';
@@ -39,6 +45,8 @@ export function formatsFor(tabs: readonly FileRecord[]): ExportFormat[] {
   const sheets = tabs.filter((t) => t.sheet).length;
   const docs = tabs.length - sheets;
   if (tabs.length === 0) return [];
+  // A canvas goes only into a PDF or a workbook (CANVAS-IO-010).
+  if (tabs.some((t) => t.kind === 'canvas')) return ['pdf', 'uoffice'];
   if (sheets && docs) return ['pdf', 'uoffice'];
   if (sheets) return sheets === 1 ? ['xlsx', 'pdf', 'csv', 'uoffice'] : ['xlsx', 'pdf', 'uoffice'];
   return docs === 1 ? ['docx', 'pdf', 'md', 'txt', 'uoffice'] : ['pdf', 'md', 'txt', 'uoffice'];
@@ -83,10 +91,16 @@ export async function exportTabs(
     case 'uoffice':
       await downloadWorkbook(file.book, file.flush, { ids: new Set(tabs.map((t) => t.id)), name });
       return;
-    case 'pdf':
+    case 'pdf': {
       await file.flush();
-      startPdf(file.book, name, file.id, tabs);
+      const canvases = new Map<string, Awaited<ReturnType<typeof canvasPdfPages>>>();
+      // At most MAX_PDF_FRAMES canvas frames, whether or not the dialog had counted them yet.
+      const room = { left: MAX_PDF_FRAMES };
+      for (const tab of tabs)
+        if (tab.kind === 'canvas') canvases.set(tab.id, await canvasPdfPages(tab, room));
+      startPdf(file.book, name, file.id, tabs, canvases);
       return;
+    }
     case 'xlsx': {
       const json = await grids(file);
       using shown = Workbook.fromJson(json);
@@ -196,6 +210,28 @@ export function ExportTabsDialog({
       live = false;
     };
   }, [format, json, file, keepsSheets]);
+  // Canvas frames a PDF would hold, by tab (CANVAS-IO-010).
+  const [frames, setFrames] = useState<ReadonlyMap<string, number>>(new Map());
+  const counting = ticked
+    .filter((t) => t.kind === 'canvas' && !frames.has(t.id))
+    .map((t) => t.id)
+    .join('\n');
+  useEffect(() => {
+    if (format !== 'pdf' || !counting) return;
+    let live = true;
+    const ids = counting.split('\n');
+    void Promise.all(ids.map(async (id) => [id, await canvasFrameCount(id)] as const)).then(
+      (counted) => {
+        if (live) setFrames((before) => new Map([...before, ...counted]));
+      },
+      report,
+    );
+    return () => {
+      live = false;
+    };
+  }, [format, counting]);
+  const canvasFrames = ticked.reduce((n, t) => n + (frames.get(t.id) ?? 0), 0);
+  const tooMany = format === 'pdf' && canvasFrames > MAX_PDF_FRAMES;
   const keep = ticked.flatMap((t) => (t.sheet ? [t.sheet] : [])).join('\n');
   const saved =
     (format === 'xlsx' || format === 'uoffice') && keepsSheets && json
@@ -215,9 +251,9 @@ export function ExportTabsDialog({
       action="Export"
       className="export-dialog"
       close={close}
-      disabled={format === undefined}
+      disabled={format === undefined || tooMany}
       submit={() => {
-        if (format === undefined) return;
+        if (format === undefined || tooMany) return;
         close();
         void exportTabs(file, ticked, format).catch(report);
       }}
@@ -255,7 +291,16 @@ export function ExportTabsDialog({
                   checked={chosen.has(row.tab.id)}
                   onChange={(e) => tick([row.tab.id], e.target.checked)}
                 />
-                <Icon icon={row.tab.sheet ? 'page:sheet' : 'layout:docx'} size={16} />
+                <Icon
+                  icon={
+                    row.tab.sheet
+                      ? 'page:sheet'
+                      : row.tab.kind === 'canvas'
+                        ? 'canvas:canvas'
+                        : 'layout:docx'
+                  }
+                  size={16}
+                />
                 <span className="export-tab-name">{row.tab.name}</span>
               </label>
             ),
@@ -270,6 +315,7 @@ export function ExportTabsDialog({
           onChange={setPicked}
         />
       </RibbonField>
+      {tooMany && <p className="export-note">{TOO_MANY_CANVAS_FRAMES}</p>}
       {saved > 0 && (
         <p className="export-note">
           {saved === 1
