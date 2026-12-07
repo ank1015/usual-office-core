@@ -1183,7 +1183,12 @@ from `text/html` read through the async clipboard. Read HTML without the marker 
   leads the copy; a copied element's own `style` children stay in it) merges into the frame's
   `data-uo-carried` block with `setHeadBlock`. Rules are de-duplicated, clashing `@keyframes`
   and font names are renamed, and `#id` and `url(#id)` follow the id renames.
-- Other HTML is pasted the same way, without carried CSS.
+- The assets the copied elements name go with the copy: stored in local storage under a token
+  in the marker (`content="elements <token>"`), as copied frames' are (CANVAS-IO-017). Pasted
+  into a canvas that lacks one, it is added in the same batch; one whose id holds other bytes
+  there gets a new id.
+- Other HTML is pasted the same way, without carried CSS. Its `data:` pictures become assets
+  named "Image" in the same batch, so the paste is not refused for inline data.
 - An image file becomes an asset and an `img` (CANVAS-EDIT-033).
 - SVG text is cleaned as CANVAS-IO's SVG import says.
 - Plain text becomes a text drawing (CANVAS-EDIT-025).

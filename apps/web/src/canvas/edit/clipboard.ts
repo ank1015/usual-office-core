@@ -23,6 +23,7 @@ import { editOf, outermostIds } from './controller.ts';
 import { bodyOf, isLocked, treeOrder } from './model.ts';
 import { remapTargets } from './remap.ts';
 import { clipboardImport } from '../io/importCommands.ts';
+import { MAX_PICTURE_BYTES, pictureMime } from '../io/importFiles.ts';
 import { cleanSvgMarkup, looksLikeSvg } from '../io/svgImport.ts';
 
 const STORE = 'uo-canvas-frame-clipboard';
@@ -43,8 +44,13 @@ type StoredFrames = {
     standalone: boolean;
     html: string;
   }[];
-  assets: { id: string; name: string; mime: string; bytes: string }[];
+  assets: StoredAsset[];
 };
+
+type StoredAsset = { id: string; name: string; mime: string; bytes: string };
+
+/** The assets of the last copied elements, under the copy's token. */
+const ELEMENT_ASSETS = 'uo-canvas-element-clipboard';
 
 /** What was last copied here, when the system clipboard cannot be read back. */
 let fallback: { html: string; text: string } | null = null;
@@ -222,10 +228,33 @@ function subtreeOf(
   };
 }
 
-/** The picked elements' clipboard: marked roots, their carried CSS, then their HTML. */
+/** The stored assets that `html` names (`asset:<id>`), with their bytes. */
+function assetsOf(canvas: CanvasSession['canvas'], html: string): StoredAsset[] {
+  const entries = canvas.assets();
+  const out: StoredAsset[] = [];
+  for (const id of new Set([...html.matchAll(/asset:([\w-]+)/g)].map((m) => m[1] ?? ''))) {
+    const entry = entries.find((a) => a.id === id);
+    if (entry)
+      out.push({
+        id,
+        name: entry.name,
+        mime: entry.mime,
+        bytes: base64(canvas.assetBytes(id)),
+      });
+  }
+  return out;
+}
+
+/**
+ * The picked elements' clipboard: marked roots, their carried CSS, then their HTML. The assets
+ * they name go with the copy, stored under its token as copied frames' are (CANVAS-EDIT-039).
+ */
 function elementsClip(session: CanvasSession, frame: string, ids: readonly string[]) {
   const { parts, css } = carriedOf(session, frame, ids);
-  const html = `<meta name="uo-clipboard" content="elements">${css ? `<style>${css}</style>` : ''}${parts.join('')}`;
+  const assets = assetsOf(session.canvas, parts.join(''));
+  const token = assets.length > 0 ? ` ${scope()}${scope()}` : '';
+  if (token) store(ELEMENT_ASSETS, { token: token.trim(), frames: [], assets });
+  const html = `<meta name="uo-clipboard" content="elements${token}">${css ? `<style>${css}</style>` : ''}${parts.join('')}`;
   return { html, text: parts.join('\n') };
 }
 
@@ -265,12 +294,7 @@ function framesClip(session: CanvasSession, frames: ReturnType<typeof selectedFr
     }),
     assets: [...assets.values()],
   };
-  try {
-    localStorage.setItem(STORE, JSON.stringify(stored));
-  } catch {
-    memoryFrames = stored;
-  }
-  memoryFrames = stored;
+  store(STORE, stored);
   const sources = stored.frames.map((f) => f.html);
   return {
     html: `<meta name="uo-clipboard" content="frames ${token}">${sources.join('')}`,
@@ -278,17 +302,86 @@ function framesClip(session: CanvasSession, frames: ReturnType<typeof selectedFr
   };
 }
 
-let memoryFrames: StoredFrames | null = null;
+/** The last stores, for when local storage is full or shut. */
+const memory = new Map<string, StoredFrames>();
 
-function storedFrames(token: string): StoredFrames | null {
+function store(key: string, stored: StoredFrames): void {
+  memory.set(key, stored);
   try {
-    const raw = localStorage.getItem(STORE);
-    const stored = raw ? (JSON.parse(raw) as StoredFrames) : null;
-    if (stored?.token === token) return stored;
+    localStorage.setItem(key, JSON.stringify(stored));
+  } catch {
+    localStorage.removeItem(key);
+  }
+}
+
+function storedUnder(key: string, token: string): StoredFrames | null {
+  try {
+    const raw = localStorage.getItem(key);
+    const found = raw ? (JSON.parse(raw) as StoredFrames) : null;
+    if (found?.token === token) return found;
   } catch {
     /* Fall through. */
   }
-  return memoryFrames?.token === token ? memoryFrames : null;
+  const kept = memory.get(key);
+  return kept?.token === token ? kept : null;
+}
+
+const storedFrames = (token: string) => storedUnder(STORE, token);
+
+/**
+ * The batch's `addAsset`s for stored assets: one this canvas has with the same bytes is used as
+ * it is, one whose id is taken by other bytes gets a new id, the rest keep theirs. Returns the
+ * renames.
+ */
+function bringAssets(
+  canvas: CanvasSession['canvas'],
+  assets: readonly StoredAsset[],
+  ops: Op[],
+): Map<string, string> {
+  const have = new Map(canvas.assets().map((a) => [a.id, a]));
+  const renamed = new Map<string, string>();
+  for (const a of assets) {
+    const bytes = unbase64(a.bytes);
+    if (have.has(a.id)) {
+      const mine = canvas.assetBytes(a.id);
+      if (mine.length === bytes.length && mine.every((b, i) => b === bytes[i])) continue;
+      const id = newId('a');
+      renamed.set(a.id, id);
+      ops.push({ type: 'addAsset', id, name: a.name, mime: a.mime, bytes });
+    } else ops.push({ type: 'addAsset', id: a.id, name: a.name, mime: a.mime, bytes });
+  }
+  return renamed;
+}
+
+const renamedAssets = (html: string, renamed: ReadonlyMap<string, string>) =>
+  html.replace(/asset:([\w-]+)/g, (m, id: string) => {
+    const to = renamed.get(id);
+    return to ? `asset:${to}` : m;
+  });
+
+/**
+ * Pasted HTML from elsewhere with its `data:` pictures made assets (CANVAS-EDIT-033), so the
+ * paste is not refused for inline data. Other `data:` URLs are left for the engine to refuse.
+ */
+function dataPictures(html: string, ops: Op[]): string {
+  return html.replace(
+    /data:(image\/[\w.+-]+)(;[\w-]+=[\w-]+)*(;base64)?,([^"')\s]*)/gi,
+    (whole, mime: string, _params: string, b64: string | undefined, data: string) => {
+      let bytes: Uint8Array;
+      try {
+        bytes = b64
+          ? unbase64(data.replaceAll(/\s/g, ''))
+          : new TextEncoder().encode(decodeURIComponent(data));
+      } catch {
+        return whole;
+      }
+      const type = mime.toLowerCase() === 'image/svg+xml' ? 'image/svg+xml' : pictureMime(bytes);
+      if (!type || bytes.length > MAX_PICTURE_BYTES) return whole;
+      const id = newId('a');
+      ops.push({ type: 'addAsset', id, name: 'Image', mime: type, bytes });
+      return `asset:${id}`;
+    },
+  );
 }
 
 function picked(session: CanvasSession) {
@@ -437,7 +530,12 @@ function pasteIntoFrame(
 }
 
 /** Copied elements with nothing selected: a new 640 × 480 frame holding them (STAGE-035). */
-function pasteAsFrame(session: CanvasSession, html: string, at?: { x: number; y: number }): void {
+function pasteAsFrame(
+  session: CanvasSession,
+  html: string,
+  at?: { x: number; y: number },
+  before: readonly Op[] = [],
+): void {
   const { body, css } = freshScopes(html);
   if (!body) return;
   const width = 640;
@@ -447,16 +545,19 @@ function pasteAsFrame(session: CanvasSession, html: string, at?: { x: number; y:
   let source = FRAME_SOURCE.replace('</body>', `${body}</body>`);
   if (css) source = source.replace('</head>', `${carriedBlock(css)}</head>`);
   session.apply(
-    {
-      type: 'addFrame',
-      id,
-      page: session.view.page,
-      x: Math.round(centre.x - width / 2),
-      y: Math.round(centre.y - height / 2),
-      width,
-      height,
-      html: source,
-    },
+    [
+      ...before,
+      {
+        type: 'addFrame',
+        id,
+        page: session.view.page,
+        x: Math.round(centre.x - width / 2),
+        y: Math.round(centre.y - height / 2),
+        width,
+        height,
+        html: source,
+      },
+    ],
     { select: [id] },
   );
 }
@@ -466,27 +567,8 @@ function pasteFrames(cx: ActionContext, stored: StoredFrames, mode: Mode): void 
   const session = cx.session;
   const canvas = session.canvas;
   const ops: Op[] = [];
-  const have = new Map(canvas.assets().map((a) => [a.id, a]));
-  const renamed = new Map<string, string>();
-  for (const a of stored.assets) {
-    const bytes = unbase64(a.bytes);
-    const own = have.get(a.id);
-    if (own) {
-      const same = (() => {
-        const mine = canvas.assetBytes(a.id);
-        return mine.length === bytes.length && mine.every((b, i) => b === bytes[i]);
-      })();
-      if (same) continue;
-      const id = newId('a');
-      renamed.set(a.id, id);
-      ops.push({ type: 'addAsset', id, name: a.name, mime: a.mime, bytes });
-    } else ops.push({ type: 'addAsset', id: a.id, name: a.name, mime: a.mime, bytes });
-  }
-  const source = (html: string) =>
-    html.replace(/asset:([\w-]+)/g, (m, id: string) => {
-      const to = renamed.get(id);
-      return to ? `asset:${to}` : m;
-    });
+  const renamed = bringAssets(canvas, stored.assets, ops);
+  const source = (html: string) => renamedAssets(html, renamed);
   const width = Math.max(...stored.frames.map((f) => f.dx + f.width));
   const height = Math.max(...stored.frames.map((f) => f.dy + f.height));
   const added: string[] = [];
@@ -635,18 +717,25 @@ export async function paste(cx: ActionContext, mode: Mode): Promise<void> {
     return;
   }
   // Our elements, or other HTML (pasted the same way, without carried CSS).
-  const fragment =
-    meta === 'elements'
-      ? html
-      : html
-        ? (/<body[^>]*>([\s\S]*?)<\/body>/i.exec(html)?.[1] ?? html)
-            .replace(/<!--(Start|End)Fragment-->/g, '')
-            .replace(/<style\b[\s\S]*?<\/style>/gi, '')
-            .replace(/<meta[^>]*>/gi, '')
-        : null;
+  const ours = meta === 'elements' || meta?.startsWith('elements ') === true;
+  const fragment = ours
+    ? html
+    : html
+      ? (/<body[^>]*>([\s\S]*?)<\/body>/i.exec(html)?.[1] ?? html)
+          .replace(/<!--(Start|End)Fragment-->/g, '')
+          .replace(/<style\b[\s\S]*?<\/style>/gi, '')
+          .replace(/<meta[^>]*>/gi, '')
+      : null;
   if (fragment && fragment.trim()) {
-    if (frame) pasteIntoFrame(session, frame, fragment, mode);
-    else pasteAsFrame(session, fragment, cx.point);
+    const before: Op[] = [];
+    let body = fragment;
+    if (ours) {
+      const token = meta?.slice('elements'.length).trim();
+      const kept = token ? storedUnder(ELEMENT_ASSETS, token) : null;
+      if (kept) body = renamedAssets(body, bringAssets(session.canvas, kept.assets, before));
+    } else body = dataPictures(body, before);
+    if (frame) pasteIntoFrame(session, frame, body, mode, before);
+    else pasteAsFrame(session, body, cx.point, before);
     return;
   }
   if (plain) {

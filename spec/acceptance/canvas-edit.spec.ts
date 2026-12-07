@@ -349,6 +349,55 @@ test.describe('CANVAS-EDIT element editing', () => {
     await expect(frame.locator('.box > style')).toHaveCount(2);
   });
 
+  test('CANVAS-EDIT-033 pasted HTML with a data: picture lands, its picture an asset; copied into another canvas it still shows', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const { frame } = await canvasWith(page, '<p class="here">Here</p>');
+    const png =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    await page.evaluate(async (data) => {
+      const html = `<p>Pasted</p><img class="pic" alt="dot" src="data:image/png;base64,${data}">`;
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'text/plain': new Blob(['Pasted'], { type: 'text/plain' }),
+        }),
+      ]);
+    }, png);
+    await clickIn(page, frame, '.here');
+    await page.keyboard.press('ControlOrMeta+v');
+    const pic = frame.locator('img.pic');
+    await expect(pic).toHaveCount(1);
+    await expect.poll(() => pic.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+    await page.getByRole('tab', { name: 'HTML' }).click();
+    await expect(page.getByRole('textbox', { name: 'Element HTML' })).toHaveValue(/src="asset:/);
+    await page.getByRole('tab', { name: 'Design' }).click();
+    // Copied with its asset into a new canvas of the same workbook.
+    await clickIn(page, frame, 'img.pic');
+    await page.keyboard.press('ControlOrMeta+c');
+    await page.getByRole('button', { name: 'Add Document' }).click();
+    await page.getByRole('menuitem', { name: 'New Canvas' }).click();
+    const stage = page.getByRole('region', { name: 'Stage' });
+    await expect(stage).toBeVisible();
+    await expect(page.locator('.cv-frame')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Frame', exact: true }).click();
+    const box = await stage.boundingBox();
+    if (!box) throw new Error('no stage');
+    await page.mouse.move(box.x + 200, box.y + 120);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 400, box.y + 300, { steps: 4 });
+    await page.mouse.move(box.x + 600, box.y + 420, { steps: 4 });
+    await page.mouse.up();
+    await expect(page.locator('.cv-frame')).toHaveCount(1);
+    await stage.focus();
+    await page.keyboard.press('ControlOrMeta+v');
+    const copy = page.frameLocator('.cv-frame iframe').locator('img.pic');
+    await expect(copy).toHaveCount(1);
+    await expect.poll(() => copy.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+  });
+
   test('CANVAS-EDIT-039 with clipboard reading allowed, a copied frame pastes as a frame', async ({
     page,
     context,
