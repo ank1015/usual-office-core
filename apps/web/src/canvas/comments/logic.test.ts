@@ -14,7 +14,9 @@ import {
   paneThreads,
   pinPoint,
   postable,
+  relativeTime,
   sameAnchor,
+  whereLabel,
 } from './logic.ts';
 
 const ana = { id: 'u1', kind: 'person', name: 'Ana' } as const;
@@ -182,5 +184,45 @@ describe('authors', () => {
     expect(initialsOf('  ')).toBe('?');
     expect(authorColor('u1')).toBe(authorColor('u1'));
     expect(authorColor('u1')).toMatch(/^#[0-9a-f]{6}$/);
+  });
+});
+
+describe('CANVAS-COMMENT-010: rows', () => {
+  it('say when in words', () => {
+    const now = new Date(2026, 11, 7, 12, 0).getTime();
+    expect(relativeTime(now - 20_000, now)).toBe('just now');
+    expect(relativeTime(now - 5 * 60_000, now)).toBe('5 min ago');
+    expect(relativeTime(now - 3 * 3_600_000, now)).toBe('3 hr ago');
+    expect(relativeTime(now - 86_400_000, now)).toBe('1 day ago');
+    expect(relativeTime(now - 3 * 86_400_000, now)).toBe('3 days ago');
+    expect(relativeTime(new Date(2026, 2, 4).getTime(), now)).toMatch(/4/);
+    expect(relativeTime(new Date(2025, 2, 4).getTime(), now)).toMatch(/2025/);
+    // A clock a little behind says "just now", not a time to come.
+    expect(relativeTime(now + 5_000, now)).toBe('just now');
+  });
+
+  it("name an element's layer in its frame, and a frame thread's frame", () => {
+    using c = Canvas.create();
+    c.apply(
+      {
+        type: 'addFrame',
+        id: 'f',
+        page: 'p1',
+        name: 'Checkout',
+        html: '<button data-uo-name="Pay button">Pay</button>',
+      },
+      at(1),
+    );
+    const button = c.select('f', 'button').elements[0] ?? '';
+    const anchor = { kind: 'element', frame: 'f', element: button, point: { x: 1, y: 1 } } as const;
+    c.apply({ type: 'addComment', id: 'a', anchor, text: 'A' }, at(2));
+    c.apply(
+      { type: 'addComment', id: 'b', anchor: { kind: 'frame', frame: 'f', x: 1, y: 1 }, text: 'B' },
+      at(3),
+    );
+    const threads = c.comments({ page: 'p1', status: 'all' });
+    const where = (id: string) => whereLabel(c, threads.find((t) => t.id === id) as ThreadView);
+    expect(where('a')).toBe('Pay button in Checkout');
+    expect(where('b')).toBe('Checkout');
   });
 });
