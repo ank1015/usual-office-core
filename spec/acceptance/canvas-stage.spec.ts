@@ -204,6 +204,24 @@ test('CANVAS-IO-002 a link to a frame opens its page and selects the frame', asy
   await expect(layer(page, 'Frame 1')).toHaveAttribute('aria-selected', 'true');
 });
 
+test('CANVAS-IO-002 a link to the canvas already shown goes to its frame', async ({ page }) => {
+  const stage = await newCanvas(page);
+  await tool(page, 'Frame').click();
+  await drag(page, stage, [100, 100], [300, 250]);
+  const tab = decodeURIComponent(new URL(page.url()).hash.split('/')[3]?.split('?')[0] ?? '');
+  await expect.poll(() => storedFrameIds(page, tab)).toHaveLength(1);
+  const [frame] = (await storedFrameIds(page, tab)) ?? [];
+  await page.getByRole('button', { name: 'Add Page' }).click();
+  const pages = page.getByRole('listbox', { name: 'Pages' }).getByRole('option');
+  await expect(pages.nth(1)).toHaveAttribute('aria-selected', 'true');
+  // A link followed while the canvas shows, as from a comment or another document.
+  await page.evaluate((id) => {
+    window.location.hash = `${window.location.hash.split('?')[0]}?frame=${id}`;
+  }, frame ?? '');
+  await expect(pages.first()).toHaveAttribute('aria-selected', 'true');
+  await expect(layer(page, 'Frame 1')).toHaveAttribute('aria-selected', 'true');
+});
+
 /** The shown canvas tab's anchors as last saved. */
 function savedAnchors(page: Page): Promise<{ id: string; name: string }[]> {
   const tab = decodeURIComponent(new URL(page.url()).hash.split('/')[3]?.split('?')[0] ?? '');
@@ -279,10 +297,16 @@ test('CANVAS-IO-002 a link to an element selects it and flies to it', async ({ p
 });
 
 /** How many frames a canvas tab's stored record holds. */
-function storedFrames(page: Page, tab: string): Promise<number> {
+async function storedFrames(page: Page, tab: string): Promise<number> {
+  const ids = await storedFrameIds(page, tab);
+  return ids === undefined ? -1 : ids.length;
+}
+
+/** The ids of a canvas tab's frames as last saved; `undefined` when it has no record. */
+function storedFrameIds(page: Page, tab: string): Promise<string[] | undefined> {
   return page.evaluate(
     (id) =>
-      new Promise<number>((resolve, reject) => {
+      new Promise<string[] | undefined>((resolve, reject) => {
         const open = indexedDB.open('usual-office-documents');
         open.addEventListener('error', () => reject(open.error));
         open.addEventListener('success', () => {
@@ -293,7 +317,11 @@ function storedFrames(page: Page, tab: string): Promise<number> {
             db.close();
             const content = (get.result as { content?: string } | undefined)?.content;
             resolve(
-              content ? ((JSON.parse(content) as { frames?: unknown[] }).frames ?? []).length : -1,
+              content
+                ? ((JSON.parse(content) as { frames?: { id: string }[] }).frames ?? []).map(
+                    (f) => f.id,
+                  )
+                : undefined,
             );
           });
         });
