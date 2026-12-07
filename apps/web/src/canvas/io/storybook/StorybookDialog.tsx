@@ -123,7 +123,8 @@ function StorybookDialog({ session, close }: { session: CanvasSession; close: ()
     try {
       const captured = await captureAll(files.files, list);
       const written = await importBatch(session.canvas, files.name, captured, previous, newId);
-      if (session.apply(written.ops)) close();
+      session.applyOrThrow(written.ops);
+      close();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

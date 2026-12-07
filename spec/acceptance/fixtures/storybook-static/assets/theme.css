@@ -1,0 +1,41 @@
+:root {
+  --color-primary: #7719aa;
+  --color-surface: #ffffff;
+  --radius-md: 6px;
+  --font-body: 'Fixture Sans', system-ui, sans-serif;
+}
+
+[data-theme='dark'] {
+  --color-primary: #c58af0;
+  --color-surface: #1e1e1e;
+}
+
+.sb-button {
+  font-family: var(--font-body);
+  border-radius: var(--radius-md);
+  padding: 8px 16px;
+  border: 1px solid var(--color-primary);
+}
+
+.sb-button--primary {
+  background: var(--color-primary);
+  color: #ffffff;
+}
+
+.sb-button--secondary {
+  background: var(--color-surface);
+  color: var(--color-primary);
+}
+
+.sb-button--ghost {
+  background: transparent;
+  color: var(--color-primary);
+  border-color: transparent;
+}
+
+.card {
+  background: var(--color-surface);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  font-family: var(--font-body);
+}
