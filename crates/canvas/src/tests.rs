@@ -3516,11 +3516,12 @@ fn canvas_comp_027_usages_instances_preview_and_candidates() {
 
 #[test]
 fn canvas_io_018_storybook_source_reverses_and_round_trips() {
-    let mut c = Canvas::new();
+    let mut c = chip_canvas();
+    apply(&mut c, token("t1", "--brand", "#0055ff"));
     let first = json!({ "type": "setStorybookSource", "id": "sb1", "folder": "storybook-static",
         "importedAt": 1000.0,
         "components": [{ "title": "Example/Button", "story": "example-button--primary",
-            "component": "button", "hash": "h1" }],
+            "component": "chip", "hash": "h1" }],
         "tokens": ["t1"] });
     let before = c.to_json(true).unwrap();
     let added = verify_reverse(&mut c, first);
@@ -3554,4 +3555,46 @@ fn canvas_io_018_storybook_source_reverses_and_round_trips() {
             "components": [], "tokens": [] }),
     );
     assert_eq!(code, "duplicate_id");
+}
+
+#[test]
+fn canvas_io_018_a_storybook_source_names_what_the_canvas_has_and_is_checked_when_put_back() {
+    let mut c = chip_canvas();
+    apply(&mut c, token("t1", "--brand", "#0055ff"));
+    let source = |components: serde_json::Value, tokens: serde_json::Value, folder: &str| {
+        json!({ "type": "setStorybookSource", "id": "sb1", "folder": folder, "importedAt": 1.0,
+            "components": components, "tokens": tokens })
+    };
+    let one = json!([{ "title": "A", "story": "a--b", "component": "chip", "hash": "h" }]);
+    let ghost = json!([{ "title": "A", "story": "a--b", "component": "ghost", "hash": "h" }]);
+    assert_eq!(refused(&mut c, source(ghost, json!([]), "sb")), "not_found");
+    assert_eq!(
+        refused(&mut c, source(one.clone(), json!(["nope"]), "sb")),
+        "not_found"
+    );
+    let twice = json!([
+        { "title": "A", "story": "a--b", "component": "chip", "hash": "h" },
+        { "title": "B", "story": "b--c", "component": "chip", "hash": "h" }
+    ]);
+    assert_eq!(
+        refused(&mut c, source(twice, json!([]), "sb")),
+        "invalid_value"
+    );
+    assert_eq!(
+        refused(&mut c, source(one.clone(), json!([]), &"x".repeat(100_000))),
+        "invalid_value"
+    );
+    verify_reverse(&mut c, source(one, json!(["t1"]), "sb"));
+    // A source put back is a source's shape, nothing else.
+    for bad in [
+        json!({ "id": "sb2", "anything": true }),
+        json!({ "id": "sb2", "folder": "sb", "importedAt": 1.0, "components": [], "tokens": [], "more": 1 }),
+        json!({ "id": "sb2", "folder": "", "importedAt": 1.0, "components": [], "tokens": [] }),
+    ] {
+        let code = refused(
+            &mut c,
+            json!({ "type": "restoreStorybookSource", "id": "sb2", "source": bad, "index": 0 }),
+        );
+        assert_eq!(code, "invalid_value");
+    }
 }

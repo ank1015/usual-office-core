@@ -238,6 +238,16 @@ test('[CANVAS-PROTO-009] [CANVAS-PROTO-011] flow starts and the prototype read',
 
 test('[CANVAS-IO-018] setStorybookSource adds or replaces a source, reverses exactly and round-trips', () => {
   using canvas = Canvas.create();
+  // A source names components the canvas has.
+  canvas.apply(
+    {
+      type: 'createComponent',
+      id: 'button',
+      name: 'Button',
+      from: { html: '<button>B</button>', css: '', frame: 'fb', page: 'pc' },
+    } as Op,
+    at(0),
+  );
   const record = {
     type: 'setStorybookSource',
     id: 'sb1',

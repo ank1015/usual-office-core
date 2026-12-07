@@ -275,6 +275,7 @@ export async function importBatch(
   const components = canvas.components({ status: 'active' });
   const page = canvas.pages().find((p) => p.name === 'Components')?.id ?? newId('pg');
   const records = new Map((previous?.components ?? []).map((r) => [r.title, r]));
+  const made = new Set<string>();
   let created = 0;
   let updated = 0;
   let skipped = 0;
@@ -316,6 +317,7 @@ export async function importBatch(
       from: { html, css, frame: newId('f'), page },
     } as Op);
     records.set(c.title, { title: c.title, story: c.story, component: id, hash });
+    made.add(id);
     created++;
   }
 
@@ -324,7 +326,10 @@ export async function importBatch(
     id: previous?.id ?? newId('sb'),
     folder,
     importedAt: Date.now(),
-    components: [...records.values()],
+    // The engine takes only components the canvas has: one deleted since is not recorded.
+    components: [...records.values()].filter(
+      (r) => made.has(r.component) || components.some((d) => d.id === r.component),
+    ),
     tokens: tokenIds,
   });
   return { ops, created, updated, skipped };
