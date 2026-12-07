@@ -173,11 +173,7 @@ export function started(message: PortMessage): void {
   setFrame(typeof message.frame === 'string' ? message.frame : '', Number(message.basis) || 0);
   setStandalone(message.standalone === true);
   unmarkedAtStart = Array.isArray(message.unmarked) ? message.unmarked : [];
-  const mark = () => {
-    applyUnmarked(document, unmarkedAtStart);
-    afterRender();
-  };
-  if (document.readyState === 'loading')
-    document.addEventListener('DOMContentLoaded', mark, { once: true });
-  else mark();
+  // The channel starts the runtime once the document is parsed.
+  applyUnmarked(document, unmarkedAtStart);
+  afterRender();
 }

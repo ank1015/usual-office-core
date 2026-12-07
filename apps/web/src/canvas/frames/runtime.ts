@@ -3,31 +3,32 @@
 // connects and renders is used.
 
 /**
- * The stub, as the render form's runtime slot holds it (a `<script>` element): posts `uo:ready`, adopts the first port, and on `uo:render` replaces the document's
- * head and body (without running scripts again). Every other request is answered `null`.
+ * The stub, as the render form's runtime slot holds it (a `<script>` element): posts `uo:ready`
+ * at once with its own port, waits for `uo:port` on it, and on `uo:render` replaces the
+ * document's head and body (without running scripts again). Every other request is answered
+ * `null`.
  */
 const STUB = `<script data-uo-runtime>(() => {
-  let port;
-  addEventListener('message', (event) => {
-    if (port || event.source !== parent || !event.data || event.data.type !== 'uo:port') return;
-    port = event.ports[0];
-    if (!port) return;
-    port.onmessage = (e) => {
-      const m = e.data || {};
-      if (m.type === 'uo:render') {
-        try {
-          const doc = new DOMParser().parseFromString(String(m.html), 'text/html');
-          document.head.replaceChildren(...[...doc.head.childNodes].map((n) => document.importNode(n, true)));
-          document.body.replaceWith(document.importNode(doc.body, true));
-        } catch {}
-      }
-      if (typeof m.reqId === 'number')
-        port.postMessage({ type: m.type + '-result', reqId: m.reqId, result: m.type === 'uo:render' ? { applied: true } : m.type === 'uo:settle' ? {} : null });
-    };
-  }, true);
-  const ready = () => parent.postMessage({ type: 'uo:ready' }, '*');
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready, { once: true });
-  else ready();
+  const channel = new MessageChannel();
+  const port = channel.port1;
+  let started = false;
+  port.onmessage = (e) => {
+    const m = e.data || {};
+    if (!started) {
+      started = m.type === 'uo:port';
+      return;
+    }
+    if (m.type === 'uo:render') {
+      try {
+        const doc = new DOMParser().parseFromString(String(m.html), 'text/html');
+        document.head.replaceChildren(...[...doc.head.childNodes].map((n) => document.importNode(n, true)));
+        document.body.replaceWith(document.importNode(doc.body, true));
+      } catch {}
+    }
+    if (typeof m.reqId === 'number')
+      port.postMessage({ type: m.type + '-result', reqId: m.reqId, result: m.type === 'uo:render' ? { applied: true } : m.type === 'uo:settle' ? {} : null });
+  };
+  parent.postMessage({ type: 'uo:ready' }, '*', [channel.port2]);
 })();</script>`;
 
 let runtime = STUB;

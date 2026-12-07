@@ -29,29 +29,31 @@ async function scanAside(session: CanvasSession, frame: string): Promise<Scanned
   iframe.style.cssText = `position:fixed;left:0;top:0;border:0;width:${entry.width}px;height:${entry.height}px;opacity:0;pointer-events:none;z-index:-2147483647`;
   try {
     return await new Promise<ScannedHotspot[]>((resolve) => {
-      const channel = new MessageChannel();
+      let port: MessagePort | undefined;
       const timer = setTimeout(() => finish([]), 5000);
       function finish(items: ScannedHotspot[]) {
         clearTimeout(timer);
         removeEventListener('message', onReady);
-        channel.port1.close();
+        port?.close();
         resolve(items);
       }
-      channel.port1.addEventListener('message', (event) => {
-        const data = event.data as { type?: string; result?: { items?: ScannedHotspot[] } };
-        if (data?.type === 'uo:proto-scan-result') finish(data.result?.items ?? []);
-      });
-      channel.port1.start();
       function onReady(event: MessageEvent) {
         if (event.source !== iframe.contentWindow) return;
         if ((event.data as { type?: unknown } | null)?.type !== 'uo:ready') return;
-        iframe.contentWindow?.postMessage(
-          { type: 'uo:port', unmarked: rendered.unmarked, basis: 0 },
-          '*',
-          [channel.port2],
-        );
+        // The runtime's is the first, with its port; a later one is from a document a design
+        // script put there.
+        removeEventListener('message', onReady);
+        port = event.ports[0];
+        if (!port) return;
+        const given = port;
+        given.addEventListener('message', (message) => {
+          const data = message.data as { type?: string; result?: { items?: ScannedHotspot[] } };
+          if (data?.type === 'uo:proto-scan-result') finish(data.result?.items ?? []);
+        });
+        given.start();
+        given.postMessage({ type: 'uo:port', unmarked: rendered.unmarked, basis: 0 }, []);
         // After its load, so pictures have their size.
-        void loaded.then(() => channel.port1.postMessage({ type: 'uo:proto-scan', reqId: 1 }, []));
+        void loaded.then(() => given.postMessage({ type: 'uo:proto-scan', reqId: 1 }, []));
       }
       addEventListener('message', onReady);
       const loaded = new Promise<void>((done) =>

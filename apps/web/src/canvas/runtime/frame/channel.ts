@@ -1,7 +1,8 @@
 // The runtime's trusted line to the editor (CANVAS-EDIT-002). Everything goes over a MessagePort
-// the editor hands over once, so a design's own script, which shares this window, has nothing to
-// post a forged key or commit through: not the port (it lives in this module), and no synthetic
-// event (only trusted ones are relayed). What the channel relies on is pinned when this module is
+// the runtime makes and hands to the editor with `uo:ready`, so a design's own script, which
+// shares this window, has nothing to post a forged key or commit through: not the port (it lives
+// in this module), and no synthetic event (only trusted ones are relayed). Nothing comes in on the
+// window, which a design script can take over (`document.open()` drops every listener there). What the channel relies on is pinned when this module is
 // evaluated, before any design script runs (CANVAS-EDIT-001 step 1).
 
 import type {
@@ -27,12 +28,18 @@ export const apply = Reflect.apply;
 export const hasOwn = Object.hasOwn;
 const editorWindow = window.parent;
 const portSend = MessagePort.prototype.postMessage as (this: MessagePort, message: unknown) => void;
-const windowPost = window.postMessage as (this: Window, message: unknown, target: string) => void;
+const windowPost = window.postMessage as (
+  this: Window,
+  message: unknown,
+  target: string,
+  transfer: Transferable[],
+) => void;
+const Channel = MessageChannel;
+const readPort1 = getter(MessageChannel.prototype, 'port1');
+const readPort2 = getter(MessageChannel.prototype, 'port2');
 const portStart = MessagePort.prototype.start as (this: MessagePort) => void;
 const addListener = EventTarget.prototype.addEventListener;
-const readSource = getter(MessageEvent.prototype, 'source');
 const readData = getter(MessageEvent.prototype, 'data');
-const readPorts = getter(MessageEvent.prototype, 'ports');
 const stopImmediate = Event.prototype.stopImmediatePropagation as (this: Event) => void;
 const preventDefault = Event.prototype.preventDefault as (this: Event) => void;
 export const readType = getter(Event.prototype, 'type');
@@ -72,9 +79,12 @@ export function stop(event: Event): void {
   apply(stopImmediate, event, []);
 }
 
+/** The port, once the editor's `uo:port` came on it. */
 let port: MessagePort | null = null;
 let onPort: ((message: PortMessage) => void) | null = null;
 let onMessage: ((data: unknown) => void) | null = null;
+/** Work that sends what is pending before the document goes (the text typed last). */
+const goneHooks: (() => void)[] = [];
 
 export function connected(): boolean {
   return port !== null;
@@ -92,14 +102,28 @@ export function reply<K extends RequestType>(type: K, reqId: ReqId, result: Repl
   apply(portSend, port, [message]);
 }
 
-/** Tells the editor the runtime runs: the one message that goes to the window. */
-export function postReady(): void {
-  apply(windowPost, editorWindow, [{ type: 'uo:ready' }, '*']);
+/** Adds work done when the document goes, before `uo:unload`. */
+export function beforeGone(hook: () => void): void {
+  goneHooks.push(hook);
+}
+
+// Messages on the port wait until the document has parsed: the port starts then, by a listener
+// added before any design script, on the window and in the capture phase, so none can stop it.
+let parsed = document.readyState !== 'loading';
+let held: (() => void) | null = null;
+
+function onParsed(event: Event): void {
+  if (parsed || !isTrusted(event)) return;
+  parsed = true;
+  const go = held;
+  held = null;
+  go?.();
 }
 
 /**
- * Listens for the editor's `uo:port` on the window, before any design listener, and adopts the
- * first port. Every later window message is left to the design.
+ * Starts the channel: the runtime's own port goes to the editor with `uo:ready`, posted now, as
+ * the document's first script, so it comes before anything a design script posts; the editor
+ * takes one per load. The first message back is `uo:port`; the rest go to `message`.
  */
 export function listen(
   started: (message: PortMessage) => void,
@@ -107,25 +131,42 @@ export function listen(
 ): void {
   onPort = started;
   onMessage = message;
-  apply(addListener, window, ['message', adopt, true]);
+  if (!parsed) apply(addListener, window, ['DOMContentLoaded', onParsed, true]);
+  // The document goes (a navigation): what is pending is sent, and the editor drops this
+  // connection and loads the frame again.
+  apply(addListener, window, ['pagehide', gone, true]);
+  const channel = new Channel();
+  const own = apply(readPort1, channel, []) as MessagePort;
+  const theirs = apply(readPort2, channel, []) as MessagePort;
+  const begin = () => {
+    apply(addListener, own, ['message', (event: Event) => received(own, event)]);
+    apply(portStart, own, []);
+  };
+  if (parsed) begin();
+  else held = begin;
+  apply(windowPost, editorWindow, [{ type: 'uo:ready' }, '*', [theirs]]);
 }
 
-function adopt(event: Event): void {
-  if (port || !isTrusted(event)) return;
-  if (apply(readSource, event, []) !== editorWindow) return;
+function gone(event: Event): void {
+  if (!isTrusted(event) || !port) return;
+  for (const hook of goneHooks) {
+    try {
+      hook();
+    } catch {
+      // The rest still go.
+    }
+  }
+  apply(portSend, port, [{ type: 'uo:unload' }]);
+}
+
+function received(own: MessagePort, event: Event): void {
   const data = apply(readData, event, []) as { type?: unknown } | null;
+  if (port) {
+    onMessage?.(data);
+    return;
+  }
   if (typeof data !== 'object' || data === null || !hasOwn(data, 'type') || data.type !== 'uo:port')
     return;
-  // No design listener sees the port.
-  stop(event);
-  const given = (apply(readPorts, event, []) as readonly MessagePort[])[0];
-  if (!given) return;
-  port = given;
-  apply(addListener, given, ['message', received]);
-  apply(portStart, given, []);
+  port = own;
   onPort?.(data as PortMessage);
-}
-
-function received(event: Event): void {
-  onMessage?.(apply(readData, event, []));
 }

@@ -1,5 +1,5 @@
 // The frame host (CANVAS-STAGE-006, CANVAS-EDIT-001…004): one bus per frame, the render form
-// each iframe loads and is sent after every change, the port handed over on `uo:ready`, and
+// each iframe loads and is sent after every change, the runtime's port taken from `uo:ready`, and
 // the runtime's commits applied through the session. See README.md.
 import type { Applied, Op, Rendered } from '@usual-office/core/canvas';
 
@@ -43,7 +43,18 @@ const FRAME_ONLY = new Set([
   'flow.changed',
 ]);
 
-type Mounted = { window: WindowProxy | null; html: string };
+/**
+ * An iframe in the DOM: its window, the HTML it holds, whether its one `uo:ready` came, and how
+ * many times it loaded. A design script shares the window with the runtime and can replace the
+ * document (a navigation, `document.open()`), so the window alone says nothing about who posts.
+ */
+type Mounted = {
+  window: WindowProxy | null;
+  html: string;
+  readied: boolean;
+  loads: number;
+  navigated: boolean;
+};
 
 const hosts = new WeakMap<CanvasSession, FrameHost>();
 
@@ -60,6 +71,7 @@ export class FrameHost {
   #mounted = new Map<string, Mounted>();
   /** Data URLs of assets by id, made once: frames in opaque origins can load them. */
   #assetUrls = new Map<string, string>();
+  #remounts = new Map<string, () => void>();
   #stop: (() => void)[] = [];
 
   constructor(session: CanvasSession) {
@@ -81,6 +93,7 @@ export class FrameHost {
     if (!bus) {
       this.#buses.set(frame, (bus = new FrameBus(frame)));
       bus.on('uo:commit', (message) => this.#commit(frame, message));
+      bus.on('uo:unload', () => this.#navigated(frame));
     }
     return bus;
   }
@@ -124,7 +137,39 @@ export class FrameHost {
   /** Called by `FrameView` when its iframe is in the DOM, with the HTML it loads. */
   attach(frame: string, window: WindowProxy | null, html: string): void {
     this.bus(frame).disconnect();
-    this.#mounted.set(frame, { window, html });
+    this.#mounted.set(frame, { window, html, readied: false, loads: 0, navigated: false });
+  }
+
+  /**
+   * Called by `FrameView` on each `load` of its iframe. The first is the render form's; any later
+   * one is a new document in the same window (a navigation, a reload, `document.open()`).
+   */
+  loaded(frame: string, window: WindowProxy | null): void {
+    const mounted = this.#mounted.get(frame);
+    if (!mounted || mounted.window !== window) return;
+    mounted.loads += 1;
+    if (mounted.loads > 1) this.#navigated(frame);
+  }
+
+  /** Calls `remount` when the frame's iframe must load again from the render form. */
+  onNavigated(frame: string, remount: () => void): () => void {
+    this.#remounts.set(frame, remount);
+    return () => {
+      if (this.#remounts.get(frame) === remount) this.#remounts.delete(frame);
+    };
+  }
+
+  /**
+   * The frame's document was replaced: its connection is dropped, no later `uo:ready` from the
+   * window is taken, and the frame loads again from the engine's render (CANVAS-EDIT-002).
+   */
+  #navigated(frame: string): void {
+    const mounted = this.#mounted.get(frame);
+    if (!mounted || mounted.navigated) return;
+    mounted.navigated = true;
+    mounted.readied = true;
+    this.#buses.get(frame)?.disconnect();
+    this.#remounts.get(frame)?.();
   }
 
   /** Called by `FrameView` when its iframe leaves the DOM. */
@@ -140,22 +185,24 @@ export class FrameHost {
     if (!data || typeof data !== 'object' || data.type !== 'uo:ready') return;
     for (const [frame, mounted] of this.#mounted) {
       if (mounted.window === null || event.source !== mounted.window) continue;
-      this.#connect(frame, mounted);
+      // One per load: the runtime posts it first, before any design script runs, with its port.
+      const port = event.ports[0];
+      if (mounted.readied || !port) return;
+      mounted.readied = true;
+      this.#connect(frame, mounted, port);
       return;
     }
   }
 
-  #connect(frame: string, mounted: Mounted): void {
+  #connect(frame: string, mounted: Mounted, port: MessagePort): void {
     const bus = this.bus(frame);
-    // One port per load: the runtime adopts the first, and a design script can post `uo:ready`.
-    if (bus.ready) return;
     let rendered: Rendered;
     try {
       rendered = this.render(frame);
     } catch {
+      port.close();
       return;
     }
-    const channel = new MessageChannel();
     let standalone = false;
     try {
       standalone = this.session.canvas.frame(frame).standalone === true;
@@ -163,12 +210,13 @@ export class FrameHost {
       /* A frame that is gone is not standalone. */
     }
     // The runtime writes its operations and join keys for this frame (runtime/protocol.ts).
-    mounted.window?.postMessage(
-      { type: 'uo:port', frame, standalone, unmarked: rendered.unmarked, basis: bus.basis },
-      '*',
-      [channel.port2],
-    );
-    bus.connect(channel.port1);
+    bus.connect(port, {
+      type: 'uo:port',
+      frame,
+      standalone,
+      unmarked: rendered.unmarked,
+      basis: bus.basis,
+    });
     // The canvas changed between the load and the runtime's start.
     if (rendered.html !== mounted.html) this.#send(frame, rendered);
   }
@@ -268,6 +316,7 @@ export class FrameHost {
     for (const bus of this.#buses.values()) bus.disconnect();
     this.#buses.clear();
     this.#mounted.clear();
+    this.#remounts.clear();
     hosts.delete(this.session);
   }
 }

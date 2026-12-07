@@ -42,7 +42,8 @@ The runtime runs first in the head. Before the rest of the document loads it:
      opacity 0.25;
    - the **cursor sheet** `* { cursor: <c> !important }` while a stage tool other than Select
      is active and no text is being edited.
-4. posts `{ type: 'uo:ready' }` to `parent` once the document has parsed.
+4. posts `{ type: 'uo:ready' }` to `parent` at once, before any design script can run, and holds
+   the port it gets until the document has parsed.
 
 The runtime's timers all go through one module. It marks elements only with `data-uo-rt-*`
 attributes, and with `contenteditable` while it edits text. It never serializes the document.
@@ -73,6 +74,13 @@ first port it receives and ignores later ones. From then on, every message eithe
 that port, and the runtime ignores window messages. A design script has no reference to the
 port. It can only post to the window, and the runtime and editor do not listen there.
 
+The editor takes one `uo:ready` per load of an iframe: the runtime's, which comes first. A design
+script can replace the document in the same window (a navigation, a reload, `document.open()`),
+so a later `uo:ready` from that window is ignored. A second `load` of the iframe, or the
+runtime's `uo:unload` (on `pagehide`), is such a replacement: the editor drops the connection
+and loads the frame again from its render form. A design that does this more than 5 times in
+10 s is left disconnected.
+
 Requests carry a `reqId`, and replies echo it. The editor waits 2,000 ms for a reply
 (15,000 ms for `uo:snapshot`). After that, the reply counts as `null`, and the gesture that
 asked for it does nothing.
@@ -85,6 +93,9 @@ Doop: `src/frame-runtime/channel.ts`, `protocol.ts`, `src/lib/frameBridge.ts`.
   effect.
 - A frame whose scripts block the main thread for 5 s: hover and click answers time out, and
   the editor stays responsive.
+- A design script that stops `DOMContentLoaded` and then navigates its iframe, or replaces its
+  document with `document.open()`, gets no port: its forged keys delete nothing.
+- A frame that reloads is loaded again and answers requests.
 
 ### CANVAS-EDIT-003: The protocol
 
@@ -123,6 +134,7 @@ Messages from the runtime to the editor (no reply):
 | `uo:edit-ended`    | `reason`                     | Text editing ended in the frame (click outside, Escape)     |
 | `uo:esc`           | —                            | Escape pressed with no text editing                         |
 | `uo:follow`        | `href`                       | Cmd+click on a link (CANVAS-EDIT-006)                       |
+| `uo:unload`        | —                            | The document goes, after its pending text is sent           |
 
 Doop: `src/frame-runtime/protocol.ts`, `commands.ts`.
 

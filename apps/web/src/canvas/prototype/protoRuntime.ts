@@ -1,6 +1,6 @@
 // The frame runtime of a player's screen (CANVAS-PROTO-012): the prototype part of the frame
 // runtime (CANVAS-EDIT-001), for the player's own iframes. It speaks the runtime's channel:
-// `uo:ready` to the parent, then one transferred port.
+// `uo:ready` to the parent with the runtime's own port, then `uo:port` back on it.
 //
 // Player → screen: `uo:proto { on }` (answered `uo:proto-result`), `uo:proto-hotspots` (flash
 // them), `uo:proto-key { reqId, key }` (answered `uo:proto-key-result { handled }`),
@@ -342,45 +342,45 @@ function protoRuntime(parser: typeof interactionParser) {
     );
   }
 
-  addEventListener(
-    'message',
-    (event) => {
-      if (port || event.source !== parent) return;
-      const data = event.data as { type?: unknown } | null;
-      if (!data || data.type !== 'uo:port' || !event.ports[0]) return;
-      event.stopImmediatePropagation();
-      port = event.ports[0];
-      mark((data as { unmarked?: unknown }).unmarked);
-      port.addEventListener('message', (message) => {
-        const m = (message.data ?? {}) as Record<string, unknown>;
-        const reqId = m['reqId'];
-        if (m['type'] === 'uo:proto') {
-          setOn(m['on'] === true);
-          send({ type: 'uo:proto-result', reqId, result: { on } });
-        } else if (m['type'] === 'uo:proto-hotspots') flash();
-        else if (m['type'] === 'uo:proto-key') {
-          send({
-            type: 'uo:proto-key-result',
-            reqId,
-            result: { handled: live() && keyed(m['key']) },
-          });
-        } else if (m['type'] === 'uo:proto-comment') {
-          setCommenting(m['on'] === true);
-          send({ type: 'uo:proto-comment-result', reqId, result: { on: commenting } });
-        } else if (m['type'] === 'uo:proto-locate') {
-          send({ type: 'uo:proto-locate-result', reqId, result: locate(m['elements']) });
-        } else if (m['type'] === 'uo:proto-scan') {
-          send({ type: 'uo:proto-scan-result', reqId, result: { items: scan() } });
-        } else if (m['type'] === 'uo:render' && typeof m['html'] === 'string') render(m['html']);
+  // The channel (CANVAS-EDIT-002): the runtime's own port goes with `uo:ready`, posted now, before
+  // any design script; the player's first message on it is `uo:port`. Nothing comes in on the
+  // window, which a design script can take over.
+  const channel = new MessageChannel();
+  const own = channel.port1;
+  own.addEventListener('message', (message) => {
+    const m = (message.data ?? {}) as Record<string, unknown>;
+    if (!port) {
+      if (m['type'] !== 'uo:port') return;
+      port = own;
+      mark(m['unmarked']);
+      return;
+    }
+    const reqId = m['reqId'];
+    if (m['type'] === 'uo:proto') {
+      setOn(m['on'] === true);
+      send({ type: 'uo:proto-result', reqId, result: { on } });
+    } else if (m['type'] === 'uo:proto-hotspots') flash();
+    else if (m['type'] === 'uo:proto-key') {
+      send({
+        type: 'uo:proto-key-result',
+        reqId,
+        result: { handled: live() && keyed(m['key']) },
       });
-      port.start();
-    },
-    true,
-  );
-  const ready = () => parent.postMessage({ type: 'uo:ready' }, '*');
+    } else if (m['type'] === 'uo:proto-comment') {
+      setCommenting(m['on'] === true);
+      send({ type: 'uo:proto-comment-result', reqId, result: { on: commenting } });
+    } else if (m['type'] === 'uo:proto-locate') {
+      send({ type: 'uo:proto-locate-result', reqId, result: locate(m['elements']) });
+    } else if (m['type'] === 'uo:proto-scan') {
+      send({ type: 'uo:proto-scan-result', reqId, result: { items: scan() } });
+    } else if (m['type'] === 'uo:render' && typeof m['html'] === 'string') render(m['html']);
+  });
+  // Its messages wait until the document has parsed.
+  const start = () => own.start();
   if (document.readyState === 'loading')
-    document.addEventListener('DOMContentLoaded', ready, { once: true });
-  else ready();
+    addEventListener('DOMContentLoaded', start, { once: true, capture: true });
+  else start();
+  parent.postMessage({ type: 'uo:ready' }, '*', [channel.port2]);
 }
 
 export const PROTO_RUNTIME = `<script data-uo-runtime>(${protoRuntime.toString()})(${interactionParser.toString()})</script>`;

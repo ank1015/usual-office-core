@@ -1,5 +1,5 @@
-// The trusted channel to one frame's runtime (CANVAS-EDIT-002): a `MessagePort` handed over
-// once on `uo:ready`, then every message either way over it. Requests carry a `reqId` and
+// The trusted channel to one frame's runtime (CANVAS-EDIT-002): the `MessagePort` the runtime
+// sends with `uo:ready`, then every message either way over it. Requests carry a `reqId` and
 // their replies, `<type>-result`, echo it.
 
 import type {
@@ -44,12 +44,16 @@ export class FrameBus {
     return this.#port !== undefined;
   }
 
-  /** Called by the frame host when the runtime said `uo:ready` and the port was sent. */
-  connect(port: MessagePort): void {
+  /**
+   * Called by the frame host with the port the runtime sent with `uo:ready`; `first` goes before
+   * anything queued.
+   */
+  connect(port: MessagePort, first?: FrameMessage): void {
     this.#port?.close();
     this.#port = port;
     port.addEventListener('message', (event: MessageEvent<unknown>) => this.#receive(event.data));
     port.start();
+    if (first) port.postMessage(first, []);
     const queued = this.#queue;
     this.#queue = [];
     for (const message of queued) port.postMessage(message, []);

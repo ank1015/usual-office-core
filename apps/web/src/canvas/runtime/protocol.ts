@@ -400,6 +400,8 @@ export interface Events {
   'uo:follow': { href: string };
   // spec: the margin a standalone shape frame's strokes need past its box (CANVAS-EDIT-001).
   'uo:bleed': { px: number };
+  // spec: the runtime's document goes (pagehide): the editor loads the frame again.
+  'uo:unload': None;
 }
 
 export type RequestType = keyof Requests;
@@ -421,7 +423,10 @@ export type RuntimeMessage =
 export type EventType = keyof Events;
 export type EventOf<K extends EventType> = { type: K } & Events[K];
 
-/** The window messages: the only two that do not travel over the port. */
+/**
+ * The handshake: `uo:ready` goes to the window carrying the runtime's port, and `uo:port` is the
+ * editor's first message on it.
+ */
 export interface ReadyMessage {
   type: 'uo:ready';
 }

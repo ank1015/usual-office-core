@@ -2,8 +2,8 @@
 // settle, then serializes the live document, so what scripts made at load is in the export.
 //
 // It is the export's part of the frame runtime's `uo:snapshot` (CANVAS-EDIT-003) and speaks the
-// same trusted channel (CANVAS-EDIT-002): `uo:ready` to the parent, then one transferred port,
-// over which `uo:snapshot { reqId, element? }` is answered with `uo:snapshot-result`.
+// same trusted channel (CANVAS-EDIT-002): `uo:ready` to the parent with the runtime's own port,
+// `uo:port` back on it, and then `uo:snapshot { reqId, element? }` is answered with `uo:snapshot-result`.
 //
 // The function is put in the frame as its source text (`EXPORT_RUNTIME`), so it must not refer
 // to anything outside itself: no imports, no module names, only its own locals and the frame's
@@ -184,42 +184,47 @@ function exportRuntime() {
     if (port) call(post, port, [message]);
   }
 
-  function onPort(event: MessageEvent) {
-    if (port || event.source !== parent) return;
-    const data = event.data as { type?: unknown; unmarked?: unknown } | null;
-    if (!data || data.type !== 'uo:port' || !event.ports[0]) return;
-    event.stopImmediatePropagation();
-    port = event.ports[0];
-    if (Array.isArray(data.unmarked)) mark(data.unmarked as Unmarked[]);
-    port.addEventListener('message', (message) => {
-      const request = message.data as { type?: unknown; reqId?: unknown; element?: unknown };
-      if (request?.type !== 'uo:snapshot') return;
-      void settled().then(() => {
-        const rect = typeof request.element === 'string' ? rectOf(request.element) : null;
-        let html: string | null = null;
-        try {
-          html = snapshot();
-        } catch {
-          html = null;
-        }
-        const body = document.body;
-        const contentHeight = Math.max(
-          document.documentElement.scrollHeight,
-          body ? body.scrollHeight : 0,
-        );
-        send({ type: 'uo:snapshot-result', reqId: request.reqId, html, rect, contentHeight });
-      });
+  // The channel (CANVAS-EDIT-002): the runtime's own port goes with `uo:ready`, posted now,
+  // before any design script; the first message on it is `uo:port`. Nothing comes in on the
+  // window, which a design script can take over.
+  const channel = new MessageChannel();
+  const own = channel.port1;
+  own.addEventListener('message', (message) => {
+    const request = message.data as {
+      type?: unknown;
+      reqId?: unknown;
+      element?: unknown;
+      unmarked?: unknown;
+    };
+    if (!port) {
+      if (request?.type !== 'uo:port') return;
+      port = own;
+      if (Array.isArray(request.unmarked)) mark(request.unmarked as Unmarked[]);
+      return;
+    }
+    if (request?.type !== 'uo:snapshot') return;
+    void settled().then(() => {
+      const rect = typeof request.element === 'string' ? rectOf(request.element) : null;
+      let html: string | null = null;
+      try {
+        html = snapshot();
+      } catch {
+        html = null;
+      }
+      const body = document.body;
+      const contentHeight = Math.max(
+        document.documentElement.scrollHeight,
+        body ? body.scrollHeight : 0,
+      );
+      send({ type: 'uo:snapshot-result', reqId: request.reqId, html, rect, contentHeight });
     });
-    port.start();
-  }
-
-  addEventListener('message', onPort, true);
-  const ready = () => {
-    parent.postMessage({ type: 'uo:ready' }, '*');
-  };
+  });
+  // Its messages wait until the document has parsed.
+  const start = () => own.start();
   if (document.readyState === 'loading')
-    document.addEventListener('DOMContentLoaded', ready, { once: true });
-  else ready();
+    addEventListener('DOMContentLoaded', start, { once: true, capture: true });
+  else start();
+  parent.postMessage({ type: 'uo:ready' }, '*', [channel.port2]);
 }
 
 /** The runtime slot of an export's frame, for `renderFrame`'s `runtime`. */
