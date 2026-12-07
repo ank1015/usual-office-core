@@ -306,7 +306,11 @@ export class EditController {
   /** The element tree's ancestors of an element, nearest first. */
   ancestors(frame: string, id: string): string[] {
     try {
-      return this.session.canvas.ancestors(frame, id).map((a) => a.id);
+      // The engine lists them from `html` down (CANVAS-EL-033).
+      return this.session.canvas
+        .ancestors(frame, id)
+        .map((a) => a.id)
+        .toReversed();
     } catch {
       return [];
     }

@@ -1,7 +1,7 @@
 // The canvas panels' harness page (apps/web/harness/canvas-panels.html), for tests of the
 // export, import, prototype, comment, token and asset parts on their own.
 
-import { expect, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
 /** A red 1 × 1 PNG. */
 export const RED_PNG =
@@ -10,7 +10,8 @@ export const RED_PNG =
 export async function openHarness(page: Page) {
   await page.setViewportSize({ width: 1512, height: 806 });
   await page.goto('/harness/canvas-panels.html');
-  await expect(page.locator('body[data-ready="true"]')).toBeAttached();
+  // As the runtime's harness waits: for the page, without the 5 s an assertion allows.
+  await page.waitForFunction(() => document.body.dataset['ready'] === 'true');
 }
 
 /** A frame's source: a body with this markup and a reset. */
