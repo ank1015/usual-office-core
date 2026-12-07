@@ -154,6 +154,69 @@ pub struct Tree {
 }
 
 impl Tree {
+    /// Shifts every byte offset `>= cutoff` in the tree by `delta`.
+    #[allow(clippy::cast_possible_wrap, clippy::cast_sign_loss)]
+    pub(crate) fn shift_spans_from(&mut self, cutoff: usize, delta: isize) {
+        if delta == 0 {
+            return;
+        }
+        let shift = |o: &mut usize| {
+            if *o >= cutoff {
+                *o = (*o as isize + delta) as usize;
+            }
+        };
+        let shift_span = |s: &mut Span| {
+            shift(&mut s.start);
+            shift(&mut s.end);
+        };
+        let shift_tag = |t: &mut TagSrc| {
+            shift_span(&mut t.span);
+            shift(&mut t.attrs_end);
+        };
+        if let Some(at) = &mut self.head_implied_at {
+            shift(at);
+        }
+        for node in &mut self.nodes {
+            match &mut node.data {
+                NodeData::Document => {}
+                NodeData::Doctype { span, .. } => shift_span(span),
+                NodeData::Text { spans, .. } => {
+                    for s in spans {
+                        shift_span(s);
+                    }
+                }
+                NodeData::Comment { span, .. } => {
+                    if let Some(s) = span {
+                        shift_span(s);
+                    }
+                }
+                NodeData::Element(e) => {
+                    if let Some(t) = &mut e.start {
+                        shift_tag(t);
+                    }
+                    if let Some(end) = &mut e.end {
+                        shift_span(end);
+                    }
+                    for stray in &mut e.strays {
+                        shift_tag(stray);
+                    }
+                    shift(&mut e.anchor);
+                    shift(&mut e.closed_at);
+                    for a in &mut e.attrs {
+                        if let Some(s) = &mut a.src {
+                            shift(&mut s.tag);
+                            shift_span(&mut s.span);
+                            shift_span(&mut s.name_span);
+                            if let Some(v) = &mut s.value_span {
+                                shift_span(v);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     pub fn new() -> Self {
         Tree {
             nodes: vec![Node {

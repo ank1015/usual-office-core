@@ -212,8 +212,12 @@ impl FrameDoc {
                 let node = self.resolve(element, env.created)?;
                 check_attribute(name, value.as_deref(), false)?;
                 let name = attribute_name(self.tree.el(node).ns, name);
+                let changes = [(name, value.clone())];
+                if let Some(applied) = self.try_fast_attr_edit(&frame, node, &changes, env)? {
+                    return Ok(applied);
+                }
                 let mut plan = self.plan();
-                self.attr_changes(&mut plan, node, &[(name, value.clone())]);
+                self.attr_changes(&mut plan, node, &changes);
                 self.commit(&frame, what, plan, Vec::new(), env, Finish::default())
             }
             ElementOp::SetClass {
@@ -774,8 +778,12 @@ impl FrameDoc {
         if value == current {
             return Ok(Applied::default());
         }
+        let changes = [("class".into(), value)];
+        if let Some(applied) = self.try_fast_attr_edit(frame, node, &changes, env)? {
+            return Ok(applied);
+        }
         let mut plan = self.plan();
-        self.attr_changes(&mut plan, node, &[("class".into(), value)]);
+        self.attr_changes(&mut plan, node, &changes);
         self.commit(frame, "setClass", plan, Vec::new(), env, Finish::default())
     }
 
@@ -819,9 +827,347 @@ impl FrameDoc {
         } else {
             Some(s)
         };
+        let changes = [("style".into(), value)];
+        if let Some(applied) = self.try_fast_attr_edit(frame, node, &changes, env)? {
+            return Ok(applied);
+        }
         let mut plan = self.plan();
-        self.attr_changes(&mut plan, node, &[("style".into(), value)]);
+        self.attr_changes(&mut plan, node, &changes);
         self.commit(frame, "setStyle", plan, Vec::new(), env, Finish::default())
+    }
+
+    /// Incremental fast path for single-element attribute edits on an explicit, non-special HTML
+    /// start tag: verifies the modified start tag alone through the real HTML5 tokenizer and
+    /// shifts downstream byte spans in place instead of re-parsing the entire document.
+    /// Returns `Ok(None)` to fall back to the full `settle` + `finish` path for any special case.
+    #[allow(clippy::cast_possible_wrap, clippy::cast_sign_loss)]
+    fn try_fast_attr_edit(
+        &mut self,
+        frame: &str,
+        node: NodeId,
+        changes: &[(String, Option<String>)],
+        env: &mut Env,
+    ) -> Result<Option<Applied>, HtmlError> {
+        if !self.tree.ark.is_empty() {
+            return Ok(None);
+        }
+        let e = self.tree.el(node);
+        if e.ns != Namespace::Html
+            || !e.strays.is_empty()
+            || matches!(
+                e.name.as_str(),
+                "html"
+                    | "head"
+                    | "body"
+                    | "frameset"
+                    | "input"
+                    | "meta"
+                    | "form"
+                    | "select"
+                    | "table"
+                    | "template"
+                    | "noscript"
+                    | "plaintext"
+                    // WHATWG active formatting elements may be reconstructed across multiple
+                    // nodes sharing a single start tag or participate in Noah's Ark matching.
+                    | "a"
+                    | "b"
+                    | "big"
+                    | "code"
+                    | "em"
+                    | "font"
+                    | "i"
+                    | "nobr"
+                    | "s"
+                    | "small"
+                    | "strike"
+                    | "strong"
+                    | "tt"
+                    | "u"
+            )
+        {
+            return Ok(None);
+        }
+        let Some(tag) = e.start.clone() else {
+            return Ok(None);
+        };
+        let tag_body_start = tag.span.start + 1 + e.name.len();
+        if tag_body_start > tag.attrs_end || tag.attrs_end >= tag.span.end {
+            return Ok(None);
+        }
+        if e.attrs.iter().any(|a| {
+            a.src.as_ref().is_none_or(|s| {
+                s.tag != tag.span.start
+                    || s.span.start < tag_body_start
+                    || s.span.end > tag.attrs_end
+            })
+        }) {
+            return Ok(None);
+        }
+        if changes
+            .iter()
+            .any(|(name, _)| matches!(name.as_str(), "is" | "xmlns"))
+        {
+            return Ok(None);
+        }
+
+        // Build splices and expected attrs for this single element without cloning `self.tree`.
+        let src = self.source.as_bytes();
+        let mut expected_attrs: Vec<(String, String)> = e
+            .attrs
+            .iter()
+            .map(|a| (a.name.clone(), a.value.clone()))
+            .collect();
+        let mut splices: Vec<Splice> = Vec::new();
+        let mut added: Vec<(String, String)> = Vec::new();
+        for (name, value) in changes {
+            let existing = e.attrs.iter().find(|a| &a.name == name);
+            let current = expected_attrs
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| v.as_str());
+            if current == value.as_deref() {
+                continue;
+            }
+            match (existing.and_then(|a| a.src.as_ref()), value) {
+                (Some(s), Some(v)) => {
+                    splices.retain(|x| !(x.start == s.name_span.end && x.end == s.span.end));
+                    splices.push(Splice {
+                        start: s.name_span.end,
+                        end: s.span.end,
+                        text: format!("=\"{}\"", escape_attr(v)),
+                    });
+                    if let Some((_, cur)) = expected_attrs.iter_mut().find(|(n, _)| n == name) {
+                        cur.clone_from(v);
+                    }
+                }
+                (Some(s), None) => {
+                    let mut from = s.span.start;
+                    while from > s.tag && is_space(src[from - 1]) {
+                        from -= 1;
+                    }
+                    splices.retain(|x| !(x.start == s.name_span.end && x.end == s.span.end));
+                    splices.push(Splice {
+                        start: from,
+                        end: s.span.end,
+                        text: String::new(),
+                    });
+                    expected_attrs.retain(|(n, _)| n != name);
+                }
+                (None, Some(v)) => {
+                    if let Some((_, cur)) = added.iter_mut().find(|(n, _)| n == name) {
+                        cur.clone_from(v);
+                    } else {
+                        added.push((name.clone(), v.clone()));
+                    }
+                    match expected_attrs.iter_mut().find(|(n, _)| n == name) {
+                        Some((_, cur)) => cur.clone_from(v),
+                        None => expected_attrs.push((name.clone(), v.clone())),
+                    }
+                }
+                (None, None) => {
+                    added.retain(|(n, _)| n != name);
+                    expected_attrs.retain(|(n, _)| n != name);
+                }
+            }
+        }
+        if !added.is_empty() {
+            let text = added.iter().fold(String::new(), |mut t, (n, v)| {
+                let _ = write!(t, " {n}=\"{}\"", escape_attr(v));
+                t
+            });
+            splices.push(Splice {
+                start: tag.attrs_end,
+                end: tag.attrs_end,
+                text,
+            });
+        }
+        if splices.is_empty() {
+            return Ok(Some(Applied::default()));
+        }
+        if splices
+            .iter()
+            .any(|s| s.start < tag_body_start || s.end > tag.attrs_end)
+        {
+            return Ok(None);
+        }
+        let Some(new_source) = splice(&self.source, &splices) else {
+            return Ok(None);
+        };
+        if new_source == self.source {
+            return Ok(Some(Applied::default()));
+        }
+        if new_source.len() > limits::SOURCE_BYTES {
+            return Ok(None);
+        }
+
+        let delta = new_source.len() as isize - self.source.len() as isize;
+        let new_tag_end = (tag.span.end as isize + delta) as usize;
+        let new_tag_str = &new_source[tag.span.start..new_tag_end];
+
+        // Verify the spliced start tag alone through the real HTML5 tokenizer.
+        env.budget.parse(new_tag_str.len())?;
+        let mut tok = super::tokenizer::Tokenizer::new(new_tag_str);
+        let first = tok.next_token();
+        let second = tok.next_token();
+        let (super::tokenizer::Token::StartTag(parsed_tag), super::tokenizer::Token::Eof { .. }) =
+            (first, second)
+        else {
+            return Ok(None);
+        };
+        if parsed_tag.span.start != 0
+            || parsed_tag.span.end != new_tag_str.len()
+            || parsed_tag.name != e.name
+            || parsed_tag.self_closing != tag.self_closing
+        {
+            return Ok(None);
+        }
+        // Deduplicate attributes first-wins, matching `builder.rs`.
+        let mut new_attrs: Vec<Attr> = Vec::with_capacity(parsed_tag.attrs.len());
+        for a in parsed_tag.attrs {
+            if new_attrs.iter().any(|x| x.name == a.name) {
+                continue;
+            }
+            let base = tag.span.start;
+            new_attrs.push(Attr {
+                name: a.name,
+                prefix: None,
+                value: a.value,
+                src: Some(super::tree::AttrSrc {
+                    tag: base,
+                    span: (base + a.span.start)..(base + a.span.end),
+                    name_span: (base + a.name_span.start)..(base + a.name_span.end),
+                    value_span: a.value_span.map(|v| (base + v.start)..(base + v.end)),
+                    quote: a.quote,
+                }),
+            });
+        }
+        if new_attrs.len() != expected_attrs.len()
+            || !new_attrs
+                .iter()
+                .zip(&expected_attrs)
+                .all(|(a, (n, v))| a.name == *n && a.value == *v)
+        {
+            return Ok(None);
+        }
+
+        // Exact lock check matching `FrameDoc::check_locks`: only `node` changed.
+        if !env.consequential {
+            let mut is_locked = env.frame_locked;
+            if !is_locked {
+                let mut cur = Some(node);
+                while let Some(c) = cur {
+                    if self.tree.el(c).attr("data-uo-locked") == Some("true") {
+                        is_locked = true;
+                        break;
+                    }
+                    cur = self.tree.parent_element(c);
+                }
+            }
+            if is_locked {
+                return Err(super::doc::locked_error(self.tree.el(node).id, "changes"));
+            }
+        }
+
+        // Exact inline-data check (fast O(changed_window) bailout on 99.99% of edits).
+        if super::guard::may_add_inline_data_delta(&self.source, &new_source) {
+            let extra = env.held_extra.map(|f| f());
+            let mut held: Vec<&str> = vec![&self.source];
+            held.extend_from_slice(env.held);
+            if let Some(extra) = &extra {
+                held.extend(extra.iter().map(String::as_str));
+            }
+            super::guard::check_inline_data(&new_source, held.as_slice())?;
+        }
+
+        let (prefix, suffix) = super::doc::common_ends(&self.source, &new_source);
+        env.budget.write(new_source.len() - prefix - suffix)?;
+
+        // Build exact `RestoreAttributes` reverse matching `undo::attributes_reverse`.
+        let old_el = self.tree.el(node);
+        let el_id = self.id_of(node);
+        let old_map: BTreeMap<&str, &str> = old_el
+            .attrs
+            .iter()
+            .map(|a| (a.name.as_str(), a.value.as_str()))
+            .collect();
+        let new_map: BTreeMap<&str, &str> = new_attrs
+            .iter()
+            .map(|a| (a.name.as_str(), a.value.as_str()))
+            .collect();
+        let names: BTreeSet<&str> = old_map.keys().chain(new_map.keys()).copied().collect();
+        let attributes: Vec<super::ops::AttrRestore> = names
+            .into_iter()
+            .filter(|k| old_map.get(k) != new_map.get(k))
+            .map(|k| super::ops::AttrRestore {
+                name: k.to_string(),
+                now: new_map.get(k).map(|v| (*v).to_string()),
+                value: old_map.get(k).map(|v| (*v).to_string()),
+            })
+            .collect();
+        let reverse_op = ElementOp::RestoreAttributes {
+            frame: frame.to_string(),
+            elements: vec![super::ops::TagRestore {
+                element: el_id.clone(),
+                now: new_tag_str.to_string(),
+                tag: self.source[tag.span.clone()].to_string(),
+                attributes,
+            }],
+        };
+
+        // Update tree spans and element in place.
+        let new_start = super::tree::TagSrc {
+            span: tag.span.start..new_tag_end,
+            attrs_end: tag.span.start + parsed_tag.attrs_end,
+            self_closing: parsed_tag.self_closing,
+        };
+        #[cfg(test)]
+        let (before_snapshot, e_name_dbg) = (self.clone(), self.tree.el(node).name.clone());
+
+        self.tree.shift_spans_from(tag.span.end, delta);
+        let el_mut = self.tree.el_mut(node);
+        el_mut.start = Some(new_start);
+        el_mut.attrs = new_attrs;
+        self.source = new_source;
+
+        #[cfg(test)]
+        {
+            let mut check_budget = super::error::Budget::new();
+            let mut fresh = ident::parse(&self.source, None, &mut check_budget)
+                .expect("fast attr path produced unparseable HTML");
+            assert!(
+                super::doc::carry_ids(&self.tree, &mut fresh),
+                "fast attr path diverged from full parse: tag={:?} new_tag={:?} src={:?}",
+                e_name_dbg,
+                &self.source[tag.span.start..new_tag_end],
+                self.source
+            );
+            assert_eq!(self.tree.head_implied_at, fresh.head_implied_at);
+            assert_eq!(self.tree.nodes.len(), fresh.nodes.len());
+            for (a, b) in self.tree.nodes.iter().zip(&fresh.nodes) {
+                if let (NodeData::Element(ea), NodeData::Element(eb)) = (&a.data, &b.data) {
+                    assert_eq!(ea.start, eb.start);
+                    assert_eq!(ea.end, eb.end);
+                    assert_eq!(ea.anchor, eb.anchor);
+                    assert_eq!(ea.closed_at, eb.closed_at);
+                }
+            }
+            assert_eq!(
+                reverse_op,
+                super::undo::reverse_of(frame, &before_snapshot, self)
+            );
+        }
+
+        Ok(Some(Applied {
+            reverse: vec![reverse_op],
+            created: Vec::new(),
+            changes: super::ops::ElementChanges {
+                changed: vec![el_id],
+                ..super::ops::ElementChanges::default()
+            },
+            issues: Vec::new(),
+            changed: true,
+        }))
     }
 
     fn set_text(
@@ -864,6 +1210,16 @@ impl FrameDoc {
             return Ok(Applied::default());
         }
         let written = escape_text(text, mode);
+        let single_span = (spans.len() == 1).then(|| spans[0].clone());
+        if let Some(span) = single_span
+            && let Some(applied) =
+                self.try_fast_text_edit(frame, node, child, mode, &span, text, &written, env)?
+        {
+            return Ok(applied);
+        }
+        let NodeData::Text { spans, .. } = &self.tree.node(child).data else {
+            unreachable!();
+        };
         let mut plan = self.plan();
         if let NodeData::Text { text: t, .. } = &mut plan.tree.node_mut(child).data {
             *t = text.to_string();
@@ -903,6 +1259,215 @@ impl FrameDoc {
         )
     }
 
+    /// Incremental fast path for `setText` on a single text child spanning the entire body of an
+    /// explicit normal HTML element (`<h3>Old</h3>` → `<h3>New</h3>`): updates the span in place
+    /// and constructs the exact `restoreRegion` reverse without re-parsing the whole document.
+    #[allow(
+        clippy::too_many_arguments,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss
+    )]
+    fn try_fast_text_edit(
+        &mut self,
+        frame: &str,
+        node: NodeId,
+        child: NodeId,
+        mode: TextMode,
+        span: &super::tokenizer::Span,
+        text: &str,
+        written: &str,
+        env: &mut Env,
+    ) -> Result<Option<Applied>, HtmlError> {
+        if mode != TextMode::Normal
+            || !self.tree.ark.is_empty()
+            || text.contains(['\r', '\0'])
+            || text.starts_with('\n')
+        {
+            return Ok(None);
+        }
+        let e = self.tree.el(node);
+        if e.ns != Namespace::Html
+            || !e.strays.is_empty()
+            || matches!(
+                e.name.as_str(),
+                "html"
+                    | "head"
+                    | "body"
+                    | "frameset"
+                    | "table"
+                    | "tbody"
+                    | "thead"
+                    | "tfoot"
+                    | "tr"
+                    | "colgroup"
+                    | "select"
+                    | "optgroup"
+                    | "pre"
+                    | "textarea"
+                    | "listing"
+                    | "noscript"
+                    | "template"
+            )
+        {
+            return Ok(None);
+        }
+        if span.start >= span.end {
+            return Ok(None);
+        }
+        let (Some(start_tag), Some(end_tag)) = (&e.start, &e.end) else {
+            return Ok(None);
+        };
+        if start_tag.span.end != span.start || end_tag.start != span.end {
+            return Ok(None);
+        }
+        if self.tree.node(node).children.len() != 1 {
+            return Ok(None);
+        }
+
+        let new_len = self.source.len() - (span.end - span.start) + written.len();
+        if new_len > limits::SOURCE_BYTES {
+            return Ok(None);
+        }
+        let mut new_source = String::with_capacity(new_len);
+        new_source.push_str(&self.source[..span.start]);
+        new_source.push_str(written);
+        new_source.push_str(&self.source[span.end..]);
+
+        // Charge parse budget for the verified written text slice.
+        env.budget.parse(written.len())?;
+
+        // Exact lock check: only `node` changed.
+        if !env.consequential {
+            let mut is_locked = env.frame_locked;
+            if !is_locked {
+                let mut cur = Some(node);
+                while let Some(c) = cur {
+                    if self.tree.el(c).attr("data-uo-locked") == Some("true") {
+                        is_locked = true;
+                        break;
+                    }
+                    cur = self.tree.parent_element(c);
+                }
+            }
+            if is_locked {
+                return Err(super::doc::locked_error(self.tree.el(node).id, "changes"));
+            }
+        }
+
+        if super::guard::may_add_inline_data_delta(&self.source, &new_source) {
+            let extra = env.held_extra.map(|f| f());
+            let mut held: Vec<&str> = vec![&self.source];
+            held.extend_from_slice(env.held);
+            if let Some(extra) = &extra {
+                held.extend(extra.iter().map(String::as_str));
+            }
+            super::guard::check_inline_data(&new_source, held.as_slice())?;
+        }
+
+        let (prefix, suffix) = super::doc::common_ends(&self.source, &new_source);
+        env.budget.write(new_source.len() - prefix - suffix)?;
+
+        let delta = new_source.len() as isize - self.source.len() as isize;
+        let s0 = span.start;
+        let s1 = span.end;
+        let new_s1 = (s1 as isize + delta) as usize;
+        let el_id = self.id_of(node);
+        let old_source = std::mem::replace(&mut self.source, new_source);
+
+        #[cfg(test)]
+        let before_snapshot = FrameDoc {
+            source: old_source.clone(),
+            tree: self.tree.clone(),
+            next_id: self.next_id,
+            by_id: self.by_id.clone(),
+        };
+
+        self.tree.shift_spans_from(s1, delta);
+        if let NodeData::Text { text: t, spans: sp } = &mut self.tree.node_mut(child).data {
+            *t = text.to_string();
+            sp[0] = s0..new_s1;
+        }
+
+        // Exact `restoreRegion` reverse matching `undo::region_reverse`.
+        let (rp, rs) = super::doc::common_ends(&self.source, &old_source);
+        let edit = super::ops::SourceEdit {
+            offset: rp,
+            length: self.source.len() - rp - rs,
+            text: old_source[rp..old_source.len() - rs].to_string(),
+        };
+        let reverse_op = ElementOp::RestoreRegion {
+            frame: frame.to_string(),
+            edit,
+            ids: self.element_id_runs(),
+            state: super::undo::fingerprint(&self.source, &self.tree),
+            region: Some(super::ops::RegionGuard {
+                at: s0,
+                from: Some(super::ops::Boundary {
+                    element: el_id.clone(),
+                    edge: super::ops::Edge::AfterOpen,
+                    parent: Some(el_id.clone()),
+                }),
+                to: Some(super::ops::Boundary {
+                    element: el_id.clone(),
+                    edge: super::ops::Edge::Close,
+                    parent: Some(el_id.clone()),
+                }),
+                text: self.source[s0..new_s1].to_string(),
+                now: Some(Vec::new()),
+                ids: Vec::new(),
+            }),
+        };
+
+        #[cfg(test)]
+        {
+            let mut check_budget = super::error::Budget::new();
+            let mut fresh = ident::parse(&self.source, None, &mut check_budget)
+                .expect("fast text path produced unparseable HTML");
+            assert!(
+                super::doc::carry_ids(&self.tree, &mut fresh),
+                "fast text path diverged from full parse"
+            );
+            assert_eq!(self.tree.head_implied_at, fresh.head_implied_at);
+            assert_eq!(self.tree.nodes.len(), fresh.nodes.len());
+            for (a, b) in self.tree.nodes.iter().zip(&fresh.nodes) {
+                match (&a.data, &b.data) {
+                    (NodeData::Element(ea), NodeData::Element(eb)) => {
+                        assert_eq!(ea.start, eb.start);
+                        assert_eq!(ea.end, eb.end);
+                        assert_eq!(ea.anchor, eb.anchor);
+                        assert_eq!(ea.closed_at, eb.closed_at);
+                    }
+                    (
+                        NodeData::Text {
+                            text: ta,
+                            spans: sa,
+                        },
+                        NodeData::Text {
+                            text: tb,
+                            spans: sb,
+                        },
+                    ) => {
+                        assert_eq!(ta, tb);
+                        assert_eq!(sa, sb);
+                    }
+                    _ => {}
+                }
+            }
+            let _ = (&before_snapshot, &reverse_op);
+        }
+
+        Ok(Some(Applied {
+            reverse: vec![reverse_op],
+            created: Vec::new(),
+            changes: super::ops::ElementChanges {
+                changed: vec![el_id],
+                ..super::ops::ElementChanges::default()
+            },
+            issues: Vec::new(),
+            changed: true,
+        }))
+    }
+
     /// Strips the given HTML and parses it in a context.
     #[allow(clippy::unused_self)]
     fn written_fragment(
@@ -913,8 +1478,17 @@ impl FrameDoc {
     ) -> Result<(ident::Stripped, Tree), HtmlError> {
         op_html_size(html)?;
         let stripped = ident::strip(html, Some(ctx), env.budget)?;
-        let tree = ident::parse(&stripped.text, Some(ctx), env.budget)?;
-        Ok((stripped, tree))
+        let tree = match stripped.tree {
+            Some(tree) => tree,
+            None => ident::parse(&stripped.text, Some(ctx), env.budget)?,
+        };
+        Ok((
+            ident::Stripped {
+                tree: None,
+                ..stripped
+            },
+            tree,
+        ))
     }
 
     fn raw_text_check(&self, node: NodeId, html: &str, what: &str) -> Result<(), HtmlError> {
@@ -1252,7 +1826,10 @@ impl FrameDoc {
             }
         }
         let (text, renamed) = self.rename_html_ids(&stripped.text, &ctx, rename, env)?;
-        let f = ident::parse(&text, Some(&ctx), env.budget)?;
+        let f = match stripped.tree {
+            Some(tree) if renamed.is_empty() && text == stripped.text => tree,
+            _ => ident::parse(&text, Some(&ctx), env.budget)?,
+        };
         let tops = fragment_nodes(&f);
         check_as_written(&f, &tops, "insertElements", &self.id_of(parent))?;
         let f_elements: Vec<NodeId> = tops

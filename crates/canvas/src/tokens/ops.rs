@@ -33,13 +33,13 @@ pub struct TokenRestore {
 /// `restoreTokens` and `restoreTheme` are what reverse batches use: they put tokens and themes
 /// back exactly, and rewrite no frame (a rename's frame rewrites are reversed by the frames'
 /// own reverses).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(PartialEq))]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
+    rename_all_fields = "camelCase"
 )]
 pub enum TokenOp {
     CreateToken {
@@ -125,6 +125,95 @@ pub enum TokenOp {
     },
 }
 
+impl TokenOp {
+    pub(crate) fn type_name(&self) -> &'static str {
+        match self {
+            Self::CreateToken { .. } => "createToken",
+            Self::SetToken { .. } => "setToken",
+            Self::DeleteToken { .. } => "deleteToken",
+            Self::CreateTheme { .. } => "createTheme",
+            Self::RenameTheme { .. } => "renameTheme",
+            Self::MoveTheme { .. } => "moveTheme",
+            Self::DeleteTheme { .. } => "deleteTheme",
+            Self::SetTheme { .. } => "setTheme",
+            Self::RestoreTokens { .. } => "restoreTokens",
+            Self::RestoreTheme { .. } => "restoreTheme",
+        }
+    }
+
+    pub(crate) fn from_json_kind(
+        kind: &str,
+        raw: &crate::de::RawObj<'_>,
+    ) -> Result<Self, serde_json::Error> {
+        use crate::de::de_map;
+        match kind {
+            "createToken" => de_map!(raw, Self, deny, {
+                req "id" => id: String,
+                req "name" => name: String,
+                req "kind" => kind: TokenKind,
+                req "value" => value: TokenValue,
+                opt "themes" => themes: BTreeMap<String, TokenValue>,
+                opt "description" => description: String,
+                opt "order" => order: u32
+            }, Self::CreateToken { id, name, kind, value, themes, description, order }),
+            "setToken" => de_map!(raw, Self, deny, {
+                req "token" => token: String,
+                opt "name" => name: String,
+                opt "kind" => kind: TokenKind,
+                opt "value" => value: TokenValue,
+                opt "themes" => themes: BTreeMap<String, Option<TokenValue>>,
+                opt "description" => description: String,
+                opt "order" => order: u32
+            }, Self::SetToken { token, name, kind, value, themes, description, order }),
+            "deleteToken" => de_map!(raw, Self, deny, {
+                req "token" => token: String
+            }, Self::DeleteToken { token }),
+            "createTheme" => de_map!(raw, Self, deny, {
+                req "id" => id: String,
+                req "name" => name: String,
+                opt "index" => index: u32
+            }, Self::CreateTheme { id, name, index }),
+            "renameTheme" => de_map!(raw, Self, deny, {
+                req "theme" => theme: String,
+                req "name" => name: String
+            }, Self::RenameTheme { theme, name }),
+            "moveTheme" => de_map!(raw, Self, deny, {
+                req "theme" => theme: String,
+                req "index" => index: u32
+            }, Self::MoveTheme { theme, index }),
+            "deleteTheme" => de_map!(raw, Self, deny, {
+                req "theme" => theme: String
+            }, Self::DeleteTheme { theme }),
+            "setTheme" => de_map!(raw, Self, deny, {
+                req "frame" => frame: String,
+                opt "element" => element: String,
+                opt "theme" => theme: String
+            }, Self::SetTheme { frame, element, theme }),
+            "restoreTokens" => de_map!(raw, Self, deny, {
+                req "tokens" => tokens: Vec<TokenRestore>
+            }, Self::RestoreTokens { tokens }),
+            "restoreTheme" => de_map!(raw, Self, deny, {
+                req "theme" => theme: String,
+                opt "value" => value: ThemePlace
+            }, Self::RestoreTheme { theme, value }),
+            other => Err(serde::de::Error::unknown_variant(other, &[])),
+        }
+    }
+}
+
+#[cfg(test)]
+impl<'de> Deserialize<'de> for TokenOp {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = serde_json::Value::deserialize(d)?;
+        let raw = v.to_string();
+        let obj = crate::de::scan_object(&raw).map_err(serde::de::Error::custom)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| serde::de::Error::missing_field("type"))?;
+        Self::from_json_kind(&kind, &obj).map_err(serde::de::Error::custom)
+    }
+}
+
 /// A change record's kind, id and changed fields (CANVAS-AGENT-002); the canvas adds the time,
 /// author and frame.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -144,7 +233,8 @@ pub struct ThemeWrite {
 }
 
 /// What applying one operation did.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, Default)]
+#[cfg_attr(test, derive(PartialEq))]
 pub struct Applied {
     /// The operations that undo it, in the order to apply them.
     pub reverse: Vec<TokenOp>,

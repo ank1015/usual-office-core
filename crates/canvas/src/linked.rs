@@ -466,6 +466,9 @@ impl State {
 /// The linked elements of `before` whose content an edit changed: present after it, still
 /// naming their link, showing something else. Returns `(id, before node)`.
 fn changed_linked(before: &html::FrameDoc, after: &html::FrameDoc) -> Vec<(String, NodeId)> {
+    if !before.source().contains(ATTR) {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     for (node, link) in linked(before) {
         let id = before.id_of(node);

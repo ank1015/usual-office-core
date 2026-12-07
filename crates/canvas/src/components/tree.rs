@@ -54,7 +54,7 @@ pub trait ElementTree {
 
 /// Reads an element and everything below it into a fragment, each element carrying its id as
 /// `data-uo-id`. The element is `roots[0]`.
-pub fn read_fragment<T: ElementTree + ?Sized>(tree: &T, element: &str) -> Fragment {
+pub fn read_fragment(tree: &dyn ElementTree, element: &str) -> Fragment {
     let mut fragment = Fragment::default();
     let Some(tag) = tree.tag(element) else {
         return fragment;
@@ -88,9 +88,10 @@ pub fn read_fragment<T: ElementTree + ?Sized>(tree: &T, element: &str) -> Fragme
 }
 
 /// Every element of the tree in document order, with whether it lies inside an instance.
-pub(crate) fn walk<T: ElementTree + ?Sized>(
-    tree: &T,
-    mut visit: impl FnMut(&str, &[(String, String)], bool) -> bool,
+#[allow(clippy::type_complexity)]
+pub(crate) fn walk(
+    tree: &dyn ElementTree,
+    visit: &mut dyn FnMut(&str, &[(String, String)], bool) -> bool,
 ) {
     // (element, inside an instance)
     let mut stack: Vec<(String, bool)> = tree
@@ -133,9 +134,9 @@ pub struct InstanceAt {
 }
 
 /// Every instance in the tree, in document order (CANVAS-COMP-027's `instances(frame)`).
-pub fn instances<T: ElementTree + ?Sized>(tree: &T) -> Vec<InstanceAt> {
+pub fn instances(tree: &dyn ElementTree) -> Vec<InstanceAt> {
     let mut out = Vec::new();
-    walk(tree, |id, attrs, inside| {
+    walk(tree, &mut |id, attrs, inside| {
         if let Some(marker) = read_marker(attrs) {
             out.push(InstanceAt {
                 element: id.to_owned(),
@@ -152,9 +153,9 @@ pub fn instances<T: ElementTree + ?Sized>(tree: &T) -> Vec<InstanceAt> {
 /// The outermost instances that follow their component: instances of an active component of
 /// the tab, not inside another such instance. The markup of an instance of a deleted or unknown
 /// component is looked into, since instances inside it still follow.
-pub fn following<T: ElementTree + ?Sized>(tree: &T, components: &Components) -> Vec<String> {
+pub fn following(tree: &dyn ElementTree, components: &Components) -> Vec<String> {
     let mut out = Vec::new();
-    walk(tree, |id, attrs, _| {
+    walk(tree, &mut |id, attrs, _| {
         let Some(marker) = read_marker(attrs) else {
             return true;
         };
@@ -186,24 +187,35 @@ pub struct Rerendered {
 /// An instance of a deleted component is left alone (CANVAS-COMP-024). A marker naming a
 /// component the tab lacks makes the element plain markup, with `unknown_component`. `None`
 /// when the element is no instance.
-pub fn rerender<T: ElementTree + ?Sized>(
-    tree: &mut T,
+pub fn rerender(
+    tree: &mut dyn ElementTree,
     renderer: &mut Renderer<'_>,
     element: &str,
 ) -> Option<Rerendered> {
-    rerender_with(tree, renderer, element, |_| {})
+    rerender_inner(tree, renderer, element, None, None)
 }
 
 /// [`rerender`], with `change` applied to the reconciled state before rendering: how
 /// `changeInstances` sets props and overrides or resets parts (CANVAS-COMP-021). Nothing is
 /// changed for an instance of a deleted component (the canvas refuses those with `deleted`).
-pub fn rerender_with<T: ElementTree + ?Sized>(
-    tree: &mut T,
+pub fn rerender_with(
+    tree: &mut dyn ElementTree,
     renderer: &mut Renderer<'_>,
     element: &str,
     change: impl FnOnce(&mut InstanceState),
 ) -> Option<Rerendered> {
-    rerender_inner(tree, renderer, element, None, change)
+    let mut change = Some(change);
+    rerender_inner(
+        tree,
+        renderer,
+        element,
+        None,
+        Some(&mut |s| {
+            if let Some(f) = change.take() {
+                f(s);
+            }
+        }),
+    )
 }
 
 /// The element ids an instance's elements had, by path of part keys from its root (see
@@ -224,22 +236,33 @@ pub type FrameMemory = BTreeMap<String, IdMemory>;
 /// stay in it. An id remembered is given back only when no element of the tree holds it then
 /// ([`ElementTree::replace`]'s rule). The canvas drops an instance's memory when the instance
 /// is removed or its frame is read again from its source.
-pub fn rerender_remembering<T: ElementTree + ?Sized>(
-    tree: &mut T,
+pub fn rerender_remembering(
+    tree: &mut dyn ElementTree,
     renderer: &mut Renderer<'_>,
     element: &str,
     memory: &mut IdMemory,
     change: impl FnOnce(&mut InstanceState),
 ) -> Option<Rerendered> {
-    rerender_inner(tree, renderer, element, Some(memory), change)
+    let mut change = Some(change);
+    rerender_inner(
+        tree,
+        renderer,
+        element,
+        Some(memory),
+        Some(&mut |s| {
+            if let Some(f) = change.take() {
+                f(s);
+            }
+        }),
+    )
 }
 
-fn rerender_inner<T: ElementTree + ?Sized>(
-    tree: &mut T,
+fn rerender_inner(
+    tree: &mut dyn ElementTree,
     renderer: &mut Renderer<'_>,
     element: &str,
     memory: Option<&mut IdMemory>,
-    change: impl FnOnce(&mut InstanceState),
+    change: Option<&mut dyn FnMut(&mut InstanceState)>,
 ) -> Option<Rerendered> {
     let fragment = read_fragment(tree, element);
     let root = *fragment.roots.first()?;
@@ -267,7 +290,9 @@ fn rerender_inner<T: ElementTree + ?Sized>(
         return Some(unchanged);
     }
     let mut merged = renderer.reconcile(&fragment, root)?;
-    change(&mut merged.state);
+    if let Some(change) = change {
+        change(&mut merged.state);
+    }
     merged.state = std::mem::take(&mut merged.state).clean();
     let mut ids = Ids::of(&fragment, root);
     if let Some(memory) = &memory {
@@ -316,8 +341,8 @@ fn rerender_inner<T: ElementTree + ?Sized>(
 /// Renders again, in place, every instance that follows one of `changed` or a component built
 /// from one of them (CANVAS-COMP-015), through its outermost following instance. Returns those
 /// rendered, written or not.
-pub fn propagate<T: ElementTree + ?Sized>(
-    tree: &mut T,
+pub fn propagate(
+    tree: &mut dyn ElementTree,
     renderer: &mut Renderer<'_>,
     changed: &[String],
 ) -> Vec<Rerendered> {
@@ -327,8 +352,8 @@ pub fn propagate<T: ElementTree + ?Sized>(
 /// [`propagate`] with the frame's id memory (see [`rerender_remembering`]): what the canvas
 /// calls, so that an element a change leaves out and a later change brings back gets its id
 /// again (CANVAS-COMP-005).
-pub fn propagate_remembering<T: ElementTree + ?Sized>(
-    tree: &mut T,
+pub fn propagate_remembering(
+    tree: &mut dyn ElementTree,
     renderer: &mut Renderer<'_>,
     changed: &[String],
     memory: &mut FrameMemory,
@@ -336,8 +361,8 @@ pub fn propagate_remembering<T: ElementTree + ?Sized>(
     propagate_inner(tree, renderer, changed, Some(memory))
 }
 
-fn propagate_inner<T: ElementTree + ?Sized>(
-    tree: &mut T,
+fn propagate_inner(
+    tree: &mut dyn ElementTree,
     renderer: &mut Renderer<'_>,
     changed: &[String],
     mut memory: Option<&mut FrameMemory>,
@@ -385,10 +410,7 @@ fn propagate_inner<T: ElementTree + ?Sized>(
 /// (CANVAS-COMP-008), outermost first: one naming an unknown or deleted component is removed with
 /// `unknown_component` or `deleted_component`. A `data-uo-id` on the `<uo-use>` keeps that
 /// element's identity for the instance root. Returns the new instance roots.
-pub fn expand_uses<T: ElementTree + ?Sized>(
-    tree: &mut T,
-    renderer: &mut Renderer<'_>,
-) -> Vec<String> {
+pub fn expand_uses(tree: &mut dyn ElementTree, renderer: &mut Renderer<'_>) -> Vec<String> {
     expand_inner(tree, renderer, None)
 }
 
@@ -396,8 +418,8 @@ pub fn expand_uses<T: ElementTree + ?Sized>(
 /// (`data-uo-id`, as the agent form writes it) gives the instance's elements the ids they had
 /// by path, so writing the agent form back unchanged keeps every id (CANVAS-EL-010,
 /// CANVAS-COMP-003). [`remember_instances`] fills the memory before the write.
-pub fn expand_uses_remembering<T: ElementTree + ?Sized>(
-    tree: &mut T,
+pub fn expand_uses_remembering(
+    tree: &mut dyn ElementTree,
     renderer: &mut Renderer<'_>,
     memory: &mut FrameMemory,
 ) -> Vec<String> {
@@ -406,7 +428,7 @@ pub fn expand_uses_remembering<T: ElementTree + ?Sized>(
 
 /// Adds the ids every instance of the tree holds, by path, to the frame's memory: what the
 /// canvas calls before a write that may replace instances with `<uo-use>` (the agent form).
-pub fn remember_instances<T: ElementTree + ?Sized>(tree: &T, memory: &mut FrameMemory) {
+pub fn remember_instances(tree: &dyn ElementTree, memory: &mut FrameMemory) {
     for at in instances(tree) {
         let fragment = read_fragment(tree, &at.element);
         if let Some(&root) = fragment.roots.first() {
@@ -419,7 +441,7 @@ pub fn remember_instances<T: ElementTree + ?Sized>(tree: &T, memory: &mut FrameM
 }
 
 /// Drops the memory of instances the tree no longer holds.
-pub fn prune_memory<T: ElementTree + ?Sized>(tree: &T, memory: &mut FrameMemory) {
+pub fn prune_memory(tree: &dyn ElementTree, memory: &mut FrameMemory) {
     memory.retain(|root, _| {
         tree.tag(root).is_some()
             && tree
@@ -430,15 +452,15 @@ pub fn prune_memory<T: ElementTree + ?Sized>(tree: &T, memory: &mut FrameMemory)
 }
 
 #[allow(clippy::similar_names)]
-fn expand_inner<T: ElementTree + ?Sized>(
-    tree: &mut T,
+fn expand_inner(
+    tree: &mut dyn ElementTree,
     renderer: &mut Renderer<'_>,
     mut memory: Option<&mut FrameMemory>,
 ) -> Vec<String> {
     let mut uses: Vec<String> = Vec::new();
     {
-        let tree: &T = tree;
-        walk(tree, |id, _, _| {
+        let tree: &dyn ElementTree = tree;
+        walk(tree, &mut |id, _, _| {
             if tree.tag(id).as_deref() == Some(USE_TAG) {
                 uses.push(id.to_owned());
                 return false;
@@ -513,8 +535,8 @@ fn expand_inner<T: ElementTree + ?Sized>(
 
 /// The short form of an instance for the agent form (CANVAS-COMP-027): a `<uo-use>` with its
 /// props, part overrides and slot content. `None` when the element is no instance.
-pub fn short_form<T: ElementTree + ?Sized>(
-    tree: &T,
+pub fn short_form(
+    tree: &dyn ElementTree,
     renderer: &mut Renderer<'_>,
     element: &str,
 ) -> Option<String> {
@@ -554,11 +576,7 @@ pub fn short_form_of(renderer: &mut Renderer<'_>, fragment: &Fragment) -> Option
 /// Takes an instance's marker off its root and the part keys off its own elements (not those
 /// inside instances nested in it, which stay instances); `mark` becomes the root's
 /// `data-uo-detached-from`.
-pub(crate) fn strip_instance<T: ElementTree + ?Sized>(
-    tree: &mut T,
-    element: &str,
-    mark: Option<&str>,
-) {
+pub(crate) fn strip_instance(tree: &mut dyn ElementTree, element: &str, mark: Option<&str>) {
     for name in [
         attr::INSTANCE,
         attr::REV,
@@ -584,7 +602,7 @@ pub(crate) fn strip_instance<T: ElementTree + ?Sized>(
     }
 }
 
-pub(crate) fn element_children<T: ElementTree + ?Sized>(tree: &T, parent: &str) -> Vec<String> {
+pub(crate) fn element_children(tree: &dyn ElementTree, parent: &str) -> Vec<String> {
     tree.children(Some(parent))
         .into_iter()
         .filter_map(|c| match c {
@@ -595,8 +613,8 @@ pub(crate) fn element_children<T: ElementTree + ?Sized>(tree: &T, parent: &str) 
 }
 
 /// The first element child with this tag.
-pub(crate) fn child_tagged<T: ElementTree + ?Sized>(
-    tree: &T,
+pub(crate) fn child_tagged(
+    tree: &dyn ElementTree,
     parent: Option<&str>,
     tag: &str,
 ) -> Option<String> {
@@ -607,7 +625,7 @@ pub(crate) fn child_tagged<T: ElementTree + ?Sized>(
 }
 
 /// The frame's `<head>`.
-pub fn head<T: ElementTree + ?Sized>(tree: &T) -> Option<String> {
+pub fn head(tree: &dyn ElementTree) -> Option<String> {
     let html = child_tagged(tree, None, "html")?;
     child_tagged(tree, Some(&html), "head")
 }
@@ -627,8 +645,8 @@ pub struct Detached {
 ///
 /// spec: the mark's revision is the component's `rev` (not the instance's `renderRev`), since
 /// the stylesheet it freezes changes with `rev`.
-pub fn detach<T: ElementTree + ?Sized>(
-    tree: &mut T,
+pub fn detach(
+    tree: &mut dyn ElementTree,
     components: &Components,
     element: &str,
 ) -> Result<Detached, Error> {
@@ -694,10 +712,10 @@ pub struct SweptSheet {
 
 /// Removes the detached stylesheets no element of the frame carries the mark of any more
 /// (CANVAS-COMP-022). Returns what it removed.
-pub fn sweep_detached_css<T: ElementTree + ?Sized>(tree: &mut T) -> Vec<SweptSheet> {
+pub fn sweep_detached_css(tree: &mut dyn ElementTree) -> Vec<SweptSheet> {
     let mut marks: Vec<String> = Vec::new();
     let mut sheets: Vec<(String, String)> = Vec::new();
-    walk(&*tree, |id, attrs, _| {
+    walk(&*tree, &mut |id, attrs, _| {
         for (name, value) in attrs {
             if name == attr::DETACHED_FROM && !marks.contains(value) {
                 marks.push(value.clone());
@@ -731,7 +749,7 @@ pub fn sweep_detached_css<T: ElementTree + ?Sized>(tree: &mut T) -> Vec<SweptShe
 
 /// The elements an element sits in, nearest first, with their attributes (for
 /// [`MainCss`](super::MainCss)). Empty for an element the tree does not have.
-pub fn ancestors<T: ElementTree + ?Sized>(tree: &T, element: &str) -> Vec<super::Ancestor> {
+pub fn ancestors(tree: &dyn ElementTree, element: &str) -> Vec<super::Ancestor> {
     // Depth-first from the document, each entry with the path of ids above it.
     let mut stack: Vec<(String, usize)> = Vec::new();
     let mut path: Vec<String> = Vec::new();

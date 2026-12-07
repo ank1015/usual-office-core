@@ -373,7 +373,10 @@ impl FrameDoc {
     ) -> Result<Applied, HtmlError> {
         let ctx = self.fragment_context(parent);
         let stripped = ident::strip(html, Some(&ctx), env.budget)?;
-        let f = ident::parse(&stripped.text, Some(&ctx), env.budget)?;
+        let f = match stripped.tree {
+            Some(tree) => tree,
+            None => ident::parse(&stripped.text, Some(&ctx), env.budget)?,
+        };
         let tops = fragment_nodes(&f);
         let elements = subtree_elements(&f, &tops);
         let ids = self.claimed_ids(&f, &elements, &stripped.claims, &BTreeSet::new());
@@ -408,7 +411,10 @@ impl FrameDoc {
         };
         let ctx = self.fragment_context(parent);
         let stripped = ident::strip(html, Some(&ctx), env.budget)?;
-        let f = ident::parse(&stripped.text, Some(&ctx), env.budget)?;
+        let f = match stripped.tree {
+            Some(tree) => tree,
+            None => ident::parse(&stripped.text, Some(&ctx), env.budget)?,
+        };
         let tops = fragment_nodes(&f);
         let elements = subtree_elements(&f, &tops);
         let ids = self.claimed_ids(&f, &elements, &stripped.claims, &freed);

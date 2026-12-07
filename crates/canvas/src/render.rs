@@ -81,8 +81,16 @@ impl State {
         let Some(f) = self.frame(frame) else {
             return Vec::new();
         };
+        Self::instance_components_of(f.doc.source())
+    }
+
+    /// [`State::instance_components`] of a given source.
+    fn instance_components_of(source: &str) -> Vec<String> {
+        if !crate::trees::has_instances(source) {
+            return Vec::new();
+        }
         let mut used: Vec<String> = Vec::new();
-        for tag in f.doc.tags() {
+        for tag in doc::scan_tags(source) {
             if let Some(id) = tag.attr(crate::components::attr::INSTANCE)
                 && !used.iter().any(|u| u == id)
             {
@@ -97,7 +105,12 @@ impl State {
         let Some(f) = self.frame(frame) else {
             return Composed::default();
         };
-        let used = self.instance_components(frame);
+        self.composed_of(f.doc.source())
+    }
+
+    /// [`State::composed`] for a frame holding `source` (its source before a batch, say).
+    pub(crate) fn composed_of(&self, source: &str) -> Composed {
+        let used = Self::instance_components_of(source);
         let mut order: Vec<String> = Vec::new();
         for id in &used {
             for dep in self.components.closure(id) {
@@ -106,7 +119,7 @@ impl State {
                 }
             }
         }
-        let mut texts: Vec<&str> = vec![f.doc.source()];
+        let mut texts: Vec<&str> = vec![source];
         for id in &order {
             if let Some(def) = self.components.get(id) {
                 texts.push(&def.css);
@@ -117,7 +130,7 @@ impl State {
         let head = crate::components::component_blocks(&self.components, &used);
         Composed {
             tokens_css,
-            fonts_css: self.font_block(f.doc.source()),
+            fonts_css: self.font_block(source),
             component_head: (!head.is_empty()).then_some(head),
         }
     }
@@ -165,6 +178,10 @@ impl State {
                     FontStyle::Normal => "normal",
                     FontStyle::Italic => "italic",
                 });
+                if let Some(settings) = &face.variation_settings {
+                    css.push_str(";font-variation-settings:");
+                    css.push_str(settings);
+                }
                 css.push_str(";font-display:swap}");
             }
         }

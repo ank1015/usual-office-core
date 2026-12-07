@@ -21,11 +21,7 @@ pub struct ThemeSet {
     pub changed: bool,
 }
 
-fn child_tagged<T: ElementTree + ?Sized>(
-    tree: &T,
-    parent: Option<&str>,
-    tag: &str,
-) -> Option<String> {
+fn child_tagged(tree: &dyn ElementTree, parent: Option<&str>, tag: &str) -> Option<String> {
     tree.children(parent).into_iter().find_map(|c| match c {
         TreeChild::Element(id) if tree.tag(&id).as_deref() == Some(tag) => Some(id),
         _ => None,
@@ -33,11 +29,11 @@ fn child_tagged<T: ElementTree + ?Sized>(
 }
 
 /// The frame's root for a theme: `<html>`, else `<body>`.
-fn theme_root<T: ElementTree + ?Sized>(tree: &T) -> Option<String> {
+fn theme_root(tree: &dyn ElementTree) -> Option<String> {
     child_tagged(tree, None, "html").or_else(|| child_tagged(tree, None, "body"))
 }
 
-fn attribute<T: ElementTree + ?Sized>(tree: &T, element: &str, name: &str) -> Option<String> {
+fn attribute(tree: &dyn ElementTree, element: &str, name: &str) -> Option<String> {
     tree.attributes(element)
         .into_iter()
         .find(|(n, _)| n == name)
@@ -48,10 +44,7 @@ fn attribute<T: ElementTree + ?Sized>(tree: &T, element: &str, name: &str) -> Op
 /// attribute on the element named (`not_found` when the frame lacks it), else on `<html>` (else
 /// `<body>`); `value: None` removes it. Writing the value it already has changes nothing. The
 /// frame's reverse is the tree's (its `restoreHtml`); `before` is the value it had.
-pub fn set_theme<T: ElementTree + ?Sized>(
-    tree: &mut T,
-    write: &ThemeWrite,
-) -> Result<ThemeSet, Error> {
+pub fn set_theme(tree: &mut dyn ElementTree, write: &ThemeWrite) -> Result<ThemeSet, Error> {
     let element = match &write.element {
         Some(element) => {
             if tree.tag(element).is_none() {
@@ -79,7 +72,7 @@ pub fn set_theme<T: ElementTree + ?Sized>(
 }
 
 /// `frameTheme(frame)`: the theme id the frame's `<html>` (else `<body>`) names, or `None`.
-pub fn frame_theme<T: ElementTree + ?Sized>(tree: &T, tokens: &Tokens) -> Option<String> {
+pub fn frame_theme(tree: &dyn ElementTree, tokens: &Tokens) -> Option<String> {
     let named = |tag: &str| {
         let html = child_tagged(tree, None, "html");
         let element = match tag {

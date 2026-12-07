@@ -50,7 +50,10 @@ fn report(label: &str, d: Duration) {
 fn op(v: Value) -> ElementOp {
     let mut v = v;
     v["frame"] = json!("f");
-    serde_json::from_value(v).expect("an operation")
+    match usual_canvas::Op::route(v).expect("an operation") {
+        usual_canvas::Op::Html(op) => op,
+        other => panic!("expected an element operation, got {other:?}"),
+    }
 }
 
 /// Applies an operation and its reverse, timing the operation.

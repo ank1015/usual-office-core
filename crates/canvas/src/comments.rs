@@ -26,7 +26,7 @@ pub struct Point {
 }
 
 /// Where a thread is pinned (CANVAS-COMMENT-002).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum CommentAnchor {
@@ -58,6 +58,72 @@ pub enum CommentAnchor {
         #[serde(serialize_with = "num")]
         y: f64,
     },
+}
+
+impl<'de> Deserialize<'de> for CommentAnchor {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = CommentAnchor;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a comment anchor")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<CommentAnchor, A::Error> {
+                fn req<T: serde::de::DeserializeOwned, E: serde::de::Error>(
+                    v: Option<&serde_json::Value>,
+                    name: &'static str,
+                ) -> std::result::Result<T, E> {
+                    let v = v.ok_or_else(|| E::missing_field(name))?;
+                    T::deserialize(v).map_err(E::custom)
+                }
+                fn opt<T: serde::de::DeserializeOwned, E: serde::de::Error>(
+                    v: Option<&serde_json::Value>,
+                ) -> std::result::Result<Option<T>, E> {
+                    match v {
+                        None | Some(serde_json::Value::Null) => Ok(None),
+                        Some(v) => T::deserialize(v).map(Some).map_err(E::custom),
+                    }
+                }
+                // Every field as JSON first, then only the kind's own are read, as the tagged
+                // derive did: another kind's fields are left alone.
+                let mut fields: Vec<(String, serde_json::Value)> = Vec::new();
+                while let Some(k) = map.next_key::<String>()? {
+                    let v: serde_json::Value = map.next_value()?;
+                    fields.retain(|(name, _)| *name != k);
+                    fields.push((k, v));
+                }
+                let take = |name: &str| fields.iter().find(|(k, _)| k == name).map(|(_, v)| v);
+                let kind: String = req(take("kind"), "kind")?;
+                match kind.as_str() {
+                    "element" => Ok(CommentAnchor::Element {
+                        frame: req(take("frame"), "frame")?,
+                        element: req(take("element"), "element")?,
+                        point: opt(take("point"))?,
+                        origin: opt(take("origin"))?,
+                        snippet: opt(take("snippet"))?.unwrap_or_default(),
+                    }),
+                    "frame" => Ok(CommentAnchor::Frame {
+                        frame: req(take("frame"), "frame")?,
+                        x: req(take("x"), "x")?,
+                        y: req(take("y"), "y")?,
+                    }),
+                    "page" => Ok(CommentAnchor::Page {
+                        page: req(take("page"), "page")?,
+                        x: req(take("x"), "x")?,
+                        y: req(take("y"), "y")?,
+                    }),
+                    other => Err(serde::de::Error::unknown_variant(
+                        other,
+                        &["element", "frame", "page"],
+                    )),
+                }
+            }
+        }
+        d.deserialize_map(V)
+    }
 }
 
 impl CommentAnchor {
@@ -741,7 +807,18 @@ impl Tx<'_> {
             .s
             .comments
             .iter()
-            .filter(|t| !before.detached(t) && self.s.detached(t))
+            .filter(|t| {
+                // Only element-anchored threads whose frame actually changed can lose their anchor.
+                let Some(frame) = t.anchor.frame_id() else {
+                    return false;
+                };
+                if let (Some(a), Some(b)) = (before.frames.get(frame), self.s.frames.get(frame))
+                    && std::sync::Arc::ptr_eq(a, b)
+                {
+                    return false;
+                }
+                !before.detached(t) && self.s.detached(t)
+            })
             .map(|t| (t.id.clone(), t.anchor.frame_id().unwrap_or("").to_owned()))
             .collect();
         for (id, frame) in lost {

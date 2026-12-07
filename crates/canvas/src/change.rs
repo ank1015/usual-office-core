@@ -115,6 +115,64 @@ pub enum ChangeKind {
 }
 
 impl ChangeKind {
+    /// Parses a wire change kind string without invoking serde.
+    pub fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "canvas.changed" => Self::CanvasChanged,
+            "page.created" => Self::PageCreated,
+            "page.changed" => Self::PageChanged,
+            "page.moved" => Self::PageMoved,
+            "page.deleted" => Self::PageDeleted,
+            "frame.created" => Self::FrameCreated,
+            "frame.deleted" => Self::FrameDeleted,
+            "frame.meta" => Self::FrameMeta,
+            "frame.order" => Self::FrameOrder,
+            "frame.restored" => Self::FrameRestored,
+            "frame.html" => Self::FrameHtml,
+            "frame.approval" => Self::FrameApproval,
+            "stream.started" => Self::StreamStarted,
+            "stream.ended" => Self::StreamEnded,
+            "version.saved" => Self::VersionSaved,
+            "version.dropped" => Self::VersionDropped,
+            "guide.created" => Self::GuideCreated,
+            "guide.changed" => Self::GuideChanged,
+            "guide.deleted" => Self::GuideDeleted,
+            "asset.created" => Self::AssetCreated,
+            "asset.changed" => Self::AssetChanged,
+            "asset.deleted" => Self::AssetDeleted,
+            "font.created" => Self::FontCreated,
+            "font.changed" => Self::FontChanged,
+            "font.deleted" => Self::FontDeleted,
+            "component.created" => Self::ComponentCreated,
+            "component.changed" => Self::ComponentChanged,
+            "component.deleted" => Self::ComponentDeleted,
+            "component.restored" => Self::ComponentRestored,
+            "library.published" => Self::LibraryPublished,
+            "library.pulled" => Self::LibraryPulled,
+            "token.created" => Self::TokenCreated,
+            "token.changed" => Self::TokenChanged,
+            "token.renamed" => Self::TokenRenamed,
+            "token.deleted" => Self::TokenDeleted,
+            "theme.changed" => Self::ThemeChanged,
+            "interaction.created" => Self::InteractionCreated,
+            "interaction.changed" => Self::InteractionChanged,
+            "interaction.deleted" => Self::InteractionDeleted,
+            "flow.changed" => Self::FlowChanged,
+            "comment.created" => Self::CommentCreated,
+            "comment.changed" => Self::CommentChanged,
+            "comment.resolved" => Self::CommentResolved,
+            "comment.reopened" => Self::CommentReopened,
+            "comment.deleted" => Self::CommentDeleted,
+            "link.created" => Self::LinkCreated,
+            "link.changed" => Self::LinkChanged,
+            "link.deleted" => Self::LinkDeleted,
+            "anchor.created" => Self::AnchorCreated,
+            "anchor.changed" => Self::AnchorChanged,
+            "anchor.deleted" => Self::AnchorDeleted,
+            _ => return None,
+        })
+    }
+
     /// The kinds about a frame, which carry the frame's revision after the batch.
     pub fn is_frame_kind(self) -> bool {
         matches!(
@@ -224,7 +282,8 @@ impl Change {
 }
 
 /// What a successful `apply` returns.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize)]
+#[cfg_attr(test, derive(PartialEq, Deserialize))]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
 #[serde(rename_all = "camelCase")]
 pub struct Applied {
@@ -239,7 +298,8 @@ pub struct Applied {
 
 /// What `check` returns (CANVAS-AGENT-007): `{ ok: true, changes, issues }` or
 /// `{ ok: false, code, message, details? }`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
 #[serde(untagged)]
 pub enum Checked {
     Ok {

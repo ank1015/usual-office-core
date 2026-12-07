@@ -28,6 +28,17 @@ pub struct ClosedUses {
 /// The canvas calls it on the markup of every write (an element operation's `html`, a
 /// `replaceText` replacement, `updateComponent { html }`) before the parse.
 pub fn close_uses(html: &str) -> ClosedUses {
+    if !html.contains(USE_TAG)
+        && !html
+            .as_bytes()
+            .windows(USE_TAG.len())
+            .any(|w| w.eq_ignore_ascii_case(USE_TAG.as_bytes()))
+    {
+        return ClosedUses {
+            html: html.to_owned(),
+            issues: Vec::new(),
+        };
+    }
     let tags = scan_tags(html);
     if !tags.iter().any(|t| t.name == USE_TAG) {
         return ClosedUses {
@@ -111,7 +122,8 @@ fn named_in(markup: &str, mains: bool) -> Vec<String> {
 }
 
 /// What resolving a write against the supplied libraries gives.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default)]
+#[cfg_attr(test, derive(PartialEq))]
 pub struct Resolved {
     /// `useLibraryComponent` operations to apply (through [`apply`](super::apply)) in the same
     /// batch, before the write's uses are expanded.
@@ -127,6 +139,9 @@ pub struct Resolved {
 /// use stays unknown. A component of this tab, deleted or not, always wins the name.
 pub fn resolve_uses(components: &Components, libraries: &[Library], markup: &str) -> Resolved {
     let mut out = Resolved::default();
+    if libraries.is_empty() {
+        return out;
+    }
     let mut adopted: Vec<(String, String)> = Vec::new();
     for reference in components_named(markup) {
         if components.find(&reference).is_some() {

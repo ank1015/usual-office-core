@@ -34,6 +34,8 @@ pub struct Env<'a> {
     /// Further text the frame held before the batch (its render form's composed blocks), for
     /// the inline-data rule; the source before the operation is always held.
     pub held: &'a [&'a str],
+    /// Lazy supplier for composed held blocks, called only when the edit could add inline data.
+    pub held_extra: Option<&'a dyn Fn() -> Vec<String>>,
     /// Data the frame held and lost earlier in the session (its retired data, CANVAS-AGENT-021):
     /// held as well, but for a reverse only (`restoreRegion`, `restoreAttributes`, `setDocument`
     /// with `ids`), so that undo is never refused for data the frame had.
@@ -61,6 +63,7 @@ impl<'a> Env<'a> {
             frame_locked: false,
             consequential: false,
             held: &[],
+            held_extra: None,
             retired: &[],
             forms: None,
         }
@@ -218,9 +221,21 @@ impl FrameDoc {
         }
         let source = stripped.text;
         check_source_size(&source)?;
-        let mut tree = ident::parse(&source, None, env.budget)?;
+        let mut tree = match stripped.tree {
+            Some(tree) => tree,
+            None => ident::parse(&source, None, env.budget)?,
+        };
         check_count(&tree)?;
-        check_inline_data(&source, env.held)?;
+        if super::guard::may_have_inline_data(&source) {
+            let extra = env.held_extra.map(|f| f());
+            if let Some(extra) = &extra {
+                let mut held: Vec<&str> = env.held.to_vec();
+                held.extend(extra.iter().map(String::as_str));
+                check_inline_data(&source, held.as_slice())?;
+            } else {
+                check_inline_data(&source, env.held)?;
+            }
+        }
         env.budget.write(source.len())?;
         let next = assign_fresh(&mut tree, 1)?;
         let by_id = index_ids(&tree);
@@ -419,7 +434,10 @@ impl FrameDoc {
         issues.extend(stripped.issues);
         let source = stripped.text;
         check_source_size(&source)?;
-        let mut tree = ident::parse(&source, None, env.budget)?;
+        let mut tree = match stripped.tree {
+            Some(tree) => tree,
+            None => ident::parse(&source, None, env.budget)?,
+        };
         check_count(&tree)?;
         let elements: Vec<NodeId> = tree.elements().collect();
         if let Some(ids) = ids {
@@ -660,12 +678,18 @@ impl FrameDoc {
         match opts.inline {
             InlineMode::Skip => {}
             InlineMode::Source | InlineMode::Restore => {
-                let mut held: Vec<&str> = vec![&self.source];
-                held.extend_from_slice(env.held);
-                if matches!(opts.inline, InlineMode::Restore) {
-                    held.extend_from_slice(env.retired);
+                if super::guard::may_add_inline_data_delta(&self.source, &draft.source) {
+                    let extra = env.held_extra.map(|f| f());
+                    let mut held: Vec<&str> = vec![&self.source];
+                    held.extend_from_slice(env.held);
+                    if let Some(extra) = &extra {
+                        held.extend(extra.iter().map(String::as_str));
+                    }
+                    if matches!(opts.inline, InlineMode::Restore) {
+                        held.extend_from_slice(env.retired);
+                    }
+                    check_inline_data(&draft.source, held.as_slice())?;
                 }
-                check_inline_data(&draft.source, held.as_slice())?;
             }
             InlineMode::Given(submitted, held) => check_inline_data(submitted, held)?,
         }
@@ -731,7 +755,7 @@ impl FrameDoc {
     }
 }
 
-fn locked_error(id: u32, verb: &str) -> HtmlError {
+pub(crate) fn locked_error(id: u32, verb: &str) -> HtmlError {
     HtmlError::locked(format!(
         "this {verb} e{id}, which is locked; unlock it first (setLocked)"
     ))

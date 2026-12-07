@@ -20,7 +20,8 @@ use super::write::{MarkerFate, marker_fate};
 use crate::tokens::Stamp;
 
 /// What [`reconcile_after_write`] did.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default)]
+#[cfg_attr(test, derive(PartialEq))]
 pub struct AfterWrite {
     /// Components whose definitions changed (a fold, a CSS edit, `main` set or cleared), in
     /// order: the canvas returns `component.changed` for each.
@@ -54,7 +55,7 @@ struct Scan {
 }
 
 impl Scan {
-    fn of<T: ElementTree + ?Sized>(tree: &T) -> Scan {
+    fn of(tree: &dyn ElementTree) -> Scan {
         let mut scan = Scan {
             ids: Vec::new(),
             parent: Vec::new(),
@@ -115,7 +116,7 @@ impl Scan {
     }
 }
 
-fn element_children<T: ElementTree + ?Sized>(tree: &T, parent: Option<&str>) -> Vec<String> {
+fn element_children(tree: &dyn ElementTree, parent: Option<&str>) -> Vec<String> {
     tree.children(parent)
         .into_iter()
         .filter_map(|c| match c {
@@ -168,8 +169,8 @@ impl Before {
 /// `memory` is the frame's id memory (CANVAS-COMP-005). The definitions in `components` are
 /// changed in place; [`AfterWrite::reverse`] puts them back.
 #[allow(clippy::too_many_lines, clippy::too_many_arguments)] // the four steps in order
-pub fn reconcile_after_write<T: ElementTree + ?Sized>(
-    tree: &mut T,
+pub fn reconcile_after_write(
+    tree: &mut dyn ElementTree,
     frame: &str,
     written: &[String],
     components: &mut Components,
@@ -235,7 +236,11 @@ pub fn reconcile_after_write<T: ElementTree + ?Sized>(
     }
 
     // 2. Mains: gone, found again, or copies.
-    let scan = Scan::of(&*tree);
+    let scan = if edited.is_empty() {
+        scan
+    } else {
+        Scan::of(&*tree)
+    };
     let mut candidates: Vec<(String, Vec<usize>)> = Vec::new();
     for i in 0..scan.ids.len() {
         if let Some(component) = scan.main_of(i) {

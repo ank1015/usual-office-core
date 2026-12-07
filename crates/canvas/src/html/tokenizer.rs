@@ -329,8 +329,7 @@ pub(crate) fn char_ref(input: &[u8], at: usize, in_attr: bool) -> Option<(String
     let mut len = end - at;
     while len > 0 {
         let name = &input[at..at + len];
-        if let Ok(found) = entities::NAMED.binary_search_by(|(n, _, _)| n.as_bytes().cmp(name)) {
-            let (_, a, b) = entities::NAMED[found];
+        if let Some((a, b)) = entities::lookup(name) {
             let last = name[len - 1];
             if in_attr
                 && last != b';'
@@ -484,7 +483,8 @@ impl<'a> Tokenizer<'a> {
         if tag.end {
             self.emit(Token::EndTag(built));
         } else {
-            self.last_start = built.name.as_bytes().to_vec();
+            self.last_start.clear();
+            self.last_start.extend_from_slice(built.name.as_bytes());
             self.emit(Token::StartTag(built));
         }
     }
@@ -1142,6 +1142,24 @@ impl<'a> Tokenizer<'a> {
     }
 
     fn rcdata(&mut self) {
+        let start = self.pos;
+        let input = self.input;
+        let mut i = start;
+        if let Some(&first) = input.get(i)
+            && !matches!(first, b'<' | b'&' | 0 | b'\r')
+        {
+            let class = class_of(first);
+            while i < input.len() {
+                let c = input[i];
+                if matches!(c, b'<' | b'&' | 0 | b'\r') || class_of(c) != class {
+                    break;
+                }
+                i += 1;
+            }
+            self.pos = i;
+            self.emit_bytes(&input[start..i], class, start);
+            return;
+        }
         match self.getc() {
             Some(b'&') => self.char_reference(false),
             Some(b'<') => self.state = State::RcdataLessThan,
@@ -1151,6 +1169,24 @@ impl<'a> Tokenizer<'a> {
     }
 
     fn rawtext(&mut self) {
+        let start = self.pos;
+        let input = self.input;
+        let mut i = start;
+        if let Some(&first) = input.get(i)
+            && !matches!(first, b'<' | 0 | b'\r')
+        {
+            let class = class_of(first);
+            while i < input.len() {
+                let c = input[i];
+                if matches!(c, b'<' | 0 | b'\r') || class_of(c) != class {
+                    break;
+                }
+                i += 1;
+            }
+            self.pos = i;
+            self.emit_bytes(&input[start..i], class, start);
+            return;
+        }
         match self.getc() {
             Some(b'<') => self.state = State::RawtextLessThan,
             Some(c) => self.emit_char_or_replacement(c),
@@ -1159,6 +1195,24 @@ impl<'a> Tokenizer<'a> {
     }
 
     fn script_data(&mut self) {
+        let start = self.pos;
+        let input = self.input;
+        let mut i = start;
+        if let Some(&first) = input.get(i)
+            && !matches!(first, b'<' | 0 | b'\r')
+        {
+            let class = class_of(first);
+            while i < input.len() {
+                let c = input[i];
+                if matches!(c, b'<' | 0 | b'\r') || class_of(c) != class {
+                    break;
+                }
+                i += 1;
+            }
+            self.pos = i;
+            self.emit_bytes(&input[start..i], class, start);
+            return;
+        }
         match self.getc() {
             Some(b'<') => self.state = State::ScriptDataLessThan,
             Some(c) => self.emit_char_or_replacement(c),
@@ -1217,6 +1271,18 @@ impl<'a> Tokenizer<'a> {
     }
 
     fn tag_name(&mut self) {
+        let input = self.input;
+        let start = self.pos;
+        let mut i = start;
+        while i < input.len() && input[i].is_ascii_lowercase() {
+            i += 1;
+        }
+        if i > start {
+            self.tag.name.extend_from_slice(&input[start..i]);
+            self.pos = i;
+            self.tag.attrs_end = i;
+            return;
+        }
         match self.getc() {
             Some(b'\t' | b'\n' | 0x0C | b' ') => self.state = State::BeforeAttrName,
             Some(b'/') => {
@@ -1363,6 +1429,18 @@ impl<'a> Tokenizer<'a> {
     }
 
     fn attr_name(&mut self) {
+        let input = self.input;
+        let start = self.pos;
+        let mut i = start;
+        while i < input.len() && (input[i].is_ascii_lowercase() || input[i] == b'-') {
+            i += 1;
+        }
+        if i > start {
+            self.tag.attr_name.extend_from_slice(&input[start..i]);
+            self.pos = i;
+            self.tag.attr_name_span.end = i;
+            return;
+        }
         match self.getc() {
             Some(b'\t' | b'\n' | 0x0C | b' ' | b'/' | b'>') | None => {
                 self.reconsume();

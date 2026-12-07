@@ -26,6 +26,15 @@ pub struct PartOverride {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub attrs: BTreeMap<String, Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub hidden: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub html: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub slot: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub style: BTreeMap<String, Option<String>>,
@@ -35,15 +44,6 @@ pub struct PartOverride {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub text: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub html: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub hidden: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub slot: Option<String>,
     #[serde(default, rename = "use", skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub use_: Option<Box<InstanceState>>,
@@ -72,10 +72,10 @@ impl PartOverride {
 pub struct InstanceState {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub props: BTreeMap<String, String>,
+    pub parts: BTreeMap<String, PartOverride>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub parts: BTreeMap<String, PartOverride>,
+    pub props: BTreeMap<String, String>,
 }
 
 impl InstanceState {
@@ -106,6 +106,20 @@ pub struct Marker {
     pub state: InstanceState,
 }
 
+fn parse_parts_map(json: &str) -> BTreeMap<String, PartOverride> {
+    let Ok(obj) = crate::de::scan_object(json) else {
+        return BTreeMap::new();
+    };
+    obj.fields
+        .into_iter()
+        .filter_map(|(k, v)| {
+            serde_json::from_str::<PartOverride>(v.get())
+                .ok()
+                .map(|p| (k.into_owned(), p))
+        })
+        .collect()
+}
+
 /// Reads the marker on an element's attributes, or `None` when it is no instance.
 pub fn read_marker(attrs: &[(String, String)]) -> Option<Marker> {
     let get = |name: &str| {
@@ -120,24 +134,12 @@ pub fn read_marker(attrs: &[(String, String)]) -> Option<Marker> {
         .unwrap_or(0);
     let props = get(attr::PROPS).map(string_map).unwrap_or_default();
     let parts = get(attr::OVERRIDES)
-        .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok())
-        .and_then(|value| match value {
-            serde_json::Value::Object(map) => Some(
-                map.into_iter()
-                    .filter_map(|(k, v)| {
-                        serde_json::from_value::<PartOverride>(v)
-                            .ok()
-                            .map(|p| (k, p))
-                    })
-                    .collect::<BTreeMap<_, _>>(),
-            ),
-            _ => None,
-        })
+        .map(parse_parts_map)
         .unwrap_or_default();
     Some(Marker {
         component,
         rev,
-        state: InstanceState { props, parts }.clean(),
+        state: InstanceState { parts, props }.clean(),
     })
 }
 
@@ -752,12 +754,8 @@ impl<'a> Renderer<'a> {
                     );
                 }
                 "overrides" => {
-                    if let Ok(serde_json::Value::Object(map)) = serde_json::from_str(value) {
-                        for (k, v) in map {
-                            if let Ok(part) = serde_json::from_value::<PartOverride>(v) {
-                                state.parts.insert(k, part);
-                            }
-                        }
+                    for (k, part) in parse_parts_map(value) {
+                        state.parts.insert(k, part);
                     }
                 }
                 "style" => {

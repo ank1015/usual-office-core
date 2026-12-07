@@ -279,71 +279,118 @@ pub(crate) fn set_property(style: &str, property: &str, value: Option<(&str, boo
     }
 }
 
-/// Shorthands expanded when an edit touches one of their longhands, outermost first, so the
-/// longhands an expansion writes are themselves expanded after it (CANVAS-EL-013).
-const SHORTHANDS: [&str; 13] = [
-    "border",
-    "border-top",
-    "border-right",
-    "border-bottom",
-    "border-left",
-    "border-width",
-    "border-style",
-    "border-color",
-    "border-radius",
-    "margin",
-    "padding",
-    "inset",
-    "gap",
-];
-
-const SIDES: [&str; 4] = ["top", "right", "bottom", "left"];
-const CORNERS: [&str; 4] = ["top-left", "top-right", "bottom-right", "bottom-left"];
 const WIDE: [&str; 5] = ["inherit", "initial", "unset", "revert", "revert-layer"];
 const LINE_STYLES: [&str; 10] = [
     "none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset",
 ];
 
 /// A shorthand's own longhands, in the order its values give them.
-fn longhands(shorthand: &str) -> Option<Vec<String>> {
-    let sides = |f: &dyn Fn(&str) -> String| Some(SIDES.iter().map(|s| f(s)).collect());
-    match shorthand {
-        "margin" | "padding" => sides(&|s| format!("{shorthand}-{s}")),
-        "inset" => sides(&|s| s.to_string()),
-        "border-width" | "border-style" | "border-color" => {
-            let kind = &shorthand["border-".len()..];
-            sides(&|s| format!("border-{s}-{kind}"))
-        }
-        "border-radius" => Some(
-            CORNERS
-                .iter()
-                .map(|c| format!("border-{c}-radius"))
-                .collect(),
-        ),
-        "gap" => Some(vec!["row-gap".into(), "column-gap".into()]),
-        "border" => Some(vec![
-            "border-width".into(),
-            "border-style".into(),
-            "border-color".into(),
-        ]),
-        "border-top" | "border-right" | "border-bottom" | "border-left" => Some(
-            ["width", "style", "color"]
-                .iter()
-                .map(|k| format!("{shorthand}-{k}"))
-                .collect(),
-        ),
-        _ => None,
-    }
+fn longhands(shorthand: &str) -> Option<&'static [&'static str]> {
+    Some(match shorthand {
+        "margin" => &["margin-top", "margin-right", "margin-bottom", "margin-left"],
+        "padding" => &[
+            "padding-top",
+            "padding-right",
+            "padding-bottom",
+            "padding-left",
+        ],
+        "inset" => &["top", "right", "bottom", "left"],
+        "border-width" => &[
+            "border-top-width",
+            "border-right-width",
+            "border-bottom-width",
+            "border-left-width",
+        ],
+        "border-style" => &[
+            "border-top-style",
+            "border-right-style",
+            "border-bottom-style",
+            "border-left-style",
+        ],
+        "border-color" => &[
+            "border-top-color",
+            "border-right-color",
+            "border-bottom-color",
+            "border-left-color",
+        ],
+        "border-radius" => &[
+            "border-top-left-radius",
+            "border-top-right-radius",
+            "border-bottom-right-radius",
+            "border-bottom-left-radius",
+        ],
+        "gap" => &["row-gap", "column-gap"],
+        "border" => &["border-width", "border-style", "border-color"],
+        "border-top" => &["border-top-width", "border-top-style", "border-top-color"],
+        "border-right" => &[
+            "border-right-width",
+            "border-right-style",
+            "border-right-color",
+        ],
+        "border-bottom" => &[
+            "border-bottom-width",
+            "border-bottom-style",
+            "border-bottom-color",
+        ],
+        "border-left" => &[
+            "border-left-width",
+            "border-left-style",
+            "border-left-color",
+        ],
+        _ => return None,
+    })
 }
 
 /// Every property a shorthand sets, through the shorthands it sets.
-fn descendants(shorthand: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    for l in longhands(shorthand).unwrap_or_default() {
-        out.extend(descendants(&l));
-        out.push(l);
+fn descendants(shorthand: &str) -> &'static [&'static str] {
+    match shorthand {
+        "border" => &[
+            "border-top-width",
+            "border-right-width",
+            "border-bottom-width",
+            "border-left-width",
+            "border-width",
+            "border-top-style",
+            "border-right-style",
+            "border-bottom-style",
+            "border-left-style",
+            "border-style",
+            "border-top-color",
+            "border-right-color",
+            "border-bottom-color",
+            "border-left-color",
+            "border-color",
+        ],
+        other => longhands(other).unwrap_or(&[]),
     }
-    out
+}
+
+/// The shorthands in `SHORTHANDS` order that set `property` (excluding `property` itself).
+fn parent_shorthands(property: &str) -> &'static [&'static str] {
+    match property {
+        "border-width" | "border-style" | "border-color" => &["border"],
+        "border-top-width" => &["border", "border-top", "border-width"],
+        "border-right-width" => &["border", "border-right", "border-width"],
+        "border-bottom-width" => &["border", "border-bottom", "border-width"],
+        "border-left-width" => &["border", "border-left", "border-width"],
+        "border-top-style" => &["border", "border-top", "border-style"],
+        "border-right-style" => &["border", "border-right", "border-style"],
+        "border-bottom-style" => &["border", "border-bottom", "border-style"],
+        "border-left-style" => &["border", "border-left", "border-style"],
+        "border-top-color" => &["border", "border-top", "border-color"],
+        "border-right-color" => &["border", "border-right", "border-color"],
+        "border-bottom-color" => &["border", "border-bottom", "border-color"],
+        "border-left-color" => &["border", "border-left", "border-color"],
+        "border-top-left-radius"
+        | "border-top-right-radius"
+        | "border-bottom-right-radius"
+        | "border-bottom-left-radius" => &["border-radius"],
+        "margin-top" | "margin-right" | "margin-bottom" | "margin-left" => &["margin"],
+        "padding-top" | "padding-right" | "padding-bottom" | "padding-left" => &["padding"],
+        "top" | "right" | "bottom" | "left" => &["inset"],
+        "row-gap" | "column-gap" => &["gap"],
+        _ => &[],
+    }
 }
 
 /// The value split at top-level whitespace, and at `/` when `slash` (kept as its own token).
@@ -524,16 +571,13 @@ fn expand(style: &str, shorthand: &str) -> String {
 /// a shorthand removes the longhands it sets (CANVAS-EL-013).
 pub(crate) fn edit_property(style: &str, property: &str, value: Option<(&str, bool)>) -> String {
     let mut s = style.to_string();
-    for shorthand in SHORTHANDS {
-        if shorthand != property
-            && descendants(shorthand).iter().any(|d| d == property)
-            && parse_decls(&s).iter().any(|d| d.name == shorthand)
-        {
+    for &shorthand in parent_shorthands(property) {
+        if parse_decls(&s).iter().any(|d| d.name == shorthand) {
             s = expand(&s, shorthand);
         }
     }
-    for longhand in descendants(property) {
-        s = set_property(&s, &longhand, None);
+    for &longhand in descendants(property) {
+        s = set_property(&s, longhand, None);
     }
     set_property(&s, property, value)
 }

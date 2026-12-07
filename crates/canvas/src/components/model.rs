@@ -118,7 +118,7 @@ pub struct CodeLink {
 }
 
 /// Where a component came from: a library link, or a copy from another workbook.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Source {
@@ -132,6 +132,60 @@ pub enum Source {
         tab: String,
         at: f64,
     },
+}
+
+impl<'de> Deserialize<'de> for Source {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = Source;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a component source")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Source, A::Error> {
+                fn req<T: serde::de::DeserializeOwned, E: serde::de::Error>(
+                    fields: &[(String, serde_json::Value)],
+                    name: &'static str,
+                ) -> Result<T, E> {
+                    let v = fields
+                        .iter()
+                        .find(|(k, _)| k == name)
+                        .map(|(_, v)| v)
+                        .ok_or_else(|| E::missing_field(name))?;
+                    T::deserialize(v).map_err(E::custom)
+                }
+                // Every field as JSON first, then only the kind's own are read, as the tagged
+                // derive did: another kind's fields are left alone.
+                let mut fields: Vec<(String, serde_json::Value)> = Vec::new();
+                while let Some(k) = map.next_key::<String>()? {
+                    let v: serde_json::Value = map.next_value()?;
+                    fields.retain(|(name, _)| *name != k);
+                    fields.push((k, v));
+                }
+                let kind: String = req(&fields, "kind")?;
+                match kind.as_str() {
+                    "library" => Ok(Source::Library {
+                        tab: req(&fields, "tab")?,
+                        component: req(&fields, "component")?,
+                        version: req(&fields, "version")?,
+                    }),
+                    "copy" => Ok(Source::Copy {
+                        workbook: req(&fields, "workbook")?,
+                        tab: req(&fields, "tab")?,
+                        at: req(&fields, "at")?,
+                    }),
+                    other => Err(serde::de::Error::unknown_variant(
+                        other,
+                        &["library", "copy"],
+                    )),
+                }
+            }
+        }
+        d.deserialize_map(V)
+    }
 }
 
 /// Active or soft-deleted.

@@ -45,27 +45,32 @@ pub(crate) struct MainFrame {
 }
 
 fn kind(name: &str) -> Result<ChangeKind> {
-    serde_json::from_value(serde_json::Value::String(name.to_owned()))
-        .map_err(|_| Error::invalid(format!("{name} is not a change kind")))
+    ChangeKind::parse(name).ok_or_else(|| Error::invalid(format!("{name} is not a change kind")))
 }
 
-/// The frames whose source names a component's instances, by the marker attribute.
-fn instance_markers(state: &State, component: &str) -> (usize, usize) {
-    let mut instances = 0;
-    let mut frames = 0;
+/// All component instance counts across all frames in one pass: `component_id -> (instances, frames)`.
+fn all_instance_markers(state: &State) -> std::collections::HashMap<String, (usize, usize)> {
+    let mut totals: std::collections::HashMap<String, (usize, usize)> =
+        std::collections::HashMap::new();
+    let mut per_frame: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for frame in state.frames_in_order() {
-        let here = frame
-            .doc
-            .tags()
-            .iter()
-            .filter(|t| t.attr(components::attr::INSTANCE) == Some(component))
-            .count();
-        if here > 0 {
-            instances += here;
-            frames += 1;
+        let src = frame.doc.source();
+        if !crate::trees::has_instances(src) {
+            continue;
+        }
+        per_frame.clear();
+        for tag in frame.doc.tags() {
+            if let Some(comp) = tag.attr(components::attr::INSTANCE) {
+                *per_frame.entry(comp.to_owned()).or_insert(0) += 1;
+            }
+        }
+        for (comp, count) in per_frame.drain() {
+            let entry = totals.entry(comp).or_insert((0, 0));
+            entry.0 += count;
+            entry.1 += 1;
         }
     }
-    (instances, frames)
+    totals
 }
 
 impl Tx<'_> {
@@ -98,7 +103,8 @@ impl Tx<'_> {
             _ => {}
         }
         let stamp = self.stamp();
-        let applied = tokens::apply(&mut self.s.tokens, op, &stamp).map_err(|e| token_error(&e))?;
+        let applied = tokens::apply(Arc::make_mut(&mut self.s.tokens), op, &stamp)
+            .map_err(|e| token_error(&e))?;
         for c in &applied.changes {
             let mut change = self.change(kind(c.kind)?).id(&c.id);
             if !c.fields.is_empty() {
@@ -152,9 +158,7 @@ impl Tx<'_> {
             .map(|d| d.id.clone())
             .collect();
         for id in ids {
-            let def = self
-                .s
-                .components
+            let def = Arc::make_mut(&mut self.s.components)
                 .components
                 .iter_mut()
                 .find(|d| d.id == id)
@@ -225,8 +229,12 @@ impl Tx<'_> {
                 rename: None,
                 redo: None,
                 run: Arc::new(move |doc, env| {
+                    let extra = env.held_extra.map(|f| f());
                     let mut held: Vec<&str> = vec![doc.source()];
                     held.extend_from_slice(env.held);
+                    if let Some(extra) = extra.as_ref() {
+                        held.extend(extra.iter().map(String::as_str));
+                    }
                     held.extend_from_slice(env.retired);
                     html::check_inline_data(&added, held.as_slice())?;
                     doc.apply(&restore, env)
@@ -370,7 +378,7 @@ impl Tx<'_> {
             _ => Cause::Component,
         };
         let stamp = self.stamp();
-        let mut next = self.s.components.clone();
+        let mut next = (*self.s.components).clone();
         let libraries = Arc::clone(&self.s.libraries);
         let ctx = components::Context {
             stamp: &stamp,
@@ -384,7 +392,7 @@ impl Tx<'_> {
                 return Err(Error::duplicate_id(&def.id));
             }
         }
-        let before = std::mem::replace(&mut self.s.components, next);
+        let before = std::mem::replace(&mut self.s.components, Arc::new(next));
         // A reverse batch carries the frames' own reverses: putting a definition back follows
         // nothing (spec: the follow-ups of CANVAS-COMP-015 are the forward operation's).
         let reverse = matches!(
@@ -505,9 +513,7 @@ impl Tx<'_> {
             .doc
             .get(&mut self.meter.budget)?;
         let element = components::find_main(&ReadTree(doc), id);
-        let def = self
-            .s
-            .components
+        let def = Arc::make_mut(&mut self.s.components)
             .components
             .iter_mut()
             .find(|d| d.id == *id)
@@ -849,7 +855,8 @@ impl State {
     }
 
     pub fn components_read(&self, query: &ComponentsQuery) -> Vec<CatalogEntry> {
-        self.components
+        let matching: Vec<&ComponentDef> = self
+            .components
             .components
             .iter()
             .filter(|d| query.status.unwrap_or(Status::Active) == d.status)
@@ -859,24 +866,29 @@ impl State {
                     .as_deref()
                     .is_none_or(|q| contains_ci(&d.name, q) || contains_ci(&d.description, q))
             })
-            .map(|d| self.catalog_entry(d))
-            .collect()
-    }
-
-    fn catalog_entry(&self, d: &ComponentDef) -> CatalogEntry {
-        let (instances, frames) = instance_markers(self, &d.id);
-        CatalogEntry {
-            id: d.id.clone(),
-            name: d.name.clone(),
-            description: d.description.clone(),
-            signature: d.signature(),
-            use_tag: use_tag(d),
-            rev: d.rev,
-            main: d.main.clone(),
-            source: d.source.clone(),
-            status: d.status,
-            usage: Usage { instances, frames },
+            .collect();
+        if matching.is_empty() {
+            return Vec::new();
         }
+        let counts = all_instance_markers(self);
+        matching
+            .into_iter()
+            .map(|d| {
+                let (instances, frames) = counts.get(&d.id).copied().unwrap_or((0, 0));
+                CatalogEntry {
+                    id: d.id.clone(),
+                    name: d.name.clone(),
+                    description: d.description.clone(),
+                    signature: d.signature(),
+                    use_tag: use_tag(d),
+                    rev: d.rev,
+                    main: d.main.clone(),
+                    source: d.source.clone(),
+                    status: d.status,
+                    usage: Usage { instances, frames },
+                }
+            })
+            .collect()
     }
 
     fn component_def(&self, id: &str) -> Result<&ComponentDef> {
@@ -924,6 +936,10 @@ impl State {
         let mut out = Vec::new();
         let mut meter = self.meter();
         for f in self.frames_in_order() {
+            let src = f.doc.source();
+            if !crate::trees::has_instances(src) || !src.contains(def.id.as_str()) {
+                continue;
+            }
             if !f
                 .doc
                 .tags()
@@ -1087,11 +1103,12 @@ impl State {
             for frame in slot.stack.iter().filter_map(|id| self.frame(id)) {
                 // Interactions are attributes, so a frame the marker scan finds none in is
                 // not parsed.
-                if !frame
-                    .doc
-                    .tags()
-                    .iter()
-                    .any(|t| !prototypes::parse_attributes(&t.attrs).is_empty())
+                if !crate::systems::has_interactions(frame.doc.source())
+                    || !frame
+                        .doc
+                        .tags()
+                        .iter()
+                        .any(|t| !prototypes::parse_attributes(&t.attrs).is_empty())
                 {
                     continue;
                 }

@@ -25,7 +25,11 @@ pub fn is_id_byte(b: u8) -> bool {
 
 /// Length in UTF-16 code units, as JavaScript's `length` counts characters.
 pub fn utf16_len(s: &str) -> usize {
-    s.chars().map(char::len_utf16).sum()
+    if s.is_ascii() {
+        s.len()
+    } else {
+        s.chars().map(char::len_utf16).sum()
+    }
 }
 
 /// A name: white space trimmed, then 1 to `max` characters.
@@ -67,9 +71,13 @@ pub fn fit_with_suffix(text: &str, suffix: &str, max: usize) -> String {
     out
 }
 
-/// ASCII case-insensitive equality, as names are compared.
+/// Case-insensitive equality, as names are compared.
 pub fn same_name(a: &str, b: &str) -> bool {
-    a.to_lowercase() == b.to_lowercase()
+    if a.is_ascii() && b.is_ascii() {
+        a.eq_ignore_ascii_case(b)
+    } else {
+        a.to_lowercase() == b.to_lowercase()
+    }
 }
 
 /// A finite number within a range, rounded to 0.01, with −0 as 0.
@@ -203,6 +211,19 @@ pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
         }
     }
     Some(out)
+}
+
+/// A JSON error's message without `serde_json`'s " at line … column …" (the text it was read
+/// from is not the caller's: a `Value` gave none).
+pub fn json_message(e: &serde_json::Error) -> String {
+    let text = e.to_string();
+    if e.line() == 0 {
+        return text;
+    }
+    match text.rfind(" at line ") {
+        Some(at) => text[..at].to_owned(),
+        None => text,
+    }
 }
 
 #[cfg(test)]

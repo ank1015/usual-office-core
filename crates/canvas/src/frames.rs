@@ -588,7 +588,7 @@ impl Tx<'_> {
         else {
             unreachable!("called with updateFrame");
         };
-        let frame = self.frame_or_err(&id)?.clone();
+        let frame = self.frame_or_err(&id)?;
         let others_given = name.is_some()
             || x.is_some()
             || y.is_some()
@@ -611,91 +611,104 @@ impl Tx<'_> {
         let mut fields = Vec::new();
         let mut back = update_op(&id);
         let mut lock_back = update_op(&id);
-        let mut new = frame.clone();
+        let mut has_others = false;
+        let mut has_lock = false;
+        self.capture_start(&id);
+        let page = self.frame_or_err(&id)?.page.clone();
+        let new_locked;
         {
-            let CanvasOp::UpdateFrame {
-                name: b_name,
-                x: b_x,
-                y: b_y,
-                width: b_w,
-                height: b_h,
-                rotation: b_r,
-                standalone: b_s,
-                ..
-            } = &mut back
-            else {
-                unreachable!()
-            };
-            if let Some(v) = name.filter(|v| *v != frame.name) {
-                fields.push("name");
-                *b_name = Some(frame.name.clone());
-                new.name = v;
+            let frame = self.s.frame_mut(&id).expect("found");
+            {
+                let CanvasOp::UpdateFrame {
+                    name: b_name,
+                    x: b_x,
+                    y: b_y,
+                    width: b_w,
+                    height: b_h,
+                    rotation: b_r,
+                    standalone: b_s,
+                    ..
+                } = &mut back
+                else {
+                    unreachable!()
+                };
+                if let Some(v) = name.filter(|v| *v != frame.name) {
+                    fields.push("name");
+                    *b_name = Some(std::mem::replace(&mut frame.name, v));
+                    has_others = true;
+                }
+                if let Some(v) = x.filter(|v| *v != frame.x) {
+                    fields.push("x");
+                    *b_x = Some(frame.x);
+                    frame.x = v;
+                    has_others = true;
+                }
+                if let Some(v) = y.filter(|v| *v != frame.y) {
+                    fields.push("y");
+                    *b_y = Some(frame.y);
+                    frame.y = v;
+                    has_others = true;
+                }
+                if let Some(v) = wide.filter(|v| *v != frame.width) {
+                    fields.push("width");
+                    *b_w = Some(frame.width);
+                    frame.width = v;
+                    has_others = true;
+                }
+                if let Some(v) = high.filter(|v| *v != frame.height) {
+                    fields.push("height");
+                    *b_h = Some(frame.height);
+                    frame.height = v;
+                    has_others = true;
+                }
+                if let Some(v) = turn.filter(|v| *v != frame.rotation) {
+                    fields.push("rotation");
+                    *b_r = Some(Some(frame.rotation));
+                    frame.rotation = v;
+                    has_others = true;
+                }
+                if let Some(v) = standalone.filter(|v| *v != frame.standalone) {
+                    fields.push("standalone");
+                    *b_s = Some(frame.standalone);
+                    frame.standalone = v;
+                    has_others = true;
+                }
             }
-            if let Some(v) = x.filter(|v| *v != frame.x) {
-                fields.push("x");
-                *b_x = Some(frame.x);
-                new.x = v;
+            {
+                let CanvasOp::UpdateFrame {
+                    hidden: b_hidden,
+                    locked: b_locked,
+                    ..
+                } = &mut lock_back
+                else {
+                    unreachable!()
+                };
+                if let Some(v) = hidden.filter(|v| *v != frame.hidden) {
+                    fields.push("hidden");
+                    *b_hidden = Some(frame.hidden);
+                    frame.hidden = v;
+                    has_lock = true;
+                }
+                if let Some(v) = locked.filter(|v| *v != frame.locked) {
+                    fields.push("locked");
+                    *b_locked = Some(frame.locked);
+                    frame.locked = v;
+                    has_lock = true;
+                }
             }
-            if let Some(v) = y.filter(|v| *v != frame.y) {
-                fields.push("y");
-                *b_y = Some(frame.y);
-                new.y = v;
-            }
-            if let Some(v) = wide.filter(|v| *v != frame.width) {
-                fields.push("width");
-                *b_w = Some(frame.width);
-                new.width = v;
-            }
-            if let Some(v) = high.filter(|v| *v != frame.height) {
-                fields.push("height");
-                *b_h = Some(frame.height);
-                new.height = v;
-            }
-            if let Some(v) = turn.filter(|v| *v != frame.rotation) {
-                fields.push("rotation");
-                *b_r = Some(Some(frame.rotation));
-                new.rotation = v;
-            }
-            if let Some(v) = standalone.filter(|v| *v != frame.standalone) {
-                fields.push("standalone");
-                *b_s = Some(frame.standalone);
-                new.standalone = v;
-            }
-        }
-        {
-            let CanvasOp::UpdateFrame {
-                hidden: b_hidden,
-                locked: b_locked,
-                ..
-            } = &mut lock_back
-            else {
-                unreachable!()
-            };
-            if let Some(v) = hidden.filter(|v| *v != frame.hidden) {
-                fields.push("hidden");
-                *b_hidden = Some(frame.hidden);
-                new.hidden = v;
-            }
-            if let Some(v) = locked.filter(|v| *v != frame.locked) {
-                fields.push("locked");
-                *b_locked = Some(frame.locked);
-                new.locked = v;
-            }
+            new_locked = frame.locked;
         }
         if fields.is_empty() {
             return Ok(());
         }
         let size = fields.contains(&"width") || fields.contains(&"height");
-        *self.s.frame_mut(&id).expect("found") = new.clone();
         self.touch(&id, true);
         if size {
             self.size_changed(&id);
         }
-        self.meta(&id, &frame.page, &fields);
-        let has_others = back != update_op(&id);
-        let has_lock = lock_back != update_op(&id);
+        self.meta(&id, &page, &fields);
         let mut undo = Vec::new();
-        if new.locked && has_others {
+        if new_locked && has_others {
             undo.extend(has_lock.then_some(Op::Canvas(lock_back)));
             undo.push(Op::Canvas(back));
         } else {
@@ -993,6 +1006,7 @@ impl Tx<'_> {
         let mut positions = Vec::new();
         let mut flows = Vec::new();
         for ((_, id, old_page, fx, fy), (nx, ny)) in order.iter().zip(moved) {
+            self.capture_start(id);
             self.s
                 .page_mut(old_page)
                 .expect("found")
@@ -1005,17 +1019,20 @@ impl Tx<'_> {
             frame.y = ny;
             let mut fields = vec!["page"];
             let mut back = update_op(id);
+            let mut pos_changed = false;
             if let CanvasOp::UpdateFrame { x: bx, y: by, .. } = &mut back {
                 if nx != *fx {
                     fields.push("x");
                     *bx = Some(*fx);
+                    pos_changed = true;
                 }
                 if ny != *fy {
                     fields.push("y");
                     *by = Some(*fy);
+                    pos_changed = true;
                 }
             }
-            if back != update_op(id) {
+            if pos_changed {
                 positions.push(Op::Canvas(back));
             }
             self.touch(id, true);
@@ -1292,6 +1309,7 @@ impl Tx<'_> {
         let _ = applied;
         let mut undo = Vec::new();
         if saved.width != old_w || saved.height != old_h {
+            self.capture_start(frame_id);
             let frame = self.s.frame_mut(frame_id).expect("found");
             frame.width = saved.width;
             frame.height = saved.height;
@@ -1364,6 +1382,7 @@ fn face_of(mime: &str, bytes: &[u8], given: Option<FontFaceInput>) -> Result<Opt
             family: g.family.unwrap_or_default(),
             weight: g.weight.unwrap_or_default(),
             style: g.style.unwrap_or(crate::model::FontStyle::Normal),
+            variation_settings: g.variation_settings,
         }));
     }
     let given = given.unwrap_or_default();
@@ -1374,6 +1393,7 @@ fn face_of(mime: &str, bytes: &[u8], given: Option<FontFaceInput>) -> Result<Opt
             family,
             weight,
             style,
+            variation_settings: given.variation_settings,
         }));
     }
     let read = crate::fontfile::read(mime, bytes).unwrap_or_default();
@@ -1398,6 +1418,7 @@ fn face_of(mime: &str, bytes: &[u8], given: Option<FontFaceInput>) -> Result<Opt
             .or(read.weight)
             .ok_or_else(|| missing("weight"))?,
         style: given.style.or(read.style).ok_or_else(|| missing("style"))?,
+        variation_settings: given.variation_settings,
     }))
 }
 

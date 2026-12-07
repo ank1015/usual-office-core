@@ -244,7 +244,11 @@ impl Tx<'_> {
             for i in &scoped.issues {
                 self.issue(component_issue(i, None));
             }
-            if let Some(d) = self.s.components.components.iter_mut().find(|d| d.id == id) {
+            if let Some(d) = Arc::make_mut(&mut self.s.components)
+                .components
+                .iter_mut()
+                .find(|d| d.id == id)
+            {
                 d.css = scoped.css;
             }
         }
@@ -287,7 +291,7 @@ impl Tx<'_> {
                 .map(|n| d.id_of(n))
                 .collect()
         };
-        let mut next = self.s.components.clone();
+        let mut next = (*self.s.components).clone();
         let stamp = self.stamp();
         let after = self.tree_pass(frame, cause, true, &components, |tree, _, memory| {
             components::reconcile_after_write(
@@ -300,7 +304,7 @@ impl Tx<'_> {
                 memory,
             )
         })?;
-        self.s.components = next;
+        self.s.components = Arc::new(next);
         self.after_reconcile(frame, after, Vec::new())
     }
 
@@ -402,6 +406,7 @@ impl Tx<'_> {
             }
         }
         let op = closed.as_ref().unwrap_or(op);
+        let op_has_uses = written_text(op).is_some_and(has_uses);
         let instances = self
             .s
             .frame(frame)
@@ -412,61 +417,111 @@ impl Tx<'_> {
             .components
             .iter()
             .any(|d| d.main.as_ref().is_some_and(|m| m.frame == frame));
-        let components = self.s.components.clone();
-        let mut next = components.clone();
+        let components = Arc::clone(&self.s.components);
+        let mut next_components: Option<Components> = None;
         let stamp = self.stamp();
-        let mut memory: FrameMemory = self
-            .s
-            .memory
-            .get(frame)
-            .map(|m| (**m).clone())
-            .unwrap_or_default();
+        let mut memory: Option<FrameMemory> = None;
+        let existing_memory = self.s.memory.get(frame).cloned();
         let mut issues = Vec::new();
         let mut after = None;
         let mut swept = Vec::new();
-        let mut passes = false;
+        let mut passes_changed = false;
         let edited = self.try_edit(frame, None, forms, |doc, env| {
-            if instances {
-                components::remember_instances(&ReadTree(doc), &mut memory);
+            if instances && op_has_uses {
+                let mem = memory.get_or_insert_with(|| {
+                    existing_memory
+                        .as_ref()
+                        .map(|m| (**m).clone())
+                        .unwrap_or_default()
+                });
+                components::remember_instances(&ReadTree(doc), mem);
             }
-            let a = doc.apply(op, env)?;
+            let mut a = doc.apply(op, env)?;
             // A reverse puts back exactly what was there: the passes after it are its own.
             if !a.changed || reverse_form {
                 return Ok(a);
             }
             let source = doc.source();
             let uses = has_uses(source);
-            let reconcile = instances
-                || recorded_main
-                || has_instances(source)
-                || source.contains(components::attr::COMPONENT)
-                || source.contains(components::attr::DETACHED_CSS);
-            if !uses && !instances && !reconcile {
+            let has_inst_now = has_instances(source);
+            let has_comp_attr = source.contains(components::attr::COMPONENT);
+            let has_detached_css = source.contains(components::attr::DETACHED_CSS);
+            let any_reconcile_surface =
+                instances || recorded_main || has_inst_now || has_comp_attr || has_detached_css;
+            if !uses && !any_reconcile_surface {
                 return Ok(a);
             }
-            passes = true;
-            let inner = html::Env {
-                budget: &mut *env.budget,
-                created: env.created,
-                frame_locked: env.frame_locked,
-                consequential: env.consequential,
-                held: env.held,
-                retired: env.retired,
-                forms: env.forms,
+            if uses {
+                let inner = html::Env {
+                    budget: &mut *env.budget,
+                    created: env.created,
+                    frame_locked: env.frame_locked,
+                    consequential: env.consequential,
+                    held: env.held,
+                    held_extra: env.held_extra,
+                    retired: env.retired,
+                    forms: env.forms,
+                };
+                let mem = memory.get_or_insert_with(|| {
+                    existing_memory
+                        .as_ref()
+                        .map(|m| (**m).clone())
+                        .unwrap_or_default()
+                });
+                let mut tree = html::ComponentTree::new(doc, frame, inner);
+                let mut r = components::Renderer::new(&components, &html::HtmlParser);
+                components::expand_uses_remembering(&mut tree, &mut r, mem);
+                issues = std::mem::take(&mut r.issues);
+                let expanded = tree.finish()?;
+                if expanded.changed {
+                    passes_changed = true;
+                }
+                a = chain(a, expanded);
+            }
+            let source = doc.source();
+            let has_detached_css = source.contains(components::attr::DETACHED_CSS);
+            let has_comp_attr = source.contains(components::attr::COMPONENT);
+            // Fast path: if no main is on this frame, no element was removed, no detached CSS
+            // exists, and none of the written elements lie inside a component instance, component
+            // reconciliation cannot change anything.
+            let written_in_instance = || -> bool {
+                let t = doc.tree();
+                a.created
+                    .iter()
+                    .chain(&a.changes.added)
+                    .chain(&a.changes.changed)
+                    .any(|id| {
+                        let Ok(mut node) = doc.node(id) else {
+                            return false;
+                        };
+                        loop {
+                            if t.el(node).attr(components::attr::INSTANCE).is_some() {
+                                return true;
+                            }
+                            let Some(p) = t.parent_element(node) else {
+                                return false;
+                            };
+                            node = p;
+                        }
+                    })
             };
-            let mut tree = html::ComponentTree::new(doc, frame, inner);
-            let mut r = components::Renderer::new(&components, &html::HtmlParser);
-            components::expand_uses_remembering(&mut tree, &mut r, &mut memory);
-            issues = std::mem::take(&mut r.issues);
-            let a = chain(a, tree.finish()?);
-            if !reconcile {
-                components::prune_memory(&ReadTree(doc), &mut memory);
+            let need_reconcile = recorded_main
+                || has_comp_attr
+                || (instances && !a.changes.removed.is_empty())
+                || (has_instances(source) && written_in_instance());
+            if !need_reconcile && !has_detached_css {
+                if let Some(mem) = memory.as_mut() {
+                    components::prune_memory(&ReadTree(doc), mem);
+                }
                 return Ok(a);
             }
-            let mut written: Vec<String> = a.created.clone();
-            for id in a.changes.added.iter().chain(&a.changes.changed) {
-                if !written.contains(id) {
-                    written.push(id.clone());
+            let mut written: Vec<String> = Vec::new();
+            if need_reconcile {
+                written.clone_from(&a.created);
+                for id in a.changes.added.iter().chain(&a.changes.changed) {
+                    if !written.contains(id) {
+                        written.push(id.clone());
+                    }
                 }
             }
             // What the write brings about is consequential: locks do not stop it.
@@ -476,22 +531,40 @@ impl Tx<'_> {
                 frame_locked: env.frame_locked,
                 consequential: true,
                 held: env.held,
+                held_extra: env.held_extra,
                 retired: env.retired,
                 forms: env.forms,
             };
             let mut tree = html::ComponentTree::new(doc, frame, inner);
-            after = Some(components::reconcile_after_write(
-                &mut tree,
-                frame,
-                &written,
-                &mut next,
-                &html::HtmlParser,
-                &stamp,
-                &mut memory,
-            ));
-            swept = components::sweep_detached_css(&mut tree);
-            components::prune_memory(&tree, &mut memory);
-            Ok(chain(a, tree.finish()?))
+            if need_reconcile {
+                let next = next_components.get_or_insert_with(|| (*components).clone());
+                let mem = memory.get_or_insert_with(|| {
+                    existing_memory
+                        .as_ref()
+                        .map(|m| (**m).clone())
+                        .unwrap_or_default()
+                });
+                after = Some(components::reconcile_after_write(
+                    &mut tree,
+                    frame,
+                    &written,
+                    next,
+                    &html::HtmlParser,
+                    &stamp,
+                    mem,
+                ));
+            }
+            if has_detached_css {
+                swept = components::sweep_detached_css(&mut tree);
+            }
+            if let Some(mem) = memory.as_mut() {
+                components::prune_memory(&tree, mem);
+            }
+            let pass2 = tree.finish()?;
+            if pass2.changed {
+                passes_changed = true;
+            }
+            Ok(chain(a, pass2))
         })?;
         for i in &issues {
             self.issue(component_issue(i, Some(frame)));
@@ -499,20 +572,26 @@ impl Tx<'_> {
         // The passes' reverses are each guarded against the state the step before left: the
         // write and its passes are undone as one, against the state they all left.
         let mut edited = edited;
-        if passes
+        if passes_changed
             && let Some(e) = edited.as_mut()
             && !matches!(op, html::ElementOp::SetDocument { .. })
         {
             e.applied.reverse = vec![html::reverse_of(frame, &e.before, &e.doc)];
         }
         if edited.is_some() {
-            if memory.is_empty() {
-                self.s.memory.remove(frame);
-            } else {
-                self.s.memory.insert(frame.to_owned(), Arc::new(memory));
+            if let Some(memory) = memory {
+                if memory.is_empty() {
+                    self.s.memory.remove(frame);
+                } else {
+                    self.s.memory.insert(frame.to_owned(), Arc::new(memory));
+                }
             }
             if let Some(after) = after {
-                self.s.components = next;
+                if let Some(next) = next_components
+                    && (!after.changed.is_empty() || !after.reverse.is_empty())
+                {
+                    self.s.components = Arc::new(next);
+                }
                 // The other frames follow once this frame's write is in.
                 let propagate = after.propagate.clone();
                 self.after_reconcile(
@@ -524,6 +603,8 @@ impl Tx<'_> {
                     swept,
                 )?;
                 self.follow_written.extend(propagate);
+            } else if !swept.is_empty() {
+                self.after_reconcile(frame, components::AfterWrite::default(), swept)?;
             }
         }
         Ok(edited)
@@ -572,7 +653,7 @@ impl Tx<'_> {
                 // A `{ new: n }` element is resolved to its id first.
                 let mut to = to.clone();
                 if let Some(element) = to.get("element").filter(|e| !e.is_string()) {
-                    let r: ElementRef = serde_json::from_value(element.clone())
+                    let r: ElementRef = serde_json::from_str(&element.to_string())
                         .map_err(|e| Error::invalid(format!("to.element: {e}")))?;
                     let created = self.created_ids(frame);
                     let mut meter = self.s.meter();
@@ -662,8 +743,8 @@ impl Tx<'_> {
         let reconcile = !matches!(op, ProtoOp::RestoreInteractionAttributes { .. })
             && (has_instances(f.doc.source()) || self.has_mains(&frame, f.doc.source()));
         self.claim_source(&frame, false)?;
-        let components = self.s.components.clone();
-        let mut next = components.clone();
+        let components = Arc::clone(&self.s.components);
+        let mut next = (*components).clone();
         let stamp = self.stamp();
         let (write, after) = self
             .tree_pass(&frame, None, true, &components, |tree, _, memory| {
@@ -683,13 +764,13 @@ impl Tx<'_> {
             })?
             .map_err(|e| proto_error(&e))?;
         if let Some(after) = after {
-            self.s.components = next;
+            self.s.components = Arc::new(next);
             self.after_reconcile(&frame, after, Vec::new())?;
         }
         let page = self.s.frame(&frame).map(|f| f.page.clone());
         for c in &write.changes {
-            let kind: ChangeKind = serde_json::from_value(serde_json::Value::from(c.kind))
-                .map_err(|_| Error::invalid(format!("{} is not a change kind", c.kind)))?;
+            let kind = ChangeKind::parse(c.kind)
+                .ok_or_else(|| Error::invalid(format!("{} is not a change kind", c.kind)))?;
             let mut change = self.change(kind).frame(&frame).id(&c.id);
             change.page.clone_from(&page);
             self.record(change);
@@ -709,8 +790,8 @@ impl Tx<'_> {
             {
                 continue;
             }
-            let components = self.s.components.clone();
-            let mut next = components.clone();
+            let components = Arc::clone(&self.s.components);
+            let mut next = (*components).clone();
             let stamp = self.stamp();
             let after = self.tree_pass(
                 copy,
@@ -729,7 +810,7 @@ impl Tx<'_> {
                     )
                 },
             )?;
-            self.s.components = next;
+            self.s.components = Arc::new(next);
             self.after_reconcile(copy, after, Vec::new())?;
         }
         let components = self.s.components.clone();
@@ -988,8 +1069,8 @@ impl Tx<'_> {
             self.issue(component_issue(i, None));
         }
         let stamp = self.stamp();
-        let before = self.s.components.clone();
-        let def = &mut self.s.components.components[index];
+        let before = Arc::clone(&self.s.components);
+        let def = &mut Arc::make_mut(&mut self.s.components).components[index];
         let render_rev = def.render_rev;
         let changed = def.revise(revise, &stamp);
         def.next_part = def.next_part.max(next_part);

@@ -155,6 +155,69 @@ fn data_uri_at(s: &[u8], at: usize) -> Option<(usize, Option<String>, usize)> {
     }
 }
 
+fn is_uri_stop(c: u8) -> bool {
+    matches!(c, b'<' | b'>' | b'"' | b'\'' | b'(' | b')') || js_space(c)
+}
+
+fn is_base64_or_join(c: u8) -> bool {
+    base64_char(c) || matches!(c, b'=' | b'\\' | b'"' | b'\'' | b'`' | b'+') || js_space(c)
+}
+
+fn has_data_colon(s: &[u8]) -> bool {
+    let mut from = 4;
+    while from < s.len() {
+        let Some(pos) = s[from..].iter().position(|&b| b == b':') else {
+            return false;
+        };
+        let colon = from + pos;
+        if s[colon - 4..colon].eq_ignore_ascii_case(b"data") {
+            return true;
+        }
+        from = colon + 1;
+    }
+    false
+}
+
+/// Fast conservative check: could the edit `before -> after` possibly introduce a `data:` URI
+/// or a ≥4,096-character base64 run? Returns `false` in `O(changed_window)` when neither exists.
+pub(crate) fn may_add_inline_data_delta(before: &str, after: &str) -> bool {
+    let (prefix, suffix) = super::doc::common_ends(before, after);
+    let lo = prefix;
+    let hi = after.len() - suffix;
+    let s = after.as_bytes();
+    // 1. Expand across contiguous non-delimiter bytes around the edited slice for `data:`.
+    let mut u_lo = lo;
+    while u_lo > 0 && !is_uri_stop(s[u_lo - 1]) {
+        u_lo -= 1;
+    }
+    let mut u_hi = hi;
+    while u_hi < s.len() && !is_uri_stop(s[u_hi]) {
+        u_hi += 1;
+    }
+    if has_data_colon(&s[u_lo..u_hi]) {
+        return true;
+    }
+    // 2. Expand across contiguous base64/join bytes around the edited slice.
+    if s.len() < EMBEDDED_MIN {
+        return false;
+    }
+    let mut b_lo = lo;
+    while b_lo > 0 && is_base64_or_join(s[b_lo - 1]) {
+        b_lo -= 1;
+    }
+    let mut b_hi = hi;
+    while b_hi < s.len() && is_base64_or_join(s[b_hi]) {
+        b_hi += 1;
+    }
+    b_hi - b_lo >= EMBEDDED_MIN
+}
+
+/// Fast check on a standalone string: could it contain any `data:` URI or ≥4,096-char base64 run?
+pub(crate) fn may_have_inline_data(text: &str) -> bool {
+    let s = text.as_bytes();
+    s.len() >= EMBEDDED_MIN || has_data_colon(s)
+}
+
 /// The data `before` held that `after` no longer does: each data URI's whole text and each
 /// base64 block run of the stretch a write changed (CANVAS-AGENT-021). A session keeps these as
 /// the frame's retired data, so that a reverse putting them back is not refused.
@@ -164,24 +227,29 @@ pub fn retired_data(before: &str, after: &str) -> Vec<String> {
     if lo >= hi {
         return Vec::new();
     }
+    if !may_add_inline_data_delta(after, before) {
+        return Vec::new();
+    }
     let s = before.as_bytes();
     let mut out: Vec<String> = Vec::new();
     let mut uris: Vec<&str> = Vec::new();
-    let mut at = 0;
-    while at + 5 <= s.len() {
-        if !s[at..at + 5].eq_ignore_ascii_case(b"data:") {
-            at += 1;
+    let mut from = 4;
+    while from < s.len() {
+        let Some(pos) = s[from..].iter().position(|&b| b == b':') else {
+            break;
+        };
+        let colon = from + pos;
+        let at = colon - 4;
+        if s[at..colon].eq_ignore_ascii_case(b"data")
+            && let Some((end, _, _)) = data_uri_at(s, at)
+        {
+            if at < hi && end > lo {
+                uris.push(&before[at..end]);
+            }
+            from = end.max(colon + 1) + 4;
             continue;
         }
-        match data_uri_at(s, at) {
-            Some((end, _, _)) => {
-                if at < hi && end > lo {
-                    uris.push(&before[at..end]);
-                }
-                at = end.max(at + 1);
-            }
-            None => at += 1,
-        }
+        from = colon + 1;
     }
     if !uris.is_empty() {
         let kept = HeldUris::of(&[after]);
@@ -334,26 +402,28 @@ pub fn added_inline_data(submitted: &str, held: &(impl Held + ?Sized)) -> Vec<In
     let mut payloads: Vec<(usize, usize)> = Vec::new();
     let pieces = held.pieces();
     let mut uris: Option<HeldUris> = None;
-    let mut at = 0;
-    while at + 5 <= s.len() {
-        if !s[at..at + 5].eq_ignore_ascii_case(b"data:") {
-            at += 1;
+    let mut from = 4;
+    while from < s.len() {
+        let Some(pos) = s[from..].iter().position(|&b| b == b':') else {
+            break;
+        };
+        let colon = from + pos;
+        let at = colon - 4;
+        if s[at..colon].eq_ignore_ascii_case(b"data")
+            && let Some((end, mime, payload)) = data_uri_at(s, at)
+        {
+            payloads.push((payload, end));
+            let index = uris.get_or_insert_with(|| HeldUris::of(&pieces));
+            if !index.holds(&submitted[at..end]) {
+                let mime = mime.unwrap_or_else(|| "application/octet-stream".into());
+                found.push(item(mime, (end - payload) as u64 * 3 / 4));
+            }
+            from = end.max(colon + 1) + 4;
             continue;
         }
-        match data_uri_at(s, at) {
-            Some((end, mime, payload)) => {
-                payloads.push((payload, end));
-                let index = uris.get_or_insert_with(|| HeldUris::of(&pieces));
-                if !index.holds(&submitted[at..end]) {
-                    let mime = mime.unwrap_or_else(|| "application/octet-stream".into());
-                    found.push(item(mime, (end - payload) as u64 * 3 / 4));
-                }
-                at = end.max(at + 1);
-            }
-            None => at += 1,
-        }
+        from = colon + 1;
     }
-    if utf16_len(submitted) < EMBEDDED_MIN {
+    if s.len() < EMBEDDED_MIN || utf16_len(submitted) < EMBEDDED_MIN {
         return found;
     }
     for (start, end, chars) in base64_runs(s) {
@@ -620,26 +690,65 @@ pub enum EditKind {
     Rewrite,
 }
 
-/// Classifies an edit of `before` into `after`.
+/// Classifies an edit of `before` into `after` in UTF-16 code units without allocating.
 pub fn edit_size(before: &str, after: &str) -> EditSize {
-    let a: Vec<u16> = before.encode_utf16().collect();
-    let b: Vec<u16> = after.encode_utf16().collect();
-    let prefix = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-    let suffix = a[prefix..]
-        .iter()
-        .rev()
-        .zip(b[prefix..].iter().rev())
-        .take_while(|(x, y)| x == y)
-        .count();
+    let (a_len, b_len, prefix, suffix) = if before.is_ascii() && after.is_ascii() {
+        let a = before.as_bytes();
+        let b = after.as_bytes();
+        let prefix = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+        let suffix = a[prefix..]
+            .iter()
+            .rev()
+            .zip(b[prefix..].iter().rev())
+            .take_while(|(x, y)| x == y)
+            .count();
+        (a.len(), b.len(), prefix, suffix)
+    } else {
+        let (pb, sb) = super::doc::common_ends(before, after);
+        let prefix_u16 = crate::util::utf16_len(&before[..pb]);
+        let suffix_u16 = crate::util::utf16_len(&before[before.len() - sb..]);
+        let a_mid = &before[pb..before.len() - sb];
+        let b_mid = &after[pb..after.len() - sb];
+        let a_mid_u16 = crate::util::utf16_len(a_mid);
+        let b_mid_u16 = crate::util::utf16_len(b_mid);
+        let a_len = prefix_u16 + a_mid_u16 + suffix_u16;
+        let b_len = prefix_u16 + b_mid_u16 + suffix_u16;
+        // Two differing non-BMP chars can still share their high (prefix) or low (suffix) surrogate.
+        let mut extra_prefix = 0usize;
+        if let (Some(ca), Some(cb)) = (a_mid.chars().next(), b_mid.chars().next()) {
+            let (mut ba, mut bb) = ([0u16; 2], [0u16; 2]);
+            let (sa, sb_u) = (ca.encode_utf16(&mut ba), cb.encode_utf16(&mut bb));
+            if sa.len() == 2 && sb_u.len() == 2 && sa[0] == sb_u[0] {
+                extra_prefix = 1;
+            }
+        }
+        let mut extra_suffix = 0usize;
+        if a_mid_u16 > extra_prefix
+            && b_mid_u16 > extra_prefix
+            && let (Some(ca), Some(cb)) = (a_mid.chars().next_back(), b_mid.chars().next_back())
+        {
+            let (mut ba, mut bb) = ([0u16; 2], [0u16; 2]);
+            let (sa, sb_u) = (ca.encode_utf16(&mut ba), cb.encode_utf16(&mut bb));
+            if sa.len() == 2 && sb_u.len() == 2 && sa[1] == sb_u[1] {
+                extra_suffix = 1;
+            }
+        }
+        (
+            a_len,
+            b_len,
+            prefix_u16 + extra_prefix,
+            suffix_u16 + extra_suffix,
+        )
+    };
     let kept = 2 * (prefix + suffix);
-    let kind = if kept >= b.len() && kept >= a.len() {
+    let kind = if kept >= b_len && kept >= a_len {
         EditKind::Tweak
     } else {
         EditKind::Rewrite
     };
     EditSize {
-        before: a.len(),
-        after: b.len(),
+        before: a_len,
+        after: b_len,
         prefix,
         suffix,
         kind,

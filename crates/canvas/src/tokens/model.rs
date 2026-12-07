@@ -186,16 +186,33 @@ pub struct TokenValue(pub String);
 
 impl<'de> Deserialize<'de> for TokenValue {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum Raw {
-            Text(String),
-            Number(serde_json::Number),
+        struct V;
+        impl serde::de::Visitor<'_> for V {
+            type Value = TokenValue;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a string or number")
+            }
+            fn visit_str<E>(self, v: &str) -> Result<TokenValue, E> {
+                Ok(TokenValue(v.to_owned()))
+            }
+            fn visit_string<E>(self, v: String) -> Result<TokenValue, E> {
+                Ok(TokenValue(v))
+            }
+            fn visit_i64<E>(self, v: i64) -> Result<TokenValue, E> {
+                Ok(TokenValue(v.to_string()))
+            }
+            fn visit_u64<E>(self, v: u64) -> Result<TokenValue, E> {
+                Ok(TokenValue(v.to_string()))
+            }
+            fn visit_f64<E>(self, value: f64) -> Result<TokenValue, E> {
+                if value.fract() == 0.0 && value.abs() < 1e15 {
+                    #[allow(clippy::cast_possible_truncation)]
+                    return Ok(TokenValue(format!("{}", value as i64)));
+                }
+                Ok(TokenValue(value.to_string()))
+            }
         }
-        Ok(TokenValue(match Raw::deserialize(deserializer)? {
-            Raw::Text(text) => text,
-            Raw::Number(number) => number_text(&number),
-        }))
+        deserializer.deserialize_any(V)
     }
 }
 
@@ -203,19 +220,6 @@ impl From<&str> for TokenValue {
     fn from(value: &str) -> Self {
         TokenValue(value.to_owned())
     }
-}
-
-/// A JSON number as JavaScript's `String(n)` writes it, for the numbers a token takes.
-fn number_text(number: &serde_json::Number) -> String {
-    if number.is_f64()
-        && let Some(value) = number.as_f64()
-        && value.fract() == 0.0
-        && value.abs() < 1e15
-    {
-        #[allow(clippy::cast_possible_truncation)]
-        return format!("{}", value as i64);
-    }
-    number.to_string()
 }
 
 /// Is this a caller id: 1–64 characters of `A–Z a–z 0–9 _ -` (README)?

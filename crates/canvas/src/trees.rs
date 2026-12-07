@@ -87,7 +87,13 @@ pub(crate) fn component_issue(i: &components::Issue, frame: Option<&str>) -> Iss
 
 /// Whether a frame's source holds component instances, by its text (no parse).
 pub(crate) fn has_instances(source: &str) -> bool {
+    // Attribute names are matched as the tag scan reads them: in any case.
+    let needle = components::attr::INSTANCE.as_bytes();
     source.contains(components::attr::INSTANCE)
+        || source
+            .as_bytes()
+            .windows(needle.len())
+            .any(|w| w.eq_ignore_ascii_case(needle))
 }
 
 /// Whether a source holds `<uo-use>` short forms to expand, by its text (no parse).
@@ -126,6 +132,7 @@ impl Tx<'_> {
                 frame_locked: env.frame_locked,
                 consequential: env.consequential,
                 held: env.held,
+                held_extra: env.held_extra,
                 retired: env.retired,
                 forms: env.forms,
             };

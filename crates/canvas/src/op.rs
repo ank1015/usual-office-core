@@ -140,23 +140,13 @@ pub enum ApprovalChoice {
     Draft,
 }
 
-/// `null` given for a field, told apart from the field left out.
-#[allow(
-    clippy::option_option,
-    reason = "null and absent mean different things"
-)]
-fn some_or_null<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-    d: D,
-) -> std::result::Result<Option<Option<T>>, D::Error> {
-    Option::<T>::deserialize(d).map(Some)
-}
-
 /// The canvas's own operations.
 #[allow(
     clippy::option_option,
     reason = "updateFrame's rotation: null is 0, absent is unchanged"
 )]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(test, derive(PartialEq))]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
 #[serde(
     tag = "type",
@@ -261,11 +251,7 @@ pub enum CanvasOp {
         #[cfg_attr(feature = "tsify", tsify(optional))]
         height: Option<f64>,
         /// `null` is 0.
-        #[serde(
-            default,
-            deserialize_with = "some_or_null",
-            skip_serializing_if = "Option::is_none"
-        )]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "tsify", tsify(optional, type = "number | null"))]
         rotation: Option<Option<f64>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -577,6 +563,340 @@ pub enum CanvasOp {
     },
 }
 
+impl CanvasOp {
+    pub(crate) fn type_name(&self) -> &'static str {
+        match self {
+            Self::AddPage { .. } => "addPage",
+            Self::RenamePage { .. } => "renamePage",
+            Self::MovePage { .. } => "movePage",
+            Self::DeletePage { .. } => "deletePage",
+            Self::DuplicatePage { .. } => "duplicatePage",
+            Self::SetPageBackground { .. } => "setPageBackground",
+            Self::SetFlowStart { .. } => "setFlowStart",
+            Self::AddFrame { .. } => "addFrame",
+            Self::UpdateFrame { .. } => "updateFrame",
+            Self::DeleteFrame { .. } => "deleteFrame",
+            Self::RestoreFrame { .. } => "restoreFrame",
+            Self::DuplicateFrames { .. } => "duplicateFrames",
+            Self::RestackFrames { .. } => "restackFrames",
+            Self::PlaceFrames { .. } => "placeFrames",
+            Self::MoveFramesToPage { .. } => "moveFramesToPage",
+            Self::AddGuide { .. } => "addGuide",
+            Self::MoveGuide { .. } => "moveGuide",
+            Self::RemoveGuide { .. } => "removeGuide",
+            Self::AddAsset { .. } => "addAsset",
+            Self::RenameAsset { .. } => "renameAsset",
+            Self::RemoveAsset { .. } => "removeAsset",
+            Self::SaveVersion { .. } => "saveVersion",
+            Self::RestoreVersion { .. } => "restoreVersion",
+            Self::BeginStream { .. } => "beginStream",
+            Self::AppendStream { .. } => "appendStream",
+            Self::EndStream { .. } => "endStream",
+            Self::SetApproval { .. } => "setApproval",
+            Self::RestoreApproval { .. } => "restoreApproval",
+            Self::AddComment { .. } => "addComment",
+            Self::ReplyComment { .. } => "replyComment",
+            Self::EditComment { .. } => "editComment",
+            Self::DeleteComment { .. } => "deleteComment",
+            Self::ResolveThread { .. } => "resolveThread",
+            Self::MoveComment { .. } => "moveComment",
+            Self::PutMessage { .. } => "putMessage",
+            Self::RestoreResolution { .. } => "restoreResolution",
+            Self::RestoreComments { .. } => "restoreComments",
+            Self::LinkElement { .. } => "linkElement",
+            Self::SetLink { .. } => "setLink",
+            Self::RefreshLink { .. } => "refreshLink",
+            Self::BreakLink { .. } => "breakLink",
+            Self::RestoreLink { .. } => "restoreLink",
+            Self::AddAnchor { .. } => "addAnchor",
+            Self::RenameAnchor { .. } => "renameAnchor",
+            Self::RemoveAnchor { .. } => "removeAnchor",
+            Self::RestoreAnchor { .. } => "restoreAnchor",
+            Self::RestoreSource { .. } => "restoreSource",
+            Self::RenameInFrame { .. } => "renameInFrame",
+            Self::TruncateSource { .. } => "truncateSource",
+            Self::SetStorybookSource { .. } => "setStorybookSource",
+            Self::RestoreStorybookSource { .. } => "restoreStorybookSource",
+        }
+    }
+
+    pub(crate) fn from_json_kind(
+        kind: &str,
+        raw: &crate::de::RawObj<'_>,
+    ) -> std::result::Result<Self, serde_json::Error> {
+        use crate::de::de_map;
+        match kind {
+            "addPage" => de_map!(raw, Self, allow, {
+                req "id" => id: String,
+                opt "name" => name: String,
+                opt "index" => index: usize
+            }, Self::AddPage { id, name, index }),
+            "renamePage" => de_map!(raw, Self, allow, {
+                req "page" => page: String,
+                req "name" => name: String
+            }, Self::RenamePage { page, name }),
+            "movePage" => de_map!(raw, Self, allow, {
+                req "page" => page: String,
+                req "to" => to: usize
+            }, Self::MovePage { page, to }),
+            "deletePage" => de_map!(raw, Self, allow, {
+                req "page" => page: String
+            }, Self::DeletePage { page }),
+            "duplicatePage" => de_map!(raw, Self, allow, {
+                req "page" => page: String,
+                req "id" => id: String,
+                req "frames" => frames: BTreeMap<String, String>,
+                req "guides" => guides: BTreeMap<String, String>,
+                opt "name" => name: String
+            }, Self::DuplicatePage { page, id, frames, guides, name }),
+            "setPageBackground" => de_map!(raw, Self, allow, {
+                req "page" => page: String,
+                opt "color" => color: String
+            }, Self::SetPageBackground { page, color }),
+            "setFlowStart" => de_map!(raw, Self, allow, {
+                req "page" => page: String,
+                opt "frame" => frame: String
+            }, Self::SetFlowStart { page, frame }),
+            "addFrame" => de_map!(raw, Self, allow, {
+                req "id" => id: String,
+                req "page" => page: String,
+                opt "name" => name: String,
+                opt "x" => x: f64,
+                opt "y" => y: f64,
+                opt "width" => width: f64,
+                opt "height" => height: f64,
+                opt "rotation" => rotation: f64,
+                opt "hidden" => hidden: bool,
+                opt "locked" => locked: bool,
+                opt "standalone" => standalone: bool,
+                opt "html" => html: String,
+                opt "index" => index: usize
+            }, Self::AddFrame { id, page, name, x, y, width, height, rotation, hidden, locked, standalone, html, index }),
+            "updateFrame" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                opt "name" => name: String,
+                opt "x" => x: f64,
+                opt "y" => y: f64,
+                opt "width" => width: f64,
+                opt "height" => height: f64,
+                opt_null "rotation" => rotation: f64,
+                opt "hidden" => hidden: bool,
+                opt "locked" => locked: bool,
+                opt "standalone" => standalone: bool
+            }, Self::UpdateFrame { frame, name, x, y, width, height, rotation, hidden, locked, standalone }),
+            "deleteFrame" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String
+            }, Self::DeleteFrame { frame }),
+            "restoreFrame" => de_map!(raw, Self, allow, {
+                req "frame" => frame: Box<FrameRecord>,
+                req "index" => index: usize
+            }, Self::RestoreFrame { frame, index }),
+            "duplicateFrames" => de_map!(raw, Self, allow, {
+                req "frames" => frames: Vec<FrameCopy>
+            }, Self::DuplicateFrames { frames }),
+            "restackFrames" => de_map!(raw, Self, allow, {
+                req "frames" => frames: Vec<String>,
+                req "move" => r#move: StackMove
+            }, Self::RestackFrames { frames, r#move }),
+            "placeFrames" => de_map!(raw, Self, allow, {
+                req "frames" => frames: Vec<String>,
+                req "index" => index: usize
+            }, Self::PlaceFrames { frames, index }),
+            "moveFramesToPage" => de_map!(raw, Self, allow, {
+                req "frames" => frames: Vec<String>,
+                req "page" => page: String,
+                opt "x" => x: f64,
+                opt "y" => y: f64
+            }, Self::MoveFramesToPage { frames, page, x, y }),
+            "addGuide" => de_map!(raw, Self, allow, {
+                req "id" => id: String,
+                req "page" => page: String,
+                req "axis" => axis: Axis,
+                req "at" => at: f64,
+                opt "index" => index: usize
+            }, Self::AddGuide { id, page, axis, at, index }),
+            "moveGuide" => de_map!(raw, Self, allow, {
+                req "guide" => guide: String,
+                req "at" => at: f64
+            }, Self::MoveGuide { guide, at }),
+            "removeGuide" => de_map!(raw, Self, allow, {
+                req "guide" => guide: String
+            }, Self::RemoveGuide { guide }),
+            "addAsset" => de_map!(raw, Self, allow, {
+                req "id" => id: String,
+                req "name" => name: String,
+                req "mime" => mime: String,
+                req "bytes" => bytes: Bytes,
+                opt "font" => font: FontFaceInput,
+                opt "index" => index: usize
+            }, Self::AddAsset { id, name, mime, bytes, font, index }),
+            "renameAsset" => de_map!(raw, Self, allow, {
+                req "asset" => asset: String,
+                req "name" => name: String
+            }, Self::RenameAsset { asset, name }),
+            "removeAsset" => de_map!(raw, Self, allow, {
+                req "asset" => asset: String
+            }, Self::RemoveAsset { asset }),
+            "saveVersion" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                opt "label" => label: String
+            }, Self::SaveVersion { frame, label }),
+            "restoreVersion" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "version" => version: String
+            }, Self::RestoreVersion { frame, version }),
+            "beginStream" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                opt "chunk" => chunk: String
+            }, Self::BeginStream { frame, chunk }),
+            "appendStream" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "chunk" => chunk: String
+            }, Self::AppendStream { frame, chunk }),
+            "endStream" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                opt "chunk" => chunk: String,
+                opt "ifLastAt" => if_last_at: f64
+            }, Self::EndStream { frame, chunk, if_last_at }),
+            "setApproval" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "status" => status: ApprovalChoice,
+                req "revision" => revision: u64,
+                opt "onBehalfOf" => on_behalf_of: Author
+            }, Self::SetApproval { frame, status, revision, on_behalf_of }),
+            "restoreApproval" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                opt "approval" => approval: Approval
+            }, Self::RestoreApproval { frame, approval }),
+            "addComment" => de_map!(raw, Self, allow, {
+                req "id" => id: String,
+                req "anchor" => anchor: CommentAnchor,
+                req "text" => text: String
+            }, Self::AddComment { id, anchor, text }),
+            "replyComment" => de_map!(raw, Self, allow, {
+                req "comment" => comment: String,
+                req "id" => id: String,
+                req "text" => text: String
+            }, Self::ReplyComment { comment, id, text }),
+            "editComment" => de_map!(raw, Self, allow, {
+                req "comment" => comment: String,
+                req "text" => text: String,
+                opt "expect" => expect: String
+            }, Self::EditComment { comment, text, expect }),
+            "deleteComment" => de_map!(raw, Self, allow, {
+                req "comment" => comment: String
+            }, Self::DeleteComment { comment }),
+            "resolveThread" => de_map!(raw, Self, allow, {
+                req "comment" => comment: String,
+                req "resolved" => resolved: bool
+            }, Self::ResolveThread { comment, resolved }),
+            "moveComment" => de_map!(raw, Self, allow, {
+                req "comment" => comment: String,
+                req "anchor" => anchor: CommentAnchor,
+                opt "expect" => expect: CommentAnchor
+            }, Self::MoveComment { comment, anchor, expect }),
+            "putMessage" => de_map!(raw, Self, allow, {
+                req "comment" => comment: String,
+                req "index" => index: usize,
+                req "message" => message: crate::comments::Message
+            }, Self::PutMessage { comment, index, message }),
+            "restoreResolution" => de_map!(raw, Self, allow, {
+                req "comment" => comment: String,
+                req "resolved" => resolved: bool,
+                opt "resolvedBy" => resolved_by: crate::context::Author,
+                opt "resolvedAt" => resolved_at: u64
+            }, Self::RestoreResolution { comment, resolved, resolved_by, resolved_at }),
+            "restoreComments" => de_map!(raw, Self, allow, {
+                req "threads" => threads: Vec<Thread>,
+                opt "indexes" => indexes: Vec<usize>
+            }, Self::RestoreComments { threads, indexes }),
+            "linkElement" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "element" => element: String,
+                req "link" => link: String,
+                opt "reference" => reference: serde_json::Value
+            }, Self::LinkElement { frame, element, link, reference }),
+            "setLink" => de_map!(raw, Self, allow, {
+                req "link" => link: String,
+                req "reference" => reference: serde_json::Value
+            }, Self::SetLink { link, reference }),
+            "refreshLink" => de_map!(raw, Self, allow, {
+                req "link" => link: String,
+                opt "cached" => cached: serde_json::Value,
+                req "checked" => checked: u64,
+                opt "error" => error: serde_json::Value,
+                opt "shown" => shown: String,
+                opt "bytes" => bytes: Bytes
+            }, Self::RefreshLink { link, cached, checked, error, shown, bytes }),
+            "breakLink" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "element" => element: String
+            }, Self::BreakLink { frame, element }),
+            "restoreLink" => de_map!(raw, Self, allow, {
+                req "link" => link: String,
+                opt "state" => state: Link,
+                opt "index" => index: usize
+            }, Self::RestoreLink { link, state, index }),
+            "addAnchor" => de_map!(raw, Self, allow, {
+                req "id" => id: String,
+                req "frame" => frame: String,
+                req "element" => element: String,
+                opt "name" => name: String
+            }, Self::AddAnchor { id, frame, element, name }),
+            "renameAnchor" => de_map!(raw, Self, allow, {
+                req "anchor" => anchor: String,
+                req "name" => name: String
+            }, Self::RenameAnchor { anchor, name }),
+            "removeAnchor" => de_map!(raw, Self, allow, {
+                req "anchor" => anchor: String
+            }, Self::RemoveAnchor { anchor }),
+            "restoreAnchor" => de_map!(raw, Self, allow, {
+                req "anchor" => anchor: Anchor,
+                req "index" => index: usize
+            }, Self::RestoreAnchor { anchor, index }),
+            "restoreSource" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                raw "restore" => restore: Box<crate::html::ElementOp>, |s| crate::html::ElementOp::from_json_str(s).map(Box::new),
+                req "cause" => cause: crate::change::Cause
+            }, Self::RestoreSource { frame, restore, cause }),
+            "renameInFrame" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "rename" => rename: crate::tokens::Rewrite
+            }, Self::RenameInFrame { frame, rename }),
+            "truncateSource" => de_map!(raw, Self, allow, {
+                req "frame" => frame: String,
+                req "chunk" => chunk: String
+            }, Self::TruncateSource { frame, chunk }),
+            "setStorybookSource" => de_map!(raw, Self, allow, {
+                req "id" => id: String,
+                req "folder" => folder: String,
+                req "importedAt" => imported_at: f64,
+                req "components" => components: Vec<StorybookComponent>,
+                req "tokens" => tokens: Vec<String>
+            }, Self::SetStorybookSource { id, folder, imported_at, components, tokens }),
+            "restoreStorybookSource" => de_map!(raw, Self, allow, {
+                req "id" => id: String,
+                opt "source" => source: serde_json::Value,
+                req "index" => index: usize
+            }, Self::RestoreStorybookSource { id, source, index }),
+            other => Err(serde::de::Error::unknown_variant(other, &[])),
+        }
+    }
+}
+
+#[cfg(test)]
+impl<'de> Deserialize<'de> for CanvasOp {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        let v = serde_json::Value::deserialize(d)?;
+        let raw = v.to_string();
+        let obj = crate::de::scan_object(&raw).map_err(serde::de::Error::custom)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| serde::de::Error::missing_field("type"))?;
+        Self::from_json_kind(&kind, &obj).map_err(serde::de::Error::custom)
+    }
+}
+
 /// One component of a Storybook source (CANVAS-IO-018).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
@@ -656,7 +976,8 @@ const COMPONENTS: &[&str] = &[
 ];
 
 /// Any operation of spec/canvas.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
+#[cfg_attr(test, derive(PartialEq))]
 pub enum Op {
     Canvas(CanvasOp),
     /// CANVAS-EL's operations, `replaceText` and the guarded restores.
@@ -789,60 +1110,74 @@ fn shape(_kind: &str) -> Option<String> {
 }
 
 impl Op {
-    /// Routes an operation by its `type`.
-    pub fn route(value: serde_json::Value) -> Result<Self> {
-        let kind = value
-            .get("type")
-            .and_then(|t| t.as_str())
-            .ok_or_else(|| Error::invalid("an operation has a string `type`"))?
-            .to_owned();
-        let read = |e: serde_json::Error| shaped(&kind, &e.to_string());
+    /// Routes an operation directly from a raw JSON object string without building a
+    /// `serde_json::Value` or buffering through `serde::__private::de::Content`.
+    pub fn from_json_str(raw: &str) -> Result<Self> {
+        let obj = crate::de::scan_object(raw)
+            .map_err(|_| Error::invalid("an operation has a string `type`"))?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| Error::invalid("an operation has a string `type`"))?;
+        let read = |e: serde_json::Error| {
+            let msg = e.to_string();
+            let place = format!(" at line {} column {}", e.line(), e.column());
+            shaped(&kind, msg.strip_suffix(&place).unwrap_or(&msg))
+        };
         if kind == "restoreHtml" {
-            // Unguarded, so only the engine applies it, at once; reverses carry the guarded
-            // `restoreRegion` and `restoreAttributes`.
             return Err(Error::invalid(
                 "restoreHtml is the engine's own; undo with the reverse a batch returned",
             ));
         }
         if HTML.contains(&kind.as_str()) {
-            return serde_json::from_value(value).map(Self::Html).map_err(read);
+            return crate::html::ElementOp::from_json_kind(&kind, &obj)
+                .map(Self::Html)
+                .map_err(read);
         }
         if TOKENS.contains(&kind.as_str()) {
-            return serde_json::from_value(value)
+            return crate::tokens::TokenOp::from_json_kind(&kind, &obj)
                 .map(Self::Tokens)
                 .map_err(read);
         }
         if PROTOTYPES.contains(&kind.as_str()) {
-            return serde_json::from_value(value)
+            return crate::prototypes::ProtoOp::from_json_kind(&kind, &obj)
                 .map(Self::Prototypes)
                 .map_err(read);
         }
         if COMPONENTS.contains(&kind.as_str()) {
-            return serde_json::from_value(value)
+            return crate::components::ComponentOp::from_json_kind(&kind, &obj)
                 .map(Self::Components)
                 .map_err(read);
         }
-        serde_json::from_value::<CanvasOp>(value)
+        CanvasOp::from_json_kind(&kind, &obj)
             .map(Self::Canvas)
             .map_err(|e| {
-                let message = e.to_string();
-                if message.starts_with("unknown variant") {
+                let msg = e.to_string();
+                let place = format!(" at line {} column {}", e.line(), e.column());
+                let clean = msg.strip_suffix(&place).unwrap_or(&msg);
+                if clean.starts_with("unknown variant") {
                     Error::invalid(format!("{kind:?} is not an operation"))
                 } else {
-                    shaped(&kind, &message)
+                    shaped(&kind, clean)
                 }
             })
     }
 
+    /// Routes an operation by its `type`.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn route(value: serde_json::Value) -> Result<Self> {
+        Self::from_json_str(&value.to_string())
+    }
+
     /// The `type` of the operation.
     pub fn kind(&self) -> String {
-        let value = match self {
-            Self::Html(op) => return op.type_name().to_owned(),
-            other => serde_json::to_value(other).ok(),
-        };
-        value
-            .and_then(|v| v.get("type").and_then(|t| t.as_str()).map(str::to_owned))
-            .unwrap_or_default()
+        match self {
+            Self::Canvas(op) => op.type_name(),
+            Self::Html(op) => op.type_name(),
+            Self::Tokens(op) => op.type_name(),
+            Self::Prototypes(op) => op.type_name(),
+            Self::Components(op) => op.type_name(),
+        }
+        .to_owned()
     }
 
     /// Takes the bytes that crossed beside the JSON for each `{ "$bytes": index }`.

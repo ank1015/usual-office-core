@@ -456,26 +456,26 @@ pub fn set_style(styles: &mut Vec<(String, String)>, name: &str, value: Option<&
 }
 
 /// Key-sorted JSON: identical state serializes identically.
+///
+/// Every type passed here (`BTreeMap`, `InstanceState`, `PartOverride`) stores its keys and
+/// struct fields in lexicographical order, so direct serialization is already key-sorted without
+/// building a `serde_json::Value`.
 pub fn stable_json<T: serde::Serialize>(value: &T) -> String {
-    // serde_json's map is a BTreeMap here (no `preserve_order`), so a round trip through
-    // `Value` sorts every object's keys.
-    serde_json::to_value(value)
-        .map(|v| v.to_string())
-        .unwrap_or_default()
+    serde_json::to_string(value).unwrap_or_default()
 }
 
 /// A JSON object of strings, as an instance's marker holds its props.
 pub fn string_map(json: &str) -> BTreeMap<String, String> {
-    match serde_json::from_str::<serde_json::Value>(json) {
-        Ok(serde_json::Value::Object(map)) => map
-            .into_iter()
-            .filter_map(|(k, v)| match v {
-                serde_json::Value::String(s) => Some((k, s)),
-                _ => None,
-            })
-            .collect(),
-        _ => BTreeMap::new(),
+    let Ok(obj) = crate::de::scan_object(json) else {
+        return BTreeMap::new();
+    };
+    let mut out = BTreeMap::new();
+    for (k, v) in obj.fields {
+        if let Ok(s) = serde_json::from_str::<String>(v.get()) {
+            out.insert(k.into_owned(), s);
+        }
     }
+    out
 }
 
 /// The `component` attribute of every `<uo-use>` start tag in markup, in order. Comments, the
