@@ -6,6 +6,7 @@
 import { useRef, useState } from 'react';
 
 import { RibbonDialog } from '../../../editor/ribbon/controls.tsx';
+import { showToast } from '../../../editor/toast.tsx';
 import { openDialog } from '../../../editor/ribbon/hosts.tsx';
 import type { CanvasSession } from '../../session.ts';
 import { newId } from '../../stage/frames.ts';
@@ -21,6 +22,7 @@ import {
 } from './stories.ts';
 import {
   type Captured,
+  MAX_TOKENS,
   type SourceRecord,
   importBatch,
   propName,
@@ -103,6 +105,10 @@ async function captureAll(
   }
 }
 
+/** The message when the tab had no room for every custom property as a token. */
+export const tokensLeftOut = (n: number) =>
+  `${n} ${n === 1 ? 'custom property was' : 'custom properties were'} not made ${n === 1 ? 'a token' : 'tokens'}: a tab holds at most ${MAX_TOKENS} tokens.`;
+
 function StorybookDialog({ session, close }: { session: CanvasSession; close: () => void }) {
   const sources = storybookSources(session.canvas);
   const [picked, setPicked] = useState<Picked>();
@@ -125,6 +131,7 @@ function StorybookDialog({ session, close }: { session: CanvasSession; close: ()
       const written = await importBatch(session.canvas, files.name, captured, previous, newId);
       session.applyOrThrow(written.ops);
       close();
+      if (written.tokensLeftOut > 0) showToast(tokensLeftOut(written.tokensLeftOut));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

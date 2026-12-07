@@ -20,6 +20,7 @@ import { CanvasSession, localAuthor } from '../../session.ts';
 import { setIoContext, stageCenter } from '../context.ts';
 import { type ExportRequest, exportElement, exportFrames } from '../exportFrames.ts';
 import { type Incoming, importFiles } from '../importFiles.ts';
+import { type Captured, importBatch } from '../storybook/write.ts';
 import { copyFramesTo, pasteData } from '../clipboard.ts';
 import { type PasteHow, copyFrames, cutFrames, pasteFrames } from '../frameClipboard.ts';
 import { clipboardImport } from '../importCommands.ts';
@@ -167,6 +168,13 @@ const harness = {
     let text = '';
     for (const byte of bytes) text += String.fromCharCode(byte);
     return btoa(text);
+  },
+  /** A Storybook import's batch for these captures, applied (CANVAS-IO-018). */
+  async storybookImport(captured: Captured[], folder = 'storybook-static') {
+    let n = 0;
+    const written = await importBatch(canvas, folder, captured, undefined, (p) => `${p}${++n}`);
+    session.applyOrThrow(written.ops);
+    return { tokensLeftOut: written.tokensLeftOut, created: written.created };
   },
   /** Imports files as a drop or pick does, the row centred on `center`. */
   async importFiles(

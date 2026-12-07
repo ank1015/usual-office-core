@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 import { type Page, expect, test } from '@playwright/test';
 
+import { openHarness } from './canvas-panels-fixtures.ts';
+
 test.use({ viewport: { width: 1512, height: 806 } });
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/storybook-static', import.meta.url));
@@ -174,4 +176,28 @@ test('CANVAS-IO-018: a folder without index.json is refused with the message', a
   const dialog = await pickFolder(page, folder);
   await expect(dialog.getByRole('alert')).toHaveText("This folder isn't a Storybook build.");
   await expect(dialog.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
+});
+
+test('CANVAS-IO-018: a build of more custom properties than a tab holds imports the tokens that fit and counts the rest', async ({
+  page,
+}) => {
+  await openHarness(page);
+  const out = await page.evaluate(async () => {
+    const light = Object.fromEntries(
+      Array.from({ length: 503 }, (_, i) => [`--radius-${i}`, '4px']),
+    );
+    const base = { html: '<button>B</button>', css: '', light, dark: {} };
+    const result = await window.harness.storybookImport([
+      {
+        title: 'Example/Button',
+        name: 'Button',
+        story: 'example-button--primary',
+        base,
+        variants: [],
+        texts: [],
+      },
+    ]);
+    return { ...result, tokens: window.harness.canvas.tokens().length };
+  });
+  expect(out).toEqual({ tokensLeftOut: 3, created: 1, tokens: 500 });
 });

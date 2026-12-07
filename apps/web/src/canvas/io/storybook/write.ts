@@ -209,7 +209,17 @@ export function tokenKind(
   return undefined;
 }
 
-export type Written = { ops: Op[]; created: number; updated: number; skipped: number };
+export type Written = {
+  ops: Op[];
+  created: number;
+  updated: number;
+  skipped: number;
+  /** Custom properties not made tokens: the tab had no room for them. */
+  tokensLeftOut: number;
+};
+
+/** spec: CANVAS-TOKEN (tokens.md) — a tab holds at most 500 tokens. */
+export const MAX_TOKENS = 500;
 
 /**
  * The import's batch. `previous` is this folder's earlier source (a sync), `newId` makes ids.
@@ -225,6 +235,8 @@ export async function importBatch(
   const madeTokens = new Set(previous?.tokens ?? []);
   const tokens = canvas.tokens();
   const tokenIds: string[] = [...madeTokens].filter((id) => tokens.some((t) => t.id === id));
+  let room = MAX_TOKENS - tokens.length;
+  let tokensLeftOut = 0;
 
   // Tokens, with a dark theme for dark values.
   const light = new Map<string, string>();
@@ -252,6 +264,12 @@ export async function importBatch(
         ops.push({ type: 'setToken', token: existing.id, value, ...(themes && { themes }) });
       continue;
     }
+    // What fits is made; the rest is counted, so the import is not refused whole.
+    if (room <= 0) {
+      tokensLeftOut++;
+      continue;
+    }
+    room--;
     const id = newId('tk');
     tokenIds.push(id);
     ops.push({ type: 'createToken', id, name, kind, value, ...(themes && { themes }) });
@@ -341,7 +359,7 @@ export async function importBatch(
     ),
     tokens: tokenIds,
   });
-  return { ops, created, updated, skipped };
+  return { ops, created, updated, skipped, tokensLeftOut };
 }
 
 export { propName };
