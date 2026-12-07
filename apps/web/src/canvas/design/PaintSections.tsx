@@ -234,7 +234,10 @@ function ImageFill({ writer, info }: { writer: Writer; info: ElementInfo }) {
           icon="design:crop"
           label="Crop"
           disabled={disabled || writer.ids.length !== 1}
-          onClick={() => edit.set({ tool: { kind: 'crop', frame, element: info.id } })}
+          onClick={() => {
+            const element = writer.ids[0];
+            if (element) edit.set({ tool: { kind: 'crop', frame, element } });
+          }}
         />
         <IconButton
           icon="design:replace"

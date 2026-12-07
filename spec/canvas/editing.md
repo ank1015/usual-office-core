@@ -388,7 +388,10 @@ hiding the element being text-edited ends text editing.
 
 With elements picked, the design panel shows the sections below for the primary's frame. It
 reads `uo:inspect` 120 ms after the pick changes, and keeps showing the previous values for up
-to 400 ms while it waits. With several elements picked, a field whose values differ reads
+to 400 ms while it waits. A write in that time goes to the current pick: one worked out from
+each element's values reads them first, and Crop acts on the current element. Align for
+several and the 90° turns, which work from the shown values, are off until the read lands.
+With several elements picked, a field whose values differ reads
 "Mixed". Setting it sets all of them in one batch.
 
 Each field commits in one of these ways:
