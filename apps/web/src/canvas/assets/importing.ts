@@ -44,31 +44,60 @@ export function importOps(
     ...here.components({ status: 'active' }).map((c) => c.id),
     ...here.components({ status: 'deleted' }).map((c) => c.id),
   ]);
-  const components = publication.components.filter((s) => !known.has(s.id));
-  if (!components.length) return [];
-  const haveAssets = new Set(here.assets().map((a) => a.id));
+  const chosenComponents = publication.components.filter((s) => !known.has(s.id));
+  if (!chosenComponents.length) return [];
+  const haveAssets = new Map(here.assets().map((a) => [a.id, a]));
   const sourceAssets = new Map(copy.assets().map((a) => [a.id, a]));
   const ops: Op[] = [];
+  // An id this tab uses for other bytes is copied under a new one (CANVAS-COMP-029).
+  const renamed = new Map<string, string>();
+  const assets: string[] = [];
   for (const id of publication.assets) {
     const asset = sourceAssets.get(id);
-    if (!asset || haveAssets.has(id)) continue;
+    if (!asset) continue;
+    const bytes = copy.assetBytes(id);
+    const mine = haveAssets.get(id);
+    if (mine && mine.mime === asset.mime && sameBytes(here.assetBytes(id), bytes)) {
+      assets.push(id);
+      continue;
+    }
+    const to = mine ? newId('a') : id;
+    if (to !== id) renamed.set(id, to);
+    assets.push(to);
     ops.push({
       type: 'addAsset',
-      id,
+      id: to,
       name: asset.name,
       mime: asset.mime,
-      bytes: copy.assetBytes(id),
+      bytes,
       ...(asset.font && { font: asset.font }),
     });
   }
+  const rewrite = <T>(value: T): T =>
+    renamed.size === 0
+      ? value
+      : (JSON.parse(
+          JSON.stringify(value).replaceAll(/asset:([A-Za-z0-9_-]{1,64})/g, (whole, id: string) => {
+            const to = renamed.get(id);
+            return to ? `asset:${to}` : whole;
+          }),
+        ) as T);
+  const components = rewrite(chosenComponents);
+  const tokens = rewrite(publication.tokens);
   const page = here.pages().find((p) => p.name === 'Components')?.id ?? newId('pg');
   ops.push({
     type: 'importComponents',
     source: { workbook: from.workbook, tab: from.tab },
     components,
-    tokens: publication.tokens,
-    assets: publication.assets,
+    tokens,
+    assets,
     mains: Object.fromEntries(components.map((s) => [s.id, { frame: newId('f'), page }])),
   } as Op);
   return ops;
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }

@@ -67,6 +67,73 @@ describe('[CANVAS-COMP-031] importing from another workbook', () => {
   });
 });
 
+/** A one-pixel PNG of this grey. */
+function png(grey: number): Uint8Array {
+  const canvas = Uint8Array.from(
+    atob(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==',
+    ),
+    (c) => c.charCodeAt(0),
+  );
+  // A byte after the PNG's end keeps it a PNG with other bytes.
+  return Uint8Array.from([...canvas, grey]);
+}
+
+describe('[CANVAS-COMP-029] [CANVAS-COMP-031] assets travel with an imported copy', () => {
+  it('copies an asset whose id this tab uses for other bytes under a new id, its references rewritten', () => {
+    using source = Canvas.create();
+    source.apply(
+      [
+        { type: 'addAsset', id: 'a1', name: 'logo.png', mime: 'image/png', bytes: png(1) },
+        {
+          type: 'createComponent',
+          id: 'logo',
+          name: 'Logo',
+          from: { html: '<img class="logo" src="asset:a1" alt="">', frame: 'm-logo', page: 'p1' },
+        },
+      ],
+      at(1),
+    );
+    using here = Canvas.create();
+    here.apply(
+      { type: 'addAsset', id: 'a1', name: 'other.png', mime: 'image/png', bytes: png(2) },
+      at(1),
+    );
+    here.apply(importOps(source, here, { workbook: 'Kit', tab: 'UI' }, ['logo'], newId), at(2));
+    const assets = here.assets();
+    expect(assets).toHaveLength(2);
+    expect(here.assetBytes('a1')).toEqual(png(2));
+    const copied = assets.find((a) => a.id !== 'a1');
+    expect(here.assetBytes(copied?.id ?? '')).toEqual(png(1));
+    const template = here.component('logo').template;
+    expect(template).toContain(`asset:${copied?.id}`);
+    expect(template).not.toContain('asset:a1"');
+  });
+
+  it('reuses an asset of the same id and bytes', () => {
+    using source = Canvas.create();
+    source.apply(
+      [
+        { type: 'addAsset', id: 'a1', name: 'logo.png', mime: 'image/png', bytes: png(1) },
+        {
+          type: 'createComponent',
+          id: 'logo',
+          name: 'Logo',
+          from: { html: '<img class="logo" src="asset:a1" alt="">', frame: 'm-logo', page: 'p1' },
+        },
+      ],
+      at(1),
+    );
+    using here = Canvas.create();
+    here.apply(
+      { type: 'addAsset', id: 'a1', name: 'logo.png', mime: 'image/png', bytes: png(1) },
+      at(1),
+    );
+    here.apply(importOps(source, here, { workbook: 'Kit', tab: 'UI' }, ['logo'], newId), at(2));
+    expect(here.assets()).toHaveLength(1);
+  });
+});
+
 describe('[CANVAS-COMP-030] [CANVAS-COMP-034] libraries in the Assets tab', () => {
   it('lists what a library offers that this tab lacks, and pulls updates in one batch', () => {
     using lib = kit();
