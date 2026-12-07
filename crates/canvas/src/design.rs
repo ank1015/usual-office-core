@@ -966,9 +966,12 @@ impl State {
         let def = self.component_def(id)?;
         let cells = components::preview_cells(def, props).map_err(|e| component_error(&e))?;
         let closure = self.components.closure(&def.id);
-        let mut texts: Vec<&str> = vec![def.template.as_str()];
+        // Its own template and css and every nested component's: a token only a nested
+        // component's template names is in the block too.
+        let mut texts: Vec<&str> = vec![def.template.as_str(), def.css.as_str()];
         for dep in &closure {
             if let Some(d) = self.components.get(dep) {
+                texts.push(&d.template);
                 texts.push(&d.css);
             }
         }

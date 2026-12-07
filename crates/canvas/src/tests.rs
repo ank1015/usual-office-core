@@ -3417,6 +3417,43 @@ fn canvas_agent_021_crafted_restore_with_new_data_is_refused() {
 }
 
 #[test]
+fn canvas_comp_027_a_preview_holds_the_tokens_of_the_components_it_nests() {
+    let mut c = Canvas::new();
+    apply(
+        &mut c,
+        json!([
+            { "type": "createToken", "id": "t1", "name": "--inner", "kind": "color", "value": "#ff0000" },
+            { "type": "createToken", "id": "t2", "name": "--unused", "kind": "color", "value": "#00ff00" },
+            { "type": "importComponents", "source": { "workbook": "Kit", "tab": "UI" },
+              "components": [
+                { "id": "inner", "name": "Inner", "description": "",
+                  "template": "<span class=\"in\" data-uo-part=\"k1\" style=\"color: var(--inner)\">I</span>",
+                  "css": "", "rawCss": "", "head": [], "props": [], "slots": [], "code": null,
+                  "version": 1, "nested": [] },
+                { "id": "outer", "name": "Outer", "description": "",
+                  "template": "<div class=\"out\" data-uo-part=\"k1\"><uo-use component=\"inner\"></uo-use></div>",
+                  "css": ".out { padding: 2px }", "rawCss": ".out { padding: 2px }", "head": [],
+                  "props": [], "slots": [], "code": null, "version": 1,
+                  "nested": [{ "component": "inner" }] }
+              ],
+              "mains": { "inner": { "frame": "m-inner", "page": "comp" },
+                         "outer": { "frame": "m-outer", "page": "comp" } } }
+        ]),
+    );
+    let preview = c
+        .state()
+        .component_preview("outer", &std::collections::BTreeMap::new())
+        .unwrap();
+    let block = preview
+        .split("<style data-uo-tokens>")
+        .nth(1)
+        .and_then(|rest| rest.split("</style>").next())
+        .unwrap_or_default();
+    assert!(block.contains("--inner:"), "{preview}");
+    assert!(!block.contains("--unused"), "{preview}");
+}
+
+#[test]
 fn canvas_comp_027_usages_instances_preview_and_candidates() {
     let mut c = chip_canvas();
     apply(
