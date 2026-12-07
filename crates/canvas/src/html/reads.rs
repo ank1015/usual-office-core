@@ -100,10 +100,12 @@ fn shape_kind(drawing: Option<&str>, name: Option<&str>, style: Option<&str>) ->
             "autoLayout"
         };
     }
+    // spec: Frame Selection of absolute layers makes a canvas group (`data-uo-drawing="group"`)
+    // named "Frame"; the name Option+Cmd+G gives decides, so it reads as the frame it made.
     match (drawing, name) {
         (Some("ellipse"), _) => "ellipse",
+        (None | Some("group"), Some("Frame")) => "frame",
         (Some("group"), _) | (None, Some("Group")) => "group",
-        (None, Some("Frame")) => "frame",
         _ => "box",
     }
 }

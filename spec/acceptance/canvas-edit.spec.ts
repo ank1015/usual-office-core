@@ -253,6 +253,29 @@ test.describe('CANVAS-EDIT element editing', () => {
     await expect(layerRow(page, 'Plan card')).toHaveAttribute('data-component', 'main');
   });
 
+  test('CANVAS-EDIT-041 Frame Selection of absolute layers makes a row with the frame icon', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div class="a" style="position:absolute;left:20px;top:20px;width:40px;height:40px;background:#c00"></div>' +
+        '<div class="b" style="position:absolute;left:100px;top:20px;width:40px;height:40px;background:#00c"></div>',
+    );
+    await clickIn(page, frame, '.a');
+    await expect(layerRow(page, 'div .a')).toHaveAttribute('aria-selected', 'true');
+    await clickIn(page, frame, '.b', { shift: true });
+    await expect(layerRow(page, 'div .b')).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ControlOrMeta+Alt+KeyG');
+    await expect(frame.locator('[data-uo-name="Frame"]')).toHaveAttribute(
+      'data-uo-drawing',
+      'group',
+    );
+    await expect(layerRow(page, 'Frame').locator('svg.cv-ed-kind')).toHaveAttribute(
+      'data-kind',
+      'frame',
+    );
+  });
+
   test('CANVAS-EDIT-039 a floating copy pasted into a smaller frame is centred in it, one step', async ({
     page,
   }) => {

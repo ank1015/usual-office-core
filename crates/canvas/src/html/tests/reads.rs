@@ -29,6 +29,7 @@ fn canvas_edit_041_layer_kinds() {
         "<div data-uo-drawing=\"group\" data-uo-name=\"Logo\"><i></i></div>",
         "<div data-uo-name=\"Group\"><i></i></div>",
         "<div data-uo-name=\"Frame\"><i></i></div>",
+        "<div data-uo-drawing=\"group\" data-uo-name=\"Frame\" style=\"position:absolute\"><i></i></div>",
         "<div data-uo-name=\"Frame\" style=\"display: flex; gap: 8px\"><i></i></div>",
         "<div data-uo-drawing=\"group\" style=\"display:FLEX !important;flex-direction:column\"><i></i></div>",
         "<div data-uo-drawing=\"rectangle\"></div><div style=\"display:block\"></div></body>"
@@ -40,6 +41,7 @@ fn canvas_edit_041_layer_kinds() {
             "ellipse",
             "group",
             "group",
+            "frame",
             "frame",
             "autoLayout",
             "autoLayoutColumn",
