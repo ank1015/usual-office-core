@@ -19,4 +19,7 @@ stop.
 7. DONE: IO-018 Storybook import (io/storybook/, fixture spec/acceptance/fixtures/storybook-static).
 8. DONE: IO-010 canvas tabs in Choose Tabs (io/workbookPdf.tsx; file/ExportTabs.tsx, exportPdf.tsx).
    Builds use CARGO_TARGET_DIR=<worktree>/target (own folder, not .target-canvas).
-9. Status line per ID; `pnpm check:full`; report.
+9. DONE: TOKEN-013 acceptance (spec/acceptance/canvas-tokens.spec.ts).
+10. DONE: LINK-008 Copy Link on an element (`element.copyLink`, links/anchors.ts), canvas anchors in
+    dataLinks (sources.ts, resolver.ts), `?at=` in shell/address.ts.
+11. Status line per ID; `pnpm check:full`; report.

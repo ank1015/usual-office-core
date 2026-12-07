@@ -11,8 +11,23 @@ export interface LinkResolver {
   get(ref: LinkReference, consumer?: string): Promise<Resolution>;
   watch(ref: LinkReference, onChange: (r: Resolution) => void, consumer?: string): () => void;
   list(file: string): Promise<Place[]>;
-  /** A document's place, by ID or as a selection; a sheet's, by ID or as cells (`{ range }`). */
-  anchor(file: string, place: string | DocRange | { range: string }): Promise<LinkReference>;
+  /**
+   * A document's place, by ID or as a selection; a sheet's, by ID or as cells (`{ range }`); a
+   * canvas element's (`{ frame, element }`, CANVAS-LINK-008), made or found by its open tab.
+   */
+  anchor(
+    file: string,
+    place: string | DocRange | { range: string } | CanvasPlace,
+  ): Promise<LinkReference>;
+}
+export type CanvasPlace = { frame: string; element: string };
+/** Makes or finds an element's anchor in a canvas tab open in this page: its id and name. */
+export type CanvasAnchors = (place: CanvasPlace) => { id: string; name: string };
+const canvasAnchors = new Map<string, CanvasAnchors>();
+/** A canvas tab open in this page answers `anchor` for its elements while it is open. */
+export function setCanvasAnchors(tab: string, make: CanvasAnchors | undefined) {
+  if (make) canvasAnchors.set(tab, make);
+  else canvasAnchors.delete(tab);
 }
 let worker: Worker | undefined,
   serial = 0;
@@ -116,6 +131,19 @@ export function localResolver(
     },
     async anchor(file, place) {
       const book = workbook();
+      if (typeof place === 'object' && 'element' in place) {
+        const make = canvasAnchors.get(file);
+        if (!make) throw new Error('Open the canvas to link to an element.');
+        const made = make(place);
+        const record = await readFile(file);
+        if (record?.book !== book) throw new Error('missingFile');
+        return {
+          file: book,
+          part: file,
+          at: { anchor: made.id },
+          shown: shown(record.name, made.name),
+        };
+      }
       const sheet = liveSheet(book, file);
       if (sheet || (typeof place === 'object' && 'range' in place)) {
         if (!sheet) throw new Error('missingFile');

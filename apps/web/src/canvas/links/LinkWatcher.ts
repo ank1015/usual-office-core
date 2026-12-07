@@ -6,10 +6,11 @@
 import type { Op } from '@usual-office/core/canvas';
 import { useEffect } from 'react';
 
-import { resolver } from '../../dataLinks/resolver.ts';
+import { resolver, setCanvasAnchors } from '../../dataLinks/resolver.ts';
 import type { Resolution } from '../../dataLinks/sources.ts';
 import { type CanvasSession, useCanvasView } from '../session.ts';
 import type { SlotProps } from '../slots.tsx';
+import { elementAnchor, shownTab } from './anchors.ts';
 import { changes, pageLinks, referenceOf, refreshOp } from './logic.ts';
 
 /** The watched links of a page as one key: `[id, reference]` pairs, in order. */
@@ -38,6 +39,14 @@ export function LinkWatcher({ session }: SlotProps) {
   // Read again on each revision: links made or broken change what is watched.
   useCanvasView(session, (v) => v.revision);
   const key = watchedKey(session, page);
+
+  // The resolver makes this tab's element anchors through it while it shows (CANVAS-LINK-008).
+  useEffect(() => {
+    const tab = shownTab();
+    if (!tab) return;
+    setCanvasAnchors(tab, (place) => elementAnchor(session, place));
+    return () => setCanvasAnchors(tab, undefined);
+  }, [session]);
 
   useEffect(() => {
     const watched = JSON.parse(key) as [string, Parameters<typeof resolver.watch>[0]][];

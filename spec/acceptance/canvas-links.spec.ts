@@ -96,3 +96,100 @@ test('CANVAS-LINK-010: Edit Links to Files lists the link; Break Link breaks eve
   await expect(dialog.getByRole('option')).toHaveCount(0);
   await expect(page.getByRole('img', { name: /^Linked to / })).toHaveCount(0);
 });
+
+/** The shown canvas tab's anchors as last saved. */
+function storedAnchors(page: Page): Promise<{ name: string }[]> {
+  const tab = decodeURIComponent(new URL(page.url()).hash.split('/')[3]?.split('?')[0] ?? '');
+  return page.evaluate(
+    (id) =>
+      new Promise<{ name: string }[]>((resolve, reject) => {
+        const open = indexedDB.open('usual-office-documents');
+        open.addEventListener('error', () => reject(open.error));
+        open.addEventListener('success', () => {
+          const db = open.result;
+          const get = db.transaction('documents').objectStore('documents').get(id);
+          get.addEventListener('error', () => reject(get.error));
+          get.addEventListener('success', () => {
+            db.close();
+            const content = (get.result as { content?: string } | undefined)?.content;
+            resolve(
+              content
+                ? ((JSON.parse(content) as { anchors?: { name: string }[] }).anchors ?? [])
+                : [],
+            );
+          });
+        });
+      }),
+    tab,
+  );
+}
+
+/** "Document 1", then a canvas whose frame has an h3 "Pro", picked. */
+async function pickedHeading(page: Page, context: BrowserContext) {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.setViewportSize({ width: 1512, height: 806 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New workbook', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Document' }).click();
+  await page.getByRole('menuitem', { name: 'New Canvas' }).click();
+  const stage = page.getByRole('region', { name: 'Stage' });
+  await expect(stage).toBeVisible();
+  await page.getByRole('button', { name: 'Frame', exact: true }).click();
+  const box = await stage.boundingBox();
+  if (!box) throw new Error('no stage');
+  await page.mouse.move(box.x + 200, box.y + 120);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 680, box.y + 520, { steps: 6 });
+  await page.mouse.up();
+  await page.getByRole('tab', { name: 'HTML' }).click();
+  const code = page.getByRole('textbox', { name: 'Frame HTML' });
+  await code.fill(
+    '<!DOCTYPE html><html><head></head><body style="margin:0"><h3 style="margin:40px;width:200px">Pro</h3></body></html>',
+  );
+  await code.blur();
+  await page.getByRole('tab', { name: 'Design' }).click();
+  const frame = page.frameLocator('.cv-frame iframe');
+  const h3 = await frame.locator('h3').boundingBox();
+  if (!h3) throw new Error('no h3');
+  await page.mouse.click(h3.x + h3.width / 2, h3.y + h3.height / 2);
+  await expect(page.getByRole('treeitem', { name: 'Pro' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+}
+
+async function copyLink(page: Page) {
+  const search = page.getByRole('combobox', { name: /Search/ });
+  await search.fill('Copy Link to Element');
+  await search.press('Enter');
+}
+
+test('CANVAS-LINK-008: Copy Link twice on one element makes one anchor, _Ref1', async ({
+  page,
+  context,
+}) => {
+  await pickedHeading(page, context);
+  await copyLink(page);
+  await expect
+    .poll(() => storedAnchors(page))
+    .toEqual([expect.objectContaining({ name: '_Ref1' })]);
+  await copyLink(page);
+  await expect(page.getByRole('status').filter({ hasText: "couldn't" })).toHaveCount(0);
+  expect(await storedAnchors(page)).toHaveLength(1);
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  expect(text).toMatch(/\?at=an/);
+});
+
+test('CANVAS-LINK-008: pasting the link into a document shows the element text as an inline link', async ({
+  page,
+  context,
+}) => {
+  await pickedHeading(page, context);
+  await copyLink(page);
+  await expect.poll(() => storedAnchors(page)).toHaveLength(1);
+  await page.getByRole('tab', { name: 'Document 1' }).click();
+  const body = page.getByRole('textbox', { name: /Document/ }).first();
+  await body.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Paste Link' }).click();
+  await expect(page.getByRole('region', { name: 'Document pages' }).getByText('Pro')).toBeVisible();
+});

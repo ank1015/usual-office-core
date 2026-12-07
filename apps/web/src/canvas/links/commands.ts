@@ -1,4 +1,4 @@
-// Linking a canvas element (CANVAS-LINK-010): Paste Link onto the picked element from a link or
+// Linking a canvas element (CANVAS-LINK-010): Copy Link (CANVAS-LINK-008), Paste Link onto the picked element from a link or
 // cells copied in this workbook, Update Link, Open Source and Break Link. Each change is one
 // batch through the session.
 
@@ -13,6 +13,7 @@ import { hrefOf, navigate } from '../../route.ts';
 import type { CanvasAction } from '../actions.ts';
 import type { CanvasSession } from '../session.ts';
 import { newId } from '../stage/frames.ts';
+import { copyElementLink } from './anchors.ts';
 import { openEditLinks, openLinkToData } from './LinkDialogs.tsx';
 import { canShow, errorText, kindOf, pasteLinkOps, referenceOf, refreshOp } from './logic.ts';
 
@@ -99,6 +100,17 @@ export function breakLink(session: CanvasSession): boolean {
 /** The element menu's link commands (ids for its list). */
 export function linkActions(): CanvasAction[] {
   return [
+    {
+      id: 'element.copyLink',
+      // The element menu's Copy Link; elsewhere it says what it copies, as the frame's does.
+      label: ({ source }) => (source === 'context' ? 'Copy Link' : 'Copy Link to Element'),
+      group: 'Edit',
+      enabled: ({ session }) => !!pickedOne(session),
+      run: ({ session }) => {
+        const target = pickedOne(session);
+        if (target) void copyElementLink(session, target);
+      },
+    },
     {
       id: 'element.pasteLink',
       label: 'Paste Link',
