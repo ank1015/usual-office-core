@@ -3,8 +3,14 @@
 
 import { CoreError } from './errors.ts';
 import { parseJson, toJson } from './json.ts';
+import { instrument } from './boundaryPerf.ts';
 export { CoreError } from './errors.ts';
 import { Canvas as WasmCanvas } from '../wasm/usual_wasm.js';
+
+// The opt-in boundary profiler (`boundaryPerf.ts`): Vite folds this away in ordinary builds.
+declare const UOC_BOUNDARY_PERF: boolean;
+const perf = typeof UOC_BOUNDARY_PERF !== 'undefined' && UOC_BOUNDARY_PERF;
+if (perf) instrument(WasmCanvas);
 import type {
   CanvasRenderOptions,
   CanvasAncestor as Ancestor,
@@ -26,6 +32,8 @@ import type {
   CanvasCountTextOptions as CountTextOptions,
   CanvasDesignContext as DesignContext,
   CanvasDesignContextQuery as DesignContextQuery,
+  CanvasEditorDelta,
+  CanvasEditorSnapshot,
   CanvasElementEntry as ElementEntry,
   CanvasElementHtmlOptions as ElementHtmlOptions,
   CanvasFamilyUse as FamilyUse,
@@ -56,6 +64,7 @@ import type {
   CanvasReadHtml as ReadHtml,
   CanvasReadHtmlOptions as ReadHtmlOptions,
   CanvasReadingOrderOptions as ReadingOrderOptions,
+  CanvasRenderBundle as RenderBundle,
   CanvasRendered as Rendered,
   CanvasRevisionEntry as RevisionEntry,
   CanvasSearched as Searched,
@@ -97,6 +106,7 @@ export type {
   CanvasOutlineOptions as OutlineOptions,
   CanvasReadHtml as ReadHtml,
   CanvasReadHtmlOptions as ReadHtmlOptions,
+  CanvasRenderBundle as RenderBundle,
   CanvasRendered as Rendered,
   CanvasSearched as Searched,
   CanvasSearchOptions as SearchOptions,
@@ -206,6 +216,20 @@ export type LinkValue =
 export type RenderOptions = Omit<CanvasRenderOptions, 'assetUrls'> & {
   assetUrls?: Record<string, string>;
 };
+/** Lightweight Tier 1 mirror of the canvas shell (metadata only; no HTML or asset bytes). */
+export type EditorSnapshot = Omit<
+  CanvasEditorSnapshot,
+  'assetHashes' | 'commentCounts' | 'publication'
+> & {
+  assetHashes: Record<string, string>;
+  commentCounts: Record<string, CommentCount>;
+  publication: Publication | null;
+};
+/** Incremental patch applied to `EditorSnapshot` after a batch or library sync. */
+export type EditorDelta = Omit<CanvasEditorDelta, 'assetHashes' | 'commentCounts'> & {
+  assetHashes?: Record<string, string>;
+  commentCounts?: Record<string, CommentCount>;
+};
 
 /**
  * The canvas engine's refusals, thrown as Errors whose message is `{ code, message, details? }`
@@ -239,12 +263,36 @@ function read<T>(fn: () => string): T {
 /** An optional argument, sent as JSON. */
 const optional = (value: object | undefined) => (value === undefined ? undefined : toJson(value));
 
-/** A batch the engine returns: its JSON, with each asset's bytes beside it as a `Uint8Array`. */
-function applied(result: { json: string; data: Uint8Array; lengths: Uint32Array }): Applied {
+/** A batch the engine returns: its JSON, optional editor delta, and side-channel asset bytes. */
+function applied(
+  result: {
+    takeJson(): string;
+    takeData(): Uint8Array;
+    takeLengths(): Uint32Array;
+    takeDelta(): string | undefined;
+    free(): void;
+  },
+  onDelta?: (delta: EditorDelta | undefined) => void,
+): Applied {
+  let json: string;
+  let data: Uint8Array;
+  let lengths: Uint32Array;
+  let deltaJson: string | undefined;
+  try {
+    json = result.takeJson();
+    deltaJson = result.takeDelta();
+    lengths = result.takeLengths();
+    data = lengths.length > 0 ? result.takeData() : new Uint8Array(0);
+  } finally {
+    result.free();
+  }
+  onDelta?.(deltaJson !== undefined ? parseJson<EditorDelta>(deltaJson) : undefined);
+  const batch = parseJson<Applied>(json);
+  if (lengths.length === 0) return batch;
   const parts: Uint8Array[] = [];
   let at = 0;
-  for (const length of result.lengths) {
-    parts.push(result.data.slice(at, at + length));
+  for (const length of lengths) {
+    parts.push(data.subarray(at, at + length));
     at += length;
   }
   const withBytes = (ops: Op[]) => {
@@ -257,7 +305,6 @@ function applied(result: { json: string; data: Uint8Array; lengths: Uint32Array 
       }
     }
   };
-  const batch = JSON.parse(result.json) as Applied;
   withBytes(batch.reverse);
   if (batch.streamReverse !== undefined) withBytes(batch.streamReverse);
   return batch;
@@ -297,9 +344,22 @@ function opsJson(input: Op | Op[]) {
  */
 export class Canvas implements Disposable {
   #inner: WasmCanvas;
+  #pendingDelta: EditorDelta | undefined;
+  #deltaListener: ((delta: EditorDelta) => void) | undefined;
 
   private constructor(inner: WasmCanvas) {
     this.#inner = inner;
+  }
+
+  /** Registers a synchronous listener invoked whenever `apply`, `commitUnit`, or `setLibraries` emits a delta. */
+  setDeltaListener(listener: ((delta: EditorDelta) => void) | undefined): void {
+    this.#deltaListener = listener;
+  }
+
+  #emitDelta(delta: EditorDelta | undefined): void {
+    if (delta === undefined) return;
+    if (this.#deltaListener) this.#deltaListener(delta);
+    else this.#pendingDelta = delta;
   }
 
   /** An empty canvas: one page, `p1`, named "Page 1", and no frames. */
@@ -335,7 +395,10 @@ export class Canvas implements Disposable {
   apply(input: Op | Op[], context: Context): Applied {
     const { json, data, lengths } = opsJson(input);
     const cx = JSON.stringify(context);
-    return applied(call(() => this.#inner.apply(json, data, lengths, cx)));
+    return applied(
+      call(() => this.#inner.apply(json, data, lengths, cx)),
+      (delta) => this.#emitDelta(delta),
+    );
   }
 
   /** Runs a batch as `apply` would and undoes it: what it would change, or why it is refused. */
@@ -352,7 +415,44 @@ export class Canvas implements Disposable {
 
   /** Ends the innermost unit, with its batches' reverse, changes and issues as one. */
   commitUnit(): Applied {
-    return applied(call(() => this.#inner.commitUnit()));
+    return applied(
+      call(() => this.#inner.commitUnit()),
+      (delta) => this.#emitDelta(delta),
+    );
+  }
+
+  /**
+   * Lightweight mirror snapshot of the canvas shell (metadata only; no HTML sources or asset
+   * bytes), and enables incremental `EditorDelta` emission on subsequent mutations.
+   */
+  editorSnapshot(): EditorSnapshot {
+    this.#pendingDelta = undefined;
+    return read(() => this.#inner.editorSnapshot());
+  }
+
+  /** Consumes the incremental delta from the latest `apply` / `commitUnit` / `setLibraries`. */
+  consumeEditorDelta(): EditorDelta | undefined {
+    if (this.#pendingDelta !== undefined) {
+      const delta = this.#pendingDelta;
+      this.#pendingDelta = undefined;
+      return delta;
+    }
+    const raw = call(() => this.#inner.takeEditorDelta());
+    return raw !== undefined ? parseJson<EditorDelta>(raw) : undefined;
+  }
+
+  /** Bundled frame render: render HTML, unmarked list, referenced assets, and used font families. */
+  renderFrameBundle(frame: string, options?: RenderOptions): RenderBundle {
+    return read(() => this.#inner.renderFrameBundle(frame, optional(options)));
+  }
+
+  /** Evaluates multiple CSS selectors against a list of elements in one engine call. */
+  matchSelectors(
+    frame: string,
+    elements: readonly string[],
+    selectors: readonly string[],
+  ): number[][] {
+    return read(() => this.#inner.matchSelectors(frame, toJson(elements), toJson(selectors)));
   }
 
   /** Undoes the innermost unit's batches, returning the changes undoing made. */
@@ -557,6 +657,10 @@ export class Canvas implements Disposable {
     const meta = toJson(assets.map(({ bytes: _bytes, ...asset }) => asset));
     const { data, lengths } = packed(assets.map((asset) => asset.bytes));
     call(() => this.#inner.setLibraries(json, meta, data, lengths));
+    if (this.#deltaListener) {
+      const delta = this.consumeEditorDelta();
+      if (delta) this.#deltaListener(delta);
+    }
   }
 
   tokens(query?: TokensQuery): Token[] {

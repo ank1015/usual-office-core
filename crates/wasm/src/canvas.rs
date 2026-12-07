@@ -4,6 +4,7 @@
 //! come in as JSON, reads go out as JSON, and bytes cross as `Uint8Array`s beside the JSON.
 use std::collections::BTreeMap;
 
+use crate::canvas_view::{DeltaMask, EditorDelta, EditorSnapshot, RenderBundle};
 use usual_canvas::comments::CommentsQuery;
 use usual_canvas::components::Library;
 use usual_canvas::design::{ComponentsQuery, TokensQuery};
@@ -52,13 +53,15 @@ fn invalid(message: impl std::fmt::Display) -> JsError {
     refusal(usual_canvas::Error::invalid(message.to_string()))
 }
 
+fn clean_json_error(e: &serde_json::Error) -> usual_canvas::Error {
+    let message = e.to_string();
+    let place = format!(" at line {} column {}", e.line(), e.column());
+    usual_canvas::Error::invalid(message.strip_suffix(&place).unwrap_or(&message))
+}
+
 /// A value sent as JSON. The message is `serde_json`'s, without the place in the text.
 fn read<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, JsError> {
-    serde_json::from_str(json).map_err(|e| {
-        let message = e.to_string();
-        let place = format!(" at line {} column {}", e.line(), e.column());
-        invalid(message.strip_suffix(&place).unwrap_or(&message))
-    })
+    parse(json).map_err(refusal)
 }
 
 /// An optional argument sent as JSON: empty, `null` or `undefined` text as the default.
@@ -75,11 +78,7 @@ fn out<T: serde::Serialize>(value: &T) -> Result<String, JsError> {
 
 /// A value sent as JSON, as the engine's error.
 fn parse<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, usual_canvas::Error> {
-    serde_json::from_str(json).map_err(|e| {
-        let message = e.to_string();
-        let place = format!(" at line {} column {}", e.line(), e.column());
-        usual_canvas::Error::invalid(message.strip_suffix(&place).unwrap_or(&message))
-    })
+    serde_json::from_str(json).map_err(|e| clean_json_error(&e))
 }
 
 /// Byte strings sent one after another, cut at the given lengths.
@@ -98,16 +97,21 @@ fn split(data: &[u8], lengths: &[u32]) -> Result<Vec<Vec<u8>>, usual_canvas::Err
 }
 
 /// Operations sent as JSON, with each `Uint8Array` replaced by `{ "$bytes": index }`.
+/// Parses directly from raw JSON slices without building intermediate `serde_json::Value` ASTs.
 fn parse_ops(ops_json: &str, data: &[u8], lengths: &[u32]) -> Result<Vec<Op>, usual_canvas::Error> {
-    let items = match parse::<serde_json::Value>(ops_json)? {
-        serde_json::Value::Array(items) => items,
-        one => vec![one],
+    let trimmed = ops_json.trim_start();
+    let raw_items: Vec<&serde_json::value::RawValue> = if trimmed.starts_with('[') {
+        serde_json::from_str(ops_json).map_err(|e| clean_json_error(&e))?
+    } else {
+        let one: &serde_json::value::RawValue =
+            serde_json::from_str(ops_json).map_err(|e| clean_json_error(&e))?;
+        vec![one]
     };
     let mut side: Vec<Option<Vec<u8>>> = split(data, lengths)?.into_iter().map(Some).collect();
-    items
+    raw_items
         .into_iter()
         .map(|item| {
-            let mut op = Op::route(item)?;
+            let mut op = Op::from_json_str(item.get())?;
             op.take_bytes(&mut side)?;
             Ok(op)
         })
@@ -140,27 +144,36 @@ pub struct CanvasBatchResult {
     json: String,
     data: Vec<u8>,
     lengths: Vec<u32>,
+    delta: Option<String>,
 }
 
 #[wasm_bindgen]
 impl CanvasBatchResult {
-    #[wasm_bindgen(getter)]
-    pub fn json(&self) -> String {
-        self.json.clone()
+    #[wasm_bindgen(js_name = takeJson)]
+    pub fn take_json(&mut self) -> String {
+        std::mem::take(&mut self.json)
     }
 
-    #[wasm_bindgen(getter)]
-    pub fn data(&self) -> Vec<u8> {
-        self.data.clone()
+    #[wasm_bindgen(js_name = takeData)]
+    pub fn take_data(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.data)
     }
 
-    #[wasm_bindgen(getter)]
-    pub fn lengths(&self) -> Vec<u32> {
-        self.lengths.clone()
+    #[wasm_bindgen(js_name = takeLengths)]
+    pub fn take_lengths(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.lengths)
+    }
+
+    #[wasm_bindgen(js_name = takeDelta)]
+    pub fn take_delta(&mut self) -> Option<String> {
+        self.delta.take()
     }
 }
 
-fn batch_result(mut applied: usual_canvas::Applied) -> Result<CanvasBatchResult, JsError> {
+fn batch_result(
+    mut applied: usual_canvas::Applied,
+    delta: Option<String>,
+) -> Result<CanvasBatchResult, JsError> {
     let mut side = Vec::new();
     for op in applied
         .reverse
@@ -179,6 +192,7 @@ fn batch_result(mut applied: usual_canvas::Applied) -> Result<CanvasBatchResult,
         json: out(&applied)?,
         data,
         lengths,
+        delta,
     })
 }
 
@@ -187,6 +201,8 @@ fn batch_result(mut applied: usual_canvas::Applied) -> Result<CanvasBatchResult,
 #[derive(Debug, Default)]
 pub struct Canvas {
     inner: usual_canvas::Canvas,
+    delta_mask: Option<DeltaMask>,
+    unit_depth: usize,
 }
 
 #[wasm_bindgen]
@@ -222,6 +238,8 @@ impl Canvas {
         let beside = (!beside.is_empty()).then_some(&beside);
         Ok(Self {
             inner: usual_canvas::Canvas::from_json(json, beside).map_err(refusal)?,
+            delta_mask: None,
+            unit_depth: 0,
         })
     }
 
@@ -256,7 +274,18 @@ impl Canvas {
     ) -> Result<CanvasBatchResult, JsError> {
         let ops = read_ops(ops_json, data, &lengths)?;
         let cx = context(context_json)?;
-        batch_result(self.inner.apply(ops, &cx).map_err(refusal)?)
+        let applied = self.inner.apply(ops, &cx).map_err(refusal)?;
+        let delta = if self.unit_depth == 0
+            && let Some(mask) = self.delta_mask.as_mut()
+        {
+            mask.note(&applied.changes, self.inner.state());
+            let built = out(&EditorDelta::read(&self.inner, mask))?;
+            *mask = DeltaMask::default();
+            Some(built)
+        } else {
+            None
+        };
+        batch_result(applied, delta)
     }
 
     /// Runs a batch as `apply` would and undoes it (CANVAS-AGENT-007). Returns `CanvasChecked`
@@ -289,6 +318,7 @@ impl Canvas {
     /// Starts an atomic unit (CANVAS-AGENT-006).
     #[wasm_bindgen(js_name = beginUnit)]
     pub fn begin_unit(&mut self) {
+        self.unit_depth += 1;
         self.inner.begin_unit();
     }
 
@@ -299,7 +329,19 @@ impl Canvas {
     /// `invalid_value` when no unit is open.
     #[wasm_bindgen(js_name = commitUnit)]
     pub fn commit_unit(&mut self) -> Result<CanvasBatchResult, JsError> {
-        batch_result(self.inner.commit_unit().map_err(refusal)?)
+        let applied = self.inner.commit_unit().map_err(refusal)?;
+        self.unit_depth = self.unit_depth.saturating_sub(1);
+        let delta = if self.unit_depth == 0
+            && let Some(mask) = self.delta_mask.as_mut()
+        {
+            mask.note(&applied.changes, self.inner.state());
+            let built = out(&EditorDelta::read(&self.inner, mask))?;
+            *mask = DeltaMask::default();
+            Some(built)
+        } else {
+            None
+        };
+        batch_result(applied, delta)
     }
 
     /// Undoes the innermost unit's batches, returning the `CanvasChange[]` undoing made, as JSON.
@@ -309,7 +351,76 @@ impl Canvas {
     /// `invalid_value` when no unit is open.
     #[wasm_bindgen(js_name = rollbackUnit)]
     pub fn rollback_unit(&mut self) -> Result<String, JsError> {
-        out(&self.inner.rollback_unit().map_err(refusal)?)
+        let changes = self.inner.rollback_unit().map_err(refusal)?;
+        self.unit_depth = self.unit_depth.saturating_sub(1);
+        out(&changes)
+    }
+
+    /// Lightweight mirror of the canvas shell (metadata only; no HTML sources or asset bytes),
+    /// and starts tracking incremental `CanvasEditorDelta`s on subsequent `apply` / `commitUnit`.
+    ///
+    /// # Errors
+    ///
+    /// When the snapshot cannot be serialized.
+    #[wasm_bindgen(js_name = editorSnapshot)]
+    pub fn editor_snapshot(&mut self) -> Result<String, JsError> {
+        self.delta_mask = Some(DeltaMask::default());
+        out(&EditorSnapshot::read(&self.inner))
+    }
+
+    /// Consumes any pending `CanvasEditorDelta` (for example after `setLibraries`), or `undefined`.
+    ///
+    /// # Errors
+    ///
+    /// When the delta cannot be serialized.
+    #[wasm_bindgen(js_name = takeEditorDelta)]
+    pub fn take_editor_delta(&mut self) -> Result<Option<String>, JsError> {
+        let Some(mask) = self.delta_mask.as_mut() else {
+            return Ok(None);
+        };
+        if !mask.dirty {
+            return Ok(None);
+        }
+        let built = out(&EditorDelta::read(&self.inner, mask))?;
+        *mask = DeltaMask::default();
+        Ok(Some(built))
+    }
+
+    /// Bundled frame render: render HTML + unmarked list + referenced assets + used font families
+    /// in a single engine call.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown frame; options not read.
+    #[wasm_bindgen(js_name = renderFrameBundle)]
+    pub fn render_frame_bundle(
+        &self,
+        frame: &str,
+        options_json: Option<String>,
+    ) -> Result<String, JsError> {
+        let opts: RenderOptions = options(options_json.as_deref())?;
+        out(&RenderBundle::read(self.inner.state(), frame, &opts).map_err(refusal)?)
+    }
+
+    /// Evaluates multiple CSS selectors against a list of elements in one call.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown frame; invalid JSON arguments.
+    #[wasm_bindgen(js_name = matchSelectors)]
+    pub fn match_selectors(
+        &self,
+        frame: &str,
+        elements_json: &str,
+        selectors_json: &str,
+    ) -> Result<String, JsError> {
+        let elements: Vec<String> = read(elements_json)?;
+        let selectors: Vec<String> = read(selectors_json)?;
+        out(&self
+            .inner
+            .state()
+            .match_selectors(frame, &elements, &selectors)
+            .map_err(refusal)?)
     }
 
     /// The canvas summary (CANVAS-AGENT-008): `CanvasSummaryQuery` in, `CanvasSummary` out.
@@ -587,12 +698,14 @@ impl Canvas {
         selector: &str,
         options_json: Option<String>,
     ) -> Result<String, JsError> {
-        let frames: serde_json::Value = read(frames_json)?;
-        let frames: Option<Vec<String>> = match frames {
-            serde_json::Value::String(s) if s == "all" => None,
-            v => Some(
-                serde_json::from_value(v).map_err(|_| invalid("frames is an id array or 'all'"))?,
-            ),
+        let trimmed = frames_json.trim();
+        let frames: Option<Vec<String>> = if trimmed == "\"all\"" {
+            None
+        } else {
+            Some(
+                serde_json::from_str(trimmed)
+                    .map_err(|_| invalid("frames is an id array or 'all'"))?,
+            )
         };
         let opts: SelectOptions = options(options_json.as_deref())?;
         out(&self
@@ -850,6 +963,10 @@ impl Canvas {
         }
         self.inner.set_libraries(libraries);
         self.inner.set_library_assets(assets);
+        if let Some(mask) = self.delta_mask.as_mut() {
+            mask.dirty = true;
+            mask.libraries = true;
+        }
         Ok(())
     }
 
@@ -886,8 +1003,20 @@ impl Canvas {
     /// `invalid_value` for an unknown kind.
     #[wasm_bindgen(js_name = nextTokenName)]
     pub fn next_token_name(&self, kind: &str) -> Result<String, JsError> {
-        let kind: TokenKind = serde_json::from_value(serde_json::Value::String(kind.to_owned()))
-            .map_err(|e| invalid(format!("kind: {e}")))?;
+        let kind = match kind {
+            "color" => TokenKind::Color,
+            "opacity" => TokenKind::Opacity,
+            "radius" => TokenKind::Radius,
+            "spacing" => TokenKind::Spacing,
+            "container" => TokenKind::Container,
+            "breakpoint" => TokenKind::Breakpoint,
+            "fontFamily" => TokenKind::FontFamily,
+            "fontWeight" => TokenKind::FontWeight,
+            "fontSize" => TokenKind::FontSize,
+            "lineHeight" => TokenKind::LineHeight,
+            "letterSpacing" => TokenKind::LetterSpacing,
+            other => return Err(invalid(format!("kind: unknown variant `{other}`"))),
+        };
         Ok(self.inner.state().tokens.next_token_name(kind))
     }
 
