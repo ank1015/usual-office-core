@@ -56,7 +56,11 @@ Where the parts meet:
 - Clipboard commands (`edit.cut`, `edit.copy`, `edit.paste`, …) are `edit/`'s, for frames and
   elements; a paste with nothing selected lands on the bare page through `stage/bare.ts`.
 - The Design pane is the shell's while only frames are selected (Frame, its Fill) and with
-  nothing selected (Page), and `design/`'s while elements are picked.
+  nothing selected (Page), and `design/`'s while elements are picked; that one mounts
+  `assets/`' component section and `links/`' `LinkSource` at its top.
+- The element menu (`edit/ElementMenu.tsx`) lists command ids from every part: Copy Link and
+  the link items are `links/`'. A canvas address with `?at=<anchor>` (`shell/address.ts`) picks
+  the anchored element and flies to it.
 - Present opens `prototype/`'s player; comments' pins and prototype connectors are stage
   overlays shown in their modes.
 

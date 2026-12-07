@@ -687,7 +687,7 @@ export const ELEMENT_MENU = [
   'element.hide',
   'element.lock',
   '-',
-  'edit.copyLink',
+  'element.copyLink',
   'element.pasteLink',
   'link.update',
   'link.openSource',

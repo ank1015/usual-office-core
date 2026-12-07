@@ -1,13 +1,18 @@
-// A canvas tab's address (CANVAS-IO-002): `?page=` shows a page and `&frame=` selects and flies
-// to a frame; while the canvas shows, the address follows the shown page, replacing the
-// history entry. Copy Link puts the address of a frame or page on the clipboard.
+// A canvas tab's address (CANVAS-IO-002): `?page=` shows a page, `&frame=` selects and flies
+// to a frame and `?at=` picks and flies to an anchored element (CANVAS-LINK-008); while the
+// canvas shows, the address follows the shown page, replacing the history entry. Copy Link puts
+// the address of a frame or page on the clipboard.
 import { useEffect, useLayoutEffect } from 'react';
 
 import { showToast } from '../../editor/toast.tsx';
 import { hrefOf, parseRoute } from '../../route.ts';
+import { editOf } from '../edit/controller.ts';
 import type { CanvasSession } from '../session.ts';
 import { fit, fitBoxOf } from '../stage/camera.ts';
 import { stageOf } from '../stage/controller.ts';
+
+/** How long an anchored element's frame has to load and say where the element is. */
+const LOCATE_MS = 5000;
 
 /** The address of the tab shown now with a page and frame. */
 export function canvasAddress(place: {
@@ -53,13 +58,32 @@ export function useCanvasAddress(session: CanvasSession, tab: string): void {
       if (frame) stage.fittedOnce = true;
       session.showPage(page);
     }
-    if (frame) {
-      if (anchor?.frame === frame.id) session.pick({ frame: frame.id, elements: [anchor.element] });
-      else session.select([frame.id]);
-      requestAnimationFrame(() =>
-        stage.flyToCamera(fit(fitBoxOf(frame, !frame.standalone), stage.area(), 1), false),
-      );
-    }
+    if (!frame) return;
+    const element = anchor?.frame === frame.id ? anchor.element : undefined;
+    if (element) session.pick({ frame: frame.id, elements: [element] });
+    else session.select([frame.id]);
+    let gone = false;
+    requestAnimationFrame(() => {
+      if (gone) return;
+      // The frame first, so that it mounts and can say where the element is.
+      stage.flyToCamera(fit(fitBoxOf(frame, !frame.standalone), stage.area(), 1), false);
+      if (!element) return;
+      void editOf(session)
+        .bus(frame.id)
+        .request('uo:locate', { elements: [element] }, LOCATE_MS)
+        .then((located) => {
+          const rect = located?.find((l) => l.id === element)?.rect;
+          const picked = session.view.picked;
+          if (gone || !rect || picked?.frame !== frame.id || !picked.elements.includes(element))
+            return;
+          // spec: IO-002 and LINK-008 fly to the element; in a rotated frame this is the box of
+          // its unrotated place (the frame's own fit stays when the frame cannot say).
+          stage.flyTo({ ...rect, x: rect.x + frame.x, y: rect.y + frame.y });
+        });
+    });
+    return () => {
+      gone = true;
+    };
   }, [session, tab]);
 
   useEffect(() => {

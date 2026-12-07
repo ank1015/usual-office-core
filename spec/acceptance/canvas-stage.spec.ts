@@ -204,6 +204,52 @@ test('CANVAS-IO-002 a link to a frame opens its page and selects the frame', asy
   await expect(layer(page, 'Frame 1')).toHaveAttribute('aria-selected', 'true');
 });
 
+test('CANVAS-IO-002 a link to an element selects it and flies to it', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const stage = await newCanvas(page);
+  await tool(page, 'Frame').click();
+  await drag(page, stage, [100, 80], [1000, 600]);
+  await page.getByRole('tab', { name: 'HTML' }).click();
+  const code = page.getByRole('textbox', { name: 'Frame HTML' });
+  await code.fill(
+    '<!DOCTYPE html><html><head></head><body style="margin:0"><h3 style="margin:20px;width:120px">Pro</h3></body></html>',
+  );
+  await code.blur();
+  await page.getByRole('tab', { name: 'Design' }).click();
+  const h3 = page.frameLocator('.cv-frame iframe').locator('h3');
+  const at = await h3.boundingBox();
+  if (!at) throw new Error('no h3');
+  await page.mouse.click(at.x + 20, at.y + at.height / 2);
+  await expect(layer(page, 'Pro')).toHaveAttribute('aria-selected', 'true');
+  // The element menu's Copy Link (CANVAS-LINK-008). The clipboard is the machine's: a parallel
+  // test can take it, so a copy that did not land is made again (it finds the same anchor).
+  let link = '';
+  await expect(async () => {
+    await page.mouse.click(at.x + 20, at.y + at.height / 2, { button: 'right' });
+    await page
+      .getByRole('menu', { name: 'Context menu' })
+      .getByRole('menuitem', { name: 'Copy Link', exact: true })
+      .click();
+    await expect
+      .poll(async () => (link = await page.evaluate(() => navigator.clipboard.readText())), {
+        timeout: 2000,
+      })
+      .toMatch(/\?at=[\w-]+$/);
+  }).toPass();
+  await page.goto(link);
+  await page.reload();
+  await expect(layer(page, 'Pro')).toHaveAttribute('aria-selected', 'true');
+  // The element, not its frame, is fitted: it sits at the middle of the stage.
+  const area = await stage.boundingBox();
+  if (!area) throw new Error('The stage is not shown');
+  await expect
+    .poll(async () => {
+      const box = await h3.boundingBox();
+      return box ? Math.abs(box.x + box.width / 2 - (area.x + area.width / 2)) : Infinity;
+    })
+    .toBeLessThan(40);
+});
+
 test('CANVAS-IO-001 File › New › New Canvas adds the next free "Canvas N"', async ({ page }) => {
   await newCanvas(page);
   await page.getByRole('menubar').getByRole('menuitem', { name: 'File' }).click();
@@ -385,4 +431,46 @@ test('CANVAS-STAGE-033 Escape in an open dropdown closes it and leaves the selec
   await expect(menu).toBeHidden();
   // The canvas's own Escape (Select None) did not run.
   await expect(layer(page, 'Frame 1')).toHaveAttribute('aria-selected', 'true');
+});
+
+test("CANVAS-LINK-010 the design panel shows a linked element's source in its text form", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New workbook', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Document' }).click();
+  await page.getByRole('menuitem', { name: 'New Sheet', exact: true }).click();
+  await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
+  await page.keyboard.type('Quarterly');
+  await page.keyboard.press('Enter');
+  await page.getByRole('gridcell', { name: 'A1', exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+c');
+  await page.getByRole('button', { name: 'Add Document' }).click();
+  await page.getByRole('menuitem', { name: 'New Canvas' }).click();
+  const stage = page.getByRole('region', { name: 'Stage' });
+  await expect(stage).toBeVisible();
+  await tool(page, 'Frame').click();
+  await drag(page, stage, [200, 120], [680, 520]);
+  await page.getByRole('tab', { name: 'HTML' }).click();
+  const code = page.getByRole('textbox', { name: 'Frame HTML' });
+  await code.fill(
+    '<!DOCTYPE html><html><head></head><body style="margin:0"><p style="margin:40px;width:200px">Old</p></body></html>',
+  );
+  await code.blur();
+  await page.getByRole('tab', { name: 'Design' }).click();
+  const p = page.frameLocator('.cv-frame iframe').locator('p');
+  const at = await p.boundingBox();
+  if (!at) throw new Error('no p');
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  await expect(layer(page, 'Old')).toHaveAttribute('aria-selected', 'true');
+  const search = page.getByRole('combobox', { name: /Search/ });
+  await search.fill('Paste Link');
+  await search.press('Enter');
+  await expect(p).toHaveText('Quarterly');
+  const link = page
+    .getByRole('complementary', { name: 'Right sidebar' })
+    .getByRole('region', { name: 'Link' });
+  await expect(link.getByRole('link')).toHaveText(/A1/);
 });

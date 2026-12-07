@@ -356,7 +356,16 @@ export function LayerRows({ session, frame, query = '' }: SlotProps) {
             ) : (
               <span className="cv-twisty" />
             )}
-            <KindIcon kind={layer.kind} />
+            {layer.component?.role === 'main' || layer.component?.role === 'instance' ? (
+              <span className="cv-ed-kind">
+                <Icon
+                  icon={layer.component.role === 'main' ? 'canvas:component' : 'canvas:instance'}
+                  size={14}
+                />
+              </span>
+            ) : (
+              <KindIcon kind={layer.kind} />
+            )}
             {renaming === layer.id ? (
               <input
                 className="cv-rename"

@@ -101,8 +101,10 @@
   margin-right: 2px;
 }
 
+/* A context menu mounted inside the stage's overlay, which lets clicks through, still takes them. */
 .cv-menu {
   min-width: 220px;
+  pointer-events: auto;
 }
 
 /* The body: sidebars and stage as flush columns. */

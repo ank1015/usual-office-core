@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from 'react';
 
 import { ComponentSection } from '../assets/ComponentSection.tsx';
+import { LinkSource } from '../links/LinkSource.tsx';
 import { editOf, type EditState } from '../edit/controller.ts';
 import { isLocked } from '../edit/model.ts';
 import type { ElementInfo } from '../runtime/protocol.ts';
@@ -73,6 +74,7 @@ export function DesignPane({ session }: SlotProps) {
         </div>
       ) : null}
       <ComponentSection session={session} />
+      <LinkSource session={session} />
       <PositionSection writer={writer} reading={reading} />
       <LayoutSection writer={writer} />
       <AppearanceSection writer={writer} />
