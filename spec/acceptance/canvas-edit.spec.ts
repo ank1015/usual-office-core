@@ -209,6 +209,36 @@ test.describe('CANVAS-EDIT element editing', () => {
     await expect(other.frame.locator('.card .t')).toHaveCSS('color', 'rgb(0, 0, 255)');
   });
 
+  test('CANVAS-EDIT-041 ellipses, groups and auto layout frames have their own icons; a main shows its component name', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div data-uo-drawing="ellipse" data-uo-name="Ellipse" style="position:absolute;left:300px;top:10px;width:40px;height:40px;border-radius:50%;background:#ccc"></div>' +
+        '<div data-uo-name="Group"><p>In group</p></div>' +
+        '<div data-uo-name="Frame" style="display:flex;flex-direction:column"><p>In frame</p></div>' +
+        '<div class="price-card" style="margin:20px;padding:20px;width:120px"><h3>Pro</h3></div>',
+    );
+    const card = await frame.locator('.price-card').boundingBox();
+    if (!card) throw new Error('no card');
+    await page.mouse.click(card.x + 8, card.y + 8);
+    await expect(layerRow(page, 'div .price-card')).toHaveAttribute('aria-selected', 'true');
+    const icon = (name: string | RegExp) => layerRow(page, name).locator('svg.cv-ed-kind');
+    await expect(icon('Ellipse')).toHaveAttribute('data-kind', 'ellipse');
+    await expect(icon('Group')).toHaveAttribute('data-kind', 'group');
+    await expect(icon('Frame')).toHaveAttribute('data-kind', 'autoLayoutColumn');
+    await page.keyboard.press('ControlOrMeta+Alt+KeyK');
+    const main = layerRow(page, 'Price Card');
+    await expect(main).toHaveAttribute('data-component', 'main');
+    await expect(main.locator('.cv-row-name')).toHaveCSS('color', 'rgb(151, 71, 255)');
+    // Renaming the row renames the component.
+    await main.locator('.cv-row-name').dblclick();
+    const name = page.getByRole('textbox', { name: 'Layer name' });
+    await name.fill('Plan card');
+    await name.press('Enter');
+    await expect(layerRow(page, 'Plan card')).toHaveAttribute('data-component', 'main');
+  });
+
   test('CANVAS-EDIT-039 a floating copy pasted into a smaller frame is centred in it, one step', async ({
     page,
   }) => {

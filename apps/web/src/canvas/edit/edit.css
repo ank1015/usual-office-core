@@ -295,6 +295,12 @@
   color: var(--x-text-3);
 }
 
+/* Mains and instances in Figma's component purple, glyph and name. */
+.cv-layer-row[data-component] .cv-ed-kind,
+.cv-layer-row[data-component] .cv-row-name {
+  color: #9747ff;
+}
+
 .cv-layer-row[data-drop='into'] {
   outline: 1px solid var(--cv-accent);
   outline-offset: -1px;

@@ -23,6 +23,33 @@ fn utf16_slice(s: &str, start: usize, len: usize) -> String {
 }
 
 #[test]
+fn canvas_edit_041_layer_kinds() {
+    let d = doc(concat!(
+        "<body><div data-uo-drawing=\"ellipse\" style=\"border-radius:50%\"></div>",
+        "<div data-uo-drawing=\"group\" data-uo-name=\"Logo\"><i></i></div>",
+        "<div data-uo-name=\"Group\"><i></i></div>",
+        "<div data-uo-name=\"Frame\"><i></i></div>",
+        "<div data-uo-name=\"Frame\" style=\"display: flex; gap: 8px\"><i></i></div>",
+        "<div data-uo-drawing=\"group\" style=\"display:FLEX !important;flex-direction:column\"><i></i></div>",
+        "<div data-uo-drawing=\"rectangle\"></div><div style=\"display:block\"></div></body>"
+    ));
+    let kinds: Vec<String> = d.layers(false).into_iter().map(|l| l.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            "ellipse",
+            "group",
+            "group",
+            "frame",
+            "autoLayout",
+            "autoLayoutColumn",
+            "box",
+            "box"
+        ]
+    );
+}
+
+#[test]
 fn canvas_edit_041_layers() {
     let d = doc("<body><h1>Hi</h1><script>x()</script></body>");
     let l = d.layers(false);

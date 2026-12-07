@@ -1315,8 +1315,13 @@ component?, children }`:
   text, its text (at most 60 characters, cut to 57 plus "…"). Otherwise the tag.
 - **Detail:** the first class as `.x`, else the `#id`.
 - **Kind:** `svg` (in the SVG namespace; its children are not listed), `image` (`img`,
-  `picture`, `video`, `canvas`), `text` (has its own text) or `box`, each with its icon
-  (14 px).
+  `picture`, `video`, `canvas`), `text` (has its own text), else from the element: `autoLayout`
+  or `autoLayoutColumn` (an inline `display: flex` or `inline-flex`, by its `flex-direction`),
+  `ellipse` (`data-uo-drawing="ellipse"`), `group` (`data-uo-drawing="group"`, or the name
+  "Group" Cmd+G gives), `frame` (the name "Frame" Option+Cmd+G gives) or `box`. Each has its
+  icon (14 px): a line T, a picture, a curve, a circle, a dashed square, a `#`, two bars along
+  the axis, a square.
+- A main component's row shows its component's name. Mains and instances are drawn in purple.
 - `component` fields: CANVAS-COMP.
 
 **Rows** indent 16 px per level. Rows of hidden ancestors are faded. The eye and lock show on
@@ -1354,6 +1359,8 @@ Doop: `src/components/LayersPanel.tsx`, `LayerKindIcon.tsx`, `src/lib/layers.ts`
 
 - `canvas.layers(f)` for `<body><h1>Hi</h1><script>…</script></body>` returns one layer, label
   "Hi", kind `text`.
+- A drawn ellipse, a Cmd+G group and a Shift+A auto layout frame each show their own icon, and
+  the main made from `.price-card` shows "Price Card".
 - Dragging a row into a `p` shows no drop, and dragging it into a `div` moves it there.
 - Shift+Cmd+H on two layers, one hidden, hides both.
 
