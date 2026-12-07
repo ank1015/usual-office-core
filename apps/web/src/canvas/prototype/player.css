@@ -54,7 +54,8 @@
 }
 
 .proto-button:focus-visible,
-.proto-select:focus-visible {
+.proto-picker-button:focus-visible,
+.proto-menu:focus-visible {
   outline: 2px solid #b67fd6;
   outline-offset: 1px;
 }
@@ -65,15 +66,91 @@
   font-variant-numeric: tabular-nums;
 }
 
-.proto-select {
-  height: 26px;
+/* The pickers (Go to Frame, Scaling): a quiet button and a dark menu, as the player is. */
+.proto-picker {
+  position: relative;
+}
+
+.proto-picker-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
   max-width: 220px;
-  padding: 0 6px;
-  border: 1px solid #444;
-  border-radius: 4px;
-  background: #2a2a2a;
+  padding: 0 4px 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
   color: inherit;
   font: inherit;
+}
+
+.proto-picker-button:hover,
+.proto-picker-button[aria-expanded='true'] {
+  background: #383838;
+}
+
+.proto-picker-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proto-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 10;
+  min-width: max(100%, 160px);
+  max-width: 280px;
+  max-height: min(400px, calc(100vh - 64px));
+  overflow: auto;
+  padding: 4px;
+  border-radius: 8px;
+  background: #2c2c2c;
+  box-shadow:
+    0 0 0 1px #3d3d3d,
+    0 8px 24px rgb(0 0 0 / 45%);
+  outline: none;
+}
+
+.proto-group:last-child .proto-menu {
+  right: 0;
+  left: auto;
+}
+
+.proto-menu-heading {
+  overflow: hidden;
+  padding: 8px 8px 4px 28px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #9a9a9a;
+  font-size: 11px;
+}
+
+.proto-menu-item {
+  display: flex;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 12px 0 4px;
+  border-radius: 4px;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.proto-menu-item[data-active] {
+  background: var(--cv-accent, #7719aa);
+  color: #fff;
+}
+
+.proto-menu-check {
+  display: inline-flex;
+  flex: none;
+  width: 20px;
+  justify-content: center;
 }
 
 .proto-stage {

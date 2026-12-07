@@ -20,6 +20,7 @@ import type { CanvasSession } from '../session.ts';
 import { presentAddress } from '../io/context.ts';
 import { type Entry, PlayerController, frameInfo, renderScreen } from './controller.ts';
 import { Glyph } from './glyphs.tsx';
+import { PlayerPicker } from './PlayerPicker.tsx';
 import {
   SCALINGS,
   SCALING_LABELS,
@@ -142,25 +143,27 @@ function Toolbar({ controller }: { controller: PlayerController }) {
             </button>
           </>
         ) : null}
-        <select
-          className="proto-select"
-          aria-label="Go to Frame"
+        <PlayerPicker
+          label="Go to Frame"
           value={current}
-          onChange={(event) => controller.navigate(event.target.value)}
-        >
-          {listed ? null : (
-            <option value={current}>{frameInfo(session, current)?.name ?? current}</option>
-          )}
-          {groups.map((group) => (
-            <optgroup key={group.page.id} label={group.page.name}>
-              {group.frames.map((frame) => (
-                <option key={frame.id} value={frame.id}>
-                  {frame.name}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
+          text={frameInfo(session, current)?.name ?? current}
+          groups={[
+            ...(listed
+              ? []
+              : [
+                  {
+                    options: [
+                      { value: current, label: frameInfo(session, current)?.name ?? current },
+                    ],
+                  },
+                ]),
+            ...groups.map((group) => ({
+              label: group.page.name,
+              options: group.frames.map((frame) => ({ value: frame.id, label: frame.name })),
+            })),
+          ]}
+          onChoose={(frame) => controller.navigate(frame)}
+        />
       </div>
       <div className="proto-group">
         <button
@@ -182,18 +185,13 @@ function Toolbar({ controller }: { controller: PlayerController }) {
         >
           <Glyph name="hotspots" />
         </button>
-        <select
-          className="proto-select"
-          aria-label="Scaling"
+        <PlayerPicker
+          label="Scaling"
           value={state.scaling}
-          onChange={(event) => controller.setScaling(event.target.value as Scaling)}
-        >
-          {SCALINGS.map((s) => (
-            <option key={s} value={s}>
-              {SCALING_LABELS[s]}
-            </option>
-          ))}
-        </select>
+          text={SCALING_LABELS[state.scaling]}
+          groups={[{ options: SCALINGS.map((s) => ({ value: s, label: SCALING_LABELS[s] })) }]}
+          onChoose={(scaling) => controller.setScaling(scaling as Scaling)}
+        />
         {windowed ? null : (
           <button
             type="button"

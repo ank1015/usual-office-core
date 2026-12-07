@@ -18,6 +18,8 @@ const PATHS = {
   plus: 'M8 3v10M3 8h10',
   minus: 'M3 8h10',
   play: 'M5 3.5v9l7-4.5z',
+  chevron: 'M5 6.5 8 9.5l3-3',
+  check: 'M3.5 8.5 6.5 11.5l6-7',
 } as const;
 
 export type GlyphName = keyof typeof PATHS;
