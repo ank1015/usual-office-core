@@ -316,3 +316,29 @@ test('CANVAS-IO-010: a canvas page of a workbook PDF draws a Google font the app
   expect(pdf).toMatch(/\/FontName\s*\/[A-Z]{6}\+Selawik/);
   expect(requests).toHaveLength(held);
 });
+
+test('CANVAS-IO-012: files dropped on the stage that fail are named in a message', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New workbook', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Document' }).click();
+  await page.getByRole('menuitem', { name: 'New Canvas' }).click();
+  const stage = page.getByRole('region', { name: 'Stage' });
+  await expect(stage).toBeVisible();
+  const data = await page.evaluateHandle(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['plain'], 'notes.txt', { type: 'text/plain' }));
+    return transfer;
+  });
+  const box = await stage.boundingBox();
+  if (!box) throw new Error('no stage');
+  const at = { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 };
+  await stage.dispatchEvent('dragover', { dataTransfer: data, ...at });
+  await stage.dispatchEvent('drop', { dataTransfer: data, ...at });
+  await expect(
+    page.getByText(
+      "1 file couldn't be imported: notes.txt (it isn't a picture, SVG or HTML file).",
+    ),
+  ).toBeVisible();
+});

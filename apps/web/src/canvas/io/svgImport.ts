@@ -1020,6 +1020,15 @@ export type AssetMaker = (mime: string, bytes: Uint8Array) => string;
 
 const PICTURE_DATA = /^\s*data:(image\/(?:png|jpeg|gif|webp|avif));base64,([A-Za-z0-9+/=\s]+)$/i;
 
+/** Base64 bytes, or null when the text is not base64. */
+function base64Bytes(data: string): Uint8Array | null {
+  try {
+    return Uint8Array.from(atob(data.replace(/\s/g, '')), (c) => c.charCodeAt(0));
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The cleaning on store (CANVAS-IO-014): base64 `data:` pictures become assets, any other
  * `data:` value is removed.
@@ -1029,10 +1038,8 @@ function storeData(root: Element, asset: AssetMaker) {
     for (const attr of Array.from(el.attributes)) {
       if (!/data:/i.test(attr.value)) continue;
       const picture = PICTURE_DATA.exec(attr.value);
-      if (picture && /(^|:)href$/.test(attr.name)) {
-        const bytes = Uint8Array.from(atob((picture[2] ?? '').replace(/\s/g, '')), (c) =>
-          c.charCodeAt(0),
-        );
+      const bytes = picture && /(^|:)href$/.test(attr.name) ? base64Bytes(picture[2] ?? '') : null;
+      if (picture && bytes) {
         el.setAttribute(
           attr.name,
           `asset:${asset((picture[1] ?? 'image/png').toLowerCase(), bytes)}`,

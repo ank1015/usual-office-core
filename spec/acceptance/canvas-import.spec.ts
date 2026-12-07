@@ -371,6 +371,23 @@ test('CANVAS-IO-016: an HTML file beside one it shows in an iframe leaves that f
   expect(out.entries.map((f) => f.name)).toEqual(['a', 'b']);
 });
 
+test('CANVAS-IO-014: an SVG picture whose base64 does not decode is dropped from the vector, not thrown', async ({
+  page,
+}) => {
+  await openHarness(page);
+  const out = await page.evaluate(() =>
+    window.harness.importFiles([
+      {
+        name: 'bad.svg',
+        type: 'image/svg+xml',
+        text: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20"/><image href="data:image/png;base64,QQ=Q" width="5" height="5"/></svg>',
+      },
+    ]),
+  );
+  expect(out.message).toBeUndefined();
+  expect(out.entries.map((f) => f.name)).toEqual(['bad']);
+});
+
 test('CANVAS-IO-016: pasting <!DOCTYPE html> text makes "Pasted HTML", 1280 wide, as tall as its content', async ({
   page,
 }) => {
