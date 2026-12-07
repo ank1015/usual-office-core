@@ -35,6 +35,6 @@ Review, batch 2 (editing): [x] 1, 2, 4–14, 16–26, EDIT-034/-036 panel press,
 Left: #3 verify only (A's undo.ts); #15 is batch 1's item 4.
 
 Review, batch 3 (QA): [x] 1 paste marker, 2 (= batch 2 #7), 3 fonts render in frames, 4
-radius unit, 5 clicked text hugs (A's draw.ts/drawing.ts), 6 paste centred in a smaller frame.
-Left: 7 clipboard image placed and named, 8 Design grid/slider/font picker/ui menus, 9 layer
+radius unit, 5 clicked text hugs (A's draw.ts/drawing.ts), 6 paste centred in a smaller frame, 7 clipboard image placed and
+named. Left: 8 Design grid/slider/font picker/ui menus, 9 layer
 icons and component names, 10 HTML tab wraps, 11 no grips on locked, 12 W with a stroke.

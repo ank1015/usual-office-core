@@ -400,6 +400,33 @@ test.describe('CANVAS-EDIT element editing', () => {
     await expect(frame.locator('.box > style')).toHaveCount(2);
   });
 
+  test('CANVAS-EDIT-033 a pasted picture is named Image, at its size, centred on the stage', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const { stage, frame } = await canvasWith(page, '<p class="here">Here</p>');
+    await page.evaluate(async () => {
+      const canvas = new OffscreenCanvas(40, 30);
+      const ctx = canvas.getContext('2d');
+      if (ctx) ctx.fillRect(0, 0, 40, 30);
+      const blob = await canvas.convertToBlob({ type: 'image/png' });
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+    });
+    await clickIn(page, frame, '.here');
+    await page.keyboard.press('ControlOrMeta+v');
+    const img = frame.locator('img');
+    await expect(img).toHaveCSS('width', '40px');
+    await expect(img).toHaveCSS('height', '30px');
+    await expect(layerRow(page, 'Image')).toHaveAttribute('aria-selected', 'true');
+    const s = await stage.boundingBox();
+    const b = await img.boundingBox();
+    if (!s || !b) throw new Error('no box');
+    expect(b.x + b.width / 2).toBeCloseTo(s.x + s.width / 2, -1);
+    // The centre of the stage's area above the floating toolbar's 70 px.
+    expect(b.y + b.height / 2).toBeCloseTo(s.y + (s.height - 70) / 2, -1);
+  });
+
   test('CANVAS-EDIT-033 pasted HTML with a data: picture lands, its picture an asset; copied into another canvas it still shows', async ({
     page,
     context,

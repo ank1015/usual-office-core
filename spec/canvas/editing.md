@@ -1237,7 +1237,11 @@ written, so Copy then Paste at once pastes the copy.
   there gets a new id.
 - Other HTML is pasted the same way, without carried CSS. Its `data:` pictures become assets
   named "Image" in the same batch, so the paste is not refused for inline data.
-- An image file becomes an asset and an `img` (CANVAS-EDIT-033).
+- An image file becomes an asset and an `img` (CANVAS-EDIT-033), named from the file name
+  without its extension ("Image" for none, or for the `image.png` the browser gives a copied
+  picture). It is absolute, at the picture's size fitted into the frame, centred on the
+  context menu's point or the stage's centre and kept inside the frame; more than one step
+  20 px down and right.
 - SVG text is cleaned as CANVAS-IO's SVG import says.
 - Plain text becomes a text drawing (CANVAS-EDIT-025).
 
@@ -1262,6 +1266,8 @@ Doop: `src/lib/elementClipboard.ts`, `src/lib/styleCarry.ts`, `src/lib/canvasCli
 - Copying `.card` styled by `.wrap .card` and pasting it into another frame keeps its look.
 - Cut and then paste in the same frame gives the element back with a fresh id, in two undo
   steps.
+- A copied 40 × 30 picture pasted with the keyboard is an `img` named "Image", 40 × 30 px,
+  centred on the stage.
 - A 60 × 40 box at `left: 400px; top: 300px` pasted into a 240 × 200 frame lands at
   `left: 90px; top: 80px`, and one undo removes it.
 

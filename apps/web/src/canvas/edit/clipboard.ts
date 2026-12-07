@@ -19,7 +19,7 @@ import {
   stylesOf,
   type Subtree,
 } from './carry.ts';
-import { editOf, outermostIds } from './controller.ts';
+import { editOf, outermostIds, toLocal } from './controller.ts';
 import { bodyOf, isLocked, treeOrder } from './model.ts';
 import { remapTargets } from './remap.ts';
 import { clipboardImport } from '../io/importCommands.ts';
@@ -570,12 +570,8 @@ async function keepInside(
   );
   const rects = (located ?? []).flatMap((l) => (floating.has(l.id) && l.rect ? [l.rect] : []));
   if (rects.length === 0) return;
-  let size: { width: number; height: number };
-  try {
-    size = session.canvas.frame(frame);
-  } catch {
-    return;
-  }
+  const size = edit.frame(frame);
+  if (!size) return;
   const left = Math.min(...rects.map((r) => r.x));
   const top = Math.min(...rects.map((r) => r.y));
   const right = Math.max(...rects.map((r) => r.x + r.width));
@@ -720,23 +716,63 @@ async function pasteImport(
   return true;
 }
 
-/** Pictures pasted into a frame (CANVAS-EDIT-033): assets, and an `img` of each. */
+/** A picture's layer name: its file name without the extension, or "Image". */
+export function pictureName(file: string): string {
+  const stem = file.replace(/\.[a-z0-9]+$/i, '').trim();
+  return stem === '' || stem.toLowerCase() === 'image' ? 'Image' : stem;
+}
+
+async function pictureSize(file: File): Promise<{ width: number; height: number }> {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const size = { width: bitmap.width, height: bitmap.height };
+    bitmap.close();
+    if (size.width > 0 && size.height > 0) return size;
+  } catch {
+    // Not one the browser decodes: a square.
+  }
+  return { width: 100, height: 100 };
+}
+
+/**
+ * Pictures pasted into a frame (CANVAS-EDIT-033): assets, and an `img` of each, named from its
+ * file, at its own size (fitted into the frame) and centred on `at` (the stage centre when not
+ * given), kept inside the frame.
+ */
 async function pasteImages(
   session: CanvasSession,
   frame: string,
   files: readonly File[],
   mode: Mode,
+  at?: { x: number; y: number },
 ): Promise<void> {
+  const target = editOf(session).frame(frame);
+  if (!target) return;
+  const centre = toLocal(target, at ?? stageCentre(session));
   const assets: Op[] = [];
   const imgs: string[] = [];
-  for (const file of files) {
+  for (const [i, file] of files.entries()) {
     const id = newId('a');
     const bytes = new Uint8Array(await file.arrayBuffer());
-    assets.push({ type: 'addAsset', id, name: file.name || 'image', mime: file.type, bytes });
-    imgs.push(`<img src="asset:${id}" alt="">`);
+    const name = pictureName(file.name);
+    assets.push({ type: 'addAsset', id, name: file.name || name, mime: file.type, bytes });
+    const size = await pictureSize(file);
+    const fit = Math.min(1, target.width / size.width, target.height / size.height);
+    const width = Math.max(1, Math.round(size.width * fit));
+    const height = Math.max(1, Math.round(size.height * fit));
+    const left = clamp(centre.x - width / 2 + i * 20, target.width - width);
+    const top = clamp(centre.y - height / 2 + i * 20, target.height - height);
+    imgs.push(
+      `<img src="asset:${id}" alt="" data-uo-name="${escapeHtml(name)}" style="position: absolute; left: ${left}px; top: ${top}px; width: ${width}px; height: ${height}px; margin: 0;">`,
+    );
   }
   pasteIntoFrame(session, frame, imgs.join(''), mode, assets);
 }
+
+const clamp = (v: number, room: number) => Math.round(Math.min(Math.max(v, 0), room));
+
+const escapeHtml = (text: string) =>
+  text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
 export async function paste(cx: ActionContext, mode: Mode): Promise<void> {
   const session = cx.session;
@@ -759,7 +795,7 @@ export async function paste(cx: ActionContext, mode: Mode): Promise<void> {
   const plain = text?.trim() ?? '';
   // Pictures: into the frame as `img`s, else imported as frames.
   if (!meta && files.length > 0) {
-    if (frame) await pasteImages(session, frame, files, mode);
+    if (frame) await pasteImages(session, frame, files, mode, cx.point);
     else await pasteImport(session, { files });
     return;
   }
