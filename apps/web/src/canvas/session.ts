@@ -96,6 +96,7 @@ export class CanvasSession {
   readonly author: Author;
   #view: CanvasView;
   #settled: CanvasView;
+  #disposed = false;
   #history = new UndoHistory();
   #listeners = new Set<() => void>();
   #appliedListeners = new Set<(event: AppliedEvent) => void>();
@@ -125,8 +126,12 @@ export class CanvasSession {
     this.#settled = this.#view;
   }
 
-  /** The engine handle. Read from it freely; change it only through `apply`. */
+  /**
+   * The engine handle. Read from it freely; change it only through `apply`. A reload replaces it
+   * and frees the one before, so read it here each time rather than keeping it.
+   */
   get canvas(): Canvas {
+    if (this.#disposed) throw new Error('This canvas was closed.');
     return this.#canvas;
   }
 
@@ -417,7 +422,9 @@ export class CanvasSession {
 
   /** Frees the engine handle, after telling what hangs on the session. */
   dispose(): void {
+    if (this.#disposed) return;
     for (const listener of this.#disposers) listener();
+    this.#disposed = true;
     this.#disposers.clear();
     this.#listeners.clear();
     this.#appliedListeners.clear();

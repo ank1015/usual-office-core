@@ -5,6 +5,7 @@ import { Canvas } from '@usual-office/core/canvas';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 
 import { currentAuthor } from '../../editor/comments/author.ts';
+import { closeDialog } from '../../editor/ribbon/hosts.tsx';
 import type { FileInfo } from '../../editor/fileInfo.ts';
 import { showToast } from '../../editor/toast.tsx';
 import { navigate } from '../../route.ts';
@@ -24,6 +25,7 @@ import { printPage } from '../io/PrintPreview.tsx';
 import { registerParts } from '../register.ts';
 import { CanvasSession, localAuthor } from '../session.ts';
 import { CanvasEditor } from './CanvasEditor.tsx';
+import { CanvasErrorBoundary } from './CanvasErrorBoundary.tsx';
 import type { SaveStatus } from './canvasSaver.ts';
 import { CanvasSync } from './canvasSync.ts';
 
@@ -136,6 +138,8 @@ export const CanvasTab = memo(function CanvasTab({
     if (!session) return;
     return () => {
       settling.set(session, session.settle());
+      // A dialog opened on this canvas reads its session: it goes with it.
+      closeDialog();
     };
   }, [session]);
 
@@ -231,5 +235,9 @@ export const CanvasTab = memo(function CanvasTab({
       </p>
     );
   if (!session) return <div className="cv-body" aria-busy="true" />;
-  return <CanvasEditor session={session} file={file} pending={pending} focusRef={focusStage} />;
+  return (
+    <CanvasErrorBoundary>
+      <CanvasEditor session={session} file={file} pending={pending} focusRef={focusStage} />
+    </CanvasErrorBoundary>
+  );
 });

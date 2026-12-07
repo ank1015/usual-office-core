@@ -34,7 +34,10 @@ export function tabName(session: CanvasSession): string {
 export function exportSource(session: CanvasSession): ExportSource {
   const host = frameHost(session);
   return {
-    canvas: session.canvas,
+    // Read each time: a reload while an export runs replaces (and frees) the canvas.
+    get canvas() {
+      return session.canvas;
+    },
     fontFaces: contexts.get(session)?.fontFaces?.(),
     live: async (frame, element) => {
       if (!host.mounted().includes(frame)) return null;

@@ -9,6 +9,7 @@ import { Tooltips as SheetTips } from '../sheet/ribbon/Tooltips.tsx';
 import { StatusBar as SheetStatus } from '../sheet/bottom/StatusBar.tsx';
 import { SearchBox as SheetSearch } from '../sheet/ribbon/SearchBox.tsx';
 import { CanvasTab, type CanvasFrame } from '../canvas/shell/CanvasTab.tsx';
+import { CanvasErrorBoundary } from '../canvas/shell/CanvasErrorBoundary.tsx';
 import { CanvasStatus } from '../canvas/shell/CanvasStatus.tsx';
 import { CanvasSearchBox } from '../canvas/shell/SearchBox.tsx';
 import { type Document as LocalDocument } from '@usual-office/core';
@@ -292,7 +293,13 @@ export function DocumentScreen(
               {!sheet && !canvas && docFrame?.editor.error && (
                 <p role="alert">{docFrame.editor.error.message}</p>
               )}
-              <DialogHost />
+              {canvas ? (
+                <CanvasErrorBoundary dialog>
+                  <DialogHost />
+                </CanvasErrorBoundary>
+              ) : (
+                <DialogHost />
+              )}
               <PdfExport current={props.file.id} workbook={props.grids?.model} />
               <Toasts />
               {sheet ? <SheetTips /> : <Tooltips />}

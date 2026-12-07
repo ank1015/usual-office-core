@@ -706,3 +706,42 @@ for (const pane of ['Design', 'HTML'] as const) {
     expect(counted['Right sidebar'] ?? 0).toBe(0);
   });
 }
+
+test('CANVAS-STAGE-001 a failure while drawing the editor shows an error, not a blank page', async ({
+  page,
+}) => {
+  const stage = await newCanvas(page);
+  // A fault injected where the rulers draw: measuring the stage throws.
+  await page.evaluate(() => {
+    const measure = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (this.matches('[aria-label="Stage"]')) throw new Error('Measuring failed.');
+      return measure.call(this);
+    };
+  });
+  await stage.press('Shift+R');
+  await expect(page.getByRole('alert')).toContainText(
+    "This canvas couldn't be shown. Measuring failed.",
+  );
+  // The rest of the workbook stays.
+  await expect(page.getByRole('tab', { name: 'Canvas 1' })).toBeVisible();
+});
+
+test('CANVAS-IO-003 leaving the canvas with Export open closes the dialog', async ({ page }) => {
+  const stage = await newCanvas(page);
+  await twoFrames(page, stage);
+  await page.getByRole('menubar').getByRole('menuitem', { name: 'File' }).click();
+  await page.getByRole('menuitem', { name: 'Export', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'This Canvas' }).click();
+  await page.getByRole('menuitem', { name: 'Download as PNG Image (.png)' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export' });
+  await expect(dialog).toBeVisible();
+  // Back to the workbook's first tab, as the browser's Back button does.
+  await page.goBack();
+  await expect(page.getByRole('tab', { name: 'Document 1' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('tab', { name: 'Canvas 1' })).toBeVisible();
+});
