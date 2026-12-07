@@ -314,7 +314,11 @@ export class CanvasSession {
 
   // Undo and redo.
 
-  async #settle(): Promise<void> {
+  /**
+   * Lets every frame's pending work land (CANVAS-EDIT-045): before undo and redo, and before the
+   * tab closes. What a settler can do at once it does before this returns its promise.
+   */
+  async settle(): Promise<void> {
     await Promise.all([...this.#settlers].map((s) => s().catch(() => undefined)));
   }
 
@@ -330,7 +334,7 @@ export class CanvasSession {
     if (this.viewing || this.#busy) return;
     this.#busy = true;
     try {
-      await this.#settle();
+      await this.settle();
       const step = kind === 'undo' ? this.#history.takeUndo() : this.#history.takeRedo();
       if (!step) return;
       const context = this.#context();

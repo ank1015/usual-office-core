@@ -278,6 +278,31 @@ test('CANVAS-IO-002 a link to an element selects it and flies to it', async ({ p
     .toBeLessThan(40);
 });
 
+test('CANVAS-IO-001 an edit made just before switching tabs is saved', async ({ page }) => {
+  const stage = await newCanvas(page);
+  await tool(page, 'Frame').click();
+  await drag(page, stage, [100, 100], [300, 250]);
+  await expect(layer(page, 'Frame 1')).toBeVisible();
+  // Saved, then deleted and left in the same task, before the save after paint could run.
+  await expect(page.getByText('Saved to this device')).toBeVisible();
+  await page.evaluate(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+    const tab = [...document.querySelectorAll('[role="tab"]')].find(
+      (t) => t.textContent?.trim() === 'Document 1',
+    );
+    (tab as HTMLElement).click();
+  });
+  await expect(page.getByRole('tab', { name: 'Document 1' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.getByText('Saved to this device')).toBeVisible();
+  await page.reload();
+  await page.getByRole('tab', { name: 'Canvas 1' }).click();
+  await expect(page.getByRole('region', { name: 'Stage' })).toBeVisible();
+  await expect(page.getByRole('tree', { name: 'Layers' }).getByRole('treeitem')).toHaveCount(0);
+});
+
 test('CANVAS-IO-001 File › New › New Canvas adds the next free "Canvas N"', async ({ page }) => {
   await newCanvas(page);
   await page.getByRole('menubar').getByRole('menuitem', { name: 'File' }).click();

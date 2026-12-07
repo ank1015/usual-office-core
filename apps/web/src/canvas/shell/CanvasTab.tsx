@@ -36,6 +36,9 @@ export type CanvasFrame = {
 
 type Status = 'saved' | 'saving' | 'failed';
 
+/** A closing session's settle, begun while its frames were mounted. */
+const settling = new WeakMap<CanvasSession, Promise<void>>();
+
 async function openCanvas(id: string, content: string): Promise<Canvas> {
   const assets = await readCanvasAssets(id);
   return Canvas.fromJson(content, assets);
@@ -168,16 +171,29 @@ export const CanvasTab = memo(function CanvasTab({
       live = false;
       if (opened) {
         const closing = opened;
-        saver.attach(undefined);
-        void saver
-          .flush()
+        // The frames' pending work lands first (started while they were still mounted, below),
+        // then the save, and only then does the tab let go of the session.
+        void (settling.get(closing) ?? closing.settle())
+          .then(() => saver.flush())
           .catch(() => undefined)
-          .finally(() => closing.dispose());
+          .finally(() => {
+            saver.attach(undefined);
+            closing.dispose();
+          });
       }
     };
     // Opened once per tab: later content comes through `reload`.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [file.id, saver]);
+
+  // Leaving the tab: settle while the frames are still in the DOM. A layout effect's cleanup
+  // runs before React removes the frames' iframes; the passive one above runs after.
+  useLayoutEffect(() => {
+    if (!session) return;
+    return () => {
+      settling.set(session, session.settle());
+    };
+  }, [session]);
 
   // Hidden or closed pages save at once.
   useEffect(() => {
