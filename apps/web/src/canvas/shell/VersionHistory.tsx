@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import type { CanvasSession } from '../session.ts';
+import { DIALOG } from '../ui/index.ts';
 
 const PREVIEW_WIDTH = 696;
 
@@ -46,7 +47,7 @@ function VersionHistory({
     <RibbonDialog
       title="Version History"
       close={close}
-      className="cv-versions"
+      className={`${DIALOG} cv-versions`}
       closeLabel="Close"
       buttons={
         <>

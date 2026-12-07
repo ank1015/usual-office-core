@@ -1085,3 +1085,13 @@
 .cv-hint-bar button:hover {
   background: var(--x-hover);
 }
+
+/* Panel-scale dialogs (ui/dialog.css) that need more room than its 480 px. */
+.x-dialog.editor-dialog.cv-dialog.cv-find {
+  width: 400px;
+}
+
+.x-dialog.editor-dialog.cv-dialog.cv-versions {
+  width: min(960px, 96vw);
+  max-width: 96vw;
+}

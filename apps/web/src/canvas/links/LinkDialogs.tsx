@@ -15,6 +15,7 @@ import { Select } from '../../editor/ribbon/Select.tsx';
 import { workbookOf } from '../assets/workbook.ts';
 import type { CanvasSession } from '../session.ts';
 import { newId } from '../stage/frames.ts';
+import { DIALOG } from '../ui/index.ts';
 import { openSource } from './commands.ts';
 import {
   breakAllOps,
@@ -161,6 +162,7 @@ function LinkToData({
   return (
     <RibbonDialog
       title={change ? 'Change Source' : 'Link to Data'}
+      className={DIALOG}
       close={close}
       action={change ? 'Change Source' : 'Link'}
       disabled={!preview || !!preview.error || unshowable || (!change && !target)}
@@ -307,7 +309,7 @@ function EditLinks({
   return (
     <RibbonDialog
       title="Edit Links to Files"
-      className="link-edit-dialog"
+      className={`${DIALOG} link-edit-dialog`}
       close={close}
       closeLabel="Close"
     >

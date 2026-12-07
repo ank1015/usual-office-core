@@ -9,6 +9,7 @@ import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import type { CanvasSession } from '../session.ts';
 import { fitBoxOf } from '../stage/camera.ts';
 import { stageOf } from '../stage/controller.ts';
+import { DIALOG } from '../ui/index.ts';
 
 export type FindOptions = {
   query: string;
@@ -260,7 +261,7 @@ function FindDialog({
       title="Find and Replace"
       close={close}
       modeless
-      className="cv-find"
+      className={`${DIALOG} cv-find`}
       closeLabel="Close"
       submit={() => step(1)}
     >

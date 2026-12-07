@@ -9,7 +9,7 @@ import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
 import { showToast } from '../../editor/toast.tsx';
 import { useCanvasSession, type CanvasSession } from '../session.ts';
 import { newId } from '../stage/frames.ts';
-import { IconButton, SectionHeader } from '../ui/index.ts';
+import { DIALOG, IconButton, SectionHeader } from '../ui/index.ts';
 import { useContextMenu } from './ContextMenu.tsx';
 import { copyCanvasLink } from './address.ts';
 
@@ -64,6 +64,7 @@ export function deletePage(session: CanvasSession, page: string): void {
   openDialog((close) => (
     <RibbonDialog
       title="Delete Page"
+      className={DIALOG}
       close={close}
       action="Delete"
       submit={() => {
