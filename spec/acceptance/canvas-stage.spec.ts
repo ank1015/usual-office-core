@@ -278,13 +278,41 @@ test('CANVAS-IO-002 a link to an element selects it and flies to it', async ({ p
     .toBeLessThan(40);
 });
 
+/** How many frames a canvas tab's stored record holds. */
+function storedFrames(page: Page, tab: string): Promise<number> {
+  return page.evaluate(
+    (id) =>
+      new Promise<number>((resolve, reject) => {
+        const open = indexedDB.open('usual-office-documents');
+        open.addEventListener('error', () => reject(open.error));
+        open.addEventListener('success', () => {
+          const db = open.result;
+          const get = db.transaction('documents').objectStore('documents').get(id);
+          get.addEventListener('error', () => reject(get.error));
+          get.addEventListener('success', () => {
+            db.close();
+            const content = (get.result as { content?: string } | undefined)?.content;
+            resolve(
+              content ? ((JSON.parse(content) as { frames?: unknown[] }).frames ?? []).length : -1,
+            );
+          });
+        });
+      }),
+    tab,
+  );
+}
+
 test('CANVAS-IO-001 an edit made just before switching tabs is saved', async ({ page }) => {
+  await page.clock.install();
   const stage = await newCanvas(page);
   await tool(page, 'Frame').click();
   await drag(page, stage, [100, 100], [300, 250]);
   await expect(layer(page, 'Frame 1')).toBeVisible();
-  // Saved, then deleted and left in the same task, before the save after paint could run.
   await expect(page.getByText('Saved to this device')).toBeVisible();
+  const tab = decodeURIComponent(new URL(page.url()).hash.split('/')[3]?.split('?')[0] ?? '');
+  // Deleted and left with the clock stopped: the save after paint never runs, so only leaving
+  // the tab can save the deletion.
+  await page.clock.pauseAt(Date.now() + 1000);
   await page.evaluate(() => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
     const tab = [...document.querySelectorAll('[role="tab"]')].find(
@@ -296,7 +324,8 @@ test('CANVAS-IO-001 an edit made just before switching tabs is saved', async ({ 
     'aria-selected',
     'true',
   );
-  await expect(page.getByText('Saved to this device')).toBeVisible();
+  await expect.poll(() => storedFrames(page, tab)).toBe(0);
+  await page.clock.resume();
   await page.reload();
   await page.getByRole('tab', { name: 'Canvas 1' }).click();
   await expect(page.getByRole('region', { name: 'Stage' })).toBeVisible();
