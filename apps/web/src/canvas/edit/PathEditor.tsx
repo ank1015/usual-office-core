@@ -157,7 +157,7 @@ export function PathEditor({
             },
             { type: 'setStyle', frame, element: tool.element, styles: save.styles },
           ];
-          edit.session.apply(ops);
+          edit.applyLive(frame, ops);
         }
       }
       void bus.request('uo:path', { element: tool.element, editing: false });

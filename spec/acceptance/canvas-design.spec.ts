@@ -147,6 +147,23 @@ test.describe('CANVAS-EDIT design pane', () => {
     await expectSource(page, /font-family: ?(&quot;|")Inter(&quot;|"), sans-serif/);
   });
 
+  test('CANVAS-EDIT-004 a style the canvas refuses is taken off the live element too', async ({
+    page,
+  }) => {
+    // A frame font whose name is longer than a style value may be (CANVAS-EL-016).
+    const long = 'Long' + 'a'.repeat(10_000);
+    const { frame } = await canvasWith(
+      page,
+      '<p class="t" style="font-family: serif">Words</p>' +
+        "<script>document.fonts.add(new FontFace('Long' + 'a'.repeat(10000), 'local(Arial)'));</script>",
+    );
+    await clickIn(page, frame, '.t');
+    const family = design(page).getByRole('combobox', { name: 'Font family' });
+    await expect(family.locator('option', { hasText: /^Longa+$/ })).toHaveCount(1);
+    await family.selectOption({ value: `"${long}"` });
+    await expect(frame.locator('.t')).toHaveCSS('font-family', 'serif');
+  });
+
   test('CANVAS-EDIT-017 fill on an SVG icon paints its paths and leaves its defs', async ({
     page,
   }) => {

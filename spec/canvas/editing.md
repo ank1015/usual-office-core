@@ -160,7 +160,9 @@ The runtime never stores anything itself. When a gesture inside the frame finish
 `basis` counts the runtime's own commits. The runtime ignores a `uo:render` whose `basis` is
 older than its latest commit, so a slow echo never undoes newer live work. When the batch is
 refused (for example the element was locked meanwhile), the editor posts the current render,
-and the live DOM goes back to the stored state.
+and the live DOM goes back to the stored state. The same holds for every batch made from a
+runtime reply to changes it already made live (a gesture's or a style's commit, a format, a
+crop, a path, a nudge, a drag): refused, the frame gets the current render again.
 
 **Updating a running frame.** On `uo:render`, the runtime parses `html` with `DOMParser` and
 morphs the live document, holding the still sheet:
@@ -185,6 +187,8 @@ Doop: `src/frame-runtime/morph.ts`.
 - Changing one word in the design panel's HTML tab updates the iframe without a reload: a
   script-made `canvas` and the scroll position survive.
 - A commit refused with `locked` leaves the live DOM equal to the stored state.
+- A font family the canvas refuses (a value over the length limit), chosen in the Design pane,
+  is taken off the live element too.
 - No `uo:commit` ever contains a whole document.
 
 ### CANVAS-EDIT-005: Inspection

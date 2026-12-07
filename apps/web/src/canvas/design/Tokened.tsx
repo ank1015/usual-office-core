@@ -155,7 +155,7 @@ function CreateCard({
       writer.frame,
       writer.targets(binding.write(`var(${token})`)),
     );
-    const applied = session.apply([
+    const applied = writer.edit.applyLive(writer.frame, [
       { type: 'createToken', id: newId('t'), name: token, kind: binding.kind, value: value.trim() },
       ...ops,
     ]);

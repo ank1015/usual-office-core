@@ -17,7 +17,7 @@ import type {
   Reply,
   StyleTarget,
 } from '../runtime/protocol.ts';
-import type { CanvasSession, Picked } from '../session.ts';
+import type { ApplyOptions, CanvasSession, Picked } from '../session.ts';
 import type { Point } from '../stage/camera.ts';
 import { stageOf, type StageController } from '../stage/controller.ts';
 import { frameAt } from '../stage/frames.ts';
@@ -188,6 +188,17 @@ export class EditController {
     } catch {
       return undefined;
     }
+  }
+
+  /**
+   * Stores a batch the runtime made from what it already changed live. Refused, the frame gets
+   * its stored render back, so the live document does not keep what was not stored.
+   */
+  applyLive(frame: string, ops: Op[], options: ApplyOptions = {}) {
+    if (ops.length === 0) return undefined;
+    const applied = this.session.apply(ops, options);
+    if (!applied) this.host.restore(frame);
+    return applied;
   }
 
   /** The frame's bus, with the runtime's events wired to the editor once. */
@@ -657,13 +668,13 @@ export class EditController {
           { type: 'duplicateElements', frame: frame.id, elements: moving, renameIds: 'all' },
           ...ops.map((op) => onNew(op, order)),
         ];
-        const applied = session.apply(batch);
+        const applied = this.applyLive(frame.id, batch);
         const added = applied?.changes.find((c) => c.frame === frame.id)?.elements?.added ?? [];
         const roots = [...order.values()].map((n) => added[n]).filter((id): id is string => !!id);
         if (roots.length > 0) this.pick(frame.id, roots);
         return;
       }
-      session.apply(ops);
+      this.applyLive(frame.id, ops);
     };
     const up = (e: PointerEvent) => void finish(true, e);
     const key = (e: KeyboardEvent) => {
@@ -808,7 +819,7 @@ export class EditController {
           edit: latest,
           elements: [...elements],
         });
-        if (reply?.ops && reply.ops.length > 0) this.session.apply(reply.ops);
+        this.applyLive(frame, reply?.ops ?? []);
       },
     };
   }
@@ -823,8 +834,7 @@ export class EditController {
       edit,
       elements: [...picked.elements],
     });
-    if (reply?.ops && reply.ops.length > 0)
-      this.session.apply(reply.ops, join === undefined ? {} : { join });
+    this.applyLive(picked.frame, reply?.ops ?? [], join === undefined ? {} : { join });
   }
 
   /** Listens for what may change the picked elements' computed values: batches, loads, text. */
@@ -861,8 +871,7 @@ export class EditController {
           return;
         }
         const reply = await bus.request('uo:style', { gesture, phase: 'commit', targets: latest });
-        if (reply?.ops && reply.ops.length > 0)
-          this.session.apply(reply.ops, join === undefined ? {} : { join });
+        this.applyLive(frame, reply?.ops ?? [], join === undefined ? {} : { join });
       },
     };
   }
@@ -948,8 +957,7 @@ export class EditController {
       phase: 'apply',
       targets,
     });
-    if (reply?.ops && reply.ops.length > 0)
-      this.session.apply(reply.ops, join === undefined ? {} : { join });
+    this.applyLive(picked.frame, reply?.ops ?? [], join === undefined ? {} : { join });
   }
 
   // Text editing (CANVAS-EDIT-026).

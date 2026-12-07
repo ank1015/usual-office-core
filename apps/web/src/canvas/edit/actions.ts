@@ -295,17 +295,19 @@ async function nudge(cx: ActionContext, dx: number, dy: number): Promise<void> {
     edit: { kind: 'nudge', dx: dx * step, dy: dy * step },
     elements: ids,
   });
-  if (reply?.ops && reply.ops.length > 0)
-    cx.session.apply(reply.ops, { join: `nudge:${p.frame}:${ids.toSorted().join(',')}` });
+  edit.applyLive(p.frame, reply?.ops ?? [], {
+    join: `nudge:${p.frame}:${ids.toSorted().join(',')}`,
+  });
 }
 
 async function format(cx: ActionContext, command: FormatCommand): Promise<void> {
   const p = pickedOf(cx);
   if (!p) return;
-  const reply = await editOf(cx.session)
+  const edit = editOf(cx.session);
+  const reply = await edit
     .bus(p.frame)
     .request('uo:format', { command, elements: unlocked(cx.session, p) });
-  if (reply?.ops && reply.ops.length > 0) cx.session.apply(reply.ops);
+  edit.applyLive(p.frame, reply?.ops ?? []);
 }
 
 // Grouping and auto layout (CANVAS-EDIT-038).

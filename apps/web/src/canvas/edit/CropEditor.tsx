@@ -57,7 +57,7 @@ export function CropEditor({
         phase: apply && crop ? 'commit' : 'cancel',
         ...(apply && crop && { crop: { picture: crop } }),
       });
-      if (reply?.ops && reply.ops.length > 0) edit.session.apply(reply.ops);
+      edit.applyLive(tool.frame, reply?.ops ?? []);
       if (edit.state.tool?.element === tool.element) edit.set({ tool: null });
     };
     const key = (e: KeyboardEvent) => {

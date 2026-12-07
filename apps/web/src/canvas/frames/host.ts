@@ -304,6 +304,16 @@ export class FrameHost {
     if (valid && this.session.apply(ops, { join }) && this.#mounted.get(frame)?.html !== before)
       return;
     // Refused, or nothing to render: the runtime gets the stored state back.
+    this.restore(frame);
+  }
+
+  /**
+   * Sends the frame its stored render form even when it did not change, so live changes that
+   * were not stored (a refused batch the runtime made) are undone (CANVAS-EDIT-004).
+   */
+  restore(frame: string): void {
+    const bus = this.#buses.get(frame);
+    if (!bus?.ready) return;
     try {
       const rendered = this.render(frame);
       const mounted = this.#mounted.get(frame);

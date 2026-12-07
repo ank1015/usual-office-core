@@ -65,7 +65,7 @@ async function arrange(writer: Writer, axis: 'x' | 'y', edge: Edge) {
       ...(await writer.edit.geometryOps(writer.frame, { kind: 'move', x: t.x, y: t.y }, [t.id])),
     );
   }
-  if (ops.length > 0) writer.edit.session.apply(ops);
+  writer.edit.applyLive(writer.frame, ops);
 }
 
 function offset(info: ElementInfo, parents: Reading['parents'], axis: 'x' | 'y'): number {
