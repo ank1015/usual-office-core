@@ -2,6 +2,7 @@
   "name": "@usual-office/web",
   "description": "The app: the workspace and the editors, in React, on the engine.",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "dev": "vite",
