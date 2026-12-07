@@ -334,6 +334,21 @@ test.describe('CANVAS-EDIT element editing', () => {
     await expect(page.locator('.cv-frame')).toHaveCount(1);
   });
 
+  test('CANVAS-EDIT-039 a copied element keeps its own style element when pasted', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div class="box"><style>.box b { color: rgb(1, 2, 3); }</style><b>Bold</b></div>',
+    );
+    await clickIn(page, frame, '.box');
+    await expect(page.locator('.cv-ed-picked')).toHaveCount(1);
+    await page.keyboard.press('ControlOrMeta+c');
+    await page.keyboard.press('ControlOrMeta+v');
+    await expect(frame.locator('.box')).toHaveCount(2);
+    await expect(frame.locator('.box > style')).toHaveCount(2);
+  });
+
   test('CANVAS-EDIT-039 with clipboard reading allowed, a copied frame pastes as a frame', async ({
     page,
     context,

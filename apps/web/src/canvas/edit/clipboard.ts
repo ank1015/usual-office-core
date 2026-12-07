@@ -340,10 +340,11 @@ function freshScopes(html: string): { body: string; css: string } {
     return next;
   };
   let css = '';
+  // Only the carried block that leads the copy: a copied element's own `style` children stay.
   const body = html
     .replace(META, '')
-    .replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gi, (_, text: string) => {
-      css += text;
+    .replace(/^\s*<style\b[^>]*>([\s\S]*?)<\/style>/i, (_, text: string) => {
+      css = text;
       return '';
     })
     .replace(

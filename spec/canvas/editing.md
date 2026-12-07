@@ -1179,9 +1179,10 @@ from `text/html` read through the async clipboard. Read HTML without the marker 
 **Paste** (Cmd+V) into a frame:
 
 - Our elements go after the primary pick (or at the end of `body`) with
-  `insertElements` (`renameIds: 'clashes'`, fresh scopes). The carried CSS merges into the
-  frame's `data-uo-carried` block with `setHeadBlock`. Rules are de-duplicated, clashing
-  `@keyframes` and font names are renamed, and `#id` and `url(#id)` follow the id renames.
+  `insertElements` (`renameIds: 'clashes'`, fresh scopes). The carried CSS (the `style` that
+  leads the copy; a copied element's own `style` children stay in it) merges into the frame's
+  `data-uo-carried` block with `setHeadBlock`. Rules are de-duplicated, clashing `@keyframes`
+  and font names are renamed, and `#id` and `url(#id)` follow the id renames.
 - Other HTML is pasted the same way, without carried CSS.
 - An image file becomes an asset and an `img` (CANVAS-EDIT-033).
 - SVG text is cleaned as CANVAS-IO's SVG import says.
