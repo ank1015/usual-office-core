@@ -8,7 +8,14 @@ import { Canvas, type LibraryAsset, type Publication } from '@usual-office/core/
 import { readCanvasAssets, readFile, saveCanvas } from '../../storage.ts';
 import { type CanvasSession, useCanvasView } from '../session.ts';
 import { unpublishedCount } from './logic.ts';
-import { type ConsumerTab, type LibraryTab, consumersOf, useLibraries } from './workbook.ts';
+import {
+  type ConsumerTab,
+  type LibraryTab,
+  consumersOf,
+  openTab,
+  suppliedLibraries,
+  useLibraries,
+} from './workbook.ts';
 
 /** A component as a publication holds it. */
 export type PublishedSnapshot = Publication['components'][number];
@@ -88,13 +95,20 @@ function ownAssets(canvas: Canvas, tab: string, publication: Publication): Libra
   });
 }
 
+/** How many frames a pull changed. */
+const changedFrames = (changes: readonly { kind: string; frame?: string | null | undefined }[]) =>
+  new Set(changes.filter((c) => c.kind === 'frame.html' && c.frame).map((c) => c.frame)).size;
+
 /** What Update everywhere did on one tab. */
 export type TabUpdate =
   { name: string; components: number; frames: number } | { name: string; error: string };
 
 /**
  * Update everywhere (CANVAS-COMP-030): `pullLibrary` from this tab into every consumer tab that
- * is behind, each as one batch on that tab's stored canvas, saved.
+ * is behind, each as one batch: through the tab's session when it is open in this page (one undo
+ * step there, saved as its edits are), else on its stored canvas, saved.
+ * spec: "one undo step on each tab" — a tab that is not open has no undo history (it lives in an
+ * open tab's session), so its pull is saved with no step to undo.
  */
 export async function updateEverywhere(
   session: CanvasSession,
@@ -105,27 +119,47 @@ export async function updateEverywhere(
   if (!publication) return [];
   const assets = ownAssets(session.canvas, library.tab, publication);
   const reports: TabUpdate[] = [];
+  const supplied = { tab: library.tab, name: library.name, publication };
   for (const consumer of behindTabs(publication, consumers)) {
     try {
+      const open = openTab(consumer.tab);
+      if (open && open !== session) {
+        // This library's publication now, beside the others the tab is given.
+        const given = suppliedLibraries(open);
+        open.canvas.setLibraries(
+          [...given.libraries.filter((l) => l.tab !== library.tab), supplied],
+          [...given.assets.filter((a) => a.tab !== library.tab), ...assets],
+        );
+        const updates = pendingUpdates(open.canvas).filter((u) => u.library === library.tab);
+        const applied = open.applyOrThrow({ type: 'pullLibrary', library: library.tab });
+        reports.push({
+          name: consumer.name,
+          components: updates.length,
+          frames: changedFrames(applied.changes),
+        });
+        continue;
+      }
       const record = await readFile(consumer.tab);
       if (!record) throw new Error(`${consumer.name} is no longer in this workbook.`);
       using canvas = Canvas.fromJson(record.content, await readCanvasAssets(consumer.tab));
-      canvas.setLibraries([{ tab: library.tab, name: library.name, publication }], assets);
+      canvas.setLibraries([supplied], assets);
       const updates = pendingUpdates(canvas).filter((u) => u.library === library.tab);
       const applied = canvas.apply(
         { type: 'pullLibrary', library: library.tab },
         { author: session.author, at: Date.now() },
       );
-      const frames = new Set(
-        applied.changes.filter((c) => c.kind === 'frame.html' && c.frame).map((c) => c.frame),
-      );
+
       await saveCanvas(
         consumer.tab,
         canvas.toJson({ assetData: false }),
         canvas.assets().map((a) => a.id),
         (id) => canvas.assetBytes(id),
       );
-      reports.push({ name: consumer.name, components: updates.length, frames: frames.size });
+      reports.push({
+        name: consumer.name,
+        components: updates.length,
+        frames: changedFrames(applied.changes),
+      });
     } catch (e) {
       reports.push({ name: consumer.name, error: e instanceof Error ? e.message : String(e) });
     }

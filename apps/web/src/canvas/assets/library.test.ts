@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import { Canvas, type Context } from '../../../../../packages/core/src/canvas.ts';
 import { importOps, importable } from './importing.ts';
-import { behindTabs, libraryCards, pullAllOps, updateReport } from './library.ts';
+import { CanvasSession } from '../session.ts';
+import { behindTabs, libraryCards, pullAllOps, updateEverywhere, updateReport } from './library.ts';
+import { markOpen } from './workbook.ts';
 
 const ana = { id: 'u1', kind: 'person', name: 'Ana' } as const;
 const at = (time: number): Context => ({ author: ana, at: time });
@@ -166,5 +168,33 @@ describe('[CANVAS-COMP-030] [CANVAS-COMP-034] libraries in the Assets tab', () =
     expect(updateReport([{ name: 'A', components: 1, frames: 2 }])).toBe(
       'A: 1 component updated, 2 frames changed',
     );
+  });
+});
+
+describe('[CANVAS-COMP-030] [CANVAS-COMP-036] Update everywhere', () => {
+  it('pulls into a consumer tab open in this page through its session: one undo step there', async () => {
+    const lib = new CanvasSession(kit(), { author: ana });
+    lib.applyOrThrow({ type: 'publishLibrary' });
+    const first = lib.canvas.publication();
+    if (!first) throw new Error('no publication');
+    const consumer = new CanvasSession(Canvas.create(), { author: ana });
+    consumer.canvas.setLibraries([{ tab: 'L', name: 'Kit', publication: first }]);
+    consumer.applyOrThrow({ type: 'useLibraryComponent', library: 'L', component: 'btn' });
+    const unmark = markOpen('C', consumer);
+    try {
+      lib.applyOrThrow({ type: 'updateComponent', component: 'btn', css: '.btn { padding: 4px }' });
+      lib.applyOrThrow({ type: 'publishLibrary' });
+      const reports = await updateEverywhere(lib, { tab: 'L', name: 'Kit' }, [
+        { tab: 'C', name: 'Consumer', links: [{ component: 'btn', version: 1 }] },
+      ]);
+      expect(reports).toEqual([{ name: 'Consumer', components: 1, frames: 0 }]);
+      expect(consumer.canvas.component('btn').css).toContain('padding: 4px');
+      await consumer.undo();
+      expect(consumer.canvas.component('btn').css).not.toContain('padding: 4px');
+    } finally {
+      unmark();
+      lib.dispose();
+      consumer.dispose();
+    }
   });
 });
