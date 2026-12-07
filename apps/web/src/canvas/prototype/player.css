@@ -41,6 +41,10 @@
   color: inherit;
 }
 
+.proto-button .proto-glyph {
+  flex: none;
+}
+
 .proto-button:hover:not(:disabled) {
   background: #333;
 }

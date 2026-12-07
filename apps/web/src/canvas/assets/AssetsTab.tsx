@@ -71,7 +71,7 @@ function place(session: CanvasSession, card: CatalogEntry, target: PlaceTarget) 
   }
   const frame = newId('f');
   session.apply(
-    placeOps(card.id, card.name, target, frame),
+    placeOps(card.id, card.name, target, frame, session.canvas),
     target.kind === 'new' ? { select: [frame] } : {},
   );
 }
@@ -422,7 +422,7 @@ export function AssetsTab({ session }: SlotProps) {
       }
       const frame = newId('f');
       session.apply(
-        adoptAndPlaceOps(library.tab, snap.id, snap.name, target, frame),
+        adoptAndPlaceOps(library.tab, snap.id, snap.name, target, frame, canvas),
         target.kind === 'new' ? { select: [frame] } : {},
       );
     },

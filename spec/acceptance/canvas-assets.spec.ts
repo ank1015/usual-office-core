@@ -211,3 +211,50 @@ test('CANVAS-COMP-031: Import from another workbook copies a component with a ma
   await made.click({ button: 'right' });
   await expect(page.getByRole('menuitem', { name: 'Go to Main' })).toBeEnabled();
 });
+
+test('CANVAS-COMP-035: a drawn rectangle made a component is "Rectangle", and Insert Instance puts the copy beside it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1512, height: 806 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New workbook', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Document' }).click();
+  await page.getByRole('menuitem', { name: 'New Canvas' }).click();
+  const stage = page.getByRole('region', { name: 'Stage' });
+  await expect(stage).toBeVisible();
+  await drawFrame(page);
+  const box = await stage.boundingBox();
+  if (!box) throw new Error('no stage');
+  await page.keyboard.press('r');
+  await page.mouse.move(box.x + 240, box.y + 160);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 340, box.y + 240, { steps: 4 });
+  await page.mouse.up();
+  const frame = page.frameLocator('.cv-frame iframe');
+  await expect(frame.locator('[data-uo-drawing="rectangle"]')).toHaveCount(1);
+  await page.getByRole('tab', { name: 'Assets' }).click();
+  const made = page
+    .getByRole('list', { name: 'Components' })
+    .getByRole('listitem', { name: 'Rectangle' });
+  await expect(async () => {
+    await page.keyboard.press('ControlOrMeta+Alt+KeyK');
+    await expect(made).toBeVisible({ timeout: 500 });
+  }).toPass();
+  await page.getByRole('tab', { name: 'Design' }).click();
+  await expect(page.getByText('Rectangle', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Div', { exact: true })).toHaveCount(0);
+
+  await page.getByRole('tab', { name: 'Assets' }).click();
+  await made.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Insert Instance' }).click();
+  const shapes = frame.locator('[data-uo-drawing="rectangle"]');
+  await expect(shapes).toHaveCount(2);
+  const [main, copy] = await shapes.evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top };
+    }),
+  );
+  expect(copy?.left).toBe((main?.right ?? 0) + 40);
+  expect(copy?.top).toBe(main?.top);
+});
