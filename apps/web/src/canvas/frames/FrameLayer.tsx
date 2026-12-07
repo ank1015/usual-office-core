@@ -1,11 +1,20 @@
 // The shown page's frames as sandboxed iframes, in design px (CANVAS-STAGE-006). The stage
 // places this layer with the camera's transform.
 import type { FrameEntry } from '@usual-office/core/canvas';
-import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
+import { usePageFrames } from '../mirror.ts';
 import { useCanvasView, type CanvasSession } from '../session.ts';
 import { counterZoom, ZOOM_AS_DENSITY } from '../stage/layoutZoom.ts';
-import { frameHost } from './host.ts';
+import { frameHost, type MountedRender } from './host.ts';
 import { onFrameRuntime } from './runtime.ts';
 
 let runtimeVersion = 0;
@@ -19,14 +28,12 @@ function subscribeRuntime(listener: () => void) {
   return () => runtimeListeners.delete(listener);
 }
 
-// The generation, not the engine's revision: a reload brings a canvas whose revision may equal
-// the one shown, and its frames must still be drawn again (CANVAS-IO-001).
-const selectPage = (v: { page: string; generation: number }) => `${v.page}\u0000${v.generation}`;
+const selectPageId = (v: { page: string }) => v.page;
 
 /** The frames of the shown page that are drawn: visible ones, back first. */
 export function shownFrames(session: CanvasSession, page: string): FrameEntry[] {
-  return session.canvas
-    .frames({ page })
+  return session.mirror
+    .framesOnPage(page)
     .filter((f) => !f.hidden)
     .toSorted((a, b) => a.order - b.order);
 }
@@ -54,12 +61,17 @@ export const FrameLayer = memo(function FrameLayer({
   /** Frames shown elsewhere while dragged. */
   preview?: ReadonlyMap<string, FramePreview> | undefined;
 }) {
-  const key = useCanvasView(session, selectPage);
-  const page = key.slice(0, key.indexOf('\u0000'));
+  const page = useCanvasView(session, selectPageId);
+  const pageFrames = usePageFrames(session, page);
   const runtime = useSyncExternalStore(subscribeRuntime, () => runtimeVersion);
-  const frames = shownFrames(session, page);
   // Kept in the DOM in id order, so restacking (z-index) never moves or reloads an iframe.
-  const placed = frames.toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const placed = useMemo(
+    () =>
+      pageFrames
+        .filter((f) => !f.hidden)
+        .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+    [pageFrames],
+  );
   return (
     <div className="cv-frames" data-outlines={outlines || undefined}>
       {placed.map((f) => {
@@ -80,9 +92,12 @@ export const FrameLayer = memo(function FrameLayer({
 /** Remounts of one frame within 10 s before it is left disconnected. */
 const REMOUNTS = 5;
 
-function renderedHtml(host: ReturnType<typeof frameHost>, frame: string): string {
+function renderedInitial(
+  host: ReturnType<typeof frameHost>,
+  frame: string,
+): MountedRender | string {
   try {
-    return host.render(frame).html;
+    return host.renderInitial(frame);
   } catch {
     return '';
   }
@@ -102,7 +117,10 @@ const FrameView = memo(
     const ref = useRef<HTMLIFrameElement>(null);
     // The iframe loads once; later changes reach the runtime as `uo:render` (no reload). When its
     // document is replaced (a navigation), a new iframe loads from the render form.
-    const [mount, setMount] = useState(() => ({ n: 0, html: renderedHtml(host, frame.id) }));
+    const [mount, setMount] = useState(() => ({
+      n: 0,
+      initial: renderedInitial(host, frame.id),
+    }));
     const remounts = useRef<number[]>([]);
     useEffect(
       () =>
@@ -111,15 +129,16 @@ const FrameView = memo(
           const now = Date.now();
           remounts.current = [...remounts.current.filter((t) => now - t < 10_000), now];
           if (remounts.current.length > REMOUNTS) return;
-          setMount((m) => ({ n: m.n + 1, html: renderedHtml(host, frame.id) }));
+          setMount((m) => ({ n: m.n + 1, initial: renderedInitial(host, frame.id) }));
         }),
       [host, frame.id],
     );
     useLayoutEffect(() => {
       const window = ref.current?.contentWindow ?? null;
-      host.attach(frame.id, window, mount.html);
+      host.attach(frame.id, window, mount.initial);
       return () => host.detach(frame.id, window);
     }, [host, frame.id, mount]);
+    const srcDoc = typeof mount.initial === 'string' ? mount.initial : mount.initial.srcDoc;
     // CANVAS-EDIT-001's bleed: a standalone frame's iframe grows on every side by what the
     // runtime asks, and the runtime is told the bleed it got.
     const [bleed, setBleed] = useState(0);
@@ -151,7 +170,7 @@ const FrameView = memo(
           ref={ref}
           title={frame.name}
           sandbox="allow-scripts"
-          srcDoc={mount.html}
+          srcDoc={srcDoc}
           onLoad={(event) => host.loaded(frame.id, event.currentTarget.contentWindow)}
           tabIndex={-1}
           style={{

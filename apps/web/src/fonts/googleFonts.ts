@@ -69,6 +69,12 @@ export function subscribeGoogleFonts(listener: () => void) {
   return () => changes.removeEventListener('change', listener);
 }
 
+/** Fires only when a family finishes loading (not on `'loading'` transitions) or download pref enables. */
+export function subscribeGoogleFontsLoaded(listener: () => void) {
+  googleFontsLoaded.addEventListener('load', listener);
+  return () => googleFontsLoaded.removeEventListener('load', listener);
+}
+
 function changed() {
   revision++;
   changes.dispatchEvent(new Event('change'));
@@ -98,6 +104,7 @@ export function setDownloadGoogleFontsWhenUsed(enabled: boolean) {
 function updatePreference(enabled: boolean) {
   preference = enabled;
   if (!enabled) for (const task of pending.values()) task.abort();
+  else googleFontsLoaded.dispatchEvent(new Event('load'));
   changed();
 }
 

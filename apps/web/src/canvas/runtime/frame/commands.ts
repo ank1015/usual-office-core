@@ -11,7 +11,7 @@ import type {
   Commands,
   Unmarked,
 } from '../protocol.ts';
-import { checkBleed, setBleed } from './bleed.ts';
+import { checkBleed, setBleed, syncBleedWatcher } from './bleed.ts';
 import { hasOwn, reply } from './channel.ts';
 import { current, flushAll, rendered, setFrame } from './commit.ts';
 import { byId } from './dom.ts';
@@ -27,7 +27,7 @@ import { pathInfo } from './paths.ts';
 import { snapshot } from './snapshot.ts';
 import { editable, phase } from './styles.ts';
 import { endEdit, format, startEdit, styleTarget } from './text.ts';
-import { applyUnmarked, rememberLoaded, render } from './morph.ts';
+import { applyUnmarked, registerAsset, rememberLoaded, render, setGoogleFonts } from './morph.ts';
 import { setCursor, setOutline } from './sheets.ts';
 import { setStandalone } from './state.ts';
 import { nextFrame } from './timers.ts';
@@ -52,7 +52,7 @@ export const handlers: { [K in RequestType]: Handler<K> } = {
   },
   'uo:hit': (m) => {
     const picked = Array.isArray(m.picked) ? m.picked : [];
-    if (m.mode === 'hover') return hoverLater(m.x, m.y, picked);
+    if (m.mode === 'hover') return hoverLater(m.x, m.y, picked, m.light === true);
     return hitAt(m.x, m.y, m.mode, picked, m.enter === true);
   },
   'uo:inspect': (m) => inspectIds(list(m.elements)),
@@ -132,12 +132,19 @@ function list(value: unknown): string[] {
 }
 
 // Hover is answered once per animation frame, for the latest point: every waiting request gets it.
-let hoverPoint: { x: number; y: number; picked: string[] } | null = null;
+let hoverPoint: { x: number; y: number; picked: string[]; light: boolean } | null = null;
 let hoverWaiters: ((info: Reply<'uo:hit'>) => void)[] = [];
 
-function hoverLater(x: number, y: number, picked: string[]): Promise<Reply<'uo:hit'>> {
-  const first = hoverPoint === null;
-  hoverPoint = { x, y, picked };
+function hoverLater(
+  x: number,
+  y: number,
+  picked: string[],
+  light: boolean,
+): Promise<Reply<'uo:hit'>> {
+  const prev = hoverPoint;
+  const first = prev === null;
+  // If any waiter in this frame needs full HitInfo (light=false), compute full HitInfo.
+  hoverPoint = { x, y, picked, light: first ? light : prev.light && light };
   const answer = new Promise<Reply<'uo:hit'>>((resolve) => hoverWaiters.push(resolve));
   if (first) {
     nextFrame(() => {
@@ -145,7 +152,9 @@ function hoverLater(x: number, y: number, picked: string[]): Promise<Reply<'uo:h
       const waiters = hoverWaiters;
       hoverPoint = null;
       hoverWaiters = [];
-      const info = point ? hitAt(point.x, point.y, 'hover', point.picked) : null;
+      const info = point
+        ? hitAt(point.x, point.y, 'hover', point.picked, false, point.light)
+        : null;
       for (const resolve of waiters) resolve(info);
     });
   }
@@ -159,6 +168,19 @@ const commands: { [K in keyof Commands]: (message: Commands[K]) => void } = {
     if (typeof m.bleed === 'number') setBleed(m.bleed);
     if (typeof m.anchor === 'string') scrollToAnchor(m.anchor);
   },
+  'uo:asset': (m) => {
+    if (typeof m.id === 'string' && typeof m.sentinel === 'string' && typeof m.mime === 'string')
+      registerAsset(
+        m.id,
+        m.sentinel,
+        m.mime,
+        m.bytes instanceof Uint8Array ? m.bytes : undefined,
+        typeof m.url === 'string' ? m.url : undefined,
+      );
+  },
+  'uo:gfonts': (m) => {
+    if (typeof m.css === 'string') setGoogleFonts(m.css);
+  },
 };
 
 /** A message from the port. */
@@ -168,6 +190,14 @@ export function handle(data: unknown): void {
   const type = message.type;
   if (type === 'uo:view') {
     commands['uo:view'](message);
+    return;
+  }
+  if (type === 'uo:asset') {
+    commands['uo:asset'](message);
+    return;
+  }
+  if (type === 'uo:gfonts') {
+    commands['uo:gfonts'](message);
     return;
   }
   if (!hasOwn(handlers, type)) return;
@@ -191,7 +221,9 @@ let unmarkedAtStart: readonly Unmarked[] = [];
 /** The port arrived: the frame, its basis, and the ids of implied elements once parsed. */
 export function started(message: PortMessage): void {
   setFrame(typeof message.frame === 'string' ? message.frame : '', Number(message.basis) || 0);
-  setStandalone(message.standalone === true);
+  const isStandalone = message.standalone === true;
+  setStandalone(isStandalone);
+  syncBleedWatcher(isStandalone);
   unmarkedAtStart = Array.isArray(message.unmarked) ? message.unmarked : [];
   // The channel starts the runtime once the document is parsed.
   applyUnmarked(document, unmarkedAtStart);

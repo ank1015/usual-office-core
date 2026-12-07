@@ -17,6 +17,7 @@ export type StylePatch = Record<string, string | null | undefined>;
 interface Entry {
   element: Element & ElementCSSInlineStyle;
   original: string | null;
+  originalStyle: CSSStyleDeclaration;
   /** Each written property's value as given, so the operation stores what was asked for. */
   written: Map<string, string | null>;
 }
@@ -33,6 +34,8 @@ interface Gesture {
   id: number;
   entries: Map<Element, Entry>;
   parts: Map<string, GesturePart>;
+  /** Per-element cached `!important` author-rule matches, valid for the duration of the gesture. */
+  rescuedCache: Map<Element, Map<string, boolean>>;
 }
 
 let gesture: Gesture | null = null;
@@ -40,9 +43,11 @@ let gesture: Gesture | null = null;
 /** Hooks other modules fill in: the text editor's pending commit, sent before a gesture. */
 export const styleHooks = { flush: (): void => undefined };
 
+const probe = document.createElement('div').style;
+
 /** The longhands a declaration sets, and the logical properties that may name the same sides. */
 function longhandsOf(name: string, value: string): string[] {
-  const probe = document.createElement('div').style;
+  probe.cssText = '';
   probe.setProperty(name, value);
   const names: string[] = [];
   for (let i = 0; i < probe.length; i++) names.push(probe.item(i));
@@ -92,7 +97,17 @@ function rulesMark(rules: CSSRuleList, element: Element, names: readonly string[
 export function rescued(element: Element, name: string, value: string): boolean {
   if (!element.isConnected) return false;
   const names = longhandsOf(name, value);
+  const activeGesture = gesture;
+  let cacheKey = '';
+  let elementCache: Map<string, boolean> | undefined;
+  if (activeGesture) {
+    cacheKey = names.length === 1 ? (names[0] ?? name) : names.join(',');
+    elementCache = activeGesture.rescuedCache.get(element);
+    const cached = elementCache?.get(cacheKey);
+    if (cached !== undefined) return cached;
+  }
   const sheets = [...document.styleSheets, ...document.adoptedStyleSheets];
+  let matched = false;
   for (const sheet of sheets) {
     if (sheet.disabled || ownSheets.has(sheet)) continue;
     if (sheet.media.mediaText && !matchMedia(sheet.media.mediaText).matches) continue;
@@ -102,9 +117,19 @@ export function rescued(element: Element, name: string, value: string): boolean 
     } catch {
       // Cross-origin.
     }
-    if (rules && rulesMark(rules, element, names)) return true;
+    if (rules && rulesMark(rules, element, names)) {
+      matched = true;
+      break;
+    }
   }
-  return false;
+  if (activeGesture) {
+    if (!elementCache) {
+      elementCache = new Map();
+      activeGesture.rescuedCache.set(element, elementCache);
+    }
+    elementCache.set(cacheKey, matched);
+  }
+  return matched;
 }
 
 function parsed(styleText: string | null): CSSStyleDeclaration {
@@ -112,8 +137,6 @@ function parsed(styleText: string | null): CSSStyleDeclaration {
   style.cssText = styleText ?? '';
   return style;
 }
-
-const probe = document.createElement('div').style;
 
 /** Whether `value` serializes as the declaration `original` holds for `name`. */
 function sameValue(name: string, value: string, original: CSSStyleDeclaration): boolean {
@@ -128,7 +151,8 @@ function sameValue(name: string, value: string, original: CSSStyleDeclaration): 
 function entryOf(element: Element & ElementCSSInlineStyle): Entry {
   let entry = gesture?.entries.get(element);
   if (!entry) {
-    entry = { element, original: element.getAttribute('style'), written: new Map() };
+    const original = element.getAttribute('style');
+    entry = { element, original, originalStyle: parsed(original), written: new Map() };
     gesture?.entries.set(element, entry);
   }
   return entry;
@@ -158,7 +182,7 @@ export function patch(element: Element, styles: StylePatch): void {
 function write(element: Element & ElementCSSInlineStyle, styles: StylePatch): void {
   const entry = entryOf(element);
   for (const [name, value] of Object.entries(styles)) entry.written.set(name, value || null);
-  writeStyles(element, styles, element, parsed(entry.original));
+  writeStyles(element, styles, element, entry.originalStyle);
 }
 
 /**
@@ -202,7 +226,7 @@ function operations(): FrameOp[] {
   for (const entry of gesture?.entries.values() ?? []) {
     const id = idOf(entry.element);
     if (id === null) continue;
-    const original = parsed(entry.original);
+    const original = entry.originalStyle;
     const style = entry.element.style;
     const styles: Record<string, string | null> = {};
     const important: string[] = [];
@@ -252,7 +276,7 @@ export function begin(id: number): void {
   if (gesture?.id === id) return;
   if (gesture) end(true);
   styleHooks.flush();
-  gesture = { id, entries: new Map(), parts: new Map() };
+  gesture = { id, entries: new Map(), parts: new Map(), rescuedCache: new Map() };
   holdStill();
 }
 
@@ -289,7 +313,7 @@ function applyBeside(id: number, run: () => void): FrameOp[] {
     return end(false);
   }
   styleHooks.flush();
-  const inner: Gesture = { id, entries: new Map(), parts: new Map() };
+  const inner: Gesture = { id, entries: new Map(), parts: new Map(), rescuedCache: new Map() };
   gesture = inner;
   try {
     run();
@@ -306,6 +330,7 @@ function applyBeside(id: number, run: () => void): FrameOp[] {
         else kept.setProperty(name, value, live.getPropertyPriority(name));
       }
       held.original = kept.cssText === '' ? null : kept.cssText;
+      held.originalStyle = kept;
     }
     return ops;
   } finally {

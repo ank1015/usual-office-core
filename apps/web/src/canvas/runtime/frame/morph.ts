@@ -15,6 +15,89 @@ const COMPOSED = [
 ];
 const RAN = 'data-uo-rt-ran';
 
+// Each asset's URL in this frame, by its sentinel (`uo:asset`): the `data:` URL the loaded
+// document already holds for an asset inlined there, else an iframe-local Blob URL. An asset's
+// bytes never change under its id, so its URL stays for the frame's life: a render that names it
+// again sets nothing, and nothing loads again.
+const assetUrls = new Map<string, string>();
+const registered = new Set<string>();
+/** Sentinels the loaded document still holds (assets not inlined in it), patched once a burst ends. */
+const unpatched = new Set<string>();
+
+/** Registers an asset delivered over the port, so a render's sentinels for it resolve. */
+export function registerAsset(
+  id: string,
+  sentinel: string,
+  mime: string,
+  bytes: Uint8Array | undefined,
+  url: string | undefined,
+): void {
+  if (registered.has(id)) return;
+  let resolved = url;
+  if (resolved === undefined) {
+    if (!bytes) return;
+    try {
+      resolved = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime }));
+    } catch {
+      return;
+    }
+    unpatched.add(sentinel);
+    if (unpatched.size === 1) setTimeout(patchLoaded);
+  }
+  registered.add(id);
+  assetUrls.set(sentinel, resolved);
+}
+
+function resolveSentinels(html: string): string {
+  if (assetUrls.size === 0 || !html.includes('__UO_A_')) return html;
+  let out = html;
+  for (const [sentinel, url] of assetUrls) {
+    if (out.includes(sentinel)) out = out.replaceAll(sentinel, url);
+  }
+  return out;
+}
+
+/**
+ * The loaded document named assets that were not inlined (videos, large pictures) by their
+ * sentinels: once their URLs come, they are put in its attributes and style sheets, and in the
+ * copy the next render compares with, so that render sets nothing again.
+ */
+function patchLoaded(): void {
+  if (unpatched.size === 0) return;
+  unpatched.clear();
+  for (const doc of [document, lastRender]) {
+    if (!doc) continue;
+    for (const element of doc.querySelectorAll('*')) {
+      for (const attr of element.attributes) {
+        if (attr.value.includes('__UO_A_')) {
+          const value = resolveSentinels(attr.value);
+          if (value !== attr.value) element.setAttribute(attr.name, value);
+        }
+      }
+      if (element.localName === 'style' && element.textContent?.includes('__UO_A_'))
+        element.textContent = resolveSentinels(element.textContent);
+    }
+  }
+}
+
+/** Updates the frame's app/Google `@font-face` stylesheet in `<head>` without full re-morph. */
+let googleFontsCss = '';
+export function setGoogleFonts(css: string): void {
+  googleFontsCss = css;
+  const head = document.head ?? document.documentElement;
+  let style = head.querySelector('style[data-uo-gfonts]');
+  if (!css) {
+    style?.remove();
+    return;
+  }
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('data-uo-gfonts', '');
+    head.append(style);
+  }
+  if (style.textContent !== css) style.textContent = css;
+}
+
 /** Filled in by the text editor: a render that locks or hides the edited element ends editing. */
 export const morphHooks = { before: (_doc: Document, _local: boolean): void => undefined };
 
@@ -282,7 +365,7 @@ export function render(
   rendering = true;
   let doc: Document | null = null;
   try {
-    doc = new DOMParser().parseFromString(html, 'text/html');
+    doc = new DOMParser().parseFromString(resolveSentinels(html), 'text/html');
     applyUnmarked(doc, unmarked);
     morphHooks.before(doc, local);
     const before = restore ? null : lastRender;
@@ -334,10 +417,13 @@ export function renderAgain(element: Element): void {
 
 function replaceWhole(doc: Document): void {
   const scripts: HTMLScriptElement[] = [];
+  const fonts = document.querySelector('style[data-uo-gfonts]')?.textContent ?? googleFontsCss;
   const root = document.importNode(doc.documentElement, true);
   for (const script of root.querySelectorAll('script')) {
     if (!script.hasAttribute('data-uo-runtime')) scripts.push(script);
   }
   document.documentElement.replaceWith(root);
+  // The app's font faces are no part of the render form: they go back in.
+  if (fonts) setGoogleFonts(fonts);
   runScripts(scripts);
 }

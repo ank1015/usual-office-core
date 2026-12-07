@@ -11,7 +11,7 @@ import {
   parentBounds,
   renderScale,
 } from './geometry.ts';
-import { patch } from './styles.ts';
+import { gesturePart, patch, type GesturePart } from './styles.ts';
 
 type Styled = Element & ElementCSSInlineStyle;
 
@@ -41,17 +41,48 @@ function offsetAnchored(element: Element, cs: CSSStyleDeclaration): boolean {
   );
 }
 
+interface ProbeBasis {
+  mode: 'offset' | 'translate';
+  baseLeft: number;
+  baseTop: number;
+  z: string;
+  zeroX: number;
+  zeroY: number;
+  a: number;
+  b: number;
+  c: number;
+  d: number;
+  det: number;
+}
+
+interface ProbeCachePart extends GesturePart {
+  bases: Map<Element, ProbeBasis>;
+}
+
+function probeCache(): Map<Element, ProbeBasis> | null {
+  return (
+    gesturePart<ProbeCachePart>('move-probe', () => ({
+      bases: new Map(),
+      cancel() {
+        /* Style restoration handles all visual state. */
+      },
+      ops() {
+        return [];
+      },
+    }))?.bases ?? null
+  );
+}
+
 /**
- * Solves where `set(a, b)` must put the element so its rendered box's top-left lands at
- * `(x, y)`: probes `set(0,0)`, `set(100,0)` and `set(0,100)` with transitions off, solves the
- * 2 × 2 system, and restores the style in the same task. Null when the basis is singular.
+ * Probes `set(0,0)`, `set(100,0)` and `set(0,100)` with transitions off, returning the affine
+ * Jacobian mapping CSS offsets `(a, b)` to rendered top-left `(x, y)`, and restores the style
+ * in the same task. Null when the basis is singular.
  */
-function probe(
+function measureBasis(
   element: Styled,
   set: (a: number, b: number) => void,
-  x: number,
-  y: number,
-): [number, number] | null {
+  meta: Pick<ProbeBasis, 'mode' | 'baseLeft' | 'baseTop' | 'z'>,
+): ProbeBasis | null {
   const original = element.getAttribute('style');
   try {
     element.style.setProperty('transition', 'none', 'important');
@@ -67,48 +98,61 @@ function probe(
     const d = (down.y - zero.y) / 100;
     const det = a * d - b * c;
     if (Math.abs(det) < 1e-6) return null;
-    const px = x - zero.x;
-    const py = y - zero.y;
-    return [(d * px - c * py) / det, (a * py - b * px) / det];
+    return { ...meta, zeroX: zero.x, zeroY: zero.y, a, b, c, d, det };
   } finally {
     if (original === null) element.removeAttribute('style');
     else element.setAttribute('style', original);
   }
 }
 
+function solveBasis(basis: ProbeBasis, x: number, y: number): [number, number] {
+  const px = x - basis.zeroX;
+  const py = y - basis.zeroY;
+  return [(basis.d * px - basis.c * py) / basis.det, (basis.a * py - basis.b * px) / basis.det];
+}
+
 /** Moves the rendered box's top-left by `(dx, dy)` design pixels. */
 export function moveBy(element: Styled, dx: number, dy: number): boolean {
-  const cs = getComputedStyle(element);
   const rect = designRect(element);
   const x = rect.x + dx;
   const y = rect.y + dy;
-  if (offsetAnchored(element, cs)) {
-    const left = Number.parseFloat(cs.left) || 0;
-    const top = Number.parseFloat(cs.top) || 0;
-    const solved = probe(
-      element,
-      (a, b) => {
-        element.style.setProperty('left', `${left + a}px`, 'important');
-        element.style.setProperty('top', `${top + b}px`, 'important');
-      },
-      x,
-      y,
-    );
-    if (!solved) return false;
-    patch(element, { left: `${round2(left + solved[0])}px`, top: `${round2(top + solved[1])}px` });
+  const cache = probeCache();
+  let basis = cache?.get(element) ?? null;
+  if (!basis) {
+    const cs = getComputedStyle(element);
+    if (offsetAnchored(element, cs)) {
+      const baseLeft = Number.parseFloat(cs.left) || 0;
+      const baseTop = Number.parseFloat(cs.top) || 0;
+      basis = measureBasis(
+        element,
+        (a, b) => {
+          element.style.setProperty('left', `${baseLeft + a}px`, 'important');
+          element.style.setProperty('top', `${baseTop + b}px`, 'important');
+        },
+        { mode: 'offset', baseLeft, baseTop, z: '' },
+      );
+    } else {
+      const parts = cs.translate.match(/calc\([^)]*\)|\S+/g) ?? [];
+      const z = parts.length === 3 ? ` ${parts[2]}` : '';
+      basis = measureBasis(
+        element,
+        (a, b) => element.style.setProperty('translate', `${a}px ${b}px${z}`, 'important'),
+        { mode: 'translate', baseLeft: 0, baseTop: 0, z },
+      );
+    }
+    if (!basis) return false;
+    cache?.set(element, basis);
+  }
+  const solved = solveBasis(basis, x, y);
+  if (basis.mode === 'offset') {
+    patch(element, {
+      left: `${round2(basis.baseLeft + solved[0])}px`,
+      top: `${round2(basis.baseTop + solved[1])}px`,
+    });
     return true;
   }
-  const parts = cs.translate.match(/calc\([^)]*\)|\S+/g) ?? [];
-  const z = parts.length === 3 ? ` ${parts[2]}` : '';
-  const solved = probe(
-    element,
-    (a, b) => element.style.setProperty('translate', `${a}px ${b}px${z}`, 'important'),
-    x,
-    y,
-  );
-  if (!solved) return false;
   const [tx, ty] = solved.map(round2);
-  patch(element, { translate: `${tx}px ${ty}px${z}` });
+  patch(element, { translate: `${tx}px ${ty}px${basis.z}` });
   return true;
 }
 
@@ -138,6 +182,7 @@ export function editGeometry(element: Styled, edit: GeometryEdit): boolean {
   const cs = getComputedStyle(element);
   switch (edit.kind) {
     case 'rotate': {
+      probeCache()?.delete(element);
       const current = rotateDegrees(cs.rotate) ?? 0;
       const own = ownRotation(element);
       if (own === null || !Number.isFinite(edit.value)) return false;
@@ -145,6 +190,7 @@ export function editGeometry(element: Styled, edit: GeometryEdit): boolean {
       return true;
     }
     case 'flip': {
+      probeCache()?.delete(element);
       const scale = scaleValues(cs.scale);
       const sx = scale[0] ?? 1;
       const sy = scale[1] ?? sx;
@@ -152,6 +198,7 @@ export function editGeometry(element: Styled, edit: GeometryEdit): boolean {
       return true;
     }
     case 'size': {
+      probeCache()?.delete(element);
       // The edit gives the rendered border box: the scales come off, then a content box's
       // padding and border.
       const scale = renderScale(element, designRect(element));

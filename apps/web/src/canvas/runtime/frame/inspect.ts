@@ -20,12 +20,15 @@ const SHORTHANDS = ['border-radius', 'border-color', 'border-width', 'padding', 
 function parentInfo(element: Element | null): ParentInfo | null {
   if (!element) return null;
   const cs = getComputedStyle(element);
+  const id = idOf(element);
+  const tag = element.localName;
   return {
-    id: idOf(element),
-    tag: element.localName,
+    id,
+    tag,
     display: cs.display,
     flexDirection: cs.flexDirection,
     writingMode: cs.writingMode,
+    ...(id !== null && tag !== 'body' && tag !== 'html' ? { rect: designRect(element) } : {}),
   };
 }
 

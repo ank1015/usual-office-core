@@ -8,7 +8,7 @@ import type { Canvas } from '@usual-office/core/canvas';
 import {
   googleFontFaceCss,
   requestGoogleFonts,
-  subscribeGoogleFonts,
+  subscribeGoogleFontsLoaded,
 } from '../../fonts/googleFonts.ts';
 
 const ready = new EventTarget();
@@ -85,6 +85,16 @@ function appFaceCss(family: string): string | undefined {
   return undefined;
 }
 
+/** The `@font-face` rules of the app's fonts for a known list of non-canvas families; undefined for none. */
+export function googleFacesForFamilies(families: readonly string[]): string | undefined {
+  if (families.length === 0) return undefined;
+  requestGoogleFonts(families);
+  const css = families
+    .flatMap((family) => googleFontFaceCss(family) ?? appFaceCss(family) ?? [])
+    .join('\n');
+  return css === '' ? undefined : css;
+}
+
 /** The `@font-face` rules of the app's fonts the frame names; undefined for none. */
 export function googleFaces(canvas: Canvas, frame: string): string | undefined {
   let families: string[];
@@ -96,17 +106,12 @@ export function googleFaces(canvas: Canvas, frame: string): string | undefined {
   } catch {
     return undefined;
   }
-  if (families.length === 0) return undefined;
-  requestGoogleFonts(families);
-  const css = families
-    .flatMap((family) => googleFontFaceCss(family) ?? appFaceCss(family) ?? [])
-    .join('\n');
-  return css === '' ? undefined : css;
+  return googleFacesForFamilies(families);
 }
 
-/** Calls `refresh` whenever a family's faces are ready (or the download preference changes). */
+/** Calls `refresh` whenever a family's faces finish loading (or the download preference enables). */
 export function onGoogleFaces(refresh: () => void): () => void {
-  const off = subscribeGoogleFonts(refresh);
+  const off = subscribeGoogleFontsLoaded(refresh);
   ready.addEventListener('ready', refresh);
   return () => {
     off();

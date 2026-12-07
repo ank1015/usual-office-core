@@ -81,6 +81,8 @@ export interface ParentInfo {
   display: string;
   flexDirection: string;
   writingMode: string;
+  /** The parent's rendered box in design px (omitted for `body` and `html`). */
+  rect?: Rect;
 }
 
 /** The text fields of ElementInfo, which `textMixed` names. */
@@ -340,7 +342,7 @@ export interface Requests {
   };
   // spec: `enter` asks for the hit one level into a picked group, for double-click (CANVAS-EDIT-009).
   'uo:hit': {
-    send: { x: number; y: number; mode: HitMode; picked: string[]; enter?: boolean };
+    send: { x: number; y: number; mode: HitMode; picked: string[]; enter?: boolean; light?: true };
     reply: HitInfo | null;
   };
   'uo:inspect': { send: { elements: string[] }; reply: ElementInfo[] };
@@ -408,6 +410,18 @@ export interface Commands {
   // spec: `bleed` sets the margin the editor grew a standalone frame's iframe by (CANVAS-EDIT-001),
   // and `anchor` scrolls to a `#anchor` the stage followed (CANVAS-EDIT-006).
   'uo:view': { outline?: boolean; cursor?: string | null; bleed?: number; anchor?: string };
+  // Sent once per asset per iframe so `uo:render` carries tiny sentinels instead of base64 blobs.
+  'uo:asset': {
+    id: string;
+    sentinel: string;
+    mime: string;
+    /** The bytes, for an asset the loaded document doesn't inline (an iframe-local Blob URL). */
+    bytes?: Uint8Array;
+    /** The `data:` URL the loaded document inlines the asset as, kept as its URL. */
+    url?: string;
+  };
+  // Sent once per iframe when the frame's app/Google `@font-face` rules change.
+  'uo:gfonts': { css: string };
 }
 
 /** Messages from the runtime, with no reply. */
