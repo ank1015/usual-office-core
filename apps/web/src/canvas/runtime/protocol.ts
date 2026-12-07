@@ -309,7 +309,10 @@ type Ops = { ops?: FrameOp[] };
 /** Requests from the editor: each is answered with `<type>-result` carrying `result`. */
 export interface Requests {
   'uo:render': {
-    send: { html: string; unmarked: Unmarked[]; basis: number };
+    // spec: `local` marks the render of a batch made in this editor. Any other (undo, redo, a
+    // reload, a link's update) that changes the element being edited ends the editing, its
+    // content winning (CANVAS-EDIT-027).
+    send: { html: string; unmarked: Unmarked[]; basis: number; local?: boolean };
     reply: { applied: boolean };
   };
   // spec: `enter` asks for the hit one level into a picked group, for double-click (CANVAS-EDIT-009).
@@ -392,7 +395,7 @@ export interface Events {
   // spec: a right-click's point comes along, so the editor opens its menu there, and a click's
   // outside the text, so the editor picks what it hit (CANVAS-EDIT-026).
   'uo:edit-ended': {
-    reason: 'outside' | 'escape' | 'context' | 'locked' | 'editor';
+    reason: 'outside' | 'escape' | 'context' | 'locked' | 'editor' | 'changed';
     x?: number;
     y?: number;
   };

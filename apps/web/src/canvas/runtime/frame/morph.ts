@@ -16,7 +16,10 @@ const COMPOSED = [
 const RAN = 'data-uo-rt-ran';
 
 /** Filled in by the text editor: a render that locks or hides the edited element ends editing. */
-export const morphHooks = { before: (_doc: Document): void => undefined };
+export const morphHooks = { before: (_doc: Document, _local: boolean): void => undefined };
+
+/** The render form last morphed to (null before the first `uo:render`). */
+export let lastRender: Document | null = null;
 const HTML_NS = 'http://www.w3.org/1999/xhtml';
 
 /** Sets the listed ids on the implied elements of a document (CANVAS-EL-009). */
@@ -63,7 +66,7 @@ function isOpaque(element: Element): boolean {
   );
 }
 
-function withoutMarks(html: string): string {
+export function withoutMarks(html: string): string {
   return html.replace(/\sdata-uo-rt-[\w-]+(?:="[^"]*")?/g, '');
 }
 
@@ -220,13 +223,14 @@ function runScripts(scripts: HTMLScriptElement[]): void {
 }
 
 /** Morphs the live document to the render form. Throws nothing: on failure it replaces it whole. */
-export function render(html: string, unmarked: readonly Unmarked[]): void {
+export function render(html: string, unmarked: readonly Unmarked[], local = false): void {
   holdStill();
   let doc: Document | null = null;
   try {
     doc = new DOMParser().parseFromString(html, 'text/html');
     applyUnmarked(doc, unmarked);
-    morphHooks.before(doc);
+    morphHooks.before(doc, local);
+    lastRender = doc;
     const cx: Context = { live: firstHolders(document), next: firstHolders(doc), scripts: [] };
     syncAttributes(document.documentElement, doc.documentElement);
     morphChildren(document.documentElement, doc.documentElement, cx);

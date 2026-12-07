@@ -24,7 +24,7 @@ import {
 import { addFlusher, commit, frameId, joinKey } from './commit.ts';
 import { adopted, byId, ID, idOf, isLocked, LOCKED, RT_PREFIX } from './dom.ts';
 import { isTextBlock } from './inspect.ts';
-import { morphHooks } from './morph.ts';
+import { lastRender, morphHooks, withoutMarks } from './morph.ts';
 import { readKey, relayHooks } from './relay.ts';
 import { hasOwnText, runDecoration, textNodes } from './runs.ts';
 import { syncCursor } from './sheets.ts';
@@ -108,6 +108,8 @@ interface Session {
   editable: string | null;
   dirty: boolean;
   timer: number | null;
+  /** The root's content as the last render form had it: a render that changes it ends editing. */
+  rendered: string | null;
 }
 
 let session: Session | null = null;
@@ -359,7 +361,9 @@ function begin(root: HTMLElement): void {
   endEdit(null);
   sessions += 1;
   const id = idOf(root) ?? '';
+  const known = id && lastRender?.querySelector(`[${ID}="${CSS.escape(id)}"]`);
   session = {
+    rendered: known ? known.innerHTML : withoutMarks(root.innerHTML),
     root,
     key: joinKey('text', `${id}:${sessionPrefix}${sessions}`),
     made: scriptMade(root),
@@ -1123,12 +1127,26 @@ function onSelection(): void {
 }
 
 /** Ends editing when a render locks or hides the edited element, before the morph. */
-function beforeRender(doc: Document): void {
+function beforeRender(doc: Document, local: boolean): void {
   const s = session;
   if (!s) return;
   const id = idOf(s.root);
   const next = id === null ? null : doc.querySelector(`[${ID}="${CSS.escape(id)}"]`);
-  if (!next || next.closest(`${LOCKED},[data-uo-hidden="true"]`)) endEdit('locked');
+  if (!next || next.closest(`${LOCKED},[data-uo-hidden="true"]`)) {
+    endEdit('locked');
+    return;
+  }
+  const now = next.innerHTML;
+  // A batch not made here (undo, redo, a link's update) changed the element's content: its content wins, and the text
+  // not yet sent is dropped, so it never overwrites that batch (CANVAS-EDIT-027).
+  if (!local && now !== s.rendered) {
+    clearTimeout(s.timer);
+    s.timer = null;
+    s.dirty = false;
+    endEdit('changed');
+    return;
+  }
+  s.rendered = now;
 }
 
 export function installText(): void {

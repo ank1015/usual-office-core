@@ -832,6 +832,11 @@ Paragraph normalization (CANVAS-EDIT-030) runs first.
 **Undo.** While editing, Cmd+Z and Shift+Cmd+Z are the browser's own undo inside the element.
 Every commit of one editing session of one element joins one undo step (key
 `text:<frame>:<element>:<session>`), so after editing ends, one Cmd+Z undoes the whole session.
+The editor's own Undo and Redo (menu, toolbar) end text editing first.
+
+**Other batches.** A render of a batch not made in this editor (undo, redo, a reload, a link's
+update; `uo:render` without `local`) that changes the edited element's content ends the editing
+(`uo:edit-ended` with reason `changed`): that content wins, and text not yet sent is dropped.
 
 **Acceptance:**
 
@@ -841,6 +846,8 @@ Every commit of one editing session of one element joins one undo step (key
 - A `span` that a design script inserted into the paragraph before editing is not in the
   commit.
 - Text typed and followed at once by a page switch is in the engine when the page shows again.
+- A link's update to the paragraph being edited ends the editing; the stored text is the
+  update's, not what was typed.
 
 ### CANVAS-EDIT-028: Formatting text
 

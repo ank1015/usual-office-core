@@ -128,6 +128,8 @@ export class EditController {
         this.#pickChanged(before);
       }
     });
+    // Undo and redo end text editing first, so the reverted text is not typed back over.
+    session.addSettler(() => this.endText());
     session.onApplied(() => {
       this.#prune();
       requestAnimationFrame(() => {

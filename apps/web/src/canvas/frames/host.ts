@@ -78,6 +78,11 @@ export class FrameHost {
   /** Data URLs of assets by id, made once: frames in opaque origins can load them. */
   #assetUrls = new Map<string, string>();
   #remounts = new Map<string, () => void>();
+  /**
+   * Whether the batch being sent was made here: not undo, redo, a reload or a link's update,
+   * whose renders end text editing in an element they change (CANVAS-EDIT-027).
+   */
+  #local = true;
   #stop: (() => void)[] = [];
 
   constructor(session: CanvasSession) {
@@ -86,7 +91,14 @@ export class FrameHost {
     window.addEventListener('message', onMessage);
     this.#stop.push(
       () => window.removeEventListener('message', onMessage),
-      session.onApplied(({ applied }) => this.#applied(applied)),
+      session.onApplied((event) => {
+        this.#local = event.source === 'edit' && event.undo !== false;
+        try {
+          this.#applied(event.applied);
+        } finally {
+          this.#local = true;
+        }
+      }),
       session.addSettler(() => this.settle()),
       // A new runtime script needs a fresh load: frames remount (FrameView keys on it).
       onFrameRuntime(() => undefined),
@@ -239,6 +251,7 @@ export class FrameHost {
       html: rendered.html,
       unmarked: rendered.unmarked,
       basis: bus.basis,
+      ...(this.#local && { local: true }),
     });
   }
 

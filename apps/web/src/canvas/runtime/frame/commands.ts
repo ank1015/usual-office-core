@@ -39,7 +39,7 @@ type Handler<K extends RequestType> = (
 export const handlers: { [K in RequestType]: Handler<K> } = {
   'uo:render': (m) => {
     if (typeof m.html !== 'string' || !current(m.basis)) return { applied: false };
-    render(m.html, Array.isArray(m.unmarked) ? m.unmarked : []);
+    render(m.html, Array.isArray(m.unmarked) ? m.unmarked : [], m.local === true);
     afterRender();
     return { applied: true };
   },

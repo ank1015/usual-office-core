@@ -212,6 +212,48 @@ test.describe('CANVAS-EDIT-027 the text commit', () => {
     expect(await page.evaluate(() => window.uoHarness.frameHtml('f1'))).toBe(before);
   });
 
+  test('CANVAS-EDIT-027 a link update to the edited paragraph ends editing, its text winning', async ({
+    page,
+  }) => {
+    await open(page);
+    const frame = await add(page, 'f1', '<p>Hello</p>');
+    const id = await edit(page, frame, 'p');
+    await page.keyboard.type('Mine');
+    await page.evaluate(
+      (element) =>
+        window.uoHarness.update([
+          { type: 'setText', frame: 'f1', element, index: 0, text: 'Linked' },
+        ]),
+      id,
+    );
+    await expect
+      .poll(async () => (await events(page, 'uo:edit-ended')).map((e) => e['reason']))
+      .toContain('changed');
+    await expect(frame.locator('p')).toHaveText('Linked');
+    await request(page, 'f1', 'uo:settle');
+    const stored = await page.evaluate(() => window.uoHarness.frameHtml('f1'));
+    expect(stored).toContain('Linked');
+    expect(stored).not.toContain('Mine');
+  });
+
+  test('CANVAS-EDIT-027 an undo of the edited paragraph holds: editing ends, redo stays', async ({
+    page,
+  }) => {
+    await open(page);
+    const frame = await add(page, 'f1', '<p>Hello</p>');
+    await edit(page, frame, 'p');
+    await page.keyboard.type('Typed');
+    await expect.poll(async () => (await commits(page)).length).toBe(1);
+    await page.evaluate(() => window.uoHarness.undo());
+    await expect(frame.locator('p')).toHaveText('Hello');
+    await expect
+      .poll(async () => (await events(page, 'uo:edit-ended')).map((e) => e['reason']))
+      .toContain('changed');
+    await request(page, 'f1', 'uo:settle');
+    expect(await commits(page)).toHaveLength(1);
+    expect(await page.evaluate(() => window.uoHarness.frameHtml('f1'))).toContain('Hello');
+  });
+
   test('CANVAS-EDIT-027 a span a design script inserted is not in the commit', async ({ page }) => {
     await open(page);
     const frame = await add(

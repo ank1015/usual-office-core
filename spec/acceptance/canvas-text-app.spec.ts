@@ -32,4 +32,22 @@ test.describe('CANVAS-EDIT text editing in the app', () => {
     await pages.first().click();
     await expect(frame.locator('p')).toHaveText('Hello world');
   });
+
+  test('CANVAS-EDIT-045 Edit › Undo while editing text ends the editing and the undo holds', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(page, '<p style="padding:8px">Hello</p>');
+    await clickIn(page, frame, 'p', { clickCount: 2 });
+    await expect(page.locator('.cv-frame[data-uo-editing]')).toHaveCount(1);
+    await frame.locator('p').pressSequentially('Typed');
+    await expect(frame.locator('p')).toHaveText('Typed');
+    const edit = page.getByRole('menubar').getByRole('menuitem', { name: 'Edit' });
+    await edit.click();
+    await page.getByRole('menuitem', { name: /^Undo/ }).click();
+    await expect(page.locator('.cv-frame[data-uo-editing]')).toHaveCount(0);
+    await expect(frame.locator('p')).toHaveText('Hello');
+    await edit.click();
+    await page.getByRole('menuitem', { name: /^Redo/ }).click();
+    await expect(frame.locator('p')).toHaveText('Typed');
+  });
 });

@@ -56,7 +56,12 @@ export type ApplyOptions = {
 
 /** Why a batch reached the canvas. */
 export type AppliedSource = 'edit' | 'undo' | 'redo' | 'reload';
-export type AppliedEvent = { applied: Applied | undefined; source: AppliedSource };
+/** `undo: false` marks a batch left out of the history (a link's update). */
+export type AppliedEvent = {
+  applied: Applied | undefined;
+  source: AppliedSource;
+  undo?: false;
+};
 
 export const UNDO_REFUSED = "This change can't be undone because the frame has changed since.";
 
@@ -249,7 +254,10 @@ export class CanvasSession {
     }
     if (options.undo !== false)
       this.#history.record(applied.reverse, applied.changes, options.join, context.at);
-    this.#after({ applied, source: 'edit' }, options);
+    this.#after(
+      { applied, source: 'edit', ...(options.undo === false && { undo: false }) },
+      options,
+    );
     return applied;
   }
 
@@ -263,7 +271,10 @@ export class CanvasSession {
     const applied = this.#canvas.apply(ops, context);
     if (options.undo !== false)
       this.#history.record(applied.reverse, applied.changes, options.join, context.at);
-    this.#after({ applied, source: 'edit' }, options);
+    this.#after(
+      { applied, source: 'edit', ...(options.undo === false && { undo: false }) },
+      options,
+    );
     return applied;
   }
 

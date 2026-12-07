@@ -27,9 +27,14 @@ Review, batch 1 (runtime trust), commit per item:
 - [x] 1 port hijack: reversed handshake (runtime sends its port with `uo:ready`), one ready per
       load, remount on a second load or `uo:unload`; C's hosts and runtimes follow. 17 reload: same.
 - [x] 4 flush pending text on unmount (pagehide hook + port drain; CanvasTab waits).
-- [ ] 7 undo/redo ends text editing; a render that changes the edited element ends editing.
+- [x] 7 undo/redo ends text editing; a render not made here that changes the edited element ends editing.
 - [ ] 13 `uo:wheel` (stage) and `uo:follow` (followTarget) wired.
 - [ ] 19 `uo:view` outline and cursor sent from the stage.
 
 Review, batch 2 (editing), after batch 1: items 1, 2, 4–14, 16–26, EDIT-034 outside click,
 vectorPaint mixed; #3 verify only; #15 is batch 1's item 4.
+
+Review, batch 3 (QA), #1 paste marker right after batch 1, then batch 2, then 2–12 here: auto
+layout (= batch 2 #7), Google fonts load or hide, radius unit, text hugs content, paste clamps
+into the frame, clipboard image placed and named, Design grid/slider/font picker/ui menus, layer
+icons and component names, HTML tab wraps, no grips on locked, W with a stroke.
