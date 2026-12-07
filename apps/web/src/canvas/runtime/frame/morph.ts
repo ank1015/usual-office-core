@@ -4,7 +4,7 @@
 import type { Unmarked } from '../protocol.ts';
 import { adopted, ID, RT_PREFIX } from './dom.ts';
 import { holdStill, releaseStill } from './sheets.ts';
-import { editing } from './state.ts';
+import { editing, restyled } from './state.ts';
 
 const COMPOSED = [
   'data-uo-runtime',
@@ -88,10 +88,12 @@ export function withoutMarks(html: string): string {
 
 /**
  * Brings a live element's attributes to the render form. With the element's previous render form
- * (`prev`), an attribute the design did not change since then is left as it is live: what a
- * design script set (a class, an inline transform, a custom property) survives a re-render.
+ * (`last`), an attribute the design did not change since then is left as it is live: what a
+ * design script set (a class, an inline transform, a custom property) survives a re-render. An
+ * element the editor restyled since (`restyled`) takes the render form as it is.
  */
-function syncAttributes(from: Element, to: Element, prev: Element | null = null): void {
+function syncAttributes(from: Element, to: Element, last: Element | null = null): void {
+  const prev = restyled.delete(from) ? null : last;
   const media = from instanceof HTMLMediaElement ? playback(from) : null;
   for (let i = from.attributes.length - 1; i >= 0; i--) {
     const name = from.attributes[i]?.name;

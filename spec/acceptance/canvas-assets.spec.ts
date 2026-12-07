@@ -180,9 +180,7 @@ test('CANVAS-COMP-035: a main with no instances here but linked from another tab
   await page.getByRole('tab', { name: 'Design' }).click();
   const card = await frame.locator('.price-card').first().boundingBox();
   if (!card) throw new Error('no card');
-  // The first click picks the frame, the second the card inside it.
-  await page.mouse.click(card.x + 8, card.y + 8);
-  await expect(page.getByRole('region', { name: 'Frame' })).toBeVisible();
+  // A click picks the card, whether or not its frame was selected (CANVAS-EDIT-008).
   await page.mouse.click(card.x + 8, card.y + 8);
   await expect(page.getByText('No instances on this canvas.')).toBeVisible();
   await expect(page.getByText('No instances yet.')).toHaveCount(0);

@@ -401,6 +401,8 @@ test.describe('CANVAS-EDIT design pane', () => {
     );
     await clickIn(page, frame, '.b');
     const pane = design(page);
+    // The token button takes clicks once its field is hovered, as under a real pointer.
+    await pane.getByRole('group', { name: 'Fill' }).hover();
     await pane.getByRole('button', { name: 'Fill token' }).click();
     await page.getByRole('menuitem', { name: 'Create Token...' }).click();
     const name = page.getByRole('textbox', { name: 'Token name' });
@@ -421,6 +423,7 @@ test.describe('CANVAS-EDIT design pane', () => {
     await clickIn(page, frame, '.b');
     // The token and its binding went in one step.
     await expectSource(page, /background-color: ?#7719aa/i);
+    await pane.getByRole('group', { name: 'Fill' }).hover();
     await pane.getByRole('button', { name: 'Fill token' }).click();
     await expect(page.getByRole('menuitem', { name: /^color-1/ })).toHaveCount(0);
   });
@@ -434,6 +437,7 @@ test.describe('CANVAS-EDIT design pane', () => {
     await layerRow(page, /^svg/).click();
     await expect(layerRow(page, /^svg/)).toHaveAttribute('aria-selected', 'true');
     const pane = design(page);
+    await pane.getByRole('group', { name: 'Fill' }).hover();
     await pane.getByRole('button', { name: 'Fill token' }).click();
     await page.getByRole('menuitem', { name: 'Create Token...' }).click();
     await page.getByRole('textbox', { name: 'Token name' }).press('Enter');

@@ -13,3 +13,11 @@ export let standalone = false;
 export function setStandalone(value: boolean): void {
   standalone = value;
 }
+
+/**
+ * Elements the editor's own gestures styled since they were last rendered. A committed preview
+ * stays on the element until the render that stores it; where the stored edit went elsewhere
+ * (an Option-drag moves the copy), that render must put the element back, so its attributes
+ * follow the render as given rather than the three-way merge that keeps a script's changes.
+ */
+export const restyled = new WeakSet<Element>();

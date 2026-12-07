@@ -18,9 +18,10 @@ test.describe('CANVAS-EDIT element editing', () => {
     await expect(layerRow(page, 'One')).toHaveAttribute('aria-selected', 'true');
     for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
     await expect(layerRow(page, 'One')).toHaveAttribute('aria-selected', 'true');
+    // Tab walks the Layers rows, front first (CANVAS-EDIT-041): from the first item, the last.
     await page.keyboard.press('Tab');
-    await expect(layerRow(page, 'Two')).toHaveAttribute('aria-selected', 'true');
-    await clickIn(page, frame, 'li:nth-child(3)', { shift: true });
+    await expect(layerRow(page, 'Three')).toHaveAttribute('aria-selected', 'true');
+    await clickIn(page, frame, 'li:nth-child(2)', { shift: true });
     await expect(page.locator('.cv-ed-picked')).toHaveCount(2);
     await page.keyboard.press('Escape');
     await expect(page.locator('.cv-ed-picked')).toHaveCount(0);
@@ -214,7 +215,8 @@ test.describe('CANVAS-EDIT element editing', () => {
       { x: 760, y: 120 },
       { x: 1100, y: 400 },
     );
-    await clickIn(page, frame, '.wrap', { clickCount: 2 });
+    // A click picks the card; a double-click would edit its text (CANVAS-EDIT-009).
+    await clickIn(page, frame, '.card');
     await expect(layerRow(page, 'div .card')).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('ControlOrMeta+c');
     await clickIn(page, other.frame, '.here');
@@ -289,13 +291,13 @@ test.describe('CANVAS-EDIT element editing', () => {
     const other = await addFrame(
       page,
       '<p class="here">Here</p>',
-      { x: 760, y: 120 },
-      { x: 1000, y: 320 },
+      { x: 700, y: 120 },
+      { x: 940, y: 320 },
     );
     await clickIn(page, other.frame, '.here');
     await page.keyboard.press('ControlOrMeta+v');
     const box = other.frame.locator('.box');
-    // The frame is 240 × 200: the 60 × 40 box at its centre.
+    // The frame is 240 × 200 and wholly in view: the 60 × 40 box at its centre.
     await expect(box).toHaveCSS('left', '90px');
     await expect(box).toHaveCSS('top', '80px');
     await page.getByRole('region', { name: 'Stage' }).focus();

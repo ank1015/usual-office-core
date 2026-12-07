@@ -8,6 +8,7 @@ import { logicalNames } from './css.ts';
 import { idOf, isLocked } from './dom.ts';
 import { designRect } from './geometry.ts';
 import { holdStill, ownSheets, releaseStill } from './sheets.ts';
+import { restyled } from './state.ts';
 import { vectorShapes } from './vector.ts';
 
 /** Property to value; `null` or `''` removes it. */
@@ -264,7 +265,10 @@ export function end(cancelled: boolean): FrameOp[] {
     if (cancelled) {
       for (const part of parts.toReversed()) part.cancel();
       cancel();
-    } else ops = [...operations(), ...parts.flatMap((part) => part.ops())];
+    } else {
+      ops = [...operations(), ...parts.flatMap((part) => part.ops())];
+      for (const entry of gesture.entries.values()) restyled.add(entry.element);
+    }
   } finally {
     gesture = null;
     releaseStill();
@@ -291,6 +295,7 @@ function applyBeside(id: number, run: () => void): FrameOp[] {
     run();
     const ops = [...operations(), ...[...inner.parts.values()].flatMap((part) => part.ops())];
     for (const entry of inner.entries.values()) {
+      restyled.add(entry.element);
       const held = outer.entries.get(entry.element);
       if (!held) continue;
       const kept = parsed(held.original);

@@ -409,7 +409,7 @@ test('CANVAS-IO-012: files dropped on the stage that fail are named in a message
   await stage.dispatchEvent('drop', { dataTransfer: data, ...at });
   await expect(
     page.getByText(
-      "1 file couldn't be imported: notes.txt (it isn't a picture, SVG or HTML file).",
+      "1 file couldn't be imported: notes.txt (it isn't a picture, video, SVG, HTML or font file).",
     ),
   ).toBeVisible();
 });

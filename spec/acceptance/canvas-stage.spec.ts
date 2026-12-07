@@ -433,8 +433,8 @@ test('CANVAS-AGENT-004 a drag on a frame moved meanwhile in another tab is refus
   // an agent's or another window's change would.
   await layer(other, 'Frame 1').click();
   await page.bringToFront();
-  // Unselected, a press on the frame moves it (CANVAS-STAGE-013).
-  await stage.press('Escape');
+  // Still selected from drawing it, the frame moves with a drag from its empty part; an
+  // unselected one would start a marquee in it (CANVAS-STAGE-011, CANVAS-STAGE-013).
   const box = await stage.boundingBox();
   if (!box) throw new Error('The stage is not shown');
   // The drag begins here…

@@ -1340,10 +1340,18 @@ written, so Copy then Paste at once pastes the copy.
 - SVG text is cleaned as CANVAS-IO's SVG import says.
 - Plain text becomes a text drawing (CANVAS-EDIT-025).
 
-The pasted elements are picked. Pasted floating (absolute or fixed) elements whose bounds show
-partly outside the frame, as a copy from a larger frame can, are moved together so that their
-bounds are centred in it, in a second batch joined into the paste's undo step. With no frame
-picked, paste is CANVAS-STAGE's.
+The pasted elements are picked. Pasted floating (absolute or fixed) elements are then placed
+together, in a second batch joined into the paste's undo step:
+
+- A paste of the last copy goes back to the spot in the frame it was copied from when that spot
+  is in view. Paste over always does.
+- Otherwise elements whose bounds are in view stay. Others have their bounds centred in the part
+  of the frame the stage shows, or in the whole frame when none of it shows. Paste to replace
+  uses the whole frame.
+- A flowing element pasted into a parent that lays nothing out (not flex or grid) becomes
+  floating where it showed, and is placed the same way.
+
+With no frame picked, paste is CANVAS-STAGE's.
 
 - **Paste over** (Shift+Cmd+V) pastes at the same place in the frame as the copy came from.
 - **Paste to replace** (Shift+Cmd+R) inserts the copies where the first picked element is and

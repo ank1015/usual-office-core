@@ -47,7 +47,7 @@ test('CANVAS-IO-012: a .txt file adds nothing and is named', async ({ page }) =>
   );
   expect(out.frames).toEqual([]);
   expect(out.message).toBe(
-    "1 file couldn't be imported: notes.txt (it isn't a picture, SVG or HTML file).",
+    "1 file couldn't be imported: notes.txt (it isn't a picture, video, SVG, HTML or font file).",
   );
 });
 
