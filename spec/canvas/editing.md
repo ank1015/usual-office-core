@@ -1101,31 +1101,41 @@ Each is one batch and one undo step.
   `ul`, `ol` or `dl`. In a grid parent, grouping is refused with "Can't group inside a grid".
   The wrapper's style:
   - **All picked are absolute:** the wrapper is a canvas group (`data-uo-drawing="group"`)
-    with `position: absolute; left; top` at their bounds. It is either pinned (`width` and
-    `height` in px, children's `left` and `top` re-based) or flex. The flex form is
-    `display: flex; flex-direction; align-items; gap; width: max-content`, with children
-    shedding `position`, `left`, `top`, `right`, `bottom` and `translate`, and getting
-    `flex-shrink: 0` (or `!important` overrides when a stylesheet placed them).
+    with `position: absolute; left; top` at their bounds: the union of their border boxes,
+    each placed with its margin and `translate`. Group makes it pinned (`width` and `height`
+    in px, children's `left` and `top` re-based). Add auto layout makes it flex:
+    `display: flex; flex-direction; align-items; gap; width: max-content`. The direction is
+    the row or column the boxes run in without overlapping (the wider spread when both or
+    neither fit), the gap is the rounded mean space between neighbours, `align-items` is the
+    start, centre or end they share most closely, and the children are put in the flow's
+    order. The children shed `position`, `left`, `top`, `right`, `bottom` and `translate`, and
+    get `flex-shrink: 0`. When a stylesheet placed them, `position: relative` and `auto`
+    offsets are written `!important` instead.
   - **Otherwise:** in a flex parent, the wrapper copies its `display`, `flex-direction`,
     `flex-wrap`, `align-items`, `justify-content` and `gap`. Elsewhere it gets no style.
 - **Ungroup** (Shift+Cmd+G, Cmd+Backspace): `unwrapElements` of each picked box. It must have
   element children, no text of its own, not be an image or a non-group drawing, not be locked,
   and not have a table or list parent. Children freed from an absolute group get
-  `position: absolute; left; top` re-based. Flex items also lose `width` and `flex-shrink`.
-  An absolute group that is turned or scaled cannot be ungrouped.
+  `position: absolute; left; top` from where their border boxes are measured in the group, so
+  they stay where they are seen. Children of a flex group also lose `flex-shrink`, and one
+  whose own `width` is not in px gets its used width in px, so it keeps its size. An absolute
+  group that is turned or scaled cannot be ungrouped.
 - **Add auto layout** (Shift+A):
   - One picked box with children and not already flex or grid gets
     `display: flex; flex-direction; gap`. The direction and gap come from its first two
     children: side by side means row, and the gap is the rounded space, at least 0. The
     children's margins along the flow become 0.
-  - Otherwise the picked layers are wrapped in a "Frame" flex box. Their outer margins move to
-    it, and their margins along the flow become 0.
+  - Otherwise the picked layers are wrapped in a "Frame" flex box, its direction and gap from
+    the first two as above. Their outer margins move to it: the first layer's at the flow's
+    start, the last's at its end, and the largest across the flow on each side. The layers'
+    margins become 0.
   - Absolute layers become a flex canvas group, as above.
 - **Remove auto layout** (Option+Shift+A): `display: block` (`inline-block` for
   `inline-flex`), removing `flex-direction` and `gap`.
 
-Each is one batch (`wrapElements` or `unwrapElements` with the `setStyle`s, using
-`{ new: n }`) and one undo step. The new wrapper is picked.
+Each is one batch (`wrapElements` or `unwrapElements` with the `setStyle`s and any
+`moveElements`, using `{ new: n }`) and one undo step. The new wrapper is picked. A command
+that cannot run changes nothing and says why in a toast when there is a reason to give.
 
 Doop: `src/lib/groupLayout.ts`, `src/lib/layers.ts`.
 
@@ -1136,6 +1146,9 @@ Doop: `src/lib/groupLayout.ts`, `src/lib/layers.ts`.
 - Cmd+G on two `li` is refused, and nothing changes.
 - Shift+A on a box whose two children sit side by side 16 px apart writes
   `display: flex; flex-direction: row; gap: 16px`.
+- Shift+A on two absolute boxes side by side makes one flex canvas group, they do not move on
+  screen, and one undo takes it away. Ungrouping it leaves each where it is seen.
+- Shift+A on two picked `p` in a grid changes nothing.
 
 ### CANVAS-EDIT-039: The clipboard
 
