@@ -187,3 +187,27 @@ test('CANVAS-COMP-035: the main shows its reach, and Make a prop binds the picke
   await page.getByRole('button', { name: 'Make a prop' }).click();
   await expect(page.getByRole('list', { name: 'Props' })).toContainText('card-title');
 });
+
+test('CANVAS-COMP-031: Import from another workbook copies a component with a main', async ({
+  page,
+}) => {
+  await priceCard(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New workbook', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Document' }).click();
+  await page.getByRole('menuitem', { name: 'New Canvas' }).click();
+  await expect(page.getByRole('region', { name: 'Stage' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Assets' }).click();
+  await page.getByRole('button', { name: 'Import from another workbook…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Import Components' });
+  await expect(dialog.getByRole('combobox', { name: 'Source' })).toHaveValue(/.+/);
+  await dialog.getByRole('checkbox', { name: 'Price Card' }).check();
+  await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const made = page
+    .getByRole('list', { name: 'Components' })
+    .getByRole('listitem', { name: 'Price Card' });
+  await expect(made).toBeVisible();
+  await made.click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Go to Main' })).toBeEnabled();
+});

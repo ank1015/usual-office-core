@@ -42,6 +42,7 @@ import {
   placeOps,
   unpublishedCount,
 } from './logic.ts';
+import { openImport } from './ImportDialog.tsx';
 import { ComponentPreview } from './Preview.tsx';
 import {
   type LibraryTab,
@@ -556,6 +557,16 @@ export function AssetsTab({ session }: SlotProps) {
           </Section>
         ) : null,
       )}
+      <div className="as-foot">
+        <button
+          type="button"
+          className="as-link-button"
+          disabled={off}
+          onClick={() => openImport(session)}
+        >
+          Import from another workbook…
+        </button>
+      </div>
       {menu.element}
     </div>
   );

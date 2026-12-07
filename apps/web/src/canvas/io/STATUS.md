@@ -15,6 +15,6 @@ stop.
 3. DONE: LINK-004 (`{ undo: false }`, links/LinkWatcher.ts; fixed frames/host.ts #send before ready).
 4. DONE: LINK-010 Edit Links, Link to Data…, F9, `LinkSource` (links/LinkSource.tsx) for B.
 5. DONE: COMP-034 library sections, Publish checklist, Update all, Update everywhere, tab dot.
-6. COMP-031: Import from another workbook.
+6. DONE: COMP-031 (assets/ImportDialog.tsx, importing.ts).
 7. IO-018: Storybook import (fixture spec/acceptance/fixtures/storybook-static).
 8. Status line per ID; `pnpm check:full`; report.
