@@ -38,4 +38,4 @@ Review, batch 3 (QA): [x] 1 paste marker, 2 (= batch 2 #7), 3 fonts render in fr
 radius unit, 5 clicked text hugs (A's draw.ts/drawing.ts), 6 paste centred in a smaller frame, 7 clipboard image placed and
 named, 8 Design grid, thin slider, font picker, Display/Blend menus, 9 layer
 icons (ellipse, group, frame, auto layout), mains named by their component and purple (the
-component/instance glyphs are A's). 10 HTML tab wraps, 11 no grips on locked. Left: 12 W with a stroke.
+component/instance glyphs are A's). 10 HTML tab wraps, 11 no grips on locked, 12 W and H read and take the border box.

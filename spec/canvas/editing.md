@@ -445,8 +445,11 @@ track with a small knob.
 
 ### CANVAS-EDIT-013: Size
 
-- **Width and height,** each with a mode:
-  - `fixed` writes `Npx` (≥ 0, 2 decimals).
+- **Width and height,** each with a mode. W and H read the rendered size, the border box (as
+  the grips take it, CANVAS-EDIT-022): a `content-box` element's `width` plus its padding and
+  border, so adding a stroke grows W with the box.
+  - `fixed` writes `Npx` (≥ 0, 2 decimals), less the padding and border for a `content-box`
+    element, so that the box renders N px.
   - `fill` writes `100%`, or `calc(100% - Xpx)` for a content box with padding and border
     X. On the flex main axis it writes `auto` and
     `flex-grow: 1; flex-shrink: 1; flex-basis: 0px; min-<width|height>: 0px` instead.
@@ -474,6 +477,7 @@ Doop: `src/lib/cssValues.ts` (`sizeMode`, `aspectRatio`, `lengthValue`).
   `width: auto; flex-grow: 1; flex-shrink: 1; flex-basis: 0px; min-width: 0px`.
 - With Keep ratio on at 200 × 100, typing width 300 writes `width: 300px` and `height: auto`
   with `aspect-ratio: 200 / 100`.
+- A 300 px wide `div` given a 1 px stroke reads W 302; typing 250 renders it 250 px wide.
 
 ### CANVAS-EDIT-014: Layout
 

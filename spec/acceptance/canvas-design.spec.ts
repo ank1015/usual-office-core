@@ -136,6 +136,25 @@ test.describe('CANVAS-EDIT design pane', () => {
     await expectSource(page, /[^-]width: ?300px/, /[^-]height: ?auto/, /aspect-ratio: ?200 \/ 100/);
   });
 
+  test('CANVAS-EDIT-013 W reads the rendered size with a stroke, and a typed W is the rendered width', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div class="b" style="width:300px;height:100px;background:#ccc"></div>',
+    );
+    await clickIn(page, frame, '.b');
+    const width = design(page).getByRole('textbox', { name: 'Width', exact: true });
+    await expect(width).toHaveValue('300');
+    await design(page).getByRole('button', { name: 'Add stroke' }).click();
+    await expect(frame.locator('.b')).toHaveCSS('border-top-width', '1px');
+    const box = await frame.locator('.b').boundingBox();
+    await expect(width).toHaveValue(String(box?.width));
+    await type(page, 'Width', '250');
+    await expect.poll(async () => (await frame.locator('.b').boundingBox())?.width).toBe(250);
+    await expect(width).toHaveValue('250');
+  });
+
   test('CANVAS-EDIT-014 the alignment grid matches what is seen in a reversed row', async ({
     page,
   }) => {
