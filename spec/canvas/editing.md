@@ -584,7 +584,8 @@ A **style gesture** previews in the iframe and stores once. `uo:style` takes `ta
 - `begin`: sends any pending commit, snapshots each target's `style` text, and holds the still
   sheet.
 - `preview`: applies the patch to the live DOM only.
-- `apply`: a one-shot preview, then commit.
+- `apply`: a one-shot preview, then commit. While another gesture runs (a scrub), `apply`
+  stores on its own and that gesture goes on; its cancel keeps what `apply` stored.
 - `commit`: replies with the operations, which the editor applies as one batch.
 - `cancel`: restores each touched declaration with its priority, and the followers' and
   shapes' original `style`.
@@ -608,6 +609,8 @@ Doop: `src/frame-runtime/styles.ts`, `cssValues.ts`.
 - With a stylesheet rule `.x { color: red !important }`, setting the colour of `.x` to blue
   writes `color: #0000ff !important`, and the text shows blue.
 - Writing `#fff` over an inline `color: #ffffff !important` leaves it as it was, `!important`.
+- A colour applied during an opacity scrub is stored, the scrub's preview stays, and cancelling
+  the scrub leaves the colour.
 - Scrubbing opacity from 100 to 40 and pressing Escape restores the old `style` bytes, and no
   batch is applied.
 

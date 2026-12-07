@@ -272,6 +272,42 @@ export function end(cancelled: boolean): FrameOp[] {
   return ops;
 }
 
+/**
+ * A one-shot write while another gesture runs (a value typed during a scrub): it stores on its
+ * own and the running gesture goes on. Where both touch an element, the running gesture's
+ * original takes in what this one stored, so its cancel keeps it.
+ */
+function applyBeside(id: number, run: () => void): FrameOp[] {
+  const outer = gesture;
+  if (!outer || outer.id === id) {
+    begin(id);
+    run();
+    return end(false);
+  }
+  styleHooks.flush();
+  const inner: Gesture = { id, entries: new Map(), parts: new Map() };
+  gesture = inner;
+  try {
+    run();
+    const ops = [...operations(), ...[...inner.parts.values()].flatMap((part) => part.ops())];
+    for (const entry of inner.entries.values()) {
+      const held = outer.entries.get(entry.element);
+      if (!held) continue;
+      const kept = parsed(held.original);
+      const live = entry.element.style;
+      for (const name of entry.written.keys()) {
+        const value = live.getPropertyValue(name);
+        if (value === '') kept.removeProperty(name);
+        else kept.setProperty(name, value, live.getPropertyPriority(name));
+      }
+      held.original = kept.cssText === '' ? null : kept.cssText;
+    }
+    return ops;
+  } finally {
+    gesture = outer;
+  }
+}
+
 export function active(id: number): boolean {
   return gesture?.id === id;
 }
@@ -297,9 +333,7 @@ export function phase(id: number, step: GesturePhase, run: () => void): FrameOp[
       run();
       return undefined;
     case 'apply':
-      begin(id);
-      run();
-      return end(false);
+      return applyBeside(id, run);
     case 'commit':
       if (!active(id)) return [];
       run();

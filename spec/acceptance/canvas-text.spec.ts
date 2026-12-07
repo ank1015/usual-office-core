@@ -44,6 +44,33 @@ async function edit(page: Page, frame: Frame, selector: string, selectAll = true
 }
 
 test.describe('CANVAS-EDIT-019 style gestures', () => {
+  test('CANVAS-EDIT-019 a value applied during a scrub stores, and the scrub goes on', async ({
+    page,
+  }) => {
+    await open(page);
+    const frame = await add(page, 'f1', '<p style="opacity: 1">Hi</p>');
+    const id = await idOf(frame, 'p');
+    const p = frame.locator('p');
+    await request(page, 'f1', 'uo:style', {
+      gesture: 1,
+      phase: 'preview',
+      targets: [{ element: id, styles: { opacity: '0.5' } }],
+    });
+    const reply = await request<{ ops: Op[] }>(page, 'f1', 'uo:style', {
+      gesture: 2,
+      phase: 'apply',
+      targets: [{ element: id, styles: { color: '#0000ff' } }],
+    });
+    expect(reply.ops).toEqual([
+      { type: 'setStyle', frame: 'f1', element: id, styles: { color: '#0000ff' } },
+    ]);
+    // The scrub's preview is still shown; its cancel keeps the applied colour.
+    expect(await p.evaluate((el) => el.style.opacity)).toBe('0.5');
+    await request(page, 'f1', 'uo:style', { gesture: 1, phase: 'cancel', targets: [] });
+    expect(await p.evaluate((el) => el.style.opacity)).toBe('1');
+    expect(await p.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(0, 0, 255)');
+  });
+
   test('CANVAS-EDIT-019 rewriting an !important colour in another form keeps it important', async ({
     page,
   }) => {
