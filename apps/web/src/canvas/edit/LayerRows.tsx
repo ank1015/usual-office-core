@@ -1,7 +1,9 @@
 // The layers panel's element rows under an open frame row (CANVAS-EDIT-041): the frame's layer
 // tree, picking both ways, hover outlines on the stage, rename, eye and lock, keys and dragging.
 import {
+  memo,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -11,12 +13,14 @@ import {
 
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { actions, type ActionContext } from '../actions.ts';
-import { useCanvasSession } from '../session.ts';
+import { useCanvasComponents, useFrameLayers } from '../mirror.ts';
+import { useCanvasView, type CanvasView } from '../session.ts';
 import type { SlotProps } from '../slots.tsx';
 import { editOf } from './controller.ts';
 import {
   filterLayers,
   flatten,
+  fromEngine,
   pathTo,
   rangeOf,
   rowDrop,
@@ -24,7 +28,7 @@ import {
   type Layer,
   type LayerKind,
 } from './layers.ts';
-import { bodyOf, layersOf } from './model.ts';
+import { bodyOf } from './model.ts';
 import { dropRows, rowsOntoPage } from './transfer.ts';
 
 /** Drop targets a row may go into (CANVAS-EDIT-024's containers). */
@@ -69,15 +73,6 @@ function frontFirst(layers: readonly Layer[]): Layer[] {
 /** A drop beside a row, in the tree: above a row is after its element, below is before. */
 const treePlace = (place: 'before' | 'after' | 'into') =>
   place === 'into' ? 'last' : place === 'before' ? 'after' : 'before';
-
-function findLayer(layers: readonly Layer[], id: string): Layer | undefined {
-  for (const l of layers) {
-    if (l.id === id) return l;
-    const inner = findLayer(l.children, id);
-    if (inner) return inner;
-  }
-  return undefined;
-}
 
 /** Each kind's glyph, on a 14 px grid in Figma's line style. */
 const KIND_GLYPHS: Record<LayerKind, ReactNode> = {
@@ -126,18 +121,49 @@ function KindIcon({ kind }: { kind: LayerKind }) {
   );
 }
 
-export function LayerRows({ session, frame, query = '' }: SlotProps) {
-  const view = useCanvasSession(session);
+const selectPicked = (v: CanvasView) => v.picked;
+const selectMode = (v: CanvasView) => v.mode;
+
+function applyMainNames(layers: Layer[], names: (id: string) => string | undefined): Layer[] {
+  return layers.map((layer) => {
+    const children = layer.children.length > 0 ? applyMainNames(layer.children, names) : [];
+    if (layer.component?.role !== 'main') return { ...layer, children };
+    const name = names(layer.component.id);
+    return name
+      ? { ...layer, label: name, detail: '', named: true, children }
+      : { ...layer, children };
+  });
+}
+
+export const LayerRows = memo(function LayerRows({ session, frame, query = '' }: SlotProps) {
+  const pickedView = useCanvasView(session, selectPicked);
+  useCanvasView(session, selectMode);
+  const rawLayers = useFrameLayers(session, frame);
+  const components = useCanvasComponents(session);
   const edit = editOf(session);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [renaming, setRenaming] = useState<string>();
   const [drop, setDrop] = useState<{ id: string; place: 'before' | 'after' | 'into' } | null>(null);
   const anchor = useRef<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
-  const all = frame ? frontFirst(layersOf(session.canvas, frame)) : [];
+  const all = useMemo(() => {
+    if (!frame || rawLayers.length === 0) return [];
+    const compNames = new Map(components.map((c) => [c.id, c.name]));
+    // A deleted component's main keeps its marker, and its name (the engine still has it).
+    const nameOf = (id: string) => {
+      const known = compNames.get(id);
+      if (known !== undefined) return known;
+      try {
+        return session.canvas.component(id).name;
+      } catch {
+        return undefined;
+      }
+    };
+    return frontFirst(applyMainNames(fromEngine([...rawLayers]), nameOf));
+  }, [frame, rawLayers, components, session]);
   const filtering = query.trim() !== '';
   const layers = filtering ? filterLayers(all, query) : all;
-  const picked = view.picked && view.picked.frame === frame ? view.picked.elements : [];
+  const picked = pickedView && pickedView.frame === frame ? pickedView.elements : [];
   const primary = picked.at(-1);
 
   // The picked row scrolls into view.
@@ -326,7 +352,7 @@ export function LayerRows({ session, frame, query = '' }: SlotProps) {
       const over =
         owner === frame
           ? rows.find((r) => r.layer.id === id)?.layer
-          : findLayer(layersOf(session.canvas, owner), id);
+          : session.mirror.frameLayerMap(owner).get(id)?.layer;
       if (!over) return null;
       // Not into itself or a row inside it.
       const path = owner === frame ? (pathTo(all, id) ?? []) : [];
@@ -483,4 +509,4 @@ export function LayerRows({ session, frame, query = '' }: SlotProps) {
       })}
     </div>
   );
-}
+});

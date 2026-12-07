@@ -5,10 +5,11 @@
 // all resolved threads, each one step.
 
 import type { ThreadView } from '@usual-office/core/canvas';
-import { useRef } from 'react';
+import { useMemo, useRef } from 'react';
 
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
-import { type CanvasSession, useCanvasView } from '../session.ts';
+import { usePageComments } from '../mirror.ts';
+import { type CanvasSession, type CanvasView, useCanvasView } from '../session.ts';
 import { useContextMenu } from '../shell/ContextMenu.tsx';
 import type { SlotProps } from '../slots.tsx';
 import { stageOf } from '../stage/controller.ts';
@@ -21,10 +22,9 @@ import {
   DELETE_LABELS,
   FILTERS,
   FILTER_LABELS,
-  paneThreads,
+  lastActivity,
   pinPoint,
   repliesLabel,
-  whereLabel,
 } from './logic.ts';
 import { setCommentState, useCommentState } from './store.ts';
 import { Avatar, Byline, ReplyBox, copyLink } from './ThreadCard.tsx';
@@ -42,6 +42,19 @@ export function showThread(session: CanvasSession, thread: ThreadView) {
   setCommentState(session, { open: thread.detached ? undefined : thread.id });
 }
 
+function whereFromMirror(session: CanvasSession, thread: ThreadView): string {
+  if (thread.detached) return 'Element removed';
+  const { anchor } = thread;
+  if (anchor.kind === 'page') return 'Page';
+  const frame = session.mirror.frame(anchor.frame)?.name;
+  if (!frame) return 'Page';
+  if (anchor.kind !== 'element') return frame;
+  const layer = session.mirror.frameLayerMap(anchor.frame).get(anchor.element)?.layer;
+  return layer?.label ? `${layer.label} in ${frame}` : frame;
+}
+
+const selectPage = (v: CanvasView) => v.page;
+
 function Row({
   session,
   thread,
@@ -56,7 +69,7 @@ function Row({
   const [first] = thread.messages;
   const more = useRef<HTMLButtonElement>(null);
   if (!first) return null;
-  const where = whereLabel(session.canvas, thread);
+  const where = whereFromMirror(session, thread);
   return (
     <li
       className="cm-row"
@@ -119,12 +132,20 @@ function Row({
 }
 
 export function CommentsPane({ session }: SlotProps) {
-  const page = useCanvasView(session, (v) => v.page);
-  useCanvasView(session, (v) => v.generation);
+  const page = useCanvasView(session, selectPage);
   const { open, filter } = useCommentState(session);
   const menu = useContextMenu();
   const more = useRef<HTMLButtonElement>(null);
-  const threads = paneThreads(session.canvas, page, filter);
+  const pageComments = usePageComments(session, page);
+  const threads = useMemo(
+    () =>
+      pageComments
+        .filter((t) => (filter === 'all' ? true : filter === 'active' ? !t.resolved : t.resolved))
+        .map((thread, i) => ({ thread, i, at: lastActivity(thread) }))
+        .toSorted((a, b) => b.at - a.at || b.i - a.i)
+        .map((t) => t.thread),
+    [pageComments, filter],
+  );
 
   const rowMenu = (thread: ThreadView): MenuEntry[] => [
     { label: 'Copy Link to Comment', run: () => copyLink(session, thread.id) },
@@ -135,16 +156,15 @@ export function CommentsPane({ session }: SlotProps) {
       run: () => deleteThreads(session, 'thread', thread.id),
     },
   ];
-  const all = session.canvas.comments({ page });
   const deleteMenu: MenuEntry[] = [
     {
       label: DELETE_LABELS.all,
-      disabled: session.viewing || all.length === 0,
+      disabled: session.viewing || pageComments.length === 0,
       run: () => deleteThreads(session, 'all'),
     },
     {
       label: DELETE_LABELS.resolved,
-      disabled: session.viewing || !all.some((t) => t.resolved),
+      disabled: session.viewing || !pageComments.some((t) => t.resolved),
       run: () => deleteThreads(session, 'resolved'),
     },
   ];

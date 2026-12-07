@@ -6,8 +6,8 @@
 import { Canvas, type LibraryAsset, type Publication } from '@usual-office/core/canvas';
 
 import { readCanvasAssets, readFile, saveCanvas } from '../../storage.ts';
-import { type CanvasSession, useCanvasView } from '../session.ts';
-import { unpublishedCount } from './logic.ts';
+import { useCanvasLibraryState, useCanvasMirror } from '../mirror.ts';
+import { type CanvasSession } from '../session.ts';
 import {
   type ConsumerTab,
   type LibraryTab,
@@ -126,7 +126,7 @@ export async function updateEverywhere(
       if (open && open !== session) {
         // This library's publication now, beside the others the tab is given.
         const given = suppliedLibraries(open);
-        open.canvas.setLibraries(
+        open.setLibraries(
           [...given.libraries.filter((l) => l.tab !== library.tab), supplied],
           [...given.assets.filter((a) => a.tab !== library.tab), ...assets],
         );
@@ -185,7 +185,22 @@ export type { LibraryTab };
 
 /** Whether something waits in the Assets tab: its label wears a dot. */
 export function useAssetsWaiting(session: CanvasSession): boolean {
-  useCanvasView(session, (v) => v.generation);
+  const { publication, libraryUpdates } = useCanvasLibraryState(session);
+  const compVersion = useCanvasMirror(session, selectCompVersion);
   useLibraries(session);
-  return waitingCount(session.canvas, consumersOf(session), unpublishedCount(session.canvas)) > 0;
+  // New and changed components wait to be published, on a tab never published too (all new).
+  // The preview is read once per components version.
+  let unpublished = 0;
+  if (compVersion >= 0)
+    try {
+      unpublished = session.mirror
+        .publishPreview()
+        .filter((e) => e.change === 'new' || e.change === 'changed').length;
+    } catch {
+      /* Nothing to publish. */
+    }
+  const pending = libraryUpdates.filter((u) => 'component' in u).length;
+  return unpublished + pending + behindTabs(publication, consumersOf(session)).length > 0;
 }
+
+const selectCompVersion = (m: CanvasSession['mirror']) => m.componentsVersion;

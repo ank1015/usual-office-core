@@ -14,7 +14,7 @@ import type { EditController } from './controller.ts';
 export function guideTargets(stage: StageController): SnapTargets {
   const session = stage.session;
   if (!stage.rulers) return { boxes: [], vertical: [], horizontal: [] };
-  const guides = session.canvas.guides(session.view.page);
+  const guides = session.mirror.guidesOnPage(session.view.page);
   return {
     boxes: [],
     vertical: guides.filter((g) => g.axis === 'vertical').map((g) => g.at),

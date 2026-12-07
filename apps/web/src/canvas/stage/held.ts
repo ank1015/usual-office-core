@@ -55,12 +55,15 @@ export function releaseAll() {
   changed();
 }
 
+function subscribeHeld(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function getHeldSnapshot(): Held {
+  return snapshot;
+}
+
 export function useHeld(): Held {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => snapshot,
-  );
+  return useSyncExternalStore(subscribeHeld, getHeldSnapshot);
 }

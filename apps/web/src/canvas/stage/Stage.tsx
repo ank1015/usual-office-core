@@ -145,7 +145,7 @@ export const Stage = memo(function Stage({
 
   const frames = pageFrames(session, view.page);
   const shown = frames.filter((f) => !f.hidden);
-  const page = session.canvas.pages().find((p) => p.id === view.page);
+  const page = session.mirror.page(view.page);
   const selected = new Set(view.selection);
   const one =
     view.selection.length === 1 ? shown.find((f) => f.id === view.selection[0]) : undefined;
@@ -626,26 +626,43 @@ function SizeBadge({
     timer.current = setTimeout(() => setMoving(false), BADGE_MOVED_MS);
   }, [of, box.x, box.y, size.width, size.height]);
   useEffect(() => () => clearTimeout(timer.current), []);
+  const p = toScreen(camera, { x: box.x + box.width / 2, y: box.y + box.height });
+  const badgeRect = useRef<DOMRect | null>(null);
+  const badgeKey = `${p.x},${p.y},${Math.round(size.width)},${Math.round(size.height)}`;
+  useLayoutEffect(() => {
+    if (badgeKey) badgeRect.current = null;
+  }, [badgeKey]);
   useEffect(() => {
     const element = stage.element;
     if (!element) return;
+    const invalidate = () => {
+      badgeRect.current = null;
+    };
     const move = (e: PointerEvent) => {
       const badge = ref.current;
       if (!badge) return;
-      const r = badge.getBoundingClientRect();
+      const r = (badgeRect.current ??= badge.getBoundingClientRect());
       const dx = Math.max(r.left - e.clientX, 0, e.clientX - r.right);
       const dy = Math.max(r.top - e.clientY, 0, e.clientY - r.bottom);
       badge.toggleAttribute('data-near', Math.hypot(dx, dy) < BADGE_NEAR_PX);
     };
-    const leave = () => ref.current?.removeAttribute('data-near');
+    const leave = () => {
+      ref.current?.removeAttribute('data-near');
+      invalidate();
+    };
+    // The stage moves on screen when a sidebar opens, closes or is resized: it resizes too.
+    const resized = new ResizeObserver(invalidate);
+    resized.observe(element);
     element.addEventListener('pointermove', move);
     element.addEventListener('pointerleave', leave);
+    window.addEventListener('resize', invalidate);
     return () => {
+      resized.disconnect();
       element.removeEventListener('pointermove', move);
       element.removeEventListener('pointerleave', leave);
+      window.removeEventListener('resize', invalidate);
     };
   }, [stage]);
-  const p = toScreen(camera, { x: box.x + box.width / 2, y: box.y + box.height });
   return (
     <div
       ref={ref}
@@ -740,8 +757,7 @@ function TextDraft({ stage, box }: { stage: StageController; box: Box }) {
         minHeight: box.height,
         transform: `scale(${camera.zoom})`,
         color:
-          stage.session.canvas.pages().find((pg) => pg.id === stage.session.view.page)?.tone ===
-          'dark'
+          stage.session.mirror.page(stage.session.view.page)?.tone === 'dark'
             ? '#f2f2f2'
             : '#202124',
       }}

@@ -43,18 +43,19 @@ export function useInspect(
       const bus = edit.bus(frame);
       const infos = await bus.request('uo:inspect', { elements: list });
       if (!live || mine !== seq || !infos) return;
-      const parentIds = [
-        ...new Set(
-          infos.flatMap((i) =>
-            i.parent?.id && i.parent.tag !== 'body' && i.parent.tag !== 'html' ? [i.parent.id] : [],
-          ),
-        ),
-      ];
-      const located =
-        parentIds.length > 0 ? await bus.request('uo:locate', { elements: parentIds }) : [];
-      if (!live || mine !== seq) return;
       const parents = new Map<string, Rect>();
-      for (const l of located ?? []) if (l.rect) parents.set(l.id, l.rect);
+      const missing: string[] = [];
+      for (const i of infos) {
+        const p = i.parent;
+        if (!p?.id || p.tag === 'body' || p.tag === 'html') continue;
+        if (p.rect) parents.set(p.id, p.rect);
+        else if (!missing.includes(p.id)) missing.push(p.id);
+      }
+      if (missing.length > 0) {
+        const located = await bus.request('uo:locate', { elements: missing });
+        if (!live || mine !== seq) return;
+        for (const l of located ?? []) if (l.rect) parents.set(l.id, l.rect);
+      }
       setRead({ key, infos, parents });
     };
     const first = setTimeout(() => void request(), INSPECT_DELAY_MS);

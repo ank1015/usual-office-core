@@ -82,7 +82,7 @@ export function findMatches(session: CanvasSession, options: FindOptions): FindM
       continue;
     }
     const order = canvas.readingOrder(page.id, { hidden: false, standalone: true });
-    const frames = new Map(canvas.frames({ page: page.id }).map((f) => [f.id, f]));
+    const frames = new Map(session.mirror.framesOnPage(page.id).map((f) => [f.id, f]));
     for (const frameId of order) {
       const frame = frames.get(frameId);
       if (!frame || frame.hidden) continue;
@@ -94,20 +94,28 @@ export function findMatches(session: CanvasSession, options: FindOptions): FindM
         ),
       ];
       if (elements.length === 0) continue;
-      const tree = new Map(canvas.elementTree(frameId).map((e) => [e.id, e]));
+      const tree = session.mirror.frameTreeMap(frameId);
       for (const element of elements) {
-        let path;
-        try {
-          path = canvas.ancestors(frameId, element);
-        } catch {
-          continue;
+        const node = tree.get(element);
+        if (!node) continue;
+        let inBody = node.tag === 'body';
+        let skipped = SKIPPED.has(node.tag);
+        let cur = node.parent;
+        while (cur) {
+          const anc = tree.get(cur);
+          if (!anc) break;
+          if (anc.tag === 'body') inBody = true;
+          if (SKIPPED.has(anc.tag)) {
+            skipped = true;
+            break;
+          }
+          cur = anc.parent;
         }
-        const tags = [...path.map((a) => a.tag), tree.get(element)?.tag ?? ''];
-        if (!tags.includes('body') || tags.some((t) => SKIPPED.has(t))) continue;
-        const locked = frame.locked || tree.get(element)?.locked === true;
-        canvas.childNodes(frameId, element).forEach((node, index) => {
-          if (node.kind !== 'text') return;
-          for (const [start, end] of occurrences(node.text, options))
+        if (!inBody || skipped) continue;
+        const locked = frame.locked || node.locked === true;
+        canvas.childNodes(frameId, element).forEach((child, index) => {
+          if (child.kind !== 'text') return;
+          for (const [start, end] of occurrences(child.text, options))
             matches.push({
               page: page.id,
               frame: frameId,
@@ -115,7 +123,7 @@ export function findMatches(session: CanvasSession, options: FindOptions): FindM
               index,
               start,
               end,
-              text: node.text,
+              text: child.text,
               locked,
             });
         });
@@ -129,7 +137,7 @@ export function findMatches(session: CanvasSession, options: FindOptions): FindM
 export function showMatch(session: CanvasSession, match: FindMatch): void {
   session.showPage(match.page);
   session.pick({ frame: match.frame, elements: [match.element] });
-  const frame = session.canvas.frame(match.frame);
+  const frame = session.mirror.frame(match.frame) ?? session.canvas.frame(match.frame);
   stageOf(session).flyTo(fitBoxOf(frame, !frame.standalone));
 }
 
@@ -352,7 +360,7 @@ function FindDialog({
                 }}
               >
                 <span>{pages.get(m.page)}</span>
-                <span>{session.canvas.frame(m.frame).name}</span>
+                <span>{session.mirror.frame(m.frame)?.name ?? ''}</span>
                 <span>{context(m)}</span>
               </button>
             </li>

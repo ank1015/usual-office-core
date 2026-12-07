@@ -1,7 +1,9 @@
 // Typography (CANVAS-EDIT-016), shown when the element has text: family, weight, size, line
 // height, letter spacing, colour, alignment, decoration and case. While text is edited with part
 // of it selected, the runtime applies them to the selected run (CANVAS-EDIT-029).
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+
+import { useCanvasFonts, useCanvasTokensByKind } from '../mirror.ts';
 
 import { googleFontCatalogue, type GoogleFont } from '../../fonts/googleFonts.ts';
 import type { ElementInfo, TextField } from '../runtime/protocol.ts';
@@ -126,38 +128,31 @@ export function letterSpacingValue(text: string): string | null | undefined {
 
 export function TypographySection({ writer }: { writer: Writer }) {
   const { infos, disabled } = writer;
+  const session = writer.edit.session;
   const google = useGoogleFonts();
-  const canvas = writer.edit.session.canvas;
-  const custom = (() => {
-    try {
-      return canvas.fonts();
-    } catch {
-      return [];
-    }
-  })();
-  const tokens = (kind: 'fontFamily' | 'fontWeight') => {
-    try {
-      return canvas.tokens({ kinds: [kind] });
-    } catch {
-      return [];
-    }
-  };
+  const custom = useCanvasFonts(session);
+  const familyTokens = useCanvasTokensByKind(session, 'fontFamily');
+  const weightTokens = useCanvasTokensByKind(session, 'fontWeight');
+  const frameFamilies = infos.at(-1)?.fontFamilies;
   const family = textValue(infos, 'fontFamily', (i) => firstFamily(i.fontFamily));
   const customFont = custom.find((f) => f.family === family);
 
-  const options: SelectOption<string>[] = [];
-  const seen = new Set<string>();
-  const add = (value: string, labelText: string, group: string) => {
-    const key = firstFamily(value).toLowerCase();
-    if (seen.has(key)) return;
-    seen.add(key);
-    options.push({ value, label: labelText, group });
-  };
-  for (const t of tokens('fontFamily')) add(`var(${t.name})`, t.name.slice(2), 'Tokens');
-  for (const f of custom) add(`"${f.family}"`, f.family, 'Canvas fonts');
-  for (const f of infos.at(-1)?.fontFamilies ?? []) add(`"${f}"`, f, 'In this frame');
-  for (const f of DEVICE) add(f, firstFamily(f), 'Device');
-  for (const f of google) add(googleFamily(f), f.family, 'Google Fonts');
+  const options = useMemo<SelectOption<string>[]>(() => {
+    const list: SelectOption<string>[] = [];
+    const seen = new Set<string>();
+    const add = (value: string, labelText: string, group: string) => {
+      const key = firstFamily(value).toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push({ value, label: labelText, group });
+    };
+    for (const t of familyTokens) add(`var(${t.name})`, t.name.slice(2), 'Tokens');
+    for (const f of custom) add(`"${f.family}"`, f.family, 'Canvas fonts');
+    for (const f of frameFamilies ?? []) add(`"${f}"`, f, 'In this frame');
+    for (const f of DEVICE) add(f, firstFamily(f), 'Device');
+    for (const f of google) add(googleFamily(f), f.family, 'Google Fonts');
+    return list;
+  }, [familyTokens, custom, frameFamilies, google]);
   // The shown value: the option whose first family is the element's.
   const shownFamily =
     family === 'mixed' || family === undefined
@@ -165,20 +160,23 @@ export function TypographySection({ writer }: { writer: Writer }) {
       : (options.find((o) => firstFamily(o.value).toLowerCase() === family.toLowerCase())?.value ??
         family);
 
-  const weights: SelectOption<string>[] = [
-    ...tokens('fontWeight').map((t) => ({
-      value: `var(${t.name})`,
-      label: t.name.slice(2),
-      group: 'Tokens',
-    })),
-    ...WEIGHTS.filter(
-      (w) => !customFont || customFont.faces.some((face) => hasWeight(face.weight, w)),
-    ).map((w) => ({
-      value: w,
-      label: WEIGHT_NAMES[w] ?? w,
-      group: tokens('fontWeight').length > 0 ? 'Weights' : undefined,
-    })),
-  ];
+  const weights = useMemo<SelectOption<string>[]>(
+    () => [
+      ...weightTokens.map((t) => ({
+        value: `var(${t.name})`,
+        label: t.name.slice(2),
+        group: 'Tokens',
+      })),
+      ...WEIGHTS.filter(
+        (w) => !customFont || customFont.faces.some((face) => hasWeight(face.weight, w)),
+      ).map((w) => ({
+        value: w,
+        label: WEIGHT_NAMES[w] ?? w,
+        group: weightTokens.length > 0 ? 'Weights' : undefined,
+      })),
+    ],
+    [weightTokens, customFont],
+  );
   const color = textValue(infos, 'color', (i) => i.color);
   const paint = colorParts(color);
   const size = textValue(infos, 'fontSize', (i) => i.fontSize);

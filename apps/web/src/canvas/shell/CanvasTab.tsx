@@ -2,7 +2,17 @@
 // after paint and when the page is hidden or left, follows saves from other browser tabs, and
 // gives the workbook screen what its top bar and status bar show.
 import { Canvas } from '@usual-office/core/canvas';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  Activity,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 
 import { currentAuthor } from '../../editor/comments/author.ts';
 import { closeDialog } from '../../editor/ribbon/hosts.tsx';
@@ -61,12 +71,18 @@ export const CanvasTab = memo(function CanvasTab({
   publish,
   titleRef,
   pending,
+  active = true,
 }: {
   file: FileRecord;
   docs: FileRecord[];
   publish: (frame: CanvasFrame | undefined) => void;
   titleRef: RefObject<HTMLInputElement | null>;
   pending: boolean;
+  /**
+   * Whether the tab is the one shown. A canvas left for another tab of the workbook stays open,
+   * hidden (React's Activity): its session, frames and view are there when it is shown again.
+   */
+  active?: boolean;
 }) {
   const [session, setSession] = useState<CanvasSession>();
   const [error, setError] = useState<string>();
@@ -75,9 +91,10 @@ export const CanvasTab = memo(function CanvasTab({
   const name = docs[0]?.bookName ?? file.bookName;
   const requestedName = useRef(name);
   useLayoutEffect(() => {
+    if (!active) return;
     requestedName.current = name;
     if (titleRef.current) titleRef.current.value = name;
-  }, [name, titleRef]);
+  }, [name, titleRef, active]);
 
   // The save and other browser tabs' saves (canvasSync.ts): after paint, at most one write in
   // flight, flushed when hidden, left or asked, retried with a growing pause when it fails. One
@@ -169,16 +186,17 @@ export const CanvasTab = memo(function CanvasTab({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [file.id, saver]);
 
-  // Leaving the tab: settle while the frames are still in the DOM. A layout effect's cleanup
-  // runs before React removes the frames' iframes; the passive one above runs after.
+  // Leaving the tab (or hiding it): settle while the frames are still in the DOM. A layout
+  // effect's cleanup runs before React removes the frames' iframes; the passive one above runs
+  // after.
   useLayoutEffect(() => {
-    if (!session) return;
+    if (!session || !active) return;
     return () => {
       settling.set(session, session.settle());
       // A dialog opened on this canvas reads its session: it goes with it.
       closeDialog();
     };
-  }, [session]);
+  }, [session, active]);
 
   // Hidden or closed pages save at once; then again once the frames have sent what they still
   // hold (the text typed last), which comes down their ports after this.
@@ -226,6 +244,7 @@ export const CanvasTab = memo(function CanvasTab({
         ? 'Saving…'
         : 'Saved to this device';
   const focusStage = useRef<() => void>(() => undefined);
+  const focus = useCallback(() => focusStage.current(), []);
   const info = useMemo<FileInfo | undefined>(
     () =>
       session && {
@@ -270,21 +289,24 @@ export const CanvasTab = memo(function CanvasTab({
   );
   const nameFailed = nameStatus === 'failed';
   useLayoutEffect(() => {
-    if (!session || !info) return;
-    publish({ session, info, requestedName, nameFailed, focus: () => focusStage.current() });
-  }, [publish, session, info, nameFailed]);
-  useLayoutEffect(() => () => publish(undefined), [publish]);
+    if (!session || !info || !active) return;
+    publish({ session, info, requestedName, nameFailed, focus });
+  }, [publish, session, info, nameFailed, focus, active]);
+  useLayoutEffect(() => (active ? () => publish(undefined) : undefined), [publish, active]);
 
-  if (error)
-    return (
-      <p role="alert" className="cv-error">
-        {error}
-      </p>
-    );
-  if (!session) return <div className="cv-body" aria-busy="true" />;
   return (
-    <CanvasErrorBoundary>
-      <CanvasEditor session={session} file={file} pending={pending} focusRef={focusStage} />
-    </CanvasErrorBoundary>
+    <Activity mode={active ? 'visible' : 'hidden'}>
+      {error ? (
+        <p role="alert" className="cv-error">
+          {error}
+        </p>
+      ) : !session ? (
+        <div className="cv-body" aria-busy="true" />
+      ) : (
+        <CanvasErrorBoundary>
+          <CanvasEditor session={session} file={file} pending={pending} focusRef={focusStage} />
+        </CanvasErrorBoundary>
+      )}
+    </Activity>
   );
 });

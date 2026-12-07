@@ -96,7 +96,7 @@ function HtmlEditor({
   // refuses the next commit once, and the typing then goes on from what is stored.
   const shown = useRef<number | undefined>(undefined);
   const stored = sourceOf(session, { ...target, element });
-  const revision = () => session.canvas.frames().find((f) => f.id === target.frame)?.revision;
+  const revision = () => session.mirror.frame(target.frame)?.revision;
 
   /** Applies the text; whether it is stored now. `follow` picks an element that replaced it. */
   const commit = (html: string, follow = true): boolean => {

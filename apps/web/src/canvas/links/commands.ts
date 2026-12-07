@@ -140,7 +140,7 @@ export function linkActions(): CanvasAction[] {
       section: 'links',
       order: 900,
       group: 'Edit',
-      enabled: ({ session }) => session.canvas.links().some((l) => l.uses.length > 0),
+      enabled: ({ session }) => session.mirror.links.some((l) => l.uses.length > 0),
       run: ({ session }) => openEditLinks(session, linkOfPicked(session)?.id),
     },
     {

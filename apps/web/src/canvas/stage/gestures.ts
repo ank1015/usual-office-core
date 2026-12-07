@@ -92,7 +92,7 @@ export function snapTargets(stage: StageController, leave: ReadonlySet<string>):
     .filter((f) => !f.hidden && !leave.has(f.id))
     .map((f) => shownBox(f));
   if (!stage.rulers) return { boxes, vertical: [], horizontal: [] };
-  const guides = session.canvas.guides(session.view.page);
+  const guides = session.mirror.guidesOnPage(session.view.page);
   return {
     boxes,
     vertical: guides.filter((g) => g.axis === 'vertical').map((g) => g.at),
@@ -248,7 +248,7 @@ export function moveFrames(stage: StageController, e: PointerEvent, lead: FrameE
   let delta = { x: 0, y: 0 };
   // Locked frames are copied, never moved.
   const moving = () => selected.filter((f) => copying || !f.locked);
-  const show = () => {
+  const show = (lines?: ReturnType<typeof snapMove>['lines']) => {
     const preview = new Map<string, FramePreview>();
     for (const f of moving())
       preview.set(f.id, previewOf(f, { x: f.x + delta.x, y: f.y + delta.y }));
@@ -256,6 +256,7 @@ export function moveFrames(stage: StageController, e: PointerEvent, lead: FrameE
       preview,
       ghosts: copying ? moving() : undefined,
       copying,
+      ...(lines !== undefined ? { lines } : {}),
     });
   };
   const at = (m: PointerEvent) => {
@@ -273,8 +274,7 @@ export function moveFrames(stage: StageController, e: PointerEvent, lead: FrameE
       lines = snapped.lines;
     }
     delta = { x: Math.round(x) - lead.x, y: Math.round(y) - lead.y };
-    stage.setOverlay({ lines });
-    show();
+    show(lines);
   };
   let last: PointerEvent | undefined;
   follow(e.pointerId, {

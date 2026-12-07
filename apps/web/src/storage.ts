@@ -168,11 +168,51 @@ export function lastOpened(file: FileRecord): number {
   return file.lastOpenedAt ?? file.updatedAt;
 }
 
+function isDocumentKey(key: string): boolean {
+  return (
+    !key.includes('/canvas-asset/') &&
+    !key.endsWith('/sheets') &&
+    !key.includes('/sheets/edits/') &&
+    !key.includes('/sheets/rejected/') &&
+    !key.includes('/sheets/recovered/')
+  );
+}
+
+/**
+ * Reads only the keys matching `includeKey` from `FILES` inside the caller's transaction,
+ * avoiding loading binary `canvas-asset` Blobs and unrelated `/sheets` records into memory.
+ */
+function readStoreRecords(
+  store: IDBObjectStore,
+  includeKey: (key: string) => boolean,
+  onDone: (records: StoredDocument[]) => void,
+) {
+  const keysReq = store.getAllKeys();
+  keysReq.onsuccess = () => {
+    const keys = keysReq.result.filter((k): k is string => typeof k === 'string' && includeKey(k));
+    if (!keys.length) {
+      onDone([]);
+      return;
+    }
+    const ordered: (StoredDocument | undefined)[] = Array.from({ length: keys.length });
+    let pending = keys.length;
+    keys.forEach((key, i) => {
+      const req: IDBRequest<StoredDocument | undefined> = store.get(key);
+      req.onsuccess = () => {
+        ordered[i] = req.result;
+        if (--pending === 0) onDone(ordered.filter((r): r is StoredDocument => r !== undefined));
+      };
+    });
+  };
+}
+
 export function listFiles(): Promise<FileRecord[]> {
   return run('readonly', (tx) => {
-    const request = tx.objectStore(FILES).getAll();
-    return () =>
-      (request.result as StoredDocument[]).filter((file) => file.book && file.kind !== 'sheets');
+    let files: FileRecord[] = [];
+    readStoreRecords(tx.objectStore(FILES), isDocumentKey, (records) => {
+      files = records.filter((file) => file.book && file.kind !== 'sheets');
+    });
+    return () => files;
   });
 }
 
@@ -682,97 +722,106 @@ async function editWorkbook<T>(
   let failure: unknown;
   const committed = await run('readwrite', (tx) => {
     const store = tx.objectStore(FILES);
-    const req: IDBRequest<StoredDocument[]> = store.getAll();
+    const sheetKey = sheetsId(book);
     let result: T;
-    req.onsuccess = () => {
-      try {
-        const all = workbookDocuments(req.result, book);
-        const docs = all.filter((d) => d.kind !== 'sheets');
-        const snapshot = all.find((d) => d.kind === 'sheets');
-        const previousOrder = docs.flatMap((d) => d.sheet ?? []);
-        let model: Workbook | undefined;
-        const before = positions(docs);
-        const reverse: SheetOp[] = [];
-        function grid() {
-          const wb = (model ??= snapshot ? Workbook.fromJson(snapshot.content) : Workbook.create());
-          return {
-            structureProtected: () => wb.structureProtected(),
-            sheets: () => wb.sheets(),
-            toJson: () => wb.toJson(),
-            apply: (ops: SheetOp | SheetOp[]) => {
-              const applied = wb.apply(ops);
-              reverse.unshift(...applied.reverse);
-              return applied;
-            },
-          };
-        }
-        if (!docs.length) throw new Error('Workbook not found.');
-        const put = (doc: StoredDocument, fields: Metadata = {}) => {
-          Object.assign(doc, fields, { updatedAt: Date.now() });
-          store.put(doc);
-          records.set(doc.id, doc);
-          notices.push({ file: doc.id, book: doc.book, updatedAt: doc.updatedAt, ...fields });
-        };
-        const remove = (doc: StoredDocument) => {
-          store.delete(doc.id);
-          if (doc.kind === 'canvas') store.delete(canvasAssetRange(doc.id));
-          if (doc.kind === 'sheets') {
-            store.delete(sheetEditRange(doc.id));
-            store.delete(sheetEditRange(doc.id, 'rejected'));
-            store.delete(sheetEditRange(doc.id, 'recovered'));
-          }
-          records.set(doc.id, undefined);
-          notices.push({ file: doc.id, book, updatedAt: Date.now(), deleted: true });
-        };
+    readStoreRecords(
+      store,
+      (k) => isDocumentKey(k) || k === sheetKey,
+      (loaded) => {
         try {
-          result = edit(docs, put, remove, snapshot, grid);
-          const tabs = new Map(docs.map((d) => [d.id, d]));
-          for (const [id, record] of records) {
-            if (!record) tabs.delete(id);
-            else if (record.book === book && record.kind !== 'sheets') tabs.set(id, record);
-          }
-          const order = [...tabs.values()]
-            .toSorted((a, b) => a.tab - b.tab)
-            .flatMap((d) => d.sheet ?? []);
-          const after = positions([...tabs.values()]);
-          const moved = before.some(
-            (t) =>
-              t.sheet &&
-              after.some((a) => a.id === t.id && (a.tab !== t.tab || a.group?.id !== t.group?.id)),
-          );
-          if (
-            snapshot &&
-            (moved || order.length !== previousOrder.length) &&
-            grid().structureProtected()
-          )
-            throw new Error('The workbook structure is protected.');
-          if (!order.length && snapshot) remove(snapshot);
-          else if (
-            order.length &&
-            (model || moved || order.some((id, i) => id !== previousOrder[i]))
-          ) {
-            const wb = grid();
-            order.forEach((id, to) => {
-              if (wb.sheets()[to]?.id !== id) wb.apply({ type: 'moveSheet', sheet: id, to });
-            });
-            const record = snapshot ?? {
-              ...newRecord(book, found(docs[0]).bookName, '', ''),
-              id: sheetsId(book),
-              kind: 'sheets' as const,
-              tab: -1,
+          const all = workbookDocuments(loaded, book);
+          const docs = all.filter((d) => d.kind !== 'sheets');
+          const snapshot = all.find((d) => d.kind === 'sheets');
+          const previousOrder = docs.flatMap((d) => d.sheet ?? []);
+          let model: Workbook | undefined;
+          const before = positions(docs);
+          const reverse: SheetOp[] = [];
+          function grid() {
+            const wb = (model ??= snapshot
+              ? Workbook.fromJson(snapshot.content)
+              : Workbook.create());
+            return {
+              structureProtected: () => wb.structureProtected(),
+              sheets: () => wb.sheets(),
+              toJson: () => wb.toJson(),
+              apply: (ops: SheetOp | SheetOp[]) => {
+                const applied = wb.apply(ops);
+                reverse.unshift(...applied.reverse);
+                return applied;
+              },
             };
-            record.content = wb.toJson();
-            put(record);
-            if (snapshot && (reverse.length || moved)) history = { reverse, before, after, record };
           }
-        } finally {
-          model?.free();
+          if (!docs.length) throw new Error('Workbook not found.');
+          const put = (doc: StoredDocument, fields: Metadata = {}) => {
+            Object.assign(doc, fields, { updatedAt: Date.now() });
+            store.put(doc);
+            records.set(doc.id, doc);
+            notices.push({ file: doc.id, book: doc.book, updatedAt: doc.updatedAt, ...fields });
+          };
+          const remove = (doc: StoredDocument) => {
+            store.delete(doc.id);
+            if (doc.kind === 'canvas') store.delete(canvasAssetRange(doc.id));
+            if (doc.kind === 'sheets') {
+              store.delete(sheetEditRange(doc.id));
+              store.delete(sheetEditRange(doc.id, 'rejected'));
+              store.delete(sheetEditRange(doc.id, 'recovered'));
+            }
+            records.set(doc.id, undefined);
+            notices.push({ file: doc.id, book, updatedAt: Date.now(), deleted: true });
+          };
+          try {
+            result = edit(docs, put, remove, snapshot, grid);
+            const tabs = new Map(docs.map((d) => [d.id, d]));
+            for (const [id, record] of records) {
+              if (!record) tabs.delete(id);
+              else if (record.book === book && record.kind !== 'sheets') tabs.set(id, record);
+            }
+            const order = [...tabs.values()]
+              .toSorted((a, b) => a.tab - b.tab)
+              .flatMap((d) => d.sheet ?? []);
+            const after = positions([...tabs.values()]);
+            const moved = before.some(
+              (t) =>
+                t.sheet &&
+                after.some(
+                  (a) => a.id === t.id && (a.tab !== t.tab || a.group?.id !== t.group?.id),
+                ),
+            );
+            if (
+              snapshot &&
+              (moved || order.length !== previousOrder.length) &&
+              grid().structureProtected()
+            )
+              throw new Error('The workbook structure is protected.');
+            if (!order.length && snapshot) remove(snapshot);
+            else if (
+              order.length &&
+              (model || moved || order.some((id, i) => id !== previousOrder[i]))
+            ) {
+              const wb = grid();
+              order.forEach((id, to) => {
+                if (wb.sheets()[to]?.id !== id) wb.apply({ type: 'moveSheet', sheet: id, to });
+              });
+              const record = snapshot ?? {
+                ...newRecord(book, found(docs[0]).bookName, '', ''),
+                id: sheetsId(book),
+                kind: 'sheets' as const,
+                tab: -1,
+              };
+              record.content = wb.toJson();
+              put(record);
+              if (snapshot && (reverse.length || moved))
+                history = { reverse, before, after, record };
+            }
+          } finally {
+            model?.free();
+          }
+        } catch (error) {
+          failure = error;
+          tx.abort();
         }
-      } catch (error) {
-        failure = error;
-        tx.abort();
-      }
-    };
+      },
+    );
     return () => result;
   }).catch((error) => {
     throw failure ?? error;
@@ -858,18 +907,29 @@ export function addCanvas(book: string, content: string) {
   });
 }
 
-/** A canvas tab's asset bytes, by asset id. */
-export async function readCanvasAssets(tab: string): Promise<Map<string, Uint8Array>> {
+/** A canvas tab's asset bytes, by asset id (or only the requested ids when `only` is given). */
+export async function readCanvasAssets(
+  tab: string,
+  only?: readonly string[],
+): Promise<Map<string, Uint8Array>> {
+  if (only && only.length === 0) return new Map();
   const records = await run('readonly', (tx) => {
-    const req: IDBRequest<CanvasAssetRecord[]> = tx
-      .objectStore(FILES)
-      .getAll(canvasAssetRange(tab));
-    return () => req.result;
+    const store = tx.objectStore(FILES);
+    if (!only) {
+      const req: IDBRequest<CanvasAssetRecord[]> = store.getAll(canvasAssetRange(tab));
+      return () => req.result;
+    }
+    const reqs = only.map(
+      (id) => store.get(canvasAssetId(tab, id)) as IDBRequest<CanvasAssetRecord | undefined>,
+    );
+    return () => reqs.map((r) => r.result).filter((r): r is CanvasAssetRecord => r !== undefined);
   });
-  const assets = new Map<string, Uint8Array>();
-  for (const record of records)
-    assets.set(record.asset, new Uint8Array(await record.bytes.arrayBuffer()));
-  return assets;
+  const entries = await Promise.all(
+    records.map(
+      async (record) => [record.asset, new Uint8Array(await record.bytes.arrayBuffer())] as const,
+    ),
+  );
+  return new Map(entries);
 }
 
 /** The asset ids saved for a canvas tab (the bytes of an asset never change, CANVAS-MODEL-016). */
@@ -932,7 +992,7 @@ export async function saveCanvas(
   if (conflict) return 'conflict';
   const file = found(saved);
   remember(id, file);
-  announce(id, file.updatedAt, { book: file.book, content: true });
+  announce(id, file.updatedAt, { content: true });
   return 'saved';
 }
 
@@ -969,7 +1029,6 @@ export function checkpointCanvas(
   tx.commit();
   remember(id, record);
   announce(id, record.updatedAt, {
-    book: record.book,
     content: true,
     closing: {
       bookName: record.bookName,

@@ -2,7 +2,9 @@
 // a card places an instance, the name Create Component gives, the library sections, and the
 // batches each applies (each one undo step).
 
-import type { CatalogEntry, Canvas, Op } from '@usual-office/core/canvas';
+import type { CatalogEntry, Canvas, Op, UsageRead } from '@usual-office/core/canvas';
+
+import type { CanvasMirror } from '../mirror.ts';
 
 export const LOCKED = 'That layer is locked.';
 export const EMPTY = 'No components yet. Right-click any element and choose Create component.';
@@ -325,7 +327,41 @@ export function componentContext(
   canvas: Canvas,
   frame: string,
   element: string,
+  mirror?: CanvasMirror,
 ): ComponentContext | undefined {
+  if (mirror) {
+    const layers = mirror.frameLayerMap(frame);
+    let cur: string | null = element;
+    let main: ComponentContext | undefined;
+    while (cur !== null) {
+      const node = layers.get(cur);
+      if (!node) break;
+      const comp = node.layer.component;
+      if (comp?.role === 'instance') {
+        const usage: UsageRead | undefined = mirror
+          .frameInstances(frame)
+          .find((u) => u.instance === cur);
+        const part = attributesOf(canvas, frame, element).find(
+          (a) => a.name === 'data-uo-part',
+        )?.value;
+        return {
+          kind: 'instance',
+          frame,
+          root: cur,
+          component: comp.id,
+          element,
+          part,
+          props: usage?.props ?? {},
+          overridden: usage?.overriddenParts ?? [],
+        };
+      }
+      if (comp?.role === 'main' && !main) {
+        main = { kind: 'main', frame, root: cur, component: comp.id, element };
+      }
+      cur = node.parent;
+    }
+    if (main || layers.has(element)) return main;
+  }
   let chain: string[];
   try {
     const ancestors = canvas.ancestors(frame, element).map((a) => a.id);

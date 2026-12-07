@@ -3,9 +3,10 @@
 // overlay's preview and the handle that connects it to a frame. Drawn in the stage's px.
 
 import type { FrameEntry } from '@usual-office/core/canvas';
-import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
+import { memo, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
 
-import { type CanvasSession, useCanvasView } from '../session.ts';
+import { usePageFrames } from '../mirror.ts';
+import { type CanvasSession, type CanvasView, useCanvasCamera, useCanvasView } from '../session.ts';
 import type { SlotProps } from '../slots.tsx';
 import { Glyph, type GlyphName } from './glyphs.tsx';
 import type { Interaction } from './interactions.ts';
@@ -24,7 +25,7 @@ function badgeOf(
   page: string,
   interaction: Interaction,
 ): { glyph: GlyphName; text: string; error?: boolean } | 'connector' {
-  const { canvas } = session;
+  const { mirror } = session;
   switch (interaction.action) {
     case 'back':
       return { glyph: 'arrowLeft', text: 'Back' };
@@ -35,10 +36,10 @@ function badgeOf(
     case 'url':
       return { glyph: 'external', text: `Open ${interaction.target ?? ''}` };
     default: {
-      const target = canvas.frames().find((f) => f.id === interaction.target);
+      const target = interaction.target ? mirror.frame(interaction.target) : undefined;
       if (!target) return { glyph: 'arrowRight', text: 'Missing Frame', error: true };
       if (target.page !== page || target.hidden) {
-        const pageName = canvas.pages().find((p) => p.id === target.page)?.name ?? '';
+        const pageName = mirror.page(target.page)?.name ?? '';
         return { glyph: 'arrowRight', text: `${target.name} (${pageName})` };
       }
       return 'connector';
@@ -58,8 +59,8 @@ function useHotspots(session: CanvasSession, page: string, on: boolean, revision
     // A new revision may have moved them.
     if (!on || revision < 0) return;
     let alive = true;
-    const frames = session.canvas.frames({ page }).filter((f) => !f.hidden);
-    const linked = new Set(session.canvas.prototype().interactions.map((i) => i.frame));
+    const frames = session.mirror.framesOnPage(page).filter((f) => !f.hidden);
+    const linked = new Set(session.mirror.prototype().interactions.map((i) => i.frame));
     void Promise.all(
       frames
         .filter((f) => linked.has(f.id))
@@ -97,23 +98,29 @@ function usePickedRect(
 
 type Drag = { kind: 'anchor' | 'connect'; x0: number; y0: number; x: number; y: number };
 
-export function ProtoOverlay({ session }: SlotProps) {
-  const mode = useCanvasView(session, (v) => v.mode);
-  const page = useCanvasView(session, (v) => v.page);
-  const camera = useCanvasView(session, (v) => v.camera);
-  const picked = useCanvasView(session, (v) => v.picked);
-  const revision = useCanvasView(session, (v) => v.generation);
-  const on = mode === 'prototype';
-  const spots = useHotspots(session, page, on, revision);
-  const root = useRef<SVGSVGElement>(null);
-  const pickedRect = usePickedRect(session, on ? picked : null, revision);
-  const [drag, setDrag] = useState<Drag>();
-  if (!on) return null;
+const selectMode = (v: CanvasView) => v.mode;
+const selectPage = (v: CanvasView) => v.page;
+const selectPicked = (v: CanvasView) => v.picked;
+const selectGen = (v: CanvasView) => v.generation;
 
-  const { canvas } = session;
-  const frames = new Map<string, FrameEntry>(
-    canvas.frames({ page }).map((f) => [f.id, f] as const),
-  );
+export const ProtoOverlay = memo(function ProtoOverlay({ session }: SlotProps) {
+  const mode = useCanvasView(session, selectMode);
+  if (mode !== 'prototype') return null;
+  return <ActiveProtoOverlay session={session} />;
+});
+
+function ActiveProtoOverlay({ session }: SlotProps) {
+  const page = useCanvasView(session, selectPage);
+  const camera = useCanvasCamera(session);
+  const picked = useCanvasView(session, selectPicked);
+  const revision = useCanvasView(session, selectGen);
+  const pageFrames = usePageFrames(session, page);
+  const spots = useHotspots(session, page, true, revision);
+  const root = useRef<SVGSVGElement>(null);
+  const pickedRect = usePickedRect(session, picked, revision);
+  const [drag, setDrag] = useState<Drag>();
+
+  const frames = new Map<string, FrameEntry>(pageFrames.map((f) => [f.id, f] as const));
   // Hotspots in stage px.
   const boxes: { frame: FrameEntry; spot: Hotspot; box: Box }[] = [];
   for (const [id, list] of spots) {
@@ -175,8 +182,14 @@ export function ProtoOverlay({ session }: SlotProps) {
     });
   }
   const badges = layoutBadges(anchors, all, BADGE);
-  const start = canvas.flowStart(page)?.frame;
-  const startFrame = start ? frames.get(start) : undefined;
+  const explicitStart = session.mirror.page(page)?.flowStart;
+  const visibleFrames = pageFrames.filter((f) => !f.hidden);
+  const startFrame =
+    (explicitStart ? visibleFrames.find((f) => f.id === explicitStart) : undefined) ??
+    visibleFrames.reduce<FrameEntry | undefined>(
+      (best, f) => (!best || f.y < best.y || (f.y === best.y && f.x < best.x) ? f : best),
+      undefined,
+    );
 
   // The picked element: its anchored overlay's preview and its connect handle (CANVAS-PROTO-022).
   const element = picked?.elements.length === 1 ? picked.elements[0] : undefined;
@@ -189,10 +202,12 @@ export function ProtoOverlay({ session }: SlotProps) {
   let locked = session.viewing;
   if (picked && element !== undefined) {
     try {
-      const list = canvas.interactions(picked.frame, element) as Interaction[];
+      const list = session.canvas.interactions(picked.frame, element) as Interaction[];
       const index = list.findIndex((i) => i.overlay?.position === 'anchor');
       if (index >= 0) anchored = { interaction: list[index] as Interaction, index };
-      locked ||= canvas.element(picked.frame, element).locked || canvas.frame(picked.frame).locked;
+      locked ||=
+        session.mirror.frameTreeMap(picked.frame).get(element)?.locked === true ||
+        session.mirror.frame(picked.frame)?.locked === true;
     } catch {
       anchored = undefined;
     }
@@ -264,7 +279,9 @@ export function ProtoOverlay({ session }: SlotProps) {
 
   let preview: { box: Box; label: string } | undefined;
   if (anchored?.interaction.overlay && elementBox) {
-    const overlayFrame = canvas.frames().find((f) => f.id === anchored.interaction.target);
+    const overlayFrame = anchored.interaction.target
+      ? session.mirror.frame(anchored.interaction.target)
+      : undefined;
     if (overlayFrame) {
       const offset = anchored.interaction.overlay.offset;
       const dx = drag?.kind === 'anchor' ? drag.x - drag.x0 : 0;

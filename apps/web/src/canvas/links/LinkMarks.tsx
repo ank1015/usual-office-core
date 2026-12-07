@@ -2,24 +2,45 @@
 // element's top-right corner, a warning mark when its link has an error, the error in words on
 // hover. Drawn in the stage's px; the same size at every zoom.
 
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
+
+import type { LinkView } from '@usual-office/core/canvas';
 
 import { frameHost } from '../frames/host.ts';
-import { useCanvasView } from '../session.ts';
+import { usePageFrames, usePageLinks } from '../mirror.ts';
+import { useCanvasCamera, useCanvasView, type CanvasSession, type CanvasView } from '../session.ts';
 import type { SlotProps } from '../slots.tsx';
 import { toScreen } from '../stage/camera.ts';
-import { pageLinks, errorText } from './logic.ts';
+import { errorText } from './logic.ts';
 import './links.css';
 
 type Rect = { x: number; y: number; width: number; height: number };
 
-export function LinkMarks({ session }: SlotProps) {
-  const page = useCanvasView(session, (v) => v.page);
-  const camera = useCanvasView(session, (v) => v.camera);
-  const revision = useCanvasView(session, (v) => v.generation);
-  const mode = useCanvasView(session, (v) => v.mode);
+const selectPage = (v: CanvasView) => v.page;
+const selectMode = (v: CanvasView) => v.mode;
+const selectGen = (v: CanvasView) => v.generation;
+
+export const LinkMarks = memo(function LinkMarks({ session }: SlotProps) {
+  const page = useCanvasView(session, selectPage);
+  const mode = useCanvasView(session, selectMode);
+  const links = usePageLinks(session, page);
+  if (mode === 'prototype' || links.length === 0) return null;
+  return <ActiveLinkMarks session={session} page={page} links={links} />;
+});
+
+function ActiveLinkMarks({
+  session,
+  page,
+  links,
+}: {
+  session: CanvasSession;
+  page: string;
+  links: readonly LinkView[];
+}) {
+  const camera = useCanvasCamera(session);
+  const revision = useCanvasView(session, selectGen);
+  const pageFrames = usePageFrames(session, page);
   const [rects, setRects] = useState<Map<string, Rect>>(new Map());
-  const links = pageLinks(session.canvas, page);
   const wanted = links
     .flatMap((l) => l.uses.map((u) => `${u.frame}:${u.element}`))
     .toSorted()
@@ -52,8 +73,7 @@ export function LinkMarks({ session }: SlotProps) {
     };
   }, [session, wanted, revision]);
 
-  if (mode === 'prototype' || links.length === 0) return null;
-  const frames = new Map(session.canvas.frames({ page }).map((f) => [f.id, f]));
+  const frames = new Map(pageFrames.map((f) => [f.id, f]));
   return (
     <div className="lk-marks">
       {links.flatMap((link) =>

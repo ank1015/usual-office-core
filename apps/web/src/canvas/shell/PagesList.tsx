@@ -2,16 +2,19 @@
 // + adds one; click shows, double-click renames, drag moves; a row's menu duplicates, links to
 // and deletes it.
 import type { Op } from '@usual-office/core/canvas';
-import { useRef, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
 import { showToast } from '../../editor/toast.tsx';
-import { useCanvasSession, type CanvasSession } from '../session.ts';
+import { useCanvasPages } from '../mirror.ts';
+import { useCanvasView, type CanvasSession, type CanvasView } from '../session.ts';
 import { newId } from '../stage/frames.ts';
 import { DIALOG, IconButton, SectionHeader } from '../ui/index.ts';
 import { useContextMenu } from './ContextMenu.tsx';
 import { copyCanvasLink } from './address.ts';
+
+const selectViewing = (v: { mode: string }) => v.mode === 'viewing';
 
 const MAX_PAGES = 100;
 
@@ -77,9 +80,14 @@ export function deletePage(session: CanvasSession, page: string): void {
   ));
 }
 
-export function PagesList({ session }: { session: CanvasSession }) {
-  const view = useCanvasSession(session);
-  const pages = session.canvas.pages();
+const selectPage = (v: CanvasView) => v.page;
+
+export const PagesList = memo(function PagesList({ session }: { session: CanvasSession }) {
+  const currentPage = useCanvasView(session, selectPage);
+  // Viewing turns the editing controls off.
+  useCanvasView(session, selectViewing);
+  const pages = useCanvasPages(session);
+  const view = { page: currentPage };
   const [renaming, setRenaming] = useState<string>();
   const [error, setError] = useState<string>();
   const [drop, setDrop] = useState<{ index: number } | undefined>();
@@ -243,4 +251,4 @@ export function PagesList({ session }: { session: CanvasSession }) {
       {menu.element}
     </section>
   );
-}
+});

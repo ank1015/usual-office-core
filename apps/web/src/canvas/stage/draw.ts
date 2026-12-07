@@ -22,7 +22,7 @@ import { designAt, follow, SNAP_PX } from './gestures.ts';
 
 /** Whether the shown page is dark (CANVAS-MODEL-005): shapes then use the light ink. */
 export function darkPage(session: CanvasSession): boolean {
-  return session.canvas.pages().find((p) => p.id === session.view.page)?.tone === 'dark';
+  return session.mirror.page(session.view.page)?.tone === 'dark';
 }
 
 /** A point snapped to ruler guides (drawing snaps to guides only, CANVAS-STAGE-018). */
@@ -33,7 +33,7 @@ export function snapToGuides(stage: StageController, p: Point, off: boolean): Po
   let { x, y } = p;
   let bx = reach,
     by = reach;
-  for (const g of session.canvas.guides(session.view.page)) {
+  for (const g of session.mirror.guidesOnPage(session.view.page)) {
     const d = g.axis === 'vertical' ? Math.abs(g.at - p.x) : Math.abs(g.at - p.y);
     if (g.axis === 'vertical' && d <= bx) {
       bx = d;

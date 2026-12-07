@@ -15,7 +15,7 @@ import {
   anchorAt,
   deleteOps,
   hasPin,
-  paneThreads,
+  lastActivity,
   pinPoint,
   postable,
   sameAnchor,
@@ -90,7 +90,12 @@ export function pagePins(
 ): { thread: ThreadView; at: Point }[] {
   const frames = new Map(pageFrames(session).map((f) => [f.id, f]));
   const out: { thread: ThreadView; at: Point }[] = [];
-  for (const thread of paneThreads(session.canvas, session.view.page, 'all').toReversed()) {
+  const ordered = session.mirror
+    .pageComments(session.view.page)
+    .map((thread, i) => ({ thread, i, at: lastActivity(thread) }))
+    .toSorted((a, b) => a.at - b.at || a.i - b.i)
+    .map((t) => t.thread);
+  for (const thread of ordered) {
     if (!hasPin(thread, filter)) continue;
     const anchor = thread.anchor;
     if (anchor.kind !== 'page' && frames.get(anchor.frame)?.hidden) continue;
@@ -105,7 +110,7 @@ export async function locatePins(session: CanvasSession): Promise<Map<string, Po
   const host = frameHost(session);
   const mounted = new Set(host.mounted());
   const byFrame = new Map<string, ThreadView[]>();
-  for (const thread of session.canvas.comments({ page: session.view.page })) {
+  for (const thread of session.mirror.pageComments(session.view.page)) {
     const { anchor } = thread;
     if (anchor.kind !== 'element' || thread.detached || !mounted.has(anchor.frame)) continue;
     byFrame.set(anchor.frame, [...(byFrame.get(anchor.frame) ?? []), thread]);

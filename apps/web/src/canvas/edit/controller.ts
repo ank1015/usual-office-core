@@ -61,6 +61,34 @@ export type EditState = {
   tool: { kind: 'crop' | 'path'; frame: string; element: string } | null;
 };
 
+/** Change kinds that cannot alter any element's laid-out geometry inside a frame. */
+const NO_LAYOUT_CHANGE = new Set([
+  'frame.order',
+  'frame.approval',
+  'version.saved',
+  'version.dropped',
+  'guide.created',
+  'guide.changed',
+  'guide.deleted',
+  'page.created',
+  'page.changed',
+  'page.moved',
+  'page.deleted',
+  'interaction.created',
+  'interaction.changed',
+  'interaction.deleted',
+  'flow.changed',
+  'comment.created',
+  'comment.changed',
+  'comment.resolved',
+  'comment.reopened',
+  'comment.deleted',
+  'anchor.created',
+  'anchor.changed',
+  'anchor.deleted',
+  'library.published',
+]);
+
 const controllers = new WeakMap<CanvasSession, EditController>();
 
 /**
@@ -221,10 +249,15 @@ export class EditController {
     });
     // Undo and redo end text editing first, so the reverted text is not typed back over.
     const unsettle = session.addSettler(() => this.endText());
-    const unapplied = session.onApplied(() => {
-      this.#prune();
+    const unapplied = session.onApplied((event) => {
+      const pickedFrame = this.session.view.picked?.frame;
+      if (pickedFrame) this.#prune();
+      if (!pickedFrame && this.#layout.size === 0) return;
+      const changes = event.applied?.changes;
+      if (changes && changes.length > 0 && changes.every((c) => NO_LAYOUT_CHANGE.has(c.kind)))
+        return;
       requestAnimationFrame(() => {
-        void this.locate();
+        if (this.session.view.picked) void this.locate();
         this.#laidOut();
       });
     });
@@ -273,11 +306,7 @@ export class EditController {
   // Frames.
 
   frame(id: string): FrameEntry | undefined {
-    try {
-      return this.session.canvas.frame(id);
-    } catch {
-      return undefined;
-    }
+    return this.session.mirror.frame(id);
   }
 
   /**
@@ -490,6 +519,7 @@ export class EditController {
       ...local,
       mode: 'hover',
       picked: this.#pickedIn(frame.id),
+      light: true,
     });
     const picked = this.#pickedIn(frame.id);
     const hover = hit && !picked.includes(hit.id) ? { frame: frame.id, rect: hit.rect } : null;
@@ -657,7 +687,12 @@ export class EditController {
     const picked = this.#pickedIn(frame.id);
     // Cmd+click on a link follows it (CANVAS-EDIT-006).
     if ((IS_MAC ? event.metaKey : event.ctrlKey) && !event.shiftKey && !double) {
-      const over = await this.bus(frame.id).request('uo:hit', { ...local, mode: 'hover', picked });
+      const over = await this.bus(frame.id).request('uo:hit', {
+        ...local,
+        mode: 'hover',
+        picked,
+        light: true,
+      });
       if (over?.href && followLink(this.session, frame.id, over.href)) {
         drag.stop();
         return;

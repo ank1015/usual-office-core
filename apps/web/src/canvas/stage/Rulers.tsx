@@ -1,8 +1,9 @@
 // The rulers and ruler guides (CANVAS-STAGE-019, -020): 20 px bands along the stage's top and
 // left, measured from the selection's top-left; guides dragged out of them, moved, and dropped
 // back to remove them.
-import { useState, useSyncExternalStore } from 'react';
+import { memo, useState, useSyncExternalStore } from 'react';
 
+import { usePageGuides } from '../mirror.ts';
 import { useCanvasCamera, useCanvasSession } from '../session.ts';
 import { toDesign, unionBox, type Point } from './camera.ts';
 import type { StageController } from './controller.ts';
@@ -87,13 +88,13 @@ function labelWidth(text: string): number {
   return text.length * 6;
 }
 
-export function Rulers({ stage }: { stage: StageController }) {
+export const Rulers = memo(function Rulers({ stage }: { stage: StageController }) {
   const session = stage.session;
   const view = useCanvasSession(session);
   const camera = useCanvasCamera(session);
   const overlay = useSyncExternalStore(stage.subscribeOverlay, stage.getOverlay);
   const [chosen, setChosen] = useState<string>();
-  const rect = stage.element?.getBoundingClientRect();
+  const rect = stage.rect();
   const width = rect?.width ?? 0,
     height = rect?.height ?? 0;
   const origin = originOf(stage);
@@ -107,7 +108,7 @@ export function Rulers({ stage }: { stage: StageController }) {
   const left = rulerTicks(y0, y1, camera.zoom);
   const sx = (v: number) => camera.x + (v + origin.x) * camera.zoom;
   const sy = (v: number) => camera.y + (v + origin.y) * camera.zoom;
-  const guides = session.canvas.guides(view.page);
+  const guides = usePageGuides(session, view.page);
   const moving = overlay.guide;
   return (
     <>
@@ -248,4 +249,4 @@ export function Rulers({ stage }: { stage: StageController }) {
       <div className="cv-ruler-corner" />
     </>
   );
-}
+});

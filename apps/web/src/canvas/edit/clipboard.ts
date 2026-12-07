@@ -5,6 +5,7 @@ import type { Op } from '@usual-office/core/canvas';
 
 import { showToast } from '../../editor/toast.tsx';
 import type { ActionContext, CanvasAction } from '../actions.ts';
+import { fastBytesHash, type CanvasMirror } from '../mirror.ts';
 import type { CanvasSession } from '../session.ts';
 import { toDesign } from '../stage/camera.ts';
 import { stageOf } from '../stage/controller.ts';
@@ -31,7 +32,7 @@ import {
   videoMime,
   videoSize,
 } from '../io/importFiles.ts';
-import { cleanSvgMarkup, looksLikeSvg, withSvgNamespace } from '../io/svgImport.ts';
+import { cleanSvgMarkup, looksLikeSvg, svgSize, withSvgNamespace } from '../io/svgImport.ts';
 
 const STORE = 'uo-canvas-frame-clipboard';
 const META = /^\s*<meta\s+name="uo-clipboard"\s+content="([^"]*)"\s*\/?>/i;
@@ -214,14 +215,20 @@ function subtreeOf(
     });
     return out;
   };
-  const engine = (id: string | undefined, selector: string) => {
+  const cache = new Map<string, Set<number>>();
+  const matched = (selector: string) => {
+    const cached = cache.get(selector);
+    if (cached) return cached;
+    let hits: number[];
     try {
-      return id !== undefined && canvas.matches(frame, id, selector);
+      hits = canvas.matchSelectors(frame, members, [selector])[0] ?? [];
     } catch {
-      return false;
+      hits = [];
     }
+    const set = new Set(hits);
+    cache.set(selector, set);
+    return set;
   };
-  const matched = (selector: string) => indexes((i) => engine(members[i], selector));
   const template = document.createElement('template');
   template.innerHTML = members[0] ? canvas.elementHtml(frame, members[0], { form: 'source' }) : '';
   const root = template.content.firstElementChild;
@@ -248,7 +255,7 @@ function subtreeOf(
       }
       return steps;
     },
-    rootMatches: (selector) => engine(members[0], selector),
+    rootMatches: (selector) => matched(selector).has(0),
   };
 }
 
@@ -361,14 +368,22 @@ function bringAssets(
   canvas: CanvasSession['canvas'],
   assets: readonly StoredAsset[],
   ops: Op[],
+  mirror?: CanvasMirror,
 ): Map<string, string> {
-  const have = new Map(canvas.assets().map((a) => [a.id, a]));
+  const have = new Map((mirror ? mirror.assets : canvas.assets()).map((a) => [a.id, a]));
   const renamed = new Map<string, string>();
   for (const a of assets) {
     const bytes = unbase64(a.bytes);
-    if (have.has(a.id)) {
-      const mine = canvas.assetBytes(a.id);
-      if (mine.length === bytes.length && mine.every((b, i) => b === bytes[i])) continue;
+    const existing = have.get(a.id);
+    if (existing) {
+      // The size and hash rule most out without reading the bytes; a match is then checked.
+      if (
+        existing.size === bytes.length &&
+        (!mirror || mirror.assetHashes[a.id] === fastBytesHash(bytes))
+      ) {
+        const mine = canvas.assetBytes(a.id);
+        if (mine.every((b, i) => b === bytes[i])) continue;
+      }
       const id = newId('a');
       renamed.set(a.id, id);
       ops.push({ type: 'addAsset', id, name: a.name, mime: a.mime, bytes });
@@ -752,7 +767,7 @@ function pasteFrames(cx: ActionContext, stored: StoredFrames, mode: Mode): void 
   const session = cx.session;
   const canvas = session.canvas;
   const ops: Op[] = [];
-  const renamed = bringAssets(canvas, stored.assets, ops);
+  const renamed = bringAssets(canvas, stored.assets, ops, session.mirror);
   const source = (html: string) => renamedAssets(html, renamed);
   const width = Math.max(...stored.frames.map((f) => f.dx + f.width));
   const height = Math.max(...stored.frames.map((f) => f.dy + f.height));
@@ -927,15 +942,19 @@ async function pasteImages(
       mime = sniffed;
     }
     const name = video ? videoName(file.name) : pictureName(file.name);
-    const size = video ? ((await videoSize(file)) ?? VIDEO_FALLBACK) : await pictureSize(file);
+    // An SVG file is a vector, as SVG text pastes (its fill and stroke then edit as a vector's).
+    const vector = file.type === 'image/svg+xml' ? cleanSvgMarkup(await file.text()) : null;
+    // A vector's own size is its width and height, else its viewBox's (as an image, the browser
+    // gives one without width and height 300 wide).
+    const size = video
+      ? ((await videoSize(file)) ?? VIDEO_FALLBACK)
+      : ((vector ? svgSize(vector) : null) ?? (await pictureSize(file)));
     const fit = Math.min(1, target.width / size.width, target.height / size.height);
     const width = Math.max(1, Math.round(size.width * fit));
     const height = Math.max(1, Math.round(size.height * fit));
     const left = clamp(centre.x - width / 2 + i * 20, target.width - width);
     const top = clamp(centre.y - height / 2 + i * 20, target.height - height);
     const place = `position: absolute; left: ${left}px; top: ${top}px; width: ${width}px; height: ${height}px; margin: 0;`;
-    // An SVG file is a vector, as SVG text pastes (its fill and stroke then edit as a vector's).
-    const vector = file.type === 'image/svg+xml' ? cleanSvgMarkup(await file.text()) : null;
     if (vector) {
       imgs.push(
         vector.replace(/^<svg\b/, `<svg data-uo-name="${escapeHtml(name)}" style="${place}"`),
@@ -1033,7 +1052,11 @@ export async function paste(cx: ActionContext, mode: Mode): Promise<void> {
     if (ours) {
       const token = meta?.slice('elements'.length).trim();
       const kept = token ? storedUnder(ELEMENT_ASSETS, token) : null;
-      if (kept) body = renamedAssets(body, bringAssets(session.canvas, kept.assets, before));
+      if (kept)
+        body = renamedAssets(
+          body,
+          bringAssets(session.canvas, kept.assets, before, session.mirror),
+        );
     } else body = dataPictures(body, before);
     if (frame) pasteIntoFrame(session, frame, body, mode, before);
     else pasteAsFrame(session, body, cx.point, before);

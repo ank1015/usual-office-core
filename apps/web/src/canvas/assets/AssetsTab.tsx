@@ -56,6 +56,8 @@ import {
 } from './workbook.ts';
 import './assets.css';
 
+const selectViewing = (v: { mode: string }) => v.mode === 'viewing';
+
 /** A short hash of a text, to key previews by the tab's token values. */
 function hash(text: string): string {
   let h = 0;
@@ -409,6 +411,8 @@ function openLibraryTab(session: CanvasSession, tab: string) {
 
 export function AssetsTab({ session }: SlotProps) {
   useCanvasView(session, (v) => v.generation);
+  // Viewing turns the editing controls off.
+  useCanvasView(session, selectViewing);
   const libraries = useLibraries(session);
   const { canvas } = session;
   const [query, setQuery] = useState('');

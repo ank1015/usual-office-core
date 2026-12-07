@@ -2,11 +2,12 @@
 // (Hand in its ⌄ menu), Frame, Shapes (Rectangle and Ellipse in its ⌄ menu, showing the last
 // chosen), Pen, Text and Comment. The chosen tool is filled with the accent. Comment carries the
 // page's count of active threads.
-import { useState } from 'react';
+import { memo, useState } from 'react';
 
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from '../../editor/ribbon/menu.tsx';
-import { useCanvasSession, type CanvasSession, type ToolId } from '../session.ts';
+import { useCanvasCommentCounts } from '../mirror.ts';
+import { useCanvasView, type CanvasSession, type CanvasView, type ToolId } from '../session.ts';
 import { IconButton } from '../ui/index.ts';
 
 const NAMES: Record<ToolId, { label: string; key: string }> = {
@@ -19,14 +20,9 @@ const NAMES: Record<ToolId, { label: string; key: string }> = {
   text: { label: 'Text', key: 'T' },
 };
 
-/** The page's active comment threads (CANVAS-COMMENT-010). */
-function activeThreads(session: CanvasSession, page: string): number {
-  try {
-    return session.canvas.comments({ page, status: 'active' }).length;
-  } catch {
-    return 0;
-  }
-}
+const selectPage = (v: CanvasView) => v.page;
+const selectMode = (v: CanvasView) => v.mode;
+const selectTool = (v: CanvasView) => v.tool;
 
 /** A group's ⌄: its tools, each with its letter. */
 function GroupMenu({
@@ -75,17 +71,27 @@ function GroupMenu({
   );
 }
 
-export function Toolbar({ session, focus }: { session: CanvasSession; focus: () => void }) {
-  const view = useCanvasSession(session);
-  const commenting = view.mode === 'comment';
-  const count = activeThreads(session, view.page);
-  const tool = commenting ? undefined : view.tool;
+export const Toolbar = memo(function Toolbar({
+  session,
+  focus,
+}: {
+  session: CanvasSession;
+  focus: () => void;
+}) {
+  const page = useCanvasView(session, selectPage);
+  const mode = useCanvasView(session, selectMode);
+  const currentTool = useCanvasView(session, selectTool);
+  const counts = useCanvasCommentCounts(session);
+  const commenting = mode === 'comment';
+  const count = counts[page]?.active ?? 0;
+  const tool = commenting ? undefined : currentTool;
   // Each group's button shows the last of its tools chosen.
   const [mover, setMover] = useState<'select' | 'hand'>('select');
   const [shape, setShape] = useState<'rectangle' | 'ellipse'>('rectangle');
-  if ((view.tool === 'select' || view.tool === 'hand') && view.tool !== mover) setMover(view.tool);
-  if ((view.tool === 'rectangle' || view.tool === 'ellipse') && view.tool !== shape)
-    setShape(view.tool);
+  if ((currentTool === 'select' || currentTool === 'hand') && currentTool !== mover)
+    setMover(currentTool);
+  if ((currentTool === 'rectangle' || currentTool === 'ellipse') && currentTool !== shape)
+    setShape(currentTool);
   const off = (id: ToolId) => session.viewing && id !== 'select' && id !== 'hand';
   const choose = (id: ToolId) => {
     if (commenting) session.setMode('editing');
@@ -154,4 +160,4 @@ export function Toolbar({ session, focus }: { session: CanvasSession; focus: () 
       </span>
     </div>
   );
-}
+});

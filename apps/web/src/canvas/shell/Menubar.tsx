@@ -3,6 +3,7 @@
 // onto another menu's name opens that one; ← and → move between open menus. Alt or F10 puts
 // the keyboard here, and a menu's underlined letter opens it.
 import {
+  memo,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -156,7 +157,13 @@ function MenuButton({
   );
 }
 
-export function Menubar({ session, present }: { session: CanvasSession; present: () => void }) {
+export const Menubar = memo(function Menubar({
+  session,
+  present,
+}: {
+  session: CanvasSession;
+  present: () => void;
+}) {
   // Menus read the registry when they open; the bar redraws when commands are added.
   useSyncExternalStore(actions.subscribe, actions.version);
   const presentAction = actions.get('view.present');
@@ -270,4 +277,4 @@ export function Menubar({ session, present }: { session: CanvasSession; present:
       />
     </div>
   );
-}
+});

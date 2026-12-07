@@ -80,11 +80,13 @@ type Target = { frame: string; element: string };
 /** The element's interactions, or why there are none to show. */
 function read(session: CanvasSession, target: Target) {
   try {
-    const element = session.canvas.element(target.frame, target.element);
-    const frame = session.canvas.frame(target.frame);
+    const frame = session.mirror.frame(target.frame);
+    if (!frame) return undefined;
+    const node = session.mirror.frameTreeMap(target.frame).get(target.element);
+    if (!node) return undefined;
     return {
       interactions: session.canvas.interactions(target.frame, target.element) as Interaction[],
-      locked: element.locked || frame.locked,
+      locked: node.locked || frame.locked,
     };
   } catch {
     return undefined;
@@ -103,16 +105,14 @@ function frameOptions(
   session: CanvasSession,
   value: string,
 ): (SelectOption<string> | SelectGroup<string>)[] {
-  const { canvas } = session;
-  const missing = canvas.frames().some((f) => f.id === value)
-    ? []
-    : [{ value, label: `Missing frame ${value}` }];
+  const { mirror } = session;
+  const missing = mirror.frameById.has(value) ? [] : [{ value, label: `Missing frame ${value}` }];
   return [
     ...missing,
-    ...canvas.pages().map((page) => ({
+    ...mirror.pages.map((page) => ({
       label: page.name,
-      options: canvas
-        .frames({ page: page.id })
+      options: mirror
+        .framesOnPage(page.id)
         .map((frame) => ({ value: frame.id, label: frame.name })),
     })),
   ];
@@ -124,7 +124,8 @@ function summary(session: CanvasSession, interaction: Interaction): string {
   const action = ACTIONS[interaction.action];
   const to =
     interaction.action === 'navigate' || opensOverlay(interaction.action)
-      ? (session.canvas.frames().find((f) => f.id === interaction.target)?.name ?? 'Missing frame')
+      ? ((interaction.target ? session.mirror.frame(interaction.target)?.name : undefined) ??
+        'Missing frame')
       : undefined;
   return to ? `${on} · ${action} ${to}` : `${on} · ${action}`;
 }

@@ -1,14 +1,14 @@
 // The canvas editor (CANVAS-STAGE-001): the menubar where the other tabs have their tab row and
 // ribbon, then the left sidebar, the tool rail, the stage and the right sidebar side by side.
 // Keys go to the command registry; right-clicks open the stage's menus.
-import { memo, useEffect, useRef, useState, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 
 import { setFocusView, useFocusView } from '../../doc/focusView.ts';
 import { FocusExit } from '../../editor/FocusExit.tsx';
 import type { MenuEntry as AppEntry } from '../../editor/ribbon/menu.tsx';
 import type { FileRecord } from '../../storage.ts';
 import { actions, type ActionContext, type ContextItem } from '../actions.ts';
-import { useCanvasSession, type CanvasSession } from '../session.ts';
+import { useCanvasView, type CanvasSession } from '../session.ts';
 import { toDesign } from '../stage/camera.ts';
 import { stageOf } from '../stage/controller.ts';
 import { releaseAll, setHeld, setZoomHeld } from '../stage/held.ts';
@@ -136,13 +136,17 @@ export const CanvasEditor = memo(function CanvasEditor({
 }) {
   const prefs = useCanvasPrefs();
   const { outlines } = useSessionView();
-  const view = useCanvasSession(session);
+  const viewing = useCanvasView(session, (v) => v.mode === 'viewing');
+  const chosen = useCanvasView(session, (v) =>
+    v.picked ? `${v.picked.frame}:${v.picked.elements.join(',')}` : v.selection.join(','),
+  );
   const focus = useFocusView();
   const stage = stageOf(session);
   const menu = useContextMenu();
   const root = useRef<HTMLDivElement>(null);
-  const focusStage = () => stage.element?.focus({ preventScroll: true });
+  const focusStage = useCallback(() => stage.element?.focus({ preventScroll: true }), [stage]);
   focusRef.current = focusStage;
+  const onPresent = useCallback(() => present(session), [session]);
   useCanvasAddress(session, file.id);
   useEffect(() => registerMoveToPage(session), [session]);
   // Fitting and flying keep clear of the toolbar while it shows (CANVAS-STAGE-001).
@@ -195,15 +199,15 @@ export const CanvasEditor = memo(function CanvasEditor({
 
   // Below 1100 px the right sidebar opens over the stage when a frame is selected or elements
   // are picked, and Escape closes it before anything else (CANVAS-STAGE-001).
-  const chosen = view.picked
-    ? `${view.picked.frame}:${view.picked.elements.join(',')}`
-    : view.selection.join(',');
-  const [inspect, setInspect] = useState(false);
+  // Escape closes it for what is chosen now; choosing anything else (the same again included,
+  // after another or nothing) opens it again.
+  const [dismissed, setDismissed] = useState<{ for: string } | null>(null);
   const [seen, setSeen] = useState(chosen);
   if (chosen !== seen) {
     setSeen(chosen);
-    setInspect(chosen !== '');
+    if (dismissed) setDismissed(null);
   }
+  const inspect = chosen !== '' && dismissed?.for !== chosen;
   useEffect(() => {
     if (!inspect) return;
     const escape = (e: KeyboardEvent) => {
@@ -212,11 +216,11 @@ export const CanvasEditor = memo(function CanvasEditor({
         return;
       e.preventDefault();
       e.stopPropagation();
-      setInspect(false);
+      setDismissed({ for: chosen });
     };
     window.addEventListener('keydown', escape, true);
     return () => window.removeEventListener('keydown', escape, true);
-  }, [inspect]);
+  }, [inspect, chosen]);
 
   // Escape with nothing else to cancel leaves Full Screen (CANVAS-STAGE-029).
   useEffect(() => {
@@ -234,30 +238,36 @@ export const CanvasEditor = memo(function CanvasEditor({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [focus, session, stage]);
 
-  function frameMenu(e: { clientX: number; clientY: number }, frame: string) {
-    const entry = session.canvas.frames({ page: session.view.page }).find((f) => f.id === frame);
-    if (!entry) return;
-    // On a selected frame, the menu is all the selected frames'; else it alone, selected.
-    if (!session.view.selection.includes(frame)) session.select([frame]);
-    const locked = session.view.selection.length === 1 && entry.locked;
-    const cx: ActionContext = { session, source: 'context', target: { frame } };
-    menu.open(
-      e,
-      contextEntries(locked ? FRAME.filter((id) => id === LINE || LOCKED.has(id)) : FRAME, cx),
-    );
-  }
+  const openMenu = menu.open;
+  const frameMenu = useCallback(
+    (e: { clientX: number; clientY: number }, frame: string) => {
+      const entry = session.mirror.frame(frame);
+      if (!entry || entry.page !== session.view.page) return;
+      // On a selected frame, the menu is all the selected frames'; else it alone, selected.
+      if (!session.view.selection.includes(frame)) session.select([frame]);
+      const locked = session.view.selection.length === 1 && entry.locked;
+      const cx: ActionContext = { session, source: 'context', target: { frame } };
+      openMenu(
+        e,
+        contextEntries(locked ? FRAME.filter((id) => id === LINE || LOCKED.has(id)) : FRAME, cx),
+      );
+    },
+    [session, openMenu],
+  );
 
-  function stageMenu(e: React.MouseEvent, target: { frame?: string | undefined }) {
-    if (target.frame) {
-      frameMenu(e, target.frame);
-      return;
-    }
-    const point = toDesign(session.view.camera, stage.toStage(e));
-    const cx: ActionContext = { session, source: 'context', point };
-    menu.open(e, contextEntries(GROUND, cx));
-  }
+  const stageMenu = useCallback(
+    (e: React.MouseEvent, target: { frame?: string | undefined }) => {
+      if (target.frame) {
+        frameMenu(e, target.frame);
+        return;
+      }
+      const point = toDesign(session.view.camera, stage.toStage(e));
+      const cx: ActionContext = { session, source: 'context', point };
+      openMenu(e, contextEntries(GROUND, cx));
+    },
+    [session, stage, frameMenu, openMenu],
+  );
 
-  const viewing = view.mode === 'viewing';
   return (
     <div
       ref={root}
@@ -267,7 +277,7 @@ export const CanvasEditor = memo(function CanvasEditor({
       inert={pending || undefined}
       aria-busy={pending || undefined}
     >
-      <Menubar session={session} present={() => present(session)} />
+      <Menubar session={session} present={onPresent} />
       <div className="cv-body">
         {prefs.left ? <LeftSidebar session={session} onFrameMenu={frameMenu} /> : null}
         <div className="cv-stage-wrap">

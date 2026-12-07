@@ -502,7 +502,7 @@ export function register(): void {
       order: 300,
       group: 'View',
       keys: ['PageUp'],
-      enabled: ({ session }) => session.canvas.pages()[0]?.id !== session.view.page,
+      enabled: ({ session }) => session.mirror.pages[0]?.id !== session.view.page,
       run: ({ session }) => stepPage(session, -1),
     },
     {
@@ -513,7 +513,7 @@ export function register(): void {
       order: 310,
       group: 'View',
       keys: ['PageDown'],
-      enabled: ({ session }) => session.canvas.pages().at(-1)?.id !== session.view.page,
+      enabled: ({ session }) => session.mirror.pages.at(-1)?.id !== session.view.page,
       run: ({ session }) => stepPage(session, 1),
     },
     {

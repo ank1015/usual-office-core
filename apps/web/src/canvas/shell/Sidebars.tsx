@@ -1,10 +1,11 @@
 // The docked sidebars (CANVAS-STAGE-001): at the left the Pages list over the Layers, Assets
 // and Tokens tabs, split by a splitter; at the right Design, Prototype and HTML (Comments in
 // Comment mode). Both resize by their inner edge; widths and the split are kept per browser.
-import { useRef, type ReactNode } from 'react';
+import { memo, useRef, type ReactNode } from 'react';
 
 import { useAssetsWaiting } from '../assets/library.ts';
-import { useCanvasSession, type CanvasSession } from '../session.ts';
+import { useCanvasPage } from '../mirror.ts';
+import { useCanvasView, type CanvasSession } from '../session.ts';
 import { Slot } from '../slots.tsx';
 import { stageOf } from '../stage/controller.ts';
 import { ColorField, Section, Tabs } from '../ui/index.ts';
@@ -45,7 +46,7 @@ function resizeBy(
   window.addEventListener('pointerup', up);
 }
 
-export function LeftSidebar({
+export const LeftSidebar = memo(function LeftSidebar({
   session,
   onFrameMenu,
 }: {
@@ -133,7 +134,7 @@ export function LeftSidebar({
       />
     </aside>
   );
-}
+});
 
 /** Backgrounds hidden with the eye, per session and page, to show again. */
 const hiddenBackgrounds = new WeakMap<CanvasSession, Map<string, string>>();
@@ -146,13 +147,14 @@ const hiddenBackgrounds = new WeakMap<CanvasSession, Map<string, string>>();
  * spec: the eye sets no colour, and shows the hidden colour again while the session lasts.
  */
 function PageDesign({ session }: { session: CanvasSession }) {
-  const view = useCanvasSession(session);
-  const page = session.canvas.pages().find((p) => p.id === view.page);
-  const hidden = hiddenBackgrounds.get(session)?.get(view.page);
+  const pageId = useCanvasView(session, (v) => v.page);
+  const viewing = useCanvasView(session, (v) => v.mode === 'viewing');
+  const page = useCanvasPage(session, pageId);
+  const hidden = hiddenBackgrounds.get(session)?.get(pageId);
   const background = page?.background;
   const pick = (color: string | null) => {
-    hiddenBackgrounds.get(session)?.delete(view.page);
-    session.apply({ type: 'setPageBackground', page: view.page, color: color ?? undefined });
+    hiddenBackgrounds.get(session)?.delete(pageId);
+    session.apply({ type: 'setPageBackground', page: pageId, color: color ?? undefined });
   };
   return (
     <Section title="Page">
@@ -160,7 +162,7 @@ function PageDesign({ session }: { session: CanvasSession }) {
         title="Background"
         color={background ?? hidden}
         visible={background !== undefined || hidden === undefined}
-        disabled={session.viewing}
+        disabled={viewing}
         onPick={pick}
         onPreview={(color) => stageOf(session).setOverlay({ background: color })}
         onVisible={
@@ -169,9 +171,9 @@ function PageDesign({ session }: { session: CanvasSession }) {
                 if (show && hidden) pick(hidden);
                 else if (!show && background) {
                   const map = hiddenBackgrounds.get(session) ?? new Map<string, string>();
-                  map.set(view.page, background);
+                  map.set(pageId, background);
                   hiddenBackgrounds.set(session, map);
-                  session.apply({ type: 'setPageBackground', page: view.page, color: undefined });
+                  session.apply({ type: 'setPageBackground', page: pageId, color: undefined });
                 }
               }
             : undefined
@@ -181,7 +183,7 @@ function PageDesign({ session }: { session: CanvasSession }) {
   );
 }
 
-export function RightSidebar({
+export const RightSidebar = memo(function RightSidebar({
   session,
   overlay,
 }: {
@@ -189,12 +191,14 @@ export function RightSidebar({
   overlay?: ReactNode;
 }) {
   const prefs = useCanvasPrefs();
-  const view = useCanvasSession(session);
+  const mode = useCanvasView(session, (v) => v.mode);
+  const hasPicked = useCanvasView(session, (v) => v.picked !== null);
+  const hasSelection = useCanvasView(session, (v) => v.selection.length > 0);
   const { rightTab } = useSessionView();
-  const commenting = view.mode === 'comment';
+  const commenting = mode === 'comment';
   const tab = commenting
     ? 'comments'
-    : view.mode === 'prototype'
+    : mode === 'prototype'
       ? 'prototype'
       : rightTab === 'prototype'
         ? 'design'
@@ -231,8 +235,7 @@ export function RightSidebar({
           choose={(id) => {
             setSessionView({ rightTab: id });
             // Prototype is a mode (CANVAS-PROTO-020); Design and HTML return to Editing.
-            if (view.mode !== 'viewing')
-              session.setMode(id === 'prototype' ? 'prototype' : 'editing');
+            if (mode !== 'viewing') session.setMode(id === 'prototype' ? 'prototype' : 'editing');
           }}
         />
       )}
@@ -255,9 +258,9 @@ export function RightSidebar({
           <Slot name="right.prototype" session={session} />
         ) : tab === 'html' ? (
           <Slot name="right.html" session={session} />
-        ) : view.picked !== null ? (
+        ) : hasPicked ? (
           <Slot name="right.design" session={session} />
-        ) : view.selection.length > 0 ? (
+        ) : hasSelection ? (
           <FrameDesign session={session} />
         ) : (
           <PageDesign session={session} />
@@ -266,4 +269,4 @@ export function RightSidebar({
       {overlay}
     </aside>
   );
-}
+});

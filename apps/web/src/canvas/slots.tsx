@@ -4,6 +4,7 @@
 import {
   type ComponentType,
   Fragment,
+  memo,
   type ReactNode,
   createElement,
   useSyncExternalStore,
@@ -94,14 +95,18 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
+function getVersion() {
+  return version;
+}
+
 /** The component in a slot, or `undefined`. */
 export function useSlot(name: SlotName): ComponentType<SlotProps> | undefined {
-  useSyncExternalStore(subscribe, () => version);
+  useSyncExternalStore(subscribe, getVersion);
   return slots.get(name);
 }
 
 /** Renders a slot's component, or nothing (`fallback`) while none is registered. */
-export function Slot({
+export const Slot = memo(function Slot({
   name,
   fallback = null,
   ...props
@@ -117,4 +122,4 @@ export function Slot({
         )
       : fallback;
   return component ? createElement(component, props) : fallback;
-}
+});
