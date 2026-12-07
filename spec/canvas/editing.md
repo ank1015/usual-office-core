@@ -698,7 +698,7 @@ Doop: `src/frame-runtime/move.ts`, `geometry.ts`.
 ### CANVAS-EDIT-022: Resize and rotate grips
 
 A sizable picked element shows 4 corner grips (6 screen px) and 4 grabbable edges (6 px), and
-a rotate zone just outside each corner.
+a rotate zone just outside each corner. A locked one (or one under a locked parent) shows none.
 
 - A press that travels less than 2 screen px is a click.
 - The drag is turned into the element's own axes and divided by the render scale.

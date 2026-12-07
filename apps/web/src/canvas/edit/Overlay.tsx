@@ -27,6 +27,7 @@ import { editOf, type EditController, type Grip } from './controller.ts';
 import { CropEditor } from './CropEditor.tsx';
 import { useElementMenu } from './ElementMenu.tsx';
 import { useFileDrop } from './fileDrop.ts';
+import { isLocked } from './model.ts';
 import { PathEditor } from './PathEditor.tsx';
 import { smartTargets, snapAxis } from './snap.ts';
 import './edit.css';
@@ -140,8 +141,16 @@ export function EditOverlay({ session }: { session: CanvasSession }) {
   const hoverFrame = state.hover ? edit.frame(state.hover.frame) : undefined;
   const zoom = view.camera.zoom;
   const one = picked?.elements.length === 1 ? state.boxes.get(picked.elements[0] ?? '') : undefined;
+  // No grips on a locked element (or one under a locked parent).
   const grips =
-    one && one.sizable && !state.editing && !state.tool && !session.viewing && !state.drop;
+    one &&
+    one.sizable &&
+    picked &&
+    !isLocked(session.canvas, picked.frame, one.id) &&
+    !state.editing &&
+    !state.tool &&
+    !session.viewing &&
+    !state.drop;
   return (
     <div className="cv-ed-overlay">
       {hoverFrame && state.hover ? (

@@ -82,6 +82,20 @@ test.describe('CANVAS-EDIT gestures', () => {
     await expect(frame.locator('img.i')).toHaveCSS('width', '125px');
   });
 
+  test('CANVAS-EDIT-022 a locked element shows no grips', async ({ page }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div class="a" style="width:100px;height:60px;background:#ccc"></div>' +
+        '<div class="l" data-uo-locked="true" style="width:100px;height:60px;background:#999"></div>',
+    );
+    await clickIn(page, frame, '.a');
+    await expect(page.locator('.cv-ed-grips')).toHaveCount(1);
+    await layerRow(page, 'div .l').click();
+    await expect(layerRow(page, 'div .l')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('.cv-ed-picked')).toHaveCount(1);
+    await expect(page.locator('.cv-ed-grips')).toHaveCount(0);
+  });
+
   test('CANVAS-EDIT-022 a content box with padding and border grows by the drag alone', async ({
     page,
   }) => {
