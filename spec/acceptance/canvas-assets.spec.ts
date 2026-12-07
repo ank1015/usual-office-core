@@ -105,6 +105,40 @@ test('CANVAS-COMP-034: dropping a library card on a frame adopts the component a
   ).toBeVisible();
 });
 
+test('CANVAS-COMP-035: a main with no instances here but linked from another tab says "No instances on this canvas."', async ({
+  page,
+}) => {
+  const { frame } = await priceCard(page);
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Publish Library' });
+  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByText(/unpublished change/)).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Design' }).click();
+  await expect(page.getByText('No instances yet.')).toBeVisible();
+
+  // Canvas 2 places one from the library.
+  await page.getByRole('button', { name: 'Add Document' }).click();
+  await page.getByRole('menuitem', { name: 'New Canvas' }).click();
+  await drawFrame(page);
+  await page.getByRole('tab', { name: 'Assets' }).click();
+  await page
+    .getByRole('list', { name: 'Canvas 1' })
+    .getByRole('listitem', { name: 'Price Card' })
+    .click();
+  await expect(page.frameLocator('.cv-frame iframe').locator('[data-uo-instance]')).toHaveCount(1);
+
+  await page.getByRole('tab', { name: 'Canvas 1' }).click();
+  await page.getByRole('tab', { name: 'Design' }).click();
+  const card = await frame.locator('.price-card').first().boundingBox();
+  if (!card) throw new Error('no card');
+  // The first click picks the frame, the second the card inside it.
+  await page.mouse.click(card.x + 8, card.y + 8);
+  await expect(page.getByRole('region', { name: 'Frame' })).toBeVisible();
+  await page.mouse.click(card.x + 8, card.y + 8);
+  await expect(page.getByText('No instances on this canvas.')).toBeVisible();
+  await expect(page.getByText('No instances yet.')).toHaveCount(0);
+});
+
 test('CANVAS-COMP-035: typing in an instance prop field changes data-uo-props, one undo step per burst', async ({
   page,
 }) => {
