@@ -511,7 +511,9 @@ Shown when the element has text.
   `@font-face`, Google Fonts (the app's module), and device fonts (`system-ui, sans-serif`,
   `ui-monospace, monospace`). Choosing a Google font writes the family as
   `"Family", sans-serif|serif|monospace`. Nothing else is written: the render form composes
-  the faces (CANVAS-MODEL-017).
+  the faces (CANVAS-MODEL-017). The frame host gives `renderFrame` the faces of the app's fonts
+  that the frame names, inline as `data:` sources: a Google family once loaded (naming it asks
+  for it), or a font the app bundles. Frames render again when a family's faces are ready.
 - **Weight** (100–900, or a token), **size** (`Npx`, at least 1), **line height** (unitless,
   `Npx` or `N%`), **letter spacing** (`Npx` or `Nem`), and **colour** (CANVAS-EDIT-017).
 - **Align:** left, center, right or justify → `text-align`.
@@ -525,6 +527,7 @@ While text is being edited with part of it selected, these fields apply to the s
 
 - Choosing Inter writes `font-family: "Inter", sans-serif`, and the text renders in Inter once
   the font loads.
+- Choosing Space Mono gives the frame's document a Space Mono face once the font loads.
 
 ### CANVAS-EDIT-017: Fill
 

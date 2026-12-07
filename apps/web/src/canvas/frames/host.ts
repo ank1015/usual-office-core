@@ -3,6 +3,7 @@
 // the runtime's commits applied through the session. See README.md.
 import type { Applied, Op, Rendered } from '@usual-office/core/canvas';
 
+import { googleFaces, onGoogleFaces } from '../design/googleFaces.ts';
 import type { CanvasSession } from '../session.ts';
 import { FrameBus, type FrameMessage } from './bus.ts';
 import { frameRuntime, onFrameRuntime } from './runtime.ts';
@@ -104,6 +105,10 @@ export class FrameHost {
       session.addSettler(() => this.settle()),
       // A new runtime script needs a fresh load: frames remount (FrameView keys on it).
       onFrameRuntime(() => undefined),
+      // A Google family a frame names has loaded: its faces go into the render form.
+      onGoogleFaces(() => {
+        for (const frame of this.mounted()) this.refresh(frame);
+      }),
     );
   }
 
@@ -136,7 +141,12 @@ export class FrameHost {
     } catch {
       /* A frame that is gone has no assets. */
     }
-    return canvas.renderFrame(frame, { runtime: frameRuntime(), assetUrls });
+    const fontFaces = googleFaces(canvas, frame);
+    return canvas.renderFrame(frame, {
+      runtime: frameRuntime(),
+      assetUrls,
+      ...(fontFaces !== undefined && { fontFaces }),
+    });
   }
 
   #assetUrl(asset: string): string | undefined {

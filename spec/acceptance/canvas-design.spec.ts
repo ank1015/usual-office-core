@@ -1,10 +1,40 @@
 // The Design pane with elements picked (spec/canvas/editing.md CANVAS-EDIT-010 … -018): what it
 // reads and the styles its fields write, in the app.
-import { expect, test, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { expect, test, type FrameLocator, type Page } from '@playwright/test';
 
 import { canvasWith, clickIn, layerRow } from './canvas-edit-fixture.ts';
 
 const design = (page: Page) => page.getByRole('tabpanel', { name: 'Design' });
+
+/** How many faces the frame's document has for a family once it asks for them. */
+const facesIn = (frame: FrameLocator, family: string) =>
+  frame
+    .locator('body')
+    .evaluate((_, name) => document.fonts.load(`16px "${name}"`).then((f) => f.length), family);
+
+const fontBytes = await readFile(
+  new URL('../../apps/web/public/fonts/selawkb.woff2', import.meta.url),
+);
+
+/** Google Fonts answered locally: each family's stylesheet has one face, the fixture file. */
+async function stubGoogleFonts(page: Page) {
+  await page.context().route('https://fonts.googleapis.com/**', async (route) => {
+    const family = (new URL(route.request().url()).searchParams.get('family') ?? '').split(':')[0];
+    await route.fulfill({
+      contentType: 'text/css',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: `@font-face { font-family: '${family}'; font-style: normal; font-weight: 400; src: url(https://fonts.gstatic.com/test/fixture.woff2) format('woff2'); }`,
+    });
+  });
+  await page.context().route('https://fonts.gstatic.com/**', (route) =>
+    route.fulfill({
+      contentType: 'font/woff2',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: fontBytes,
+    }),
+  );
+}
 
 /** Types a value into a Design pane field and commits it with Enter. */
 async function type(page: Page, name: string, value: string) {
@@ -145,6 +175,21 @@ test.describe('CANVAS-EDIT design pane', () => {
     await family.selectOption({ label: 'Inter' });
     await expect(frame.locator('.t')).toHaveCSS('font-family', /^"?Inter"?, sans-serif$/);
     await expectSource(page, /font-family: ?(&quot;|")Inter(&quot;|"), sans-serif/);
+  });
+
+  test('CANVAS-EDIT-016 a Google font chosen in the pane renders in the frame', async ({
+    page,
+  }) => {
+    await stubGoogleFonts(page);
+    const { frame } = await canvasWith(page, '<p class="t">Words</p>');
+    await clickIn(page, frame, '.t');
+    const family = design(page).getByRole('combobox', { name: 'Font family' });
+    await family.selectOption({ label: 'Space Mono' });
+    await expect(frame.locator('.t')).toHaveCSS('font-family', /^"?Space Mono"?, monospace$/);
+    await expect.poll(() => facesIn(frame, 'Space Mono')).toBeGreaterThan(0);
+    // A font the app bundles renders too.
+    await family.selectOption({ label: 'Inter' });
+    await expect.poll(() => facesIn(frame, 'Inter')).toBeGreaterThan(0);
   });
 
   test('CANVAS-EDIT-004 a style the canvas refuses is taken off the live element too', async ({
