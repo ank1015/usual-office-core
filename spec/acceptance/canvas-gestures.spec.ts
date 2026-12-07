@@ -190,6 +190,27 @@ test.describe('CANVAS-EDIT gestures', () => {
     expect((await boxOf(frame.locator('.a'))).y).toBeCloseTo(a.y + 30, 0);
   });
 
+  test('CANVAS-EDIT-024 a box dragged in a turned frame follows the pointer', async ({ page }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div class="a" style="position:absolute;left:100px;top:100px;width:60px;height:60px;background:#ccc"></div>',
+    );
+    const turn = page.getByRole('tabpanel', { name: 'Design' }).getByRole('textbox', {
+      name: 'Rotation',
+      exact: true,
+    });
+    await turn.fill('90');
+    await turn.press('Enter');
+    await expect(page.locator('.cv-frame').first()).toHaveAttribute('style', /rotate\(90deg\)/);
+    await clickIn(page, frame, '.a');
+    await expect(page.locator('.cv-ed-picked')).toHaveCount(1);
+    const a = await boxOf(frame.locator('.a'));
+    const from = { x: a.x + a.width / 2 + 12, y: a.y + a.height / 2 + 8 };
+    await drag(page, from, { x: from.x + 40, y: from.y });
+    await expect.poll(async () => (await boxOf(frame.locator('.a'))).x).toBeCloseTo(a.x + 40, 0);
+    expect((await boxOf(frame.locator('.a'))).y).toBeCloseTo(a.y, 0);
+  });
+
   test('CANVAS-EDIT-024 Ctrl snaps a dragged box to a ruler guide', async ({ page }) => {
     const { frame } = await canvasWith(page, BOXES);
     const a = await boxOf(frame.locator('.a'));

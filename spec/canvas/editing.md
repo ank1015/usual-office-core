@@ -706,8 +706,9 @@ all of them, committed as one batch. Presses join into one undo step (key
 Dragging a picked element (after 3 screen px) moves it and its followers. On each pointer move,
 `uo:move-target` answers with a free move or a drop:
 
-- **Free:** a translate or left/top move (CANVAS-EDIT-021). Shift holds one axis, positions land
-  on whole design pixels, and Ctrl snaps to ruler guides.
+- **Free:** a translate or left/top move (CANVAS-EDIT-021). The pointer's travel is turned into
+  the frame's own axes first, so in a turned frame the layer follows the pointer. Shift holds
+  one axis, positions land on whole design pixels, and Ctrl snaps to ruler guides.
 - **Drop:** a new parent and place, with a placement.
   - **Containers** are HTML elements that are unlocked, not dragged or inside a dragged one,
     and not `display: contents`. Drawings count only when they are a `group`. `ul` and `ol`

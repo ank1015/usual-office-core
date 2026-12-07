@@ -31,7 +31,7 @@ Review, batch 1 (runtime trust), commit per item:
 - [x] 13 `uo:wheel` (stage) and `uo:follow` (followTarget) wired; stage Cmd+click follows too.
 - [x] 19 `uo:view` outline and cursor sent from the stage (outline view shows iframes now).
 
-Review, batch 2 (editing): [x] 1, 2, 4–13, 21, 23, 24. Left: 14, 16–20, 22, 25, 26, EDIT-034 outside click,
+Review, batch 2 (editing): [x] 1, 2, 4–14, 21, 23, 24. Left: 16–20, 22, 25, 26, EDIT-034 outside click,
 vectorPaint mixed; #3 verify only; #15 is batch 1's item 4.
 
 Review, batch 3 (QA): [x] #1 paste marker (own `web` format, text match). Then batch 2, then 2–12: auto

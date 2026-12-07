@@ -568,9 +568,13 @@ export class EditController {
     let last = first;
     let inflight: Promise<void> | null = null;
     let ended = false;
+    // The drag in the frame's own axes: a turned frame's turn comes off first.
+    const turn = (-(frame.rotation || 0) * Math.PI) / 180;
     const targets = (e: PointerEvent): StyleTarget[] => {
-      let dx = (e.clientX - from.clientX) / zoom;
-      let dy = (e.clientY - from.clientY) / zoom;
+      const mx = (e.clientX - from.clientX) / zoom;
+      const my = (e.clientY - from.clientY) / zoom;
+      let dx = mx * Math.cos(turn) - my * Math.sin(turn);
+      let dy = mx * Math.sin(turn) + my * Math.cos(turn);
       if (e.shiftKey) {
         if (Math.abs(dx) > Math.abs(dy)) dy = 0;
         else dx = 0;
