@@ -310,6 +310,49 @@ test.describe('CANVAS-EDIT gestures', () => {
     expect(await shown()).toEqual(before);
   });
 
+  test('CANVAS-EDIT-036 a press on the panels leaves the path editor, keeping the change', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<svg data-uo-drawing="path" viewBox="0 0 100 50" preserveAspectRatio="none" ' +
+        'style="position:absolute;left:40px;top:40px;width:200px;height:100px;overflow:visible">' +
+        '<path d="M0 10 L50 40 L90 10" stroke="#000" stroke-width="2" fill="none"/></svg>',
+    );
+    await clickIn(page, frame, 'svg');
+    await clickIn(page, frame, 'svg', { clickCount: 2 });
+    const anchors = page.locator('.cv-ed-path-anchor');
+    await expect(anchors).toHaveCount(3);
+    const before = await frame.locator('path').getAttribute('d');
+    const middle = await boxOf(anchors.nth(1));
+    await drag(
+      page,
+      { x: middle.x + middle.width / 2, y: middle.y + middle.height / 2 },
+      { x: middle.x + middle.width / 2, y: middle.y + middle.height / 2 + 20 },
+    );
+    await page.getByRole('tab', { name: 'Layers' }).click();
+    await expect(anchors).toHaveCount(0);
+    await expect(frame.locator('path')).not.toHaveAttribute('d', before ?? '');
+  });
+
+  test('CANVAS-EDIT-034 a press on the panels leaves the crop editor', async ({ page }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<img class="pic" style="position:absolute;left:40px;top:40px;width:100px;height:100px;object-fit:cover"><script>' +
+        'const c = document.createElement("canvas"); c.width = 200; c.height = 100;' +
+        'c.getContext("2d").fillRect(0, 0, 200, 100); document.querySelector(".pic").src = c.toDataURL();</script>',
+    );
+    await expect
+      .poll(() => frame.locator('img').evaluate((el: HTMLImageElement) => el.naturalWidth))
+      .toBe(200);
+    await clickIn(page, frame, 'img');
+    await clickIn(page, frame, 'img', { clickCount: 2 });
+    const crop = page.getByRole('group', { name: 'Crop' });
+    await expect(crop).toBeVisible();
+    await page.getByRole('tab', { name: 'Layers' }).click();
+    await expect(crop).toHaveCount(0);
+  });
+
   test('CANVAS-EDIT-024 Ctrl snaps a dragged box to a ruler guide', async ({ page }) => {
     const { frame } = await canvasWith(page, BOXES);
     const a = await boxOf(frame.locator('.a'));

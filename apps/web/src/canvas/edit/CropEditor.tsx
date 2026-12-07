@@ -66,18 +66,22 @@ export function CropEditor({
       e.stopPropagation();
       void finish(e.key === 'Enter');
     };
+    // A press anywhere else applies: on the stage it does nothing more; on the panels it goes on.
     const outside = (e: PointerEvent) => {
-      if (root.current?.contains(e.target as Node)) return;
-      e.stopPropagation();
-      e.preventDefault();
+      const target = e.target as Node;
+      if (root.current?.contains(target)) return;
+      if (edit.stage.element?.contains(target)) {
+        e.stopPropagation();
+        e.preventDefault();
+      }
       void finish(true);
     };
     window.addEventListener('keydown', key, true);
-    edit.stage.element?.addEventListener('pointerdown', outside, true);
+    window.addEventListener('pointerdown', outside, true);
     return () => {
       alive = false;
       window.removeEventListener('keydown', key, true);
-      edit.stage.element?.removeEventListener('pointerdown', outside, true);
+      window.removeEventListener('pointerdown', outside, true);
       void finish(false);
     };
   }, [edit, tool, done, latest, root]);

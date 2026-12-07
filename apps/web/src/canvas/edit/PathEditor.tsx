@@ -197,10 +197,18 @@ export function PathEditor({
         if (edit.state.tool?.element === tool.element) edit.set({ tool: null });
       }
     };
+    // A press outside the stage (the panels) leaves too; the stage's own presses pick.
+    const outside = (e: PointerEvent) => {
+      if (edit.stage.element?.contains(e.target as Node)) return;
+      leave();
+      if (edit.state.tool?.element === tool.element) edit.set({ tool: null });
+    };
     window.addEventListener('keydown', keys, true);
+    window.addEventListener('pointerdown', outside, true);
     return () => {
       alive = false;
       window.removeEventListener('keydown', keys, true);
+      window.removeEventListener('pointerdown', outside, true);
       leave();
     };
   }, [edit, tool, changed, latest]);

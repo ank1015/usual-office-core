@@ -1041,7 +1041,7 @@ crop box over it. The original is hidden meanwhile (`data-uo-rt-crop-hidden`, or
   it.
 - Corner and edge handles scale the picture, keeping its natural ratio and always covering the
   box. The zoom slider is logarithmic, up to 20×. The crop box is at least 16 px.
-- Enter or a click outside applies, and Escape cancels.
+- Enter or a press outside (on the stage or the panels) applies, and Escape cancels.
 
 **Result**, as `setStyle`, percentages rounded with an epsilon of 0.5 px:
 
@@ -1090,8 +1090,8 @@ says whether the path's stroke scales with its transform (no `vector-effect: non
 - A click on the outline adds an anchor, splitting the segment without changing its shape.
 - Backspace or Delete removes the selected anchors. A subpath keeps at least 2 anchors, or goes
   whole when other subpaths remain.
-- Escape or Enter leaves. The original stays laid out but hidden (`data-uo-rt-path-hidden`)
-  while editing.
+- Escape, Enter or a press on the panels leaves. The original stays laid out but hidden
+  (`data-uo-rt-path-hidden`) while editing.
 
 **Saving** is one batch and one undo step:
 
