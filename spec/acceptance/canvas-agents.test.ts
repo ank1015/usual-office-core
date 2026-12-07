@@ -289,13 +289,15 @@ test('[CANVAS-AGENT-027] frame asset references', () => {
 test('[CANVAS-AGENT-022] a stream past the element limit closes with too_large', () => {
   using canvas = withFrame();
   canvas.apply({ type: 'beginStream', frame: 'F', chunk: '' }, by(bot, 10));
-  const chunk = '<i></i>'.repeat(10_001);
-  for (let i = 0; i < 10; i++)
-    canvas.apply({ type: 'appendStream', frame: 'F', chunk }, by(bot, 11 + i));
+  // One chunk just past the 100,000-element limit (700,007 bytes, under the 1,000,000-byte
+  // chunk limit) instead of ten, which only repeated the appends.
+  const chunk = '<i></i>'.repeat(100_001);
+  canvas.apply({ type: 'appendStream', frame: 'F', chunk }, by(bot, 11));
   const end = canvas.apply({ type: 'endStream', frame: 'F' }, by(bot, 30));
   expect(end.issues.map((i) => i.code)).toContain('too_large');
   expect(canvas.streams()).toEqual([]);
-});
+  // Parsing 100,000 elements takes ~0.3 s alone but passes 5 s when the full suite runs in parallel.
+}, 30_000);
 
 test('[CANVAS-AGENT-030] an agent session: create, stream, select, edit by id, a conflict, undo', () => {
   using canvas = Canvas.create();

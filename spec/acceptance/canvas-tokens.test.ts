@@ -397,4 +397,6 @@ test('[CANVAS-TOKEN-009] a rename that would make a frame too large is refused, 
   expect(refused.code).toBe('too_large');
   expect(canvas.frameHtml('f1')).toBe(before);
   expect(canvas.tokens()[0]?.name).toBe('--a');
-});
+  // The frame must come near the 3,000,000-byte source limit, so it is read a few times at ~3 MB:
+  // ~0.4 s alone, past 5 s when the full suite runs in parallel.
+}, 30_000);
