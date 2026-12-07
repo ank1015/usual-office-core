@@ -385,6 +385,35 @@ test('CANVAS-IO-001 two browser tabs editing one canvas keep both their frames',
   await other.close();
 });
 
+test('CANVAS-IO-001 two browser tabs renaming two frames at once keep both names', async ({
+  page,
+  context,
+}) => {
+  const stage = await newCanvas(page);
+  await twoFrames(page, stage);
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await expect(layer(other, 'Frame 2')).toBeVisible();
+  const rename = async (p: Page, from: string, to: string) => {
+    await layer(p, from).getByText(from, { exact: true }).dblclick();
+    await p.getByRole('textbox', { name: 'Frame name' }).fill(to);
+  };
+  await rename(page, 'Frame 1', 'Alpha');
+  await rename(other, 'Frame 2', 'Beta');
+  await Promise.all([
+    page.getByRole('textbox', { name: 'Frame name' }).press('Enter'),
+    other.getByRole('textbox', { name: 'Frame name' }).press('Enter'),
+  ]);
+  for (const p of [page, other]) {
+    await expect(layer(p, 'Alpha')).toBeVisible();
+    await expect(layer(p, 'Beta')).toBeVisible();
+  }
+  await other.close();
+  await page.reload();
+  await expect(layer(page, 'Alpha')).toBeVisible();
+  await expect(layer(page, 'Beta')).toBeVisible();
+});
+
 test('CANVAS-IO-001 File › New › New Canvas adds the next free "Canvas N"', async ({ page }) => {
   await newCanvas(page);
   await page.getByRole('menubar').getByRole('menuitem', { name: 'File' }).click();
