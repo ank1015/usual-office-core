@@ -63,6 +63,12 @@ export type ApplyOptions = {
    * changed since (another browser tab, an agent) refuses the batch with `conflict`.
    */
   ifRevision?: Readonly<Record<string, number>> | undefined;
+  /**
+   * Who the batch is by, when not the local person: an agent working in the app
+   * (CANVAS-AGENT-001), recorded as the changed frames' `updatedBy`. Undo and redo are the
+   * person's.
+   */
+  author?: Author | undefined;
 };
 
 /** Said when a gesture's frames changed elsewhere while it ran (CANVAS-AGENT-004). */
@@ -270,15 +276,16 @@ export class CanvasSession {
 
   #context(options: ApplyOptions = {}) {
     return {
-      author: this.author,
+      author: options.author ?? this.author,
       at: (this.#options.now ?? Date.now)(),
       ...(options.ifRevision && { ifRevision: { ...options.ifRevision } }),
     };
   }
 
   /**
-   * Applies one batch as the local person, records its undo step, schedules the save and tells
-   * the subscribers. Refused (or in Viewing): says why and returns `undefined`.
+   * Applies one batch as the local person (or `options.author`), records its undo step,
+   * schedules the save and tells the subscribers. Refused (or in Viewing): says why and returns
+   * `undefined`.
    */
   apply(ops: Op | Op[], options: ApplyOptions = {}): Applied | undefined {
     if (this.viewing && !options.viewing) return undefined;

@@ -23,8 +23,15 @@ import { editOf, outermostIds, toLocal } from './controller.ts';
 import { bodyOf, isLocked, treeOrder } from './model.ts';
 import { remapTargets } from './remap.ts';
 import { clipboardImport } from '../io/importCommands.ts';
-import { MAX_PICTURE_BYTES, pictureMime } from '../io/importFiles.ts';
-import { cleanSvgMarkup, looksLikeSvg } from '../io/svgImport.ts';
+import {
+  MAX_PICTURE_BYTES,
+  MAX_VIDEO_BYTES,
+  pictureMime,
+  VIDEO_FALLBACK,
+  videoMime,
+  videoSize,
+} from '../io/importFiles.ts';
+import { cleanSvgMarkup, looksLikeSvg, withSvgNamespace } from '../io/svgImport.ts';
 
 const STORE = 'uo-canvas-frame-clipboard';
 const META = /^\s*<meta\s+name="uo-clipboard"\s+content="([^"]*)"\s*\/?>/i;
@@ -54,8 +61,16 @@ const ELEMENT_ASSETS = 'uo-canvas-element-clipboard';
 
 /** What was last copied here, when the system clipboard cannot be read back. */
 let fallback: { html: string; text: string } | null = null;
-/** Where copied elements came from, for Paste Over. */
-let copiedFrom: { frame: string; after: string } | null = null;
+/**
+ * Where copied elements came from, for Paste Over, with their floating bounds in that frame
+ * (design px) and the copy's shape, so a paste of the same copy can land where they were.
+ */
+let copiedFrom: {
+  frame: string;
+  after: string;
+  shape: string;
+  bounds: { x: number; y: number; width: number; height: number } | null;
+} | null = null;
 
 function scope(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) =>
@@ -411,9 +426,28 @@ export async function copy(cx: ActionContext, cut: boolean): Promise<void> {
   const session = cx.session;
   const p = picked(session);
   if (p) {
-    const ids = outer(session, p.frame, p.elements);
+    const picks = outer(session, p.frame, p.elements);
+    // The round trip first: a move still on its way lands, so the copy is of the elements as
+    // they are now (its HTML and its bounds).
+    const located =
+      (await editOf(session).bus(p.frame).request('uo:locate', { elements: picks })) ?? [];
+    const ids = picks.filter((id) => {
+      try {
+        session.canvas.element(p.frame, id);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    if (ids.length === 0) return;
     const clip = elementsClip(session, p.frame, ids);
-    copiedFrom = { frame: p.frame, after: ids.at(-1) ?? '' };
+    const rects = located.flatMap((l) => (ids.includes(l.id) && l.rect ? [l.rect] : []));
+    copiedFrom = {
+      frame: p.frame,
+      after: ids.at(-1) ?? '',
+      shape: shapeOf(clip.html),
+      bounds: rects.length > 0 ? unionRect(rects) : null,
+    };
     await write(clip.html, clip.text);
     if (cut && !ids.some((id) => isLocked(session.canvas, p.frame, id)))
       session.apply({ type: 'removeElements', frame: p.frame, elements: ids });
@@ -500,12 +534,13 @@ function pasteIntoFrame(
   html: string,
   mode: Mode,
   before: readonly Op[] = [],
+  inBody = false,
 ): void {
   const canvas = session.canvas;
   const { body, css } = freshScopes(html);
   if (!body) return;
   const p = picked(session);
-  const target = p && p.frame === frame ? outer(session, frame, p.elements) : [];
+  const target = p && p.frame === frame && !inBody ? outer(session, frame, p.elements) : [];
   const exists = (id: string) => {
     try {
       canvas.element(frame, id);
@@ -538,47 +573,143 @@ function pasteIntoFrame(
   const roots = outermostIds(added, (id) => editOf(session).ancestors(frame, id));
   if (roots.length === 0) return;
   editOf(session).pick(frame, roots);
-  void keepInside(session, frame, roots, join);
+  const from = copiedFrom && copiedFrom.shape === shapeOf(html) ? copiedFrom.bounds : null;
+  void placePasted(session, frame, roots, join, mode === 'replace' ? 'inside' : mode, from);
 }
 
 let pastes = 0;
 
+type Rect = { x: number; y: number; width: number; height: number };
+
+function unionRect(rects: readonly Rect[]): Rect {
+  const x = Math.min(...rects.map((r) => r.x));
+  const y = Math.min(...rects.map((r) => r.y));
+  const right = Math.max(...rects.map((r) => r.x + r.width));
+  const bottom = Math.max(...rects.map((r) => r.y + r.height));
+  return { x, y, width: right - x, height: bottom - y };
+}
+
 /**
- * Pasted floating elements that show partly outside the frame (copied from a larger one) are
- * moved, together, so that their bounds are centred in it: a second batch, the same undo step.
+ * A copy's shape: its elements' tags and text. The system clipboard may rewrite attributes on the
+ * way back, so this is what tells a paste of the last copy from other HTML.
  */
-async function keepInside(
+function shapeOf(html: string): string {
+  const t = document.createElement('template');
+  t.innerHTML = html.replace(META, '');
+  const tags = [...t.content.querySelectorAll('*')].map((e) => e.localName).join(',');
+  return `${tags}|${(t.content.textContent ?? '').replace(/\s+/g, ' ').trim()}`;
+}
+
+/** The part of a frame the stage shows, in the frame's design px, or null when none is. */
+function visibleIn(session: CanvasSession, frame: Rect): Rect | null {
+  const stage = stageOf(session);
+  if (!stage.element) return null;
+  const a = stage.area();
+  const camera = session.view.camera;
+  const from = toDesign(camera, { x: a.x, y: a.y });
+  const to = toDesign(camera, { x: a.x + a.width, y: a.y + a.height });
+  const x = Math.max(from.x - frame.x, 0);
+  const y = Math.max(from.y - frame.y, 0);
+  const right = Math.min(to.x - frame.x, frame.width);
+  const bottom = Math.min(to.y - frame.y, frame.height);
+  return right > x && bottom > y ? { x, y, width: right - x, height: bottom - y } : null;
+}
+
+const within = (r: Rect, box: Rect) =>
+  r.x >= box.x &&
+  r.y >= box.y &&
+  r.x + r.width <= box.x + box.width &&
+  r.y + r.height <= box.y + box.height;
+
+/**
+ * Where pasted floating elements land, moved together as a second batch in the same undo step.
+ * A paste of the last copy goes back to the copied spot in the frame (whatever group it came
+ * out of) when that spot is in view; Paste Over always does. Otherwise elements already in view
+ * stay, and others go to the middle of the frame's visible part, or of the frame when none of it
+ * shows. A flowing layer pasted where nothing lays it out is made floating first.
+ */
+async function placePasted(
   session: CanvasSession,
   frame: string,
   roots: readonly string[],
   join: string,
+  mode: 'paste' | 'over' | 'inside',
+  from: Rect | null,
 ): Promise<void> {
   const edit = editOf(session);
   const bus = edit.bus(frame);
-  const [located, computed] = await Promise.all([
-    bus.request('uo:locate', { elements: [...roots] }),
+  const canvas = session.canvas;
+  const parentOf = (id: string) => canvas.element(frame, id).parent ?? '';
+  const parents = [...new Set(roots.map(parentOf))].filter((id) => id !== '');
+  const [located, computed, laid] = await Promise.all([
+    bus.request('uo:locate', { elements: [...roots, ...parents] }),
     bus.request('uo:computed', {
       elements: [...roots],
       properties: ['position'],
       fromTextRun: false,
     }),
+    bus.request('uo:computed', { elements: parents, properties: ['display'], fromTextRun: false }),
   ]);
   const floating = new Set(
     (computed ?? [])
       .filter((c) => c.values.position === 'absolute' || c.values.position === 'fixed')
       .map((c) => c.id),
   );
-  const rects = (located ?? []).flatMap((l) => (floating.has(l.id) && l.rect ? [l.rect] : []));
+  // A layer copied out of an auto layout comes in flowing. Where its new parent lays nothing
+  // out, it would sit at the parent's start: it becomes a floating layer and is placed too.
+  const laidOut = new Set(
+    (laid ?? []).filter((c) => /flex|grid/.test(c.values.display ?? '')).map((c) => c.id),
+  );
+  const loose = new Set(
+    (computed ?? [])
+      .filter((c) => c.values.position === 'static' && !laidOut.has(parentOf(c.id)))
+      .map((c) => c.id),
+  );
+  const rectOf = new Map((located ?? []).flatMap((l) => (l.rect ? [[l.id, l.rect] as const] : [])));
+  const rects = (located ?? []).flatMap((l) =>
+    (floating.has(l.id) || loose.has(l.id)) && l.rect ? [l.rect] : [],
+  );
   if (rects.length === 0) return;
   const size = edit.frame(frame);
   if (!size) return;
-  const left = Math.min(...rects.map((r) => r.x));
-  const top = Math.min(...rects.map((r) => r.y));
-  const right = Math.max(...rects.map((r) => r.x + r.width));
-  const bottom = Math.max(...rects.map((r) => r.y + r.height));
-  if (left >= 0 && top >= 0 && right <= size.width && bottom <= size.height) return;
-  const dx = Math.round(size.width / 2 - (left + right) / 2);
-  const dy = Math.round(size.height / 2 - (top + bottom) / 2);
+  const now = unionRect(rects);
+  const whole = { x: 0, y: 0, width: size.width, height: size.height };
+  const view = mode === 'inside' ? null : visibleIn(session, size);
+  let want: { x: number; y: number } | null = null;
+  if (from && (mode === 'over' || (view && within(from, view)))) want = from;
+  else if (view && within(now, view) && loose.size === 0) return;
+  else if (view && within(now, view)) want = now;
+  else if (view)
+    want = { x: view.x + (view.width - now.width) / 2, y: view.y + (view.height - now.height) / 2 };
+  else if (within(now, whole) && loose.size === 0) return;
+  else if (within(now, whole)) want = now;
+  else want = { x: (size.width - now.width) / 2, y: (size.height - now.height) / 2 };
+  const dx = Math.round(want.x - now.x);
+  const dy = Math.round(want.y - now.y);
+  if (loose.size > 0) {
+    const pinned: Op[] = [...loose].flatMap((id) => {
+      const rect = rectOf.get(id);
+      if (!rect) return [];
+      const parent = parentOf(id);
+      // The body is not a containing block: its layers are placed from the frame's origin.
+      const origin = canvas.element(frame, parent).tag === 'body' ? null : rectOf.get(parent);
+      return [
+        {
+          type: 'setStyle' as const,
+          frame,
+          element: id,
+          styles: {
+            position: 'absolute',
+            left: `${Math.round(rect.x + dx - (origin?.x ?? 0))}px`,
+            top: `${Math.round(rect.y + dy - (origin?.y ?? 0))}px`,
+            'flex-shrink': null,
+          },
+        },
+      ];
+    });
+    session.apply(pinned, { join });
+  }
+  if ((dx === 0 && dy === 0) || floating.size === 0) return;
   const ops = await edit.geometryOps(frame, { kind: 'nudge', dx, dy }, [...floating]);
   edit.applyLive(frame, ops, { join });
 }
@@ -711,7 +842,8 @@ async function pasteImport(
   );
   if (!planned) return false;
   const { ops, frames, message } = await planned;
-  if (ops.length > 0) session.apply(ops, { select: frames });
+  // Fonts alone (CANVAS-IO-013) make no frame and keep the selection.
+  if (ops.length > 0) session.apply(ops, frames.length ? { select: frames } : {});
   if (message) showToast(message);
   return true;
 }
@@ -722,6 +854,19 @@ export function pictureName(file: string): string {
   return stem === '' || stem.toLowerCase() === 'image' ? 'Image' : stem;
 }
 
+/** A video's layer name: its file name without the extension, or "Video". */
+export function videoName(file: string): string {
+  const stem = file.replace(/\.[a-z0-9]+$/i, '').trim();
+  return stem === '' ? 'Video' : stem;
+}
+
+/** Whether a file is a video, by its type or name (MP4 or WebM). */
+export const isVideoFile = (file: { name: string; type: string }) =>
+  /^video\/(mp4|webm)$/i.test(file.type) || /\.(mp4|m4v|webm)$/i.test(file.name);
+
+/** The attributes a new video gets (CANVAS-EDIT-033): it plays as a muted loop. */
+export const VIDEO_ATTRIBUTES = 'autoplay muted loop playsinline';
+
 async function pictureSize(file: File): Promise<{ width: number; height: number }> {
   try {
     const bitmap = await createImageBitmap(file);
@@ -729,15 +874,27 @@ async function pictureSize(file: File): Promise<{ width: number; height: number 
     bitmap.close();
     if (size.width > 0 && size.height > 0) return size;
   } catch {
+    // SVG: createImageBitmap takes no vector; an image element reads its own size.
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    if (img.naturalWidth > 0 && img.naturalHeight > 0)
+      return { width: img.naturalWidth, height: img.naturalHeight };
+  } catch {
     // Not one the browser decodes: a square.
+  } finally {
+    URL.revokeObjectURL(url);
   }
   return { width: 100, height: 100 };
 }
 
 /**
- * Pictures pasted into a frame (CANVAS-EDIT-033): assets, and an `img` of each, named from its
- * file, at its own size (fitted into the frame) and centred on `at` (the stage centre when not
- * given), kept inside the frame.
+ * Pictures and videos pasted into a frame (CANVAS-EDIT-033): assets, and an `img` or a `video`
+ * of each, named from its file, at its own size (fitted into the frame) and centred on `at` (the
+ * stage centre when not given), kept inside the frame.
  */
 async function pasteImages(
   session: CanvasSession,
@@ -745,28 +902,78 @@ async function pasteImages(
   files: readonly File[],
   mode: Mode,
   at?: { x: number; y: number },
+  inBody = false,
 ): Promise<void> {
   const target = editOf(session).frame(frame);
   if (!target) return;
   const centre = toLocal(target, at ?? stageCentre(session));
   const assets: Op[] = [];
   const imgs: string[] = [];
-  for (const [i, file] of files.entries()) {
+  for (const [i, given] of files.entries()) {
     const id = newId('a');
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const name = pictureName(file.name);
-    assets.push({ type: 'addAsset', id, name: file.name || name, mime: file.type, bytes });
-    const size = await pictureSize(file);
+    const video = isVideoFile(given);
+    const file = video ? given : await withSvgNamespace(given);
+    let mime = file.type;
+    if (video) {
+      if (file.size > MAX_VIDEO_BYTES) {
+        showToast(`${file.name || 'The video'} is over 100 MB`);
+        continue;
+      }
+      const sniffed = videoMime(new Uint8Array(await file.slice(0, 64).arrayBuffer()));
+      if (!sniffed) {
+        showToast(`${file.name || 'The file'} isn't an MP4 or WebM video`);
+        continue;
+      }
+      mime = sniffed;
+    }
+    const name = video ? videoName(file.name) : pictureName(file.name);
+    const size = video ? ((await videoSize(file)) ?? VIDEO_FALLBACK) : await pictureSize(file);
     const fit = Math.min(1, target.width / size.width, target.height / size.height);
     const width = Math.max(1, Math.round(size.width * fit));
     const height = Math.max(1, Math.round(size.height * fit));
     const left = clamp(centre.x - width / 2 + i * 20, target.width - width);
     const top = clamp(centre.y - height / 2 + i * 20, target.height - height);
+    const place = `position: absolute; left: ${left}px; top: ${top}px; width: ${width}px; height: ${height}px; margin: 0;`;
+    // An SVG file is a vector, as SVG text pastes (its fill and stroke then edit as a vector's).
+    const vector = file.type === 'image/svg+xml' ? cleanSvgMarkup(await file.text()) : null;
+    if (vector) {
+      imgs.push(
+        vector.replace(/^<svg\b/, `<svg data-uo-name="${escapeHtml(name)}" style="${place}"`),
+      );
+      continue;
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    assets.push({ type: 'addAsset', id, name: file.name || name, mime, bytes });
     imgs.push(
-      `<img src="asset:${id}" alt="" data-uo-name="${escapeHtml(name)}" style="position: absolute; left: ${left}px; top: ${top}px; width: ${width}px; height: ${height}px; margin: 0;">`,
+      video
+        ? `<video src="asset:${id}" ${VIDEO_ATTRIBUTES} data-uo-name="${escapeHtml(name)}" style="${place} object-fit: cover;"></video>`
+        : `<img src="asset:${id}" alt="" data-uo-name="${escapeHtml(name)}" style="${place}">`,
     );
   }
-  pasteIntoFrame(session, frame, imgs.join(''), mode, assets);
+  if (imgs.length === 0) return;
+  pasteIntoFrame(session, frame, imgs.join(''), mode, assets, inBody);
+}
+
+/**
+ * Pictures and videos dropped on a frame (CANVAS-IO-016): `img`s and `video`s in its body,
+ * centred on the drop point.
+ */
+export function dropMedia(
+  session: CanvasSession,
+  frame: string,
+  files: readonly File[],
+  at: { x: number; y: number },
+): Promise<void> {
+  return pasteImages(session, frame, files, 'paste', at, true);
+}
+
+/** Videos from a paste event (the system clipboard's reads give no video) into a frame. */
+export function pasteVideos(
+  session: CanvasSession,
+  frame: string,
+  files: readonly File[],
+): Promise<void> {
+  return pasteImages(session, frame, files, 'paste');
 }
 
 const clamp = (v: number, room: number) => Math.round(Math.min(Math.max(v, 0), room));

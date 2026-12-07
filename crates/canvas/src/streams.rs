@@ -113,6 +113,7 @@ impl Tx<'_> {
                         submitted: &chunk,
                         held: &held,
                     },
+                    report_fresh: false,
                 },
             )
         })?;

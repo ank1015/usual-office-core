@@ -77,6 +77,31 @@ pub struct FontFace {
     pub style: FontStyle,
 }
 
+/// `addAsset`'s font face: a part left out is read from the font file (CANVAS-MODEL-017).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+pub struct FontFaceInput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub family: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub weight: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub style: Option<FontStyle>,
+}
+
+impl From<FontFace> for FontFaceInput {
+    fn from(face: FontFace) -> Self {
+        FontFaceInput {
+            family: Some(face.family),
+            weight: Some(face.weight),
+            style: Some(face.style),
+        }
+    }
+}
+
 /// An asset of another canvas tab's publication, supplied with `setLibraries` so that using
 /// or pulling its components copies it (CANVAS-COMP-028). Not stored.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

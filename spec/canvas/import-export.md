@@ -37,7 +37,10 @@ tab (README).
   both into `Canvas.fromJson`. Deleting the tab deletes its asset records. Only the tab record
   shows in Home, counts, menus and routes.
 - **Saving.** Edits save after paint, and flush when leaving the tab, hiding the page or choosing
-  Save, as a sheet's do (DOCS-BOOK-003). The save status in the top bar covers it.
+  Save, as a sheet's do (DOCS-BOOK-003). Hiding, closing or reloading the page (`visibilitychange`,
+  `beforeunload`, `pagehide`) writes at once, a write still in flight included, and writes again
+  once the frames have sent the text they still hold (`uo:settle`). The save status in the top
+  bar covers it.
 - **Other browser tabs.** A tab showing the same canvas is told when it is saved elsewhere. With
   no unsaved edits of its own it reloads the canvas from storage, keeping its shown page, camera
   and the selection that still exists, and clears its undo history (CANVAS-STAGE-034); with
@@ -269,26 +272,31 @@ CANVAS-COMP says.
 
 ### CANVAS-IO-012: Where imports land
 
-Files reach the canvas by Insert › Picture… (⇧⌘K, pictures and SVG), Insert › Import… (pictures,
-SVG and HTML files, several at once), dropping files (or a folder) on the stage, and pasting.
-In a picker or a drop, each file becomes:
+Files reach the canvas by Insert › Picture… (⇧⌘K, pictures and SVG), Insert › Video… (MP4 and
+WebM), Insert › Import… (pictures, videos, SVG, HTML and font files, several at once), dropping files (or a folder) on the stage, and pasting.
+A picker's file input is in the document (out of sight) while it is open, so a test driver can
+set its files, and is removed when it closes. In a picker or a drop, each file becomes:
 
-| File                                       | Becomes                                                                       |
-| ------------------------------------------ | ----------------------------------------------------------------------------- |
-| PNG, JPEG, GIF, WebP, AVIF                 | a picture (CANVAS-IO-013)                                                     |
-| SVG (`.svg`, or SVG text on the clipboard) | a vector (CANVAS-IO-014)                                                      |
-| PDF                                        | nothing yet (CANVAS-IO-015 is not built); it is reported as not supported yet |
-| HTML (`.html`, `.htm`)                     | a frame (CANVAS-IO-016)                                                       |
-| anything else                              | nothing; it is reported                                                       |
+| File                                                                | Becomes                                                                                        |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| PNG, JPEG, GIF, WebP, AVIF                                          | a picture (CANVAS-IO-013)                                                                      |
+| MP4 (`.mp4`, `.m4v`), WebM (`.webm`)                                | a video (CANVAS-IO-013)                                                                        |
+| SVG (`.svg`, or SVG text on the clipboard)                          | a vector (CANVAS-IO-014)                                                                       |
+| PDF                                                                 | nothing yet (CANVAS-IO-015 is not built); it is reported as not supported yet                  |
+| HTML (`.html`, `.htm`)                                              | a frame (CANVAS-IO-016)                                                                        |
+| WOFF2, WOFF, TrueType, OpenType (`.woff2`, `.woff`, `.ttf`, `.otf`) | a canvas font, no frame (CANVAS-IO-013); one an HTML file of the same drop uses is that file's |
+| anything else                                                       | nothing; it is reported ("it isn't a picture, video, SVG, HTML or font file")                  |
 
 - All the files of one pick, drop or paste land as **one batch**, in a row, in this order: vectors,
-  HTML frames, pictures, each kind in the order given. Items are 40 design px apart,
+  HTML frames, pictures and videos, each kind in the order given. Items are 40 design px apart,
   top-aligned, the row centred on the stage's centre (picker, paste) or the drop point.
 - Files that fail are left out, the rest land, and one message names each failure and why: "2
   files couldn't be imported: plan.pdf (PDF isn't supported yet), huge.png (over 20 MB)."
-- The new frames are selected.
-- A picture dropped onto an unlocked frame, or pasted with an element picked, goes into that frame
-  (CANVAS-EDIT); every other import lands on the page.
+- The new frames are selected; a batch that makes no frame (fonts alone) keeps the selection.
+- The message names the fonts added and those already on the canvas before the failures: "2 fonts
+  added: Segoe Sans, Segoe Serif. Inter 400 is already on the canvas."
+- A picture or video dropped onto an unlocked frame, or pasted with an element picked, goes into
+  that frame (CANVAS-EDIT-033, CANVAS-EDIT-039); every other import lands on the page.
 
 **Acceptance:**
 
@@ -296,7 +304,7 @@ In a picker or a drop, each file becomes:
   picture, one undo step.
 - Dropping a `.txt` file adds nothing and names it.
 
-### CANVAS-IO-013: Pictures
+### CANVAS-IO-013: Pictures, videos and fonts
 
 A picture file becomes an asset (CANVAS-MODEL-016) and a standalone frame named after the file
 without its extension ("Pasted image" or "Dropped image" when it has no name), whose source is
@@ -306,12 +314,57 @@ least 40 and whole px; 512 × 512 when the size cannot be read. The asset keeps 
 A picture over 20 MiB is refused. A pasted picture with the same bytes as an asset of the canvas
 uses that asset. (doop: `MAX_PASTE_DIM`, `IMAGE_ROW_GAP`.)
 
+**Videos.** An MP4 or WebM file becomes a `video/mp4` or `video/webm` asset and a standalone
+frame named after the file without its extension ("Video" when it has no name), whose `body`
+holds `<video data-uo-drawing="image" src="asset:<id>" autoplay muted loop playsinline
+style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;">`, with the
+same `head` as a picture's. Its size is the video's, from its metadata within 5 s, scaled as a
+picture's is; 640 × 360 when it cannot be read. The type comes from the bytes: `ftyp` at byte 4
+(not a picture brand such as `avif` or `heic`) is MP4; an EBML header whose doc type is `webm`
+is WebM. Other bytes are refused ("it isn't an MP4 or WebM video"), as is a video over 100 MiB
+("over 100 MB").
+
 **Acceptance:**
 
 - Pasting a 3000 × 1500 PNG named `chart.png` makes "chart", 900 × 450, holding the full
   3000 × 1500 asset.
 - A 10 × 2000 PNG is 40 × 900.
 - Pasting the same picture twice makes two frames and one asset.
+- Importing `clip.mp4` (1920 × 1080) makes "clip", 900 × 506, playing muted on a loop.
+
+**Fonts.** A font file dropped anywhere on the stage (on a frame or a picked picture too), or
+imported, becomes a font asset (CANVAS-MODEL-016, -017) named after the file, and inserts
+nothing on the page. Its type comes from the bytes (`wOF2`, `wOFF`, `\0\1\0\0` or `true`,
+`OTTO`); other bytes are refused ("it isn't a font file"), as are a font collection ("font
+collections aren't supported") and a file over 10 MiB ("over 10 MB"). Its face is the file's:
+the engine reads a TrueType, OpenType or WOFF file; the app opens a WOFF2 file's tables with the
+browser's Brotli `DecompressionStream` where it has one and gives the engine their face. A family
+with no letter or digit (a name table blanked to ".") is not read.
+
+- The files whose face is not wholly read ask for it in one **Add Font(s)** dialog, a row per file
+  under its file name: Family, Weight (a number 1–1000, or a variable range such as `100 900`)
+  and Style (Normal, Italic). Each is prefilled with what was read, the rest from the file name:
+  folder parts flattened into it with `_` and a build hash (a last part of letters and digits,
+  in both cases or hexadecimal) dropped, words split at `-`, `_` and case changes, trailing weight
+  and style words taken (Thin 100, ExtraLight 200, Light 300, Regular 400, Medium 500, SemiBold
+  600, Bold 700, ExtraBold 800, Black 900, `700italic`, Italic, Variable `100 900`), else 400
+  Normal. Add stays disabled until every row is a valid face. Cancel leaves those files out,
+  without a failure; the batch's other files land.
+- A file whose bytes a font asset of the canvas has is that face, and is not asked for. A face
+  whose family (ignoring case), weight and style the canvas or the same batch has already is not
+  added again (no `duplicate_font`). Both are named as already on the canvas.
+- The fonts are in the batch with the import's frames, one undo step. They then show under
+  "Canvas fonts" in the font picker and render in frames that name the family (CANVAS-MODEL-017).
+
+**Acceptance:**
+
+- Dropping `Inter-Variable.ttf` (a `wght` axis 100–900) adds "Inter" `100 900` normal with no
+  dialog, no frame and the selection kept; Undo removes it.
+- Dropping `themes_dist_assets_Segoe-sans-CpJSTQv1.woff2` whose name table is blanked asks once,
+  prefilled "Segoe Sans", its read weight, Normal.
+- In a browser without Brotli streams, dropping `Lora-BoldItalic.woff2` and `Lora-Regular.woff2`
+  asks in one dialog, prefilled Lora 700 Italic and Lora 400 Normal.
+- Dropping the same font file again adds nothing and says it is already on the canvas.
 
 ### CANVAS-IO-014: SVG
 
@@ -374,8 +427,8 @@ source is the file's text: decoded by its BOM, else the `charset` its `meta` dec
 - **Size.** 1280 wide; its height is measured as CANVAS-AGENT-029 measures `height`, at most
   6,000; 800 when measuring is refused.
 - **Files beside it.** When several files or a folder are imported together, an HTML file's
-  relative references to them are kept working: pictures and fonts named by `src`, `href`,
-  `srcset`, `poster` or CSS `url()` become assets referred to as `asset:<id>`; a
+  relative references to them are kept working: pictures, videos and fonts named by `src`,
+  `href`, `srcset`, `poster` (a `video`'s and its `<source>`s included) or CSS `url()` become assets referred to as `asset:<id>`; a
   `<link rel="stylesheet">` to one of them is replaced by a `<style>` with its text (its own
   relative `url()`s treated the same); a `<script src>` to one becomes a `<script>` with its text.
   Other references stay as written.

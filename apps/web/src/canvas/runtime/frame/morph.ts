@@ -18,8 +18,16 @@ const RAN = 'data-uo-rt-ran';
 /** Filled in by the text editor: a render that locks or hides the edited element ends editing. */
 export const morphHooks = { before: (_doc: Document, _local: boolean): void => undefined };
 
-/** The render form last morphed to (null before the first `uo:render`). */
+/** The render form last morphed to: the loaded document until the first `uo:render`. */
 export let lastRender: Document | null = null;
+
+/**
+ * The loaded document, as the runtime starts, is the render form the first `uo:render` compares
+ * with: what a design script sets after that (on a frame callback, a timer) survives it.
+ */
+export function rememberLoaded(): void {
+  if (!lastRender) lastRender = document.cloneNode(true) as Document;
+}
 const HTML_NS = 'http://www.w3.org/1999/xhtml';
 
 /** Sets the listed ids on the implied elements of a document (CANVAS-EL-009). */
@@ -56,7 +64,15 @@ function firstHolders(root: Document | Element): Map<string, Element> {
 interface Context {
   live: Map<string, Element>;
   next: Map<string, Element>;
+  /** The previous render form's elements by id; null puts every attribute back (`restore`). */
+  prev: Map<string, Element> | null;
   scripts: HTMLScriptElement[];
+}
+
+/** The previous render form of an element of the next one. */
+function prevOf(to: Element, cx: Context): Element | null {
+  const id = to.getAttribute(ID);
+  return id === null || !cx.prev ? null : (cx.prev.get(id) ?? null);
 }
 
 function isOpaque(element: Element): boolean {
@@ -70,16 +86,45 @@ export function withoutMarks(html: string): string {
   return html.replace(/\sdata-uo-rt-[\w-]+(?:="[^"]*")?/g, '');
 }
 
-function syncAttributes(from: Element, to: Element): void {
+/**
+ * Brings a live element's attributes to the render form. With the element's previous render form
+ * (`prev`), an attribute the design did not change since then is left as it is live: what a
+ * design script set (a class, an inline transform, a custom property) survives a re-render.
+ */
+function syncAttributes(from: Element, to: Element, prev: Element | null = null): void {
+  const media = from instanceof HTMLMediaElement ? playback(from) : null;
   for (let i = from.attributes.length - 1; i >= 0; i--) {
     const name = from.attributes[i]?.name;
     if (name === undefined || name.startsWith(RT_PREFIX)) continue;
-    if (!to.hasAttribute(name)) from.removeAttribute(name);
+    if (to.hasAttribute(name)) continue;
+    // Not rendered before either: a script's attribute.
+    if (prev && !prev.hasAttribute(name)) continue;
+    from.removeAttribute(name);
   }
   for (const attribute of to.attributes) {
+    if (prev && prev.getAttribute(attribute.name) === attribute.value) continue;
     if (from.getAttribute(attribute.name) !== attribute.value)
       from.setAttribute(attribute.name, attribute.value);
   }
+  if (media && from instanceof HTMLMediaElement) followPlayback(from, media);
+}
+
+/** A video's `muted` and `autoplay` attributes. */
+const playback = (media: HTMLMediaElement) => ({
+  muted: media.hasAttribute('muted'),
+  autoplay: media.hasAttribute('autoplay'),
+});
+
+/**
+ * A changed `muted` or `autoplay` attribute reaches the playing video (CANVAS-EDIT-033): the
+ * attributes alone set only how it starts.
+ */
+function followPlayback(media: HTMLMediaElement, was: ReturnType<typeof playback>): void {
+  const now = playback(media);
+  if (now.muted !== was.muted) media.muted = now.muted;
+  if (now.autoplay === was.autoplay && now.muted === was.muted) return;
+  if (!now.autoplay) media.pause();
+  else if (media.paused) void media.play().catch(() => undefined);
 }
 
 function imported(node: Node, cx: Context): Node {
@@ -104,7 +149,7 @@ function morphElement(from: Element, to: Element, cx: Context): Node {
     if (from.hasAttribute('data-uo-runtime')) return from;
     const changed =
       from.textContent !== to.textContent || from.getAttribute('src') !== to.getAttribute('src');
-    syncAttributes(from, to);
+    syncAttributes(from, to, prevOf(to, cx));
     if (changed) {
       from.textContent = to.textContent;
       cx.scripts.push(from as HTMLScriptElement);
@@ -113,13 +158,13 @@ function morphElement(from: Element, to: Element, cx: Context): Node {
   }
   if (isOpaque(from)) {
     if (from.localName === 'style') {
-      syncAttributes(from, to);
+      syncAttributes(from, to, prevOf(to, cx));
       if (from.textContent !== to.textContent) from.textContent = to.textContent;
       return from;
     }
     return withoutMarks(from.outerHTML) === to.outerHTML ? from : imported(to, cx);
   }
-  syncAttributes(from, to);
+  syncAttributes(from, to, prevOf(to, cx));
   morphChildren(from, to, cx);
   return from;
 }
@@ -222,21 +267,64 @@ function runScripts(scripts: HTMLScriptElement[]): void {
   }
 }
 
+let rendering = false;
+
 /** Morphs the live document to the render form. Throws nothing: on failure it replaces it whole. */
-export function render(html: string, unmarked: readonly Unmarked[], local = false): void {
+export function render(
+  html: string,
+  unmarked: readonly Unmarked[],
+  local = false,
+  restore = false,
+): void {
   holdStill();
+  rendering = true;
   let doc: Document | null = null;
   try {
     doc = new DOMParser().parseFromString(html, 'text/html');
     applyUnmarked(doc, unmarked);
     morphHooks.before(doc, local);
+    const before = restore ? null : lastRender;
     lastRender = doc;
-    const cx: Context = { live: firstHolders(document), next: firstHolders(doc), scripts: [] };
-    syncAttributes(document.documentElement, doc.documentElement);
+    const cx: Context = {
+      live: firstHolders(document),
+      next: firstHolders(doc),
+      prev: before ? firstHolders(before) : null,
+      scripts: [],
+    };
+    syncAttributes(document.documentElement, doc.documentElement, prevOf(doc.documentElement, cx));
     morphChildren(document.documentElement, doc.documentElement, cx);
     runScripts(cx.scripts);
   } catch {
     if (doc) replaceWhole(doc);
+  } finally {
+    rendering = false;
+    releaseStill();
+  }
+}
+
+/**
+ * Morphs an element to the last render form again: one renders left alone while its text was
+ * edited (CANVAS-EDIT-026), so the ids the engine gave its new runs and blocks reach it.
+ */
+export function renderAgain(element: Element): void {
+  const doc = lastRender;
+  const id = element.getAttribute(ID);
+  if (rendering || !doc || id === null || element === editing) return;
+  const next = doc.querySelector(`[${ID}="${CSS.escape(id)}"]`);
+  if (!next || !sameKind(element, next) || isOpaque(element)) return;
+  holdStill();
+  try {
+    const cx: Context = {
+      live: firstHolders(document),
+      next: firstHolders(doc),
+      prev: null,
+      scripts: [],
+    };
+    syncAttributes(element, next);
+    morphChildren(element, next, cx);
+    runScripts(cx.scripts);
+  } catch {
+    // The next render morphs it.
   } finally {
     releaseStill();
   }

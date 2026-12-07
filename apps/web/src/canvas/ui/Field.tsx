@@ -25,7 +25,8 @@ function nameOf(title: string | undefined, label: ReactNode): string | undefined
 /** The draft of a field being typed in; `undefined` shows the value. */
 function useDraft(shown: string, commit: (text: string) => void) {
   const [draft, setDraft] = useState<string>();
-  const done = () => {
+  const done = (e?: React.FocusEvent<HTMLInputElement>) => {
+    if (e && escaped(e.currentTarget)) return setDraft(undefined);
     if (draft !== undefined && draft !== shown) commit(draft);
     setDraft(undefined);
   };
@@ -40,7 +41,23 @@ function keys(e: React.KeyboardEvent<HTMLInputElement>, done: () => void, undo: 
     e.preventDefault();
     e.stopPropagation();
     undo();
+    leave(e.currentTarget);
   }
+}
+
+const leaving = new WeakSet<HTMLInputElement>();
+
+/** Gives the canvas the keys back after Escape, at once, so the next shortcut reaches it. The
+ *  blur this causes commits nothing (see `escaped`). */
+export function leave(input: HTMLInputElement) {
+  leaving.add(input);
+  input.blur();
+  leaving.delete(input);
+}
+
+/** Whether a blur is the one `leave` caused: the draft is dropped, not committed. */
+export function escaped(input: HTMLInputElement): boolean {
+  return leaving.has(input);
 }
 
 /** A text field. */
@@ -77,7 +94,13 @@ export function Field({
         onFocus={(e) => e.currentTarget.select()}
         onChange={(e) => setDraft(e.currentTarget.value)}
         onBlur={done}
-        onKeyDown={(e) => keys(e, done, () => setDraft(undefined))}
+        onKeyDown={(e) =>
+          keys(
+            e,
+            () => done(),
+            () => setDraft(undefined),
+          )
+        }
       />
       {unit ? <span className="cv-ui-field-unit">{unit}</span> : null}
     </label>
@@ -234,7 +257,11 @@ export function NumberField({
             onCommit(clamp(value + by, min, max));
             return;
           }
-          keys(e, done, () => setDraft(undefined));
+          keys(
+            e,
+            () => done(),
+            () => setDraft(undefined),
+          );
         }}
       />
       {unit ? <span className="cv-ui-field-unit">{unit}</span> : null}

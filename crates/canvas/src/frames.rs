@@ -8,8 +8,8 @@ use crate::change::{Cause, ChangeKind, Issue};
 use crate::doc::FrameDoc;
 use crate::error::{Error, Result};
 use crate::model::{
-    Asset, Axis, FontFace, Frame, FrameRecord, Guide, MAX_ASSET_BYTES, MAX_ASSETS, MAX_FRAMES,
-    MAX_GUIDES, MAX_PAGES, Page, PageSlot, VersionReason,
+    Asset, Axis, FontFace, FontFaceInput, Frame, FrameRecord, Guide, MAX_ASSET_BYTES, MAX_ASSETS,
+    MAX_FRAMES, MAX_GUIDES, MAX_PAGES, Page, PageSlot, VersionReason,
 };
 use crate::op::{Bytes, CanvasOp, FrameCopy, Op, StackMove};
 use crate::util::{
@@ -1146,7 +1146,7 @@ impl Tx<'_> {
         name: &str,
         mime: &str,
         bytes: &Bytes,
-        font: Option<FontFace>,
+        font: Option<FontFaceInput>,
         index: Option<usize>,
     ) -> Result<()> {
         self.check_new_id(id)?;
@@ -1154,6 +1154,7 @@ impl Tx<'_> {
         let Bytes::Data(data) = bytes else {
             return Err(Error::invalid("an asset's bytes are missing"));
         };
+        let font = face_of(mime, data, font)?;
         let (width, height) = crate::assets::check(mime, data, font.as_ref())?;
         if let Some(face) = &font {
             crate::assets::check_font_unique(&self.s, face, None)?;
@@ -1249,7 +1250,7 @@ impl Tx<'_> {
             name: asset.name.clone(),
             mime: asset.mime.clone(),
             bytes: Bytes::Data(asset.bytes.clone()),
-            font: asset.font.clone(),
+            font: asset.font.clone().map(Into::into),
             index: Some(index),
         });
         Ok(())
@@ -1353,6 +1354,51 @@ fn place_back(old: &[String], moving: &[String]) -> Vec<Op> {
             })
         })
         .collect()
+}
+
+/// A font asset's face (CANVAS-MODEL-017): the parts given, the rest read from the file. A
+/// picture or video keeps `font` as given, for `assets::check` to refuse.
+fn face_of(mime: &str, bytes: &[u8], given: Option<FontFaceInput>) -> Result<Option<FontFace>> {
+    if !crate::assets::is_font_mime(mime) {
+        return Ok(given.map(|g| FontFace {
+            family: g.family.unwrap_or_default(),
+            weight: g.weight.unwrap_or_default(),
+            style: g.style.unwrap_or(crate::model::FontStyle::Normal),
+        }));
+    }
+    let given = given.unwrap_or_default();
+    if let (Some(family), Some(weight), Some(style)) =
+        (given.family.clone(), given.weight.clone(), given.style)
+    {
+        return Ok(Some(FontFace {
+            family,
+            weight,
+            style,
+        }));
+    }
+    let read = crate::fontfile::read(mime, bytes).unwrap_or_default();
+    let missing = |what: &str| {
+        Error::invalid(format!(
+            "a font asset names its font face: the file's {what} was not read{}, so give it in \
+             font {{ family, weight, style }}",
+            if mime == "font/woff2" {
+                " (a WOFF2 file is not read for its face)"
+            } else {
+                ""
+            }
+        ))
+    };
+    Ok(Some(FontFace {
+        family: given
+            .family
+            .or(read.family)
+            .ok_or_else(|| missing("family"))?,
+        weight: given
+            .weight
+            .or(read.weight)
+            .ok_or_else(|| missing("weight"))?,
+        style: given.style.or(read.style).ok_or_else(|| missing("style"))?,
+    }))
 }
 
 #[cfg(test)]

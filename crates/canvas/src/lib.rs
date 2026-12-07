@@ -36,6 +36,7 @@ pub mod doc;
 pub mod elements;
 pub mod error;
 pub mod file;
+pub mod fontfile;
 mod frames;
 pub mod html;
 pub mod link_value;

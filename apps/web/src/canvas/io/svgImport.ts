@@ -1176,3 +1176,16 @@ export function cleanSvgMarkup(markup: string): string | null {
   if (!root.getAttribute('xmlns')) root.setAttribute('xmlns', SVG_NS);
   return new XMLSerializer().serializeToString(root);
 }
+
+/**
+ * An SVG file without the SVG namespace (as saved from a page's inline `svg`) with it: an image
+ * decodes SVG only in its namespace.
+ */
+export async function withSvgNamespace(file: File): Promise<File> {
+  if (file.type !== 'image/svg+xml' && !/\.svg$/i.test(file.name)) return file;
+  const text = await file.text();
+  const open = /<svg\b[^>]*>/i.exec(text)?.[0];
+  if (!open || /\sxmlns\s*=/.test(open)) return file;
+  const fixed = text.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+  return new File([fixed], file.name, { type: 'image/svg+xml' });
+}

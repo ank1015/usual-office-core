@@ -23,6 +23,7 @@ import type {
   CanvasComponentsQuery as ComponentsQuery,
   CanvasComponentView,
   CanvasContextInput as Context,
+  CanvasCountTextOptions as CountTextOptions,
   CanvasDesignContext as DesignContext,
   CanvasDesignContextQuery as DesignContextQuery,
   CanvasElementEntry as ElementEntry,
@@ -66,6 +67,7 @@ import type {
   CanvasStreamInfo as StreamInfo,
   CanvasSummary as Summary,
   CanvasSummaryQuery as SummaryQuery,
+  CanvasTextCount as TextCount,
   CanvasTheme as Theme,
   CanvasThreadView as ThreadView,
   CanvasToken as Token,
@@ -124,6 +126,7 @@ export type {
   CanvasComponentOp as ComponentOp,
   CanvasComponentsQuery as ComponentsQuery,
   CanvasContextInput as Context,
+  CanvasCountTextOptions as CountTextOptions,
   CanvasDesignContext as DesignContext,
   CanvasDesignContextQuery as DesignContextQuery,
   CanvasEditSize as EditSize,
@@ -159,6 +162,7 @@ export type {
   CanvasStreamInfo as StreamInfo,
   CanvasSummary as Summary,
   CanvasSummaryQuery as SummaryQuery,
+  CanvasTextCount as TextCount,
   CanvasTheme as Theme,
   CanvasThread as Thread,
   CanvasThreadView as ThreadView,
@@ -433,6 +437,14 @@ export class Canvas implements Disposable {
   /** Literal text across frames (CANVAS-AGENT-012). */
   search(query: string, options?: SearchOptions): Searched {
     return read(() => this.#inner.search(query, optional(options)));
+  }
+
+  /**
+   * `replaceText`'s dry run (CANVAS-AGENT-015): how many times `find` occurs in the form
+   * `replaceText` would use (`form`, `null` when none has it). It applies only when `count` is 1.
+   */
+  countText(frame: string, find: string, options?: CountTextOptions): Revised<TextCount> {
+    return read(() => this.#inner.countText(frame, find, optional(options)));
   }
 
   select(frame: string, selector: string, options?: SelectOptions): Revised<Selected> {

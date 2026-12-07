@@ -140,30 +140,124 @@
   left: calc(100% - 3px);
 }
 
+/* Rotate zones: 12 px just outside each corner grip, never over the element (CANVAS-EDIT-022). */
 .cv-ed-rotate {
-  width: 16px;
-  height: 16px;
-  cursor: grab;
+  width: 12px;
+  height: 12px;
+  cursor: var(--cv-rotate-cursor, alias);
 }
 
 .cv-ed-rotate[data-at='nw'] {
-  left: -18px;
-  top: -18px;
+  left: -16px;
+  top: -16px;
 }
 
 .cv-ed-rotate[data-at='ne'] {
-  left: calc(100% + 2px);
-  top: -18px;
+  left: calc(100% + 4px);
+  top: -16px;
 }
 
 .cv-ed-rotate[data-at='se'] {
-  left: calc(100% + 2px);
-  top: calc(100% + 2px);
+  left: calc(100% + 4px);
+  top: calc(100% + 4px);
 }
 
 .cv-ed-rotate[data-at='sw'] {
+  left: -16px;
+  top: calc(100% + 4px);
+}
+
+/* A small element's grips take presses only outside it, so a press inside it moves it; the
+   corner squares still show on the corners. */
+.cv-ed-grips[data-small] .cv-ed-grip {
+  margin: 0;
+  border: 0;
+  background: transparent;
+}
+
+.cv-ed-grips[data-small] .cv-ed-grip::after {
+  position: absolute;
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--cv-accent);
+  border-radius: 1px;
+  background: #fff;
+  content: '';
+  pointer-events: none;
+}
+
+.cv-ed-grips[data-small] .cv-ed-grip[data-at='nw'] {
+  margin: -8px 0 0 -8px;
+}
+
+.cv-ed-grips[data-small] .cv-ed-grip[data-at='nw']::after {
+  left: 4px;
+  top: 4px;
+}
+
+.cv-ed-grips[data-small] .cv-ed-grip[data-at='ne'] {
+  margin: -8px 0 0;
+}
+
+.cv-ed-grips[data-small] .cv-ed-grip[data-at='ne']::after {
+  left: -4px;
+  top: 4px;
+}
+
+.cv-ed-grips[data-small] .cv-ed-grip[data-at='se']::after {
+  left: -4px;
+  top: -4px;
+}
+
+.cv-ed-grips[data-small] .cv-ed-grip[data-at='sw'] {
+  margin: 0 0 0 -8px;
+}
+
+.cv-ed-grips[data-small] .cv-ed-grip[data-at='sw']::after {
+  left: 4px;
+  top: -4px;
+}
+
+.cv-ed-grips[data-small] .cv-ed-edge[data-at='n'] {
+  top: -6px;
+}
+
+.cv-ed-grips[data-small] .cv-ed-edge[data-at='s'] {
+  top: 100%;
+}
+
+.cv-ed-grips[data-small] .cv-ed-edge[data-at='w'] {
+  left: -6px;
+}
+
+.cv-ed-grips[data-small] .cv-ed-edge[data-at='e'] {
+  left: 100%;
+}
+
+.cv-ed-grips[data-small] .cv-ed-rotate {
+  width: 10px;
+  height: 10px;
+}
+
+.cv-ed-grips[data-small] .cv-ed-rotate[data-at='nw'] {
   left: -18px;
-  top: calc(100% + 2px);
+  top: -18px;
+}
+
+.cv-ed-grips[data-small] .cv-ed-rotate[data-at='ne'] {
+  left: calc(100% + 8px);
+  top: -18px;
+}
+
+.cv-ed-grips[data-small] .cv-ed-rotate[data-at='se'] {
+  left: calc(100% + 8px);
+  top: calc(100% + 8px);
+}
+
+.cv-ed-grips[data-small] .cv-ed-rotate[data-at='sw'] {
+  left: -18px;
+  top: calc(100% + 8px);
 }
 
 /* The text toolbar (CANVAS-EDIT-028). */

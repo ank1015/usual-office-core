@@ -91,7 +91,7 @@ and closes with Escape. The page never scrolls.
 | File    | Opens the workbook's File view, as on every tab (DOCS-BOOK-007)                                                                                                                                                                                                                |
 | Edit    | Undo, Redo · Cut, Copy, Paste, Paste Over, Paste to Replace, Copy as PNG, Copy Link · Duplicate, Delete · Find, Replace · Select All, Select None, Select Inverse                                                                                                              |
 | View    | Zoom In, Zoom Out, 100%, Zoom to Fit, Zoom to Selection · Rulers, Pixel Grid, Outlines, Pages and Layers, Right Sidebar · Previous Page, Next Page, Previous Frame, Next Frame · Viewing Mode · Present, Full Screen                                                           |
-| Insert  | New Frame, Picture…, Import… (CANVAS-IO), Storybook… (CANVAS-IO), then what CANVAS-COMP and CANVAS-LINK add                                                                                                                                                                    |
+| Insert  | New Frame, Picture…, Video…, Import… (CANVAS-IO), Storybook… (CANVAS-IO), then what CANVAS-COMP and CANVAS-LINK add                                                                                                                                                            |
 | Object  | The element commands of CANVAS-EDIT-044 and CANVAS-COMP that are not in another menu: Group, Frame Selection, Ungroup · Add Auto Layout, Remove Auto Layout · Flip Horizontal, Flip Vertical · Copy Properties, Paste Properties · Create Component and the component commands |
 | Text    | Bold, Italic, Underline, Strikethrough · Bulleted List, Numbered List · Link · Align Left, Center, Right, Justify · Font Size Up, Down · Case ›                                                                                                                                |
 | Arrange | Bring to Front, Bring Forward, Send Backward, Send to Back · six aligns, Distribute ›, Tidy Up, Pack › · Rotate 90° Left, Rotate 90° Right, Rotate 180° · Hide, Hide Others, Lock · Move to Page › · Round to Pixel                                                            |
@@ -197,8 +197,10 @@ The box of a frame includes a strip 30 design px above it for its name label.
   starts a move; double-clicking it renames the frame in place (Enter keeps, Escape or an empty
   name keeps the old; one `updateFrame { name }` batch). No label while the frame is less than 24
   screen px wide.
-- **Size badge.** Under one selected frame: "W × H" in whole design px, white 11 px text on the
-  accent, at a constant screen size.
+- **Size badge.** Under one selected frame, or under the picked elements' box: "W × H" in whole
+  design px, white 11 px text on the accent, at a constant screen size. It fades to 15% while
+  its box moves with the size unchanged (a drag or a nudge, and 800 ms after) and while the
+  pointer is within 16 screen px of it, so what lies under it shows.
 - The world is laid out at a whole-number CSS zoom where iframes take zoom as pixel density, the
   transform carrying the rest, so text stays sharp at every zoom. (doop: `src/lib/layoutZoom.ts`.)
 
@@ -294,20 +296,31 @@ when closed, numbers with at most 2 decimals. One batch. (doop: `src/lib/svgPath
 The selection is a set of frames of the shown page, or picked elements of one frame
 (CANVAS-EDIT). Selected frames have a 1 screen px accent outline (2 px while hovered).
 
-- A press on a frame that is not selected selects it alone, and starts a move. ⇧-press adds it to
-  or takes it from the selection. What a press does inside the one selected frame is
-  CANVAS-EDIT's.
+- A press on a frame that is not selected goes into it, as Figma's top-level frames: it picks the
+  element under it (CANVAS-EDIT-008) and a drag moves that element. On the frame's empty part
+  (where no element is hit) a click selects the frame alone and a drag is a marquee over its
+  layers (CANVAS-STAGE-011). Pressing its name label selects it and starts a move. While the
+  pointer is over an element of a frame a press goes into, only that element is outlined, not the
+  frame; over the frame's empty part the frame is.
+- ⇧-press on a frame adds it to or takes it from the selection while no element is picked; with
+  elements picked it is CANVAS-EDIT-008's ⇧+click. A press on one of several selected frames
+  keeps them and starts a move. A standalone frame not selected is selected by a press, and a
+  drag moves it; a second press within the double-click interval is a double-click on it
+  (CANVAS-EDIT-009). What a press does inside the one selected frame is CANVAS-EDIT's.
 - A locked frame is not selected by a press on the stage: the press acts as on the ground. It is
   selected from the Layers tab.
 - Hidden frames cannot be selected on the stage.
 - Select All (⌘A) selects the page's unlocked visible frames; Select Inverse (⇧⌘A) the unlocked
-  visible frames not selected; Select None (Escape) clears.
+  visible frames not selected; Select None (Escape) clears. With elements picked, Select All and
+  Select Inverse pick among their siblings (CANVAS-EDIT-008).
 - With only frames selected, the Design pane shows their name, X, Y, W, H and rotation
   (CANVAS-EDIT); with nothing selected, the page's Background (CANVAS-STAGE-027).
 
 **Acceptance:**
 
-- Click A, ⇧-click B: both selected; ⇧-click A: B alone.
+- Click A's label, ⇧-click B: both selected; ⇧-click A: B alone.
+- With nothing selected, a click on a paragraph of frame A picks the paragraph; a click on A's
+  empty part selects A.
 - ⌘A with a locked frame on the page selects every other visible frame.
 - A click on a locked frame clears the selection.
 
@@ -318,10 +331,19 @@ selects every visible, unlocked frame whose box (the turned frame's axis-aligned
 rectangle; with ⇧ held from the press it adds them to the selection. Releasing ends it; Escape
 cancels it. A click on the ground without a drag clears the selection.
 
+A drag from a frame's empty part is a marquee inside the frame, unless the frame itself is the
+selection (then the drag moves it, CANVAS-STAGE-013). It picks the frame's own layers (the
+`body`'s visible, unlocked children) whose boxes meet the rectangle, as Figma picks a frame's
+direct children; with ⇧ held from the press it adds them to the elements already picked in that
+frame. Meeting none, nothing is selected. Escape or a lost pointer puts back what was selected
+before the press.
+
 **Acceptance:**
 
 - A marquee touching one corner of frame A selects A.
 - A marquee over a locked frame and a hidden frame selects neither.
+- A drag from the empty part of frame A (not selected) across two of its layers picks both, and
+  A does not move.
 
 ### CANVAS-STAGE-012: Stepping through frames
 
@@ -343,8 +365,8 @@ cancels it. A click on the ground without a drag clears the selection.
 
 ### CANVAS-STAGE-013: Moving
 
-Dragging a selected frame, or its label, moves every selected unlocked frame by the dragged
-frame's snapped delta (CANVAS-STAGE-018), on whole design px. Releasing applies one batch: an
+Dragging a selected frame (from its empty part, CANVAS-STAGE-011), or its label, moves every
+selected unlocked frame by the dragged frame's snapped delta (CANVAS-STAGE-018), on whole design px. Releasing applies one batch: an
 `updateFrame { x, y }` per moved frame. Escape, or a lost pointer, puts them back and applies
 nothing. A drag shorter than 3 screen px is a click. Ctrl held during the drag (on a Mac too)
 moves without snapping.
@@ -369,7 +391,9 @@ Picked elements are nudged as CANVAS-EDIT says. (doop does not nudge frames; thi
 ### CANVAS-STAGE-015: Resizing
 
 One selected unlocked frame has eight grips: 6 px square corners with a 14 px hit area, and
-edges grabbable 8 px wide, at a constant screen size. Dragging one resizes:
+edges grabbable 8 px wide, at a constant screen size. On a frame less than 28 screen px on a
+side the hit areas lie outside it (the squares still on the corners), so a press inside it moves
+it. Dragging one resizes:
 
 - The opposite edge or corner stays; Shift keeps the ratio (an edge grip then grows the other axis
   about its centre); ⌥ resizes about the centre. Sizes are whole design px, at least 1.
@@ -391,12 +415,13 @@ edges grabbable 8 px wide, at a constant screen size. Dragging one resizes:
 
 ### CANVAS-STAGE-016: Rotating
 
-Just outside each corner of one selected unlocked frame is a rotate zone (the cursor shows a
-curved arrow). Dragging turns the frame about its centre; Shift snaps to 15° steps. Releasing
+Just outside each corner grip of one selected unlocked frame is a 14 screen px rotate zone that
+never reaches into the frame (the cursor shows a curved arrow over it and only there). Dragging
+turns the frame about its centre; Shift snaps to 15° steps. Releasing
 applies one `updateFrame { rotation }`; Escape cancels.
 
 Arrange's Rotate items turn each selected unlocked frame by −90°, 90° or 180° about its own centre, one
-batch.
+batch. With elements picked they run the element's Rotate items (CANVAS-EDIT-012).
 
 **Acceptance:**
 
@@ -406,7 +431,9 @@ batch.
 ### CANVAS-STAGE-017: Duplicating
 
 - **Duplicate** (⌘D) applies one `duplicateFrames` of the selected frames, each copy 40 design px
-  right of and below its frame, and selects the copies.
+  right of and below its frame, and selects the copies. ⌘D on the copies the last ⌘D made puts
+  the next copies at the offset those copies now have from their frames (given positions), as
+  Figma's duplicate repeats a move.
 - **⌥-drag**: holding ⌥ while dragging selected frames shows a doubled cursor and leaves copies
   where the frames were; releasing with ⌥ held applies one batch: `duplicateFrames` with the copies
   at the drop (positions given) and the originals where they were. Released without ⌥, it is a
@@ -416,6 +443,7 @@ batch.
 **Acceptance:**
 
 - ⌘D on "Hero" at (0, 0) selects "Hero copy" at (40, 40); one Undo removes it.
+- ⌘D on "Hero" at (0, 0), moving the copy to (1500, 0), then ⌘D puts the next copy at (3000, 0).
 - ⌥-dragging A by (300, 0) and releasing leaves A and adds "A copy" at A's x + 300.
 
 ## Snapping, rulers, guides and measuring
@@ -519,7 +547,9 @@ picked they act on elements (CANVAS-EDIT).
 - **Round to Pixel**: each selected unlocked frame's x, y, width and height rounded, sizes at
   least 1.
 
-Each is one batch of `updateFrame`. (doop: `src/lib/actions/arrange.ts`.)
+Each is one batch of `updateFrame`. With elements picked they act on the elements' boxes in the
+frame with geometry edits (CANVAS-EDIT-021); Round to Pixel rounds an element's size only where
+its own style gives it in px. (doop: `src/lib/actions/arrange.ts`.)
 
 **Acceptance:**
 
@@ -718,7 +748,8 @@ File › Version History (one frame selected) and the frame menu's Version Histo
   with its label (when it has one), who saved it, when (today's as a time, else a date and time),
   and W × H.
 - At the right, the chosen one's preview: its render form in an iframe with `sandbox=""` (no
-  scripts), at its own size, scaled to fit 696 px wide.
+  scripts), at its own size, scaled to fit 696 px wide. Its `asset:` references and the fonts it
+  uses are given as the frame host gives them (CANVAS-MODEL), so pictures and videos show.
 - **Save Version…** asks for an optional name and applies `saveVersion`. **Restore This
   Version** applies `restoreVersion`, one undo step, and closes. Not for a locked frame, or in
   Viewing.

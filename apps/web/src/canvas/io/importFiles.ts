@@ -1,15 +1,28 @@
-// Files reaching the canvas (CANVAS-IO-012 … -014, -016): from Insert › Picture… and Import…,
-// a drop or a paste. Each file becomes a picture, a vector or an HTML frame; all of one pick,
-// drop or paste land as one batch, in a row, and the new frames are selected.
+// Files reaching the canvas (CANVAS-IO-012 … -014, -016): from Insert › Picture…, Video…
+// and Import…, a drop or a paste. Each file becomes a picture, a video, a vector or an HTML
+// frame, or a canvas font; all of one pick, drop or paste land as one batch, the frames in a
+// row, and the new frames are selected.
 
 import { Canvas, type Op } from '@usual-office/core/canvas';
 
 import type { CanvasSession } from '../session.ts';
+import {
+  FONT_TYPES,
+  type FontFace,
+  MAX_FONT_BYTES,
+  faceFromFileName,
+  fontMime,
+  readFontFace,
+} from './fontFile.ts';
 import { snapshotFrame } from './frameImage.ts';
 import { type AssetMaker, cleanSvgMarkup, readSvg, svgSize } from './svgImport.ts';
 
 /** The most bytes a picture may have (CANVAS-IO-013). */
 export const MAX_PICTURE_BYTES = 20 * 1024 * 1024;
+/** The most bytes a video may have (CANVAS-MODEL's video assets). */
+export const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
+/** A video's size when its metadata cannot be read (CANVAS-IO-013). */
+export const VIDEO_FALLBACK = { width: 640, height: 360 };
 /** The most bytes an HTML frame may have (CANVAS-EL-035). */
 export const MAX_HTML_BYTES = 3_000_000;
 /**
@@ -26,7 +39,7 @@ const HTML_WIDTH = 1280;
 const HTML_MAX_HEIGHT = 6000;
 const HTML_FALLBACK_HEIGHT = 800;
 
-export type FileKind = 'picture' | 'svg' | 'pdf' | 'html' | 'other';
+export type FileKind = 'picture' | 'video' | 'svg' | 'pdf' | 'html' | 'font' | 'other';
 
 const PICTURE_TYPES: Record<string, string> = {
   png: 'image/png',
@@ -37,6 +50,12 @@ const PICTURE_TYPES: Record<string, string> = {
   avif: 'image/avif',
 };
 
+const VIDEO_TYPES: Record<string, string> = {
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  webm: 'video/webm',
+};
+
 const extension = (name: string) => /\.([^./\\]+)$/.exec(name)?.[1]?.toLowerCase() ?? '';
 
 /** What a file becomes, by its type, else its extension. */
@@ -45,8 +64,10 @@ export function fileKind(file: { name: string; type: string }): FileKind {
   const type = file.type.toLowerCase();
   if (type === 'image/svg+xml' || ext === 'svg') return 'svg';
   if (Object.values(PICTURE_TYPES).includes(type) || ext in PICTURE_TYPES) return 'picture';
+  if (Object.values(VIDEO_TYPES).includes(type) || ext in VIDEO_TYPES) return 'video';
   if (type === 'application/pdf' || ext === 'pdf') return 'pdf';
   if (type === 'text/html' || ext === 'html' || ext === 'htm') return 'html';
+  if (Object.values(FONT_TYPES).includes(type) || ext in FONT_TYPES) return 'font';
   return 'other';
 }
 
@@ -61,6 +82,59 @@ export function pictureMime(bytes: Uint8Array): string | null {
     return 'image/avif';
   }
   return null;
+}
+
+/** Brands of the `ftyp` box that are pictures (AVIF, HEIF), not video. */
+const PICTURE_BRANDS = new Set(['avif', 'avis', 'heic', 'heix', 'mif1', 'msf1']);
+
+/**
+ * A video's MIME type, by its bytes, as the engine takes it: `video/mp4` for an `ftyp` box at
+ * byte 4 (not a picture's brand), `video/webm` for an EBML header whose doc type is webm.
+ */
+export function videoMime(bytes: Uint8Array): 'video/mp4' | 'video/webm' | null {
+  const ascii = (from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));
+  if (ascii(4, 8) === 'ftyp') return PICTURE_BRANDS.has(ascii(8, 12)) ? null : 'video/mp4';
+  if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3)
+    return ascii(0, 64).includes('webm') ? 'video/webm' : null;
+  return null;
+}
+
+/** A video's pixel size, from a detached `video`'s metadata; null when it does not load. */
+export function videoSize(
+  blob: Blob,
+  timeout = 5000,
+): Promise<{ width: number; height: number } | null> {
+  const url = URL.createObjectURL(blob);
+  const video = document.createElement('video');
+  return new Promise<{ width: number; height: number } | null>((resolve) => {
+    const done = (size: { width: number; height: number } | null) => {
+      clearTimeout(timer);
+      video.removeAttribute('src');
+      video.load();
+      URL.revokeObjectURL(url);
+      resolve(size);
+    };
+    const timer = setTimeout(() => done(null), timeout);
+    video.preload = 'metadata';
+    video.muted = true;
+    video.addEventListener(
+      'loadedmetadata',
+      () =>
+        done(
+          video.videoWidth > 0 && video.videoHeight > 0
+            ? { width: video.videoWidth, height: video.videoHeight }
+            : null,
+        ),
+      { once: true },
+    );
+    video.addEventListener('error', () => done(null), { once: true });
+    video.src = url;
+  });
+}
+
+/** The source of a video frame (CANVAS-IO-013): a picture frame's, with a `video`. */
+export function videoSource(asset: string): string {
+  return `<!doctype html><html><head><style>html,body{margin:0;width:100%;height:100%;background:transparent}</style></head><body><video data-uo-drawing="image" src="asset:${asset}" autoplay muted loop playsinline style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;"></video></body></html>`;
 }
 
 /** A frame's name from a file's: without its extension (and folders). */
@@ -176,7 +250,7 @@ export function incomingText(text: string, name: string, type: string): Incoming
 }
 
 type Item = {
-  kind: 'vector' | 'html' | 'picture';
+  kind: 'vector' | 'html' | 'picture' | 'video';
   order: number;
   name: string;
   width: number;
@@ -261,6 +335,31 @@ class Assets {
     });
     return id;
   }
+
+  /** The face of the canvas's font asset with these bytes (CANVAS-IO-013), if it has one. */
+  fontOf(bytes: Uint8Array): FontFace | undefined {
+    for (const asset of this.canvas.assets()) {
+      if (
+        asset.font &&
+        asset.size === bytes.length &&
+        sameBytes(this.canvas.assetBytes(asset.id), bytes)
+      ) {
+        return asset.font;
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * A font file added by itself (CANVAS-IO-013): `present` when this import has its bytes, or
+   * the canvas or this import a face of its family, weight and style, already.
+   */
+  ownFont(mime: string, bytes: Uint8Array, name: string, face: FontFace): 'added' | 'present' {
+    for (const [, asset] of this.added) if (sameBytes(asset.bytes, bytes)) return 'present';
+    const before = this.ops.length;
+    this.font(mime, bytes, name, face);
+    return this.ops.length > before ? 'added' : 'present';
+  }
 }
 
 async function bitmapSize(bytes: Uint8Array, mime: string) {
@@ -279,9 +378,53 @@ export type ImportOptions = {
   center: { x: number; y: number };
   /** The name a nameless picture takes: "Pasted image" or "Dropped image". */
   unnamed?: string | undefined;
+  /**
+   * Asks for the faces of font files whose face is not read (CANVAS-IO-013), each prefilled;
+   * null when cancelled. Without it such a file fails.
+   */
+  askFaces?:
+    ((asks: readonly { name: string; face: FontFace }[]) => Promise<FontFace[] | null>) | undefined;
 };
 
 export type ImportResult = { frames: string[]; message: string | undefined };
+
+/** The canvas fonts an import added, and those the canvas had already. */
+export type FontsAdded = { added: FontFace[]; present: FontFace[] };
+
+const faceLabel = (f: FontFace) =>
+  `${f.family} ${f.weight}${f.style === 'italic' ? ' italic' : ''}`;
+
+/**
+ * An import's message (CANVAS-IO-012, -013): the fonts added ("2 fonts added: Inter, Lora."),
+ * those already on the canvas, then the files that failed.
+ */
+export function importMessage(
+  failures: readonly Failure[],
+  fonts: FontsAdded = { added: [], present: [] },
+): string | undefined {
+  const parts: string[] = [];
+  const { added, present } = fonts;
+  if (added.length) {
+    const families = [...new Set(added.map((f) => f.family))].join(', ');
+    parts.push(
+      added.length === 1 ? `Font added: ${families}.` : `${added.length} fonts added: ${families}.`,
+    );
+  }
+  const there = [...new Set(present.map(faceLabel))];
+  if (there.length) {
+    const list = there.join(', ');
+    parts.push(
+      there.length === 1
+        ? `${list} is already on the canvas.`
+        : `${there.length} fonts are already on the canvas: ${list}.`,
+    );
+  }
+  const failed = failureMessage(failures);
+  if (failed) parts.push(failed);
+  return parts.length ? parts.join(' ') : undefined;
+}
+
+const wholeFace = (r: Partial<FontFace>): r is FontFace => !!(r.family && r.weight && r.style);
 
 /** Reads the files and builds the one batch that lands them (without applying it). */
 export async function planImport(
@@ -289,10 +432,12 @@ export async function planImport(
   page: string,
   files: readonly Incoming[],
   options: ImportOptions,
-): Promise<{ ops: Op[]; frames: string[]; failures: Failure[] }> {
+): Promise<{ ops: Op[]; frames: string[]; failures: Failure[]; fonts: FontsAdded }> {
   const assets = new Assets(canvas);
   const failures: Failure[] = [];
   const items: Item[] = [];
+  /** Font files by themselves, in order, their faces as read (CANVAS-IO-013). */
+  const fonts: { name: string; mime: string; bytes: Uint8Array; read: Partial<FontFace> }[] = [];
   const siblings = new Map<string, Incoming>();
   for (const file of files) siblings.set((file.path ?? file.name).replace(/^\.\//, ''), file);
   // HTML files first: the files beside them that they use are theirs, not imports of their own.
@@ -311,7 +456,7 @@ export async function planImport(
     }
     if (kind === 'other') {
       // spec: a file of another kind is named with this reason.
-      failures.push({ name: shown, why: "it isn't a picture, SVG or HTML file" });
+      failures.push({ name: shown, why: "it isn't a picture, video, SVG, HTML or font file" });
       continue;
     }
     // One file that fails fails alone, taking back the assets it added (CANVAS-IO-012).
@@ -325,12 +470,27 @@ export async function planImport(
       fail('over 20 MB');
       continue;
     }
+    if (kind === 'video' && file.size > MAX_VIDEO_BYTES) {
+      fail('over 100 MB');
+      continue;
+    }
     if (kind === 'html' && file.size > MAX_HTML_FILE_BYTES) {
       fail('it is over 3 MB');
       continue;
     }
+    if (kind === 'font' && file.size > MAX_FONT_BYTES) {
+      fail('over 10 MB');
+      continue;
+    }
     try {
       const bytes = await file.bytes();
+      if (kind === 'font') {
+        const mime = bytes.length <= MAX_FONT_BYTES ? fontMime(bytes) : null;
+        if (mime === 'collection') fail("font collections aren't supported");
+        else if (!mime) fail(bytes.length > MAX_FONT_BYTES ? 'over 10 MB' : "it isn't a font file");
+        else fonts.push({ name: shown, mime, bytes, read: await readFontFace(mime, bytes) });
+        continue;
+      }
       if (kind === 'picture') {
         if (bytes.length > MAX_PICTURE_BYTES) {
           fail('over 20 MB');
@@ -350,6 +510,24 @@ export async function planImport(
           name,
           ...size,
           html: pictureSource(asset),
+          standalone: true,
+        });
+      } else if (kind === 'video') {
+        const mime = bytes.length <= MAX_VIDEO_BYTES ? videoMime(bytes) : null;
+        if (!mime) {
+          fail(bytes.length > MAX_VIDEO_BYTES ? 'over 100 MB' : "it isn't an MP4 or WebM video");
+          continue;
+        }
+        const name = nameFromFile(file.name, 'Video');
+        const asset = assets.picture(mime, bytes, file.name || name);
+        const read = await videoSize(new Blob([bytes as BlobPart], { type: mime }));
+        const size = pictureFrameSize(read ?? VIDEO_FALLBACK);
+        items.push({
+          kind: 'video',
+          order,
+          name,
+          ...size,
+          html: videoSource(asset),
           standalone: true,
         });
       } else if (kind === 'svg') {
@@ -411,7 +589,33 @@ export async function planImport(
       fail("it can't be read");
     }
   }
-  const rank = { vector: 0, html: 1, picture: 2 } as const;
+  // Font files: one whose bytes the canvas has is that face; the faces not read are asked for in
+  // one dialog, prefilled from the file's name.
+  const added: FontsAdded = { added: [], present: [] };
+  const fresh = fonts.filter((f) => {
+    const known = assets.fontOf(f.bytes);
+    if (known) added.present.push(known);
+    return !known;
+  });
+  const unread = fresh.filter((f) => !wholeFace(f.read));
+  const asked =
+    unread.length && options.askFaces
+      ? await options.askFaces(
+          unread.map((f) => ({ name: f.name, face: { ...faceFromFileName(f.name), ...f.read } })),
+        )
+      : null;
+  for (const font of fresh) {
+    const i = unread.indexOf(font);
+    const face = i < 0 ? (font.read as FontFace) : asked?.[i];
+    if (!face) {
+      // Cancelled: left out, no failure. With no one to ask: refused.
+      if (!options.askFaces) failures.push({ name: font.name, why: "its face wasn't read" });
+      continue;
+    }
+    const got = assets.ownFont(font.mime, font.bytes, font.name, face);
+    added[got].push(face);
+  }
+  const rank = { vector: 0, html: 1, picture: 2, video: 2 } as const;
   const sorted = items.toSorted((a, b) => rank[a.kind] - rank[b.kind] || a.order - b.order);
   const places = layoutRow(sorted, options.center);
   const frames: string[] = [];
@@ -433,7 +637,7 @@ export async function planImport(
       html: item.html,
     });
   });
-  return { ops, frames, failures };
+  return { ops, frames, failures, fonts: added };
 }
 
 /** Imports files onto the shown page as one batch and selects the new frames. */
@@ -442,18 +646,20 @@ export async function importFiles(
   files: readonly Incoming[],
   options: ImportOptions,
 ): Promise<ImportResult> {
-  const { ops, frames, failures } = await planImport(
+  const { ops, frames, failures, fonts } = await planImport(
     session.canvas,
     session.view.page,
     files,
     options,
   );
   let landed: string[] = [];
+  let applied = true;
   if (ops.length) {
-    const applied = session.apply(ops, { select: frames });
+    // A batch of fonts alone selects nothing new and keeps the selection.
+    applied = !!session.apply(ops, frames.length ? { select: frames } : {});
     if (applied) landed = frames;
   }
-  return { frames: landed, message: failureMessage(failures) };
+  return { frames: landed, message: importMessage(failures, applied ? fonts : undefined) };
 }
 
 // --- HTML files ---------------------------------------------------------------------------
@@ -464,20 +670,11 @@ export async function importFiles(
  */
 const DATA_URL =
   /data:([a-z0-9.+-]+\/[a-z0-9.+-]+)?(?:;[a-z0-9-]+=[^;,"'()\s]*)*;base64,([a-z0-9+/=_-]*)/gi;
-const FONT_TYPES: Record<string, string> = {
-  woff2: 'font/woff2',
-  woff: 'font/woff',
-  ttf: 'font/ttf',
-  otf: 'font/otf',
-};
-
 /** Base64 or base64url bytes; throws on text that is neither. */
 const fromBase64 = (data: string) =>
   Uint8Array.from(atob(data.replaceAll(/\s/g, '').replaceAll('-', '+').replaceAll('_', '/')), (c) =>
     c.charCodeAt(0),
   );
-
-type FontFace = { family: string; weight: string; style: 'normal' | 'italic' };
 
 /** The face an `@font-face` block declares, for a font asset. */
 function faceOf(block: string): FontFace | null {
@@ -515,8 +712,8 @@ async function htmlFrame(
     return siblings.get(out.join('/'));
   };
   /**
-   * A picture or font beside the file, made an asset. Only a file of those kinds is the HTML
-   * file's own (and not imported by itself); any other is left to import as it is.
+   * A picture, video or font beside the file, made an asset. Only a file of those kinds is the
+   * HTML file's own (and not imported by itself); any other is left to import as it is.
    */
   const resource = async (ref: string, face: FontFace | null): Promise<string | null> => {
     const found = sibling(ref);
@@ -532,6 +729,14 @@ async function htmlFrame(
       return `asset:${id}`;
     }
     const kind = fileKind(found);
+    if (kind === 'video') {
+      if (found.size > MAX_VIDEO_BYTES) return null;
+      const data = await found.bytes();
+      const mime = videoMime(data);
+      if (!mime) return null;
+      used.add(found);
+      return `asset:${assets.picture(mime, data, found.name)}`;
+    }
     if ((kind !== 'picture' && kind !== 'svg') || found.size > MAX_PICTURE_BYTES) return null;
     const data = await found.bytes();
     const mime = pictureMime(data) ?? (kind === 'svg' ? 'image/svg+xml' : null);

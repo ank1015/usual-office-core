@@ -249,6 +249,7 @@
 .cv-de-tokened {
   position: relative;
   min-width: 0;
+  container-type: inline-size;
 }
 
 .cv-de-tokened > .cv-de-token-button {
@@ -258,6 +259,7 @@
   width: 20px;
   height: 20px;
   opacity: 0;
+  pointer-events: none;
 }
 
 .cv-de-tokened:hover > .cv-de-token-button,
@@ -265,7 +267,17 @@
 .cv-de-tokened > .cv-de-token-button:focus-visible,
 .cv-de-tokened > .cv-de-token-button[aria-expanded='true'] {
   opacity: 1;
+  pointer-events: auto;
   background: var(--cv-ui-fill, #f5f5f5);
+}
+
+/* A narrow field (the four sides of padding) is mostly its number, so the button, over it, shows
+   only when reached by keyboard. */
+@container (max-width: 72px) {
+  .cv-de-tokened > .cv-de-token-button:not(:focus-visible, [aria-expanded='true']) {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 
 .cv-de-chip {

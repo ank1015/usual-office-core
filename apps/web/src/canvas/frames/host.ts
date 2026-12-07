@@ -87,10 +87,27 @@ type Mounted = {
 
 const hosts = new WeakMap<CanvasSession, FrameHost>();
 
+/** Dev only: each session's host across Vite HMR runs of this module, so the host a new run makes
+ *  disposes the one before (whose listeners would otherwise answer every batch and ready twice). */
+const HOT = Symbol.for('uo.canvas.frameHosts');
+const hotHosts: WeakMap<CanvasSession, FrameHost> | undefined = import.meta.hot
+  ? (((globalThis as Record<symbol, unknown>)[HOT] ??= new WeakMap()) as WeakMap<
+      CanvasSession,
+      FrameHost
+    >)
+  : undefined;
+
 /** The session's frame host (made on first use). */
 export function frameHost(session: CanvasSession): FrameHost {
   let host = hosts.get(session);
-  if (!host) hosts.set(session, (host = new FrameHost(session)));
+  if (!host) {
+    hosts.set(session, (host = new FrameHost(session)));
+    if (hotHosts) {
+      const before = hotHosts.get(session);
+      if (before && before !== host) before.dispose();
+      hotHosts.set(session, host);
+    }
+  }
   return host;
 }
 
@@ -161,6 +178,20 @@ export class FrameHost {
         const url = this.#assetUrl(ref.asset);
         if (url) assetUrls[ref.asset] = url;
       }
+      // The font block the engine composes names the faces of the canvas families the frame
+      // uses (CANVAS-MODEL-017); they are not among the source's own references.
+      const used = new Set(
+        canvas
+          .fontFamilies({ frame })
+          .filter((f) => f.canvasFont)
+          .map((f) => f.family.toLowerCase()),
+      );
+      for (const family of canvas.fonts())
+        if (used.has(family.family.toLowerCase()))
+          for (const face of family.faces) {
+            const url = assetUrls[face.asset] ?? this.#assetUrl(face.asset);
+            if (url) assetUrls[face.asset] = url;
+          }
     } catch {
       /* A frame that is gone has no assets. */
     }
@@ -390,6 +421,7 @@ export class FrameHost {
         html: rendered.html,
         unmarked: rendered.unmarked,
         basis: bus.basis,
+        restore: true,
       });
     } catch {
       /* The frame is gone. */

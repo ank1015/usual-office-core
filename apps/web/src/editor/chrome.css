@@ -645,6 +645,10 @@
   font-family: var(--x-font);
   font-size: 14px;
 }
+/* A menu whose items are all disabled holds the keyboard itself (for Escape); it draws no ring. */
+.x-menu:focus {
+  outline: none;
+}
 .x-menu:popover-open {
   opacity: 1;
   translate: 0 0;

@@ -527,9 +527,16 @@ frame, as an agent does after reading the frame as text.
   `unbalancedEdit`, `server/componentActions.ts`.)
 - The written result is checked for inline data (CANVAS-AGENT-021) and locks (CANVAS-EL-012).
 - It emits one `frame.html` record; its reverse restores the frame's source exactly.
+- `canvas.countText(frame, find, { form? })` is its dry run, a read: `{ revision, count, form }`,
+  `form` the first form in the same order that has `find` (with the same angle-bracket fallback)
+  and `count` how many times it occurs there; `{ count: 0, form: null }` when no form has it.
+  `replaceText` with the same `find` and `form` applies only when `count` is 1. An empty `find`
+  is refused with `invalid_value`, one over 1,000,000 characters with `too_large`.
 
 **Acceptance:**
 
+- `countText` of a `find` occurring twice in the agent form gives `count: 2, form: 'agent'` and
+  changes nothing; of a `find` in no form, `count: 0, form: null`.
 - Replacing `#2743EE` (once in the frame) with `#e8432e` changes one start tag; every element id
   is unchanged; `elements.changed` lists that element alone.
 - `find` occurring twice is refused with `text_ambiguous`, `details.count = 2`.
@@ -800,12 +807,13 @@ after a write. This is the index of every issue code:
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------- |
 | `escaped_html_repaired`                                                                                                                                                                                                                                                                        | The write was decoded                                                                                        | CANVAS-AGENT-023      |
 | `element_id_dropped`                                                                                                                                                                                                                                                                           | A written `data-uo-id` names no element of the replaced region, or names one twice; the element got a new id | CANVAS-EL-007, -020   |
+| `element_ids_assigned`                                                                                                                                                                                                                                                                         | A `setDocument` with no `data-uo-id` gave elements new ids; the message says how many                        | CANVAS-EL-007         |
 | `supplied_block`                                                                                                                                                                                                                                                                               | A write held a block the render form composes; it was removed                                                | CANVAS-EL-011         |
 | `asset_missing`                                                                                                                                                                                                                                                                                | The HTML names `asset:<id>` for an asset the canvas does not have                                            | here                  |
 | `hardcoded_token_value`                                                                                                                                                                                                                                                                        | A colour literal in the written HTML equals a colour token's value (`id` = the token); at most 10 per batch  | here                  |
 | `comment_anchor_lost`                                                                                                                                                                                                                                                                          | The batch removed an element a comment is anchored to (`id` = the thread)                                    | CANVAS-COMMENT-003    |
 | `unknown_component`, `deleted_component`, `unknown_prop`, `invalid_prop_value`, `nesting_cycle`, `too_deep`, `empty_template`, `ignored_attribute`, `unclosed_use`, `library_ambiguous`, `css_not_kept`, `css_unmatched`, `css_not_read`, `binding_carried`, `prop_unbound`, `theme_not_added` | Components                                                                                                   | CANVAS-COMP-026       |
-| `unknown_token`                                                                                                                                                                                                                                                                                | A `var()` names no token of the tab                                                                          | CANVAS-TOKEN-015      |
+| `unknown_token`                                                                                                                                                                                                                                                                                | A `var()` names no token of the tab, nor a property the frame declares                                       | CANVAS-TOKEN-015      |
 | `missing_target`                                                                                                                                                                                                                                                                               | An interaction targets no frame of the tab                                                                   | CANVAS-PROTO-010      |
 | `unknown_link`, `linked_content_kept`                                                                                                                                                                                                                                                          | Data links                                                                                                   | CANVAS-LINK-001, -002 |
 
@@ -1039,9 +1047,15 @@ rules hold for every caller:
 - A write's answer is built from `changes` (what changed and the new revisions) and `issues`; the
   answer never needs to re-read the frame's HTML.
 - `locked` frames and elements refuse agents as they refuse people (README).
+- An operation that cannot be read (a field missing or of the wrong type) is refused with
+  `invalid_value` whose message names the operation, the reason, and the shape the operation
+  takes: its TypeScript type, then the declarations of the element types that type names
+  (`CanvasElementRef`, `CanvasPlace`, …). `details.expected` holds the same shape.
 
 **Acceptance:**
 
+- `{ type: 'setText', frame: 'f1', element: 'e3', text: 'x' }` is refused with `invalid_value`,
+  a message naming `index`, and `details.expected` the shape of `setText`.
 - The acceptance suite's "agent session" script (summary → designContext → create frame → stream
   four chunks → outline → select → replaceText with `ifRevision` → setApproval with
   `onBehalfOf`) runs with only the reads and operations in this file and CANVAS-MODEL, CANVAS-EL,

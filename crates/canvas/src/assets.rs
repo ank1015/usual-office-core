@@ -8,6 +8,7 @@ use crate::util::{same_name, utf16_len};
 
 pub const MAX_PICTURE: usize = 20 * 1024 * 1024;
 pub const MAX_FONT: usize = 10 * 1024 * 1024;
+pub const MAX_VIDEO: usize = 100 * 1024 * 1024;
 
 const PICTURES: [&str; 6] = [
     "image/png",
@@ -18,9 +19,14 @@ const PICTURES: [&str; 6] = [
     "image/svg+xml",
 ];
 const FONTS: [&str; 4] = ["font/woff2", "font/woff", "font/ttf", "font/otf"];
+const VIDEOS: [&str; 2] = ["video/mp4", "video/webm"];
 
 pub fn is_font_mime(mime: &str) -> bool {
     FONTS.contains(&mime)
+}
+
+pub fn is_video_mime(mime: &str) -> bool {
+    VIDEOS.contains(&mime)
 }
 
 /// Checks an asset's type, bytes and font face; returns a picture's pixel size.
@@ -30,16 +36,24 @@ pub fn check(
     font: Option<&FontFace>,
 ) -> Result<(Option<u32>, Option<u32>)> {
     let font_type = is_font_mime(mime);
-    if !font_type && !PICTURES.contains(&mime) {
+    let video = is_video_mime(mime);
+    if !font_type && !video && !PICTURES.contains(&mime) {
         return Err(Error::invalid(format!(
-            "{mime:?} is not a type an asset can be"
+            "{mime:?} is not a type an asset can be: a picture (image/png, image/jpeg, \
+             image/gif, image/webp, image/avif, image/svg+xml), a video (video/mp4, video/webm) \
+             or a font (font/woff2, font/woff, font/ttf, font/otf)"
         )));
     }
-    let limit = if font_type { MAX_FONT } else { MAX_PICTURE };
+    let (limit, what) = if font_type {
+        (MAX_FONT, "font file")
+    } else if video {
+        (MAX_VIDEO, "video")
+    } else {
+        (MAX_PICTURE, "picture")
+    };
     if bytes.len() > limit {
         return Err(Error::too_large(format!(
-            "a {} is at most {} MiB",
-            if font_type { "font file" } else { "picture" },
+            "a {what} is at most {} MiB",
             limit / 1024 / 1024
         )));
     }
@@ -51,7 +65,9 @@ pub fn check(
     }
     match (font_type, font) {
         (true, None) => return Err(Error::invalid("a font asset names its font face")),
-        (false, Some(_)) => return Err(Error::invalid("a picture has no font face")),
+        (false, Some(_)) => {
+            return Err(Error::invalid(format!("a {what} has no font face")));
+        }
         (true, Some(face)) => check_face(face)?,
         (false, None) => {}
     }
@@ -78,6 +94,12 @@ fn signature_matches(mime: &str, b: &[u8]) -> bool {
         "font/woff" => b.starts_with(b"wOFF"),
         "font/ttf" => b.starts_with(b"\0\x01\0\0") || b.starts_with(b"true"),
         "font/otf" => b.starts_with(b"OTTO"),
+        // An ISO base media file's `ftyp` box; an EBML header whose doc type is `webm`.
+        "video/mp4" => b.len() >= 12 && &b[4..8] == b"ftyp",
+        "video/webm" => {
+            b.starts_with(b"\x1A\x45\xDF\xA3")
+                && b[..b.len().min(64)].windows(4).any(|w| w == b"webm")
+        }
         _ => false,
     }
 }

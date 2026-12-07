@@ -23,7 +23,7 @@ import { toScreen } from '../stage/camera.ts';
 import { designAt } from '../stage/gestures.ts';
 import { frameAt } from '../stage/frames.ts';
 import type { SnapLine, SnapTargets } from '../stage/geometry.ts';
-import { editOf, type EditController, type Grip } from './controller.ts';
+import { editOf, toLocal, type EditController, type Grip } from './controller.ts';
 import { CropEditor } from './CropEditor.tsx';
 import { useElementMenu } from './ElementMenu.tsx';
 import { useFileDrop } from './fileDrop.ts';
@@ -228,6 +228,8 @@ function badgeStyle(rect: Rect, zoom: number): CSSProperties {
 
 const GRIPS: readonly Grip[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 const CORNERS: readonly Grip[] = ['nw', 'ne', 'se', 'sw'];
+/** Below this many screen px on either side an element's grips sit outside it. */
+const SMALL_PX = 24;
 
 /** A grip's pull on the width and height: -1 (west or north), 0 or 1. */
 function pull(grip: Grip): [number, number] {
@@ -287,9 +289,34 @@ function Grips({
   const turn = located.rotation ?? 0;
   const style = outlineStyle(located, zoom);
   const id = located.id;
+  // The outline's own size: the turned box, else the rendered rect.
+  const own = turn && located.box ? located.box : rect;
+  // spec: on a small element the grips sit outside it, so a press inside it moves it
+  // (CANVAS-EDIT-022).
+  const small = Math.min(own.width, own.height) * zoom < SMALL_PX;
+
+  /** Whether a press is inside the element's outline. */
+  const inside = (e: ReactPointerEvent) => {
+    const element = edit.stage.element?.getBoundingClientRect();
+    const camera = edit.session.view.camera;
+    const p = toLocal(frame, {
+      x: (e.clientX - (element?.left ?? 0) - camera.x) / camera.zoom,
+      y: (e.clientY - (element?.top ?? 0) - camera.y) / camera.zoom,
+    });
+    const r = (-turn * Math.PI) / 180;
+    const dx = p.x - (rect.x + rect.width / 2);
+    const dy = p.y - (rect.y + rect.height / 2);
+    return (
+      Math.abs(dx * Math.cos(r) - dy * Math.sin(r)) <= own.width / 2 &&
+      Math.abs(dx * Math.sin(r) + dy * Math.cos(r)) <= own.height / 2
+    );
+  };
 
   const start = (e: ReactPointerEvent, grip: Grip | 'rotate', corner?: Grip) => {
     if (e.button !== 0) return;
+    // spec: a press inside the element never turns it; the stage's press moves it
+    // (CANVAS-EDIT-022).
+    if (grip === 'rotate' && inside(e)) return;
     e.preventDefault();
     e.stopPropagation();
     const gesture = edit.geometryGesture(frame.id, [id]);
@@ -361,7 +388,14 @@ function Grips({
         y: drag.x * Math.sin(fr) + drag.y * Math.cos(fr),
       };
       const size = gripSize(grip, box, inFrame, turn, scale, m.shiftKey);
-      gesture.preview({ kind: 'size', ...size });
+      // A west or north pull moves the box by what it grew, so the opposite edge stays.
+      const [px, py] = pull(grip);
+      const at: { x?: number; y?: number } = {};
+      if (turn === 0 && px === -1 && size.width !== undefined)
+        at.x = rect.x + (box.width - size.width) * scale;
+      if (turn === 0 && py === -1 && size.height !== undefined)
+        at.y = rect.y + (box.height - size.height) * scale;
+      gesture.preview({ kind: 'size', ...size, ...at });
       edit.set({
         badge: {
           frame: frame.id,
@@ -392,7 +426,7 @@ function Grips({
   };
 
   return (
-    <div className="cv-ed-grips" style={style}>
+    <div className="cv-ed-grips" data-small={small || undefined} style={style}>
       {CORNERS.map((corner) => (
         <div
           key={`r-${corner}`}

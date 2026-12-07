@@ -1,7 +1,7 @@
 // The Design pane with elements picked (CANVAS-EDIT-011 … -018): Position, Layout, Appearance,
-// Typography, Fill, Stroke and Effects, in Figma's order, for the picked elements of the
-// primary's frame. Locked elements are left out of every write; with some locked the pane says
-// how many it edits (CANVAS-EDIT-010).
+// Typography, Video (CANVAS-EDIT-033), Fill, Stroke and Effects, in Figma's order, for the
+// picked elements of the primary's frame. Locked elements are left out of every write; with
+// some locked the pane says how many it edits (CANVAS-EDIT-010).
 import { useSyncExternalStore } from 'react';
 
 import { ComponentSection } from '../assets/ComponentSection.tsx';
@@ -15,6 +15,7 @@ import { LayoutSection } from './LayoutSection.tsx';
 import { AppearanceSection, EffectsSection, FillSection, StrokeSection } from './PaintSections.tsx';
 import { PositionSection } from './PositionSection.tsx';
 import { TypographySection } from './TypographySection.tsx';
+import { VideoSection } from './VideoSection.tsx';
 import { useInspect } from './useInspect.ts';
 import { Writer } from './writer.ts';
 import './design.css';
@@ -79,6 +80,7 @@ export function DesignPane({ session }: SlotProps) {
       <LayoutSection writer={writer} />
       <AppearanceSection writer={writer} />
       {hasText ? <TypographySection writer={writer} /> : null}
+      <VideoSection writer={writer} />
       <FillSection writer={writer} />
       <StrokeSection writer={writer} />
       <EffectsSection writer={writer} />

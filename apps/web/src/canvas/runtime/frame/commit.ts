@@ -7,11 +7,14 @@ import { emit } from './channel.ts';
 
 let frame = '';
 let basis = 0;
+/** The basis of the last render shown. */
+let shown = 0;
 const flushers = new Set<() => void>();
 
 export function setFrame(id: string, start: number): void {
   frame = id;
   basis = start;
+  shown = start;
 }
 
 /** The frame the runtime's operations name. */
@@ -33,6 +36,16 @@ export function commit(ops: FrameOp[], join: string | null = null, discrete = fa
 /** Whether a render with this basis is as new as the runtime's own work. */
 export function current(renderBasis: number): boolean {
   return renderBasis >= basis;
+}
+
+/** A render with this basis was shown. */
+export function rendered(renderBasis: number): void {
+  shown = renderBasis;
+}
+
+/** Whether every commit sent has come back in a render shown since (none is on its way). */
+export function echoed(): boolean {
+  return shown >= basis;
 }
 
 /** Registers work that sends a pending commit when flushed (settle, app chords). */

@@ -27,6 +27,32 @@ pub fn names_used(text: &str) -> Vec<String> {
     names
 }
 
+/// The custom properties a source's own CSS declares (`--name:` in a `<style>` or a `style`
+/// attribute), each once (CANVAS-TOKEN-015).
+pub fn declared_properties(source: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for css in crate::doc::css_texts(source) {
+        let bytes = css.as_bytes();
+        let mut at = 0;
+        while let Some(p) = css[at..].find("--") {
+            let start = at + p;
+            let name = name_at(&css, start);
+            at = start + name.len().max(2);
+            let bounded = start == 0
+                || !(bytes[start - 1].is_ascii_alphanumeric()
+                    || bytes[start - 1] == b'_'
+                    || bytes[start - 1] == b'-');
+            let declares = css[at..]
+                .trim_start_matches(|c: char| c.is_ascii_whitespace())
+                .starts_with(':');
+            if name.len() > 2 && bounded && declares && !out.iter().any(|n| n == name) {
+                out.push(name.to_owned());
+            }
+        }
+    }
+    out
+}
+
 /// Does the text name `name` in `var(--name)` or `var(--name,`?
 pub fn text_uses(text: &str, name: &str) -> bool {
     var_calls(text).into_iter().any(|(start, _)| {
@@ -263,12 +289,20 @@ impl Tokens {
         text
     }
 
-    /// The names a written text uses in `var()` that are no token of the tab, at most 10, for
-    /// the issue `unknown_token` (CANVAS-TOKEN-015).
+    /// The names a written text uses in `var()` that are no token of the tab and that the text's
+    /// own CSS declares nowhere (a `:root { --x: … }` of the page), at most 10, for the issue
+    /// `unknown_token` (CANVAS-TOKEN-015).
     pub fn unknown_tokens(&self, text: &str) -> Vec<String> {
-        names_used(text)
+        let used: Vec<String> = names_used(text)
             .into_iter()
             .filter(|name| self.named(name).is_none())
+            .collect();
+        if used.is_empty() {
+            return used;
+        }
+        let declared = declared_properties(text);
+        used.into_iter()
+            .filter(|name| !declared.contains(name))
             .take(MAX_ISSUES)
             .collect()
     }

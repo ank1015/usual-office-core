@@ -114,7 +114,7 @@ Messages from the editor to the runtime. Those with a reply answer with `<type>-
 | `uo:style`         | `gesture, phase, targets` (CANVAS-EDIT-019)                             | `{ infos, ops? }`                        |
 | `uo:geometry`      | `gesture, phase, edit, elements` (CANVAS-EDIT-021)                      | `{ ops? }`                               |
 | `uo:move-target`   | `elements, x, y`                                                        | `{ free } \| { drop }` (CANVAS-EDIT-024) |
-| `uo:edit`          | `x, y, element?, selectAll`                                             | `{ element } \| null` (CANVAS-EDIT-026)  |
+| `uo:edit`          | `x, y, element?, selectAll, text?`                                      | `{ element } \| null` (CANVAS-EDIT-026)  |
 | `uo:edit-end`      | —                                                                       | `{ ops? }`                               |
 | `uo:format`        | `command, elements?`                                                    | `{ ops? }` (CANVAS-EDIT-028)             |
 | `uo:image`         | `element`                                                               | `ImageFill \| null` (CANVAS-EDIT-033)    |
@@ -269,9 +269,9 @@ Doop: `src/frame-runtime/inspect.ts`, `geometry.ts`, `server/screenshot.ts` (`in
   resolves at that element's level. Ordinary `div`s are not groups. Double-click enters a
   picked group one level (CANVAS-EDIT-009).
 - A standalone shape frame is one target until it is entered.
-- `context`: a hit inside a multi-element pick returns that picked element. Otherwise, in this
-  order: the closest locked ancestor (so the menu can unlock it), the closest drawing, the
-  closest `svg`, the element.
+- `context`: a hit on or inside a picked element returns that picked element. Otherwise the
+  closest locked ancestor (so the menu can unlock it), else what `click` picks there (group
+  level, as Figma's right-click), else the closest drawing, the closest `svg`, the element.
 - `move`: a picked ancestor if any, else the group level. Then it climbs to the first element
   whose geometry is enabled, so inline text moves with its box and SVG children with their
   `svg`. It adds `snapRects`: the parent's rect (unless `body`) and its visible element
@@ -327,18 +327,24 @@ Doop: `src/frame-runtime/keyRelay.ts`, `wheelRelay.ts`.
 The element selection is editor state, never stored: one frame, a list of picked element ids,
 and a primary (the last picked). Picking an element deselects frames (CANVAS-STAGE).
 
-- **Click** on a frame's content picks the hit element. The click waits for the double-click
+- **Click** on a frame's content picks the hit element, whether or not the frame was selected
+  (CANVAS-STAGE-010). The click waits for the double-click
   interval (500 ms), so a double-click can act instead. **Shift+click** adds or removes the hit
   element. Picks must be in one frame: Shift+click in another frame starts a new pick there.
   Presses are answered in order, each from the pick the one before left, so a quick
   Shift+click adds to the pick a click just made. A press let go before its hit is answered
   still counts: a click as a click, a drag as the whole drag.
-- **Keyboard walk:**
+- Keys pressed on the stage while a press is being answered wait for it, then act on the pick
+  it made, in the order they were pressed. Keys relayed from a frame (CANVAS-EDIT-007) wait the
+  same way.
+- **Keyboard walk**, in the layers panel's order (front first, CANVAS-EDIT-041):
   - Enter goes to the first child layer, or to the frame's first layer when a frame is
     selected.
   - Shift+Enter goes to the parent layer. From a root layer it goes to the frame.
   - Tab and Shift+Tab go to the next and previous sibling layer, wrapping.
-  - Cmd+A picks every unlocked sibling layer of the primary, which stays primary.
+  - Cmd+A (and Edit › Select All) picks every unlocked sibling layer of the picked ones: the
+    children of each picked layer's parent. The primary stays primary. With nothing picked it
+    selects frames (CANVAS-STAGE).
   - Shift+Cmd+A picks the inverse: the other unlocked siblings, or none when all are picked.
   - Option+Cmd+A **selects matching**: every unlocked element of the frame with the same tag
     and the same set of classes as the primary, when there are at least 2.
@@ -363,11 +369,16 @@ Double-click on a picked element does the first that applies:
    holds no text (CANVAS-EDIT-034);
 4. edit text, with the hit text root active and all its text selected (CANVAS-EDIT-026).
 
-Double-click on an element not yet picked picks it and then applies the same rule.
+Double-click on an element not yet picked picks it and then applies the same rule. Whatever
+was picked or selected before, a double-click on text edits that text: after rule 1 enters a
+group, a text root under the point (CANVAS-EDIT-026) at any depth of groups is edited at once.
+A double-click on a shape in nested groups enters one level each time.
 
 **Acceptance:**
 
 - Double-click on a paragraph starts text editing with its whole text selected.
+- With nothing selected, and again with its frame selected, a double-click on a text inside two
+  nested groups starts editing that text.
 - Double-click on an `img` opens crop.
 
 ### CANVAS-EDIT-010: Locked and hidden layers on the stage
@@ -436,7 +447,8 @@ track with a small knob.
   180°, Rotate 90° left and Rotate 90° right.
 - **Flip horizontal and vertical:** geometry edit `flip`.
 - **Position type:** `static`, `relative`, `absolute`, `fixed` or `sticky` → `position`.
-- **Order:** "n of count" among element siblings, read only.
+- **Order:** "n of count" among element siblings, read only, counted as the layers panel lists
+  them: 1 is the front.
 
 **Acceptance:**
 
@@ -528,7 +540,8 @@ Shown when the element has text.
   that the frame names, inline as `data:` sources: a Google family once loaded (naming it asks
   for it), or a font the app bundles. Frames render again when a family's faces are ready.
 - **Weight** (100–900, or a token), **size** (`Npx`, at least 1), **line height** (unitless,
-  `Npx` or `N%`), **letter spacing** (`Npx` or `Nem`), and **colour** (CANVAS-EDIT-017).
+  `Npx` or `N%`; a bare number takes the unit the field shows), **letter spacing** (`Npx` or
+  `Nem`), and **colour** (CANVAS-EDIT-017).
 - **Align:** left, center, right or justify → `text-align`.
 - **Decoration:** underline and strikethrough toggles → `text-decoration-line`.
 - **Case:** none, upper, lower or title → `text-transform` (none removes it).
@@ -552,9 +565,11 @@ While text is being edited with part of it selected, these fields apply to the s
   shape (`path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`) inside the
   element, one `setStyle` per shape. `defs`, `clipPath`, `mask`, `symbol`, `pattern`, `marker`,
   gradients, `filter`, `foreignObject`, `text` and `[data-uo-defs]` are skipped. Fill and
-  stroke read "Mixed" when the shapes do not share them.
+  stroke read "Mixed" when the shapes do not share them. A `currentColor` paint reads as the
+  colour drawn: the shape's computed `color`.
   Doop: `src/frame-runtime/vector.ts`.
 - **Image fill:** CANVAS-EDIT-033.
+- **Video:** CANVAS-EDIT-033.
 - **Remove fill** (Option+/): `background-color: transparent; background-image: none`
   (vectors: `fill: none`).
 - **Frame fill** (a frame selected, nothing picked): the root that paints the frame. That is
@@ -702,8 +717,14 @@ Doop: `src/frame-runtime/move.ts`, `geometry.ts`.
 ### CANVAS-EDIT-022: Resize and rotate grips
 
 A sizable picked element shows 4 corner grips (6 screen px) and 4 grabbable edges (6 px), and
-a rotate zone just outside each corner. A locked one (or one under a locked parent) shows none.
+a 12 screen px rotate zone just outside each corner grip. A locked one (or one under a locked
+parent) shows none.
 
+- A press inside the element's outline never rotates it: the rotate zones never reach into it,
+  and a press there moves the element (CANVAS-EDIT-024). On an element less than 24 screen px
+  on a side, the grips' hit areas lie outside it too (the corner squares still drawn on the
+  corners) and its rotate zones 10 px beyond them. The rotate cursor (a curved arrow) shows
+  exactly over the zones.
 - A press that travels less than 2 screen px is a click.
 - The drag is turned into the element's own axes and divided by the render scale.
 - Size = computed size + delta, rounded to whole pixels, at least 1. Pulling a west or north
@@ -737,7 +758,8 @@ Doop: `src/components/ElementResizeHandles.tsx`, `src/lib/elementResize.ts`,
 Arrow keys move every picked movable element by 1 px, and Shift+arrow by 10 px. When both a
 parent and its child are picked, only the parent moves. Each press is a geometry `nudge` for
 all of them, committed as one batch. Presses join into one undo step (key
-`nudge:<frame>:<ids>`).
+`nudge:<frame>:<ids>`). Presses run one after another, each after the last is stored, so quick
+presses and a held key (its repeats count) lose no step.
 
 **Acceptance:**
 
@@ -828,7 +850,7 @@ box hugs its text.
 
 | Tool      | Markup                                                                                                                                                                                                                                    |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rectangle | `<div>`, name "Rectangle", plus `background-color: #d9d9d9`                                                                                                                                                                               |
+| Rectangle | `<div>`, name "Rectangle", plus `box-sizing: border-box; background-color: #d9d9d9` (a stroke stays inside the box)                                                                                                                       |
 | Ellipse   | the same, name "Ellipse", plus `border-radius: 50%`                                                                                                                                                                                       |
 | Text      | `<p>`, name "Text", plus `font: 24px/1.4 Arial, sans-serif; color: #202124; white-space: pre-wrap; overflow-wrap: anywhere`. Text editing starts in it                                                                                    |
 | Path      | `<svg viewBox="0 0 W H" preserveAspectRatio="none">` holding `<path d fill="none" stroke="#202124" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`, name "Vector". The box is padded by 2 px and grown to whole pixels |
@@ -856,6 +878,13 @@ Text editing uses `contenteditable` on one element at a time (not `designMode`).
   caret there (`caretRangeFromPoint`), or selects all its text when `selectAll`. The runtime
   sets `data-uo-rt-active` on it and a `[data-uo-rt-hover] { cursor: text }` rule. Links get a
   text cursor and do not navigate. There is no focus ring.
+- From the second press of a double-click until the frame's text editor has the keyboard, keys
+  pressed on the stage are held: no tool or stage shortcut runs. When text editing starts, they
+  are typed into it as `uo:edit`'s `text`, at the selection editing made (so they replace the
+  selected text, as typing would): single printable characters, and Backspace (U+0008, deleting
+  back). Chords with ⌘ or Ctrl, composition, Enter and other named keys are dropped. Keys held
+  after `uo:edit` was sent follow in a second `uo:edit` naming the element, which keeps the
+  selection. When text editing does not start, the held keys run as usual.
 - **While editing,** hovering outlines other text roots, and clicking one moves the editing to
   it (after committing). Double-click, triple-click and drag keep the browser's selection.
   Clicks do not reach the design's buttons or links. Wheels are relayed (CANVAS-EDIT-007).
@@ -863,7 +892,9 @@ Text editing uses `contenteditable` on one element at a time (not `designMode`).
   locking or hiding the element, or picking something else in the editor ends editing and
   commits. A drag that ends outside the element keeps the selection.
 - The editor does not send `uo:render` into the edited element while editing
-  (CANVAS-EDIT-004).
+  (CANVAS-EDIT-004). When editing ends and every commit has come back in a render, the
+  runtime morphs the element to the last render form, so runs and blocks the browser made
+  while editing carry the ids the engine gave them.
 - Before editing an element with `white-space: pre*`, the runtime turns its newlines into
   `<br>` in the live DOM, so the list commands see lines.
 
@@ -1019,7 +1050,7 @@ is one batch across frames and one undo step.
 - Replace all of "Log in" with "Sign in" over two frames is one undo step and leaves a locked
   button's text alone.
 
-### CANVAS-EDIT-033: Pictures: fill and replace
+### CANVAS-EDIT-033: Pictures and videos: fill and replace
 
 `uo:image` returns the **ImageFill**:
 
@@ -1029,13 +1060,22 @@ viewBox: object-view-box }`;
 repeat }`. Gradients and stacked backgrounds give none.
 
 **Replace** (the Image fill section, or dropping an image file on a picked image) asks for a
-file. The batch is the asset added (CANVAS-MODEL), then:
+file. A drop replaces the picked image whose box holds the drop point, whatever is drawn over
+it; with no picked image there, the file is dropped as CANVAS-IO-012 says. A font file dropped
+anywhere, on a frame or a picked image too, replaces nothing and goes into no frame: it becomes
+a canvas font (CANVAS-IO-013), the drop's pictures and videos landing on the page as an import's.
+The batch is the asset added (CANVAS-MODEL), then:
 
 - for an `img`: when it is not already size-contained, its layout is fixed first with
   `aspect-ratio` (current, or the natural ratio), `contain-intrinsic-size: W H` and
   `contain: size`, all `!important`. Then `srcset` and `sizes` are removed, sibling `source`
   elements in a `picture` are removed, and `src` is set to `asset:<id>`;
 - for a background: `background-image: url("asset:<id>") !important`.
+
+A layer name (`data-uo-name`) still the one made from the old picture's file (its asset's name,
+or its URL's last part, without the extension), or a default ("Image", "Pasted image", "Dropped
+image"), becomes the new file's name the same way. A name the person gave is kept. A picture
+frame (CANVAS-IO-013) whose name is still its file's is renamed after the new file too.
 
 A URL (`http:` or `https:` only, loading within 10 s) may be given instead of a file. A
 `data:` URL is refused (`inline_data`). Replace happens only if the element still shows the
@@ -1048,12 +1088,37 @@ height: 100%`. Crop opens CANVAS-EDIT-034. For a background: Fill (`cover`), Fit
 Stretch (`100% 100%`), Original (`auto`) and Tile (`auto` with `background-repeat: repeat`) →
 `background-size`, with `background-position: center`.
 
+**Videos.** An MP4 or WebM file (CANVAS-IO-013's checks) dropped on a frame, or pasted with
+a frame selected, becomes an asset and a `<video src="asset:<id>" autoplay muted loop
+playsinline>` with `object-fit: cover`, placed as a dropped or pasted picture is
+(CANVAS-EDIT-039) at the size its metadata gives (640 × 360 when it cannot be read) and named
+after the file ("Video" for none). One video file dropped on a picked `video` whose box holds
+the drop point replaces it instead. With only `video`s picked, the Video section shows:
+
+- **Replace…** (one video picked) asks for a video file. The batch is the asset added, the
+  video's `source` children removed and `src` set to `asset:<id>`, with the layer name rule
+  above (the old name made from its `src`, else its first `source`'s).
+- **Sizing:** Fill (`cover`), Fit (`contain`) and Crop (`none`) → `object-fit`, removing
+  `object-position`.
+- **Poster:** choosing a picture (as CANVAS-IO-013 checks one) adds it as an asset and sets
+  `poster="asset:<id>"`; removing it removes `poster`.
+- **Autoplay, Loop, Muted, Controls:** each toggles its boolean attribute. The frame's live
+  video follows `muted` and `autoplay` (it is muted or unmuted, and plays or pauses).
+
+Each is one batch and one undo step over the picked videos. A file that fails a check is
+refused with a message naming it and why.
+
 Doop: `src/frame-runtime/images.ts`, `src/components/ImageFill.tsx`.
 
 **Acceptance:**
 
 - Replacing a `picture`'s `img` with a file stores the asset, removes the `source` elements,
   and sets `src="asset:…"` in one undo step. The image keeps its size.
+- Replacing an image layer named "poster" (from `poster.jpg`) with `hero.png` names it "hero";
+  one renamed "Banner" keeps "Banner".
+- Dropping `clip.mp4` on a frame adds a muted, looping, autoplaying `video` named "clip" at the
+  drop point, one undo step. Dropping `intro.webm` on it, picked, makes it "intro".
+- Turning Loop off removes `loop`; one Undo puts it back.
 
 ### CANVAS-EDIT-034: Cropping
 
@@ -1142,18 +1207,30 @@ Doop: `src/components/PathEditor.tsx`, `src/lib/pathEditing.ts`.
   any is locked, nothing is removed and the pick stays, so it can be unlocked. Deleting the
   only layer of a standalone frame deletes the frame (`deleteFrame`, CANVAS-MODEL-011).
 - **Duplicate** (Cmd+D): `duplicateElements` with `renameIds: 'all'`, plus the copies' carried
-  CSS when ids were renamed (CANVAS-EDIT-039). The copies are picked.
+  CSS when ids were renamed (CANVAS-EDIT-039). The copies are picked. It first waits for the
+  frame's runtime (`uo:settle`), so a move or a typed X or Y sent just before is stored and the
+  copies are of the elements where they are shown. The copies land in place.
+- **Repeat:** Cmd+D on floating copies (absolute or fixed) that were moved since they were made
+  moves the new copies by the same offset from them, as Figma's duplicate. A second batch in the
+  same undo step. Moving one copy, then Cmd+D seven times, gives nine evenly spaced layers.
+  Any other edit after the move (text, a style, another layer) ends the repeat: the next copies
+  land in place.
+  Presses run one after another: a Cmd+D pressed while the last one's copies are still being
+  moved waits for them, so quick presses keep the offset.
 - **Restack:** Bring forward (Cmd+]), Send backward (Cmd+[), Bring to front (] or
   Option+Cmd+]), Send to back ([ or Option+Cmd+[) → `reorderElements`. Refused under a
   locked parent.
-- **Layers panel moves:** Option+Up and Option+Down move the row past its previous or next
-  visible sibling (`moveElements`). Dragging rows is CANVAS-EDIT-041.
+- **Layers panel moves:** Option+Up and Option+Down move the row past the visible sibling row
+  above or below it (`moveElements`): up is forward, as the rows are front first. Dragging rows
+  is CANVAS-EDIT-041.
 
 Each is one batch and one undo step.
 
 **Acceptance:**
 
 - Cmd+D on a `div` with `id="hero"` picks a copy with `id="hero-copy"` right after it.
+- Cmd+D on an absolute text at Y 100, moving the copy to Y 140, then Cmd+D puts the next copy at
+  Y 180; one Undo removes it.
 - Delete with one locked element among three picked changes nothing.
 
 ### CANVAS-EDIT-038: Grouping, frames and auto layout
@@ -1258,6 +1335,8 @@ written, so Copy then Paste at once pastes the copy.
   picture). It is absolute, at the picture's size fitted into the frame, centred on the
   context menu's point or the stage's centre and kept inside the frame; more than one step
   20 px down and right.
+- A video file (where the browser gives one, which ⌘V's clipboard read does not) is placed the
+  same way as a `video` (CANVAS-EDIT-033).
 - SVG text is cleaned as CANVAS-IO's SVG import says.
 - Plain text becomes a text drawing (CANVAS-EDIT-025).
 
@@ -1289,7 +1368,8 @@ Doop: `src/lib/elementClipboard.ts`, `src/lib/styleCarry.ts`, `src/lib/canvasCli
 
 ### CANVAS-EDIT-040: Copying properties and picking colours
 
-- **Copy properties** (Option+Cmd+C) keeps, in the editor, the computed values of the primary
+- **Copy properties** (Option+Cmd+C) keeps, in the browser's local storage (so a reload and
+  other tabs keep it), the computed values of the primary
   element's `background-color`, `background-image`, `background-size`,
   `background-position`, `background-repeat`, the four borders' width, style and colour, the
   four radii, `box-shadow`, `opacity`, `filter`, `backdrop-filter` and `mix-blend-mode`. For a
@@ -1329,7 +1409,8 @@ component?, children }`:
 - A main component's row shows its component's name. Mains and instances are drawn in purple.
 - `component` fields: CANVAS-COMP.
 
-**Rows** indent 16 px per level. Rows of hidden ancestors are faded. The eye and lock show on
+**Rows** are front first, as Figma lists them: at each level the last child, painted on top, is
+the first row. They indent 16 px per level. Rows of hidden ancestors are faded. The eye and lock show on
 hover, and stay shown while on. A row's hover outlines the element on the stage. The selection
 syncs both ways and scrolls the picked row into view. Double-click renames (`setAttribute` of
 `data-uo-name`; an empty name removes it). Component rows rename the component (CANVAS-COMP).
@@ -1345,8 +1426,9 @@ syncs both ways and scrolls the picked row into view. Double-click renames (`set
 **Filter:** the panel's search field keeps the rows whose label or detail match, with their
 ancestors.
 
-**Dragging rows** (after 4 px): in the top or bottom 30 % of a row, the drop goes beside it.
-Otherwise it goes into it, for containers only (CANVAS-EDIT-024). Several picked rows move as
+**Dragging rows** (after 4 px): in the top or bottom 30 % of a row, the drop goes beside it:
+above a row is after its element in the tree, below is before. Otherwise it goes into it, for
+containers only (CANVAS-EDIT-024), as its last child (the top row). Several picked rows move as
 one run. The placement comes from the frame's layout: in flex or grid, a floating source
 becomes an `order: 0` flex item; in a freeform parent, it goes absolute where it shows;
 otherwise its style is unchanged. Dropping at the root makes a standalone frame
@@ -1383,8 +1465,9 @@ and one undo step. Data links are CANVAS-LINK's.
 
 ### CANVAS-EDIT-043: The element context menu
 
-Right-click on an element (hit `context`) opens a menu. Items that would change a locked
-element are disabled.
+Right-click on an element (hit `context`) opens a menu, whether or not its frame was selected
+(CANVAS-STAGE-010). It first picks the hit element alone, unless the hit is in the pick, which
+then stays. Items that would change a locked element are disabled.
 
 - Copy, Cut, Paste, Paste to replace.
 - **Copy/Paste as ▸:** Copy HTML (the source form's outer HTML), Copy as PNG (CANVAS-IO), Copy
@@ -1400,6 +1483,8 @@ element are disabled.
 **Acceptance:**
 
 - Right-click on a locked element shows Unlock enabled and Delete disabled.
+- With nothing selected, a right-click on a shape inside a group picks the group and opens the
+  element menu; with two layers picked, a right-click on either keeps both.
 
 ### CANVAS-EDIT-044: Shortcuts
 

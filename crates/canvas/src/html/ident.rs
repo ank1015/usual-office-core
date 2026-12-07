@@ -443,3 +443,213 @@ mod tests {
         assert_eq!(parse_element_id("e"), None);
     }
 }
+
+/// What an element holds, for structural matching: hashes of its whole subtree, its attributes
+/// (without `data-uo-*`) and its text (whitespace collapsed).
+#[derive(Debug, Clone, Copy, Default)]
+struct Print {
+    deep: u64,
+    attrs: u64,
+    text: u64,
+    has_attrs: bool,
+    has_text: bool,
+}
+
+fn hash_of(parts: impl std::hash::Hash) -> u64 {
+    use std::hash::Hasher as _;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    parts.hash(&mut h);
+    h.finish()
+}
+
+/// Every element's [`Print`], by node, computed children first.
+fn prints(tree: &Tree) -> Vec<Print> {
+    use super::tree::{DOCUMENT, NodeData};
+    let mut out = vec![Print::default(); tree.nodes.len()];
+    // Post-order with an explicit stack (CANVAS-EL-001: walks never recurse).
+    let mut stack: Vec<(NodeId, bool)> = vec![(DOCUMENT, false)];
+    while let Some((n, done)) = stack.pop() {
+        if !done {
+            stack.push((n, true));
+            for &c in tree.node(n).children.iter().rev() {
+                stack.push((c, false));
+            }
+            continue;
+        }
+        let Some(e) = tree.element(n) else {
+            continue;
+        };
+        let mut attrs: Vec<(&str, &str)> = e
+            .attrs
+            .iter()
+            .filter(|a| !a.name.starts_with("data-uo-"))
+            .map(|a| (a.name.as_str(), a.value.as_str()))
+            .collect();
+        attrs.sort_unstable();
+        let mut deep: Vec<u64> = Vec::new();
+        let mut text: Vec<u64> = Vec::new();
+        for &c in &tree.node(n).children {
+            match &tree.node(c).data {
+                NodeData::Text { text: t, .. } => {
+                    let words: Vec<&str> = t.split_ascii_whitespace().collect();
+                    if !words.is_empty() {
+                        let h = hash_of(&words);
+                        deep.push(h);
+                        text.push(h);
+                    }
+                }
+                NodeData::Element(_) => {
+                    let p = out[c as usize];
+                    deep.push(p.deep);
+                    if p.has_text {
+                        text.push(p.text);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let attrs_hash = hash_of(&attrs);
+        out[n as usize] = Print {
+            deep: hash_of((e.ns.as_str(), e.name.as_str(), attrs_hash, &deep)),
+            attrs: attrs_hash,
+            text: hash_of(&text),
+            has_attrs: !attrs.is_empty(),
+            has_text: !text.is_empty(),
+        };
+    }
+    out
+}
+
+/// The most old × new children one parent's alignment compares; past it, children pair in
+/// order by name.
+const ALIGN_CELLS: usize = 1_000_000;
+
+/// Step 5, structure (CANVAS-EL-007): for a write that carries no `data-uo-id`, the new elements
+/// still without an id are aligned, parent by parent from the matched ones down, to the old
+/// region's unclaimed elements of the same namespace and name, in order, preferring the same
+/// subtree, then the same attributes and text. Returns how many ids it kept.
+pub(crate) fn match_structure(
+    old: &Tree,
+    new: &Tree,
+    elements: &[NodeId],
+    ids: &mut [u32],
+    region: &BTreeSet<u32>,
+) -> usize {
+    use super::tree::DOCUMENT;
+    let mut slot = vec![usize::MAX; new.nodes.len()];
+    for (i, &n) in elements.iter().enumerate() {
+        slot[n as usize] = i;
+    }
+    let mut by_id: BTreeMap<u32, NodeId> = BTreeMap::new();
+    for n in old.elements() {
+        by_id.insert(old.el(n).id, n);
+    }
+    let mut taken: BTreeSet<u32> = ids.iter().copied().filter(|&id| id != 0).collect();
+    let (old_prints, new_prints) = (prints(old), prints(new));
+    // Pairs whose children are aligned: the documents, then every element already matched.
+    let mut stack: Vec<(NodeId, NodeId)> = vec![(DOCUMENT, DOCUMENT)];
+    for (i, &n) in elements.iter().enumerate() {
+        if let Some(&o) = by_id.get(&ids[i]).filter(|_| ids[i] != 0) {
+            stack.push((o, n));
+        }
+    }
+    let mut seen: BTreeSet<NodeId> = BTreeSet::new();
+    let mut kept = 0;
+    while let Some((o, n)) = stack.pop() {
+        if !seen.insert(n) {
+            continue;
+        }
+        let old_kids: Vec<NodeId> = old.element_children(o).collect();
+        let new_kids: Vec<NodeId> = new.element_children(n).collect();
+        if old_kids.is_empty() || new_kids.is_empty() {
+            continue;
+        }
+        let score = |a: NodeId, b: NodeId| -> u32 {
+            let (oe, ne) = (old.el(a), new.el(b));
+            let i = slot[b as usize];
+            if i == usize::MAX {
+                return 0;
+            }
+            if ids[i] != 0 {
+                return if ids[i] == oe.id { 8 } else { 0 };
+            }
+            if taken.contains(&oe.id)
+                || !region.contains(&oe.id)
+                || oe.ns != ne.ns
+                || oe.name != ne.name
+            {
+                return 0;
+            }
+            let (op, np) = (old_prints[a as usize], new_prints[b as usize]);
+            if op.deep == np.deep {
+                return 4;
+            }
+            1 + u32::from(op.has_attrs && op.attrs == np.attrs)
+                + u32::from(op.has_text && op.text == np.text)
+        };
+        let pairs = align(&old_kids, &new_kids, &score);
+        for (a, b) in pairs {
+            let i = slot[b as usize];
+            let id = old.el(a).id;
+            if ids[i] == 0 && !taken.contains(&id) {
+                ids[i] = id;
+                taken.insert(id);
+                kept += 1;
+            }
+            if ids[i] == id {
+                stack.push((a, b));
+            }
+        }
+    }
+    kept
+}
+
+/// The pairs of a best in-order alignment of `olds` and `news` by `score` (0: no pair).
+fn align(
+    olds: &[NodeId],
+    news: &[NodeId],
+    score: &dyn Fn(NodeId, NodeId) -> u32,
+) -> Vec<(NodeId, NodeId)> {
+    let (rows, cols) = (olds.len(), news.len());
+    let mut pairs = Vec::new();
+    if rows.saturating_mul(cols) > ALIGN_CELLS {
+        let mut next = 0;
+        for &old in olds {
+            if let Some(k) = (next..cols).find(|&k| score(old, news[k]) > 0) {
+                pairs.push((old, news[k]));
+                next = k + 1;
+            }
+        }
+        return pairs;
+    }
+    // best[r * width + c]: the best total over olds[r..] and news[c..].
+    let width = cols + 1;
+    let mut best = vec![0u32; (rows + 1) * width];
+    for r in (0..rows).rev() {
+        for c in (0..cols).rev() {
+            let s = score(olds[r], news[c]);
+            let take = if s > 0 {
+                s + best[(r + 1) * width + c + 1]
+            } else {
+                0
+            };
+            best[r * width + c] = take
+                .max(best[(r + 1) * width + c])
+                .max(best[r * width + c + 1]);
+        }
+    }
+    let (mut r, mut c) = (0, 0);
+    while r < rows && c < cols {
+        let s = score(olds[r], news[c]);
+        if s > 0 && best[r * width + c] == s + best[(r + 1) * width + c + 1] {
+            pairs.push((olds[r], news[c]));
+            r += 1;
+            c += 1;
+        } else if best[r * width + c] == best[(r + 1) * width + c] {
+            r += 1;
+        } else {
+            c += 1;
+        }
+    }
+    pairs
+}

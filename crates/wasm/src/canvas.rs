@@ -8,8 +8,8 @@ use usual_canvas::comments::CommentsQuery;
 use usual_canvas::components::Library;
 use usual_canvas::design::{ComponentsQuery, TokensQuery};
 use usual_canvas::elements::{
-    ElementHtmlOptions, FrameHtmlOptions, RenderOptions, SearchOptions, SelectOptions, TreeOptions,
-    VersionHtmlOptions,
+    CountTextOptions, ElementHtmlOptions, FrameHtmlOptions, RenderOptions, SearchOptions,
+    SelectOptions, TreeOptions, VersionHtmlOptions,
 };
 use usual_canvas::html::{OutlineOptions, ReadHtmlOptions};
 use usual_canvas::model::LibraryAsset;
@@ -531,6 +531,27 @@ impl Canvas {
     pub fn search(&self, query: &str, options_json: Option<String>) -> Result<String, JsError> {
         let opts: SearchOptions = options(options_json.as_deref())?;
         out(&self.inner.state().search(query, &opts).map_err(refusal)?)
+    }
+
+    /// `replaceText`'s dry run (CANVAS-AGENT-015): `CanvasCountTextOptions` in,
+    /// `{ revision } & CanvasTextCount` out, as JSON.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown frame, `invalid_value` for an empty `find`, `too_large`.
+    #[wasm_bindgen(js_name = countText)]
+    pub fn count_text(
+        &self,
+        frame: &str,
+        find: &str,
+        options_json: Option<String>,
+    ) -> Result<String, JsError> {
+        let opts: CountTextOptions = options(options_json.as_deref())?;
+        out(&self
+            .inner
+            .state()
+            .count_text(frame, find, &opts)
+            .map_err(refusal)?)
     }
 
     /// `CanvasSelectOptions` in, `{ revision } & CanvasSelected` out, as JSON

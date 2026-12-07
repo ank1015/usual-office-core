@@ -7,6 +7,15 @@ import { showToast } from '../../editor/toast.tsx';
 import { actions, type ActionContext, type CanvasAction, type ContextItem } from '../actions.ts';
 import type { FormatCommand, StyleTarget } from '../runtime/protocol.ts';
 import type { CanvasSession } from '../session.ts';
+import {
+  distribute,
+  pack,
+  roundToPixel,
+  tidy,
+  type DistributeKind,
+  type Moved,
+  type Placed,
+} from '../stage/arrange.ts';
 import { idRules, predictRenames, stylesOf } from './carry.ts';
 import { openLink } from './LinkDialog.tsx';
 import { carriedOps, htmlIds } from './clipboard.ts';
@@ -55,33 +64,41 @@ function walk(cx: ActionContext, to: 'child' | 'parent' | 'next' | 'previous'): 
   const layers = layersOf(session.canvas, frame);
   const index = indexLayers(layers);
   const edit = editOf(session);
+  // In the Layers order, front first (CANVAS-EDIT-041): the last child is the first row.
   if (!p) {
-    if (to === 'child' && layers[0]) edit.pick(frame, [layers[0].id]);
+    const top = layers.at(-1);
+    if (to === 'child' && top) edit.pick(frame, [top.id]);
     return;
   }
   const at = index.get(p.primary);
   if (!at) return;
   if (to === 'child') {
-    const first = at.layer.children[0];
+    const first = at.layer.children.at(-1);
     if (first) edit.pick(frame, [first.id]);
   } else if (to === 'parent') {
     if (at.parent) edit.pick(frame, [at.parent.id]);
     else session.pick(null);
   } else {
-    const i = at.siblings.findIndex((l) => l.id === p.primary);
-    const n = at.siblings.length;
-    const next = at.siblings[(i + (to === 'next' ? 1 : -1) + n) % n];
+    const rows = at.siblings.toReversed();
+    const i = rows.findIndex((l) => l.id === p.primary);
+    const n = rows.length;
+    const next = rows[(i + (to === 'next' ? 1 : -1) + n) % n];
     if (next) edit.pick(frame, [next.id]);
   }
 }
 
+/** Select All and Select Inverse among the children of each picked layer's parent. */
 function selectSiblings(cx: ActionContext, inverse: boolean): void {
   const p = pickedOf(cx);
   if (!p) return;
   const session = cx.session;
-  const at = indexLayers(layersOf(session.canvas, p.frame)).get(p.primary);
-  if (!at) return;
-  const free = at.siblings.filter((l) => !l.locked).map((l) => l.id);
+  const index = indexLayers(layersOf(session.canvas, p.frame));
+  const free: string[] = [];
+  for (const id of p.elements) {
+    for (const l of index.get(id)?.siblings ?? [])
+      if (!l.locked && !free.includes(l.id)) free.push(l.id);
+  }
+  if (free.length === 0) return;
   const edit = editOf(session);
   if (inverse) {
     const others = free.filter((id) => !p.elements.includes(id));
@@ -137,12 +154,89 @@ function deletePicked(cx: ActionContext): void {
   session.apply({ type: 'removeElements', frame: p.frame, elements: ids });
 }
 
-function duplicatePicked(cx: ActionContext): void {
+/**
+ * The last duplicate's copies and the bounds their originals had, for Figma's repeat: Cmd+D on
+ * copies that were moved since gives the next copies the same offset (CANVAS-EDIT-037).
+ */
+type Repeat = { frame: string; copies: readonly string[]; from: Box };
+// Kept across hot updates of this module (dev), so a Cmd+D after one still repeats.
+const repeats: WeakMap<CanvasSession, Repeat> = ((globalThis as Record<symbol, unknown>)[
+  Symbol.for('uo.canvas.duplicateRepeats')
+] ??= new WeakMap()) as WeakMap<CanvasSession, Repeat>;
+let duplicates = 0;
+
+/** A move of a layer: styles that only place it. */
+const PLACING = /^(left|top|right|bottom|translate|inset(-.*)?|margin(-left|-top)?)$/;
+const placesOnly = (op: Op) => {
+  const styles = op.type === 'setStyle' && 'styles' in op ? op.styles : null;
+  return (
+    !!styles && typeof styles === 'object' && Object.keys(styles).every((k) => PLACING.test(k))
+  );
+};
+
+/**
+ * Figma repeats the offset only when the copies were just moved: any other edit since (text,
+ * styles, another layer) ends the repeat, so a later Cmd+D makes copies in place.
+ */
+const watched = new WeakSet<CanvasSession>();
+function watchRepeats(session: CanvasSession): void {
+  if (watched.has(session)) return;
+  watched.add(session);
+  session.onApplied((event) => {
+    if (!repeats.has(session)) return;
+    const ops = event.batches?.flat() ?? [];
+    if (ops.length === 0 || !ops.every(placesOnly)) repeats.delete(session);
+  });
+}
+
+const sameIds = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((id) => b.includes(id));
+
+/** Each session's duplicate in flight, its repeat move included: the next waits for it. */
+const duplicating = new WeakMap<object, Promise<void>>();
+
+/**
+ * Duplicates run one after another: a Cmd+D pressed while the last one's copies are still being
+ * moved by the repeat would copy them where they were, and the repeat offset would be lost.
+ */
+function duplicatePicked(cx: ActionContext): Promise<void> {
+  const run = (duplicating.get(cx.session) ?? Promise.resolve())
+    .then(() => duplicateNow(cx))
+    .catch(() => undefined);
+  duplicating.set(cx.session, run);
+  return run;
+}
+
+async function duplicateNow(cx: ActionContext): Promise<void> {
   const p = pickedOf(cx);
   if (!p) return;
   const session = cx.session;
-  const ids = outer(session, p).filter((id) => !isLocked(session.canvas, p.frame, id));
+  const edit = editOf(session);
+  const bus = edit.bus(p.frame);
+  const picked = outer(session, p).filter((id) => !isLocked(session.canvas, p.frame, id));
+  if (picked.length === 0) return;
+  // A move or a typed X or Y still on its way lands first, so the copies are made of the
+  // elements where they are now, not where the engine last had them.
+  await bus.request('uo:settle', {});
+  const [located, computed] = await Promise.all([
+    bus.request('uo:locate', { elements: picked }),
+    bus.request('uo:computed', { elements: picked, properties: ['position'], fromTextRun: false }),
+  ]);
+  const ids = picked.filter((id) => !isLocked(session.canvas, p.frame, id));
   if (ids.length === 0) return;
+  // Only floating layers repeat an offset: a copy in the flow is placed by its parent.
+  const floats = (computed ?? []).filter(
+    (c) => ids.includes(c.id) && /^(absolute|fixed)$/.test(c.values['position'] ?? ''),
+  );
+  const floating = floats.length === ids.length;
+  const rects = (located ?? []).flatMap((l) => (ids.includes(l.id) && l.rect ? [l.rect] : []));
+  const at = floating && rects.length === ids.length ? bounds(rects) : null;
+  watchRepeats(session);
+  const last = repeats.get(session);
+  const offset =
+    at && last && last.frame === p.frame && sameIds(last.copies, ids)
+      ? { dx: round(at.x - last.from.x), dy: round(at.y - last.from.y) }
+      : null;
   const ops: Op[] = [
     { type: 'duplicateElements', frame: p.frame, elements: ids, renameIds: 'all' },
   ];
@@ -155,11 +249,21 @@ function duplicatePicked(cx: ActionContext): void {
   const css = idRules(sheets, predictRenames(used, htmlIds(html), 'all'));
   const block = css ? carriedOps(canvas, p.frame, '', css, 'all') : null;
   if (block) ops.push(block);
-  const applied = session.apply(ops);
+  const join = `duplicate:${++duplicates}`;
+  const applied = session.apply(ops, { join });
   const added = applied?.changes.find((c) => c.frame === p.frame)?.elements?.added ?? [];
-  const roots = outermostIds(added, (id) => editOf(session).ancestors(p.frame, id));
-  if (roots.length > 0) editOf(session).pick(p.frame, roots);
+  const roots = outermostIds(added, (id) => edit.ancestors(p.frame, id));
+  if (roots.length === 0) return;
+  edit.pick(p.frame, roots);
+  if (at) repeats.set(session, { frame: p.frame, copies: roots, from: at });
+  else repeats.delete(session);
+  if (!offset || (offset.dx === 0 && offset.dy === 0)) return;
+  // The repeat: the copies move by the offset, a second batch in the same undo step.
+  const moved = await edit.geometryOps(p.frame, { kind: 'nudge', ...offset }, roots);
+  edit.applyLive(p.frame, moved, { join });
 }
+
+const round = (n: number) => Math.round(n * 100) / 100;
 
 function restackPicked(cx: ActionContext, move: 'front' | 'forward' | 'backward' | 'back'): void {
   const p = pickedOf(cx);
@@ -170,6 +274,40 @@ function restackPicked(cx: ActionContext, move: 'front' | 'forward' | 'backward'
     elements: outer(cx.session, p),
     move,
   });
+}
+
+/**
+ * Distribute, Tidy Up, Pack and Round to Pixel on the picked layers (CANVAS-STAGE-022, -023):
+ * the frames' maths over the layers' boxes in the frame, each move a geometry edit, one batch.
+ */
+async function arrangePicked(
+  cx: ActionContext,
+  plan: (boxes: Placed[]) => Moved[],
+  sizes = false,
+): Promise<void> {
+  const p = pickedOf(cx);
+  if (!p) return;
+  const session = cx.session;
+  const ids = outer(session, p).filter((id) => !isLocked(session.canvas, p.frame, id));
+  const edit = editOf(session);
+  const located = (await edit.bus(p.frame).request('uo:locate', { elements: ids })) ?? [];
+  const boxes = located.flatMap((l) => (l.rect ? [{ id: l.id, ...l.rect }] : []));
+  const sizable = new Set(located.filter((l) => l.sizable && l.rotation === 0).map((l) => l.id));
+  const ops: Op[] = [];
+  for (const m of plan(boxes)) {
+    ops.push(...(await edit.geometryOps(p.frame, { kind: 'move', x: m.x, y: m.y }, [m.id])));
+    if (!sizes || !sizable.has(m.id)) continue;
+    // Only a size the layer's own style gives in px is rounded; a hug or fill size stays.
+    const size = {
+      ...(m.width !== undefined &&
+        fixedSize(session, p.frame, m.id, 'width') && { width: m.width }),
+      ...(m.height !== undefined &&
+        fixedSize(session, p.frame, m.id, 'height') && { height: m.height }),
+    };
+    if (Object.keys(size).length > 0)
+      ops.push(...(await edit.geometryOps(p.frame, { kind: 'size', ...size }, [m.id])));
+  }
+  edit.applyLive(p.frame, ops);
 }
 
 function setFlag(cx: ActionContext, flag: 'hidden' | 'locked'): void {
@@ -282,17 +420,33 @@ async function fontSizeBy(cx: ActionContext, by: number): Promise<void> {
   );
 }
 
-async function nudge(cx: ActionContext, dx: number, dy: number): Promise<void> {
+/** Each session's nudge in flight: the next waits for it. */
+const nudging = new WeakMap<object, Promise<void>>();
+
+/**
+ * Nudges run one after another. Each one reads where the frame has the elements, so one sent
+ * while the last is unanswered reads them before the last one's store update reaches the frame,
+ * and quick presses (or a held key) lost most of their steps.
+ */
+function nudge(cx: ActionContext, dx: number, dy: number): Promise<void> {
+  const step = cx.event?.shiftKey ? 10 : 1;
+  const run = (nudging.get(cx.session) ?? Promise.resolve())
+    .then(() => nudgeNow(cx, dx * step, dy * step))
+    .catch(() => undefined);
+  nudging.set(cx.session, run);
+  return run;
+}
+
+async function nudgeNow(cx: ActionContext, dx: number, dy: number): Promise<void> {
   const p = pickedOf(cx);
   if (!p) return;
-  const step = cx.event?.shiftKey ? 10 : 1;
   const ids = outer(cx.session, p).filter((id) => !isLocked(cx.session.canvas, p.frame, id));
   if (ids.length === 0) return;
   const edit = editOf(cx.session);
   const reply = await edit.bus(p.frame).request('uo:geometry', {
     gesture: Date.now(),
     phase: 'apply',
-    edit: { kind: 'nudge', dx: dx * step, dy: dy * step },
+    edit: { kind: 'nudge', dx, dy },
     elements: ids,
   });
   edit.applyLive(p.frame, reply?.ops ?? [], {
@@ -533,6 +687,8 @@ async function groupBatch(
       'flex-direction': flow.row ? 'row' : 'column',
       'align-items': flow.align,
       gap: `${flow.gap}px`,
+      // A stroke or padding stays inside the size the person types, as for drawn shapes.
+      'box-sizing': 'border-box',
       position: 'absolute',
       left: r2(all.x),
       top: r2(all.y),
@@ -589,6 +745,7 @@ async function groupBatch(
       display: 'flex',
       'flex-direction': row ? 'row' : 'column',
       gap: `${Math.max(0, Math.round(gap))}px`,
+      'box-sizing': 'border-box',
       ...Object.fromEntries(
         Object.entries(margins)
           .filter(([, v]) => v !== 0)
@@ -637,8 +794,18 @@ function reorder(ops: Op[], frame: string, order: readonly string[], tree: reado
 
 /** Whether the layer's own `style` gives it a width in px. */
 function fixedWidth(session: CanvasSession, frame: string, id: string): boolean {
+  return fixedSize(session, frame, id, 'width');
+}
+
+/** Whether the layer's own `style` gives it a width or height in px. */
+function fixedSize(
+  session: CanvasSession,
+  frame: string,
+  id: string,
+  axis: 'width' | 'height',
+): boolean {
   const style = attributeOf(session.canvas, frame, id, 'style') ?? '';
-  return /(^|;)\s*width\s*:\s*-?[\d.]+px\s*(;|$|!)/i.test(style);
+  return new RegExp(`(^|;)\\s*${axis}\\s*:\\s*-?[\\d.]+px\\s*(;|$|!)`, 'i').test(style);
 }
 
 /** Runs a grouping command, saying why when it cannot. */
@@ -738,7 +905,13 @@ async function addAutoLayout(cx: ActionContext): Promise<void> {
   if (p.elements.length === 1) {
     const entry = canvas.element(p.frame, p.primary);
     const [info] = (await bus.request('uo:inspect', { elements: [p.primary] })) ?? [];
-    if (info && !/flex|grid/.test(info.display) && entry.children.length > 0) {
+    // A picture, a vector or a text holds no layout children: it is wrapped, as a leaf is.
+    const drawing = attributeOf(canvas, p.frame, p.primary, 'data-uo-drawing');
+    const leaf =
+      ['img', 'picture', 'video', 'canvas', 'svg'].includes(entry.tag) ||
+      (!!drawing && drawing !== 'group') ||
+      canvas.childNodes(p.frame, p.primary).some((n) => n.kind === 'text' && n.text.trim());
+    if (info && !leaf && !/flex|grid/.test(info.display) && entry.children.length > 0) {
       const kids = (await bus.request('uo:locate', { elements: entry.children })) ?? [];
       const [a, b] = kids.filter((k) => k.rect);
       let row = false;
@@ -831,10 +1004,35 @@ const TEXT = [
   'text-align',
 ];
 
-let copiedProperties: {
+type CopiedProperties = {
   visual: Record<string, string>;
   text: Record<string, string> | null;
-} | null = null;
+};
+
+// Kept in local storage, so Paste Properties works after a reload and in other tabs.
+const PROPERTIES = 'uo-canvas-copied-properties';
+let copiedHere: CopiedProperties | null = null;
+
+function copiedProperties(): CopiedProperties | null {
+  try {
+    const raw = localStorage.getItem(PROPERTIES);
+    const value = raw ? (JSON.parse(raw) as Partial<CopiedProperties> | null) : null;
+    if (value && typeof value.visual === 'object' && value.visual !== null)
+      return { visual: value.visual, text: value.text ?? null };
+  } catch {
+    // Storage off or unreadable: this tab's copy.
+  }
+  return copiedHere;
+}
+
+function keepProperties(copied: CopiedProperties): void {
+  copiedHere = copied;
+  try {
+    localStorage.setItem(PROPERTIES, JSON.stringify(copied));
+  } catch {
+    // Storage full or off: kept for this tab only.
+  }
+}
 
 async function copyProperties(cx: ActionContext): Promise<void> {
   const p = pickedOf(cx);
@@ -854,12 +1052,12 @@ async function copyProperties(cx: ActionContext): Promise<void> {
         fromTextRun: true,
       })) ?? [])
     : [];
-  if (visual) copiedProperties = { visual: visual.values, text: text?.values ?? null };
+  if (visual) keepProperties({ visual: visual.values, text: text?.values ?? null });
 }
 
 async function pasteProperties(cx: ActionContext): Promise<void> {
   const p = pickedOf(cx);
-  const copied = copiedProperties;
+  const copied = copiedProperties();
   if (!p || !copied) return;
   const infos =
     (await editOf(cx.session)
@@ -898,6 +1096,20 @@ const FORMATS = [
   ['ordered', 'Numbered List', ['Mod+Shift+Digit7']],
   ['unordered', 'Bulleted List', ['Mod+Shift+Digit8']],
 ] as const;
+
+const DISTRIBUTES: readonly DistributeKind[] = [
+  'horizontal',
+  'vertical',
+  'left',
+  'centers',
+  'right',
+  'top',
+  'middles',
+  'bottom',
+];
+
+/** How many layers are picked. */
+const count = (cx: ActionContext) => pickedOf(cx)?.elements.length ?? 0;
 
 const CASES = [
   ['upper', 'Uppercase', 'uppercase'],
@@ -972,7 +1184,8 @@ function edits(id: string, rest: Omit<CanvasAction, 'id'>): CanvasAction {
     ...rest,
     enabled: (cx) =>
       ready(cx) && (LOCKED_OK.has(id) || !lockedPick(cx)) && (rest.enabled?.(cx) ?? true),
-    hidden: (cx) => noPick(cx) || (rest.hidden?.(cx) ?? false),
+    // The Text menu has no frame commands to stand in for its own, so they show, disabled.
+    hidden: (cx) => (rest.menu !== 'text' && noPick(cx)) || (rest.hidden?.(cx) ?? false),
   };
 }
 
@@ -1073,19 +1286,25 @@ export function elementActions(): CanvasAction[] {
       submenu: 'Copy/Paste as',
       group: 'Edit',
       keys: ['Mod+Alt+KeyV'],
-      enabled: () => copiedProperties !== null,
+      enabled: () => copiedProperties() !== null,
       run: (cx) => pasteProperties(cx),
     }),
 
     // Structure.
     edits('element.duplicate', {
       label: 'Duplicate',
+      menu: 'edit',
+      section: 'duplicate',
+      order: 300,
       group: 'Edit',
       keys: ['Mod+d'],
       run: (cx) => duplicatePicked(cx),
     }),
     edits('element.delete', {
       label: 'Delete',
+      menu: 'edit',
+      section: 'duplicate',
+      order: 310,
       group: 'Edit',
       keys: ['Backspace', 'Delete'],
       run: (cx) => deletePicked(cx),
@@ -1146,9 +1365,12 @@ export function elementActions(): CanvasAction[] {
         ['backward', 'Send Backward', ['Mod+BracketLeft']],
         ['back', 'Send to Back', ['BracketLeft', 'Mod+Alt+BracketLeft']],
       ] as const
-    ).map(([move, label, keys]) =>
+    ).map(([move, label, keys], i) =>
       edits(`element.${move}`, {
         label,
+        menu: 'arrange',
+        section: 'order',
+        order: 100 + i * 10,
         group: 'Arrange',
         keys,
         run: (cx) => restackPicked(cx, move),
@@ -1198,8 +1420,44 @@ export function elementActions(): CanvasAction[] {
         },
       }),
     ),
+    // Arrange › Distribute, Tidy Up, Pack and Round to Pixel run these with elements picked
+    // (the stage's arrange.* commands, CANVAS-STAGE-022, -023).
+    ...DISTRIBUTES.map((kind) =>
+      edits(`element.distribute.${kind}`, {
+        label: `Distribute ${kind}`,
+        group: 'Arrange',
+        hidden: () => true,
+        enabled: (cx) => count(cx) >= 3,
+        run: (cx) => arrangePicked(cx, (boxes) => distribute(boxes, kind)),
+      }),
+    ),
+    edits('element.tidy', {
+      label: 'Tidy Up',
+      group: 'Arrange',
+      hidden: () => true,
+      enabled: (cx) => count(cx) >= 2,
+      run: (cx) => arrangePicked(cx, tidy),
+    }),
+    ...(['horizontal', 'vertical'] as const).map((axis) =>
+      edits(`element.pack.${axis}`, {
+        label: `Pack ${axis}`,
+        group: 'Arrange',
+        hidden: () => true,
+        enabled: (cx) => count(cx) >= 2,
+        run: (cx) => arrangePicked(cx, (boxes) => pack(boxes, axis)),
+      }),
+    ),
+    edits('element.round', {
+      label: 'Round to Pixel',
+      group: 'Arrange',
+      hidden: () => true,
+      run: (cx) => arrangePicked(cx, roundToPixel, true),
+    }),
     edits('element.hide', {
       label: (cx) => flagLabel(cx, 'hidden', 'Hide', 'Show'),
+      menu: 'arrange',
+      section: 'show',
+      order: 400,
       group: 'Arrange',
       keys: ['Mod+Shift+h'],
       run: (cx) => setFlag(cx, 'hidden'),
@@ -1231,6 +1489,9 @@ export function elementActions(): CanvasAction[] {
     {
       ...edits('element.lock', {
         label: (cx) => flagLabel(cx, 'locked', 'Lock', 'Unlock'),
+        menu: 'arrange',
+        section: 'show',
+        order: 420,
         group: 'Arrange',
         keys: ['Mod+Shift+l'],
         run: (cx) => setFlag(cx, 'locked'),
@@ -1247,12 +1508,14 @@ export function elementActions(): CanvasAction[] {
         run: (cx) => nudge(cx, [-1, 1, 0, 0][i] ?? 0, [0, 0, -1, 1][i] ?? 0),
       }),
     ),
-    ...ALIGNS.map(([name, label, key, axis, edge]) =>
+    ...ALIGNS.map(([name, label, key, axis, edge], i) =>
       edits(`element.align.${name}`, {
         label,
+        menu: 'arrange',
+        section: 'align',
+        order: 200 + i,
         group: 'Arrange',
         keys: [key],
-        hidden: () => true,
         run: (cx) => editOf(cx.session).geometry({ kind: 'align', axis, edge }),
       }),
     ),

@@ -63,9 +63,9 @@ export function drawingMarkup(kind: DrawKind, box: Box, options: DrawOptions = {
   const attrs = `data-uo-drawing="${kind}" data-uo-name="${escapeAttr(DRAW_NAMES[kind])}"`;
   switch (kind) {
     case 'rectangle':
-      return `<div ${attrs} style="${place} background-color: #d9d9d9;"></div>`;
+      return `<div ${attrs} style="${place} box-sizing: border-box; background-color: #d9d9d9;"></div>`;
     case 'ellipse':
-      return `<div ${attrs} style="${place} background-color: #d9d9d9; border-radius: 50%;"></div>`;
+      return `<div ${attrs} style="${place} box-sizing: border-box; background-color: #d9d9d9; border-radius: 50%;"></div>`;
     case 'text':
       return `<p ${attrs} style="${place} font: 24px/1.4 Arial, sans-serif; color: ${ink}; white-space: pre-wrap; overflow-wrap: anywhere;">${escapeText(options.text ?? '')}</p>`;
     case 'path': {

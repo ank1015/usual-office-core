@@ -1,15 +1,17 @@
-// How files reach `importFiles` (CANVAS-IO-012): Insert › Picture… and Import…, a drop on the
-// stage (folders included), and a paste. The stage calls `importDropped` and `importPasted`.
+// How files reach `importFiles` (CANVAS-IO-012): Insert › Picture…, Video… and Import…, a drop
+// on the stage (folders included), and a paste. The stage calls `importDropped` and
+// `importPasted`. Font files among them ask for the faces not read (CANVAS-IO-013).
 
 import { showToast } from '../../editor/toast.tsx';
 import type { CanvasSession } from '../session.ts';
 import { stageCenter } from './context.ts';
+import { askFontFaces } from './FontFaceDialog.tsx';
 import type { Canvas, Op } from '@usual-office/core/canvas';
 
 import {
   type Incoming,
-  failureMessage,
   importFiles,
+  importMessage,
   planImport,
   incomingFile,
   incomingText,
@@ -21,6 +23,8 @@ const PICTURES =
   'image/png,image/jpeg,image/gif,image/webp,image/avif,.png,.jpg,.jpeg,.gif,.webp,.avif';
 const SVG = 'image/svg+xml,.svg';
 const HTML = 'text/html,.html,.htm';
+export const VIDEOS = 'video/mp4,video/webm,.mp4,.m4v,.webm';
+const FONTS = 'font/woff2,font/woff,font/ttf,font/otf,.woff2,.woff,.ttf,.otf';
 
 async function land(
   session: CanvasSession,
@@ -30,7 +34,11 @@ async function land(
 ) {
   if (files.length === 0) return;
   try {
-    const result = await importFiles(session, files, { center, unnamed });
+    const result = await importFiles(session, files, {
+      center,
+      unnamed,
+      askFaces: askFontFaces,
+    });
     if (result.message) showToast(result.message);
   } catch (error) {
     showToast(importError(error));
@@ -41,28 +49,56 @@ async function land(
 const importError = (error: unknown) =>
   `The import failed: ${error instanceof Error ? error.message : String(error)}`;
 
+/** The picker's input while it is open, in the document so a test driver can set its files. */
+let picking: { input: HTMLInputElement; done: (files: File[]) => void } | null = null;
+
 /** Opens the system's file picker; `accept` as an input takes it. */
-function pick(accept: string, multiple: boolean): Promise<File[]> {
+function pick(accept: string, multiple: boolean, label: string): Promise<File[]> {
+  // One picker at a time: an earlier one left open without a cancel event ends empty.
+  picking?.done([]);
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = accept;
     input.multiple = multiple;
-    input.addEventListener('change', () => resolve(Array.from(input.files ?? [])), { once: true });
-    input.addEventListener('cancel', () => resolve([]), { once: true });
+    input.setAttribute('aria-label', label);
+    // Out of sight and of the layout, but attached (not `display: none`), as a driver needs.
+    input.style.cssText =
+      'position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none;';
+    input.tabIndex = -1;
+    const done = (files: File[]) => {
+      input.remove();
+      if (picking?.input === input) picking = null;
+      resolve(files);
+    };
+    input.addEventListener('change', () => done(Array.from(input.files ?? [])), { once: true });
+    input.addEventListener('cancel', () => done([]), { once: true });
+    document.body.append(input);
+    picking = { input, done };
     input.click();
   });
 }
 
 /** Insert › Picture… (⇧⌘K): pictures and SVG. */
 export async function insertPicture(session: CanvasSession) {
-  const files = await pick(`${PICTURES},${SVG}`, true);
+  const files = await pick(`${PICTURES},${SVG}`, true, 'Picture');
   await land(session, files.map(incomingFile), stageCenter(session), 'Pasted image');
 }
 
-/** Insert › Import…: pictures, SVG and HTML files, several at once. */
+/** Insert › Video…: MP4 and WebM files. */
+export async function insertVideo(session: CanvasSession) {
+  const files = await pick(VIDEOS, true, 'Video');
+  await land(session, files.map(incomingFile), stageCenter(session), 'Video');
+}
+
+/** Opens the system's file picker for one file (Replace…, a poster), attached as Insert's is. */
+export async function pickFile(accept: string, label: string): Promise<File | undefined> {
+  return (await pick(accept, false, label))[0];
+}
+
+/** Insert › Import…: pictures, videos, SVG, HTML and font files, several at once. */
 export async function insertImport(session: CanvasSession) {
-  const files = await pick(`${PICTURES},${SVG},${HTML}`, true);
+  const files = await pick(`${PICTURES},${VIDEOS},${SVG},${HTML},${FONTS}`, true, 'Import');
   await land(session, files.map(incomingFile), stageCenter(session), 'Pasted image');
 }
 
@@ -115,7 +151,7 @@ export type ImportPlan = {
   ops: Op[];
   /** The new frames, to select once applied. */
   frames: string[];
-  /** The files that could not be imported, and why, for a toast; undefined when none. */
+  /** The fonts added and the files that failed, for a toast; undefined when none. */
   message: string | undefined;
 };
 
@@ -139,8 +175,16 @@ async function plan(
   unnamed: string,
 ): Promise<ImportPlan> {
   try {
-    const planned = await planImport(canvas, page, files, { center, unnamed });
-    return { ops: planned.ops, frames: planned.frames, message: failureMessage(planned.failures) };
+    const planned = await planImport(canvas, page, files, {
+      center,
+      unnamed,
+      askFaces: askFontFaces,
+    });
+    return {
+      ops: planned.ops,
+      frames: planned.frames,
+      message: importMessage(planned.failures, planned.fonts),
+    };
   } catch (error) {
     return { ops: [], frames: [], message: importError(error) };
   }

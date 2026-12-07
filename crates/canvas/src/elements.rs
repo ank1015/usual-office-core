@@ -242,6 +242,25 @@ pub struct SearchOptions {
     pub max_results: Option<i64>,
 }
 
+/// `countText`'s options (CANVAS-AGENT-015).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CountTextOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub form: Option<Form>,
+}
+
+/// `countText`'s result: how many times `replaceText` would find the text, in which form.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+pub struct TextCount {
+    pub count: usize,
+    #[cfg_attr(feature = "tsify", tsify(type = "CanvasForm | null"))]
+    pub form: Option<Form>,
+}
+
 /// One match of `search`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
@@ -503,6 +522,31 @@ impl State {
         Ok(Revised {
             revision: f.revision,
             value,
+        })
+    }
+
+    /// `countText(frame, find, { form? })` (CANVAS-AGENT-015): `replaceText`'s dry run.
+    pub fn count_text(
+        &self,
+        frame: &str,
+        find: &str,
+        opts: &CountTextOptions,
+    ) -> Result<Revised<TextCount>> {
+        let mut meter = self.meter();
+        let (f, d) = self.read_doc(frame, &mut meter)?;
+        let (count, form) = self
+            .with_forms(frame, &RenderOptions::default(), |ctx| {
+                d.count_text(
+                    find,
+                    opts.form.unwrap_or(Form::Agent),
+                    Some(ctx),
+                    &mut meter.budget,
+                )
+            })
+            .map_err(html_error)?;
+        Ok(Revised {
+            revision: f.revision,
+            value: TextCount { count, form },
         })
     }
 

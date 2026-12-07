@@ -58,6 +58,8 @@ export class CanvasSaver<Source, S> {
   #source: Source | undefined;
   #dirty = false;
   #writing: Promise<void> | undefined;
+  /** The write in flight that `closing` has already written again. */
+  #guarded: Promise<void> | undefined;
   #cancel: (() => void) | undefined;
   #failures = 0;
   #conflicts = 0;
@@ -162,11 +164,16 @@ export class CanvasSaver<Source, S> {
     this.#schedule();
   }
 
-  /** While the page is hidden or closed: a write that needs no read. */
+  /**
+   * While the page is hidden or closed: a write that needs no read. A write still in flight may
+   * not land before the page goes, so what it holds is written this way too.
+   */
   closing(): void {
     this.#cancel?.();
     this.#cancel = undefined;
-    if (this.#stopped || !this.#dirty || !this.#source) return;
+    if (this.#stopped || !this.#source) return;
+    if (!this.#dirty && (!this.#writing || this.#guarded === this.#writing)) return;
+    this.#guarded = this.#writing;
     const done = this.#deps.checkpoint?.(this.#snapshot(this.#source));
     if (!done) {
       void this.flush().catch(() => undefined);

@@ -175,6 +175,14 @@ export function editGeometry(element: Styled, edit: GeometryEdit): boolean {
         styles['flex-basis'] = 'auto';
       }
       patch(element, styles);
+      // A west or north pull keeps the opposite edge: a positioned element moves by what it grew.
+      const at = { x: edit.x, y: edit.y };
+      if ((at.x !== undefined || at.y !== undefined) && offsetAnchored(element, cs)) {
+        const rect = designRect(element);
+        const dx = at.x !== undefined && Number.isFinite(at.x) ? at.x - rect.x : 0;
+        const dy = at.y !== undefined && Number.isFinite(at.y) ? at.y - rect.y : 0;
+        if (dx !== 0 || dy !== 0) moveBy(element, dx, dy);
+      }
       return true;
     }
     case 'nudge':

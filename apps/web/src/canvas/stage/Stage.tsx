@@ -295,16 +295,16 @@ export const Stage = memo(function Stage({
         {shown.map((f) => {
           const b = boxOf(f);
           const on = selected.has(f.id);
-          if (!on && overlay.hover !== f.id && !outlines) return null;
+          // Over an element the frame's hover gives way to the element's (CANVAS-STAGE-010).
+          const hovered = overlay.hover === f.id && overlay.inside !== f.id;
+          if (!on && !hovered && !outlines) return null;
           return (
             <Outline
               key={f.id}
               camera={camera}
               box={b}
-              className={
-                on ? 'cv-selected' : outlines && overlay.hover !== f.id ? 'cv-outline' : 'cv-hover'
-              }
-              width={on && overlay.hover === f.id ? 2 : 1}
+              className={on ? 'cv-selected' : outlines && !hovered ? 'cv-outline' : 'cv-hover'}
+              width={on && hovered ? 2 : 1}
             />
           );
         })}
@@ -355,10 +355,21 @@ export const Stage = memo(function Stage({
       {one && !one.locked && !session.viewing && !overlay.preview && !view.picked ? (
         <Grips stage={stage} frame={one} />
       ) : null}
-      {picked ? (
-        <SizeBadge camera={camera} box={picked} />
+      {picked && view.picked ? (
+        <SizeBadge
+          stage={stage}
+          of={`${view.picked.frame}:${view.picked.elements.join(',')}`}
+          camera={camera}
+          box={picked}
+        />
       ) : one ? (
-        <SizeBadge camera={camera} box={shownBox(boxOf(one))} size={boxOf(one)} />
+        <SizeBadge
+          stage={stage}
+          of={one.id}
+          camera={camera}
+          box={shownBox(boxOf(one))}
+          size={boxOf(one)}
+        />
       ) : null}
       {overlay.text ? <TextDraft stage={stage} box={overlay.text.box} /> : null}
       <div className="cv-stage-overlay">
@@ -571,23 +582,84 @@ function Label({
   );
 }
 
-/** "W × H" under a box (`size`, when it differs from the box shown: a turned frame's own). */
+/** Screen px from the size badge within which the pointer fades it. */
+const BADGE_NEAR_PX = 16;
+/** How long the size badge stays faded after its box last moved. */
+const BADGE_MOVED_MS = 800;
+
+/**
+ * "W × H" under a box (`size`, when it differs from the box shown: a turned frame's own). It
+ * fades while its box is moved (dragged or nudged, the size unchanged) and while the pointer is
+ * near it, so what lies under it shows (CANVAS-STAGE-006).
+ */
 function SizeBadge({
+  stage,
+  of,
   camera,
   box,
   size = box,
 }: {
+  stage: StageController;
+  /** What the box is of: a change starts afresh. */
+  of: string;
   camera: { x: number; y: number; zoom: number };
   box: Box;
   size?: { width: number; height: number };
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [moving, setMoving] = useState(false);
+  const last = useRef<{ of: string; x: number; y: number; width: number; height: number }>(
+    undefined,
+  );
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => {
+    const was = last.current;
+    last.current = { of, x: box.x, y: box.y, width: size.width, height: size.height };
+    const moved =
+      was?.of === of &&
+      was.width === size.width &&
+      was.height === size.height &&
+      (was.x !== box.x || was.y !== box.y);
+    if (!moved) return;
+    setMoving(true);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setMoving(false), BADGE_MOVED_MS);
+  }, [of, box.x, box.y, size.width, size.height]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    const element = stage.element;
+    if (!element) return;
+    const move = (e: PointerEvent) => {
+      const badge = ref.current;
+      if (!badge) return;
+      const r = badge.getBoundingClientRect();
+      const dx = Math.max(r.left - e.clientX, 0, e.clientX - r.right);
+      const dy = Math.max(r.top - e.clientY, 0, e.clientY - r.bottom);
+      badge.toggleAttribute('data-near', Math.hypot(dx, dy) < BADGE_NEAR_PX);
+    };
+    const leave = () => ref.current?.removeAttribute('data-near');
+    element.addEventListener('pointermove', move);
+    element.addEventListener('pointerleave', leave);
+    return () => {
+      element.removeEventListener('pointermove', move);
+      element.removeEventListener('pointerleave', leave);
+    };
+  }, [stage]);
   const p = toScreen(camera, { x: box.x + box.width / 2, y: box.y + box.height });
   return (
-    <div className="cv-size" style={{ left: p.x, top: p.y + 6 }}>
+    <div
+      ref={ref}
+      className="cv-size"
+      data-moving={moving || undefined}
+      style={{ left: p.x, top: p.y + 6 }}
+    >
       {Math.round(size.width)} × {Math.round(size.height)}
     </div>
   );
 }
+
+/** Below this many screen px on either side a frame's grips sit outside it. */
+const SMALL_GRIPS_PX = 28;
 
 /** One selected unlocked frame's eight grips and four rotate zones (CANVAS-STAGE-015, -016). */
 function Grips({ stage, frame }: { stage: StageController; frame: FrameEntry }) {
@@ -598,6 +670,8 @@ function Grips({ stage, frame }: { stage: StageController; frame: FrameEntry }) 
   return (
     <div
       className="cv-grips"
+      // A frame small on screen takes grip presses only outside it (CANVAS-STAGE-015).
+      data-small={Math.min(w, h) < SMALL_GRIPS_PX || undefined}
       style={{
         left: p.x,
         top: p.y,

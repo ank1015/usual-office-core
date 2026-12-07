@@ -90,6 +90,9 @@ pub struct WriteOptions<'a> {
     /// Refuse changes to locked elements (CANVAS-EL-012).
     pub check_locks: bool,
     pub inline: InlineCheck<'a>,
+    /// Say how many elements got new ids when the write carried no `data-uo-id`
+    /// (`element_ids_assigned`, CANVAS-EL-007).
+    pub report_fresh: bool,
 }
 
 impl Default for WriteOptions<'_> {
@@ -98,6 +101,7 @@ impl Default for WriteOptions<'_> {
             repair_escaped: true,
             check_locks: true,
             inline: InlineCheck::Whole,
+            report_fresh: true,
         }
     }
 }
@@ -433,7 +437,7 @@ impl FrameDoc {
                 &old,
                 &source,
             );
-            let (found, more) = ident::identify(
+            let (mut found, more) = ident::identify(
                 &tree,
                 &elements,
                 &stripped.claims,
@@ -442,6 +446,19 @@ impl FrameDoc {
                 None,
             );
             issues.extend(more);
+            if stripped.claims.is_empty() && !old.is_empty() {
+                ident::match_structure(&self.tree, &tree, &elements, &mut found, &region.ids);
+                let fresh = found.iter().filter(|&&id| id == 0).count();
+                if opts.report_fresh && fresh > 0 {
+                    issues.push(Issue::new(
+                        "element_ids_assigned",
+                        format!(
+                            "{fresh} of {} written elements got new ids: the HTML carried no data-uo-id and they matched no element of the frame. Write the agent form back (readHtml) to keep every id",
+                            elements.len()
+                        ),
+                    ));
+                }
+            }
             for (&n, id) in elements.iter().zip(found) {
                 tree.el_mut(n).id = id;
             }

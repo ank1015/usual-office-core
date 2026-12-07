@@ -41,6 +41,13 @@ export function googleFamily(font: Pick<GoogleFont, 'family' | 'category'>): str
 
 const DEVICE = ['system-ui, sans-serif', 'ui-monospace, monospace'];
 const WEIGHTS = ['100', '200', '300', '400', '500', '600', '700', '800', '900'] as const;
+
+/** Whether a face's weight (`'400'`, or a variable range `'100 900'`) draws `weight`. */
+function hasWeight(face: string, weight: string): boolean {
+  const [low = NaN, high = low] = face.split(/\s+/).map(Number);
+  const w = Number(weight);
+  return w >= low && w <= high;
+}
 const WEIGHT_NAMES: Record<string, string> = {
   '100': 'Thin',
   '200': 'Extra Light',
@@ -92,11 +99,17 @@ function textValue<T>(
   return shared(infos, read);
 }
 
-/** A typed line height: unitless, `Npx` or `N%`. */
-export function lineHeightValue(text: string): string | null | undefined {
+/**
+ * A typed line height: unitless, `Npx` or `N%`. A bare number takes the unit the field shows, so
+ * "43.2" in a field showing "30px" is 43.2px, not 43.2 times the font size.
+ */
+export function lineHeightValue(text: string, shown?: string): string | null | undefined {
   const t = text.trim();
   if (t === '') return null;
-  if (/^\d*\.?\d+$/.test(t)) return String(Number(t));
+  if (/^\d*\.?\d+$/.test(t)) {
+    const unit = /^\d*\.?\d+(px|%)$/.exec(shown?.trim() ?? '')?.[1] ?? '';
+    return `${Number(t)}${unit}`;
+  }
   if (/^\d*\.?\d+(px|%)$/.test(t)) return t;
   if (t === 'normal' || /^var\(--[\w-]+\)$/.test(t)) return t;
   return undefined;
@@ -158,13 +171,13 @@ export function TypographySection({ writer }: { writer: Writer }) {
       label: t.name.slice(2),
       group: 'Tokens',
     })),
-    ...WEIGHTS.filter((w) => !customFont || customFont.faces.some((face) => face.weight === w)).map(
-      (w) => ({
-        value: w,
-        label: WEIGHT_NAMES[w] ?? w,
-        group: tokens('fontWeight').length > 0 ? 'Weights' : undefined,
-      }),
-    ),
+    ...WEIGHTS.filter(
+      (w) => !customFont || customFont.faces.some((face) => hasWeight(face.weight, w)),
+    ).map((w) => ({
+      value: w,
+      label: WEIGHT_NAMES[w] ?? w,
+      group: tokens('fontWeight').length > 0 ? 'Weights' : undefined,
+    })),
   ];
   const color = textValue(infos, 'color', (i) => i.color);
   const paint = colorParts(color);
@@ -239,7 +252,10 @@ export function TypographySection({ writer }: { writer: Writer }) {
             mixed={lineHeight === 'mixed'}
             disabled={disabled}
             onCommit={(text) => {
-              const v = lineHeightValue(text);
+              const v = lineHeightValue(
+                text,
+                typeof lineHeight === 'string' ? lineHeight : undefined,
+              );
               if (v !== undefined) writer.style({ 'line-height': v });
             }}
           />

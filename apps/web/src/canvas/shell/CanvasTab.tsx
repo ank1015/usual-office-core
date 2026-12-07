@@ -47,6 +47,9 @@ registerParts();
 /** A closing session's settle, begun while its frames were mounted. */
 const settling = new WeakMap<CanvasSession, Promise<void>>();
 
+/** The tab's open session; `keep` while a dev-only close is pending (see the open effect). */
+type Opened = { session: CanvasSession; keep?: (() => void) | undefined };
+
 async function openCanvas(id: string, content: string): Promise<Canvas> {
   const assets = await readCanvasAssets(id);
   return Canvas.fromJson(content, assets);
@@ -77,8 +80,9 @@ export const CanvasTab = memo(function CanvasTab({
   }, [name, titleRef]);
 
   // The save and other browser tabs' saves (canvasSync.ts): after paint, at most one write in
-  // flight, flushed when hidden, left or asked, retried with a growing pause when it fails.
-  const saver = useMemo(
+  // flight, flushed when hidden, left or asked, retried with a growing pause when it fails. One
+  // per tab (the tab is keyed by file): state, not a memo, which Fast Refresh (dev) makes again.
+  const [saver] = useState(
     () =>
       new CanvasSync(
         file.content,
@@ -94,9 +98,6 @@ export const CanvasTab = memo(function CanvasTab({
         },
         { status: setStatus, report: showToast },
       ),
-    // One per tab: later content comes through `pull`.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-    [file.id],
   );
 
   // The tab's name as it is now, for the file features' names (CANVAS-IO-003, -006).
@@ -105,33 +106,17 @@ export const CanvasTab = memo(function CanvasTab({
     tabName.current = file.name;
   }, [file.name]);
 
-  // Open the canvas once per tab.
+  // Open the canvas once per tab. Fast Refresh (dev) runs this effect's cleanup and then the
+  // effect again when a module the tab imports is updated: the session is kept for that.
+  const open = useRef<Opened>(undefined);
   useEffect(() => {
-    let live = true;
-    let opened: CanvasSession | undefined;
-    void openCanvas(file.id, file.content)
-      .then((canvas) => {
-        if (!live) {
-          canvas.free();
-          return;
-        }
-        opened = new CanvasSession(canvas, {
-          author: localAuthor(currentAuthor()),
-          changed: () => saver.changed(),
-          report: showToast,
-        });
-        setIoContext(opened, { tabName: () => tabName.current });
-        saver.attach(opened);
-        setSession(opened);
-      })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
-    return () => {
-      live = false;
-      if (opened) {
-        const closing = opened;
-        // The frames' pending work lands first: what they settle while still mounted (below),
-        // then the last commits they send as their iframes go (the text typed last); then the
-        // save, and only then does the tab let go of the session.
+    const close = (entry: Opened) => {
+      const closing = entry.session;
+      // The frames' pending work lands first: what they settle while still mounted (below),
+      // then the last commits they send as their iframes go (the text typed last); then the
+      // save, and only then does the tab let go of the session.
+      const go = () => {
+        if (open.current === entry) open.current = undefined;
         void (settling.get(closing) ?? closing.settle())
           .then(() => frameHost(closing).drained())
           .then(() => saver.flush())
@@ -140,7 +125,45 @@ export const CanvasTab = memo(function CanvasTab({
             saver.attach(undefined);
             closing.dispose();
           });
-      }
+      };
+      if (!import.meta.hot) return go();
+      // Dev: an effect run again at once (Fast Refresh) takes the session back.
+      const timer = setTimeout(go);
+      entry.keep = () => {
+        clearTimeout(timer);
+        entry.keep = undefined;
+      };
+    };
+    const kept = open.current;
+    if (kept?.keep) {
+      kept.keep();
+      // What a module run again forgot (io/context.ts's map).
+      setIoContext(kept.session, { tabName: () => tabName.current });
+      return () => close(kept);
+    }
+    let live = true;
+    void openCanvas(file.id, file.content)
+      .then((canvas) => {
+        if (!live) {
+          canvas.free();
+          return;
+        }
+        const opened = new CanvasSession(canvas, {
+          author: localAuthor(currentAuthor()),
+          changed: () => saver.changed(),
+          report: showToast,
+        });
+        open.current = { session: opened };
+        setIoContext(opened, { tabName: () => tabName.current });
+        saver.attach(opened);
+        setSession(opened);
+        // Dev only: the open session, for driving the engine from the console like an agent.
+        if (import.meta.env.DEV) Object.assign(window, { __uoCanvas: opened });
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    return () => {
+      live = false;
+      if (open.current) close(open.current);
     };
     // Opened once per tab: later content comes through `reload`.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
@@ -157,19 +180,29 @@ export const CanvasTab = memo(function CanvasTab({
     };
   }, [session]);
 
-  // Hidden or closed pages save at once.
+  // Hidden or closed pages save at once; then again once the frames have sent what they still
+  // hold (the text typed last), which comes down their ports after this.
   useEffect(() => {
-    const hide = () => {
-      if (document.visibilityState === 'hidden') saver.closing();
+    const save = () => {
+      saver.closing();
+      if (session)
+        void frameHost(session)
+          .settle()
+          .then(() => saver.closing())
+          .catch(() => undefined);
     };
-    const leave = () => saver.closing();
+    const hide = () => {
+      if (document.visibilityState === 'hidden') save();
+    };
     document.addEventListener('visibilitychange', hide);
-    window.addEventListener('pagehide', leave);
+    window.addEventListener('pagehide', save);
+    window.addEventListener('beforeunload', save);
     return () => {
       document.removeEventListener('visibilitychange', hide);
-      window.removeEventListener('pagehide', leave);
+      window.removeEventListener('pagehide', save);
+      window.removeEventListener('beforeunload', save);
     };
-  }, [saver]);
+  }, [saver, session]);
 
   // Saved in another browser tab: read it again, keeping this tab's unsaved edits
   // (CANVAS-IO-001, canvasSync.ts). Names, places and colours need no reload.

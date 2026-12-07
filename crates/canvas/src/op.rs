@@ -14,7 +14,7 @@ use crate::comments::{CommentAnchor, Thread};
 use crate::context::Author;
 use crate::error::{Error, Result};
 use crate::links::{Anchor, Link};
-use crate::model::{Approval, Axis, FontFace, FrameRecord};
+use crate::model::{Approval, Axis, FontFaceInput, FrameRecord};
 
 /// Bytes in an operation (`addAsset`). From JavaScript they cross beside the operations' JSON
 /// and are named in it as `{ "$bytes": index }`; an array of numbers is read too.
@@ -332,9 +332,10 @@ pub enum CanvasOp {
         mime: String,
         #[cfg_attr(feature = "tsify", tsify(type = "Uint8Array"))]
         bytes: Bytes,
+        /// A font's face; what it leaves out (or all of it) is read from the file.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "tsify", tsify(optional))]
-        font: Option<FontFace>,
+        font: Option<FontFaceInput>,
         /// spec: not in CANVAS-MODEL-016. The asset's place in the list, for reverses.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -674,6 +675,119 @@ impl From<CanvasOp> for Op {
     }
 }
 
+/// An operation that was not read: serde's reason, then the shape the operation takes, so a
+/// caller can correct it (CANVAS-AGENT-024). `details.expected` holds the shape too.
+fn shaped(kind: &str, reason: &str) -> Error {
+    match shape(kind) {
+        // Not led by `kind`: the typed wrapper capitalizes a message's first letter.
+        Some(shape) => Error::invalid(format!(
+            "the {kind} operation was not read: {reason}. {kind} takes {shape}"
+        ))
+        .with_details(serde_json::json!({ "expected": shape })),
+        None => Error::invalid(format!("{kind}: {reason}")),
+    }
+}
+
+/// The TypeScript shape of the operation `kind`, read from the generated declarations, with
+/// the declarations of the element types it names (`CanvasElementRef = …`).
+#[cfg(feature = "tsify")]
+fn shape(kind: &str) -> Option<String> {
+    use tsify::Tsify as _;
+    let decls = [
+        CanvasOp::DECL,
+        crate::html::ElementOp::DECL,
+        crate::tokens::TokenOp::DECL,
+        crate::prototypes::ProtoOp::DECL,
+        crate::components::ComponentOp::DECL,
+    ];
+    let needle = format!("type: \"{kind}\"");
+    let (decl, at) = decls
+        .iter()
+        .find_map(|d| d.find(&needle).map(|at| (*d, at)))?;
+    let bytes = decl.as_bytes();
+    // The `{` that opens the variant, then its matching `}`.
+    let mut depth = 0i32;
+    let mut start = at;
+    loop {
+        if start == 0 {
+            return None;
+        }
+        start -= 1;
+        match bytes[start] {
+            b'}' => depth += 1,
+            b'{' if depth == 0 => break,
+            b'{' => depth -= 1,
+            _ => {}
+        }
+    }
+    let mut end = start;
+    depth = 0;
+    while end < bytes.len() {
+        match bytes[end] {
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            _ => {}
+        }
+        end += 1;
+    }
+    let shape = decl.get(start..=end)?.to_owned();
+    let named = [
+        crate::html::ElementRef::DECL,
+        crate::html::Place::DECL,
+        crate::html::PlaceKind::DECL,
+        crate::html::RenameIds::DECL,
+        crate::html::Restack::DECL,
+    ];
+    // `export type N = …;` or `export interface N { … }`, as `N = …`.
+    let entries: Vec<(&str, String)> = named
+        .iter()
+        .filter_map(|d| {
+            // After any doc comment.
+            let d = d.get(d.find("export ")? + 7..)?.trim();
+            if let Some(rest) = d.strip_prefix("type ") {
+                let (name, value) = rest.split_once(" = ")?;
+                Some((name, value.trim_end_matches(';').to_owned()))
+            } else {
+                let rest = d.strip_prefix("interface ")?;
+                let (name, body) = rest.split_once(' ')?;
+                Some((name, body.split_whitespace().collect::<Vec<_>>().join(" ")))
+            }
+        })
+        .collect();
+    let mentions = |text: &str, name: &str| {
+        text.match_indices(name).any(|(i, _)| {
+            !text[i + name.len()..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+        })
+    };
+    let mut glossary: Vec<String> = Vec::new();
+    let mut said = shape.clone();
+    for _ in 0..2 {
+        for (name, value) in &entries {
+            if mentions(&said, name) && !glossary.iter().any(|g| g.starts_with(&format!("{name} ")))
+            {
+                glossary.push(format!("{name} = {value}"));
+            }
+        }
+        said = glossary.join("; ");
+        said.push_str(&shape);
+    }
+    Some(if glossary.is_empty() {
+        shape
+    } else {
+        format!("{shape}, where {}", glossary.join("; "))
+    })
+}
+
+#[cfg(not(feature = "tsify"))]
+fn shape(_kind: &str) -> Option<String> {
+    None
+}
+
 impl Op {
     /// Routes an operation by its `type`.
     pub fn route(value: serde_json::Value) -> Result<Self> {
@@ -682,7 +796,7 @@ impl Op {
             .and_then(|t| t.as_str())
             .ok_or_else(|| Error::invalid("an operation has a string `type`"))?
             .to_owned();
-        let read = |e: serde_json::Error| Error::invalid(format!("{kind}: {e}"));
+        let read = |e: serde_json::Error| shaped(&kind, &e.to_string());
         if kind == "restoreHtml" {
             // Unguarded, so only the engine applies it, at once; reverses carry the guarded
             // `restoreRegion` and `restoreAttributes`.
@@ -715,7 +829,7 @@ impl Op {
                 if message.starts_with("unknown variant") {
                     Error::invalid(format!("{kind:?} is not an operation"))
                 } else {
-                    Error::invalid(format!("{kind}: {message}"))
+                    shaped(&kind, &message)
                 }
             })
     }

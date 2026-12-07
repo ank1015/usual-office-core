@@ -4,7 +4,7 @@ import { useState } from 'react';
 
 import { colorEntries } from '../../editor/ribbon/home/colors.tsx';
 import { Dropdown, MenuEntries, useDropdown } from '../../editor/ribbon/menu.tsx';
-import { formatNumber, MIXED, parseNumber } from './Field.tsx';
+import { escaped, formatNumber, leave, MIXED, parseNumber } from './Field.tsx';
 import { IconButton } from './IconButton.tsx';
 import './ui.css';
 
@@ -56,7 +56,8 @@ export function ColorField({
   const mixed = color === 'mixed';
   const hex = color === undefined || mixed ? '' : hexText(color);
   const percent = typeof opacity === 'number' ? formatNumber(opacity, 0) : '';
-  const commitHex = () => {
+  const commitHex = (e?: React.FocusEvent<HTMLInputElement>) => {
+    if (e && escaped(e.currentTarget)) return setHexDraft(undefined);
     if (hexDraft !== undefined && hexDraft !== hex) {
       const parsed = parseHex(hexDraft);
       if (parsed) onPick(parsed);
@@ -64,7 +65,8 @@ export function ColorField({
     }
     setHexDraft(undefined);
   };
-  const commitOpacity = () => {
+  const commitOpacity = (e?: React.FocusEvent<HTMLInputElement>) => {
+    if (e && escaped(e.currentTarget)) return setOpacityDraft(undefined);
     if (opacityDraft !== undefined && opacityDraft !== percent) {
       const n = parseNumber(opacityDraft, '%');
       if (n !== undefined) onOpacity?.(Math.min(100, Math.max(0, n)));
@@ -120,11 +122,12 @@ export function ColorField({
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
-            commitHex();
+            commitHex(undefined);
           } else if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
             setHexDraft(undefined);
+            leave(e.currentTarget);
           }
         }}
       />
@@ -143,11 +146,12 @@ export function ColorField({
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
-                commitOpacity();
+                commitOpacity(undefined);
               } else if (e.key === 'Escape') {
                 e.preventDefault();
                 e.stopPropagation();
                 setOpacityDraft(undefined);
+                leave(e.currentTarget);
               }
             }}
           />

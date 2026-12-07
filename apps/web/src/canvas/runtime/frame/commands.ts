@@ -13,7 +13,7 @@ import type {
 } from '../protocol.ts';
 import { checkBleed, setBleed } from './bleed.ts';
 import { hasOwn, reply } from './channel.ts';
-import { current, flushAll, setFrame } from './commit.ts';
+import { current, flushAll, rendered, setFrame } from './commit.ts';
 import { byId } from './dom.ts';
 import { hitAt } from './hit.ts';
 import { imageFill } from './images.ts';
@@ -27,7 +27,7 @@ import { pathInfo } from './paths.ts';
 import { snapshot } from './snapshot.ts';
 import { editable, phase } from './styles.ts';
 import { endEdit, format, startEdit, styleTarget } from './text.ts';
-import { applyUnmarked, render } from './morph.ts';
+import { applyUnmarked, rememberLoaded, render } from './morph.ts';
 import { setCursor, setOutline } from './sheets.ts';
 import { setStandalone } from './state.ts';
 import { nextFrame } from './timers.ts';
@@ -40,7 +40,13 @@ type Handler<K extends RequestType> = (
 export const handlers: { [K in RequestType]: Handler<K> } = {
   'uo:render': (m) => {
     if (typeof m.html !== 'string' || !current(m.basis)) return { applied: false };
-    render(m.html, Array.isArray(m.unmarked) ? m.unmarked : [], m.local === true);
+    render(
+      m.html,
+      Array.isArray(m.unmarked) ? m.unmarked : [],
+      m.local === true,
+      m.restore === true,
+    );
+    rendered(m.basis);
     afterRender();
     return { applied: true };
   },
@@ -189,5 +195,6 @@ export function started(message: PortMessage): void {
   unmarkedAtStart = Array.isArray(message.unmarked) ? message.unmarked : [];
   // The channel starts the runtime once the document is parsed.
   applyUnmarked(document, unmarkedAtStart);
+  rememberLoaded();
   afterRender();
 }

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use crate::doc;
 use crate::html::FormContext;
 use crate::model::{FontStyle, State};
-use crate::reads::css_families;
+use crate::reads::{css_families, custom_property_items};
 
 /// The blocks composed into one frame's render form.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -130,7 +130,12 @@ impl State {
         }
         let mut named: Vec<String> = Vec::new();
         for css in doc::css_texts(source) {
-            for family in css_families(&css, false) {
+            // A family named through a variable of any name counts too (`--sans: Brand`);
+            // the loop below keeps only the canvas's own families.
+            for family in css_families(&css, false)
+                .into_iter()
+                .chain(custom_property_items(&css))
+            {
                 let lower = family.to_lowercase();
                 if !named.contains(&lower) {
                     named.push(lower);

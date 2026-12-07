@@ -1602,9 +1602,12 @@ impl FrameDoc {
             renamed_all.extend(renamed);
             let f = ident::parse(&text, Some(&ctx), env.budget)?;
             let tops = fragment_nodes(&f);
+            // `i` places the copy in the plan's tree, which holds the copies made so far; the
+            // whitespace before the original is read from the source's tree.
             let i = plan.tree.index_in_parent(parent, n).unwrap_or(0);
+            let source_i = self.tree.index_in_parent(parent, n).unwrap_or(0);
             // The whitespace right before the original goes between it and its copy.
-            let ws = i
+            let ws = source_i
                 .checked_sub(1)
                 .map(|j| self.tree.node(parent).children[j])
                 .and_then(|p| match &self.tree.node(p).data {
@@ -2369,6 +2372,56 @@ impl FrameDoc {
         Ok((out, renamed))
     }
 
+    /// What `replaceText` would find, without writing (CANVAS-AGENT-015): the first form, in
+    /// its order, that has `find` (taking `<`, `>` and their escapes as equal as the fallback),
+    /// and how many times it occurs there; `(0, None)` when no form has it.
+    ///
+    /// # Errors
+    ///
+    /// `invalid_value` for an empty `find`, `too_large` past 1,000,000 characters.
+    pub fn count_text(
+        &self,
+        find: &str,
+        form: Form,
+        ctx: Option<&super::forms::FormContext>,
+        budget: &mut Budget,
+    ) -> Result<(usize, Option<Form>), HtmlError> {
+        if find.chars().count() > limits::REPLACE_TEXT_CHARS {
+            return Err(HtmlError::too_large(
+                "find takes at most 1,000,000 characters",
+            ));
+        }
+        if find.is_empty() {
+            return Err(HtmlError::invalid_value("find must not be empty"));
+        }
+        let mut order = vec![form];
+        for f in [Form::Agent, Form::Source, Form::Render] {
+            if !order.contains(&f) {
+                order.push(f);
+            }
+        }
+        let ctx = ctx.copied().map(|c| super::forms::FormContext {
+            asset_urls: None,
+            ..c
+        });
+        let texts: Vec<(Form, String)> = order
+            .iter()
+            .map(|&f| (f, self.form_text(f, true, ctx.as_ref()).text))
+            .collect();
+        for (f, t) in &texts {
+            let count = t.matches(find).count();
+            if count > 0 {
+                return Ok((count, Some(*f)));
+            }
+        }
+        for (f, t) in &texts {
+            if let Some((count, _, _)) = find_with_angles(t, find, budget)? {
+                return Ok((count, Some(*f)));
+            }
+        }
+        Ok((0, None))
+    }
+
     #[allow(clippy::too_many_lines)]
     fn replace_text(
         &mut self,
@@ -2469,6 +2522,7 @@ impl FrameDoc {
                 repair_escaped: false,
                 check_locks: true,
                 inline: InlineCheck::Whole,
+                report_fresh: false,
             },
             false,
         )?;

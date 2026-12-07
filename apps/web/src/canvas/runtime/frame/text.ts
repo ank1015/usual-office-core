@@ -22,10 +22,10 @@ import {
   readTarget,
   stop,
 } from './channel.ts';
-import { addFlusher, commit, frameId, joinKey } from './commit.ts';
+import { addFlusher, commit, echoed, frameId, joinKey } from './commit.ts';
 import { adopted, byId, ID, idOf, isLocked, LOCKED, RT_PREFIX } from './dom.ts';
 import { isTextBlock } from './inspect.ts';
-import { lastRender, morphHooks, withoutMarks } from './morph.ts';
+import { lastRender, morphHooks, renderAgain, withoutMarks } from './morph.ts';
 import { readKey, relayHooks } from './relay.ts';
 import { hasOwnText, runDecoration, textNodes } from './runs.ts';
 import { syncCursor } from './sheets.ts';
@@ -176,7 +176,12 @@ export function candidate(node: Node | null): HTMLElement | null {
 // ---------------------------------------------------------------------------------------------
 // The commit (CANVAS-EDIT-027) and paragraph normalization (CANVAS-EDIT-030)
 
-/** What a `div` in a paragraph's place would render differently, as computed longhands. */
+/**
+ * What a `div` in a paragraph's place would render differently, as computed longhands. Sizes and
+ * offsets are left out: the probe is empty, so its resolved width, height and `right`/`bottom`
+ * differ from the paragraph's without either being styled differently, and writing them would
+ * pin the new block to its old box.
+ */
 export function paragraphStyleDiff(paragraph: Element): Record<string, string> {
   const diff: Record<string, string> = {};
   const parent = paragraph.parentNode;
@@ -193,7 +198,12 @@ export function paragraphStyleDiff(paragraph: Element): Record<string, string> {
     const would = getComputedStyle(probe);
     for (let i = 0; i < was.length; i++) {
       const name = was.item(i);
-      if (/^(--|-webkit-|width$|height$|inline-size$|block-size$|.*-origin$)/.test(name)) continue;
+      if (
+        /^(--|-webkit-|width$|height$|inline-size$|block-size$|top$|right$|bottom$|left$|inset-|.*-origin$)/.test(
+          name,
+        )
+      )
+        continue;
       const value = was.getPropertyValue(name);
       if (value && would.getPropertyValue(name) !== value) diff[name] = value;
     }
@@ -464,18 +474,44 @@ export function endEdit(reason: EndReason | null, at?: { x: number; y: number })
   const selection = document.getSelection();
   if (selection && root.contains(selection.anchorNode)) selection.removeAllRanges();
   if (document.activeElement === root) root.blur();
-  normalizeLive(root);
+  const ended = normalizeLive(root);
+  // Renders left the root alone while it was edited: with every commit echoed, the last one
+  // brings the engine's ids for the runs and blocks the browser made (CANVAS-EDIT-004).
+  if (echoed()) renderAgain(ended);
   // spec: `uo:edit-ended` carries the point of a right-click, so the editor opens its menu there,
   // and of a click outside the text, so the editor picks what was clicked.
   if (reason) emit({ type: 'uo:edit-ended', reason, ...at });
 }
 
-/** `uo:edit`: the root at a point (or the named element) is made editable. */
+/** The most text `uo:edit` types in one message. */
+const TYPED_MAX = 1000;
+
+/**
+ * Types what was pressed before the editor had the keyboard (CANVAS-EDIT-026) at the selection,
+ * as typing there would: characters replace a selection, U+0008 deletes back.
+ */
+function typeIn(text: string): void {
+  text
+    .slice(0, TYPED_MAX)
+    .split('\u0008')
+    .forEach((part, i) => {
+      if (i > 0) document.execCommand('delete', false);
+      if (part) document.execCommand('insertText', false, part);
+    });
+  remember();
+  touched();
+}
+
+/**
+ * `uo:edit`: the root at a point (or the named element) is made editable; `text` is then typed
+ * at its selection. Named while it is edited already, it keeps its selection.
+ */
 export function startEdit(m: {
   x?: number;
   y?: number;
   element?: string;
   selectAll: boolean;
+  text?: string;
 }): Reply<'uo:edit'> {
   const hasPoint = Number.isFinite(m.x) && Number.isFinite(m.y);
   let root: HTMLElement | null = null;
@@ -490,6 +526,7 @@ export function startEdit(m: {
   if (m.selectAll) selectAll(root);
   else if (hasPoint) placeCaret(Number(m.x), Number(m.y));
   remember();
+  if (typeof m.text === 'string' && m.text) typeIn(m.text);
   postTextState();
   const id = idOf(root);
   return id === null ? null : { element: id };
@@ -1218,4 +1255,23 @@ export function installText(): void {
   window.addEventListener('contextmenu', own(onContextMenu), capture);
   window.addEventListener('paste', own(onPaste), capture);
   document.addEventListener('selectionchange', own(onSelection));
+  window.addEventListener('focus', own(onFrameFocus));
+}
+
+/**
+ * The editor gets the keyboard when the frame does. A frame's own `focus()` before the frame has
+ * focus is refused (a cross-origin frame without a user gesture), so `begin` may leave the body
+ * focused; the host then focuses the frame, and the edited root takes the focus here, keeping its
+ * selection (CANVAS-EDIT-026).
+ */
+function onFrameFocus(): void {
+  const s = session;
+  if (!s || document.activeElement === s.root) return;
+  const selection = document.getSelection();
+  const range = selection && selection.rangeCount > 0 ? selection.getRangeAt(0).cloneRange() : null;
+  s.root.focus({ preventScroll: true });
+  if (range && selection && s.root.contains(range.startContainer)) {
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
 }

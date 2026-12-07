@@ -416,7 +416,7 @@ pub fn check_inline_data(submitted: &str, held: &(impl Held + ?Sized)) -> Result
             }
             "image" => "a picture: add it as an asset and refer to it as asset:<id>",
             "media" => {
-                "video or audio: add it as an asset and refer to it as asset:<id>, or show a poster image"
+                "video or audio: add an mp4 or webm video as an asset and refer to it as asset:<id> (<video src> or <source src>), or show a poster image"
             }
             "embedded" => {
                 "a block of base64 text: load code by URL, write data as a few representative rows, and add files as assets (asset:<id>)"

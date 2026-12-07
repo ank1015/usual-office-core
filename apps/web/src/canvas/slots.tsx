@@ -53,7 +53,18 @@ let version = 0;
  */
 export function registerSlot(name: SlotName, component: ComponentType<SlotProps>): () => void {
   if (STACKED.has(name)) {
-    stacks.set(name, [...(stacks.get(name) ?? []).filter((c) => c !== component), component]);
+    const stack = stacks.get(name) ?? [];
+    // Dev: a hot update registers the parts again, a component perhaps as a new function of the
+    // same name; it keeps its place rather than drawing beside its old self.
+    const hot = import.meta.hot
+      ? stack.findIndex((c) => c === component || (!!c.name && c.name === component.name))
+      : -1;
+    stacks.set(
+      name,
+      hot === -1
+        ? [...stack.filter((c) => c !== component), component]
+        : stack.with(hot, component),
+    );
     changed();
     return () => {
       stacks.set(

@@ -1,9 +1,11 @@
 // Version History (CANVAS-STAGE-032): a frame's saved versions, newest first after the current
 // one, with a preview that runs no scripts; Save Version… and Restore This Version.
+import type { Canvas } from '@usual-office/core/canvas';
 import { useState } from 'react';
 
 import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
+import { googleFaces } from '../design/googleFaces.ts';
 import type { CanvasSession } from '../session.ts';
 import { DIALOG } from '../ui/index.ts';
 
@@ -19,6 +21,62 @@ function when(at: number): string {
         dateStyle: 'medium',
         timeStyle: 'short',
       });
+}
+
+/** An asset as a `data:` URL, as the frame host gives it (CANVAS-EL-009). */
+function dataUrl(canvas: Canvas, asset: string, mime: string): string {
+  const bytes = canvas.assetBytes(asset);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return `data:${mime};base64,${btoa(binary)}`;
+}
+
+const urls = new WeakMap<Canvas, Map<string, string>>();
+
+/**
+ * The preview's document: the render form without the runtime, so no script runs, with the
+ * assets it names (`asset:` in its source, and the faces of the canvas fonts the frame uses) as
+ * the frame host maps them.
+ */
+function previewHtml(canvas: Canvas, frame: string, version: string | undefined): string {
+  const source = version ? canvas.versionHtml(frame, version) : canvas.frameHtml(frame);
+  const named = new Set([...source.matchAll(/asset:([\w-]+)/g)].map((m) => m[1] ?? ''));
+  try {
+    const used = new Set(
+      canvas
+        .fontFamilies({ frame })
+        .filter((f) => f.canvasFont)
+        .map((f) => f.family.toLowerCase()),
+    );
+    for (const family of canvas.fonts())
+      if (used.has(family.family.toLowerCase()))
+        for (const face of family.faces) named.add(face.asset);
+  } catch {
+    // No fonts to add.
+  }
+  const known = urls.get(canvas) ?? new Map<string, string>();
+  urls.set(canvas, known);
+  const assetUrls: Record<string, string> = {};
+  for (const asset of canvas.assets()) {
+    if (!named.has(asset.id)) continue;
+    let url = known.get(asset.id);
+    if (!url) known.set(asset.id, (url = dataUrl(canvas, asset.id, asset.mime)));
+    assetUrls[asset.id] = url;
+  }
+  const fontFaces = googleFaces(canvas, frame);
+  const options = { assetUrls, ...(fontFaces !== undefined && { fontFaces }) };
+  try {
+    // The engine reads `assetUrls` from JSON, as `renderFrame`'s: a record, though typed a Map.
+    return version
+      ? canvas.versionHtml(frame, version, {
+          form: 'render',
+          ...(options as unknown as { assetUrls: Map<string, string> }),
+        })
+      : canvas.renderFrame(frame, options).html;
+  } catch {
+    return source;
+  }
 }
 
 function VersionHistory({
@@ -38,7 +96,7 @@ function VersionHistory({
   const entry = canvas.frame(frame);
   const versions = canvas.versions(frame).toSorted((a, b) => b.savedAt - a.savedAt);
   const version = versions.find((v) => v.id === chosen);
-  const html = version ? canvas.versionHtml(frame, version.id) : canvas.frameHtml(frame);
+  const html = previewHtml(canvas, frame, version?.id);
   const width = version?.width ?? entry.width;
   const height = version?.height ?? entry.height;
   const scale = Math.min(1, PREVIEW_WIDTH / Math.max(1, width));

@@ -389,27 +389,34 @@ copied when it is duplicated (CANVAS-MODEL-003, -004). (doop: `shared/guides.ts`
 
 ### CANVAS-MODEL-016: Assets
 
-An asset is a file kept in the canvas: a picture or a font. Frames refer to it as `asset:<id>`
-(CANVAS-EL-009 lists where); the render form maps those to URLs the caller gives, and exports inline
-the bytes (CANVAS-IO).
+An asset is a file kept in the canvas: a picture, a video or a font. Frames refer to it as
+`asset:<id>` (CANVAS-EL-009 lists where); the render form maps those to URLs the caller gives,
+and exports inline the bytes (CANVAS-IO).
 
 - `{ type: 'addAsset', id, name, mime, bytes, font? }`. `name` is 1–255 characters (a file name).
   `bytes` is a `Uint8Array`.
 - `mime` is one of `image/png`, `image/jpeg`, `image/gif`, `image/webp`, `image/avif`,
-  `image/svg+xml`, `font/woff2`, `font/woff`, `font/ttf`, `font/otf`. The bytes must match it:
-  the file signature for every type but SVG (`\x89PNG`, `\xFF\xD8\xFF`, `GIF87a` or `GIF89a`,
-  `RIFF…WEBP`, an `ftyp` box naming `avif` or `avis`, `wOF2`, `wOFF`, `\0\1\0\0` or `true`,
+  `image/svg+xml`, `video/mp4`, `video/webm`, `font/woff2`, `font/woff`, `font/ttf`, `font/otf`.
+  The bytes must match it: the file signature for every type but SVG (`\x89PNG`,
+  `\xFF\xD8\xFF`, `GIF87a` or `GIF89a`, `RIFF…WEBP`, an `ftyp` box naming `avif` or `avis`,
+  an `ftyp` box at byte 4 for `video/mp4`, the EBML header `\x1A\x45\xDF\xA3` with the doc
+  type `webm` in its first 64 bytes for `video/webm`, `wOF2`, `wOFF`, `\0\1\0\0` or `true`,
   `OTTO`), and for SVG UTF-8 text whose first element, after an optional BOM, XML declaration,
   comments and doctype, is `<svg`. A font collection (`ttcf`) is refused. Otherwise
   `invalid_value`.
-- A picture is at most 20 MiB and a font file 10 MiB (`too_large`).
-- A font asset has `font: { family, weight, style }` (CANVAS-MODEL-017); a picture has none.
+- A picture is at most 20 MiB, a video 100 MiB and a font file 10 MiB (`too_large`).
+- A font asset has `font: { family, weight, style }`, read from the file where `addAsset`
+  leaves it out (CANVAS-MODEL-017); a picture or video has none.
+- A video is shown by `<video src="asset:<id>">` or `<source src="asset:<id>">` inside a
+  `<video>`, with a picture asset as its `poster`; these are mapped to URLs as every reference
+  is (CANVAS-EL-009).
 - `{ type: 'renameAsset', asset, name }`.
 - `{ type: 'removeAsset', asset }` is refused with `asset_in_use` while a frame's source, a kept
   frame version or another section (components, the publication, tokens, a link's cached picture)
   refers to it; the message names one of them. Its reverse adds it back with its bytes.
 - `canvas.assets()` lists `{ id, name, mime, size, width?, height?, font? }` in the order added.
-  `width` and `height` are a PNG, JPEG, GIF or WebP picture's pixel size, read from its header.
+  `width` and `height` are a PNG, JPEG, GIF or WebP picture's pixel size, read from its header
+  (a video has none).
 - `canvas.assetBytes(id)` is its bytes.
 - In the file an asset is `{ id, name, mime, font?, data? }`, `data` its bytes as base64
   (CANVAS-MODEL-002).
@@ -420,6 +427,8 @@ the bytes (CANVAS-IO).
 
 - A PNG added as `image/jpeg` is refused with `invalid_value`; a 20 MiB + 1 byte PNG with
   `too_large`.
+- An MP4 added as `video/mp4` is kept and `canvas.assets()` lists it without `width` or
+  `height`; the same bytes as `video/webm` are refused with `invalid_value`.
 - `canvas.assets()` gives a 300 × 200 PNG's `width: 300, height: 200`.
 - Removing an asset a frame shows is refused with `asset_in_use` naming the frame; after the
   frame is deleted it succeeds, and its reverse restores equal bytes.
@@ -433,16 +442,22 @@ characters; `weight` a whole number 1–1000 as a string (`'400'`), or a variabl
 (ignoring case), weight and style are refused with `duplicate_font`; the editor replaces a face by
 removing the old one and adding the new in one batch.
 
-The editor reads family, weight and style from the file (the name table's typographic family,
-else its family; OS/2 weight class; the `fvar` `wght` axis for a range; italic from OS/2 and
-`head`), opening WOFF and WOFF2 as needed, and passes them in the operation. (doop:
-`server/fontFile.ts`, which runs in the browser.)
+`addAsset`'s `font` may leave out any of `family`, `weight` and `style`, or be left out: the
+engine reads what is missing from the file (the name table's typographic family, else its
+family, Windows English names first; the `fvar` `wght` axis for a range, rounded, else the OS/2
+weight class, 400 when that is 0; italic when OS/2 `fsSelection` has italic or oblique or `head`
+`macStyle` has italic), opening WOFF's zlib tables as needed. A WOFF2 file is not read (its
+tables are Brotli-compressed): its face is given whole (the app reads it first where the browser
+opens Brotli, else asks, CANVAS-IO-013). A part neither given nor read refuses
+the operation with `invalid_value` naming it. The reverse and the file hold the whole face.
+(doop: `server/fontFile.ts`, which runs in the browser.)
 
 - `canvas.fonts()` is `[{ family, faces: [{ asset, weight, style, mime }] }]`, families in
   alphabetical order ignoring case, faces by weight then style.
 - `canvas.fontFamilies({ frame? })` is `[{ family, frames: [frame id], canvasFont }]`: the font
   families that frames' CSS names (in `font-family`, the `font` shorthand and custom properties
-  whose name starts with `--font`, in style attributes and `<style>` elements), quotes removed and
+  whose name starts with `--font`, in style attributes and `<style>` elements; and, for a family the
+  canvas has a face of, the value of any other custom property, as in `--sans: Brand, serif`), quotes removed and
   character references decoded; CSS generic families, CSS-wide keywords and `var()` are left
   out. `canvasFont` says whether the canvas has a face of that family. It reads the stored
   source, without layout. (doop: `shared/fonts.ts` `usesFamily`.)
@@ -461,6 +476,9 @@ else its family; OS/2 weight class; the `fvar` `wght` axis for a range; italic f
 - Adding a second "Inter" 400 normal face is refused with `duplicate_font`; "inter" 400 italic is
   allowed.
 - `weight: '900 100'` and `weight: '1001'` are refused with `invalid_value`.
+- A variable TrueType font with a `wght` axis 300–800, added with no `font`, gets its family
+  from the name table and `weight: '300 800'`; a WOFF2 file with no `font` is refused with
+  `invalid_value`.
 - A frame with `<p style="font: 600 14px/1.2 'Brand Sans', sans-serif">` and
   `<style>h1{font-family:Inter,var(--x)}</style>` gives families "Brand Sans" and "Inter", not
   `sans-serif` or `var(--x)`.

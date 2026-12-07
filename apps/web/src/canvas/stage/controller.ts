@@ -47,6 +47,11 @@ export type Overlay = {
   measure?: readonly MeasureLine[] | undefined;
   /** The frame under the pointer. */
   hover?: string | undefined;
+  /**
+   * The frame whose element under the pointer is outlined (CANVAS-EDIT sets it): the frame's own
+   * hover outline is not drawn.
+   */
+  inside?: string | undefined;
   /** A pan by hand is under way (the closed hand). */
   panning?: boolean | undefined;
   /** ⌥ held while dragging frames (the doubled cursor). */
@@ -71,9 +76,32 @@ export const TOOLBAR_CLEARANCE = 70;
 
 const controllers = new WeakMap<CanvasSession, StageController>();
 
+/**
+ * Dev only: each session's stage across Vite HMR runs of this module. A stage holds no
+ * subscriptions, so the one before is not wired twice; the new one takes over what it knew
+ * (first fit done, rulers, the selected guide), so the camera does not jump back to a fit.
+ */
+const HOT = Symbol.for('uo.canvas.stageControllers');
+const hotControllers: WeakMap<CanvasSession, StageController> | undefined = import.meta.hot
+  ? (((globalThis as Record<symbol, unknown>)[HOT] ??= new WeakMap()) as WeakMap<
+      CanvasSession,
+      StageController
+    >)
+  : undefined;
+
 export function stageOf(session: CanvasSession): StageController {
   let controller = controllers.get(session);
-  if (!controller) controllers.set(session, (controller = new StageController(session)));
+  if (!controller) {
+    controllers.set(session, (controller = new StageController(session)));
+    const before = hotControllers?.get(session);
+    if (before) {
+      before.land();
+      controller.fittedOnce = before.fittedOnce;
+      controller.rulers = before.rulers;
+      controller.guide = before.guide;
+    }
+    hotControllers?.set(session, controller);
+  }
   return controller;
 }
 

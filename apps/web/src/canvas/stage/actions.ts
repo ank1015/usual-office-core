@@ -23,7 +23,6 @@ import {
   counted,
   deleteFrames,
   distributeFrames,
-  duplicateFrames,
   hideOthers,
   movable,
   moveToPage,
@@ -47,6 +46,68 @@ const frameOnly = (cx: ActionContext) => cx.session.view.picked === null;
 // Full Screen's state is the workbook's (doc/focusView.ts); outside React it is read here.
 const fullScreen = () => document.querySelector('.editor[data-focus]') !== null;
 const inContext = (cx: ActionContext) => cx.source !== 'context';
+
+/**
+ * With elements picked, a frame command that has an element twin runs it (CANVAS-EDIT's
+ * `element.*`, registered without a menu): the one menu item does both.
+ */
+function twin(id: string) {
+  return {
+    enabled: (cx: ActionContext) => {
+      const action = actions.get(id);
+      return !!action && actions.enabled(action, cx);
+    },
+    run: (cx: ActionContext) => void actions.run(id, cx),
+  };
+}
+
+/** Frames-only `enabled` and `run`, or the element twin's with elements picked. */
+function orElements(
+  id: string,
+  enabled: (cx: ActionContext) => boolean,
+  run: (cx: ActionContext) => void,
+): Pick<CanvasAction, 'enabled' | 'run'> {
+  const element = twin(id);
+  return {
+    enabled: (cx) => (frameOnly(cx) ? enabled(cx) : element.enabled(cx)),
+    run: (cx) => (frameOnly(cx) ? run(cx) : element.run(cx)),
+  };
+}
+
+/**
+ * The last ⌘D's copies and where their frames were, for Figma's repeat: ⌘D on copies that were
+ * moved since places the next copies at the same offset from them (CANVAS-STAGE-017).
+ */
+const repeats = new WeakMap<CanvasSession, { copies: string[]; from: Map<string, Point> }>();
+
+type Point = { x: number; y: number };
+
+function duplicateSelection(session: CanvasSession): void {
+  const frames = selectedFrames(session);
+  const [first] = frames;
+  if (!first) return;
+  const last = repeats.get(session);
+  const ids = frames.map((f) => f.id);
+  const was =
+    last && last.copies.length === ids.length && ids.every((id) => last.copies.includes(id))
+      ? last.from.get(first.id)
+      : undefined;
+  const offset = was ? { dx: first.x - was.x, dy: first.y - was.y } : null;
+  const copies = frames.map((f) => ({
+    frame: f.id,
+    id: newId('f'),
+    ...(offset && { x: f.x + offset.dx, y: f.y + offset.dy }),
+  }));
+  const applied = session.apply(
+    { type: 'duplicateFrames', frames: copies },
+    { select: copies.map((c) => c.id) },
+  );
+  if (!applied) return;
+  repeats.set(session, {
+    copies: copies.map((c) => c.id),
+    from: new Map(copies.map((c, i) => [c.id, { x: frames[i]?.x ?? 0, y: frames[i]?.y ?? 0 }])),
+  });
+}
 
 /** Steps through frames in reading order (N, ⇧N, End, Home; CANVAS-STAGE-012). */
 function stepFrame(session: CanvasSession, by: 1 | -1, fly: boolean): void {
@@ -255,7 +316,9 @@ export function register(): void {
       keys: ['Mod+d'],
       edits: true,
       enabled: (cx) => some(cx) && frameOnly(cx),
-      run: ({ session }) => duplicateFrames(session),
+      // With elements picked, the Edit menu shows theirs (CANVAS-EDIT's element.duplicate).
+      hidden: (cx) => !frameOnly(cx),
+      run: ({ session }) => duplicateSelection(session),
     },
     {
       id: 'edit.delete',
@@ -268,6 +331,7 @@ export function register(): void {
       edits: true,
       enabled: (cx) =>
         (frameOnly(cx) && movableCount(cx) > 0) || (!!stage(cx).guide && stage(cx).rulers),
+      hidden: (cx) => !frameOnly(cx),
       run: ({ session }) => deleteSelection(session),
     },
     {
@@ -301,8 +365,12 @@ export function register(): void {
       order: 500,
       group: 'Edit',
       keys: ['Mod+a'],
-      enabled: frameOnly,
-      run: ({ session }) => selectAll(session),
+      // With elements picked: their siblings (CANVAS-EDIT-008).
+      ...orElements(
+        'element.selectAll',
+        () => true,
+        ({ session }) => selectAll(session),
+      ),
     },
     {
       id: 'edit.selectNone',
@@ -323,8 +391,11 @@ export function register(): void {
       order: 520,
       group: 'Edit',
       keys: ['Mod+Shift+a'],
-      enabled: frameOnly,
-      run: ({ session }) => selectInverse(session),
+      ...orElements(
+        'element.selectInverse',
+        () => true,
+        ({ session }) => selectInverse(session),
+      ),
     },
 
     // View.
@@ -581,6 +652,8 @@ export function register(): void {
         keys,
         edits: true,
         enabled: (cx) => frameOnly(cx) && movableCount(cx) > 0,
+        // With elements picked, the Arrange menu shows theirs (element.front and the rest).
+        hidden: (cx) => !frameOnly(cx),
         run: ({ session }) => restack(session, move),
       },
       {
@@ -618,6 +691,7 @@ export function register(): void {
       keys: [key],
       edits: true,
       enabled: (cx) => frameOnly(cx) && movableCount(cx) >= 2,
+      hidden: (cx) => !frameOnly(cx),
       run: ({ session }) => alignFrames(session, kind),
     })),
     ...(
@@ -642,8 +716,11 @@ export function register(): void {
       keys,
       keywords: [`distribute ${label}`],
       edits: true,
-      enabled: (cx) => frameOnly(cx) && movableCount(cx) >= 3,
-      run: ({ session }) => distributeFrames(session, kind),
+      ...orElements(
+        `element.distribute.${kind}`,
+        (cx) => movableCount(cx) >= 3,
+        ({ session }) => distributeFrames(session, kind),
+      ),
     })),
     {
       id: 'arrange.tidy',
@@ -654,8 +731,11 @@ export function register(): void {
       group: 'Arrange',
       keys: ['mac:Ctrl+Alt+KeyT'],
       edits: true,
-      enabled: (cx) => frameOnly(cx) && movableCount(cx) >= 2,
-      run: ({ session }) => tidyFrames(session),
+      ...orElements(
+        'element.tidy',
+        (cx) => movableCount(cx) >= 2,
+        ({ session }) => tidyFrames(session),
+      ),
     },
     ...(
       [
@@ -672,8 +752,11 @@ export function register(): void {
       group: 'Arrange',
       keywords: [`pack ${label}`],
       edits: true,
-      enabled: (cx) => frameOnly(cx) && movableCount(cx) >= 2,
-      run: ({ session }) => packFrames(session, axis),
+      ...orElements(
+        `element.pack.${axis}`,
+        (cx) => movableCount(cx) >= 2,
+        ({ session }) => packFrames(session, axis),
+      ),
     })),
     ...(
       [
@@ -689,8 +772,11 @@ export function register(): void {
       order: 300 + i,
       group: 'Arrange',
       edits: true,
-      enabled: (cx) => frameOnly(cx) && movableCount(cx) > 0,
-      run: ({ session }) => rotateFrames(session, by),
+      ...orElements(
+        `element.rotate.${name}`,
+        (cx) => movableCount(cx) > 0,
+        ({ session }) => rotateFrames(session, by),
+      ),
     })),
     {
       id: 'arrange.hide',
@@ -707,6 +793,7 @@ export function register(): void {
       keywords: ['hide or show', 'show'],
       edits: true,
       enabled: (cx) => frameOnly(cx) && some(cx),
+      hidden: (cx) => !frameOnly(cx),
       run: ({ session }) => toggleHidden(session),
     },
     {
@@ -717,8 +804,11 @@ export function register(): void {
       order: 410,
       group: 'Arrange',
       edits: true,
-      enabled: (cx) => frameOnly(cx) && some(cx),
-      run: ({ session }) => hideOthers(session),
+      ...orElements(
+        'element.hideOthers',
+        (cx) => some(cx),
+        ({ session }) => hideOthers(session),
+      ),
     },
     {
       id: 'arrange.lock',
@@ -735,6 +825,7 @@ export function register(): void {
       keywords: ['lock or unlock', 'unlock'],
       edits: true,
       enabled: (cx) => frameOnly(cx) && some(cx),
+      hidden: (cx) => !frameOnly(cx),
       run: ({ session }) => toggleLocked(session),
     },
     {
@@ -751,8 +842,11 @@ export function register(): void {
       order: 600,
       group: 'Arrange',
       edits: true,
-      enabled: (cx) => frameOnly(cx) && movableCount(cx) > 0,
-      run: ({ session }) => roundFrames(session),
+      ...orElements(
+        'element.round',
+        (cx) => movableCount(cx) > 0,
+        ({ session }) => roundFrames(session),
+      ),
     },
     ...(
       [

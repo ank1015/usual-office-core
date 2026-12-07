@@ -133,6 +133,8 @@ export interface ElementInfo {
   boxExtras: Size;
   aspectRatio: string;
   naturalAspectRatio: number | null;
+  /** The computed `object-fit` (a picture's or a video's, CANVAS-EDIT-033). */
+  objectFit?: string;
   minWidth: string;
   maxWidth: string;
   minHeight: string;
@@ -229,7 +231,15 @@ export type GeometryEdit =
   | { kind: 'align'; axis: 'x' | 'y'; edge: 'start' | 'center' | 'end' }
   | { kind: 'rotate'; value: number }
   | { kind: 'flip'; axis: 'x' | 'y' }
-  | { kind: 'size'; width?: number; height?: number; flexMain?: boolean };
+  | {
+      kind: 'size';
+      width?: number;
+      height?: number;
+      flexMain?: boolean;
+      /** Where a west or north pull leaves the box (design px); only positioned elements move. */
+      x?: number;
+      y?: number;
+    };
 
 /** The styles that place one dragged element where it lands (CANVAS-EDIT-024). */
 export interface Placement {
@@ -322,7 +332,10 @@ export interface Requests {
     // spec: `local` marks the render of a batch made in this editor. Any other (undo, redo, a
     // reload, a link's update) that changes the element being edited ends the editing, its
     // content winning (CANVAS-EDIT-027).
-    send: { html: string; unmarked: Unmarked[]; basis: number; local?: boolean };
+    // `restore` puts every attribute back to the render form, a refused live edit's included;
+    // other renders leave attributes the design did not change since the last one as they are
+    // live, so a design script's classes, styles and variables stay (CANVAS-EDIT-004).
+    send: { html: string; unmarked: Unmarked[]; basis: number; local?: boolean; restore?: boolean };
     reply: { applied: boolean };
   };
   // spec: `enter` asks for the hit one level into a picked group, for double-click (CANVAS-EDIT-009).
@@ -362,7 +375,14 @@ export interface Requests {
     reply: Placement[] | null;
   };
   'uo:edit': {
-    send: { x?: number; y?: number; element?: string; selectAll: boolean };
+    send: {
+      x?: number;
+      y?: number;
+      element?: string;
+      selectAll: boolean;
+      /** Typed at the selection once editing starts (CANVAS-EDIT-026); U+0008 deletes back. */
+      text?: string;
+    };
     reply: { element: string } | null;
   };
   'uo:edit-end': { send: None; reply: Ops };

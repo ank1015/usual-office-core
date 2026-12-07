@@ -378,7 +378,17 @@ impl State {
             .filter(|f| frame.is_none_or(|id| f.id == id))
         {
             for css in doc::css_texts(f.doc.source()) {
-                for family in css_families(&css, false) {
+                let through_variables = custom_property_items(&css).into_iter().filter(|item| {
+                    self.assets.iter().any(|a| {
+                        a.font
+                            .as_ref()
+                            .is_some_and(|face| same_name(&face.family, item))
+                    })
+                });
+                for family in css_families(&css, false)
+                    .into_iter()
+                    .chain(through_variables)
+                {
                     match out.iter_mut().find(|u| same_name(&u.family, &family)) {
                         Some(u) => {
                             if !u.frames.contains(&f.id) {
@@ -549,6 +559,35 @@ pub fn css_families(css: &str, first_only: bool) -> Vec<String> {
                 continue;
             }
             if !skip && !out.iter().any(|o| same_name(o, unquoted)) {
+                out.push(unquoted.to_owned());
+            }
+        }
+    }
+    out
+}
+
+/// The items of every other custom property's value (`--sans: Brand, serif` gives `Brand` and
+/// `serif`), unquoted: a family named through a variable of any name. Callers keep only the
+/// items that are canvas font families, since most custom properties hold no family at all.
+pub fn custom_property_items(css: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for declaration in css.split([';', '{', '}']) {
+        let Some((property, value)) = declaration.split_once(':') else {
+            continue;
+        };
+        let property = property.trim();
+        if !property.starts_with("--") || property.to_ascii_lowercase().starts_with("--font") {
+            continue;
+        }
+        for item in value.trim().trim_end_matches("!important").split(',') {
+            let item = item.trim();
+            let unquoted = item
+                .strip_prefix('"')
+                .and_then(|f| f.strip_suffix('"'))
+                .or_else(|| item.strip_prefix('\'').and_then(|f| f.strip_suffix('\'')))
+                .unwrap_or(item)
+                .trim();
+            if !unquoted.is_empty() && !out.iter().any(|o| same_name(o, unquoted)) {
                 out.push(unquoted.to_owned());
             }
         }
@@ -890,6 +929,10 @@ mod tests {
         assert_eq!(
             css_families("font-family: -apple-system, Inter", true),
             vec!["Inter"]
+        );
+        assert_eq!(
+            custom_property_items(":root{--sans: 'Brand Sans', Arial; --ink: #111; --font-x: A}"),
+            vec!["Brand Sans", "Arial", "#111"]
         );
     }
 }

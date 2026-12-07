@@ -225,8 +225,16 @@ claimed at most once:
 4. **Same root.** For `replaceElement` only: when the new HTML has exactly one element at its
    top level, with the same namespace and local name as the replaced element, and that element
    has not yet taken an id, it takes the replaced element's id.
+5. **Structure.** For `setDocument` (and find and replace) when the written HTML carries no
+   `data-uo-id` at all: from the document and every element already matched, the new
+   element children of each matched pair are aligned in order with the old ones of the same
+   namespace and local name that have no new element yet, preferring an identical subtree, then
+   the same attributes and text (a best in-order alignment per parent). Each aligned new element
+   without an id takes the old one's id, and its children are aligned in turn.
 
-Every other new element gets a fresh id. The `data-uo-id` attributes are removed from what is
+Every other new element gets a fresh id. A `setDocument` whose HTML carries no `data-uo-id`
+and that gives any element a fresh id returns the issue `element_ids_assigned`, whose message
+says how many of the written elements got new ids. The `data-uo-id` attributes are removed from what is
 stored (CANVAS-EL-011).
 
 **Acceptance:**
@@ -235,6 +243,11 @@ stored (CANVAS-EL-011).
   `setDocument`. Every element keeps its id.
 - Writing the source form back with one paragraph inserted in the middle keeps the ids of every
   element before and after it. The new paragraph gets the next id.
+- Writing the source form back reformatted (attributes requoted, whitespace changed) with one
+  heading's text changed keeps every element's id.
+- `setDocument` without ids of a body whose second of three paragraphs is deleted and a new
+  paragraph added at the end: the first and third keep their ids, the new one gets a fresh id,
+  and `issues` has one `element_ids_assigned` saying 1.
 - `replaceElement` of `e7` (a `section`) with `<section class="b">…</section>` that has no
   `data-uo-id` keeps `e7` for the new section.
 - Two new elements both carrying `data-uo-id="e3"`: the first keeps `e3`, the second gets a
@@ -477,7 +490,8 @@ left blank, the attribute is removed. Class names must be non-empty and have no 
 ### CANVAS-EL-016: Setting inline styles
 
 `{ type: 'setStyle', frame, element, styles, important? }` edits the element's `style`
-attribute. `styles` is `{ [property]: value | null }`. `null` or `''` removes the declaration.
+attribute. `styles` is `{ [property]: value | null }` (a field named `style` is read as
+`styles`). `null` or `''` removes the declaration.
 `important` lists properties of `styles` to write with `!important`. A property set without
 being in `important` loses any `!important` it had. Rules:
 

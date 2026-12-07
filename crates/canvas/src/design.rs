@@ -429,7 +429,7 @@ impl Tx<'_> {
                     &a.name,
                     &a.mime,
                     &crate::op::Bytes::Data(a.bytes),
-                    a.font,
+                    a.font.map(Into::into),
                     None,
                 )?;
             } else {
@@ -661,6 +661,7 @@ pub(crate) fn replace_source(
                 repair_escaped: false,
                 check_locks: false,
                 inline: html::InlineCheck::Skip,
+                report_fresh: false,
             },
         ),
     }

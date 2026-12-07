@@ -58,6 +58,18 @@ type Target =
   | { kind: 'page'; list: Element }
   | null;
 
+/**
+ * The layers as the panel lists them, front first as Figma does: at each level the last child,
+ * painted on top, is the first row (CANVAS-EDIT-041).
+ */
+function frontFirst(layers: readonly Layer[]): Layer[] {
+  return layers.toReversed().map((l) => ({ ...l, children: frontFirst(l.children) }));
+}
+
+/** A drop beside a row, in the tree: above a row is after its element, below is before. */
+const treePlace = (place: 'before' | 'after' | 'into') =>
+  place === 'into' ? 'last' : place === 'before' ? 'after' : 'before';
+
 function findLayer(layers: readonly Layer[], id: string): Layer | undefined {
   for (const l of layers) {
     if (l.id === id) return l;
@@ -122,7 +134,7 @@ export function LayerRows({ session, frame, query = '' }: SlotProps) {
   const [drop, setDrop] = useState<{ id: string; place: 'before' | 'after' | 'into' } | null>(null);
   const anchor = useRef<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
-  const all = frame ? layersOf(session.canvas, frame) : [];
+  const all = frame ? frontFirst(layersOf(session.canvas, frame)) : [];
   const filtering = query.trim() !== '';
   const layers = filtering ? filterLayers(all, query) : all;
   const picked = view.picked && view.picked.frame === frame ? view.picked.elements : [];
@@ -219,7 +231,8 @@ export function LayerRows({ session, frame, query = '' }: SlotProps) {
       focusRow(next.layer.id);
     };
     const step = (by: 1 | -1) => {
-      // ⌥↑ and ⌥↓ move the layer past its previous or next visible sibling (CANVAS-EDIT-037).
+      // ⌥↑ and ⌥↓ move the layer past the visible sibling row above or below it: up is forward
+      // in the tree, as the rows are front first (CANVAS-EDIT-037).
       const siblings = rows.filter((r) => r.parent === row.parent && !r.layer.hidden);
       const at = siblings.findIndex((r) => r.layer.id === row.layer.id);
       const past = siblings[at + by];
@@ -228,7 +241,7 @@ export function LayerRows({ session, frame, query = '' }: SlotProps) {
         type: 'moveElements',
         frame,
         elements: [row.layer.id],
-        to: { element: past.layer.id, place: by === 1 ? 'after' : 'before' },
+        to: { element: past.layer.id, place: by === 1 ? 'before' : 'after' },
       });
     };
     if (e.key === 'ArrowDown' && e.altKey) step(1);
@@ -296,7 +309,7 @@ export function LayerRows({ session, frame, query = '' }: SlotProps) {
         void dropRows(session, frame, moving, {
           frame: target.frame,
           element: target.id,
-          place: target.place === 'into' ? 'last' : target.place,
+          place: treePlace(target.place),
         });
     };
     window.addEventListener('pointermove', move);

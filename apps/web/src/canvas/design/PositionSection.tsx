@@ -179,8 +179,9 @@ export function PositionSection({ writer, reading }: { writer: Writer; reading: 
         {primary && !several ? (
           <div className="cv-ui-field" role="group" aria-label="Order" data-disabled="">
             <span className="cv-ui-field-label">Order</span>
+            {/* Counted as the Layers list is, front first (CANVAS-EDIT-041). */}
             <span className="cv-de-order">
-              {primary.index} of {primary.count}
+              {primary.count - primary.index + 1} of {primary.count}
             </span>
           </div>
         ) : null}

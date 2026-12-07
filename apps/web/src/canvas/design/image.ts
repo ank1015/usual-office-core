@@ -2,8 +2,11 @@
 // adds the file as an asset and points the `img` or the background at it in one batch.
 import type { Op } from '@usual-office/core/canvas';
 
+import { pictureName } from '../edit/clipboard.ts';
 import type { EditController } from '../edit/controller.ts';
 import type { ElementInfo, ImageFill } from '../runtime/protocol.ts';
+import { nameFromFile } from '../io/importFiles.ts';
+import { withSvgNamespace } from '../io/svgImport.ts';
 import { newId } from '../stage/frames.ts';
 import type { Styles } from './cssValues.ts';
 
@@ -83,25 +86,119 @@ export function isStandalone(edit: EditController, frame: string, info: ElementI
 
 const CONTAINED = /\bsize\b|\bstrict\b/;
 
+/** The default names a picture gets when its file has none (CANVAS-EDIT-033, CANVAS-IO-013). */
+const UNNAMED = new Set(['Image', 'Pasted image', 'Dropped image', 'Video']);
+
+/** The file a stored picture came from: its asset's name, else the last part of its URL. */
+function sourceName(edit: EditController, ref: string | undefined): string | undefined {
+  if (!ref) return undefined;
+  const asset = /^asset:(.+)$/.exec(ref.trim())?.[1];
+  if (asset !== undefined) return edit.session.canvas.assets().find((a) => a.id === asset)?.name;
+  try {
+    return decodeURIComponent(new URL(ref, 'https://x.invalid/').pathname.split('/').pop() ?? '');
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The layer name a replaced picture gets (CANVAS-EDIT-033): a name still made from the old
+ * file, or a default one, is made from the new file; a name the person gave is kept. `null`
+ * keeps the name.
+ */
+function replacedName(
+  name: string | undefined,
+  old: string | undefined,
+  given: string,
+  made: (file: string) => string = pictureName,
+): string | null {
+  if (name === undefined) return null;
+  const auto = UNNAMED.has(name) || (old !== undefined && name === made(old));
+  if (!auto) return null;
+  const next = made(given).slice(0, 100);
+  return next && next !== name ? next : null;
+}
+
+/** The ops that rename a replaced picture's layer, and its standalone frame, after the file. */
+function renameOps(
+  edit: EditController,
+  frame: string,
+  element: string,
+  kind: ImageFill['kind'],
+  given: string,
+): Op[] {
+  let style = '';
+  let src: string | undefined;
+  try {
+    const attributes = edit.session.canvas.element(frame, element).attributes;
+    style = attributes.find((a) => a.name === 'style')?.value ?? '';
+    src = attributes.find((a) => a.name === 'src')?.value;
+  } catch {
+    return [];
+  }
+  const ref = kind === 'img' ? src : /url\(\s*["']?([^"')]+)["']?\s*\)/.exec(style)?.[1];
+  return renamedOps(edit, frame, element, ref, given);
+}
+
+/**
+ * The ops that rename a replaced picture's or video's layer, and its standalone frame, after the
+ * new file (CANVAS-EDIT-033), given the reference it showed (`asset:` or a URL); `made` makes a
+ * layer name from a file name.
+ */
+export function renamedOps(
+  edit: EditController,
+  frame: string,
+  element: string,
+  ref: string | undefined,
+  given: string,
+  made: (file: string) => string = pictureName,
+): Op[] {
+  const canvas = edit.session.canvas;
+  let attributes: { name: string; value: string }[];
+  try {
+    attributes = canvas.element(frame, element).attributes;
+  } catch {
+    return [];
+  }
+  const attr = (name: string) => attributes.find((a) => a.name === name)?.value;
+  const old = sourceName(edit, ref);
+  const ops: Op[] = [];
+  const name = replacedName(attr('data-uo-name'), old, given, made);
+  if (name !== null)
+    ops.push({ type: 'setAttribute', frame, element, name: 'data-uo-name', value: name });
+  // A picture frame (CANVAS-IO-013) is named after its file too.
+  const entry = canvas.frames().find((f) => f.id === frame);
+  if (entry?.standalone && attr('data-uo-drawing') === 'image') {
+    const named = replacedName(entry.name, old, given, (file) =>
+      nameFromFile(file, 'Pasted image'),
+    );
+    if (named !== null) ops.push({ type: 'updateFrame', frame, name: named });
+  }
+  return ops;
+}
+
 /**
  * Replaces the picture with a file: the asset, then for an `img` its layout fixed when it is not
  * already size-contained, `srcset`, `sizes` and sibling `source`s removed and `src` pointed at
- * the asset; for a background, the `background-image`. Refused when the element no longer shows
- * the picture it showed when the dialog opened.
+ * the asset; for a background, the `background-image`. A layer name made from the old file is
+ * made from the new one. Refused when the element no longer shows the picture it showed when
+ * the dialog opened.
  */
 export async function replaceImage(
   edit: EditController,
   frame: string,
   info: ElementInfo,
   opened: ImageFill,
-  file: File,
+  given: File,
 ): Promise<boolean> {
+  const file = await withSvgNamespace(given);
   const bytes = new Uint8Array(await file.arrayBuffer());
   const now = await edit.bus(frame).request('uo:image', { element: info.id });
   if (!now || now.src !== opened.src) return false;
   const asset = newId('a');
   const ops: Op[] = [
     { type: 'addAsset', id: asset, name: file.name || 'image', mime: file.type, bytes },
+    ...renameOps(edit, frame, info.id, now.kind, file.name),
   ];
   if (now.kind === 'background') {
     ops.push({

@@ -82,9 +82,25 @@ function groupLevel(element: Element, picked: Element[], enter: boolean): Elemen
   return chain[chain.length - 1] ?? element;
 }
 
-function resolveDrawing(element: Element): Element {
+/**
+ * A drawn shape, or a placed vector: a hit inside an inline `<svg>` picks the svg, as the Layers
+ * row shows it, until the svg is entered (double-click) or a shape inside it is picked.
+ */
+function resolveDrawing(element: Element, picked: Element[], enter: boolean): Element {
   const drawing = drawingAround(element);
-  return drawing && idOf(drawing) !== null ? drawing : element;
+  if (drawing && idOf(drawing) !== null) return drawing;
+  const svg = outermostSvg(element);
+  if (!svg || svg === element) return element;
+  const inside = picked.some((p) => (p === svg ? enter : svg.contains(p)));
+  return inside ? element : svg;
+}
+
+function outermostSvg(element: Element): Element | null {
+  let svg: Element | null = null;
+  for (let at = element.closest('svg'); at; at = at.parentElement?.closest('svg') ?? null) {
+    if (idOf(at) !== null) svg = at;
+  }
+  return svg;
 }
 
 /** The picked element that holds the one hit, so a press on a child moves the pick. */
@@ -122,17 +138,17 @@ export function target(
   if (mode === 'context') {
     const top = stackAt(x, y)[0];
     if (!top) return null;
-    if (picked.length > 1) {
-      const inPick = picked.find((p) => p === top || p.contains(top));
-      if (inPick) return inPick;
-    }
+    // Inside the pick: the picked element, so the menu acts on the pick as it is.
+    const inPick = picked.find((p) => p === top || p.contains(top));
+    if (inPick) return inPick;
     const locked = top.closest(LOCKED);
-    const around = (locked && stored(locked)) ?? resolveDrawingOrNull(top) ?? svgAround(top) ?? top;
-    return around;
+    if (locked) return stored(locked) ?? top;
+    // Else what a click there picks, as Figma's right-click (CANVAS-EDIT-006).
+    return target(x, y, 'click', picks) ?? resolveDrawingOrNull(top) ?? svgAround(top) ?? top;
   }
   const hit = elementAt(x, y, picked);
   if (!hit) return null;
-  const element = resolveDrawing(hit);
+  const element = resolveDrawing(hit, picked, enter);
   if (mode === 'move') {
     let at: Element | null = pickedAround(picked, element) ?? groupLevel(element, picked, false);
     while (at && !isRoot(at)) {
@@ -150,8 +166,7 @@ function resolveDrawingOrNull(element: Element): Element | null {
 }
 
 function svgAround(element: Element): Element | null {
-  const svg = element.closest('svg');
-  return svg ? stored(svg) : null;
+  return outermostSvg(element);
 }
 
 export function hitAt(

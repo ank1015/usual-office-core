@@ -9,7 +9,7 @@ import { ExportDialog } from './ExportDialog.tsx';
 import type { ExportFormat } from './exportNames.ts';
 import { ExportRefused, exportElement, exportFrames } from './exportFrames.ts';
 import { exportSettings } from './exportSettings.ts';
-import { insertImport, insertPicture } from './importCommands.ts';
+import { insertImport, insertPicture, insertVideo } from './importCommands.ts';
 import { printPage } from './PrintPreview.tsx';
 import { openStorybook } from './storybook/StorybookDialog.tsx';
 
@@ -112,6 +112,17 @@ export function register() {
     edits: true,
     keywords: ['image', 'svg', 'photo'],
     run: ({ session }) => insertPicture(session),
+  });
+  actions.register({
+    id: 'insert.video',
+    label: 'Video…',
+    menu: 'insert',
+    section: 'files',
+    order: 205,
+    group: 'Insert',
+    edits: true,
+    keywords: ['movie', 'mp4', 'webm'],
+    run: ({ session }) => insertVideo(session),
   });
   actions.register({
     id: 'insert.import',

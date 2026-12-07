@@ -21,8 +21,9 @@ import type { ApplyOptions, CanvasSession, Picked } from '../session.ts';
 import type { Point } from '../stage/camera.ts';
 import { stageOf, type StageController } from '../stage/controller.ts';
 import { frameAt } from '../stage/frames.ts';
-import { onFrame } from '../stage/geometry.ts';
-import { bodyOf, isLocked } from './model.ts';
+import { designAt, follow, moveFrames } from '../stage/gestures.ts';
+import { boxOf, meets, onFrame } from '../stage/geometry.ts';
+import { bodyOf, isLocked, layersOf } from './model.ts';
 import { followLink } from './follow.ts';
 import { guideTargets, snapAxis } from './snap.ts';
 import { CONTAINER_TAGS, dropRows, rowsOntoPage } from './transfer.ts';
@@ -41,6 +42,8 @@ type Follow = {
 export const DOUBLE_MS = 500;
 /** How far a press travels before it is a drag, in screen px (CANVAS-EDIT-022, -024). */
 const DRAG_PX = 3;
+/** How long a press waits for a frame that is not connected yet to answer its hit. */
+const LOADING_MS = 5000;
 
 export type Editing = { frame: string; element: string };
 export type Grip = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
@@ -60,9 +63,35 @@ export type EditState = {
 
 const controllers = new WeakMap<CanvasSession, EditController>();
 
+/**
+ * Dev only: each session's controller across Vite HMR runs of this module, so the one a new run
+ * makes detaches the one before (which stays wired otherwise, and acts twice on keys, wheels and
+ * links). Vite calls `dispose` only for an accepting module, which this one is not.
+ */
+const HOT = Symbol.for('uo.canvas.editControllers');
+const hotControllers: WeakMap<CanvasSession, EditController> | undefined = import.meta.hot
+  ? (((globalThis as Record<symbol, unknown>)[HOT] ??= new WeakMap()) as WeakMap<
+      CanvasSession,
+      EditController
+    >)
+  : undefined;
+/** Dev only: the sessions this run made controllers for, for `dispose`. */
+const liveSessions = new Set<CanvasSession>();
+import.meta.hot?.dispose(() => {
+  for (const session of liveSessions) controllers.get(session)?.detach();
+});
+
 export function editOf(session: CanvasSession): EditController {
   let controller = controllers.get(session);
-  if (!controller) controllers.set(session, (controller = new EditController(session)));
+  if (!controller) {
+    controllers.set(session, (controller = new EditController(session)));
+    if (hotControllers) {
+      hotControllers.get(session)?.detach();
+      hotControllers.set(session, controller);
+      liveSessions.add(session);
+      session.onDispose(() => liveSessions.delete(session));
+    }
+  }
   return controller;
 }
 
@@ -88,6 +117,20 @@ export function fromLocal(frame: FrameEntry, p: Point): Point {
     x: frame.x + frame.width / 2 + dx * Math.cos(r) - dy * Math.sin(r),
     y: frame.y + frame.height / 2 + dx * Math.sin(r) + dy * Math.cos(r),
   };
+}
+
+/**
+ * What some key presses type (CANVAS-EDIT-026): single printable characters, and Backspace as
+ * U+0008. Chords with ⌘ or Ctrl, composition, Enter and other named keys type nothing.
+ */
+export function typedText(events: readonly KeyboardEvent[]): string {
+  let text = '';
+  for (const e of events) {
+    if (e.type !== 'keydown' || e.isComposing || e.metaKey || e.ctrlKey) continue;
+    if (e.key === 'Backspace') text += '\u0008';
+    else if ([...e.key].length === 1) text += e.key;
+  }
+  return text;
 }
 
 /** The outermost of some ids, given each one's ancestors. */
@@ -143,9 +186,21 @@ export class EditController {
   #lastPress: { at: number; x: number; y: number; frame: string } | null = null;
   /** Settles once the press being answered has picked: the next one reads that pick. */
   #pressing: Promise<void> = Promise.resolve();
+  /** Keys held while presses are answered (`#holdKeys`). */
+  #held: {
+    count: number;
+    drop: boolean;
+    events: KeyboardEvent[];
+    /** How many of `events` have gone to the text editor (`#editTyped`). */
+    taken: number;
+    stop: () => void;
+  } | null = null;
   #locating = 0;
   #layout = new Set<() => void>();
   #scrub: { end: (commit: boolean) => Promise<void>; kind: 'style' | 'geometry' } | null = null;
+  /** What `detach` undoes: subscriptions to the session and the frames' buses. */
+  #unwire: (() => void)[] = [];
+  #detached = false;
 
   constructor(session: CanvasSession) {
     this.session = session;
@@ -155,7 +210,7 @@ export class EditController {
     this.stage.pickedBox = () => this.pickedBox();
     let picked = session.view.picked;
     let page = session.view.page;
-    session.subscribe(() => {
+    const unsubscribe = session.subscribe(() => {
       const view = session.view;
       if (view.picked !== picked || view.page !== page) {
         const before = picked;
@@ -165,14 +220,27 @@ export class EditController {
       }
     });
     // Undo and redo end text editing first, so the reverted text is not typed back over.
-    session.addSettler(() => this.endText());
-    session.onApplied(() => {
+    const unsettle = session.addSettler(() => this.endText());
+    const unapplied = session.onApplied(() => {
       this.#prune();
       requestAnimationFrame(() => {
         void this.locate();
         this.#laidOut();
       });
     });
+    this.#unwire.push(unsubscribe, unsettle, unapplied);
+  }
+
+  /**
+   * Lets go of the session and the frames' buses (dev: a newer controller for the session took
+   * over after Vite HMR). The stage's hooks are left: the newer controller set its own.
+   */
+  detach(): void {
+    if (this.#detached) return;
+    this.#detached = true;
+    for (const unwire of this.#unwire.splice(0)) unwire();
+    this.#held?.stop();
+    this.#held = null;
   }
 
   // State for the overlay.
@@ -186,6 +254,13 @@ export class EditController {
     for (const listener of this.#listeners) listener();
     // The stage's size badge and rulers show the picked elements' box.
     if (change.boxes) this.stage.pickedMoved();
+    if ('hover' in change) this.#syncInside();
+  }
+
+  /** spec: an element's hover outline stands in for its frame's (CANVAS-STAGE-010). */
+  #syncInside(): void {
+    const inside = this.#state.hover?.frame;
+    if (this.stage.overlay.inside !== inside) this.stage.setOverlay({ inside });
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -219,24 +294,26 @@ export class EditController {
   /** The frame's bus, with the runtime's events wired to the editor once. */
   bus(frame: string) {
     const bus = this.host.bus(frame);
-    if (!this.#wired.has(bus)) {
+    if (!this.#wired.has(bus) && !this.#detached) {
       this.#wired.add(bus);
-      bus.on('uo:key', (m) => this.#key(frame, m));
-      bus.on('uo:esc', () => {
-        if (!this.#state.editing) actions.run('edit.selectNone', this.#cx('key'));
-      });
-      bus.on('uo:edit-ended', (m) => this.#ended(frame, m));
-      bus.on('uo:wheel', (m) => this.#wheel(frame, m));
-      bus.on('uo:follow', (m) => void followLink(this.session, frame, m.href));
-      bus.on('uo:text-state', (m) => {
-        this.#textState(frame, m);
-        this.#laidOut();
-      });
-      bus.on('uo:frame-updated', () => {
-        if (this.session.view.picked?.frame !== frame) return;
-        void this.locate();
-        this.#laidOut();
-      });
+      this.#unwire.push(
+        bus.on('uo:key', (m) => this.#key(frame, m)),
+        bus.on('uo:esc', () => {
+          if (!this.#state.editing) actions.run('edit.selectNone', this.#cx('key'));
+        }),
+        bus.on('uo:edit-ended', (m) => this.#ended(frame, m)),
+        bus.on('uo:wheel', (m) => this.#wheel(frame, m)),
+        bus.on('uo:follow', (m) => void followLink(this.session, frame, m.href)),
+        bus.on('uo:text-state', (m) => {
+          this.#textState(frame, m);
+          this.#laidOut();
+        }),
+        bus.on('uo:frame-updated', () => {
+          if (this.session.view.picked?.frame !== frame) return;
+          void this.locate();
+          this.#laidOut();
+        }),
+      );
     }
     return bus;
   }
@@ -253,6 +330,11 @@ export class EditController {
   /** A key relayed from inside a frame (CANVAS-EDIT-007, -044) runs the registry's command. */
   #key(frame: string, m: Events['uo:key']): void {
     if (m.up) return;
+    // spec: a key acts on the pick the press before it made (CANVAS-EDIT-008).
+    void this.#pressing.then(() => this.#runKey(frame, m));
+  }
+
+  #runKey(frame: string, m: Events['uo:key']): void {
     const event = new KeyboardEvent('keydown', {
       key: m.key,
       code: m.code,
@@ -397,9 +479,9 @@ export class EditController {
     }
   }
 
-  /** Hovering inside the selected frame outlines the element under the pointer. */
+  /** Hovering a frame a press would pick in outlines the element under the pointer. */
   async hoverAt(frame: FrameEntry | undefined, p: Point): Promise<void> {
-    if (!frame || !this.#owns(frame.id) || this.#state.editing) {
+    if (!frame || !this.#reaches(frame, false) || this.#state.editing) {
       if (this.#state.hover) this.set({ hover: null });
       return;
     }
@@ -407,9 +489,9 @@ export class EditController {
     const hit = await this.bus(frame.id).request('uo:hit', {
       ...local,
       mode: 'hover',
-      picked: [...(this.picked?.elements ?? [])],
+      picked: this.#pickedIn(frame.id),
     });
-    const picked = this.picked?.elements ?? [];
+    const picked = this.#pickedIn(frame.id);
     const hover = hit && !picked.includes(hit.id) ? { frame: frame.id, rect: hit.rect } : null;
     const was = this.#state.hover;
     if (
@@ -419,6 +501,8 @@ export class EditController {
       hover?.frame !== was?.frame
     )
       this.set({ hover });
+    // A gesture's overlay reset drops `inside`: it comes back on the next move.
+    else this.#syncInside();
   }
 
   /** Whether presses on a frame are the editor's: it is the one selected, or holds the pick. */
@@ -429,11 +513,29 @@ export class EditController {
     );
   }
 
+  /**
+   * Whether a press on a frame picks inside it (CANVAS-STAGE-010): the one selected frame, the
+   * pick's frame, or any other framed design, as Figma's top-level frames. The stage keeps ⇧ on
+   * frames while nothing is picked, a press on one of several selected frames (they move
+   * together), and standalone frames.
+   */
+  #reaches(frame: FrameEntry, shift: boolean): boolean {
+    if (this.#owns(frame.id)) return true;
+    const view = this.session.view;
+    if (frame.standalone) return false;
+    // spec: ⇧+click in another frame starts a new pick there (CANVAS-EDIT-008).
+    if (shift) return view.picked !== null;
+    return !(view.selection.length > 1 && view.selection.includes(frame.id));
+  }
+
+  /** The picked elements, when they are in this frame. */
+  #pickedIn(frame: string): string[] {
+    const picked = this.picked;
+    return picked?.frame === frame ? [...picked.elements] : [];
+  }
+
   #press(frame: FrameEntry, point: Point, event: PointerEvent): boolean {
-    if (!this.#owns(frame.id) || this.session.view.tool !== 'select') return false;
-    if (event.button !== 0) return true;
-    event.preventDefault();
-    this.stage.element?.focus({ preventScroll: true });
+    if (this.session.view.tool !== 'select') return false;
     const local = toLocal(frame, point);
     const last = this.#lastPress;
     const double =
@@ -441,7 +543,21 @@ export class EditController {
       last.frame === frame.id &&
       event.timeStamp - last.at < DOUBLE_MS &&
       Math.hypot(last.x - local.x, last.y - local.y) < 4;
+    if (!this.#reaches(frame, event.shiftKey)) {
+      // The stage selects the frame; a second press on it soon after is still a double-click.
+      this.#lastPress =
+        double || event.shiftKey || event.button !== 0
+          ? null
+          : { at: event.timeStamp, ...local, frame: frame.id };
+      return false;
+    }
+    if (event.button !== 0) return true;
+    event.preventDefault();
+    this.stage.element?.focus({ preventScroll: true });
     this.#lastPress = double ? null : { at: event.timeStamp, ...local, frame: frame.id };
+    // Keys wait for the pick this press makes, and after a double-click for the text editing it
+    // may start (CANVAS-EDIT-008, -026).
+    const release = this.#holdKeys();
     // The pointer is followed from the press; the hit waits for the press before it, so a
     // quick Shift+click adds to the pick the first click made.
     const drag = this.#follow(event);
@@ -451,10 +567,82 @@ export class EditController {
       landed = resolve;
     });
     void before
-      .then(() => this.#pressAt(frame, local, event, double, drag, landed))
+      .then(() => this.#pressAt(frame, local, event, double, drag, landed, release))
       .catch(() => undefined)
-      .finally(landed);
+      .finally(() => {
+        landed();
+        release(false);
+      });
     return true;
+  }
+
+  /**
+   * Holds the keys pressed outside fields until every press that holds them is answered, then
+   * replays them where they were pressed, or drops the key presses (`release(true)`: text
+   * editing took the keyboard). Returns this press's release.
+   */
+  #holdKeys(): (drop: boolean) => void {
+    let held = this.#held;
+    if (!held) {
+      const events: KeyboardEvent[] = [];
+      const hold = (e: KeyboardEvent) => {
+        if (!e.isTrusted || e.isComposing) return;
+        const target = e.target;
+        if (
+          target instanceof HTMLElement &&
+          (target.isContentEditable || target.matches('input, textarea, select'))
+        )
+          return;
+        if (target instanceof Element && target.closest('dialog, :popover-open')) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        events.push(e);
+      };
+      window.addEventListener('keydown', hold, true);
+      window.addEventListener('keyup', hold, true);
+      held = this.#held = {
+        count: 0,
+        drop: false,
+        events,
+        taken: 0,
+        stop: () => {
+          window.removeEventListener('keydown', hold, true);
+          window.removeEventListener('keyup', hold, true);
+        },
+      };
+    }
+    const hold = held;
+    hold.count += 1;
+    let done = false;
+    return (drop) => {
+      if (done) return;
+      done = true;
+      if (drop) hold.drop = true;
+      hold.count -= 1;
+      if (hold.count > 0) return;
+      hold.stop();
+      if (this.#held === hold) this.#held = null;
+      // Dropped keys still go up, so no key is left held (Space, Z, ⌥).
+      for (const e of hold.events) {
+        if (hold.drop && e.type !== 'keyup') continue;
+        const target = e.target instanceof Node && e.target.isConnected ? e.target : window;
+        target.dispatchEvent(
+          new KeyboardEvent(e.type, {
+            key: e.key,
+            code: e.code,
+            location: e.location,
+            repeat: e.repeat,
+            shiftKey: e.shiftKey,
+            altKey: e.altKey,
+            ctrlKey: e.ctrlKey,
+            metaKey: e.metaKey,
+            bubbles: true,
+            cancelable: true,
+            composed: true,
+          }),
+        );
+      }
+    };
   }
 
   async #pressAt(
@@ -464,8 +652,9 @@ export class EditController {
     double: boolean,
     drag: Follow,
     landed: () => void,
+    release: (drop: boolean) => void,
   ) {
-    const picked = this.picked?.frame === frame.id ? [...this.picked.elements] : [];
+    const picked = this.#pickedIn(frame.id);
     // Cmd+click on a link follows it (CANVAS-EDIT-006).
     if ((IS_MAC ? event.metaKey : event.ctrlKey) && !event.shiftKey && !double) {
       const over = await this.bus(frame.id).request('uo:hit', { ...local, mode: 'hover', picked });
@@ -474,22 +663,54 @@ export class EditController {
         return;
       }
     }
-    const hit = await this.bus(frame.id).request('uo:hit', {
-      ...local,
-      mode: 'click',
-      picked,
-      ...(double && { enter: true }),
-    });
+    // A frame still loading (just after a reload) is waited for longer than a reply.
+    const bus = this.bus(frame.id);
+    const hit = await bus.request(
+      'uo:hit',
+      { ...local, mode: 'click', picked, ...(double && { enter: true }) },
+      bus.ready ? undefined : LOADING_MS,
+    );
     if (!hit) {
-      drag.stop();
-      if (!event.shiftKey) this.session.pick(null);
+      const view = this.session.view;
+      const before = { selection: [...view.selection], picked: view.picked };
+      // The frame itself is the current pick: its empty part moves it.
+      const chosen =
+        view.picked === null && view.selection.length === 1 && view.selection[0] === frame.id;
+      if (event.shiftKey) {
+        // spec: ⇧ from a frame's empty part is a marquee that adds to the pick
+        // (CANVAS-STAGE-011).
+        if (double || picked.length === 0) drag.stop();
+        else
+          drag.onDrag((from, e, released) =>
+            this.#marquee(frame, from, e, picked, before, released),
+          );
+        return;
+      }
+      if (chosen) {
+        // spec: dragging a selected frame moves it (CANVAS-STAGE-013), from its empty parts too.
+        if (double || this.session.viewing) drag.stop();
+        else
+          drag.onDrag((from, _e, released) => {
+            if (!released) moveFrames(this.stage, from, frame);
+          });
+        return;
+      }
+      // spec: a click on a frame's empty part selects the frame, and a drag from there is a
+      // marquee over its layers (CANVAS-STAGE-010, -011).
+      this.session.select([frame.id]);
+      if (double) drag.stop();
+      else drag.onDrag((from, e, released) => this.#marquee(frame, from, e, [], before, released));
       return;
     }
     if (double) {
       drag.stop();
       this.pick(frame.id, [hit.id]);
       landed();
-      await this.doubleClick(frame, hit, local);
+      // Keys typed before the text editor has the keyboard are not shortcuts: they are typed
+      // into the text (CANVAS-EDIT-026).
+      const editing = await this.doubleClick(frame, hit, local);
+      if (editing) this.#typeRest();
+      release(editing);
       return;
     }
     // spec: the pick lands at the press, so a drag can follow at once; a second press within
@@ -552,8 +773,11 @@ export class EditController {
     };
   }
 
-  /** Double-click (CANVAS-EDIT-009): enter a group, edit a path, crop, or edit text. */
-  async doubleClick(frame: FrameEntry, hit: HitInfo, local?: Point): Promise<void> {
+  /**
+   * Double-click (CANVAS-EDIT-009): enter a group, edit a path, crop, or edit text. Resolves
+   * whether text editing started.
+   */
+  async doubleClick(frame: FrameEntry, hit: HitInfo, local?: Point): Promise<boolean> {
     const bus = this.bus(frame.id);
     let drawing: string | undefined;
     try {
@@ -561,24 +785,110 @@ export class EditController {
         .element(frame.id, hit.id)
         .attributes.find((a) => a.name === 'data-uo-drawing')?.value;
     } catch {
-      return;
+      return false;
     }
+    if (hit.locked || this.session.viewing) return false;
     if (drawing === 'group') {
-      // The runtime's `enter` already answered one level in; the pick is it.
-      return;
+      // spec: the runtime's `enter` already answered one level in, and the pick is it; a text
+      // under the point is edited at once, however deep (CANVAS-EDIT-009).
+      return local ? this.#editTyped(frame.id, { ...local, selectAll: true }) : false;
     }
-    if (hit.locked || this.session.viewing) return;
-    const path = await bus.request('uo:path', { element: hit.id });
+    const [path, image] = await Promise.all([
+      bus.request('uo:path', { element: hit.id }),
+      bus.request('uo:image', { element: hit.id }),
+    ]);
     if (path) {
       this.set({ tool: { kind: 'path', frame: frame.id, element: hit.id } });
-      return;
+      return false;
     }
-    const image = await bus.request('uo:image', { element: hit.id });
     if (image && (hit.tag === 'img' || !hit.text.trim())) {
       this.set({ tool: { kind: 'crop', frame: frame.id, element: hit.id } });
-      return;
+      return false;
     }
-    await this.editText(frame.id, { ...local, selectAll: true });
+    return this.#editTyped(frame.id, { ...local, selectAll: true });
+  }
+
+  /**
+   * The marquee from a frame's empty part (CANVAS-STAGE-011): picks the frame's own layers (the
+   * body's children) it meets, after `base` (⇧). Escape or a lost pointer puts back what was
+   * chosen before the press. `released`: let go before the press was answered.
+   */
+  #marquee(
+    frame: FrameEntry,
+    from: PointerEvent,
+    first: PointerEvent,
+    base: readonly string[],
+    before: { selection: readonly string[]; picked: Picked | null },
+    released?: PointerEvent,
+  ): void {
+    const session = this.session;
+    const stage = this.stage;
+    const start = designAt(stage, from);
+    const roots = layersOf(session.canvas, frame.id)
+      .filter((l) => !l.hidden && !l.locked)
+      .map((l) => l.id);
+    let rects: readonly Located[] | null = null;
+    let last = released ?? first;
+    let ended = released !== undefined;
+    let cancelled = false;
+    const update = () => {
+      if (cancelled) return;
+      const box = boxOf(start, designAt(stage, last));
+      if (!ended) stage.setOverlay({ marquee: box });
+      if (!rects) return;
+      // The marquee in the frame's own pixels (a turned frame: the box around its corners).
+      const corners = [
+        { x: box.x, y: box.y },
+        { x: box.x + box.width, y: box.y },
+        { x: box.x, y: box.y + box.height },
+        { x: box.x + box.width, y: box.y + box.height },
+      ].map((p) => toLocal(frame, p));
+      const xs = corners.map((c) => c.x);
+      const ys = corners.map((c) => c.y);
+      const local = {
+        x: Math.min(...xs),
+        y: Math.min(...ys),
+        width: Math.max(...xs) - Math.min(...xs),
+        height: Math.max(...ys) - Math.min(...ys),
+      };
+      const met = rects.flatMap((l) => (l.rect && meets(l.rect, local) ? [l.id] : []));
+      const next = [...base, ...met.filter((id) => !base.includes(id))];
+      const now = session.view.picked;
+      if (
+        now?.frame === frame.id &&
+        now.elements.length === next.length &&
+        now.elements.every((id, i) => id === next[i])
+      )
+        return;
+      if (next.length > 0) this.pick(frame.id, next);
+      else session.select([]);
+    };
+    void this.bus(frame.id)
+      .request('uo:locate', { elements: roots })
+      .then((located) => {
+        rects = located ?? [];
+        update();
+      });
+    if (released) return;
+    follow(from.pointerId, {
+      move: (m) => {
+        last = m;
+        update();
+      },
+      up: (u) => {
+        last = u;
+        ended = true;
+        stage.setOverlay({ marquee: undefined });
+        update();
+      },
+      cancel: () => {
+        cancelled = true;
+        stage.setOverlay({ marquee: undefined });
+        session.select([...before.selection]);
+        if (before.picked) session.pick(before.picked);
+      },
+    });
+    update();
   }
 
   // Drags (CANVAS-EDIT-024).
@@ -1026,9 +1336,47 @@ export class EditController {
 
   // Text editing (CANVAS-EDIT-026).
 
-  async editText(
+  /**
+   * `editText` with the key presses held so far typed in once it starts (CANVAS-EDIT-026); when
+   * it does not start they stay held, to run as keys.
+   */
+  async #editTyped(
     frame: string,
     request: { element?: string; x?: number; y?: number; selectAll: boolean },
+  ): Promise<boolean> {
+    const hold = this.#held;
+    const from = hold?.taken ?? 0;
+    const to = hold?.events.length ?? 0;
+    const text = typedText(hold?.events.slice(from, to) ?? []);
+    if (hold) hold.taken = to;
+    const started = await this.editText(frame, { ...request, ...(text && { text }) });
+    if (!started && hold) hold.taken = from;
+    return started;
+  }
+
+  /** Types the key presses held since `#editTyped` into the text being edited. */
+  #typeRest(): void {
+    const hold = this.#held;
+    const editing = this.#state.editing;
+    if (!hold || !editing) return;
+    const text = typedText(hold.events.slice(hold.taken));
+    hold.taken = hold.events.length;
+    const typed = text
+      ? this.bus(editing.frame).request('uo:edit', {
+          element: editing.element,
+          selectAll: false,
+          text,
+        })
+      : Promise.resolve(null);
+    // An Escape pressed before the editor had the keyboard still ends the editing, once the
+    // text typed before it is in.
+    if (hold.events.some((e) => e.type === 'keydown' && e.key === 'Escape'))
+      void typed.then(() => this.endText());
+  }
+
+  async editText(
+    frame: string,
+    request: { element?: string; x?: number; y?: number; selectAll: boolean; text?: string },
   ): Promise<boolean> {
     if (this.session.viewing) return false;
     const reply = await this.bus(frame).request('uo:edit', request);

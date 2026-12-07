@@ -178,7 +178,7 @@ export const CanvasEditor = memo(function CanvasEditor({
       if (e.key === 'Escape' && !actions.enabled(action, cx)) return;
       e.preventDefault();
       e.stopPropagation();
-      if (e.repeat && !action.id.startsWith('arrange.nudge')) return;
+      if (e.repeat && !/^(arrange|element)\.nudge/.test(action.id)) return;
       actions.run(action, cx);
     };
     const up = (e: KeyboardEvent) => setHeld(e.key, e.code, false, e.target);

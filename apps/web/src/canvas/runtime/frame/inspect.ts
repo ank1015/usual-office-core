@@ -108,6 +108,11 @@ function fontFamilies(): string[] {
 
 const SIDES = ['Top', 'Right', 'Bottom', 'Left'] as const;
 
+/** A shape's paint as drawn: `currentColor` is the shape's computed `color` (CANVAS-EDIT-017). */
+function drawnPaint(style: CSSStyleDeclaration, paint: string): string {
+  return /currentcolor/i.test(paint) ? paint.replace(/currentcolor/gi, style.color) : paint;
+}
+
 export function inspect(element: Element): ElementInfo | null {
   const id = idOf(element);
   if (id === null || element === document.documentElement) return null;
@@ -188,6 +193,7 @@ export function inspect(element: Element): ElementInfo | null {
     },
     aspectRatio: cs.aspectRatio,
     naturalAspectRatio: natural,
+    objectFit: cs.objectFit,
     minWidth: cs.minWidth,
     maxWidth: cs.maxWidth,
     minHeight: cs.minHeight,
@@ -228,9 +234,15 @@ export function inspect(element: Element): ElementInfo | null {
     vector: isVector(element),
     vectorPaint: shapeStyle
       ? {
-          fill: across((style) => style.fill, shapeStyle.fill),
+          fill: across(
+            (style) => drawnPaint(style, style.fill),
+            drawnPaint(shapeStyle, shapeStyle.fill),
+          ),
           fillOpacity: px(shapeStyle.fillOpacity),
-          stroke: across((style) => style.stroke, shapeStyle.stroke),
+          stroke: across(
+            (style) => drawnPaint(style, style.stroke),
+            drawnPaint(shapeStyle, shapeStyle.stroke),
+          ),
           strokeWidth: px(shapeStyle.strokeWidth),
           inlineFill: shape?.style.getPropertyValue('fill') ?? '',
           inlineStroke: shape?.style.getPropertyValue('stroke') ?? '',

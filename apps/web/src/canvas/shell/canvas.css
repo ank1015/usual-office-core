@@ -473,6 +473,12 @@
 
 /* The stage (CANVAS-STAGE-003…021). */
 .cv-stage {
+  /* The rotate zones' curved arrow (CANVAS-STAGE-016, CANVAS-EDIT-022). */
+  --cv-rotate-cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M6 17a9 9 0 0 1 11-11' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M6 17a9 9 0 0 1 11-11' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'/%3E%3Cpath d='M3 15l3 5 3-5zM15 3l5 3-5 3z' fill='%23000' stroke='%23fff' stroke-linejoin='round'/%3E%3C/svg%3E")
+      12 12,
+    alias;
+
   position: relative;
   flex: 1;
   min-width: 320px;
@@ -656,14 +662,21 @@
 
 .cv-size {
   position: absolute;
-  padding: 1px 5px;
+  padding: 0 4px;
   border-radius: 3px;
   background: var(--cv-accent);
   color: #fff;
-  font: 11px var(--x-font);
+  font: 11px/14px var(--x-font);
   white-space: nowrap;
   transform: translateX(-50%);
   pointer-events: none;
+  transition: opacity 120ms;
+}
+
+/* Out of the way of what lies under it while its box moves or the pointer comes near. */
+.cv-size[data-moving],
+.cv-size[data-near] {
+  opacity: 0.15;
 }
 
 .cv-grips {
@@ -758,33 +771,124 @@
   left: -4px;
 }
 
-/* Rotate zones just outside each corner. */
+/* Rotate zones: 14 px just outside each corner grip, never over the frame. */
 .cv-rotate {
   position: absolute;
-  width: 18px;
-  height: 18px;
+  width: 14px;
+  height: 14px;
   pointer-events: auto;
-  cursor: alias;
+  cursor: var(--cv-rotate-cursor, alias);
 }
 
 .cv-rotate[data-grip='nw'] {
-  top: -22px;
-  left: -22px;
+  top: -21px;
+  left: -21px;
 }
 
 .cv-rotate[data-grip='ne'] {
-  top: -22px;
-  right: -22px;
+  top: -21px;
+  right: -21px;
 }
 
 .cv-rotate[data-grip='se'] {
-  right: -22px;
-  bottom: -22px;
+  right: -21px;
+  bottom: -21px;
 }
 
 .cv-rotate[data-grip='sw'] {
-  bottom: -22px;
-  left: -22px;
+  bottom: -21px;
+  left: -21px;
+}
+
+/* A frame small on screen takes grip presses only outside it, so a press inside it moves it. */
+.cv-grips[data-small] .cv-corner {
+  margin: 0;
+}
+
+.cv-grips[data-small] .cv-corner::after {
+  inset: auto;
+  width: 6px;
+  height: 6px;
+}
+
+.cv-grips[data-small] .cv-corner[data-grip='nw'] {
+  margin: -14px 0 0 -14px;
+}
+
+.cv-grips[data-small] .cv-corner[data-grip='nw']::after {
+  top: 11px;
+  left: 11px;
+}
+
+.cv-grips[data-small] .cv-corner[data-grip='ne'] {
+  margin: -14px 0 0;
+}
+
+.cv-grips[data-small] .cv-corner[data-grip='ne']::after {
+  top: 11px;
+  left: -3px;
+}
+
+.cv-grips[data-small] .cv-corner[data-grip='se']::after {
+  top: -3px;
+  left: -3px;
+}
+
+.cv-grips[data-small] .cv-corner[data-grip='sw'] {
+  margin: 0 0 0 -14px;
+}
+
+.cv-grips[data-small] .cv-corner[data-grip='sw']::after {
+  top: -3px;
+  left: 11px;
+}
+
+.cv-grips[data-small] .cv-grip.cv-edge[data-grip='n'] {
+  top: -8px;
+}
+
+.cv-grips[data-small] .cv-grip.cv-edge[data-grip='s'] {
+  bottom: -8px;
+}
+
+.cv-grips[data-small] .cv-grip.cv-edge[data-grip='e'] {
+  right: -8px;
+}
+
+.cv-grips[data-small] .cv-grip.cv-edge[data-grip='w'] {
+  left: -8px;
+}
+
+.cv-grips[data-small] .cv-grip.cv-edge[data-grip='n'],
+.cv-grips[data-small] .cv-grip.cv-edge[data-grip='s'] {
+  right: 0;
+  left: 0;
+}
+
+.cv-grips[data-small] .cv-grip.cv-edge[data-grip='e'],
+.cv-grips[data-small] .cv-grip.cv-edge[data-grip='w'] {
+  top: 0;
+  bottom: 0;
+}
+
+.cv-grips[data-small] .cv-rotate[data-grip='nw'] {
+  top: -28px;
+  left: -28px;
+}
+
+.cv-grips[data-small] .cv-rotate[data-grip='ne'] {
+  top: -28px;
+  right: -28px;
+}
+
+.cv-grips[data-small] .cv-rotate[data-grip='se'] {
+  right: -28px;
+  bottom: -28px;
+}
+
+.cv-grips[data-small] .cv-rotate[data-grip='sw'] {
+  bottom: -28px;
+  left: -28px;
 }
 
 .cv-text-draft {

@@ -161,6 +161,8 @@ pub enum ElementOp {
     SetStyle {
         frame: String,
         element: ElementRef,
+        /// `style` is read as `styles` too (CANVAS-EL-016).
+        #[serde(alias = "style")]
         #[cfg_attr(feature = "tsify", tsify(type = "Record<string, string | null>"))]
         styles: OrderedMap<Option<String>>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]

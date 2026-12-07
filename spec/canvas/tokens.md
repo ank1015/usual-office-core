@@ -297,7 +297,8 @@ Kinds emitted (CANVAS-AGENT-002): `token.created`, `token.changed`, `token.renam
 `token.deleted`, `theme.changed` (every theme operation, `id` the theme), and `frame.html`
 with `cause: 'token'` or `'theme'` for each frame a rename rewrites. A write whose HTML has a
 `var(--x)` naming no token of the tab returns the issue `unknown_token` (its message names `--x`),
-at most 10 per batch.
+at most 10 per batch. A custom property the frame's own CSS declares (`--x:` in a `<style>` or a
+`style` attribute, such as the page's `:root`) is defined, so its `var(--x)` returns no issue.
 
 **Acceptance:**
 
