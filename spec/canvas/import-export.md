@@ -342,8 +342,9 @@ browser's Brotli `DecompressionStream` where it has one and gives the engine the
 with no letter or digit (a name table blanked to ".") is not read.
 
 - The files whose face is not wholly read ask for it in one **Add Font(s)** dialog, a row per file
-  under its file name: Family, Weight (a number 1–1000, or a variable range such as `100 900`)
-  and Style (Normal, Italic). Each is prefilled with what was read, the rest from the file name:
+  under its file name: Family, Weight (a number 1–1000, or a variable range such as `100 900`),
+  Style (Normal, Italic) and Variation settings (optional, as `"opsz" 36`; curly quotes are
+  taken as straight and a bare four-letter tag is quoted). Each is prefilled with what was read, the rest from the file name:
   folder parts flattened into it with `_` and a build hash (a last part of letters and digits,
   in both cases or hexadecimal) dropped, words split at `-`, `_` and case changes, trailing weight
   and style words taken (Thin 100, ExtraLight 200, Light 300, Regular 400, Medium 500, SemiBold
@@ -431,7 +432,9 @@ source is the file's text: decoded by its BOM, else the `charset` its `meta` dec
   `href`, `srcset`, `poster` (a `video`'s and its `<source>`s included) or CSS `url()` become assets referred to as `asset:<id>`; a
   `<link rel="stylesheet">` to one of them is replaced by a `<style>` with its text (its own
   relative `url()`s treated the same); a `<script src>` to one becomes a `<script>` with its text.
-  Other references stay as written.
+  A font an `@font-face` rule names takes that rule's family, weight, style and
+  `font-variation-settings` (when they are valid, CANVAS-MODEL-017). Other references stay as
+  written.
 - **Embedded data.** Base64 `data:` pictures and fonts become assets and their references
   `asset:<id>`. A file with any other base64 data is refused ("it has embedded data"), as the
   canvas refuses inline data (CANVAS-AGENT-021).

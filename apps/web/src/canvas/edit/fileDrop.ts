@@ -4,7 +4,7 @@
 import { useEffect } from 'react';
 
 import { showToast } from '../../editor/toast.tsx';
-import { replaceImage } from '../design/image.ts';
+import { replaceImage, replaceSvg } from '../design/image.ts';
 import { replaceVideo } from '../design/video.ts';
 import { dropImport } from '../io/importCommands.ts';
 import type { CanvasSession } from '../session.ts';
@@ -96,9 +96,13 @@ export function useFileDrop(session: CanvasSession): void {
             await fallback();
             return;
           }
-          const info = infos.findLast((i) => i.image);
+          const info = infos.findLast((i) => i.image || i.tag === 'svg');
           if (info?.image) {
             await replaceImage(edit, frame.id, info, info.image, file);
+            return;
+          }
+          if (info) {
+            await replaceSvg(edit, frame.id, info, file);
             return;
           }
           await fallback();

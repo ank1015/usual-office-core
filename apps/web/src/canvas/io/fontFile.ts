@@ -4,7 +4,26 @@
 
 import { Canvas } from '@usual-office/core/canvas';
 
-export type FontFace = { family: string; weight: string; style: 'normal' | 'italic' };
+export type FontFace = {
+  family: string;
+  weight: string;
+  style: 'normal' | 'italic';
+  /** `font-variation-settings` for the face (`"opsz" 36`), as the engine keeps it. */
+  variationSettings?: string;
+};
+
+/** Variation settings as the engine takes them: `"tag" number`, comma-separated, 1 to 16. */
+export function validVariationSettings(text: string): boolean {
+  const axes = text.split(',').map((a) => a.trim());
+  return (
+    text.length <= 400 &&
+    axes.length >= 1 &&
+    axes.length <= 16 &&
+    axes.every((a) =>
+      /^"[\x20-\x21\x23-\x5b\x5d-\x7e]{4}"\s*[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(a),
+    )
+  );
+}
 
 /** The most bytes a font file may have (CANVAS-MODEL-016). */
 export const MAX_FONT_BYTES = 10 * 1024 * 1024;
@@ -34,6 +53,8 @@ export function validFace(face: FontFace): boolean {
   const parts = face.weight.split(' ').map((w) => (/^[1-9]\d{0,3}$/.test(w) ? Number(w) : NaN));
   if (parts.some((w) => !(w >= 1 && w <= 1000))) return false;
   const [a = 0, b = 0] = parts;
+  if (face.variationSettings !== undefined && !validVariationSettings(face.variationSettings))
+    return false;
   return parts.length === 1 || (parts.length === 2 && a < b);
 }
 
