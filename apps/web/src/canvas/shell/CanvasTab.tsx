@@ -24,6 +24,7 @@ import { printPage } from '../io/PrintPreview.tsx';
 import { registerParts } from '../register.ts';
 import { CanvasSession, localAuthor } from '../session.ts';
 import { CanvasEditor } from './CanvasEditor.tsx';
+import { CanvasSaver, type SaveStatus } from './canvasSaver.ts';
 
 /** What the workbook screen shows of the canvas tab: the top bar's and status bar's parts. */
 export type CanvasFrame = {
@@ -33,8 +34,6 @@ export type CanvasFrame = {
   nameFailed: boolean;
   focus: () => void;
 };
-
-type Status = 'saved' | 'saving' | 'failed';
 
 /** A closing session's settle, begun while its frames were mounted. */
 const settling = new WeakMap<CanvasSession, Promise<void>>();
@@ -60,8 +59,8 @@ export const CanvasTab = memo(function CanvasTab({
   registerParts();
   const [session, setSession] = useState<CanvasSession>();
   const [error, setError] = useState<string>();
-  const [status, setStatus] = useState<Status>('saved');
-  const [nameStatus, setNameStatus] = useState<Status>('saved');
+  const [status, setStatus] = useState<SaveStatus>('saved');
+  const [nameStatus, setNameStatus] = useState<SaveStatus>('saved');
   const name = docs[0]?.bookName ?? file.bookName;
   const requestedName = useRef(name);
   useLayoutEffect(() => {
@@ -69,84 +68,29 @@ export const CanvasTab = memo(function CanvasTab({
     if (titleRef.current) titleRef.current.value = name;
   }, [name, titleRef]);
 
-  // The save: after paint, at most one write in flight, flushed when hidden, left or asked.
-  const saver = useMemo(() => {
-    let dirty = false;
-    let writing: Promise<void> | undefined;
-    let cancel: (() => void) | undefined;
-    let current: CanvasSession | undefined;
-    const snapshot = (s: CanvasSession) => {
-      const canvas = s.canvas;
-      return {
-        content: canvas.toJson({ assetData: false }),
-        assets: canvas.assets().map((a) => a.id),
-        bytesOf: (asset: string) => canvas.assetBytes(asset),
-      };
-    };
-    const write = (): Promise<void> => {
-      cancel?.();
-      cancel = undefined;
-      if (!dirty || !current) return writing ?? Promise.resolve();
-      if (writing) return writing.then(write);
-      dirty = false;
-      const { content, assets, bytesOf } = snapshot(current);
-      setStatus('saving');
-      writing = saveCanvas(file.id, content, assets, bytesOf)
-        .then(
-          () => setStatus(dirty ? 'saving' : 'saved'),
-          () => {
-            dirty = true;
-            setStatus('failed');
-          },
-        )
-        .finally(() => {
-          writing = undefined;
-          if (dirty) schedule();
-        });
-      return writing;
-    };
-    const schedule = () => {
-      if (cancel) return;
-      let after: ReturnType<typeof setTimeout> | undefined;
-      const late = setTimeout(() => void write(), 100);
-      const frame = requestAnimationFrame(() => {
-        after = setTimeout(() => void write());
-      });
-      cancel = () => {
-        cancelAnimationFrame(frame);
-        clearTimeout(after);
-        clearTimeout(late);
-      };
-    };
-    return {
-      attach: (s: CanvasSession | undefined) => {
-        current = s;
-      },
-      changed: () => {
-        dirty = true;
-        setStatus('saving');
-        schedule();
-      },
-      get dirty() {
-        return dirty;
-      },
-      flush: write,
-      /** While the page is hidden or closed: a write that needs no read. */
-      closing: () => {
-        cancel?.();
-        cancel = undefined;
-        if (!dirty || !current) return;
-        const { content, assets, bytesOf } = snapshot(current);
-        const done = checkpointCanvas(file.id, content, assets, bytesOf, Date.now());
-        if (done) {
-          dirty = false;
-          void done.catch(() => {
-            dirty = true;
-          });
-        } else void write();
-      },
-    };
-  }, [file.id]);
+  // The save: after paint, at most one write in flight, flushed when hidden, left or asked;
+  // retried with a growing pause when it fails (canvasSaver.ts).
+  const saver = useMemo(
+    () =>
+      new CanvasSaver(
+        (s: CanvasSession) => {
+          const canvas = s.canvas;
+          return {
+            content: canvas.toJson({ assetData: false }),
+            assets: canvas.assets().map((a) => a.id),
+            bytesOf: (asset: string) => canvas.assetBytes(asset),
+          };
+        },
+        {
+          write: ({ content, assets, bytesOf }) => saveCanvas(file.id, content, assets, bytesOf),
+          checkpoint: ({ content, assets, bytesOf }) =>
+            checkpointCanvas(file.id, content, assets, bytesOf, Date.now()),
+          status: setStatus,
+          report: showToast,
+        },
+      ),
+    [file.id],
+  );
 
   // Open the canvas once per tab.
   useEffect(() => {
@@ -160,7 +104,7 @@ export const CanvasTab = memo(function CanvasTab({
         }
         opened = new CanvasSession(canvas, {
           author: localAuthor(currentAuthor()),
-          changed: saver.changed,
+          changed: () => saver.changed(),
           report: showToast,
         });
         saver.attach(opened);
@@ -214,7 +158,12 @@ export const CanvasTab = memo(function CanvasTab({
     if (!session) return;
     let live = true;
     const stop = watchSaves((notice) => {
-      if (!notice.remote || notice.file !== file.id || notice.deleted) return;
+      if (!notice.remote || notice.file !== file.id) return;
+      // Deleted elsewhere: nothing more is saved or retried.
+      if (notice.deleted) {
+        saver.stop();
+        return;
+      }
       void (async () => {
         if (saver.dirty) await saver.flush();
         const record = await readFile(file.id);
