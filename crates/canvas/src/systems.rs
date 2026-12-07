@@ -635,15 +635,21 @@ impl Tx<'_> {
         Ok(())
     }
 
-    /// The interaction operations (CANVAS-PROTO-008): attributes on their element.
+    /// The interaction operations (CANVAS-PROTO-008): attributes on their element. In the same
+    /// pass, an interaction written on a main folds into its component, which carries it to the
+    /// instances, and one written inside an instance becomes that instance's override
+    /// (CANVAS-COMP-010, -013). The reverse form is taken as it is: the batch it undoes carries
+    /// its definitions back itself.
     pub fn interaction_op(&mut self, op: &ProtoOp) -> Result<()> {
-        let frame = match op {
-            ProtoOp::SetInteractions { frame, .. }
-            | ProtoOp::AddInteraction { frame, .. }
-            | ProtoOp::ChangeInteraction { frame, .. }
-            | ProtoOp::RemoveInteraction { frame, .. }
-            | ProtoOp::Connect { frame, .. }
-            | ProtoOp::RestoreInteractionAttributes { frame, .. } => frame.clone(),
+        let (frame, element) = match op {
+            ProtoOp::SetInteractions { frame, element, .. }
+            | ProtoOp::AddInteraction { frame, element, .. }
+            | ProtoOp::ChangeInteraction { frame, element, .. }
+            | ProtoOp::RemoveInteraction { frame, element, .. }
+            | ProtoOp::Connect { frame, element, .. }
+            | ProtoOp::RestoreInteractionAttributes { frame, element, .. } => {
+                (frame.clone(), element.clone())
+            }
             ProtoOp::SetFlowStart { .. } => {
                 return Err(Error::invalid("setFlowStart is a page operation"));
             }
@@ -653,13 +659,33 @@ impl Tx<'_> {
             .frame(&frame)
             .ok_or_else(|| Error::not_found("frame", &frame))?;
         let locked = f.locked;
+        let reconcile = !matches!(op, ProtoOp::RestoreInteractionAttributes { .. })
+            && (has_instances(f.doc.source()) || self.has_mains(&frame, f.doc.source()));
         self.claim_source(&frame, false)?;
         let components = self.s.components.clone();
-        let write = self
-            .tree_pass(&frame, None, true, &components, |tree, _, _| {
-                prototypes::apply_interaction_op(tree, op, locked)
+        let mut next = components.clone();
+        let stamp = self.stamp();
+        let (write, after) = self
+            .tree_pass(&frame, None, true, &components, |tree, _, memory| {
+                let write = prototypes::apply_interaction_op(tree, op, locked)?;
+                let after = (reconcile && !write.set.is_empty()).then(|| {
+                    components::reconcile_after_write(
+                        tree,
+                        &frame,
+                        std::slice::from_ref(&element),
+                        &mut next,
+                        &html::HtmlParser,
+                        &stamp,
+                        memory,
+                    )
+                });
+                Ok((write, after))
             })?
             .map_err(|e| proto_error(&e))?;
+        if let Some(after) = after {
+            self.s.components = next;
+            self.after_reconcile(&frame, after, Vec::new())?;
+        }
         let page = self.s.frame(&frame).map(|f| f.page.clone());
         for c in &write.changes {
             let kind: ChangeKind = serde_json::from_value(serde_json::Value::from(c.kind))

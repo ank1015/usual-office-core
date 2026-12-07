@@ -3303,6 +3303,87 @@ fn canvas_comp_011_instance_edit_becomes_an_override_in_the_batch() {
     );
 }
 
+/// The first element of a frame a selector matches.
+fn first(c: &Canvas, frame: &str, selector: &str) -> String {
+    c.state()
+        .select(frame, selector, &crate::elements::SelectOptions::default())
+        .unwrap()
+        .value
+        .elements[0]
+        .clone()
+}
+
+#[test]
+fn canvas_proto_008_an_interaction_on_a_main_reaches_its_instances() {
+    let mut c = Canvas::new();
+    apply(
+        &mut c,
+        json!([
+            { "type": "addFrame", "id": "A", "page": "p1", "html": "<button class=\"b\">Go</button>" },
+            { "type": "addFrame", "id": "B", "page": "p1", "x": 900, "html": "<main></main>" },
+            { "type": "addFrame", "id": "T", "page": "p1", "x": 1800 }
+        ]),
+    );
+    let main = first(&c, "A", ".b");
+    apply(
+        &mut c,
+        json!([
+            { "type": "createComponent", "id": "go", "name": "Go", "from": { "frame": "A", "element": main } },
+            { "type": "insertInstance", "frame": "A", "component": "go" },
+            { "type": "insertInstance", "frame": "B", "component": "go" }
+        ]),
+    );
+    let main = first(&c, "A", "[data-uo-component]");
+    let applied = verify_reverse(
+        &mut c,
+        json!({ "type": "addInteraction", "frame": "A", "element": main,
+                "interaction": { "trigger": "click", "action": "navigate", "target": "T" } }),
+    );
+    assert!(
+        kinds(&applied).contains(&"component.changed".to_owned()),
+        "{:?}",
+        kinds(&applied)
+    );
+    let template = &c.state().components.get("go").unwrap().template;
+    assert!(
+        template.contains("data-uo-action=\"navigate:T\""),
+        "{template}"
+    );
+    for frame in ["A", "B"] {
+        let html = source(&c, frame);
+        let instance = html
+            .split("<button")
+            .find(|b| b.contains("data-uo-instance"))
+            .unwrap_or_default();
+        assert!(
+            instance.contains("data-uo-action=\"navigate:T\""),
+            "{frame}: {html}"
+        );
+    }
+}
+
+#[test]
+fn canvas_proto_008_an_interaction_inside_an_instance_is_its_override() {
+    let mut c = chip_canvas();
+    let root = first(&c, "F", "[data-uo-instance]");
+    verify_reverse(
+        &mut c,
+        json!({ "type": "addInteraction", "frame": "F", "element": root,
+                "interaction": { "trigger": "click", "action": "back" } }),
+    );
+    let html = source(&c, "F");
+    assert!(html.contains("data-uo-overrides="), "{html}");
+    assert!(html.contains("data-uo-action=\"back\""), "{html}");
+    assert!(
+        !c.state()
+            .components
+            .get("chip")
+            .unwrap()
+            .template
+            .contains("data-uo-on")
+    );
+}
+
 #[test]
 fn canvas_comp_027_a_use_written_is_undone_exactly() {
     let mut c = chip_canvas();
