@@ -88,8 +88,16 @@ function ownFormat(): boolean {
   return typeof supports === 'function' && supports.call(ClipboardItem, OWN);
 }
 
-async function write(html: string, text: string): Promise<void> {
+/** The copy being written: a paste waits for it, so it reads what was just copied. */
+let writing: Promise<void> = Promise.resolve();
+
+function write(html: string, text: string): Promise<void> {
   fallback = { html, text };
+  writing = writeNow(html, text);
+  return writing;
+}
+
+async function writeNow(html: string, text: string): Promise<void> {
   const item = (own: boolean) =>
     new ClipboardItem({
       'text/html': new Blob([html], { type: 'text/html' }),
@@ -108,6 +116,7 @@ async function write(html: string, text: string): Promise<void> {
 }
 
 async function read(): Promise<{ html: string | null; text: string | null; files: File[] }> {
+  await writing;
   try {
     const items = await navigator.clipboard.read();
     let html: string | null = null;
