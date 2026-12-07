@@ -1,5 +1,6 @@
 // The undo history of one canvas tab (CANVAS-EDIT-045, CANVAS-STAGE-034): steps of applied
-// batches' reverses, joined by key within 1,500 ms, at most 100 steps.
+// batches' reverses, joined by key within 1,500 ms (a text editing session's with no time limit),
+// at most 100 steps.
 import type { Change, Op } from '@usual-office/core/canvas';
 
 /** How long after a step's last batch a batch with the same key still joins it. */
@@ -32,13 +33,19 @@ export class UndoHistory {
 
   /**
    * Records an applied batch. An empty reverse adds no step. A batch joins the step on top when
-   * both have the same key and it comes within `JOIN_MS` of that step's last batch; a new step
+   * both have the same key and it comes within `JOIN_MS` of that step's last batch, or at any
+   * time for a text editing session's key (`text:…`); a new step
    * clears the redo steps.
    */
   record(reverse: Op[], changes: Change[], key: string | undefined, at: number): void {
     if (reverse.length === 0) return;
     const top = this.#undo.at(-1);
-    if (top && key !== undefined && top.key === key && at - top.last < JOIN_MS) {
+    if (
+      top &&
+      key !== undefined &&
+      top.key === key &&
+      (key.startsWith('text:') || at - top.last < JOIN_MS)
+    ) {
       top.reverses.push(reverse);
       top.changes.push(...changes);
       top.last = at;
