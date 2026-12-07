@@ -98,11 +98,20 @@ export function nextGesture(): number {
   return gestures;
 }
 
-/** Rebases a frame op onto the n-th created element of a batch. */
-function onNew(op: FrameOp, map: ReadonlyMap<string, number>): FrameOp {
-  if (!('element' in op) || typeof op.element !== 'string') return op;
-  const n = map.get(op.element);
-  return n === undefined ? op : ({ ...op, element: { new: n } } as FrameOp);
+/**
+ * Rebases a frame op onto the created elements of a batch (the n-th for each id in `map`): its
+ * `element` and its `elements` (a drop's `moveElements`).
+ */
+export function onNew(op: FrameOp, map: ReadonlyMap<string, number>): FrameOp {
+  const ref = (id: unknown) => {
+    const n = typeof id === 'string' ? map.get(id) : undefined;
+    return n === undefined ? id : { new: n };
+  };
+  let out: Record<string, unknown> = { ...op };
+  if ('element' in op && typeof op.element === 'string') out = { ...out, element: ref(op.element) };
+  if ('elements' in op && Array.isArray(op.elements))
+    out = { ...out, elements: (op.elements as unknown[]).map(ref) };
+  return out as FrameOp;
 }
 
 export class EditController {

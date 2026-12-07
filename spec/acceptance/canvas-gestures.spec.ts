@@ -281,4 +281,28 @@ test.describe('CANVAS-EDIT gestures', () => {
     await expect(field).toHaveValue(/\]$/);
     await expect(frame.locator('body > p').first()).toHaveClass('a');
   });
+
+  test('CANVAS-EDIT-024 Option-drag onto a flex row drops a copy there and leaves the original', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div class="row" style="display:flex;gap:8px;padding:8px;width:300px;height:60px;background:#eee">' +
+        '<i style="display:block;width:20px;height:20px;background:red"></i></div>' +
+        '<b class="x" id="orig" style="display:block;width:40px;height:40px;background:blue;margin-top:40px"></b>',
+    );
+    await clickIn(page, frame, 'b.x');
+    await expect(page.locator('.cv-ed-picked')).toHaveCount(1);
+    const from = await boxOf(frame.locator('b.x'));
+    const row = await boxOf(frame.locator('.row'));
+    await drag(
+      page,
+      { x: from.x + from.width / 2 + 12, y: from.y + from.height / 2 + 8 },
+      { x: row.x + 200, y: row.y + row.height / 2 },
+      ['Alt'],
+    );
+    // The copy (its id renamed) is in the row; the original stays where it was.
+    await expect(frame.locator('.row > b:not(#orig)')).toHaveCount(1);
+    await expect(frame.locator('body > #orig')).toHaveCount(1);
+  });
 });
