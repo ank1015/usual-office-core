@@ -13,7 +13,7 @@ import { MAX_PDF_FRAMES, pdfPageSize } from './exportNames.ts';
 import { renderWithData } from './frameImage.ts';
 import './io.css';
 
-type PrintPage = {
+export type PrintPage = {
   id: string;
   name: string;
   width: number;
@@ -166,7 +166,7 @@ function CanvasPrintPreview({
 }
 
 /** The frame's render form at its own size, scaled to its page. */
-function FrameOnPage({ page, title }: { page: PrintPage; title: string }) {
+export function FrameOnPage({ page, title }: { page: PrintPage; title: string }) {
   return (
     <iframe
       title={title}

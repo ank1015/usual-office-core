@@ -17,4 +17,6 @@ stop.
 5. DONE: COMP-034 library sections, Publish checklist, Update all, Update everywhere, tab dot.
 6. DONE: COMP-031 (assets/ImportDialog.tsx, importing.ts).
 7. DONE: IO-018 Storybook import (io/storybook/, fixture spec/acceptance/fixtures/storybook-static).
-8. Status line per ID; `pnpm check:full`; report.
+8. DONE: IO-010 canvas tabs in Choose Tabs (io/workbookPdf.tsx; file/ExportTabs.tsx, exportPdf.tsx).
+   Builds use CARGO_TARGET_DIR=<worktree>/target (own folder, not .target-canvas).
+9. Status line per ID; `pnpm check:full`; report.
