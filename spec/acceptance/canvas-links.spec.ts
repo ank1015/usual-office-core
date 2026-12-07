@@ -1,10 +1,8 @@
 // Linking a canvas element (spec/canvas/links.md, CANVAS-LINK-010), in the app.
-import { expect, test } from '@playwright/test';
+import { type BrowserContext, type Page, expect, test } from '@playwright/test';
 
-test('CANVAS-LINK-010: Paste Link on a selected p of a link to a sheet cell shows the cell text', async ({
-  page,
-  context,
-}) => {
+/** A workbook with a sheet whose A1 holds Quarterly, and a canvas whose `p` is linked to it. */
+async function linkedParagraph(page: Page, context: BrowserContext) {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.setViewportSize({ width: 1512, height: 806 });
   await page.goto('/');
@@ -49,5 +47,52 @@ test('CANVAS-LINK-010: Paste Link on a selected p of a link to a sheet cell show
   await search.fill('Paste Link');
   await search.press('Enter');
   await expect(frame.locator('p')).toHaveText('Quarterly');
+  return frame;
+}
+
+test('CANVAS-LINK-010: Paste Link on a selected p of a link to a sheet cell shows the cell text', async ({
+  page,
+  context,
+}) => {
+  await linkedParagraph(page, context);
   await expect(page.getByRole('img', { name: /^Linked to / })).toBeVisible();
+});
+
+test('CANVAS-LINK-004: a changed source updates the linked text, and Undo does not take it back', async ({
+  page,
+  context,
+}) => {
+  const frame = await linkedParagraph(page, context);
+  await page
+    .getByRole('tab', { name: /^Sheet/ })
+    .first()
+    .click();
+  await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
+  await page.getByRole('gridcell', { name: 'A1', exact: true }).click();
+  await page.keyboard.type('Annual');
+  await page.keyboard.press('Enter');
+  await page
+    .getByRole('tab', { name: /^Canvas/ })
+    .first()
+    .click();
+  await expect(frame.locator('p')).toHaveText('Annual', { timeout: 1000 });
+  await page.getByRole('region', { name: 'Stage' }).click({ position: { x: 20, y: 20 } });
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(frame.locator('p')).not.toHaveText('Quarterly');
+});
+
+test('CANVAS-LINK-010: Edit Links to Files lists the link; Break Link breaks every use', async ({
+  page,
+  context,
+}) => {
+  await linkedParagraph(page, context);
+  const search = page.getByRole('combobox', { name: /Search/ });
+  await search.fill('Edit Links to Files');
+  await search.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Edit Links to Files' });
+  await expect(dialog.getByRole('option', { name: /A1/ })).toBeVisible();
+  await expect(dialog.getByText('Up to date')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Break Link' }).click();
+  await expect(dialog.getByRole('option')).toHaveCount(0);
+  await expect(page.getByRole('img', { name: /^Linked to / })).toHaveCount(0);
 });

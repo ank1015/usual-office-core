@@ -12,10 +12,9 @@ stop.
 
 1. DONE: engine reads; client uses instances() and componentPreview.
 2. DONE (fa433e7): setStorybookSource op.
-3. LINK-004: `session.apply(ops, { undo: false })`; a watcher refreshing shown-page links.
-4. LINK-010: Edit Links to Files dialog, Link to Data…, F9, the Design pane's source text
-   component.
-5. COMP-034: library sections (`setLibraries` from the workbook's other canvas tabs), Publish
+3. DONE: LINK-004 (`{ undo: false }`, links/LinkWatcher.ts; fixed frames/host.ts #send before ready).
+4. DONE: LINK-010 Edit Links, Link to Data…, F9, `LinkSource` (links/LinkSource.tsx) for B.
+5. IN HAND: assets/workbook.ts done (setLibraries, consumers). Left: library sections (`setLibraries` from the workbook's other canvas tabs), Publish
    checklist, library updates / Update all / Update everywhere, tab dot.
 6. COMP-031: Import from another workbook.
 7. IO-018: Storybook import (fixture spec/acceptance/fixtures/storybook-static).

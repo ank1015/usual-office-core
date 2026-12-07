@@ -13,6 +13,7 @@ import { hrefOf, navigate } from '../../route.ts';
 import type { CanvasAction } from '../actions.ts';
 import type { CanvasSession } from '../session.ts';
 import { newId } from '../stage/frames.ts';
+import { openEditLinks, openLinkToData } from './LinkDialogs.tsx';
 import { canShow, errorText, kindOf, pasteLinkOps, referenceOf, refreshOp } from './logic.ts';
 
 /** The one picked element, when there is one. */
@@ -110,9 +111,31 @@ export function linkActions(): CanvasAction[] {
       run: ({ session }) => void pasteLink(session),
     },
     {
+      id: 'link.toData',
+      label: 'Link to Data…',
+      menu: 'insert',
+      section: 'link',
+      order: 900,
+      group: 'Edit',
+      edits: true,
+      enabled: ({ session }) => !!pickedOne(session),
+      run: ({ session }) => openLinkToData(session),
+    },
+    {
+      id: 'link.editLinks',
+      label: 'Edit Links to Files…',
+      menu: 'edit',
+      section: 'links',
+      order: 900,
+      group: 'Edit',
+      enabled: ({ session }) => session.canvas.links().some((l) => l.uses.length > 0),
+      run: ({ session }) => openEditLinks(session, linkOfPicked(session)?.id),
+    },
+    {
       id: 'link.update',
       label: 'Update Link',
       group: 'Edit',
+      keys: ['F9'],
       edits: true,
       enabled: ({ session }) => !!linkOfPicked(session),
       run: ({ session }) => {

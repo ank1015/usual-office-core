@@ -22,3 +22,23 @@
 .lk-mark[data-error] {
   background: #c42b1c;
 }
+
+.ln-source-text {
+  display: block;
+  overflow: hidden;
+  padding: 0 16px 8px;
+  color: #7719aa;
+  font-size: 11px;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ln-source-text:hover {
+  text-decoration: underline;
+}
+.ln-source-error {
+  margin: 0;
+  padding: 0 16px 8px;
+  color: #b3261e;
+  font-size: 11px;
+}
