@@ -89,4 +89,31 @@ test.describe('CANVAS-EDIT-002 the trusted channel in the app', () => {
     await clickIn(page, frame, 'p');
     await expect(layerRow(page, 'Card')).toHaveAttribute('aria-selected', 'true');
   });
+
+  test('CANVAS-EDIT-002 a design that goes back in history or opens windows leaves the editor be', async ({
+    page,
+  }) => {
+    let popups = 0;
+    page.on('popup', () => (popups += 1));
+    await canvasWith(page, '<p>Card</p>');
+    const address = page.url();
+    await page.getByRole('tab', { name: 'HTML' }).click();
+    const code = page.getByRole('textbox', { name: 'Frame HTML' });
+    await code.fill(
+      '<!DOCTYPE html><html><head></head><body><p>Card</p><script>' +
+        "try { window.open('https://example.test/'); } catch {}" +
+        "try { top.location.href = 'https://example.test/'; } catch {}" +
+        'history.back(); history.go(-2);' +
+        "document.body.dataset.done = 'yes';" +
+        '</script></body></html>',
+    );
+    await code.blur();
+    await reload(page);
+    await expect(page.frameLocator('.cv-frame iframe').locator('body[data-done]')).toBeAttached();
+    // A round trip through the editor, after the history steps the frame queued.
+    await page.getByRole('tab', { name: 'HTML' }).click();
+    await expect(page.getByRole('region', { name: 'Stage' })).toBeVisible();
+    expect(page.url()).toBe(address);
+    expect(popups).toBe(0);
+  });
 });
