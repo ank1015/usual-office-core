@@ -37,15 +37,24 @@ function propName(label: string): string {
 
 /** The canvas's Storybook sources. */
 export function storybookSources(canvas: Canvas): SourceRecord[] {
+  const revision = canvas.revision();
+  const known = sourcesRead.get(canvas);
+  if (known?.revision === revision) return known.sources;
+  let sources: SourceRecord[] = [];
   try {
     const file = JSON.parse(canvas.toJson({ assetData: false })) as {
       storybook?: { sources?: SourceRecord[] };
     };
-    return file.storybook?.sources ?? [];
+    sources = file.storybook?.sources ?? [];
   } catch {
-    return [];
+    /* A canvas that cannot be written has no sources to show. */
   }
+  sourcesRead.set(canvas, { revision, sources });
+  return sources;
 }
+
+/** The sources read at a canvas's revision: the file is written once per change, not per render. */
+const sourcesRead = new WeakMap<Canvas, { revision: number; sources: SourceRecord[] }>();
 
 /** The style rules of a CSS text, as the browser reads them. */
 function rulesOf(css: string): CSSRule[] {
