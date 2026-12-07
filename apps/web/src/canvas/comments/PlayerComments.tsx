@@ -91,7 +91,7 @@ export function PlayerComments({
 }) {
   const { session } = controller;
   const state = useSyncExternalStore(controller.subscribe, controller.getState);
-  const revision = useCanvasView(session, (v) => v.revision);
+  const revision = useCanvasView(session, (v) => v.generation);
   const [composer, setComposer] = useState<Composer>();
   const [draft, setDraft] = useState('');
   const [open, setOpen] = useState<string>();

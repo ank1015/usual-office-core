@@ -19,7 +19,9 @@ function subscribeRuntime(listener: () => void) {
   return () => runtimeListeners.delete(listener);
 }
 
-const selectPage = (v: { page: string; revision: number }) => `${v.page}\u0000${v.revision}`;
+// The generation, not the engine's revision: a reload brings a canvas whose revision may equal
+// the one shown, and its frames must still be drawn again (CANVAS-IO-001).
+const selectPage = (v: { page: string; generation: number }) => `${v.page}\u0000${v.generation}`;
 
 /** The frames of the shown page that are drawn: visible ones, back first. */
 export function shownFrames(session: CanvasSession, page: string): FrameEntry[] {

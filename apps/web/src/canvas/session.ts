@@ -32,8 +32,11 @@ export type CanvasView = {
   mode: CanvasMode;
   tool: ToolId;
   camera: Camera;
-  /** The canvas's revision: changes on every applied batch. */
-  revision: number;
+  /**
+   * Counts this session's changes to the canvas: every applied batch, undo, redo and reload. Local,
+   * so two canvases (before and after a reload) never share one, as their engine revisions may.
+   */
+  generation: number;
   canUndo: boolean;
   canRedo: boolean;
 };
@@ -110,7 +113,7 @@ export class CanvasSession {
       mode: 'editing',
       tool: 'select',
       camera: { x: 80, y: 80, zoom: 1 },
-      revision: canvas.revision(),
+      generation: 0,
       canUndo: false,
       canRedo: false,
     };
@@ -308,7 +311,7 @@ export class CanvasSession {
       selection,
       picked,
       ...(camera && { camera }),
-      revision: this.#canvas.revision(),
+      generation: this.#view.generation + 1,
       canUndo: this.#history.canUndo,
       canRedo: this.#history.canRedo,
     });

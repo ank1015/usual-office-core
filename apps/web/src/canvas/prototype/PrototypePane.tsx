@@ -377,7 +377,7 @@ function FlowSection({ session, frame }: { session: CanvasSession; frame: string
 export function PrototypePane({ session }: SlotProps) {
   const picked = useCanvasView(session, (v) => v.picked);
   const selection = useCanvasView(session, (v) => v.selection);
-  useCanvasView(session, (v) => v.revision);
+  useCanvasView(session, (v) => v.generation);
   const element = picked?.elements.length === 1 ? picked.elements[0] : undefined;
   const frame = picked?.frame ?? (selection.length === 1 ? selection[0] : undefined);
   const target = element !== undefined && frame !== undefined ? { frame, element } : undefined;

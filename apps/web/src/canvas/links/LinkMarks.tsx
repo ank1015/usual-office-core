@@ -16,7 +16,7 @@ type Rect = { x: number; y: number; width: number; height: number };
 export function LinkMarks({ session }: SlotProps) {
   const page = useCanvasView(session, (v) => v.page);
   const camera = useCanvasView(session, (v) => v.camera);
-  const revision = useCanvasView(session, (v) => v.revision);
+  const revision = useCanvasView(session, (v) => v.generation);
   const mode = useCanvasView(session, (v) => v.mode);
   const [rects, setRects] = useState<Map<string, Rect>>(new Map());
   const links = pageLinks(session.canvas, page);

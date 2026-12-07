@@ -102,7 +102,7 @@ export function ProtoOverlay({ session }: SlotProps) {
   const page = useCanvasView(session, (v) => v.page);
   const camera = useCanvasView(session, (v) => v.camera);
   const picked = useCanvasView(session, (v) => v.picked);
-  const revision = useCanvasView(session, (v) => v.revision);
+  const revision = useCanvasView(session, (v) => v.generation);
   const on = mode === 'prototype';
   const spots = useHotspots(session, page, on, revision);
   const root = useRef<SVGSVGElement>(null);

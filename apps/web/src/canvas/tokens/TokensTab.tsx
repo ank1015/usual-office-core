@@ -308,7 +308,7 @@ function TokensSection({ session, picked }: { session: CanvasSession; picked: st
 export function TokensTab({ session }: SlotProps) {
   const page = useCanvasView(session, (v) => v.page);
   const selection = useCanvasView(session, (v) => v.selection);
-  useCanvasView(session, (v) => v.revision);
+  useCanvasView(session, (v) => v.generation);
   const { canvas } = session;
   const frames = selection.length
     ? [...selection]

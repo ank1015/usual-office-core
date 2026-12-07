@@ -37,7 +37,7 @@ export function applyUpdates(session: CanvasSession, results: Map<string, Resolu
 export function LinkWatcher({ session }: SlotProps) {
   const page = useCanvasView(session, (v) => v.page);
   // Read again on each revision: links made or broken change what is watched.
-  useCanvasView(session, (v) => v.revision);
+  useCanvasView(session, (v) => v.generation);
   const key = watchedKey(session, page);
 
   // The resolver makes this tab's element anchors through it while it shows (CANVAS-LINK-008).

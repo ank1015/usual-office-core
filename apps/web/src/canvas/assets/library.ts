@@ -151,7 +151,7 @@ export type { LibraryTab };
 
 /** Whether something waits in the Assets tab: its label wears a dot. */
 export function useAssetsWaiting(session: CanvasSession): boolean {
-  useCanvasView(session, (v) => v.revision);
+  useCanvasView(session, (v) => v.generation);
   useLibraries(session);
   return waitingCount(session.canvas, consumersOf(session), unpublishedCount(session.canvas)) > 0;
 }

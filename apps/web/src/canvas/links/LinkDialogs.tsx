@@ -255,8 +255,8 @@ function EditLinks({
   close: () => void;
   initial: string | undefined;
 }) {
-  const [, setRevision] = useState(session.canvas.revision());
-  useEffect(() => session.onApplied(() => setRevision(session.canvas.revision())), [session]);
+  const [, setChanges] = useState(0);
+  useEffect(() => session.onApplied(() => setChanges((n) => n + 1)), [session]);
   const links = session.canvas.links().filter((l) => l.uses.length > 0);
   const [selected, setSelected] = useState<string[]>(
     initial ? [initial] : links[0] ? [links[0].id] : [],

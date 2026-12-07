@@ -82,7 +82,7 @@ export function CommentLayer({ session }: SlotProps) {
   const mode = useCanvasView(session, (v) => v.mode);
   const page = useCanvasView(session, (v) => v.page);
   const camera = useCanvasView(session, (v) => v.camera);
-  const revision = useCanvasView(session, (v) => v.revision);
+  const revision = useCanvasView(session, (v) => v.generation);
   const { open, hidden, filter } = useCommentState(session);
   const [placed, setComposer] = useState<Composer & { page: string }>();
   const [draft, setDraft] = useState('');

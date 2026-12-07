@@ -334,7 +334,7 @@ function openLibraryTab(session: CanvasSession, tab: string) {
 }
 
 export function AssetsTab({ session }: SlotProps) {
-  useCanvasView(session, (v) => v.revision);
+  useCanvasView(session, (v) => v.generation);
   const libraries = useLibraries(session);
   const { canvas } = session;
   const [query, setQuery] = useState('');

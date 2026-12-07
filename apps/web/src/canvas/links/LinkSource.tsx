@@ -10,7 +10,7 @@ import { errorText, referenceOf } from './logic.ts';
 
 export function LinkSource({ session }: SlotProps) {
   useCanvasView(session, (v) => v.picked);
-  useCanvasView(session, (v) => v.revision);
+  useCanvasView(session, (v) => v.generation);
   const view = linkOfPicked(session);
   if (!view) return null;
   const ref = referenceOf(view);

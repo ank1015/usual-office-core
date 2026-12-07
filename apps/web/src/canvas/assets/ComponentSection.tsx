@@ -214,7 +214,7 @@ function MainSection({
 
 export function ComponentSection({ session }: { session: CanvasSession }) {
   const picked = useCanvasView(session, (v) => v.picked);
-  useCanvasView(session, (v) => v.revision);
+  useCanvasView(session, (v) => v.generation);
   const context = picked ? componentAt(session) : undefined;
   if (!context) return null;
   return context.kind === 'instance' ? (

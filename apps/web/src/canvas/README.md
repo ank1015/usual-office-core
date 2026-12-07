@@ -12,7 +12,7 @@ canvas and checks every change; the editor shows it and turns gestures into oper
    frame's sandboxed iframe: it previews the change live in the frame's DOM and answers with
    the operations (`uo:style`, `uo:geometry`, `uo:commit`, `runtime/protocol.ts`).
 3. `session.apply(ops)` sends them to the engine as one batch, which is one undo step.
-4. The engine's new revision reaches every subscriber: the panes re-read, and the frame host
+4. The view's new `generation` reaches every subscriber: the panes re-read, and the frame host
    sends each changed frame its new render (`uo:render`).
 
 Undo and redo replay the engine's reverses of a step the same way. Nothing else writes the
@@ -72,7 +72,8 @@ One per open canvas tab. It owns the engine handle (`session.canvas`) and frees 
   `selection` (frame ids of the shown page), `picked` (`{ frame, elements } | null`), `mode`
   (`'editing' | 'prototype' | 'comment' | 'viewing'`), `tool` (`'select' | 'hand' | 'frame' |
 'rectangle' | 'ellipse' | 'pen' | 'text'`), `camera` (`{ x, y, zoom }`: design point `p` is at
-  stage origin + (x, y) + p × zoom), `revision`, `canUndo`, `canRedo`.
+  stage origin + (x, y) + p × zoom), `generation` (a local count bumped by every batch, undo,
+  redo and reload: key re-reads on it, not on the engine's revision), `canUndo`, `canRedo`.
 - React: `useCanvasView(session, (v) => v.picked)` re-renders when that part changes;
   `useCanvasSession(session)` on every change. Outside React: `session.subscribe(listener)`.
 - Changing the view: `showPage(id)`, `select(frameIds)`, `pick({ frame, elements } | null)`

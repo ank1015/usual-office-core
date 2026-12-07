@@ -120,7 +120,7 @@ function Row({
 
 export function CommentsPane({ session }: SlotProps) {
   const page = useCanvasView(session, (v) => v.page);
-  useCanvasView(session, (v) => v.revision);
+  useCanvasView(session, (v) => v.generation);
   const { open, filter } = useCommentState(session);
   const menu = useContextMenu();
   const more = useRef<HTMLButtonElement>(null);
