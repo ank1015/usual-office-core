@@ -125,7 +125,7 @@ function storedAnchors(page: Page): Promise<{ name: string }[]> {
 }
 
 /** "Document 1", then a canvas whose frame has an h3 "Pro", picked. */
-async function pickedHeading(page: Page, context: BrowserContext) {
+async function pickedHeading(page: Page, context: BrowserContext, inside = 'Pro', layer = 'Pro') {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.setViewportSize({ width: 1512, height: 806 });
   await page.goto('/');
@@ -144,7 +144,7 @@ async function pickedHeading(page: Page, context: BrowserContext) {
   await page.getByRole('tab', { name: 'HTML' }).click();
   const code = page.getByRole('textbox', { name: 'Frame HTML' });
   await code.fill(
-    '<!DOCTYPE html><html><head></head><body style="margin:0"><h3 style="margin:40px;width:200px">Pro</h3></body></html>',
+    `<!DOCTYPE html><html><head></head><body style="margin:0"><h3 style="margin:40px;width:200px">${inside}</h3></body></html>`,
   );
   await code.blur();
   await page.getByRole('tab', { name: 'Design' }).click();
@@ -152,7 +152,7 @@ async function pickedHeading(page: Page, context: BrowserContext) {
   const h3 = await frame.locator('h3').boundingBox();
   if (!h3) throw new Error('no h3');
   await page.mouse.click(h3.x + h3.width / 2, h3.y + h3.height / 2);
-  await expect(page.getByRole('treeitem', { name: 'Pro' })).toHaveAttribute(
+  await expect(page.getByRole('treeitem', { name: layer })).toHaveAttribute(
     'aria-selected',
     'true',
   );
@@ -192,4 +192,34 @@ test('CANVAS-LINK-008: pasting the link into a document shows the element text a
   await body.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Paste Link' }).click();
   await expect(page.getByRole('region', { name: 'Document pages' }).getByText('Pro')).toBeVisible();
+});
+
+test('CANVAS-LINK-008: Copy Link never runs the element markup in the app', async ({
+  page,
+  context,
+}) => {
+  await pickedHeading(
+    page,
+    context,
+    `Pro<img src="missing.png" alt="" style="width:1px;height:1px" onerror="top.postMessage('ran', '*')">`,
+    'h3',
+  );
+  await page.evaluate(() => {
+    (window as unknown as { ran: boolean }).ran = false;
+    addEventListener('message', (e) => {
+      // Only a handler run in the app's own document posts from the app's window.
+      if (e.data === 'ran' && e.source === window)
+        (window as unknown as { ran: boolean }).ran = true;
+    });
+  });
+  await copyLink(page);
+  await expect.poll(() => storedAnchors(page)).toHaveLength(1);
+  // A detached image in the app's document would have failed and run its handler by now.
+  const ran = await page
+    .waitForFunction(() => (window as unknown as { ran: boolean }).ran, null, { timeout: 1500 })
+    .then(
+      () => true,
+      () => false,
+    );
+  expect(ran).toBe(false);
 });

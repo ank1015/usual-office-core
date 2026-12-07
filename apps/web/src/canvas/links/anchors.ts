@@ -11,6 +11,15 @@ import { hrefOf, parseRoute } from '../../route.ts';
 import type { CanvasSession } from '../session.ts';
 import { newId } from '../stage/frames.ts';
 
+/** Text as a double-quoted attribute value. */
+export function escapeAttribute(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
 /** The element's anchor, made when it has none. Throws when the canvas cannot be changed. */
 export function elementAnchor(session: CanvasSession, place: CanvasPlace) {
   const has = (a: { frame: string; element: string }) =>
@@ -45,14 +54,15 @@ export async function copyElementLink(session: CanvasSession, place: CanvasPlace
       cached = undefined;
     }
     const state: LinkState = { link, ...(cached && { cached }), checked: Date.now() };
-    const wrap = document.createElement('div');
-    wrap.dataset['usualOfficeLink'] = JSON.stringify(state);
-    wrap.innerHTML = session.canvas.elementHtml(place.frame, place.element, { form: 'source' });
+    // Written as text, never parsed in the app's document: frame source keeps its `on*`
+    // attributes, which would run here.
+    const source = session.canvas.elementHtml(place.frame, place.element, { form: 'source' });
+    const wrapped = `<div data-usual-office-link="${escapeAttribute(JSON.stringify(state))}">${source}</div>`;
     const url = new URL(window.location.href);
     url.hash = hrefOf({ page: 'doc', book: link.file, id: tab, at: anchor });
     return {
       link,
-      html: `<meta name="uo-clipboard" content="elements">${wrap.outerHTML}`,
+      html: `<meta name="uo-clipboard" content="elements">${wrapped}`,
       url: url.href,
     };
   });
