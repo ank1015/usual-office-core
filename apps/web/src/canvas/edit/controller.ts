@@ -459,7 +459,7 @@ export class EditController {
     } else next = [hit.id];
     this.pick(frame.id, next);
     if (!event.shiftKey && next.length > 0 && !this.session.viewing)
-      drag.onDrag((from, e) => this.#drag(frame, next, from, e));
+      drag.onDrag((from, e) => this.#drag(frame, next, from, e, hit));
     else drag.stop();
   }
 
@@ -534,16 +534,23 @@ export class EditController {
 
   // Drags (CANVAS-EDIT-024).
 
-  #drag(frame: FrameEntry, ids: string[], from: PointerEvent, first: PointerEvent): void {
+  #drag(
+    frame: FrameEntry,
+    ids: string[],
+    from: PointerEvent,
+    first: PointerEvent,
+    hit: HitInfo,
+  ): void {
     const session = this.session;
     const bus = this.bus(frame.id);
     const tree = (id: string) => this.ancestors(frame.id, id);
-    const moving = outermostIds(ids, tree).filter((id) => {
-      const box = this.#state.boxes.get(id);
-      return box !== undefined;
-    });
+    // A press picks and drags at once, before the pick's boxes are located: the pressed
+    // element's rect comes with its hit.
+    const rectOf = (id: string): Rect | undefined =>
+      this.#state.boxes.get(id)?.rect ?? (id === hit.id ? hit.rect : undefined);
+    const moving = outermostIds(ids, tree).filter((id) => rectOf(id) !== undefined);
     if (moving.length === 0) return;
-    const starts = new Map(moving.map((id) => [id, this.#state.boxes.get(id)?.rect]));
+    const starts = new Map(moving.map((id) => [id, rectOf(id)]));
     const gesture = nextGesture();
     const zoom = session.view.camera.zoom;
     let drop: Drop | null = null;

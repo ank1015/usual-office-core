@@ -158,6 +158,23 @@ test.describe('CANVAS-EDIT gestures', () => {
       .toBeLessThanOrEqual(1);
   });
 
+  test('CANVAS-EDIT-024 a press and drag at once on an unpicked box moves it', async ({ page }) => {
+    const { frame } = await canvasWith(page, BOXES);
+    await expect(page.locator('.cv-ed-picked')).toHaveCount(0);
+    const a = await boxOf(frame.locator('.a'));
+    const from = { x: a.x + a.width / 2, y: a.y + a.height / 2 };
+    // The moves go out with the press, before its hit is answered.
+    await page.mouse.move(from.x, from.y);
+    await Promise.all([
+      page.mouse.down(),
+      page.mouse.move(from.x + 20, from.y + 15),
+      page.mouse.move(from.x + 40, from.y + 30),
+    ]);
+    await page.mouse.up();
+    await expect.poll(async () => (await boxOf(frame.locator('.a'))).x).toBeCloseTo(a.x + 40, 0);
+    expect((await boxOf(frame.locator('.a'))).y).toBeCloseTo(a.y + 30, 0);
+  });
+
   test('CANVAS-EDIT-024 Ctrl snaps a dragged box to a ruler guide', async ({ page }) => {
     const { frame } = await canvasWith(page, BOXES);
     const a = await boxOf(frame.locator('.a'));
