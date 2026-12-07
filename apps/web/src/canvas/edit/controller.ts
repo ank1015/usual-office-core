@@ -22,7 +22,7 @@ import type { Point } from '../stage/camera.ts';
 import { stageOf, type StageController } from '../stage/controller.ts';
 import { frameAt } from '../stage/frames.ts';
 import { onFrame } from '../stage/geometry.ts';
-import { bodyOf } from './model.ts';
+import { bodyOf, isLocked } from './model.ts';
 import { followLink } from './follow.ts';
 import { guideTargets, snapAxis } from './snap.ts';
 import { CONTAINER_TAGS, dropRows, rowsOntoPage } from './transfer.ts';
@@ -559,7 +559,11 @@ export class EditController {
     // element's rect comes with its hit.
     const rectOf = (id: string): Rect | undefined =>
       this.#state.boxes.get(id)?.rect ?? (id === hit.id ? hit.rect : undefined);
-    const moving = outermostIds(ids, tree).filter((id) => rectOf(id) !== undefined);
+    // Locked layers stay where they are; the rest of the pick moves (followers, CANVAS-EDIT-021).
+    if (isLocked(session.canvas, frame.id, hit.id)) return;
+    const moving = outermostIds(ids, tree).filter(
+      (id) => rectOf(id) !== undefined && !isLocked(session.canvas, frame.id, id),
+    );
     if (moving.length === 0) return;
     const starts = new Map(moving.map((id) => [id, rectOf(id)]));
     const gesture = nextGesture();

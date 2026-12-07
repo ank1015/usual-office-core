@@ -3,7 +3,7 @@
 // frame, text actions, find and replace across frames, and the shortcuts, in the app.
 import { expect, test, type FrameLocator, type Locator, type Page } from '@playwright/test';
 
-import { addFrame, canvasWith, clickIn } from './canvas-edit-fixture.ts';
+import { addFrame, canvasWith, clickIn, layerRow } from './canvas-edit-fixture.ts';
 
 const design = (page: Page) => page.getByRole('tabpanel', { name: 'Design' });
 const stage = (page: Page) => page.getByRole('region', { name: 'Stage' });
@@ -209,6 +209,29 @@ test.describe('CANVAS-EDIT gestures', () => {
     await drag(page, from, { x: from.x + 40, y: from.y });
     await expect.poll(async () => (await boxOf(frame.locator('.a'))).x).toBeCloseTo(a.x + 40, 0);
     expect((await boxOf(frame.locator('.a'))).y).toBeCloseTo(a.y, 0);
+  });
+
+  test('CANVAS-EDIT-024 a drop of a pick holding a locked layer moves the others and leaves it', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div style="display:flex;flex-direction:column;gap:8px;padding:12px;width:200px">' +
+        '<p class="a" style="margin:0;height:30px;background:#ccc">A</p>' +
+        '<p class="b" data-uo-locked="true" style="margin:0;height:30px;background:#999">B</p>' +
+        '<p class="c" style="margin:0;height:30px;background:#666">C</p></div>',
+    );
+    // The layers panel picks a locked layer too.
+    await clickIn(page, frame, '.a');
+    await layerRow(page, 'B .b').click({ modifiers: ['ControlOrMeta'] });
+    await expect(page.locator('.cv-ed-picked')).toHaveCount(2);
+    const a = await boxOf(frame.locator('.a'));
+    const c = await boxOf(frame.locator('.c'));
+    const from = { x: a.x + a.width / 2 + 12, y: a.y + a.height / 2 + 8 };
+    await drag(page, from, { x: from.x, y: c.y + c.height - 4 });
+    const order = () =>
+      frame.locator('p').evaluateAll((ps) => ps.map((p) => p.textContent).join(''));
+    await expect.poll(order).toBe('BCA');
   });
 
   test('CANVAS-EDIT-036 a saved path keeps its place and stroke width, its own transform applied once', async ({

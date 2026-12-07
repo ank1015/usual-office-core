@@ -709,7 +709,9 @@ all of them, committed as one batch. Presses join into one undo step (key
 
 ### CANVAS-EDIT-024: Moving layers by dragging
 
-Dragging a picked element (after 3 screen px) moves it and its followers. On each pointer move,
+Dragging a picked element (after 3 screen px) moves it and its followers. Locked layers do not
+move: pressing one starts no drag, and the locked layers of a pick stay out of the move and the
+drop's `moveElements`. On each pointer move,
 `uo:move-target` answers with a free move or a drop:
 
 - **Free:** a translate or left/top move (CANVAS-EDIT-021). The pointer's travel is turned into
@@ -772,6 +774,7 @@ Doop: `src/frame-runtime/drop.ts`, `src/lib/layers.ts` (`placeInFlow`), `src/lib
 - Dragging a `div` over a `p` shows no drop line inside the `p`.
 - Option-dragging an element leaves the original and adds a copy where it is dropped, in one
   undo step.
+- Dropping a pick of a layer and a locked sibling past the last item moves the layer alone.
 
 ### CANVAS-EDIT-025: Drawing inside a frame
 
