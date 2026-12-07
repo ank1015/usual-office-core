@@ -251,7 +251,13 @@ export class StageController {
       return;
     }
     const start = performance.now();
+    const page = this.session.view.page;
     const step = (now: number) => {
+      // A flight belongs to its page: showing another page ends it.
+      if (this.session.view.page !== page) {
+        this.#flight = 0;
+        return;
+      }
       const t = Math.min(1, (now - start) / FLY_MS);
       this.session.setCamera(t >= 1 ? target : between(from, target, easeInOut(t)));
       this.#flight = t >= 1 ? 0 : requestAnimationFrame(step);
