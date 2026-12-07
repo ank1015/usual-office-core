@@ -425,6 +425,38 @@ test('CANVAS-PROTO-019: editing a frame while the present window shows it update
   await expect(screen(page, 'A').getByText('After')).toBeVisible();
 });
 
+test('CANVAS-PROTO-013: edits re-render the shown screen without encoding its pictures again, and the last edit wins', async ({
+  page,
+}) => {
+  await openHarness(page);
+  await page.evaluate(async () => window.harness.addPng('a1', await window.harness.makePng(4, 4)));
+  await frames(page, [
+    { id: 'a', html: doc(`<img src="asset:a1" alt=""><p>Edit 0</p>${go('B')}`) },
+    { id: 'b', html: doc('<p>B</p>') },
+  ]);
+  await page.evaluate(() => window.harness.presentWindow('a'));
+  await expect(screen(page, 'A').getByText('Edit 0')).toBeVisible();
+  await page.evaluate(() => {
+    const canvas = window.harness.canvas as unknown as {
+      assetBytes: (id: string) => Uint8Array;
+      reads?: number;
+    };
+    const read = canvas.assetBytes.bind(canvas);
+    canvas.reads = 0;
+    canvas.assetBytes = (id: string) => {
+      canvas.reads = (canvas.reads ?? 0) + 1;
+      return read(id);
+    };
+    const element = window.harness.canvas.select('a', 'p').elements[0] ?? '';
+    for (let i = 1; i <= 5; i++)
+      window.harness.edit([{ type: 'replaceChildren', frame: 'a', element, html: `Edit ${i}` }]);
+  });
+  await expect(screen(page, 'A').getByText('Edit 5')).toBeVisible();
+  expect(
+    await page.evaluate(() => (window.harness.canvas as unknown as { reads?: number }).reads ?? 0),
+  ).toBe(0);
+});
+
 /** Shows the Prototype pane with an element of a frame picked. */
 async function paneFor(page: Page, frame: string, selector: string) {
   await page.evaluate(

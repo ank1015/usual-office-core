@@ -40,16 +40,31 @@ function blobDataUrl(blob: Blob): Promise<string> {
   });
 }
 
+/** Each canvas's assets as `data:` URLs, made once (an asset's bytes never change under its id). */
+const encoded = new WeakMap<Canvas, Map<string, Promise<string>>>();
+
 /** A `data:` URL of each asset the frame's render form names (its fonts and components too). */
 export async function assetDataUrls(canvas: Canvas, html: string): Promise<Record<string, string>> {
   const ids = new Set(Array.from(html.matchAll(ASSET_REF), (m) => m[1] ?? ''));
   const known = new Map(canvas.assets().map((a) => [a.id, a]));
+  let cache = encoded.get(canvas);
+  if (!cache) {
+    cache = new Map();
+    encoded.set(canvas, cache);
+  }
   const urls: Record<string, string> = {};
   for (const id of ids) {
     const asset = known.get(id);
     if (!asset) continue;
-    const bytes = canvas.assetBytes(id);
-    urls[id] = await blobDataUrl(new Blob([bytes as BlobPart], { type: asset.mime }));
+    // An id taken away and added again with other bytes has another size or type.
+    const key = `${id}\n${asset.mime}\n${asset.size}`;
+    let url = cache.get(key);
+    if (!url) {
+      url = blobDataUrl(new Blob([canvas.assetBytes(id) as BlobPart], { type: asset.mime }));
+      cache.set(key, url);
+      url.catch(() => cache.delete(key));
+    }
+    urls[id] = await url;
   }
   return urls;
 }

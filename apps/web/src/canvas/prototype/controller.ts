@@ -81,6 +81,8 @@ class ScreenLink {
   readonly port: MessagePort;
   readonly frame: HTMLIFrameElement;
   shown: string | undefined;
+  /** The newest render asked for: an older one that arrives later is dropped. */
+  renders = 0;
   #pending = new Map<number, (result: unknown) => void>();
   #next = 1;
 
@@ -264,15 +266,21 @@ export class PlayerController {
     this.#set({ scaling });
   }
 
-  /** The tab's edits re-lay the screens and are sent to them (CANVAS-PROTO-013). */
+  /**
+   * The tab's edits re-lay the screens and are sent to them (CANVAS-PROTO-013): only the screens
+   * on show are rendered (one shown again renders as it mounts), and a render overtaken by a
+   * newer one is dropped.
+   */
   edited() {
     this.#set({});
     for (const [key, link] of this.#links) {
+      if (this.#frames.get(key) !== link.frame) continue;
       const entry = this.#entries().find((e) => e.key === key);
       if (!entry || !this.#exists(entry.frame)) continue;
+      const render = ++link.renders;
       void renderScreen(this.session, entry.frame).then(
         (html) => {
-          if (html === link.shown) return;
+          if (render !== link.renders || html === link.shown) return;
           link.shown = html;
           link.send({ type: 'uo:render', html });
         },
