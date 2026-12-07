@@ -300,6 +300,35 @@ test('CANVAS-IO-016: other base64 data is refused', async ({ page }) => {
   expect(out.message).toBe("1 file couldn't be imported: z.html (it has embedded data).");
 });
 
+test('CANVAS-IO-016: data: URLs in any case and with parameters become assets; a file that cannot be read fails alone', async ({
+  page,
+}) => {
+  await openHarness(page);
+  const out = await page.evaluate(async () => {
+    const png = await window.harness.makePng(6, 6);
+    const result = await window.harness.importFiles([
+      {
+        name: 'upper.html',
+        text: `<!doctype html><html><body><img src="DATA:image/png;name=x.png;BASE64,${png}"></body></html>`,
+      },
+      {
+        name: 'bad.html',
+        text: '<!doctype html><html><body><img src="data:image/png;base64,QQ=Q"></body></html>',
+      },
+      { name: 'ok.png', type: 'image/png', base64: png },
+    ]);
+    return {
+      result,
+      html: window.harness.canvas.frameHtml(result.frames[0] ?? ''),
+      assets: window.harness.canvas.assets().length,
+    };
+  });
+  expect(out.result.entries.map((f) => f.name)).toEqual(['upper', 'ok']);
+  expect(out.html).not.toMatch(/data:/i);
+  expect(out.assets).toBe(1);
+  expect(out.result.message).toBe("1 file couldn't be imported: bad.html (it can't be read).");
+});
+
 test('CANVAS-IO-016: pasting <!DOCTYPE html> text makes "Pasted HTML", 1280 wide, as tall as its content', async ({
   page,
 }) => {
