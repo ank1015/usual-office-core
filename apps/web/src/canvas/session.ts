@@ -96,6 +96,7 @@ export class CanvasSession {
   #listeners = new Set<() => void>();
   #appliedListeners = new Set<(event: AppliedEvent) => void>();
   #settlers = new Set<() => Promise<void>>();
+  #disposers = new Set<() => void>();
   #cameras = new Map<string, Camera>();
   #options: SessionOptions;
   #busy = false;
@@ -398,8 +399,16 @@ export class CanvasSession {
     old.free();
   }
 
-  /** Frees the engine handle. */
+  /** Called once when the session is disposed (the frame host lets go of the window). */
+  onDispose(listener: () => void): () => void {
+    this.#disposers.add(listener);
+    return () => this.#disposers.delete(listener);
+  }
+
+  /** Frees the engine handle, after telling what hangs on the session. */
   dispose(): void {
+    for (const listener of this.#disposers) listener();
+    this.#disposers.clear();
     this.#listeners.clear();
     this.#appliedListeners.clear();
     this.#settlers.clear();

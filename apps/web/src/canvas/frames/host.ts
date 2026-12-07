@@ -70,6 +70,7 @@ export class FrameHost {
       () => window.removeEventListener('message', onMessage),
       session.onApplied(({ applied }) => this.#applied(applied)),
       session.addSettler(() => this.settle()),
+      session.onDispose(() => this.dispose()),
       // A new runtime script needs a fresh load: frames remount (FrameView keys on it).
       onFrameRuntime(() => undefined),
     );
@@ -204,6 +205,12 @@ export class FrameHost {
     for (const change of applied?.changes ?? []) {
       if (change.kind === 'asset.changed' || change.kind === 'asset.deleted')
         if (change.id) this.#assetUrls.delete(change.id);
+      if (change.kind === 'frame.deleted' && change.frame) this.#drop(change.frame);
+    }
+    // A reload: the buses of frames the new canvas does not have go.
+    if (!applied) {
+      const frames = new Set(this.session.canvas.frames().map((f) => f.id));
+      for (const frame of this.#buses.keys()) if (!frames.has(frame)) this.#drop(frame);
     }
     const all = !applied || applied.changes.some((c) => !FRAME_ONLY.has(c.kind));
     const frames = all
@@ -246,6 +253,17 @@ export class FrameHost {
     } catch {
       /* The frame is gone. */
     }
+  }
+
+  /** A removed frame's bus goes; one that comes back (undo) gets a new one. */
+  #drop(frame: string): void {
+    this.#buses.get(frame)?.disconnect();
+    this.#buses.delete(frame);
+  }
+
+  /** Buses kept now (tests). */
+  get buses(): number {
+    return this.#buses.size;
   }
 
   /** Sends `uo:settle` to every connected frame and waits for the replies (CANVAS-EDIT-045). */

@@ -105,7 +105,8 @@ export class EditController {
     tool: null,
   };
   #listeners = new Set<() => void>();
-  #wired = new Set<string>();
+  /** Buses already wired: by object, as the host makes a new one for a frame that comes back. */
+  #wired = new WeakSet<object>();
   #lastPress: { at: number; x: number; y: number; frame: string } | null = null;
   #locating = 0;
   #layout = new Set<() => void>();
@@ -168,8 +169,8 @@ export class EditController {
   /** The frame's bus, with the runtime's events wired to the editor once. */
   bus(frame: string) {
     const bus = this.host.bus(frame);
-    if (!this.#wired.has(frame)) {
-      this.#wired.add(frame);
+    if (!this.#wired.has(bus)) {
+      this.#wired.add(bus);
       bus.on('uo:key', (m) => this.#key(frame, m));
       bus.on('uo:esc', () => {
         if (!this.#state.editing) actions.run('edit.selectNone', this.#cx('key'));
