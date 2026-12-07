@@ -34,7 +34,7 @@ Review, batch 1 (runtime trust), commit per item:
 Review, batch 2 (editing), after batch 1: items 1, 2, 4–14, 16–26, EDIT-034 outside click,
 vectorPaint mixed; #3 verify only; #15 is batch 1's item 4.
 
-Review, batch 3 (QA), #1 paste marker right after batch 1, then batch 2, then 2–12 here: auto
+Review, batch 3 (QA): [x] #1 paste marker (own `web` format, text match). Then batch 2, then 2–12: auto
 layout (= batch 2 #7), Google fonts load or hide, radius unit, text hugs content, paste clamps
 into the frame, clipboard image placed and named, Design grid/slider/font picker/ui menus, layer
 icons and component names, HTML tab wraps, no grips on locked, W with a stroke.

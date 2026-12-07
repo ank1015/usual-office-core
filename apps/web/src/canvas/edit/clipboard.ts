@@ -69,17 +69,34 @@ function unbase64(text: string): Uint8Array {
   return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 }
 
+/**
+ * The canvas's own clipboard format: the copy as written, with its `uo-clipboard` marker.
+ * Chromium sanitizes `text/html` read through the async clipboard, dropping the marker, but
+ * leaves a custom `web ` format as it was.
+ */
+const OWN = 'web application/x-uo-canvas';
+
+function ownFormat(): boolean {
+  const supports = (ClipboardItem as unknown as { supports?: (type: string) => boolean }).supports;
+  return typeof supports === 'function' && supports.call(ClipboardItem, OWN);
+}
+
 async function write(html: string, text: string): Promise<void> {
   fallback = { html, text };
+  const item = (own: boolean) =>
+    new ClipboardItem({
+      'text/html': new Blob([html], { type: 'text/html' }),
+      'text/plain': new Blob([text], { type: 'text/plain' }),
+      ...(own && { [OWN]: new Blob([html], { type: OWN.slice(4) }) }),
+    });
   try {
-    await navigator.clipboard.write([
-      new ClipboardItem({
-        'text/html': new Blob([html], { type: 'text/html' }),
-        'text/plain': new Blob([text], { type: 'text/plain' }),
-      }),
-    ]);
+    await navigator.clipboard.write([item(ownFormat())]);
   } catch {
-    /* The fallback keeps it for this tab. */
+    try {
+      await navigator.clipboard.write([item(false)]);
+    } catch {
+      /* The fallback keeps it for this tab. */
+    }
   }
 }
 
@@ -87,9 +104,11 @@ async function read(): Promise<{ html: string | null; text: string | null; files
   try {
     const items = await navigator.clipboard.read();
     let html: string | null = null;
+    let own: string | null = null;
     let text: string | null = null;
     const files: File[] = [];
     for (const item of items) {
+      if (own === null && item.types.includes(OWN)) own = await (await item.getType(OWN)).text();
       if (html === null && item.types.includes('text/html'))
         html = await (await item.getType('text/html')).text();
       if (text === null && item.types.includes('text/plain'))
@@ -100,6 +119,10 @@ async function read(): Promise<{ html: string | null; text: string | null; files
         files.push(new File([blob], `image.${image.slice(6)}`, { type: image }));
       }
     }
+    if (own !== null) return { html: own, text, files };
+    // The marker was sanitized away, but the clipboard still holds this tab's copy.
+    if (fallback && html !== null && !META.test(html) && text === fallback.text)
+      return { html: fallback.html, text, files };
     return { html, text, files };
   } catch {
     return { html: null, text: null, files: [], ...fallback };

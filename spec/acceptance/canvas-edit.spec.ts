@@ -295,4 +295,36 @@ test.describe('CANVAS-EDIT element editing', () => {
       .click();
     await expect.poll(cursor).toBe('auto');
   });
+
+  test('CANVAS-EDIT-039 with clipboard reading allowed, a copied heading pastes as a heading', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const { frame } = await canvasWith(page, '<h1 style="margin:8px">Title</h1>');
+    await clickIn(page, frame, 'h1');
+    await expect(page.locator('.cv-ed-picked')).toHaveCount(1);
+    await page.keyboard.press('ControlOrMeta+c');
+    await page.keyboard.press('ControlOrMeta+v');
+    await expect(frame.locator('h1')).toHaveCount(2);
+    await expect(page.locator('.cv-frame')).toHaveCount(1);
+  });
+
+  test('CANVAS-EDIT-039 with clipboard reading allowed, a copied frame pastes as a frame', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await canvasWith(page, '<p>Frame</p>');
+    await page.getByRole('region', { name: 'Stage' }).focus();
+    await page.keyboard.press('ControlOrMeta+c');
+    await page.keyboard.press('ControlOrMeta+v');
+    const frames = page.locator('.cv-frame');
+    await expect(frames).toHaveCount(2);
+    const sizes = await frames.evaluateAll((els) =>
+      els.map((e) => [(e as HTMLElement).style.width, (e as HTMLElement).style.height]),
+    );
+    expect(sizes[1]).toEqual(sizes[0]);
+    await expect(page.getByRole('treeitem', { name: /Pasted HTML/ })).toHaveCount(0);
+  });
 });

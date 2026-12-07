@@ -1144,7 +1144,10 @@ CSS** goes with them, collected from the frame's `style` elements (not external 
   inside the same group rules (`@media`, `@supports`, `@layer`).
 
 The system clipboard gets `text/html` (a `<meta name="uo-clipboard" content="elements">`, the
-carried `style`, then the elements) and `text/plain` (the elements' HTML).
+carried `style`, then the elements) and `text/plain` (the elements' HTML), and the same HTML as
+`web application/x-uo-canvas` where the browser has custom formats: Chromium drops the marker
+from `text/html` read through the async clipboard. Read HTML without the marker whose
+`text/plain` equals this tab's last copy is taken as that copy.
 
 **Paste** (Cmd+V) into a frame:
 
