@@ -330,6 +330,9 @@ and a primary (the last picked). Picking an element deselects frames (CANVAS-STA
 - **Click** on a frame's content picks the hit element. The click waits for the double-click
   interval (500 ms), so a double-click can act instead. **Shift+click** adds or removes the hit
   element. Picks must be in one frame: Shift+click in another frame starts a new pick there.
+  Presses are answered in order, each from the pick the one before left, so a quick
+  Shift+click adds to the pick a click just made. A press let go before its hit is answered
+  still counts: a click as a click, a drag as the whole drag.
 - **Keyboard walk:**
   - Enter goes to the first child layer, or to the frame's first layer when a frame is
     selected.

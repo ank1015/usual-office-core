@@ -43,6 +43,7 @@ test.describe('CANVAS-EDIT-038 grouping and auto layout', () => {
     const before = await boxes(frame, '.a', '.b');
     await clickIn(page, frame, '.a');
     await clickIn(page, frame, '.b', { shift: true });
+    await expect(page.locator('.cv-ed-picked')).toHaveCount(2);
     await press(page, 'ControlOrMeta+g');
     const group = frame.locator('[data-uo-drawing="group"]');
     await expect(group).toHaveCount(1);

@@ -27,6 +27,16 @@ import { followLink } from './follow.ts';
 import { guideTargets, snapAxis } from './snap.ts';
 import { CONTAINER_TAGS, dropRows, rowsOntoPage } from './transfer.ts';
 
+const nothing = (): void => undefined;
+
+/** A press followed until it is a click or a drag. */
+type Follow = {
+  stop(): void;
+  onClick(run: () => void): void;
+  /** `released` is the pointerup when the press was let go before its hit was answered. */
+  onDrag(run: (from: PointerEvent, e: PointerEvent, released?: PointerEvent) => void): void;
+};
+
 /** The double-click interval (CANVAS-EDIT-008). */
 export const DOUBLE_MS = 500;
 /** How far a press travels before it is a drag, in screen px (CANVAS-EDIT-022, -024). */
@@ -130,6 +140,8 @@ export class EditController {
   #listeners = new Set<() => void>();
   #wired = new Set<string>();
   #lastPress: { at: number; x: number; y: number; frame: string } | null = null;
+  /** Settles once the press being answered has picked: the next one reads that pick. */
+  #pressing: Promise<void> = Promise.resolve();
   #locating = 0;
   #layout = new Set<() => void>();
   #scrub: { end: (commit: boolean) => Promise<void>; kind: 'style' | 'geometry' } | null = null;
@@ -427,13 +439,30 @@ export class EditController {
       event.timeStamp - last.at < DOUBLE_MS &&
       Math.hypot(last.x - local.x, last.y - local.y) < 4;
     this.#lastPress = double ? null : { at: event.timeStamp, ...local, frame: frame.id };
-    void this.#pressAt(frame, local, event, double);
+    // The pointer is followed from the press; the hit waits for the press before it, so a
+    // quick Shift+click adds to the pick the first click made.
+    const drag = this.#follow(event);
+    const before = this.#pressing;
+    let landed: () => void = nothing;
+    this.#pressing = new Promise<void>((resolve) => {
+      landed = resolve;
+    });
+    void before
+      .then(() => this.#pressAt(frame, local, event, double, drag, landed))
+      .catch(() => undefined)
+      .finally(landed);
     return true;
   }
 
-  async #pressAt(frame: FrameEntry, local: Point, event: PointerEvent, double: boolean) {
+  async #pressAt(
+    frame: FrameEntry,
+    local: Point,
+    event: PointerEvent,
+    double: boolean,
+    drag: Follow,
+    landed: () => void,
+  ) {
     const picked = this.picked?.frame === frame.id ? [...this.picked.elements] : [];
-    const drag = this.#follow(event);
     // Cmd+click on a link follows it (CANVAS-EDIT-006).
     if ((IS_MAC ? event.metaKey : event.ctrlKey) && !event.shiftKey && !double) {
       const over = await this.bus(frame.id).request('uo:hit', { ...local, mode: 'hover', picked });
@@ -456,6 +485,7 @@ export class EditController {
     if (double) {
       drag.stop();
       this.pick(frame.id, [hit.id]);
+      landed();
       await this.doubleClick(frame, hit, local);
       return;
     }
@@ -469,17 +499,19 @@ export class EditController {
       drag.onClick(() => this.pick(frame.id, [hit.id]));
     } else next = [hit.id];
     this.pick(frame.id, next);
+    landed();
     if (!event.shiftKey && next.length > 0 && !this.session.viewing)
-      drag.onDrag((from, e) => this.#drag(frame, next, from, e, hit));
+      drag.onDrag((from, e, released) => this.#drag(frame, next, from, e, hit, released));
     else drag.stop();
   }
 
   /** Follows a press: a click when it travels less than 3 screen px, else a drag. */
-  #follow(press: PointerEvent) {
+  #follow(press: PointerEvent): Follow {
     let click: (() => void) | undefined;
     let dragging: ((from: PointerEvent, e: PointerEvent) => void) | undefined;
     let moved: PointerEvent | undefined;
     let done = false;
+    let released: PointerEvent | undefined;
     const move = (e: PointerEvent) => {
       if (Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) < DRAG_PX) return;
       moved = e;
@@ -488,8 +520,9 @@ export class EditController {
         dragging(press, e);
       }
     };
-    const up = () => {
+    const up = (e: PointerEvent) => {
       stop();
+      released = e;
       if (!moved) click?.();
     };
     const stop = () => {
@@ -503,13 +536,15 @@ export class EditController {
       stop,
       onClick: (run: () => void) => {
         click = run;
+        // Released before the hit was answered: the click has happened.
+        if (released && !moved) run();
       },
-      onDrag: (run: (from: PointerEvent, e: PointerEvent) => void) => {
+      onDrag: (run: (from: PointerEvent, e: PointerEvent, released?: PointerEvent) => void) => {
         dragging = run;
         if (moved && !done) {
           stop();
           run(press, moved);
-        }
+        } else if (moved && released) run(press, moved, released);
       },
     };
   }
@@ -551,6 +586,7 @@ export class EditController {
     from: PointerEvent,
     first: PointerEvent,
     hit: HitInfo,
+    released?: PointerEvent,
   ): void {
     const session = this.session;
     const bus = this.bus(frame.id);
@@ -691,6 +727,12 @@ export class EditController {
       e.stopPropagation();
       void finish(false, null);
     };
+    if (released) {
+      // Let go before the press was answered: the whole drag lands at once.
+      last = released;
+      void step().then(() => finish(true, released));
+      return;
+    }
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('keydown', key, true);
