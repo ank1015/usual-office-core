@@ -14,10 +14,8 @@ import type { BookValue } from './book.ts';
 
 type Kept = {
   summary: WorkbookSummary;
-  book: BookValue;
-  contents: Content[];
-  /** Changes up to this revision are folded into `contents`. */
-  folded: number;
+  /** Each engine's content (the book as `book`) and the revision it is at. */
+  contents: Map<string, { revision: number; json: string }>;
   log: Accepted[];
   assets: Map<string, Uint8Array>;
   followers: Set<(accepted: Accepted) => void>;
@@ -41,14 +39,14 @@ export class MemoryBackend implements Backend {
     return [...this.#books.values()].map((k) => ({ ...k.summary }));
   }
 
-  async create(id: string, book: BookValue, contents: Content[]): Promise<WorkbookSummary> {
+  async create(book: BookValue, contents: Content[]): Promise<WorkbookSummary> {
     const at = Date.now();
-    const summary = { id, name: book.name, revision: 0, createdAt: at, updatedAt: at };
-    this.#books.set(id, {
+    const summary = { id: book.id, name: book.name, revision: 0, createdAt: at, updatedAt: at };
+    const kept = new Map([['book', { revision: 0, json: JSON.stringify(book) }]]);
+    for (const content of contents) kept.set(content.of, { revision: 0, json: content.json });
+    this.#books.set(book.id, {
       summary,
-      book: structuredClone(book),
-      contents: structuredClone(contents),
-      folded: 0,
+      contents: kept,
       log: [],
       assets: new Map(),
       followers: new Set(),
@@ -60,13 +58,16 @@ export class MemoryBackend implements Backend {
     this.#books.delete(id);
   }
 
-  /** Folds the changes up to `revision` into content the caller worked out (CHANGE-LOG-006). */
-  fold(id: string, revision: number, book: BookValue, contents: Content[]): void {
-    const kept = this.#kept(id);
-    kept.book = structuredClone(book);
-    kept.contents = structuredClone(contents);
-    kept.folded = revision;
-    kept.log = kept.log.filter((a) => a.revision > revision);
+  /** The revision changes are kept after: every engine's content is at it or later. */
+  #folded(k: Kept): number {
+    return Math.min(...[...k.contents.values()].map((c) => c.revision));
+  }
+
+  /** Drops the changes every engine's content has folded in (CHANGE-LOG-006). */
+  compact(id: string): void {
+    const k = this.#kept(id);
+    const folded = this.#folded(k);
+    k.log = k.log.filter((a) => a.revision > folded);
   }
 
   session(id: string): WorkbookSession {
@@ -85,26 +86,47 @@ export class MemoryBackend implements Backend {
         return new Set(ids.filter((asset) => kept().assets.has(asset)));
       },
     };
+    // The changes after a revision, while the log still has them all.
+    const after = (k: Kept, revision: number) =>
+      revision + 1 < (k.log[0]?.revision ?? k.summary.revision + 1)
+        ? undefined
+        : structuredClone(k.log.filter((a) => a.revision > revision));
     return {
       id,
       assets,
       async open() {
         const k = kept();
+        const book = k.contents.get('book');
+        if (!book) throw new Error('A workbook without a book.');
+        const changes = after(k, book.revision);
+        if (!changes) throw new Error('The book is behind the log.');
         return {
-          revision: k.folded,
-          book: structuredClone(k.book),
-          contents: structuredClone(k.contents),
-          changes: structuredClone(k.log),
+          revision: k.summary.revision,
+          book: JSON.parse(book.json) as BookValue,
+          bookRevision: book.revision,
+          changes,
         };
       },
-      async commit(revision, changes): Promise<CommitResult> {
+      async content(of) {
+        const content = kept().contents.get(of);
+        return content && { ...content };
+      },
+      async commit(revision, changes, notes = []): Promise<CommitResult> {
         const k = kept();
-        if (revision < k.folded) return { folded: true };
-        if (revision !== k.summary.revision)
-          return { behind: structuredClone(k.log.filter((a) => a.revision > revision)) };
+        if (revision !== k.summary.revision) {
+          const behind = after(k, revision);
+          return behind ? { behind } : { folded: true };
+        }
         const first = revision + 1;
         for (const [i, change] of changes.entries()) {
-          const accepted = { revision: first + i, change: structuredClone(change) };
+          const created = notes[i]?.created;
+          const accepted: Accepted = {
+            revision: first + i,
+            change: structuredClone(change),
+            ...(created?.length && { created: structuredClone(created) }),
+          };
+          for (const content of created ?? [])
+            k.contents.set(content.of, { revision: accepted.revision, json: content.json });
           k.log.push(accepted);
           k.summary.revision = accepted.revision;
           k.summary.updatedAt = Date.now();
@@ -117,15 +139,21 @@ export class MemoryBackend implements Backend {
         return { accepted: first };
       },
       async changesAfter(revision) {
-        const k = kept();
-        if (revision < k.folded) return undefined;
-        return structuredClone(k.log.filter((a) => a.revision > revision));
+        return after(kept(), revision);
       },
       follow(listener) {
         own = listener;
         const followers = kept().followers;
         followers.add(listener);
         return () => followers.delete(listener);
+      },
+      async fold(revision, contents) {
+        const k = kept();
+        for (const content of contents) {
+          const was = k.contents.get(content.of);
+          if (!was || was.revision < revision)
+            k.contents.set(content.of, { revision, json: content.json });
+        }
       },
       async [Symbol.asyncDispose]() {
         if (own) kept().followers.delete(own);

@@ -3,7 +3,7 @@
 // takes back its own, applies the others' and applies its own again.
 import { expect, test } from 'vitest';
 
-import type { Opened, WorkbookSession } from '../../packages/core/src/backend.ts';
+import type { WorkbookSession } from '../../packages/core/src/backend.ts';
 import { applyChange, Book, type Change, type Part } from '../../packages/core/src/book.ts';
 import { WorkbookCopy } from '../../packages/core/src/copy.ts';
 import { Document } from '../../packages/core/src/index.ts';
@@ -21,6 +21,15 @@ const rename = (id: string, name: string): Part => ({
   kind: 'book',
   ops: [{ type: 'renameTab', id, name }],
 });
+const text = (value: string): Part => ({
+  kind: 'document',
+  tab: 'd1',
+  ops: [{ type: 'insertText', paragraph: 'p1', at: 0, text: value }],
+});
+const renameSheet = (name: string): Part[] => [
+  rename('s1', name),
+  { kind: 'sheets', ops: [{ type: 'renameSheet', sheet: 'sheet-1', name }] },
+];
 
 const BOOK = {
   id: 'w1',
@@ -34,43 +43,53 @@ const BOOK = {
 
 async function created() {
   const backend = new MemoryBackend();
-  await backend.create('w1', BOOK, [
+  await backend.create(BOOK, [
     { of: 'd1', json: Document.create().toJson() },
     { of: 'sheets', json: Workbook.create().toJson() },
   ]);
   return backend;
 }
 
-/** One copy: the engines opened from the backend, its own changes after them. */
-function copyOf(session: WorkbookSession, opened: Opened) {
-  const content = (of: string) => opened.contents.find((c) => c.of === of)?.json ?? '';
+/** One copy: the book and the engines asked for, each brought to the latest revision. */
+async function open(backend: MemoryBackend, engines: ('d1' | 'sheets')[] = ['d1', 'sheets']) {
+  const session: WorkbookSession = backend.session('w1');
+  const opened = await session.open();
   const book = Book.from(opened.book);
-  const doc = Document.fromJson(content('d1'));
-  const grids = Workbook.fromJson(content('sheets'));
+  let doc: Document | undefined;
+  let grids: Workbook | undefined;
   const holder = {
     book,
     document: (tab: string) => (tab === 'd1' ? doc : undefined),
-    sheets: () => ({
-      apply: grids.apply.bind(grids),
-      sheets: () => grids.sheets(),
-      lastChange: () => grids.lastChange(),
-      setLastChange: (id: string | undefined) => grids.setLastChange(id),
-    }),
+    sheets: () =>
+      grids && {
+        apply: grids.apply.bind(grids),
+        sheets: () => grids?.sheets() ?? [],
+        lastChange: () => grids?.lastChange(),
+        setLastChange: (id: string | undefined) => grids?.setLastChange(id),
+      },
     canvas: () => undefined,
   };
-  for (const accepted of opened.changes) applyChange(accepted.change, holder);
-  const last = opened.changes.at(-1)?.revision ?? opened.revision;
+  for (const accepted of opened.changes)
+    applyChange(accepted.change, holder, { only: (e) => e === 'book' });
   const dropped: string[] = [];
-  const copy = new WorkbookCopy(session, holder, last, {
+  const copy = new WorkbookCopy(session, holder, opened.revision, {
     dropped: (c) => dropped.push(c.id),
+    contents: () => [
+      { of: 'book', json: book.toJson() },
+      ...(doc ? [{ of: 'd1', json: doc.toJson() }] : []),
+      ...(grids ? [{ of: 'sheets', json: grids.toJson() }] : []),
+    ],
   });
-  const state = () => [book.toJson(), doc.toJson(), grids.toJson()];
-  return { copy, book, grids, state, dropped };
-}
-
-async function open(backend: MemoryBackend) {
-  const session = backend.session('w1');
-  return copyOf(session, await session.open());
+  const attach = async (engine: 'd1' | 'sheets') => {
+    const content = await session.content(engine);
+    if (!content) throw new Error(`no ${engine}`);
+    if (engine === 'd1') doc = Document.fromJson(content.json);
+    else grids = Workbook.fromJson(content.json);
+    await copy.attach(engine, content.revision);
+  };
+  for (const engine of engines) await attach(engine);
+  const state = () => [book.toJson(), doc?.toJson(), grids?.toJson()];
+  return { copy, book, grids: () => grids, state, dropped, attach };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve));
@@ -79,13 +98,8 @@ test('[CHANGE-LOG-001] [CHANGE-LOG-002] [CHANGE-LOG-004] a copy follows the chan
   const backend = await created();
   const a = await open(backend);
   const b = await open(backend);
-  a.copy.edit(change('c1', cell(0, '1')));
-  a.copy.edit(
-    change('c2', cell(1, '=A1*2'), rename('s1', 'Plan'), {
-      kind: 'sheets',
-      ops: [{ type: 'renameSheet', sheet: 'sheet-1', name: 'Plan' }],
-    }),
-  );
+  a.copy.edit(change('c1', cell(0, '1'), text('Hi')));
+  a.copy.edit(change('c2', cell(1, '=A1*2'), ...renameSheet('Plan')));
   expect(a.copy.saved).toBe(false);
   await a.copy.flush();
   expect(a.copy.saved).toBe(true);
@@ -111,7 +125,7 @@ test('[CHANGE-LOG-003] a copy that was behind applies the others first, then its
   expect(a.copy.revision).toBe(2);
   expect(b.dropped).toEqual([]);
   expect(a.state()).toEqual(b.state());
-  expect(a.grids.lastChange()).toBe('b1');
+  expect(a.grids()?.lastChange()).toBe('b1');
   expect((await open(backend)).state()).toEqual(a.state());
 });
 
@@ -120,12 +134,7 @@ test('[CHANGE-LOG-003] an own change that no longer applies is dropped, and the 
   const a = await open(backend);
   const b = await open(backend);
   a.copy.edit(change('a1', rename('d1', 'Plan')));
-  b.copy.edit(
-    change('b1', rename('s1', 'Plan'), {
-      kind: 'sheets',
-      ops: [{ type: 'renameSheet', sheet: 'sheet-1', name: 'Plan' }],
-    }),
-  );
+  b.copy.edit(change('b1', ...renameSheet('Plan')));
   b.copy.edit(change('b2', cell(0, 'kept')));
   await a.copy.flush();
   await b.copy.flush();
@@ -136,28 +145,45 @@ test('[CHANGE-LOG-003] an own change that no longer applies is dropped, and the 
   expect(a.copy.revision).toBe(2);
 });
 
+test('[CHANGE-LOG-004] a copy follows only the engines it has open, and attaches one later', async () => {
+  const backend = await created();
+  const a = await open(backend);
+  const docOnly = await open(backend, ['d1']);
+  a.copy.edit(change('a1', cell(0, '7'), text('Hi')));
+  a.copy.edit(change('a2', ...renameSheet('Plan')));
+  await a.copy.flush();
+  await settle();
+  expect(docOnly.copy.revision).toBe(2);
+  expect(docOnly.state().slice(0, 2)).toEqual(a.state().slice(0, 2));
+  // The grids opened now are brought to the copy's revision.
+  await docOnly.attach('sheets');
+  expect(docOnly.state()).toEqual(a.state());
+});
+
 test('[CHANGE-LOG-004] [CHANGE-LOG-006] a copy that missed changes reads them; one folded past opens again', async () => {
   const backend = await created();
   const a = await open(backend);
-  const asleep = await open(backend);
-  const b = backend.session('w1');
-  const opened = await b.open();
-  const late = copyOf(b, opened);
+  const late = await open(backend);
+  late.copy[Symbol.dispose]();
   a.copy.edit(change('a1', cell(0, '1')));
   await a.copy.flush();
   await late.copy.catchUp();
   expect(late.state()).toEqual(a.state());
 
-  // Folded: content at revision 1, and a copy opened from it is the same as one from the log.
-  backend.fold('w1', 1, a.book.value, [
-    { of: 'd1', json: Document.create().toJson() },
-    { of: 'sheets', json: a.grids.toJson() },
-  ]);
-  expect((await open(backend)).state()).toEqual(a.state());
+  // Folded: every engine's content at revision 1, and a copy opened from it is the same.
+  const stale = await open(backend);
+  stale.copy[Symbol.dispose]();
+  a.copy.edit(change('a2', cell(1, '2')));
+  await a.copy.flush();
+  await a.copy.fold();
+  backend.compact('w1');
+  const fresh = await open(backend);
+  expect(fresh.copy.revision).toBe(2);
+  expect(fresh.state()).toEqual(a.state());
   let reopened = false;
-  const stale = copyOf(backend.session('w1'), { ...opened, changes: [] });
-  stale.copy.events.reopen = () => (reopened = true);
-  await stale.copy.catchUp();
+  const older = new WorkbookCopy(backend.session('w1'), stale.copy.holder, 0, {
+    reopen: () => (reopened = true),
+  });
+  await older.catchUp();
   expect(reopened).toBe(true);
-  void asleep;
 });

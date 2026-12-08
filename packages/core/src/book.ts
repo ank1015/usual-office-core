@@ -116,6 +116,12 @@ export type ChangeHolder = {
   canvas(tab: string): CanvasEngine | undefined;
 };
 
+export type ApplyOptions = {
+  /** Applies only the parts for these engines (`partOf`), for a copy that has only some open:
+   * an accepted change, whose parts were checked together where it was made. */
+  only?: (engine: string) => boolean;
+};
+
 /** Throws `CoreError` unless the change's envelope is one (CHANGE-ENV-001). */
 export function checkChange(change: BookChange): void {
   call(() => wasmCheckChange(toJson(change)));
@@ -123,6 +129,11 @@ export function checkChange(change: BookChange): void {
 
 function missing(part: number, what: string): CoreError {
   return new CoreError('not_found', `Part ${part + 1} of the change names ${what}, not open here.`);
+}
+
+/** The engine a part is for: `book`, `sheets` or a tab's ID. */
+export function partOf(part: BookPart): string {
+  return part.kind === 'book' || part.kind === 'sheets' ? part.kind : part.tab;
 }
 
 function applyPart(
@@ -166,8 +177,16 @@ function applyPart(
  * it was. A change with a `book` or `sheets` part is refused when, after it, the sheet tabs and
  * the grids' sheets differ (CHANGE-BOOK-004).
  */
-export function applyChange(change: BookChange, holder: ChangeHolder): BookChange {
+export function applyChange(
+  change: BookChange,
+  holder: ChangeHolder,
+  options: ApplyOptions = {},
+): BookChange {
   checkChange(change);
+  if (options.only) {
+    const only = options.only;
+    change = { ...change, parts: change.parts.filter((part) => only(partOf(part))) };
+  }
   const reverses: BookPart[] = [];
   // Put back by a refused change, so the grids' random numbers are as they were.
   const grids = change.parts.some((p) => p.kind === 'sheets') ? holder.sheets() : undefined;
@@ -191,9 +210,10 @@ export function applyChange(change: BookChange, holder: ChangeHolder): BookChang
       throw error;
     }
   }
-  const sheets = change.parts.some((p) => p.kind === 'book' || p.kind === 'sheets')
-    ? holder.sheets()
-    : undefined;
+  const sheets =
+    !options.only && change.parts.some((p) => p.kind === 'book' || p.kind === 'sheets')
+      ? holder.sheets()
+      : undefined;
   if (sheets) {
     try {
       holder.book.checkGrids(
