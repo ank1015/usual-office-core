@@ -91,7 +91,8 @@ async function device(context: BrowserContext, room: Room) {
     const call = (globalThis as unknown as { roomCall: Call }).roomCall;
     const listeners = new Set<(a: unknown) => void>();
     (globalThis as { roomTold?: (a: unknown[]) => void }).roomTold = (accepted) => {
-      for (const a of accepted) for (const l of listeners) l(a);
+      // Changes that come together are told together (CHANGE-LOG-004).
+      for (const l of listeners) l(accepted);
     };
     (globalThis as { usualOfficePlugins?: unknown }).usualOfficePlugins = {
       upstream: () => ({
