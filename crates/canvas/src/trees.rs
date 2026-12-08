@@ -135,6 +135,7 @@ impl Tx<'_> {
                 held_extra: env.held_extra,
                 retired: env.retired,
                 forms: env.forms,
+                fresh: env.fresh.as_deref_mut(),
             };
             let mut tree = ComponentTree::new(doc, frame, inner);
             let mut renderer = Renderer::new(components, &HtmlParser);

@@ -461,6 +461,7 @@ impl Tx<'_> {
                     held_extra: env.held_extra,
                     retired: env.retired,
                     forms: env.forms,
+                    fresh: env.fresh.as_deref_mut(),
                 };
                 let mem = memory.get_or_insert_with(|| {
                     existing_memory
@@ -534,6 +535,7 @@ impl Tx<'_> {
                 held_extra: env.held_extra,
                 retired: env.retired,
                 forms: env.forms,
+                fresh: env.fresh.as_deref_mut(),
             };
             let mut tree = html::ComponentTree::new(doc, frame, inner);
             if need_reconcile {

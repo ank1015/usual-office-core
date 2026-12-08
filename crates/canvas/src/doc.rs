@@ -113,9 +113,10 @@ impl FrameDoc {
         }
     }
 
-    /// A document a stream is writing: `doc` is what `beginStream` wrote.
-    pub fn streaming(doc: html::FrameDoc) -> Self {
-        let stream = html::StreamDoc::new(doc.clone());
+    /// A document a stream is writing: `doc` is what `beginStream` wrote, `ids` those of the
+    /// change that began it, if one did (CHANGE-ID-001).
+    pub fn streaming(doc: html::FrameDoc, ids: Option<html::ChangeIds>) -> Self {
+        let stream = html::StreamDoc::new(doc.clone(), ids);
         let tree = OnceLock::new();
         let _ = tree.set(Arc::new(doc));
         Self {

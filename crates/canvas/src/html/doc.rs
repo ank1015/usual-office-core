@@ -42,6 +42,9 @@ pub struct Env<'a> {
     pub retired: &'a [&'a str],
     /// The context of the render form, for `replaceText` (CANVAS-AGENT-015).
     pub forms: Option<&'a FormContext<'a>>,
+    /// The ids of the change the batch is part of (CHANGE-ID-001); without one, new elements
+    /// take the frame's counter.
+    pub fresh: Option<&'a mut ChangeIds>,
 }
 
 impl std::fmt::Debug for Env<'_> {
@@ -66,6 +69,7 @@ impl<'a> Env<'a> {
             held_extra: None,
             retired: &[],
             forms: None,
+            fresh: None,
         }
     }
 }
@@ -157,12 +161,99 @@ pub fn element_id(n: u32) -> String {
     format!("e{n}")
 }
 
+/// The first element id a change works out (CHANGE-ID-001). A frame's counter gives the ids
+/// below it, changes those from it up, so the two never meet.
+pub const CHANGE_IDS: u32 = 1 << 31;
+
+/// Where the element ids a change creates in one frame come from (CHANGE-ID-001): a place in
+/// `e2147483648`–`e4294967295` worked out from the change's ID and the frame's, and the ids
+/// after it, one by one, passing any an element of the frame has. The same change gives the
+/// same ids on every copy; two changes start about two billion ids apart on average, so their
+/// ids meet only by a chance too small to count, and runs of them stay short to store.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChangeIds {
+    start: u32,
+    /// How many ids from `start` were given or passed.
+    used: u32,
+}
+
+/// FNV-1a over the parts, each ended by a byte no UTF-8 text has, then `SplitMix64`'s finalizer.
+pub(crate) fn hash_parts(parts: &[&[u8]]) -> u64 {
+    let mut hash: u64 = 0xCBF2_9CE4_8422_2325;
+    for part in parts {
+        for &byte in part.iter().chain(&[0xFF]) {
+            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3);
+        }
+    }
+    let mut z = hash;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+/// The change id at `offset` past `start`, going round within the changes' ids.
+fn change_id_at(start: u32, offset: u32) -> u32 {
+    CHANGE_IDS | (start.wrapping_add(offset) & (CHANGE_IDS - 1))
+}
+
+impl ChangeIds {
+    pub fn new(change: &str, frame: &str) -> Self {
+        Self::from_hash(hash_parts(&[change.as_bytes(), frame.as_bytes()]))
+    }
+
+    /// The ids of the elements a stream's chunks make in a frame, `change` the change that
+    /// began the stream: apart from the ids that change gives itself.
+    pub fn stream(change: &str, frame: &str) -> Self {
+        Self::from_hash(hash_parts(&[
+            b"stream",
+            change.as_bytes(),
+            frame.as_bytes(),
+        ]))
+    }
+
+    fn from_hash(hash: u64) -> Self {
+        #[allow(clippy::cast_possible_truncation)]
+        let start = (hash as u32) & (CHANGE_IDS - 1);
+        Self { start, used: 0 }
+    }
+
+    /// Gives each element of `tree` with no id the next of the change's ids no element has.
+    pub(crate) fn assign(&mut self, tree: &mut Tree) -> Result<(), HtmlError> {
+        let elements: Vec<NodeId> = tree.elements().collect();
+        let taken: BTreeSet<u32> = elements
+            .iter()
+            .map(|&n| tree.el(n).id)
+            .filter(|&id| id >= CHANGE_IDS)
+            .collect();
+        for n in elements {
+            if tree.el(n).id != 0 {
+                continue;
+            }
+            loop {
+                if self.used == CHANGE_IDS {
+                    return Err(HtmlError::too_large(
+                        "this change has used up the element ids it can give",
+                    ));
+                }
+                let id = change_id_at(self.start, self.used);
+                self.used += 1;
+                if !taken.contains(&id) {
+                    tree.el_mut(n).id = id;
+                    break;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Gives each element with no id the next from the counter `from`; the counter after. The
-/// counter never wraps: when it would pass `u32::MAX`, nothing is given and `too_large` says so.
+/// counter never wraps: when it would reach the changes' ids ([`CHANGE_IDS`]), nothing is
+/// given and `too_large` says so.
 pub(crate) fn assign_fresh(tree: &mut Tree, from: u32) -> Result<u32, HtmlError> {
     let elements: Vec<NodeId> = tree.elements().collect();
     let fresh = elements.iter().filter(|&&n| tree.el(n).id == 0).count();
-    if u64::from(from) + fresh as u64 > u64::from(u32::MAX) {
+    if u64::from(from) + fresh as u64 > u64::from(CHANGE_IDS) {
         return Err(HtmlError::too_large(
             "this frame has used up its element ids (nextElementId)",
         ));
@@ -303,6 +394,12 @@ impl FrameDoc {
     /// `nextElementId`.
     pub fn next_element_id(&self) -> u32 {
         self.next_id
+    }
+
+    /// Whether the frame ever gave an id: below its counter, or worked out by a change
+    /// (CHANGE-ID-001), which is not counted.
+    pub(crate) fn issued(&self, id: u32) -> bool {
+        issued(id, self.next_id)
     }
 
     /// `elementIds`: the ids in tree order as runs `[[start, count], …]`.
@@ -532,7 +629,7 @@ impl FrameDoc {
                 )));
             };
             let used = self.by_id.contains_key(&n) && freed.is_none_or(|f| !f.contains(&n));
-            if n >= self.next_id || used || !seen.insert(n) {
+            if !self.issued(n) || used || !seen.insert(n) {
                 return Err(HtmlError::invalid_value(format!(
                     "{id} cannot be restored: it was never issued in this frame, or an element has it"
                 )));
@@ -578,7 +675,7 @@ impl FrameDoc {
                 "restoreHtml ids do not fit the restored tree",
             ));
         };
-        if ids.iter().any(|&id| id >= self.next_id) {
+        if ids.iter().any(|&id| !self.issued(id)) {
             return Err(HtmlError::invalid_value(
                 "restoreHtml names ids this frame never issued",
             ));
@@ -665,7 +762,13 @@ impl FrameDoc {
         }
         check_source_size(&draft.source)?;
         check_count(&draft.tree)?;
-        let next = assign_fresh(&mut draft.tree, self.next_id)?;
+        let next = match env.fresh.as_deref_mut() {
+            Some(ids) => {
+                ids.assign(&mut draft.tree)?;
+                self.next_id
+            }
+            None => assign_fresh(&mut draft.tree, self.next_id)?,
+        };
         let by_id = index_ids(&draft.tree);
         if by_id.len() != draft.tree.elements().count() {
             return Err(HtmlError::invalid_value(
@@ -822,7 +925,13 @@ pub(crate) fn runs_of(ids: impl Iterator<Item = u32>) -> Vec<[u32; 2]> {
     runs
 }
 
-/// The ids of runs, when there are exactly `count`, all below `next`, none twice.
+/// Whether a frame whose counter is at `next` ever gave `id`.
+pub(crate) fn issued(id: u32, next: u32) -> bool {
+    id != 0 && (id < next || id >= CHANGE_IDS)
+}
+
+/// The ids of runs, when there are exactly `count`, all issued under the counter `next`, none
+/// twice.
 pub(crate) fn expand_runs(runs: &[[u32; 2]], count: usize, next: u32) -> Option<Vec<u32>> {
     let total: u64 = runs.iter().map(|r| u64::from(r[1])).sum();
     if total != count as u64 {
@@ -833,7 +942,7 @@ pub(crate) fn expand_runs(runs: &[[u32; 2]], count: usize, next: u32) -> Option<
     for &[start, n] in runs {
         for i in 0..n {
             let id = start.checked_add(i)?;
-            if id == 0 || id >= next || !seen.insert(id) {
+            if !issued(id, next) || !seen.insert(id) {
                 return None;
             }
             out.push(id);

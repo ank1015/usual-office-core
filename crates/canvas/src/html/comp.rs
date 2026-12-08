@@ -333,7 +333,7 @@ impl FrameDoc {
                 continue;
             };
             let held = self.by_id.contains_key(&id) && !freed.contains(&id);
-            if id < self.next_id && !held && taken.insert(id) {
+            if self.issued(id) && !held && taken.insert(id) {
                 out.insert(el, id);
             }
         }

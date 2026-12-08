@@ -3805,3 +3805,130 @@ fn html_tab_002_a_frame_copied_into_a_page() {
     let json = page.to_json(true).unwrap();
     Canvas::from_json(&json, None).unwrap();
 }
+
+// CHANGE-ID-001
+
+/// The element ids of a frame, in tree order, as its file has them.
+fn frame_ids(c: &Canvas, frame: &str) -> Vec<u32> {
+    let file: Value = serde_json::from_str(&c.to_json(true).unwrap()).unwrap();
+    let f = file["frames"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["id"] == frame)
+        .unwrap();
+    let runs: Vec<[u32; 2]> = serde_json::from_value(f["elementIds"].clone()).unwrap();
+    crate::doc::from_runs(&runs)
+}
+
+fn in_change(change: &str) -> Context {
+    at(2000).in_change(change)
+}
+
+fn insert(html: &str) -> Value {
+    json!({ "type": "insertElements", "frame": "F", "to": { "element": "e4", "place": "after" }, "html": html })
+}
+
+#[test]
+fn change_id_001_changes_on_two_copies_create_different_ids() {
+    let mut base = with_frames(&["F"]);
+    apply(
+        &mut base,
+        json!({ "type": "setDocument", "frame": "F", "html": "<p>base</p>" }),
+    );
+    let file = base.to_json(true).unwrap();
+    let copy = || Canvas::from_json(&file, None).unwrap();
+    let before = frame_ids(&base, "F");
+    let (x, y) = (insert("<p>x<b>1</b></p><p>2</p>"), insert("<p>y</p>"));
+    // Each copy makes a change in the same frame, neither seeing the other's.
+    let mut one = copy();
+    apply_as(&mut one, x.clone(), &in_change("change-x")).unwrap();
+    let mut two = copy();
+    apply_as(&mut two, y.clone(), &in_change("change-y")).unwrap();
+    let new = |c: &Canvas| -> Vec<u32> {
+        frame_ids(c, "F")
+            .into_iter()
+            .filter(|id| !before.contains(id))
+            .collect()
+    };
+    let (from_x, from_y) = (new(&one), new(&two));
+    assert_eq!((from_x.len(), from_y.len()), (3, 1));
+    assert!(from_x.iter().all(|id| !from_y.contains(id)));
+    assert!(
+        from_x
+            .iter()
+            .chain(&from_y)
+            .all(|&id| id >= crate::html::CHANGE_IDS)
+    );
+    // A change's ids are a run: consecutive.
+    assert_eq!(from_x, [from_x[0], from_x[0] + 1, from_x[0] + 2]);
+    // In the order the changes were put in, every copy ends the same, and each change's
+    // elements have the ids they had where it was made.
+    apply_as(&mut one, y.clone(), &in_change("change-y")).unwrap();
+    let mut three = copy();
+    apply_as(&mut three, x, &in_change("change-x")).unwrap();
+    apply_as(&mut three, y, &in_change("change-y")).unwrap();
+    assert_eq!(one.to_json(true).unwrap(), three.to_json(true).unwrap());
+    let all = new(&one);
+    assert!(from_x.iter().chain(&from_y).all(|id| all.contains(id)));
+    // Saved and opened, the ids stay, and the frame takes more.
+    let mut reopened = Canvas::from_json(&one.to_json(true).unwrap(), None).unwrap();
+    assert_eq!(frame_ids(&reopened, "F"), frame_ids(&one, "F"));
+    apply_as(&mut reopened, insert("<i>z</i>"), &in_change("change-z")).unwrap();
+    // Without a change's ID, the frame's counter gives the next id, as before.
+    apply(&mut reopened, insert("<i>w</i>"));
+    let ids = frame_ids(&reopened, "F");
+    assert!(ids.contains(&5), "{ids:?}");
+}
+
+#[test]
+fn change_id_001_a_reverse_gives_the_ids_back() {
+    let mut c = with_frames(&["F"]);
+    apply(
+        &mut c,
+        json!({ "type": "setDocument", "frame": "F", "html": "<p>base</p>" }),
+    );
+    let made = apply_as(&mut c, insert("<p>x</p><p>y</p>"), &in_change("change-x")).unwrap();
+    let after = frame_ids(&c, "F");
+    let undone = c.apply(made.reverse, &in_change("change-x:undo")).unwrap();
+    assert_eq!(frame_ids(&c, "F"), [1, 2, 3, 4]);
+    c.apply(undone.reverse, &in_change("change-x:undo:undo"))
+        .unwrap();
+    assert_eq!(frame_ids(&c, "F"), after);
+}
+
+#[test]
+fn change_id_001_streamed_elements_have_the_same_ids_on_every_copy() {
+    let bot = agent("a1", "Claude");
+    let (base, _) = streaming(&bot);
+    let file = base.to_json(true).unwrap();
+    let chunks = [
+        json!({ "type": "beginStream", "frame": "F", "chunk": "<!doctype html><body><p>one</p><p cla" }),
+        json!({ "type": "appendStream", "frame": "F", "chunk": "ss=x>two</p><ul><li>a" }),
+        json!({ "type": "appendStream", "frame": "F", "chunk": "</li><li>b</li></ul>" }),
+        json!({ "type": "endStream", "frame": "F" }),
+    ];
+    let run = |read_between: bool| {
+        let mut c = Canvas::from_json(&file, None).unwrap();
+        for (i, chunk) in (100_u64..).zip(&chunks) {
+            let cx = Context::new(bot.clone(), i).in_change(&format!("s{i}"));
+            apply_as(&mut c, chunk.clone(), &cx).unwrap();
+            if read_between {
+                // A read parses the stream so far, numbering what has arrived.
+                c.to_json(true).unwrap();
+            }
+        }
+        c
+    };
+    let (read, unread) = (run(true), run(false));
+    assert_eq!(read.to_json(true).unwrap(), unread.to_json(true).unwrap());
+    // The elements the stream made have ids worked out from the change that began it.
+    let ids = frame_ids(&read, "F");
+    assert_eq!(ids.len(), 8);
+    let made: Vec<u32> = ids
+        .into_iter()
+        .filter(|&id| id >= crate::html::CHANGE_IDS)
+        .collect();
+    // In tree order, one after another: stored as one run.
+    assert_eq!(made, (made[0]..made[0] + 4).collect::<Vec<_>>());
+}

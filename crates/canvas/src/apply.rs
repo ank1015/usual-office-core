@@ -91,6 +91,8 @@ pub(crate) struct Tx<'c> {
     /// Components an element write folded, whose instances in other frames follow once the
     /// write is in (CANVAS-COMP-015).
     pub(crate) follow_written: Vec<String>,
+    /// Where the element ids of the change the batch is part of stand, by frame (CHANGE-ID-001).
+    fresh: BTreeMap<String, html::ChangeIds>,
 }
 
 /// What a guarded restore (`restoreRegion`, `restoreAttributes`) writes back, for the
@@ -178,6 +180,7 @@ impl<'c> Tx<'c> {
             meter: Meter::new(&s.parsed),
             writing_main: false,
             follow_written: Vec::new(),
+            fresh: BTreeMap::new(),
             s,
         }
     }
@@ -392,6 +395,12 @@ impl<'c> Tx<'c> {
             .cloned()
             .unwrap_or_default();
         let retired: Vec<&str> = retired.iter().map(String::as_str).collect();
+        let mut fresh = self.cx.change.as_deref().map(|change| {
+            self.fresh
+                .get(frame)
+                .copied()
+                .unwrap_or_else(|| html::ChangeIds::new(change, frame))
+        });
         let mut env = Env {
             budget: &mut self.meter.budget,
             created: &created,
@@ -403,8 +412,14 @@ impl<'c> Tx<'c> {
                 .then_some(&lazy_held as &dyn Fn() -> Vec<String>),
             retired: &retired,
             forms,
+            fresh: fresh.as_mut(),
         };
-        let applied = edit(&mut doc, &mut env)?;
+        let applied = edit(&mut doc, &mut env);
+        // The ids a refused edit passed stay passed: every copy refuses it alike.
+        if let Some(fresh) = fresh {
+            self.fresh.insert(frame.to_owned(), fresh);
+        }
+        let applied = applied?;
         for issue in &applied.issues {
             self.issues.push(Issue {
                 frame: Some(issue.frame.clone().unwrap_or_else(|| frame.to_owned())),
@@ -490,14 +505,14 @@ impl<'c> Tx<'c> {
                 .map(Op::Html)
                 .collect()
         };
-        let streaming = self.s.streams.contains_key(frame);
+        let streaming = self.s.streams.get(frame).map(|s| s.ids);
         let f = self.s.frame_mut(frame).expect("edited above");
-        f.doc = if streaming {
-            FrameDoc::streaming(edited.doc)
+        f.doc = if let Some(key) = streaming {
+            FrameDoc::streaming(edited.doc, key)
         } else {
             FrameDoc::parsed(edited.doc)
         };
-        if streaming {
+        if streaming.is_some() {
             let len16 = f.doc.source().encode_utf16().count();
             if let Some(stream) = self.s.streams.get_mut(frame) {
                 stream.len16 = len16;

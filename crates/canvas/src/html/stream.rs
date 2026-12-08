@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use super::doc::{Draft, Env, Finish, FrameDoc, InlineCheck, InlineMode, check_count};
+use super::doc::{ChangeIds, Draft, Env, Finish, FrameDoc, InlineCheck, InlineMode, check_count};
 use super::error::{Budget, HtmlError, limits};
 use super::guard::{check_inline_data, display_text};
 use super::ident;
@@ -252,17 +252,22 @@ pub struct StreamDoc {
     /// The last parse: of `text[..doc.source.len()]`.
     doc: FrameDoc,
     marks: Marks,
+    /// The ids of the change that began the stream (CHANGE-ID-001), which the elements its
+    /// chunks make take in turn, as they would the frame's counter without one.
+    ids: Option<ChangeIds>,
 }
 
 impl StreamDoc {
-    /// Opens a stream on a frame whose source is what `beginStream` wrote.
-    pub fn new(doc: FrameDoc) -> StreamDoc {
+    /// Opens a stream on a frame whose source is what `beginStream` wrote, `ids` those of the
+    /// change that began it, if one did.
+    pub fn new(doc: FrameDoc, ids: Option<ChangeIds>) -> StreamDoc {
         let mut marks = Marks::default();
         marks.extend(&doc.source, 0);
         StreamDoc {
             text: doc.source.clone(),
             doc,
             marks,
+            ids,
         }
     }
 
@@ -330,10 +335,17 @@ impl StreamDoc {
         if self.doc.source.len() < self.text.len() {
             let mut tree = super::builder::parse_document(&self.text);
             carry_by_place(&self.doc.tree, &mut tree, self.doc.source.len());
-            // A counter that would pass u32::MAX gives nothing (never wraps): the new elements
-            // stay unnumbered, and the frame's next write is refused with `too_large`.
-            let next =
-                super::doc::assign_fresh(&mut tree, self.doc.next_id).unwrap_or(self.doc.next_id);
+            // Ids given in tree order are the same however often the stream was parsed. Ids that
+            // run out (a counter that would pass its top never wraps) give nothing: the new
+            // elements stay unnumbered, and the frame's next write is refused with `too_large`.
+            let next = match self.ids.as_mut() {
+                Some(ids) => {
+                    let _ = ids.assign(&mut tree);
+                    self.doc.next_id
+                }
+                None => super::doc::assign_fresh(&mut tree, self.doc.next_id)
+                    .unwrap_or(self.doc.next_id),
+            };
             let by_id = super::doc::index_ids(&tree);
             self.doc = FrameDoc {
                 source: self.text.clone(),

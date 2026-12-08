@@ -124,7 +124,12 @@ after applying every reverse.
 Every ID a change creates (a tab, paragraph, comment, bookmark, sheet, chart, picture, frame,
 element and the like) is either given in its operations or worked out from the change's ID.
 Two changes made at the same time on two copies never create the same ID. An HTML element's
-ID (`e…`) is worked out from the change's ID and is the same on every copy that applies it.
+ID (`e…`) is worked out from the change's ID and is the same on every copy that applies it:
+the elements a change creates in a frame take, in tree order, the ids `e<2³¹ + (h + k) mod 2³¹>`
+for k = 0, 1, …, passing any an element of the frame has, where `h` (below 2³¹) is a hash of the
+change's and the frame's IDs; a stream's elements take them so from the change that began it.
+The frame's counter (CANVAS-EL-005) gives only ids below `e2147483648`, to batches with no
+change, and a stored id from `e2147483648` up counts as issued whatever the counter.
 
 ## Operations on one thing
 

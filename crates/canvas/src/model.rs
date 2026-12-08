@@ -399,6 +399,8 @@ pub struct Stream {
     pub held: Arc<Vec<String>>,
     /// Consequential rewrites waiting for the end (CANVAS-AGENT-020).
     pub pending: Vec<Rewrite>,
+    /// The ids of the change that began the stream, which its elements take (CHANGE-ID-001).
+    pub ids: Option<crate::html::ChangeIds>,
 }
 
 /// What a canvas file is: a design canvas, or the page of an HTML tab (HTML-MODEL-001).
