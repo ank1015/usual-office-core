@@ -175,6 +175,34 @@ test.describe('CANVAS-EDIT-004 commits and updates', () => {
     expect(await page.evaluate(() => window.uoHarness.frameHtml('f1'))).not.toContain('<canvas');
   });
 
+  test('CANVAS-EDIT-004 what a design script set while the page loaded survives a change', async ({
+    page,
+  }) => {
+    await open(page);
+    const html =
+      '<body style="margin:0"><main id="m" class="hero"><h1 id="h">Hello</h1>' +
+      '<canvas id="c"></canvas><img id="i" data-src="pic.png"></main>' +
+      '<script>const m = document.getElementById("m"); m.classList.add("is-ready"); m.dataset.ready = "1";' +
+      'document.getElementById("c").width = 40; const i = document.getElementById("i"); i.src = i.dataset.src;</script></body>';
+    const frame = await add(page, 'f1', html);
+    const h = await idOf(frame, '#h');
+    const applied = await page.evaluate(
+      (element) =>
+        window.uoHarness.apply([{ type: 'setText', frame: 'f1', element, index: 0, text: 'Hi' }]),
+      h,
+    );
+    expect(applied).toBe(true);
+    await expect(frame.locator('#h')).toHaveText('Hi');
+    expect(
+      await frame.evaluate(() => ({
+        class: document.getElementById('m')?.className,
+        ready: document.getElementById('m')?.getAttribute('data-ready'),
+        width: document.getElementById('c')?.getAttribute('width'),
+        src: !!document.getElementById('i')?.getAttribute('src'),
+      })),
+    ).toEqual({ class: 'hero is-ready', ready: '1', width: '40', src: true });
+  });
+
   test("CANVAS-EDIT-004 a render older than the runtime's latest commit is ignored", async ({
     page,
   }) => {

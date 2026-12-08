@@ -12,7 +12,9 @@ import { installRelay } from './relay.ts';
 import { installSheets } from './sheets.ts';
 import { installText } from './text.ts';
 import { installUsual } from './usual.ts';
+import { watchEarly } from './morph.ts';
 
+watchEarly();
 installUsual();
 installSheets();
 installBleed();

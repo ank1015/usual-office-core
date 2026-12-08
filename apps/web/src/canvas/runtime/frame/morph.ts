@@ -104,12 +104,62 @@ export const morphHooks = { before: (_doc: Document, _local: boolean): void => u
 /** The render form last morphed to: the loaded document until the first `uo:render`. */
 export let lastRender: Document | null = null;
 
+/** What the design's scripts change in attributes before the runtime starts (they run as parsed). */
+let early: MutationObserver | null = null;
+const earlyRecords: MutationRecord[] = [];
+
+/** Starts noting the design scripts' attribute changes; the runtime's first work. */
+export function watchEarly(): void {
+  early = new MutationObserver((records) => {
+    earlyRecords.push(...records);
+  });
+  early.observe(document, { attributes: true, attributeOldValue: true, subtree: true });
+}
+
+/** Each element's attributes as the document had them before any script changed them. */
+function attributesAsParsed(): Map<Element, Map<string, string | null>> {
+  const records = early ? [...earlyRecords, ...early.takeRecords()] : [];
+  early?.disconnect();
+  early = null;
+  earlyRecords.length = 0;
+  const out = new Map<Element, Map<string, string | null>>();
+  for (const record of records) {
+    const name = record.attributeName;
+    if (!(record.target instanceof Element) || name === null) continue;
+    if (name === ID || name.startsWith(RT_PREFIX)) continue;
+    let element = out.get(record.target);
+    if (!element) out.set(record.target, (element = new Map()));
+    if (!element.has(name)) element.set(name, record.oldValue);
+  }
+  return out;
+}
+
 /**
- * The loaded document, as the runtime starts, is the render form the first `uo:render` compares
- * with: what a design script sets after that (on a frame callback, a timer) survives it.
+ * The loaded document, as parsed, is the render form the first `uo:render` compares with: what a
+ * design script set, before the runtime started (a class, a canvas's size, a picture's source) or
+ * after, survives it.
  */
 export function rememberLoaded(): void {
-  if (!lastRender) lastRender = document.cloneNode(true) as Document;
+  if (lastRender) return;
+  const parsed = attributesAsParsed();
+  const copy = document.cloneNode(true) as Document;
+  if (parsed.size > 0) {
+    const live = document.createTreeWalker(document, NodeFilter.SHOW_ELEMENT);
+    const copied = copy.createTreeWalker(copy, NodeFilter.SHOW_ELEMENT);
+    for (
+      let from = live.nextNode(), to = copied.nextNode();
+      from && to;
+      from = live.nextNode(), to = copied.nextNode()
+    ) {
+      const was = parsed.get(from as Element);
+      if (!was) continue;
+      for (const [name, value] of was) {
+        if (value === null) (to as Element).removeAttribute(name);
+        else (to as Element).setAttribute(name, value);
+      }
+    }
+  }
+  lastRender = copy;
 }
 const HTML_NS = 'http://www.w3.org/1999/xhtml';
 
