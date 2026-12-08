@@ -2,7 +2,8 @@
 // session applies is committed as a change of the tab's canvas part (CHANGE-LOG-002), undo and
 // redo too; others' changes are applied as they are accepted (CHANGE-LOG-004); the content is
 // folded into the tab's record after each accepted change paints and when the page is hidden
-// or closed (CHANGE-LOG-006).
+// or closed (CHANGE-LOG-006). A link's update in Viewing is shown and not saved
+// (CANVAS-LINK-004): the canvas has it, the log does not, until Viewing is left.
 import type { Author, Op } from '@usual-office/core/canvas';
 import type { Change, Part } from '@usual-office/core/book';
 
@@ -16,10 +17,13 @@ import {
   type OpenedTab,
 } from '../../store/workbook.ts';
 import { addedAssets } from '../../store/local.ts';
+import { ShownUpdates, type ShownBatch } from '../../store/shown.ts';
 import type { Canvas } from '@usual-office/core/canvas';
 import { CanvasSession, localAuthor, type LogEnvelope, type SessionOptions } from '../session.ts';
 
 export type SaveStatus = 'saved' | 'saving' | 'failed';
+
+type Context = Parameters<Canvas['apply']>[1];
 
 /** A change's reverse as the undo compares it: an asset's bytes, given or named, count alike. */
 const shape = (change: Change, tab: string) =>
@@ -47,6 +51,13 @@ export class CanvasBook {
   #unfolded = false;
   #closed: Promise<void> | undefined;
   #stop: () => void;
+  #unwatch: (() => void) | undefined;
+  /** Updates shown in Viewing and not saved, taken back while the copy applies to the canvas. */
+  #shown = new ShownUpdates<Op, Context>(
+    (ops, context) => this.session.follow(ops, context).reverse,
+    // `follow` draws each batch.
+    () => undefined,
+  );
 
   private constructor(workbook: OpenWorkbook, tab: string) {
     this.workbook = workbook;
@@ -93,12 +104,22 @@ export class CanvasBook {
         book.#session = new CanvasSession(canvas, {
           ...options,
           author: localAuthor(currentAuthor()),
-          log: { begin: () => book.#begin(), record: (c, b) => book.#record(c, b) },
+          log: {
+            begin: () => book.#begin(),
+            record: (c, b) => book.#record(c, b),
+            show: (ops, reverse, context) => book.#shown.add(ops, reverse, context),
+          },
+        });
+        const session = book.#session;
+        // Leaving Viewing keeps what it showed: the next edit is made over it.
+        book.#unwatch = session.subscribe(() => {
+          if (!session.viewing) book.#commitShown();
         });
         return { apply: (ops, context) => book.#follow(ops, context) };
       });
       if (!opened) {
         book.#stop();
+        book.#unwatch?.();
         return undefined;
       }
       book.#opened = opened;
@@ -112,6 +133,7 @@ export class CanvasBook {
       return book;
     } catch (error) {
       book.#stop();
+      book.#unwatch?.();
       throw error;
     }
   }
@@ -137,6 +159,8 @@ export class CanvasBook {
   }
 
   #begin(): LogEnvelope {
+    // A batch applied over updates only shown needs them in the log first.
+    this.#commitShown();
     const envelope = this.workbook.envelope();
     this.#begun = envelope;
     return { id: envelope.id, author: envelope.author as Author, at: envelope.time.unixMs };
@@ -147,6 +171,30 @@ export class CanvasBook {
     if (!begun || begun.id !== change.id) throw new Error('A canvas change began elsewhere.');
     this.#begun = undefined;
     const envelope: Envelope = { ...begun, author: change.author };
+    const undo = this.#commit(envelope, batches);
+    this.#reverses.set(envelope.id, shape(undo, this.tab));
+    this.#notify();
+  }
+
+  /** What is shown and not saved is committed as one change, with no undo step: the canvas is
+   * edited, or no longer only viewed. */
+  #commitShown(): void {
+    const session = this.#session;
+    if (!session || !this.#shown.size) return;
+    const envelope: Envelope = { ...this.workbook.envelope(), author: session.author };
+    // Applied again under the change, as every other page applies it.
+    const batches: ShownBatch<Op, Context>[] = this.#shown.take({
+      author: session.author,
+      at: envelope.time.unixMs,
+      change: envelope.id,
+    });
+    if (!batches.length) return;
+    this.#commit(envelope, batches);
+    this.#notify();
+  }
+
+  /** Commits batches already applied as one change; answers its reverse. */
+  #commit(envelope: Envelope, batches: readonly { ops: Op[]; reverse: Op[] }[]): Change {
     const tab = this.tab;
     const parts: Part[] = batches.map((b) => ({
       kind: 'canvas',
@@ -160,13 +208,14 @@ export class CanvasBook {
     }));
     const undo: Change = { ...envelope, id: `${envelope.id}:undo`, parts: reverse };
     this.workbook.record({ ...envelope, parts }, undo, this.workbook.grids?.lastChange());
-    this.#reverses.set(envelope.id, shape(undo, tab));
     this.#unfolded = true;
-    this.#notify();
+    return undo;
   }
 
   /** A batch of the log for this tab, which the copy applies. */
-  #follow(ops: Op[], context: Parameters<Canvas['apply']>[1]) {
+  #follow(ops: Op[], context: Context) {
+    // The log is applied to the canvas without what is only shown.
+    this.#shown.hold();
     const applied = this.session.follow(ops, context);
     for (const { id, asset } of addedAssets(ops)) this.#known.set(id, asset);
     return applied;
@@ -200,7 +249,9 @@ export class CanvasBook {
     if (!session || !this.#unfolded || !this.workbook.copy.saved) return;
     this.#unfolded = false;
     const revision = this.workbook.copy.revision;
-    this.#folding = canvasContent(this.workbook.session, session.canvas, this.#known)
+    // Read without what is only shown: the record never has it.
+    this.#folding = this.#shown
+      .without(() => canvasContent(this.workbook.session, session.canvas, this.#known))
       .then(({ json, assets }) =>
         this.workbook.session.foldTab(revision, this.tab, json, { assets }),
       )
@@ -251,7 +302,10 @@ export class CanvasBook {
         });
       await this.fold().catch(() => undefined);
       this.#stop();
+      this.#unwatch?.();
       this.#opened?.close();
+      // What was only shown goes with the canvas.
+      this.#shown.clear();
       this.#session?.dispose();
       this.#session = undefined;
     })();

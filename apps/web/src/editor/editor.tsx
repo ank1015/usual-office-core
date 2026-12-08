@@ -32,7 +32,8 @@ export function useEditorState(
   documentId: string,
   initialHistory: UndoHistory | undefined,
   /** The model changed by `ops`, `reverse` undoing them; `action` is what Show Changes keeps of
-   * it, none for an update the editor made by itself while the document is only viewed. */
+   * it, none for an update the editor made by itself while the document is only viewed, which
+   * is shown and not saved (LINK-RESOLVE-003). */
   onChange: (
     action: string | undefined,
     at: number,

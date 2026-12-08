@@ -275,5 +275,9 @@ test('[LINK-RESOLVE-002, LINK-RESOLVE-003, LINK-RESOLVE-004] offscreen updates a
   await p.getByRole('menuitemradio', { name: 'Viewing', exact: true }).click();
   await link.scrollIntoViewIfNeeded();
   await expect(link).toHaveText('Live');
-  expect(await savedContent(p)).toContain('Earlier');
+  // The undo is folded into the record a frame after it is accepted (CHANGE-LOG-006); Viewing
+  // commits nothing, so the workbook opened again still has the earlier value.
+  await expect.poll(() => savedContent(p)).toContain('Earlier');
+  await p.reload();
+  await expect(link).toHaveText('Earlier');
 });

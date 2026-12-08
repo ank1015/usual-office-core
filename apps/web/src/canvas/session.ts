@@ -113,6 +113,9 @@ export type CanvasLog = {
   begin(): LogEnvelope;
   /** The batches applied under `change`, in order, each with its reverse: one change. */
   record(change: LogEnvelope, batches: readonly { ops: Op[]; reverse: Op[] }[]): void;
+  /** A link's update applied in Viewing, under `context`: shown and not saved
+   * (CANVAS-LINK-004). Without this, it is recorded as any batch. */
+  show?(ops: Op[], reverse: Op[], context: Parameters<Canvas['apply']>[1]): void;
 };
 
 export type SessionOptions = {
@@ -336,6 +339,11 @@ export class CanvasSession {
     };
   }
 
+  /** Whether a batch is shown and not saved: a link's update in Viewing (CANVAS-LINK-004). */
+  #shown(options: ApplyOptions): boolean {
+    return this.viewing && options.undo === false && this.#options.log?.show !== undefined;
+  }
+
   /** Commits an applied batch as one change of the log. */
   #record(change: LogEnvelope, author: Author, ops: Op | Op[], applied: Applied) {
     this.#options.log?.record({ ...change, author }, [
@@ -350,7 +358,8 @@ export class CanvasSession {
    */
   apply(ops: Op | Op[], options: ApplyOptions = {}): Applied | undefined {
     if (this.viewing && !options.viewing) return undefined;
-    const change = this.#options.log?.begin();
+    const shown = this.#shown(options);
+    const change = shown ? undefined : this.#options.log?.begin();
     const context = this.#context(options, change);
     let applied: Applied;
     this.#deltaSynced = false;
@@ -361,6 +370,7 @@ export class CanvasSession {
       return undefined;
     }
     if (change) this.#record(change, context.author, ops, applied);
+    else if (shown) this.#options.log?.show?.(asBatch(ops), applied.reverse, context);
     if (options.undo !== false)
       this.#history.record(applied.reverse, applied.changes, options.join, context.at);
     this.#after(
@@ -381,11 +391,13 @@ export class CanvasSession {
    */
   applyOrThrow(ops: Op | Op[], options: ApplyOptions = {}): Applied {
     if (this.viewing && !options.viewing) throw new CoreError('viewing', 'Viewing changes nothing');
-    const change = this.#options.log?.begin();
+    const shown = this.#shown(options);
+    const change = shown ? undefined : this.#options.log?.begin();
     const context = this.#context(options, change);
     this.#deltaSynced = false;
     const applied = this.#canvas.apply(ops, context);
     if (change) this.#record(change, context.author, ops, applied);
+    else if (shown) this.#options.log?.show?.(asBatch(ops), applied.reverse, context);
     if (options.undo !== false)
       this.#history.record(applied.reverse, applied.changes, options.join, context.at);
     this.#after(
