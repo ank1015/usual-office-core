@@ -1,0 +1,23 @@
+[package]
+name = "usual-book"
+description = "A workbook's structure (its tabs, groups, name and timezone) with operations, and the change every tab's edits travel in (spec/changes)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# TypeScript types for the bindings, generated from these very types. Only the wasm crate turns it on.
+tsify = ["dep:tsify", "dep:wasm-bindgen", "usual-core/tsify", "usual-sheets/tsify", "usual-canvas/tsify"]
+
+[dependencies]
+usual-core = { path = "../core" }
+usual-sheets = { path = "../sheets" }
+usual-canvas = { path = "../canvas" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tsify = { version = "0.5", optional = true, default-features = false, features = ["js"] }
+wasm-bindgen = { version = "=0.2.130", optional = true }
+
+[lints]
+workspace = true

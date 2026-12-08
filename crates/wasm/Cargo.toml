@@ -16,6 +16,7 @@ boundary-perf = []
 usual-sheets = { path = "../sheets", features = ["tsify"] }
 usual-core = { path = "../core", features = ["tsify"] }
 usual-canvas = { path = "../canvas", features = ["tsify"] }
+usual-book = { path = "../book", features = ["tsify"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 tsify = { version = "0.5", default-features = false, features = ["js"] }

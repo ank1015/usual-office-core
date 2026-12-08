@@ -59,12 +59,13 @@ A group is `{ id, name }`.
 - `moveTab { id, to }`: moves a tab to position `to`.
 - `setTabColor { id, color }` (`null` for none).
 - `setTabHidden { id, hidden }`.
-- `setTabGroup { id, group }` (`null` for none): a tab joining a group is moved after the group's
-  last tab.
+- `setTabGroup { id, group }` (`null` for none). The tab stays where it is: a change that puts it
+  after the group's last tab moves it with `moveTab` too.
 - `renameGroup { id, name }`.
-- `restoreTab { tab, at }`: puts back a removed tab where it was (the reverse of `removeTab`).
 
-Each operation's reverse is an operation of this list.
+Each operation's reverse is an operation of this list: `removeTab`'s is `addTab` with the tab
+where it was. The rules (CHANGE-BOOK-003) are checked after a part's last operation, so a part
+may move a group's tabs one at a time.
 
 ### CHANGE-BOOK-003: Its rules
 

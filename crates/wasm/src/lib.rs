@@ -1,4 +1,5 @@
 //! Browser bindings for the local document and spreadsheet engines.
+mod book;
 mod canvas;
 mod canvas_view;
 mod changes;
