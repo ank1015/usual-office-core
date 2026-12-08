@@ -391,3 +391,25 @@ A workbook's asset store puts bytes and answers their asset ID (CHANGE-ASSET-001
 bytes of an ID, and says which IDs it has. Picture and canvas assets are both kept there, a
 canvas's named by its asset list (CHANGE-ASSET-003). The store deletes what nothing of the
 workbook names, as in CHANGE-ASSET-001.
+
+### CHANGE-BACKEND-003: A log elsewhere
+
+A hosted build may give the app plugins, on `globalThis.usualOfficePlugins` before its script
+runs (`apps/web/src/plugins.ts`): an upstream log for a workbook, and a function that moves own
+changes (CHANGE-LOG-003). The open app has none, and without them nothing here changes. With an
+upstream, the device's log is a copy of the upstream's:
+
+- **Opening:** a workbook the device lacks is written from the upstream's snapshot (its latest
+  revision, the book at a revision, each engine's content at its own, and the changes after
+  the earliest). One the device has gets the changes after its revision. One the upstream
+  lacks starts the upstream's log from the device's copy. When the upstream no longer has the
+  changes the device needs, its snapshot replaces the device's copy.
+- **Committing:** a commit goes to the upstream, and its answer is the commit's. What the
+  upstream accepts is kept in the device's log under the upstream's revisions, and so are the
+  others' changes it answers with.
+- **Following:** every change the upstream accepts is kept in the device's log as it comes, and
+  the device's pages are told as for a local commit. A gap is filled from the upstream first.
+- **Assets:** the bytes a change or a snapshot names go to the upstream before the commit, and
+  bytes the device lacks are read from the upstream before what names them is kept.
+
+Folding stays the device's: it folds its own copy, and the upstream keeps its own.

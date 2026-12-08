@@ -2,7 +2,7 @@ import type { Document, Op } from '@usual-office/core';
 import type { Accepted } from '@usual-office/core/backend';
 import type { Change } from '@usual-office/core/book';
 import type { HistoryEntry } from '../storage.ts';
-import type { OpenWorkbook, OpenedTab } from '../store/workbook.ts';
+import { GONE, type OpenWorkbook, type OpenedTab } from '../store/workbook.ts';
 import { showToast } from '../editor/toast.tsx';
 import { ShownUpdates } from '../store/shown.ts';
 import { withEdit } from './changes/history.ts';
@@ -62,11 +62,11 @@ export class DocumentBook {
     this.history = opened.entries.reduce(withEdit, opened.history);
     this.stop = workbook.subscribe({
       changed: (applied) => this.followed(applied),
-      dropped: (change) => {
+      dropped: (change, error) => {
         this.reverses.delete(change.id);
         if (!change.parts.some((p) => p.kind === 'document' && p.tab === id)) return;
         this.undo?.forget();
-        if (!this.quiet.delete(change.id))
+        if (!this.quiet.delete(change.id) && error !== GONE)
           showToast('A workbook change conflicted with this edit.');
         this.undo?.refresh();
         this.notify();

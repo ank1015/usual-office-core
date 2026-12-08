@@ -11,6 +11,7 @@ import { currentAuthor } from '../../editor/comments/author.ts';
 import { showToast } from '../../editor/toast.tsx';
 import {
   canvasContent,
+  GONE,
   loggedOps,
   type Envelope,
   type OpenWorkbook,
@@ -66,11 +67,11 @@ export class CanvasBook {
       changed: (applied) => {
         if (applied.some((a) => touches(a.change, tab))) this.#unfolded = true;
       },
-      dropped: (change) => {
+      dropped: (change, error) => {
         this.#reverses.delete(change.id);
         if (!touches(change, tab)) return;
         this.#session?.forgetHistory();
-        showToast('A workbook change conflicted with this edit.');
+        if (error !== GONE) showToast('A workbook change conflicted with this edit.');
         this.#notify();
       },
       reversed: (change, reverse) => {
