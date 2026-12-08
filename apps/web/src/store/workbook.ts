@@ -459,6 +459,7 @@ export class OpenWorkbook {
           lastChange: () => grids.lastChange(),
           setLastChange: (last) => grids.setLastChange(last),
           sheets: () => grids.sheets(),
+          toJsonWithAssets: () => grids.toJsonWithAssets(),
         };
       },
     };

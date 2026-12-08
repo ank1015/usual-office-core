@@ -100,6 +100,9 @@ export type SheetsEngine = {
   lastChange(): string | undefined;
   setLastChange(id: string | undefined): void;
   sheets(): { id: string; name: string; color?: string | null; hidden: boolean }[];
+  /** The grids' file with the bytes of its assets: what a move function reads as the state both
+   * started from (CHANGE-LOG-003). */
+  toJsonWithAssets?(): string;
 };
 /** A canvas or HTML tab's engine, as a change needs it. */
 export type CanvasEngine = {
