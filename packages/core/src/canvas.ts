@@ -406,6 +406,11 @@ export class Canvas implements Disposable {
     return call(() => this.#inner.toJson(options.assetData ?? true));
   }
 
+  /** The native file with the bytes of every asset it names: `toJson()`. */
+  toJsonWithAssets(): string {
+    return this.toJson();
+  }
+
   /** Applies one operation, or an array as one atomic batch. Apply `reverse` to undo it. */
   apply(input: Op | Op[], context: Context): Applied {
     const { json, data, lengths } = opsJson(input);

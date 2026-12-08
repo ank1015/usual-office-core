@@ -116,7 +116,10 @@ export class CanvasBook {
         book.#unwatch = session.subscribe(() => {
           if (!session.viewing) book.#commitShown();
         });
-        return { apply: (ops, context) => book.#follow(ops, context) };
+        return {
+          apply: (ops, context) => book.#follow(ops, context),
+          toJsonWithAssets: () => canvas.toJsonWithAssets(),
+        };
       });
       if (!opened) {
         book.#stop();

@@ -116,6 +116,7 @@ export class DocumentBook {
           shown.hold();
           return engine.apply(ops);
         },
+        toJsonWithAssets: () => engine.toJsonWithAssets(),
       };
     });
     if (!opened) return undefined;
