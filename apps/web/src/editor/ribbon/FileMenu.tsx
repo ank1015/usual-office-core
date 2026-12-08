@@ -49,7 +49,7 @@ import { fileName, saveBlob } from './download.ts';
 import { openDialog } from './hosts.tsx';
 import { Icon } from './Icon.tsx';
 import type { MenuEntry } from './menu.tsx';
-import { addBlankCanvas } from '../../canvas/shell/newCanvas.ts';
+import { addBlankCanvas, addBlankHtml } from '../../canvas/shell/newCanvas.ts';
 
 /** How many files Open lists, as Word's. */
 const RECENT = 10;
@@ -288,6 +288,14 @@ export function fileMenu(
                 icon: 'canvas:canvas',
                 run: () =>
                   void addBlankCanvas(file.book)
+                    .then((tab) => navigate({ page: 'doc', book: tab.book, id: tab.id }))
+                    .catch(report),
+              },
+              {
+                label: 'New HTML Page',
+                icon: 'canvas:html',
+                run: () =>
+                  void addBlankHtml(file.book)
                     .then((tab) => navigate({ page: 'doc', book: tab.book, id: tab.id }))
                     .catch(report),
               },

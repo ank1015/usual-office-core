@@ -272,6 +272,7 @@ export class ActionRegistry {
   /** Whether it can run now: not an edit in Viewing, and its own `enabled`. */
   enabled(action: CanvasAction, cx: ActionContext): boolean {
     if (action.edits && cx.session.viewing) return false;
+    if (offInPage(action, cx)) return false;
     return action.enabled?.(cx) ?? true;
   }
 
@@ -288,7 +289,7 @@ export class ActionRegistry {
   /** A menu's entries in order, with lines between sections and submenus gathered. */
   menu(menu: MenuId, cx: ActionContext, mac = isMac): MenuEntry[] {
     const actions = this.all()
-      .filter((a) => a.menu === menu && !a.hidden?.(cx))
+      .filter((a) => a.menu === menu && !a.hidden?.(cx) && !offInPage(a, cx))
       .map((a, i) => ({ a, i }))
       .toSorted((x, y) => (x.a.order ?? 0) - (y.a.order ?? 0) || x.i - y.i)
       .map(({ a }) => a);
@@ -350,6 +351,19 @@ export class ActionRegistry {
     void action.run(cx);
     return true;
   }
+}
+
+/**
+ * Commands an HTML tab's page has no use for (HTML-VIEW-003): frames, pages, guides, the
+ * stage's camera and the prototype. In a page they are hidden and do nothing.
+ */
+const PAGE_OFF =
+  /^(tool\.(hand|frame|ellipse|pen)|insert\.(newFrame|storybook|import)|view\.(zoomToFit|zoomToSelection|nextFrame|previousFrame|nextFrameInPlace|previousFrameInPlace|nextPage|previousPage|rulers|pixelGrid|outlines|left)|arrange\.moveToPage|frame\.|page\.|prototype\.|component\.)/;
+/** Commands only an HTML tab's page has. */
+const PAGE_ONLY = /^tool\.interact$/;
+
+export function offInPage(action: CanvasAction, cx: ActionContext): boolean {
+  return cx.session.page ? PAGE_OFF.test(action.id) : PAGE_ONLY.test(action.id);
 }
 
 /** The canvas editor's commands. Every part registers its own at load (`register.ts`). */

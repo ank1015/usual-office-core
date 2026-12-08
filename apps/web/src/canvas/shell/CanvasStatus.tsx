@@ -82,24 +82,32 @@ export const CanvasStatus = memo(function CanvasStatus({
               entries={[
                 { label: 'Zoom In', run: () => stage.zoomBy(ZOOM_STEP) },
                 { label: 'Zoom Out', run: () => stage.zoomBy(1 / ZOOM_STEP) },
-                { label: 'Zoom to Fit', run: () => stage.zoomToFit() },
-                {
-                  label: 'Zoom to Selection',
-                  disabled: session.view.selection.length === 0,
-                  run: () => stage.zoomToSelection(),
-                },
+                ...(session.page
+                  ? []
+                  : [
+                      { label: 'Zoom to Fit', run: () => stage.zoomToFit() },
+                      {
+                        label: 'Zoom to Selection',
+                        disabled: session.view.selection.length === 0,
+                        run: () => stage.zoomToSelection(),
+                      },
+                    ]),
                 { type: 'divider' },
                 { label: '50%', run: () => stage.zoomTo(0.5) },
                 { label: '100%', run: () => stage.zoomTo(1) },
                 { label: '200%', run: () => stage.zoomTo(2) },
-                { type: 'divider' },
-                {
-                  label: 'Rulers',
-                  checked: prefs.rulers,
-                  checkRole: 'menuitemcheckbox',
-                  icon: prefs.rulers ? 'checkmark' : undefined,
-                  run: () => setCanvasPrefs({ rulers: !prefs.rulers }),
-                },
+                ...(session.page
+                  ? []
+                  : ([
+                      { type: 'divider' },
+                      {
+                        label: 'Rulers',
+                        checked: prefs.rulers,
+                        checkRole: 'menuitemcheckbox',
+                        icon: prefs.rulers ? 'checkmark' : undefined,
+                        run: () => setCanvasPrefs({ rulers: !prefs.rulers }),
+                      },
+                    ] as const)),
               ]}
             />
           )}

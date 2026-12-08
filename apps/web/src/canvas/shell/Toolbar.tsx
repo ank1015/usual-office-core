@@ -6,7 +6,9 @@ import { memo, useState } from 'react';
 
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from '../../editor/ribbon/menu.tsx';
+import { actions } from '../actions.ts';
 import { useCanvasCommentCounts } from '../mirror.ts';
+import { pageViewOf, usePageView, type PageWidth } from '../page/pageView.ts';
 import { useCanvasView, type CanvasSession, type CanvasView, type ToolId } from '../session.ts';
 import { IconButton } from '../ui/index.ts';
 
@@ -18,6 +20,7 @@ const NAMES: Record<ToolId, { label: string; key: string }> = {
   ellipse: { label: 'Ellipse', key: 'O' },
   pen: { label: 'Pen', key: 'P' },
   text: { label: 'Text', key: 'T' },
+  interact: { label: 'Interact', key: 'I' },
 };
 
 const selectPage = (v: CanvasView) => v.page;
@@ -112,6 +115,49 @@ export const Toolbar = memo(function Toolbar({
       onClick={() => choose(id)}
     />
   );
+  const comment = (
+    <span className="cv-toolbar-group">
+      <IconButton
+        icon="canvas:comment"
+        label="Comment"
+        shortcut="C"
+        size={36}
+        tone="accent"
+        pressed={commenting}
+        onPointerDown={(e) => e.preventDefault()}
+        onClick={() => {
+          session.setMode(commenting ? 'editing' : 'comment');
+          focus();
+        }}
+      />
+      {count > 0 ? (
+        <span className="cv-badge" aria-label={`${count} active threads`}>
+          {count}
+        </span>
+      ) : null}
+    </span>
+  );
+  if (session.page)
+    return (
+      <div className="cv-toolbar" role="toolbar" aria-label="Tools">
+        {button('select')}
+        {button('interact')}
+        {button('rectangle')}
+        {button('text')}
+        <IconButton
+          icon="canvas:image"
+          label="Image"
+          size={36}
+          disabled={session.viewing}
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() => actions.run('insert.picture', { session, source: 'button' })}
+        />
+        <span className="cv-toolbar-divider" />
+        {comment}
+        <span className="cv-toolbar-divider" />
+        <PageWidths session={session} focus={focus} />
+      </div>
+    );
   return (
     <div className="cv-toolbar" role="toolbar" aria-label="Tools">
       <span className="cv-toolbar-group">
@@ -138,26 +184,37 @@ export const Toolbar = memo(function Toolbar({
       {button('pen')}
       {button('text')}
       <span className="cv-toolbar-divider" />
-      <span className="cv-toolbar-group">
-        <IconButton
-          icon="canvas:comment"
-          label="Comment"
-          shortcut="C"
-          size={36}
-          tone="accent"
-          pressed={commenting}
-          onPointerDown={(e) => e.preventDefault()}
-          onClick={() => {
-            session.setMode(commenting ? 'editing' : 'comment');
-            focus();
-          }}
-        />
-        {count > 0 ? (
-          <span className="cv-badge" aria-label={`${count} active threads`}>
-            {count}
-          </span>
-        ) : null}
-      </span>
+      {comment}
     </div>
   );
 });
+
+const WIDTHS: readonly { id: PageWidth; label: string }[] = [
+  { id: 'desktop', label: 'Desktop' },
+  { id: 'tablet', label: 'Tablet' },
+  { id: 'phone', label: 'Phone' },
+];
+
+/** An HTML tab's page widths (HTML-VIEW-001). */
+function PageWidths({ session, focus }: { session: CanvasSession; focus: () => void }) {
+  const { width } = usePageView(session);
+  return (
+    <>
+      {WIDTHS.map((w) => (
+        <IconButton
+          key={w.id}
+          icon={`canvas:${w.id}`}
+          label={w.label}
+          size={36}
+          tone="accent"
+          pressed={width === w.id}
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() => {
+            pageViewOf(session).setWidth(w.id);
+            focus();
+          }}
+        />
+      ))}
+    </>
+  );
+}

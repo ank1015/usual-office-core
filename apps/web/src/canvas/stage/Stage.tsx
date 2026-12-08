@@ -13,6 +13,8 @@ import {
 } from 'react';
 
 import { FrameLayer } from '../frames/FrameLayer.tsx';
+import { frameHost } from '../frames/host.ts';
+import { pageFrameOf, pageViewOf } from '../page/pageView.ts';
 import { useCanvasCamera, useCanvasSession, type CanvasSession } from '../session.ts';
 import { Slot } from '../slots.tsx';
 import { clampZoom, MAX_ZOOM, toScreen, wheelFactor, type Box, type Point } from './camera.ts';
@@ -90,6 +92,26 @@ export const Stage = memo(function Stage({
     return detach;
   }, [stage]);
 
+  // Interact gives an HTML tab's page its own keys and wheel (HTML-VIEW-002).
+  const interacting = session.page && view.tool === 'interact';
+  useEffect(() => {
+    if (!session.page) return;
+    const frame = pageFrameOf(session);
+    if (frame) frameHost(session).bus(frame).send({ type: 'uo:view', interact: interacting });
+  }, [session, interacting]);
+
+  // An HTML tab's page fills the stage (HTML-VIEW-001): it follows the stage's size.
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element || !session.page) return;
+    const pageView = pageViewOf(session);
+    const measureArea = () => pageView.setArea(element.clientWidth, element.clientHeight);
+    measureArea();
+    const ro = new ResizeObserver(measureArea);
+    ro.observe(element);
+    return () => ro.disconnect();
+  }, [session]);
+
   // Two fingers pinch and pan (CANVAS-STAGE-005).
   useEffect(() => (ref.current ? watchTouches(stage, ref.current) : undefined), [stage]);
 
@@ -112,6 +134,25 @@ export const Stage = memo(function Stage({
     };
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
+      if (session.page) {
+        // An HTML tab's page scrolls, and ⌘ or Ctrl zooms it, as a browser does.
+        const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? element.clientHeight : 1;
+        if (e.ctrlKey || e.metaKey) {
+          const pageView = pageViewOf(session);
+          pageView.setZoom(pageView.state.zoom * wheelFactor(e.deltaY * scale));
+          return;
+        }
+        const zoom = session.view.camera.zoom;
+        let dx = e.deltaX * scale;
+        let dy = e.deltaY * scale;
+        if (e.shiftKey && dx === 0) [dx, dy] = [dy, 0];
+        const pageFrame = pageFrameOf(session);
+        if (pageFrame)
+          frameHost(session)
+            .bus(pageFrame)
+            .send({ type: 'uo:view', scroll: { dx: dx / zoom, dy: dy / zoom } });
+        return;
+      }
       stage.land();
       const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? element.clientHeight : 1;
       if (e.ctrlKey || e.metaKey) {
@@ -147,8 +188,11 @@ export const Stage = memo(function Stage({
   const shown = frames.filter((f) => !f.hidden);
   const page = session.mirror.page(view.page);
   const selected = new Set(view.selection);
+  // An HTML tab's frame is the page itself: never outlined, gripped or measured as a frame.
   const one =
-    view.selection.length === 1 ? shown.find((f) => f.id === view.selection[0]) : undefined;
+    view.selection.length === 1 && !session.page
+      ? shown.find((f) => f.id === view.selection[0])
+      : undefined;
   // With elements picked, the badge is theirs (their box on the page, once the frame said it).
   const picked = view.picked ? stage.pickedBox?.() : undefined;
   const preview = overlay.preview;
@@ -162,6 +206,10 @@ export const Stage = memo(function Stage({
     if (e.button !== 0 && e.button !== 1) return;
     ref.current?.focus({ preventScroll: true });
     const native = e.nativeEvent;
+    if (session.page) {
+      pagePress(e, native);
+      return;
+    }
     if (e.button === 1 || held.space || view.tool === 'hand') {
       e.preventDefault();
       pan(stage, native);
@@ -195,13 +243,30 @@ export const Stage = memo(function Stage({
     if (pressSelect(session, hit.id, e.shiftKey)) moveFrames(stage, native, hit);
   }
 
+  // An HTML tab's page (HTML-VIEW-002): presses pick and edit elements, the drawing tools add
+  // them, and nothing selects, moves or resizes the page's frame.
+  function pagePress(e: React.PointerEvent<HTMLDivElement>, native: PointerEvent) {
+    if (view.tool === 'interact' || overlay.text) return;
+    const p = designAt(stage, native);
+    const hit = frameAt(session, p);
+    if (view.tool !== 'select') {
+      if (!hit) return;
+      e.preventDefault();
+      drawBox(stage, native, view.tool);
+      return;
+    }
+    if (hit && stage.framePress?.({ frame: hit, point: p, event: native })) return;
+    e.preventDefault();
+    session.pick(null);
+  }
+
   function hover(e: React.PointerEvent<HTMLDivElement>) {
     if (!inStage(e)) return;
     pointer.current = { clientX: e.clientX, clientY: e.clientY };
     if (view.tool === 'pen') penHover(stage, e.nativeEvent);
     if (e.buttons !== 0) return;
     const p = designAt(stage, e.nativeEvent);
-    const hit = frameAt(session, p)?.id;
+    const hit = session.page ? undefined : frameAt(session, p)?.id;
     if (hit !== overlay.hover) stage.setOverlay({ hover: hit });
     if (held.alt && view.selection.length > 0) stage.setOverlay({ measure: measure(session, p) });
   }
@@ -235,6 +300,7 @@ export const Stage = memo(function Stage({
       aria-label="Stage"
       tabIndex={0}
       data-tool={view.tool}
+      data-page={session.page || undefined}
       style={style}
       onPointerDown={press}
       onPointerMove={hover}
@@ -253,7 +319,7 @@ export const Stage = memo(function Stage({
     >
       {/* Under the frames: a label never covers another frame's content. */}
       <div className="cv-labels">
-        {shown.map((f) =>
+        {(session.page ? [] : shown).map((f) =>
           f.standalone && overlay.rename !== f.id ? null : (
             <Label
               key={f.id}
@@ -292,7 +358,7 @@ export const Stage = memo(function Stage({
         />
       ) : null}
       <svg className="cv-overlay" aria-hidden="true">
-        {shown.map((f) => {
+        {(session.page ? [] : shown).map((f) => {
           const b = boxOf(f);
           const on = selected.has(f.id);
           // Over an element the frame's hover gives way to the element's (CANVAS-STAGE-010).

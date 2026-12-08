@@ -33,6 +33,7 @@ import { paragraphOf, withEdit } from '../doc/changes/history.ts';
 import { hrefOf, navigate, useRoute } from '../route.ts';
 import {
   checkpointSave,
+  canvasKind,
   deleteWorkbook,
   type FileRecord,
   dismissImportNote,
@@ -126,13 +127,13 @@ function useKeptCanvases(file: FileRecord, docs: FileRecord[]): FileRecord[] {
     used: [],
   });
   let { files, used } = kept;
-  const live = new Set(docs.filter((d) => d.kind === 'canvas' && !d.hidden).map((d) => d.id));
-  if (file.kind === 'canvas') live.add(file.id);
+  const live = new Set(docs.filter((d) => canvasKind(d.kind) && !d.hidden).map((d) => d.id));
+  if (canvasKind(file.kind)) live.add(file.id);
   if (files.some((f) => !live.has(f.id))) {
     files = files.filter((f) => live.has(f.id));
     used = used.filter((id) => live.has(id));
   }
-  if (file.kind === 'canvas') {
+  if (canvasKind(file.kind)) {
     const at = files.findIndex((f) => f.id === file.id);
     if (at === -1) files = [...files, file];
     else if (files[at] !== file) files = files.with(at, file);
@@ -176,7 +177,7 @@ export function DocumentScreen(
   const focus = useFocusView();
   const sheet = !!props.file.sheet;
   // A canvas tab (CANVAS-IO-001) publishes its own top bar and status bar parts.
-  const canvas = props.file.kind === 'canvas';
+  const canvas = canvasKind(props.file.kind);
   const [publishedCanvas, publishCanvas] = useState<CanvasFrame>();
   const keptCanvases = useKeptCanvases(props.file, props.docs);
   const canvasFrame =

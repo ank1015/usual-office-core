@@ -27,7 +27,7 @@ import { showToast } from '../editor/toast.tsx';
 import { DeleteDialog } from '../file/DeleteDialog.tsx';
 import { showChanges } from '../sheet/history/request.ts';
 import { hrefOf, navigate, parseRoute, useRoute } from '../route.ts';
-import { addBlankCanvas } from '../canvas/shell/newCanvas.ts';
+import { addBlankCanvas, addBlankHtml } from '../canvas/shell/newCanvas.ts';
 import {
   type DocGroup,
   type FileRecord,
@@ -52,7 +52,13 @@ import {
 const report = (e: unknown) => showToast(e instanceof Error ? e.message : String(e));
 /** A tab's icon in the tab list and its menus. */
 const tabIcon = (d: FileRecord) =>
-  d.sheet ? 'page:sheet' : d.kind === 'canvas' ? 'canvas:canvas' : 'layout:docx';
+  d.sheet
+    ? 'page:sheet'
+    : d.kind === 'canvas'
+      ? 'canvas:canvas'
+      : d.kind === 'html'
+        ? 'canvas:html'
+        : 'layout:docx';
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Whether the document tabs are folded away, for every workbook in this browser tab. */
@@ -216,6 +222,14 @@ export function DocumentTabs({
       icon: 'canvas:canvas',
       run: () =>
         void addBlankCanvas(book)
+          .then((d) => open(d.id))
+          .catch(report),
+    },
+    {
+      label: 'New HTML Page',
+      icon: 'canvas:html',
+      run: () =>
+        void addBlankHtml(book)
           .then((d) => open(d.id))
           .catch(report),
     },

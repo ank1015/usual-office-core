@@ -15,7 +15,7 @@ import { navigate } from '../route.ts';
 import { PrintPage } from '../sheet/print/PrintPage.tsx';
 import { paperRules, plannedPages } from '../sheet/print/pages.ts';
 import '../sheet/print/print.css';
-import type { FileRecord } from '../storage.ts';
+import { canvasKind, type FileRecord } from '../storage.ts';
 import './export.css';
 
 /** A document's print pages as drawn: the section's style and its pages' markup. */
@@ -56,7 +56,7 @@ export function startPdf(
   tabs: readonly FileRecord[],
   canvases: ReadonlyMap<string, readonly CanvasPage[]> = new Map(),
 ) {
-  const docs = tabs.filter((t) => !t.sheet && t.kind !== 'canvas').map((t) => t.id);
+  const docs = tabs.filter((t) => !t.sheet && !canvasKind(t.kind)).map((t) => t.id);
   // The document showing is laid out first: it is already drawn.
   const ordered = docs.includes(back) ? [back, ...docs.filter((d) => d !== back)] : docs;
   set({

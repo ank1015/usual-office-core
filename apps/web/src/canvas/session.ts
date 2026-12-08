@@ -19,7 +19,9 @@ import { UndoHistory, type Step } from './undo.ts';
 /** CANVAS-STAGE-001's modes. */
 export type CanvasMode = 'editing' | 'prototype' | 'comment' | 'viewing';
 /** CANVAS-STAGE-007's tools (Zoom is a held key, Comment a mode). */
-export type ToolId = 'select' | 'hand' | 'frame' | 'rectangle' | 'ellipse' | 'pen' | 'text';
+/** `interact` passes the pointer and keys to an HTML tab's page (HTML-VIEW-002). */
+export type ToolId =
+  'select' | 'hand' | 'frame' | 'rectangle' | 'ellipse' | 'pen' | 'text' | 'interact';
 /** Picked elements: of one frame (CANVAS-EDIT-008). */
 export type Picked = { frame: string; elements: readonly string[] };
 /** CANVAS-STAGE-003: design point `p` is drawn at stage origin + (x, y) + p × zoom. */
@@ -132,7 +134,16 @@ export class CanvasSession {
   #busy = false;
   #deltaSynced = false;
 
+  /**
+   * Whether this is an HTML tab's page (spec/html): its one frame is never selected as a frame,
+   * and the camera follows the page's view (`page/pageView.ts`) rather than the person.
+   */
+  readonly page: boolean;
+  /** While set, every camera is replaced by what it gives (an HTML tab's pinned camera). */
+  cameraLock: ((camera: Camera) => Camera) | undefined;
+
   constructor(canvas: Canvas, options: SessionOptions) {
+    this.page = canvas.kind === 'html';
     this.#canvas = canvas;
     this.mirror = new CanvasMirror(canvas);
     this.#attachCanvas(canvas);
@@ -227,7 +238,8 @@ export class CanvasSession {
     return page === this.#view.page ? this.#view.camera : this.#cameras.get(page);
   }
 
-  setCamera(camera: Camera): void {
+  setCamera(wanted: Camera): void {
+    const camera = this.cameraLock ? this.cameraLock(wanted) : wanted;
     const old = this.#view.camera;
     if (old.x === camera.x && old.y === camera.y && old.zoom === camera.zoom) return;
     this.#set({ camera });
@@ -246,6 +258,11 @@ export class CanvasSession {
 
   /** Selects frames of the shown page (unknown ids are left out) and drops the picked elements. */
   select(frames: readonly string[]): void {
+    if (this.page) {
+      if (this.#view.selection.length || this.#view.picked)
+        this.#set({ selection: [], picked: null });
+      return;
+    }
     const onPage = new Set(this.mirror.framesOnPage(this.#view.page).map((f) => f.id));
     const selection = [...new Set(frames)].filter((f) => onPage.has(f));
     const same =
@@ -266,7 +283,8 @@ export class CanvasSession {
   /** Picks elements of one frame (CANVAS-EDIT-008); `null` drops them. Selects that frame. */
   pick(picked: Picked | null): void {
     if (picked === null || picked.elements.length === 0) {
-      if (this.#view.picked !== null) this.#set({ picked: null });
+      if (this.page && this.#view.selection.length) this.#set({ picked: null, selection: [] });
+      else if (this.#view.picked !== null) this.#set({ picked: null });
       return;
     }
     this.#set({

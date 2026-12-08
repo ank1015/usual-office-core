@@ -19,7 +19,7 @@ import type { FileInfo } from '../editor/fileInfo.ts';
 import { showToast } from '../editor/toast.tsx';
 import { sheetCsv } from '../sheet/csv.ts';
 import type { RibbonDialog as SheetDialog } from '../sheet/ribbon/controls.tsx';
-import { type FileRecord, readFile, sheetsId } from '../storage.ts';
+import { canvasKind, type FileRecord, readFile, sheetsId } from '../storage.ts';
 import { DOCX_TYPE } from './docx.ts';
 import { startPdf } from './exportPdf.tsx';
 import { chosenSheetsXlsx, sheetViewOps, valuesSaved } from './exportSheets.ts';
@@ -46,7 +46,7 @@ export function formatsFor(tabs: readonly FileRecord[]): ExportFormat[] {
   const docs = tabs.length - sheets;
   if (tabs.length === 0) return [];
   // A canvas goes only into a PDF or a workbook (CANVAS-IO-010).
-  if (tabs.some((t) => t.kind === 'canvas')) return ['pdf', 'uoffice'];
+  if (tabs.some((t) => canvasKind(t.kind))) return ['pdf', 'uoffice'];
   if (sheets && docs) return ['pdf', 'uoffice'];
   if (sheets) return sheets === 1 ? ['xlsx', 'pdf', 'csv', 'uoffice'] : ['xlsx', 'pdf', 'uoffice'];
   return docs === 1 ? ['docx', 'pdf', 'md', 'txt', 'uoffice'] : ['pdf', 'md', 'txt', 'uoffice'];
@@ -97,7 +97,7 @@ export async function exportTabs(
       // At most MAX_PDF_FRAMES canvas frames, whether or not the dialog had counted them yet.
       const room = { left: MAX_PDF_FRAMES };
       for (const tab of tabs)
-        if (tab.kind === 'canvas') canvases.set(tab.id, await canvasPdfPages(tab, room));
+        if (canvasKind(tab.kind)) canvases.set(tab.id, await canvasPdfPages(tab, room));
       startPdf(file.book, name, file.id, tabs, canvases);
       return;
     }
@@ -213,7 +213,7 @@ export function ExportTabsDialog({
   // Canvas frames a PDF would hold, by tab (CANVAS-IO-010).
   const [frames, setFrames] = useState<ReadonlyMap<string, number>>(new Map());
   const counting = ticked
-    .filter((t) => t.kind === 'canvas' && !frames.has(t.id))
+    .filter((t) => canvasKind(t.kind) && !frames.has(t.id))
     .map((t) => t.id)
     .join('\n');
   useEffect(() => {
@@ -297,7 +297,9 @@ export function ExportTabsDialog({
                       ? 'page:sheet'
                       : row.tab.kind === 'canvas'
                         ? 'canvas:canvas'
-                        : 'layout:docx'
+                        : row.tab.kind === 'html'
+                          ? 'canvas:html'
+                          : 'layout:docx'
                   }
                   size={16}
                 />

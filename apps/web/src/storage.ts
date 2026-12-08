@@ -9,7 +9,7 @@ import {
 /** A named group of a workbook's documents (DOCS-BOOK-008). */
 export type DocGroup = { id: string; name: string };
 export type FileRecord = {
-  kind?: 'doc' | 'sheet' | 'sheets' | 'canvas';
+  kind?: 'doc' | 'sheet' | 'sheets' | 'canvas' | 'html';
   sheet?: string;
   color?: string | null;
   hidden?: boolean;
@@ -444,7 +444,7 @@ export type WorkbookFile = {
   sheets: string | null;
 };
 export type WorkbookFileTab = {
-  kind: 'document' | 'sheet' | 'canvas';
+  kind: 'document' | 'sheet' | 'canvas' | 'html';
   id: string;
   name: string;
   group?: DocGroup;
@@ -455,6 +455,14 @@ export type WorkbookFileTab = {
   /** A canvas tab's native file, with its assets' bytes (CANVAS-IO-011). */
   canvas?: string;
 };
+
+/**
+ * Whether a tab is kept by the canvas engine: a canvas, or an HTML tab's page canvas
+ * (spec/html), whose assets are `canvas-asset` records too.
+ */
+export function canvasKind(kind: string | undefined): kind is 'canvas' | 'html' {
+  return kind === 'canvas' || kind === 'html';
+}
 
 /** A canvas tab's native file with its assets' bytes, from its record and asset records. */
 async function canvasFileOf(tab: FileRecord): Promise<string> {
@@ -520,13 +528,13 @@ export async function workbookFile(book: string): Promise<WorkbookFile> {
     name: first.bookName,
     tabs: await Promise.all(
       tabs.map(async (t): Promise<WorkbookFileTab> => ({
-        kind: t.kind === 'canvas' ? 'canvas' : t.sheet ? 'sheet' : 'document',
+        kind: canvasKind(t.kind) ? t.kind : t.sheet ? 'sheet' : 'document',
         id: t.id,
         name: t.name,
         ...(t.group && { group: t.group }),
         ...(t.color && { color: t.color }),
         ...(t.hidden && { hidden: true }),
-        ...(t.kind === 'canvas'
+        ...(canvasKind(t.kind)
           ? { canvas: await canvasFileOf(t) }
           : t.sheet
             ? { sheet: t.sheet }
@@ -546,7 +554,7 @@ export function openWorkbookFile(file: WorkbookFile) {
   const records: StoredDocument[] = file.tabs.map((t, i) => {
     const id = found(ids.get(t.id));
     let content = t.sheet ? '' : relinked(t.content ?? '', from, book, ids);
-    if (t.kind === 'canvas') {
+    if (canvasKind(t.kind)) {
       const canvas = canvasRecordsOf(relinked(t.canvas ?? '', from, book, ids), id);
       content = canvas.content;
       assets.push(...canvas.assets);
@@ -557,9 +565,9 @@ export function openWorkbookFile(file: WorkbookFile) {
       tab: i,
       ...(t.group && { group: t.group }),
       ...(t.color && { color: t.color }),
-      ...(t.hidden && t.kind !== 'canvas' && { hidden: true }),
+      ...(t.hidden && !canvasKind(t.kind) && { hidden: true }),
       ...(t.kind === 'sheet' && { kind: 'sheet' as const, sheet: t.sheet }),
-      ...(t.kind === 'canvas' && { kind: 'canvas' as const }),
+      ...(canvasKind(t.kind) && { kind: t.kind }),
     };
   });
   if (file.sheets !== null) {
@@ -760,7 +768,7 @@ async function editWorkbook<T>(
           };
           const remove = (doc: StoredDocument) => {
             store.delete(doc.id);
-            if (doc.kind === 'canvas') store.delete(canvasAssetRange(doc.id));
+            if (canvasKind(doc.kind)) store.delete(canvasAssetRange(doc.id));
             if (doc.kind === 'sheets') {
               store.delete(sheetEditRange(doc.id));
               store.delete(sheetEditRange(doc.id, 'rejected'));
@@ -905,6 +913,53 @@ export function addCanvas(book: string, content: string) {
     put(file, { tab: Math.max(...docs.map((d) => d.tab)) + 1 });
     return file;
   });
+}
+
+/** "HTML N" with the smallest N ≥ 1 that no tab of the workbook has, ignoring case. */
+export function nextHtmlName(docs: FileRecord[]): string {
+  for (let n = 1; ; n++) if (!hasName(docs, 'HTML ' + n)) return 'HTML ' + n;
+}
+
+/** A tab name like `name` that no tab of the workbook has: `name`, else `name (2)`, … */
+function freeName(docs: FileRecord[], name: string): string {
+  if (!hasName(docs, name)) return name;
+  for (let n = 2; ; n++) if (!hasName(docs, `${name} (${n})`)) return `${name} (${n})`;
+}
+
+/**
+ * Adds an HTML tab (HTML-TAB-001): after the last tab, named "HTML N", or after the tab `after`
+ * named `name` (made unique) for Open as HTML Tab (HTML-TAB-002). Its asset bytes are written
+ * as `canvas-asset` records with it.
+ */
+export async function addHtmlTab(
+  book: string,
+  content: string,
+  assets: ReadonlyMap<string, Uint8Array> = new Map(),
+  place?: { after: string; name: string },
+) {
+  const file = await editWorkbook(book, (docs, put) => {
+    const name = place ? freeName(docs, place.name) : nextHtmlName(docs);
+    const made: StoredDocument = {
+      ...newRecord(book, found(docs[0]).bookName, name, content),
+      kind: 'html',
+    };
+    made.createdAt = Math.min(...docs.map((doc) => doc.createdAt));
+    const after = place ? docs.findIndex((d) => d.id === place.after) : -1;
+    if (after === -1) {
+      put(made, { tab: Math.max(...docs.map((d) => d.tab)) + 1 });
+      return made;
+    }
+    // Right after the tab it came from, in its group when it has one.
+    const from = found(docs[after]);
+    if (from.group) made.group = from.group;
+    const order = docs.toSorted((x, y) => x.tab - y.tab);
+    order.splice(order.indexOf(from) + 1, 0, made);
+    reorder(order, put);
+    return made;
+  });
+  if (assets.size)
+    await saveCanvas(file.id, content, [...assets.keys()], (id) => found(assets.get(id)));
+  return file;
 }
 
 /** A canvas tab's asset bytes, by asset id (or only the requested ids when `only` is given). */
@@ -1281,7 +1336,7 @@ export function reorderSheet(book: string, id: string, before?: string) {
 
 export async function duplicateDocument(book: string, id: string) {
   const copy = await duplicateTab(book, id);
-  if (copy.kind === 'canvas') await copyCanvasAssets(id, copy.id);
+  if (canvasKind(copy.kind)) await copyCanvasAssets(id, copy.id);
   return copy;
 }
 function duplicateTab(book: string, id: string) {
@@ -1331,7 +1386,7 @@ export async function copyWorkbook(book: string, active: string) {
     const newBook = crypto.randomUUID();
     const ids = new Map(docs.map((doc) => [doc.id, crypto.randomUUID()]));
     for (const doc of docs)
-      if (doc.kind === 'canvas') canvases.push([doc.id, found(ids.get(doc.id))]);
+      if (canvasKind(doc.kind)) canvases.push([doc.id, found(ids.get(doc.id))]);
     if (snapshot)
       put({
         ...snapshot,

@@ -49,7 +49,9 @@ export function HtmlPane({ session }: { session: CanvasSession }) {
     ? { frame: view.picked.frame, element: view.picked.elements.at(-1) ?? null }
     : view.selection.length === 1 && view.selection[0]
       ? { frame: view.selection[0], element: null }
-      : null;
+      : session.page && session.mirror.frames[0]
+        ? { frame: session.mirror.frames[0].id, element: null }
+        : null;
   // An element the editor replaced keeps the key it was opened with.
   const [followed, setFollowed] = useState<{ frame: string; to: string; key: string } | null>(null);
   const plain = target ? `${target.frame}:${target.element ?? ''}` : '';

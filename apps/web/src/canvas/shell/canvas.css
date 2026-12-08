@@ -1196,3 +1196,15 @@
   width: min(960px, 96vw);
   max-width: 96vw;
 }
+
+/* An HTML tab's page (HTML-VIEW-001, -002): the frame is the page's window. Interact gives it
+   the pointer. */
+.cv-stage[data-page] {
+  background: var(--x-bg-2, #f0f0f0);
+}
+.cv-stage[data-page] .cv-frame {
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 6%);
+}
+.cv-stage[data-page][data-tool='interact'] .cv-frame iframe {
+  pointer-events: auto;
+}

@@ -1,6 +1,7 @@
 // Present (CANVAS-STAGE-030): the prototype player (CANVAS-PROTO-019) opens full screen over the
 // editor on the one selected frame, else the page's flow start. The prototype part sets the
 // player with `setPresenter`.
+import { pageViewOf } from '../page/pageView.ts';
 import type { CanvasSession } from '../session.ts';
 
 type Presenter = (
@@ -19,6 +20,7 @@ export function hasPresenter(): boolean {
 }
 
 export function present(session: CanvasSession): void {
+  if (session.page) return pageViewOf(session).present();
   const view = session.view;
   const frame =
     view.selection.length === 1
