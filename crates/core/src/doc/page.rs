@@ -123,6 +123,7 @@ pub enum CaptionLabel {
     Equation,
 }
 impl CaptionLabel {
+    #[cfg(feature = "files")]
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Figure => "Figure",

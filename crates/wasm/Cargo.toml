@@ -10,11 +10,15 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [features]
+default = ["files"]
+# Importing and exporting Word and Excel files. Off for a copy of the engine that only applies
+# changes and keeps the engines' own files (decision 0038).
+files = ["usual-core/files", "usual-sheets/files"]
 boundary-perf = []
 
 [dependencies]
-usual-sheets = { path = "../sheets", features = ["tsify"] }
-usual-core = { path = "../core", features = ["tsify"] }
+usual-sheets = { path = "../sheets", default-features = false, features = ["tsify"] }
+usual-core = { path = "../core", default-features = false, features = ["tsify"] }
 usual-canvas = { path = "../canvas", features = ["tsify"] }
 usual-book = { path = "../book", features = ["tsify"] }
 serde = { version = "1", features = ["derive"] }

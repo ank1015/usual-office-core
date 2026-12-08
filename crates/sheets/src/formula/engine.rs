@@ -1371,6 +1371,7 @@ impl Formulas {
     }
 
     /// Whether a cell's formula names a document's anchor.
+    #[cfg(feature = "files")]
     pub(crate) fn names_links(&self, place: Place) -> bool {
         self.cells.get(&place).is_some_and(|computed| {
             computed
@@ -1461,6 +1462,7 @@ impl Formulas {
         spill_at(&self.cells, &self.anchors, place).map(|(_, value)| value)
     }
 
+    #[cfg(feature = "files")]
     pub(crate) fn spill_last(&self, place: Place) -> Option<CellRef> {
         let cell = self.cells.get(&place)?;
         cell.spilled
@@ -1469,6 +1471,7 @@ impl Formulas {
             .map(|area| area.last)
     }
 
+    #[cfg(feature = "files")]
     pub(crate) fn has_spills(&self) -> bool {
         self.anchors
             .iter()

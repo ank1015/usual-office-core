@@ -817,7 +817,7 @@ impl Workbook {
 
     fn check_restore(&self, restore: &Restore) -> Result<(), Error> {
         if let Some(Some(font)) = &restore.xlsx_default_font {
-            crate::xlsx::validate_default_font(font)?;
+            crate::format::validate_default_font(font)?;
         }
         if let Some(hash) = &restore.structure_password {
             if restore.structure_protected != Some(true) {

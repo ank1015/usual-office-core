@@ -176,6 +176,7 @@ fn name_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
+#[cfg(feature = "files")]
 pub(crate) fn catalogued(name: &str) -> bool {
     functions::Function::named(name) != functions::Function::UNKNOWN
 }

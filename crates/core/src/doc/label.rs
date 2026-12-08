@@ -117,6 +117,7 @@ fn instance_label(
 /// The number of each numbered paragraph, `None` for the others. A numbered paragraph counts the
 /// numbered paragraphs at its level before it, back to the last paragraph at a lower level or
 /// not in a list; one at a level below restarts those above it.
+#[cfg(feature = "files")]
 pub(crate) fn numbers(paragraphs: &[Paragraph]) -> Vec<Option<u64>> {
     let mut counts = [0_u64; LEVELS as usize];
     paragraphs

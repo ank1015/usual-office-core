@@ -31,6 +31,7 @@ mod structure;
 #[cfg(feature = "verify-reverse")]
 mod verify;
 pub mod workbook;
+#[cfg(feature = "files")]
 pub mod xlsx;
 
 pub use border::{

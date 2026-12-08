@@ -11,8 +11,9 @@ publish.workspace = true
 tsify = ["dep:tsify", "dep:wasm-bindgen", "usual-core/tsify", "usual-sheets/tsify", "usual-canvas/tsify"]
 
 [dependencies]
-usual-core = { path = "../core" }
-usual-sheets = { path = "../sheets" }
+# Without Word and Excel files: the crate that builds the engine chooses whether it has them.
+usual-core = { path = "../core", default-features = false }
+usual-sheets = { path = "../sheets", default-features = false }
 usual-canvas = { path = "../canvas" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -16,8 +16,11 @@ mod blocks;
 pub(crate) use blocks::read_blocks;
 pub use blocks::{
     BandRevision, DocAfter, DocBlock, DocBody, DocCell, DocNote, DocPart, DocRow, DocTable,
-    NoteKind, TableCondition, TableRevision, Toc, TocEntry, TocOptions, WordTableStyle,
+    NoteKind, TableRevision, Toc, TocEntry, TocOptions,
 };
+#[cfg(feature = "files")]
+pub use blocks::{TableCondition, WordTableStyle};
+#[cfg(feature = "files")]
 mod docx;
 pub(crate) mod grid;
 pub(crate) mod table;
@@ -52,6 +55,7 @@ use std::collections::BTreeSet;
 
 use crate::{Document, Error, Op};
 
+#[cfg(feature = "files")]
 pub use docx::{DocxLeftOut, DocxRead, doc_from_docx};
 pub use model::{
     Bookmark, Doc, DocMargins, DocPage, DocPictureSize, DocPlace, DocRange, DocStyle, LETTER,

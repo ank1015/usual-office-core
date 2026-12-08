@@ -29,30 +29,6 @@ use usual_ooxml::{
 const NS: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 type Omissions = BTreeSet<String>;
 
-pub(crate) fn validate_default_font(format: &crate::CellFormat) -> Result<(), Error> {
-    let font = crate::CellFormat {
-        font_family: format.font_family.clone(),
-        font_family_class: format.font_family_class,
-        font_outline: format.font_outline,
-        font_shadow: format.font_shadow,
-        font_size: format.font_size,
-        bold: format.bold,
-        italic: format.italic,
-        strikethrough: format.strikethrough,
-        underline: format.underline,
-        double_underline: format.double_underline,
-        baseline: format.baseline,
-        text_color: format.text_color.clone(),
-        ..crate::CellFormat::default()
-    };
-    if &font != format {
-        return Err(Error::InvalidFile(
-            "the Excel default font contains non-font attributes".into(),
-        ));
-    }
-    crate::FormatPatch::from(font).normalize()
-}
-
 trait SpreadsheetElement {
     fn a(&self, name: &str) -> Option<&str>;
     fn child_s(&self, name: &str) -> Option<&Element>;
@@ -147,7 +123,7 @@ pub fn read_with_prefix(bytes: &[u8], prefix: &str) -> Result<(Workbook, Vec<Str
         })
         .unwrap_or_default();
     if !styles.default_font.is_empty() {
-        validate_default_font(&styles.default_font)?;
+        crate::format::validate_default_font(&styles.default_font)?;
         book.xlsx_default_font = Some(styles.default_font.clone());
     }
     let authors = related(&rels, "person")

@@ -611,6 +611,7 @@ impl Workbook {
         Ok(())
     }
 
+    #[cfg(feature = "files")]
     pub(crate) fn import_table_header(
         &mut self,
         id: &str,

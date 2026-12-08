@@ -361,7 +361,7 @@ pub(super) fn read(file: File) -> Result<Workbook, Error> {
         workbook.assets.add(&bytes);
     }
     if let Some(font) = file.xlsx_default_font {
-        crate::xlsx::validate_default_font(&font).map_err(invalid)?;
+        crate::format::validate_default_font(&font).map_err(invalid)?;
         workbook.xlsx_default_font = Some(font);
     }
     workbook.theme = file.theme.map(theme).transpose()?;

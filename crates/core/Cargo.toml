@@ -7,6 +7,9 @@ license.workspace = true
 publish.workspace = true
 
 [features]
+default = ["files"]
+# Word files (.docx): reading and writing them. Off in a build that only applies changes.
+files = []
 # TypeScript types for the bindings, generated from these very types. Only the wasm crate turns it on.
 tsify = ["dep:tsify", "dep:wasm-bindgen"]
 # Checks that every operation applied to a small document is reversed exactly. On in the

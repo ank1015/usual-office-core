@@ -383,3 +383,28 @@ pub(crate) fn normalize_color(color: &mut str) -> Result<(), Error> {
     color.make_ascii_lowercase();
     Ok(())
 }
+
+/// Checks that a workbook's default font (kept from an Excel file) sets only font attributes.
+pub(crate) fn validate_default_font(format: &crate::CellFormat) -> Result<(), Error> {
+    let font = crate::CellFormat {
+        font_family: format.font_family.clone(),
+        font_family_class: format.font_family_class,
+        font_outline: format.font_outline,
+        font_shadow: format.font_shadow,
+        font_size: format.font_size,
+        bold: format.bold,
+        italic: format.italic,
+        strikethrough: format.strikethrough,
+        underline: format.underline,
+        double_underline: format.double_underline,
+        baseline: format.baseline,
+        text_color: format.text_color.clone(),
+        ..crate::CellFormat::default()
+    };
+    if &font != format {
+        return Err(Error::InvalidFile(
+            "the Excel default font contains non-font attributes".into(),
+        ));
+    }
+    crate::FormatPatch::from(font).normalize()
+}
