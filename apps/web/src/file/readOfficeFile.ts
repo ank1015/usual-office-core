@@ -1,11 +1,11 @@
-import type { importDocx } from './docx.ts';
-import type { ImportMessage } from './import.worker.ts';
+import { addAsset } from '@usual-office/core';
+import type { ImportMessage, ImportResult } from './import.worker.ts';
 import { isWorkbookFile, openWorkbook } from './workbookFile.ts';
 
 export async function readOfficeFile(file: File, progress?: (stage: string) => void) {
   const worker = new Worker(new URL('./import.worker.ts', import.meta.url), { type: 'module' });
   try {
-    return await new Promise<ReturnType<typeof importDocx>>((resolve, reject) => {
+    const result = await new Promise<ImportResult>((resolve, reject) => {
       worker.addEventListener('message', ({ data }: MessageEvent<ImportMessage>) => {
         if ('stage' in data) progress?.(data.stage);
         else if ('error' in data) reject(new Error(data.error));
@@ -14,6 +14,10 @@ export async function readOfficeFile(file: File, progress?: (stage: string) => v
       worker.addEventListener('error', (event) => reject(new Error(event.message)));
       worker.postMessage(file, []);
     });
+    // The pictures' bytes came from the worker: this page keeps them, and saving the content
+    // that names them stores them (CHANGE-ASSET-002).
+    for (const [, bytes] of result?.assets ?? []) addAsset(bytes);
+    return result && { content: result.content, note: result.note };
   } finally {
     worker.terminate();
   }
