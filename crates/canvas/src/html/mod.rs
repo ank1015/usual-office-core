@@ -89,7 +89,9 @@ mod undo;
 
 pub use builder::{FragmentContext, parse_document, parse_fragment};
 pub use comp::{ComponentTree, HtmlParser};
-pub use doc::{Env, FrameDoc, InlineCheck, WriteOptions, element_changes, element_id};
+pub use doc::{
+    CHANGE_IDS, ChangeIds, Env, FrameDoc, InlineCheck, WriteOptions, element_changes, element_id,
+};
 pub use error::{Budget, HtmlError, Issue, limits};
 pub use forms::{AgentHook, AssetRef, FormContext, Rendered, Unmarked};
 pub use guard::{

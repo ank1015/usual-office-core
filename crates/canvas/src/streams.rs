@@ -89,6 +89,11 @@ impl Tx<'_> {
                 len16: 0,
                 escaped: None,
                 pending: Vec::new(),
+                ids: self
+                    .cx
+                    .change
+                    .as_deref()
+                    .map(|c| html::ChangeIds::stream(c, frame)),
             },
         );
         let chunk = self.decoded_chunk(frame, chunk.unwrap_or(""))?;
@@ -121,7 +126,9 @@ impl Tx<'_> {
             // The chunk left the source as it was: the frame streams from here.
             let f = self.s.frame_mut(frame).expect("checked");
             let doc = f.doc.get(&mut self.meter.budget)?.clone();
-            f.doc = crate::doc::FrameDoc::streaming(doc);
+            let key = self.s.streams[frame].ids;
+            let f = self.s.frame_mut(frame).expect("checked");
+            f.doc = crate::doc::FrameDoc::streaming(doc, key);
             let len16 = f.doc.source().encode_utf16().count();
             self.s.streams.get_mut(frame).expect("opened").len16 = len16;
         }

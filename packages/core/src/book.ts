@@ -102,6 +102,8 @@ export type CanvasEngine = {
       author: BookChange['author'];
       at: number;
       ifRevision?: Record<string, number>;
+      /** The change's ID: the element ids the batch creates are worked out from it. */
+      change?: string;
     },
   ): { reverse: CanvasOp[] };
 };
@@ -146,10 +148,12 @@ function applyPart(
     case 'canvas': {
       const canvas = holder.canvas(part.tab);
       if (!canvas) throw missing(at, `the canvas ${part.tab}`);
+      // The element ids the part creates are worked out from the change (CHANGE-ID-001).
       const context = {
         author: change.author,
         at: change.time.unixMs,
         ...(part.ifRevision && { ifRevision: part.ifRevision }),
+        change: change.id,
       };
       return { kind: 'canvas', tab: part.tab, ops: canvas.apply(part.ops, context).reverse };
     }

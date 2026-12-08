@@ -231,7 +231,7 @@ impl Canvas {
                     continue;
                 };
                 let f = state.frame_mut(&frame).expect("found above");
-                f.doc = crate::doc::FrameDoc::streaming(doc);
+                f.doc = crate::doc::FrameDoc::streaming(doc, stream.ids);
             }
             stream.len16 = state.frames[&frame].doc.source().encode_utf16().count();
             streams.insert(frame, stream);

@@ -361,7 +361,7 @@ fn canvas_agent_017_display_never_leaves_a_script_open() {
         assert_eq!(display_text(src), shown, "{src}");
         let mut b = crate::html::Budget::new();
         let (d, _) = FrameDoc::open(String::new(), &[], 1, &mut b).unwrap();
-        let mut s = StreamDoc::new(d);
+        let mut s = StreamDoc::new(d, None);
         for c in src.chars() {
             s.append(&c.to_string(), false, None).unwrap();
         }
@@ -389,7 +389,7 @@ fn canvas_el_035_stream_end_is_budgeted_and_counted() {
     use crate::html::{Budget, StreamDoc};
     let mut b = Budget::new();
     let (d, _) = FrameDoc::open(String::new(), &[], 1, &mut b).unwrap();
-    let mut s = StreamDoc::new(d);
+    let mut s = StreamDoc::new(d, None);
     for _ in 0..3 {
         s.append(&"<i>".repeat(40_000), false, None).unwrap();
     }

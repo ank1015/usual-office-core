@@ -173,8 +173,8 @@ fn canvas_agent_016_stream_doc_matches_parsing_every_chunk() {
         }
         let parts = chunks(&html, i as u64 + 1, 64);
         // Parsing after every append is exactly append_stream.
-        let mut eager = StreamDoc::new(FrameDoc::empty());
-        let mut lazy = StreamDoc::new(FrameDoc::empty());
+        let mut eager = StreamDoc::new(FrameDoc::empty(), None);
+        let mut lazy = StreamDoc::new(FrameDoc::empty(), None);
         let mut old = FrameDoc::empty();
         let mut seen: Vec<(String, usize)> = Vec::new();
         for (k, c) in parts.iter().enumerate() {
@@ -234,14 +234,14 @@ fn canvas_agent_017_stream_doc_display() {
     ];
     for t in texts {
         for max in [1, 2, 3, 5, 64] {
-            let mut s = StreamDoc::new(FrameDoc::empty());
+            let mut s = StreamDoc::new(FrameDoc::empty(), None);
             for c in chunks(t, max as u64, max) {
                 s.append(c, false, None).unwrap();
                 assert_eq!(s.display_text(), display_text(s.source()), "{t} / {max}");
             }
         }
     }
-    let mut s = StreamDoc::new(FrameDoc::empty());
+    let mut s = StreamDoc::new(FrameDoc::empty(), None);
     s.append("<body><p>a</p><style>.a{", false, None).unwrap();
     let disp = s.display_doc();
     assert!(disp.source().ends_with("</style>"));
@@ -252,7 +252,7 @@ fn canvas_agent_017_stream_doc_display() {
 #[test]
 fn canvas_agent_021_stream_doc_checks() {
     use crate::html::StreamDoc;
-    let mut s = StreamDoc::new(FrameDoc::empty());
+    let mut s = StreamDoc::new(FrameDoc::empty(), None);
     assert_eq!(
         s.append("", false, None).unwrap_err().code(),
         "invalid_value"
@@ -266,7 +266,7 @@ fn canvas_agent_021_stream_doc_checks() {
     assert_eq!(s.source().len(), 3_000_000);
     assert_eq!(s.append("x", false, None).unwrap_err().code(), "too_large");
     // A data URI split across chunks is found in the tail and the chunk.
-    let mut s = StreamDoc::new(FrameDoc::empty());
+    let mut s = StreamDoc::new(FrameDoc::empty(), None);
     s.append("<p>x</p><img src=\"data:ima", false, Some(&[]))
         .unwrap();
     let e = s

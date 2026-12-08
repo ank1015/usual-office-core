@@ -43,7 +43,7 @@ impl Author {
     }
 }
 
-/// `{ author, at, ifRevision? }`, as the caller sends it.
+/// `{ author, at, ifRevision?, change? }`, as the caller sends it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
 #[serde(rename_all = "camelCase")]
@@ -53,6 +53,11 @@ pub struct ContextInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional, type = "Record<string, number>"))]
     pub if_revision: Option<BTreeMap<String, f64>>,
+    /// The ID of the change the batch is part of (CHANGE-ENV-001): the element ids the batch
+    /// creates are worked out from it (CHANGE-ID-001). Without it, a frame's counter gives them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub change: Option<String>,
 }
 
 /// A checked context.
@@ -61,6 +66,7 @@ pub struct Context {
     pub author: Author,
     pub at: u64,
     pub if_revision: BTreeMap<String, u64>,
+    pub change: Option<String>,
 }
 
 impl Context {
@@ -69,6 +75,7 @@ impl Context {
             author,
             at,
             if_revision: BTreeMap::new(),
+            change: None,
         }
     }
 
@@ -83,11 +90,24 @@ impl Context {
             #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
             if_revision.insert(frame, revision as u64);
         }
+        if let Some(change) = &input.change
+            && !(1..=64).contains(&change.chars().count())
+        {
+            return Err(Error::invalid("a change's id is 1 to 64 characters"));
+        }
         Ok(Self {
             author: input.author,
             at,
             if_revision,
+            change: input.change,
         })
+    }
+
+    /// The context of a batch that is part of a change (CHANGE-ID-001).
+    #[must_use]
+    pub fn in_change(mut self, change: &str) -> Self {
+        self.change = Some(change.to_owned());
+        self
     }
 
     #[must_use]

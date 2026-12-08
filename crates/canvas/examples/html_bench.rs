@@ -257,7 +257,7 @@ fn main() {
         }
         out
     };
-    let mut sd = usual_canvas::html::StreamDoc::new(FrameDoc::empty());
+    let mut sd = usual_canvas::html::StreamDoc::new(FrameDoc::empty(), None);
     time("StreamDoc: 1,000 appends of 1 KB", || {
         for c in &kb {
             sd.append(c, false, Some(&[])).expect("appends");
