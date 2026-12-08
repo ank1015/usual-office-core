@@ -309,7 +309,7 @@ export const CanvasEditor = memo(function CanvasEditor({
           <Stage
             session={session}
             outlines={outlines}
-            rulers={prefs.rulers}
+            rulers={prefs.rulers && !(session.page && focus)}
             pixelGrid={prefs.pixelGrid}
             onContextMenu={stageMenu}
           />

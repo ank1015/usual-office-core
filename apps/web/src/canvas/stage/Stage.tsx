@@ -196,7 +196,8 @@ export const Stage = memo(function Stage({
       ? shown.find((f) => f.id === view.selection[0])
       : undefined;
   // With elements picked, the badge is theirs (their box on the page, once the frame said it).
-  const picked = view.picked ? stage.pickedBox?.() : undefined;
+  // An HTML tab's page being used (Interact, Present, Viewing) shows no badge for a pick.
+  const picked = view.picked && !interacting ? stage.pickedBox?.() : undefined;
   const preview = overlay.preview;
   const boxOf = (f: FrameEntry): FrameEntry => {
     const p = preview?.get(f.id);

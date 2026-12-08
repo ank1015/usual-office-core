@@ -186,10 +186,15 @@ reloading the page, with the tool chosen before Present.
 
 - Present, then Esc, leaves a page's script-made state as it was.
 
+Present also starts from the end of the floating toolbar. Viewing Mode (View › Viewing Mode) is
+the page in Interact mode inside the editor: clicks reach the page and nothing is picked. While
+the page is in Interact mode, in Present or in Viewing, no element outline, hover outline or
+size badge shows.
+
 ### HTML-VIEW-005: Full Screen
 
 Full Screen (the status bar's button, or View › Full Screen) shows the page and the floating
-toolbar alone: no menubar, sidebar, tabs or status bar. Editing works as ever. The ✕ at the top
+toolbar alone: no menubar, sidebar, tabs, status bar or rulers. Present hides the rulers too. Editing works as ever. The ✕ at the top
 right, or Esc with nothing picked, returns to the editor.
 
 **Acceptance (Chromium):**
