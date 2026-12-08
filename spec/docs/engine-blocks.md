@@ -38,7 +38,7 @@ bottom (36 points each by default). Their paragraphs have the styles `Header` an
 
 A run may be an object: its text exactly one U+FFFC, with `object` one of:
 
-- `{ kind: 'picture', format, bytes, width, height, alt? }`: `format` and `bytes` (base64) for the image, `width` and `height` in points.
+- `{ kind: 'picture', format, asset, width, height, alt? }`: `format` and `asset`, the SHA-256 of its bytes (CHANGE-ASSET-001), for the image, `width` and `height` in points.
 - `{ kind: 'page' }` and `{ kind: 'pages' }`: the page it is on, the number of pages.
 - `{ kind: 'note', note }`: a note's reference, `note` its ID.
 

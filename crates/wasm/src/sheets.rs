@@ -95,12 +95,35 @@ impl Workbook {
     /// # Errors
     ///
     /// Why the file was refused.
+    /// Pictures that hold their bytes, as files did before assets, name them instead, and the
+    /// workbook keeps the bytes; so does one written with them. Bytes it names that the page
+    /// was given are its own too (CHANGE-ASSET-001).
     #[wasm_bindgen(js_name = fromJson)]
     pub fn from_json(json: &str) -> Result<Workbook, JsError> {
         Ok(Self {
-            inner: usual_sheets::file::from_json(json).map_err(error)?,
+            inner: read_file(json)?,
             open: None,
         })
+    }
+
+    /// Keeps a picture's bytes for this workbook and the page, and returns their asset ID, as
+    /// the global `addAsset` does.
+    ///
+    /// # Errors
+    ///
+    /// When the bytes are not an image of that format, or it is not a format.
+    #[wasm_bindgen(js_name = addAsset)]
+    pub fn add_asset(&mut self, bytes: &[u8], format: String) -> Result<String, JsError> {
+        let id = crate::assets::add_asset(bytes, Some(format))?;
+        self.lend(&format!("\"asset\":\"{id}\""));
+        Ok(id)
+    }
+
+    /// The asset IDs its pictures name.
+    #[wasm_bindgen(js_name = assetIds)]
+    #[must_use]
+    pub fn asset_ids(&self) -> Vec<String> {
+        self.inner.asset_ids().into_iter().collect()
     }
 
     /// Decode Excel on the importing worker; returns JSON `[content, omitted]`.
@@ -110,6 +133,8 @@ impl Workbook {
     #[wasm_bindgen(js_name = readXlsx)]
     pub fn read_xlsx(bytes: &[u8], prefix: &str) -> Result<String, JsError> {
         let (book, omitted) = usual_sheets::xlsx::read_with_prefix(bytes, prefix).map_err(error)?;
+        // Its pictures name their bytes, which the page keeps (CHANGE-ASSET-002).
+        crate::assets::share(book.assets());
         to_json_str(&(usual_sheets::file::to_json(&book), omitted))
     }
 
@@ -123,8 +148,8 @@ impl Workbook {
         source: &str,
         names: Vec<String>,
     ) -> Result<String, JsError> {
-        let dest = usual_sheets::file::from_json(existing).map_err(error)?;
-        let source = usual_sheets::file::from_json(source).map_err(error)?;
+        let dest = read_file(existing)?;
+        let source = read_file(source)?;
         let combined = usual_sheets::xlsx::append(dest, source, names).map_err(error)?;
         Ok(usual_sheets::file::to_json(&combined))
     }
@@ -143,9 +168,15 @@ impl Workbook {
     }
 
     /// The workbook's file, at the current version.
+    /// The workbook's file. With `withAssets`, the file holds the bytes of the assets its
+    /// pictures name too, for a copy with nowhere else to find them.
     #[wasm_bindgen(js_name = toJson)]
-    pub fn to_json(&self) -> String {
-        usual_sheets::file::to_json(&self.inner)
+    pub fn to_json(&self, with_assets: Option<bool>) -> String {
+        if with_assets == Some(true) {
+            usual_sheets::file::to_json_with_assets(&self.inner)
+        } else {
+            usual_sheets::file::to_json(&self.inner)
+        }
     }
 
     #[wasm_bindgen(js_name = structureProtected)]
@@ -260,6 +291,7 @@ impl Workbook {
     ///
     /// Why the operation was refused, or that it is not an operation.
     pub fn apply(&mut self, op: &str) -> Result<(), JsError> {
+        self.lend(op);
         let op: Op = from_json(op)?;
         self.inner.apply(op).map_err(error)?;
         self.invalidate();
@@ -279,6 +311,7 @@ impl Workbook {
         utc_offset_minutes: f64,
         change: Option<String>,
     ) -> Result<String, JsError> {
+        self.lend(ops);
         let (ops, clock) = (from_json(ops)?, clock_of(unix_ms, utc_offset_minutes));
         let applied = match change {
             Some(id) => self.inner.apply_change(ops, clock, &id),
@@ -331,6 +364,7 @@ impl Workbook {
         utc_offset_minutes: f64,
         change: Option<String>,
     ) -> Result<String, JsError> {
+        self.lend(ops);
         let (ops, clock) = (from_json(ops)?, clock_of(unix_ms, utc_offset_minutes));
         let summarized = match change {
             Some(id) => self.inner.apply_change_summarized(ops, undo, clock, &id),
@@ -373,6 +407,7 @@ impl Workbook {
         unix_ms: f64,
         utc_offset_minutes: f64,
     ) -> Result<(), JsError> {
+        self.lend(op);
         let op: Op = from_json(op)?;
         self.inner
             .apply_at(op, clock_of(unix_ms, utc_offset_minutes))
@@ -1268,4 +1303,25 @@ impl Workbook {
 #[allow(clippy::needless_pass_by_value)]
 fn error(e: usual_sheets::Error) -> JsError {
     JsError::new(&format!("[{}] {e}", e.code()))
+}
+
+/// A workbook file, its assets shared with the page and those it names that the page holds
+/// kept (CHANGE-ASSET-001).
+fn read_file(json: &str) -> Result<usual_sheets::Workbook, JsError> {
+    let mut book = usual_sheets::file::from_json(json).map_err(error)?;
+    crate::assets::share(book.assets());
+    let lent = crate::assets::named(json, book.assets());
+    book.keep_assets(&lent);
+    Ok(book)
+}
+
+impl Workbook {
+    /// The bytes the page was given that operations name, kept by the workbook before it
+    /// applies them: they bring only the asset (CHANGE-ASSET-001).
+    fn lend(&mut self, ops: &str) {
+        let lent = crate::assets::named(ops, self.inner.assets());
+        if !lent.is_empty() {
+            self.inner.keep_assets(&lent);
+        }
+    }
 }

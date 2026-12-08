@@ -1,7 +1,7 @@
 // Phase 3 documents through the same engine boundary as the editor.
 import { expect, test } from 'vitest';
 
-import { Document as LocalDocument } from '../../packages/core/src/index.ts';
+import { addAsset, Document as LocalDocument } from '../../packages/core/src/index.ts';
 
 test('[DOCS-BLOCK-001] a new document has a paragraph block and empty parts', () => {
   using book = LocalDocument.create();
@@ -370,7 +370,12 @@ test('[DOCS-OBJECT-001] pictures, fields and note references round trip as marke
   const picture = {
     kind: 'picture',
     format: 'gif',
-    bytes: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
+    asset: addAsset(
+      Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'), (c) =>
+        c.charCodeAt(0),
+      ),
+      'gif',
+    ),
     width: 12,
     height: 8,
     alt: 'Pixel',
@@ -394,7 +399,7 @@ test('[DOCS-OBJECT-001] pictures, fields and note references round trip as marke
   expect(copy.view().blocks[0]).toMatchObject({ runs: expected });
   const before = book.toJson();
   expect(() =>
-    book.apply({ ...insert, at: 0, marks: { object: { ...picture, bytes: 'AAAA' } } }),
+    book.apply({ ...insert, at: 0, marks: { object: { ...picture, asset: '0'.repeat(64) } } }),
   ).toThrow();
 
   expect(book.toJson()).toBe(before);

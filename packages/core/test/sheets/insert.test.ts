@@ -45,15 +45,20 @@ test('checkbox formatting retains inputs and a refused toggle is atomic', () => 
 test('pictures are kept offline, follow their row and are taken out by Clear Contents', () => {
   using book = Workbook.create();
   write(book, [['10'], ['1']]);
-  // A one-pixel GIF, as base64.
-  const bytes = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  // A one-pixel GIF, its bytes added first: the drawing names them (CHANGE-ASSET-001).
+  const asset = book.addAsset(
+    Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'), (c) =>
+      c.charCodeAt(0),
+    ),
+    'gif',
+  );
   book.apply({
     type: 'setDrawing',
     sheet,
     drawing: {
       id: 'image',
       placement: { type: 'inCell', cell: { row: 0, col: 0 } },
-      content: { type: 'picture', format: 'gif', bytes, altText: 'One pixel' },
+      content: { type: 'picture', format: 'gif', asset, altText: 'One pixel' },
     },
   });
   using reopened = Workbook.fromJson(book.toJson());
@@ -68,7 +73,7 @@ test('pictures are kept offline, follow their row and are taken out by Clear Con
     {
       id: 'image',
       placement: { type: 'inCell', cell: { row: 1, col: 0 } },
-      content: { type: 'picture', format: 'gif', bytes, altText: 'One pixel' },
+      content: { type: 'picture', format: 'gif', asset, altText: 'One pixel' },
       // Its place in the sheet's one stacking order (SHEETS-OBJECTS-005).
       z: 1,
     },

@@ -1,7 +1,8 @@
 import { LinkedContent } from '../dataLinks/LinkedContent.tsx';
-import type { DocObject } from '@usual-office/core';
+import { assetBytes, type DocObject } from '@usual-office/core';
 import type { CSSProperties } from 'react';
 
+import { base64 } from '../image.ts';
 import { MathPreview, openEquation } from './insert/Equation.tsx';
 import { Field, type FieldLabels } from './parts/Fields.tsx';
 import { ShapeObject } from './picture/Shapes.tsx';
@@ -49,7 +50,7 @@ export function InlineObject({
           className="doc-attachment"
         >
           {preview ? (
-            <img alt="" src={'data:' + preview.contentType + ';base64,' + preview.bytes} />
+            <img alt="" src={partUrl(preview.contentType, preview.asset)} />
           ) : (
             <span aria-hidden="true">📎</span>
           )}{' '}
@@ -121,4 +122,10 @@ export function InlineObject({
     case 'pages':
       return <Field display={field} object={object} at={at} style={style} />;
   }
+}
+
+/** An embedded part's bytes as a `data:` URL, from the asset it names (CHANGE-ASSET-001). */
+function partUrl(contentType: string, asset: string) {
+  const bytes = assetBytes(asset);
+  return 'data:' + contentType + ';base64,' + (bytes ? base64(bytes) : '');
 }

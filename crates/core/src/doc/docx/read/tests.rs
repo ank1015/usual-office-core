@@ -303,14 +303,18 @@ fn a_column_break_inside_a_word_run_preserves_the_text_and_marks_on_both_sides()
 // DOCS-PIC-108 and B31. Inspect Word's XML independently of the importer's unit conversions.
 #[test]
 fn inline_picture_extents_ids_and_surrounding_block_order() {
+    // A file written before assets: its pictures hold their bytes.
     let object = serde_json::json!({"kind":"picture","format":"gif","bytes":"R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7","width":225,"height":135});
-    let doc:Doc=serde_json::from_value(serde_json::json!({"page":LETTER,"blocks":[
-        {"kind":"paragraph","id":"p1","style":"Normal","runs":[{"text":"before"},{"text":"\u{fffc}","object":object}]},
-        {"kind":"table","id":"t","columns":[72],"rows":[{"id":"r","cells":[{"id":"c","paragraphs":[{"id":"cell","style":"Normal"}]}]}]},
-        {"kind":"paragraph","id":"p2","style":"Normal","runs":[{"text":"\u{fffc}","object":object},{"text":"after"}]}
-    ]})).unwrap();
-    let bytes = crate::Document::from_doc(doc, vec![])
+    let (doc, assets) = usual_ooxml::asset::reading(|| {
+        serde_json::from_value::<Doc>(serde_json::json!({"page":LETTER,"blocks":[
+            {"kind":"paragraph","id":"p1","style":"Normal","runs":[{"text":"before"},{"text":"\u{fffc}","object":object}]},
+            {"kind":"table","id":"t","columns":[72],"rows":[{"id":"r","cells":[{"id":"c","paragraphs":[{"id":"cell","style":"Normal"}]}]}]},
+            {"kind":"paragraph","id":"p2","style":"Normal","runs":[{"text":"\u{fffc}","object":object},{"text":"after"}]}
+        ]}))
+    });
+    let bytes = crate::Document::from_doc(doc.unwrap(), vec![])
         .unwrap()
+        .with_assets(&assets)
         .docx("Ordered drawings")
         .unwrap();
     let package = Archive::new(&bytes).unwrap();
@@ -786,8 +790,10 @@ fn docs_file_028_word_text_box_keeps_its_equation_as_an_object() {
 #[test]
 fn docs_file_028_embedded_worksheet_and_preview_survive_export() {
     let original = include_bytes!("../../../../tests/fixtures/embedded-worksheet.docx");
-    let document = read(original).unwrap();
-    let model = crate::Document::from_doc(document.doc, vec![]).unwrap();
+    let document = crate::doc_from_docx(original).unwrap();
+    let model = crate::Document::from_doc(document.doc, vec![])
+        .unwrap()
+        .with_assets(&document.assets);
     let bytes = model.docx("Embedded").unwrap();
     let again = read(&bytes).unwrap();
     let snapshot = serde_json::to_value(&again.doc).unwrap().to_string();
@@ -839,9 +845,12 @@ fn docs_file_028_altchunk_stays_between_paragraphs_with_its_content_type() {
         ),
         ("word/section.html", "<p>Embedded HTML</p>"),
     ]);
-    let model = crate::Document::from_doc(read(&input).unwrap().doc, vec![]).unwrap();
+    let first = crate::doc_from_docx(&input).unwrap();
+    let model = crate::Document::from_doc(first.doc, vec![])
+        .unwrap()
+        .with_assets(&first.assets);
     let output = model.docx("Chunk").unwrap();
-    let again = read(&output).unwrap();
+    let again = crate::doc_from_docx(&output).unwrap();
     assert_eq!(again.doc.blocks.len(), 3);
     let p = again.doc.blocks[1].paragraph().unwrap();
     let mark = &again.doc.bookmarks[0];
@@ -855,7 +864,10 @@ fn docs_file_028_altchunk_stays_between_paragraphs_with_its_content_type() {
     else {
         panic!("missing chunk")
     };
-    assert_eq!(parts[0].bytes, b"<p>Embedded HTML</p>");
+    assert_eq!(
+        again.assets.get(&parts[0].asset),
+        Some(&b"<p>Embedded HTML</p>"[..])
+    );
     assert_eq!(parts[0].content_type, "text/html");
 }
 

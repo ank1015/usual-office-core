@@ -226,7 +226,7 @@ fn refused_insert_operations(sheet: &str) -> Vec<Op> {
     };
     let png = || DrawingContent::Picture {
         format: ImageFormat::Png,
-        bytes: b"\x89PNG\r\n\x1a\n\0\0".to_vec(),
+        asset: usual_ooxml::asset::id(b"\x89PNG\r\n\x1a\n\0\0"),
         alt_text: String::new(),
     };
     vec![
@@ -239,7 +239,7 @@ fn refused_insert_operations(sheet: &str) -> Vec<Op> {
             DrawingPlacement::InCell { cell },
             DrawingContent::Picture {
                 format: ImageFormat::Png,
-                bytes: b"not a PNG".to_vec(),
+                asset: usual_ooxml::asset::id(b"not a PNG"),
                 alt_text: String::new(),
             },
             0.0,

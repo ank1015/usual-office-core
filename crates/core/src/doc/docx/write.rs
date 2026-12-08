@@ -1787,7 +1787,14 @@ mod tests {
     }
 
     fn parts(doc: &Doc) -> Vec<(String, Element)> {
-        let bytes = write(doc, "Memo & co", &[], &[], Anchors::default());
+        let bytes = write(
+            doc,
+            "Memo & co",
+            &[],
+            &[],
+            Anchors::default(),
+            &usual_ooxml::asset::Assets::default(),
+        );
         let archive = Archive::new(&bytes).unwrap();
         archive
             .names()

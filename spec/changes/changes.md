@@ -156,13 +156,23 @@ whole: when two changes set the same one, the later in the order wins.
 ### CHANGE-ASSET-001: Kept apart
 
 A picture in a document or a sheet is kept as `{ asset, format }`, `asset` the lowercase hex
-SHA-256 of its bytes. The bytes are kept once per workbook, outside the content, in the store
-canvas assets use. An operation that inserts a picture carries only its asset; the bytes are
-added to the workbook first.
+SHA-256 of its bytes. So are a document picture's original (before it was cropped or turned)
+and the parts an embedded object holds, with their content type in place of a format. The
+bytes are kept once per workbook, outside the content, as hidden records beside it, as canvas
+assets are. The engine keeps the bytes it was given beside the content it opened; a document's
+or workbook's JSON names them, and may be written with them too, under `assets`, each asset ID
+with its bytes as base64, for a copy with nowhere else to find them. Bytes written so that are
+not the asset their ID names are refused.
+
+An operation that inserts a picture carries only its asset; the bytes are added first, checked
+against the picture's format and at most 4 MB. An operation naming an asset whose bytes were
+not added is refused, and so is one that carries the bytes themselves. A file may name an
+asset whose bytes come after it: it opens, and the picture shows once they come.
 
 ### CHANGE-ASSET-002: Files
 
-`.docx` and `.xlsx` export read the bytes from the store. Import adds each picture's bytes and
-refers to them. A workbook file (`.uoffice`, DOCS-BOOK-010) carries every asset its tabs use,
-once. A document or sheet saved before this change, with its bytes inline, loads with its
-pictures moved to the store.
+`.docx` and `.xlsx` export read the bytes from the store. A document without the bytes of a
+picture it names is not exported; a workbook leaves such a picture out and says so. Import
+adds each picture's bytes and refers to them. A workbook file (`.uoffice`, DOCS-BOOK-010)
+carries every asset its tabs use, once, under `assets` as above. A document or sheet saved
+before this change, with its bytes inline, loads with its pictures moved to the store.

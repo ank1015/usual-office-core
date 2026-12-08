@@ -1,4 +1,5 @@
 //! Browser bindings for the local document and spreadsheet engines.
+mod assets;
 mod book;
 mod canvas;
 mod canvas_view;
@@ -38,14 +39,14 @@ impl Document {
     /// # Errors
     ///
     /// Why the file was refused.
+    /// Pictures that hold their bytes, as files did before assets, name them instead, and the
+    /// document keeps the bytes; so does one written with them. Bytes it names that the page
+    /// was given are its own too (CHANGE-ASSET-001).
     #[wasm_bindgen(js_name = fromJson)]
     pub fn from_json(json: &str) -> Result<Document, JsError> {
-        let inner = if let Some((doc, comments)) = timed!(usual_core::Document::decode_v1(json)) {
-            usual_core::Document::from_doc(doc, comments)
-        } else {
-            usual_core::Document::from_json(json)
-        }
-        .map_err(error)?;
+        let mut inner = timed!(usual_core::Document::from_json(json)).map_err(error)?;
+        assets::share(inner.assets());
+        inner.keep_assets(&assets::named(json, inner.assets()));
         Ok(Self {
             inner,
             editor: None,
@@ -58,22 +59,65 @@ impl Document {
     ///
     /// Why the tab or the document was refused, or that it is not a document's content.
     #[wasm_bindgen(js_name = fromDoc)]
-    pub fn from_doc(doc: &str, comments: Option<String>) -> Result<Document, JsError> {
-        let doc: usual_core::Doc = from_json(doc)?;
+    pub fn from_doc(json: &str, comments: Option<String>) -> Result<Document, JsError> {
+        // Content from before assets may hold its pictures' bytes, as a file may.
+        let (doc, met) = usual_core::asset::reading(|| from_json::<usual_core::Doc>(json));
         let comments = match comments {
             Some(c) => from_json(&c)?,
             None => Vec::new(),
         };
+        let mut inner = usual_core::Document::from_doc(doc?, comments)
+            .map_err(error)?
+            .with_assets(&met);
+        assets::share(&met);
+        inner.keep_assets(&assets::named(json, inner.assets()));
         Ok(Self {
             editor: None,
-            inner: usual_core::Document::from_doc(doc, comments).map_err(error)?,
+            inner,
         })
     }
 
-    /// The document's file, at the current version.
+    /// The document's file, at the current version. With `withAssets`, the file holds the bytes
+    /// of the assets it names too, for a copy with nowhere else to find them.
     #[wasm_bindgen(js_name = toJson)]
-    pub fn to_json(&self) -> String {
-        timed!(self.inner.to_json())
+    pub fn to_json(&self, with_assets: Option<bool>) -> String {
+        if with_assets == Some(true) {
+            timed!(self.inner.to_json_with_assets())
+        } else {
+            timed!(self.inner.to_json())
+        }
+    }
+
+    /// Keeps a picture's bytes for this document and the page, and returns their asset ID, as
+    /// the global `addAsset` does.
+    ///
+    /// # Errors
+    ///
+    /// When the bytes are not an image of that format, or it is not a format.
+    #[wasm_bindgen(js_name = addAsset)]
+    pub fn add_asset(&mut self, bytes: &[u8], format: Option<String>) -> Result<String, JsError> {
+        let id = assets::add_asset(bytes, format)?;
+        self.inner.keep_assets(&assets::named(
+            &format!("\"asset\":\"{id}\""),
+            self.inner.assets(),
+        ));
+        Ok(id)
+    }
+
+    /// The asset IDs its content names: its pictures', their originals' and embedded parts'.
+    #[wasm_bindgen(js_name = assetIds)]
+    #[must_use]
+    pub fn asset_ids(&self) -> Vec<String> {
+        self.inner.asset_ids().into_iter().collect()
+    }
+
+    /// The bytes the page was given that operations name, kept by the document before it
+    /// applies them: they bring only the asset (CHANGE-ASSET-001).
+    fn lend(&mut self, ops: &str) {
+        let lent = assets::named(ops, self.inner.assets());
+        if !lent.is_empty() {
+            self.inner.keep_assets(&lent);
+        }
     }
 
     /// Applies an operation batch (JSON). Throws, having changed nothing, when it is refused.
@@ -82,6 +126,7 @@ impl Document {
     ///
     /// Why the operation was refused, or that it is not an operation.
     pub fn apply(&mut self, ops: &str) -> Result<String, JsError> {
+        self.lend(ops);
         let ops: Vec<Op> = from_json(ops)?;
         to_json_str(&self.inner.apply(ops).map_err(error)?)
     }
@@ -104,6 +149,7 @@ impl Document {
     /// When tracking has not begun, the batch is refused or serialization fails.
     #[wasm_bindgen(js_name = applyChanges)]
     pub fn apply_changes(&mut self, ops: &str) -> Result<String, JsError> {
+        self.lend(ops);
         let editor = self
             .editor
             .as_mut()
@@ -212,7 +258,10 @@ impl Document {
 /// When it is not a Word file this reads.
 #[wasm_bindgen(js_name = docFromDocx)]
 pub fn doc_from_docx(bytes: &[u8]) -> Result<String, JsError> {
-    to_json_str(&usual_core::doc_from_docx(bytes).map_err(error)?)
+    let read = usual_core::doc_from_docx(bytes).map_err(error)?;
+    // Its pictures name their bytes, which the page keeps (CHANGE-ASSET-002).
+    assets::share(&read.assets);
+    to_json_str(&read)
 }
 
 #[derive(serde::Serialize)]
@@ -230,6 +279,8 @@ struct Snapshot {
 #[wasm_bindgen(js_name = snapshotFromDocx)]
 pub fn snapshot_from_docx(bytes: &[u8]) -> Result<String, JsError> {
     let read = usual_core::doc_from_docx(bytes).map_err(error)?;
+    // Its pictures name their bytes, which the page keeps (CHANGE-ASSET-002).
+    assets::share(&read.assets);
     let model = usual_core::Document::from_doc(read.doc, read.comments).map_err(error)?;
     to_json_str(&Snapshot {
         content: timed!(model.to_json()),

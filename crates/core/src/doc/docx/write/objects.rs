@@ -285,12 +285,12 @@ fn drawing<'a>(x: &mut xml::Writer, id: &str, object: &'a DocObject, stories: &m
     match object {
         DocObject::Picture {
             format,
-            bytes,
+            asset,
             border,
             appearance,
             ..
         } => {
-            let (_, rel) = stories.image(*format, bytes);
+            let (_, rel) = stories.image(*format, asset);
             picture_graphic(
                 x,
                 id,

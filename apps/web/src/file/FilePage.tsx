@@ -9,6 +9,7 @@ import {
   openFile,
   canvasKind,
   listFiles,
+  loadPictureAssets,
   readFile,
   recentWorkbooks,
   watchSaves,
@@ -100,6 +101,9 @@ export function FilePage({ book, id }: Address) {
       if (!live || token !== refreshId || !openedFile) return;
       const previous = active.current;
       const replace = !file.sheet && !canvasKind(file.kind) && previous?.file.id !== file.id;
+      // Its pictures' bytes, which another tab of the browser may have added since.
+      if (replace && !initial) await loadPictureAssets(book);
+      if (!live || token !== refreshId) return;
       const model = replace ? LocalDocument.openEditor(openedFile.content) : undefined;
       // Opening a document focuses its text. Keep a later keyboard move in the shared tab list.
       const focus = document.activeElement;

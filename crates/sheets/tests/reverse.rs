@@ -40,6 +40,16 @@ fn apply_all(workbook: &mut Workbook, ops: Vec<Json>) {
 #[allow(clippy::too_many_lines)]
 fn rich() -> Workbook {
     let mut workbook = Workbook::new();
+    // A picture names bytes added first (CHANGE-ASSET-001).
+    let gif = workbook
+        .add_asset(
+            &usual_ooxml::asset::from_base64(
+                "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+            )
+            .unwrap(),
+            usual_sheets::ImageFormat::Gif,
+        )
+        .unwrap();
     let mut ops = Vec::new();
     for (row, cells) in [
         ["Name", "Amount", "Double", "Pick"],
@@ -85,7 +95,7 @@ fn rich() -> Workbook {
         json!({"type": "setConditionalRule", "sheet": S, "rule": {"id": "bar", "ranges": [r(1, 2, 5, 2)], "effect": {"type": "dataBar", "color": "#AAAA00"}}}),
         json!({"type": "setDataValidation", "sheet": S, "range": r(1, 3, 5, 3), "rule": {"criteria": {"type": "list", "source": {"type": "values", "values": ["East", "West"]}}, "ignoreBlank": true}}),
         json!({"type": "addChart", "sheet": S, "id": "ch1", "spec": {"kind": "column", "labels": {"sheet": S, "range": r(1, 0, 5, 0)}, "series": [{"range": {"sheet": S, "range": r(1, 1, 5, 1)}, "rightAxis": false}]}, "anchor": {"row": 0, "col": 8, "dx": 0, "dy": 0}, "width": 300, "height": 200}),
-        json!({"type": "setDrawing", "sheet": S, "drawing": {"id": "d1", "placement": {"type": "inCell", "cell": {"row": 14, "col": 0}}, "content": {"type": "picture", "format": "gif", "bytes": "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "altText": "Pixel"}}}),
+        json!({"type": "setDrawing", "sheet": S, "drawing": {"id": "d1", "placement": {"type": "inCell", "cell": {"row": 14, "col": 0}}, "content": {"type": "picture", "format": "gif", "asset": gif, "altText": "Pixel"}}}),
         json!({"type": "setDrawing", "sheet": S, "drawing": {"id": "d2", "placement": {"type": "overCells", "anchor": {"row": 20, "col": 4, "dx": 0, "dy": 0}, "width": 80, "height": 40}, "content": {"type": "shape", "shape": "Line", "text": "Box"}}}),
         json!({"type": "addSheet", "id": "report", "name": "Report"}),
         json!({"type": "setPivotTable", "sheet": "report", "pivot": {"id": "p1", "source": {"type": "range", "sheet": S, "range": r(0, 0, 5, 1)}, "anchor": {"row": 1, "col": 1}, "rows": [0], "columns": [], "measures": [{"field": 1, "aggregate": "sum"}], "filters": []}}),

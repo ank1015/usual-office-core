@@ -1051,9 +1051,22 @@ fn cell_styles_draw_their_borders_and_accents_follow_the_theme() {
     assert!(borders.horizontal.is_empty() && borders.vertical.is_empty());
 }
 
-fn picture(id: &str) -> usual_sheets::Drawing {
+fn png() -> Vec<u8> {
     let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
     bytes.extend_from_slice(&[0; 8]);
+    bytes
+}
+
+/// A new workbook given the bytes of `picture` (CHANGE-ASSET-001).
+fn pictured() -> Workbook {
+    let mut workbook = Workbook::new();
+    workbook
+        .add_asset(&png(), usual_sheets::ImageFormat::Png)
+        .unwrap();
+    workbook
+}
+
+fn picture(id: &str) -> usual_sheets::Drawing {
     usual_sheets::Drawing {
         details: usual_sheets::DrawingDetails::default(),
         id: id.into(),
@@ -1069,7 +1082,7 @@ fn picture(id: &str) -> usual_sheets::Drawing {
         },
         content: usual_sheets::DrawingContent::Picture {
             format: usual_sheets::ImageFormat::Png,
-            bytes,
+            asset: usual_ooxml::asset::id(&png()),
             alt_text: String::new(),
         },
         rotation: 0.0,
@@ -1084,7 +1097,7 @@ fn picture(id: &str) -> usual_sheets::Drawing {
 fn drawings_move_and_change_their_stacking_order_without_their_content() {
     use usual_sheets::DrawingPlacement;
 
-    let mut workbook = Workbook::new();
+    let mut workbook = pictured();
     for id in ["a", "b", "c"] {
         workbook
             .apply(Op::SetDrawing {
@@ -1421,7 +1434,7 @@ fn shape(id: &str, rotation: f64) -> usual_sheets::Drawing {
 
 #[test]
 fn drawings_turn_flip_and_keep_their_aspect_through_the_file() {
-    let mut workbook = Workbook::new();
+    let mut workbook = pictured();
     for (id, rotation) in [("a", 450.0), ("b", -90.0), ("c", 360.0)] {
         workbook
             .apply(Op::SetDrawing {
@@ -2180,7 +2193,7 @@ fn a_table_slicer_is_refused_outside_its_table_and_goes_with_it() {
 
 #[test]
 fn drawing_names_and_picture_crops_survive_a_native_round_trip() {
-    let mut workbook = Workbook::new();
+    let mut workbook = pictured();
     let mut drawing = picture("named-picture");
     drawing.details.name = Some("  Budget image  ".into());
     drawing.details.crop = Some([10.0, 0.0, 20.0, 5.0]);
@@ -2246,7 +2259,7 @@ fn pivot_design_and_timeline_reopen_and_filter_new_source_values() {
 /// SHEETS-DRAW-001.
 #[test]
 fn ink_strokes_validate_and_reopen_at_their_anchor() {
-    let mut workbook = Workbook::new();
+    let mut workbook = pictured();
     let mut drawing = picture("ink");
     let mut content = serde_json::json!({"type":"ink","tool":"highlighter","color":"#ffff00",
         "width":12,"points":[[0.1,0.5],[0.5,0.25],[0.9,0.5]]});

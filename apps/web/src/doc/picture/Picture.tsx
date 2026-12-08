@@ -26,7 +26,7 @@ export function PictureObject({ picture, place }: { picture: Picture; place: Pla
   const editing = useContext(PictureEditing);
   const [failed, setFailed] = useState<string>();
   const unavailable =
-    picture.format === 'wmf' || picture.format === 'emf' || failed === picture.bytes;
+    picture.format === 'wmf' || picture.format === 'emf' || failed === picture.asset;
   const label = picture.alt || picture.format.toUpperCase() + ' picture';
   const image = unavailable ? (
     <span
@@ -41,7 +41,7 @@ export function PictureObject({ picture, place }: { picture: Picture; place: Pla
     <img
       src={dataUrlForImage(picture)}
       draggable={false}
-      onError={() => setFailed(picture.bytes)}
+      onError={() => setFailed(picture.asset)}
       alt={picture.decorative ? '' : (picture.alt ?? '')}
       aria-label={picture.decorative ? undefined : picture.alt || 'Picture'}
       style={{

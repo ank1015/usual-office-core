@@ -196,6 +196,9 @@ pub struct DocxRead {
     pub doc: Doc,
     pub comments: Vec<crate::CommentThread>,
     pub left_out: DocxLeftOut,
+    /// The bytes of its pictures and embedded parts, which the document names (CHANGE-ASSET-002).
+    #[serde(skip)]
+    pub assets: usual_ooxml::asset::Assets,
 }
 
 /// Reads a Word file (.docx) into a document.
@@ -205,7 +208,8 @@ pub struct DocxRead {
 /// [`Error::InvalidDocx`] when it is not a Word file this reads: not a zip, damaged, or without
 /// a document part.
 pub fn doc_from_docx(bytes: &[u8]) -> Result<DocxRead, Error> {
-    read(bytes)
+    let (read, assets) = usual_ooxml::asset::reading(|| read(bytes));
+    Ok(DocxRead { assets, ..read? })
 }
 
 fn resolve_objects(
@@ -232,6 +236,15 @@ impl Document {
     ///
     /// Returns an error when a document value cannot be represented in Word format.
     pub fn docx(&self, title: &str) -> Result<Vec<u8>, Error> {
+        if let Some(missing) = self
+            .asset_ids()
+            .iter()
+            .find(|id| !self.assets().contains(id))
+        {
+            return Err(Error::InvalidDoc(format!(
+                "the bytes of asset {missing} were not added"
+            )));
+        }
         let mut doc = self.doc.clone();
         let comments = &self.comments;
         let anchors = write::Anchors::prepare(&mut doc, comments);
@@ -255,6 +268,7 @@ impl Document {
             &self.doc_table_styles(),
             comments,
             anchors,
+            self.assets(),
         ))
     }
 }

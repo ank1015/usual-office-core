@@ -529,11 +529,17 @@ fn the_file_keeps_excel_rules_scoped_names_and_page_fitting() {
         .unwrap()
         .unwrap();
     assert_eq!(notes.criteria, ValidationCriteria::Any);
-    let DrawingContent::Picture { bytes, .. } = &workbook.drawings("sheet-1").unwrap()[0].content
+    let DrawingContent::Picture { asset, .. } = &workbook.drawings("sheet-1").unwrap()[0].content
     else {
         panic!("a picture");
     };
-    assert!(bytes.starts_with(b"\x89PNG"));
+    assert!(
+        workbook
+            .assets()
+            .get(asset)
+            .unwrap()
+            .starts_with(b"\x89PNG")
+    );
     let setup = workbook.page_layout("sheet-1").unwrap().setup;
     assert!(matches!(setup.margins, PageMargins::Custom { .. }));
     assert_eq!(
@@ -565,8 +571,10 @@ fn the_file_keeps_relative_names_and_names_with_a_backslash() {
     assert_eq!(file::from_json(&saved).unwrap(), workbook);
 }
 
+/// CHANGE-ASSET-001: a file from before assets holds a picture's bytes, as base64. Read, the
+/// workbook keeps them and the picture names them; written, the file holds the name.
 #[test]
-fn a_picture_is_read_and_written_as_base64() {
+fn change_asset_001_an_old_file_s_picture_bytes_move_beside_the_content() {
     let mut old: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/insert.json")).unwrap();
     let png = [137, 80, 78, 71, 13, 10, 26, 10, 0, 1, 2];
@@ -581,11 +589,68 @@ fn a_picture_is_read_and_written_as_base64() {
     let workbook = file::from_json(&old.to_string()).unwrap();
     let sheet = &workbook.sheets()[0].id;
     let drawing = &workbook.drawings(sheet).unwrap()[1];
-    assert!(matches!(
-        &drawing.content,
-        usual_sheets::DrawingContent::Picture { bytes, .. } if bytes[..] == png
-    ));
-    assert!(file::to_json(&workbook).contains("\"bytes\":\"iVBORw0KGgoAAQI=\""));
+    // `shasum -a 256` of the bytes.
+    let id = "575618f7265d4054e10d1d1ff3c5a30de3779222c87de93ea28f2436065ef142";
+    let usual_sheets::DrawingContent::Picture { asset, .. } = &drawing.content else {
+        panic!("a picture");
+    };
+    assert_eq!(asset, id);
+    assert_eq!(workbook.assets().get(id), Some(&png[..]));
+    let saved = file::to_json(&workbook);
+    assert!(saved.contains(&format!("\"asset\":\"{id}\"")));
+    assert!(!saved.contains("iVBORw0KGgoAAQI="));
+
+    // Without the bytes, the file names them; they come back with the file written with them.
+    let bare = file::from_json(&saved).unwrap();
+    assert!(bare.assets().is_empty());
+    assert_eq!(bare, workbook);
+    // A picture it opened naming, removed, is put back by undo though its bytes never came.
+    let mut undone = bare.clone();
+    let removed = undone
+        .apply_ops_with_reverse(vec![usual_sheets::Op::RemoveDrawing {
+            sheet: sheet.clone(),
+            id: "photo".into(),
+        }])
+        .unwrap();
+    undone.apply_ops_with_reverse(removed.reverse).unwrap();
+    assert_eq!(undone, bare);
+    let carried = file::to_json_with_assets(&workbook);
+    assert!(carried.contains(&format!("\"assets\":{{\"{id}\":\"iVBORw0KGgoAAQI=\"}}")));
+    assert_eq!(
+        file::from_json(&carried).unwrap().assets().get(id),
+        Some(&png[..])
+    );
+    assert!(file::from_json(&carried.replace("iVBORw0KGgoAAQI=", "iVBORw0KGgoAAQM=")).is_err());
+}
+
+/// CHANGE-ASSET-001: a picture is set only after its bytes are added, and they are checked
+/// against its format; an operation never carries the bytes themselves.
+#[test]
+fn change_asset_001_a_picture_is_set_only_after_its_bytes_are_added() {
+    use usual_sheets::{ImageFormat, Op};
+    let png = [137, 80, 78, 71, 13, 10, 26, 10, 0, 1, 2];
+    let id = "575618f7265d4054e10d1d1ff3c5a30de3779222c87de93ea28f2436065ef142";
+    let set = |asset: &str| -> Op {
+        serde_json::from_value(
+            serde_json::json!({ "type": "setDrawing", "sheet": "sheet-1",
+            "drawing": { "id": "photo",
+                "placement": { "type": "inCell", "cell": { "row": 0, "col": 0 } },
+                "content": { "type": "picture", "format": "png", "asset": asset } } }),
+        )
+        .unwrap()
+    };
+    let mut workbook = usual_sheets::Workbook::new();
+    assert!(workbook.apply(set(id)).is_err());
+    assert!(workbook.drawings("sheet-1").unwrap().is_empty());
+    assert!(workbook.add_asset(&png, ImageFormat::Gif).is_err());
+    assert_eq!(workbook.add_asset(&png, ImageFormat::Png).unwrap(), id);
+    workbook.apply(set(id)).unwrap();
+    assert_eq!(workbook.asset_ids().into_iter().collect::<Vec<_>>(), [id]);
+    let inline = serde_json::from_value::<Op>(serde_json::json!({ "type": "setDrawing",
+        "sheet": "sheet-1", "drawing": { "id": "photo",
+            "placement": { "type": "inCell", "cell": { "row": 0, "col": 0 } },
+            "content": { "type": "picture", "format": "png", "bytes": "iVBORw0KGgoAAQI=" } } }));
+    assert!(inline.is_err());
 }
 
 #[test]

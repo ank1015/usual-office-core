@@ -78,6 +78,7 @@ function parseOptionalJson<T>(raw: string | undefined): T | undefined {
   return raw === undefined ? undefined : parseJson<T>(raw);
 }
 import type {
+  SheetImageFormat,
   SheetBorderLines as BorderLines,
   SheetBorderRegions as BorderRegions,
   SheetCellFormat as CellFormat,
@@ -1048,8 +1049,21 @@ export class Workbook implements Disposable {
   }
 
   /** The workbook's file, at the current version. */
+  /** The file, naming its pictures' assets; their bytes are kept beside it (CHANGE-ASSET-001). */
   toJson(): string {
     return this.#inner.toJson();
+  }
+  /** The file with the bytes of the assets it names, for a copy with nowhere else to find them. */
+  toJsonWithAssets(): string {
+    return this.#inner.toJson(true);
+  }
+  /** Keeps a picture's bytes for this workbook and the page; see `addAsset`. */
+  addAsset(bytes: Uint8Array, format: SheetImageFormat): string {
+    return call(() => this.#inner.addAsset(bytes, format));
+  }
+  /** The asset IDs its pictures name. */
+  assetIds(): string[] {
+    return this.#inner.assetIds();
   }
 
   free(): void {

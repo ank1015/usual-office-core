@@ -676,6 +676,8 @@ impl Workbook {
     /// Makes a file the workbook, keeping the time its formulas see.
     pub(crate) fn replace_with(&mut self, file: &str) -> Result<(), Error> {
         let mut next = crate::file::from_json(file)?;
+        // The bytes this copy was given stay with it, whatever the file names.
+        next.assets.extend(&self.assets);
         // The change applying the file is the latest, whatever the file says, and its random
         // numbers start from it.
         next.formulas.set_random_start(self.formulas.random_start());

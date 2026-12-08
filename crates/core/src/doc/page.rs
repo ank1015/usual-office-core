@@ -52,9 +52,9 @@ pub struct EmbeddedPart {
     pub relation: String,
     pub name: String,
     pub content_type: String,
-    #[serde(with = "crate::image::base64")]
-    #[cfg_attr(feature = "tsify", tsify(type = "string"))]
-    pub bytes: Vec<u8>,
+    /// The asset ID of its bytes (CHANGE-ASSET-001).
+    #[serde(alias = "bytes", deserialize_with = "crate::image::asset::deserialize")]
+    pub asset: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -87,9 +87,9 @@ pub enum DocObject {
     },
     Picture {
         format: ImageFormat,
-        #[serde(with = "crate::image::base64")]
-        #[cfg_attr(feature = "tsify", tsify(type = "string"))]
-        bytes: Vec<u8>,
+        /// The asset ID of its bytes (CHANGE-ASSET-001).
+        #[serde(alias = "bytes", deserialize_with = "crate::image::asset::deserialize")]
+        asset: String,
         width: f64,
         height: f64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -180,8 +180,7 @@ pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error
             if border.as_ref().is_some_and(|b| {
                 !b.width.is_finite() || b.width <= 0. || !crate::format::valid_color(&b.color)
             }) || original.as_ref().is_some_and(|p| {
-                p.bytes.len() > 4 * 1024 * 1024
-                    || !p.format.accepts(&p.bytes)
+                !picture_bytes(&p.asset, p.format)
                     || !(DocPictureSize {
                         width: p.width,
                         height: p.height,
@@ -203,12 +202,11 @@ pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error
     match object {
         Some(DocObject::Picture {
             format,
-            bytes,
+            asset,
             width,
             height,
             ..
-        }) if bytes.len() > 4 * 1024 * 1024
-            || !format.accepts(bytes)
+        }) if !picture_bytes(asset, *format)
             || !(DocPictureSize {
                 width: *width,
                 height: *height,
@@ -225,6 +223,15 @@ pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error
     }
 }
 
+/// Whether a picture names an asset whose bytes are an image of its format, up to 4 MB. While a
+/// batch is applied the bytes must have been added first (CHANGE-ASSET-001); a file may name
+/// assets whose bytes come after it.
+fn picture_bytes(asset: &str, format: ImageFormat) -> bool {
+    usual_ooxml::asset::held(asset, |bytes| {
+        bytes.len() <= 4 * 1024 * 1024 && format.accepts(bytes)
+    })
+}
+
 fn check_inline_content(object: Option<&DocObject>) -> Result<(), Error> {
     match object {
         Some(DocObject::Link(link)) => link.validate(),
@@ -239,6 +246,7 @@ fn check_inline_content(object: Option<&DocObject>) -> Result<(), Error> {
                         p.relation.as_str(),
                         "oleObject" | "package" | "aFChunk" | "image"
                     ) || p.name.is_empty()
+                        || !usual_ooxml::asset::held(&p.asset, |_| true)
                         || matches!(p.name.as_str(), "." | "..")
                         || p.name.contains(['/', '\\'])
                 })

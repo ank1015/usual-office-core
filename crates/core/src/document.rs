@@ -1,6 +1,8 @@
 //! A local file holds one document and the threads anchored in its text.
 use crate::{Comment, CommentThread, Doc, DocRange, Error, Op, doc};
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use usual_ooxml::asset::{self, Assets};
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -11,6 +13,10 @@ pub struct Document {
     /// The last body paragraph typed in. Only consecutive insertions can reuse this slot.
     #[serde(skip)]
     typing_block: Option<usize>,
+    /// The bytes it was given, by asset ID: beside the content, which names them
+    /// (CHANGE-ASSET-001).
+    #[serde(skip)]
+    assets: Assets,
 }
 
 impl PartialEq for Document {
@@ -37,6 +43,35 @@ struct File {
     doc: Doc,
     #[serde(default)]
     comments: Vec<CommentThread>,
+    /// The bytes of the assets it names, as base64, when written with them.
+    #[serde(default)]
+    assets: BTreeMap<String, String>,
+}
+
+/// The assets a file was written with, each checked to be the bytes its ID names.
+fn written_assets(written: BTreeMap<String, String>, assets: &mut Assets) -> Result<(), Error> {
+    for (id, text) in written {
+        let bytes = asset::from_base64(&text)
+            .filter(|bytes| asset::id(bytes) == id)
+            .ok_or_else(|| Error::InvalidFile(format!("asset {id} is not its bytes")))?;
+        assets.add(&bytes);
+    }
+    Ok(())
+}
+
+/// The asset IDs that JSON content names: every `"asset"` key's value, also in JSON written as
+/// a string within it (as an operation carries a whole file).
+#[must_use]
+pub fn named_assets(json: &str) -> BTreeSet<String> {
+    [r#""asset":""#, r#"\"asset\":\""#]
+        .iter()
+        .flat_map(|key| {
+            json.match_indices(key)
+                .filter_map(|(at, _)| json.get(at + key.len()..at + key.len() + 64))
+        })
+        .filter(|id| asset::is_id(id))
+        .map(str::to_owned)
+        .collect()
 }
 
 impl Document {
@@ -55,26 +90,33 @@ impl Document {
             doc,
             comments: vec![],
             typing_block: None,
+            assets: Assets::default(),
         };
         document.restore_comments(comments)?;
         Ok(document)
     }
 
     /// Decode a current-version native file for validation with `from_doc`. Other
-    /// versions and malformed envelopes use the version-aware diagnostics in `from_json`.
-    pub fn decode_v1(json: &str) -> Option<(Doc, Vec<CommentThread>)> {
+    /// versions and malformed envelopes use the version-aware diagnostics in `from_json`. The
+    /// assets are those it was written with, and the bytes its pictures held as files did
+    /// before assets.
+    pub fn decode_v1(json: &str) -> Option<(Doc, Vec<CommentThread>, Assets)> {
+        let (file, mut met) = asset::reading(|| serde_json::from_str::<File>(json));
         let File {
             version: 1,
             doc,
             comments,
-        } = serde_json::from_str(json).ok()?
+            assets,
+        } = file.ok()?
         else {
             return None;
         };
-        Some((doc, comments))
+        written_assets(assets, &mut met).ok()?;
+        Some((doc, comments, met))
     }
 
-    /// Opens a versioned JSON document.
+    /// Opens a versioned JSON document. Pictures that hold their bytes, as files did before
+    /// assets, name them instead, and the document keeps the bytes (CHANGE-ASSET-001).
     ///
     /// # Errors
     /// Malformed or unsupported files are refused.
@@ -83,8 +125,8 @@ impl Document {
         struct Version {
             version: u32,
         }
-        if let Some((doc, comments)) = Self::decode_v1(json) {
-            return Self::from_doc(doc, comments);
+        if let Some((doc, comments, assets)) = Self::decode_v1(json) {
+            return Ok(Self::from_doc(doc, comments)?.with_assets(&assets));
         }
         let invalid = |e: serde_json::Error| Error::InvalidFile(e.to_string());
         let Version { version } = serde_json::from_str(json).map_err(invalid)?;
@@ -94,8 +136,63 @@ impl Document {
         if version != 1 {
             return Err(Error::InvalidFile("unknown document version".into()));
         }
-        let File { doc, comments, .. } = serde_json::from_str(json).map_err(invalid)?;
-        Self::from_doc(doc, comments)
+        let (file, mut met) = asset::reading(|| serde_json::from_str::<File>(json));
+        let File {
+            doc,
+            comments,
+            assets,
+            ..
+        } = file.map_err(invalid)?;
+        written_assets(assets, &mut met)?;
+        Ok(Self::from_doc(doc, comments)?.with_assets(&met))
+    }
+
+    /// The document, keeping these bytes too.
+    #[must_use]
+    pub fn with_assets(mut self, assets: &Assets) -> Self {
+        self.keep_assets(assets);
+        self
+    }
+
+    /// Keeps these bytes too, as another copy was given them.
+    pub fn keep_assets(&mut self, assets: &Assets) {
+        self.assets.extend(assets);
+    }
+
+    /// The bytes it keeps, by asset ID.
+    #[must_use]
+    pub fn assets(&self) -> &Assets {
+        &self.assets
+    }
+
+    /// Keeps the bytes of an asset its content may then name, and returns its ID. Bytes for a
+    /// picture are checked against its format and are at most 4 MB; an embedded part's,
+    /// without a format, may be any bytes.
+    ///
+    /// # Errors
+    /// When the bytes are not a picture of that format, or are more than 4 MB.
+    pub fn add_asset(
+        &mut self,
+        bytes: &[u8],
+        format: Option<crate::ImageFormat>,
+    ) -> Result<String, Error> {
+        if let Some(format) = format
+            && (bytes.len() > 4 * 1024 * 1024 || !format.accepts(bytes))
+        {
+            return Err(Error::InvalidDoc(
+                "the bytes are not a picture of that format, up to 4 MB".into(),
+            ));
+        }
+        Ok(self.assets.add(bytes))
+    }
+
+    /// The asset IDs its content names: its pictures', their originals' and embedded parts'.
+    ///
+    /// # Panics
+    /// If a future model type cannot be represented in JSON.
+    #[must_use]
+    pub fn asset_ids(&self) -> BTreeSet<String> {
+        named_assets(&serde_json::to_string(&self.doc).expect("valid document"))
     }
 
     /// Serializes the native document, including its comment threads.
@@ -104,17 +201,45 @@ impl Document {
     /// If a future model type cannot be represented in JSON.
     #[must_use]
     pub fn to_json(&self) -> String {
+        self.write(false)
+    }
+
+    /// The file with the bytes of every asset its content names that the document keeps, as
+    /// base64 under `assets`, for a copy with nowhere else to find them (CHANGE-ASSET-001).
+    ///
+    /// # Panics
+    /// If a future model type cannot be represented in JSON.
+    #[must_use]
+    pub fn to_json_with_assets(&self) -> String {
+        self.write(true)
+    }
+
+    fn write(&self, with_assets: bool) -> String {
         #[derive(Serialize)]
         struct Saved<'a> {
             version: u32,
             doc: &'a Doc,
             #[serde(skip_serializing_if = "<[CommentThread]>::is_empty")]
             comments: &'a [CommentThread],
+            #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+            assets: BTreeMap<String, String>,
         }
+        let assets = if with_assets {
+            self.asset_ids()
+                .into_iter()
+                .filter_map(|id| {
+                    let bytes = asset::base64(self.assets.get(&id)?);
+                    Some((id, bytes))
+                })
+                .collect()
+        } else {
+            BTreeMap::new()
+        };
         serde_json::to_string(&Saved {
             version: 1,
             doc: &self.doc,
             comments: &self.comments,
+            assets,
         })
         .expect("valid document")
     }
@@ -205,7 +330,9 @@ impl Document {
     pub fn apply(&mut self, ops: Vec<Op>) -> Result<Vec<Op>, Error> {
         #[cfg(feature = "verify-reverse")]
         let before = self.clone();
-        let reverse = self.apply_batch(ops)?;
+        // A picture an operation brings names bytes added first (CHANGE-ASSET-001).
+        let assets = self.assets.clone();
+        let reverse = asset::holding(&assets, || self.apply_batch(ops))?;
         #[cfg(feature = "verify-reverse")]
         {
             let mut restored = self.clone();

@@ -32,15 +32,6 @@ export function formatOf(name: string): ImageFormat | undefined {
   }
 }
 
-/** A picture's bytes as the engine keeps them: base64. */
-export function base64(bytes: Uint8Array): string {
-  let binary = '';
-  for (let at = 0; at < bytes.length; at += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  }
-  return btoa(binary);
-}
-
 /** The picture's size, made to fit `MAX_SIDE`; a guess when the browser cannot read it. */
 async function sizeOf(file: File) {
   try {
@@ -70,10 +61,20 @@ export async function insertPicture(editor: Editor, file: File, inCell: boolean)
     });
     return;
   }
-  const bytes = base64(new Uint8Array(await file.arrayBuffer()));
+  // The drawing names its bytes, added first (CHANGE-ASSET-001).
+  let asset: string;
+  try {
+    asset = editor.workbook.addAsset(new Uint8Array(await file.arrayBuffer()), format);
+  } catch {
+    editor.setError({
+      operation: 'setDrawing',
+      message: 'This picture can’t be inserted: its file is not a ' + format.toUpperCase() + '.',
+    });
+    return;
+  }
   const at = editor.selection.active;
   const id = crypto.randomUUID();
-  const content = { type: 'picture' as const, format, bytes, altText: '' };
+  const content = { type: 'picture' as const, format, asset, altText: '' };
   const size = inCell ? undefined : await sizeOf(file);
   const applied = editor.apply({
     type: 'setDrawing',

@@ -2,6 +2,7 @@
 //! read here by hand, as the engine takes no crate beyond serde (`boundaries.json`): a zip
 //! writer and reader with CRC-32, an inflater for the parts other apps compress, and XML.
 
+pub mod asset;
 mod inflate;
 pub mod xml;
 pub mod zip;

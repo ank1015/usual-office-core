@@ -1,6 +1,6 @@
-import type { DocObject } from '@usual-office/core';
+import { addAsset, type DocObject } from '@usual-office/core';
 
-import { base64, dataUrlForImage, IMAGE_MIME } from '../../image.ts';
+import { dataUrlForImage, IMAGE_MIME } from '../../image.ts';
 
 export type Picture = Extract<DocObject, { kind: 'picture' }>;
 
@@ -54,10 +54,11 @@ export async function readPicture(file: File): Promise<Picture> {
     const { naturalWidth, naturalHeight } = image;
     if (naturalWidth <= 0 || naturalHeight <= 0)
       throw new Error('This picture has no intrinsic size.');
+    // The picture names its bytes, added first (CHANGE-ASSET-001).
     return {
       kind: 'picture',
       format,
-      bytes: base64(new Uint8Array(await file.arrayBuffer())),
+      asset: addAsset(new Uint8Array(await file.arrayBuffer()), format),
       width: (naturalWidth * 72) / 96,
       height: (naturalHeight * 72) / 96,
     };
@@ -127,13 +128,14 @@ export async function transformPicture(
     canvas.toBlob(resolve, IMAGE_MIME[format], 0.95),
   );
   if (!blob || blob.size > MAX_BYTES) throw new Error('The edited picture must fit in 4 MB.');
+  const made = blob.type === IMAGE_MIME[format] ? format : 'png';
   return {
     ...picture,
-    format: blob.type === IMAGE_MIME[format] ? format : 'png',
-    bytes: base64(new Uint8Array(await blob.arrayBuffer())),
+    format: made,
+    asset: addAsset(new Uint8Array(await blob.arrayBuffer()), made),
     original: picture.original ?? {
       format: picture.format,
-      bytes: picture.bytes,
+      asset: picture.asset,
       width: picture.width,
       height: picture.height,
     },

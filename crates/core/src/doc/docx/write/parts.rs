@@ -68,6 +68,8 @@ pub(super) struct Stories<'a> {
     pub(super) lists: BTreeMap<String, (usize, u8)>,
     pub(super) embedded_types: Vec<(String, String)>,
     pub(super) media: Vec<(String, &'a [u8])>,
+    /// The bytes pictures and embedded parts name (CHANGE-ASSET-002).
+    pub(super) assets: &'a usual_ooxml::asset::Assets,
     pub(super) image_types: BTreeSet<(&'static str, &'static str)>,
 }
 fn toc_targets(doc: &Doc) -> impl Iterator<Item = &str> {
@@ -82,7 +84,12 @@ fn toc_targets(doc: &Doc) -> impl Iterator<Item = &str> {
         .filter(|id| !id.is_empty())
 }
 impl<'a> Stories<'a> {
-    fn new(doc: &'a Doc, lists: BTreeMap<String, (usize, u8)>, anchors: super::Anchors) -> Self {
+    fn new(
+        doc: &'a Doc,
+        lists: BTreeMap<String, (usize, u8)>,
+        anchors: super::Anchors,
+        assets: &'a usual_ooxml::asset::Assets,
+    ) -> Self {
         let mut bookmarks = BTreeMap::new();
         let mut anchor_names: BTreeMap<_, _> = doc
             .bookmarks
@@ -159,6 +166,7 @@ impl<'a> Stories<'a> {
             lists,
             embedded_types: Vec::new(),
             media: Vec::new(),
+            assets,
             image_types: BTreeSet::new(),
             bookmarks,
             anchor_names,
@@ -191,17 +199,20 @@ impl<'a> Stories<'a> {
             let target = format!("embeddings/part{}/{}", self.media.len() + 1, part.name);
             self.embedded_types
                 .push((format!("/word/{target}"), part.content_type.clone()));
-            self.media.push((format!("word/{target}"), &part.bytes));
+            self.media
+                .push((format!("word/{target}"), self.asset(&part.asset)));
             ids.insert(part.id.as_str(), self.rels.add(kind, &target));
         }
         xml::remap_relationships(markup, &ids).expect("validated embedded object")
     }
 
-    pub(super) fn image(
-        &mut self,
-        format: crate::ImageFormat,
-        bytes: &'a [u8],
-    ) -> (String, String) {
+    /// The bytes of an asset; `Document::docx` checked that every one named is held.
+    fn asset(&self, id: &str) -> &'a [u8] {
+        self.assets.get(id).unwrap_or_default()
+    }
+
+    pub(super) fn image(&mut self, format: crate::ImageFormat, asset: &str) -> (String, String) {
+        let bytes = self.asset(asset);
         let (_, ext, mime) = IMAGES
             .iter()
             .find(|(f, _, _)| *f == format)
@@ -249,11 +260,12 @@ pub(crate) fn write(
     styles: &[DocTableStyle],
     threads: &[crate::CommentThread],
     anchors: super::Anchors,
+    assets: &usual_ooxml::asset::Assets,
 ) -> Vec<u8> {
     let expanded = expand_line_number_sections(doc);
     let doc = expanded.as_ref().unwrap_or(doc);
     let (lists, by_id) = Lists::document(doc);
-    let mut stories = Stories::new(doc, by_id, anchors);
+    let mut stories = Stories::new(doc, by_id, anchors, assets);
     for (kind, name) in [
         ("styles", "styles.xml"),
         ("settings", "settings.xml"),

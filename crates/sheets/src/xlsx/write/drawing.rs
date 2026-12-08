@@ -311,7 +311,7 @@ pub(super) fn write(
                     .iter()
                     .find(|d| d.id == object.id)
                 {
-                    picture(&mut drawing_xml, d, package, &mut rels, omitted);
+                    picture(&mut drawing_xml, d, book, package, &mut rels, omitted);
                 }
                 continue;
             }
@@ -446,13 +446,14 @@ fn image_type(format: ImageFormat) -> (&'static str, &'static str) {
 fn picture(
     drawing_xml: &mut Writer,
     d: &crate::Drawing,
+    book: &Workbook,
     package: &mut Package,
     rels: &mut Relations,
     omitted: &mut Omissions,
 ) {
     let DrawingContent::Picture {
         format,
-        bytes,
+        asset,
         alt_text,
     } = &d.content
     else {
@@ -461,6 +462,10 @@ fn picture(
             _ => "shapes and text boxes",
         };
         omitted.insert(reason.into());
+        return;
+    };
+    let Some(bytes) = book.assets.get(asset) else {
+        omitted.insert("pictures whose bytes were not added".into());
         return;
     };
     let (ext, kind) = image_type(*format);

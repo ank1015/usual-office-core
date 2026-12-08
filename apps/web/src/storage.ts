@@ -1,4 +1,6 @@
+import { addAsset, assetBytes, namedAssets } from '@usual-office/core';
 import { Canvas } from '@usual-office/core/canvas';
+import { base64 } from './image.ts';
 import {
   Workbook,
   type Chart,
@@ -144,6 +146,7 @@ export function checkpointSave(
   const tx = connected.transaction(FILES, 'readwrite', { durability: 'strict' });
   const record: StoredDocument = { ...file, content, history, updatedAt };
   tx.objectStore(FILES).put(record);
+  keepPictures(tx.objectStore(FILES), record.book, content);
   tx.commit();
   remember(id, record);
   // A closing page may never see the transaction complete. Later readers queue behind it. The
@@ -171,6 +174,7 @@ export function lastOpened(file: FileRecord): number {
 function isDocumentKey(key: string): boolean {
   return (
     !key.includes('/canvas-asset/') &&
+    !key.includes('/picture-asset/') &&
     !key.endsWith('/sheets') &&
     !key.includes('/sheets/edits/') &&
     !key.includes('/sheets/rejected/') &&
@@ -351,6 +355,8 @@ export async function readFile(id: string): Promise<StoredDocument | undefined> 
     const count = sheets ? store.count(sheetEditRange(id)) : undefined;
     return () => ({ file: req.result?.book ? req.result : undefined, queued: count?.result ?? 0 });
   });
+  // Its pictures' bytes, for the engine that opens it (CHANGE-ASSET-001).
+  if (file && !canvasKind(file.kind)) await loadPictureAssets(file.book);
   if (file?.kind === 'sheets') {
     // A writer may have closed after committing its queue entry but before folding it in.
     if (queued || backedUp || sheetBackupIds(id).length) return (await saveSheetEdits(id)).record;
@@ -359,12 +365,15 @@ export async function readFile(id: string): Promise<StoredDocument | undefined> 
   return file;
 }
 export async function openFile(book: string, id: string) {
-  return changeFile(id, (file, tx) => {
+  const opened = await changeFile(id, (file, tx) => {
     if (file.book !== book || file.kind === 'sheets' || file.hidden) return undefined;
     file.lastOpenedAt = Date.now();
     tx.objectStore(FILES).put(file);
     return file as StoredDocument;
   });
+  // Its pictures' bytes, for the engine that opens it (CHANGE-ASSET-001).
+  if (opened && !canvasKind(opened.kind)) await loadPictureAssets(book);
+  return opened;
 }
 export function workbookDocuments<T extends FileRecord>(files: T[], book: string) {
   return files.filter((f) => f.book === book).toSorted((a, b) => a.tab - b.tab);
@@ -442,6 +451,11 @@ export type WorkbookFile = {
   name: string;
   tabs: WorkbookFileTab[];
   sheets: string | null;
+  /**
+   * The bytes of every picture its documents and sheets name, each once, as base64 by asset
+   * ID (CHANGE-ASSET-001). Absent from files written before assets, whose content holds them.
+   */
+  assets?: Record<string, string>;
 };
 export type WorkbookFileTab = {
   kind: 'document' | 'sheet' | 'canvas' | 'html';
@@ -521,6 +535,11 @@ export async function workbookFile(book: string): Promise<WorkbookFile> {
   const tabs = workbookDocuments(await listFiles(), book);
   const first = found(tabs[0]);
   const grids = tabs.some((t) => t.sheet) ? await readFile(sheetsId(book)) : undefined;
+  await loadPictureAssets(book);
+  const assets = pictureBytes([
+    ...tabs.flatMap((t) => (canvasKind(t.kind) || t.sheet ? [] : [t.content])),
+    grids?.content ?? '',
+  ]);
   return {
     format: 'usual-office-workbook',
     version: 1,
@@ -542,11 +561,27 @@ export async function workbookFile(book: string): Promise<WorkbookFile> {
       })),
     ),
     sheets: grids?.content ?? null,
+    ...(Object.keys(assets).length && { assets }),
   };
+}
+
+/** The bytes of the pictures the JSON names that this page has, as base64 by asset ID. */
+export function pictureBytes(json: readonly string[]): Record<string, string> {
+  return Object.fromEntries(
+    namedAssets(json.join('\n')).flatMap((asset) => {
+      const bytes = assetBytes(asset);
+      return bytes ? [[asset, base64(bytes)]] : [];
+    }),
+  );
 }
 
 /** A new workbook from a workbook file, with its links pointed at its own tabs. */
 export function openWorkbookFile(file: WorkbookFile) {
+  // The page keeps its pictures' bytes; the new workbook's records get them as it is stored.
+  for (const [asset, text] of Object.entries(file.assets ?? {})) {
+    const bytes = Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+    if (addAsset(bytes) !== asset) throw new Error('A picture in the file is not its bytes.');
+  }
   const book = crypto.randomUUID();
   const ids = new Map(file.tabs.map((t) => [t.id, crypto.randomUUID()]));
   const from = file.id;
@@ -679,6 +714,7 @@ async function storeNewWorkbook(
     const store = tx.objectStore(FILES);
     for (const record of records) store.add(record);
     for (const asset of assets) store.add(asset);
+    keepPictures(store, active.book, ...records.map((r) => r.content));
     return () => undefined;
   });
   announce(active.id, active.updatedAt, { book: active.book });
@@ -763,6 +799,7 @@ async function editWorkbook<T>(
           const put = (doc: StoredDocument, fields: Metadata = {}) => {
             Object.assign(doc, fields, { updatedAt: Date.now() });
             store.put(doc);
+            keepPictures(store, doc.book, doc.content);
             records.set(doc.id, doc);
             notices.push({ file: doc.id, book: doc.book, updatedAt: doc.updatedAt, ...fields });
           };
@@ -855,8 +892,14 @@ export function renameWorkbook(book: string, bookName: string) {
     false,
   );
 }
-export function deleteWorkbook(book: string) {
-  return editWorkbook(book, (docs, _put, remove) => docs.forEach(remove));
+export async function deleteWorkbook(book: string) {
+  const deleted = await editWorkbook(book, (docs, _put, remove) => docs.forEach(remove));
+  await run('readwrite', (tx) => {
+    tx.objectStore(FILES).delete(pictureAssetRange(book));
+    return () => undefined;
+  });
+  storedPictures.delete(book);
+  return deleted;
 }
 function hasName(docs: FileRecord[], name: string) {
   return docs.some((doc) => doc.name.toLowerCase() === name.toLowerCase());
@@ -878,6 +921,89 @@ export function addDocument(book: string, content: string, name?: string, note?:
   });
 }
 export const sheetsId = (book: string) => book + '/sheets';
+
+// Pictures of documents and sheets (CHANGE-ASSET-001): content names each picture's bytes by
+// asset ID, and the bytes are a hidden record `{ id, kind: 'picture-asset', asset, bytes }`,
+// once per workbook, with no `book`, so lists, menus and routes never see it.
+
+/** A picture's bytes, stored once for its workbook. */
+export type PictureAssetRecord = {
+  id: string;
+  kind: 'picture-asset';
+  asset: string;
+  bytes: Blob;
+};
+const pictureAssetId = (book: string, asset: string) => book + '/picture-asset/' + asset;
+/** Every picture record of a workbook: ids `<book>/picture-asset/…`. */
+function pictureAssetRange(book: string) {
+  return IDBKeyRange.bound(book + '/picture-asset/', book + '/picture-asset/\uffff');
+}
+/** The pictures each workbook has records of, as this page last read or wrote them. */
+const storedPictures = new Map<string, Set<string>>();
+const loadingPictures = new Map<string, Promise<void>>();
+
+/**
+ * Gives the page the bytes of a workbook's pictures before its content is opened: those it
+ * does not have yet, as another tab of the browser may have added some since.
+ */
+export function loadPictureAssets(book: string): Promise<void> {
+  let loading = loadingPictures.get(book);
+  if (!loading) {
+    loading = run('readonly', (tx) => {
+      const store = tx.objectStore(FILES);
+      const records: PictureAssetRecord[] = [];
+      const keys = store.getAllKeys(pictureAssetRange(book));
+      keys.addEventListener('success', () => {
+        for (const key of keys.result) {
+          const asset = String(key).slice(pictureAssetId(book, '').length);
+          if (assetBytes(asset) !== undefined) continue;
+          const request: IDBRequest<PictureAssetRecord> = store.get(key);
+          request.addEventListener('success', () => records.push(request.result));
+        }
+      });
+      return () => ({ records, keys: keys.result.map(String) });
+    })
+      .then(async ({ records, keys }) => {
+        const stored = storedPictures.get(book) ?? new Set();
+        storedPictures.set(book, stored);
+        for (const key of keys) stored.add(key.slice(pictureAssetId(book, '').length));
+        for (const record of records) addAsset(new Uint8Array(await record.bytes.arrayBuffer()));
+      })
+      .finally(() => loadingPictures.delete(book));
+    loadingPictures.set(book, loading);
+  }
+  return loading;
+}
+
+/**
+ * Writes, in the caller's transaction, the bytes of the pictures the JSON names that the
+ * workbook has no record of: content is saved naming its pictures, so their bytes are written
+ * once, when first saved, and never again with it.
+ */
+function keepPictures(store: IDBObjectStore, book: string, ...json: (string | undefined)[]) {
+  const named = namedAssets(json.join('\n'));
+  if (!named.length) return;
+  const stored = storedPictures.get(book) ?? new Set<string>();
+  storedPictures.set(book, stored);
+  const written: string[] = [];
+  for (const asset of named) {
+    const bytes = stored.has(asset) ? undefined : assetBytes(asset);
+    if (!bytes) continue;
+    const record: PictureAssetRecord = {
+      id: pictureAssetId(book, asset),
+      kind: 'picture-asset',
+      asset,
+      bytes: new Blob([bytes]),
+    };
+    store.put(record);
+    stored.add(asset);
+    written.push(asset);
+  }
+  if (written.length)
+    store.transaction.addEventListener('abort', () => {
+      for (const asset of written) stored.delete(asset);
+    });
+}
 
 // Canvas tabs (CANVAS-IO-001): the tab record holds the native file without asset bytes; each
 // asset's bytes are a hidden record `{ id, kind: 'canvas-asset', tab, asset, bytes }` with no
@@ -1410,7 +1536,20 @@ export async function copyWorkbook(book: string, active: string) {
   });
   // A canvas's asset bytes are records of their own (CANVAS-IO-001): the copy gets its own.
   for (const [from, to] of canvases) await copyCanvasAssets(from, to);
+  await copyPictureAssets(book, copied.book);
   return copied;
+}
+/** The copy of a workbook gets its own records of the pictures it names. */
+async function copyPictureAssets(from: string, to: string): Promise<void> {
+  await run('readwrite', (tx) => {
+    const store = tx.objectStore(FILES);
+    const request = store.getAll(pictureAssetRange(from));
+    request.addEventListener('success', () => {
+      for (const record of request.result as PictureAssetRecord[])
+        store.put({ ...record, id: pictureAssetId(to, record.asset) });
+    });
+    return () => undefined;
+  });
 }
 export async function saveDocument(
   id: string,
@@ -1422,6 +1561,7 @@ export async function saveDocument(
     await changeFile(id, (file, tx) => {
       Object.assign(file, { content, history, updatedAt });
       tx.objectStore(FILES).put(file);
+      keepPictures(tx.objectStore(FILES), file.book, content);
       return file;
     }),
   );
@@ -1563,6 +1703,13 @@ export function stageSheetEdit(edit: SheetEdit): Promise<void> {
     'readwrite',
     (tx) => {
       tx.objectStore(FILES).put(edit);
+      // The bytes of a picture it brings: the edit names it.
+      keepPictures(
+        tx.objectStore(FILES),
+        edit.id.slice(0, edit.id.indexOf('/sheets/')),
+        JSON.stringify(edit.ops),
+        edit.snapshot?.after,
+      );
       tx.commit();
       return () => undefined;
     },
@@ -1702,6 +1849,7 @@ export async function saveSheetEdits(id: string, local?: SheetSnapshot) {
         ].slice(0, 100);
         saved = { ...file, content, history, updatedAt: at };
         store.put(saved);
+        keepPictures(store, file.book, content);
         for (const edit of edits) {
           store.delete(edit.id);
           // A second reader might see the backup before this transaction can clear it. A

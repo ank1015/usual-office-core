@@ -1,6 +1,8 @@
 import init, {
   initSync,
   Document as WasmDocument,
+  addAsset as wasmAddAsset,
+  assetBytes as wasmAssetBytes,
   docFromDocx as wasmDocFromDocx,
   snapshotFromDocx as wasmSnapshotFromDocx,
   type Doc,
@@ -16,6 +18,7 @@ import init, {
   type Suggestion,
   type CommentThread,
   type DocxRead,
+  type ImageFormat,
   type ViewChanges,
 } from '../wasm/usual_wasm.js';
 import { call } from './errors.ts';
@@ -160,8 +163,45 @@ export function bodyParagraphs(blocks: readonly (DocBlock | Paragraph)[]): Parag
   });
 }
 
-/** Native contents at the last checkpoint and the operations since, in apply order. */
-export type WorkerSnapshot = { content: string; pending: Op[] };
+/**
+ * Keeps a picture's bytes for this page and returns their asset ID (CHANGE-ASSET-001): the
+ * lowercase hex SHA-256 of the bytes. An operation that inserts a picture names only the asset,
+ * so its bytes are added first. With a format, the bytes must be an image of it, up to 4 MB.
+ */
+export function addAsset(bytes: Uint8Array, format?: ImageFormat): string {
+  return call(() => wasmAddAsset(bytes, format));
+}
+
+/** The bytes of an asset this page was given, if it was. */
+export function assetBytes(asset: string): Uint8Array<ArrayBuffer> | undefined {
+  return wasmAssetBytes(asset) as Uint8Array<ArrayBuffer> | undefined;
+}
+
+// Also in JSON written as a string within it, as an operation may carry a whole file.
+const NAMED_ASSET = /\\?"asset\\?":\\?"([0-9a-f]{64})/g;
+
+/** The asset IDs a document's or workbook's JSON (or operations) names, each once. */
+export function namedAssets(json: string): string[] {
+  return [...new Set(Array.from(json.matchAll(NAMED_ASSET), (m) => m[1] as string))];
+}
+
+/** The assets the JSON names whose bytes this page has, for a copy elsewhere (a worker). */
+export function pageAssets(json: string): [asset: string, bytes: Uint8Array][] {
+  return namedAssets(json).flatMap((id) => {
+    const bytes = assetBytes(id);
+    return bytes ? [[id, bytes] as [string, Uint8Array]] : [];
+  });
+}
+
+/**
+ * Native contents at the last checkpoint and the operations since, in apply order, with the
+ * bytes of the assets they name: a worker has none of this page's.
+ */
+export type WorkerSnapshot = {
+  content: string;
+  pending: Op[];
+  assets?: [asset: string, bytes: Uint8Array][];
+};
 
 /** An open document. Apply one operation or a batch, then retain the reverse for undo. */
 export class Document implements Disposable {
@@ -233,19 +273,36 @@ export class Document implements Disposable {
   docTableStyles(): DocTableStyle[] {
     return parseJson<DocTableStyle[]>(call(() => this.#inner.docTableStyles()));
   }
+  /** The file, naming its pictures' assets; their bytes are kept beside it (CHANGE-ASSET-001). */
   toJson() {
     const content = this.#inner.toJson();
     if (this.#checkpoint) this.#checkpoint = { content, pendingJson: [] };
     return content;
   }
+  /** The file with the bytes of the assets it names, for a copy with nowhere else to find them. */
+  toJsonWithAssets() {
+    return this.#inner.toJson(true);
+  }
+  /** Keeps a picture's bytes for this document and the page; see `addAsset`. */
+  addAsset(bytes: Uint8Array, format?: ImageFormat): string {
+    return call(() => this.#inner.addAsset(bytes, format));
+  }
+  /** The asset IDs its content names: its pictures', their originals' and embedded parts'. */
+  assetIds(): string[] {
+    return this.#inner.assetIds();
+  }
   /** Capture the exact click-time state for an export worker. */
   workerSnapshot(): WorkerSnapshot {
-    return this.#checkpoint
+    const snapshot = this.#checkpoint
       ? {
           content: this.#checkpoint.content,
           pending: this.#checkpoint.pendingJson.flatMap((chunk) => parseJson<Op[]>(chunk)),
         }
       : { content: this.toJson(), pending: [] };
+    return {
+      ...snapshot,
+      assets: pageAssets(snapshot.content + toJson(snapshot.pending)),
+    };
   }
   free() {
     this.#inner.free();

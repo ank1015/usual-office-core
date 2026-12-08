@@ -1,7 +1,7 @@
 // File › Export › Choose Tabs… (DOCS-BOOK-009): the workbook's tabs to tick, and the formats that
 // hold every ticked tab in one file.
 
-import { Document as LocalDocument, Workbook } from '@usual-office/core';
+import { Document as LocalDocument, Workbook, pageAssets } from '@usual-office/core';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import {
@@ -125,7 +125,10 @@ export async function exportTabs(
       await file.flush();
       const record = await readFile(first.id);
       if (!record) throw new Error(`${first.name} is unavailable.`);
-      const bytes = await writeWordFile({ content: record.content, pending: [] }, name);
+      const bytes = await writeWordFile(
+        { content: record.content, pending: [], assets: pageAssets(record.content) },
+        name,
+      );
       saveBlob(new Blob([bytes], { type: DOCX_TYPE }), fileName(name, 'docx'));
       return;
     }

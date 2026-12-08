@@ -84,9 +84,9 @@ pub struct DrawingShape {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OriginalPicture {
     pub format: crate::ImageFormat,
-    #[serde(with = "crate::image::base64")]
-    #[cfg_attr(feature = "tsify", tsify(type = "string"))]
-    pub bytes: Vec<u8>,
+    /// The asset ID of its bytes (CHANGE-ASSET-001).
+    #[serde(alias = "bytes", deserialize_with = "crate::image::asset::deserialize")]
+    pub asset: String,
     pub width: f64,
     pub height: f64,
 }
