@@ -26,7 +26,8 @@ A change is `{ id, author, time, parts }`:
 ### CHANGE-ENV-002: All or none
 
 A change's parts are applied in order. If any part is refused, every part applied before it is
-reversed and the workbook is as it was. The refusal names the part and gives its engine's error.
+reversed and the workbook is as it was, but for a canvas's history (CHANGE-ENV-003). The
+refusal names the part and gives its engine's error.
 
 ### CHANGE-ENV-003: The reverse
 
@@ -34,8 +35,15 @@ Applying a change returns its reverse: a change whose parts are each part's reve
 opposite order, with the same author and time and the ID `<id>:undo`. Applying the reverse
 leaves the workbook exactly as it was before the change, except that the grids keep the
 reverse's ID as their latest change (CHANGE-SAME-002). When a part is refused, the parts
-before it are reversed under the grids' previous latest change, so they keep the one they had. Reversing the reverse gives the change's
-effect again.
+before it are reversed under the grids' previous latest change, so they keep the one they had.
+A canvas or HTML tab keeps its history across a reverse, as for any batch: its revisions keep
+counting, its last update is the reverse's time and author, and a replaced element keeps a
+version (CANVAS-AGENT-001, CANVAS-AGENT-003, CANVAS-MODEL-018). Every copy keeps the same.
+Reversing the reverse gives the change's effect again.
+
+Open: a reverse on a protected sheet its author has not unlocked is accepted when the engine
+issued it in this session, and refused on a copy opened from the file. Until that is settled,
+whether such an undo is accepted can differ between copies.
 
 ### CHANGE-ENV-004: Text form
 
