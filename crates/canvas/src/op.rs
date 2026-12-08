@@ -17,18 +17,21 @@ use crate::links::{Anchor, Link};
 use crate::model::{Approval, Axis, FontFaceInput, FrameRecord};
 
 /// Bytes in an operation (`addAsset`). From JavaScript they cross beside the operations' JSON
-/// and are named in it as `{ "$bytes": index }`; an array of numbers is read too.
+/// and are named in it as `{ "$bytes": index }`; an array of numbers is read too. In a change
+/// kept in a workbook's log they are named by their asset ID, `{ "asset": "<SHA-256>" }`, the
+/// bytes kept apart (CHANGE-ASSET-003); whoever applies it gives them first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Bytes {
     Data(Arc<Vec<u8>>),
     Pending(usize),
+    Asset(String),
 }
 
 impl Bytes {
     pub fn data(&self) -> &[u8] {
         match self {
             Self::Data(data) => data,
-            Self::Pending(_) => &[],
+            Self::Pending(_) | Self::Asset(_) => &[],
         }
     }
 }
@@ -47,6 +50,12 @@ impl Serialize for Bytes {
                 use serde::ser::SerializeMap;
                 let mut map = s.serialize_map(Some(1))?;
                 map.serialize_entry("$bytes", index)?;
+                map.end()
+            }
+            Self::Asset(id) => {
+                use serde::ser::SerializeMap;
+                let mut map = s.serialize_map(Some(1))?;
+                map.serialize_entry("asset", id)?;
                 map.end()
             }
         }
@@ -85,20 +94,36 @@ impl<'de> Deserialize<'de> for Bytes {
                 mut map: A,
             ) -> std::result::Result<Bytes, A::Error> {
                 let mut index = None;
+                let mut asset = None;
                 while let Some(key) = map.next_key::<String>()? {
                     if key == "$bytes" {
                         index = Some(map.next_value::<usize>()?);
+                    } else if key == "asset" {
+                        asset = Some(map.next_value::<String>()?);
                     } else {
                         map.next_value::<serde::de::IgnoredAny>()?;
                     }
                 }
-                index
-                    .map(Bytes::Pending)
-                    .ok_or_else(|| serde::de::Error::custom("bytes are a Uint8Array"))
+                match (index, asset) {
+                    (Some(index), _) => Ok(Bytes::Pending(index)),
+                    (None, Some(asset)) if is_asset_id(&asset) => Ok(Bytes::Asset(asset)),
+                    (None, Some(_)) => Err(serde::de::Error::custom(
+                        "an asset ID is the lowercase hex SHA-256 of its bytes",
+                    )),
+                    (None, None) => Err(serde::de::Error::custom("bytes are a Uint8Array")),
+                }
             }
         }
         d.deserialize_any(Visitor)
     }
+}
+
+/// Whether `id` is an asset ID: 64 lowercase hex digits (CHANGE-ASSET-001).
+fn is_asset_id(id: &str) -> bool {
+    id.len() == 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// A place in a page's stack to move frames to.
@@ -1199,6 +1224,30 @@ impl Op {
         Ok(())
     }
 
+    /// Gives each asset named by its ID (`{ "asset": … }`) its bytes, from `bytes_of`.
+    ///
+    /// # Errors
+    /// `not_found` when `bytes_of` has none for an asset named (CHANGE-ASSET-003).
+    pub fn take_assets(&mut self, bytes_of: impl Fn(&str) -> Option<Vec<u8>>) -> Result<()> {
+        let bytes = match self {
+            Self::Canvas(CanvasOp::AddAsset { bytes, .. }) => Some(bytes),
+            Self::Canvas(CanvasOp::RefreshLink { bytes, .. }) => bytes.as_mut(),
+            _ => None,
+        };
+        if let Some(bytes) = bytes
+            && let Bytes::Asset(id) = &*bytes
+        {
+            let data = bytes_of(id).ok_or_else(|| {
+                Error::new(
+                    "not_found",
+                    format!("the bytes of asset {id} were not added before the operation"),
+                )
+            })?;
+            *bytes = data.into();
+        }
+        Ok(())
+    }
+
     /// The opposite of [`Op::take_bytes`]: an asset's bytes moved out to `side`, the operation
     /// naming them as `{ "$bytes": index }`.
     pub fn put_bytes(&mut self, side: &mut Vec<Arc<Vec<u8>>>) {
@@ -1308,5 +1357,28 @@ mod tests {
             panic!()
         };
         assert_eq!(bytes.data(), &[1, 2, 3]);
+    }
+
+    #[test]
+    fn bytes_named_by_their_asset_come_from_whoever_applies() {
+        let id = "a".repeat(64);
+        let json = serde_json::json!({
+            "type": "addAsset", "id": "a", "name": "a.png", "mime": "image/png",
+            "bytes": { "asset": id }
+        });
+        let mut op = Op::route(json.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&op).unwrap(), json);
+        assert_eq!(op.take_assets(|_| None).unwrap_err().code(), "not_found");
+        op.take_assets(|asked| (asked == id).then(|| vec![1, 2, 3]))
+            .unwrap();
+        let Op::Canvas(CanvasOp::AddAsset { bytes, .. }) = op else {
+            panic!()
+        };
+        assert_eq!(bytes.data(), &[1, 2, 3]);
+        let bad = serde_json::json!({
+            "type": "addAsset", "id": "a", "name": "a.png", "mime": "image/png",
+            "bytes": { "asset": "A1" }
+        });
+        assert!(Op::route(bad).is_err());
     }
 }

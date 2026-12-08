@@ -13,11 +13,17 @@ export type WorkbookSummary = {
   updatedAt: number;
 };
 
+/** A canvas asset's ID in its canvas, and the asset store's ID of its bytes (CHANGE-ASSET-003). */
+export type CanvasAsset = { id: string; asset: string };
+
 /** One engine's content: a document, the grids, a canvas or HTML tab. */
 export type Content = {
   /** A tab's ID, or `sheets` for the grids every sheet tab shares. */
   of: string;
   json: string;
+  /** A canvas or HTML tab's content is written without its assets' bytes: each asset, and
+   * the asset store's ID of its bytes. */
+  assets?: CanvasAsset[];
 };
 
 /** A workbook as opened: its book at `bookRevision`, and every change after it. */
@@ -71,7 +77,9 @@ export interface WorkbookSession extends AsyncDisposable {
   readonly id: string;
   open(): Promise<Opened>;
   /** One engine's content and the revision it is at; the changes after it apply to it. */
-  content(of: string): Promise<{ revision: number; json: string } | undefined>;
+  content(
+    of: string,
+  ): Promise<{ revision: number; json: string; assets?: CanvasAsset[] } | undefined>;
   /** Commits `changes`, made in order at `revision` (CHANGE-LOG-002); `notes[i]` goes with
    * `changes[i]`. */
   commit(

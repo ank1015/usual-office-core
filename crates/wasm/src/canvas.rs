@@ -113,6 +113,8 @@ fn parse_ops(ops_json: &str, data: &[u8], lengths: &[u32]) -> Result<Vec<Op>, us
         .map(|item| {
             let mut op = Op::from_json_str(item.get())?;
             op.take_bytes(&mut side)?;
+            // Bytes named by their asset (a change from a workbook's log) are the page's.
+            op.take_assets(crate::assets::page_bytes)?;
             Ok(op)
         })
         .collect()
