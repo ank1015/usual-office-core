@@ -142,8 +142,15 @@ export const SheetSession = memo(function SheetSession({
     };
   }, [editor, session]);
   const { history } = session;
+  // A rename whose commit failed is committed with the next change (CHANGE-LOG-007).
+  const nameFailed =
+    nameStatus === 'failed' &&
+    !(
+      session.status === 'Saved to this device' &&
+      session.workbook.book.value.name === requestedName.current
+    );
   const status =
-    nameStatus === 'failed' || session.status === 'Not saved'
+    nameFailed || session.status === 'Not saved'
       ? 'Not saved'
       : nameStatus === 'saving'
         ? 'Saving…'
@@ -208,7 +215,6 @@ export const SheetSession = memo(function SheetSession({
     }),
     [file, book, name, docs, session, history, status, editor, titleRef],
   );
-  const nameFailed = nameStatus === 'failed';
   useLayoutEffect(() => {
     publish({ editor, info, requestedName, nameFailed });
   }, [publish, editor, info, nameFailed]);
