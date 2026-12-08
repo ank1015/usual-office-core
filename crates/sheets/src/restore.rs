@@ -724,8 +724,10 @@ impl Workbook {
                 self.access.forget(&part.sheet);
             }
         }
+        // A dropped sheet's unlocks go with it, but not the reverses issued before: undoing a
+        // change that added a sheet goes on to undo its parts before that (CHANGE-ENV-002).
         for id in &restore.drop {
-            self.access.forget(id);
+            self.access.forget_unlocks(id);
         }
         let structural = !restore.drop.is_empty()
             || !restore.put.is_empty()
