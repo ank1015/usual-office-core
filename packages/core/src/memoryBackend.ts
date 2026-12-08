@@ -5,6 +5,7 @@ import type {
   Accepted,
   AssetStore,
   Backend,
+  CanvasAsset,
   CommitResult,
   Content,
   WorkbookSession,
@@ -15,7 +16,7 @@ import type { BookValue } from './book.ts';
 type Kept = {
   summary: WorkbookSummary;
   /** Each engine's content (the book as `book`) and the revision it is at. */
-  contents: Map<string, { revision: number; json: string }>;
+  contents: Map<string, { revision: number; json: string; assets?: CanvasAsset[] }>;
   log: Accepted[];
   assets: Map<string, Uint8Array>;
   followers: Set<(accepted: Accepted) => void>;
@@ -25,6 +26,13 @@ async function sha256(bytes: Uint8Array): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>);
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
+
+/** Content as kept, at a revision. */
+const stored = (revision: number, { json, assets }: Content) => ({
+  revision,
+  json,
+  ...(assets && { assets: structuredClone(assets) }),
+});
 
 /** The changes after a revision, while the log still has them all. */
 function after(k: Kept, revision: number): Accepted[] | undefined {
@@ -49,8 +57,8 @@ export class MemoryBackend implements Backend {
   async create(book: BookValue, contents: Content[]): Promise<WorkbookSummary> {
     const at = Date.now();
     const summary = { id: book.id, name: book.name, revision: 0, createdAt: at, updatedAt: at };
-    const kept = new Map([['book', { revision: 0, json: JSON.stringify(book) }]]);
-    for (const content of contents) kept.set(content.of, { revision: 0, json: content.json });
+    const kept: Kept['contents'] = new Map([['book', { revision: 0, json: JSON.stringify(book) }]]);
+    for (const content of contents) kept.set(content.of, stored(0, content));
     this.#books.set(book.id, {
       summary,
       contents: kept,
@@ -111,7 +119,7 @@ export class MemoryBackend implements Backend {
       },
       async content(of) {
         const content = kept().contents.get(of);
-        return content && { ...content };
+        return content && structuredClone(content);
       },
       async commit(revision, changes, notes = []): Promise<CommitResult> {
         const k = kept();
@@ -130,7 +138,7 @@ export class MemoryBackend implements Backend {
             ...(history?.length && { history: structuredClone(history) }),
           };
           for (const content of created ?? [])
-            k.contents.set(content.of, { revision: accepted.revision, json: content.json });
+            k.contents.set(content.of, stored(accepted.revision, content));
           k.log.push(accepted);
           k.summary.revision = accepted.revision;
           k.summary.updatedAt = Date.now();
@@ -160,7 +168,7 @@ export class MemoryBackend implements Backend {
         for (const content of contents) {
           const was = k.contents.get(content.of);
           if (!was || was.revision < revision)
-            k.contents.set(content.of, { revision, json: content.json });
+            k.contents.set(content.of, stored(revision, content));
         }
       },
       async [Symbol.asyncDispose]() {

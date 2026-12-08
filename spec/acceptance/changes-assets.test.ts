@@ -1,6 +1,6 @@
-// spec/changes CHANGE-ASSET-001 and CHANGE-ASSET-002 through the engine's TypeScript interface:
+// spec/changes CHANGE-ASSET-001 to CHANGE-ASSET-003 through the engine's TypeScript interface:
 // a picture is kept as `{ asset, format }`, its bytes beside the content, added before an
-// operation names them.
+// operation names them; a canvas change names its assets' bytes the same way.
 import { expect, test } from 'vitest';
 
 import {
@@ -10,6 +10,7 @@ import {
   Document as LocalDocument,
   namedAssets,
 } from '../../packages/core/src/index.ts';
+import { Canvas } from '../../packages/core/src/canvas.ts';
 import { Workbook } from '../../packages/core/src/sheets.ts';
 
 /** A 1×1 GIF, and its SHA-256 as `shasum -a 256` gives it. */
@@ -162,4 +163,36 @@ test('[CHANGE-ASSET-002] Word and Excel export read the bytes, and import adds t
   using back = Workbook.fromJson(content);
   expect(back.assetIds()).toEqual([asset]);
   expect(assetBytes(asset)).toEqual(png);
+});
+
+/** A canvas asset whose bytes a change names by their asset ID (CHANGE-ASSET-003). */
+const named = (asset: string) =>
+  ({
+    type: 'addAsset',
+    id: 'a1',
+    name: 'Dot',
+    mime: 'image/png',
+    bytes: { asset } as unknown as Uint8Array,
+  }) as const;
+
+test('[CHANGE-ASSET-003] a canvas change names an asset’s bytes by their ID, added first', () => {
+  using canvas = Canvas.create();
+  const context = { author: { id: 'p', kind: 'person', name: 'P' }, at: 1 } as const;
+  const png = freshPng();
+  // Bytes this page was never given: refused, nothing changed.
+  expect(() => canvas.apply(named('c'.repeat(64)), context)).toThrow(/were not added/);
+  expect(canvas.assets()).toEqual([]);
+  // Not an asset ID: refused.
+  expect(() => canvas.apply(named('A'.repeat(64)), context)).toThrow();
+  // Added first, the canvas holds the bytes themselves.
+  const id = addAsset(png);
+  canvas.apply(named(id), context);
+  expect(canvas.assets().map((a) => a.id)).toEqual(['a1']);
+  expect(canvas.assetBytes('a1')).toEqual(png);
+  // Its content is written without them; it is read back with them by its own asset IDs.
+  using again = Canvas.fromJson(
+    canvas.toJson({ assetData: false }),
+    new Map([['a1', assetBytes(id) ?? new Uint8Array()]]),
+  );
+  expect(again.assetBytes('a1')).toEqual(png);
 });

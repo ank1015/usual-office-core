@@ -15,6 +15,11 @@ pub(crate) fn share(assets: &Assets) {
     PAGE.with(|page| page.borrow_mut().extend(assets));
 }
 
+/// The bytes of an asset the page was given, for an operation naming them (CHANGE-ASSET-003).
+pub(crate) fn page_bytes(id: &str) -> Option<Vec<u8>> {
+    PAGE.with(|page| page.borrow().get(id).map(<[u8]>::to_vec))
+}
+
 /// The assets the JSON names that the page keeps and `held` does not yet.
 pub(crate) fn named(json: &str, held: &Assets) -> Assets {
     let mut lent = Assets::default();

@@ -170,11 +170,12 @@ function applyPart(
     case 'canvas': {
       const canvas = holder.canvas(part.tab);
       if (!canvas) throw missing(at, `the canvas ${part.tab}`);
-      // The element ids the part creates are worked out from the change (CHANGE-ID-001).
+      // The element ids the part creates are worked out from the change (CHANGE-ID-001). An
+      // accepted change's revisions were checked where it was made (CHANGE-LOG-003).
       const context = {
         author: change.author,
         at: change.time.unixMs,
-        ...(part.ifRevision && { ifRevision: part.ifRevision }),
+        ...(part.ifRevision && !accepted && { ifRevision: part.ifRevision }),
         change: change.id,
       };
       return { kind: 'canvas', tab: part.tab, ops: canvas.apply(part.ops, context).reverse };
