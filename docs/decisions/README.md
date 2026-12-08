@@ -15,3 +15,4 @@
 - [0033 · Workbooks](0033-workbooks.md)
 - [0034 · Sheets in a workbook](0034-sheets.md)
 - [0035 · Canvas tabs](0035-canvas.md)
+- [0036 · HTML tabs](0036-html-tabs.md)

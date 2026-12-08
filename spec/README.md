@@ -7,3 +7,5 @@ The requirements in `docs/` describe the local document app, its workbooks, the 
 Change the requirements and their acceptance criteria together before implementing a feature. Keep surviving requirement IDs stable.
 
 `sheets/` describes spreadsheet grids, formulas, workbook files, ribbon commands and sheet tabs. The `acceptance/sheets-*.test.ts` suites exercise the spreadsheet engine through the shared wasm module.
+
+`html/` describes HTML tabs (decision 0036): one page of HTML, styles and scripts, stored and edited with the canvas engine and shown as a browser shows it.
