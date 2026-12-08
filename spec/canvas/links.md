@@ -96,7 +96,8 @@ stream as other consequential rewrites do (CANVAS-AGENT-020). Records: `link.cre
 Canvas links resolve and update as a document's (LINK-RESOLVE-001 to 004): through the app's
 resolver, live for the frames on the shown page and resolved when a page is shown, a source's
 update applied within one second. An update from the source is a `refreshLink` the editor applies
-outside the undo stack, and it is applied in a view-only canvas without being saved. An update a
+outside the undo stack, in a view-only canvas too, committed as a change of the workbook's log
+(CHANGE-LOG-002) so that every page shows the same. An update a
 person asks for (F9 on a linked element, Update Link, Edit Links to Files) is one undoable step.
 Many links into one source are read with one read of it.
 
