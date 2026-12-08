@@ -199,8 +199,7 @@ impl Document {
         }
         let doc = &self.doc;
         let mut back = inverse_with_notes(doc, op, always)?;
-        let check_bookmarks = !doc.bookmarks.is_empty()
-            && !matches!(op, Op::SetBookmarks { .. } | Op::SetBookmarkRange { .. });
+        let check_bookmarks = !doc.bookmarks.is_empty() && !op.is_bookmark_edit();
         if !self.comments.is_empty() || check_bookmarks {
             // A collapse loses information. Save only those anchors that reversing the
             // text itself cannot recover, leaving messages and concurrent replies alone.
@@ -262,9 +261,7 @@ pub(crate) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
         *doc = next;
         return Ok(changed);
     }
-    if !doc.bookmarks.is_empty()
-        && !matches!(op, Op::SetBookmarks { .. } | Op::SetBookmarkRange { .. })
-    {
+    if !doc.bookmarks.is_empty() && !op.is_bookmark_edit() {
         let before = anchors::before_edit(doc, &op);
         let mut ranges: Vec<_> = doc.bookmarks.iter().map(|b| b.range.clone()).collect();
         let changed = edit_unanchored(doc, op.clone())?;
@@ -604,6 +601,38 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             references::check_bookmarks(doc, &bookmarks)?;
             Ok(std::mem::replace(&mut doc.bookmarks, bookmarks) != doc.bookmarks)
         }
+        Op::AddBookmark { bookmark, at } => {
+            let at = at.unwrap_or(doc.bookmarks.len());
+            if at > doc.bookmarks.len() {
+                return Err(Error::InvalidDoc(format!(
+                    "a bookmark is added at 0 to {}",
+                    doc.bookmarks.len()
+                )));
+            }
+            let mut next = doc.bookmarks.clone();
+            next.insert(at, bookmark);
+            references::check_bookmarks(doc, &next)?;
+            doc.bookmarks = next;
+            Ok(true)
+        }
+        Op::RemoveBookmark { id } => {
+            let before = doc.bookmarks.len();
+            doc.bookmarks.retain(|b| b.id != id);
+            Ok(doc.bookmarks.len() != before)
+        }
+        Op::RenameBookmark { id, name } => {
+            let Some(at) = doc.bookmarks.iter().position(|b| b.id == id) else {
+                return Ok(false);
+            };
+            if doc.bookmarks[at].name == name {
+                return Ok(false);
+            }
+            let mut next = doc.bookmarks.clone();
+            next[at].name = name;
+            references::check_bookmarks(doc, &next)?;
+            doc.bookmarks = next;
+            Ok(true)
+        }
         Op::SetToc {
             toc,
             levels,
@@ -932,6 +961,28 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
         Op::SetBookmarks { .. } => vec![Op::SetBookmarks {
             bookmarks: doc.bookmarks.clone(),
         }],
+        Op::AddBookmark { bookmark, .. } => vec![Op::RemoveBookmark {
+            id: bookmark.id.clone(),
+        }],
+        Op::RemoveBookmark { id } => doc
+            .bookmarks
+            .iter()
+            .position(|b| b.id == *id)
+            .map(|at| Op::AddBookmark {
+                bookmark: doc.bookmarks[at].clone(),
+                at: Some(at),
+            })
+            .into_iter()
+            .collect(),
+        Op::RenameBookmark { id, .. } => doc
+            .bookmarks
+            .iter()
+            .filter(|b| b.id == *id)
+            .map(|b| Op::RenameBookmark {
+                id: id.clone(),
+                name: b.name.clone(),
+            })
+            .collect(),
         Op::SetToc { toc, options, .. } => {
             let t = doc.blocks.iter().find_map(|b| match b {
                 DocBlock::Toc(t) if &t.id == toc => Some(t),

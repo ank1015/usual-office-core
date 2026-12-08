@@ -161,7 +161,7 @@ export function CrossReferenceDialog({ close }: { close: () => void }) {
             name: '_Ref' + anchor.replaceAll('-', ''),
             range: source.range,
           };
-          ops.push({ type: 'setBookmarks', bookmarks: [...bookmarks, b] });
+          ops.push({ type: 'addBookmark', bookmark: b });
         }
       }
       const value = result(current, source.range, source.value, display, at.focus);

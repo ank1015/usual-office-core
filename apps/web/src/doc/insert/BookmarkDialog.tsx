@@ -1,6 +1,6 @@
 import { Select } from '../../editor/ribbon/Select.tsx';
 import { useState } from 'react';
-import type { Bookmark } from '@usual-office/core';
+import type { Op } from '@usual-office/core';
 import { openDialog, RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
 import { useEditor } from '../../editor/editor.tsx';
 import { useDocView } from '../docState.ts';
@@ -24,11 +24,11 @@ function BookmarkDialog({ close }: { close: () => void }) {
     .toSorted((a, b) =>
       location && index ? index.compare(a.range.from, b.range.from) : a.name.localeCompare(b.name),
     );
-  function update(list: Bookmark[]) {
+  function update(ops: Op[]) {
     const target = insertTarget();
     if (
       target?.finder.perform({
-        ops: [{ type: 'setBookmarks', bookmarks: list }],
+        ops,
         selection: target.selection,
       })
     ) {
@@ -47,17 +47,24 @@ function BookmarkDialog({ close }: { close: () => void }) {
         const target = insertTarget();
         if (!target) return;
         const { start, end } = target.index.ordered(target.selection);
-        update([
-          ...bookmarks.filter((b) => b !== selected),
-          { id: selected?.id ?? crypto.randomUUID(), name, range: { from: start, to: end } },
-        ]);
+        const range = { from: start, to: end };
+        update(
+          selected
+            ? [
+                { type: 'setBookmarkRange', id: selected.id, range },
+                ...(selected.name === name
+                  ? []
+                  : [{ type: 'renameBookmark' as const, id: selected.id, name }]),
+              ]
+            : [{ type: 'addBookmark', bookmark: { id: crypto.randomUUID(), name, range } }],
+        );
       }}
       buttons={
         <>
           <button
             type="button"
             disabled={!selected}
-            onClick={() => update(bookmarks.filter((b) => b !== selected))}
+            onClick={() => selected && update([{ type: 'removeBookmark', id: selected.id }])}
           >
             Delete
           </button>

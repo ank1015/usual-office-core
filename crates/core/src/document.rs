@@ -124,6 +124,29 @@ impl Document {
         &self.comments
     }
 
+    /// Puts one thread back at `at`, or removes it, checked as a whole list of threads is.
+    fn restore_thread(
+        &mut self,
+        thread: &str,
+        at: usize,
+        value: Option<CommentThread>,
+    ) -> Result<(), Error> {
+        let mut next = self.comments.clone();
+        next.retain(|t| t.id != thread);
+        if let Some(value) = value {
+            if value.id != thread {
+                return Err(Error::InvalidComment(
+                    "the thread's ID is not the one named",
+                ));
+            }
+            if at > next.len() {
+                return Err(Error::InvalidComment("no such place among the threads"));
+            }
+            next.insert(at, value);
+        }
+        self.restore_comments(next)
+    }
+
     fn restore_comments(&mut self, comments: Vec<CommentThread>) -> Result<(), Error> {
         let mut ids = std::collections::BTreeSet::new();
         if comments.is_empty() {
@@ -276,7 +299,8 @@ impl Document {
             | Op::EditComment { .. }
             | Op::DeleteComment { .. }
             | Op::ResolveThread { .. }
-            | Op::RestoreComments { .. } => self.comments.clone(),
+            | Op::RestoreComments { .. }
+            | Op::RestoreThread { .. } => self.comments.clone(),
             _ => {
                 let reverse = self.doc_inverse(&op);
                 if !self.edit_doc(op)? {
@@ -322,14 +346,50 @@ impl Document {
             Op::DeleteComment { id } => self.delete_comment(&id)?,
             Op::ResolveThread { thread, resolved } => self.resolve_thread(&thread, resolved)?,
             Op::RestoreComments { comments } => self.restore_comments(comments)?,
+            Op::RestoreThread { thread, at, value } => self.restore_thread(&thread, at, value)?,
             _ => unreachable!(),
         }
-        Ok(if before == self.comments {
-            vec![]
-        } else {
-            vec![Op::RestoreComments { comments: before }]
-        })
+        Ok(threads_back(&before, &self.comments))
     }
+}
+
+/// What puts the threads back from `after` to `before`, one thread at a time
+/// (CHANGE-OP-002): the threads added are removed, then those changed or removed are put back
+/// in their places. When the threads both had changed their order, the whole list is put back.
+fn threads_back(before: &[CommentThread], after: &[CommentThread]) -> Vec<Op> {
+    if before == after {
+        return Vec::new();
+    }
+    let kept = |list: &[CommentThread], other: &[CommentThread]| -> Vec<String> {
+        list.iter()
+            .filter(|t| other.iter().any(|o| o.id == t.id))
+            .map(|t| t.id.clone())
+            .collect()
+    };
+    if kept(before, after) != kept(after, before) {
+        return vec![Op::RestoreComments {
+            comments: before.to_vec(),
+        }];
+    }
+    let mut back: Vec<Op> = after
+        .iter()
+        .filter(|t| !before.iter().any(|b| b.id == t.id))
+        .map(|t| Op::RestoreThread {
+            thread: t.id.clone(),
+            at: 0,
+            value: None,
+        })
+        .collect();
+    for (at, thread) in before.iter().enumerate() {
+        if after.iter().find(|t| t.id == thread.id) != Some(thread) {
+            back.push(Op::RestoreThread {
+                thread: thread.id.clone(),
+                at,
+                value: Some(thread.clone()),
+            });
+        }
+    }
+    back
 }
 
 /// Edits to the document (not to comment threads, nor review decisions, which expand to many)
