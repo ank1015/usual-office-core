@@ -50,7 +50,7 @@ export type BookRecord = {
   book: BookValue;
   /** The revision each engine's content is at (`book`, `sheets` or a tab's ID); 0 if absent. */
   contents: Record<string, number>;
-  /** The IDs of the latest changes accepted, oldest first (CHANGE-LOG-007). */
+  /** The IDs of the latest changes accepted, oldest first (CHANGE-LOG-010). */
   recent?: string[];
 };
 /** What `<book>/book` keeps of a deleted workbook, so a closing page's write of one of its

@@ -37,15 +37,18 @@ The version 1 `documents` store in `usual-office-documents` holds every kind. An
 `kind` means a document. Each sheet tab has `kind: "sheet"`, its engine sheet ID in `sheet`,
 an empty `content`, and the same name, order and optional group fields as a document.
 One hidden `kind: "sheets"` record holds the native JSON for all grids. The first sheet creates
-it and deleting the last sheet removes it. A canvas tab has `kind: "canvas"` and its native
+it and deleting the last sheet removes it. The workbook's book model is the hidden
+`<workbook>/book` record, and its changes the hidden `<workbook>/log/<revision>` records
+(spec/changes "The log"). A canvas tab has `kind: "canvas"` and its native
 canvas file as `content`, its assets in hidden `kind: "canvas-asset"` records (CANVAS-IO-001). Only tab records appear in Home, File's tab counts,
 tab menus and routes.
 
-Adding, renaming, duplicating, moving or removing a sheet updates the grid model and its tab
-records together in one transaction, whichever editor is showing. Sheet order and names in
-the engine match the shared tabs. Changes to groups keep that order too. Local grid edits
-save after paint and flush when leaving, hiding the page or choosing Save. Other browser tabs
-receive notices of changes to cells and tabs. The open workbook keeps one spreadsheet handle
+Adding, renaming, duplicating, moving or removing a sheet is one change of the book and the
+grids (CHANGE-BOOK-004), whichever editor is showing. Sheet order and names in the engine match
+the shared tabs. Changes to groups keep that order too. Each grid edit is committed to the
+workbook's log as it is made, and folded into the grids' record after paint and when leaving,
+hiding the page or choosing Save (CHANGE-LOG-006). Other browser tabs apply the changes to
+cells and tabs as they are accepted (CHANGE-LOG-004). The open workbook keeps one spreadsheet handle
 and one grid edit history across sheets and visits to documents. File › Version History on a sheet
 shows earlier local grid snapshots. The grids record keeps the version before the first edit,
 then at five-minute intervals while editing, on request and before restore. An earlier version

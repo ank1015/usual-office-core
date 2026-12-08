@@ -30,6 +30,13 @@ changing the app. The specification is `spec/changes/changes.md`, under "The log
 - **The tabs are the book model's.** Names, order, groups, colours and hidden state are kept in
   one record of the workbook, the book model's JSON (CHANGE-BOOK-001), and changed only by book
   parts. A workbook saved before this opens with its book worked out from its tab records.
+- **Others' changes are applied as accepted.** A change is checked under its author's access
+  (which protected ranges they unlocked) when it is made. A copy applies another author's
+  accepted change with an access that allows everything, or a tab that unlocked less would
+  refuse what the log already holds.
+- **A change is kept until it is accepted.** Each page writes its changes not yet accepted to
+  `localStorage` as it makes them, and the next page to open the workbook commits those a closed
+  page left. A commit the store fails to save waits and goes with the next change.
 - **Assets are a store of their own.** Picture and canvas bytes are put and read by their
   SHA-256 through the backend's asset store, never through a tab's content.
 - **The engine can be built smaller.** The wasm crate's import and export of Word and Excel
