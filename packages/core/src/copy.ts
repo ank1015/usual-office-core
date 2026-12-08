@@ -1,0 +1,221 @@
+// One open copy of a workbook kept by its log (spec/changes "The log", decision 0038). A tab's
+// edit is applied at once and committed in order; the changes others commit are applied as
+// they come. When others' changes come first, this copy's changes not yet accepted are taken
+// back, the others' applied, and its own applied again unchanged (CHANGE-LOG-003). Nothing is
+// moved past anything: that is the closed repository's.
+
+import type { Accepted, CommitNote, WorkbookSession } from './backend.ts';
+import { applyChange, type Change, type ChangeHolder } from './book.ts';
+import { CoreError } from './errors.ts';
+
+type Pending = {
+  change: Change;
+  reverse: Change;
+  /** The grids' latest change before this one was applied (CHANGE-SAME-002). */
+  before: string | undefined;
+  note?: CommitNote;
+};
+
+export type CopyEvents = {
+  /** Others' changes were applied, and the copy shows something new. */
+  changed?(applied: Accepted[]): void;
+  /** An own change no longer applies and was dropped (CHANGE-LOG-003). */
+  dropped?(change: Change, error: unknown): void;
+  /** An own change was applied again over others': its reverse is now this. */
+  reversed?(change: Change, reverse: Change): void;
+  /** Every own change is accepted, or one started waiting (CHANGE-LOG-007). */
+  saved?(saved: boolean): void;
+  /** The changes after this copy's revision were folded away: open the workbook again. */
+  reopen?(): void;
+};
+
+export class WorkbookCopy {
+  #revision: number;
+  #pending: Pending[] = [];
+  #sending = 0;
+  #flight: Promise<void> | undefined;
+  #held: Accepted[] = [];
+  #unfollow: () => void;
+  #catchingUp: Promise<void> | undefined;
+
+  readonly session: WorkbookSession;
+  readonly holder: ChangeHolder;
+  readonly events: CopyEvents;
+
+  constructor(
+    session: WorkbookSession,
+    holder: ChangeHolder,
+    revision: number,
+    events: CopyEvents = {},
+  ) {
+    this.session = session;
+    this.holder = holder;
+    this.events = events;
+    this.#revision = revision;
+    this.#unfollow = session.follow((accepted) => this.#receive([accepted]));
+  }
+
+  /** The revision of the latest accepted change applied here. */
+  get revision(): number {
+    return this.#revision;
+  }
+
+  /** Whether every own change has been accepted. */
+  get saved(): boolean {
+    return this.#pending.length === 0;
+  }
+
+  /** Applies the change here and queues it to commit; returns its reverse. Refused, nothing
+   * changes and nothing is queued. */
+  edit(change: Change, note?: CommitNote): Change {
+    const { reverse, before } = this.#apply(change);
+    const was = this.saved;
+    this.#pending.push({ change, reverse, before, ...(note && { note }) });
+    if (was) this.events.saved?.(false);
+    return reverse;
+  }
+
+  /** Commits what is queued, until every own change is accepted or dropped. */
+  flush(): Promise<void> {
+    this.#flight ??= this.#commitAll().finally(() => {
+      this.#flight = undefined;
+    });
+    return this.#flight;
+  }
+
+  async #commitAll(): Promise<void> {
+    while (this.#pending.length) {
+      await this.#catchingUp;
+      const sent = this.#pending.slice();
+      this.#sending = sent.length;
+      let result;
+      try {
+        result = await this.session.commit(
+          this.#revision,
+          sent.map((p) => p.change),
+          merged(sent),
+        );
+      } finally {
+        this.#sending = 0;
+      }
+      if ('accepted' in result) {
+        const count = result.changes ? this.#replace(sent.length, result.changes) : sent.length;
+        this.#pending.splice(0, count);
+        this.#revision = result.accepted + count - 1;
+      } else if ('behind' in result) {
+        this.#rebase(result.behind);
+      } else if ('folded' in result) {
+        this.events.reopen?.();
+        return;
+      } else {
+        // The change does not apply on top: drop what was sent, keep what came after.
+        const error = new CoreError(result.refused.code, result.refused.message);
+        this.#rebase([], (p, i) => i < sent.length && { error });
+      }
+      const held = this.#held.splice(0);
+      if (held.length) this.#receive(held);
+    }
+    this.events.saved?.(true);
+  }
+
+  #receive(accepted: Accepted[]): void {
+    // While a commit is answered, others' changes wait: the answer may hold them.
+    if (this.#sending) {
+      this.#held.push(...accepted);
+      return;
+    }
+    const fresh = accepted.filter((a) => a.revision > this.#revision);
+    fresh.sort((a, b) => a.revision - b.revision);
+    const first = fresh[0];
+    if (!first) return;
+    if (first.revision !== this.#revision + 1) {
+      void this.catchUp();
+      return;
+    }
+    this.#rebase(fresh);
+  }
+
+  /** Reads and applies the changes after this copy's revision (CHANGE-LOG-004). */
+  catchUp(): Promise<void> {
+    this.#catchingUp ??= (async () => {
+      const after = await this.session.changesAfter(this.#revision);
+      if (!after) this.events.reopen?.();
+      else if (this.#sending) this.#held.push(...after);
+      else this.#rebase(after.filter((a) => a.revision > this.#revision));
+    })().finally(() => {
+      this.#catchingUp = undefined;
+    });
+    return this.#catchingUp;
+  }
+
+  /** Takes back own pending changes, applies others', applies own again (CHANGE-LOG-003). */
+  #rebase(
+    others: Accepted[],
+    drop: (pending: Pending, at: number) => false | { error: unknown } = () => false,
+  ): void {
+    const had = this.#pending.length;
+    this.#takeBack();
+    let next = this.#revision + 1;
+    for (const accepted of others) {
+      if (accepted.revision !== next) throw new Error('The log skipped a revision.');
+      applyChange(accepted.change, this.holder);
+      this.#revision = next++;
+    }
+    const kept: Pending[] = [];
+    for (const [at, pending] of this.#pending.entries()) {
+      const dropped = drop(pending, at);
+      if (dropped) {
+        this.events.dropped?.(pending.change, dropped.error);
+        continue;
+      }
+      try {
+        const applied = this.#apply(pending.change);
+        kept.push({ ...pending, ...applied });
+        const { reverse } = applied;
+        if (others.length) this.events.reversed?.(pending.change, reverse);
+      } catch (error) {
+        this.events.dropped?.(pending.change, error);
+      }
+    }
+    this.#pending = kept;
+    if (others.length) this.events.changed?.(others);
+    if (had && !kept.length) this.events.saved?.(true);
+  }
+
+  /** A backend put the first `count` own changes in the order as `changes`; answers how many
+   * changes now stand for them. */
+  #replace(count: number, changes: Change[]): number {
+    const rest = this.#pending.slice(count);
+    this.#takeBack();
+    const put = changes.map((change) => ({ change, ...this.#apply(change) }));
+    this.#pending = [...put, ...rest.map((p) => ({ ...p, ...this.#apply(p.change) }))];
+    return put.length;
+  }
+
+  #apply(change: Change): { reverse: Change; before: string | undefined } {
+    const before = this.holder.sheets()?.lastChange();
+    return { reverse: applyChange(change, this.holder), before };
+  }
+
+  /** Reverses every own pending change, newest first. The grids keep the latest change they had
+   * before them, as a copy that never applied them has. */
+  #takeBack(): void {
+    for (const pending of this.#pending.toReversed()) applyChange(pending.reverse, this.holder);
+    const first = this.#pending[0];
+    if (first) this.holder.sheets()?.setLastChange(first.before);
+  }
+
+  /** The own changes not yet accepted, oldest first: a copy opened again applies them. */
+  get pending(): Change[] {
+    return this.#pending.map((p) => p.change);
+  }
+
+  [Symbol.dispose](): void {
+    this.#unfollow();
+  }
+}
+
+function merged(sent: Pending[]): CommitNote | undefined {
+  const history = sent.flatMap((p) => p.note?.history ?? []);
+  return history.length ? { history } : undefined;
+}

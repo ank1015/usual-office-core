@@ -200,3 +200,91 @@ picture it names is not exported; a workbook leaves such a picture out and says 
 adds each picture's bytes and refers to them. A workbook file (`.uoffice`, DOCS-BOOK-010)
 carries every asset its tabs use, once, under `assets` as above. A document or sheet saved
 before this change, with its bytes inline, loads with its pictures moved to the store.
+
+## The log
+
+A workbook is kept as its changes, in order (decision 0038). The app reaches them through a
+backend: on the device, the local backend; in the hosted version, the closed repository's.
+
+### CHANGE-LOG-001: Revisions
+
+Each change a backend accepts gets the workbook's next revision: 1, 2, 3 and on. A workbook at
+revision `r` is what applying changes 1 to `r`, in order, to the workbook at revision 0
+makes. A workbook is created at revision 0 with its book and content (a new workbook's first
+tab, or a file it was imported from). Two copies at the same revision are the same
+(CHANGE-SAME-004).
+
+### CHANGE-LOG-002: Commit
+
+A tab commits a change with the revision it was made at. The local backend accepts it only if
+that revision is the latest, and saves it before answering (IndexedDB's strict durability); it
+answers with the change's revision. Otherwise it accepts nothing and answers with the changes
+after the given revision. A backend may instead accept a change made at an earlier revision and
+answer with the change as it put it in the order; the local backend never does.
+
+A commit may carry what the app shows of it (its entries in a tab's history). That is not part
+of the change, and no engine reads it.
+
+### CHANGE-LOG-003: Behind
+
+A tab whose commit is answered with others' changes takes back its own changes not yet
+accepted (their reverses, newest first), applies the others' in order, then applies its own
+again, unchanged, and commits them again. An own change that is refused there is dropped: it is
+left out of the tab's undo, and the tab says that an edit in another tab replaced it. The
+others' changes are never refused: they were accepted on the same content.
+
+### CHANGE-LOG-004: Following
+
+Every open copy of a workbook on the device applies each accepted change once, in order, to its
+engines and its book, and shows the result without reopening. A copy that missed changes (its
+page was asleep) reads the changes after its revision when it wakes. A copy whose revision was
+folded away (CHANGE-LOG-006) opens the workbook again.
+
+### CHANGE-LOG-005: Undo
+
+Undo and redo commit a new change, with a new ID, whose parts are the reverse's
+(CHANGE-ENV-003). Each tab undoes its own changes only. Undo after another tab's change applies
+the reverse on top of it, and is dropped as in CHANGE-LOG-003 if refused.
+
+### CHANGE-LOG-006: Folding
+
+The store keeps each engine's content at a revision and the changes after it. It may fold
+changes into the content at any time; opening applies the changes after the content's revision.
+Content opened from a fold is the same as content opened from the changes it folded. Version
+history (a tab's saved versions) keeps content as it was, as before.
+
+### CHANGE-LOG-007: Saved
+
+A tab shows "Saved to this device" when every change it made has been accepted, and "Saving…"
+until then. A change is accepted before the page can lose it: a page closed before its commit is
+answered either saved it or reopens without it.
+
+### CHANGE-LOG-008: The book
+
+The workbook's book model (CHANGE-BOOK-001) is one record of the workbook, changed only by
+book parts. Renaming, moving, grouping, colouring, hiding, adding, duplicating and deleting
+tabs, and renaming the workbook, are book parts, with the grids' operations in the same change
+for sheet tabs (CHANGE-BOOK-004).
+
+### CHANGE-LOG-009: Workbooks saved before
+
+A workbook saved before the log opens at revision 0: its book is worked out from its tab
+records (their names, order, groups, colours and hidden state) and its content is each tab's
+as saved. Edits queued for its grids and not yet folded are applied first. Nothing it showed
+before changes.
+
+## The backend
+
+### CHANGE-BACKEND-001: What it does
+
+A backend lists the workbooks, creates one at revision 0, and deletes one. It opens a
+workbook: its book, each engine's content at a revision, and the changes after it. It commits
+changes (CHANGE-LOG-002), tells each open copy of the changes it accepts, and keeps the
+workbook's assets (CHANGE-BACKEND-002). Its types are exported from
+`@usual-office/core/backend`. The app reaches the store only through it.
+
+### CHANGE-BACKEND-002: Assets
+
+A workbook's asset store puts bytes and answers their asset ID (CHANGE-ASSET-001), reads the
+bytes of an ID, and says which IDs it has. Picture and canvas assets are both kept there. The
+store deletes what no tab of the workbook names, as in CHANGE-ASSET-001.
