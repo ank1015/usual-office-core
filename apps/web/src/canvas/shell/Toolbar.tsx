@@ -6,10 +6,11 @@ import { memo, useState } from 'react';
 
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from '../../editor/ribbon/menu.tsx';
-import { actions } from '../actions.ts';
+import { actions, shortcutOf } from '../actions.ts';
 import { useCanvasCommentCounts } from '../mirror.ts';
 import { pageViewOf, usePageView, type PageWidth } from '../page/pageView.ts';
 import { useCanvasView, type CanvasSession, type CanvasView, type ToolId } from '../session.ts';
+import { present } from './present.ts';
 import { IconButton } from '../ui/index.ts';
 
 const NAMES: Record<ToolId, { label: string; key: string }> = {
@@ -88,6 +89,7 @@ export const Toolbar = memo(function Toolbar({
   const commenting = mode === 'comment';
   const count = counts[page]?.active ?? 0;
   const tool = commenting ? undefined : currentTool;
+  const presentAction = actions.get('view.present');
   // Each group's button shows the last of its tools chosen.
   const [mover, setMover] = useState<'select' | 'hand'>('select');
   const [shape, setShape] = useState<'rectangle' | 'ellipse'>('rectangle');
@@ -95,7 +97,9 @@ export const Toolbar = memo(function Toolbar({
     setMover(currentTool);
   if ((currentTool === 'rectangle' || currentTool === 'ellipse') && currentTool !== shape)
     setShape(currentTool);
-  const off = (id: ToolId) => session.viewing && id !== 'select' && id !== 'hand';
+  // Viewing keeps Hand and the one tool that only looks: Select, or an HTML tab's Interact.
+  const off = (id: ToolId) =>
+    session.viewing && id !== 'hand' && id !== (session.page ? 'interact' : 'select');
   const choose = (id: ToolId) => {
     if (commenting) session.setMode('editing');
     session.setTool(id);
@@ -156,6 +160,15 @@ export const Toolbar = memo(function Toolbar({
         {comment}
         <span className="cv-toolbar-divider" />
         <PageWidths session={session} focus={focus} />
+        <span className="cv-toolbar-divider" />
+        <IconButton
+          icon="canvas:present"
+          label="Present"
+          shortcut={presentAction && shortcutOf(presentAction)}
+          size={36}
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() => present(session)}
+        />
       </div>
     );
   return (

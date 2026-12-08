@@ -295,12 +295,16 @@ export class CanvasSession {
 
   setMode(mode: CanvasMode): void {
     if (mode === this.#view.mode) return;
-    const tool = mode === 'viewing' && this.#view.tool !== 'hand' ? 'select' : this.#view.tool;
+    // An HTML tab is viewed as a browser shows it: its page has the pointer (HTML-VIEW-002).
+    const viewTool = this.page ? 'interact' : 'select';
+    let tool = this.#view.tool;
+    if (mode === 'viewing' && tool !== 'hand') tool = viewTool;
+    else if (this.#view.mode === 'viewing' && this.page && tool === 'interact') tool = 'select';
     this.#set({ mode, tool });
   }
 
   setTool(tool: ToolId): void {
-    if (this.viewing && tool !== 'select' && tool !== 'hand') return;
+    if (this.viewing && tool !== 'hand' && tool !== (this.page ? 'interact' : 'select')) return;
     if (tool === this.#view.tool) return;
     this.#set({ tool });
   }

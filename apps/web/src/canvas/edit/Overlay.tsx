@@ -139,9 +139,11 @@ export const EditOverlay = memo(function EditOverlay({ session }: { session: Can
     };
   }, [edit, session]);
 
+  // An HTML tab's page being used (Interact, Present, Viewing) shows no picks or hovers.
+  const using = session.page && tool === 'interact';
   return (
     <div className="cv-ed-overlay">
-      {picked || state.hover ? (
+      {!using && (picked || state.hover) ? (
         <EditOverlayVisuals session={session} edit={edit} picked={picked} state={state} />
       ) : null}
       {menu}
