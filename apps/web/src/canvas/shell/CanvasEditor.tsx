@@ -144,6 +144,7 @@ export const CanvasEditor = memo(function CanvasEditor({
     v.picked ? `${v.picked.frame}:${v.picked.elements.join(',')}` : v.selection.join(','),
   );
   const focus = useFocusView();
+  const { presenting } = usePageView(session);
   const stage = stageOf(session);
   const menu = useContextMenu();
   const root = useRef<HTMLDivElement>(null);
@@ -153,7 +154,9 @@ export const CanvasEditor = memo(function CanvasEditor({
   useCanvasAddress(session, file.id);
   useEffect(() => registerMoveToPage(session), [session]);
   // Fitting and flying keep clear of the toolbar while it shows (CANVAS-STAGE-001).
-  useEffect(() => stage.setToolbar(!focus), [stage, focus]);
+  // An HTML tab's Full Screen keeps the toolbar: the page and the toolbar alone (HTML-VIEW-005).
+  const toolbar = !focus || (session.page && !presenting);
+  useEffect(() => stage.setToolbar(toolbar), [stage, toolbar]);
 
   // Keys (CANVAS-STAGE-033): the registry's commands; bare keys only with the keyboard in the
   // stage. Held keys (Space, Z, ⌥) change what a press does.
@@ -226,7 +229,6 @@ export const CanvasEditor = memo(function CanvasEditor({
   }, [inspect, chosen]);
 
   // An HTML tab's Present (HTML-VIEW-004) ends with Full Screen, and Escape ends it first.
-  const { presenting } = usePageView(session);
   useEffect(() => {
     if (presenting && !focus) pageViewOf(session).endPresent();
   }, [presenting, focus, session]);
@@ -311,7 +313,7 @@ export const CanvasEditor = memo(function CanvasEditor({
             pixelGrid={prefs.pixelGrid}
             onContextMenu={stageMenu}
           />
-          {focus ? null : <Toolbar session={session} focus={focusStage} />}
+          {toolbar ? <Toolbar session={session} focus={focusStage} /> : null}
         </div>
         {(session.page ? prefs.pageRight : prefs.right) ? <RightSidebar session={session} /> : null}
       </div>
