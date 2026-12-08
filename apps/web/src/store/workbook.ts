@@ -36,6 +36,7 @@ import {
   type HistoryEntry,
   type StoredDocument,
 } from '../storage.ts';
+import { plugins } from '../plugins.ts';
 import { addedAssets, applySheets, LocalSession } from './local.ts';
 
 /** The workbook timezone's offset from UTC at an instant, in minutes (CHANGE-SAME-001). */
@@ -396,10 +397,14 @@ const tabsOf = (change: Change) =>
     change.parts.flatMap((p) => (p.kind === 'document' || p.kind === 'canvas' ? [p.tab] : [])),
   );
 
+/** Why an own change moved past others' was let go: nothing was left of it (CHANGE-LOG-003). */
+export const GONE = Symbol('gone');
+
 export type WorkbookEvents = {
   /** Others' changes were applied (CHANGE-LOG-004). */
   changed?(applied: Accepted[]): void;
-  /** An own change no longer applies and was dropped (CHANGE-LOG-003). */
+  /** An own change no longer applies and was dropped (CHANGE-LOG-003). `error` is `GONE`
+   * when it was moved past others' and nothing was left of it: nothing needs saying. */
   dropped?(change: Change, error: unknown): void;
   /** An own change was applied again over others': its reverse is now this. */
   reversed?(change: Change, reverse: Change): void;
@@ -471,6 +476,13 @@ export class OpenWorkbook {
         this.#kept.delete(change.id);
         each('dropped', change, error);
       },
+      gone: (change) => {
+        forget(this.#kept.get(change.id));
+        this.#kept.delete(change.id);
+        each('dropped', change, GONE);
+      },
+      // A hosted build moves own changes past others' (CHANGE-LOG-003).
+      ...(plugins().move && { move: plugins().move }),
       reversed: (change, reverse) => each('reversed', change, reverse),
       saved: (saved) => each('saved', saved),
       accepted: (changes) => {

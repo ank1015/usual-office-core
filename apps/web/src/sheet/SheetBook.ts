@@ -4,6 +4,7 @@ import type { Op, Summary, Workbook } from '@usual-office/core/sheets';
 import { saveSheetVersion, type HistoryEntry, type SheetVersion } from '../storage.ts';
 import {
   bookOpsForGrids,
+  GONE,
   gridSheets,
   type Envelope,
   type LoadedGrids,
@@ -66,11 +67,11 @@ export class SheetBook {
     this.history = loaded.history;
     this.stop = workbook.subscribe({
       changed: (applied) => this.followed(applied),
-      dropped: (change) => {
+      dropped: (change, error) => {
         // A change to a document, canvas or HTML tab is that tab's to show.
         if (!change.parts.some((p) => p.kind === 'sheets' || p.kind === 'book')) return;
         this.undo?.forget();
-        showToast('A workbook change conflicted with this edit.');
+        if (error !== GONE) showToast('A workbook change conflicted with this edit.');
         this.refreshView();
         this.notify();
       },

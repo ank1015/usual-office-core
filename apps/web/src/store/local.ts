@@ -53,6 +53,7 @@ import {
   type SheetVersion,
   type StoredDocument,
 } from '../storage.ts';
+import { plugins, type Snapshot, type Upstream } from '../plugins.ts';
 import { bookKey, FILES, logKey, logRange, run } from './db.ts';
 
 /** `<book>/book`: the book model and the revisions of the log and of each engine's content. */
@@ -248,6 +249,58 @@ function syncRecords(
 }
 
 /**
+ * Writes accepted changes, which follow on from the record's revision, into the log: their
+ * book parts applied to the book, the revision of each new tab's content kept, the record
+ * moved to the last of them. Throws when a book part does not apply. Answers what the tab
+ * records need.
+ */
+function writeEntries(
+  store: IDBObjectStore,
+  id: string,
+  record: BookRecord,
+  entries: readonly Accepted[],
+): { created: Map<string, Content>; structure: boolean; value: BookValue } {
+  const now = Date.now();
+  using book = Book.from(record.book);
+  const created = new Map<string, Content>();
+  let structure = false;
+  for (const entry of entries) {
+    for (const part of entry.change.parts)
+      if (part.kind === 'book') {
+        book.apply(part.ops);
+        structure = true;
+      }
+    for (const content of entry.created ?? []) {
+      created.set(content.of, content);
+      record.contents[content.of] = entry.revision;
+    }
+    store.put({
+      ...entry,
+      id: logKey(id, entry.revision),
+      kind: 'log',
+      at: now,
+    } satisfies LogRecord);
+  }
+  // The bytes of the pictures and canvas assets the changes bring (CHANGE-ASSET-001,
+  // CHANGE-ASSET-003), those the page has and the store not yet.
+  keepPictures(
+    store,
+    id,
+    JSON.stringify(entries.map((e) => e.change)),
+    ...[...created.values()]
+      .map((c) => (c.assets ? JSON.stringify(c.assets) : c.json))
+      .filter((json) => namedAssets(json).length),
+  );
+  const latest = entries.at(-1)?.revision ?? record.revision;
+  record.revision = latest;
+  record.book = book.value;
+  record.contents.book = latest;
+  record.recent = [...(record.recent ?? []), ...entries.map((e) => e.change.id)].slice(-RECENT);
+  store.put(record);
+  return { created, structure, value: book.value };
+}
+
+/**
  * A book record of an earlier version: its documents', canvases' and HTML tabs' content was
  * saved whole, so it is their content at the latest revision (CHANGE-LOG-009). Answers whether
  * it changed.
@@ -315,14 +368,21 @@ export class LocalSession implements WorkbookSession {
   readonly id: string;
   readonly assets: AssetStore;
   #follows = new Set<Follower>();
+  /** The log this workbook follows, if a plugin gives one (CHANGE-BACKEND-003). */
+  #up: Upstream | undefined;
+  #unfollowUp: (() => void) | undefined;
+  /** Writes of the upstream's changes, one after another. */
+  #taking: Promise<unknown> = Promise.resolve();
 
   constructor(id: string) {
     this.id = id;
     const book = id;
+    const up = () => this.#up;
     this.assets = {
       async put(bytes) {
         // The page keeps them too: a change naming them is applied here (CHANGE-ASSET-003).
         const asset = addAsset(bytes);
+        await up()?.assets.put(asset, bytes);
         if (pictureStored(book, asset)) return asset;
         await run('readwrite', (tx) => {
           tx.objectStore(FILES).put({
@@ -343,7 +403,10 @@ export class LocalSession implements WorkbookSession {
             .get(pictureAssetId(book, asset));
           return () => req.result;
         });
-        return record && new Uint8Array(await record.bytes.arrayBuffer());
+        if (record) return new Uint8Array(await record.bytes.arrayBuffer());
+        const bytes = await up()?.assets.get(asset);
+        if (bytes) await storeAsset(book, asset, bytes);
+        return bytes;
       },
       async has(ids) {
         const keys = await run('readonly', (tx) => {
@@ -426,6 +489,9 @@ export class LocalSession implements WorkbookSession {
   }
 
   async open() {
+    await plugins().ready;
+    this.#up ??= plugins().upstream?.(this.id);
+    if (this.#up) await this.#pull(this.#up);
     const had = await run('readonly', (tx) => {
       const req = tx.objectStore(FILES).count(bookKey(this.id));
       return () => req.result > 0;
@@ -483,6 +549,8 @@ export class LocalSession implements WorkbookSession {
     changes: Change[],
     notes: (CommitNote | undefined)[] = [],
   ): Promise<CommitResult> {
+    const up = this.#up;
+    if (up) return this.#commitUp(up, revision, changes, notes);
     let notices: SaveNotice[] = [];
     let accepted: Accepted[] = [];
     const result = await new Promise<CommitResult>((resolve, reject) => {
@@ -508,58 +576,20 @@ export class LocalSession implements WorkbookSession {
               return;
             }
             try {
-              const now = Date.now();
-              using book = Book.from(record.book);
-              const created = new Map<string, Content>();
-              let structure = false;
-              accepted = changes.map((change, i) => {
-                const at = revision + 1 + i;
-                for (const part of change.parts)
-                  if (part.kind === 'book') {
-                    book.apply(part.ops);
-                    structure = true;
-                  }
+              const entries: Accepted[] = changes.map((change, i) => {
                 const made = notes[i]?.created;
-                for (const content of made ?? []) {
-                  created.set(content.of, content);
-                  record.contents[content.of] = at;
-                }
                 const history = notes[i]?.history;
-                const entry: Accepted = {
-                  revision: at,
+                return {
+                  revision: revision + 1 + i,
                   change,
                   ...(made?.length && { created: made }),
                   ...(history?.length && { history }),
                 };
-                store.put({
-                  ...entry,
-                  id: logKey(this.id, at),
-                  kind: 'log',
-                  at: now,
-                } satisfies LogRecord);
-                return entry;
               });
-              // The bytes of the pictures and canvas assets the changes bring (CHANGE-ASSET-001,
-              // CHANGE-ASSET-003), those the page has and the store not yet.
-              keepPictures(
-                store,
-                this.id,
-                JSON.stringify(changes),
-                ...[...created.values()]
-                  .map((c) => (c.assets ? JSON.stringify(c.assets) : c.json))
-                  .filter((json) => namedAssets(json).length),
-              );
-              const latest = revision + changes.length;
-              record.revision = latest;
-              record.book = book.value;
-              record.contents.book = latest;
-              record.recent = [...(record.recent ?? []), ...changes.map((c) => c.id)].slice(
-                -RECENT,
-              );
-              store.put(record);
+              const { created, structure, value } = writeEntries(store, this.id, record, entries);
+              accepted = entries;
               // Each tab's history is kept with its change and folded with the tab's content.
               if (structure || created.size) {
-                const value = book.value;
                 readStoreRecords(store, isDocumentKey, (records) => {
                   try {
                     notices = syncRecords(store, value, records, created);
@@ -606,7 +636,7 @@ export class LocalSession implements WorkbookSession {
       });
     });
     if (revision >= latest) return [];
-    if (after[0]?.revision !== revision + 1) return undefined;
+    if (after[0]?.revision !== revision + 1) return this.#up?.changesAfter(revision);
     return after.map(entryOf);
   }
 
@@ -750,7 +780,245 @@ export class LocalSession implements WorkbookSession {
   async [Symbol.asyncDispose]() {
     for (const follower of this.#follows) followers.get(this.id)?.delete(follower);
     this.#follows.clear();
+    this.#unfollowUp?.();
+    this.#unfollowUp = undefined;
+    this.#up?.close();
   }
+
+  /**
+   * Brings the device's copy of the workbook to the upstream's (CHANGE-BACKEND-003): a
+   * workbook the device lacks is written from the upstream's snapshot, one it has gets the
+   * changes after its revision, and one the upstream lacks starts the upstream's log. Then
+   * the upstream's changes are followed into the device's log.
+   */
+  async #pull(up: Upstream): Promise<void> {
+    const record = await this.#record().catch(() => undefined);
+    const after = record && (await up.changesAfter(record.revision));
+    if (after) await this.#take(up, after);
+    else {
+      const snapshot = await up.snapshot();
+      if (snapshot) await this.#write(up, snapshot);
+      else if (!record || !(await up.seed(await this.#snapshot(up, record))))
+        throw new Error('There is no such workbook.');
+    }
+    this.#unfollowUp ??= up.follow((accepted) => {
+      void this.#take(up, [accepted]).catch(() => undefined);
+    });
+  }
+
+  /** The device's workbook as a snapshot, to start the upstream's log from. */
+  async #snapshot(up: Upstream, record: BookRecord): Promise<Snapshot> {
+    const contents: Snapshot['contents'] = [];
+
+    for (const of of engines(record.book)) {
+      if (of === 'book') continue;
+      const content = await this.content(of);
+      if (!content) continue;
+      const { revision, json, assets } = content;
+      contents.push({ of, json, revision, ...(assets && { assets }) });
+    }
+    const from = Math.min(record.revision, ...contents.map((c) => c.revision));
+    const changes = (await this.changesAfter(from)) ?? [];
+    const named = namedAssets(JSON.stringify([contents, changes]));
+    const have = await up.assets.has(named);
+    for (const asset of named)
+      if (!have.has(asset)) {
+        const bytes = await this.#localAsset(asset);
+        if (bytes) await up.assets.put(asset, bytes);
+      }
+    return {
+      revision: record.revision,
+      book: record.book,
+      bookRevision: record.revision,
+      contents,
+      changes,
+    };
+  }
+
+  /** An asset's bytes as the device keeps them. */
+  async #localAsset(asset: string): Promise<Uint8Array | undefined> {
+    const record = await run('readonly', (tx) => {
+      const req: IDBRequest<{ bytes: Blob } | undefined> = tx
+        .objectStore(FILES)
+        .get(pictureAssetId(this.id, asset));
+      return () => req.result;
+    });
+    return record && new Uint8Array(await record.bytes.arrayBuffer());
+  }
+
+  /** Fetches the bytes of the assets `json` names that the device lacks. */
+  async #fetchAssets(up: Upstream, json: string): Promise<void> {
+    const named = namedAssets(json);
+    if (!named.length) return;
+    const keys = await run('readonly', (tx) => {
+      const req = tx.objectStore(FILES).getAllKeys(pictureAssetRange(this.id));
+      return () => new Set(req.result.map(String));
+    });
+    for (const asset of named) {
+      if (keys.has(pictureAssetId(this.id, asset))) continue;
+      const bytes = await up.assets.get(asset);
+      if (bytes) await storeAsset(this.id, asset, bytes);
+    }
+  }
+
+  /** Replaces the device's copy of the workbook with the upstream's snapshot. */
+  async #write(up: Upstream, snapshot: Snapshot): Promise<void> {
+    await this.#fetchAssets(up, JSON.stringify([snapshot.contents, snapshot.changes]));
+    // The book brought to the latest revision by the changes after its own.
+    using latest = Book.from(snapshot.book);
+    for (const { revision: at, change } of snapshot.changes)
+      if (at > snapshot.bookRevision)
+        for (const part of change.parts) if (part.kind === 'book') latest.apply(part.ops);
+    const book = latest.value;
+    const revision = Math.max(snapshot.revision, snapshot.changes.at(-1)?.revision ?? 0);
+    let notices: SaveNotice[] = [];
+    await run(
+      'readwrite',
+      (tx) => {
+        const store = tx.objectStore(FILES);
+        readStoreRecords(store, isDocumentKey, (records) => {
+          for (const r of workbookDocuments(records, this.id)) store.delete(r.id);
+          store.delete(logRange(this.id));
+          const contents: Record<string, number> = { book: revision };
+          for (const c of snapshot.contents) contents[c.of] = c.revision;
+          store.put({
+            id: bookKey(this.id),
+            kind: 'book-model',
+            revision,
+            book,
+            contents,
+            recent: snapshot.changes.map((a) => a.change.id).slice(-RECENT),
+            version: VERSION,
+          } satisfies BookRecord);
+          const now = Date.now();
+          for (const entry of snapshot.changes)
+            store.put({
+              ...entry,
+              id: logKey(this.id, entry.revision),
+              kind: 'log',
+              at: now,
+            } satisfies LogRecord);
+          const created = new Map(snapshot.contents.map((c) => [c.of, c]));
+          notices = syncRecords(store, book, [], created);
+        });
+        return () => undefined;
+      },
+      [FILES],
+      { durability: 'strict' },
+    );
+    for (const { file, updatedAt, ...extra } of notices) announce(file, updatedAt, extra);
+  }
+
+  /**
+   * Keeps changes the upstream accepted in the device's log, one write after another, and
+   * tells this page's copies and the device's other pages; `from`, the session whose commit
+   * they answer, is not told. A gap is filled from the upstream first.
+   */
+  #take(up: Upstream, entries: readonly Accepted[], from?: object): Promise<void> {
+    const taking = this.#taking.then(async () => {
+      if (!(await this.#keep(up, entries, from))) {
+        const revision = (await this.#record()).revision;
+        const after = await up.changesAfter(revision);
+        if (after) await this.#keep(up, after, from);
+      }
+    });
+    this.#taking = taking.catch(() => undefined);
+    return taking;
+  }
+
+  /** Writes the upstream's changes after the device's revision; false when they do not follow
+   * on from it. */
+  async #keep(up: Upstream, entries: readonly Accepted[], from?: object): Promise<boolean> {
+    await this.#fetchAssets(up, JSON.stringify(entries));
+    let notices: SaveNotice[] = [];
+    let kept: Accepted[] = [];
+    let follows = true;
+    await run(
+      'readwrite',
+      (tx) => {
+        const store = tx.objectStore(FILES);
+        const req: IDBRequest<BookRecord | DeletedBook | undefined> = store.get(bookKey(this.id));
+        req.onsuccess = () => {
+          const record = req.result;
+          if (!isBook(record)) return;
+          const fresh = entries
+            .filter((a) => a.revision > record.revision)
+            .toSorted((a, b) => a.revision - b.revision);
+          if (!fresh.length) return;
+          if (fresh.some((a, i) => a.revision !== record.revision + 1 + i)) {
+            follows = false;
+            return;
+          }
+          const { created, structure, value } = writeEntries(store, this.id, record, fresh);
+          kept = fresh;
+          if (structure || created.size)
+            readStoreRecords(store, isDocumentKey, (records) => {
+              notices = syncRecords(store, value, records, created);
+            });
+        };
+        return () => undefined;
+      },
+      [FILES],
+      { durability: 'strict' },
+    );
+    if (kept.length) {
+      const message: LogMessage = { book: this.id, accepted: kept };
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin
+      listen().postMessage(message);
+      tell(this.id, kept, from);
+      for (const { file, updatedAt, ...extra } of notices) announce(file, updatedAt, extra);
+    }
+    return follows;
+  }
+
+  /** A commit the upstream answers: what it accepts, and the others' it was behind, are kept
+   * in the device's log (CHANGE-BACKEND-003). */
+  async #commitUp(
+    up: Upstream,
+    revision: number,
+    changes: Change[],
+    notes: (CommitNote | undefined)[],
+  ): Promise<CommitResult> {
+    const named = namedAssets(JSON.stringify([changes, notes]));
+    if (named.length) {
+      const have = await up.assets.has(named);
+      for (const asset of named)
+        if (!have.has(asset)) {
+          const bytes = await this.#localAsset(asset);
+          if (bytes) await up.assets.put(asset, bytes);
+        }
+    }
+    const result = await up.commit(revision, changes, notes);
+    if ('accepted' in result) {
+      const sent = result.changes ?? changes;
+      const entries = sent.map((change, i): Accepted => {
+        const made = notes[i]?.created;
+        const history = notes[i]?.history;
+        return {
+          revision: result.accepted + i,
+          change,
+          ...(made?.length && { created: made }),
+          ...(history?.length && { history }),
+        };
+      });
+      await this.#take(up, entries, this);
+    } else if ('behind' in result) await this.#take(up, result.behind);
+    return result;
+  }
+}
+
+/** Keeps an asset's bytes on the device. */
+async function storeAsset(book: string, asset: string, bytes: Uint8Array): Promise<void> {
+  await run('readwrite', (tx) => {
+    tx.objectStore(FILES).put({
+      id: pictureAssetId(book, asset),
+      kind: 'picture-asset',
+      asset,
+      bytes: new Blob([bytes as Uint8Array<ArrayBuffer>]),
+    });
+    tx.addEventListener('complete', () => markPictureStored(book, asset));
+    return () => undefined;
+  });
 }
 
 /** The canvas assets operations add, by their bytes' asset (CHANGE-ASSET-003). */
