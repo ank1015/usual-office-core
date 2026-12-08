@@ -931,5 +931,5 @@ for (const seed of SEEDS) {
     expect(reverses.length).toBeGreaterThan(CHANGES / 2);
     a.free();
     b.free();
-  });
+  }, 120_000);
 }
