@@ -523,6 +523,11 @@ export class Workbook implements Disposable {
     return this.#inner.lastChange();
   }
 
+  /** Puts back the latest change a refused change found (CHANGE-ENV-002). */
+  setLastChange(id: string | undefined): void {
+    this.#inner.setLastChange(id);
+  }
+
   /**
    * Give the workbook the access of whoever applies the next changes, and get back the one it
    * had. `access` is taken: free the one returned when done with it.
