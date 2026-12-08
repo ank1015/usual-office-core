@@ -8,8 +8,8 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { LinksList, type LinkRow } from '../../dataLinks/LinksList.tsx';
 import { resolver } from '../../dataLinks/resolver.ts';
-import { parseSheetAddress, partName, rangeAddress } from '../../dataLinks/sheetSources.ts';
-import { parseShown, type Place } from '../../dataLinks/sources.ts';
+import { type Place } from '../../dataLinks/sources.ts';
+import { referenceFromText } from '../../dataLinks/textReference.ts';
 import { RibbonDialog, RibbonField, openDialog } from '../../editor/ribbon/controls.tsx';
 import { Select } from '../../editor/ribbon/Select.tsx';
 import { workbookOf } from '../assets/workbook.ts';
@@ -97,37 +97,9 @@ function LinkToData({
     const book = workbook?.book ?? '';
     async function read(): Promise<Chosen | undefined> {
       const typed = address.trim();
-      const cells = typed ? parseSheetAddress(typed) : undefined;
-      if (cells) {
-        const match = files.find(
-          (f) => f.kind === 'sheet' && f.name.toLowerCase() === cells.name.toLowerCase(),
-        );
-        if (!match) throw new Error(`${cells.name} is not in this workbook.`);
-        const link: LinkReference = {
-          file: book,
-          part: match.id,
-          at: { range: rangeAddress(cells.range) },
-          shown: `${partName(match.name)}!${rangeAddress(cells.range)}`,
-        };
-        return resolved(link);
-      }
-      let f = chosenFile;
-      let p = place;
-      if (typed) {
-        const parsed = parseShown(typed);
-        if (!parsed)
-          throw new Error("Enter Notes#Bookmark, 'Document name'#Bookmark or Summary!B4:D20.");
-        const match = files.find((c) => c.name.toLowerCase() === parsed.name.toLowerCase());
-        if (!match) throw new Error(`${parsed.name} is not in this workbook.`);
-        f = match.id;
-        const at = (await resolver.list(f)).find(
-          (l) => l.name.toLowerCase() === parsed.place.toLowerCase(),
-        );
-        if (!at) throw new Error(`${parsed.place} is no longer in ${match.name}.`);
-        p = at.id;
-      }
-      if (!f || !p) return undefined;
-      return resolved(await resolver.anchor(f, p));
+      if (typed) return resolved(await referenceFromText(typed, book, files));
+      if (!chosenFile || !place) return undefined;
+      return resolved(await resolver.anchor(chosenFile, place));
     }
     async function resolved(link: LinkReference): Promise<Chosen> {
       const r = await resolver.get(link);

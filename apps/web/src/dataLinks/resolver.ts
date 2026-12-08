@@ -3,7 +3,7 @@ import { toA1 } from '@usual-office/core/sheets';
 import { docView } from '../doc/docState.ts';
 import { readFile, watchSaves } from '../storage.ts';
 import { exactAnchor, places, shown, type Place, type Query, type Resolution } from './sources.ts';
-import { liveBook, liveSheet } from './live.ts';
+import { liveBook, liveSheet, onLiveSheets } from './live.ts';
 import { parseRange, resolveSheet, sheetPlaces } from './sheetSources.ts';
 import type { Request } from './resolver.worker.ts';
 
@@ -107,21 +107,36 @@ export function localResolver(
           () => {},
         );
       };
-      const sheet = live(ref);
       let soon: ReturnType<typeof setTimeout> | undefined;
-      const stop = sheet
-        ? sheet.live.subscribe(() => {
-            clearTimeout(soon);
-            soon = setTimeout(update);
-          })
-        : subscribe((msg) => {
-            if (msg.file === ref.part && workbook() === ref.file) update();
-          });
+      const later = () => {
+        clearTimeout(soon);
+        soon = setTimeout(update);
+      };
+      // A sheet open in this page is followed in its engine, from when it opens until it closes.
+      let stopLive: (() => void) | undefined;
+      const follow = () => {
+        stopLive?.();
+        stopLive = live(ref)?.live.subscribe(later);
+      };
+      follow();
+      // Saved: a sheet's save names the workbook's sheets record, not the sheet, so any save in
+      // the workbook (or one that names no workbook) reads the reference again; only a changed
+      // value is passed on.
+      const stopSaves = subscribe((msg) => {
+        if (workbook() !== ref.file) return;
+        if (msg.file === ref.part || msg.book === undefined || msg.book === ref.file) later();
+      });
+      const stopSwitch = onLiveSheets(() => {
+        follow();
+        later();
+      });
       update();
       return () => {
         generation++;
         clearTimeout(soon);
-        stop();
+        stopLive?.();
+        stopSaves();
+        stopSwitch();
       };
     },
     list(file) {

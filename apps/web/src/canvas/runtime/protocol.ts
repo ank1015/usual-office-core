@@ -409,7 +409,16 @@ export interface Requests {
 export interface Commands {
   // spec: `bleed` sets the margin the editor grew a standalone frame's iframe by (CANVAS-EDIT-001),
   // and `anchor` scrolls to a `#anchor` the stage followed (CANVAS-EDIT-006).
-  'uo:view': { outline?: boolean; cursor?: string | null; bleed?: number; anchor?: string };
+  // `scroll` scrolls the document by that many px: an HTML tab's page scrolls under the editor's
+  // wheel (HTML-VIEW-002).
+  'uo:view': {
+    outline?: boolean;
+    cursor?: string | null;
+    bleed?: number;
+    anchor?: string;
+    scroll?: { dx: number; dy: number };
+    interact?: boolean;
+  };
   // Sent once per asset per iframe so `uo:render` carries tiny sentinels instead of base64 blobs.
   'uo:asset': {
     id: string;
@@ -422,6 +431,12 @@ export interface Commands {
   };
   // Sent once per iframe when the frame's app/Google `@font-face` rules change.
   'uo:gfonts': { css: string };
+  // spec: a value for the page's `usual.links` (HTML-DATA-002): the answer to a `get`, or a
+  // watch's new value.
+  'uo:links-value': { id: number; value?: unknown; error?: { code: string; message: string } };
+  // spec: the editor's end of `usual.links` started again (its tab shows again): the runtime
+  // asks again for what is open.
+  'uo:links-again': None;
 }
 
 /** Messages from the runtime, with no reply. */
@@ -450,6 +465,9 @@ export interface Events {
   'uo:bleed': { px: number };
   // spec: the runtime's document goes (pagehide): the editor loads the frame again.
   'uo:unload': None;
+  // spec: the page's `usual.links` asks for a reference's value once, watches it, or stops
+  // watching (HTML-DATA-002). `id` is the runtime's own, per document.
+  'uo:links-ask': { op: 'get' | 'watch' | 'unwatch'; id: number; reference?: string };
 }
 
 export type RequestType = keyof Requests;

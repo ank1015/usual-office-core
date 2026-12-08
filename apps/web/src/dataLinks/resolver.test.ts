@@ -102,6 +102,38 @@ test('[LINK-RESOLVE-001, LINK-RESOLVE-002] watchers batch initial reads, suppres
   expect(changes.size).toBe(0);
 });
 
+test('[LINK-RESOLVE-002] a save of the workbook reads a watched sheet again, and an unchanged value is not passed on', async () => {
+  const changes = new Set<(m: { file: string; updatedAt: number; book?: string }) => void>();
+  let text = 'one';
+  const batch = vi.fn(async (q: { ref: LinkReference }[]) => q.map(() => ({ shown: text })));
+  const resolver = localResolver(
+    batch,
+    (fn) => {
+      changes.add(fn);
+      return () => {
+        changes.delete(fn);
+      };
+    },
+    () => 'workbook',
+  );
+  const seen = vi.fn();
+  const stop = resolver.watch(ref('Sheet'), seen);
+  await vi.waitFor(() => expect(seen).toHaveBeenCalledTimes(1));
+  // A sheet's save names the workbook's sheets record, not the sheet.
+  text = 'two';
+  for (const f of changes) f({ file: 'sheets', updatedAt: 2, book: 'workbook' });
+  await vi.waitFor(() => expect(seen).toHaveBeenCalledTimes(2));
+  for (const f of changes) f({ file: 'sheets', updatedAt: 3, book: 'workbook' });
+  await vi.waitFor(() => expect(batch).toHaveBeenCalledTimes(3));
+  expect(seen).toHaveBeenCalledTimes(2);
+  // Another workbook's save reads nothing.
+  for (const f of changes) f({ file: 'other', updatedAt: 4, book: 'elsewhere' });
+  await new Promise((r) => setTimeout(r, 10));
+  expect(batch).toHaveBeenCalledTimes(3);
+  stop();
+  expect(changes.size).toBe(0);
+});
+
 test('[LINK-ERROR-001] refuse both a foreign workbook and a document outside the named workbook', async () => {
   const read = vi.fn(async () => record('A'));
   const foreign = { ...ref('A'), file: 'other' };

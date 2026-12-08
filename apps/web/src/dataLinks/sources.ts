@@ -227,7 +227,7 @@ async function resolveStoredCanvas(record: StoredRecord, anchor: string): Promis
 export async function listPlaces(book: string, file: string) {
   const record = await readFile(file);
   if (record?.book !== book || record.kind === 'sheets') return [];
-  if (record.kind === 'canvas') return canvasPlaces(textCanvas(record));
+  if (record.kind === 'canvas' || record.kind === 'html') return canvasPlaces(textCanvas(record));
   if (record.kind === 'sheet') {
     const sheet = await storedSheet(record);
     if (!sheet) return [];
@@ -306,7 +306,7 @@ export async function resolveBatch(queries: Query[], read = readFile): Promise<R
           const tab = { id: stored.id, name: stored.name, sheet: stored.sheet };
           return resolveSheet(workbook, tab, ref);
         }
-        if (stored?.kind === 'canvas' && stored.book === book) {
+        if ((stored?.kind === 'canvas' || stored?.kind === 'html') && stored.book === book) {
           if (!('anchor' in ref.at)) return { error: 'missingAddress' };
           if (ref.part === consumer) return { error: 'cycle' };
           return resolveStoredCanvas(stored, ref.at.anchor);

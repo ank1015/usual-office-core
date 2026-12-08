@@ -727,5 +727,17 @@ export async function frameHtmlFile(
     const inlined = await inlineCss(block[2] ?? '', 'about:blank', resources);
     html = html.replace(block[0], `${block[1]}${inlined}${block[3]}`);
   }
+  // A page that reads the workbook (HTML-DATA-002) finds `usual.links` in the file, whose reads
+  // fail as `unavailable`: there is no workbook beside the file.
+  if (/\busual\s*\.\s*links\b/.test(html)) {
+    const head = /<head\b[^>]*>/i.exec(html);
+    html = head ? html.replace(head[0], `${head[0]}${OFFLINE_LINKS}`) : `${OFFLINE_LINKS}${html}`;
+  }
   return { html, unread: resources.unread };
 }
+
+/** `usual.links` in an exported file (HTML-IO-001). */
+const OFFLINE_LINKS =
+  '<script>(()=>{const e=()=>Object.assign(new Error("This page was exported: it has no workbook to read."),{code:"unavailable"});' +
+  'Object.defineProperty(window,"usual",{value:Object.freeze({links:Object.freeze({get:()=>Promise.reject(e()),' +
+  'watch:(r,f)=>{queueMicrotask(()=>f(null,e()));return()=>{}}})})})})();</script>';
