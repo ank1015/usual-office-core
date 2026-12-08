@@ -33,8 +33,7 @@ changing the app. The specification is `spec/changes/changes.md`, under "The log
 - **Assets are a store of their own.** Picture and canvas bytes are put and read by their
   SHA-256 through the backend's asset store, never through a tab's content.
 - **The engine can be built smaller.** The wasm crate's import and export of Word and Excel
-  files can be left out by a Cargo feature, for a copy that only applies changes. The release
-  build is optimised by `wasm-opt` after `wasm-bindgen`.
+  files can be left out by the `files` Cargo feature, for a copy that only applies changes.
 
 Considered and rejected:
 
@@ -45,3 +44,5 @@ Considered and rejected:
 - A log per tab. One change can span tabs: adding a sheet tab changes the book and the grids
   (CHANGE-BOOK-004).
 - Moving a change past the others in the local backend. That is transform, which stays closed.
+- Running `wasm-opt` on the release engine. Its smallest output is 9% smaller but 1.7% smaller
+  compressed, which is what is downloaded, and it adds over a minute to every release build.
