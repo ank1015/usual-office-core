@@ -9,3 +9,5 @@ Change the requirements and their acceptance criteria together before implementi
 `sheets/` describes spreadsheet grids, formulas, workbook files, ribbon commands and sheet tabs. The `acceptance/sheets-*.test.ts` suites exercise the spreadsheet engine through the shared wasm module.
 
 `html/` describes HTML tabs (decision 0036): one page of HTML, styles and scripts, stored and edited with the canvas engine and shown as a browser shows it.
+
+`changes/` describes a change (decision 0037): the envelope every tab's edits travel in, the workbook's structure as operations, and what keeps every copy of a workbook the same.

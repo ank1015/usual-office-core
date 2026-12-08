@@ -16,3 +16,4 @@
 - [0034 · Sheets in a workbook](0034-sheets.md)
 - [0035 · Canvas tabs](0035-canvas.md)
 - [0036 · HTML tabs](0036-html-tabs.md)
+- [0037 · Changes any copy can apply](0037-changes-any-copy-can-apply.md)
