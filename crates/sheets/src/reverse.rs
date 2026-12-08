@@ -315,21 +315,11 @@ impl Workbook {
             && (self.formulas.has_volatile()
                 || self.calculation_mode() == crate::CalculationMode::Manual))
             .then(|| self.formulas.clone());
-        let (trusted, target) = self.access.inverse_prefix(&ops, || self.protection_key());
-        let previous = self.access.revision();
         let access = (ops.len() > 1).then(|| self.access.clone());
-        let result = self.apply_parts(ops, observe, trusted);
-        if let Ok(parts) = &result {
-            if self.structure_protected || self.sheets.iter().any(|s| s.protection.enabled) {
-                let inverse: Vec<_> = parts
-                    .iter()
-                    .rev()
-                    .flat_map(|p| p.reverse.iter().cloned())
-                    .collect();
-                let protection = self.protection_key();
-                self.access.remember(&inverse, previous, target, protection);
-            }
-        } else if let Some(access) = access {
+        let result = self.apply_parts(ops, observe);
+        if result.is_err()
+            && let Some(access) = access
+        {
             self.access = access;
         }
         if result.is_err()
@@ -344,19 +334,16 @@ impl Workbook {
         &mut self,
         ops: Vec<Op>,
         observe: &mut dyn FnMut(&Workbook, &Applied),
-        trusted: usize,
     ) -> Result<Vec<Applied>, Error> {
         if separate_moves(&ops) {
             return match <[Op; 1]>::try_from(ops) {
                 Ok([op]) => {
-                    if trusted == 0 {
-                        self.check_permission(&op)?;
-                    }
+                    self.check_permission(&op)?;
                     let applied = self.apply_moving(op)?;
                     observe(self, &applied);
                     Ok(vec![applied])
                 }
-                Err(ops) => self.apply_each(ops, observe, trusted),
+                Err(ops) => self.apply_each(ops, observe),
             };
         }
         let mut scope = Scope::Cells(Vec::new());
@@ -364,13 +351,8 @@ impl Workbook {
             scope = self.widen(scope, op);
         }
         let before = self.keep(&scope);
-        for (i, op) in ops.into_iter().enumerate() {
-            let allowed = if i < trusted {
-                Ok(())
-            } else {
-                self.check_permission(&op)
-            };
-            if let Err(error) = allowed.and_then(|()| self.apply_op(op)) {
+        for op in ops {
+            if let Err(error) = self.check_permission(&op).and_then(|()| self.apply_op(op)) {
                 let (restore, _) = self.since(&before);
                 let undone = self.restore(restore);
                 debug_assert!(undone.is_ok(), "undoing a refused change: {undone:?}");
@@ -391,11 +373,10 @@ impl Workbook {
         &mut self,
         ops: Vec<Op>,
         observe: &mut dyn FnMut(&Workbook, &Applied),
-        trusted: usize,
     ) -> Result<Vec<Applied>, Error> {
         let mut done: Vec<Applied> = Vec::new();
-        for (i, op) in ops.into_iter().enumerate() {
-            match self.apply_parts(vec![op], observe, usize::from(i < trusted)) {
+        for op in ops {
+            match self.apply_parts(vec![op], observe) {
                 Ok(applied) => done.push(joined(applied)),
                 Err(error) => {
                     for applied in done.into_iter().rev() {
@@ -415,7 +396,7 @@ impl Workbook {
     /// restore of what that does not bring back, found by applying it to a copy.
     fn apply_moving(&mut self, op: Op) -> Result<Applied, Error> {
         let Some(back) = opposite(&op) else {
-            return self.apply_each(vec![op], &mut |_, _| {}, 0).map(joined);
+            return self.apply_each(vec![op], &mut |_, _| {}).map(joined);
         };
         let before = self.keep(&Scope::All);
         self.apply_op(op)?;

@@ -201,8 +201,8 @@ impl Workbook {
     }
 
     #[wasm_bindgen(js_name = hasSessionProtectionAccess)]
-    pub fn has_session_protection_access(&self, restoring: bool) -> bool {
-        self.inner.has_session_protection_access(restoring)
+    pub fn has_session_protection_access(&self) -> bool {
+        self.inner.has_session_protection_access()
     }
 
     #[wasm_bindgen(js_name = protectionPaused)]
