@@ -1,13 +1,14 @@
 import { addAsset, assetBytes, namedAssets } from '@usual-office/core';
 import { Canvas } from '@usual-office/core/canvas';
 import { base64 } from './image.ts';
+import { connection, FILES, run } from './store/db.ts';
+export { isUpgradeBlocked, subscribeToUpgrade } from './store/db.ts';
 import {
   Workbook,
   type Chart,
   type Op as SheetOp,
   type SummaryItem,
 } from '@usual-office/core/sheets';
-// The local document database is versioned independently of native document files.
 /** A named group of a workbook's documents (DOCS-BOOK-008). */
 export type DocGroup = { id: string; name: string };
 export type FileRecord = {
@@ -41,78 +42,9 @@ export type HistoryEntry = {
 };
 export type SheetVersion = { id: string; at: number; content: string };
 export type StoredDocument = FileRecord & { history?: HistoryEntry[]; versions?: SheetVersion[] };
-const DB_NAME = 'usual-office-documents';
-const DB_VERSION = 1;
-const FILES = 'documents';
-// The open connection, so a page being closed can start its last write before it returns.
-let connected: IDBDatabase | undefined;
 // The records this tab opened or changed, as last read or written here, without their
 // content: what a write that cannot read first keeps of them.
 const known = new Map<string, Omit<StoredDocument, 'content'>>();
-let opening: Promise<IDBDatabase> | undefined;
-let upgradeBlocked = false;
-const upgradeListeners = new Set<() => void>();
-
-export function isUpgradeBlocked(): boolean {
-  return upgradeBlocked;
-}
-
-export function subscribeToUpgrade(listener: () => void): () => void {
-  upgradeListeners.add(listener);
-  return () => upgradeListeners.delete(listener);
-}
-
-function setUpgradeBlocked(blocked: boolean) {
-  if (upgradeBlocked === blocked) return;
-  upgradeBlocked = blocked;
-  for (const listener of upgradeListeners) listener();
-}
-
-function upgrade(db: IDBDatabase, from: number) {
-  if (from === 0) db.createObjectStore(FILES, { keyPath: 'id' });
-}
-function open(): Promise<IDBDatabase> {
-  opening ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.addEventListener('upgradeneeded', (event) => upgrade(request.result, event.oldVersion));
-    // Keep this request pending so closing the other tab lets it finish without a retry.
-    request.addEventListener('blocked', () => setUpgradeBlocked(true));
-    request.addEventListener('success', () => {
-      const db = request.result;
-      db.addEventListener('versionchange', () => {
-        db.close();
-        connected = undefined;
-        opening = undefined;
-      });
-      setUpgradeBlocked(false);
-      connected = db;
-      resolve(db);
-    });
-    request.addEventListener('error', () => {
-      opening = undefined;
-      setUpgradeBlocked(false);
-      reject(request.error);
-    });
-  });
-  return opening;
-}
-
-function run<T>(
-  mode: IDBTransactionMode,
-  fn: (tx: IDBTransaction) => () => T,
-  stores = [FILES],
-  options?: IDBTransactionOptions,
-) {
-  const start = (db: IDBDatabase) =>
-    new Promise<T>((resolve, reject) => {
-      const tx = db.transaction(stores, mode, options);
-      const result = fn(tx);
-      tx.addEventListener('complete', () => resolve(result()));
-      tx.addEventListener('abort', () => reject(tx.error ?? new Error('File transaction aborted')));
-    });
-  return connected ? start(connected) : open().then(start);
-}
-
 function remember(id: string, file: StoredDocument | undefined) {
   if (file?.book) {
     const { content: _, ...rest } = file;
@@ -142,6 +74,7 @@ export function checkpointSave(
   updatedAt: number,
 ): Promise<void> | undefined {
   const file = known.get(id);
+  const connected = connection();
   if (!connected || !file) return undefined;
   const tx = connected.transaction(FILES, 'readwrite', { durability: 'strict' });
   const record: StoredDocument = { ...file, content, history, updatedAt };
@@ -171,8 +104,10 @@ export function lastOpened(file: FileRecord): number {
   return file.lastOpenedAt ?? file.updatedAt;
 }
 
-function isDocumentKey(key: string): boolean {
+export function isDocumentKey(key: string): boolean {
   return (
+    !key.includes('/log/') &&
+    !key.endsWith('/book') &&
     !key.includes('/canvas-asset/') &&
     !key.includes('/picture-asset/') &&
     !key.endsWith('/sheets') &&
@@ -186,7 +121,7 @@ function isDocumentKey(key: string): boolean {
  * Reads only the keys matching `includeKey` from `FILES` inside the caller's transaction,
  * avoiding loading binary `canvas-asset` Blobs and unrelated `/sheets` records into memory.
  */
-function readStoreRecords(
+export function readStoreRecords(
   store: IDBObjectStore,
   includeKey: (key: string) => boolean,
   onDone: (records: StoredDocument[]) => void,
@@ -224,7 +159,7 @@ type Metadata = Partial<Pick<FileRecord, 'name' | 'bookName' | 'tab' | 'group' |
 const sameGroup = (a: DocGroup | null | undefined, b: DocGroup | null | undefined) =>
   (a?.id ?? null) === (b?.id ?? null) && (a?.name ?? null) === (b?.name ?? null);
 type Change = Metadata & { book?: string; deleted?: true; noteDismissed?: true };
-type SaveNotice = Metadata & {
+export type SaveNotice = Metadata & {
   remote?: boolean;
   book?: string;
   file: string;
@@ -315,7 +250,7 @@ export function watchSaves(f: (notice: SaveNotice) => void) {
     listeners.delete(f);
   };
 }
-function announce(file: string, updatedAt: number, extra?: Omit<SaveNotice, 'file' | 'updatedAt'>) {
+export function announce(file: string, updatedAt: number, extra?: Omit<SaveNotice, 'file' | 'updatedAt'>) {
   const notice: SaveNotice = { file, updatedAt, ...extra };
   const broadcasts = saves();
   // BroadcastChannel sends only to listeners in this origin.
@@ -391,7 +326,7 @@ export function recentWorkbooks(files: FileRecord[]) {
   return [...recent.values()];
 }
 
-function newRecord(
+export function newRecord(
   book: string,
   bookName: string,
   name: string,
@@ -904,7 +839,7 @@ export async function deleteWorkbook(book: string) {
   storedPictures.delete(book);
   return deleted;
 }
-function hasName(docs: FileRecord[], name: string) {
+export function hasName(docs: FileRecord[], name: string) {
   return docs.some((doc) => doc.name.toLowerCase() === name.toLowerCase());
 }
 function availableName(docs: FileRecord[], name?: string) {
@@ -936,9 +871,9 @@ export type PictureAssetRecord = {
   asset: string;
   bytes: Blob;
 };
-const pictureAssetId = (book: string, asset: string) => book + '/picture-asset/' + asset;
+export const pictureAssetId = (book: string, asset: string) => book + '/picture-asset/' + asset;
 /** Every picture record of a workbook: ids `<book>/picture-asset/…`. */
-function pictureAssetRange(book: string) {
+export function pictureAssetRange(book: string) {
   return IDBKeyRange.bound(book + '/picture-asset/', book + '/picture-asset/\uffff');
 }
 /** The pictures each workbook has records of, as this page last read or wrote them. */
@@ -1202,6 +1137,7 @@ export function checkpointCanvas(
   updatedAt: number,
 ): Promise<void> | undefined {
   const file = known.get(id);
+  const connected = connection();
   if (!connected || !file) return undefined;
   const tx = connected.transaction(FILES, 'readwrite', { durability: 'strict' });
   const store = tx.objectStore(FILES);
