@@ -53,9 +53,10 @@ the default. What-if Data Tables are not part of this pass, so both automatic mo
 calculate ordinary formulas in the same way. Switching from Manual to an automatic mode
 recalculates the workbook. In Manual mode ordinary cell edits and clock changes leave cached
 formula results alone until Calculate Workbook or Calculate Sheet. Calculate Sheet recalculates
-only the selected sheet and uses the other sheets' cached results. After reopen or a structural
-rebuild, the engine initializes the formula cache from current inputs. The app supplies the
-clock as it does for other operations.
+only the selected sheet and uses the other sheets' cached results. A workbook saved in Manual
+mode keeps each formula's shown result, and reopens showing it, stale results included
+(CHANGE-SAME-005). After a structural rebuild, the engine initializes the formula cache from
+current inputs. The app supplies the clock as it does for other operations.
 
 ### SHEETS-FORMULAS-003: Offline Engineering functions
 

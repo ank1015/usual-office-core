@@ -41,7 +41,7 @@ test('WASM presents typed print plans and forwards sheet and scale errors', () =
   ).toThrow(expect.objectContaining({ code: 'out_of_bounds' }));
 });
 
-test('WASM lists workbook names and initializes stale manual results on reopen', () => {
+test('WASM lists workbook names and reopens manual results as they were shown', () => {
   using book = Workbook.create();
   const definition = {
     id: 'units',
@@ -59,6 +59,8 @@ test('WASM lists workbook names and initializes stale manual results on reopen',
   using reopened = Workbook.fromJson(book.toJson());
   expect(reopened.definedNames()).toEqual([definition]);
   expect(reopened.calculationMode()).toBe('manual');
+  expect(reopened.cells(sheet)[1]?.display).toBe('6');
+  reopened.apply({ type: 'calculateWorkbook' });
   expect(reopened.cells(sheet)[1]?.display).toBe('14');
 });
 
