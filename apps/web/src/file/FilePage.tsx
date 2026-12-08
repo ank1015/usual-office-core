@@ -10,15 +10,13 @@ import {
   canvasKind,
   listFiles,
   loadPictureAssets,
-  readFile,
   recentWorkbooks,
   watchSaves,
   workbookDocuments,
-  pendingSheetSaves,
-  sheetsId,
   type FileRecord,
   type StoredDocument,
 } from '../storage.ts';
+import { acquire, release, type OpenWorkbook } from '../store/workbook.ts';
 import type { WorkbookUndo } from '../editor/editor.tsx';
 import { navigate } from '../route.ts';
 import { DocumentScreen } from '../editor/DocumentScreen.tsx';
@@ -38,40 +36,55 @@ export function FilePage({ book, id }: Address) {
   const showingSheet = useRef(false);
   const active = useRef<OpenDocument | undefined>(undefined);
   const grids = useRef<SheetBook | undefined>(undefined);
+  // The page's copy of the workbook (spec/changes "The log"), opened while it is shown.
+  const workbook = useRef<Promise<OpenWorkbook> | undefined>(undefined);
   const flushBeforeOpenRef = useRef<(() => void) | undefined>(undefined);
   const [docs, setDocs] = useState<FileRecord[]>([]);
   useEffect(() => {
     // Another workbook starts without Focus or Full Screen (DOCS-BOOK-004).
     setFocusView(false);
-    const hide = () => {
-      if (document.visibilityState === 'hidden') grids.current?.checkpoint();
+    const opening = acquire(book);
+    workbook.current = opening;
+    opening.catch(() => undefined);
+    const checkpoint = () => {
+      if (grids.current) grids.current.checkpoint();
+      else void opening.then((wb) => wb.flush()).catch(() => undefined);
     };
-    const leave = () => grids.current?.checkpoint();
+    const hide = () => {
+      if (document.visibilityState === 'hidden') checkpoint();
+    };
     document.addEventListener('visibilitychange', hide);
-    window.addEventListener('pagehide', leave);
+    window.addEventListener('pagehide', checkpoint);
     return () => {
       document.removeEventListener('visibilitychange', hide);
-      window.removeEventListener('pagehide', leave);
+      window.removeEventListener('pagehide', checkpoint);
       active.current?.model.free();
       active.current = undefined;
       const session = grids.current;
       grids.current = undefined;
-      pendingSheetSaves.delete(book);
-      if (session)
-        void session
-          .flush()
-          .finally(() => session.model.free())
-          .catch(() => undefined);
+      workbook.current = undefined;
+      session?.dispose();
+      // The last changes committed and folded; then the copy closes and frees the grids.
+      void release(book, session && (() => session.fold())).catch(() => undefined);
     };
   }, [book]);
   useEffect(() => {
     let live = true;
     let refreshId = 0;
+    let recovered = false;
     const openingFocus = document.activeElement;
     flushBeforeOpenRef.current?.();
     void grids.current?.flush().catch(() => undefined);
-    async function reload(initial: boolean, gridChanged = false) {
+    async function reload(initial: boolean) {
       const token = ++refreshId;
+      const opening = workbook.current;
+      if (!opening) return;
+      // A workbook that cannot be opened is none: the workspace is shown instead.
+      const wb = await opening.catch(() => undefined);
+      if (!wb) {
+        if (live && token === refreshId) navigate({ page: 'workspace' });
+        return;
+      }
       const files = workbookDocuments(await listFiles(), book);
       if (!live || token !== refreshId) return;
       const file = files.find((d) => d.id === id && !d.hidden);
@@ -84,18 +97,16 @@ export function FilePage({ book, id }: Address) {
         navigate(next ? { page: 'doc', book, id: next.id } : { page: 'workspace' });
         return;
       }
-      if (
-        files.some((d) => d.sheet) &&
-        (!grids.current ||
-          gridChanged ||
-          (file.sheet && !grids.current?.model.sheets().some((s) => s.id === file.sheet)))
-      ) {
-        const snapshot = await readFile(sheetsId(book));
-        if (!live || token !== refreshId) return;
-        if (snapshot && !grids.current) {
-          grids.current = new SheetBook(snapshot);
-          pendingSheetSaves.set(book, grids.current.flush);
-        } else if (snapshot) grids.current?.refresh(snapshot);
+      // The grids follow the log by themselves; they are opened once, when there are sheets.
+      if (files.some((d) => d.sheet) && !grids.current) {
+        const loaded = await wb.loadGrids();
+        if (!live) return;
+        if (loaded && !grids.current) grids.current = new SheetBook(wb, loaded);
+        if (token !== refreshId) return;
+      }
+      if (!recovered) {
+        recovered = true;
+        void wb.recover().catch(() => undefined);
       }
       const openedFile = initial ? await openFile(book, file.id) : file;
       if (!live || token !== refreshId || !openedFile) return;
@@ -132,8 +143,8 @@ export function FilePage({ book, id }: Address) {
       if (!files.some((d) => d.sheet) && grids.current) {
         const old = grids.current;
         grids.current = undefined;
-        pendingSheetSaves.delete(book);
-        old.model.free();
+        old.dispose();
+        wb.dropGrids();
       }
     }
     const fail = (e: unknown) => {
@@ -141,11 +152,7 @@ export function FilePage({ book, id }: Address) {
     };
     void reload(true).catch(fail);
     const stop = watchSaves((n) => {
-      if (n.book === book || (n.remote && n.file === sheetsId(book)))
-        void (async () => {
-          if (n.remote) await grids.current?.flush().catch(() => undefined);
-          if (live) await reload(false, true);
-        })().catch(fail);
+      if (n.book === book && live) void reload(false).catch(fail);
     });
     return () => {
       live = false;

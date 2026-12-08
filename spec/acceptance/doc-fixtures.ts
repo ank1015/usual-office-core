@@ -27,6 +27,9 @@ export async function openFixture(page: Page, name: string, content: string, sou
         open.addEventListener('success', () => {
           const db = open.result,
             tx = db.transaction('documents', 'readwrite');
+          // Written as a workbook saved before the log: its book is worked out from its records
+          // when it opens (spec/changes CHANGE-LOG-009).
+          tx.objectStore('documents').delete(record.book + '/book');
           tx.objectStore('documents').put({
             ...record,
             createdAt: 1,

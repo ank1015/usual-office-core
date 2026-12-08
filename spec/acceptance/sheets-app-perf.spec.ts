@@ -128,6 +128,9 @@ async function openWorkload(page: Page, size: 'small' | 'large') {
         updatedAt: 1,
         lastOpenedAt: 1,
       };
+      // Written as a workbook saved before the log: its book is worked out from these records
+      // when it opens (spec/changes CHANGE-LOG-009).
+      store.delete(workbook + '/book');
       store.add({
         ...common,
         id: workbook + '/sheets',

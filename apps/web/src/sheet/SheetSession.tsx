@@ -10,7 +10,6 @@ import {
 import type { Op } from '@usual-office/core/sheets';
 import {
   addSheet,
-  gridTabHistory,
   listFiles,
   deleteWorkbook,
   duplicateDocument,
@@ -110,6 +109,7 @@ export const SheetSession = memo(function SheetSession({
     session.model,
     {
       onChange: session.edit,
+      begin: session.begin,
       workbookId: book,
       tabCommand,
       nameTaken: (candidate) =>
@@ -133,14 +133,14 @@ export const SheetSession = memo(function SheetSession({
   );
   useSheetDataLinks(editor, session, book, docs, file.sheet ? file.id : undefined);
   useLayoutEffect(() => {
-    gridTabHistory.set(book, ({ reverse, before, after, record }) => {
-      editor.recordTabs(reverse, { before, after });
-      session.refresh(record);
-    });
-    return () => {
-      gridTabHistory.delete(book);
+    session.undo = {
+      tabs: (ops, tabs) => editor.recordTabs(ops, tabs),
+      forget: () => editor.forgetHistory(),
     };
-  }, [book, editor, session]);
+    return () => {
+      session.undo = undefined;
+    };
+  }, [editor, session]);
   const { history } = session;
   const status =
     nameStatus === 'failed' || session.status === 'Not saved'
