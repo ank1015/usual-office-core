@@ -84,7 +84,12 @@ export class Book implements Disposable {
 }
 
 /** A document tab's engine, as a change needs it. */
-export type DocumentEngine = { apply(ops: DocOp[]): DocOp[] };
+export type DocumentEngine = {
+  apply(ops: DocOp[]): DocOp[];
+  /** The document's file with the bytes of its assets: what a move function reads as the state
+   * both started from (CHANGE-LOG-003). */
+  toJsonWithAssets?(): string;
+};
 /** The grids' engine, as a change needs it. */
 export type SheetsEngine = {
   /** `change`: the change's ID, which random numbers start from (CHANGE-SAME-002).
@@ -116,6 +121,8 @@ export type CanvasEngine = {
       change?: string;
     },
   ): { reverse: CanvasOp[] };
+  /** The canvas's file with the bytes of its assets, as for a document. */
+  toJsonWithAssets?(): string;
 };
 
 /** What holds a workbook's engines: its structure, and each tab's engine when asked. */
