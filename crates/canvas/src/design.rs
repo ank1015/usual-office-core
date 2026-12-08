@@ -1085,6 +1085,24 @@ impl State {
             .map_err(|e| Error::new(e.code(), e.message()))
     }
 
+    /// The ids of a frame's elements that carry interactions, in document order.
+    pub(crate) fn wired_elements(&self, frame: &str) -> Vec<String> {
+        let Some(f) = self.frame(frame) else {
+            return Vec::new();
+        };
+        if !crate::systems::has_interactions(f.doc.source()) {
+            return Vec::new();
+        }
+        let mut meter = self.meter();
+        let Ok(d) = f.doc.get(&mut meter.budget) else {
+            return Vec::new();
+        };
+        prototypes::wired_elements(&ReadTree(d))
+            .into_iter()
+            .map(|w| w.element)
+            .collect()
+    }
+
     /// `prototype()` (CANVAS-PROTO-011).
     pub fn prototype_read(&self) -> Prototype {
         let pages: Vec<FlowPage<'_>> = self
