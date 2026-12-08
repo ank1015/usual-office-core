@@ -73,6 +73,8 @@ export async function openSheetFixture(page: Page, native: string) {
     },
     { book: workbookId, content: native },
   );
+  // Loaded again: the page's open copy of the workbook still has the book that was replaced.
   await page.goto('/#/book/' + workbookId + '/' + tabId);
+  await page.reload();
   await expect(page.getByRole('grid', { name: 'Sheet', exact: true })).toBeVisible();
 }
