@@ -11,6 +11,8 @@ export type CanvasPrefs = {
   pixelGrid: boolean;
   left: boolean;
   right: boolean;
+  /** Whether an HTML tab's right sidebar shows (an HTML tab has no left one). */
+  pageRight: boolean;
 };
 
 const KEY = 'usual-office.canvas.view';
@@ -22,6 +24,7 @@ export const DEFAULTS: CanvasPrefs = {
   pixelGrid: true,
   left: true,
   right: true,
+  pageRight: true,
 };
 
 /** The limits (CANVAS-STAGE-001). */

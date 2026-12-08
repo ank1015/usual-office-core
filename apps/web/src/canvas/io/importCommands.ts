@@ -79,15 +79,21 @@ function pick(accept: string, multiple: boolean, label: string): Promise<File[]>
   });
 }
 
+/** Insert › Picture…'s picker: pictures and SVG. */
+export const pickPictures = () => pick(`${PICTURES},${SVG}`, true, 'Picture');
+
+/** Insert › Video…'s picker: MP4 and WebM files. */
+export const pickVideos = () => pick(VIDEOS, true, 'Video');
+
 /** Insert › Picture… (⇧⌘K): pictures and SVG. */
 export async function insertPicture(session: CanvasSession) {
-  const files = await pick(`${PICTURES},${SVG}`, true, 'Picture');
+  const files = await pickPictures();
   await land(session, files.map(incomingFile), stageCenter(session), 'Pasted image');
 }
 
 /** Insert › Video…: MP4 and WebM files. */
 export async function insertVideo(session: CanvasSession) {
-  const files = await pick(VIDEOS, true, 'Video');
+  const files = await pickVideos();
   await land(session, files.map(incomingFile), stageCenter(session), 'Video');
 }
 

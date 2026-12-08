@@ -107,6 +107,11 @@ export class CanvasMirror {
   #pages: readonly PageEntry[] = [];
   #pageById: ReadonlyMap<string, PageEntry> = new Map();
   #frames: readonly FrameEntry[] = [];
+  /**
+   * An HTML tab's page is drawn at the window's size, not its stored one (HTML-VIEW-001): every
+   * frame entry takes this size while it is set. The engine keeps the stored size.
+   */
+  #display: { width: number; height: number } | undefined;
   #frameById: ReadonlyMap<string, FrameEntry> = new Map();
   #framesByPage: ReadonlyMap<string, readonly FrameEntry[]> = new Map();
   #guides: readonly Guide[] = [];
@@ -166,9 +171,10 @@ export class CanvasMirror {
     this.#revision = snap.revision;
     this.#pages = snap.pages;
     this.#pageById = indexById(snap.pages);
-    this.#frames = snap.frames;
-    this.#frameById = indexById(snap.frames);
-    this.#framesByPage = groupByPage(snap.frames);
+    const frames = snap.frames.map(this.#sized);
+    this.#frames = frames;
+    this.#frameById = indexById(frames);
+    this.#framesByPage = groupByPage(frames);
     this.#guides = snap.guides;
     this.#guidesByPage = groupByPage(snap.guides);
     this.#assets = snap.assets;
@@ -209,6 +215,25 @@ export class CanvasMirror {
     this.#frameInstancesCache.clear();
   }
 
+  #sized = (entry: FrameEntry): FrameEntry =>
+    this.#display && (entry.width !== this.#display.width || entry.height !== this.#display.height)
+      ? { ...entry, width: this.#display.width, height: this.#display.height }
+      : entry;
+
+  /** Draws every frame at this size (an HTML tab's window, HTML-VIEW-001), or as stored. */
+  setDisplaySize(size: { width: number; height: number } | undefined): void {
+    const same =
+      size === this.#display ||
+      (size &&
+        this.#display &&
+        size.width === this.#display.width &&
+        size.height === this.#display.height);
+    if (same) return;
+    this.#display = size && { width: size.width, height: size.height };
+    this.#loadSnapshot(this.#canvas.editorSnapshot());
+    this.#notify();
+  }
+
   /** Full resync (used on reload or conflict). */
   syncAll(canvas: Canvas): void {
     this.#canvas = canvas;
@@ -228,9 +253,10 @@ export class CanvasMirror {
     }
 
     if (delta.framesAll !== undefined) {
-      this.#frames = delta.framesAll;
-      this.#frameById = indexById(delta.framesAll);
-      this.#framesByPage = groupByPage(delta.framesAll);
+      const frames = delta.framesAll.map(this.#sized);
+      this.#frames = frames;
+      this.#frameById = indexById(frames);
+      this.#framesByPage = groupByPage(frames);
       this.#linksByPage.clear();
       this.#pruneFrameCaches();
       changed = true;
@@ -238,7 +264,8 @@ export class CanvasMirror {
       const byId = new Map(this.#frameById);
       const patchedIds = new Map<string, FrameEntry>();
       const touchedPages = new Set<string>();
-      for (const entry of delta.framesPatch) {
+      for (const raw of delta.framesPatch) {
+        const entry = this.#sized(raw);
         const prev = byId.get(entry.id);
         if (prev && prev.page !== entry.page) touchedPages.add(prev.page);
         touchedPages.add(entry.page);

@@ -160,7 +160,7 @@ function useRoots(session: CanvasSession, frame: string): Roots | undefined {
  * The frame's own fill (CANVAS-EDIT-017): the colour of the root that paints it, as the elements'
  * Fill shows theirs. More Colors… previews live and stores one batch on OK.
  */
-function FrameFill({ session, frame }: { session: CanvasSession; frame: FrameEntry }) {
+export function FrameFill({ session, frame }: { session: CanvasSession; frame: FrameEntry }) {
   const edit = editOf(session);
   const roots = useRoots(session, frame.id);
   const gesture = useRef<ReturnType<typeof edit.styleGesture> | null>(null);
@@ -237,5 +237,50 @@ function FrameFill({ session, frame }: { session: CanvasSession; frame: FrameEnt
         />
       ) : undefined}
     </Section>
+  );
+}
+
+/**
+ * An HTML tab's page with nothing picked (HTML-VIEW-003): its export size, the frame's stored
+ * width and height (HTML-MODEL-001), and its fill.
+ */
+export function PageFrameDesign({ session }: { session: CanvasSession }) {
+  useCanvasSession(session);
+  const shown = session.mirror.frames[0];
+  if (!shown) return null;
+  const stored = session.canvas.frame(shown.id);
+  const fixed = session.viewing || stored.locked;
+  const size = (
+    key: 'width' | 'height',
+    label: string,
+    title: string,
+    min: number,
+    max: number,
+  ) => (
+    <NumberField
+      key={key}
+      label={label}
+      title={title}
+      value={Math.round(stored[key] * 100) / 100}
+      min={min}
+      max={max}
+      disabled={fixed}
+      onCommit={(value) => {
+        const next = Math.round(Math.min(max, Math.max(min, value)));
+        if (next !== stored[key])
+          session.apply({ type: 'updateFrame', frame: stored.id, [key]: next });
+      }}
+    />
+  );
+  return (
+    <>
+      <Section title="Export size">
+        <FieldGrid>
+          {size('width', 'W', 'Export width', 320, 30_000)}
+          {size('height', 'H', 'Export height', 200, 100_000)}
+        </FieldGrid>
+      </Section>
+      <FrameFill key={shown.id} session={session} frame={shown} />
+    </>
   );
 }

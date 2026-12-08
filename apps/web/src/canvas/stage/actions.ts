@@ -12,6 +12,7 @@ import { openFind } from '../shell/FindDialog.tsx';
 import { openCanvasShortcuts } from '../shell/shortcuts.tsx';
 import { focusCanvasSearch } from '../shell/SearchBox.tsx';
 import { canvasPrefs, getSessionView, setCanvasPrefs, setSessionView } from '../shell/prefs.ts';
+import { canOpenAsPage, openAsPage } from '../page/openAsPage.ts';
 import { present } from '../shell/present.ts';
 import { openVersionHistory } from '../shell/VersionHistory.tsx';
 import { fitBoxOf, ZOOM_STEP } from './camera.ts';
@@ -237,6 +238,7 @@ const TOOL_KEYS: readonly [ToolId, string, string][] = [
   ['ellipse', 'Ellipse', 'o'],
   ['pen', 'Pen', 'p'],
   ['text', 'Text', 't'],
+  ['interact', 'Interact', 'i'],
 ];
 
 function toggle(
@@ -486,14 +488,22 @@ export function register(): void {
       () => canvasPrefs().left,
       (left) => setCanvasPrefs({ left }),
     ),
-    toggle(
-      'view.right',
-      'Right Sidebar',
-      ['Alt+Digit2'],
-      240,
-      () => canvasPrefs().right,
-      (right) => setCanvasPrefs({ right }),
-    ),
+    {
+      ...toggle(
+        'view.right',
+        'Right Sidebar',
+        ['Alt+Digit2'],
+        240,
+        () => canvasPrefs().right,
+        (right) => setCanvasPrefs({ right }),
+      ),
+      // An HTML tab keeps its own.
+      checked: (cx) => (cx.session.page ? canvasPrefs().pageRight : canvasPrefs().right),
+      run: (cx) =>
+        cx.session.page
+          ? setCanvasPrefs({ pageRight: !canvasPrefs().pageRight })
+          : setCanvasPrefs({ right: !canvasPrefs().right }),
+    },
     {
       id: 'view.previousPage',
       label: 'Previous Page',
@@ -867,6 +877,21 @@ export function register(): void {
     })),
 
     // Frames.
+    {
+      id: 'frame.openAsHtml',
+      label: 'Open as HTML Tab',
+      menu: 'object',
+      section: 'page',
+      order: 900,
+      group: 'Object',
+      keywords: ['html', 'page', 'tab'],
+      enabled: ({ session }) =>
+        session.view.selection.length === 1 && canOpenAsPage(session, session.view.selection[0]),
+      run: ({ session }) => {
+        const frame = session.view.selection[0];
+        if (frame) void openAsPage(session, frame);
+      },
+    },
     {
       id: 'frame.rename',
       label: 'Rename',

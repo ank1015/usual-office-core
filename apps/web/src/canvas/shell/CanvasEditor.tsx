@@ -7,7 +7,8 @@ import { setFocusView, useFocusView } from '../../doc/focusView.ts';
 import { FocusExit } from '../../editor/FocusExit.tsx';
 import type { MenuEntry as AppEntry } from '../../editor/ribbon/menu.tsx';
 import type { FileRecord } from '../../storage.ts';
-import { actions, type ActionContext, type ContextItem } from '../actions.ts';
+import { actions, offInPage, type ActionContext, type ContextItem } from '../actions.ts';
+import { pageViewOf, usePageView } from '../page/pageView.ts';
 import { useCanvasView, type CanvasSession } from '../session.ts';
 import { toDesign } from '../stage/camera.ts';
 import { stageOf } from '../stage/controller.ts';
@@ -43,6 +44,7 @@ const FRAME = [
   LINE,
   'arrange.order',
   'arrange.moveToPage',
+  'frame.openAsHtml',
   LINE,
   'frame.rename',
   'arrange.hide',
@@ -54,6 +56,7 @@ const FRAME = [
 ];
 /** A locked frame's menu offers only these. */
 const LOCKED = new Set([
+  'frame.openAsHtml',
   'edit.copy',
   'edit.copyPng',
   'edit.copyLink',
@@ -88,7 +91,7 @@ export function contextEntries(items: readonly ContextItem[], cx: ActionContext)
     const optional = item.startsWith('?');
     const id = optional ? item.slice(1) : item;
     const action = actions.get(id);
-    if (!action || action.hidden?.(cx)) continue;
+    if (!action || action.hidden?.(cx) || offInPage(action, cx)) continue;
     if (optional && !actions.enabled(action, cx)) continue;
     // A command with a submenu of commands (Order ›, Move to Page ›) shows it.
     const submenu = actions
@@ -222,6 +225,24 @@ export const CanvasEditor = memo(function CanvasEditor({
     return () => window.removeEventListener('keydown', escape, true);
   }, [inspect, chosen]);
 
+  // An HTML tab's Present (HTML-VIEW-004) ends with Full Screen, and Escape ends it first.
+  const { presenting } = usePageView(session);
+  useEffect(() => {
+    if (presenting && !focus) pageViewOf(session).endPresent();
+  }, [presenting, focus, session]);
+  useEffect(() => {
+    if (!presenting) return;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      pageViewOf(session).endPresent();
+      focusStage();
+    };
+    window.addEventListener('keydown', escape, true);
+    return () => window.removeEventListener('keydown', escape, true);
+  }, [presenting, session, focusStage]);
+
   // Escape with nothing else to cancel leaves Full Screen (CANVAS-STAGE-029).
   useEffect(() => {
     if (!focus) return;
@@ -279,7 +300,9 @@ export const CanvasEditor = memo(function CanvasEditor({
     >
       <Menubar session={session} present={onPresent} />
       <div className="cv-body">
-        {prefs.left ? <LeftSidebar session={session} onFrameMenu={frameMenu} /> : null}
+        {prefs.left && !session.page ? (
+          <LeftSidebar session={session} onFrameMenu={frameMenu} />
+        ) : null}
         <div className="cv-stage-wrap">
           <Stage
             session={session}
@@ -290,9 +313,11 @@ export const CanvasEditor = memo(function CanvasEditor({
           />
           {focus ? null : <Toolbar session={session} focus={focusStage} />}
         </div>
-        {prefs.right ? <RightSidebar session={session} /> : null}
+        {(session.page ? prefs.pageRight : prefs.right) ? <RightSidebar session={session} /> : null}
       </div>
-      {focus ? <FocusExit label="Exit Full Screen" focus={focusStage} /> : null}
+      {focus ? (
+        <FocusExit label={presenting ? 'Exit' : 'Exit Full Screen'} focus={focusStage} />
+      ) : null}
       {menu.element}
     </div>
   );

@@ -3,13 +3,20 @@
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import { showToast } from '../../editor/toast.tsx';
 import { actions } from '../actions.ts';
+import { pageMedia } from '../edit/clipboard.ts';
 import type { CanvasSession } from '../session.ts';
 import { exportSource } from './context.ts';
 import { ExportDialog } from './ExportDialog.tsx';
 import type { ExportFormat } from './exportNames.ts';
 import { ExportRefused, exportElement, exportFrames } from './exportFrames.ts';
 import { exportSettings } from './exportSettings.ts';
-import { insertImport, insertPicture, insertVideo } from './importCommands.ts';
+import {
+  insertImport,
+  insertPicture,
+  insertVideo,
+  pickPictures,
+  pickVideos,
+} from './importCommands.ts';
 import { printPage } from './PrintPreview.tsx';
 import { openStorybook } from './storybook/StorybookDialog.tsx';
 
@@ -111,7 +118,9 @@ export function register() {
     keys: ['Mod+Shift+k'],
     edits: true,
     keywords: ['image', 'svg', 'photo'],
-    run: ({ session }) => insertPicture(session),
+    // An HTML tab's pictures go into its page (HTML-MODEL-001).
+    run: async ({ session }) =>
+      session.page ? pageMedia(session, await pickPictures()) : insertPicture(session),
   });
   actions.register({
     id: 'insert.video',
@@ -122,7 +131,8 @@ export function register() {
     group: 'Insert',
     edits: true,
     keywords: ['movie', 'mp4', 'webm'],
-    run: ({ session }) => insertVideo(session),
+    run: async ({ session }) =>
+      session.page ? pageMedia(session, await pickVideos()) : insertVideo(session),
   });
   actions.register({
     id: 'insert.import',

@@ -4,6 +4,7 @@
 import type { FrameEntry } from '@usual-office/core/canvas';
 
 import type { FramePreview } from '../frames/FrameLayer.tsx';
+import { pageViewOf } from '../page/pageView.ts';
 import type { CanvasSession, Camera } from '../session.ts';
 import {
   between,
@@ -269,10 +270,16 @@ export class StageController {
   }
 
   zoomTo(zoom: number, about: Point = this.centre()): void {
+    // An HTML tab's page zooms as a browser does (HTML-VIEW-002).
+    if (this.session.page) return pageViewOf(this.session).setZoom(zoom);
     this.set(zoomAbout(this.session.view.camera, zoom, about));
   }
 
   zoomBy(factor: number, about: Point = this.centre()): void {
+    if (this.session.page) {
+      const view = pageViewOf(this.session);
+      return factor > 1 ? view.zoomIn() : view.zoomOut();
+    }
     this.zoomTo(this.session.view.camera.zoom * factor, about);
   }
 

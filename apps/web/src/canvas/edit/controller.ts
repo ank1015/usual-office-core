@@ -23,6 +23,7 @@ import { stageOf, type StageController } from '../stage/controller.ts';
 import { frameAt } from '../stage/frames.ts';
 import { designAt, follow, moveFrames } from '../stage/gestures.ts';
 import { boxOf, meets, onFrame } from '../stage/geometry.ts';
+import { pageViewOf } from '../page/pageView.ts';
 import { bodyOf, isLocked, layersOf } from './model.ts';
 import { followLink } from './follow.ts';
 import { guideTargets, snapAxis } from './snap.ts';
@@ -328,7 +329,13 @@ export class EditController {
       this.#unwire.push(
         bus.on('uo:key', (m) => this.#key(frame, m)),
         bus.on('uo:esc', () => {
-          if (!this.#state.editing) actions.run('edit.selectNone', this.#cx('key'));
+          // Escape in an HTML tab's page while interacting with it goes back to Edit
+          // (HTML-VIEW-002).
+          // Presented, it leaves Present (HTML-VIEW-004).
+          if (this.session.page && pageViewOf(this.session).state.presenting)
+            pageViewOf(this.session).endPresent();
+          else if (this.session.view.tool === 'interact') this.session.setTool('select');
+          else if (!this.#state.editing) actions.run('edit.selectNone', this.#cx('key'));
         }),
         bus.on('uo:edit-ended', (m) => this.#ended(frame, m)),
         bus.on('uo:wheel', (m) => this.#wheel(frame, m)),
@@ -359,6 +366,8 @@ export class EditController {
   /** A key relayed from inside a frame (CANVAS-EDIT-007, -044) runs the registry's command. */
   #key(frame: string, m: Events['uo:key']): void {
     if (m.up) return;
+    // An HTML tab's page has the keys while the person interacts with it (HTML-VIEW-002).
+    if (this.session.view.tool === 'interact') return;
     // spec: a key acts on the pick the press before it made (CANVAS-EDIT-008).
     void this.#pressing.then(() => this.#runKey(frame, m));
   }

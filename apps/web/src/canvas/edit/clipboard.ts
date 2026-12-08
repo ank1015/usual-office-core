@@ -6,6 +6,7 @@ import type { Op } from '@usual-office/core/canvas';
 import { showToast } from '../../editor/toast.tsx';
 import type { ActionContext, CanvasAction } from '../actions.ts';
 import { fastBytesHash, type CanvasMirror } from '../mirror.ts';
+import { pageFrameOf } from '../page/pageView.ts';
 import type { CanvasSession } from '../session.ts';
 import { toDesign } from '../stage/camera.ts';
 import { stageOf } from '../stage/controller.ts';
@@ -954,7 +955,10 @@ async function pasteImages(
     const height = Math.max(1, Math.round(size.height * fit));
     const left = clamp(centre.x - width / 2 + i * 20, target.width - width);
     const top = clamp(centre.y - height / 2 + i * 20, target.height - height);
-    const place = `position: absolute; left: ${left}px; top: ${top}px; width: ${width}px; height: ${height}px; margin: 0;`;
+    // An HTML tab's page flows: a picture is a block in it, as wide as its own size allows.
+    const place = session.page
+      ? `display: block; width: ${width}px; max-width: 100%; height: auto;`
+      : `position: absolute; left: ${left}px; top: ${top}px; width: ${width}px; height: ${height}px; margin: 0;`;
     if (vector) {
       imgs.push(
         vector.replace(/^<svg\b/, `<svg data-uo-name="${escapeHtml(name)}" style="${place}"`),
@@ -986,6 +990,16 @@ export function dropMedia(
   return pasteImages(session, frame, files, 'paste', at, true);
 }
 
+/**
+ * Pictures and videos inserted into an HTML tab's page (Insert › Picture…, Video…): after the
+ * picked element, else at the end of the body.
+ */
+export function pageMedia(session: CanvasSession, files: readonly File[]): Promise<void> {
+  const frame = pageFrameOf(session);
+  if (!frame || files.length === 0) return Promise.resolve();
+  return pasteImages(session, frame, files, 'paste');
+}
+
 /** Videos from a paste event (the system clipboard's reads give no video) into a frame. */
 export function pasteVideos(
   session: CanvasSession,
@@ -1006,7 +1020,10 @@ export async function paste(cx: ActionContext, mode: Mode): Promise<void> {
   const meta = html ? META.exec(html)?.[1] : undefined;
   const p = picked(session);
   const view = session.view;
-  const frame = p?.frame ?? (view.selection.length === 1 ? view.selection[0] : undefined);
+  const frame =
+    p?.frame ??
+    (view.selection.length === 1 ? view.selection[0] : undefined) ??
+    pageFrameOf(session);
   if (meta?.startsWith('frames ')) {
     const stored = storedFrames(meta.slice(7).trim());
     if (stored) {
@@ -1032,7 +1049,8 @@ export async function paste(cx: ActionContext, mode: Mode): Promise<void> {
     else if (!frame) await pasteImport(session, { text: plain });
     return;
   }
-  if (!meta && /^\s*(<!doctype html|<html)/i.test(plain || html || '')) {
+  // An HTML document: imported as a frame, or in an HTML tab its body pasted into the page.
+  if (!session.page && !meta && /^\s*(<!doctype html|<html)/i.test(plain || html || '')) {
     await pasteImport(session, { text: plain || html || '' });
     return;
   }

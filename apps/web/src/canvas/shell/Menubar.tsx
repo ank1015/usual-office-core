@@ -28,6 +28,7 @@ import {
   type MenuId,
 } from '../actions.ts';
 import type { CanvasSession } from '../session.ts';
+import { useCanvasPrefs } from './prefs.ts';
 import { IconButton } from '../ui/index.ts';
 
 /** The registry's entries as the app's menus draw them. */
@@ -167,6 +168,8 @@ export const Menubar = memo(function Menubar({
   // Menus read the registry when they open; the bar redraws when commands are added.
   useSyncExternalStore(actions.subscribe, actions.version);
   const presentAction = actions.get('view.present');
+  // An HTML tab has no components, so no Object menu (HTML-VIEW-003).
+  const menus = session.page ? MENUS.filter((m) => m.id !== 'object') : MENUS;
   const [open, setOpen] = useState<MenuKey>();
   const [keyboard, setKeyboard] = useState(false);
   const bar = useRef<HTMLDivElement>(null);
@@ -230,7 +233,7 @@ export const Menubar = memo(function Menubar({
       return;
     }
     if (keyboard && !open && /^[a-z]$/i.test(e.key) && !e.metaKey && !e.ctrlKey) {
-      const menu = MENUS.find((m) => m.letter.toLowerCase() === e.key.toLowerCase());
+      const menu = menus.find((m) => m.letter.toLowerCase() === e.key.toLowerCase());
       if (menu) {
         e.preventDefault();
         setOpen(menu.id);
@@ -253,7 +256,7 @@ export const Menubar = memo(function Menubar({
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setKeyboard(false);
       }}
     >
-      {MENUS.map((m) => (
+      {menus.map((m) => (
         <MenuButton
           key={m.id}
           session={session}
@@ -266,6 +269,7 @@ export const Menubar = memo(function Menubar({
         />
       ))}
       <span className="cv-menubar-end" />
+      {session.page ? <RightToggle session={session} /> : null}
       <IconButton
         className="cv-present"
         icon="canvas:present"
@@ -278,3 +282,20 @@ export const Menubar = memo(function Menubar({
     </div>
   );
 });
+
+/** An HTML tab's Right Sidebar button: shows and hides its one sidebar. */
+function RightToggle({ session }: { session: CanvasSession }) {
+  const { pageRight } = useCanvasPrefs();
+  const action = actions.get('view.right');
+  return (
+    <IconButton
+      icon="canvas:panel-right"
+      label="Right Sidebar"
+      shortcut={action && shortcutOf(action)}
+      size={28}
+      pressed={pageRight}
+      onPointerDown={(e) => e.preventDefault()}
+      onClick={() => actions.run('view.right', { session, source: 'button' })}
+    />
+  );
+}

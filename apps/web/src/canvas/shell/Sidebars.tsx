@@ -9,7 +9,7 @@ import { useCanvasView, type CanvasSession } from '../session.ts';
 import { Slot } from '../slots.tsx';
 import { stageOf } from '../stage/controller.ts';
 import { ColorField, Section, Tabs } from '../ui/index.ts';
-import { FrameDesign } from './FrameDesign.tsx';
+import { FrameDesign, PageFrameDesign } from './FrameDesign.tsx';
 import { LayersList } from './LayersList.tsx';
 import { PagesList } from './PagesList.tsx';
 import {
@@ -66,10 +66,13 @@ export const LeftSidebar = memo(function LeftSidebar({
   return (
     <aside className="cv-left" aria-label="Pages and Layers" style={{ width: prefs.leftWidth }}>
       <div ref={body} className="cv-left-body">
-        <div className="cv-left-pages" style={{ height: prefs.pagesHeight }}>
-          <PagesList session={session} />
-        </div>
+        {session.page ? null : (
+          <div className="cv-left-pages" style={{ height: prefs.pagesHeight }}>
+            <PagesList session={session} />
+          </div>
+        )}
         <div
+          hidden={session.page}
           className="cv-splitter"
           role="separator"
           aria-orientation="horizontal"
@@ -198,7 +201,7 @@ export const RightSidebar = memo(function RightSidebar({
   const commenting = mode === 'comment';
   const tab = commenting
     ? 'comments'
-    : mode === 'prototype'
+    : mode === 'prototype' && !session.page
       ? 'prototype'
       : rightTab === 'prototype'
         ? 'design'
@@ -226,11 +229,18 @@ export const RightSidebar = memo(function RightSidebar({
       ) : (
         <Tabs
           label="Right sidebar"
-          tabs={[
-            { id: 'design', label: 'Design' },
-            { id: 'prototype', label: 'Prototype' },
-            { id: 'html', label: 'HTML' },
-          ]}
+          tabs={
+            session.page
+              ? [
+                  { id: 'design', label: 'Design' },
+                  { id: 'html', label: 'HTML' },
+                ]
+              : [
+                  { id: 'design', label: 'Design' },
+                  { id: 'prototype', label: 'Prototype' },
+                  { id: 'html', label: 'HTML' },
+                ]
+          }
           chosen={tab as 'design' | 'prototype' | 'html'}
           choose={(id) => {
             setSessionView({ rightTab: id });
@@ -260,6 +270,8 @@ export const RightSidebar = memo(function RightSidebar({
           <Slot name="right.html" session={session} />
         ) : hasPicked ? (
           <Slot name="right.design" session={session} />
+        ) : session.page ? (
+          <PageFrameDesign session={session} />
         ) : hasSelection ? (
           <FrameDesign session={session} />
         ) : (
