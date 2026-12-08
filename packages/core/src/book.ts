@@ -87,8 +87,15 @@ export class Book implements Disposable {
 export type DocumentEngine = { apply(ops: DocOp[]): DocOp[] };
 /** The grids' engine, as a change needs it. */
 export type SheetsEngine = {
-  /** `change`: the change's ID, which random numbers start from (CHANGE-SAME-002). */
-  apply(ops: SheetOp[], clock: BookTime, change?: string): { reverse: SheetOp[] };
+  /** `change`: the change's ID, which random numbers start from (CHANGE-SAME-002).
+   * `accepted`: the change was accepted elsewhere, checked under its author's access, and is
+   * applied without checking it again (CHANGE-SAME-003). */
+  apply(
+    ops: SheetOp[],
+    clock: BookTime,
+    change?: string,
+    accepted?: boolean,
+  ): { reverse: SheetOp[] };
   /** The ID of the latest change applied, which a refused change puts back. */
   lastChange(): string | undefined;
   setLastChange(id: string | undefined): void;
@@ -120,6 +127,9 @@ export type ApplyOptions = {
   /** Applies only the parts for these engines (`partOf`), for a copy that has only some open:
    * an accepted change, whose parts were checked together where it was made. */
   only?: (engine: string) => boolean;
+  /** The change was accepted elsewhere (or is the reverse of one applied here): the grids
+   * apply it without checking access again (CHANGE-SAME-003). */
+  accepted?: boolean;
 };
 
 /** Throws `CoreError` unless the change's envelope is one (CHANGE-ENV-001). */
@@ -142,6 +152,7 @@ function applyPart(
   part: BookPart,
   at: number,
   id: string | undefined = change.id,
+  accepted = false,
 ): BookPart {
   switch (part.kind) {
     case 'book':
@@ -154,7 +165,7 @@ function applyPart(
     case 'sheets': {
       const sheets = holder.sheets();
       if (!sheets) throw missing(at, 'the sheets');
-      return { kind: 'sheets', ops: sheets.apply(part.ops, change.time, id).reverse };
+      return { kind: 'sheets', ops: sheets.apply(part.ops, change.time, id, accepted).reverse };
     }
     case 'canvas': {
       const canvas = holder.canvas(part.tab);
@@ -192,12 +203,12 @@ export function applyChange(
   const grids = change.parts.some((p) => p.kind === 'sheets') ? holder.sheets() : undefined;
   const last = grids?.lastChange();
   const undo = () => {
-    for (const reverse of reverses.toReversed()) applyPart(change, holder, reverse, -1, last);
+    for (const reverse of reverses.toReversed()) applyPart(change, holder, reverse, -1, last, true);
     grids?.setLastChange(last);
   };
   for (const [at, part] of change.parts.entries()) {
     try {
-      reverses.push(applyPart(change, holder, part, at));
+      reverses.push(applyPart(change, holder, part, at, change.id, options.accepted));
     } catch (error) {
       undo();
       if (error instanceof CoreError && !error.message.startsWith('Part ')) {

@@ -35,6 +35,8 @@ export type Accepted = {
   change: Change;
   /** The first content of each tab the change adds (CHANGE-BOOK-004). */
   created?: Content[];
+  /** What the app shows of it, as its commit gave it (CHANGE-LOG-002). */
+  history?: CommitNote['history'];
 };
 
 /** What a commit carries beside the change. */
@@ -79,6 +81,9 @@ export interface WorkbookSession extends AsyncDisposable {
   ): Promise<CommitResult>;
   /** The accepted changes after `revision`; `undefined` if they were folded away. */
   changesAfter(revision: number): Promise<Accepted[] | undefined>;
+  /** Which of these change IDs the log has accepted: for changes a copy kept while its page
+   * closed, committed when the workbook is next opened (CHANGE-LOG-007). */
+  accepted?(ids: readonly string[]): Promise<Set<string>>;
   /** Called with each change others accept, in order (CHANGE-LOG-004). */
   follow(listener: (accepted: Accepted) => void): () => void;
   readonly assets: AssetStore;

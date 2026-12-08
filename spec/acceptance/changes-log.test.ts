@@ -4,11 +4,17 @@
 import { expect, test } from 'vitest';
 
 import type { WorkbookSession } from '../../packages/core/src/backend.ts';
-import { applyChange, Book, type Change, type Part } from '../../packages/core/src/book.ts';
+import {
+  applyChange,
+  Book,
+  type Change,
+  type Part,
+  type Time,
+} from '../../packages/core/src/book.ts';
 import { WorkbookCopy } from '../../packages/core/src/copy.ts';
 import { Document } from '../../packages/core/src/index.ts';
 import { MemoryBackend } from '../../packages/core/src/memoryBackend.ts';
-import { Workbook } from '../../packages/core/src/sheets.ts';
+import { Access, protectionHash, Workbook } from '../../packages/core/src/sheets.ts';
 
 const ana = { id: 'u1', kind: 'person', name: 'Ana' } as const;
 const time = { unixMs: 1_765_190_400_000, utcOffsetMinutes: 60 };
@@ -62,7 +68,22 @@ async function open(backend: MemoryBackend, engines: ('d1' | 'sheets')[] = ['d1'
     document: (tab: string) => (tab === 'd1' ? doc : undefined),
     sheets: () =>
       grids && {
-        apply: grids.apply.bind(grids),
+        // Others' accepted changes, and reverses, are applied without checking access again.
+        apply: (
+          ops: Parameters<Workbook['apply']>[0],
+          clock: Time,
+          id?: string,
+          accepted?: boolean,
+        ) => {
+          if (!grids) throw new Error('no grids');
+          if (!accepted) return grids.apply(ops, clock, id);
+          const own = grids.swapAccess(Access.accepted());
+          try {
+            return grids.apply(ops, clock, id);
+          } finally {
+            grids.swapAccess(own).free();
+          }
+        },
         sheets: () => grids?.sheets() ?? [],
         lastChange: () => grids?.lastChange(),
         setLastChange: (id: string | undefined) => grids?.setLastChange(id),
@@ -186,4 +207,82 @@ test('[CHANGE-LOG-004] [CHANGE-LOG-006] a copy that missed changes reads them; o
   });
   await older.catchUp();
   expect(reopened).toBe(true);
+});
+
+test("[CHANGE-LOG-003] [CHANGE-SAME-003] others' changes apply whatever this copy has unlocked", async () => {
+  const backend = await created();
+  const a = await open(backend);
+  const b = await open(backend);
+  a.copy.edit(
+    change('protect', {
+      kind: 'sheets',
+      ops: [
+        {
+          type: 'setSheetProtection',
+          sheet: 'sheet-1',
+          protection: { enabled: true, allowed: [], password: protectionHash('secret') },
+        },
+      ],
+    }),
+  );
+  await a.copy.flush();
+  await settle();
+  // a unlocks the sheet and edits it; b, which does not know the password, follows.
+  a.grids()?.accessProtection('sheet-1', undefined, 'secret');
+  a.copy.edit(change('a1', cell(0, 'by a')));
+  expect(() => b.copy.edit(change('b1', cell(1, 'by b')))).toThrow();
+  await a.copy.flush();
+  await settle();
+  expect(b.copy.revision).toBe(2);
+  expect(b.state()).toEqual(a.state());
+  expect(b.grids()?.protectionPaused('sheet-1')).toBe(false);
+});
+
+test("[CHANGE-LOG-007] an own change that comes back among the others' is not applied again", async () => {
+  const backend = await created();
+  const a = await open(backend);
+  // A page closed after its commit was accepted, before it was told: its change was kept, and
+  // the page opened next, at the revision before it, commits it again.
+  const closed = await open(backend);
+  closed.copy[Symbol.dispose]();
+  const kept = change('k1', {
+    kind: 'sheets',
+    ops: [{ type: 'insertRows', sheet: 'sheet-1', at: 0, count: 1 }],
+  });
+  a.copy.edit(kept);
+  await a.copy.flush();
+  const accepted: string[] = [];
+  const again = new WorkbookCopy(backend.session('w1'), closed.copy.holder, 0, {
+    accepted: (changes) => accepted.push(...changes.map((c) => c.id)),
+  });
+  again.edit(kept);
+  await again.flush();
+  expect(accepted).toEqual(['k1']);
+  expect(again.revision).toBe(1);
+  expect(closed.state()).toEqual(a.state());
+  expect(await backend.session('w1').accepted?.(['k1', 'k2'])).toEqual(new Set(['k1']));
+});
+
+test('[CHANGE-LOG-005] a change an editor applied itself is queued with its reverse', async () => {
+  const backend = await created();
+  const a = await open(backend);
+  const b = await open(backend);
+  const grids = a.grids();
+  if (!grids) throw new Error('no grids');
+  const before = grids.lastChange();
+  const made = change('e1', cell(0, 'typed'));
+  const { reverse } = grids.apply(cell(0, 'typed').ops as never, time, 'e1');
+  a.copy.record(
+    made,
+    { ...made, id: 'e1:undo', parts: [{ kind: 'sheets', ops: reverse }] },
+    before,
+  );
+  // b commits first: a takes its own back with that reverse, and applies it again.
+  b.copy.edit(change('b1', cell(1, 'other')));
+  await b.copy.flush();
+  await a.copy.flush();
+  await settle();
+  expect(a.copy.revision).toBe(2);
+  expect(a.state()).toEqual(b.state());
+  expect(a.grids()?.lastChange()).toBe('e1');
 });

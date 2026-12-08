@@ -57,6 +57,14 @@ impl SheetAccess {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// The access a copy applies others' accepted changes with: they were checked where they
+    /// were made, so it trusts every operation.
+    pub fn accepted() -> Self {
+        Self {
+            inner: usual_sheets::Access::accepted(),
+        }
+    }
 }
 
 /// A workbook, held in the module's memory. Call `free()` when done with it.
