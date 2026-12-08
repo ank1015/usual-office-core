@@ -11,7 +11,7 @@ import {
   type Part,
   type Time,
 } from '../../packages/core/src/book.ts';
-import { WorkbookCopy } from '../../packages/core/src/copy.ts';
+import { type MoveOwn, WorkbookCopy } from '../../packages/core/src/copy.ts';
 import { Document } from '../../packages/core/src/index.ts';
 import { MemoryBackend } from '../../packages/core/src/memoryBackend.ts';
 import { Access, protectionHash, Workbook } from '../../packages/core/src/sheets.ts';
@@ -57,7 +57,11 @@ async function created() {
 }
 
 /** One copy: the book and the engines asked for, each brought to the latest revision. */
-async function open(backend: MemoryBackend, engines: ('d1' | 'sheets')[] = ['d1', 'sheets']) {
+async function open(
+  backend: MemoryBackend,
+  engines: ('d1' | 'sheets')[] = ['d1', 'sheets'],
+  move?: MoveOwn,
+) {
   const session: WorkbookSession = backend.session('w1');
   const opened = await session.open();
   const book = Book.from(opened.book);
@@ -93,8 +97,11 @@ async function open(backend: MemoryBackend, engines: ('d1' | 'sheets')[] = ['d1'
   for (const accepted of opened.changes)
     applyChange(accepted.change, holder, { only: (e) => e === 'book' });
   const dropped: string[] = [];
+  const gone: string[] = [];
   const copy = new WorkbookCopy(session, holder, opened.revision, {
     dropped: (c) => dropped.push(c.id),
+    gone: (c) => gone.push(c.id),
+    ...(move && { move }),
     contents: () => [
       { of: 'book', json: book.toJson() },
       ...(doc ? [{ of: 'd1', json: doc.toJson() }] : []),
@@ -110,7 +117,7 @@ async function open(backend: MemoryBackend, engines: ('d1' | 'sheets')[] = ['d1'
   };
   for (const engine of engines) await attach(engine);
   const state = () => [book.toJson(), doc?.toJson(), grids?.toJson()];
-  return { copy, book, grids: () => grids, state, dropped, attach };
+  return { copy, book, grids: () => grids, state, dropped, gone, attach };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve));
@@ -164,6 +171,46 @@ test('[CHANGE-LOG-003] an own change that no longer applies is dropped, and the 
   expect(b.book.value.tabs.map((t) => t.name)).toEqual(['Plan', 'Sheet1']);
   expect(a.state()).toEqual(b.state());
   expect(a.copy.revision).toBe(2);
+});
+
+test('[CHANGE-LOG-003] a copy given a move function applies its own changes as moved past the others', async () => {
+  const backend = await created();
+  const a = await open(backend);
+  const asked: { name: string | undefined; own: string[]; past: string[] }[] = [];
+  const move: MoveOwn = (holder, own, past) => {
+    // Asked with the engines as both started from: a's rename is not applied yet.
+    asked.push({
+      name: holder.book.value.tabs[0]?.name,
+      own: own.map((c) => c.id),
+      past: past.map((c) => c.id),
+    });
+    return own.map((c) =>
+      c.id === 'b1'
+        ? { change: { ...c, parts: [cell(5, 'moved')] } }
+        : c.id === 'b2'
+          ? { refused: new Error('taken') }
+          : { gone: true },
+    );
+  };
+  const b = await open(backend, ['d1', 'sheets'], move);
+  a.copy.edit(change('a1', rename('d1', 'Plan')));
+  b.copy.edit(change('b1', cell(0, 'made')));
+  b.copy.edit(change('b2', rename('d1', 'Other')));
+  b.copy.edit(change('b3', cell(1, 'gone')));
+  await a.copy.flush();
+  await b.copy.flush();
+  await settle();
+  expect(asked).toEqual([{ name: 'Notes', own: ['b1', 'b2', 'b3'], past: ['a1'] }]);
+  expect(b.dropped).toEqual(['b2']);
+  expect(b.gone).toEqual(['b3']);
+  expect(b.copy.revision).toBe(2);
+  const cells = b
+    .grids()
+    ?.cells('sheet-1')
+    .map((c) => [c.row, c.input]);
+  expect(cells).toEqual([[5, 'moved']]);
+  expect(b.book.value.tabs[0]?.name).toBe('Plan');
+  expect(a.state()).toEqual(b.state());
 });
 
 test('[CHANGE-LOG-004] a copy follows only the engines it has open, and attaches one later', async () => {
