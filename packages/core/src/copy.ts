@@ -2,7 +2,8 @@
 // edit is applied at once and committed in order; the changes others commit are applied as
 // they come, to the engines this copy has open. When others' changes come first, this copy's
 // changes not yet accepted are taken back, the others' applied, and its own applied again
-// unchanged (CHANGE-LOG-003). Nothing is moved past anything: that is the closed repository's.
+// (CHANGE-LOG-003): unchanged, or as a `move` function given to the copy moves them past the
+// others'. No such function is here: moving is the closed repository's.
 
 import type { Accepted, CommitNote, Content, WorkbookSession } from './backend.ts';
 import { applyChange, type Change, type ChangeHolder } from './book.ts';
@@ -29,11 +30,27 @@ export type CopyEvents = {
   reopen?(): void;
   /** Own changes the backend accepted, oldest first (CHANGE-LOG-007). */
   accepted?(changes: Change[]): void;
+  /** An own change was moved past others' and nothing is left of it: what it changed is gone
+   * (CHANGE-LOG-003). Nothing needs saying. */
+  gone?(change: Change): void;
 };
+
+/** What an own change became, moved past others' (CHANGE-LOG-003). */
+export type Moved = { change: Change } | { gone: true } | { refused: unknown };
+
+/**
+ * Moves own changes past others': `own` were made in order from the holder's engines as they
+ * are when it is called, and `past` were accepted in order from there. Answers what each own
+ * change became, in order.
+ */
+export type MoveOwn = (holder: ChangeHolder, own: Change[], past: Change[]) => Moved[];
 
 export type CopyOptions = CopyEvents & {
   /** The engines' content now, for folding (CHANGE-LOG-006): the book as `book`. */
   contents?(): Content[];
+  /** Moves own changes past others' before they are applied again; without it, they are
+   * applied unchanged (CHANGE-LOG-003). */
+  move?: MoveOwn;
 };
 
 export class WorkbookCopy {
@@ -213,6 +230,7 @@ export class WorkbookCopy {
   ): void {
     const had = this.#pending.length;
     this.#takeBack();
+    const moved = this.#move(others);
     let next = this.#revision + 1;
     for (const accepted of others) {
       if (accepted.revision !== next) throw new Error('The log skipped a revision.');
@@ -232,9 +250,19 @@ export class WorkbookCopy {
         this.events.dropped?.(pending.change, dropped.error);
         continue;
       }
+      const became = moved?.get(pending);
+      if (became && 'gone' in became) {
+        this.events.gone?.(pending.change);
+        continue;
+      }
+      if (became && 'refused' in became) {
+        this.events.dropped?.(pending.change, became.refused);
+        continue;
+      }
+      const change = became?.change ?? pending.change;
       try {
-        const applied = this.#apply(pending.change);
-        kept.push({ ...pending, ...applied });
+        const applied = this.#apply(change);
+        kept.push({ ...pending, change, ...applied });
         if (others.length) this.events.reversed?.(pending.change, applied.reverse);
       } catch (error) {
         this.events.dropped?.(pending.change, error);
@@ -243,6 +271,28 @@ export class WorkbookCopy {
     this.#pending = kept;
     if (others.length) this.events.changed?.(others);
     if (had && !kept.length) this.events.saved?.(true);
+  }
+
+  /**
+   * What each own change becomes past `others`, asked while the engines are as both started
+   * from: own changes already among the others are not moved. Without a `move` function, or
+   * when it throws, own changes are applied again unchanged.
+   */
+  #move(others: Accepted[]): Map<Pending, Moved> | undefined {
+    const move = this.events.move;
+    if (!move || !others.length || !this.#pending.length) return undefined;
+    const known = new Set(others.map((a) => a.change.id));
+    const own = this.#pending.filter((p) => !known.has(p.change.id));
+    try {
+      const moved = move(
+        this.holder,
+        own.map((p) => p.change),
+        others.map((a) => a.change),
+      );
+      return new Map(own.flatMap((p, i) => (moved[i] ? [[p, moved[i]] as const] : [])));
+    } catch {
+      return undefined;
+    }
   }
 
   /** A backend put the first `count` own changes in the order as `changes`; answers how many

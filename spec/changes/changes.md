@@ -256,6 +256,14 @@ tab's undo forgets what it could put back, and the tab says that a workbook chan
 with the edit. The others' changes are never refused: they were accepted on the same content,
 under their authors' access (CHANGE-SAME-003).
 
+A copy may be given a function that moves its own changes past the others' before they are
+applied again (a closed repository's; the core has none). It is asked once per catch-up, with
+the engines as both sides started from, the own changes not yet accepted (any already among the
+others' left out) and the others' in order. It answers what each own change became. A moved
+change is applied, and committed, in place of the own one. A change with nothing left is let go
+without a message, and a refused one is dropped as above. When the function throws, the own
+changes are applied unchanged.
+
 A canvas part's `ifRevision` is checked where its change is made, not when an accepted change is
 applied: a frame's revision counts every batch applied to it on that page, a taken-back one too.
 The app's canvas changes carry none; a gesture's frames are checked as the session applies it
