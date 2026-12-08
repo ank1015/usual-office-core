@@ -28,6 +28,8 @@ export class PageView {
   /** The tool before Present, chosen again after it. */
   #before: ToolId = 'select';
   #area = { width: 0, height: 0 };
+  /** The rulers' band at the stage's top and left, which the page sits inside. */
+  #inset = 0;
   #listeners = new Set<() => void>();
 
   constructor(session: CanvasSession) {
@@ -88,10 +90,17 @@ export class PageView {
     this.session.setTool(this.#before === 'interact' ? 'select' : this.#before);
   }
 
-  /** The stage's size in screen px, as it changes. */
-  setArea(width: number, height: number): void {
-    if (width === this.#area.width && height === this.#area.height) return;
-    this.#area = { width, height };
+  /** The stage's size in screen px, as it changes, and the rulers' band inside it. */
+  setArea(width: number, height: number, inset = 0): void {
+    const area = { width: Math.max(0, width - inset), height: Math.max(0, height - inset) };
+    if (
+      area.width === this.#area.width &&
+      area.height === this.#area.height &&
+      inset === this.#inset
+    )
+      return;
+    this.#area = area;
+    this.#inset = inset;
     this.layout();
   }
 
@@ -111,7 +120,7 @@ export class PageView {
     const { width, zoom } = this.#state;
     const shown = this.viewport().width * zoom;
     const x = width === 'desktop' ? 0 : Math.max(0, Math.round((this.#area.width - shown) / 2));
-    return { x, y: 0, zoom };
+    return { x: x + this.#inset, y: this.#inset, zoom };
   }
 
   /** Draws the frame at the window's size and pins the camera. */
@@ -129,16 +138,13 @@ export function pageFrameOf(session: CanvasSession): string | undefined {
   return session.page ? session.mirror.framesOnPage(session.view.page)[0]?.id : undefined;
 }
 
-const views = new WeakMap<CanvasSession, PageView>();
+/** Kept on the session itself, so a module loaded again (hot reload) finds the same view. */
+const VIEW = Symbol.for('usual-office.pageView');
 
 /** The page view of an HTML tab's session. */
 export function pageViewOf(session: CanvasSession): PageView {
-  let view = views.get(session);
-  if (!view) {
-    view = new PageView(session);
-    views.set(session, view);
-  }
-  return view;
+  const held = session as CanvasSession & { [VIEW]?: PageView };
+  return (held[VIEW] ??= new PageView(session));
 }
 
 export function usePageView(session: CanvasSession): PageViewState {

@@ -358,7 +358,7 @@ export class ActionRegistry {
  * stage's camera and the prototype. In a page they are hidden and do nothing.
  */
 const PAGE_OFF =
-  /^(tool\.(hand|frame|ellipse|pen)|insert\.(newFrame|storybook|import)|view\.(zoomToFit|zoomToSelection|nextFrame|previousFrame|nextFrameInPlace|previousFrameInPlace|nextPage|previousPage|rulers|pixelGrid|outlines|left)|arrange\.moveToPage|frame\.|page\.|prototype\.|component\.)/;
+  /^(tool\.(hand|frame|ellipse|pen)|insert\.(newFrame|storybook|import)|view\.(zoomToFit|zoomToSelection|nextFrame|previousFrame|nextFrameInPlace|previousFrameInPlace|nextPage|previousPage|pixelGrid|outlines|left)|arrange\.moveToPage|frame\.|page\.|prototype\.|component\.)/;
 /** Commands only an HTML tab's page has. */
 const PAGE_ONLY = /^tool\.interact$/;
 

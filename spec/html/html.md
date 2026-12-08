@@ -159,7 +159,7 @@ that has an id. These elements are changed through the code (HTML-VIEW-003) or b
 An HTML tab uses the canvas's chrome (CANVAS-STAGE-001), less what a stage needs:
 
 - the menubar: File, Edit, View, Insert, Text, Arrange and Help, without stage-only items
-  (pages, frames, zoom to fit, rulers, guides, prototype, components). There is no Object menu;
+  (pages, frames, zoom to fit, prototype, components). There is no Object menu;
 - no left sidebar: no Pages, Layers, Assets or Tokens, and View has no Pages and Layers item;
 - at the right, Design and HTML (CANVAS-EDIT). There is no Prototype pane. With nothing picked,
   the Design pane shows the page's own fields: the frame's `width` and `height` (as "Export
@@ -171,7 +171,7 @@ An HTML tab uses the canvas's chrome (CANVAS-STAGE-001), less what a stage needs
 
 **Acceptance (Chromium):**
 
-- An HTML tab shows no left sidebar, no rulers and no Prototype tab.
+- An HTML tab shows no left sidebar and no Prototype tab, and View › Rulers shows the rulers.
 - Hiding the right sidebar in an HTML tab widens the page at Desktop width, and a canvas tab's
   right sidebar still shows.
 - Editing the body's background in the HTML pane and applying it shows the new background.
@@ -185,6 +185,28 @@ reloading the page, with the tool chosen before Present.
 **Acceptance (Chromium):**
 
 - Present, then Esc, leaves a page's script-made state as it was.
+
+### HTML-VIEW-005: Full Screen
+
+Full Screen (the status bar's button, or View › Full Screen) shows the page and the floating
+toolbar alone: no menubar, sidebar, tabs or status bar. Editing works as ever. The ✕ at the top
+right, or Esc with nothing picked, returns to the editor.
+
+**Acceptance (Chromium):**
+
+- In Full Screen an HTML tab shows the floating toolbar, and picking and editing a heading's text
+  works.
+
+### HTML-VIEW-006: Edits keep the page running
+
+An edit updates the page in place (CANVAS-EDIT-004): what the page's scripts set, while it loaded
+or since, stays. A class, a data attribute, a canvas's size or a picture's source that a script
+set is not put back to the stored form by an edit to another element.
+
+**Acceptance (Chromium):**
+
+- A page whose script adds `is-ready` to an element as it loads still has it after a heading's
+  text is changed.
 
 ## Data
 

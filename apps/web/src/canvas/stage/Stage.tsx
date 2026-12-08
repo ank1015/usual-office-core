@@ -37,7 +37,7 @@ import { layoutZoomFor, worldTransform } from './layoutZoom.ts';
 import { measure } from './measure.ts';
 import { finishPath, penHover, penPress } from './pen.ts';
 import { Rulers } from './Rulers.tsx';
-import { pixelGridStrength } from './rulers.ts';
+import { pixelGridStrength, RULER_SIZE } from './rulers.ts';
 import { held, useHeld } from './held.ts';
 
 /**
@@ -100,17 +100,19 @@ export const Stage = memo(function Stage({
     if (frame) frameHost(session).bus(frame).send({ type: 'uo:view', interact: interacting });
   }, [session, interacting]);
 
-  // An HTML tab's page fills the stage (HTML-VIEW-001): it follows the stage's size.
+  // An HTML tab's page fills the stage (HTML-VIEW-001): it follows the stage's size, inside the
+  // rulers when they show.
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element || !session.page) return;
     const pageView = pageViewOf(session);
-    const measureArea = () => pageView.setArea(element.clientWidth, element.clientHeight);
+    const inset = rulers ? RULER_SIZE : 0;
+    const measureArea = () => pageView.setArea(element.clientWidth, element.clientHeight, inset);
     measureArea();
     const ro = new ResizeObserver(measureArea);
     ro.observe(element);
     return () => ro.disconnect();
-  }, [session]);
+  }, [session, rulers]);
 
   // Two fingers pinch and pan (CANVAS-STAGE-005).
   useEffect(() => (ref.current ? watchTouches(stage, ref.current) : undefined), [stage]);
