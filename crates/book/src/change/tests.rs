@@ -26,7 +26,7 @@ fn the_envelope_is_checked() {
     assert_eq!(bad("1765190400000", "1.5").code, "invalid_value");
     assert_eq!(
         bad(r#""utcOffsetMinutes": 60"#, r#""utcOffsetMinutes": 900"#).code,
-        "invalid"
+        "invalid_value"
     );
     assert_eq!(
         bad(r#""name": "Ana""#, r#""name": """#).code,
