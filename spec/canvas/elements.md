@@ -135,21 +135,35 @@ formatting, tables with stray content, foreign content, templates, and documents
 ### CANVAS-EL-005: Element ids
 
 Every element of the tree, implied ones included, has an id `e<n>`, where `<n>` is a decimal
-integer from 1 with no leading zeros. Each frame keeps a counter `nextElementId`, starting
-at 1. A newly parsed element takes the counter's value, and the counter goes up by one. An id is
-never given to a different element of that frame, even after its element is removed. Only the
-restoring operations below give an id back, and only to the element that had it.
+integer from 1 to 4,294,967,295 with no leading zeros. The ids come from two halves:
+
+- The counter half, `e1`–`e2147483647`. Each frame keeps a counter `nextElementId`, which
+  starts at 1. An element a batch with no change ID (CHANGE-ENV-001) makes takes the counter's
+  value, and the counter goes up by one. The counter never reaches `e2147483648`: a write that would take
+  it there is refused (`too_large`).
+- The change half, `e2147483648`–`e4294967295`. An element a batch applied as part of a change
+  makes takes an id worked out from the change's ID and the frame's (CHANGE-ID-001), the same on
+  every copy that applies the change. The counter does not move.
+
+An id is issued in a frame when it is below the counter or in the change half. Only issued ids
+are accepted where ids are stored or restored. An id in the counter half is never given to a
+different element of that frame, even after its element is removed. An id in the change half
+is not given to an element while another element has it; after its element is removed, a later
+change may give it again, by a chance of about one in two billion for each id that change makes.
+Only the restoring operations below give an id back on purpose, and only to the element that had
+it.
 
 The frame stores its ids in the native file (CANVAS-MODEL) as two fields:
 
 - `elementIds`: the ids of the tree's elements in tree order, written as runs
-  `[[start, count], …]`, where a run is the ids `e<start>` to `e<start + count − 1>`;
+  `[[start, count], …]`, where a run is the ids `e<start>` to `e<start + count − 1>` (the ids one
+  change makes in a frame are consecutive, one run);
 - `nextElementId`: the counter.
 
 So a fresh 40-element frame stores `[[1, 40]]` and `41`. When a file is opened, the side list
-must have exactly one id per element of the parsed tree, with no duplicates and no id at or
-past the counter. Otherwise the frame's elements get fresh ids from its counter, in tree order,
-and the file still opens. Ids are never written into the stored source.
+must have exactly one id per element of the parsed tree, with no duplicates and only issued ids.
+Otherwise the frame's elements get fresh ids from its counter, in tree order, and the file still
+opens. Ids are never written into the stored source.
 
 **Acceptance:**
 
@@ -159,6 +173,9 @@ and the file still opens. Ids are never written into the stored source.
   application.
 - `toJson()` then `fromJson()` keeps every element's id. A file whose side list has one id too
   few opens with fresh ids from its counter.
+- Two copies of a frame each apply a different change inserting elements: no id is on both. Both
+  changes applied in the same order on two copies give the same ids, from `e2147483648` up, and
+  the counter stays as it was.
 
 ### CANVAS-EL-006: The attributes the canvas owns
 
