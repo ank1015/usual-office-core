@@ -20,7 +20,7 @@ struct CellRefSer<'a> {
     col: u32,
     input: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    cached: Option<&'a crate::Value>,
+    cached: Option<std::borrow::Cow<'a, crate::Value>>,
 }
 
 #[derive(Serialize)]
@@ -39,7 +39,9 @@ struct NoteRefSer<'a> {
     author: Option<&'a str>,
 }
 
-struct CellsRef<'a>(&'a Sheet);
+/// A sheet's cells. In manual calculation a formula's answer waits for Calculate, so the file
+/// keeps what each formula shows: a copy opened from it shows the same (CHANGE-SAME-005).
+struct CellsRef<'a>(&'a Sheet, Option<(&'a crate::formula::Formulas, usize)>);
 
 impl Serialize for CellsRef<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -48,10 +50,12 @@ impl Serialize for CellsRef<'_> {
             row: at.row,
             col: at.col,
             input,
-            cached: if has_cached {
-                self.0.cached.get(at)
-            } else {
-                None
+            cached: match self.1 {
+                Some((formulas, sheet)) if input.starts_with('=') => Some(std::borrow::Cow::Owned(
+                    formulas.value(crate::formula::Place { sheet, at: *at }, input),
+                )),
+                None if has_cached => self.0.cached.get(at).map(std::borrow::Cow::Borrowed),
+                Some(_) | None => None,
             },
         }))
     }
@@ -166,7 +170,18 @@ impl<'a> From<&'a Workbook> for FileRef<'a> {
             version: VERSION,
             structure_protected: workbook.structure_protected,
             structure_password: workbook.structure_password.as_ref(),
-            sheets: workbook.sheets.iter().map(SheetRef::from).collect(),
+            sheets: workbook
+                .sheets
+                .iter()
+                .enumerate()
+                .map(|(i, sheet)| {
+                    let mut saved = SheetRef::from(sheet);
+                    if workbook.calculation_mode() == CalculationMode::Manual {
+                        saved.cells = CellsRef(sheet, Some((&workbook.formulas, i)));
+                    }
+                    saved
+                })
+                .collect(),
             defined_names: workbook.defined_names(),
             data_links: workbook.formulas.links.values().collect(),
             calculation_mode: (workbook.calculation_mode() != CalculationMode::Automatic)
@@ -189,7 +204,7 @@ impl<'a> From<&'a Sheet> for SheetRef<'a> {
             color: &sheet.color,
             hidden: sheet.hidden,
             layout: sheet.manual_layout(),
-            cells: CellsRef(sheet),
+            cells: CellsRef(sheet, None),
             formats: &sheet.formats.0,
             horizontal: &sheet.horizontal.0,
             vertical: &sheet.vertical.0,
@@ -437,11 +452,16 @@ pub(super) fn read(file: File) -> Result<Workbook, Error> {
             .map_err(invalid)?;
     }
     if workbook.calculation_mode() == CalculationMode::Manual {
-        for (i, sheet) in workbook.sheets.iter().enumerate() {
-            for (&at, value) in &sheet.cached {
-                workbook
-                    .formulas
-                    .seed_cache(crate::formula::Place { sheet: i, at }, value);
+        for (i, sheet) in workbook.sheets.iter_mut().enumerate() {
+            // The formulas now show them, and the file is saved from what they show. Only an
+            // answer the engine cannot work out (an unknown function) is kept for Calculate.
+            for (at, value) in std::mem::take(&mut sheet.cached) {
+                let place = crate::formula::Place { sheet: i, at };
+                let fresh = workbook.formulas.value(place, &sheet.cells[&at]);
+                if workbook.formulas.needs_imported_result(place, &fresh) {
+                    sheet.cached.insert(at, value.clone());
+                }
+                workbook.formulas.seed_cache(place, &value);
             }
         }
     }
