@@ -1,4 +1,9 @@
-import { Document as LocalDocument, loadCore, type WorkerSnapshot } from '@usual-office/core';
+import {
+  addAsset,
+  Document as LocalDocument,
+  loadCore,
+  type WorkerSnapshot,
+} from '@usual-office/core';
 
 export type WordExport = { bytes: Uint8Array<ArrayBuffer> } | { error: string };
 
@@ -7,6 +12,8 @@ self.addEventListener(
   async ({ data }: MessageEvent<WorkerSnapshot & { title: string }>) => {
     try {
       await loadCore();
+      // The bytes of its pictures, which the document names (CHANGE-ASSET-002).
+      for (const [, bytes] of data.assets ?? []) addAsset(bytes);
       using model = LocalDocument.fromJson(data.content);
       if (data.pending.length) model.apply(data.pending);
       const bytes = model.docx(data.title);

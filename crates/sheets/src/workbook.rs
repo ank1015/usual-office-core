@@ -27,6 +27,10 @@ pub struct Workbook {
     pub(crate) structure_password: Option<crate::PasswordHash>,
     /// The access of whoever applies the changes (CHANGE-SAME-003), never saved.
     pub(crate) access: crate::Access,
+    /// The bytes it was given, by asset ID: beside the content, which names them
+    /// (CHANGE-ASSET-001). Not part of what it holds: two copies with the same content are
+    /// equal whichever bytes each was given.
+    pub(crate) assets: usual_ooxml::asset::Assets,
 }
 
 /// A sheet, as it is listed.
@@ -99,6 +103,7 @@ impl Workbook {
             structure_protected: false,
             structure_password: None,
             access: crate::Access::default(),
+            assets: usual_ooxml::asset::Assets::default(),
         }
     }
 
@@ -111,6 +116,7 @@ impl Workbook {
             structure_protected: false,
             structure_password: None,
             access: crate::Access::default(),
+            assets: usual_ooxml::asset::Assets::default(),
         }
     }
 

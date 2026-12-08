@@ -345,7 +345,7 @@ pub(super) fn read(
                 },
                 content: DrawingContent::Picture {
                     format,
-                    bytes,
+                    asset: book.assets.add(&bytes),
                     alt_text,
                 },
                 rotation: transform

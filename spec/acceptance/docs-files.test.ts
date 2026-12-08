@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 
 import {
+  addAsset,
   CoreError,
   type Doc,
   docFromDocx,
@@ -392,7 +393,10 @@ const dot =
 const picture = {
   kind: 'picture',
   format: 'png',
-  bytes: dot,
+  asset: addAsset(
+    Uint8Array.from(atob(dot), (c) => c.charCodeAt(0)),
+    'png',
+  ),
   width: 24,
   height: 12,
   alt: 'A & B',

@@ -1,4 +1,4 @@
-import { type Op, Document as LocalDocument } from '@usual-office/core';
+import { addAsset, type Op, Document as LocalDocument } from '@usual-office/core';
 import { assert, expect, test } from 'vitest';
 
 import { backspace, deleteForward } from '../edits.ts';
@@ -12,7 +12,13 @@ const place = { paragraph: 'p1', at: 1 };
 const picture: Picture = {
   kind: 'picture',
   format: 'gif',
-  bytes: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
+  // A picture names its bytes, added first (CHANGE-ASSET-001).
+  asset: addAsset(
+    Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'), (c) =>
+      c.charCodeAt(0),
+    ),
+    'gif',
+  ),
   width: 936,
   height: 360,
 };

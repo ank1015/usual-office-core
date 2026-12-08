@@ -125,11 +125,10 @@ pub enum DrawingContent {
     },
     Picture {
         format: ImageFormat,
-        /// The image file, written as base64. A browser can show it as a `data:` URL.
-        #[serde(with = "base64")]
-        #[cfg_attr(feature = "tsify", tsify(type = "string"))]
-        #[cfg_attr(feature = "schema", schemars(with = "String"))]
-        bytes: Vec<u8>,
+        /// The asset ID of the image file: its SHA-256, as 64 lowercase hex digits. The workbook
+        /// keeps the bytes beside its content (CHANGE-ASSET-001).
+        #[serde(alias = "bytes", deserialize_with = "asset::deserialize")]
+        asset: String,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         #[cfg_attr(feature = "tsify", tsify(optional))]
         alt_text: String,
@@ -563,18 +562,7 @@ impl Drawing {
                 points,
                 ..
             } => check_ink(color, *width, points),
-            DrawingContent::Picture {
-                format,
-                bytes,
-                alt_text,
-            } => {
-                if bytes.len() > 4 * 1024 * 1024 || !format.accepts(bytes) {
-                    return Err(Error::InvalidFormat(
-                        "a picture must match its image format and fit in 4 MiB",
-                    ));
-                }
-                short(alt_text)
-            }
+            DrawingContent::Picture { alt_text, .. } => short(alt_text),
             DrawingContent::Shape { shape, text, style } => {
                 if !SHAPES
                     .iter()
@@ -693,6 +681,13 @@ impl Workbook {
             }),
         )?;
         drawing.normalize(self.sheets[index].bounds())?;
+        if let DrawingContent::Picture { format, asset, .. } = &drawing.content
+            && !self.picture_bytes(asset, *format)
+        {
+            return Err(Error::InvalidFormat(
+                "a picture names bytes added first, which match its image format and fit in 4 MiB",
+            ));
+        }
         let top = self.top_z(index);
         let drawings = &mut self.sheets[index].objects.insert.drawings;
         if let Some(cell) = drawn_cell(&drawing)
@@ -711,6 +706,56 @@ impl Workbook {
             drawings.push(drawing);
         }
         Ok(())
+    }
+
+    /// Keeps the bytes of a picture its drawings may then name, and returns their asset ID
+    /// (CHANGE-ASSET-001).
+    ///
+    /// # Errors
+    ///
+    /// When the bytes are not an image of that format, or are more than 4 MiB.
+    pub fn add_asset(&mut self, bytes: &[u8], format: ImageFormat) -> Result<String, Error> {
+        if bytes.len() > 4 * 1024 * 1024 || !format.accepts(bytes) {
+            return Err(Error::InvalidFormat(
+                "a picture must match its image format and fit in 4 MiB",
+            ));
+        }
+        Ok(self.assets.add(bytes))
+    }
+
+    /// The bytes it keeps, by asset ID.
+    #[must_use]
+    pub fn assets(&self) -> &usual_ooxml::asset::Assets {
+        &self.assets
+    }
+
+    /// Keeps these bytes too, as another copy was given them.
+    pub fn keep_assets(&mut self, assets: &usual_ooxml::asset::Assets) {
+        self.assets.extend(assets);
+    }
+
+    /// The asset IDs its pictures name, on every sheet.
+    #[must_use]
+    pub fn asset_ids(&self) -> std::collections::BTreeSet<String> {
+        self.sheets
+            .iter()
+            .flat_map(|sheet| &sheet.objects.insert.drawings)
+            .filter_map(|drawing| match &drawing.content {
+                DrawingContent::Picture { asset, .. } => Some(asset.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Whether a picture may name this asset: one whose bytes were added, of its format and up
+    /// to 4 MiB, or one the file it opened named without them. A file read names assets whose
+    /// bytes may come after it.
+    fn picture_bytes(&self, asset: &str, format: ImageFormat) -> bool {
+        usual_ooxml::asset::is_id(asset)
+            && (usual_ooxml::asset::is_reading()
+                || self.assets.allows(asset, |bytes| {
+                    bytes.len() <= 4 * 1024 * 1024 && format.accepts(bytes)
+                }))
     }
 
     pub(super) fn remove_drawing(&mut self, sheet: &str, id: &str) -> Result<(), Error> {
@@ -740,83 +785,42 @@ pub(super) fn drawn_cell(drawing: &Drawing) -> Option<CellRef> {
     }
 }
 
-/// Image bytes use standard base64 with padding.
+/// Standard base64 with padding, as a protection's salt and hash are written.
 pub(crate) mod base64 {
-    use serde::de::Error as _;
-    use serde::{Deserialize, Deserializer, Serializer};
+    pub(crate) use usual_ooxml::asset::{base64 as encode, from_base64 as decode};
+}
 
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/// A picture names its bytes by asset ID (CHANGE-ASSET-001). A file written before assets holds
+/// the bytes themselves, as base64, under `bytes`: read in `asset::reading`, the workbook keeps
+/// them and the picture names them. Elsewhere, as in an operation, content only names assets.
+mod asset {
+    use serde::de::{self, Deserializer, Visitor};
+    use usual_ooxml::asset;
 
-    #[allow(clippy::ptr_arg)]
-    pub(in crate::insert) fn serialize<S: Serializer>(
-        bytes: &Vec<u8>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&encode(bytes))
-    }
-
-    pub(in crate::insert) fn deserialize<'de, D: Deserializer<'de>>(
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
-    ) -> Result<Vec<u8>, D::Error> {
-        decode(&String::deserialize(deserializer)?)
-            .ok_or_else(|| D::Error::custom("the image is not base64"))
+    ) -> Result<String, D::Error> {
+        deserializer.deserialize_str(AssetVisitor)
     }
 
-    pub(crate) fn encode(bytes: &[u8]) -> String {
-        let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-        for chunk in bytes.chunks(3) {
-            let n = (u32::from(chunk[0]) << 16)
-                | (u32::from(chunk.get(1).copied().unwrap_or(0)) << 8)
-                | u32::from(chunk.get(2).copied().unwrap_or(0));
-            for i in 0..4 {
-                if i <= chunk.len() {
-                    out.push(char::from(ALPHABET[(n >> (18 - 6 * i)) as usize & 63]));
-                } else {
-                    out.push('=');
-                }
-            }
-        }
-        out
-    }
+    struct AssetVisitor;
 
-    pub(crate) fn decode(text: &str) -> Option<Vec<u8>> {
-        let text = text.as_bytes();
-        if !text.len().is_multiple_of(4) {
-            return None;
-        }
-        let chunks = text.len() / 4;
-        let mut out = Vec::with_capacity(chunks * 3);
-        for (index, chunk) in text.chunks(4).enumerate() {
-            let padding = chunk.iter().rev().take_while(|&&c| c == b'=').count();
-            if padding > 2 || (padding > 0 && index + 1 != chunks) {
-                return None;
-            }
-            let mut n = 0_u32;
-            for &c in &chunk[..4 - padding] {
-                let value = ALPHABET.iter().position(|&a| a == c)?;
-                n = (n << 6) | u32::try_from(value).ok()?;
-            }
-            n <<= 6 * padding;
-            let bytes = n.to_be_bytes();
-            out.extend_from_slice(&bytes[1..4 - padding]);
-        }
-        Some(out)
-    }
+    impl Visitor<'_> for AssetVisitor {
+        type Value = String;
 
-    #[cfg(test)]
-    mod tests {
-        #[test]
-        fn base64_round_trips_every_length() {
-            for len in 0..20_u8 {
-                let bytes: Vec<u8> = (0..len).map(|i| i.wrapping_mul(37)).collect();
-                assert_eq!(super::decode(&super::encode(&bytes)), Some(bytes));
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("an asset ID")
+        }
+
+        fn visit_str<E: de::Error>(self, text: &str) -> Result<String, E> {
+            if asset::is_id(text) {
+                asset::named(text);
+                return Ok(text.into());
             }
-            assert_eq!(super::encode(b"Man"), "TWFu");
-            assert_eq!(super::encode(b"Ma"), "TWE=");
-            assert_eq!(super::decode("TQ=="), Some(b"M".to_vec()));
-            assert_eq!(super::decode("TQ="), None);
-            assert_eq!(super::decode("T!=="), None);
-            assert_eq!(super::decode("TQ==TWFu"), None);
+            let bytes = asset::from_base64(text).ok_or_else(|| E::custom("not an asset ID"))?;
+            asset::inline(&bytes).ok_or_else(|| {
+                E::custom("a picture names its asset: add the bytes first, then refer to them")
+            })
         }
     }
 }

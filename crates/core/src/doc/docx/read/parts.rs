@@ -10,6 +10,11 @@ use crate::{
     DocBorder, DocBorderDisplay, DocBorderEffect, DocBorderSide, DocBorderStyle, DocMargins,
 };
 
+/// Keeps a part's bytes with what the Word file reads into, and names them.
+fn keep(bytes: &[u8]) -> String {
+    usual_ooxml::asset::inline(bytes).unwrap_or_else(|| usual_ooxml::asset::id(bytes))
+}
+
 fn part(archive: &Archive, name: &str) -> Result<Option<Element>, Error> {
     archive
         .read(name)
@@ -22,7 +27,8 @@ fn part(archive: &Archive, name: &str) -> Result<Option<Element>, Error> {
 pub(super) struct Links {
     rels: Vec<Relation>,
     embedded: HashMap<String, crate::doc::page::EmbeddedPart>,
-    images: HashMap<String, (crate::ImageFormat, Vec<u8>)>,
+    /// Each image's format and asset ID: its bytes are kept with the read (CHANGE-ASSET-002).
+    images: HashMap<String, (crate::ImageFormat, String)>,
 }
 struct Relation {
     id: String,
@@ -59,7 +65,7 @@ impl Links {
                     && bytes.len() <= 4 * 1024 * 1024
                     && let Some((format, _, _)) = IMAGES.iter().find(|(f, _, _)| f.accepts(&bytes))
                 {
-                    links.images.insert(id.into(), (*format, bytes));
+                    links.images.insert(id.into(), (*format, keep(&bytes)));
                 }
                 if !external
                     && kind == "chart"
@@ -69,7 +75,7 @@ impl Links {
                 {
                     links
                         .images
-                        .insert(id.into(), (crate::ImageFormat::Svg, svg));
+                        .insert(id.into(), (crate::ImageFormat::Svg, keep(&svg)));
                 }
                 links.rels.push(Relation {
                     id: id.into(),
@@ -120,7 +126,7 @@ impl Links {
                         relation: rel.kind.clone(),
                         name: name.into(),
                         content_type: mime.into(),
-                        bytes,
+                        asset: keep(&bytes),
                     },
                 );
             }
@@ -222,10 +228,10 @@ impl Links {
             }));
         }
         if let Some(chart) = data.elements().find(|n| n.name == "chart") {
-            let (format, bytes) = self.images.get(chart.attr(R, "id")?)?;
+            let (format, asset) = self.images.get(chart.attr(R, "id")?)?;
             return Some(DocObject::Picture {
                 format: *format,
-                bytes: bytes.clone(),
+                asset: asset.clone(),
                 width,
                 height,
                 anchor,
@@ -242,7 +248,7 @@ impl Links {
         let rel = descendants(pic)
             .find(|n| n.is(A, "blip"))?
             .attr(R, "embed")?;
-        let (format, bytes) = self.images.get(rel)?;
+        let (format, asset) = self.images.get(rel)?;
         let appearance = picture_appearance(pic);
         let line = pic.child(&pic.ns, "spPr").and_then(|p| p.child(A, "ln"));
         let border = line.and_then(|l| {
@@ -264,7 +270,7 @@ impl Links {
             original: None,
             appearance,
             format: *format,
-            bytes: bytes.clone(),
+            asset: asset.clone(),
             width,
             height,
             anchor,
@@ -325,12 +331,12 @@ impl Links {
             .find(|n| n.is(V, "imagedata"))
             .and_then(|n| n.attr(R, "id"))
         {
-            let (format, bytes) = self.images.get(rel)?;
+            let (format, asset) = self.images.get(rel)?;
             return Some(DocObject::Picture {
                 original: None,
                 appearance: None,
                 format: *format,
-                bytes: bytes.clone(),
+                asset: asset.clone(),
                 width,
                 height,
                 anchor,
@@ -633,6 +639,7 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
         comments,
         doc,
         left_out: reader.left_out,
+        assets: usual_ooxml::asset::Assets::default(),
     })
 }
 

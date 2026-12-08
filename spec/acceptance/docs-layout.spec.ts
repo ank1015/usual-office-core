@@ -294,8 +294,14 @@ test('[DOCS-LAYOUT-004] unequal columns wrap a long paragraph at each width acro
 test('[DOCS-LAYOUT-004] tables and pictures fit their column while notes and page fields span the paper', async ({
   page,
 }) => {
-  const { Document: LocalDocument, loadCoreNode } = await import('../../packages/core/src/node.ts');
+  const {
+    addAsset,
+    Document: LocalDocument,
+    loadCoreNode,
+  } = await import('../../packages/core/src/node.ts');
   loadCoreNode();
+  const dot =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=';
   using model = LocalDocument.fromDoc({
     page: {
       width: 612,
@@ -338,8 +344,10 @@ test('[DOCS-LAYOUT-004] tables and pictures fit their column while notes and pag
               alt: 'Sample picture',
               width: 288,
               height: 36,
-              bytes:
-                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=',
+              asset: addAsset(
+                Uint8Array.from(atob(dot), (c) => c.charCodeAt(0)),
+                'png',
+              ),
             },
           },
           { text: '\uFFFC', object: { kind: 'note', note: 'n' } },
@@ -356,7 +364,8 @@ test('[DOCS-LAYOUT-004] tables and pictures fit their column while notes and pag
     header: [paragraph('h', 'Lab report')],
     footer: [{ id: 'f', style: 'Footer', runs: [{ text: '\uFFFC', object: { kind: 'page' } }] }],
   });
-  await openFixture(page, 'Memo', model.toJson());
+  // The page has none of this engine's bytes: the file carries them (CHANGE-ASSET-001).
+  await openFixture(page, 'Memo', model.toJsonWithAssets());
   await expect(documentText(page).getByRole('link', { name: 'Conclusion 2' })).toBeVisible();
   await page.emulateMedia({ media: 'print' });
   await expect(paper(page)).toHaveCount(2);

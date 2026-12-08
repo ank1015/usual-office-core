@@ -24,9 +24,10 @@ files. Each command can address at most 100,000 cells, counting overlapping rang
 
 A sheet keeps drawings, in stacking order. Each has a caller-assigned ID, content and placement.
 A picture can occupy one cell or float over cells at an anchor with a width and height. Shapes
-and editable text boxes float over cells. A picture carries its image bytes and alternative
-text so the saved workbook opens offline. The engine accepts PNG, JPEG, GIF, WebP, BMP, TIFF,
-and ICO images, up to 4 MiB each. The browser supplies the bytes. A floating drawing is 1 to
+and editable text boxes float over cells. A picture names its image bytes by asset
+(CHANGE-ASSET-001), kept with the workbook so that it opens offline, and carries its
+alternative text. The engine accepts PNG, JPEG, GIF, WebP, BMP, TIFF, and ICO images, up to
+4 MiB each. The browser supplies the bytes, added before the picture. A floating drawing is 1 to
 10,000 pixels in each dimension. A shape identifies a preset from the catalog of lines,
 rectangles, basic shapes, arrows, equation symbols, flowcharts, stars and banners, and callouts.
 Text is plain text with optional font, size and colors. Drawing operations add, update and

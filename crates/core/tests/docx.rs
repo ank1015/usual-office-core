@@ -33,7 +33,9 @@ fn written(paragraphs: &Json, page: Option<Json>) -> Document {
 /// The document, written as a .docx and read again.
 fn round_trip(book: &Document) -> (Doc, DocxLeftOut) {
     let read = doc_from_docx(&book.docx("Memo").unwrap()).unwrap();
-    let again = Document::from_doc(read.doc, vec![]).unwrap();
+    let again = Document::from_doc(read.doc, vec![])
+        .unwrap()
+        .with_assets(&read.assets);
     (again.view(), read.left_out)
 }
 
@@ -310,7 +312,7 @@ fn a_word_file_is_read_into_paragraphs_with_their_styles_and_marks() {
             ] },
             { "id": "p11", "style": "Normal", "runs": [{ "text": "Cell A1" }] },
             { "id": "p12", "style": "Normal", "runs": [{ "text": "Cell B1" }] },
-            { "id": "p13", "style": "Normal", "runs": [{ "text": "After the table, with a box." }, {"text":"￼","object":{"kind":"shape","preset":"rect","width":144.0,"height":36.0,"paragraphs":["In the text box"],"anchor":{"wrap":"square","distance":{"left":9.0,"right":9.0,"top":0.0,"bottom":0.0},"layer":1,"horizontal":{"relativeFrom":"column","offset":0.0},"vertical":{"relativeFrom":"paragraph","offset":0.0}}}}, {"text":"￼","object":{"kind":"picture","width":0.75,"height":0.75,"format":"png","bytes":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}}] },
+            { "id": "p13", "style": "Normal", "runs": [{ "text": "After the table, with a box." }, {"text":"￼","object":{"kind":"shape","preset":"rect","width":144.0,"height":36.0,"paragraphs":["In the text box"],"anchor":{"wrap":"square","distance":{"left":9.0,"right":9.0,"top":0.0,"bottom":0.0},"layer":1,"horizontal":{"relativeFrom":"column","offset":0.0},"vertical":{"relativeFrom":"paragraph","offset":0.0}}}}, {"text":"￼","object":{"kind":"picture","width":0.75,"height":0.75,"format":"png","asset":"6b7fa434f92a8b80aab02d9bf1a12e49ffcae424e4013a1c4f68b67e3d2bbcd0"}}] },
             { "id": "p14", "style": "Quote", "pageBreakAfter":true, "runs": [{ "text": "Said and done." }] },
             { "id": "p16", "style": "Heading 2",
               "runs": [{ "text": "Arial heading" }] }
@@ -521,7 +523,9 @@ fn real_floating_arrows_and_metafiles_round_trip() {
                 .count(),
             anchors
         );
-        let book = Document::from_doc(read.doc, vec![]).unwrap();
+        let book = Document::from_doc(read.doc, vec![])
+            .unwrap()
+            .with_assets(&read.assets);
         assert_eq!(pictures(&round_trip(&book).0), original);
     }
 }

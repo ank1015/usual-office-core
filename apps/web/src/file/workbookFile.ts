@@ -4,6 +4,8 @@
 import { Canvas } from '@usual-office/core/canvas';
 
 import { fileName, saveBlob } from '../editor/ribbon/download.ts';
+import { namedAssets } from '@usual-office/core';
+
 import { openWorkbookFile, type WorkbookFile, workbookFile } from '../storage.ts';
 import { chosenSheetsJson } from './exportSheets.ts';
 
@@ -15,7 +17,15 @@ function chosen(file: WorkbookFile, ids: ReadonlySet<string>, name: string): Wor
   const tabs = file.tabs.filter((t) => ids.has(t.id));
   const keep = new Set(tabs.flatMap((t) => (t.sheet ? [t.sheet] : [])));
   const sheets = keep.size && file.sheets !== null ? chosenSheetsJson(file.sheets, keep) : null;
-  return { ...file, name, tabs, sheets };
+  // Only the pictures the chosen tabs name.
+  const named = new Set(
+    namedAssets([...tabs.map((t) => t.content ?? ''), sheets ?? ''].join('\n')),
+  );
+  const assets = Object.fromEntries(
+    Object.entries(file.assets ?? {}).filter(([asset]) => named.has(asset)),
+  );
+  const { assets: _all, ...rest } = file;
+  return { ...rest, name, tabs, sheets, ...(Object.keys(assets).length && { assets }) };
 }
 
 /**
@@ -62,6 +72,10 @@ function valid(file: unknown): file is WorkbookFile {
     Array.isArray(f.tabs) &&
     f.tabs.length > 0 &&
     (f.sheets === null || typeof f.sheets === 'string') &&
+    (f.assets === undefined ||
+      (typeof f.assets === 'object' &&
+        f.assets !== null &&
+        Object.values(f.assets).every((bytes) => typeof bytes === 'string'))) &&
     f.tabs.every(
       (t) =>
         typeof t.id === 'string' &&

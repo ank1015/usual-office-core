@@ -5200,8 +5200,8 @@
             "altText": {
               "type": "string"
             },
-            "bytes": {
-              "description": "The image file, written as base64. A browser can show it as a `data:` URL.",
+            "asset": {
+              "description": "The asset ID of the image file: its SHA-256, as 64 lowercase hex digits. The workbook\nkeeps the bytes beside its content (CHANGE-ASSET-001).",
               "type": "string"
             },
             "format": {
@@ -5213,7 +5213,7 @@
             }
           },
           "additionalProperties": false,
-          "required": ["type", "format", "bytes"]
+          "required": ["type", "format", "asset"]
         },
         {
           "type": "object",

@@ -14,13 +14,15 @@ fn fingerprint(bytes: &[u8]) -> (usize, u64) {
 #[test]
 fn mixed_document_keeps_native_view_and_word_bytes() {
     let doc = workloads::workload(true);
+    // The native file and view name the workload's pictures by asset (CHANGE-ASSET-001); the
+    // Word bytes are as they were.
     assert_eq!(
         fingerprint(doc.to_json().as_bytes()),
-        (173_942, 0x7922_9bf0_a6ee_4555)
+        (173_662, 0xa916_9a17_7c41_bc85)
     );
     assert_eq!(
         fingerprint(&serde_json::to_vec(&doc.view()).unwrap()),
-        (174_204, 0xb312_5155_85d0_5d38)
+        (173_924, 0xd513_335e_e78b_8d00)
     );
     assert_eq!(
         fingerprint(&doc.docx("Benchmark").unwrap()),

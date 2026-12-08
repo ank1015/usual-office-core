@@ -1,5 +1,5 @@
 import type { Doc, DocBlock, Paragraph, CommentThread } from '../../packages/core/src/index.ts';
-import { Document, loadCoreNode } from '../../packages/core/src/node.ts';
+import { addAsset, Document, loadCoreNode } from '../../packages/core/src/node.ts';
 
 const paper = { width: 612, height: 792, margins: { top: 72, bottom: 72, left: 72, right: 72 } };
 const para = (id: string, text: string): Paragraph => ({ id, style: 'Normal', runs: [{ text }] });
@@ -8,6 +8,10 @@ const png =
 
 export function workload(long: boolean) {
   loadCoreNode();
+  const asset = addAsset(
+    Uint8Array.from(atob(png), (c) => c.charCodeAt(0)),
+    'png',
+  );
   const blocks: DocBlock[] = [];
   const notes: NonNullable<Doc['notes']> = [];
   const comments: CommentThread[] = [];
@@ -43,7 +47,7 @@ export function workload(long: boolean) {
           object: {
             kind: 'picture',
             format: 'png',
-            bytes: png,
+            asset,
             width: 24,
             height: 16,
             alt: 'Figure',

@@ -27,8 +27,10 @@ pub use doc::{
     TextScript, Toc, TocEntry, TocOptions, UnderlineStyle, ViewEntry, ViewPart, doc_from_docx,
     doc_styles,
 };
-pub use document::Document;
+pub use document::{Document, named_assets};
 pub use error::Error;
 pub use format::{Change, VerticalAlign};
 pub use image::ImageFormat;
 pub use op::Op;
+/// A picture's bytes as an asset (CHANGE-ASSET-001).
+pub use usual_ooxml::asset::{self, Assets};

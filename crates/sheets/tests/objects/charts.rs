@@ -783,13 +783,16 @@ fn shape(id: &str, z: u32) -> usual_sheets::Drawing {
     .unwrap()
 }
 
-fn picture(id: &str) -> usual_sheets::Drawing {
+/// A picture, its bytes added to the workbook first (CHANGE-ASSET-001).
+fn picture(workbook: &mut Workbook, id: &str) -> usual_sheets::Drawing {
     let mut drawing = shape(id, 0);
     let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
     bytes.extend_from_slice(&[0; 8]);
     drawing.content = usual_sheets::DrawingContent::Picture {
         format: usual_sheets::ImageFormat::Png,
-        bytes,
+        asset: workbook
+            .add_asset(&bytes, usual_sheets::ImageFormat::Png)
+            .unwrap(),
         alt_text: String::new(),
     };
     drawing
@@ -876,7 +879,7 @@ fn pictures_and_ink_reorder_and_reopen_in_their_order() {
     use usual_sheets::ObjectKind::Drawing;
 
     let mut workbook = sales();
-    for drawing in [picture("p1"), ink("i1")] {
+    for drawing in [picture(&mut workbook, "p1"), ink("i1")] {
         apply(
             &mut workbook,
             Op::SetDrawing {
@@ -897,7 +900,7 @@ fn pictures_and_ink_reorder_and_reopen_in_their_order() {
         .collect();
     assert_eq!(drawings, ["i1", "p1"]);
     // Changing a drawing keeps its place, whatever `z` it is sent with.
-    let mut moved = picture("p1");
+    let mut moved = picture(&mut workbook, "p1");
     moved.z = 0;
     apply(
         &mut workbook,
@@ -953,11 +956,12 @@ fn the_stacking_order_survives_an_xlsx_round_trip() {
     use usual_sheets::xlsx;
 
     let mut workbook = sales();
+    let drawing = picture(&mut workbook, "p1");
     apply(
         &mut workbook,
         Op::SetDrawing {
             sheet: SHEET.into(),
-            drawing: picture("p1"),
+            drawing,
         },
     );
     apply(&mut workbook, add("c2", spec(ChartKind::Line)));
@@ -980,4 +984,14 @@ fn the_stacking_order_survives_an_xlsx_round_trip() {
     apply(&mut workbook, reorder(Drawing, "p1", 1));
     let (book, _) = xlsx::read(&xlsx::write(&workbook).unwrap().0).unwrap();
     assert_eq!(kinds(&book), [Chart, Drawing, Chart]);
+    // CHANGE-ASSET-002: export reads the picture's bytes from the workbook, and import adds
+    // them to the one it reads, under the same asset.
+    assert_eq!(book.asset_ids(), workbook.asset_ids());
+    let id = workbook.asset_ids().pop_first().unwrap();
+    assert_eq!(book.assets().get(&id), workbook.assets().get(&id));
+    // A workbook without the bytes leaves the picture out, and says so.
+    let bare = usual_sheets::file::from_json(&usual_sheets::file::to_json(&workbook)).unwrap();
+    let (written, omitted) = xlsx::write(&bare).unwrap();
+    assert!(omitted.iter().any(|o| o.contains("bytes")), "{omitted:?}");
+    assert!(xlsx::read(&written).unwrap().0.asset_ids().is_empty());
 }

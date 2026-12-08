@@ -451,6 +451,7 @@ impl Workbook {
             xlsx_default_font: self.xlsx_default_font.clone(),
             theme: self.theme.clone(),
             access: self.access.clone(),
+            assets: self.assets.clone(),
             structure_protected: self.structure_protected,
             structure_password: self.structure_password.clone(),
         }

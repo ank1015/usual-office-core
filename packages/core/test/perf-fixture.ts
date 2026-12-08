@@ -1,4 +1,12 @@
-import type { CommentThread, Doc, DocBlock, DocNote, Paragraph, Run } from '../src/index.ts';
+import {
+  addAsset,
+  type CommentThread,
+  type Doc,
+  type DocBlock,
+  type DocNote,
+  type Paragraph,
+  type Run,
+} from '../src/index.ts';
 
 const paragraph = (id: string, text: string): Paragraph => ({
   id,
@@ -33,8 +41,15 @@ export function longDocument() {
           width: 12,
           height: 12,
           alt: 'Figure',
-          bytes:
-            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=',
+          asset: addAsset(
+            Uint8Array.from(
+              atob(
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=',
+              ),
+              (c) => c.charCodeAt(0),
+            ),
+            'png',
+          ),
         },
       });
     if (n % 4 === 0) {

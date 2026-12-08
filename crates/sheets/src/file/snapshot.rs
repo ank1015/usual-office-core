@@ -114,6 +114,9 @@ pub(super) struct FileRef<'a> {
     /// The ID of the latest change applied, which random numbers start from (CHANGE-SAME-002).
     #[serde(rename = "lastChange", skip_serializing_if = "Option::is_none")]
     last_change: Option<&'a str>,
+    /// The bytes of the assets its pictures name, as base64, when written with them.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(super) assets: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Serialize)]
@@ -171,6 +174,7 @@ impl<'a> From<&'a Workbook> for FileRef<'a> {
             xlsx_default_font: workbook.xlsx_default_font.as_ref(),
             theme: workbook.theme.as_deref(),
             last_change: workbook.last_change(),
+            assets: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -233,6 +237,8 @@ pub(super) struct File {
     /// IDs.
     #[serde(default, rename = "lastChange")]
     last_change: Option<String>,
+    #[serde(default)]
+    assets: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -332,6 +338,13 @@ fn theme(mut colors: Vec<String>) -> Result<Vec<String>, Error> {
 #[allow(clippy::too_many_lines)]
 pub(super) fn read(file: File) -> Result<Workbook, Error> {
     let mut workbook = empty_workbook(file.sheets.is_empty())?;
+    // The bytes it was written with, each the asset its ID names.
+    for (id, text) in &file.assets {
+        let bytes = usual_ooxml::asset::from_base64(text)
+            .filter(|bytes| usual_ooxml::asset::id(bytes) == *id)
+            .ok_or_else(|| invalid(format!("asset {id} is not its bytes")))?;
+        workbook.assets.add(&bytes);
+    }
     if let Some(font) = file.xlsx_default_font {
         crate::xlsx::validate_default_font(&font).map_err(invalid)?;
         workbook.xlsx_default_font = Some(font);

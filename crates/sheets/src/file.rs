@@ -38,10 +38,32 @@ struct Cell {
 ///
 /// Never: a workbook holds only strings and numbers, which JSON always takes.
 pub fn to_json(workbook: &Workbook) -> String {
+    write(&snapshot::FileRef::from(workbook), workbook)
+}
+
+/// The file with the bytes of every asset its pictures name that the workbook keeps, as base64
+/// under `assets`, for a copy with nowhere else to find them (CHANGE-ASSET-001).
+///
+/// # Panics
+///
+/// Never: a workbook holds only strings and numbers, which JSON always takes.
+pub fn to_json_with_assets(workbook: &Workbook) -> String {
+    let mut file = snapshot::FileRef::from(workbook);
+    file.assets = workbook
+        .asset_ids()
+        .into_iter()
+        .filter_map(|id| {
+            let bytes = usual_ooxml::asset::base64(workbook.assets.get(&id)?);
+            Some((id, bytes))
+        })
+        .collect();
+    write(&file, workbook)
+}
+
+fn write(file: &snapshot::FileRef<'_>, workbook: &Workbook) -> String {
     let total_cells: usize = workbook.sheets.iter().map(|s| s.cells.len()).sum();
     let mut buf = Vec::with_capacity(total_cells.saturating_mul(40).saturating_add(4096));
-    serde_json::to_writer(&mut buf, &snapshot::FileRef::from(workbook))
-        .expect("a workbook's file is always JSON");
+    serde_json::to_writer(&mut buf, file).expect("a workbook's file is always JSON");
     String::from_utf8(buf).expect("serde_json writes UTF-8")
 }
 
@@ -52,6 +74,16 @@ pub fn to_json(workbook: &Workbook) -> String {
 /// [`Error::NewerFile`] when a newer app wrote it, [`Error::InvalidFile`] when it is not a
 /// workbook, or holds one that operations could not make.
 pub fn from_json(json: &str) -> Result<Workbook, Error> {
+    // Pictures that hold their bytes, as files did before assets, name them instead, and the
+    // workbook keeps the bytes (CHANGE-ASSET-001). Read so, a picture may name bytes that come
+    // after the file.
+    let (workbook, met) = usual_ooxml::asset::reading(|| read(json));
+    let mut workbook = workbook?;
+    workbook.assets.extend(&met);
+    Ok(workbook)
+}
+
+fn read(json: &str) -> Result<Workbook, Error> {
     let parsed = serde_json::from_str::<snapshot::File>(json);
     let parsed = match parsed {
         Ok(file) if file.format == FORMAT && file.version == VERSION => {
