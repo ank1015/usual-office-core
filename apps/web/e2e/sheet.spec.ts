@@ -303,7 +303,12 @@ async function abortNextFileWrite(page: Page) {
   });
 }
 
-test('a saved rename does not hide a failed workbook save', async ({ page, context }) => {
+// spec/changes CHANGE-LOG-007: changes are committed in order; one whose commit failed waits,
+// and is committed with the next change.
+test('a failed save is committed again, in order, with the next change', async ({
+  page,
+  context,
+}) => {
   await newSpreadsheet(page);
   await abortNextFileWrite(page);
   await cell(page, 'A1').click();
@@ -313,11 +318,11 @@ test('a saved rename does not hide a failed workbook save', async ({ page, conte
   const name = page.getByRole('textbox', { name: 'File name' });
   await name.fill('Budget');
   await name.press('Enter');
+  await saved(page);
   const reader = await context.newPage();
   await reader.goto(page.url());
   await expect(reader.getByRole('textbox', { name: 'File name' })).toHaveValue('Budget');
-  await expect(cell(reader, 'A1')).toHaveText('');
-  await expect(page.getByRole('status')).toHaveText('Not saved');
+  await expect(cell(reader, 'A1')).toHaveText('Needs saving');
 
   await cell(page, 'B1').click();
   await page.keyboard.type('Next edit\n');
@@ -327,10 +332,7 @@ test('a saved rename does not hide a failed workbook save', async ({ page, conte
   await expect(cell(page, 'B1')).toHaveText('Next edit');
 });
 
-test('a saved workbook does not hide a failed rename, which can be resubmitted', async ({
-  page,
-  context,
-}) => {
+test('a failed rename is committed with the next change', async ({ page, context }) => {
   await newSpreadsheet(page);
   await abortNextFileWrite(page);
   const name = page.getByRole('textbox', { name: 'File name' });
@@ -340,22 +342,18 @@ test('a saved workbook does not hide a failed rename, which can be resubmitted',
 
   await cell(page, 'A1').click();
   await page.keyboard.type('Stored in the workbook\n');
+  await saved(page);
   const reader = await context.newPage();
   await reader.goto(page.url());
   await expect(cell(reader, 'A1')).toHaveText('Stored in the workbook');
-  await expect(reader.getByRole('textbox', { name: 'File name' })).toHaveValue('Untitled workbook');
-  await expect(page.getByRole('status')).toHaveText('Not saved');
+  await expect(reader.getByRole('textbox', { name: 'File name' })).toHaveValue('Budget');
 
-  await name.press('Enter');
-  await saved(page);
   await page.reload();
   await expect(name).toHaveValue('Budget');
   await expect(cell(page, 'A1')).toHaveText('Stored in the workbook');
 });
 
-test('a stored cell edit leaves a failed title dirty until it is explicitly saved', async ({
-  page,
-}) => {
+test('a failed title is saved by the next edit, or by entering it again', async ({ page }) => {
   await newSpreadsheet(page);
   await abortNextFileWrite(page);
   const title = page.getByRole('textbox', { name: 'File name' });
@@ -365,7 +363,7 @@ test('a stored cell edit leaves a failed title dirty until it is explicitly save
   await cell(page, 'A1').click();
   await page.keyboard.type('keep this cell\n');
   await expect(cell(page, 'A1')).toHaveText('keep this cell');
-  await expect(page.getByRole('status')).toHaveText('Not saved');
+  await saved(page);
   await title.press('Enter');
   await saved(page);
   await page.reload();
