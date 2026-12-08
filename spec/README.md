@@ -10,4 +10,4 @@ Change the requirements and their acceptance criteria together before implementi
 
 `html/` describes HTML tabs (decision 0036): one page of HTML, styles and scripts, stored and edited with the canvas engine and shown as a browser shows it.
 
-`changes/` describes a change (decision 0037): the envelope every tab's edits travel in, the workbook's structure as operations, and what keeps every copy of a workbook the same.
+`changes/` describes a change (decision 0037): the envelope every tab's edits travel in, the workbook's structure as operations, and what keeps every copy of a workbook the same. Its log and backend sections describe a workbook kept as its changes (decision 0038).

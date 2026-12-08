@@ -10,6 +10,9 @@
     "./sheets": "./src/sheets.ts",
     "./canvas": "./src/canvas.ts",
     "./book": "./src/book.ts",
+    "./backend": "./src/backend.ts",
+    "./copy": "./src/copy.ts",
+    "./memoryBackend": "./src/memoryBackend.ts",
     "./sheets/op.schema.json": "./schema/sheet-op.schema.json"
   }
 }
