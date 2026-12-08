@@ -27,8 +27,12 @@ the tab last shown in that workbook, or its first visible tab. Opening an addres
 
 ### DOCS-BOOK-003: Saved, each document by itself
 
-Typing saves only the document being edited. Each document keeps its own undo, comments and Show
-Changes. Switching to another document saves the one being left first. Another browser tab that
+Typing changes only the document being edited: each edit, undo and redo is committed to the
+workbook's log as it is made, and the document folded into its record after paint and when
+leaving it, hiding the page or choosing Save (CHANGE-LOG-002, CHANGE-LOG-006). Each document
+keeps its own undo, comments and Show Changes. Another browser tab showing the same document
+applies the edits made here as they are accepted, and edits of different paragraphs are both
+kept (CHANGE-LOG-004). Another browser tab that
 adds, renames, moves or deletes a document of the same workbook updates the tabs here. A tab
 showing a document deleted elsewhere shows the workbook's first remaining document, or Home when
 none is left.
@@ -39,8 +43,8 @@ an empty `content`, and the same name, order and optional group fields as a docu
 One hidden `kind: "sheets"` record holds the native JSON for all grids. The first sheet creates
 it and deleting the last sheet removes it. The workbook's book model is the hidden
 `<workbook>/book` record, and its changes the hidden `<workbook>/log/<revision>` records
-(spec/changes "The log"). A canvas tab has `kind: "canvas"` and its native
-canvas file as `content`, its assets in hidden `kind: "canvas-asset"` records (CANVAS-IO-001). Only tab records appear in Home, File's tab counts,
+(spec/changes "The log"). A canvas tab has `kind: "canvas"`, its native canvas file as
+`content` and its assets' bytes in the workbook's asset store (CANVAS-IO-001, CHANGE-ASSET-003). Only tab records appear in Home, File's tab counts,
 tab menus and routes.
 
 Adding, renaming, duplicating, moving or removing a sheet is one change of the book and the

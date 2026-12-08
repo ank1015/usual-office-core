@@ -394,7 +394,9 @@ An asset is a file kept in the canvas: a picture, a video or a font. Frames refe
 and exports inline the bytes (CANVAS-IO).
 
 - `{ type: 'addAsset', id, name, mime, bytes, font? }`. `name` is 1–255 characters (a file name).
-  `bytes` is a `Uint8Array`.
+  `bytes` is a `Uint8Array`, or `{ asset }`: the bytes the page was given under that asset ID,
+  as a change in the workbook's log carries them (CHANGE-ASSET-003); refused with `not_found`
+  when the page was not given them. A `refreshLink`'s picture bytes may be named so too.
 - `mime` is one of `image/png`, `image/jpeg`, `image/gif`, `image/webp`, `image/avif`,
   `image/svg+xml`, `video/mp4`, `video/webm`, `font/woff2`, `font/woff`, `font/ttf`, `font/otf`.
   The bytes must match it: the file signature for every type but SVG (`\x89PNG`,

@@ -29,23 +29,22 @@ tab (README).
   and Delete work as for a document (DOCS-BOOK-005, -008). Duplicate copies the canvas's native
   file whole, versions, comments and assets included, as "X (2)"; what a copy of a library tab
   publishes is CANVAS-COMP's. A canvas cannot be hidden.
-- **Stored.** In the version 1 `documents` store of `usual-office-documents`, a canvas tab is a
-  record with `kind: "canvas"`, the name, order and optional group and colour fields of any tab,
-  and as `content` its native file (CANVAS-MODEL-002) written with `assetData: false`. Each asset
-  is a hidden record `{ kind: "canvas-asset", tab, asset, bytes }`, `bytes` a `Blob`, written once
-  when the asset is first saved and removed when a save no longer has it. Opening the tab reads
-  both into `Canvas.fromJson`. Deleting the tab deletes its asset records. Only the tab record
-  shows in Home, counts, menus and routes.
-- **Saving.** Edits save after paint, and flush when leaving the tab, hiding the page or choosing
-  Save, as a sheet's do (DOCS-BOOK-003). Hiding, closing or reloading the page (`visibilitychange`,
-  `beforeunload`, `pagehide`) writes at once, a write still in flight included, and writes again
-  once the frames have sent the text they still hold (`uo:settle`). The save status in the top
-  bar covers it.
-- **Other browser tabs.** A tab showing the same canvas is told when it is saved elsewhere. With
-  no unsaved edits of its own it reloads the canvas from storage, keeping its shown page, camera
-  and the selection that still exists, and clears its undo history (CANVAS-STAGE-034); with
-  unsaved edits it saves them first and then reloads. Renaming, moving or deleting the tab
-  elsewhere updates the tab bar as for documents.
+- **Stored.** A canvas tab is kept as the workbook's changes (spec/changes "The log"). In the
+  version 1 `documents` store of `usual-office-documents`, its record has `kind: "canvas"`, the
+  name, order and optional group and colour fields of any tab, as `content` its native file
+  (CANVAS-MODEL-002) written with `assetData: false` at the revision it was last folded at, and
+  as `assets` each asset's ID with its bytes' ID in the workbook's asset store
+  (CHANGE-ASSET-003). Opening the tab reads both into `Canvas.fromJson` and applies the log's
+  changes after it. Only the tab record shows in Home, counts, menus and routes.
+- **Saving.** Each batch is committed to the log as it is applied (CHANGE-LOG-002), and the
+  content folded into the record after paint, and when leaving the tab, hiding the page or
+  choosing Save (CHANGE-LOG-006). Hiding, closing or reloading the page (`visibilitychange`,
+  `beforeunload`, `pagehide`) commits and folds at once, and again once the frames have sent the
+  text they still hold (`uo:settle`). The save status in the top bar covers it (CHANGE-LOG-007).
+- **Other browser tabs.** A tab showing the same canvas applies the changes committed elsewhere
+  as they are accepted (CHANGE-LOG-004), keeping its shown page, camera, the selection that
+  still exists and its undo history; edits of different frames are both kept. Renaming, moving
+  or deleting the tab elsewhere updates the tab bar as for documents.
 - Switching tabs keeps the top bar and status bar (DOCS-BOOK-004). The canvas's sidebars and Full
   Screen belong to the workbook; the camera of each page
   is kept for the session (CANVAS-STAGE-003).
@@ -54,9 +53,9 @@ tab (README).
 
 - File › New › New Canvas on a workbook with "Document 1" and "Canvas 1" adds "Canvas 2" and
   shows it with one page, "Page 1".
-- A canvas with a 2 MB picture saves; the tab record's `content` has no `data` field, and one
-  `canvas-asset` record holds the 2 MB `Blob`. Reloading the page shows the picture.
-- Removing the picture's frame and the asset, then saving, removes the asset record.
+- A canvas with a 2 MB picture saves; the tab record's `content` has no `data` field, its
+  `assets` names the picture's bytes, and one asset record holds the 2 MB `Blob`. Reloading the
+  page shows the picture.
 - Duplicating a canvas gives "Canvas 1 (2)" with equal frames and versions.
 - Editing the canvas in one browser tab updates it in a second tab showing it.
 

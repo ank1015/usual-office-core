@@ -42,6 +42,33 @@ changing the app. The specification is `spec/changes/changes.md`, under "The log
 - **The engine can be built smaller.** The wasm crate's import and export of Word and Excel
   files can be left out by the `files` Cargo feature, for a copy that only applies changes.
 
+Documents, canvases and HTML tabs, which kept their own saves while the grids moved first:
+
+- **Each edit is a change of its tab's part.** A document edit is a `document` part; each batch a
+  canvas session applies is a `canvas` part, applied under the change's ID, author and time so
+  that every copy creates the same IDs. Undo and redo are new changes; a canvas step of several
+  batches is one change with a part for each. A link's update a tab makes by itself is committed
+  too, with no undo step, so every page shows the same; a view-only canvas no longer keeps it
+  for itself.
+- **A canvas change names its assets' bytes.** `addAsset` and `refreshLink` carry
+  `{ "asset": <SHA-256> }` in place of the bytes, which the engine reads from the bytes the page
+  was given, as a picture's are. A canvas record lists each asset's ID with its bytes' ID, so
+  the asset store's pruning counts it like any other name; the per-tab asset records of earlier
+  versions are read while the list lacks them and deleted at the next fold.
+- **`ifRevision` stays where the change is made.** A frame's revision counts every batch applied
+  to it on a page, the reverses a copy applies to take its own changes back too, so two copies
+  of one frame do not agree on it. The session checks a gesture's frames as it applies it, and
+  the change in the log carries none.
+- **Content is folded by whoever has it open.** The page showing a tab folds its content after
+  an accepted change paints and when it is hidden or closed; a tab changed with no editor open
+  (a kept change of a closed page, a library's update) is opened for the change and folded once
+  it is accepted. A change leaves the log ten minutes after every engine it touches has folded
+  it. A workbook first opened by this version takes its documents' and canvases' content as
+  current at its latest revision, once.
+- **Bytes stay while the log names them.** Deleting a tab deletes a picture's bytes only when no
+  tab, version or change still in the log names them, so a page catching up can still apply the
+  change that inserted it.
+
 Considered and rejected:
 
 - Keeping each tab kind's saves and writing the log beside them. Two records of the same edit
@@ -51,5 +78,9 @@ Considered and rejected:
 - A log per tab. One change can span tabs: adding a sheet tab changes the book and the grids
   (CHANGE-BOOK-004).
 - Moving a change past the others in the local backend. That is transform, which stays closed.
+- A canvas change carrying its assets' bytes. A picture would be written again with every
+  change that adds it back, kept in `localStorage` until accepted, and sent to every page.
+- Checking `ifRevision` again when an own canvas change is applied again over others'. Taking
+  it back counts the frame's revision on, so every such change would be refused.
 - Running `wasm-opt` on the release engine. Its smallest output is 9% smaller but 1.7% smaller
   compressed, which is what is downloaded, and it adds over a minute to every release build.

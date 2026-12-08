@@ -185,7 +185,8 @@ A picture in a document or a sheet is kept as `{ asset, format }`, `asset` the l
 SHA-256 of its bytes. So are a document picture's original (before it was cropped or turned)
 and the parts an embedded object holds, with their content type in place of a format. The
 bytes are kept once per workbook, outside the content, as hidden records beside it, as canvas
-assets are. Deleting a tab deletes the bytes no other tab of the workbook names. The engine keeps the bytes it was given beside the content it opened; a document's
+assets are (CHANGE-ASSET-003). Deleting a tab deletes the bytes that no other tab of the
+workbook, none of its versions and no change still in its log names. The engine keeps the bytes it was given beside the content it opened; a document's
 or workbook's JSON names them, and may be written with them too, under `assets`, each asset ID
 with its bytes as base64, for a copy with nowhere else to find them. Bytes written so that are
 not the asset their ID names are refused.
@@ -202,6 +203,17 @@ picture it names is not exported; a workbook leaves such a picture out and says 
 adds each picture's bytes and refers to them. A workbook file (`.uoffice`, DOCS-BOOK-010)
 carries every asset its tabs use, once, under `assets` as above. A document or sheet saved
 before this change, with its bytes inline, loads with its pictures moved to the store.
+
+### CHANGE-ASSET-003: Canvas assets
+
+A canvas or HTML tab's asset (a picture, a font, a link's cached picture) has an ID of its own
+in the canvas; its bytes are kept in the workbook's asset store by their asset ID, as a
+picture's are. A change's `addAsset` and `refreshLink` operations carry `{ "asset": <asset ID> }`
+in place of the bytes: the bytes are added to the page first, and an operation naming bytes
+that were not added is refused. A canvas's content is written without its assets' bytes, with a
+list giving each asset's ID in the canvas and its bytes' asset ID. The records an earlier
+version kept for each canvas asset (`<tab>/canvas-asset/<id>`) are read for an asset the list
+does not name, and deleted when the tab's content is next folded with a list.
 
 ## The log
 
@@ -227,7 +239,12 @@ answer with the change as it put it in the order; the local backend never does.
 A commit may carry what the app shows of it (its entries in a tab's history). That is not part
 of the change, and no engine reads it. A change that adds a document, canvas or HTML tab
 carries the new tab's first content beside it, kept with the change in the log
-(CHANGE-BOOK-004).
+(CHANGE-BOOK-004); a canvas's with its asset list (CHANGE-ASSET-003).
+
+Each edit of a document tab is one change with a `document` part: the operations the editor
+applied. Each batch a canvas or HTML tab's session applies is one change with a `canvas` part,
+applied under the change's ID, author and time; so is a link's update the tab makes by itself,
+with no undo step.
 
 ### CHANGE-LOG-003: Behind
 
@@ -238,11 +255,19 @@ tab's undo forgets what it could put back, and the tab says that a workbook chan
 with the edit. The others' changes are never refused: they were accepted on the same content,
 under their authors' access (CHANGE-SAME-003).
 
+A canvas part's `ifRevision` is checked where its change is made, not when an accepted change is
+applied: a frame's revision counts every batch applied to it on that page, a taken-back one too.
+The app's canvas changes carry none; a gesture's frames are checked as the session applies it
+(CANVAS-AGENT-004), and an own change applied again over others' is not checked again.
+
 ### CHANGE-LOG-004: Following
 
 Every open copy of a workbook on the device applies each accepted change once, in order, to its
-book and to the engines it has open, and shows the result without reopening. An engine opened
-later starts from its content at some revision and is given its parts of the changes after it. A copy that missed changes (its
+book and to the engines it has open, and shows the result without reopening: two pages editing
+different paragraphs of a document, or different frames of a canvas, keep both edits, and
+Show Changes lists the other page's entries as they come. An engine opened
+later starts from its content at some revision and is given its parts of the changes after it,
+then the page's own changes not yet accepted. A copy that missed changes (its
 page was asleep) reads the changes after its revision when it wakes. A copy whose revision was
 folded away (CHANGE-LOG-006) opens the workbook again.
 
@@ -250,7 +275,9 @@ folded away (CHANGE-LOG-006) opens the workbook again.
 
 Undo and redo commit a new change, with a new ID, whose parts are the reverse's
 (CHANGE-ENV-003). Each tab undoes its own changes only. Undo after another tab's change applies
-the reverse on top of it, and is dropped as in CHANGE-LOG-003 if refused.
+the reverse on top of it, and is dropped as in CHANGE-LOG-003 if refused. A canvas step of
+several batches is undone as one change, with a part for each batch. When an own change is
+applied again over others' with another reverse, the tab's undo forgets what it could put back.
 
 ### CHANGE-LOG-006: Folding
 
@@ -264,9 +291,18 @@ after an accepted change paints, or, for a workbook whose content takes over 100
 after a pause of ten times that (between 1 and 5 seconds), and at once when the page is hidden
 or the workbook closes. A fold keeps a grids version when the latest is five minutes old, and
 Save a version folds first. Show Changes' entries for a sheet are kept with their change in the
-log and folded into the grids' record with it. A change stays in the log for 10 minutes after
-every engine's content has folded it, for pages asleep. Documents, canvas and HTML tabs keep
-their own saves; only their tabs' book parts are in the log.
+log and folded into the grids' record with it.
+
+A document, canvas or HTML tab's content is folded into its record after an accepted change
+paints, and at once when the page is hidden or the tab closes; a document's with its Show
+Changes entries (the latest 200), a canvas's with its asset list (CHANGE-ASSET-003). A tab
+opened from a record behind the log is folded once. A tab changed with no editor open on the
+page (a kept change, a library's update) is opened for the change and folded once it is
+accepted.
+
+A change stays in the log for 10 minutes after the content of every engine it touches has
+folded it, for pages asleep. Only a run of the oldest changes is let go, so the log has no gap;
+each engine's content is then at the last change let go.
 
 ### CHANGE-LOG-007: Saved
 
@@ -288,6 +324,11 @@ records (their names, order, groups, colours and hidden state) and its content i
 as saved. Edits queued for its grids and not yet folded are applied first, once, and the queue
 is not written again. Nothing it showed before changes.
 
+A workbook whose documents, canvases and HTML tabs an earlier version saved whole, beside the
+log, opens with their content current at its latest revision: what that version last wrote is
+taken as it is, once. A book record made again from the tab records while changes are still in
+the log starts at the last of them, with every engine's content current there.
+
 ### CHANGE-LOG-010: An answer lost
 
 A tab whose commit was accepted, but whose answer it never got, finds its own change among the
@@ -299,7 +340,8 @@ Until it is accepted, each change a page makes is also kept in the browser's `lo
 (`usual-office-changes/1/<workbook>/<page>/<order>`), which is written before the edit returns.
 Each page holds a Web Lock (`usual-office-page/<page>`) while it lives. A page that opens the
 workbook commits, in order and as its own, the kept changes of pages no longer open: one
-already accepted (CHANGE-LOG-010), or that no longer applies, is let go. A change too large for
+already accepted (CHANGE-LOG-010), or that no longer applies, is let go. It does so before it
+shows a document, so the document opens with them. A change too large for
 `localStorage` is kept only by the page.
 
 ### CHANGE-LOG-012: A failed commit
@@ -315,8 +357,9 @@ it: its name, order, group, colour and hidden state, written in the same transac
 accepted change. Opening a workbook writes them again from the book, for any a page of an
 earlier version wrote since. Deleting a workbook deletes its records and log and leaves its
 book record marked deleted, so that a record a closing page writes later is deleted again.
-Reading a sheet tab's grids (exporting, copying, a link's source) reads the grids' record with
-the log's changes after it applied.
+Reading a tab's content other than through its editor (exporting, copying, duplicating, a
+link's source, a library) reads its record, or the grids' for a sheet tab, with the log's
+changes after it applied.
 
 ## The backend
 
@@ -324,7 +367,7 @@ the log's changes after it applied.
 
 A backend lists the workbooks, creates one at revision 0, and deletes one. It opens a
 workbook: its book at a revision and the changes after it, and each engine's content, when
-asked, at the revision it is at. It commits
+asked, at the revision it is at (a canvas's with its asset list, CHANGE-ASSET-003). It commits
 changes (CHANGE-LOG-002), tells each open copy of the changes it accepts, says which of
 given change IDs it has accepted (CHANGE-LOG-011), and keeps the workbook's assets
 (CHANGE-BACKEND-002). Its types are exported from
@@ -333,5 +376,6 @@ given change IDs it has accepted (CHANGE-LOG-011), and keeps the workbook's asse
 ### CHANGE-BACKEND-002: Assets
 
 A workbook's asset store puts bytes and answers their asset ID (CHANGE-ASSET-001), reads the
-bytes of an ID, and says which IDs it has. Picture and canvas assets are both kept there. The
-store deletes what no tab of the workbook names, as in CHANGE-ASSET-001.
+bytes of an ID, and says which IDs it has. Picture and canvas assets are both kept there, a
+canvas's named by its asset list (CHANGE-ASSET-003). The store deletes what nothing of the
+workbook names, as in CHANGE-ASSET-001.
