@@ -162,6 +162,9 @@ async function openWorkload(page: Page, size: 'small' | 'large') {
     },
     { workbook: book, workload: size },
   );
+  // Loaded again, on the workspace: the page's open copy of the workbook had the book replaced.
+  await page.goto('/#/');
+  await page.reload();
   const start = Date.now();
   await page.goto('/#/book/' + book + '/' + tab);
   await expect(page.getByRole('gridcell', { name: 'A1', exact: true })).toBeVisible({
