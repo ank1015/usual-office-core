@@ -278,8 +278,10 @@ different paragraphs of a document, or different frames of a canvas, keep both e
 Show Changes lists the other page's entries as they come. An engine opened
 later starts from its content at some revision and is given its parts of the changes after it,
 then the page's own changes not yet accepted. A copy that missed changes (its
-page was asleep) reads the changes after its revision when it wakes. A copy whose revision was
-folded away (CHANGE-LOG-006) opens the workbook again.
+page was asleep) reads the changes after its revision when it wakes. Changes that come
+together (one commit, or what a device missed) are applied together, and the copy's own changes
+not yet accepted are moved past all of them at once (CHANGE-LOG-003), not once for each. A copy
+whose revision was folded away (CHANGE-LOG-006) opens the workbook again.
 
 ### CHANGE-LOG-005: Undo
 
@@ -409,7 +411,8 @@ upstream, the device's log is a copy of the upstream's:
   upstream accepts is kept in the device's log under the upstream's revisions, and so are the
   others' changes it answers with.
 - **Following:** every change the upstream accepts is kept in the device's log as it comes, and
-  the device's pages are told as for a local commit. A gap is filled from the upstream first.
+  the device's pages are told as for a local commit. Changes the upstream tells together are
+  kept in one write and told together. A gap is filled from the upstream first.
 - **Assets:** the bytes a change or a snapshot names go to the upstream before the commit, and
   bytes the device lacks are read from the upstream before what names them is kept.
 

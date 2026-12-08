@@ -309,7 +309,7 @@ function withPictures(session: LocalSession, book: string): WorkbookSession {
     follow: (listener) =>
       session.follow((accepted) => {
         chain = chain
-          .then(() => ready([accepted]))
+          .then(() => ready(accepted))
           .then(
             () => listener(accepted),
             () => listener(accepted),

@@ -92,8 +92,9 @@ export interface WorkbookSession extends AsyncDisposable {
   /** Which of these change IDs the log has accepted: for changes a copy kept while its page
    * closed, committed when the workbook is next opened (CHANGE-LOG-011). */
   accepted?(ids: readonly string[]): Promise<Set<string>>;
-  /** Called with each change others accept, in order (CHANGE-LOG-004). */
-  follow(listener: (accepted: Accepted) => void): () => void;
+  /** Called with the changes others accept, in order; changes that come together come in one
+   * call, so a copy moves its own past all of them at once (CHANGE-LOG-004). */
+  follow(listener: (accepted: readonly Accepted[]) => void): () => void;
   readonly assets: AssetStore;
   /** For a backend without engines of its own: a copy gives engines' content at `revision`, to
    * fold the changes up to it into them (CHANGE-LOG-006). The book is the content of `book`. A
