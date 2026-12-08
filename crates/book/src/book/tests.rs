@@ -126,7 +126,7 @@ fn the_rules_are_checked_after_the_batch() {
             name: id("NOTES")
         }])
         .code,
-        "taken"
+        "name_taken"
     );
     refused(vec![BookOp::RenameTab {
         id: id("a"),
