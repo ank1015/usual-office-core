@@ -594,9 +594,7 @@ export function useEditorState(
     positions?: TabPosition[],
   ): { applied: Applied } | { refused: unknown } {
     try {
-      const recoveryBase = book.hasSessionProtectionAccess(ops[0]?.type === 'restore')
-        ? book.toJson()
-        : undefined;
+      const recoveryBase = book.hasSessionProtectionAccess() ? book.toJson() : undefined;
       const { applied, summary } = book.applySummarized(ops, undo);
       if (
         applied.changed.sheets &&

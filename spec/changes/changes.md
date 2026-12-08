@@ -41,9 +41,18 @@ counting, its last update is the reverse's time and author, and a replaced eleme
 version (CANVAS-AGENT-001, CANVAS-AGENT-003, CANVAS-MODEL-018). Every copy keeps the same.
 Reversing the reverse gives the change's effect again.
 
-Open: a reverse on a protected sheet its author has not unlocked is accepted when the engine
-issued it in this session, and refused on a copy opened from the file. Until that is settled,
-whether such an undo is accepted can differ between copies.
+The grids check a reverse as any change, by what it puts back and the author's access, never
+by what a copy remembers: every copy accepts or refuses it alike. On a protected sheet its
+author has not unlocked, each part it puts back is allowed as the operations that change it are
+(SHEETS-PROTECT-001): inputs into cells that can receive input, formats with Format cells but
+never Locked or Hidden, row heights with Format rows, and so on. A part they may not change is
+allowed when it differs from the sheet's only in references: a formula's cell and range
+references, sheet qualifiers, structured references, data links and the `#REF!` one became; and
+a chart's, pivot table's or list validation's source, or a source lost with its sheet. That is
+what renaming, moving or removing what the sheet refers to does there, which anyone may do.
+Putting back the workbook's structure protection needs its password, as Protect Workbook does. So
+an undo of such a change is accepted, and an undo that moves the sheet's locked cells (rows
+inserted on it) is refused until its author unlocks the sheet.
 
 ### CHANGE-ENV-004: Text form
 

@@ -32,7 +32,9 @@ pub use functions::{FunctionCategory, FunctionInfo, function_catalog};
 pub(crate) use links::{LinkKey, shown_input, shown_names, stored_input, written_links};
 pub use names::{CalculationMode, DefinedName};
 pub(crate) use names::{key_of as name_key, renamed_qualifiers};
-pub(crate) use rewrite::{moved_input, removed_sheet, retarget_moved_input, translate_sorted};
+pub(crate) use rewrite::{
+    moved_input, removed_sheet, retarget_moved_input, same_but_references, translate_sorted,
+};
 pub use rewrite::{translate_formula, transpose_formula};
 use structured::TableRef;
 pub(crate) use structured::{Rename, converted_input};

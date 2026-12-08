@@ -16,7 +16,13 @@ impl Workbook {
     /// # Errors
     /// The workbook structure or worksheet disallows the operation.
     pub fn check_permission(&self, op: &Op) -> Result<(), Error> {
-        if matches!(op, Op::ProtectWorkbook { .. }) && self.structure_password_required() {
+        // A restore puts the structure's protection back as `protectWorkbook` sets it.
+        let protects = match op {
+            Op::ProtectWorkbook { .. } => true,
+            Op::Restore(r) => r.structure_protected.is_some(),
+            _ => false,
+        };
+        if protects && self.structure_password_required() {
             return Err(Error::ProtectionPassword);
         }
         if self.structure_protected
@@ -32,8 +38,7 @@ impl Workbook {
                 | Op::SetSheetColor { .. }
                 | Op::ReplaceWorkbook { .. } => true,
                 Op::Restore(r) => {
-                    r.structure_protected.is_some()
-                        || !r.put.is_empty()
+                    !r.put.is_empty()
                         || !r.drop.is_empty()
                         || r.order.is_some()
                         || r.sheets.iter().any(|s| {
@@ -97,7 +102,17 @@ impl Workbook {
                 sheet != id || data.protection.password.is_none()
             }
             Op::ReplaceWorkbook { .. } => false,
-            Op::Restore(r) => !r.drop.contains(id) && !r.sheets.iter().any(|s| &s.sheet == id),
+            Op::Restore(r) => {
+                if r.drop.contains(id) {
+                    return Ok(false);
+                }
+                for part in r.sheets.iter().filter(|s| &s.sheet == id) {
+                    if !self.restore_permitted_on(data, &part.parts)? {
+                        return Ok(false);
+                    }
+                }
+                true
+            }
             Op::SetCell {
                 sheet, row, col, ..
             } => sheet != id || editable(cell(*row, *col))?,

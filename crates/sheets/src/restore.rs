@@ -603,7 +603,7 @@ fn check_regions<T>(
     Ok(())
 }
 
-fn put_regions<T>(regions: &mut Regions<T>, restore: Option<RegionsRestore<T>>) {
+pub(crate) fn put_regions<T>(regions: &mut Regions<T>, restore: Option<RegionsRestore<T>>) {
     let Some(restore) = restore else {
         return;
     };
@@ -652,7 +652,10 @@ fn check_list<T: Identified>(current: &[T], restore: Option<&ListRestore<T>>) ->
     Ok(())
 }
 
-fn put_list<T: Identified + Clone>(current: &mut Vec<T>, restore: Option<ListRestore<T>>) {
+pub(crate) fn put_list<T: Identified + Clone>(
+    current: &mut Vec<T>,
+    restore: Option<ListRestore<T>>,
+) {
     let Some(restore) = restore else {
         return;
     };
@@ -715,19 +718,16 @@ impl Workbook {
         self.check_restore(&restore)?;
         if let Some(locked) = restore.structure_protected {
             self.structure_password = restore.structure_password;
-            self.access.structure = None;
             self.structure_protected = locked;
-            self.access.clear_inverses();
         }
+        // A sheet's unlocks go with its protection, and with the sheet.
         for part in &restore.sheets {
             if part.parts.protection.is_some() {
                 self.access.forget(&part.sheet);
             }
         }
-        // A dropped sheet's unlocks go with it, but not the reverses issued before: undoing a
-        // change that added a sheet goes on to undo its parts before that (CHANGE-ENV-002).
         for id in &restore.drop {
-            self.access.forget_unlocks(id);
+            self.access.forget(id);
         }
         let structural = !restore.drop.is_empty()
             || !restore.put.is_empty()
