@@ -1,10 +1,10 @@
 // One open copy of a workbook kept by its log (spec/changes "The log", decision 0038). A tab's
 // edit is applied at once and committed in order; the changes others commit are applied as
-// they come. When others' changes come first, this copy's changes not yet accepted are taken
-// back, the others' applied, and its own applied again unchanged (CHANGE-LOG-003). Nothing is
-// moved past anything: that is the closed repository's.
+// they come, to the engines this copy has open. When others' changes come first, this copy's
+// changes not yet accepted are taken back, the others' applied, and its own applied again
+// unchanged (CHANGE-LOG-003). Nothing is moved past anything: that is the closed repository's.
 
-import type { Accepted, CommitNote, WorkbookSession } from './backend.ts';
+import type { Accepted, CommitNote, Content, WorkbookSession } from './backend.ts';
 import { applyChange, type Change, type ChangeHolder } from './book.ts';
 import { CoreError } from './errors.ts';
 
@@ -13,7 +13,7 @@ type Pending = {
   reverse: Change;
   /** The grids' latest change before this one was applied (CHANGE-SAME-002). */
   before: string | undefined;
-  note?: CommitNote;
+  note?: CommitNote | undefined;
 };
 
 export type CopyEvents = {
@@ -29,7 +29,15 @@ export type CopyEvents = {
   reopen?(): void;
 };
 
+export type CopyOptions = CopyEvents & {
+  /** The engines' content now, for folding (CHANGE-LOG-006): the book as `book`. */
+  contents?(): Content[];
+};
+
 export class WorkbookCopy {
+  readonly session: WorkbookSession;
+  readonly holder: ChangeHolder;
+  readonly events: CopyOptions;
   #revision: number;
   #pending: Pending[] = [];
   #sending = 0;
@@ -38,15 +46,12 @@ export class WorkbookCopy {
   #unfollow: () => void;
   #catchingUp: Promise<void> | undefined;
 
-  readonly session: WorkbookSession;
-  readonly holder: ChangeHolder;
-  readonly events: CopyEvents;
-
+  /** `revision`: the revision the holder's engines are at. */
   constructor(
     session: WorkbookSession,
     holder: ChangeHolder,
     revision: number,
-    events: CopyEvents = {},
+    events: CopyOptions = {},
   ) {
     this.session = session;
     this.holder = holder;
@@ -65,12 +70,24 @@ export class WorkbookCopy {
     return this.#pending.length === 0;
   }
 
+  /** The own changes not yet accepted, oldest first: a copy opened again applies them. */
+  get pending(): Change[] {
+    return this.#pending.map((p) => p.change);
+  }
+
+  /** Whether this copy has the engine open: `book`, `sheets` or a tab's ID. */
+  has(engine: string): boolean {
+    if (engine === 'book') return true;
+    if (engine === 'sheets') return this.holder.sheets() !== undefined;
+    return this.holder.document(engine) !== undefined || this.holder.canvas(engine) !== undefined;
+  }
+
   /** Applies the change here and queues it to commit; returns its reverse. Refused, nothing
    * changes and nothing is queued. */
   edit(change: Change, note?: CommitNote): Change {
     const { reverse, before } = this.#apply(change);
     const was = this.saved;
-    this.#pending.push({ change, reverse, before, ...(note && { note }) });
+    this.#pending.push({ change, reverse, before, note });
     if (was) this.events.saved?.(false);
     return reverse;
   }
@@ -93,7 +110,7 @@ export class WorkbookCopy {
         result = await this.session.commit(
           this.#revision,
           sent.map((p) => p.change),
-          merged(sent),
+          sent.map((p) => p.note),
         );
       } finally {
         this.#sending = 0;
@@ -110,7 +127,7 @@ export class WorkbookCopy {
       } else {
         // The change does not apply on top: drop what was sent, keep what came after.
         const error = new CoreError(result.refused.code, result.refused.message);
-        this.#rebase([], (p, i) => i < sent.length && { error });
+        this.#rebase([], (_, i) => i < sent.length && { error });
       }
       const held = this.#held.splice(0);
       if (held.length) this.#receive(held);
@@ -148,6 +165,31 @@ export class WorkbookCopy {
     return this.#catchingUp;
   }
 
+  /**
+   * An engine opened after the copy, from content at `revision`: the parts for it of the
+   * changes after that, up to this copy's revision, are applied to it. Call before it is
+   * edited; the holder must already give it.
+   */
+  async attach(engine: string, revision: number): Promise<void> {
+    if (revision >= this.#revision) return;
+    const after = await this.session.changesAfter(revision);
+    if (!after) {
+      this.events.reopen?.();
+      return;
+    }
+    for (const accepted of after) {
+      if (accepted.revision > this.#revision) break;
+      applyChange(accepted.change, this.holder, { only: (e) => e === engine });
+    }
+  }
+
+  /** Gives the backend the engines' content to fold, when every own change is accepted. */
+  async fold(): Promise<void> {
+    const contents = this.events.contents;
+    if (!this.session.fold || !contents || !this.saved) return;
+    await this.session.fold(this.#revision, contents());
+  }
+
   /** Takes back own pending changes, applies others', applies own again (CHANGE-LOG-003). */
   #rebase(
     others: Accepted[],
@@ -158,7 +200,7 @@ export class WorkbookCopy {
     let next = this.#revision + 1;
     for (const accepted of others) {
       if (accepted.revision !== next) throw new Error('The log skipped a revision.');
-      applyChange(accepted.change, this.holder);
+      applyChange(accepted.change, this.holder, { only: (e) => this.has(e) });
       this.#revision = next++;
     }
     const kept: Pending[] = [];
@@ -171,8 +213,7 @@ export class WorkbookCopy {
       try {
         const applied = this.#apply(pending.change);
         kept.push({ ...pending, ...applied });
-        const { reverse } = applied;
-        if (others.length) this.events.reversed?.(pending.change, reverse);
+        if (others.length) this.events.reversed?.(pending.change, applied.reverse);
       } catch (error) {
         this.events.dropped?.(pending.change, error);
       }
@@ -205,17 +246,7 @@ export class WorkbookCopy {
     if (first) this.holder.sheets()?.setLastChange(first.before);
   }
 
-  /** The own changes not yet accepted, oldest first: a copy opened again applies them. */
-  get pending(): Change[] {
-    return this.#pending.map((p) => p.change);
-  }
-
   [Symbol.dispose](): void {
     this.#unfollow();
   }
-}
-
-function merged(sent: Pending[]): CommitNote | undefined {
-  const history = sent.flatMap((p) => p.note?.history ?? []);
-  return history.length ? { history } : undefined;
 }

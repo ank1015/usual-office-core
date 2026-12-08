@@ -206,7 +206,9 @@ after the given revision. A backend may instead accept a change made at an earli
 answer with the change as it put it in the order; the local backend never does.
 
 A commit may carry what the app shows of it (its entries in a tab's history). That is not part
-of the change, and no engine reads it.
+of the change, and no engine reads it. A change that adds a document, canvas or HTML tab
+carries the new tab's first content beside it, kept with the change in the log
+(CHANGE-BOOK-004).
 
 ### CHANGE-LOG-003: Behind
 
@@ -219,7 +221,8 @@ others' changes are never refused: they were accepted on the same content.
 ### CHANGE-LOG-004: Following
 
 Every open copy of a workbook on the device applies each accepted change once, in order, to its
-engines and its book, and shows the result without reopening. A copy that missed changes (its
+book and to the engines it has open, and shows the result without reopening. An engine opened
+later starts from its content at some revision and is given its parts of the changes after it. A copy that missed changes (its
 page was asleep) reads the changes after its revision when it wakes. A copy whose revision was
 folded away (CHANGE-LOG-006) opens the workbook again.
 
@@ -261,7 +264,8 @@ before changes.
 ### CHANGE-BACKEND-001: What it does
 
 A backend lists the workbooks, creates one at revision 0, and deletes one. It opens a
-workbook: its book, each engine's content at a revision, and the changes after it. It commits
+workbook: its book at a revision and the changes after it, and each engine's content, when
+asked, at the revision it is at. It commits
 changes (CHANGE-LOG-002), tells each open copy of the changes it accepts, and keeps the
 workbook's assets (CHANGE-BACKEND-002). Its types are exported from
 `@usual-office/core/backend`. The app reaches the store only through it.

@@ -11,29 +11,39 @@ export type WorkbookSummary = {
   revision: number;
   createdAt: number;
   updatedAt: number;
-  openedAt?: number;
 };
 
-/** One engine's content at a revision: a document, the grids, a canvas or HTML tab. */
+/** One engine's content: a document, the grids, a canvas or HTML tab. */
 export type Content = {
   /** A tab's ID, or `sheets` for the grids every sheet tab shares. */
   of: string;
   json: string;
 };
 
-/** A workbook as opened: its book and content at `revision`, then the changes after it. */
+/** A workbook as opened: its book at `bookRevision`, and every change after it. */
 export type Opened = {
+  /** The latest revision. */
   revision: number;
   book: BookValue;
-  contents: Content[];
+  bookRevision: number;
   changes: Accepted[];
 };
 
 /** A change in the log, with the revision it was given (CHANGE-LOG-001). */
-export type Accepted = { revision: number; change: Change };
+export type Accepted = {
+  revision: number;
+  change: Change;
+  /** The first content of each tab the change adds (CHANGE-BOOK-004). */
+  created?: Content[];
+};
 
-/** What the app shows of a commit, beside the change; no engine reads it (CHANGE-LOG-002). */
-export type CommitNote = { history?: { tab: string; entries: unknown[] }[] };
+/** What a commit carries beside the change. */
+export type CommitNote = {
+  /** What the app shows of it in a tab's history; no engine reads it (CHANGE-LOG-002). */
+  history?: { tab: string; entries: unknown[] }[];
+  /** The first content of each tab the change adds, as it is after the change. */
+  created?: Content[];
+};
 
 export type CommitResult =
   /** Accepted: the first change's revision, the others' after it. A backend that moved them
@@ -58,22 +68,30 @@ export interface AssetStore {
 export interface WorkbookSession extends AsyncDisposable {
   readonly id: string;
   open(): Promise<Opened>;
-  /** Commits `changes`, made in order at `revision` (CHANGE-LOG-002). */
-  commit(revision: number, changes: Change[], note?: CommitNote): Promise<CommitResult>;
+  /** One engine's content and the revision it is at; the changes after it apply to it. */
+  content(of: string): Promise<{ revision: number; json: string } | undefined>;
+  /** Commits `changes`, made in order at `revision` (CHANGE-LOG-002); `notes[i]` goes with
+   * `changes[i]`. */
+  commit(
+    revision: number,
+    changes: Change[],
+    notes?: (CommitNote | undefined)[],
+  ): Promise<CommitResult>;
   /** The accepted changes after `revision`; `undefined` if they were folded away. */
   changesAfter(revision: number): Promise<Accepted[] | undefined>;
   /** Called with each change others accept, in order (CHANGE-LOG-004). */
   follow(listener: (accepted: Accepted) => void): () => void;
   readonly assets: AssetStore;
-  /** For a backend without engines of its own: a copy at `revision` gives its content there, to
-   * fold the changes up to it (CHANGE-LOG-006). A backend that folds by itself leaves it out. */
-  fold?(revision: number, book: BookValue, contents: Content[]): Promise<void>;
+  /** For a backend without engines of its own: a copy gives engines' content at `revision`, to
+   * fold the changes up to it into them (CHANGE-LOG-006). The book is the content of `book`. A
+   * backend that folds by itself leaves it out. */
+  fold?(revision: number, contents: Content[]): Promise<void>;
 }
 
 export interface Backend {
   workbooks(): Promise<WorkbookSummary[]>;
   /** Creates a workbook at revision 0 from its book and content. */
-  create(id: string, book: BookValue, contents: Content[]): Promise<WorkbookSummary>;
+  create(book: BookValue, contents: Content[]): Promise<WorkbookSummary>;
   delete(id: string): Promise<void>;
   session(id: string): WorkbookSession;
 }
