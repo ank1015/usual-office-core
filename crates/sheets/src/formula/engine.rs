@@ -375,21 +375,54 @@ pub(crate) struct Formulas {
     clock: Option<Clock>,
     /// The local day volatile formulas were last worked out on.
     volatile_day: Option<f64>,
-    /// Counts recalculations of volatile formulas, so that `RAND` changes each time.
-    generation: u64,
+    /// What random numbers start from (CHANGE-SAME-002): the latest change applied, by its ID,
+    /// which the workbook's file keeps.
+    random: RandomStart,
     /// While loading a workbook file, defer formula indexing/recalculation until all cells are in.
     defer_recalc: bool,
     /// Optional change log for incremental open-sheet cell sync.
     recalc: RecalcTracker,
 }
 
+/// Where random numbers start: from the ID of the latest change applied to the grids, the same
+/// on every copy that applied it, and how many edits without an ID this copy applied since.
+/// Recalculating does not move it, so that two copies show the same numbers whatever either
+/// worked out again in between.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(crate) struct RandomStart {
+    pub(crate) change: Option<String>,
+    unnamed: u64,
+    seed: u64,
+}
+
+impl RandomStart {
+    fn new(change: Option<String>, unnamed: u64) -> Self {
+        // FNV-1a over the ID's bytes, then SplitMix64's finalizer, so that IDs alike in all but
+        // one character start far apart.
+        let mut hash: u64 = 0xCBF2_9CE4_8422_2325;
+        for byte in change.as_deref().unwrap_or_default().bytes() {
+            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3);
+        }
+        let mut z = hash ^ unnamed.wrapping_mul(0xD1B5_4A32_D192_ED03);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        Self {
+            change,
+            unnamed,
+            seed: z ^ (z >> 31),
+        }
+    }
+}
+
 /// Two workbooks are the same whatever the clock they were last given and however many times
-/// their volatile formulas were worked out: those are the app's, not the workbook's.
+/// their volatile formulas were worked out: those are the app's, not the workbook's. The
+/// latest change applied to them is the workbook's.
 impl PartialEq for Formulas {
     fn eq(&self, other: &Self) -> bool {
         self.cells == other.cells
             && self.names == other.names
             && self.links == other.links
+            && self.random.change == other.random.change
             && self.mode == other.mode
             && self.points == other.points
             && self.ranges == other.ranges
@@ -1509,12 +1542,52 @@ impl Formulas {
     /// Sets the time volatile functions see, and works them out again.
     pub(crate) fn set_clock(&mut self, sheets: &[Sheet], clock: Clock) {
         self.clock = Some(clock);
-        if self.mode != CalculationMode::Manual && !self.volatile.is_empty() {
-            self.generation += 1;
+        self.recalculate_volatile(sheets);
+    }
+
+    /// Works out again the formulas that use the time or random numbers, and what depends on
+    /// them, unless calculation is manual.
+    pub(crate) fn recalculate_volatile(&mut self, sheets: &[Sheet]) {
+        if self.mode != CalculationMode::Manual && !self.volatile.is_empty() && !self.defer_recalc {
             let seeds: Vec<Place> = self.volatile.iter().copied().collect();
             let dirty = self.affected(&seeds, &[]);
             self.recalculate(sheets, dirty);
         }
+    }
+
+    /// The ID of the latest change applied to the grids.
+    pub(crate) fn last_change(&self) -> Option<&str> {
+        self.random.change.as_deref()
+    }
+
+    /// Where random numbers start, as a file keeps it: from the latest change it names.
+    pub(crate) fn set_last_change(&mut self, change: Option<String>) {
+        self.random = RandomStart::new(change, 0);
+    }
+
+    /// Starts applying a change: formulas see its time and start random numbers from its ID
+    /// (CHANGE-SAME-001, CHANGE-SAME-002). The volatile formulas are worked out again with them
+    /// first, so that every value the change reads or keeps depends on the change and the
+    /// workbook alone, not on what this copy last worked out or the time its device gave.
+    pub(crate) fn begin_change(&mut self, sheets: &[Sheet], clock: Clock, change: String) {
+        self.clock = Some(clock);
+        self.random = RandomStart::new(Some(change), 0);
+        self.recalculate_volatile(sheets);
+    }
+
+    /// An edit applied without a change ID: random numbers move on, as they do on every edit,
+    /// on this copy alone. The latest change applied stays the same.
+    pub(crate) fn unnamed_edit(&mut self) {
+        self.random = RandomStart::new(self.random.change.take(), self.random.unnamed + 1);
+    }
+
+    /// Where random numbers start, to put back when what was applied is refused.
+    pub(crate) fn random_start(&self) -> RandomStart {
+        self.random.clone()
+    }
+
+    pub(crate) fn set_random_start(&mut self, random: RandomStart) {
+        self.random = random;
     }
 
     /// Moves the clock on, as the app does while a workbook is open. Volatile formulas are worked
@@ -1543,6 +1616,7 @@ impl Formulas {
             links: self.links.clone(),
             mode: self.mode,
             clock: self.clock,
+            random: self.random.clone(),
             defer_recalc: true,
             ..Self::default()
         }
@@ -1642,7 +1716,6 @@ impl Formulas {
                 self.recalculate(sheets, dirty);
             }
         } else {
-            self.generation += 1;
             let mut seeds: Vec<Place> = self.volatile.iter().copied().collect();
             seeds.push(place);
             let dirty = self.affected(&seeds, areas);
@@ -1670,9 +1743,6 @@ impl Formulas {
                 },
             })
             .collect();
-        if !self.volatile.is_empty() {
-            self.generation += 1;
-        }
         let seeds: Vec<Place> = self.volatile.iter().copied().collect();
         let dirty = self.affected(&seeds, &areas);
         self.recalculate(sheets, dirty);
@@ -1736,7 +1806,7 @@ impl Formulas {
         };
         *self = Self {
             clock: self.clock,
-            generation: self.generation + 1,
+            random: std::mem::take(&mut self.random),
             mode: self.mode,
             names: std::mem::take(&mut self.names),
             links: std::mem::take(&mut self.links),
@@ -2024,7 +2094,6 @@ impl Formulas {
     }
 
     pub(crate) fn calculate(&mut self, sheets: &[Sheet], scope: Option<usize>) {
-        self.generation += 1;
         let cells = self
             .cells
             .keys()
@@ -2068,11 +2137,11 @@ impl Formulas {
         crate::numfmt::date_of(self.now()).0
     }
 
-    /// What random numbers start from: the clock and the count of recalculations.
+    /// What random numbers start from: the latest change's ID (and the edits without one since),
+    /// never the clock or how often formulas were worked out. Each formula's numbers then
+    /// start from its place too.
     fn seed(&self) -> u64 {
-        self.clock
-            .map_or(0, |clock| clock.unix_ms.to_bits())
-            .wrapping_add(self.generation.wrapping_mul(0xD1B5_4A32_D192_ED03))
+        self.random.seed
     }
 
     /// The value of a formula kept in no cell, as if it were at `place`, from the cells' current

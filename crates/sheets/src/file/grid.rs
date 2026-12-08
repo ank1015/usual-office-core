@@ -26,13 +26,13 @@ pub(super) fn read_sheet(
 ) -> Result<(), Error> {
     let id = data.id;
     workbook
-        .apply(Op::AddSheet {
+        .apply_checked(Op::AddSheet {
             id: id.clone(),
             name: data.name,
         })
         .map_err(invalid)?;
     workbook
-        .apply(Op::SetSheetColor {
+        .apply_checked(Op::SetSheetColor {
             sheet: id.clone(),
             color: data.color,
         })
@@ -78,7 +78,7 @@ pub(super) fn read_sheet(
     for Region { range, value } in data.formats {
         check_range(bounds, range)?;
         workbook
-            .apply(Op::SetFormat {
+            .apply_checked(Op::SetFormat {
                 sheet: id.clone(),
                 range,
                 format: value.into(),
@@ -128,7 +128,7 @@ fn read_merges(
     for (index, range) in merges.into_iter().enumerate() {
         check_range(bounds, range)?;
         workbook
-            .apply(Op::Merge {
+            .apply_checked(Op::Merge {
                 sheet: id.to_owned(),
                 range,
                 how: MergeHow::All,
@@ -154,7 +154,7 @@ fn read_layout(workbook: &mut Workbook, id: &str, layout: SheetLayout) -> Result
         }
         if let Some(width) = col.width {
             workbook
-                .apply(Op::SetColumnWidth {
+                .apply_checked(Op::SetColumnWidth {
                     sheet: id.to_owned(),
                     start: col.col,
                     end,
@@ -165,7 +165,7 @@ fn read_layout(workbook: &mut Workbook, id: &str, layout: SheetLayout) -> Result
         }
         if col.hidden == Some(true) {
             workbook
-                .apply(Op::HideColumns {
+                .apply_checked(Op::HideColumns {
                     sheet: id.to_owned(),
                     start: col.col,
                     end,
@@ -195,7 +195,7 @@ fn read_layout(workbook: &mut Workbook, id: &str, layout: SheetLayout) -> Result
                 .map_err(invalid)?;
         } else if let Some(height) = row.height {
             workbook
-                .apply(Op::SetRowHeight {
+                .apply_checked(Op::SetRowHeight {
                     sheet: id.to_owned(),
                     start: row.row,
                     end,
@@ -205,7 +205,7 @@ fn read_layout(workbook: &mut Workbook, id: &str, layout: SheetLayout) -> Result
         }
         if row.hidden == Some(true) {
             workbook
-                .apply(Op::HideRows {
+                .apply_checked(Op::HideRows {
                     sheet: id.to_owned(),
                     start: row.row,
                     end,
@@ -214,7 +214,7 @@ fn read_layout(workbook: &mut Workbook, id: &str, layout: SheetLayout) -> Result
         }
     }
     workbook
-        .apply(Op::Freeze {
+        .apply_checked(Op::Freeze {
             sheet: id.to_owned(),
             rows: layout.frozen_rows,
             columns: layout.frozen_columns,
@@ -264,7 +264,7 @@ fn read_lines(
         range = range.transpose();
     }
     workbook
-        .apply(Op::SetBorders {
+        .apply_checked(Op::SetBorders {
             sheet: id.to_owned(),
             range,
             borders: patch,

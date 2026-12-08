@@ -292,6 +292,11 @@ impl Workbook {
     ///
     /// Why an operation was refused: then none of them is applied.
     pub fn apply_ops_with_reverse(&mut self, ops: Vec<Op>) -> Result<Applied, Error> {
+        self.unnamed(|book| book.apply_joined(ops))
+    }
+
+    /// Applies operations as one change, whatever its random numbers start from.
+    pub(crate) fn apply_joined(&mut self, ops: Vec<Op>) -> Result<Applied, Error> {
         Ok(joined(self.apply_in_parts(ops, &mut |_, _| {})?))
     }
 
@@ -310,9 +315,9 @@ impl Workbook {
             && (self.formulas.has_volatile()
                 || self.calculation_mode() == crate::CalculationMode::Manual))
             .then(|| self.formulas.clone());
-        let (trusted, target) = self.grants.inverse_prefix(&ops);
-        let previous = self.grants.revision();
-        let grants = (ops.len() > 1).then(|| self.grants.clone());
+        let (trusted, target) = self.access.inverse_prefix(&ops, || self.protection_key());
+        let previous = self.access.revision();
+        let access = (ops.len() > 1).then(|| self.access.clone());
         let result = self.apply_parts(ops, observe, trusted);
         if let Ok(parts) = &result {
             if self.structure_protected || self.sheets.iter().any(|s| s.protection.enabled) {
@@ -321,10 +326,11 @@ impl Workbook {
                     .rev()
                     .flat_map(|p| p.reverse.iter().cloned())
                     .collect();
-                self.grants.remember(&inverse, previous, target);
+                let protection = self.protection_key();
+                self.access.remember(&inverse, previous, target, protection);
             }
-        } else if let Some(grants) = grants {
-            self.grants = grants;
+        } else if let Some(access) = access {
+            self.access = access;
         }
         if result.is_err()
             && let Some(formulas) = cached
@@ -444,7 +450,7 @@ impl Workbook {
             formulas: self.formulas.shadow(),
             xlsx_default_font: self.xlsx_default_font.clone(),
             theme: self.theme.clone(),
-            grants: self.grants.clone(),
+            access: self.access.clone(),
             structure_protected: self.structure_protected,
             structure_password: self.structure_password.clone(),
         }

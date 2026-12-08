@@ -1,4 +1,4 @@
-//! Worksheet permissions, workbook structure and session-only password grants.
+//! Worksheet permissions, workbook structure, and the access of whoever applies changes.
 mod permissions;
 mod sha512;
 
@@ -178,16 +178,29 @@ impl Protection {
     }
 }
 
+/// What the person or agent applying changes has unlocked: the workbook's structure, protected
+/// sheets and ranges (each by its password), and the reverses of their own changes they may
+/// apply past the protection (CHANGE-SAME-003). It belongs to them, not to the workbook: whoever
+/// holds a workbook keeps one for each author and gives it with their changes
+/// ([`Workbook::swap_access`]). A workbook's file never carries it. Each unlock keeps the
+/// protection it was given under, so it lapses when anyone changes that protection.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct Grants {
-    pub(crate) structure_access: bool,
-    paused: BTreeSet<String>,
-    ranges: BTreeMap<String, BTreeSet<String>>,
+pub struct Access {
+    /// While the structure is unlocked, the password it was unlocked under.
+    pub(crate) structure: Option<StructureUnlocked>,
+    /// The sheets paused, each with the protection it was paused under.
+    paused: BTreeMap<String, Protection>,
+    /// The ranges unlocked, by sheet, with the protection they were unlocked under.
+    ranges: BTreeMap<String, (Protection, BTreeSet<String>)>,
     // Only inverses issued under the current permissions may bypass normal edit checks.
     inverses: VecDeque<Inverse>,
     revision: u64,
     sequence: u64,
 }
+
+/// The workbook's structure unlocked, under its password then (none when it had none).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct StructureUnlocked(Option<PasswordHash>);
 
 #[derive(Debug, Clone, PartialEq)]
 struct Inverse {
@@ -195,9 +208,12 @@ struct Inverse {
     from: u64,
     to: u64,
     key: [u8; 64],
+    /// The workbook's protection when it was issued: a change of it since, by anyone, stops
+    /// it being trusted.
+    protection: [u8; 64],
 }
 
-impl Grants {
+impl Access {
     pub(crate) fn advance(&mut self) {
         if !self.inverses.is_empty() {
             self.sequence += 1;
@@ -217,12 +233,19 @@ impl Grants {
     }
     /// Grouped undo can contain several issued reverses. Paste Options can also follow
     /// its reverse with a fresh edit, which must go through the usual permission checks.
-    pub(crate) fn inverse_prefix(&self, ops: &[Op]) -> (usize, Option<u64>) {
+    pub(crate) fn inverse_prefix(
+        &self,
+        ops: &[Op],
+        protection: impl FnOnce() -> [u8; 64],
+    ) -> (usize, Option<u64>) {
         let mut offset = 0;
         let mut revision = self.revision;
+        let protection = (matches!(ops.first(), Some(Op::Restore(_))) && !self.inverses.is_empty())
+            .then(protection);
         while matches!(ops.get(offset), Some(Op::Restore(_))) {
             let found = self.inverses.iter().rev().find(|inverse| {
                 inverse.from == revision
+                    && Some(inverse.protection) == protection
                     && ops
                         .get(offset..offset + inverse.len)
                         .is_some_and(|part| Self::key(part) == inverse.key)
@@ -239,7 +262,13 @@ impl Grants {
     fn key(ops: &[Op]) -> [u8; 64] {
         sha512::digest(&serde_json::to_vec(ops).expect("operations serialize"))
     }
-    pub(crate) fn remember(&mut self, ops: &[Op], previous: u64, target: Option<u64>) {
+    pub(crate) fn remember(
+        &mut self,
+        ops: &[Op],
+        previous: u64,
+        target: Option<u64>,
+        protection: [u8; 64],
+    ) {
         if !ops.is_empty() {
             self.sequence += 1;
             self.revision = target.unwrap_or(self.sequence);
@@ -248,6 +277,7 @@ impl Grants {
                 from: self.revision,
                 to: previous,
                 key: Self::key(ops),
+                protection,
             });
             if self.inverses.len() > 200 {
                 self.inverses.pop_front();
@@ -257,6 +287,24 @@ impl Grants {
 }
 
 impl Workbook {
+    /// Gives the workbook the access of whoever applies the next changes, and gives back the
+    /// one it had (CHANGE-SAME-003). A new workbook, and one read from a file, has an empty one.
+    pub fn swap_access(&mut self, access: Access) -> Access {
+        std::mem::replace(&mut self.access, access)
+    }
+
+    /// The workbook's protection, its structure's and every sheet's, in short: what an issued
+    /// reverse is trusted under.
+    pub(crate) fn protection_key(&self) -> [u8; 64] {
+        let sheets: Vec<(&str, &Protection)> = self
+            .sheets
+            .iter()
+            .map(|sheet| (sheet.id.as_str(), &sheet.protection))
+            .collect();
+        let state = (self.structure_protected, &self.structure_password, sheets);
+        sha512::digest(&serde_json::to_vec(&state).expect("protection serializes"))
+    }
+
     pub(crate) fn set_sheet_protection(
         &mut self,
         sheet: &str,
@@ -264,7 +312,7 @@ impl Workbook {
     ) -> Result<(), Error> {
         protection.check()?;
         self.sheet_mut(sheet)?.protection = protection;
-        self.grants.forget(sheet);
+        self.access.forget(sheet);
         Ok(())
     }
 
@@ -272,9 +320,9 @@ impl Workbook {
         if !enabled {
             self.structure_password = None;
         }
-        self.grants.structure_access = false;
+        self.access.structure = None;
         self.structure_protected = enabled;
-        self.grants.clear_inverses();
+        self.access.clear_inverses();
     }
     pub fn structure_protected(&self) -> bool {
         self.structure_protected
@@ -282,7 +330,8 @@ impl Workbook {
     pub fn structure_password_required(&self) -> bool {
         self.structure_protected
             && self.structure_password.is_some()
-            && !self.grants.structure_access
+            && self.access.structure.as_ref().map(|unlocked| &unlocked.0)
+                != Some(&self.structure_password)
     }
     /// Authorizes one change to password-protected workbook structure settings.
     /// # Errors
@@ -291,21 +340,25 @@ impl Workbook {
         if let Some(hash) = &self.structure_password {
             hash.verify(password)?;
         }
-        self.grants.structure_access = true;
+        self.access.structure = Some(StructureUnlocked(self.structure_password.clone()));
         Ok(())
     }
     /// Whether a committed edit may rely on authority absent from a reopened snapshot.
     pub fn has_session_protection_access(&self, restoring: bool) -> bool {
-        self.grants.structure_access
-            || !self.grants.paused.is_empty()
-            || !self.grants.ranges.is_empty()
-            || (restoring && !self.grants.inverses.is_empty())
+        self.access.structure.is_some()
+            || !self.access.paused.is_empty()
+            || !self.access.ranges.is_empty()
+            || (restoring && !self.access.inverses.is_empty())
     }
     pub fn protection_paused(&self, sheet: &str) -> bool {
-        self.grants.paused.contains(sheet)
+        self.sheet(sheet).is_ok_and(|sheet| self.paused(sheet))
+    }
+    /// Whether the access pauses the sheet's protection, as it is now.
+    fn paused(&self, sheet: &Sheet) -> bool {
+        self.access.paused.get(&sheet.id) == Some(&sheet.protection)
     }
     pub(crate) fn guarded(&self, sheet: &Sheet) -> bool {
-        sheet.protection.enabled && !self.protection_paused(&sheet.id)
+        sheet.protection.enabled && !self.paused(sheet)
     }
     /// Pauses/resumes a sheet, or unlocks one named range, for this handle alone.
     /// # Errors
@@ -322,7 +375,7 @@ impl Workbook {
             return Err(Error::InvalidData("Protect the sheet first."));
         }
         if resume {
-            self.grants.forget(sheet);
+            self.access.forget(sheet);
         } else if let Some(name) = range {
             let entry = policy
                 .ranges
@@ -332,18 +385,24 @@ impl Workbook {
             if let Some(hash) = &entry.password {
                 hash.verify(password)?;
             }
-            self.grants
+            let policy = policy.clone();
+            let unlocked = self
+                .access
                 .ranges
                 .entry(sheet.to_owned())
-                .or_default()
-                .insert(name.to_owned());
+                .or_insert_with(|| (policy.clone(), BTreeSet::new()));
+            if unlocked.0 != policy {
+                *unlocked = (policy, BTreeSet::new());
+            }
+            unlocked.1.insert(name.to_owned());
         } else {
             if let Some(hash) = &policy.password {
                 hash.verify(password)?;
             }
-            self.grants.paused.insert(sheet.to_owned());
+            let policy = policy.clone();
+            self.access.paused.insert(sheet.to_owned(), policy);
         }
-        self.grants.inverses.clear();
+        self.access.inverses.clear();
         Ok(())
     }
 
@@ -372,10 +431,12 @@ impl Workbook {
             .filter(|r| {
                 r.password.is_none()
                     || self
-                        .grants
+                        .access
                         .ranges
                         .get(&sheet.id)
-                        .is_some_and(|names| names.contains(&r.name))
+                        .is_some_and(|(policy, names)| {
+                            *policy == sheet.protection && names.contains(&r.name)
+                        })
             })
             .map(|r| r.range);
         formats.chain(ranges)

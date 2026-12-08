@@ -217,7 +217,7 @@ impl Workbook {
         };
         let formulas = mode == Some(PasteMode::Formulas);
         if !formulas {
-            self.apply(Op::ClearSelection {
+            self.apply_checked(Op::ClearSelection {
                 sheet: id.to_owned(),
                 ranges: vec![target],
                 mode: super::ClearMode::Contents,
@@ -251,14 +251,14 @@ impl Workbook {
                 i64::from(target.start_row) - i64::from(source.range.start_row),
                 i64::from(target.start_col) - i64::from(source.range.start_col),
             );
-            self.apply(Op::SetCell {
+            self.apply_checked(Op::SetCell {
                 sheet: id.to_owned(),
                 row: destination.row,
                 col: destination.col,
                 input,
             })?;
             if !formulas && cell.link.is_some() {
-                self.apply(Op::SetLink {
+                self.apply_checked(Op::SetLink {
                     sheet: id.to_owned(),
                     row: destination.row,
                     col: destination.col,
@@ -283,7 +283,7 @@ impl Workbook {
             }
             for (offset, &width) in source.widths.iter().enumerate() {
                 let col = target.start_col + offset as u32;
-                self.apply(Op::SetColumnWidth {
+                self.apply_checked(Op::SetColumnWidth {
                     sheet: id.to_owned(),
                     start: col,
                     end: col,
@@ -421,7 +421,7 @@ impl Workbook {
                 } else {
                     format!("={prefix}{reference}")
                 };
-                self.apply(Op::SetCell {
+                self.apply_checked(Op::SetCell {
                     sheet: id.to_owned(),
                     row,
                     col,
@@ -521,7 +521,7 @@ impl Workbook {
             sheet.name.clone()
         };
         let objects = self.duplicated_objects(sheet, &id)?;
-        source.apply(Op::RenameSheet {
+        source.apply_checked(Op::RenameSheet {
             sheet: from.clone(),
             name,
         })?;

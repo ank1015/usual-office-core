@@ -21,6 +21,7 @@ import {
   themeColors as rawThemeColors,
   translateFormula as rawTranslateFormula,
   transposeFormula as rawTransposeFormula,
+  SheetAccess as WasmAccess,
   Workbook as WasmWorkbook,
 } from '../wasm/usual_wasm.js';
 
@@ -378,6 +379,47 @@ export function protectionHash(password: string): PasswordHash {
   );
 }
 
+let takeAccess: (access: Access) => WasmAccess;
+let wrapAccess: (inner: WasmAccess) => Access;
+
+/**
+ * What one person or agent applying changes has unlocked: the workbook's structure, protected
+ * sheets and ranges, by their passwords (CHANGE-SAME-003). It is theirs, not the workbook's:
+ * whoever holds a workbook keeps one for each author and gives it with their changes
+ * (`Workbook.swapAccess`). A workbook's file never carries it.
+ */
+export class Access implements Disposable {
+  #inner: WasmAccess | undefined;
+
+  private constructor(inner: WasmAccess) {
+    this.#inner = inner;
+  }
+
+  static {
+    takeAccess = (access) => {
+      const inner = access.#inner;
+      if (inner === undefined) throw new CoreError('unknown', 'this access was given away');
+      access.#inner = undefined;
+      return inner;
+    };
+    wrapAccess = (inner) => new Access(inner);
+  }
+
+  /** An access that has unlocked nothing. */
+  static none(): Access {
+    return new Access(new WasmAccess());
+  }
+
+  free(): void {
+    this.#inner?.free();
+    this.#inner = undefined;
+  }
+
+  [Symbol.dispose](): void {
+    this.free();
+  }
+}
+
 export class Workbook implements Disposable {
   #inner: WasmWorkbook;
   /** The sheet whose cells `openCells` keeps in step, and its cells as last read. */
@@ -419,11 +461,17 @@ export class Workbook implements Disposable {
     }
   }
 
-  /** Apply the operations as one edit. Apply the returned reverse to undo it. */
-  apply(input: Op | Op[], clock: Clock = clockNow()): Applied {
+  /**
+   * Apply the operations as one edit. Apply the returned reverse to undo it. With `change`, the
+   * ID of the change they are (1 to 64 characters), random numbers start from it and the
+   * workbook keeps it, so that every copy applying the same changes shows the same values
+   * (CHANGE-SAME-002). Without it, they move on for this copy alone.
+   */
+  apply(input: Op | Op[], clock: Clock = clockNow(), change?: string): Applied {
     const [unixMs, offset] = checkClock(clock);
     const single = Array.isArray(input) ? (input.length === 1 ? input[0] : undefined) : input;
     if (
+      change === undefined &&
       single !== undefined &&
       single.type === 'setCell' &&
       typeof single.sheet === 'string' &&
@@ -450,16 +498,38 @@ export class Workbook implements Disposable {
       );
     }
     const ops = toJson(Array.isArray(input) ? input : [input]);
-    return parseJson<Applied>(call(() => this.#inner.applyBatch(ops, unixMs, offset)));
+    return parseJson<Applied>(call(() => this.#inner.applyBatch(ops, unixMs, offset, change)));
   }
 
-  /** Apply one edit and return its reverse, changed regions and local history summary. */
-  applySummarized(input: Op | Op[], undo = false, clock: Clock = clockNow()): Summarized {
+  /**
+   * Apply one edit and return its reverse, changed regions and local history summary. `change`
+   * is as `apply` takes it.
+   */
+  applySummarized(
+    input: Op | Op[],
+    undo = false,
+    clock: Clock = clockNow(),
+    change?: string,
+  ): Summarized {
     const ops = toJson(Array.isArray(input) ? input : [input]);
     const [unixMs, offset] = checkClock(clock);
     return parseJson<Summarized>(
-      call(() => this.#inner.applySummarized(ops, undo, unixMs, offset)),
+      call(() => this.#inner.applySummarized(ops, undo, unixMs, offset, change)),
     );
+  }
+
+  /** The ID of the latest change applied, which random numbers start from. */
+  lastChange(): string | undefined {
+    return this.#inner.lastChange();
+  }
+
+  /**
+   * Give the workbook the access of whoever applies the next changes, and get back the one it
+   * had. `access` is taken: free the one returned when done with it.
+   */
+  swapAccess(access: Access): Access {
+    const inner = takeAccess(access);
+    return wrapAccess(call(() => this.#inner.swapAccess(inner)));
   }
 
   /**
@@ -489,8 +559,9 @@ export class Workbook implements Disposable {
   }
 
   /**
-   * Sets the date and time `TODAY`, `NOW` and the random functions see, and works out again
-   * the formulas that use them. `apply` sets it to the time now by itself.
+   * Sets the date and time `TODAY` and `NOW` see, and works out again the formulas that use the
+   * time or random numbers, for this copy's view: the workbook's file stays the same, and so
+   * do its random numbers. `apply` sets it to the time now by itself.
    */
   setClock(clock: Clock): void {
     const [unixMs, offset] = checkClock(clock);

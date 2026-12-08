@@ -311,6 +311,11 @@ impl Workbook {
     ///
     /// Why the batch was refused: then nothing changed.
     pub fn apply_ops_summarized(&mut self, ops: Vec<Op>, undo: bool) -> Result<Summarized, Error> {
+        self.unnamed(|book| book.summarized(ops, undo))
+    }
+
+    /// Applies and summarizes a change, whatever its random numbers start from.
+    pub(crate) fn summarized(&mut self, ops: Vec<Op>, undo: bool) -> Result<Summarized, Error> {
         let restore = ops
             .iter()
             .any(|op| matches!(op, Op::ReplaceWorkbook { .. }));
