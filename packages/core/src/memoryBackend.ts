@@ -26,6 +26,13 @@ async function sha256(bytes: Uint8Array): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** The changes after a revision, while the log still has them all. */
+function after(k: Kept, revision: number): Accepted[] | undefined {
+  return revision + 1 < (k.log[0]?.revision ?? k.summary.revision + 1)
+    ? undefined
+    : structuredClone(k.log.filter((a) => a.revision > revision));
+}
+
 export class MemoryBackend implements Backend {
   #books = new Map<string, Kept>();
 
@@ -86,11 +93,6 @@ export class MemoryBackend implements Backend {
         return new Set(ids.filter((asset) => kept().assets.has(asset)));
       },
     };
-    // The changes after a revision, while the log still has them all.
-    const after = (k: Kept, revision: number) =>
-      revision + 1 < (k.log[0]?.revision ?? k.summary.revision + 1)
-        ? undefined
-        : structuredClone(k.log.filter((a) => a.revision > revision));
     return {
       id,
       assets,
