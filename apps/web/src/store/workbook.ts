@@ -72,7 +72,7 @@ export type Envelope = Omit<Change, 'parts'>;
 
 // Changes not yet accepted are kept in localStorage, which is written at once, until they are:
 // a page closed before its commit is answered leaves them there, and the next page to open the
-// workbook commits them (CHANGE-LOG-007). Each page holds a lock while it lives, so the changes
+// workbook commits them (CHANGE-LOG-011). Each page holds a lock while it lives, so the changes
 // of a page still open are left to it.
 const PENDING = 'usual-office-changes/1/';
 const PAGE = crypto.randomUUID();
@@ -556,7 +556,7 @@ export class OpenWorkbook {
   }
 
   /**
-   * Commits the changes pages closed before committing left for this workbook (CHANGE-LOG-007),
+   * Commits the changes pages closed before committing left for this workbook (CHANGE-LOG-011),
    * those of pages no longer open. Each is applied on top, as an own change; one that no longer
    * applies, or one already accepted, is let go.
    */

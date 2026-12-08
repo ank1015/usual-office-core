@@ -194,7 +194,7 @@ function saves() {
       }
       if (known.has(data.file)) refresh(data.file);
       // A closing page wrote a record as it last knew it: only the book says what its tabs
-      // are (CHANGE-LOG-008), so the workbook's records are written again from it.
+      // are (CHANGE-LOG-013), so the workbook's records are written again from it.
       if (data.closing) void resyncFile(data.file).catch(() => undefined);
       for (const f of listeners) f({ ...data, remote: true });
     });

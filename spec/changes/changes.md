@@ -126,7 +126,9 @@ same numbers, whatever was recalculated on either before.
 Which protected sheets and ranges are unlocked (by their password) belongs to whoever applies
 the change, not to the workbook. The grids keep no unlock state of their own: the holder of a
 workbook keeps one access per author and gives it with each change. Saving and loading a
-workbook never carries access.
+workbook never carries access. Another author's accepted change is applied with an access that
+allows every operation: it was checked under its author's access when it was made, and a copy
+that has unlocked less applies it all the same (CHANGE-LOG-003).
 
 ### CHANGE-SAME-004: Checked by
 
@@ -231,9 +233,10 @@ carries the new tab's first content beside it, kept with the change in the log
 
 A tab whose commit is answered with others' changes takes back its own changes not yet
 accepted (their reverses, newest first), applies the others' in order, then applies its own
-again, unchanged, and commits them again. An own change that is refused there is dropped: it is
-left out of the tab's undo, and the tab says that an edit in another tab replaced it. The
-others' changes are never refused: they were accepted on the same content.
+again, unchanged, and commits them again. An own change that is refused there is dropped: the
+tab's undo forgets what it could put back, and the tab says that a workbook change conflicted
+with the edit. The others' changes are never refused: they were accepted on the same content,
+under their authors' access (CHANGE-SAME-003).
 
 ### CHANGE-LOG-004: Following
 
@@ -256,11 +259,20 @@ changes into the content at any time; opening applies the changes after the cont
 Content opened from a fold is the same as content opened from the changes it folded. Version
 history (a tab's saved versions) keeps content as it was, as before.
 
+The book is folded with each change the backend accepts. The grids are folded into their record
+after an accepted change paints, or, for a workbook whose content takes over 100 ms to make,
+after a pause of ten times that (between 1 and 5 seconds), and at once when the page is hidden
+or the workbook closes. A fold keeps a grids version when the latest is five minutes old, and
+Save a version folds first. Show Changes' entries for a sheet are kept with their change in the
+log and folded into the grids' record with it. A change stays in the log for 10 minutes after
+every engine's content has folded it, for pages asleep. Documents, canvas and HTML tabs keep
+their own saves; only their tabs' book parts are in the log.
+
 ### CHANGE-LOG-007: Saved
 
 A tab shows "Saved to this device" when every change it made has been accepted, and "Saving…"
 until then. A change is accepted before the page can lose it: a page closed before its commit is
-answered either saved it or reopens without it.
+answered either saved it or reopens without it, or kept it as in CHANGE-LOG-011.
 
 ### CHANGE-LOG-008: The book
 
@@ -273,8 +285,38 @@ for sheet tabs (CHANGE-BOOK-004).
 
 A workbook saved before the log opens at revision 0: its book is worked out from its tab
 records (their names, order, groups, colours and hidden state) and its content is each tab's
-as saved. Edits queued for its grids and not yet folded are applied first. Nothing it showed
-before changes.
+as saved. Edits queued for its grids and not yet folded are applied first, once, and the queue
+is not written again. Nothing it showed before changes.
+
+### CHANGE-LOG-010: An answer lost
+
+A tab whose commit was accepted, but whose answer it never got, finds its own change among the
+others' when it commits again. It takes that change as accepted and does not apply it twice.
+
+### CHANGE-LOG-011: Kept until accepted
+
+Until it is accepted, each change a page makes is also kept in the browser's `localStorage`
+(`usual-office-changes/1/<workbook>/<page>/<order>`), which is written before the edit returns.
+Each page holds a Web Lock (`usual-office-page/<page>`) while it lives. A page that opens the
+workbook commits, in order and as its own, the kept changes of pages no longer open: one
+already accepted (CHANGE-LOG-010), or that no longer applies, is let go. A change too large for
+`localStorage` is kept only by the page.
+
+### CHANGE-LOG-012: A failed commit
+
+When the store fails to save a commit, the tab shows "Not saved" and the change waits. It is
+committed again, before it, with the next change; the tab then shows "Saved to this device".
+A workbook rename that failed is saved by the next change, or by entering the name again.
+
+### CHANGE-LOG-013: Tab records
+
+The local backend keeps each tab's record, which Home, links and lists read, as the book has
+it: its name, order, group, colour and hidden state, written in the same transaction as each
+accepted change. Opening a workbook writes them again from the book, for any a page of an
+earlier version wrote since. Deleting a workbook deletes its records and log and leaves its
+book record marked deleted, so that a record a closing page writes later is deleted again.
+Reading a sheet tab's grids (exporting, copying, a link's source) reads the grids' record with
+the log's changes after it applied.
 
 ## The backend
 
@@ -283,8 +325,9 @@ before changes.
 A backend lists the workbooks, creates one at revision 0, and deletes one. It opens a
 workbook: its book at a revision and the changes after it, and each engine's content, when
 asked, at the revision it is at. It commits
-changes (CHANGE-LOG-002), tells each open copy of the changes it accepts, and keeps the
-workbook's assets (CHANGE-BACKEND-002). Its types are exported from
+changes (CHANGE-LOG-002), tells each open copy of the changes it accepts, says which of
+given change IDs it has accepted (CHANGE-LOG-011), and keeps the workbook's assets
+(CHANGE-BACKEND-002). Its types are exported from
 `@usual-office/core/backend`. The app reaches the store only through it.
 
 ### CHANGE-BACKEND-002: Assets

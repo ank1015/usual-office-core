@@ -303,7 +303,7 @@ async function abortNextFileWrite(page: Page) {
   });
 }
 
-// spec/changes CHANGE-LOG-007: changes are committed in order; one whose commit failed waits,
+// spec/changes CHANGE-LOG-012: changes are committed in order; one whose commit failed waits,
 // and is committed with the next change.
 test('a failed save is committed again, in order, with the next change', async ({
   page,

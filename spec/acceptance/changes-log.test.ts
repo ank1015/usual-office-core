@@ -238,7 +238,7 @@ test("[CHANGE-LOG-003] [CHANGE-SAME-003] others' changes apply whatever this cop
   expect(b.grids()?.protectionPaused('sheet-1')).toBe(false);
 });
 
-test("[CHANGE-LOG-007] an own change that comes back among the others' is not applied again", async () => {
+test("[CHANGE-LOG-010] an own change that comes back among the others' is not applied again", async () => {
   const backend = await created();
   const a = await open(backend);
   // A page closed after its commit was accepted, before it was told: its change was kept, and

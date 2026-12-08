@@ -82,7 +82,7 @@ export interface WorkbookSession extends AsyncDisposable {
   /** The accepted changes after `revision`; `undefined` if they were folded away. */
   changesAfter(revision: number): Promise<Accepted[] | undefined>;
   /** Which of these change IDs the log has accepted: for changes a copy kept while its page
-   * closed, committed when the workbook is next opened (CHANGE-LOG-007). */
+   * closed, committed when the workbook is next opened (CHANGE-LOG-011). */
   accepted?(ids: readonly string[]): Promise<Set<string>>;
   /** Called with each change others accept, in order (CHANGE-LOG-004). */
   follow(listener: (accepted: Accepted) => void): () => void;

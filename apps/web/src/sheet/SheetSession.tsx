@@ -142,7 +142,7 @@ export const SheetSession = memo(function SheetSession({
     };
   }, [editor, session]);
   const { history } = session;
-  // A rename whose commit failed is committed with the next change (CHANGE-LOG-007).
+  // A rename whose commit failed is committed with the next change (CHANGE-LOG-012).
   const nameFailed =
     nameStatus === 'failed' &&
     !(
