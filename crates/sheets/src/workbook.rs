@@ -25,7 +25,8 @@ pub struct Workbook {
     pub(crate) theme: Option<Vec<String>>,
     pub(crate) structure_protected: bool,
     pub(crate) structure_password: Option<crate::PasswordHash>,
-    pub(crate) grants: crate::protection::Grants,
+    /// The access of whoever applies the changes (CHANGE-SAME-003), never saved.
+    pub(crate) access: crate::Access,
 }
 
 /// A sheet, as it is listed.
@@ -76,6 +77,8 @@ pub struct CellView {
 const FIRST_SHEET_ID: &str = "sheet-1";
 const FIRST_SHEET_NAME: &str = "Sheet1";
 const MAX_SHEET_ID_LEN: usize = 64;
+/// A change's ID, as CHANGE-ENV-001 has it.
+const MAX_CHANGE_ID_LEN: usize = 64;
 /// Excel's limit, so that every workbook can be saved as one.
 const MAX_SHEET_NAME_LEN: usize = 31;
 
@@ -95,7 +98,7 @@ impl Workbook {
             theme: None,
             structure_protected: false,
             structure_password: None,
-            grants: crate::protection::Grants::default(),
+            access: crate::Access::default(),
         }
     }
 
@@ -107,7 +110,7 @@ impl Workbook {
             theme: None,
             structure_protected: false,
             structure_password: None,
-            grants: crate::protection::Grants::default(),
+            access: crate::Access::default(),
         }
     }
 
@@ -119,17 +122,26 @@ impl Workbook {
 
     /// Applies an operation. Refused, it changes nothing.
     ///
+    /// Applied so, without a change's ID, it moves the random numbers on for this copy alone:
+    /// apply changes another copy must agree with by [`Workbook::apply_change`].
+    ///
     /// # Errors
     ///
     /// Why the operation was refused.
     pub fn apply(&mut self, op: Op) -> Result<(), Error> {
+        self.unnamed(|book| book.apply_checked(op))
+    }
+
+    /// Applies an operation, as [`Workbook::apply`] does, as part of what is being applied: a
+    /// file read, or an operation made of others. The random numbers start where they did.
+    pub(crate) fn apply_checked(&mut self, op: Op) -> Result<(), Error> {
         #[cfg(feature = "verify-reverse")]
         if crate::verify::wanted(self) {
             return crate::verify::apply(self, op);
         }
         self.check_permission(&op)?;
         self.apply_op(op)?;
-        self.grants.advance();
+        self.access.advance();
         Ok(())
     }
 
@@ -596,7 +608,7 @@ impl Workbook {
         let index = self.sheet_index(id)?;
         self.check_visible_remains(index)?;
         let validation = self.validations_after_removal(index)?;
-        self.grants.forget(id);
+        self.access.forget(id);
         let removed = self.sheets.remove(index);
         self.update_names_for_removed_sheet(id, &removed.name);
         self.restore_moved_validations(validation);
@@ -742,14 +754,105 @@ impl Workbook {
     }
 
     /// Applies an operation at a time: as [`Workbook::apply`], the formulas it works out seeing
-    /// this time in `TODAY`, `NOW` and the random functions. Refused, it changes nothing, the
-    /// clock included.
+    /// this time in `TODAY` and `NOW`, and a date typed without a year taking its year.
+    /// Refused, it changes nothing, the clock included.
     ///
     /// # Errors
     ///
     /// Why the operation was refused.
     pub fn apply_at(&mut self, op: Op, clock: Clock) -> Result<(), Error> {
         self.at_clock(clock, |book| book.apply(op))
+    }
+
+    /// Applies a change: its operations as one, all or none, at the change's time, with random
+    /// numbers starting from its ID (`id`, 1 to 64 characters), which the workbook keeps and
+    /// saves as the latest change applied. What it leaves, values included, depends on the
+    /// workbook, the operations, `clock` and `id` alone, so every copy that applies the same
+    /// changes in the same order ends the same (CHANGE-SAME-001, CHANGE-SAME-002). Gives back
+    /// the operations that reverse it and what it changed. Refused, it changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Why the change was refused: an operation, the clock or the ID.
+    pub fn apply_change(
+        &mut self,
+        ops: Vec<Op>,
+        clock: Clock,
+        id: &str,
+    ) -> Result<crate::Applied, Error> {
+        self.in_change(clock, id, |book| book.apply_joined(ops))
+    }
+
+    /// Applies a change, as [`Workbook::apply_change`] does, and summarizes it, as
+    /// [`Workbook::apply_ops_summarized`] does.
+    ///
+    /// # Errors
+    ///
+    /// Why the change was refused: an operation, the clock or the ID.
+    pub fn apply_change_summarized(
+        &mut self,
+        ops: Vec<Op>,
+        undo: bool,
+        clock: Clock,
+        id: &str,
+    ) -> Result<crate::Summarized, Error> {
+        self.in_change(clock, id, |book| book.summarized(ops, undo))
+    }
+
+    /// The ID of the latest change applied ([`Workbook::apply_change`]), which random numbers
+    /// start from. `None` for a workbook no change was applied to.
+    pub fn last_change(&self) -> Option<&str> {
+        self.formulas.last_change()
+    }
+
+    fn in_change<T>(
+        &mut self,
+        clock: Clock,
+        id: &str,
+        apply: impl FnOnce(&mut Self) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        check_clock(clock)?;
+        if id.is_empty() || id.chars().count() > MAX_CHANGE_ID_LEN {
+            return Err(Error::InvalidData(
+                "A change's ID is 1 to 64 characters long.",
+            ));
+        }
+        // Starting the change works the volatile formulas out again, and the subtotals a filter
+        // by date hides rows from: put them back if it is refused.
+        let before = if self.formulas.has_volatile() || self.formulas.has_subtotals() {
+            Ok(self.formulas.clone())
+        } else {
+            Err((self.formulas.clock(), self.formulas.random_start()))
+        };
+        self.formulas
+            .begin_change(&self.sheets, clock, id.to_owned());
+        self.refresh_subtotal_visibility(false);
+        let result = apply(self);
+        if result.is_err() {
+            match before {
+                Ok(formulas) => self.formulas = formulas,
+                Err((clock, random)) => {
+                    self.formulas.keep_clock(clock);
+                    self.formulas.set_random_start(random);
+                }
+            }
+        }
+        result
+    }
+
+    /// Applies what has no change ID: random numbers move on for this copy alone, as on every
+    /// edit, and back again when it is refused.
+    pub(crate) fn unnamed<T>(
+        &mut self,
+        apply: impl FnOnce(&mut Self) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let before = self.formulas.random_start();
+        self.formulas.unnamed_edit();
+        let result = apply(self);
+        if result.is_err() {
+            self.formulas.set_random_start(before);
+        }
+        result
     }
 
     /// Applies an atomic batch at the supplied formula clock.
@@ -778,9 +881,7 @@ impl Workbook {
         clock: Clock,
         apply: impl FnOnce(&mut Self) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        if !clock.unix_ms.is_finite() || !clock.utc_offset_minutes.is_finite() {
-            return Err(Error::InvalidClock);
-        }
+        check_clock(clock)?;
         let before = self.formulas.clock();
         self.formulas.keep_clock(Some(clock));
         let result = apply(self);
@@ -790,19 +891,21 @@ impl Workbook {
         result
     }
 
-    /// Sets the date and time that `TODAY`, `NOW` and the random functions see, and works out
-    /// again the formulas that use them. The engine has no clock: the app gives it the time.
-    /// This changes what formulas give, not the workbook, so it is not an operation.
+    /// Sets the date and time that `TODAY` and `NOW` see, and works out again the formulas that
+    /// use the time or random numbers. The engine has no clock: the app gives it the time.
+    /// This changes what this copy shows, not the workbook or its file, so it is not an
+    /// operation; random numbers stay as the latest change started them (CHANGE-SAME-001).
     pub fn set_clock(&mut self, clock: Clock) {
         self.formulas.set_clock(&self.sheets, clock);
         self.refresh_subtotal_visibility(false);
     }
 
     /// Moves the clock on, as the app does every minute while a workbook is open: when the date
-    /// has changed, the formulas that use `TODAY`, `NOW` and the random functions are worked
-    /// out again, as Sheets does when a day begins. Otherwise nothing is worked out, so that it
-    /// is cheap. Says whether the date changed, and so what the workbook shows may have (the
-    /// filters by date relative to today, too).
+    /// has changed, the formulas that use `TODAY`, `NOW` and random numbers are worked out
+    /// again, as Sheets does when a day begins. Otherwise nothing is worked out, so that it is
+    /// cheap. Says whether the date changed, and so what the workbook shows may have (the
+    /// filters by date relative to today, too). As [`Workbook::set_clock`], it changes only
+    /// what this copy shows: never the file, and never the random numbers.
     pub fn tick(&mut self, clock: Clock) -> bool {
         let changed = self.formulas.tick(&self.sheets, clock);
         if changed {
@@ -1088,6 +1191,13 @@ pub(crate) fn check_sheet_name_syntax(name: &str) -> Result<(), Error> {
     }
     if name.starts_with('\'') || name.ends_with('\'') {
         return Err(invalid("it starts or ends with an apostrophe"));
+    }
+    Ok(())
+}
+
+fn check_clock(clock: Clock) -> Result<(), Error> {
+    if !clock.unix_ms.is_finite() || !clock.utc_offset_minutes.is_finite() {
+        return Err(Error::InvalidClock);
     }
     Ok(())
 }

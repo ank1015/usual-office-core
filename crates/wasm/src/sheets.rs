@@ -39,6 +39,24 @@ impl XlsxExport {
     }
 }
 
+/// What one person or agent applying changes to a workbook has unlocked (CHANGE-SAME-003),
+/// held in the module's memory: give it to a workbook with `swapAccess`. Call `free()` when
+/// done with it.
+#[wasm_bindgen]
+#[derive(Debug, Default)]
+pub struct SheetAccess {
+    inner: usual_sheets::Access,
+}
+
+#[wasm_bindgen]
+impl SheetAccess {
+    /// An access that has unlocked nothing.
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
 /// A workbook, held in the module's memory. Call `free()` when done with it.
 #[wasm_bindgen]
 #[derive(Debug, Default)]
@@ -211,6 +229,21 @@ impl Workbook {
         Ok(())
     }
 
+    /// Gives the workbook the access of whoever applies the next changes, and gives back the
+    /// one it had. The access given is taken: its handle is spent.
+    #[wasm_bindgen(js_name = swapAccess)]
+    pub fn swap_access(&mut self, access: SheetAccess) -> SheetAccess {
+        let had = self.inner.swap_access(access.inner);
+        self.invalidate();
+        SheetAccess { inner: had }
+    }
+
+    /// The ID of the latest change applied, which random numbers start from.
+    #[wasm_bindgen(js_name = lastChange)]
+    pub fn last_change(&self) -> Option<String> {
+        self.inner.last_change().map(str::to_owned)
+    }
+
     /// Applies an operation, as JSON. Throws, having changed nothing, when it is refused.
     ///
     /// # Errors
@@ -224,6 +257,7 @@ impl Workbook {
     }
 
     /// Apply one batch (operations as JSON) at the caller's clock and return `Applied` as JSON.
+    /// With `change`, the batch is that change, its ID what random numbers start from.
     ///
     /// # Errors
     /// Why any operation was refused or malformed.
@@ -233,11 +267,14 @@ impl Workbook {
         ops: &str,
         unix_ms: f64,
         utc_offset_minutes: f64,
+        change: Option<String>,
     ) -> Result<String, JsError> {
-        let applied = self
-            .inner
-            .apply_ops_at(from_json(ops)?, clock_of(unix_ms, utc_offset_minutes))
-            .map_err(error)?;
+        let (ops, clock) = (from_json(ops)?, clock_of(unix_ms, utc_offset_minutes));
+        let applied = match change {
+            Some(id) => self.inner.apply_change(ops, clock, &id),
+            None => self.inner.apply_ops_at(ops, clock),
+        }
+        .map_err(error)?;
         self.note(&applied.changed);
         to_json_str(&applied)
     }
@@ -270,7 +307,8 @@ impl Workbook {
         to_json_str(&applied)
     }
 
-    /// Apply a batch (operations as JSON) and return `Summarized` as JSON.
+    /// Apply a batch (operations as JSON) and return `Summarized` as JSON. With `change`, the
+    /// batch is that change, its ID what random numbers start from.
     ///
     /// # Errors
     /// Why any operation was refused or malformed.
@@ -281,11 +319,14 @@ impl Workbook {
         undo: bool,
         unix_ms: f64,
         utc_offset_minutes: f64,
+        change: Option<String>,
     ) -> Result<String, JsError> {
-        let summarized = self
-            .inner
-            .apply_ops_summarized_at(from_json(ops)?, undo, clock_of(unix_ms, utc_offset_minutes))
-            .map_err(error)?;
+        let (ops, clock) = (from_json(ops)?, clock_of(unix_ms, utc_offset_minutes));
+        let summarized = match change {
+            Some(id) => self.inner.apply_change_summarized(ops, undo, clock, &id),
+            None => self.inner.apply_ops_summarized_at(ops, undo, clock),
+        }
+        .map_err(error)?;
         self.note(&summarized.applied.changed);
         to_json_str(&summarized)
     }
@@ -330,7 +371,7 @@ impl Workbook {
         Ok(())
     }
 
-    /// Sets the date and time `TODAY`, `NOW` and the random functions see.
+    /// Sets the date and time `TODAY` and `NOW` see, for this copy's view.
     #[wasm_bindgen(js_name = setClock)]
     pub fn set_clock(&mut self, unix_ms: f64, utc_offset_minutes: f64) {
         self.inner.set_clock(clock_of(unix_ms, utc_offset_minutes));

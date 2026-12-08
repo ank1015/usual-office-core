@@ -676,8 +676,13 @@ impl Workbook {
     /// Makes a file the workbook, keeping the time its formulas see.
     pub(crate) fn replace_with(&mut self, file: &str) -> Result<(), Error> {
         let mut next = crate::file::from_json(file)?;
+        // The change applying the file is the latest, whatever the file says, and its random
+        // numbers start from it.
+        next.formulas.set_random_start(self.formulas.random_start());
         if let Some(clock) = self.formulas.clock() {
             next.set_clock(clock);
+        } else {
+            next.formulas.recalculate_volatile(&next.sheets);
         }
         if self.formulas.is_tracking_recalc() {
             // Every formula was worked out again, before the new workbook was followed.
@@ -708,17 +713,17 @@ impl Workbook {
         self.check_restore(&restore)?;
         if let Some(locked) = restore.structure_protected {
             self.structure_password = restore.structure_password;
-            self.grants.structure_access = false;
+            self.access.structure = None;
             self.structure_protected = locked;
-            self.grants.clear_inverses();
+            self.access.clear_inverses();
         }
         for part in &restore.sheets {
             if part.parts.protection.is_some() {
-                self.grants.forget(&part.sheet);
+                self.access.forget(&part.sheet);
             }
         }
         for id in &restore.drop {
-            self.grants.forget(id);
+            self.access.forget(id);
         }
         let structural = !restore.drop.is_empty()
             || !restore.put.is_empty()

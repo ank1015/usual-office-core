@@ -111,6 +111,9 @@ pub(super) struct FileRef<'a> {
     xlsx_default_font: Option<&'a CellFormat>,
     #[serde(skip_serializing_if = "Option::is_none")]
     theme: Option<&'a [String]>,
+    /// The ID of the latest change applied, which random numbers start from (CHANGE-SAME-002).
+    #[serde(rename = "lastChange", skip_serializing_if = "Option::is_none")]
+    last_change: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -167,6 +170,7 @@ impl<'a> From<&'a Workbook> for FileRef<'a> {
                 .then(|| workbook.calculation_mode()),
             xlsx_default_font: workbook.xlsx_default_font.as_ref(),
             theme: workbook.theme.as_deref(),
+            last_change: workbook.last_change(),
         }
     }
 }
@@ -225,6 +229,10 @@ pub(super) struct File {
     xlsx_default_font: Option<CellFormat>,
     #[serde(default)]
     theme: Option<Vec<String>>,
+    /// Absent from files no change was applied to, and from those written before changes had
+    /// IDs.
+    #[serde(default, rename = "lastChange")]
+    last_change: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -360,7 +368,7 @@ pub(super) fn read(file: File) -> Result<Workbook, Error> {
     for (sheet, state) in data {
         for group in state.outlines {
             workbook
-                .apply(Op::AddOutlineGroup {
+                .apply_checked(Op::AddOutlineGroup {
                     sheet: sheet.clone(),
                     group,
                 })
@@ -369,7 +377,7 @@ pub(super) fn read(file: File) -> Result<Workbook, Error> {
         let written: Vec<Range> = state.validation.iter().map(|r| r.range).collect();
         for Region { range, value } in state.validation {
             workbook
-                .apply(Op::SetDataValidation {
+                .apply_checked(Op::SetDataValidation {
                     sheet: sheet.clone(),
                     range,
                     rule: Some(value),
@@ -388,7 +396,7 @@ pub(super) fn read(file: File) -> Result<Workbook, Error> {
             return Err(invalid("duplicate defined name ID"));
         }
         workbook
-            .apply(Op::SetDefinedName { definition })
+            .apply_checked(Op::SetDefinedName { definition })
             .map_err(invalid)?;
     }
     let mut links = std::collections::BTreeSet::new();
@@ -396,14 +404,23 @@ pub(super) fn read(file: File) -> Result<Workbook, Error> {
         if !links.insert(link.key()) {
             return Err(invalid("duplicate data link"));
         }
-        workbook.apply(Op::SetDataLink { link }).map_err(invalid)?;
+        workbook
+            .apply_checked(Op::SetDataLink { link })
+            .map_err(invalid)?;
     }
+    if let Some(id) = &file.last_change
+        && (id.is_empty() || id.chars().count() > 64)
+    {
+        return Err(invalid("a change's ID is 1 to 64 characters long"));
+    }
+    // Random numbers are worked out from the latest change, as on the copy that saved it.
+    workbook.formulas.set_last_change(file.last_change);
     workbook.formulas.set_defer_recalc(false);
     workbook.formulas.rebuild(&workbook.sheets);
     workbook.refresh_subtotal_visibility(false);
     if let Some(mode) = file.calculation_mode {
         workbook
-            .apply(Op::SetCalculationMode { mode })
+            .apply_checked(Op::SetCalculationMode { mode })
             .map_err(invalid)?;
     }
     if workbook.calculation_mode() == CalculationMode::Manual {
@@ -416,7 +433,9 @@ pub(super) fn read(file: File) -> Result<Workbook, Error> {
         }
     }
     for sheet in hidden {
-        workbook.apply(Op::HideSheet { sheet }).map_err(invalid)?;
+        workbook
+            .apply_checked(Op::HideSheet { sheet })
+            .map_err(invalid)?;
     }
     for (sheet, policy) in workbook.sheets.iter_mut().zip(policies) {
         sheet.protection = policy;
@@ -433,7 +452,7 @@ pub(super) fn read(file: File) -> Result<Workbook, Error> {
 }
 
 fn read_page_layout(workbook: &mut Workbook, id: &str, layout: PageLayout) -> Result<(), Error> {
-    let mut apply = |op| workbook.apply(op).map_err(invalid);
+    let mut apply = |op| workbook.apply_checked(op).map_err(invalid);
     apply(Op::SetPageSetup {
         sheet: id.to_owned(),
         setup: layout.setup,
@@ -493,7 +512,7 @@ fn read_insert(
             }
             let (id, z) = (drawing.id.clone(), drawing.z);
             workbook
-                .apply(Op::SetDrawing {
+                .apply_checked(Op::SetDrawing {
                     sheet: sheet.clone(),
                     drawing,
                 })
@@ -516,7 +535,7 @@ fn read_insert(
                 return Err(invalid("duplicate pivot table ID"));
             }
             workbook
-                .apply(Op::SetPivotTable {
+                .apply_checked(Op::SetPivotTable {
                     sheet: sheet.clone(),
                     pivot,
                 })
@@ -530,7 +549,7 @@ fn read_insert(
                 return Err(invalid("duplicate slicer ID"));
             }
             workbook
-                .apply(Op::SetSlicer {
+                .apply_checked(Op::SetSlicer {
                     sheet: sheet.clone(),
                     slicer,
                 })
@@ -628,7 +647,7 @@ fn read_objects(workbook: &mut Workbook, id: &str, objects: SheetObjects) -> Res
         height: chart.height,
     }));
     for op in ops {
-        workbook.apply(op).map_err(invalid)?;
+        workbook.apply_checked(op).map_err(invalid)?;
     }
     restack_charts(workbook, id, stacked)?;
     for (at, author) in authors {

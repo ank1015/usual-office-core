@@ -56,11 +56,11 @@ pub(crate) fn apply(workbook: &mut Workbook, op: Op) -> Result<(), Error> {
     let before_values = values(workbook);
     let comparable_before = comparable(workbook);
     let shown = format!("{op:?}");
-    let applied = workbook.apply_with_reverse(op)?;
+    let applied = workbook.apply_joined(vec![op])?;
     let after = file::to_json(workbook);
     let mut back = workbook.clone();
     let redo = back
-        .apply_ops_with_reverse(applied.reverse.clone())
+        .apply_joined(applied.reverse.clone())
         .unwrap_or_else(|e| {
             panic!(
                 "the reverse of {shown} was refused: {e}\nreverse: {:?}",
@@ -85,7 +85,7 @@ pub(crate) fn apply(workbook: &mut Workbook, op: Op) -> Result<(), Error> {
             applied.reverse
         );
     }
-    back.apply_ops_with_reverse(redo.reverse.clone())
+    back.apply_joined(redo.reverse.clone())
         .unwrap_or_else(|e| panic!("redoing {shown} was refused: {e}\nredo: {:?}", redo.reverse));
     let redone = file::to_json(&back);
     assert!(
