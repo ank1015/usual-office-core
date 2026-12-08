@@ -31,7 +31,14 @@ export function useEditorState(
   book: LocalDocument,
   documentId: string,
   initialHistory: UndoHistory | undefined,
-  onChange: (action: string, at: number, ops: readonly Op[]) => void,
+  /** The model changed by `ops`, `reverse` undoing them; `action` is what Show Changes keeps of
+   * it, none for an update the editor made by itself while the document is only viewed. */
+  onChange: (
+    action: string | undefined,
+    at: number,
+    ops: readonly Op[],
+    reverse: readonly Op[],
+  ) => void,
 ) {
   const [version, setVersion] = useState(0);
   const [position] = useState(() => new EditorPosition());
@@ -56,7 +63,8 @@ export function useEditorState(
     (ops: Op[], action?: string): { reverse: Op[] } | { refused: unknown } => {
       try {
         const reverse = book.apply(ops);
-        if (reverse.length) latestOnChange()(action ?? ops[0]?.type ?? 'Edit', Date.now(), ops);
+        if (reverse.length)
+          latestOnChange()(action ?? ops[0]?.type ?? 'Edit', Date.now(), ops, reverse);
         return { reverse };
       } catch (refused) {
         return { refused };
@@ -72,7 +80,12 @@ export function useEditorState(
         try {
           const reverse = book.apply(ops);
           if (reverse.length) {
-            if (docView().mode !== 'Viewing') latestOnChange()('Update links', Date.now(), ops);
+            latestOnChange()(
+              docView().mode === 'Viewing' ? undefined : 'Update links',
+              Date.now(),
+              ops,
+              reverse,
+            );
             setVersion((v) => v + 1);
           }
           return true;
@@ -157,6 +170,10 @@ export function useEditorState(
     [commit, record, travelled, focusEditor],
   );
 
+  /** Draws the model again: others' changes were applied to it. */
+  const refresh = useCallback(() => setVersion((v) => v + 1), []);
+  /** Forgets the undo and redo steps: what they would put back no longer fits. */
+  const forget = useCallback(() => record({ undos: [], redos: [] }), [record]);
   const undo = useCallback(() => travel('undo'), [travel]);
   const redo = useCallback(() => travel('redo'), [travel]);
   const onTravel = useCallback(
@@ -189,6 +206,8 @@ export function useEditorState(
       error,
       setError,
       onTravel,
+      refresh,
+      forget,
     }),
     [
       book,
@@ -203,6 +222,8 @@ export function useEditorState(
       canRedo,
       error,
       onTravel,
+      refresh,
+      forget,
     ],
   );
 }

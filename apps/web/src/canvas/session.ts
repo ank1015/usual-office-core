@@ -84,8 +84,9 @@ export const GESTURE_CONFLICT =
 export const revisionsOf = (frames: readonly { id: string; revision: number }[]) =>
   Object.fromEntries(frames.map((f) => [f.id, f.revision]));
 
-/** Why a batch reached the canvas. */
-export type AppliedSource = 'edit' | 'undo' | 'redo' | 'reload';
+/** Why a batch reached the canvas: `follow` is a batch of the workbook's log (another page's
+ * change, or an own change taken back or applied again over others'). */
+export type AppliedSource = 'edit' | 'undo' | 'redo' | 'reload' | 'follow';
 /** `undo: false` marks a batch left out of the history (a link's update). */
 export type AppliedEvent = {
   applied: Applied | undefined;
@@ -102,8 +103,22 @@ export function localAuthor(name: string): Author {
   return { id: 'local', kind: 'person', name: name.trim().slice(0, 100) || 'You' };
 }
 
+/** A change's envelope as a batch is applied under it: the element ids it creates are worked
+ * out from its ID (CHANGE-ID-001). */
+export type LogEnvelope = { id: string; author: Author; at: number };
+
+/** The workbook's log a canvas tab's changes are committed to (spec/changes "The log"). */
+export type CanvasLog = {
+  /** The envelope of a change made now. */
+  begin(): LogEnvelope;
+  /** The batches applied under `change`, in order, each with its reverse: one change. */
+  record(change: LogEnvelope, batches: readonly { ops: Op[]; reverse: Op[] }[]): void;
+};
+
 export type SessionOptions = {
   author: Author;
+  /** Where each change is committed; without it, changes are this session's alone. */
+  log?: CanvasLog | undefined;
   /** Called after every change to the canvas: schedules the save. */
   changed?: (() => void) | undefined;
   /** Says a refusal to the person (a toast). */
@@ -311,22 +326,32 @@ export class CanvasSession {
 
   // Changing the canvas.
 
-  #context(options: ApplyOptions = {}) {
+  /** What a batch is applied under: with a log, its change's envelope. */
+  #context(options: ApplyOptions = {}, change?: LogEnvelope) {
     return {
-      author: options.author ?? this.author,
-      at: (this.#options.now ?? Date.now)(),
+      author: options.author ?? change?.author ?? this.author,
+      at: change?.at ?? (this.#options.now ?? Date.now)(),
       ...(options.ifRevision && { ifRevision: { ...options.ifRevision } }),
+      ...(change && { change: change.id }),
     };
+  }
+
+  /** Commits an applied batch as one change of the log. */
+  #record(change: LogEnvelope, author: Author, ops: Op | Op[], applied: Applied) {
+    this.#options.log?.record({ ...change, author }, [
+      { ops: asBatch(ops), reverse: applied.reverse },
+    ]);
   }
 
   /**
    * Applies one batch as the local person (or `options.author`), records its undo step,
-   * schedules the save and tells the subscribers. Refused (or in Viewing): says why and returns
+   * commits it and tells the subscribers. Refused (or in Viewing): says why and returns
    * `undefined`.
    */
   apply(ops: Op | Op[], options: ApplyOptions = {}): Applied | undefined {
     if (this.viewing && !options.viewing) return undefined;
-    const context = this.#context(options);
+    const change = this.#options.log?.begin();
+    const context = this.#context(options, change);
     let applied: Applied;
     this.#deltaSynced = false;
     try {
@@ -335,6 +360,7 @@ export class CanvasSession {
       this.#refused(error);
       return undefined;
     }
+    if (change) this.#record(change, context.author, ops, applied);
     if (options.undo !== false)
       this.#history.record(applied.reverse, applied.changes, options.join, context.at);
     this.#after(
@@ -355,9 +381,11 @@ export class CanvasSession {
    */
   applyOrThrow(ops: Op | Op[], options: ApplyOptions = {}): Applied {
     if (this.viewing && !options.viewing) throw new CoreError('viewing', 'Viewing changes nothing');
-    const context = this.#context(options);
+    const change = this.#options.log?.begin();
+    const context = this.#context(options, change);
     this.#deltaSynced = false;
     const applied = this.#canvas.apply(ops, context);
+    if (change) this.#record(change, context.author, ops, applied);
     if (options.undo !== false)
       this.#history.record(applied.reverse, applied.changes, options.join, context.at);
     this.#after(
@@ -454,7 +482,27 @@ export class CanvasSession {
     });
     for (const listener of this.#appliedListeners) listener(event);
     const unsaved = options.undo === false && this.viewing;
-    if (event.source !== 'reload' && !unsaved) this.#options.changed?.();
+    if (event.source !== 'reload' && event.source !== 'follow' && !unsaved)
+      this.#options.changed?.();
+  }
+
+  /**
+   * Applies a batch of the workbook's log (CHANGE-LOG-004): another page's change, or an own
+   * change taken back or applied again over others'. No undo step; nothing is committed.
+   * Refused, throws and nothing changes.
+   */
+  follow(ops: Op[], context: Parameters<Canvas['apply']>[1]): Applied {
+    this.#deltaSynced = false;
+    const applied = this.#canvas.apply(ops, context);
+    this.#after({ applied, source: 'follow', batches: [ops] });
+    return applied;
+  }
+
+  /** Forgets the undo and redo steps: what they would put back no longer fits (an own change
+   * was dropped, or applied again over others' changes with another reverse). */
+  forgetHistory(): void {
+    this.#history.clear();
+    this.#set({ canUndo: false, canRedo: false });
   }
 
   // Undo and redo.
@@ -482,14 +530,19 @@ export class CanvasSession {
       await this.settle();
       const step = kind === 'undo' ? this.#history.takeUndo() : this.#history.takeRedo();
       if (!step) return;
-      const context = this.#context();
+      // Undo and redo are changes too: each batch a part of one (CHANGE-LOG-002).
+      const change = this.#options.log?.begin();
+      const context = this.#context({}, change);
       this.#canvas.beginUnit();
       this.#deltaSynced = false;
       let combined: Applied;
       const batches = step.reverses.toReversed();
+      const logged: { ops: Op[]; reverse: Op[] }[] = [];
       try {
-        for (const reverse of batches) this.#canvas.apply(reverse, context);
+        for (const reverse of batches)
+          logged.push({ ops: reverse, reverse: this.#canvas.apply(reverse, context).reverse });
         combined = this.#canvas.commitUnit();
+        if (change) this.#options.log?.record({ ...change, author: context.author }, logged);
       } catch {
         this.#canvas.rollbackUnit();
         // Rolling back puts the reverses back, and the frames' revisions count on with no delta.

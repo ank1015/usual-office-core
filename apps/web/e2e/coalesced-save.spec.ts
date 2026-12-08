@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { newDocument, paragraphs, text } from '../../../spec/acceptance/doc-fixtures.ts';
 
 // DOCS-TAB-005, DOCS-PERF-BOUNDARY-001: exercise the real database and the lifecycle transition before the save timer.
@@ -7,10 +7,11 @@ test('a burst writes one complete history and closing immediately preserves the 
   context,
 }) => {
   await newDocument(page);
+  // Writes are counted by transaction: a change's commit, then its fold (CHANGE-LOG-006).
   await page.evaluate(() => {
-    const original = IDBObjectStore.prototype.put;
-    IDBObjectStore.prototype.put = function (...args: Parameters<typeof original>) {
-      if (this.name === 'documents')
+    const original = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (...args: Parameters<typeof original>) {
+      if (args[1] === 'readwrite')
         document.body.dataset['writes'] = String(Number(document.body.dataset['writes'] ?? 0) + 1);
       return original.apply(this, args);
     };
@@ -27,14 +28,21 @@ test('a burst writes one complete history and closing immediately preserves the 
       );
   });
   await expect(page.getByRole('status').first()).toHaveText('Saved to this device');
-  await expect(page.locator('body')).toHaveAttribute('data-writes', '1');
+  // One commit for the burst's five changes, one fold of the content they leave.
+  await expect(page.locator('body')).toHaveAttribute('data-writes', '2');
   const url = page.url();
   await page.keyboard.insertText('!');
   await page.close({ runBeforeUnload: true });
   const reopened = await context.newPage();
   await reopened.goto(url);
   await expect(paragraphs(reopened)).toHaveText('draft!');
-  const actions = await reopened.evaluate(
+  // Six keystrokes in one paragraph are one change in Show Changes, kept with their count, once
+  // the record is brought up to the log.
+  await expect.poll(() => history(reopened, url)).toEqual(['insertText ×6']);
+});
+
+function history(reopened: Page, url: string) {
+  return reopened.evaluate(
     async (id) =>
       new Promise<string[]>((resolve) => {
         const open = indexedDB.open('usual-office-documents');
@@ -53,9 +61,7 @@ test('a burst writes one complete history and closing immediately preserves the 
       }),
     url.split('/').at(-1) ?? '',
   );
-  // Six keystrokes in one paragraph are one change in Show Changes, kept with their count.
-  expect(actions).toEqual(['insertText ×6']);
-});
+}
 
 // Decision 0004: the database the previous build wrote opens as it is, with no upgrade.
 test('a version-one database opens unchanged, keeping its history', async ({ page }) => {

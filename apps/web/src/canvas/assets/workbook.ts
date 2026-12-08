@@ -118,7 +118,7 @@ async function readSibling(doc: FileRecord, currentTab: string): Promise<Sibling
   if (!hasPublication && !mentionsThisTab) {
     return { consumer: { tab: doc.id, name: doc.name, links: [] }, assets: [] };
   }
-  const storedAssets = await readCanvasAssets(doc.id).catch(() => new Map<string, Uint8Array>());
+  const storedAssets = await readCanvasAssets(record).catch(() => new Map<string, Uint8Array>());
   let canvas: Canvas;
   try {
     canvas = Canvas.fromJson(record.content, storedAssets);
