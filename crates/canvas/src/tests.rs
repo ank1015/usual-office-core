@@ -3680,3 +3680,128 @@ fn canvas_io_018_a_storybook_source_names_what_the_canvas_has_and_is_checked_whe
         assert_eq!(code, "invalid_value");
     }
 }
+
+// HTML pages (spec/html).
+
+#[test]
+fn html_model_001_a_page_canvas_has_one_page_and_one_frame() {
+    let mut c = Canvas::new_html(&at(1000)).unwrap();
+    assert_eq!(c.kind(), crate::Kind::Html);
+    let frames: Vec<_> = c.state().frames.values().collect();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].id, "f1");
+    assert_eq!((frames[0].width, frames[0].height), (1280.0, 800.0));
+    for value in [
+        json!({ "type": "addFrame", "id": "f2", "page": "p1" }),
+        json!({ "type": "addPage", "id": "p2", "name": "Two" }),
+        json!({ "type": "deleteFrame", "frame": "f1" }),
+        json!({ "type": "updateFrame", "frame": "f1", "x": 10 }),
+        json!({ "type": "updateFrame", "frame": "f1", "rotation": 5 }),
+        json!({ "type": "updateFrame", "frame": "f1", "width": 100 }),
+        json!({ "type": "addGuide", "id": "g1", "page": "p1", "axis": "vertical", "at": 3 }),
+    ] {
+        assert_eq!(refused(&mut c, value.clone()), "invalid_value", "{value}");
+    }
+    apply(
+        &mut c,
+        json!({ "type": "updateFrame", "frame": "f1", "width": 390 }),
+    );
+    assert_eq!(c.state().frames["f1"].width, 390.0);
+    let p = first(&c, "f1", "body");
+    apply(
+        &mut c,
+        json!({ "type": "insertElements", "frame": "f1", "to": { "element": p, "place": "last" }, "html": "<h1>Hi</h1>" }),
+    );
+    let h1 = first(&c, "f1", "h1");
+    assert_eq!(
+        refused(
+            &mut c,
+            json!({ "type": "createComponent", "id": "k", "name": "K", "from": { "frame": "f1", "element": h1 } })
+        ),
+        "invalid_value"
+    );
+    assert_eq!(
+        refused(
+            &mut c,
+            json!({ "type": "addInteraction", "frame": "f1", "element": h1,
+                    "interaction": { "trigger": "click", "action": "back" } })
+        ),
+        "invalid_value"
+    );
+}
+
+#[test]
+fn html_model_002_the_file_keeps_its_kind_and_refuses_two_frames() {
+    let c = Canvas::new_html(&at(1000)).unwrap();
+    let json = c.to_json(true).unwrap();
+    assert!(json.contains("\"kind\":\"html\""), "{json}");
+    let back = Canvas::from_json(&json, None).unwrap();
+    assert_eq!(back.kind(), crate::Kind::Html);
+    assert_eq!(back.to_json(true).unwrap(), json);
+    assert!(!Canvas::new().to_json(true).unwrap().contains("\"kind\""));
+
+    let mut two = Canvas::new();
+    apply(
+        &mut two,
+        json!([
+            { "type": "addFrame", "id": "f1", "page": "p1", "width": 400, "height": 300 },
+            { "type": "addFrame", "id": "f2", "page": "p1", "width": 400, "height": 300 }
+        ]),
+    );
+    let mut value: Value = serde_json::from_str(&two.to_json(true).unwrap()).unwrap();
+    value["kind"] = json!("html");
+    let err = Canvas::from_json(&value.to_string(), None).unwrap_err();
+    assert_eq!(err.code(), "invalid_file");
+}
+
+#[test]
+fn html_tab_002_a_frame_copied_into_a_page() {
+    let mut c = chip_canvas();
+    add_asset(&mut c, "pic", "image/png", png(4, 4), None).unwrap();
+    add_asset(&mut c, "other", "image/png", png(2, 2), None).unwrap();
+    let main = first(&c, "F", "main");
+    apply(
+        &mut c,
+        json!([
+            { "type": "insertElements", "frame": "F", "to": { "element": main, "place": "last" },
+              "html": "<img src=\"asset:pic\"><h2>Old</h2><a class=\"go\">Go</a>" },
+            { "type": "addFrame", "id": "T", "page": "p1", "x": 2000 },
+            { "type": "createToken", "id": "t1", "name": "--brand", "kind": "color", "value": "#0055ff" },
+            { "type": "updateFrame", "frame": "F", "locked": true, "width": 900, "height": 700 }
+        ]),
+    );
+    let go = first(&c, "F", ".go");
+    let h2 = first(&c, "F", "h2");
+    apply(
+        &mut c,
+        json!([
+            { "type": "updateFrame", "frame": "F", "locked": false },
+            { "type": "addInteraction", "frame": "F", "element": go,
+              "interaction": { "trigger": "click", "action": "navigate", "target": "T" } },
+            { "type": "linkElement", "frame": "F", "element": h2, "link": "l1",
+              "reference": { "file": "w1", "part": "s1", "at": { "range": "B4" }, "shown": "Summary!B4" } },
+            { "type": "updateFrame", "frame": "F", "locked": true }
+        ]),
+    );
+    let before = c.to_json(true).unwrap();
+    let page = c.html_page("F", &at(2000)).unwrap();
+    assert_eq!(c.to_json(true).unwrap(), before, "the canvas is unchanged");
+
+    assert_eq!(page.kind(), crate::Kind::Html);
+    let f = &page.state().frames["f1"];
+    assert_eq!((f.width, f.height, f.locked), (900.0, 700.0, false));
+    let source = f.doc.source();
+    assert!(!source.contains("data-uo-instance"), "{source}");
+    assert!(!source.contains("data-uo-action"), "{source}");
+    assert!(source.contains("asset:pic"), "{source}");
+    let assets: Vec<&str> = page.state().assets.iter().map(|a| a.id.as_str()).collect();
+    assert_eq!(assets, ["pic"]);
+    assert_eq!(page.state().links.len(), 1);
+    assert_eq!(page.state().tokens.tokens.len(), 1);
+    assert!(page.state().components.components.is_empty());
+    // Element ids are kept.
+    assert_eq!(first(&page, "f1", "h2"), h2);
+    // It is a valid page file.
+    let json = page.to_json(true).unwrap();
+    Canvas::from_json(&json, None).unwrap();
+}

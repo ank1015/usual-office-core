@@ -45,6 +45,7 @@ pub mod linked;
 pub mod links;
 pub mod model;
 pub mod op;
+pub mod page;
 pub mod prototypes;
 pub mod reads;
 pub mod render;
@@ -58,6 +59,7 @@ pub use canvas::Canvas;
 pub use change::{Applied, Cause, Change, ChangeKind, Checked, EditSize, Issue};
 pub use context::{Author, AuthorKind, Context, ContextInput};
 pub use error::{Error, Result};
+pub use model::Kind;
 pub use op::{CanvasOp, Op};
 
 #[cfg(test)]

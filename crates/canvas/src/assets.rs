@@ -318,6 +318,11 @@ pub struct SectionUse {
     pub id: String,
 }
 
+/// Whether `text` names the asset as `asset:<id>`.
+pub fn names_asset(text: &str, asset: &str) -> bool {
+    names(text, asset)
+}
+
 fn names(text: &str, asset: &str) -> bool {
     let mut from = 0;
     while let Some(pos) = text[from..].find("asset:") {

@@ -367,6 +367,21 @@ export class Canvas implements Disposable {
     return new Canvas(new WasmCanvas());
   }
 
+  /** A new HTML tab's page: one page `p1` and one frame `f1` "Page", 1280 × 800 (HTML-MODEL-001). */
+  static createHtml(context: Context): Canvas {
+    return new Canvas(call(() => WasmCanvas.createHtml(JSON.stringify(context))));
+  }
+
+  /** `'canvas'`, or `'html'` for an HTML tab's page (HTML-MODEL-001). */
+  get kind(): 'canvas' | 'html' {
+    return this.#inner.kind() === 'html' ? 'html' : 'canvas';
+  }
+
+  /** A new HTML tab's page made from a copy of a frame (HTML-TAB-002). This canvas is unchanged. */
+  htmlPage(frame: string, context: Context): Canvas {
+    return new Canvas(call(() => this.#inner.htmlPage(frame, JSON.stringify(context))));
+  }
+
   /**
    * The canvas a native file holds. `assetData` gives the bytes of assets the file was written
    * without (`toJson({ assetData: false })`).

@@ -9,7 +9,7 @@ use crate::comments::{CommentAnchor, Thread};
 use crate::error::{Error, Result};
 use crate::links::{Anchor, Link};
 use crate::model::{
-    Asset, FontFace, Frame, FrameRecord, Guide, MAX_ASSET_BYTES, MAX_ASSETS, MAX_FRAMES,
+    Asset, FontFace, Frame, FrameRecord, Guide, Kind, MAX_ASSET_BYTES, MAX_ASSETS, MAX_FRAMES,
     MAX_GUIDES, MAX_PAGES, MAX_SOURCE_BYTES, MAX_VERSIONS, Page, PageSlot, State,
 };
 use crate::util::{base64_decode, base64_encode, check_id, check_name, colour_rgb, same_name};
@@ -40,6 +40,8 @@ struct Storybook {
 struct CanvasFile {
     format: String,
     version: u64,
+    #[serde(default)]
+    kind: Kind,
     revision: u64,
     pages: Vec<Page>,
     #[serde(default)]
@@ -129,6 +131,11 @@ struct FrameRecordRef<'a> {
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_canvas(kind: &Kind) -> bool {
+    kind.is_canvas()
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_one(value: &u64) -> bool {
     *value == 1
 }
@@ -138,6 +145,8 @@ fn is_one(value: &u64) -> bool {
 struct CanvasFileRef<'a> {
     format: &'static str,
     version: u64,
+    #[serde(skip_serializing_if = "is_canvas")]
+    kind: Kind,
     revision: u64,
     pages: Vec<&'a Page>,
     frames: Vec<FrameRecordRef<'a>>,
@@ -168,6 +177,7 @@ pub fn to_json(state: &State, asset_data: bool) -> String {
     let file = CanvasFileRef {
         format: FORMAT,
         version: VERSION,
+        kind: state.kind,
         revision: state.revision,
         pages: state.pages.iter().map(|p| &p.page).collect(),
         frames: state
@@ -528,6 +538,7 @@ fn read(file: CanvasFile, asset_data: Option<&BTreeMap<String, Vec<u8>>>) -> Res
         return Err(bad(format!("a canvas holds at most {MAX_ASSETS} assets")));
     }
     let mut state = State {
+        kind: file.kind,
         revision: file.revision,
         pages,
         frames,
@@ -631,5 +642,6 @@ fn read(file: CanvasFile, asset_data: Option<&BTreeMap<String, Vec<u8>>>) -> Res
     state.anchors = file.anchors;
     state.removed_anchors = file.removed_anchors;
     state.storybook = file.storybook.map(|s| s.sources).unwrap_or_default();
+    crate::page::check_file(&state).map_err(bad)?;
     Ok(state)
 }

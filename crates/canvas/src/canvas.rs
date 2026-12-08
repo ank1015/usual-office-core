@@ -50,6 +50,9 @@ fn run(state: &State, ops: Vec<Op>, cx: &Context) -> Result<(State, Applied)> {
                 .with_details(serde_json::json!({ "frames": outdated })),
         );
     }
+    for op in &ops {
+        crate::page::check_op(state, op)?;
+    }
     let mut tx = Tx::new(state.clone(), cx);
     for op in ops {
         tx.run(op)?;
@@ -87,6 +90,17 @@ impl Canvas {
 
     pub fn state(&self) -> &State {
         &self.state
+    }
+
+    pub(crate) fn state_mut(&mut self) -> &mut State {
+        &mut self.state
+    }
+
+    pub(crate) fn from_state(state: State) -> Self {
+        Self {
+            state,
+            units: Vec::new(),
+        }
     }
 
     pub fn revision(&self) -> u64 {

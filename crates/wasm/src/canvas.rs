@@ -254,6 +254,44 @@ impl Canvas {
         self.inner.to_json(asset_data).map_err(refusal)
     }
 
+    /// A new HTML tab's page canvas (HTML-MODEL-001), made by the context's author.
+    ///
+    /// # Errors
+    ///
+    /// When the context is not read.
+    #[wasm_bindgen(js_name = createHtml)]
+    pub fn create_html(context_json: &str) -> Result<Canvas, JsError> {
+        let cx = context(context_json)?;
+        Ok(Self {
+            inner: usual_canvas::Canvas::new_html(&cx).map_err(refusal)?,
+            delta_mask: None,
+            unit_depth: 0,
+        })
+    }
+
+    /// `"canvas"` or `"html"` (HTML-MODEL-001).
+    pub fn kind(&self) -> String {
+        match self.inner.kind() {
+            usual_canvas::Kind::Canvas => "canvas".into(),
+            usual_canvas::Kind::Html => "html".into(),
+        }
+    }
+
+    /// A page canvas made from a copy of a frame (HTML-TAB-002). This canvas is unchanged.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown frame, `invalid_value` for a standalone one.
+    #[wasm_bindgen(js_name = htmlPage)]
+    pub fn html_page(&self, frame: &str, context_json: &str) -> Result<Canvas, JsError> {
+        let cx = context(context_json)?;
+        Ok(Self {
+            inner: self.inner.html_page(frame, &cx).map_err(refusal)?,
+            delta_mask: None,
+            unit_depth: 0,
+        })
+    }
+
     /// The canvas's revision (CANVAS-AGENT-003).
     pub fn revision(&self) -> f64 {
         number(self.inner.revision())

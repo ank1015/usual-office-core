@@ -401,10 +401,28 @@ pub struct Stream {
     pub pending: Vec<Rewrite>,
 }
 
+/// What a canvas file is: a design canvas, or the page of an HTML tab (HTML-MODEL-001).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(rename_all = "camelCase")]
+pub enum Kind {
+    #[default]
+    Canvas,
+    Html,
+}
+
+impl Kind {
+    pub fn is_canvas(self) -> bool {
+        self == Self::Canvas
+    }
+}
+
 /// Everything a canvas holds. Cheap to clone: frames, versions, assets and threads are shared
 /// until changed, so a batch runs on a copy and replaces the canvas only when it succeeds.
 #[derive(Debug, Clone)]
 pub struct State {
+    /// A canvas, or an HTML tab's page canvas (HTML-MODEL-001).
+    pub kind: Kind,
     pub revision: u64,
     pub pages: Vec<PageSlot>,
     pub frames: BTreeMap<String, Arc<Frame>>,
@@ -520,6 +538,7 @@ impl Retired {
 impl Default for State {
     fn default() -> Self {
         Self {
+            kind: Kind::Canvas,
             revision: 0,
             pages: vec![PageSlot {
                 page: Page {
