@@ -194,6 +194,10 @@ pub struct Access {
     paused: BTreeMap<String, Protection>,
     /// The ranges unlocked, by sheet, with the protection they were unlocked under.
     ranges: BTreeMap<String, (Protection, BTreeSet<String>)>,
+    /// Set for a copy applying changes accepted elsewhere: they were checked where they were
+    /// made, under their author's access, so they are applied without checks here
+    /// (CHANGE-SAME-003).
+    accepted: bool,
 }
 
 /// The workbook's structure unlocked, under its password then (none when it had none).
@@ -201,6 +205,18 @@ pub struct Access {
 pub(crate) struct StructureUnlocked(Option<PasswordHash>);
 
 impl Access {
+    /// The access a copy applies others' accepted changes with: it trusts every operation, as
+    /// they were checked where they were made (CHANGE-SAME-003).
+    #[must_use]
+    pub fn accepted() -> Self {
+        Self {
+            accepted: true,
+            ..Self::default()
+        }
+    }
+    pub(crate) fn trusts_all(&self) -> bool {
+        self.accepted
+    }
     /// Forgets what the sheet was unlocked under.
     pub(crate) fn forget(&mut self, sheet: &str) {
         self.paused.remove(sheet);

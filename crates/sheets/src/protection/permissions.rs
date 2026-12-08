@@ -16,6 +16,9 @@ impl Workbook {
     /// # Errors
     /// The workbook structure or worksheet disallows the operation.
     pub fn check_permission(&self, op: &Op) -> Result<(), Error> {
+        if self.access.trusts_all() {
+            return Ok(());
+        }
         // A restore puts the structure's protection back as `protectWorkbook` sets it.
         let protects = match op {
             Op::ProtectWorkbook { .. } => true,

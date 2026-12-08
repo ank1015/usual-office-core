@@ -411,6 +411,14 @@ export class Access implements Disposable {
     return new Access(new WasmAccess());
   }
 
+  /**
+   * The access a copy applies changes accepted elsewhere with: they were checked where they
+   * were made, under their author's access, so every operation is trusted (CHANGE-SAME-003).
+   */
+  static accepted(): Access {
+    return new Access(WasmAccess.accepted());
+  }
+
   free(): void {
     this.#inner?.free();
     this.#inner = undefined;

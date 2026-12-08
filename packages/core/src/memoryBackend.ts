@@ -122,10 +122,12 @@ export class MemoryBackend implements Backend {
         const first = revision + 1;
         for (const [i, change] of changes.entries()) {
           const created = notes[i]?.created;
+          const history = notes[i]?.history;
           const accepted: Accepted = {
             revision: first + i,
             change: structuredClone(change),
             ...(created?.length && { created: structuredClone(created) }),
+            ...(history?.length && { history: structuredClone(history) }),
           };
           for (const content of created ?? [])
             k.contents.set(content.of, { revision: accepted.revision, json: content.json });
@@ -142,6 +144,10 @@ export class MemoryBackend implements Backend {
       },
       async changesAfter(revision) {
         return after(kept(), revision);
+      },
+      async accepted(ids) {
+        const log = new Set(kept().log.map((a) => a.change.id));
+        return new Set(ids.filter((change) => log.has(change)));
       },
       follow(listener) {
         own = listener;

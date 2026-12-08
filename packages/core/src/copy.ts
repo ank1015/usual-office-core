@@ -27,6 +27,8 @@ export type CopyEvents = {
   saved?(saved: boolean): void;
   /** The changes after this copy's revision were folded away: open the workbook again. */
   reopen?(): void;
+  /** Own changes the backend accepted, oldest first (CHANGE-LOG-007). */
+  accepted?(changes: Change[]): void;
 };
 
 export type CopyOptions = CopyEvents & {
@@ -86,10 +88,23 @@ export class WorkbookCopy {
    * changes and nothing is queued. */
   edit(change: Change, note?: CommitNote): Change {
     const { reverse, before } = this.#apply(change);
-    const was = this.saved;
-    this.#pending.push({ change, reverse, before, note });
-    if (was) this.events.saved?.(false);
+    this.#queue({ change, reverse, before, note });
     return reverse;
+  }
+
+  /**
+   * Queues a change the caller already applied to the holder's engines, as `edit` would have:
+   * for an editor that applies its own operations first and builds the change from them.
+   * `reverse` is the change's reverse; `before`, the grids' latest change before it.
+   */
+  record(change: Change, reverse: Change, before: string | undefined, note?: CommitNote): void {
+    this.#queue({ change, reverse, before, note });
+  }
+
+  #queue(pending: Pending): void {
+    const was = this.saved;
+    this.#pending.push(pending);
+    if (was) this.events.saved?.(false);
   }
 
   /** Commits what is queued, until every own change is accepted or dropped. */
@@ -117,8 +132,9 @@ export class WorkbookCopy {
       }
       if ('accepted' in result) {
         const count = result.changes ? this.#replace(sent.length, result.changes) : sent.length;
-        this.#pending.splice(0, count);
+        const accepted = this.#pending.splice(0, count);
         this.#revision = result.accepted + count - 1;
+        this.events.accepted?.(accepted.map((p) => p.change));
       } else if ('behind' in result) {
         this.#rebase(result.behind);
       } else if ('folded' in result) {
@@ -179,7 +195,7 @@ export class WorkbookCopy {
     }
     for (const accepted of after) {
       if (accepted.revision > this.#revision) break;
-      applyChange(accepted.change, this.holder, { only: (e) => e === engine });
+      applyChange(accepted.change, this.holder, { only: (e) => e === engine, accepted: true });
     }
   }
 
@@ -200,11 +216,17 @@ export class WorkbookCopy {
     let next = this.#revision + 1;
     for (const accepted of others) {
       if (accepted.revision !== next) throw new Error('The log skipped a revision.');
-      applyChange(accepted.change, this.holder, { only: (e) => this.has(e) });
+      applyChange(accepted.change, this.holder, { only: (e) => this.has(e), accepted: true });
       this.#revision = next++;
     }
+    // An own change among the others' was accepted already, from a commit whose answer this
+    // copy never had (its page closed first): it is not applied again.
+    const known = new Set(others.map((a) => a.change.id));
+    const came = this.#pending.filter((p) => known.has(p.change.id));
+    if (came.length) this.events.accepted?.(came.map((p) => p.change));
     const kept: Pending[] = [];
     for (const [at, pending] of this.#pending.entries()) {
+      if (known.has(pending.change.id)) continue;
       const dropped = drop(pending, at);
       if (dropped) {
         this.events.dropped?.(pending.change, dropped.error);
@@ -241,7 +263,8 @@ export class WorkbookCopy {
   /** Reverses every own pending change, newest first. The grids keep the latest change they had
    * before them, as a copy that never applied them has. */
   #takeBack(): void {
-    for (const pending of this.#pending.toReversed()) applyChange(pending.reverse, this.holder);
+    for (const pending of this.#pending.toReversed())
+      applyChange(pending.reverse, this.holder, { accepted: true });
     const first = this.#pending[0];
     if (first) this.holder.sheets()?.setLastChange(first.before);
   }
