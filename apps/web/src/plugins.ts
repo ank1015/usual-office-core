@@ -33,8 +33,9 @@ export interface Upstream {
   ): Promise<CommitResult>;
   /** The changes after `revision`; undefined when the log no longer has them all. */
   changesAfter(revision: number): Promise<Accepted[] | undefined>;
-  /** Tells of each change the log accepts, this device's included. Answers how to stop. */
-  follow(listener: (accepted: Accepted) => void): () => void;
+  /** Tells of the changes the log accepts, this device's included, in order; changes that
+   * come together come in one call. Answers how to stop. */
+  follow(listener: (accepted: readonly Accepted[]) => void): () => void;
   /** Asset bytes by their SHA-256 (CHANGE-ASSET-001). */
   assets: {
     has(ids: readonly string[]): Promise<Set<string>>;

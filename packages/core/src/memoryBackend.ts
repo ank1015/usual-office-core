@@ -19,7 +19,7 @@ type Kept = {
   contents: Map<string, { revision: number; json: string; assets?: CanvasAsset[] }>;
   log: Accepted[];
   assets: Map<string, Uint8Array>;
-  followers: Set<(accepted: Accepted) => void>;
+  followers: Set<(accepted: readonly Accepted[]) => void>;
 };
 
 async function sha256(bytes: Uint8Array): Promise<string> {
@@ -87,7 +87,7 @@ export class MemoryBackend implements Backend {
 
   session(id: string): WorkbookSession {
     const kept = () => this.#kept(id);
-    let own: ((accepted: Accepted) => void) | undefined;
+    let own: ((accepted: readonly Accepted[]) => void) | undefined;
     const assets: AssetStore = {
       async put(bytes) {
         const asset = await sha256(bytes);
@@ -128,6 +128,7 @@ export class MemoryBackend implements Backend {
           return behind ? { behind } : { folded: true };
         }
         const first = revision + 1;
+        const told: Accepted[] = [];
         for (const [i, change] of changes.entries()) {
           const created = notes[i]?.created;
           const history = notes[i]?.history;
@@ -142,12 +143,12 @@ export class MemoryBackend implements Backend {
           k.log.push(accepted);
           k.summary.revision = accepted.revision;
           k.summary.updatedAt = Date.now();
-          // Told after answering, as a channel to other pages would.
-          queueMicrotask(() => {
-            for (const follower of k.followers)
-              if (follower !== own) follower(structuredClone(accepted));
-          });
+          told.push(accepted);
         }
+        // Told after answering, as a channel to other pages would: a commit's changes together.
+        queueMicrotask(() => {
+          for (const follower of k.followers) if (follower !== own) follower(structuredClone(told));
+        });
         return { accepted: first };
       },
       async changesAfter(revision) {

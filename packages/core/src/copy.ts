@@ -76,7 +76,7 @@ export class WorkbookCopy {
     this.holder = holder;
     this.events = events;
     this.#revision = revision;
-    this.#unfollow = session.follow((accepted) => this.#receive([accepted]));
+    this.#unfollow = session.follow((accepted) => this.#receive([...accepted]));
   }
 
   /** The revision of the latest accepted change applied here. */

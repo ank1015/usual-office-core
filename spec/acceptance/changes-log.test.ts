@@ -122,6 +122,28 @@ async function open(
 
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
+test('[CHANGE-LOG-004] [CHANGE-LOG-003] changes that come together are followed together: own changes are moved past them once', async () => {
+  const backend = await created();
+  const a = await open(backend);
+  const asked: { own: string[]; past: string[] }[] = [];
+  const move: MoveOwn = (_, own, past) => {
+    asked.push({ own: own.map((c) => c.id), past: past.map((c) => c.id) });
+    return own.map((c) => ({ change: c }));
+  };
+  const b = await open(backend, ['d1', 'sheets'], move);
+  b.copy.edit(change('b1', cell(9, 'mine')));
+  a.copy.edit(change('a1', cell(0, '1')));
+  a.copy.edit(change('a2', cell(1, '2')));
+  a.copy.edit(change('a3', cell(2, '3')));
+  await a.copy.flush();
+  await settle();
+  expect(asked).toEqual([{ own: ['b1'], past: ['a1', 'a2', 'a3'] }]);
+  await b.copy.flush();
+  await settle();
+  expect(b.copy.revision).toBe(4);
+  expect(a.state()).toEqual(b.state());
+});
+
 test('[CHANGE-LOG-001] [CHANGE-LOG-002] [CHANGE-LOG-004] a copy follows the changes another commits', async () => {
   const backend = await created();
   const a = await open(backend);

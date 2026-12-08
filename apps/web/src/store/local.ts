@@ -88,13 +88,13 @@ const VERSION_MS = 300_000;
 
 const CHANNEL = 'usual-office-workbook-log';
 type LogMessage = { book: string; accepted: Accepted[] };
-type Follower = { session: object; listener: (accepted: Accepted) => void };
+type Follower = { session: object; listener: (accepted: readonly Accepted[]) => void };
 const followers = new Map<string, Set<Follower>>();
 let channel: BroadcastChannel | undefined;
 
 function tell(book: string, accepted: Accepted[], from?: object) {
   for (const follower of followers.get(book) ?? [])
-    if (follower.session !== from) for (const a of accepted) follower.listener(structuredClone(a));
+    if (follower.session !== from) follower.listener(structuredClone(accepted));
 }
 
 function listen(): BroadcastChannel {
@@ -651,7 +651,7 @@ export class LocalSession implements WorkbookSession {
     return new Set(ids.filter((id) => recent.has(id)));
   }
 
-  follow(listener: (accepted: Accepted) => void): () => void {
+  follow(listener: (accepted: readonly Accepted[]) => void): () => void {
     listen();
     const follower = { session: this, listener };
     const all = followers.get(this.id) ?? new Set();
@@ -802,7 +802,7 @@ export class LocalSession implements WorkbookSession {
         throw new Error('There is no such workbook.');
     }
     this.#unfollowUp ??= up.follow((accepted) => {
-      void this.#take(up, [accepted]).catch(() => undefined);
+      void this.#take(up, accepted).catch(() => undefined);
     });
   }
 
