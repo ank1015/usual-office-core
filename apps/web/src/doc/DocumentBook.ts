@@ -4,6 +4,7 @@ import type { Change } from '@usual-office/core/book';
 import type { HistoryEntry } from '../storage.ts';
 import type { OpenWorkbook, OpenedTab } from '../store/workbook.ts';
 import { showToast } from '../editor/toast.tsx';
+import { ShownUpdates } from '../store/shown.ts';
 import { withEdit } from './changes/history.ts';
 
 /** The document part's operations of a change, for one tab. */
@@ -22,7 +23,8 @@ export type DocumentUndo = {
  * A document tab the page shows, kept by the workbook's log (spec/changes "The log"): each edit
  * is a change of the tab's document part (CHANGE-LOG-002), others' are applied as they are
  * accepted (CHANGE-LOG-004), and the content is folded into the tab's record after each
- * accepted change paints and when the page is hidden or closed (CHANGE-LOG-006).
+ * accepted change paints and when the page is hidden or closed (CHANGE-LOG-006). A link's update
+ * in Viewing is shown and not saved (LINK-RESOLVE-003): the model has it, the log does not.
  */
 export class DocumentBook {
   readonly model: Document;
@@ -43,12 +45,20 @@ export class DocumentBook {
   private quiet = new Set<string>();
   private opened: OpenedTab<Document>;
   private stop: () => void;
+  /** Updates shown in Viewing and not saved, taken back while the copy applies to the model. */
+  readonly shown: ShownUpdates<Op>;
 
-  constructor(workbook: OpenWorkbook, id: string, opened: OpenedTab<Document>) {
+  constructor(
+    workbook: OpenWorkbook,
+    id: string,
+    opened: OpenedTab<Document>,
+    shown: ShownUpdates<Op>,
+  ) {
     this.workbook = workbook;
     this.id = id;
     this.opened = opened;
     this.model = opened.engine;
+    this.shown = shown;
     this.history = opened.entries.reduce(withEdit, opened.history);
     this.stop = workbook.subscribe({
       changed: (applied) => this.followed(applied),
@@ -87,8 +97,30 @@ export class DocumentBook {
 
   /** A document tab's engine at the copy's revision; undefined when the tab has no content. */
   static async open(workbook: OpenWorkbook, id: string): Promise<DocumentBook | undefined> {
-    const opened = await workbook.openDocument(id);
-    return opened && new DocumentBook(workbook, id, opened);
+    let book: DocumentBook | undefined;
+    let model: Document | undefined;
+    const shown = new ShownUpdates<Op>(
+      (ops) => {
+        if (!model) throw new Error('This document was closed.');
+        return model.apply(ops);
+      },
+      () => {
+        book?.undo?.refresh();
+      },
+    );
+    // What the copy applies to the model, it applies without the updates only shown.
+    const opened = await workbook.openDocument(id, (engine) => {
+      model = engine;
+      return {
+        apply: (ops) => {
+          shown.hold();
+          return engine.apply(ops);
+        },
+      };
+    });
+    if (!opened) return undefined;
+    book = new DocumentBook(workbook, id, opened, shown);
+    return book;
   }
 
   /** The editor showing the document: drawn again and its undo forgotten as the log says. */
@@ -133,10 +165,38 @@ export class DocumentBook {
   }
 
   /**
+   * The editor applied `ops` to the model by itself in Viewing, `reverse` undoing them: they are
+   * shown and not saved (LINK-RESOLVE-003).
+   */
+  show(ops: readonly Op[], reverse: readonly Op[]): void {
+    this.shown.add([...ops], [...reverse], undefined);
+  }
+
+  /**
+   * What is shown and not saved is committed as one change, with no undo step and no Show
+   * Changes entry: the document is edited, or no longer only viewed.
+   */
+  commitShown(): void {
+    const batches = this.shown.take();
+    if (!batches.length) return;
+    this.commit(
+      batches.flatMap((b) => b.ops),
+      batches.toReversed().flatMap((b) => b.reverse),
+      undefined,
+    );
+  }
+
+  /**
    * The editor applied `ops` to the model, `reverse` undoing them: they are committed as one
    * change. `entry` is what Show Changes keeps of it; none for the editor's own updates.
    */
   edit(ops: readonly Op[], reverse: readonly Op[], entry: HistoryEntry | undefined): void {
+    // An edit made over updates only shown needs them in the log first.
+    this.commitShown();
+    this.commit(ops, reverse, entry);
+  }
+
+  private commit(ops: readonly Op[], reverse: readonly Op[], entry: HistoryEntry | undefined) {
     const envelope = this.workbook.envelope();
     const tab = this.id;
     this.workbook.record(
@@ -183,7 +243,8 @@ export class DocumentBook {
     if (!this.unfolded || !this.workbook.copy.saved) return;
     this.unfolded = false;
     const revision = this.workbook.copy.revision;
-    const json = this.model.toJson();
+    // Without what is only shown: the record never has it.
+    const json = this.shown.without(() => this.model.toJson());
     this.folding = this.workbook.session
       .foldTab(revision, this.id, json, { history: this.history })
       .then(
@@ -235,6 +296,8 @@ export class DocumentBook {
       await this.fold().catch(() => undefined);
       this.stop();
       this.opened.close();
+      // What was only shown goes with the model.
+      this.shown.clear();
       this.model.free();
     })();
     return this.closed;

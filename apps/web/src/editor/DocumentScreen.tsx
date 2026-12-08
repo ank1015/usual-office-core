@@ -386,14 +386,16 @@ const DocumentSession = memo(function DocumentSession({
     const kept = undo.get(file.id);
     return kept?.content === model.toJson() ? kept.history : undefined;
   });
+  // A link's update in Viewing is shown and not saved (LINK-RESOLVE-003).
   const changing = useEditorState(model, file.id, previous, (action, at, ops, reverse) =>
-    book.edit(
-      ops,
-      reverse,
-      action === undefined
-        ? undefined
-        : { at, action, paragraph: paragraphOf(ops), author: currentAuthor() },
-    ),
+    action === undefined
+      ? book.show(ops, reverse)
+      : book.edit(ops, reverse, {
+          at,
+          action,
+          paragraph: paragraphOf(ops),
+          author: currentAuthor(),
+        }),
   );
   const { steps, refresh, forget } = changing;
   useLayoutEffect(() => book.showIn({ refresh, forget }), [book, refresh, forget]);
@@ -408,6 +410,10 @@ const DocumentSession = memo(function DocumentSession({
   const { keyboard } = changing;
   const focusEditor = useCallback(() => keyboard.current?.(), [keyboard]);
   const mode = useDocView((v) => v.mode);
+  // Leaving Viewing keeps what it showed: the next edit is made over it.
+  useLayoutEffect(() => {
+    if (mode !== 'Viewing') book.commitShown();
+  }, [book, mode]);
   const route = useRoute();
   const at = route.page === 'doc' && route.id === file.id ? route.at : undefined;
   const body = useDocView((v) => (at ? v.body : undefined));
