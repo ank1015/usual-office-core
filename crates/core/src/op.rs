@@ -205,8 +205,24 @@ pub enum Op {
         id: String,
         range: crate::DocRange,
     },
+    /// Sets every bookmark at once. Kept so older edits still load; edits use the operations
+    /// on one bookmark below (CHANGE-OP-001).
     SetBookmarks {
         bookmarks: Vec<crate::Bookmark>,
+    },
+    /// Adds a bookmark, at `at` in the list or at its end.
+    AddBookmark {
+        bookmark: crate::Bookmark,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        at: Option<usize>,
+    },
+    RemoveBookmark {
+        id: String,
+    },
+    RenameBookmark {
+        id: String,
+        name: String,
     },
     /// Selects the heading levels in a table of contents.
     SetToc {
@@ -295,8 +311,17 @@ pub enum Op {
         thread: String,
         resolved: bool,
     },
+    /// Sets every thread at once. Kept so older edits still load; reverses use `restoreThread`
+    /// (CHANGE-OP-002).
     RestoreComments {
         comments: Vec<crate::CommentThread>,
+    },
+    /// Puts one thread back as it was, at `at` among the threads, or removes it (`value` null).
+    RestoreThread {
+        thread: String,
+        at: usize,
+        #[cfg_attr(feature = "tsify", tsify(type = "CommentThread | null"))]
+        value: Option<crate::CommentThread>,
     },
 }
 pub(crate) fn whole_number<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
@@ -306,4 +331,18 @@ pub(crate) fn whole_number<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Er
             Error::Bounds("").code()
         ))
     })
+}
+
+impl Op {
+    /// Whether the operation edits the bookmarks themselves, rather than text they may hold.
+    pub(crate) fn is_bookmark_edit(&self) -> bool {
+        matches!(
+            self,
+            Self::SetBookmarks { .. }
+                | Self::SetBookmarkRange { .. }
+                | Self::AddBookmark { .. }
+                | Self::RemoveBookmark { .. }
+                | Self::RenameBookmark { .. }
+        )
+    }
 }

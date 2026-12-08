@@ -1494,3 +1494,98 @@ fn reopening_checks_range_order_across_body_and_cell_ids() {
         Err(Error::InvalidComment(_))
     ));
 }
+
+// CHANGE-OP-001
+#[test]
+fn bookmarks_change_one_at_a_time() {
+    let mut doc = hello();
+    let mark = |id: &str, name: &str, from: u32, to: u32| json!({"id":id,"name":name,"range":{"from":{"paragraph":"p1","at":from},"to":{"paragraph":"p1","at":to}}});
+    let start = doc.clone();
+    let undo_a = doc
+        .apply(vec![op(
+            json!({"type":"addBookmark","bookmark":mark("a","First",0,5)}),
+        )])
+        .unwrap();
+    assert_eq!(undo_a, vec![op(json!({"type":"removeBookmark","id":"a"}))]);
+    // A second bookmark, added as another person's would be, keeps the first.
+    apply(
+        &mut doc,
+        json!({"type":"addBookmark","bookmark":mark("b","Second",6,11)}),
+    );
+    let names = |doc: &Document| -> Vec<String> {
+        serde_json::to_value(doc.view()).unwrap()["bookmarks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| b["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(names(&doc), ["First", "Second"]);
+    let before = doc.clone();
+    let undo = doc
+        .apply(vec![op(
+            json!({"type":"renameBookmark","id":"a","name":"Opening"}),
+        )])
+        .unwrap();
+    assert_eq!(names(&doc), ["Opening", "Second"]);
+    doc.apply(undo).unwrap();
+    assert_eq!(doc, before);
+    let undo = doc
+        .apply(vec![op(json!({"type":"removeBookmark","id":"a"}))])
+        .unwrap();
+    assert_eq!(names(&doc), ["Second"]);
+    doc.apply(undo).unwrap();
+    assert_eq!(doc, before);
+    // Names stay unique ignoring case.
+    assert!(
+        doc.apply(vec![op(
+            json!({"type":"renameBookmark","id":"b","name":"first"})
+        )])
+        .is_err()
+    );
+    assert!(
+        doc.apply(vec![op(
+            json!({"type":"addBookmark","bookmark":mark("c","SECOND",0,1)})
+        )])
+        .is_err()
+    );
+    assert_eq!(doc, before);
+    doc.apply(vec![op(json!({"type":"removeBookmark","id":"b"}))])
+        .unwrap();
+    doc.apply(undo_a).unwrap();
+    assert_eq!(doc, start);
+}
+
+// CHANGE-OP-002
+#[test]
+fn a_comment_edit_reverses_only_its_thread() {
+    let mut doc = hello();
+    let add = |id: &str, from: u32| {
+        op(
+            json!({"type":"addComment","id":id,"from":{"paragraph":"p1","at":from},"to":{"paragraph":"p1","at":from + 2},"author":"A","text":"Note","at":0}),
+        )
+    };
+    doc.apply(vec![add("t1", 0)]).unwrap();
+    doc.apply(vec![add("t2", 6)]).unwrap();
+    let before = doc.clone();
+    let undo = doc
+        .apply(vec![op(
+            json!({"type":"replyComment","thread":"t1","id":"r1","author":"B","text":"Yes","at":1}),
+        )])
+        .unwrap();
+    assert_eq!(undo.len(), 1);
+    assert!(
+        matches!(&undo[0], Op::RestoreThread { thread, at: 0, value: Some(_) } if thread == "t1")
+    );
+    doc.apply(undo).unwrap();
+    assert_eq!(doc, before);
+    let undo = doc.apply(vec![add("t3", 3)]).unwrap();
+    assert!(matches!(&undo[..], [Op::RestoreThread { value: None, .. }]));
+    doc.apply(undo).unwrap();
+    assert_eq!(doc, before);
+    let undo = doc
+        .apply(vec![op(json!({"type":"deleteComment","id":"t2"}))])
+        .unwrap();
+    doc.apply(undo).unwrap();
+    assert_eq!(doc, before);
+}

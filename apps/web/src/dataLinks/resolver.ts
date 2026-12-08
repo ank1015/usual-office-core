@@ -214,7 +214,7 @@ export function localResolver(
             view.mode === 'Viewing' ||
             !view.finder?.perform({
               selection: { anchor: place.from, focus: place.to },
-              ops: [{ type: 'setBookmarks', bookmarks: [...(body.doc.bookmarks ?? []), bookmark] }],
+              ops: [{ type: 'addBookmark', bookmark }],
             })
           )
             throw new Error('The selection could not be bookmarked.');

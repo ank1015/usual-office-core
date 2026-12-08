@@ -129,13 +129,15 @@ ID (`e…`) is worked out from the change's ID and is the same on every copy tha
 ### CHANGE-OP-001: Bookmarks
 
 `setBookmarks`, which set every bookmark of a document at once, is replaced by `addBookmark
-{ bookmark }`, `removeBookmark { id }`, `renameBookmark { id, name }` and the existing
+{ bookmark, at? }`, `removeBookmark { id }`, `renameBookmark { id, name }` and the existing
 `setBookmarkRange`. A file saved with the old operation in its history still loads.
 
 ### CHANGE-OP-002: Comments
 
-A comment thread removed by an edit is put back by `restoreThread { thread, at }`, which puts
-back that one thread, instead of `restoreComments`, which set them all.
+Undoing a comment edit (add, reply, edit, delete, resolve) puts back only the threads it
+changed: `restoreThread { thread, at, value }` puts one thread back at `at` among the threads,
+or removes it when `value` is `null`. `restoreComments`, which set them all, still loads; a
+reverse uses it only when an edit changed the order of the threads it kept.
 
 ### CHANGE-OP-003: Whole objects
 
