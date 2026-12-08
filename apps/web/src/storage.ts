@@ -1,10 +1,10 @@
 import { addAsset, assetBytes, namedAssets } from '@usual-office/core';
 import { Canvas } from '@usual-office/core/canvas';
 import { base64 } from './image.ts';
-import type { Content } from '@usual-office/core/backend';
+import type { CanvasAsset, Content } from '@usual-office/core/backend';
 import type { Part, Tab } from '@usual-office/core/book';
-import { bookKey, connection, FILES, logRange, run } from './store/db.ts';
-import { latestGrids, newBookRecord, resyncRecords } from './store/local.ts';
+import { bookKey, FILES, logRange, run } from './store/db.ts';
+import { latestGrids, latestTab, newBookRecord, resyncRecords } from './store/local.ts';
 import { bookOpsBetween, withWorkbook } from './store/workbook.ts';
 export { isUpgradeBlocked, subscribeToUpgrade } from './store/db.ts';
 import {
@@ -30,6 +30,9 @@ export type FileRecord = {
   name: string;
   content: string;
   importNote?: string;
+  /** A canvas or HTML tab's assets, and where their bytes are in the asset store
+   * (CHANGE-ASSET-003); one saved before names its bytes by `canvas-asset` records. */
+  assets?: CanvasAsset[];
   createdAt: number;
   updatedAt: number;
   lastOpenedAt: number;
@@ -47,64 +50,6 @@ export type HistoryEntry = {
 };
 export type SheetVersion = { id: string; at: number; content: string };
 export type StoredDocument = FileRecord & { history?: HistoryEntry[]; versions?: SheetVersion[] };
-// The records this tab opened or changed, as last read or written here, without their
-// content: what a write that cannot read first keeps of them.
-const known = new Map<string, Omit<StoredDocument, 'content'>>();
-function remember(id: string, file: StoredDocument | undefined) {
-  if (file?.book) {
-    const { content: _, ...rest } = file;
-    known.set(id, rest);
-  } else known.delete(id);
-}
-
-/** Another tab changed a file this tab may write while closing: read its record again. */
-function refresh(id: string) {
-  void run('readonly', (tx) => {
-    const req: IDBRequest<StoredDocument | undefined> = tx.objectStore(FILES).get(id);
-    return () => {
-      if (known.has(id)) remember(id, req.result);
-    };
-  }).catch(() => known.delete(id));
-}
-
-/**
- * Write a file's latest content during page teardown, when a read's callback may never run:
- * the whole record, as this tab last knew it, in one request committed before this returns.
- * Notices from other tabs keep that record current; a file deleted elsewhere is not written.
- */
-export function checkpointSave(
-  id: string,
-  content: string,
-  history: HistoryEntry[],
-  updatedAt: number,
-): Promise<void> | undefined {
-  const file = known.get(id);
-  const connected = connection();
-  if (!connected || !file) return undefined;
-  const tx = connected.transaction(FILES, 'readwrite', { durability: 'strict' });
-  const record: StoredDocument = { ...file, content, history, updatedAt };
-  tx.objectStore(FILES).put(record);
-  keepPictures(tx.objectStore(FILES), record.book, content);
-  tx.commit();
-  remember(id, record);
-  // A closing page may never see the transaction complete. Later readers queue behind it. The
-  // notice says what metadata was written, so a tab that changed it a moment ago can repair it.
-  announce(id, record.updatedAt, {
-    closing: {
-      bookName: record.bookName,
-      tab: record.tab,
-      group: record.group ?? null,
-      color: record.color ?? null,
-      name: record.name,
-      importNote: !!record.importNote,
-    },
-  });
-  return new Promise((resolve, reject) => {
-    tx.addEventListener('complete', () => resolve());
-    tx.addEventListener('abort', () => reject(tx.error ?? new Error('File transaction aborted')));
-  });
-}
-
 export function lastOpened(file: FileRecord): number {
   return file.lastOpenedAt ?? file.updatedAt;
 }
@@ -170,7 +115,8 @@ export type SaveNotice = Metadata & {
   deleted?: true;
   /** Set when a canvas tab's content was written (not only its name, place or colour). */
   content?: true;
-  /** Set by a closing page's write, which could not read the record first: what it wrote. */
+  /** Set by a closing page of an earlier version, whose write could not read the record
+   * first: what it wrote. */
   closing?: Metadata & { name: string; importNote: boolean };
   /** Set when picture records of `book` were deleted: what this page knows of them is stale. */
   pictures?: 'pruned';
@@ -182,17 +128,7 @@ function saves() {
   if (!channel) {
     channel = new BroadcastChannel('usual-office-document-saves');
     channel.addEventListener('message', ({ data }: MessageEvent<SaveNotice>) => {
-      // A newer rename or delete elsewhere replaces this tab's own.
-      const record = known.get(data.file);
       if (data.pictures && data.book) storedPictures.delete(data.book);
-      if (data.deleted) known.delete(data.file);
-      else if (!data.closing) {
-        for (const key of ['name', 'bookName', 'tab', 'group', 'color'] as const) {
-          if (data[key] === undefined) continue;
-          if (record) Object.assign(record, { [key]: data[key] });
-        }
-      }
-      if (known.has(data.file)) refresh(data.file);
       // A closing page wrote a record as it last knew it: only the book says what its tabs
       // are (CHANGE-LOG-013), so the workbook's records are written again from it.
       if (data.closing) void resyncFile(data.file).catch(() => undefined);
@@ -246,7 +182,6 @@ function changeFile<T>(
       const request: IDBRequest<StoredDocument | undefined> = tx.objectStore(FILES).get(id);
       request.addEventListener('success', () => {
         if (request.result?.book) result = change(request.result, tx);
-        remember(id, request.result);
       });
       return () => result;
     },
@@ -255,12 +190,13 @@ function changeFile<T>(
 }
 
 /**
- * A record by ID. The grids' record comes as the workbook's log has them: their content at
- * the revision folded, with the changes after it applied (CHANGE-LOG-006).
+ * A record by ID, its content as the workbook's log has it: the content at the revision
+ * folded, with the changes after it applied (CHANGE-LOG-006, CHANGE-LOG-013).
  */
 export async function readFile(id: string): Promise<StoredDocument | undefined> {
   const file = await readStoredFile(id);
-  return file?.kind === 'sheets' ? latestGrids(file) : file;
+  if (!file) return undefined;
+  return file.kind === 'sheets' ? latestGrids(file) : file.sheet ? file : latestTab(file);
 }
 /** A record as it is stored; for the grids, with an earlier version's queued edits folded in. */
 export async function readStoredFile(id: string): Promise<StoredDocument | undefined> {
@@ -273,24 +209,20 @@ export async function readStoredFile(id: string): Promise<StoredDocument | undef
     return () => ({ file: req.result?.book ? req.result : undefined, queued: count?.result ?? 0 });
   });
   // Its pictures' bytes, for the engine that opens it (CHANGE-ASSET-001).
-  if (file && !canvasKind(file.kind)) await loadPictureAssets(file.book);
-  if (file?.kind === 'sheets') {
-    // A writer may have closed after committing its queue entry but before folding it in.
-    if (queued || backedUp || sheetBackupIds(id).length) return (await saveSheetEdits(id)).record;
-    remember(id, file);
-  }
+  if (file && !canvasKind(file.kind)) await loadPictureAssets(file.book, file.content);
+  // A writer may have closed after committing its queue entry but before folding it in.
+  if (file?.kind === 'sheets' && (queued || backedUp || sheetBackupIds(id).length))
+    return (await saveSheetEdits(id)).record;
   return file;
 }
+/** Marks a tab opened now (Home's recent workbooks) and answers its record as stored. */
 export async function openFile(book: string, id: string) {
-  const opened = await changeFile(id, (file, tx) => {
+  return changeFile(id, (file, tx) => {
     if (file.book !== book || file.kind === 'sheets' || file.hidden) return undefined;
     file.lastOpenedAt = Date.now();
     tx.objectStore(FILES).put(file);
     return file as StoredDocument;
   });
-  // Its pictures' bytes, for the engine that opens it (CHANGE-ASSET-001).
-  if (opened && !canvasKind(opened.kind)) await loadPictureAssets(book);
-  return opened;
 }
 export function workbookDocuments<T extends FileRecord>(files: T[], book: string) {
   return files.filter((f) => f.book === book).toSorted((a, b) => a.tab - b.tab);
@@ -395,18 +327,21 @@ export function canvasKind(kind: string | undefined): kind is 'canvas' | 'html' 
   return kind === 'canvas' || kind === 'html';
 }
 
-/** A canvas tab's native file with its assets' bytes, from its record and asset records. */
+/** A canvas tab's native file with its assets' bytes, from its record and the asset store. */
 async function canvasFileOf(tab: FileRecord): Promise<string> {
-  using canvas = Canvas.fromJson(tab.content, await readCanvasAssets(tab.id));
+  using canvas = Canvas.fromJson(tab.content, await readCanvasAssets(tab));
   return canvas.toJson();
 }
 
-/** A canvas tab's record content (no asset bytes) and its asset records, from its native file. */
-function canvasRecordsOf(json: string, tab: string) {
+/**
+ * A canvas tab's record content (no asset bytes) and its assets, from its native file: the
+ * page keeps their bytes, which the record's workbook keeps when it is stored (CHANGE-ASSET-003).
+ */
+function canvasRecordsOf(json: string) {
   using canvas = Canvas.fromJson(json);
   return {
     content: canvas.toJson({ assetData: false }),
-    assets: canvas.assets().map((a) => canvasAssetRecord(tab, a.id, canvas.assetBytes(a.id))),
+    assets: canvas.assets().map((a) => ({ id: a.id, asset: addAsset(canvas.assetBytes(a.id)) })),
   };
 }
 
@@ -449,14 +384,20 @@ export function relinked(json: string, from: string, to: string, ids: ReadonlyMa
 
 /** The workbook as one file: its tabs in order, each document's content, and the grids. */
 export async function workbookFile(book: string): Promise<WorkbookFile> {
-  const tabs = workbookDocuments(await listFiles(), book);
+  // Each tab's content as the log has it (CHANGE-LOG-013).
+  const tabs = await Promise.all(
+    workbookDocuments(await listFiles(), book).map(async (t) =>
+      t.sheet ? t : ((await readFile(t.id)) ?? t),
+    ),
+  );
   const first = found(tabs[0]);
   const grids = tabs.some((t) => t.sheet) ? await readFile(sheetsId(book)) : undefined;
-  await loadPictureAssets(book);
-  const assets = pictureBytes([
+  const named = [
     ...tabs.flatMap((t) => (canvasKind(t.kind) || t.sheet ? [] : [t.content])),
     grids?.content ?? '',
-  ]);
+  ];
+  await loadPictureAssets(book, named.join('\n'));
+  const assets = pictureBytes(named);
   return {
     format: 'usual-office-workbook',
     version: 1,
@@ -502,14 +443,12 @@ export function openWorkbookFile(file: WorkbookFile) {
   const book = crypto.randomUUID();
   const ids = new Map(file.tabs.map((t) => [t.id, crypto.randomUUID()]));
   const from = file.id;
-  const assets: CanvasAssetRecord[] = [];
   const records: StoredDocument[] = file.tabs.map((t, i) => {
     const id = found(ids.get(t.id));
     let content = t.sheet ? '' : relinked(t.content ?? '', from, book, ids);
+    let assets: CanvasAsset[] | undefined;
     if (canvasKind(t.kind)) {
-      const canvas = canvasRecordsOf(relinked(t.canvas ?? '', from, book, ids), id);
-      content = canvas.content;
-      assets.push(...canvas.assets);
+      ({ content, assets } = canvasRecordsOf(relinked(t.canvas ?? '', from, book, ids)));
     }
     return {
       ...newRecord(book, file.name, t.name, content),
@@ -520,6 +459,7 @@ export function openWorkbookFile(file: WorkbookFile) {
       ...(t.hidden && !canvasKind(t.kind) && { hidden: true }),
       ...(t.kind === 'sheet' && { kind: 'sheet' as const, sheet: t.sheet }),
       ...(canvasKind(t.kind) && { kind: t.kind }),
+      ...(assets && { assets }),
     };
   });
   if (file.sheets !== null) {
@@ -533,7 +473,7 @@ export function openWorkbookFile(file: WorkbookFile) {
     });
   }
   const active = found(records.find((r) => r.kind !== 'sheets' && !r.hidden) ?? records[0]);
-  return storeNewWorkbook(active, records, assets);
+  return storeNewWorkbook(active, records);
 }
 
 export async function importExcelWorkbook(
@@ -622,18 +562,18 @@ export async function importExcelWorkbook(
   return storeNewWorkbook(active, [snapshot, ...tabs]);
 }
 
-async function storeNewWorkbook(
-  active: StoredDocument,
-  records: StoredDocument[],
-  assets: readonly CanvasAssetRecord[] = [],
-) {
+async function storeNewWorkbook(active: StoredDocument, records: StoredDocument[]) {
   await run('readwrite', (tx) => {
     const store = tx.objectStore(FILES);
     for (const record of records) store.add(record);
-    for (const asset of assets) store.add(asset);
     // The new workbook's book, at revision 0 (CHANGE-LOG-001).
     store.put(newBookRecord(active.book, records));
-    keepPictures(store, active.book, ...records.map((r) => r.content));
+    // The bytes of its pictures and canvas assets the page has (CHANGE-ASSET-001, -003).
+    keepPictures(
+      store,
+      active.book,
+      ...records.map((r) => (r.assets ? JSON.stringify(r.assets) : r.content)),
+    );
     return () => undefined;
   });
   announce(active.id, active.updatedAt, { book: active.book });
@@ -791,7 +731,7 @@ async function editWorkbook<T>(
       if (!parts.length) return result;
       const added = final.filter((d) => !value.tabs.some((t) => t.id === d.id));
       const created: Content[] = added.flatMap((d) =>
-        d.sheet ? [] : [{ of: d.id, json: d.content }],
+        d.sheet ? [] : [{ of: d.id, json: d.content, ...(d.assets && { assets: d.assets }) }],
       );
       if (!live && scratch && tabs.some((t) => t.kind === 'sheet'))
         created.push({ of: 'sheets', json: scratch.toJson() });
@@ -851,7 +791,6 @@ export async function deleteWorkbook(book: string) {
   sheetBackupIds(sheetsId(book)).forEach(clearSheetBackup);
   const now = Date.now();
   for (const doc of gone) {
-    known.delete(doc.id);
     announce(doc.id, now, { book, deleted: true });
   }
 }
@@ -902,36 +841,53 @@ export function pictureAssetRange(book: string) {
 const storedPictures = new Map<string, Set<string>>();
 const loadingPictures = new Map<string, Promise<void>>();
 
+/** Whether this page knows the workbook's asset store has the bytes of an asset. */
+export function pictureStored(book: string, asset: string): boolean {
+  return storedPictures.get(book)?.has(asset) ?? false;
+}
+/** The workbook's asset store has the bytes of an asset now. */
+export function markPictureStored(book: string, asset: string): void {
+  const stored = storedPictures.get(book) ?? new Set<string>();
+  storedPictures.set(book, stored);
+  stored.add(asset);
+}
+
 /**
- * Gives the page the bytes of a workbook's pictures before its content is opened: those it
- * does not have yet, as another tab of the browser may have added some since.
+ * Gives the page the bytes of a workbook's pictures before content naming them is opened or a
+ * change naming them applied: those `json` names that it does not have yet (all of them when no
+ * `json` is given), as another tab of the browser may have added some since.
  */
-export function loadPictureAssets(book: string): Promise<void> {
-  let loading = loadingPictures.get(book);
-  if (!loading) {
-    loading = run('readonly', (tx) => {
-      const store = tx.objectStore(FILES);
-      const records: PictureAssetRecord[] = [];
-      const keys = store.getAllKeys(pictureAssetRange(book));
-      keys.addEventListener('success', () => {
-        for (const key of keys.result) {
-          const asset = String(key).slice(pictureAssetId(book, '').length);
-          if (assetBytes(asset) !== undefined) continue;
-          const request: IDBRequest<PictureAssetRecord> = store.get(key);
-          request.addEventListener('success', () => records.push(request.result));
-        }
-      });
-      return () => ({ records, keys: keys.result.map(String) });
+export async function loadPictureAssets(book: string, json?: string): Promise<void> {
+  const missing = () =>
+    json === undefined
+      ? undefined
+      : new Set(namedAssets(json).filter((asset) => assetBytes(asset) === undefined));
+  if (missing()?.size === 0) return;
+  await loadingPictures.get(book)?.catch(() => undefined);
+  const wanted = missing();
+  if (wanted?.size === 0) return;
+  const loading = run('readonly', (tx) => {
+    const store = tx.objectStore(FILES);
+    const records: PictureAssetRecord[] = [];
+    const keys = store.getAllKeys(pictureAssetRange(book));
+    keys.addEventListener('success', () => {
+      for (const key of keys.result) {
+        const asset = String(key).slice(pictureAssetId(book, '').length);
+        if (wanted ? !wanted.has(asset) : assetBytes(asset) !== undefined) continue;
+        const request: IDBRequest<PictureAssetRecord> = store.get(key);
+        request.addEventListener('success', () => records.push(request.result));
+      }
+    });
+    return () => ({ records, keys: keys.result.map(String) });
+  })
+    .then(async ({ records, keys }) => {
+      for (const key of keys) markPictureStored(book, key.slice(pictureAssetId(book, '').length));
+      for (const record of records) addAsset(new Uint8Array(await record.bytes.arrayBuffer()));
     })
-      .then(async ({ records, keys }) => {
-        const stored = storedPictures.get(book) ?? new Set();
-        storedPictures.set(book, stored);
-        for (const key of keys) stored.add(key.slice(pictureAssetId(book, '').length));
-        for (const record of records) addAsset(new Uint8Array(await record.bytes.arrayBuffer()));
-      })
-      .finally(() => loadingPictures.delete(book));
-    loadingPictures.set(book, loading);
-  }
+    .finally(() => {
+      if (loadingPictures.get(book) === loading) loadingPictures.delete(book);
+    });
+  loadingPictures.set(book, loading);
   return loading;
 }
 
@@ -965,11 +921,12 @@ export function keepPictures(store: IDBObjectStore, book: string, ...json: (stri
     });
 }
 
-// Canvas tabs (CANVAS-IO-001): the tab record holds the native file without asset bytes; each
-// asset's bytes are a hidden record `{ id, kind: 'canvas-asset', tab, asset, bytes }` with no
-// `book`, so lists, menus and routes never see it.
+// Canvas tabs (CANVAS-IO-001): the tab record holds the native file without asset bytes, and
+// names each asset's bytes in the workbook's asset store (`assets`, CHANGE-ASSET-003), where
+// pictures' are. A tab saved before keeps them as hidden records `{ id, kind: 'canvas-asset',
+// tab, asset, bytes }` with no `book`, read until the tab's content is next folded.
 
-/** A canvas asset's bytes, stored beside its tab. */
+/** A canvas asset's bytes, stored beside its tab by an earlier version. */
 export type CanvasAssetRecord = {
   id: string;
   kind: 'canvas-asset';
@@ -979,7 +936,7 @@ export type CanvasAssetRecord = {
 };
 const canvasAssetId = (tab: string, asset: string) => tab + '/canvas-asset/' + asset;
 /** Every asset record of a canvas tab: ids `<tab>/canvas-asset/…`. */
-function canvasAssetRange(tab: string) {
+export function canvasAssetRange(tab: string) {
   return IDBKeyRange.bound(tab + '/canvas-asset/', tab + '/canvas-asset/\uffff');
 }
 
@@ -1014,8 +971,8 @@ function freeName(docs: FileRecord[], name: string): string {
 
 /**
  * Adds an HTML tab (HTML-TAB-001): after the last tab, named "HTML N", or after the tab `after`
- * named `name` (made unique) for Open as HTML Tab (HTML-TAB-002). Its asset bytes are written
- * as `canvas-asset` records with it.
+ * named `name` (made unique) for Open as HTML Tab (HTML-TAB-002). Its asset bytes are put in the
+ * workbook's asset store first (CHANGE-ASSET-003).
  */
 export async function addHtmlTab(
   book: string,
@@ -1023,11 +980,22 @@ export async function addHtmlTab(
   assets: ReadonlyMap<string, Uint8Array> = new Map(),
   place?: { after: string; name: string },
 ) {
-  const file = await editWorkbook(book, (docs, put) => {
+  const stored = assets.size
+    ? await withWorkbook(book, (wb) =>
+        Promise.all(
+          [...assets].map(async ([id, bytes]) => ({
+            id,
+            asset: await wb.session.assets.put(bytes),
+          })),
+        ),
+      )
+    : undefined;
+  return editWorkbook(book, (docs, put) => {
     const name = place ? freeName(docs, place.name) : nextHtmlName(docs);
     const made: StoredDocument = {
       ...newRecord(book, found(docs[0]).bookName, name, content),
       kind: 'html',
+      ...(stored && { assets: stored }),
     };
     made.createdAt = Math.min(...docs.map((doc) => doc.createdAt));
     const after = place ? docs.findIndex((d) => d.id === place.after) : -1;
@@ -1043,148 +1011,50 @@ export async function addHtmlTab(
     reorder(order, put);
     return made;
   });
-  if (assets.size)
-    await saveCanvas(file.id, content, [...assets.keys()], (id) => found(assets.get(id)));
-  return file;
 }
 
-/** A canvas tab's asset bytes, by asset id (or only the requested ids when `only` is given). */
+/**
+ * A canvas tab's asset bytes by asset id (only the ids `only` gives, when it does): from the
+ * asset store, where its record names them (`assets`), and from the records an earlier version
+ * kept for the tab. Given a record, read as it is (with changes from the log after its fold
+ * applied, see `readFile`); given an id, the stored record's.
+ */
 export async function readCanvasAssets(
-  tab: string,
+  tab: string | Pick<FileRecord, 'id' | 'book' | 'assets'>,
   only?: readonly string[],
 ): Promise<Map<string, Uint8Array>> {
   if (only && only.length === 0) return new Map();
-  const records = await run('readonly', (tx) => {
+  const record = typeof tab === 'string' ? await readStoredFile(tab) : tab;
+  if (!record) return new Map();
+  const wanted = only && new Set(only);
+  const out = new Map<string, Uint8Array>();
+  const mapped = new Set<string>();
+  const stored: CanvasAsset[] = [];
+  for (const entry of record.assets ?? []) {
+    mapped.add(entry.id);
+    if (wanted && !wanted.has(entry.id)) continue;
+    // The page has the bytes of an asset it added or applied a change naming.
+    const bytes = assetBytes(entry.asset);
+    if (bytes) out.set(entry.id, bytes);
+    else stored.push(entry);
+  }
+  const read = await run('readonly', (tx) => {
     const store = tx.objectStore(FILES);
-    if (!only) {
-      const req: IDBRequest<CanvasAssetRecord[]> = store.getAll(canvasAssetRange(tab));
-      return () => req.result;
-    }
-    const reqs = only.map(
-      (id) => store.get(canvasAssetId(tab, id)) as IDBRequest<CanvasAssetRecord | undefined>,
+    const assets = stored.map(
+      ({ asset }) =>
+        store.get(pictureAssetId(record.book, asset)) as IDBRequest<PictureAssetRecord | undefined>,
     );
-    return () => reqs.map((r) => r.result).filter((r): r is CanvasAssetRecord => r !== undefined);
+    const legacy: IDBRequest<CanvasAssetRecord[]> = store.getAll(canvasAssetRange(record.id));
+    return () => ({ assets: assets.map((r) => r.result), legacy: legacy.result });
   });
-  const entries = await Promise.all(
-    records.map(
-      async (record) => [record.asset, new Uint8Array(await record.bytes.arrayBuffer())] as const,
-    ),
-  );
-  return new Map(entries);
-}
-
-/** The asset ids saved for a canvas tab (the bytes of an asset never change, CANVAS-MODEL-016). */
-const savedCanvasAssets = new Map<string, Set<string>>();
-
-/** What a canvas save checks and removes (CANVAS-IO-001, two browser tabs). */
-export type CanvasSaveOptions = {
-  /**
-   * The stored content this save was made from. When the record holds other content (another
-   * browser tab saved since), nothing is written and the save says `conflict`.
-   */
-  base?: string | undefined;
-  /** Assets this tab removed since `base`: their records go. No other asset record is removed. */
-  removed?: readonly string[] | undefined;
-};
-
-/**
- * Saves a canvas tab: its content, and the asset records the content needs that are not stored
- * yet, in one transaction; the records of `removed` assets the content no longer has go.
- */
-export async function saveCanvas(
-  id: string,
-  content: string,
-  assets: readonly string[],
-  bytesOf: (asset: string) => Uint8Array,
-  updatedAt = Date.now(),
-  options: CanvasSaveOptions = {},
-): Promise<'saved' | 'conflict'> {
-  const wanted = new Set(assets);
-  let conflict = false;
-  const saved = await run('readwrite', (tx) => {
-    const store = tx.objectStore(FILES);
-    let result: StoredDocument | undefined;
-    const request: IDBRequest<StoredDocument | undefined> = store.get(id);
-    request.addEventListener('success', () => {
-      const file = request.result;
-      remember(id, file);
-      if (!file?.book) return;
-      if (options.base !== undefined && file.content !== options.base) {
-        conflict = true;
-        return;
-      }
-      Object.assign(file, { content, updatedAt });
-      store.put(file);
-      result = file;
-      const keys: IDBRequest<IDBValidKey[]> = store.getAllKeys(canvasAssetRange(id));
-      keys.addEventListener('success', () => {
-        const have = new Set(
-          keys.result.map((k) => String(k).slice((id + '/canvas-asset/').length)),
-        );
-        for (const asset of options.removed ?? [])
-          if (have.has(asset) && !wanted.has(asset)) store.delete(canvasAssetId(id, asset));
-        for (const asset of wanted)
-          if (!have.has(asset)) store.put(canvasAssetRecord(id, asset, bytesOf(asset)));
-        savedCanvasAssets.set(id, wanted);
-      });
-    });
-    return () => result;
-  });
-  if (conflict) return 'conflict';
-  const file = found(saved);
-  remember(id, file);
-  announce(id, file.updatedAt, { content: true });
-  return 'saved';
-}
-
-function canvasAssetRecord(tab: string, asset: string, bytes: Uint8Array): CanvasAssetRecord {
-  return {
-    id: canvasAssetId(tab, asset),
-    kind: 'canvas-asset',
-    tab,
-    asset,
-    bytes: new Blob([bytes as Uint8Array<ArrayBuffer>]),
-  };
-}
-
-/**
- * A canvas tab's save while the page is hidden or closed, without a read first (as
- * `checkpointSave`): the record as last known, and the asset records not saved yet.
- */
-export function checkpointCanvas(
-  id: string,
-  content: string,
-  assets: readonly string[],
-  bytesOf: (asset: string) => Uint8Array,
-  updatedAt: number,
-): Promise<void> | undefined {
-  const file = known.get(id);
-  const connected = connection();
-  if (!connected || !file) return undefined;
-  const tx = connected.transaction(FILES, 'readwrite', { durability: 'strict' });
-  const store = tx.objectStore(FILES);
-  const record: StoredDocument = { ...file, content, updatedAt };
-  store.put(record);
-  const saved = savedCanvasAssets.get(id) ?? new Set<string>();
-  for (const asset of assets)
-    if (!saved.has(asset)) store.put(canvasAssetRecord(id, asset, bytesOf(asset)));
-  tx.commit();
-  remember(id, record);
-  announce(id, record.updatedAt, {
-    content: true,
-    closing: {
-      bookName: record.bookName,
-      tab: record.tab,
-      group: record.group ?? null,
-      color: record.color ?? null,
-      name: record.name,
-      importNote: !!record.importNote,
-    },
-  });
-  return new Promise((resolve, reject) => {
-    tx.addEventListener('complete', () => resolve());
-    tx.addEventListener('abort', () => reject(tx.error ?? new Error('File transaction aborted')));
-  });
+  for (const [i, entry] of stored.entries()) {
+    const kept = read.assets[i];
+    if (kept) out.set(entry.id, new Uint8Array(await kept.bytes.arrayBuffer()));
+  }
+  for (const old of read.legacy)
+    if (!mapped.has(old.asset) && (!wanted || wanted.has(old.asset)))
+      out.set(old.asset, new Uint8Array(await old.bytes.arrayBuffer()));
+  return out;
 }
 
 /** Copies a canvas tab's asset records to another tab (Duplicate). */
@@ -1422,16 +1292,21 @@ export function reorderSheet(book: string, id: string, before?: string) {
 }
 
 export async function duplicateDocument(book: string, id: string) {
-  const copy = await duplicateTab(book, id);
+  // The content as the log has it, its changes not yet folded applied (CHANGE-LOG-013).
+  const latest = await readFile(id);
+  const copy = await duplicateTab(book, id, latest?.sheet ? undefined : latest);
+  // Assets an earlier version kept beside the tab: the copy gets its own.
   if (canvasKind(copy.kind)) await copyCanvasAssets(id, copy.id);
   return copy;
 }
-function duplicateTab(book: string, id: string) {
+function duplicateTab(book: string, id: string, latest: StoredDocument | undefined) {
   return editWorkbook(book, (docs, put, _remove, _snapshot, grid) => {
     const original = found(docs.find((d) => d.id === id));
+    const content = latest?.content ?? original.content;
     const copy = {
       ...original,
-      ...newRecord(book, original.bookName, availableName(docs, original.name), original.content),
+      ...newRecord(book, original.bookName, availableName(docs, original.name), content),
+      ...(latest?.assets && { assets: latest.assets }),
       createdAt: original.createdAt,
       tab: -1,
     };
@@ -1518,7 +1393,10 @@ export async function copyWorkbook(book: string, active: string) {
     if (wb.book.value.tabs.some((t) => t.kind === 'sheet') && !wb.grids) await wb.loadGrids();
     return { value: wb.book.value, grids: wb.grids?.toJson() };
   });
-  const records = new Map((await workbookRecords(book)).map((r) => [r.id, r]));
+  // Each tab's content as the log has it (CHANGE-LOG-013).
+  const stored = await workbookRecords(book);
+  const latest = await Promise.all(stored.map(async (r) => (r.sheet ? r : await latestTab(r))));
+  const records = new Map(latest.map((r) => [r.id, r]));
   const snapshot = grids === undefined ? undefined : await readStoredFile(sheetsId(book));
   const newBook = crypto.randomUUID();
   const ids = new Map(value.tabs.map((t) => [t.id, crypto.randomUUID()]));
@@ -1552,7 +1430,7 @@ export async function copyWorkbook(book: string, active: string) {
     });
   const id = found(ids.get(active));
   await storeNewWorkbook(found(copies.find((c) => c.id === id)), copies);
-  // A canvas's asset bytes are records of their own (CANVAS-IO-001): the copy gets its own.
+  // Asset records an earlier version kept beside a canvas tab: the copy gets its own.
   for (const t of value.tabs)
     if (t.kind === 'canvas' || t.kind === 'html')
       await copyCanvasAssets(t.id, found(ids.get(t.id)));
@@ -1571,29 +1449,7 @@ async function copyPictureAssets(from: string, to: string): Promise<void> {
     return () => undefined;
   });
 }
-export async function saveDocument(
-  id: string,
-  content: string,
-  history: HistoryEntry[],
-  updatedAt: number,
-) {
-  const saved = found(
-    await changeFile(id, (file, tx) => {
-      Object.assign(file, { content, history, updatedAt });
-      tx.objectStore(FILES).put(file);
-      keepPictures(tx.objectStore(FILES), file.book, content);
-      return file;
-    }),
-  );
-  announce(id, saved.updatedAt);
-  return saved;
-}
 export function dismissImportNote(id: string) {
-  const record = known.get(id);
-  if (record) {
-    const { importNote: _, ...rest } = record;
-    known.set(id, rest);
-  }
   return changeFile(id, (file, tx) => {
     delete file.importNote;
     tx.objectStore(FILES).put(file);
@@ -1892,7 +1748,6 @@ export async function saveSheetEdits(id: string, local?: SheetSnapshot) {
   });
   const { record } = result;
   result.backups.forEach(clearSheetBackup);
-  remember(id, record);
   if (record && result.changed)
     announce(id, record.updatedAt, result.structure ? { book: record.book } : undefined);
   return result;

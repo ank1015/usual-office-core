@@ -37,7 +37,7 @@ async function localSources(book: string | undefined): Promise<Source[]> {
       open: async () => {
         const record = await readFile(f.id);
         if (!record) throw new Error(`${f.name} is no longer on this device.`);
-        return Canvas.fromJson(record.content, await readCanvasAssets(f.id));
+        return Canvas.fromJson(record.content, await readCanvasAssets(record));
       },
     }));
 }

@@ -12,7 +12,7 @@ import { CanvasTab, type CanvasFrame } from '../canvas/shell/CanvasTab.tsx';
 import { CanvasErrorBoundary } from '../canvas/shell/CanvasErrorBoundary.tsx';
 import { CanvasStatus } from '../canvas/shell/CanvasStatus.tsx';
 import { CanvasSearchBox } from '../canvas/shell/SearchBox.tsx';
-import { type Document as LocalDocument } from '@usual-office/core';
+import type { DocumentBook } from '../doc/DocumentBook.ts';
 import {
   memo,
   type ReactNode,
@@ -29,17 +29,14 @@ import { DocTabBody, DocTabRibbon, DocTabStatus } from '../doc/DocTab.tsx';
 import { useFocusView } from '../doc/focusView.ts';
 import { selectBand } from '../doc/table/commands.ts';
 import { useDocView } from '../doc/docState.ts';
-import { paragraphOf, withEdit } from '../doc/changes/history.ts';
+import { paragraphOf } from '../doc/changes/history.ts';
 import { hrefOf, navigate, useRoute } from '../route.ts';
 import {
-  checkpointSave,
   canvasKind,
   deleteWorkbook,
   type FileRecord,
   dismissImportNote,
-  saveDocument,
   type StoredDocument,
-  type HistoryEntry,
   renameWorkbook,
 } from '../storage.ts';
 import { currentAuthor } from './comments/author.ts';
@@ -62,21 +59,6 @@ import './editor.css';
 import './ribbon/ribbon.css';
 import './chrome.css';
 type Status = 'saved' | 'saving' | 'failed';
-type SaveField = 'name' | 'content';
-type ContentWrite = {
-  content: string;
-  history: HistoryEntry[];
-  updatedAt: number;
-  checkpointed: boolean;
-};
-/** While the page is being hidden or closed: a write that needs no read callback to start. */
-function checkpoint(id: string, write: ContentWrite) {
-  if (write.checkpointed) return undefined;
-  const written = checkpointSave(id, write.content, write.history, write.updatedAt);
-  write.checkpointed = written !== undefined;
-  return written;
-}
-
 /** What the visible "Not saved" note's tooltip says, as Excel explains a problem. */
 const NOT_SAVED_TIP =
   "Your latest changes couldn't be saved on this device. Keep this tab open: the next change, or entering the name again, tries again.";
@@ -84,7 +66,7 @@ const NOT_SAVED_TIP =
 type SessionProps = {
   undo: WorkbookUndo;
   file: StoredDocument;
-  model: LocalDocument;
+  book: DocumentBook;
   docs: FileRecord[];
   flushBeforeOpenRef: RefObject<(() => void) | undefined>;
 };
@@ -152,9 +134,9 @@ const noFocus = () => undefined;
 const emptySubscription = () => noFocus;
 
 export function DocumentScreen(
-  props: Omit<SessionProps, 'model'> & {
+  props: Omit<SessionProps, 'book'> & {
     contentReady: boolean;
-    document: { file: StoredDocument; model: LocalDocument } | undefined;
+    document: { file: StoredDocument; book: DocumentBook } | undefined;
     grids: SheetBook | undefined;
   },
 ) {
@@ -351,7 +333,7 @@ export function DocumentScreen(
 
 const DocumentSession = memo(function DocumentSession({
   file,
-  model,
+  book,
   docs,
   undo,
   titleRef,
@@ -363,108 +345,58 @@ const DocumentSession = memo(function DocumentSession({
   titleRef: RefObject<HTMLInputElement | null>;
   publish: (values: FrameValues) => void;
 }) {
+  const model = book.model;
   const requestedName = useRef(file.bookName);
   // What the File menu shows of the file: its name and when it last changed.
   const [updatedAt, setUpdatedAt] = useState(file.updatedAt);
-  const [fields, setFields] = useState<Record<SaveField, Status>>({
-    name: 'saved',
-    content: 'saved',
-  });
+  const [nameStatus, setNameStatus] = useState<Status>('saved');
   const storedName = docs[0]?.bookName ?? file.bookName;
   useLayoutEffect(() => {
     requestedName.current = storedName;
     if (titleRef.current) titleRef.current.value = storedName;
   }, [storedName, titleRef]);
-  const unsaved = useRef<ContentWrite | undefined>(undefined);
-  const pending = useRef<((closing?: boolean) => void) | undefined>(undefined);
-  // The scheduled save: cancels whichever of its two triggers has not fired.
-  const timer = useRef<(() => void) | undefined>(undefined);
-  // A content write is in IndexedDB; edits meanwhile wait for it, then share one write.
-  const writing = useRef(0);
-  const flush = useCallback(
-    (closing = false) => {
-      timer.current?.();
-      timer.current = undefined;
-      const write = pending.current;
-      pending.current = undefined;
-      if (write) write(closing);
-      // The save in progress reports its own result; this only makes sure it lands.
-      else if (closing && unsaved.current)
-        void checkpoint(file.id, unsaved.current)?.catch(() => undefined);
-    },
-    [file.id],
-  );
+  // The content's status and history, as the workbook's log has them (CHANGE-LOG-007).
+  useSyncExternalStore(book.subscribe, book.version);
+  useEffect(() => {
+    let was = book.status;
+    return book.subscribe(() => {
+      if (was !== 'saved' && book.status === 'saved') setUpdatedAt(Date.now());
+      was = book.status;
+    });
+  }, [book]);
   useLayoutEffect(() => {
-    flushBeforeOpenRef.current = flush;
-    const visibility = () => {
-      if (document.visibilityState === 'hidden') flush(true);
-    };
-    const leave = () => flush(true);
-    document.addEventListener('visibilitychange', visibility);
-    window.addEventListener('pagehide', leave);
+    flushBeforeOpenRef.current = book.checkpoint;
     return () => {
-      document.removeEventListener('visibilitychange', visibility);
-      window.removeEventListener('pagehide', leave);
       flushBeforeOpenRef.current = undefined;
-      // In-app navigation can read first and merge the latest workbook metadata.
-      flush();
     };
-  }, [flush, flushBeforeOpenRef]);
+  }, [book, flushBeforeOpenRef]);
 
-  const latest = useRef<Partial<Record<SaveField, Promise<void>>>>({});
-  const statuses = Object.values(fields);
-  const state = statuses.includes('failed')
-    ? 'failed'
-    : statuses.includes('saving')
-      ? 'saving'
-      : 'saved';
+  const latestName = useRef<Promise<void>>(undefined);
+  const content = book.status;
+  const state: Status =
+    nameStatus === 'failed' || content === 'failed'
+      ? 'failed'
+      : nameStatus === 'saving' || content === 'saving'
+        ? 'saving'
+        : 'saved';
   const message =
     state === 'failed' ? 'Not saved' : state === 'saving' ? 'Saving…' : 'Saved to this device';
 
-  // IndexedDB orders transactions on the documents store by the order they start.
-  function save(field: SaveField, write: () => Promise<void>, onSaved?: () => void) {
-    const setField = (status: Status) => setFields((old) => ({ ...old, [field]: status }));
-    setField('saving');
-    const finish = (result: Status) => {
-      if (result === 'saved') {
-        setUpdatedAt(Date.now());
-        onSaved?.();
-      }
-      // A newer save can supersede this one, but only for the same field.
-      if (latest.current[field] === saving) setField(result);
-    };
-    const saving = write().then(
-      () => finish('saved'),
-      () => finish('failed'),
-    );
-    latest.current[field] = saving;
-  }
-
-  const [entries, setEntries] = useState<HistoryEntry[]>(file.history ?? []);
-  const history = useRef(entries);
-  const [previous] = useState(() => undo.get(file.id));
-  const changing = useEditorState(
-    model,
-    file.id,
-    previous?.content === file.content ? previous.history : undefined,
-    (action, at, ops) => {
-      const next = withEdit(history.current, {
-        at,
-        action,
-        paragraph: paragraphOf(ops),
-        author: currentAuthor(),
-      });
-      history.current = next;
-      setEntries(next);
-      if (!pending.current) {
-        delete latest.current.content;
-        setFields((old) => (old.content === 'saving' ? old : { ...old, content: 'saving' }));
-        pending.current = (closing) => writeContent(closing);
-        if (writing.current === 0) schedule();
-      }
-    },
+  const [previous] = useState(() => {
+    const kept = undo.get(file.id);
+    return kept?.content === model.toJson() ? kept.history : undefined;
+  });
+  const changing = useEditorState(model, file.id, previous, (action, at, ops, reverse) =>
+    book.edit(
+      ops,
+      reverse,
+      action === undefined
+        ? undefined
+        : { at, action, paragraph: paragraphOf(ops), author: currentAuthor() },
+    ),
   );
-  const { steps } = changing;
+  const { steps, refresh, forget } = changing;
+  useLayoutEffect(() => book.showIn({ refresh, forget }), [book, refresh, forget]);
   useLayoutEffect(
     () => () => {
       if (steps.current.undos.length || steps.current.redos.length)
@@ -473,49 +405,6 @@ const DocumentSession = memo(function DocumentSession({
     },
     [file.id, model, undo, steps],
   );
-  /**
-   * Save once this edit's frame has painted, so a crash loses at most about one write. A hidden
-   * tab paints no frames, so a timer stands in for it.
-   */
-  function schedule() {
-    if (timer.current) return;
-    let frame = 0,
-      after: ReturnType<typeof setTimeout> | undefined;
-    const late = setTimeout(() => flush(), 100);
-    frame = requestAnimationFrame(() => {
-      after = setTimeout(() => flush());
-    });
-    timer.current = () => {
-      cancelAnimationFrame(frame);
-      clearTimeout(after);
-      clearTimeout(late);
-    };
-  }
-  function writeContent(closing = false, onSaved?: () => void) {
-    save(
-      'content',
-      async () => {
-        const snapshot = {
-          content: model.toJson(),
-          history: history.current,
-          updatedAt: Date.now(),
-          checkpointed: false,
-        };
-        unsaved.current = snapshot;
-        writing.current += 1;
-        try {
-          await ((closing ? checkpoint(file.id, snapshot) : undefined) ??
-            saveDocument(file.id, snapshot.content, snapshot.history, snapshot.updatedAt));
-        } finally {
-          writing.current -= 1;
-          if (unsaved.current === snapshot) unsaved.current = undefined;
-          // Edits made while this was being written.
-          if (pending.current && writing.current === 0) schedule();
-        }
-      },
-      onSaved,
-    );
-  }
   const { keyboard } = changing;
   const focusEditor = useCallback(() => keyboard.current?.(), [keyboard]);
   const mode = useDocView((v) => v.mode);
@@ -578,19 +467,28 @@ const DocumentSession = memo(function DocumentSession({
   function rename(name: string) {
     if (titleRef.current !== null) titleRef.current.value = name;
     requestedName.current = name;
-
-    save('name', () => renameWorkbook(file.book, name).then(() => undefined));
+    setNameStatus('saving');
+    // A newer rename supersedes this one's status.
+    const saving: Promise<void> = renameWorkbook(file.book, name).then(
+      () => {
+        setUpdatedAt(Date.now());
+        if (latestName.current === saving) setNameStatus('saved');
+      },
+      () => {
+        if (latestName.current === saving) setNameStatus('failed');
+      },
+    );
+    latestName.current = saving;
   }
 
   const info: FileInfo = {
     id: file.id,
-    history: entries,
+    history: book.history,
     book: file.book,
     bookName: storedName,
     docs,
     flush: async () => {
-      flush();
-      await Promise.all(Object.values(latest.current));
+      await Promise.all([book.flush(), latestName.current]);
     },
     name: docs.find((d) => d.id === file.id)?.name ?? file.name,
     createdAt: file.createdAt,
@@ -599,24 +497,24 @@ const DocumentSession = memo(function DocumentSession({
     rename,
     editName: () => titleRef.current?.focus(),
     remove: async () => {
-      flush();
-      await Promise.all(Object.values(latest.current));
+      await Promise.all([book.flush().catch(() => undefined), latestName.current]);
       await deleteWorkbook(file.book);
-      unsaved.current = undefined;
       navigate({ page: 'workspace' });
     },
     current: () => model.toJson(),
     saveNow: () => {
       if (mode === 'Viewing') return;
       titleRef.current?.blur();
-      pending.current = () => writeContent(false, () => showToast('Saved'));
-      flush();
+      void book.flush().then(
+        () => showToast('Saved'),
+        () => undefined,
+      );
     },
   };
   const session = { editor, commands, info };
   // The body and the persistent controls receive the same session before the browser paints.
   useLayoutEffect(() => {
-    publish({ ...session, requestedName, nameFailed: fields.name === 'failed', state });
+    publish({ ...session, requestedName, nameFailed: nameStatus === 'failed', state });
   });
   return (
     <SessionContexts session={session}>

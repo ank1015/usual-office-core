@@ -58,8 +58,10 @@ test('[CHANGE-ASSET-001] deleting a tab keeps the pictures other tabs use and de
     .getByRole('button', { name: 'Delete', exact: true })
     .click();
   await expect(tabs.getByRole('tab')).toHaveCount(1);
-  // The blue picture is still the first tab's; the red one was only the deleted tab's.
-  await expect.poll(() => pictureRecords(page)).toBe(1);
+  // The blue picture is still the first tab's. The red one was only the deleted tab's, but the
+  // log still has the change that inserted it: its bytes go once the log lets that change go
+  // (CHANGE-ASSET-002, CHANGE-LOG-006).
+  await expect.poll(() => pictureRecords(page)).toBe(2);
   await page.reload();
   await expect(
     page.getByRole('textbox', { name: 'Document', exact: true }).getByRole('img'),

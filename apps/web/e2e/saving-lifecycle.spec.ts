@@ -90,19 +90,23 @@ test('hiding the tab saves at once and announces the stored time', async ({ page
   const notices = () =>
     other.evaluate(() => (globalThis as unknown as { notices: { updatedAt: number }[] }).notices);
 
+  // The change is committed at once and the record folded from it (CHANGE-LOG-006); the last
+  // notice is of the record as stored.
+  const announced = async () =>
+    (await notices()).at(-1)?.updatedAt === (await stored(other, id)).file?.updatedAt;
   await page.keyboard.insertText('Regular');
   await saved(page);
-  await expect
-    .poll(async () => (await notices()).at(-1)?.updatedAt)
-    .toBe((await stored(other, id)).file?.updatedAt);
+  await expect.poll(announced).toBe(true);
 
   await page.keyboard.insertText(' then hidden');
   await hide(page);
-  const after = await stored(other, id);
-  expect(JSON.parse(after.file?.content ?? '{}').doc.blocks[0].runs[0].text).toBe(
-    'Regular then hidden',
-  );
-  await expect.poll(async () => (await notices()).at(-1)?.updatedAt).toBe(after.file?.updatedAt);
+  await expect
+    .poll(
+      async () =>
+        JSON.parse((await stored(other, id)).file?.content ?? '{}').doc.blocks[0].runs[0].text,
+    )
+    .toBe('Regular then hidden');
+  await expect.poll(announced).toBe(true);
   await saved(page);
 });
 
@@ -137,13 +141,19 @@ test('a closing save keeps a rename from another tab and never brings a deleted 
   await saved(page);
   await page.keyboard.insertText('!');
   await page.close({ runBeforeUnload: true });
-  const file = (await stored(other, id)).file;
-  expect(file?.bookName).toBe('Renamed elsewhere');
-  expect(JSON.parse(file?.content ?? '{}').doc.blocks[0].runs[0].text).toBe('Edited!');
+  expect((await stored(other, id)).file?.bookName).toBe('Renamed elsewhere');
 
+  // The last change is in the log, committed as the page closed or kept for the next page to
+  // commit (CHANGE-LOG-011); the record is brought up to it when the tab is next open.
   const editor = await context.newPage();
   await editor.goto(url);
   await expect(paragraphs(editor)).toHaveText('Edited!');
+  await expect
+    .poll(async () => {
+      const file = (await stored(other, id)).file;
+      return [file?.bookName, JSON.parse(file?.content ?? '{}').doc.blocks[0].runs[0].text];
+    })
+    .toEqual(['Renamed elsewhere', 'Edited!']);
   await other.getByRole('button', { name: 'More actions for Renamed elsewhere' }).click();
   await other.getByRole('menuitem', { name: 'Delete' }).click();
   await other
@@ -246,6 +256,10 @@ test('a closing write that lands after a rename or delete elsewhere does not und
   const id = idOf(page);
   await page.keyboard.insertText('Closing content');
   await saved(page);
+  // The record once the accepted change is folded into it (CHANGE-LOG-006).
+  await expect
+    .poll(async () => (await stored(page, id)).file?.content)
+    .toContain('Closing content');
   const before = (await stored(page, id)).file as Stored & { id: string };
   await page.close();
 

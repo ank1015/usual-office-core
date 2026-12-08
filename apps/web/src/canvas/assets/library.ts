@@ -1,11 +1,18 @@
 // Libraries in the Assets tab (CANVAS-COMP-029, -030, -034): what each library tab offers that
 // this tab does not use yet, what waits (updates to pull, consumer tabs behind this tab's
-// publication), Update all, and Update everywhere, which pulls into each behind tab's stored
-// canvas as one batch on that tab and saves it.
+// publication), Update all, and Update everywhere, which pulls into each behind tab as one
+// batch on that tab, committed to the workbook's log.
 
-import { Canvas, type LibraryAsset, type Publication } from '@usual-office/core/canvas';
+import {
+  Canvas,
+  type Author,
+  type LibraryAsset,
+  type Op,
+  type Publication,
+} from '@usual-office/core/canvas';
 
-import { readCanvasAssets, readFile, saveCanvas } from '../../storage.ts';
+import { readFile } from '../../storage.ts';
+import { loggedOps, withWorkbook } from '../../store/workbook.ts';
 import { useCanvasLibraryState, useCanvasMirror } from '../mirror.ts';
 import { type CanvasSession } from '../session.ts';
 import {
@@ -106,9 +113,10 @@ export type TabUpdate =
 /**
  * Update everywhere (CANVAS-COMP-030): `pullLibrary` from this tab into every consumer tab that
  * is behind, each as one batch: through the tab's session when it is open in this page (one undo
- * step there, saved as its edits are), else on its stored canvas, saved.
+ * step there, committed as its edits are), else on the tab opened from the workbook's log for
+ * it, committed there.
  * spec: "one undo step on each tab" — a tab that is not open has no undo history (it lives in an
- * open tab's session), so its pull is saved with no step to undo.
+ * open tab's session), so its pull is committed with no step to undo.
  */
 export async function updateEverywhere(
   session: CanvasSession,
@@ -141,24 +149,36 @@ export async function updateEverywhere(
       }
       const record = await readFile(consumer.tab);
       if (!record) throw new Error(`${consumer.name} is no longer in this workbook.`);
-      using canvas = Canvas.fromJson(record.content, await readCanvasAssets(consumer.tab));
-      canvas.setLibraries([supplied], assets);
-      const updates = pendingUpdates(canvas).filter((u) => u.library === library.tab);
-      const applied = canvas.apply(
-        { type: 'pullLibrary', library: library.tab },
-        { author: session.author, at: Date.now() },
-      );
-
-      await saveCanvas(
-        consumer.tab,
-        canvas.toJson({ assetData: false }),
-        canvas.assets().map((a) => a.id),
-        (id) => canvas.assetBytes(id),
-      );
+      // Opened from the workbook's log for the change, which is committed to it (CHANGE-LOG-002).
+      const done = await withWorkbook(record.book, async (wb) => {
+        const borrowed = await wb.borrow([consumer.tab]);
+        try {
+          const canvas = borrowed.canvas(consumer.tab);
+          if (!canvas) throw new Error(`${consumer.name} is no longer in this workbook.`);
+          canvas.setLibraries([supplied], assets);
+          const updates = pendingUpdates(canvas).filter((u) => u.library === library.tab);
+          const ops: Op[] = [{ type: 'pullLibrary', library: library.tab }];
+          const envelope = wb.envelope();
+          const applied = canvas.apply(ops, {
+            author: envelope.author as Author,
+            at: envelope.time.unixMs,
+            change: envelope.id,
+          });
+          const part = (o: Op[]) => ({ kind: 'canvas' as const, tab: consumer.tab, ops: o });
+          wb.record(
+            { ...envelope, parts: [part(ops)] },
+            { ...envelope, id: `${envelope.id}:undo`, parts: [part(loggedOps(applied.reverse))] },
+            wb.grids?.lastChange(),
+          );
+          return { updates, applied };
+        } finally {
+          await borrowed.release();
+        }
+      });
       reports.push({
         name: consumer.name,
-        components: updates.length,
-        frames: changedFrames(applied.changes),
+        components: done.updates.length,
+        frames: changedFrames(done.applied.changes),
       });
     } catch (e) {
       reports.push({ name: consumer.name, error: e instanceof Error ? e.message : String(e) });

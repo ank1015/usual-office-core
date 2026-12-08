@@ -4,22 +4,32 @@
 // revision and the revision each engine's content is at; `<book>/log/<revision>` keeps each
 // accepted change. Other pages are told of accepted changes by `BroadcastChannel`.
 
-import { addAsset, namedAssets } from '@usual-office/core';
+import { addAsset, Document, namedAssets } from '@usual-office/core';
 import type {
   Accepted,
   AssetStore,
   Backend,
+  CanvasAsset,
   CommitNote,
   CommitResult,
   Content,
   WorkbookSession,
   WorkbookSummary,
 } from '@usual-office/core/backend';
-import { Book, type BookValue, type Change, type Tab } from '@usual-office/core/book';
+import {
+  applyChange,
+  Book,
+  partOf,
+  type BookValue,
+  type Change,
+  type Tab,
+} from '@usual-office/core/book';
+import { Canvas, type Op as CanvasOp } from '@usual-office/core/canvas';
 import { Access, Workbook } from '@usual-office/core/sheets';
 
 import {
   announce,
+  canvasAssetRange,
   canvasKind,
   deleteWorkbook,
   isDocumentKey,
@@ -27,9 +37,12 @@ import {
   keepSheetVersion,
   listFiles,
   loadPictureAssets,
+  markPictureStored,
   newRecord,
   pictureAssetId,
   pictureAssetRange,
+  pictureStored,
+  readCanvasAssets,
   readStoreRecords,
   readStoredFile,
   sheetsId,
@@ -52,7 +65,11 @@ export type BookRecord = {
   contents: Record<string, number>;
   /** The IDs of the latest changes accepted, oldest first (CHANGE-LOG-010). */
   recent?: string[];
+  /** 2 once documents, canvas and HTML tabs are kept by the log too; absent before. */
+  version?: number;
 };
+/** The book record's version: documents, canvas and HTML tabs kept by the log. */
+const VERSION = 2;
 /** What `<book>/book` keeps of a deleted workbook, so a closing page's write of one of its
  * records is deleted again rather than opened as a workbook saved before the log. */
 type DeletedBook = { id: string; kind: 'book-model'; deleted: true };
@@ -157,7 +174,7 @@ function syncRecords(
   store: IDBObjectStore,
   value: BookValue,
   records: StoredDocument[],
-  created: ReadonlyMap<string, string>,
+  created: ReadonlyMap<string, Content>,
   create = true,
 ): SaveNotice[] {
   const notices: SaveNotice[] = [];
@@ -177,14 +194,16 @@ function syncRecords(
     };
     if (!was) {
       if (!create && t.kind !== 'sheet') continue;
+      const content = created.get(t.id);
       const record: StoredDocument = {
-        ...newRecord(value.id, value.name, t.name, created.get(t.id) ?? ''),
+        ...newRecord(value.id, value.name, t.name, content?.json ?? ''),
         ...fields,
         id: t.id,
         createdAt,
         ...(t.kind === 'sheet' && { kind: 'sheet' as const, sheet: t.sheet }),
         ...((t.kind === 'canvas' || t.kind === 'html') && { kind: t.kind }),
         ...(t.hidden && { hidden: true }),
+        ...(content?.assets && { assets: content.assets }),
       };
       store.put(record);
       notices.push({ file: record.id, book: value.id, updatedAt: now, ...fields });
@@ -217,7 +236,7 @@ function syncRecords(
   const grids = created.get('sheets');
   if (grids !== undefined) {
     const record: StoredDocument = {
-      ...newRecord(value.id, value.name, '', grids),
+      ...newRecord(value.id, value.name, '', grids.json),
       id: sheetsId(value.id),
       kind: 'sheets',
       tab: -1,
@@ -226,6 +245,57 @@ function syncRecords(
     store.put(record);
   } else if (!value.tabs.some((t) => t.kind === 'sheet')) store.delete(sheetsId(value.id));
   return notices;
+}
+
+/**
+ * A book record of an earlier version: its documents', canvases' and HTML tabs' content was
+ * saved whole, so it is their content at the latest revision (CHANGE-LOG-009). Answers whether
+ * it changed.
+ */
+function upgrade(record: BookRecord): boolean {
+  if ((record.version ?? 1) >= VERSION) return false;
+  for (const tab of record.book.tabs)
+    if (tab.kind !== 'sheet')
+      record.contents[tab.id] = Math.max(record.contents[tab.id] ?? 0, record.revision);
+  record.version = VERSION;
+  return true;
+}
+
+/** The engines a workbook's content is kept for: the book, the grids, each other tab. */
+function engines(value: BookValue): Set<string> {
+  const all = new Set(['book']);
+  for (const tab of value.tabs) all.add(tab.kind === 'sheet' ? 'sheets' : tab.id);
+  return all;
+}
+
+/** How many changes one fold lets go of at most. */
+const TRIM = 200;
+
+/**
+ * Lets go of the oldest changes every engine's content has folded, kept a while for pages
+ * asleep (CHANGE-LOG-006), in the caller's transaction. Only a run from the first is let go, so
+ * the log has no gap; the engines' content is then at the last change let go, which none of the
+ * changes after their content's revision touched.
+ */
+function trim(store: IDBObjectStore, record: BookRecord, now: number) {
+  const book = record.book.id;
+  const kept = engines(record.book);
+  const at = (engine: string) => record.contents[engine] ?? 0;
+  const req: IDBRequest<LogRecord[]> = store.getAll(logRange(book), TRIM);
+  req.onsuccess = () => {
+    let upTo = 0;
+    for (const entry of req.result) {
+      const folded =
+        at('book') >= entry.revision &&
+        entry.change.parts.every((p) => !kept.has(partOf(p)) || at(partOf(p)) >= entry.revision);
+      if (!folded || now - entry.at <= KEEP_MS) break;
+      store.delete(entry.id);
+      upTo = entry.revision;
+    }
+    if (!upTo) return;
+    for (const engine of kept) record.contents[engine] = Math.max(at(engine), upTo);
+    store.put(record);
+  };
 }
 
 /** Applies the sheets parts of accepted changes to grids, as their authors did. */
@@ -251,7 +321,9 @@ export class LocalSession implements WorkbookSession {
     const book = id;
     this.assets = {
       async put(bytes) {
+        // The page keeps them too: a change naming them is applied here (CHANGE-ASSET-003).
         const asset = addAsset(bytes);
+        if (pictureStored(book, asset)) return asset;
         await run('readwrite', (tx) => {
           tx.objectStore(FILES).put({
             id: pictureAssetId(book, asset),
@@ -259,6 +331,7 @@ export class LocalSession implements WorkbookSession {
             asset,
             bytes: new Blob([bytes as Uint8Array<ArrayBuffer>]),
           });
+          tx.addEventListener('complete', () => markPictureStored(book, asset));
           return () => undefined;
         });
         return asset;
@@ -307,6 +380,7 @@ export class LocalSession implements WorkbookSession {
           try {
             if (isBook(kept)) {
               result = kept;
+              if (upgrade(kept)) store.put(kept);
               notices = syncRecords(store, kept.book, records, new Map(), false);
               return;
             }
@@ -314,15 +388,28 @@ export class LocalSession implements WorkbookSession {
             if (!value.tabs.length) throw new Error('There is no such workbook.');
             // The book model checks the workbook's rules.
             using checked = checkedBook(value);
-            result = {
+            const made: BookRecord = {
               id: bookKey(this.id),
               kind: 'book-model',
               revision: 0,
               book: checked.value,
               contents: {},
+              version: VERSION,
             };
-            store.put(result);
-            notices = syncRecords(store, result.book, records, new Map(), false);
+            result = made;
+            // Changes a lost book record left are in the records it is made from: the book and
+            // every tab's content are at the last of them (CHANGE-LOG-009).
+            const last = store.openKeyCursor(logRange(this.id), 'prev');
+            last.onsuccess = () => {
+              const key = last.result?.key;
+              const revision = key === undefined ? 0 : Number(String(key).split('/').at(-1));
+              if (revision > 0) {
+                made.revision = revision;
+                for (const engine of engines(made.book)) made.contents[engine] = revision;
+              }
+              store.put(made);
+              notices = syncRecords(store, made.book, records, new Map(), false);
+            };
           } catch (error) {
             failure = error;
             tx.abort();
@@ -372,7 +459,8 @@ export class LocalSession implements WorkbookSession {
     });
     if (!read.file) return undefined;
     const revision = isBook(read.book) ? (read.book.contents[of] ?? 0) : 0;
-    return { revision, json: read.file.content };
+    const { content: json, assets, history } = read.file;
+    return { revision, json, ...(assets && { assets }), history: history ?? [] };
   }
 
   /** The grids' record and the revision its content is at, read together. */
@@ -422,7 +510,7 @@ export class LocalSession implements WorkbookSession {
             try {
               const now = Date.now();
               using book = Book.from(record.book);
-              const created = new Map<string, string>();
+              const created = new Map<string, Content>();
               let structure = false;
               accepted = changes.map((change, i) => {
                 const at = revision + 1 + i;
@@ -433,7 +521,7 @@ export class LocalSession implements WorkbookSession {
                   }
                 const made = notes[i]?.created;
                 for (const content of made ?? []) {
-                  created.set(content.of, content.json);
+                  created.set(content.of, content);
                   record.contents[content.of] = at;
                 }
                 const history = notes[i]?.history;
@@ -451,12 +539,15 @@ export class LocalSession implements WorkbookSession {
                 } satisfies LogRecord);
                 return entry;
               });
-              // The bytes of the pictures the changes bring (CHANGE-ASSET-001).
+              // The bytes of the pictures and canvas assets the changes bring (CHANGE-ASSET-001,
+              // CHANGE-ASSET-003), those the page has and the store not yet.
               keepPictures(
                 store,
                 this.id,
                 JSON.stringify(changes),
-                ...[...created.values()].filter((json) => namedAssets(json).length),
+                ...[...created.values()]
+                  .map((c) => (c.assets ? JSON.stringify(c.assets) : c.json))
+                  .filter((json) => namedAssets(json).length),
               );
               const latest = revision + changes.length;
               record.revision = latest;
@@ -466,25 +557,7 @@ export class LocalSession implements WorkbookSession {
                 -RECENT,
               );
               store.put(record);
-              // The grids' history is folded with their content; another tab's is kept at once.
-              const history = notes
-                .flatMap((n) => n?.history ?? [])
-                .filter((h) => h.tab !== 'sheets');
-              for (const { tab, entries } of history) {
-                const get: IDBRequest<StoredDocument | undefined> = store.get(
-                  contentKey(this.id, tab),
-                );
-                get.onsuccess = () => {
-                  const file = get.result;
-                  if (!file) return;
-                  file.history = [...(entries as HistoryEntry[]), ...(file.history ?? [])].slice(
-                    0,
-                    100,
-                  );
-                  file.updatedAt = now;
-                  store.put(file);
-                };
-              }
+              // Each tab's history is kept with its change and folded with the tab's content.
               if (structure || created.size) {
                 const value = book.value;
                 readStoreRecords(store, isDocumentKey, (records) => {
@@ -562,16 +635,30 @@ export class LocalSession implements WorkbookSession {
   }
 
   async fold(revision: number, contents: Content[]): Promise<void> {
-    for (const { of, json } of contents) {
+    for (const { of, json, assets } of contents) {
       if (of === 'book') continue;
       if (of === 'sheets') await this.foldGrids(revision, json);
-      else await this.#foldTab(revision, of, json);
+      else await this.foldTab(revision, of, json, assets ? { assets } : {});
     }
   }
 
-  async #foldTab(revision: number, of: string, json: string): Promise<void> {
-    await run('readwrite', (tx) => {
+  /**
+   * Folds the changes up to `revision` into a document's, canvas's or HTML tab's record
+   * (CHANGE-LOG-006): its content as `json`, and its history as `history` gives it; a canvas's
+   * assets as `assets` names them in the asset store (CHANGE-ASSET-003), its asset records of an
+   * earlier version then let go. Answers whether it folded, and the assets the record named
+   * before.
+   */
+  async foldTab(
+    revision: number,
+    of: string,
+    json: string,
+    extra: { history?: HistoryEntry[]; assets?: CanvasAsset[] } = {},
+  ): Promise<{ assets: CanvasAsset[] } | undefined> {
+    const now = Date.now();
+    const folded = await run('readwrite', (tx) => {
       const store = tx.objectStore(FILES);
+      let result: { assets: CanvasAsset[] } | undefined;
       const req: IDBRequest<BookRecord | DeletedBook | undefined> = store.get(bookKey(this.id));
       req.onsuccess = () => {
         const record = req.result;
@@ -580,14 +667,26 @@ export class LocalSession implements WorkbookSession {
         const get: IDBRequest<StoredDocument | undefined> = store.get(contentKey(this.id, of));
         get.onsuccess = () => {
           const file = get.result;
-          if (!file) return;
-          store.put({ ...file, content: json, updatedAt: Date.now() });
+          if (!file?.book) return;
+          result = { assets: file.assets ?? [] };
+          store.put({
+            ...file,
+            content: json,
+            ...(extra.history && { history: extra.history.slice(-200) }),
+            ...(extra.assets && { assets: extra.assets }),
+            updatedAt: now,
+          });
+          if (extra.assets) store.delete(canvasAssetRange(of));
+          else keepPictures(store, this.id, json);
           record.contents[of] = revision;
           store.put(record);
+          trim(store, record, now);
         };
       };
-      return () => undefined;
+      return () => result;
     });
+    if (folded) announce(of, now, { book: this.id, content: true });
+    return folded;
   }
 
   /**
@@ -641,20 +740,7 @@ export class LocalSession implements WorkbookSession {
           record.contents.sheets = revision;
           store.put(record);
           result = { versions: file.versions ?? [], history };
-          // Changes every engine's content has folded, kept a while for pages asleep. Only
-          // the book and the grids are kept by the log; documents, canvas and HTML tabs keep
-          // their own saves.
-          const engines = [
-            'book',
-            ...(record.book.tabs.some((t) => t.kind === 'sheet') ? ['sheets'] : []),
-          ];
-          const done = Math.min(...engines.map((e) => record.contents[e] ?? 0));
-          const old: IDBRequest<LogRecord[]> = store.getAll(
-            IDBKeyRange.bound(logKey(this.id, 0), logKey(this.id, done)),
-          );
-          old.onsuccess = () => {
-            for (const entry of old.result) if (now - entry.at > KEEP_MS) store.delete(entry.id);
-          };
+          trim(store, record, now);
         };
       };
       return () => result;
@@ -665,6 +751,102 @@ export class LocalSession implements WorkbookSession {
     for (const follower of this.#follows) followers.get(this.id)?.delete(follower);
     this.#follows.clear();
   }
+}
+
+/** The canvas assets operations add, by their bytes' asset (CHANGE-ASSET-003). */
+export function addedAssets(ops: readonly CanvasOp[]): CanvasAsset[] {
+  const added: CanvasAsset[] = [];
+  for (const op of ops) {
+    const named = (op as { bytes?: { asset?: unknown } }).bytes?.asset;
+    if (typeof named !== 'string') continue;
+    const id =
+      op.type === 'addAsset'
+        ? op.id
+        : op.type === 'refreshLink'
+          ? (op.cached as { asset?: unknown } | undefined)?.asset
+          : undefined;
+    if (typeof id === 'string') added.push({ id, asset: named });
+  }
+  return added;
+}
+
+/** The canvas operations of changes for one tab. */
+const canvasOps = (changes: readonly Change[], tab: string) =>
+  changes.flatMap((c) =>
+    c.parts.flatMap((p) => (p.kind === 'canvas' && p.tab === tab ? p.ops : [])),
+  );
+
+/** A book of one tab, for applying a change's part for that tab alone. */
+const scratchBook = (book: string, tab: string) =>
+  Book.from({
+    id: book,
+    name: 'Book',
+    timezone: 'UTC',
+    tabs: [{ id: tab, kind: 'document', name: 'Tab' }],
+  });
+
+/** A holder's engine that is not open. */
+const none = () => undefined;
+
+/**
+ * A document's, canvas's or HTML tab's record as the log has it: its content folded at a
+ * revision, with the changes after it applied (CHANGE-LOG-006, CHANGE-LOG-013). For readers
+ * other than an open copy: exporting, copying, a link's source, a library.
+ */
+export async function latestTab(file: StoredDocument): Promise<StoredDocument> {
+  const { book, id } = file;
+  const read = await run('readonly', (tx) => {
+    const store = tx.objectStore(FILES);
+    const tab: IDBRequest<StoredDocument | undefined> = store.get(id);
+    const kept: IDBRequest<BookRecord | DeletedBook | undefined> = store.get(bookKey(book));
+    let log: IDBRequest<LogRecord[]> | undefined;
+    kept.onsuccess = () => {
+      if (isBook(kept.result)) log = store.getAll(logAfter(book, kept.result.contents[id] ?? 0));
+    };
+    return () => ({ tab: tab.result, log: log?.result ?? [] });
+  });
+  const current = read.tab?.book ? read.tab : file;
+  const changes = read.log
+    .filter((a) => a.change.parts.some((p) => partOf(p) === id))
+    .map((a) => a.change);
+  if (!changes.length) return current;
+  await loadPictureAssets(book, current.content + JSON.stringify(changes));
+  const only = { only: (engine: string) => engine === id, accepted: true };
+  if (canvasKind(current.kind)) {
+    using canvas = Canvas.fromJson(current.content, await readCanvasAssets(current));
+    const holder = {
+      book: scratchBook(book, id),
+      document: none,
+      sheets: none,
+      canvas: (tab: string) =>
+        tab === id
+          ? {
+              apply: (ops: CanvasOp[], context: Parameters<Canvas['apply']>[1]) =>
+                canvas.apply(ops, context),
+            }
+          : undefined,
+    };
+    try {
+      for (const change of changes) applyChange(change, holder, only);
+    } finally {
+      holder.book.free();
+    }
+    const assets = [...(current.assets ?? []), ...addedAssets(canvasOps(changes, id))];
+    return { ...current, content: canvas.toJson({ assetData: false }), assets };
+  }
+  using doc = Document.fromJson(current.content);
+  const holder = {
+    book: scratchBook(book, id),
+    document: (tab: string) => (tab === id ? doc : undefined),
+    sheets: none,
+    canvas: none,
+  };
+  try {
+    for (const change of changes) applyChange(change, holder, only);
+  } finally {
+    holder.book.free();
+  }
+  return { ...current, content: doc.toJson() };
 }
 
 /**
@@ -685,7 +867,7 @@ export async function latestGrids(file: StoredDocument): Promise<StoredDocument>
   });
   const current = read.grids ?? file;
   if (!read.log.some((a) => a.change.parts.some((p) => p.kind === 'sheets'))) return current;
-  await loadPictureAssets(book);
+  await loadPictureAssets(book, JSON.stringify(read.log.map((a) => a.change)));
   using grids = Workbook.fromJson(current.content);
   applySheets(grids, read.log);
   const history = [
@@ -719,7 +901,7 @@ export class LocalBackend implements Backend {
   async create(book: BookValue, contents: Content[]): Promise<WorkbookSummary> {
     using checked = Book.from(book);
     const value = checked.value;
-    const created = new Map(contents.map((c) => [c.of, c.json]));
+    const created = new Map(contents.map((c) => [c.of, c]));
     await run('readwrite', (tx) => {
       const store = tx.objectStore(FILES);
       syncRecords(store, value, [], created);
@@ -729,6 +911,7 @@ export class LocalBackend implements Backend {
         revision: 0,
         book: value,
         contents: {},
+        version: VERSION,
       } satisfies BookRecord);
       return () => undefined;
     });
@@ -755,6 +938,7 @@ export function newBookRecord(book: string, records: FileRecord[]): BookRecord {
     revision: 0,
     book: checked.value,
     contents: {},
+    version: VERSION,
   };
 }
 

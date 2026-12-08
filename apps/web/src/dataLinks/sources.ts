@@ -159,7 +159,7 @@ type StoredRecord = NonNullable<Awaited<ReturnType<typeof readFile>>>;
 
 /** A canvas tab's file from storage, its pictures' bytes included (for a picture's value). */
 async function storedCanvas(record: StoredRecord) {
-  return Canvas.fromJson(record.content, await readCanvasAssets(record.id));
+  return Canvas.fromJson(record.content, await readCanvasAssets(record));
 }
 
 /** Canvases opened for reading text, by tab, with the save they were read at. */

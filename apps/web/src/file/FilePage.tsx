@@ -1,4 +1,3 @@
-import { Document as LocalDocument } from '@usual-office/core';
 import { useState, useEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { resetDocView } from '../doc/docState.ts';
@@ -9,7 +8,6 @@ import {
   openFile,
   canvasKind,
   listFiles,
-  loadPictureAssets,
   recentWorkbooks,
   watchSaves,
   workbookDocuments,
@@ -21,9 +19,10 @@ import type { WorkbookUndo } from '../editor/editor.tsx';
 import { navigate } from '../route.ts';
 import { DocumentScreen } from '../editor/DocumentScreen.tsx';
 import { SheetBook } from '../sheet/SheetBook.ts';
+import { DocumentBook } from '../doc/DocumentBook.ts';
 
 type Address = { book: string; id?: string | undefined };
-type OpenDocument = { file: StoredDocument; model: LocalDocument };
+type OpenDocument = { file: StoredDocument; book: DocumentBook };
 
 export function FilePage({ book, id }: Address) {
   const [undo] = useState<WorkbookUndo>(() => new Map());
@@ -47,6 +46,7 @@ export function FilePage({ book, id }: Address) {
     workbook.current = opening;
     opening.catch(() => undefined);
     const checkpoint = () => {
+      active.current?.book.checkpoint();
       if (grids.current) grids.current.checkpoint();
       else void opening.then((wb) => wb.flush()).catch(() => undefined);
     };
@@ -58,14 +58,18 @@ export function FilePage({ book, id }: Address) {
     return () => {
       document.removeEventListener('visibilitychange', hide);
       window.removeEventListener('pagehide', checkpoint);
-      active.current?.model.free();
+      const closing = active.current?.book.close();
+      closing?.catch(() => undefined);
       active.current = undefined;
       const session = grids.current;
       grids.current = undefined;
       workbook.current = undefined;
       session?.dispose();
       // The last changes committed and folded; then the copy closes and frees the grids.
-      void release(book, session && (() => session.fold())).catch(() => undefined);
+      void release(book, async () => {
+        await session?.fold();
+        await closing;
+      }).catch(() => undefined);
     };
   }, [book]);
   useEffect(() => {
@@ -106,16 +110,20 @@ export function FilePage({ book, id }: Address) {
       }
       if (!recovered) {
         recovered = true;
-        void wb.recover().catch(() => undefined);
+        // Before a tab opens: a kept change to it is then in the content it opens from.
+        await wb.recover().catch(() => undefined);
+        if (!live || token !== refreshId) return;
       }
       const openedFile = initial ? await openFile(book, file.id) : file;
       if (!live || token !== refreshId || !openedFile) return;
       const previous = active.current;
       const replace = !file.sheet && !canvasKind(file.kind) && previous?.file.id !== file.id;
-      // Its pictures' bytes, which another tab of the browser may have added since.
-      if (replace && !initial) await loadPictureAssets(book);
-      if (!live || token !== refreshId) return;
-      const model = replace ? LocalDocument.openEditor(openedFile.content) : undefined;
+      // The document as the log has it, which the copy keeps following (CHANGE-LOG-004).
+      const model = replace ? await DocumentBook.open(wb, file.id) : undefined;
+      if (!live || token !== refreshId || (replace && !model)) {
+        void model?.close().catch(() => undefined);
+        return;
+      }
       // Opening a document focuses its text. Keep a later keyboard move in the shared tab list.
       const focus = document.activeElement;
       const tabFocus =
@@ -127,7 +135,7 @@ export function FilePage({ book, id }: Address) {
           resetDocView(!!previous);
           resetFind();
           resetDocumentHosts(!!previous);
-          active.current = { file: openedFile, model };
+          active.current = { file: openedFile, book: model };
         } else if (initial && previous?.file.id === file.id)
           active.current = { ...previous, file: openedFile };
         setHandles({
@@ -139,7 +147,7 @@ export function FilePage({ book, id }: Address) {
         setDocs(files);
       });
       if (replace && tabFocus?.isConnected) tabFocus.focus({ preventScroll: true });
-      if (replace) previous?.model.free();
+      if (replace) void previous?.book.close().catch(() => undefined);
       if (!files.some((d) => d.sheet) && grids.current) {
         const old = grids.current;
         grids.current = undefined;

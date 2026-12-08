@@ -3,25 +3,40 @@
 // log and applies the changes other pages commit. The tab structure functions of storage.ts and
 // the sheet editor both change the workbook through it.
 
-import { assetBytes, namedAssets } from '@usual-office/core';
-import type { Accepted, CommitNote, WorkbookSession } from '@usual-office/core/backend';
+import { addAsset, assetBytes, Document, namedAssets } from '@usual-office/core';
+import type {
+  Accepted,
+  CanvasAsset,
+  CommitNote,
+  WorkbookSession,
+} from '@usual-office/core/backend';
 import {
   applyChange,
   Book,
+  partOf,
   type BookOp,
   type BookValue,
+  type CanvasEngine,
   type Change,
   type ChangeHolder,
+  type DocumentEngine,
   type Part,
   type Tab,
   type Time,
 } from '@usual-office/core/book';
+import { Canvas, type Op as CanvasOp } from '@usual-office/core/canvas';
 import { WorkbookCopy } from '@usual-office/core/copy';
 import { Access, Workbook } from '@usual-office/core/sheets';
 
+import { withEdit } from '../doc/changes/history.ts';
 import { currentAuthor } from '../editor/comments/author.ts';
-import { loadPictureAssets, type HistoryEntry, type StoredDocument } from '../storage.ts';
-import { applySheets, LocalSession } from './local.ts';
+import {
+  loadPictureAssets,
+  readCanvasAssets,
+  type HistoryEntry,
+  type StoredDocument,
+} from '../storage.ts';
+import { addedAssets, applySheets, LocalSession } from './local.ts';
 
 /** The workbook timezone's offset from UTC at an instant, in minutes (CHANGE-SAME-001). */
 export function offsetMinutes(timeZone: string, ms: number): number {
@@ -53,7 +68,7 @@ export function offsetMinutes(timeZone: string, ms: number): number {
 
 const AUTHOR_ID_KEY = 'usual-office.author-id';
 /** This device's person, as a change names its author (CHANGE-ENV-001). */
-function author(): Change['author'] {
+export function author(): Change['author'] {
   let id: string | null = null;
   try {
     id = localStorage.getItem(AUTHOR_ID_KEY);
@@ -265,12 +280,14 @@ const needsPictures = (accepted: readonly Accepted[]) =>
     namedAssets(JSON.stringify(a.change)).some((asset) => assetBytes(asset) === undefined),
   );
 
-/** The session a copy is given: others' changes come once the pictures they name are loaded,
- * as an operation naming a picture without its bytes is refused (CHANGE-ASSET-001). */
+/** The session a copy is given: others' changes come once the pictures and canvas assets they
+ * name are loaded, as an operation naming an asset without its bytes is refused
+ * (CHANGE-ASSET-001, CHANGE-ASSET-003). */
 function withPictures(session: LocalSession, book: string): WorkbookSession {
   let chain = Promise.resolve();
   const ready = async (accepted: readonly Accepted[]) => {
-    if (needsPictures(accepted)) await loadPictureAssets(book);
+    if (needsPictures(accepted))
+      await loadPictureAssets(book, JSON.stringify(accepted.map((a) => a.change)));
   };
   return {
     id: session.id,
@@ -304,6 +321,81 @@ function withPictures(session: LocalSession, book: string): WorkbookSession {
 
 export type LoadedGrids = { model: Workbook; record: StoredDocument; history: HistoryEntry[] };
 
+/** A document, canvas or HTML tab's engine the copy keeps, from its content brought to the
+ * copy's revision (CHANGE-LOG-004). */
+export type OpenedTab<E> = {
+  engine: E;
+  /** The tab's history as its record keeps it. */
+  history: HistoryEntry[];
+  /** How many changes were applied after the content: when any, the content is behind. */
+  applied: number;
+  /** The history entries of the changes applied after the content, oldest first. */
+  entries: HistoryEntry[];
+  /** A canvas or HTML tab's assets and their bytes' IDs in the asset store (CHANGE-ASSET-003). */
+  assets: CanvasAsset[];
+  /** Lets go of the engine: the copy applies no more changes to it. */
+  close(): void;
+};
+
+/**
+ * A canvas's content as it is now, written without its assets' bytes, and each asset with its
+ * bytes' ID in the asset store (CHANGE-ASSET-003): `known` gives those already put; the others'
+ * bytes are put.
+ */
+export async function canvasContent(
+  session: WorkbookSession,
+  canvas: Canvas,
+  known: Map<string, string>,
+): Promise<{ json: string; assets: CanvasAsset[] }> {
+  // Read at once, as the canvas is now: it may change while the bytes are put.
+  const json = canvas.toJson({ assetData: false });
+  const read = canvas.assets().map(({ id }) => {
+    const asset = known.get(id);
+    return asset ? { id, asset } : { id, bytes: canvas.assetBytes(id) };
+  });
+  const assets: CanvasAsset[] = [];
+  for (const entry of read) {
+    const asset = 'asset' in entry ? entry.asset : await session.assets.put(entry.bytes);
+    known.set(entry.id, asset);
+    assets.push({ id: entry.id, asset });
+  }
+  return { json, assets };
+}
+
+/**
+ * Canvas operations as a change carries them: an asset's bytes are named by their asset ID, the
+ * page given them first (CHANGE-ASSET-003). `known` learns which asset each added asset's bytes
+ * are.
+ */
+export function loggedOps(ops: readonly CanvasOp[], known?: Map<string, string>): CanvasOp[] {
+  return ops.map((op) => {
+    if ((op.type !== 'addAsset' && op.type !== 'refreshLink') || !(op.bytes instanceof Uint8Array))
+      return op;
+    const asset = addAsset(op.bytes);
+    const fields = op as { id?: unknown; cached?: { asset?: unknown } };
+    const id = op.type === 'addAsset' ? fields.id : fields.cached?.asset;
+    if (typeof id === 'string') known?.set(id, asset);
+    // The engine reads `{ asset }` as the bytes of that asset, from the page's assets.
+    return { ...op, bytes: { asset } as unknown as Uint8Array };
+  });
+}
+
+/** Tabs a copy opened for changes made without their editor (`OpenWorkbook.borrow`). */
+export type Borrowed = {
+  /** A borrowed canvas or HTML tab's engine, to apply a change to and `record` it. */
+  canvas(tab: string): Canvas | undefined;
+  /** What an own change made on them shows in their history. */
+  note(note: CommitNote | undefined): void;
+  /** Commits, folds their content and lets them go. */
+  release(): Promise<void>;
+};
+
+/** The parts' tabs that are documents, canvases or HTML tabs. */
+const tabsOf = (change: Change) =>
+  new Set(
+    change.parts.flatMap((p) => (p.kind === 'document' || p.kind === 'canvas' ? [p.tab] : [])),
+  );
+
 export type WorkbookEvents = {
   /** Others' changes were applied (CHANGE-LOG-004). */
   changed?(applied: Accepted[]): void;
@@ -333,6 +425,9 @@ export class OpenWorkbook {
   /** The localStorage key each own change not yet accepted is kept under. */
   #kept = new Map<string, string | undefined>();
   #committing: Promise<void> | undefined;
+  /** The document, canvas and HTML tabs' engines this page has open, by tab. */
+  #documents = new Map<string, DocumentEngine>();
+  #canvases = new Map<string, CanvasEngine>();
   failed = false;
 
   private constructor(id: string, session: LocalSession, book: Book, revision: number) {
@@ -341,8 +436,8 @@ export class OpenWorkbook {
     this.book = book;
     const holder: ChangeHolder = {
       book,
-      document: () => undefined,
-      canvas: () => undefined,
+      document: (tab) => this.#documents.get(tab),
+      canvas: (tab) => this.#canvases.get(tab),
       sheets: () => {
         const grids = this.#grids;
         if (!grids) return undefined;
@@ -472,6 +567,208 @@ export class OpenWorkbook {
     return this.#committing;
   }
 
+  /**
+   * Opens a tab's engine from its content and applies the parts for it of the changes after,
+   * up to this copy's revision; then, with nothing between the last check and it, `register`
+   * has the copy apply every later change to it.
+   */
+  async #open<E>(
+    tab: string,
+    make: (content: { json: string; assets: CanvasAsset[] }) => E | Promise<E>,
+    holder: (engine: E) => Pick<ChangeHolder, 'document' | 'canvas'>,
+    free: (engine: E) => void,
+    register: (engine: E, opened: Omit<OpenedTab<E>, 'close' | 'engine'>) => void,
+  ): Promise<boolean> {
+    const content = await this.session.content(tab);
+    if (!content) return false;
+    const assets = [...(content.assets ?? [])];
+    const engine = await make({ json: content.json, assets });
+    const entries: HistoryEntry[] = [];
+    let applied = 0;
+    const only = { only: (e: string) => e === tab, accepted: true };
+    const scratch: ChangeHolder = { book: this.book, sheets: () => undefined, ...holder(engine) };
+    let at = content.revision;
+    try {
+      for (;;) {
+        if (at >= this.copy.revision) break;
+        const after = await this.copy.session.changesAfter(at);
+        if (!after) throw new Error('The workbook changed too much to follow: open it again.');
+        const upTo = after.filter((a) => a.revision <= this.copy.revision);
+        if (!upTo.length) break;
+        for (const { change, history } of upTo) {
+          if (!change.parts.some((p) => partOf(p) === tab)) continue;
+          applyChange(change, scratch, only);
+          applied++;
+          for (const h of history ?? [])
+            if (h.tab === tab) entries.push(...(h.entries as HistoryEntry[]));
+          for (const part of change.parts)
+            if (part.kind === 'canvas' && part.tab === tab) assets.push(...addedAssets(part.ops));
+        }
+        at = upTo.at(-1)?.revision ?? at;
+      }
+      // Own changes not yet accepted are applied on top, as the copy has them (CHANGE-LOG-003).
+      for (const change of this.copy.pending) {
+        if (!change.parts.some((p) => partOf(p) === tab)) continue;
+        applyChange(change, scratch, { only: (e) => e === tab });
+        for (const part of change.parts)
+          if (part.kind === 'canvas' && part.tab === tab) assets.push(...addedAssets(part.ops));
+      }
+    } catch (error) {
+      free(engine);
+      throw error;
+    }
+    // No wait since the last check: no change comes between.
+    register(engine, {
+      history: (content.history ?? []) as HistoryEntry[],
+      entries,
+      assets,
+      applied,
+    });
+    return true;
+  }
+
+  /**
+   * A document tab's engine at this copy's revision, which the copy then applies others'
+   * changes to (CHANGE-LOG-004): `attach` gives what it applies them to, the model by default.
+   * Undefined when the tab has no content.
+   */
+  async openDocument(
+    tab: string,
+    attach: (model: Document) => DocumentEngine = (model) => model,
+  ): Promise<OpenedTab<Document> | undefined> {
+    let opened: OpenedTab<Document> | undefined;
+    await this.#open(
+      tab,
+      // The bytes of its pictures, which another page may have added since this one loaded.
+      async ({ json }) => {
+        await loadPictureAssets(this.id, json);
+        return Document.openEditor(json);
+      },
+      (model) => ({ document: (t) => (t === tab ? model : undefined), canvas: () => undefined }),
+      (model) => model.free(),
+      (engine, read) => {
+        const applied = attach(engine);
+        this.#documents.set(tab, applied);
+        opened = {
+          engine,
+          ...read,
+          close: () => {
+            if (this.#documents.get(tab) === applied) this.#documents.delete(tab);
+          },
+        };
+      },
+    );
+    return opened;
+  }
+
+  /** As `openDocument`, for a canvas or HTML tab; its assets' bytes are read from the store. */
+  async openCanvas(
+    tab: string,
+    attach: (canvas: Canvas) => CanvasEngine = (canvas) => canvas,
+  ): Promise<OpenedTab<Canvas> | undefined> {
+    let opened: OpenedTab<Canvas> | undefined;
+    await this.#open(
+      tab,
+      async ({ json, assets }) =>
+        Canvas.fromJson(json, await readCanvasAssets({ id: tab, book: this.id, assets })),
+      (canvas) => ({ document: () => undefined, canvas: (t) => (t === tab ? canvas : undefined) }),
+      (canvas) => canvas.free(),
+      (engine, read) => {
+        const applied = attach(engine);
+        this.#canvases.set(tab, applied);
+        opened = {
+          engine,
+          ...read,
+          close: () => {
+            if (this.#canvases.get(tab) === applied) this.#canvases.delete(tab);
+          },
+        };
+      },
+    );
+    return opened;
+  }
+
+  /**
+   * Opens the document, canvas and HTML tabs no page part has open here, for changes to them
+   * made without their editor (a kept change, a library's update). The answer lets them go:
+   * once their changes are accepted, their content is folded (CHANGE-LOG-006).
+   */
+  async borrow(tabs: Iterable<string>): Promise<Borrowed> {
+    const borrowed: {
+      tab: string;
+      engine: Document | Canvas;
+      opened: OpenedTab<Document> | OpenedTab<Canvas>;
+      known: Map<string, string>;
+    }[] = [];
+    const entries = new Map<string, HistoryEntry[]>();
+    const follow = this.subscribe({
+      changed: (applied) => {
+        for (const a of applied)
+          for (const h of a.history ?? [])
+            entries.get(h.tab)?.push(...(h.entries as HistoryEntry[]));
+      },
+    });
+    const letGo = async () => {
+      follow();
+      try {
+        await this.flush();
+        for (const { tab, engine, opened, known } of borrowed) {
+          // An editor that opened the tab since folds it itself.
+          if (this.#documents.get(tab) !== engine && this.#canvases.get(tab) !== engine) continue;
+          // The content is read with no wait after the revision: it is the content at it.
+          if (!this.copy.saved) return;
+          const revision = this.copy.revision;
+          if (engine instanceof Canvas) {
+            const { json, assets } = await canvasContent(this.session, engine, known);
+            await this.session.foldTab(revision, tab, json, { assets });
+          } else {
+            const history = [...opened.entries, ...(entries.get(tab) ?? [])].reduce(
+              withEdit,
+              opened.history,
+            );
+            await this.session.foldTab(revision, tab, engine.toJson(), { history });
+          }
+        }
+      } finally {
+        for (const { engine, opened } of borrowed) {
+          opened.close();
+          engine.free();
+        }
+      }
+    };
+    try {
+      for (const tab of tabs) {
+        if (this.copy.has(tab)) continue;
+        const kind = this.book.value.tabs.find((t) => t.id === tab)?.kind;
+        const opened =
+          kind === 'document'
+            ? await this.openDocument(tab)
+            : kind === 'canvas' || kind === 'html'
+              ? await this.openCanvas(tab)
+              : undefined;
+        if (!opened) continue;
+        const known = new Map(opened.assets.map((a) => [a.id, a.asset]));
+        entries.set(tab, []);
+        borrowed.push({ tab, engine: opened.engine, opened, known });
+      }
+    } catch (error) {
+      await letGo().catch(() => undefined);
+      throw error;
+    }
+    return {
+      canvas: (tab) => {
+        const engine = borrowed.find((b) => b.tab === tab)?.engine;
+        return engine instanceof Canvas ? engine : undefined;
+      },
+      // An own change's history entries, which the copy is not told of.
+      note: (note) => {
+        for (const h of note?.history ?? [])
+          entries.get(h.tab)?.push(...(h.entries as HistoryEntry[]));
+      },
+      release: letGo,
+    };
+  }
+
   /** The grids, opened from their content and brought to this copy's revision. */
   loadGrids(): Promise<LoadedGrids | undefined> {
     this.#loading ??= this.#load().then((loaded) => {
@@ -491,7 +788,8 @@ export class OpenWorkbook {
       while (at < this.copy.revision) {
         const after = await this.session.changesAfter(at);
         if (!after) throw new Error('The workbook changed too much to follow: open it again.');
-        if (needsPictures(after)) await loadPictureAssets(this.id);
+        if (needsPictures(after))
+          await loadPictureAssets(this.id, JSON.stringify(after.map((a) => a.change)));
         const upTo = after.filter((a) => a.revision <= this.copy.revision);
         if (!upTo.length) break;
         applySheets(model, upTo);
@@ -579,18 +877,30 @@ export class OpenWorkbook {
       });
       if (!changes.length) return;
       const done = await this.session.accepted(changes.map((c) => c.change.id));
-      for (const { key, change, note } of changes) {
-        if (!done.has(change.id) && (this.#grids || !partsFor(change, 'sheets').length)) {
-          try {
-            this.copy.edit(change, note);
-            this.#kept.set(change.id, keep(this.id, { change, note }));
-          } catch {
-            // It no longer applies: an edit in another tab replaced it.
-          }
-        } else if (!done.has(change.id)) continue;
-        forget(key);
+      const open = changes.filter(
+        ({ change }) => !done.has(change.id) && (this.#grids || !partsFor(change, 'sheets').length),
+      );
+      // Their document, canvas and HTML tabs, opened for them if no editor here has them open.
+      const borrowed = await this.borrow(
+        new Set(open.flatMap(({ change }) => [...tabsOf(change)])),
+      );
+      try {
+        await loadPictureAssets(this.id, JSON.stringify(open.map((c) => c.change)));
+        for (const { key, change, note } of changes) {
+          if (open.some((c) => c.key === key)) {
+            try {
+              this.copy.edit(change, note);
+              this.#kept.set(change.id, keep(this.id, { change, note }));
+              borrowed.note(note);
+            } catch {
+              // It no longer applies: an edit in another tab replaced it.
+            }
+          } else if (!done.has(change.id)) continue;
+          forget(key);
+        }
+      } finally {
+        await borrowed.release();
       }
-      await this.flush();
     });
   }
 
@@ -598,6 +908,8 @@ export class OpenWorkbook {
     this.copy[Symbol.dispose]();
     await this.session[Symbol.asyncDispose]();
     this.dropGrids();
+    this.#documents.clear();
+    this.#canvases.clear();
   }
 }
 

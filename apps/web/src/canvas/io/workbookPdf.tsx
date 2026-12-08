@@ -20,14 +20,14 @@ function framesOf(canvas: Canvas): string[] {
 async function opened(tab: FileRecord): Promise<Canvas> {
   const record = await readFile(tab.id);
   if (!record) throw new Error(`${tab.name} is unavailable.`);
-  return Canvas.fromJson(record.content, await readCanvasAssets(tab.id));
+  return Canvas.fromJson(record.content, await readCanvasAssets(record));
 }
 
 /** How many frames a canvas tab puts in a PDF: the stored file, opened with its pictures. */
 export async function canvasFrameCount(tab: string): Promise<number> {
   const record = await readFile(tab);
   if (!record) return 0;
-  using canvas = Canvas.fromJson(record.content, await readCanvasAssets(tab));
+  using canvas = Canvas.fromJson(record.content, await readCanvasAssets(record));
   return framesOf(canvas).length;
 }
 

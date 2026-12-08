@@ -66,7 +66,9 @@ export class SheetBook {
     this.history = loaded.history;
     this.stop = workbook.subscribe({
       changed: (applied) => this.followed(applied),
-      dropped: () => {
+      dropped: (change) => {
+        // A change to a document, canvas or HTML tab is that tab's to show.
+        if (!change.parts.some((p) => p.kind === 'sheets' || p.kind === 'book')) return;
         this.undo?.forget();
         showToast('A workbook change conflicted with this edit.');
         this.refreshView();
