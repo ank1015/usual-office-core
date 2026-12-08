@@ -107,7 +107,12 @@ function checkedBook(value: BookValue): Book {
   try {
     return Book.from(value);
   } catch {
-    return Book.from({ ...value, tabs: value.tabs.map(({ group: _, ...tab }) => tab) });
+    const tabs = value.tabs.map((tab) => {
+      const loose = { ...tab };
+      delete loose.group;
+      return loose;
+    });
+    return Book.from({ ...value, tabs });
   }
 }
 
