@@ -17,6 +17,7 @@ pub fn protection_hash(password: &str, salt: &[u8]) -> Result<String, JsError> {
 }
 
 /// Result of exporting an `.xlsx` workbook: raw bytes plus omitted feature notes (JSON).
+#[cfg(feature = "files")]
 #[wasm_bindgen]
 #[derive(Debug)]
 pub struct XlsxExport {
@@ -24,6 +25,7 @@ pub struct XlsxExport {
     omitted_json: String,
 }
 
+#[cfg(feature = "files")]
 #[wasm_bindgen]
 impl XlsxExport {
     /// Takes ownership of the `.xlsx` bytes without copying.
@@ -130,6 +132,7 @@ impl Workbook {
     ///
     /// # Errors
     /// When the bytes cannot be read as an Excel workbook.
+    #[cfg(feature = "files")]
     #[wasm_bindgen(js_name = readXlsx)]
     pub fn read_xlsx(bytes: &[u8], prefix: &str) -> Result<String, JsError> {
         let (book, omitted) = usual_sheets::xlsx::read_with_prefix(bytes, prefix).map_err(error)?;
@@ -142,6 +145,7 @@ impl Workbook {
     ///
     /// # Errors
     /// When either workbook snapshot cannot be read or combined.
+    #[cfg(feature = "files")]
     #[wasm_bindgen(js_name = appendImported)]
     pub fn append_imported(
         existing: &str,
@@ -158,6 +162,7 @@ impl Workbook {
     ///
     /// # Errors
     /// When writing the workbook fails.
+    #[cfg(feature = "files")]
     #[wasm_bindgen(js_name = toXlsx)]
     pub fn to_xlsx(&self) -> Result<XlsxExport, JsError> {
         let (bytes, omitted) = usual_sheets::xlsx::write(&self.inner).map_err(error)?;

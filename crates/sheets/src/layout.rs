@@ -441,6 +441,7 @@ impl Axis {
     }
 
     /// Visible distance between the leading edges of two grid lines.
+    #[cfg(feature = "files")]
     pub(crate) fn visible_span(&self, start: u32, end: u32, default: u32) -> u32 {
         let end = end.min(self.count);
         let start = start.min(end);

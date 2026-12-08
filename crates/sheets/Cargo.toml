@@ -7,6 +7,10 @@ license.workspace = true
 publish.workspace = true
 
 [features]
+default = ["files"]
+# Excel files (.xlsx): reading, writing and appending them. Off in a build that only applies
+# changes.
+files = []
 # TypeScript types for the bindings, generated from these very types. Only the wasm crate turns it on.
 tsify = ["dep:tsify", "dep:wasm-bindgen"]
 # Checks that every operation applied to a small workbook is reversed exactly. On in the

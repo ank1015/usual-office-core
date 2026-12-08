@@ -31,6 +31,7 @@ macro_rules! properties {
             fn is_run(&self)->bool {matches!(self,$(Self::$run(_))|+)}
         }
         impl Marks {
+            #[cfg(feature = "files")]
             pub(crate) fn revisions_from(&self, old: &Self, mark: &Suggestion) -> Vec<FormatRevision> {
                 let mut result = Vec::new();
                 $(if self.$rfield != old.$rfield {
@@ -40,6 +41,7 @@ macro_rules! properties {
             }
         }
         impl Paragraph {
+            #[cfg(feature = "files")]
             pub(crate) fn revisions_from(&self, old: &Self, mark: &Suggestion) -> Vec<FormatRevision> {
                 let mut result = Vec::new();
                 $(if self.$pfield != old.$pfield {
@@ -168,6 +170,7 @@ pub(super) fn resolve(
 }
 
 impl Marks {
+    #[cfg(feature = "files")]
     pub(crate) fn original(&self) -> Self {
         let mut original = self.clone();
         let mut changes = MarkChanges::default();
@@ -180,6 +183,7 @@ impl Marks {
 }
 
 impl Paragraph {
+    #[cfg(feature = "files")]
     pub(crate) fn original_properties(&self) -> Self {
         let mut original = Paragraph::new(self.id.clone(), self.style.clone()).setting_as(self);
         let mut changes = ParagraphChanges::default();

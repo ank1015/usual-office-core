@@ -164,6 +164,7 @@ fn outline_level(doc: &Doc, p: &Paragraph) -> Option<u8> {
 }
 
 /// Resolve authored TOC destinations once so subsequent edits to heading text retain the links.
+#[cfg(feature = "files")]
 pub(super) fn bind_contents(doc: &mut Doc) {
     if !doc
         .blocks

@@ -209,6 +209,7 @@ impl Document {
     /// # Errors
     ///
     /// When the document cannot be serialized.
+    #[cfg(feature = "files")]
     pub fn docx(&self, title: &str) -> Result<Vec<u8>, JsError> {
         self.inner.docx(title).map_err(error)
     }
@@ -256,6 +257,7 @@ impl Document {
 ///
 /// # Errors
 /// When it is not a Word file this reads.
+#[cfg(feature = "files")]
 #[wasm_bindgen(js_name = docFromDocx)]
 pub fn doc_from_docx(bytes: &[u8]) -> Result<String, JsError> {
     let read = usual_core::doc_from_docx(bytes).map_err(error)?;
@@ -264,6 +266,7 @@ pub fn doc_from_docx(bytes: &[u8]) -> Result<String, JsError> {
     to_json_str(&read)
 }
 
+#[cfg(feature = "files")]
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Snapshot {
@@ -276,6 +279,7 @@ struct Snapshot {
 ///
 /// # Errors
 /// When the Word file cannot be read or the document cannot be validated.
+#[cfg(feature = "files")]
 #[wasm_bindgen(js_name = snapshotFromDocx)]
 pub fn snapshot_from_docx(bytes: &[u8]) -> Result<String, JsError> {
     let read = usual_core::doc_from_docx(bytes).map_err(error)?;

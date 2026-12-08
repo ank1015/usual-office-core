@@ -311,6 +311,7 @@ macro_rules! marks {
 
         impl MarkChanges {
 
+            #[cfg(feature = "files")]
             pub(crate) fn from_marks(marks: Marks) -> Self {
                 Self { $($field: marks.$field.map_or(Change::Keep,Change::Set),)* ..Self::default() }
             }

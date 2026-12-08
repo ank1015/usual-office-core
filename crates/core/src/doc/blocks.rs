@@ -265,6 +265,7 @@ impl DocTable {
         ids.into_iter()
     }
 
+    #[cfg(feature = "files")]
     pub(crate) fn rename_ids(&mut self, ids: &std::collections::HashMap<String, String>) {
         let rename = |id: &mut String| {
             if let Some(new) = ids.get(id) {

@@ -17,16 +17,17 @@ pub use doc::{
     DocBorderDisplay, DocBorderEffect, DocBorderSide, DocBorderStyle, DocCell, DocCellChanges,
     DocColumns, DocLineNumbers, DocMargins, DocNote, DocObject, DocPage, DocPageChanges, DocPart,
     DocPictureSize, DocPlace, DocRange, DocRow, DocStyle, DocTable, DocTableChanges, DocTableStyle,
-    DocxLeftOut, DocxRead, DrawingAnchor, DrawingAxis, DrawingShape, FormatProperty,
-    FormatRevision, LETTER, LineNumberRestart, LineRule, ListLevel, ListNumbering, MarginStory,
-    MarginVariant, MarkChanges, Marks, NamedStyle, NoteFormat, NoteKind, NoteOptions,
-    NotePlacement, NoteRestart, NumberingFormat, PageNumberFormat, Paragraph, ParagraphAlign,
-    ParagraphBorders, ParagraphChanges, ParagraphList, PictureBorder, PictureWrap,
-    ReferenceDisplay, ResolvedAnchor, RevisionCategory, Run, SectionOptions, SectionStart,
-    SplitCellIds, Suggestion, TabAlignment, TabLeader, TabStop, TableRevision, TextBoxStory,
-    TextScript, Toc, TocEntry, TocOptions, UnderlineStyle, ViewEntry, ViewPart, doc_from_docx,
-    doc_styles,
+    DrawingAnchor, DrawingAxis, DrawingShape, FormatProperty, FormatRevision, LETTER,
+    LineNumberRestart, LineRule, ListLevel, ListNumbering, MarginStory, MarginVariant, MarkChanges,
+    Marks, NamedStyle, NoteFormat, NoteKind, NoteOptions, NotePlacement, NoteRestart,
+    NumberingFormat, PageNumberFormat, Paragraph, ParagraphAlign, ParagraphBorders,
+    ParagraphChanges, ParagraphList, PictureBorder, PictureWrap, ReferenceDisplay, ResolvedAnchor,
+    RevisionCategory, Run, SectionOptions, SectionStart, SplitCellIds, Suggestion, TabAlignment,
+    TabLeader, TabStop, TableRevision, TextBoxStory, TextScript, Toc, TocEntry, TocOptions,
+    UnderlineStyle, ViewEntry, ViewPart, doc_styles,
 };
+#[cfg(feature = "files")]
+pub use doc::{DocxLeftOut, DocxRead, doc_from_docx};
 pub use document::{Document, named_assets};
 pub use error::Error;
 pub use format::{Change, VerticalAlign};

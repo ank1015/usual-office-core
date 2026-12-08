@@ -33,6 +33,9 @@ jobs:
           tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
       - run: scripts/setup.sh --no-browser
       - run: pnpm check
+      # The engine without Word and Excel files, for a copy that only applies changes.
+      - name: Rust lint, for the browser, without files
+        run: cargo clippy --quiet -p usual-wasm --target wasm32-unknown-unknown --no-default-features -- -D warnings
 
   build:
     name: Build

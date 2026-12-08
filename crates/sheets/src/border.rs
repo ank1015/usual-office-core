@@ -38,6 +38,7 @@ pub enum BorderStyle {
 
 impl BorderStyle {
     /// Which of two lines on the same edge Excel draws: the heavier one, then by its style.
+    #[cfg(feature = "files")]
     pub(crate) fn weight(self) -> u8 {
         match self {
             Self::Hairline => 0,
