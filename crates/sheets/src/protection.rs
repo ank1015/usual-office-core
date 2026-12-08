@@ -224,9 +224,14 @@ impl Access {
         self.inverses.clear();
     }
     pub(crate) fn forget(&mut self, sheet: &str) {
+        self.forget_unlocks(sheet);
+        self.inverses.clear();
+    }
+    /// Forgets what the sheet was unlocked under, and keeps the reverses issued: those are
+    /// trusted only while the workbook's protection is what it was when each was issued.
+    pub(crate) fn forget_unlocks(&mut self, sheet: &str) {
         self.paused.remove(sheet);
         self.ranges.remove(sheet);
-        self.inverses.clear();
     }
     pub(crate) fn revision(&self) -> u64 {
         self.revision

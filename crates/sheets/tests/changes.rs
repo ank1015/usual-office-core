@@ -336,3 +336,43 @@ fn a_copy_opened_in_manual_calculation_shows_what_the_original_shows() {
     assert_eq!(shown(&book, "B1"), n(10.0));
     assert_eq!(values(&other), values(&book));
 }
+
+#[test]
+fn a_refused_change_reverses_its_sheets_parts_after_one_that_added_a_sheet() {
+    // CHANGE-ENV-002: a change's sheets parts are applied one at a time, and when a later part
+    // is refused they are reversed newest first, under the same access. Reversing the part that
+    // added a sheet does not stop the part before it being reversed on a protected sheet.
+    let hash = usual_sheets::PasswordHash::new("secret", &[7; 16], 3).unwrap();
+    let protection: usual_sheets::Protection = serde_json::from_value(serde_json::json!({
+        "enabled": true,
+        "password": hash,
+    }))
+    .unwrap();
+    let at = clock(2026, 3, 4, 9, 0);
+    let mut book = Workbook::new();
+    book.apply_change(
+        vec![Op::SetSheetProtection {
+            sheet: FIRST.into(),
+            protection,
+        }],
+        at,
+        "protect",
+    )
+    .unwrap();
+    // Another author, who has not unlocked the sheet, colours its tab and adds a sheet.
+    drop(book.swap_access(Access::default()));
+    let before = file::to_json(&book);
+    let colour = Op::SetSheetColor {
+        sheet: FIRST.into(),
+        color: Some("#ED7D31".into()),
+    };
+    let first = book.apply_change(vec![colour], at, "c1").unwrap().reverse;
+    let added = Op::AddSheet {
+        id: "added".into(),
+        name: "Added".into(),
+    };
+    let second = book.apply_change(vec![added], at, "c1").unwrap().reverse;
+    book.apply_change(second, at, "protect").unwrap();
+    book.apply_change(first, at, "protect").unwrap();
+    assert_eq!(file::to_json(&book), before);
+}
