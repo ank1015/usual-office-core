@@ -171,7 +171,11 @@ Sorting and deleting lines require editable cells throughout the affected range.
 
 Format Cells › Protection sets Locked (initially on) and Hidden (initially off). While the
 sheet is protected, a locked cell rejects input and a hidden formula shows its calculated value
-on the grid and an empty formula bar. A refused batch changes nothing. The editor disables
+on the grid and an empty formula bar. Renaming, moving or removing what a protected sheet's
+formulas, charts, pivot tables or validations refer to rewrites their references there, as on
+any sheet. A reverse is checked by what it puts back, as the operations that change each part
+are; one that changes only those references is allowed (CHANGE-ENV-003). A refused batch
+changes nothing. The editor disables
 unavailable commands and reports “This sheet is protected. Some parts may be view-only and
 can't be changed.”
 

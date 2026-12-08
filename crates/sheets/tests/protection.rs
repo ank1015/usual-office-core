@@ -147,8 +147,16 @@ fn protections_apply_atomically_and_reverses_preserve_permissions() {
         book.apply(op(json!({"type":"deleteRows","sheet":S,"start":1,"end":1})))
             .is_err()
     );
-    book.apply_ops_with_reverse(reverse).unwrap();
-    assert_eq!(file::to_json(&book), before);
+    // Its reverse moves locked cells back, which only who unlocked the sheet may do: refused
+    // here as on a copy read from the file (CHANGE-ENV-003), until the sheet is paused.
+    let mut copy = file::from_json(&file::to_json(&book)).unwrap();
+    for book in [&mut book, &mut copy] {
+        let refused = book.apply_ops_with_reverse(reverse.clone()).unwrap_err();
+        assert_eq!(refused.code(), "sheet_protected");
+        book.access_protection(S, None, "", false).unwrap();
+        book.apply_ops_with_reverse(reverse.clone()).unwrap();
+        assert_eq!(file::to_json(book), before);
+    }
 }
 
 #[test]

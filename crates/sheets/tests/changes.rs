@@ -258,9 +258,9 @@ fn each_author_applies_changes_with_their_own_access() {
     // A unlocks the sheet with its password; B does not know it.
     let mut a = Access::default();
     let mut b = Access::default();
-    // The owner's access, which protected the sheet, holds the reverse of that.
+    // An access holds unlocks alone: the owner, who protected the sheet, has unlocked none.
     let owner = book.swap_access(std::mem::take(&mut a));
-    assert_ne!(owner, Access::default());
+    assert_eq!(owner, Access::default());
     book.access_protection(FIRST, None, "secret", false)
         .unwrap();
     assert!(book.protection_paused(FIRST));
@@ -375,4 +375,98 @@ fn a_refused_change_reverses_its_sheets_parts_after_one_that_added_a_sheet() {
     book.apply_change(second, at, "protect").unwrap();
     book.apply_change(first, at, "protect").unwrap();
     assert_eq!(file::to_json(&book), before);
+}
+
+#[test]
+fn a_reverse_on_a_protected_sheet_is_accepted_alike_on_every_copy() {
+    // CHANGE-ENV-003: Sheet1 is protected and refers to Sheet2. An author who has not unlocked
+    // it renames Sheet2, which rewrites Sheet1's formula. Every copy accepts the reverse, which
+    // changes that formula's references alone, whatever the copy remembers; and refuses one
+    // that changes more.
+    let hash = usual_sheets::PasswordHash::new("secret", &[7; 16], 3).unwrap();
+    let protection: usual_sheets::Protection = serde_json::from_value(serde_json::json!({
+        "enabled": true,
+        "password": hash,
+    }))
+    .unwrap();
+    let at = clock(2026, 3, 4, 9, 0);
+    let mut first = Workbook::new();
+    first
+        .apply_change(
+            vec![
+                Op::AddSheet {
+                    id: "second".into(),
+                    name: "Sheet2".into(),
+                },
+                set_cell("A1", "=Sheet2!A1+SUM(Sheet2!A1:A3)"),
+                Op::SetSheetProtection {
+                    sheet: FIRST.into(),
+                    protection,
+                },
+            ],
+            at,
+            "protect",
+        )
+        .unwrap();
+    drop(first.swap_access(Access::default()));
+    let mut second = copy(&first);
+    let before = file::to_json(&first);
+    let rename = vec![Op::RenameSheet {
+        sheet: "second".into(),
+        name: "Other".into(),
+    }];
+    let reverse = first
+        .apply_change(rename.clone(), at, "rename")
+        .unwrap()
+        .reverse;
+    let theirs = second.apply_change(rename, at, "rename").unwrap().reverse;
+    assert_eq!(theirs, reverse);
+    assert_eq!(file::to_json(&second), file::to_json(&first));
+    let formula = |book: &Workbook| book.cell(FIRST, 0, 0).unwrap().map(|cell| cell.input);
+    assert_eq!(
+        formula(&first).as_deref(),
+        Some("=Other!A1+SUM(Other!A1:A3)")
+    );
+    // The file, but for the latest change the grids keep (CHANGE-SAME-002).
+    let saved = |book: &Workbook| {
+        let mut json: serde_json::Value = serde_json::from_str(&file::to_json(book)).unwrap();
+        json.as_object_mut().unwrap().remove("lastChange");
+        json
+    };
+    let before = saved(&file::from_json(&before).unwrap());
+    let renamed = saved(&first);
+    // A third copy is read from the file after the rename.
+    let mut third = copy(&first);
+    for book in [&mut first, &mut second, &mut third] {
+        // A restore that puts back more than the references is refused.
+        for input in ["=Sheet2!A1*2", "42"] {
+            let mut forged = reverse.clone();
+            let Op::Restore(restore) = &mut forged[0] else {
+                panic!("a rename is reversed by a restore");
+            };
+            let part = restore
+                .sheets
+                .iter_mut()
+                .find(|s| s.sheet == FIRST)
+                .unwrap();
+            part.parts.cells.as_mut().unwrap()[0].input = Some(input.into());
+            let refused = book.apply_change(forged, at, "forged").unwrap_err();
+            assert_eq!(refused.code(), "sheet_protected", "{input}");
+        }
+        // Undone, done again and undone: accepted each time.
+        let redo = book
+            .apply_change(reverse.clone(), at, "rename:undo")
+            .unwrap()
+            .reverse;
+        assert_eq!(saved(book), before);
+        let undo = book.apply_change(redo, at, "rename").unwrap().reverse;
+        assert_eq!(saved(book), renamed);
+        book.apply_change(undo, at, "rename:undo").unwrap();
+        assert_eq!(
+            formula(book).as_deref(),
+            Some("=Sheet2!A1+SUM(Sheet2!A1:A3)")
+        );
+    }
+    assert_eq!(file::to_json(&first), file::to_json(&second));
+    assert_eq!(file::to_json(&first), file::to_json(&third));
 }

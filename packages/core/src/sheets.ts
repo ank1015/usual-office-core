@@ -593,8 +593,8 @@ export class Workbook implements Disposable {
   structureProtected() {
     return this.#inner.structureProtected();
   }
-  hasSessionProtectionAccess(restoring: boolean) {
-    return this.#inner.hasSessionProtectionAccess(restoring);
+  hasSessionProtectionAccess() {
+    return this.#inner.hasSessionProtectionAccess();
   }
   protectionPaused(sheet: string) {
     return this.#inner.protectionPaused(sheet);

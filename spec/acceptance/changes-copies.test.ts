@@ -645,13 +645,10 @@ class Changes {
     // The book's and the grids' parts of one change, in either order (CHANGE-BOOK-004).
     const both = (grid: Part, structure: Part) =>
       rng.chance(50) ? [grid, structure] : [structure, grid];
-    // Who has not unlocked every protected sheet makes no change to the sheets' structure: one
-    // can rewrite a protected sheet's formulas, and its reverse is then refused (see below).
-    const guarded = [...this.protectedSheets.keys()].some(
-      (s) => !this.unlocks.some((u) => u.author === author && u.sheet === s),
-    );
-    const choice = rng.below(12);
-    switch (guarded && [4, 6, 7].includes(choice) ? 0 : choice) {
+    // Anyone changes the sheets' structure, unlocked or not: renaming, moving or removing what a
+    // protected sheet's formulas refer to rewrites them there, and every copy takes the reverse
+    // alike (CHANGE-ENV-003).
+    switch (rng.below(12)) {
       case 0:
       case 1:
       case 2:
@@ -910,12 +907,6 @@ for (const seed of SEEDS) {
       }
     }
 
-    // Everyone unlocks every protected sheet first: a reverse that puts back what a change did
-    // to a protected sheet as a consequence (a renamed sheet's formulas) is refused otherwise.
-    for (const [sheet, password] of changes.protectedSheets) {
-      for (const { id } of AUTHORS)
-        unlock(`seed ${seed}, before the reverses`, id, sheet, password);
-    }
     // Every reverse, newest first: the copies stay the same, and end as they started.
     for (const [k, reverse] of reverses.toReversed().entries()) {
       both(`seed ${seed}, reverse ${k} (${reverse.id})`, reverse);

@@ -665,9 +665,102 @@ fn translated(input: &str, rows: i64, cols: i64, wrap: bool) -> String {
     .unwrap_or_else(|| input.to_owned())
 }
 
+/// Whether two formulas differ in their references alone: a cell or range reference, a sheet
+/// qualifier, a table's structured reference, a data link, or the `#REF!` one of them became.
+/// What renaming a sheet or table, or moving cells, does to a formula that refers to them
+/// (CHANGE-ENV-003). Inputs that are not formulas, or do not read, must be the same.
+pub(crate) fn same_but_references(a: &str, b: &str) -> bool {
+    a == b || matches!((outside_references(a), outside_references(b)), (Some(a), Some(b)) if a == b)
+}
+
+/// A formula's text between its references, in order.
+fn outside_references(input: &str) -> Option<Vec<&str>> {
+    if !input.starts_with('=') {
+        return None;
+    }
+    let tokens = tokenize(input)?;
+    // A reference past the grid (`TRUE`, a name such as `Total`) is never rewritten.
+    let mut spans: Vec<Range<usize>> = references(input, &tokens)
+        .into_iter()
+        .filter(|found| {
+            found.first.1.inside().is_some()
+                && found
+                    .last
+                    .as_ref()
+                    .is_none_or(|(_, end)| end.inside().is_some())
+        })
+        .map(|found| found.span)
+        .collect();
+    for (i, token) in tokens.iter().enumerate() {
+        let text = &input[token.span.clone()];
+        match token.kind {
+            Kind::Structured | Kind::Link => spans.push(token.span.clone()),
+            Kind::Error if text.eq_ignore_ascii_case("#REF!") => spans.push(token.span.clone()),
+            Kind::SheetName | Kind::QuotedSheet => {
+                if let Some(bang) = tokens.get(i + 1).filter(|t| t.kind == Kind::Bang) {
+                    spans.push(token.span.start..bang.span.end);
+                }
+            }
+            _ => {}
+        }
+    }
+    spans.sort_unstable_by_key(|span| (span.start, span.end));
+    // Overlapping spans, or spans apart by a colon alone (`A1:#REF!`), are one reference.
+    let mut merged: Vec<Range<usize>> = Vec::new();
+    for span in spans {
+        if let Some(last) = merged.last_mut()
+            && (span.start <= last.end || input[last.end..span.start].trim() == ":")
+        {
+            last.end = last.end.max(span.end);
+        } else {
+            merged.push(span);
+        }
+    }
+    let mut outside = Vec::new();
+    let mut end = 0;
+    for span in merged {
+        outside.push(&input[end..span.start]);
+        end = span.end;
+    }
+    outside.push(&input[end..]);
+    Some(outside)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn formulas_that_differ_in_references_alone() {
+        for (a, b) in [
+            ("=Sheet2!A5+SUM(Sheet2!A1:A9)", "=Other!A5+SUM(Other!A1:A9)"),
+            (
+                "=Sheet2!A5+SUM(Sheet2!A1:A9)",
+                "='My sheet'!A7+SUM('My sheet'!A1:A11)",
+            ),
+            ("=Sheet2!A5+SUM(Sheet2!A1:A9)", "=#REF!+SUM(#REF!)"),
+            ("=SUM(Fruit[Column1])", "=SUM(Veg[Column1])"),
+            ("=Sheet2!Total*2", "=Other!Total*2"),
+            ("=A1:B2", "=#REF!"),
+            ("=3:3", "=4:4"),
+            ("=A1+", "=B1+"),
+        ] {
+            assert!(same_but_references(a, b), "{a} and {b}");
+            assert!(same_but_references(b, a), "{b} and {a}");
+        }
+        for (a, b) in [
+            ("=A1", "=A1+1"),
+            ("=SUM(A1)", "=AVERAGE(A1)"),
+            ("=Sheet2!Total", "=Sheet2!Other"),
+            ("=TRUE", "=FALSE"),
+            ("=Total", "=Other"),
+            ("=A1", "A1"),
+            ("text", "other"),
+            ("=\"Sheet2\"", "=\"Other\""),
+        ] {
+            assert!(!same_but_references(a, b), "{a} and {b}");
+        }
+    }
 
     #[test]
     fn endpoints_keep_their_dollars() {

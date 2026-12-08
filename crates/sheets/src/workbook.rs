@@ -147,7 +147,6 @@ impl Workbook {
         }
         self.check_permission(&op)?;
         self.apply_op(op)?;
-        self.access.advance();
         Ok(())
     }
 
