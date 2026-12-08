@@ -81,6 +81,61 @@ test('CANVAS-LINK-004: a changed source updates the linked text, and Undo does n
   await expect(frame.locator('p')).not.toHaveText('Quarterly');
 });
 
+/** The shown canvas tab's content as last saved. */
+function storedContent(page: Page): Promise<string> {
+  const tab = decodeURIComponent(new URL(page.url()).hash.split('/')[3]?.split('?')[0] ?? '');
+  return page.evaluate(
+    (id) =>
+      new Promise<string>((resolve, reject) => {
+        const open = indexedDB.open('usual-office-documents');
+        open.addEventListener('error', () => reject(open.error));
+        open.addEventListener('success', () => {
+          const db = open.result;
+          const get = db.transaction('documents').objectStore('documents').get(id);
+          get.addEventListener('error', () => reject(get.error));
+          get.addEventListener('success', () => {
+            db.close();
+            resolve((get.result as { content?: string } | undefined)?.content ?? '');
+          });
+        });
+      }),
+    tab,
+  );
+}
+
+test('CANVAS-LINK-004: in Viewing a changed source is shown and not saved; leaving Viewing keeps it', async ({
+  page,
+  context,
+}) => {
+  const frame = await linkedParagraph(page, context);
+  await expect.poll(() => storedContent(page)).toContain('Quarterly');
+  const search = page.getByRole('combobox', { name: /Search/ });
+  await search.fill('Viewing Mode');
+  await search.press('Enter');
+  // Another page changes the source.
+  const other = await context.newPage();
+  await other.setViewportSize({ width: 1512, height: 806 });
+  await other.goto(page.url());
+  await other
+    .getByRole('tab', { name: /^Sheet/ })
+    .first()
+    .click();
+  await expect(other.getByRole('grid', { name: 'Sheet' })).toBeVisible();
+  await other.getByRole('gridcell', { name: 'A1', exact: true }).click();
+  await other.keyboard.type('Annual');
+  await other.keyboard.press('Enter');
+  await expect(frame.locator('p')).toHaveText('Annual');
+  // Shown, and not saved: the record keeps the earlier value.
+  await page.waitForTimeout(500);
+  expect(await storedContent(page)).toContain('Quarterly');
+  expect(await storedContent(page)).not.toContain('Annual');
+  // Leaving Viewing keeps what it showed.
+  await search.fill('Viewing Mode');
+  await search.press('Enter');
+  await expect.poll(() => storedContent(page)).toContain('Annual');
+  await expect(frame.locator('p')).toHaveText('Annual');
+});
+
 test('CANVAS-LINK-010: Edit Links to Files lists the link; Break Link breaks every use', async ({
   page,
   context,

@@ -243,8 +243,9 @@ carries the new tab's first content beside it, kept with the change in the log
 
 Each edit of a document tab is one change with a `document` part: the operations the editor
 applied. Each batch a canvas or HTML tab's session applies is one change with a `canvas` part,
-applied under the change's ID, author and time; so is a link's update the tab makes by itself,
-with no undo step.
+applied under the change's ID, author and time; so is a link's update the tab makes by itself
+while it is edited, with no undo step. One made in Viewing is shown and not saved
+(LINK-RESOLVE-003, CHANGE-LOG-006).
 
 ### CHANGE-LOG-003: Behind
 
@@ -298,7 +299,10 @@ paints, and at once when the page is hidden or the tab closes; a document's with
 Changes entries (the latest 200), a canvas's with its asset list (CHANGE-ASSET-003). A tab
 opened from a record behind the log is folded once. A tab changed with no editor open on the
 page (a kept change, a library's update) is opened for the change and folded once it is
-accepted.
+accepted. A link's update a tab shows in Viewing is not in the log: the page takes it back
+before it applies anything of the log to the tab and applies it again after, dropping it if it
+no longer applies; it is never folded, and leaving Viewing commits what is shown as one change,
+with no undo step and no Show Changes entry.
 
 A change stays in the log for 10 minutes after the content of every engine it touches has
 folded it, for pages asleep. Only a run of the oldest changes is let go, so the log has no gap;

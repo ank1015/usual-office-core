@@ -47,9 +47,10 @@ Documents, canvases and HTML tabs, which kept their own saves while the grids mo
 - **Each edit is a change of its tab's part.** A document edit is a `document` part; each batch a
   canvas session applies is a `canvas` part, applied under the change's ID, author and time so
   that every copy creates the same IDs. Undo and redo are new changes; a canvas step of several
-  batches is one change with a part for each. A link's update a tab makes by itself is committed
-  too, with no undo step, so every page shows the same; a view-only canvas no longer keeps it
-  for itself.
+  batches is one change with a part for each. A link's update a tab makes by itself while it is
+  edited is committed too, with no undo step. One a tab shows in Viewing is not saved, as
+  before: the page takes it back while it applies the log to the tab and while it folds, and
+  leaving Viewing commits it.
 - **A canvas change names its assets' bytes.** `addAsset` and `refreshLink` carry
   `{ "asset": <SHA-256> }` in place of the bytes, which the engine reads from the bytes the page
   was given, as a picture's are. A canvas record lists each asset's ID with its bytes' ID, so
