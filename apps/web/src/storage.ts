@@ -235,6 +235,8 @@ type SaveNotice = Metadata & {
   content?: true;
   /** Set by a closing page's write, which could not read the record first: what it wrote. */
   closing?: Metadata & { name: string; importNote: boolean };
+  /** Set when picture records of `book` were deleted: what this page knows of them is stale. */
+  pictures?: 'pruned';
 };
 const listeners = new Set<(notice: SaveNotice) => void>();
 let channel: BroadcastChannel | undefined;
@@ -287,6 +289,7 @@ function saves() {
     channel.addEventListener('message', ({ data }: MessageEvent<SaveNotice>) => {
       // A newer rename or delete elsewhere replaces this tab's own.
       const record = known.get(data.file);
+      if (data.pictures && data.book) storedPictures.delete(data.book);
       if (data.deleted) {
         changed.delete(data.file);
         known.delete(data.file);
@@ -1493,8 +1496,8 @@ function duplicateTab(book: string, id: string) {
     return copy;
   });
 }
-export function removeDocument(book: string, id: string) {
-  return editWorkbook(book, (docs, put, remove, _snapshot, grid) => {
+export async function removeDocument(book: string, id: string) {
+  const removed = await editWorkbook(book, (docs, put, remove, _snapshot, grid) => {
     if (docs.length === 1) throw new Error('A workbook needs at least one document.');
     const doc = found(docs.find((d) => d.id === id));
     if (doc.sheet && docs.some((d) => d.id !== id && d.sheet))
@@ -1505,6 +1508,43 @@ export function removeDocument(book: string, id: string) {
     // Deleting the final tab changes the workbook even when no surviving tab moved.
     if (doc === docs.at(-1)) put(found(remaining[0]));
   });
+  await prunePictures(book);
+  return removed;
+}
+
+/**
+ * Deletes the picture records of a workbook that none of its records names any more
+ * (CHANGE-ASSET-002): not its tabs, the grids, their versions or their edits not yet merged.
+ * Other pages forget which pictures they think are stored, so a picture they still hold (in an
+ * undo, say) is written again with their next save.
+ */
+async function prunePictures(book: string) {
+  const sheets = sheetsId(book);
+  const gone = await run('readwrite', (tx) => {
+    const store = tx.objectStore(FILES);
+    const deleted: string[] = [];
+    readStoreRecords(
+      store,
+      (key) => isDocumentKey(key) || key === sheets || key.startsWith(sheets + '/'),
+      (records) => {
+        const mine = records.filter((r) => r.book === book || r.id.startsWith(sheets));
+        const named = new Set(namedAssets(mine.map((r) => JSON.stringify(r)).join('\n')));
+        const keys = store.getAllKeys(pictureAssetRange(book));
+        keys.addEventListener('success', () => {
+          for (const key of keys.result) {
+            const asset = String(key).slice(pictureAssetId(book, '').length);
+            if (named.has(asset)) continue;
+            store.delete(key);
+            deleted.push(asset);
+          }
+        });
+      },
+    );
+    return () => deleted;
+  });
+  if (!gone.length) return;
+  for (const asset of gone) storedPictures.get(book)?.delete(asset);
+  announce(pictureAssetId(book, ''), Date.now(), { book, pictures: 'pruned' });
 }
 export async function copyWorkbook(book: string, active: string) {
   const canvases: [string, string][] = [];

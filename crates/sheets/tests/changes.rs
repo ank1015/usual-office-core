@@ -1,5 +1,6 @@
-//! CHANGE-SAME-001, CHANGE-SAME-002, CHANGE-SAME-003: a change gives the same workbook on
-//! every copy that applies it, whatever the copy's clock, recalculations or unlocked sheets.
+//! CHANGE-SAME-001, CHANGE-SAME-002, CHANGE-SAME-003, CHANGE-SAME-005: a change gives the same
+//! workbook on every copy that applies it, whatever the copy's clock, recalculations, unlocked
+//! sheets or calculation mode.
 
 mod common;
 
@@ -303,4 +304,35 @@ fn each_author_applies_changes_with_their_own_access() {
     let refused = book.apply_change(vec![set_cell("A1", "by c")], at, "c-1");
     assert_eq!(refused.unwrap_err().code(), "sheet_protected");
     drop((a, b, owner));
+}
+
+#[test]
+fn a_copy_opened_in_manual_calculation_shows_what_the_original_shows() {
+    let at = clock(2026, 12, 8, 9, 0);
+    let mut book = Workbook::new();
+    book.apply_change(
+        vec![
+            set_cell("A1", "1"),
+            set_cell("B1", "=A1*2"),
+            Op::SetCalculationMode {
+                mode: usual_sheets::CalculationMode::Manual,
+            },
+        ],
+        at,
+        "c1",
+    )
+    .unwrap();
+    book.apply_change(vec![set_cell("A1", "5")], at, "c2")
+        .unwrap();
+    assert_eq!(shown(&book, "B1"), n(2.0), "manual: B1 waits for Calculate");
+    let other = copy(&book);
+    assert_eq!(values(&other), values(&book));
+    book.apply_change(vec![Op::CalculateWorkbook], at, "c3")
+        .unwrap();
+    let mut other = other;
+    other
+        .apply_change(vec![Op::CalculateWorkbook], at, "c3")
+        .unwrap();
+    assert_eq!(shown(&book, "B1"), n(10.0));
+    assert_eq!(values(&other), values(&book));
 }

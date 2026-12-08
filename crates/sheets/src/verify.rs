@@ -50,14 +50,37 @@ fn comparable(workbook: &Workbook) -> bool {
         && !workbook.formulas.has_volatile()
 }
 
+/// The file, to compare. In manual calculation the file keeps what each formula shows, which
+/// waits for Calculate and has no reverse (Calculate cannot be undone, as in Excel): what a
+/// reverse gives back there is everything but those values.
+fn saved(workbook: &Workbook) -> String {
+    let json = file::to_json(workbook);
+    if workbook.calculation_mode() != crate::CalculationMode::Manual {
+        return json;
+    }
+    let mut file: serde_json::Value = serde_json::from_str(&json).expect("the file it saved");
+    if let Some(sheets) = file["sheets"].as_array_mut() {
+        for cell in sheets
+            .iter_mut()
+            .filter_map(|sheet| sheet["cells"].as_array_mut())
+            .flatten()
+        {
+            if let Some(cell) = cell.as_object_mut() {
+                cell.remove("cached");
+            }
+        }
+    }
+    file.to_string()
+}
+
 pub(crate) fn apply(workbook: &mut Workbook, op: Op) -> Result<(), Error> {
     let _inside = Inside::enter();
-    let before = file::to_json(workbook);
+    let before = saved(workbook);
     let before_values = values(workbook);
     let comparable_before = comparable(workbook);
     let shown = format!("{op:?}");
     let applied = workbook.apply_joined(vec![op])?;
-    let after = file::to_json(workbook);
+    let after = saved(workbook);
     let mut back = workbook.clone();
     let redo = back
         .apply_joined(applied.reverse.clone())
@@ -67,7 +90,7 @@ pub(crate) fn apply(workbook: &mut Workbook, op: Op) -> Result<(), Error> {
                 applied.reverse
             )
         });
-    let undone = file::to_json(&back);
+    let undone = saved(&back);
     assert!(
         undone == before,
         "the reverse of {shown} did not give back the file\nreverse: {:?}\nbefore: {before}\nafter undo: {undone}",
@@ -87,7 +110,7 @@ pub(crate) fn apply(workbook: &mut Workbook, op: Op) -> Result<(), Error> {
     }
     back.apply_joined(redo.reverse.clone())
         .unwrap_or_else(|e| panic!("redoing {shown} was refused: {e}\nredo: {:?}", redo.reverse));
-    let redone = file::to_json(&back);
+    let redone = saved(&back);
     assert!(
         redone == after,
         "redoing {shown} did not give back the file\nredo: {:?}\nafter: {after}\nafter redo: {redone}",

@@ -117,6 +117,13 @@ Random changes of every kind, made on one copy, are applied to a second copy fro
 form. The two copies' saved forms are byte for byte the same after each change, and so are both
 after applying every reverse.
 
+### CHANGE-SAME-005: Manual calculation
+
+In manual calculation a formula's answer waits for Calculate. The grids' saved form keeps what
+each formula shows, and a copy opened from it shows the same, stale answers included, until a
+change calculates. Calculate has no reverse, as in Excel: undoing a change that calculated
+leaves the answers it worked out.
+
 ## IDs
 
 ### CHANGE-ID-001: What a change creates
@@ -159,7 +166,7 @@ A picture in a document or a sheet is kept as `{ asset, format }`, `asset` the l
 SHA-256 of its bytes. So are a document picture's original (before it was cropped or turned)
 and the parts an embedded object holds, with their content type in place of a format. The
 bytes are kept once per workbook, outside the content, as hidden records beside it, as canvas
-assets are. The engine keeps the bytes it was given beside the content it opened; a document's
+assets are. Deleting a tab deletes the bytes no other tab of the workbook names. The engine keeps the bytes it was given beside the content it opened; a document's
 or workbook's JSON names them, and may be written with them too, under `assets`, each asset ID
 with its bytes as base64, for a copy with nowhere else to find them. Bytes written so that are
 not the asset their ID names are refused.
