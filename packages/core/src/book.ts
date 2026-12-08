@@ -1,0 +1,197 @@
+// A workbook's structure and the change every tab's edits travel in (spec/changes, decision
+// 0037). `Book` keeps the tabs, their names, groups, colours and hidden state, the workbook's
+// name and timezone; `applyChange` applies a change's parts to their engines in order, all or
+// none, and returns its reverse.
+
+import {
+  BookModel as WasmBook,
+  checkChange as wasmCheckChange,
+  type Book as BookBook,
+  type BookChange,
+  type BookGridSheet,
+  type BookGroup,
+  type BookOp,
+  type BookPart,
+  type BookTab,
+  type BookTabKind,
+  type BookTime,
+  type CanvasOp,
+  type Op as DocOp,
+  type SheetOp,
+} from '../wasm/usual_wasm.js';
+import { call, CoreError } from './errors.ts';
+import { parseJson, toJson } from './json.ts';
+
+export type {
+  BookBook as BookValue,
+  BookChange as Change,
+  BookGridSheet as GridSheet,
+  BookGroup as Group,
+  BookOp,
+  BookPart as Part,
+  BookTab as Tab,
+  BookTabKind as TabKind,
+  BookTime as Time,
+};
+
+/** A workbook's structure (CHANGE-BOOK-001), checked by the engine. */
+export class Book implements Disposable {
+  #inner: WasmBook;
+  #value: BookBook | undefined;
+
+  private constructor(inner: WasmBook) {
+    this.#inner = inner;
+  }
+
+  /** The structure a JSON holds. Throws `CoreError` when it breaks a rule (CHANGE-BOOK-003). */
+  static fromJson(json: string): Book {
+    return new Book(call(() => WasmBook.fromJson(json)));
+  }
+
+  static from(value: BookBook): Book {
+    return Book.fromJson(toJson(value));
+  }
+
+  toJson(): string {
+    return this.#inner.toJson();
+  }
+
+  /** The structure now. Read-only: change it with `apply`. */
+  get value(): BookBook {
+    return (this.#value ??= parseJson<BookBook>(this.#inner.toJson()));
+  }
+
+  /** Applies a batch; returns its reverse. Refused, nothing changes. */
+  apply(input: BookOp | BookOp[]): BookOp[] {
+    const ops = Array.isArray(input) ? input : [input];
+    const reverse = parseJson<BookOp[]>(call(() => this.#inner.apply(toJson(ops))));
+    this.#value = undefined;
+    return reverse;
+  }
+
+  /** Throws unless the sheet tabs match the grids' sheets (CHANGE-BOOK-004). */
+  checkGrids(sheets: readonly BookGridSheet[]): void {
+    call(() => this.#inner.checkGrids(toJson(sheets)));
+  }
+
+  free(): void {
+    this.#inner.free();
+  }
+
+  [Symbol.dispose](): void {
+    this.free();
+  }
+}
+
+/** A document tab's engine, as a change needs it. */
+export type DocumentEngine = { apply(ops: DocOp[]): DocOp[] };
+/** The grids' engine, as a change needs it. */
+export type SheetsEngine = {
+  apply(ops: SheetOp[], clock: BookTime): { reverse: SheetOp[] };
+  sheets(): { id: string; name: string; color?: string | null; hidden: boolean }[];
+};
+/** A canvas or HTML tab's engine, as a change needs it. */
+export type CanvasEngine = {
+  apply(
+    ops: CanvasOp[],
+    context: {
+      author: BookChange['author'];
+      at: number;
+      ifRevision?: Record<string, number>;
+    },
+  ): { reverse: CanvasOp[] };
+};
+
+/** What holds a workbook's engines: its structure, and each tab's engine when asked. */
+export type ChangeHolder = {
+  book: Book;
+  document(tab: string): DocumentEngine | undefined;
+  sheets(): SheetsEngine | undefined;
+  canvas(tab: string): CanvasEngine | undefined;
+};
+
+/** Throws `CoreError` unless the change's envelope is one (CHANGE-ENV-001). */
+export function checkChange(change: BookChange): void {
+  call(() => wasmCheckChange(toJson(change)));
+}
+
+function missing(part: number, what: string): CoreError {
+  return new CoreError('not_found', `Part ${part + 1} of the change names ${what}, not open here.`);
+}
+
+function applyPart(change: BookChange, holder: ChangeHolder, part: BookPart, at: number): BookPart {
+  switch (part.kind) {
+    case 'book':
+      return { kind: 'book', ops: holder.book.apply(part.ops) };
+    case 'document': {
+      const doc = holder.document(part.tab);
+      if (!doc) throw missing(at, `the document ${part.tab}`);
+      return { kind: 'document', tab: part.tab, ops: doc.apply(part.ops) };
+    }
+    case 'sheets': {
+      const sheets = holder.sheets();
+      if (!sheets) throw missing(at, 'the sheets');
+      return { kind: 'sheets', ops: sheets.apply(part.ops, change.time).reverse };
+    }
+    case 'canvas': {
+      const canvas = holder.canvas(part.tab);
+      if (!canvas) throw missing(at, `the canvas ${part.tab}`);
+      const context = {
+        author: change.author,
+        at: change.time.unixMs,
+        ...(part.ifRevision && { ifRevision: part.ifRevision }),
+      };
+      return { kind: 'canvas', tab: part.tab, ops: canvas.apply(part.ops, context).reverse };
+    }
+  }
+}
+
+/**
+ * Applies a change's parts in order, all or none (CHANGE-ENV-002), and returns its reverse
+ * (CHANGE-ENV-003). A refused part reverses the parts before it, and the refusal says which part
+ * it was. A change with a `book` or `sheets` part is refused when, after it, the sheet tabs and
+ * the grids' sheets differ (CHANGE-BOOK-004).
+ */
+export function applyChange(change: BookChange, holder: ChangeHolder): BookChange {
+  checkChange(change);
+  const reverses: BookPart[] = [];
+  const undo = () => {
+    for (const reverse of reverses.toReversed()) applyPart(change, holder, reverse, -1);
+  };
+  for (const [at, part] of change.parts.entries()) {
+    try {
+      reverses.push(applyPart(change, holder, part, at));
+    } catch (error) {
+      undo();
+      if (error instanceof CoreError && !error.message.startsWith('Part ')) {
+        throw new CoreError(
+          error.code,
+          `Part ${at + 1} of the change: ${error.message}`,
+          error.details,
+        );
+      }
+      throw error;
+    }
+  }
+  const sheets = change.parts.some((p) => p.kind === 'book' || p.kind === 'sheets')
+    ? holder.sheets()
+    : undefined;
+  if (sheets) {
+    try {
+      holder.book.checkGrids(
+        sheets
+          .sheets()
+          .map(({ id, name, color, hidden }) => ({ id, name, hidden, ...(color && { color }) })),
+      );
+    } catch (error) {
+      undo();
+      throw error;
+    }
+  }
+  return {
+    id: `${change.id}:undo`,
+    author: change.author,
+    time: change.time,
+    parts: reverses.toReversed(),
+  };
+}

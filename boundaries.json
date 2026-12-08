@@ -7,11 +7,15 @@
       "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
     },
     "usual-wasm": {
-      "workspace": ["usual-core", "usual-sheets", "usual-canvas"],
+      "workspace": ["usual-core", "usual-sheets", "usual-canvas", "usual-book"],
       "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
     },
     "usual-canvas": {
       "workspace": [],
+      "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
+    },
+    "usual-book": {
+      "workspace": ["usual-core", "usual-sheets", "usual-canvas"],
       "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
     },
     "usual-sheets": {

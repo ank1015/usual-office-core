@@ -9,6 +9,7 @@
     "./node": "./src/node.ts",
     "./sheets": "./src/sheets.ts",
     "./canvas": "./src/canvas.ts",
+    "./book": "./src/book.ts",
     "./sheets/op.schema.json": "./schema/sheet-op.schema.json"
   }
 }
