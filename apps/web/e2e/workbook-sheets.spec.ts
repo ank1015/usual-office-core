@@ -34,7 +34,8 @@ async function records(p: Page) {
             read = db.transaction('documents').objectStore('documents').getAll();
           read.addEventListener('success', () => {
             db.close();
-            resolve(read.result);
+            // The tabs' and grids' records: not the workbook's book and log (CHANGE-LOG-008).
+            resolve((read.result as StoredDocument[]).filter((r) => typeof r.book === 'string'));
           });
           read.addEventListener('error', () => reject(read.error));
         });

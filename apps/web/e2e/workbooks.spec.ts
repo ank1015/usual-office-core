@@ -29,7 +29,8 @@ async function records(p: Page) {
           const db = open.result;
           const req = db.transaction('documents').objectStore('documents').getAll();
           req.onsuccess = () => {
-            resolve(req.result);
+            // The tabs' and grids' records: not the workbooks' books and logs (CHANGE-LOG-008).
+            resolve((req.result as StoredDocument[]).filter((r) => typeof r.book === 'string'));
             db.close();
           };
           req.addEventListener('error', () => reject(req.error));

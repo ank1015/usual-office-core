@@ -1,66 +1,103 @@
-import { Workbook, type Op, type Summary } from '@usual-office/core/sheets';
+import type { Accepted } from '@usual-office/core/backend';
+import type { BookOp, Change, Part } from '@usual-office/core/book';
+import type { Op, Summary, Workbook } from '@usual-office/core/sheets';
+import { saveSheetVersion, type HistoryEntry, type SheetVersion } from '../storage.ts';
 import {
-  replaySheetEdit,
-  saveSheetVersion,
-  type SheetVersion,
-  type TabPosition,
-  saveSheetEdits,
-  sheetEditId,
-  stageSheetEdit,
-  type SheetEdit,
-  type HistoryEntry,
-  type StoredDocument,
-} from '../storage.ts';
+  bookOpsForGrids,
+  gridSheets,
+  type Envelope,
+  type LoadedGrids,
+  type OpenWorkbook,
+} from '../store/workbook.ts';
+import { showToast } from '../editor/toast.tsx';
 import { currentAuthor } from './comments/author.ts';
 import { rangeText } from './ribbon/data/region.ts';
 
-type PendingEdit = { edit: SheetEdit; staged: Promise<boolean> | undefined };
 /**
- * A workbook whose snapshot takes longer than this (ms) to make is large: each edit is stored at
- * once by itself (staged), and the whole workbook is written again only after a pause of a few
- * times that, for all the edits made by then. Smaller ones are written after each edit paints.
+ * A workbook whose content takes longer than this (ms) to make is large: its changes are
+ * folded into its record only after a pause of a few times that, for all the changes made by
+ * then (CHANGE-LOG-006). Smaller ones are folded after each change paints.
  */
 const LARGE_SNAPSHOT_MS = 100;
 const snapshotPause = (ms: number) => Math.min(5000, Math.max(1000, 10 * ms));
-const stage = (edit: SheetEdit) =>
-  stageSheetEdit(edit).then(
-    () => true,
-    () => false,
-  );
 
-/** The open workbook owns one grid model. Deferred saves fold durable edits into its snapshot. */
+/** The grids' operations of a change's parts. */
+const sheetsOps = (change: Change) =>
+  change.parts.flatMap((p) => (p.kind === 'sheets' ? p.ops : []));
+const bookOps = (change: Change) => change.parts.flatMap((p) => (p.kind === 'book' ? p.ops : []));
+
+/** The undo of the sheet editor showing the grids, as the grids tell it. */
+export type GridsUndo = {
+  /** A tab structure change made outside the editor: its reverse, to undo as one step. */
+  tabs(ops: Op[], book: BookOp[]): void;
+  /** What the undo steps would put back no longer fits: an own change was dropped. */
+  forget(): void;
+};
+
+/** The page's grids: every sheet tab's, kept by the workbook's log (spec/changes "The log"). */
 export class SheetBook {
   readonly model: Workbook;
   readonly id: string;
-  private base: string;
-  private pending: PendingEdit[] = [];
-  private writing: Promise<void> | undefined;
-  private cancel: (() => void) | undefined;
+  readonly workbook: OpenWorkbook;
   private listeners = new Set<() => void>();
   versions: SheetVersion[];
-  private lastVersion = -Infinity;
-  keepVersion = async () => {
-    await this.flush();
-    const result = await saveSheetVersion(this.id);
-    this.versions = result.versions;
-    this.notify();
-    return result.kept;
-  };
   history: HistoryEntry[];
   revision = 0;
-  status = 'Saved to this device';
   private stamp = 0;
-  /** How long the last snapshot took to make, in ms. */
+  /** How long the last content took to make, in ms. */
   private snapshotMs = 0;
-  constructor(record: StoredDocument) {
-    this.id = record.id;
-    this.base = record.content;
-    // Until one is made, a snapshot's time is guessed from its size (about 4 ms a megabyte).
-    this.snapshotMs = record.content.length / 250_000;
-    this.model = Workbook.fromJson(record.content);
+  private cancel: (() => void) | undefined;
+  private folding: Promise<void> | undefined;
+  /** Whether own changes were accepted that the grids' record does not have yet. */
+  private unfolded = false;
+  /** Each own change not yet accepted: its grids' reverse, as the editor's undo keeps it. */
+  private reverses = new Map<string, string>();
+  undo: GridsUndo | undefined;
+  private stop: () => void;
+
+  constructor(workbook: OpenWorkbook, loaded: LoadedGrids) {
+    this.workbook = workbook;
+    this.model = loaded.model;
+    this.id = loaded.record.id;
+    // Until one is made, the content's time is guessed from its size (about 4 ms a megabyte).
+    this.snapshotMs = loaded.record.content.length / 250_000;
     this.ids = new Set(this.model.sheets().map((s) => s.id));
-    this.versions = record.versions ?? [];
-    this.history = record.history ?? [];
+    this.versions = loaded.record.versions ?? [];
+    this.history = loaded.history;
+    this.stop = workbook.subscribe({
+      changed: (applied) => this.followed(applied),
+      dropped: () => {
+        this.undo?.forget();
+        showToast('A workbook change conflicted with this edit.');
+        this.refreshView();
+        this.notify();
+      },
+      reversed: (change, reverse) => {
+        const kept = this.reverses.get(change.id);
+        const now = JSON.stringify(sheetsOps(reverse));
+        if (kept !== undefined && kept !== now) this.undo?.forget();
+        this.reverses.set(change.id, now);
+      },
+      saved: (saved) => {
+        if (saved) {
+          this.reverses.clear();
+          this.unfolded = true;
+          this.schedule();
+        }
+        this.notify();
+      },
+      failed: () => this.notify(),
+      tabs: (reverse) => {
+        this.undo?.tabs(sheetsOps(reverse), bookOps(reverse));
+        this.refreshView();
+        this.notify();
+      },
+    });
+  }
+  /** "Saved to this device" once every change this page made is accepted (CHANGE-LOG-007). */
+  get status(): string {
+    if (this.workbook.failed) return 'Not saved';
+    return this.workbook.copy.saved ? 'Saved to this device' : 'Saving…';
   }
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
@@ -79,30 +116,76 @@ export class SheetBook {
     this.stamp++;
     for (const fn of this.listeners) fn();
   }
-  refresh(record: StoredDocument) {
-    if (this.base === record.content || this.writing || this.pending.length) return;
-    this.model.reloadSnapshot(record.content);
-    this.base = record.content;
-    this.versions = record.versions ?? [];
-    this.history = record.history ?? [];
+  /** Others' changes were applied to the grids: their history, and the view drawn again. */
+  private followed(applied: Accepted[]) {
+    const entries = applied
+      .toReversed()
+      .flatMap((a) =>
+        (a.history ?? []).flatMap((h) => (h.tab === 'sheets' ? (h.entries as HistoryEntry[]) : [])),
+      );
+    if (entries.length) this.history = [...entries, ...this.history].slice(0, 100);
     this.refreshView();
     this.notify();
   }
+  /** The envelope the editor applies its next operations under. */
+  begin = (): Envelope => this.workbook.envelope();
+  /**
+   * The editor applied `ops` under `change`: they are committed as that change, with the book
+   * operations that keep the sheet tabs as the grids' sheets (CHANGE-BOOK-004), or `tabs` for
+   * an undo of a tab structure change. Answers the book operations' reverse; refused, throws
+   * with the book as it was.
+   */
   edit = (
     ops: Op[],
     summary: Summary,
     structure: boolean,
-    positions?: TabPosition[],
-    recoveryBase?: string,
-  ) => {
-    if (structure) this.refreshView();
+    change: Envelope | undefined,
+    reverse: Op[],
+    before: string | undefined,
+    tabs?: BookOp[],
+  ): BookOp[] => {
+    const envelope = change ?? this.begin();
+    const book = this.workbook.book;
+    const derived = tabs ?? (structure ? bookOpsForGrids(book.value, this.model.sheets()) : []);
+    const bookReverse = derived.length ? book.apply(derived) : [];
+    if (structure || derived.length) {
+      try {
+        book.checkGrids(gridSheets(this.model));
+      } catch (error) {
+        if (derived.length) book.apply(bookReverse);
+        throw error;
+      }
+      this.refreshView();
+    }
+    const parts: Part[] = [];
+    if (derived.length) parts.push({ kind: 'book', ops: derived });
+    if (ops.length) parts.push({ kind: 'sheets', ops });
+    if (!parts.length) return bookReverse;
+    const reverseParts: Part[] = [];
+    if (ops.length) reverseParts.push({ kind: 'sheets', ops: reverse });
+    if (derived.length) reverseParts.push({ kind: 'book', ops: bookReverse });
+    const entries = this.entries(summary);
+    this.workbook.record(
+      { ...envelope, parts },
+      { ...envelope, id: `${envelope.id}:undo`, parts: reverseParts },
+      before,
+      entries.length ? { history: [{ tab: 'sheets', entries }] } : undefined,
+    );
+    this.reverses.set(envelope.id, JSON.stringify(reverse));
+    this.unfolded = true;
+    this.history = [...entries, ...this.history].slice(0, 100);
+    this.notify();
+    return bookReverse;
+  };
+  /** Show Changes' entries for an edit's summary. */
+  private entries(summary: Summary): HistoryEntry[] {
     const at = Date.now();
     const author = currentAuthor();
     const touched =
       summary.items.length === 1 && summary.touched.length === 1
         ? summary.touched[0]?.range
         : undefined;
-    const entries = summary.items.map((item) => ({
+    return summary.items.map((item) => ({
       at,
       author,
       sheet: item.sheet,
@@ -133,129 +216,76 @@ export class SheetBook {
           }
         : touched && { range: rangeText(touched) }),
     }));
-    const edit: SheetEdit = {
-      id: sheetEditId(this.id),
-      ops,
-      history: entries,
-      structure,
-      positions,
-      ...(recoveryBase === undefined
-        ? {}
-        : { snapshot: { before: recoveryBase, after: this.model.toJson() } }),
-    };
-    for (const pending of this.pending) pending.staged ??= stage(pending.edit);
-    this.pending.push({ edit, staged: stage(edit) });
-    this.history = [...entries, ...this.history].slice(0, 100);
-    this.status = 'Saving…';
-    this.notify();
-    if (this.cancel || this.writing) return;
-    this.schedule();
-  };
-  /** Starts the save of the pending edits: after this paints, or after a pause when large. */
+  }
+  /** Folds the accepted changes into the grids' record: after this paints, or after a pause
+   * when the workbook is large. */
   private schedule() {
-    const save = () => void this.flush(true).catch(() => undefined);
+    if (this.cancel || this.folding) return;
+    const fold = () => {
+      this.cancel = undefined;
+      void this.fold().catch(() => undefined);
+    };
     if (this.snapshotMs > LARGE_SNAPSHOT_MS) {
-      const later = setTimeout(save, snapshotPause(this.snapshotMs));
+      const later = setTimeout(fold, snapshotPause(this.snapshotMs));
       this.cancel = () => clearTimeout(later);
       return;
     }
     let after: ReturnType<typeof setTimeout> | undefined;
     const frame = requestAnimationFrame(() => {
-      after = setTimeout(save);
+      after = setTimeout(fold);
     });
-    const late = setTimeout(save, 100);
+    const late = setTimeout(fold, 100);
     this.cancel = () => {
       cancelAnimationFrame(frame);
       clearTimeout(after);
       clearTimeout(late);
     };
   }
-  /**
-   * Writes every pending edit into the snapshot. A scheduled save of a large workbook leaves
-   * the edits made while it wrote to the next pause; any other call writes them all now.
-   */
-  flush = async (scheduled = false): Promise<void> => {
+  /** Writes the grids, as every accepted change leaves them, into their record (CHANGE-LOG-006). */
+  fold = async (): Promise<void> => {
     this.cancel?.();
     this.cancel = undefined;
-    if (this.writing) {
-      await this.writing;
-      return this.flush(scheduled);
-    }
-    if (!this.pending.length) return;
-    this.writing = this.write().finally(() => {
-      this.writing = undefined;
-      this.notify();
-    });
-    await this.writing;
-    if (!this.pending.length) return;
-    if (scheduled && this.snapshotMs > LARGE_SNAPSHOT_MS) {
-      if (!this.cancel) this.schedule();
-    } else await this.flush();
-  };
-
-  private async write() {
-    let batch: PendingEdit[] = [];
-    let rejected = false;
-    try {
-      // All writes are started in edit(), before a close or independent reader can race
-      // the deferred save. Include new edits until the next snapshot transaction can start.
-      let count: number;
-      do {
-        count = this.pending.length;
-        const stored = await Promise.all(
-          this.pending.map((pending) => (pending.staged ??= stage(pending.edit))),
-        );
-        if (!stored.every(Boolean)) {
-          stored.forEach((ok, index) => {
-            const pending = this.pending[index];
-            if (!ok && pending) pending.staged = undefined;
-          });
-          throw new Error('Could not record the sheet edits.');
-        }
-      } while (this.pending.length !== count);
-
-      batch = this.pending.splice(0);
+    if (this.folding) await this.folding;
+    if (!this.unfolded || !this.workbook.copy.saved) return;
+    this.unfolded = false;
+    this.folding = (async () => {
+      const revision = this.workbook.copy.revision;
       const started = performance.now();
       const content = this.model.toJson();
       this.snapshotMs = performance.now() - started;
-      const keepVersion =
-        Date.now() - this.lastVersion >= 300_000 ||
-        batch.some(({ edit }) => edit.ops.some((op) => op.type === 'replaceWorkbook'));
-      const result = await saveSheetEdits(this.id, {
-        base: this.base,
-        content,
-        ids: new Set(batch.map(({ edit }) => edit.id)),
-        keepVersion,
-      });
-      batch = [];
-      const { record } = result;
-      if (!record) throw new Error('Sheet data is unavailable.');
-      rejected = result.rejected;
-      if (result.changed && keepVersion) this.lastVersion = Date.now();
-      this.versions = record.versions ?? [];
-      this.base = record.content;
-      this.history = [
-        ...this.pending.toReversed().flatMap(({ edit }) => edit.history),
-        ...(record.history ?? []),
-      ].slice(0, 100);
-      if (record.content !== content) {
-        this.model.reloadSnapshot(record.content);
-        for (const pending of this.pending) replaySheetEdit(this.model, pending.edit);
-        this.refreshView();
+      try {
+        const folded = await this.workbook.session.foldGrids(revision, content);
+        if (folded) this.versions = folded.versions;
+      } catch (error) {
+        this.unfolded = true;
+        throw error;
       }
-      this.status = rejected
-        ? 'Not saved'
-        : this.pending.length
-          ? 'Saving…'
-          : 'Saved to this device';
-    } catch (error) {
-      this.pending.unshift(...batch);
-      this.status = 'Not saved';
-      throw error;
-    }
-    if (rejected) throw new Error('A workbook change conflicted with this edit.');
-  }
+    })().finally(() => {
+      this.folding = undefined;
+      this.notify();
+    });
+    await this.folding;
+  };
+  /** Commits every own change and folds them into the grids' record. */
+  flush = async (): Promise<void> => {
+    await this.workbook.flush();
+    await this.fold();
+  };
+  keepVersion = async () => {
+    this.unfolded = true;
+    await this.flush();
+    const result = await saveSheetVersion(this.id);
+    this.versions = result.versions;
+    this.notify();
+    return result.kept;
+  };
+  /** The page is hidden or closing: what is accepted is folded at once. */
   checkpoint = () => {
     void this.flush().catch(() => undefined);
   };
+  dispose() {
+    this.cancel?.();
+    this.cancel = undefined;
+    this.stop();
+  }
 }

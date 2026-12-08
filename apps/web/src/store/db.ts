@@ -74,3 +74,11 @@ export function run<T>(
     });
   return connected ? start(connected) : open().then(start);
 }
+
+// A workbook's log beside its records (store/local.ts): `<book>/book` keeps its book model and
+// revisions, `<book>/log/<revision>` each accepted change.
+export const bookKey = (book: string) => `${book}/book`;
+export const logKey = (book: string, revision: number) =>
+  `${book}/log/${String(revision).padStart(12, '0')}`;
+/** Every log record of a workbook. */
+export const logRange = (book: string) => IDBKeyRange.bound(`${book}/log/`, `${book}/log/￿`);

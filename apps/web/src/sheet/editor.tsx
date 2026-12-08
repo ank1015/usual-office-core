@@ -2,7 +2,8 @@ import { showProtectionToast } from './toast.tsx';
 import { sheetMode } from './sheetMode.ts';
 import { intersects, firstSelectable, resolvedPolicy } from './protection/policy.ts';
 import { clampZoom, readSheetZoom, saveSheetZoom } from './bottom/zoom.ts';
-import type { TabPosition } from '../storage.ts';
+import type { BookOp } from '@usual-office/core/book';
+import type { Envelope } from '../store/workbook.ts';
 import {
   type Applied,
   type DataLink,
@@ -69,8 +70,8 @@ function markWorkbookMutated(book: Workbook, chartsChanged: boolean) {
 /** An operation the engine refused: its error's code (`CoreError`) and message. */
 type Refusal = { operation: Op['type']; message: string; code?: string };
 
-type TabOrder = { before: TabPosition[]; after: TabPosition[] };
-type Step = { tabs?: TabOrder; ops: Op[]; sheet: string; group?: string | undefined };
+/** An undo step: the grids' reverse operations, and the book's when it changed sheet tabs. */
+type Step = { book?: BookOp[]; ops: Op[]; sheet: string; group?: string | undefined };
 export type ApplyOptions = {
   group?: string | undefined;
   replaceGroup?: boolean | undefined;
@@ -78,13 +79,24 @@ export type ApplyOptions = {
 };
 export type ChangeHandlers = {
   workbookId?: string;
+  /** The envelope of the next change (spec/changes CHANGE-ENV-001): its ID and time, which
+   * the operations are applied under (CHANGE-SAME-001, 002). */
+  begin?: () => Envelope;
+  /**
+   * The operations were applied as the change `change`: saves it. `reverse` is the grids'
+   * reverse, `before` their latest change before. `book`: the book operations of the change,
+   * for an undo of a tab structure change; otherwise worked out from the grids. Answers the
+   * book operations' reverse. Throws when the change is refused; the grids are then put back.
+   */
   onChange: (
     ops: Op[],
     summary: Summary,
     structure: boolean,
-    positions?: TabPosition[],
-    recoveryBase?: string,
-  ) => void;
+    change: Envelope | undefined,
+    reverse: Op[],
+    before: string | undefined,
+    book?: BookOp[],
+  ) => BookOp[] | void;
   navigate: (sheet: string) => void;
   tabCommand: (op: Op) => boolean;
   nameTaken?: (name: string) => boolean;
@@ -283,7 +295,10 @@ export type SheetView = {
 };
 
 export type Editor = {
-  recordTabs: (ops: Op[], tabs: TabOrder) => void;
+  /** Adds a tab structure change made outside the editor to its undo. */
+  recordTabs: (ops: Op[], book: BookOp[]) => void;
+  /** Forgets every undo and redo step: what they would put back no longer fits. */
+  forgetHistory: () => void;
   /** The workbook. Read it freely; change it only with `apply`. */
   workbook: Workbook;
   workbookId: string | undefined;
@@ -591,27 +606,39 @@ export function useEditorState(
   function commit(
     ops: Op[],
     undo = false,
-    positions?: TabPosition[],
-  ): { applied: Applied } | { refused: unknown } {
+    tabs?: BookOp[],
+  ): { applied: Applied; book: BookOp[] | undefined } | { refused: unknown } {
     try {
-      const recoveryBase = book.hasSessionProtectionAccess() ? book.toJson() : undefined;
-      const { applied, summary } = book.applySummarized(ops, undo);
+      const change = latest().begin?.();
+      const before = book.lastChange();
+      const { applied, summary } = book.applySummarized(ops, undo, change?.time, change?.id);
+      const putBack = () => {
+        book.apply(applied.reverse);
+        book.setLastChange(before);
+      };
       if (
         applied.changed.sheets &&
         latest().nameTaken &&
         book.sheets().some((s) => latest().nameTaken?.(s.name))
       ) {
-        book.apply(applied.reverse);
+        putBack();
         return { refused: new Error('A document already uses this sheet name.') };
       }
-      latest().onChange(
-        ops,
-        summary,
-        applied.changed.sheets || !!positions,
-        positions,
-        recoveryBase,
-      );
-      return { applied };
+      try {
+        const reverse = latest().onChange(
+          ops,
+          summary,
+          applied.changed.sheets || !!tabs,
+          change,
+          applied.reverse,
+          before,
+          tabs,
+        );
+        return { applied, book: reverse || undefined };
+      } catch (refused) {
+        putBack();
+        return { refused };
+      }
     } catch (refused) {
       return { refused };
     }
@@ -724,9 +751,22 @@ export function useEditorState(
         : undefined,
     );
     // Joined to the change before, its reverse first: undone, this one is undone before that.
+    const bookReverse = result.book?.length ? result.book : undefined;
     const joined = sameGroup
-      ? [...undos.slice(0, -1), { ...last, ops: [...result.applied.reverse, ...last.ops] }]
-      : [...undos, { ops: result.applied.reverse, sheet, group }].slice(-HISTORY);
+      ? [
+          ...undos.slice(0, -1),
+          {
+            ...last,
+            ops: [...result.applied.reverse, ...last.ops],
+            ...((bookReverse || last.book) && {
+              book: [...(bookReverse ?? []), ...(last.book ?? [])],
+            }),
+          },
+        ]
+      : [
+          ...undos,
+          { ops: result.applied.reverse, sheet, group, ...(bookReverse && { book: bookReverse }) },
+        ].slice(-HISTORY);
     const policyChange = ops.some(
       (op) => op.type === 'setSheetProtection' || op.type === 'protectWorkbook',
     );
@@ -759,11 +799,30 @@ export function useEditorState(
     if (!links.length) return false;
     const ops: Op[] = links.map((link) => ({ type: 'setDataLink', link }));
     try {
-      const { applied, summary } = book.applySummarized(ops, false);
-      if (!applied.reverse.length) return false;
+      const saved = sheetMode() !== 'Viewing';
+      const change = saved ? latest().begin?.() : undefined;
+      const before = book.lastChange();
+      const { applied, summary } = book.applySummarized(ops, false, change?.time, change?.id);
+      if (!applied.reverse.length) {
+        book.setLastChange(before);
+        return false;
+      }
       // Saved as a change that is in no one's history; while Viewing, only shown.
-      if (sheetMode() !== 'Viewing')
-        latest().onChange(ops, { ...summary, items: [], touched: [] }, false);
+      if (saved)
+        try {
+          latest().onChange(
+            ops,
+            { ...summary, items: [], touched: [] },
+            false,
+            change,
+            applied.reverse,
+            before,
+          );
+        } catch {
+          book.apply(applied.reverse);
+          book.setLastChange(before);
+          return false;
+        }
       markWorkbookMutated(book, false);
       setLocalParts((p) => bumpAppliedParts(p, applied.changed, applied.reverse));
       setVersion((v) => v + 1);
@@ -779,7 +838,7 @@ export function useEditorState(
     const from = direction === 'undo' ? undos : redos;
     const entry = from.at(-1);
     if (entry === undefined) return;
-    const result = commit(entry.ops, direction === 'undo', entry.tabs?.before);
+    const result = commit(entry.ops, direction === 'undo', entry.book);
     if ('refused' in result) {
       // What undo would put back no longer fits the workbook: the history is of no more use.
       record({ undos: [], redos: [] });
@@ -791,10 +850,10 @@ export function useEditorState(
       });
       return;
     }
-    const back = {
+    const back: Step = {
       ops: result.applied.reverse,
-      sheet: entry.tabs ? sheet : entry.sheet,
-      ...(entry.tabs && { tabs: { before: entry.tabs.after, after: entry.tabs.before } }),
+      sheet: entry.book ? sheet : entry.sheet,
+      ...(result.book?.length && { book: result.book }),
     };
     record(
       direction === 'undo'
@@ -814,10 +873,11 @@ export function useEditorState(
     () => ({
       recordTabs: (ops, tabs) => {
         record({
-          undos: [...steps.current.undos, { ops, sheet, tabs }].slice(-HISTORY),
+          undos: [...steps.current.undos, { ops, sheet, book: tabs }].slice(-HISTORY),
           redos: [],
         });
       },
+      forgetHistory: () => record({ undos: [], redos: [] }),
       workbook: book,
       workbookId,
       sheet,

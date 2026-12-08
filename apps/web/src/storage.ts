@@ -1,9 +1,14 @@
 import { addAsset, assetBytes, namedAssets } from '@usual-office/core';
 import { Canvas } from '@usual-office/core/canvas';
 import { base64 } from './image.ts';
-import { connection, FILES, run } from './store/db.ts';
+import type { Content } from '@usual-office/core/backend';
+import type { Part, Tab } from '@usual-office/core/book';
+import { bookKey, connection, FILES, logRange, run } from './store/db.ts';
+import { latestGrids, newBookRecord, resyncRecords } from './store/local.ts';
+import { bookOpsBetween, withWorkbook } from './store/workbook.ts';
 export { isUpgradeBlocked, subscribeToUpgrade } from './store/db.ts';
 import {
+  Access,
   Workbook,
   type Chart,
   type Op as SheetOp,
@@ -156,9 +161,6 @@ export function listFiles(): Promise<FileRecord[]> {
 }
 
 type Metadata = Partial<Pick<FileRecord, 'name' | 'bookName' | 'tab' | 'group' | 'color'>>;
-const sameGroup = (a: DocGroup | null | undefined, b: DocGroup | null | undefined) =>
-  (a?.id ?? null) === (b?.id ?? null) && (a?.name ?? null) === (b?.name ?? null);
-type Change = Metadata & { book?: string; deleted?: true; noteDismissed?: true };
 export type SaveNotice = Metadata & {
   remote?: boolean;
   book?: string;
@@ -176,48 +178,6 @@ export type SaveNotice = Metadata & {
 const listeners = new Set<(notice: SaveNotice) => void>();
 let channel: BroadcastChannel | undefined;
 
-/**
- * Metadata this tab changed in the last few seconds. A page closing in another tab writes the
- * record as it last knew it; if that write lands just after this tab's change, its notice comes
- * here and this tab writes the change again.
- */
-const changed = new Map<string, Change & { at: number }>();
-const REPAIR_WINDOW = 10_000;
-function noteChange(id: string, what: Change) {
-  const now = Date.now(),
-    last = changed.get(id);
-  changed.set(id, { ...(last && now - last.at < REPAIR_WINDOW ? last : {}), ...what, at: now });
-}
-function repair(notice: SaveNotice) {
-  const mine = changed.get(notice.file);
-  if (!mine || Date.now() - mine.at > REPAIR_WINDOW || !notice.closing) return;
-  if (mine.deleted) {
-    void deleteFile(notice.file, mine.book).catch(() => undefined);
-    return;
-  }
-  const metadata: Metadata = {};
-  if (mine.name !== undefined && mine.name !== notice.closing.name) metadata.name = mine.name;
-  if (mine.bookName !== undefined && mine.bookName !== notice.closing.bookName)
-    metadata.bookName = mine.bookName;
-  if (mine.tab !== undefined && mine.tab !== notice.closing.tab) metadata.tab = mine.tab;
-  if (mine.group !== undefined && !sameGroup(mine.group, notice.closing.group))
-    metadata.group = mine.group;
-  if (mine.color !== undefined && (mine.color ?? null) !== (notice.closing.color ?? null))
-    metadata.color = mine.color;
-  const note = mine.noteDismissed && notice.closing.importNote;
-  if (!Object.keys(metadata).length && !note) return;
-  void changeFile(notice.file, (file, tx) => {
-    Object.assign(file, metadata);
-    if (note) delete file.importNote;
-    tx.objectStore(FILES).put(file);
-    return file;
-  })
-    .then((file) => {
-      if (file) announce(file.id, file.updatedAt, { book: file.book, ...metadata });
-    })
-    .catch(() => undefined);
-}
-
 function saves() {
   if (!channel) {
     channel = new BroadcastChannel('usual-office-document-saves');
@@ -225,23 +185,29 @@ function saves() {
       // A newer rename or delete elsewhere replaces this tab's own.
       const record = known.get(data.file);
       if (data.pictures && data.book) storedPictures.delete(data.book);
-      if (data.deleted) {
-        changed.delete(data.file);
-        known.delete(data.file);
-      } else if (!data.closing) {
-        const mine = changed.get(data.file);
-        for (const key of ['name', 'bookName', 'tab', 'group'] as const) {
+      if (data.deleted) known.delete(data.file);
+      else if (!data.closing) {
+        for (const key of ['name', 'bookName', 'tab', 'group', 'color'] as const) {
           if (data[key] === undefined) continue;
-          if (mine) delete mine[key];
           if (record) Object.assign(record, { [key]: data[key] });
         }
       }
       if (known.has(data.file)) refresh(data.file);
-      repair(data);
+      // A closing page wrote a record as it last knew it: only the book says what its tabs
+      // are (CHANGE-LOG-008), so the workbook's records are written again from it.
+      if (data.closing) void resyncFile(data.file).catch(() => undefined);
       for (const f of listeners) f({ ...data, remote: true });
     });
   }
   return channel;
+}
+/** Writes the tab records of the workbook a record is in again, as its book has them. */
+async function resyncFile(id: string) {
+  const record = await run('readonly', (tx) => {
+    const req: IDBRequest<StoredDocument | undefined> = tx.objectStore(FILES).get(id);
+    return () => req.result;
+  });
+  if (record?.book) await resyncRecords(record.book);
 }
 export function watchSaves(f: (notice: SaveNotice) => void) {
   saves();
@@ -250,7 +216,11 @@ export function watchSaves(f: (notice: SaveNotice) => void) {
     listeners.delete(f);
   };
 }
-export function announce(file: string, updatedAt: number, extra?: Omit<SaveNotice, 'file' | 'updatedAt'>) {
+export function announce(
+  file: string,
+  updatedAt: number,
+  extra?: Omit<SaveNotice, 'file' | 'updatedAt'>,
+) {
   const notice: SaveNotice = { file, updatedAt, ...extra };
   const broadcasts = saves();
   // BroadcastChannel sends only to listeners in this origin.
@@ -284,7 +254,16 @@ function changeFile<T>(
   );
 }
 
+/**
+ * A record by ID. The grids' record comes as the workbook's log has them: their content at
+ * the revision folded, with the changes after it applied (CHANGE-LOG-006).
+ */
 export async function readFile(id: string): Promise<StoredDocument | undefined> {
+  const file = await readStoredFile(id);
+  return file?.kind === 'sheets' ? latestGrids(file) : file;
+}
+/** A record as it is stored; for the grids, with an earlier version's queued edits folded in. */
+export async function readStoredFile(id: string): Promise<StoredDocument | undefined> {
   const sheets = id.endsWith('/sheets');
   const backedUp = sheets && sheetBackupIds(id).length > 0;
   const { file, queued } = await run('readonly', (tx) => {
@@ -652,6 +631,8 @@ async function storeNewWorkbook(
     const store = tx.objectStore(FILES);
     for (const record of records) store.add(record);
     for (const asset of assets) store.add(asset);
+    // The new workbook's book, at revision 0 (CHANGE-LOG-001).
+    store.put(newBookRecord(active.book, records));
     keepPictures(store, active.book, ...records.map((r) => r.content));
     return () => undefined;
   });
@@ -659,185 +640,226 @@ async function storeNewWorkbook(
   return active;
 }
 
-// Read membership, validate names/order and commit all affected records together.
-// Deliver notices only after commit, so every observer sees the complete change.
-export const pendingSheetSaves = new Map<string, () => Promise<void>>();
-
-export type TabPosition = Pick<FileRecord, 'id' | 'sheet' | 'tab' | 'group'>;
-type GridTabEdit = {
-  reverse: SheetOp[];
-  before: TabPosition[];
-  after: TabPosition[];
-  record: StoredDocument;
-};
-export const gridTabHistory = new Map<string, (edit: GridTabEdit) => void>();
-function positions(tabs: FileRecord[]): TabPosition[] {
-  return tabs
-    .toSorted((a, b) => a.tab - b.tab)
-    .map(({ id, sheet, tab, group }) => ({
-      id,
-      tab,
-      ...(sheet && { sheet }),
-      ...(group && { group }),
-    }));
+/** The records of a workbook's tabs, without the grids'. */
+function workbookRecords(book: string): Promise<StoredDocument[]> {
+  return run('readonly', (tx) => {
+    let records: StoredDocument[] = [];
+    readStoreRecords(tx.objectStore(FILES), isDocumentKey, (all) => {
+      records = all.filter((r) => r.book === book && r.kind !== 'sheets');
+    });
+    return () => records;
+  });
 }
 
+/** A tab as the book has it, with its record's content and dates. */
+function tabRecord(
+  book: string,
+  bookName: string,
+  t: Tab,
+  at: number,
+  record: StoredDocument | undefined,
+): StoredDocument {
+  const kind =
+    t.kind === 'sheet' ? ('sheet' as const) : t.kind === 'document' ? record?.kind : t.kind;
+  const doc: StoredDocument = {
+    ...(record ?? newRecord(book, bookName, t.name, '')),
+    id: t.id,
+    book,
+    bookName,
+    name: t.name,
+    tab: at,
+    group: t.group ?? null,
+    color: t.color ?? null,
+    hidden: !!t.hidden,
+  };
+  if (kind) doc.kind = kind;
+  else delete doc.kind;
+  if (t.sheet) doc.sheet = t.sheet;
+  return doc;
+}
+
+/** A record as a book tab (CHANGE-BOOK-001). */
+function tabOf(doc: StoredDocument): Tab {
+  return {
+    id: doc.id,
+    kind: doc.sheet ? 'sheet' : canvasKind(doc.kind) ? doc.kind : 'document',
+    name: doc.name,
+    ...(doc.sheet && { sheet: doc.sheet }),
+    ...(doc.group && { group: { id: doc.group.id, name: doc.group.name } }),
+    ...(doc.color && { color: doc.color }),
+    ...(doc.hidden && doc.sheet && { hidden: true }),
+  };
+}
+
+/** Applies the grids' reverses of a tab structure function's trial, as accepted. */
+function takeBack(grids: Workbook, reverse: SheetOp[], last: string | undefined) {
+  if (reverse.length) {
+    const own = grids.swapAccess(Access.accepted());
+    try {
+      grids.apply(reverse);
+    } finally {
+      grids.swapAccess(own).free();
+    }
+  }
+  grids.setLastChange(last);
+}
+
+type GridHandle = Pick<Workbook, 'sheets' | 'apply' | 'toJson' | 'structureProtected'>;
+
+/**
+ * Changes the workbook's tabs as one change of its log (CHANGE-LOG-008): `edit` is given the
+ * tabs as records, in order, and changes them with `put` and `remove`, and the grids with
+ * `grid`; what it did becomes the change's book part and, for the grids, its sheets part
+ * (CHANGE-BOOK-004). Tabs it adds bring their first content. Answers once the change is
+ * committed. `snapshot` says whether the workbook has grids yet.
+ */
 async function editWorkbook<T>(
   book: string,
   edit: (
     docs: StoredDocument[],
     put: (doc: StoredDocument, fields?: Metadata) => void,
     remove: (doc: StoredDocument) => void,
-    snapshot: StoredDocument | undefined,
-    grid: () => Pick<Workbook, 'sheets' | 'apply' | 'toJson' | 'structureProtected'>,
+    snapshot: boolean,
+    grid: () => GridHandle,
   ) => T,
-  flushSheets = true,
-) {
-  if (flushSheets) {
-    const flush = pendingSheetSaves.get(book);
-    if (flush) await flush();
-    await readFile(sheetsId(book));
-  }
-  let history: GridTabEdit | undefined;
-  const notices: (SaveNotice & { book: string })[] = [];
-  const records = new Map<string, StoredDocument | undefined>();
-  let failure: unknown;
-  const committed = await run('readwrite', (tx) => {
-    const store = tx.objectStore(FILES);
-    const sheetKey = sheetsId(book);
-    let result: T;
-    readStoreRecords(
-      store,
-      (k) => isDocumentKey(k) || k === sheetKey,
-      (loaded) => {
-        try {
-          const all = workbookDocuments(loaded, book);
-          const docs = all.filter((d) => d.kind !== 'sheets');
-          const snapshot = all.find((d) => d.kind === 'sheets');
-          const previousOrder = docs.flatMap((d) => d.sheet ?? []);
-          let model: Workbook | undefined;
-          const before = positions(docs);
-          const reverse: SheetOp[] = [];
-          function grid() {
-            const wb = (model ??= snapshot
-              ? Workbook.fromJson(snapshot.content)
-              : Workbook.create());
-            return {
-              structureProtected: () => wb.structureProtected(),
-              sheets: () => wb.sheets(),
-              toJson: () => wb.toJson(),
-              apply: (ops: SheetOp | SheetOp[]) => {
-                const applied = wb.apply(ops);
-                reverse.unshift(...applied.reverse);
-                return applied;
-              },
-            };
-          }
-          if (!docs.length) throw new Error('Workbook not found.');
-          const put = (doc: StoredDocument, fields: Metadata = {}) => {
-            Object.assign(doc, fields, { updatedAt: Date.now() });
-            store.put(doc);
-            keepPictures(store, doc.book, doc.content);
-            records.set(doc.id, doc);
-            notices.push({ file: doc.id, book: doc.book, updatedAt: doc.updatedAt, ...fields });
-          };
-          const remove = (doc: StoredDocument) => {
-            store.delete(doc.id);
-            if (canvasKind(doc.kind)) store.delete(canvasAssetRange(doc.id));
-            if (doc.kind === 'sheets') {
-              store.delete(sheetEditRange(doc.id));
-              store.delete(sheetEditRange(doc.id, 'rejected'));
-              store.delete(sheetEditRange(doc.id, 'recovered'));
-            }
-            records.set(doc.id, undefined);
-            notices.push({ file: doc.id, book, updatedAt: Date.now(), deleted: true });
-          };
-          try {
-            result = edit(docs, put, remove, snapshot, grid);
-            const tabs = new Map(docs.map((d) => [d.id, d]));
-            for (const [id, record] of records) {
-              if (!record) tabs.delete(id);
-              else if (record.book === book && record.kind !== 'sheets') tabs.set(id, record);
-            }
-            const order = [...tabs.values()]
-              .toSorted((a, b) => a.tab - b.tab)
-              .flatMap((d) => d.sheet ?? []);
-            const after = positions([...tabs.values()]);
-            const moved = before.some(
-              (t) =>
-                t.sheet &&
-                after.some(
-                  (a) => a.id === t.id && (a.tab !== t.tab || a.group?.id !== t.group?.id),
-                ),
-            );
-            if (
-              snapshot &&
-              (moved || order.length !== previousOrder.length) &&
-              grid().structureProtected()
-            )
-              throw new Error('The workbook structure is protected.');
-            if (!order.length && snapshot) remove(snapshot);
-            else if (
-              order.length &&
-              (model || moved || order.some((id, i) => id !== previousOrder[i]))
-            ) {
-              const wb = grid();
-              order.forEach((id, to) => {
-                if (wb.sheets()[to]?.id !== id) wb.apply({ type: 'moveSheet', sheet: id, to });
-              });
-              const record = snapshot ?? {
-                ...newRecord(book, found(docs[0]).bookName, '', ''),
-                id: sheetsId(book),
-                kind: 'sheets' as const,
-                tab: -1,
-              };
-              record.content = wb.toJson();
-              put(record);
-              if (snapshot && (reverse.length || moved))
-                history = { reverse, before, after, record };
-            }
-          } finally {
-            model?.free();
-          }
-        } catch (error) {
-          failure = error;
-          tx.abort();
-        }
+): Promise<T> {
+  return withWorkbook(book, async (wb) => {
+    if (wb.book.value.tabs.some((t) => t.kind === 'sheet') && !wb.grids) await wb.loadGrids();
+    const records = await workbookRecords(book);
+    // Read after the waits: the book is as this page has it now.
+    const value = wb.book.value;
+    const byId = new Map(records.map((r) => [r.id, r]));
+    const docs = value.tabs.map((t, i) => tabRecord(book, value.name, t, i, byId.get(t.id)));
+    const current = new Map(docs.map((d) => [d.id, d]));
+    const removed = new Set<string>();
+    const put = (doc: StoredDocument, fields: Metadata = {}) => {
+      Object.assign(doc, fields);
+      current.set(doc.id, doc);
+      removed.delete(doc.id);
+    };
+    const remove = (doc: StoredDocument) => {
+      removed.add(doc.id);
+    };
+    const live = wb.grids;
+    let scratch: Workbook | undefined;
+    const ops: SheetOp[] = [];
+    const reverse: SheetOp[] = [];
+    const last = live?.lastChange();
+    const handle = (wbk: Workbook): GridHandle => ({
+      sheets: () => wbk.sheets(),
+      toJson: () => wbk.toJson(),
+      structureProtected: () => wbk.structureProtected(),
+      apply: (input: SheetOp | SheetOp[]) => {
+        const list = Array.isArray(input) ? input : [input];
+        const applied = wbk.apply(list);
+        ops.push(...list);
+        reverse.unshift(...applied.reverse);
+        return applied;
       },
-    );
-    return () => result;
-  }).catch((error) => {
-    throw failure ?? error;
+    });
+    const grid = () => handle(live ?? (scratch ??= Workbook.create()));
+    try {
+      let result: T;
+      let final: StoredDocument[];
+      // Tried on the grids as they are, then taken back: the change applies it again.
+      try {
+        result = edit(docs, put, remove, !!live, grid);
+        final = [...current.values()]
+          .filter((d) => !removed.has(d.id) && d.book === book)
+          .toSorted((a, b) => a.tab - b.tab);
+        const order = final.flatMap((d) => d.sheet ?? []);
+        const before = value.tabs.filter((t) => t.kind === 'sheet');
+        const moved = before.some((t) => {
+          const at = final.findIndex((d) => d.id === t.id);
+          return at >= 0 && (at !== value.tabs.indexOf(t) || final[at]?.group?.id !== t.group?.id);
+        });
+        if (live && (moved || order.length !== before.length) && live.structureProtected())
+          throw new Error('The workbook structure is protected.');
+        const grids = live ?? scratch;
+        if (grids && order.length)
+          order.forEach((id, to) => {
+            if (grids.sheets()[to]?.id !== id) grid().apply({ type: 'moveSheet', sheet: id, to });
+          });
+      } finally {
+        if (live) takeBack(live, reverse, last);
+      }
+      const tabs = final.map(tabOf);
+      const bookOps = bookOpsBetween(value.tabs, tabs);
+      const parts: Part[] = [];
+      if (bookOps.length) parts.push({ kind: 'book', ops: bookOps });
+      if (live && ops.length) parts.push({ kind: 'sheets', ops });
+      if (!parts.length) return result;
+      const added = final.filter((d) => !value.tabs.some((t) => t.id === d.id));
+      const created: Content[] = added.flatMap((d) =>
+        d.sheet ? [] : [{ of: d.id, json: d.content }],
+      );
+      if (!live && scratch && tabs.some((t) => t.kind === 'sheet'))
+        created.push({ of: 'sheets', json: scratch.toJson() });
+      const note = created.length ? { created } : undefined;
+      const lastSheet = !!live && !tabs.some((t) => t.kind === 'sheet');
+      const change = lastSheet ? wb.withoutGrids(() => wb.edit(parts, note)) : wb.edit(parts, note);
+      const sheetMoved = tabs.some((t) => {
+        const was = value.tabs.findIndex((x) => x.id === t.id);
+        return (
+          t.kind === 'sheet' &&
+          was >= 0 &&
+          (was !== tabs.indexOf(t) || value.tabs[was]?.group?.id !== t.group?.id)
+        );
+      });
+      if (live && !lastSheet && (ops.length || sheetMoved)) wb.tabsChanged(change);
+      await wb.flush();
+      // What a record keeps beside its content: a tab added with an import's note.
+      for (const d of added)
+        if (d.importNote) await setImportNote(d.id, d.importNote).catch(() => undefined);
+      return result;
+    } finally {
+      scratch?.free();
+    }
   });
-  if (history) gridTabHistory.get(book)?.(history);
-  for (const [id, record] of records) {
-    remember(id, record);
-    if (!record && id.endsWith('/sheets')) sheetBackupIds(id).forEach(clearSheetBackup);
-  }
-  for (const { file, updatedAt, book: affected, ...fields } of notices) {
-    noteChange(file, { book: affected, ...fields });
-    announce(file, updatedAt, { book: affected, ...fields });
-  }
-  return committed;
 }
 export function renameWorkbook(book: string, bookName: string) {
-  return editWorkbook(
-    book,
-    (docs, put, _remove, snapshot) => {
-      for (const doc of docs) put(doc, { bookName });
-      if (snapshot) put(snapshot, { bookName });
-    },
-    false,
-  );
+  return withWorkbook(book, async (wb) => {
+    if (wb.book.value.name === bookName) return;
+    wb.edit([{ kind: 'book', ops: [{ type: 'renameBook', name: bookName }] }]);
+    await wb.flush();
+  });
 }
+/** Deletes a workbook: its tabs' records, its grids, pictures and log (CHANGE-BACKEND-001). */
 export async function deleteWorkbook(book: string) {
-  const deleted = await editWorkbook(book, (docs, _put, remove) => docs.forEach(remove));
-  await run('readwrite', (tx) => {
-    tx.objectStore(FILES).delete(pictureAssetRange(book));
-    return () => undefined;
+  const gone = await run('readwrite', (tx) => {
+    const store = tx.objectStore(FILES);
+    const sheets = sheetsId(book);
+    const deleted: StoredDocument[] = [];
+    readStoreRecords(store, isDocumentKey, (records) => {
+      for (const doc of workbookDocuments(records, book)) {
+        store.delete(doc.id);
+        if (canvasKind(doc.kind)) store.delete(canvasAssetRange(doc.id));
+        deleted.push(doc);
+      }
+    });
+    store.delete(sheets);
+    store.delete(sheetEditRange(sheets));
+    store.delete(sheetEditRange(sheets, 'rejected'));
+    store.delete(sheetEditRange(sheets, 'recovered'));
+    store.delete(pictureAssetRange(book));
+    store.delete(logRange(book));
+    // Kept so that a closing page's write of one of its records is deleted again.
+    store.put({ id: bookKey(book), kind: 'book-model', deleted: true });
+    return () => deleted;
   });
   storedPictures.delete(book);
-  return deleted;
+  sheetBackupIds(sheetsId(book)).forEach(clearSheetBackup);
+  const now = Date.now();
+  for (const doc of gone) {
+    known.delete(doc.id);
+    announce(doc.id, now, { book, deleted: true });
+  }
+}
+async function setImportNote(id: string, note: string) {
+  await changeFile(id, (file, tx) => {
+    file.importNote = note;
+    tx.objectStore(FILES).put(file);
+  });
 }
 export function hasName(docs: FileRecord[], name: string) {
   return docs.some((doc) => doc.name.toLowerCase() === name.toLowerCase());
@@ -918,7 +940,7 @@ export function loadPictureAssets(book: string): Promise<void> {
  * workbook has no record of: content is saved naming its pictures, so their bytes are written
  * once, when first saved, and never again with it.
  */
-function keepPictures(store: IDBObjectStore, book: string, ...json: (string | undefined)[]) {
+export function keepPictures(store: IDBObjectStore, book: string, ...json: (string | undefined)[]) {
   const named = namedAssets(json.join('\n'));
   if (!named.length) return;
   const stored = storedPictures.get(book) ?? new Set<string>();
@@ -1450,7 +1472,8 @@ export async function removeDocument(book: string, id: string) {
 
 /**
  * Deletes the picture records of a workbook that none of its records names any more
- * (CHANGE-ASSET-002): not its tabs, the grids, their versions or their edits not yet merged.
+ * (CHANGE-ASSET-002): not its tabs, the grids, their versions, the changes of its log or an
+ * earlier version's edits not yet merged.
  * Other pages forget which pictures they think are stored, so a picture they still hold (in an
  * undo, say) is written again with their next save.
  */
@@ -1461,9 +1484,15 @@ async function prunePictures(book: string) {
     const deleted: string[] = [];
     readStoreRecords(
       store,
-      (key) => isDocumentKey(key) || key === sheets || key.startsWith(sheets + '/'),
+      (key) =>
+        isDocumentKey(key) ||
+        key === sheets ||
+        key.startsWith(sheets + '/') ||
+        key.startsWith(book + '/log/'),
       (records) => {
-        const mine = records.filter((r) => r.book === book || r.id.startsWith(sheets));
+        const mine = records.filter(
+          (r) => r.book === book || r.id.startsWith(sheets) || r.id.startsWith(book + '/log/'),
+        );
         const named = new Set(namedAssets(mine.map((r) => JSON.stringify(r)).join('\n')));
         const keys = store.getAllKeys(pictureAssetRange(book));
         keys.addEventListener('success', () => {
@@ -1483,37 +1512,52 @@ async function prunePictures(book: string) {
   announce(pictureAssetId(book, ''), Date.now(), { book, pictures: 'pruned' });
 }
 export async function copyWorkbook(book: string, active: string) {
-  const canvases: [string, string][] = [];
-  const copied = await editWorkbook(book, (docs, put, _remove, snapshot) => {
-    const newBook = crypto.randomUUID();
-    const ids = new Map(docs.map((doc) => [doc.id, crypto.randomUUID()]));
-    for (const doc of docs)
-      if (canvasKind(doc.kind)) canvases.push([doc.id, found(ids.get(doc.id))]);
-    if (snapshot)
-      put({
-        ...snapshot,
-        id: sheetsId(newBook),
-        book: newBook,
-        bookName: 'Copy of ' + snapshot.bookName,
-        createdAt: Date.now(),
-        content: relinked(snapshot.content, book, newBook, ids),
-      });
-    for (const doc of docs) {
-      put({
-        ...doc,
-        id: found(ids.get(doc.id)),
-        book: newBook,
-        bookName: 'Copy of ' + doc.bookName,
-        createdAt: Date.now(),
-        content: doc.sheet ? '' : relinked(doc.content, book, newBook, ids),
-      });
-    }
-    return { book: newBook, id: found(ids.get(active)) };
+  // The book and the grids as this page has them, every change committed.
+  const { value, grids } = await withWorkbook(book, async (wb) => {
+    await wb.flush();
+    if (wb.book.value.tabs.some((t) => t.kind === 'sheet') && !wb.grids) await wb.loadGrids();
+    return { value: wb.book.value, grids: wb.grids?.toJson() };
   });
+  const records = new Map((await workbookRecords(book)).map((r) => [r.id, r]));
+  const snapshot = grids === undefined ? undefined : await readStoredFile(sheetsId(book));
+  const newBook = crypto.randomUUID();
+  const ids = new Map(value.tabs.map((t) => [t.id, crypto.randomUUID()]));
+  const bookName = 'Copy of ' + value.name;
+  const now = Date.now();
+  const copies: StoredDocument[] = value.tabs.map((t, i) => {
+    const doc = tabRecord(book, value.name, t, i, records.get(t.id));
+    return {
+      ...doc,
+      id: found(ids.get(t.id)),
+      book: newBook,
+      bookName,
+      createdAt: now,
+      updatedAt: now,
+      lastOpenedAt: now,
+      content: doc.sheet ? '' : relinked(doc.content, book, newBook, ids),
+    };
+  });
+  if (grids !== undefined)
+    copies.push({
+      ...(snapshot ?? newRecord(newBook, bookName, '', '')),
+      id: sheetsId(newBook),
+      book: newBook,
+      bookName,
+      name: '',
+      tab: -1,
+      kind: 'sheets',
+      createdAt: now,
+      updatedAt: now,
+      content: relinked(grids, book, newBook, ids),
+    });
+  const id = found(ids.get(active));
+  await storeNewWorkbook(found(copies.find((c) => c.id === id)), copies);
   // A canvas's asset bytes are records of their own (CANVAS-IO-001): the copy gets its own.
-  for (const [from, to] of canvases) await copyCanvasAssets(from, to);
-  await copyPictureAssets(book, copied.book);
-  return copied;
+  for (const t of value.tabs)
+    if (t.kind === 'canvas' || t.kind === 'html')
+      await copyCanvasAssets(t.id, found(ids.get(t.id)));
+  await copyPictureAssets(book, newBook);
+  return { book: newBook, id };
 }
 /** The copy of a workbook gets its own records of the pictures it names. */
 async function copyPictureAssets(from: string, to: string): Promise<void> {
@@ -1550,22 +1594,11 @@ export function dismissImportNote(id: string) {
     const { importNote: _, ...rest } = record;
     known.set(id, rest);
   }
-  noteChange(id, { noteDismissed: true });
   return changeFile(id, (file, tx) => {
     delete file.importNote;
     tx.objectStore(FILES).put(file);
   });
 }
-async function deleteFile(id: string, book: string | undefined) {
-  known.delete(id);
-  noteChange(id, { deleted: true });
-  await run('readwrite', (tx) => {
-    tx.objectStore(FILES).delete(id);
-    return () => undefined;
-  });
-  announce(id, Date.now(), { ...(book && { book }), deleted: true });
-}
-
 /** Chromium's IndexedDB refuses a record over 133,169,152 bytes, serialized. A grid record
  * holds the workbook and its kept versions: they stay under this, with room for the rest. */
 const RECORD_BUDGET = 120 * 1024 * 1024;
@@ -1573,7 +1606,12 @@ const RECORD_BUDGET = 120 * 1024 * 1024;
 /** Local sheet versions share the grid record and its transaction. Keep the newest even
  * when it alone exceeds the closed editor's 20 MiB history budget, as long as the record that
  * also holds `current` (the workbook it is saved with) can still be stored. */
-function keepSheetVersion(file: StoredDocument, content: string, at: number, current: string) {
+export function keepSheetVersion(
+  file: StoredDocument,
+  content: string,
+  at: number,
+  current: string,
+) {
   if (file.versions?.[0]?.content === content) return false;
   const versions: SheetVersion[] = [{ id: crypto.randomUUID(), at, content }];
   const reserved = new Blob([current]).size;
@@ -1599,6 +1637,12 @@ export async function saveSheetVersion(id: string) {
   return result;
 }
 
+/** Where an earlier version's queued grid edit put the tabs. */
+type TabPosition = Pick<FileRecord, 'id' | 'sheet' | 'tab' | 'group'>;
+const sameGroup = (a: DocGroup | null | undefined, b: DocGroup | null | undefined) =>
+  (a?.id ?? null) === (b?.id ?? null) && (a?.name ?? null) === (b?.name ?? null);
+
+/** An edit an earlier version queued for the grids, folded in once (CHANGE-LOG-009). */
 export type SheetEdit = {
   id: string;
   ops: SheetOp[];
@@ -1617,17 +1661,6 @@ export function replaySheetEdit(model: Workbook, { ops, snapshot }: SheetEdit) {
   }
   const { reverse } = model.apply(ops);
   return () => model.apply(reverse);
-}
-
-let lastEditOrder = 0;
-
-export function sheetEditId(id: string) {
-  // Sort commits across tabs and keep operations from one tab in the order entered.
-  lastEditOrder = Math.max(
-    lastEditOrder + 1,
-    Math.round((performance.timeOrigin + performance.now()) * 1000),
-  );
-  return `${id}/edits/${String(lastEditOrder).padStart(17, '0')}/${crypto.randomUUID()}`;
 }
 
 function sheetEditRange(id: string, folder = 'edits') {
@@ -1663,36 +1696,6 @@ function clearSheetBackup(editId: string) {
 
 const recoveredSheetEditId = (id: string, editId: string) =>
   id + '/recovered' + editId.slice((id + '/edits').length);
-
-/** Start a durable write at edit time. Its single request can commit without any JS callbacks,
- * even if the page closes before the scheduled snapshot save. Queue entries have no workbook
- * metadata, so they never appear in file lists or as workbook tabs. */
-export function stageSheetEdit(edit: SheetEdit): Promise<void> {
-  // A renderer can close before IndexedDB even receives the transaction. Keep a synchronous
-  // copy until IndexedDB acknowledges it. Larger edits can still use IndexedDB on its own.
-  try {
-    globalThis.window?.localStorage.setItem(sheetBackupKey(edit.id), JSON.stringify(edit));
-  } catch {
-    // The localStorage quota is smaller than IndexedDB's.
-  }
-  return run(
-    'readwrite',
-    (tx) => {
-      tx.objectStore(FILES).put(edit);
-      // The bytes of a picture it brings: the edit names it.
-      keepPictures(
-        tx.objectStore(FILES),
-        edit.id.slice(0, edit.id.indexOf('/sheets/')),
-        JSON.stringify(edit.ops),
-        edit.snapshot?.after,
-      );
-      tx.commit();
-      return () => undefined;
-    },
-    [FILES],
-    { durability: 'strict' },
-  ).finally(() => clearSheetBackup(edit.id));
-}
 
 type SheetSnapshot = { base: string; content: string; ids: Set<string>; keepVersion: boolean };
 
