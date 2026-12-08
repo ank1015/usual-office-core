@@ -43,8 +43,10 @@ function workbook() {
     book,
     document: (tab) => (tab === 'd1' ? doc : undefined),
     sheets: () => ({
-      apply: (ops, clock) => grids.apply(ops, clock),
+      apply: (ops, clock, id) => grids.apply(ops, clock, id),
       sheets: () => grids.sheets(),
+      lastChange: () => grids.lastChange(),
+      setLastChange: (id) => grids.setLastChange(id),
     }),
     canvas: () => undefined,
   };
@@ -82,7 +84,7 @@ test('[CHANGE-BOOK-002] [CHANGE-BOOK-003] the structure changes by operations, c
 });
 
 test('[CHANGE-ENV-002] [CHANGE-ENV-003] a change applies to every engine it names, and reverses', () => {
-  const { holder, state, doc } = workbook();
+  const { holder, state, doc, grids } = workbook();
   const before = state();
   const reverse = applyChange(
     change(
@@ -103,6 +105,9 @@ test('[CHANGE-ENV-002] [CHANGE-ENV-003] a change applies to every engine it name
   expect(reverse.parts.map((p) => p.kind)).toEqual(['document', 'sheets', 'book']);
 
   const redo = applyChange(reverse, holder);
+  // Every engine is as it was; the grids keep the reverse's ID as their latest change.
+  expect(grids.lastChange()).toBe('c1:undo');
+  grids.setLastChange(undefined);
   expect(state()).toEqual(before);
   applyChange(redo, holder);
   expect(holder.book.value.tabs[1]?.name).toBe('Plan');

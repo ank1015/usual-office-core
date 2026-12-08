@@ -87,7 +87,11 @@ export class Book implements Disposable {
 export type DocumentEngine = { apply(ops: DocOp[]): DocOp[] };
 /** The grids' engine, as a change needs it. */
 export type SheetsEngine = {
-  apply(ops: SheetOp[], clock: BookTime): { reverse: SheetOp[] };
+  /** `change`: the change's ID, which random numbers start from (CHANGE-SAME-002). */
+  apply(ops: SheetOp[], clock: BookTime, change?: string): { reverse: SheetOp[] };
+  /** The ID of the latest change applied, which a refused change puts back. */
+  lastChange(): string | undefined;
+  setLastChange(id: string | undefined): void;
   sheets(): { id: string; name: string; color?: string | null; hidden: boolean }[];
 };
 /** A canvas or HTML tab's engine, as a change needs it. */
@@ -119,7 +123,13 @@ function missing(part: number, what: string): CoreError {
   return new CoreError('not_found', `Part ${part + 1} of the change names ${what}, not open here.`);
 }
 
-function applyPart(change: BookChange, holder: ChangeHolder, part: BookPart, at: number): BookPart {
+function applyPart(
+  change: BookChange,
+  holder: ChangeHolder,
+  part: BookPart,
+  at: number,
+  id: string | undefined = change.id,
+): BookPart {
   switch (part.kind) {
     case 'book':
       return { kind: 'book', ops: holder.book.apply(part.ops) };
@@ -131,7 +141,7 @@ function applyPart(change: BookChange, holder: ChangeHolder, part: BookPart, at:
     case 'sheets': {
       const sheets = holder.sheets();
       if (!sheets) throw missing(at, 'the sheets');
-      return { kind: 'sheets', ops: sheets.apply(part.ops, change.time).reverse };
+      return { kind: 'sheets', ops: sheets.apply(part.ops, change.time, id).reverse };
     }
     case 'canvas': {
       const canvas = holder.canvas(part.tab);
@@ -155,8 +165,12 @@ function applyPart(change: BookChange, holder: ChangeHolder, part: BookPart, at:
 export function applyChange(change: BookChange, holder: ChangeHolder): BookChange {
   checkChange(change);
   const reverses: BookPart[] = [];
+  // Put back by a refused change, so the grids' random numbers are as they were.
+  const grids = change.parts.some((p) => p.kind === 'sheets') ? holder.sheets() : undefined;
+  const last = grids?.lastChange();
   const undo = () => {
-    for (const reverse of reverses.toReversed()) applyPart(change, holder, reverse, -1);
+    for (const reverse of reverses.toReversed()) applyPart(change, holder, reverse, -1, last);
+    grids?.setLastChange(last);
   };
   for (const [at, part] of change.parts.entries()) {
     try {

@@ -805,6 +805,13 @@ impl Workbook {
         self.formulas.last_change()
     }
 
+    /// Puts back the latest change a refused change found, so random numbers start where they
+    /// did (CHANGE-ENV-002), and works the volatile formulas out again from it.
+    pub fn set_last_change(&mut self, id: Option<&str>) {
+        self.formulas.set_last_change(id.map(str::to_owned));
+        self.formulas.recalculate_volatile(&self.sheets);
+    }
+
     fn in_change<T>(
         &mut self,
         clock: Clock,

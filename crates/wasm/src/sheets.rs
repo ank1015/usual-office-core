@@ -244,6 +244,16 @@ impl Workbook {
         self.inner.last_change().map(str::to_owned)
     }
 
+    /// Puts back the latest change a refused change found.
+    #[wasm_bindgen(js_name = setLastChange)]
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "wasm-bindgen takes optional strings by value"
+    )]
+    pub fn set_last_change(&mut self, id: Option<String>) {
+        self.inner.set_last_change(id.as_deref());
+    }
+
     /// Applies an operation, as JSON. Throws, having changed nothing, when it is refused.
     ///
     /// # Errors

@@ -32,7 +32,9 @@ reversed and the workbook is as it was. The refusal names the part and gives its
 
 Applying a change returns its reverse: a change whose parts are each part's reverse, in the
 opposite order, with the same author and time and the ID `<id>:undo`. Applying the reverse
-leaves the workbook exactly as it was before the change. Reversing the reverse gives the change's
+leaves the workbook exactly as it was before the change, except that the grids keep the
+reverse's ID as their latest change (CHANGE-SAME-002). When a part is refused, the parts
+before it are reversed under the grids' previous latest change, so they keep the one they had. Reversing the reverse gives the change's
 effect again.
 
 ### CHANGE-ENV-004: Text form
