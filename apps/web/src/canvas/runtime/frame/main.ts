@@ -11,7 +11,9 @@ import { installLinks } from './links.ts';
 import { installRelay } from './relay.ts';
 import { installSheets } from './sheets.ts';
 import { installText } from './text.ts';
+import { installUsual } from './usual.ts';
 
+installUsual();
 installSheets();
 installBleed();
 installRelay();

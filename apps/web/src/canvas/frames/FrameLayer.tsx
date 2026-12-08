@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 
+import { serveScriptLinks } from '../links/scriptLinks.ts';
 import { usePageFrames } from '../mirror.ts';
 import { useCanvasView, type CanvasSession } from '../session.ts';
 import { counterZoom, ZOOM_AS_DENSITY } from '../stage/layoutZoom.ts';
@@ -139,6 +140,8 @@ const FrameView = memo(
       return () => host.detach(frame.id, window);
     }, [host, frame.id, mount]);
     const srcDoc = typeof mount.initial === 'string' ? mount.initial : mount.initial.srcDoc;
+    // The page's `usual.links` reads through the editor (HTML-DATA-002).
+    useEffect(() => serveScriptLinks(session, host.bus(frame.id)), [session, host, frame.id]);
     // CANVAS-EDIT-001's bleed: a standalone frame's iframe grows on every side by what the
     // runtime asks, and the runtime is told the bleed it got.
     const [bleed, setBleed] = useState(0);

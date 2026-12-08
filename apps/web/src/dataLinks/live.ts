@@ -17,12 +17,24 @@ export type LiveSheets = {
 };
 
 let live: LiveSheets | undefined;
+const switched = new Set<() => void>();
 
 /** Makes the page's sheets the live ones until the returned function is called. */
 export function setLiveSheets(next: LiveSheets) {
   live = next;
+  for (const listener of switched) listener();
   return () => {
-    if (live === next) live = undefined;
+    if (live !== next) return;
+    live = undefined;
+    for (const listener of switched) listener();
+  };
+}
+
+/** Calls `listener` when the page's sheets become live or stop being live. */
+export function onLiveSheets(listener: () => void) {
+  switched.add(listener);
+  return () => {
+    switched.delete(listener);
   };
 }
 

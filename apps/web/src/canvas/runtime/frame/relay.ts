@@ -29,6 +29,15 @@ export const relayHooks = {
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
+/**
+ * While an HTML tab's page is interacted with (HTML-VIEW-002), its keys and wheels are its own:
+ * only Escape is relayed, to go back to Edit.
+ */
+let interacting = false;
+export function setInteracting(on: boolean): void {
+  interacting = on;
+}
+
 export function readKey(event: KeyboardEvent) {
   return {
     key: String(apply(keyGetters.key, event, [])),
@@ -57,6 +66,10 @@ function onKey(event: KeyboardEvent): void {
   // A key that belongs to an input method's composition is the IME's: Escape cancels the
   // composition, Enter accepts it, and nothing is relayed.
   if (k.composing || k.key === 'Process') return;
+  if (interacting) {
+    if (k.key === 'Escape' && !up && !inField(event)) emit({ type: 'uo:esc' });
+    return;
+  }
   const mod = IS_MAC ? k.meta : k.ctrl;
   if (k.key === 'Escape') {
     // Escape is never relayed as a key: it ends text editing, or else it is `uo:esc`.
@@ -142,7 +155,7 @@ function scrolls(event: WheelEvent, dx: number, dy: number): boolean {
 }
 
 function onWheel(event: WheelEvent): void {
-  if (!connected() || !isTrusted(event)) return;
+  if (!connected() || !isTrusted(event) || interacting) return;
   const ctrl = Boolean(apply(readCtrl, event, []));
   const meta = Boolean(apply(readMeta, event, []));
   const shift = Boolean(apply(readShift, event, []));

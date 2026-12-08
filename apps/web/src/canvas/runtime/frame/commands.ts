@@ -19,6 +19,7 @@ import { hitAt } from './hit.ts';
 import { imageFill } from './images.ts';
 import { computed, inspectIds, locate } from './inspect.ts';
 import { scrollToAnchor } from './links.ts';
+import { setInteracting } from './relay.ts';
 import { crop } from './crop.ts';
 import { moveTarget, placementsIn } from './drop.ts';
 import { inspectFrame } from './inspectFrame.ts';
@@ -31,6 +32,7 @@ import { applyUnmarked, registerAsset, rememberLoaded, render, setGoogleFonts } 
 import { setCursor, setOutline } from './sheets.ts';
 import { setStandalone } from './state.ts';
 import { nextFrame } from './timers.ts';
+import { linkValue, linksAgain, linksReady } from './usual.ts';
 
 type Handler<K extends RequestType> = (
   message: Requests[K]['send'],
@@ -167,6 +169,10 @@ const commands: { [K in keyof Commands]: (message: Commands[K]) => void } = {
     if (m.cursor !== undefined) setCursor(m.cursor);
     if (typeof m.bleed === 'number') setBleed(m.bleed);
     if (typeof m.anchor === 'string') scrollToAnchor(m.anchor);
+    if (typeof m.interact === 'boolean') setInteracting(m.interact);
+    const scroll = m.scroll;
+    if (scroll && Number.isFinite(scroll.dx) && Number.isFinite(scroll.dy))
+      window.scrollBy({ left: scroll.dx, top: scroll.dy, behavior: 'instant' });
   },
   'uo:asset': (m) => {
     if (typeof m.id === 'string' && typeof m.sentinel === 'string' && typeof m.mime === 'string')
@@ -181,6 +187,10 @@ const commands: { [K in keyof Commands]: (message: Commands[K]) => void } = {
   'uo:gfonts': (m) => {
     if (typeof m.css === 'string') setGoogleFonts(m.css);
   },
+  'uo:links-value': (m) => {
+    if (typeof m.id === 'number') linkValue(m);
+  },
+  'uo:links-again': () => linksAgain(),
 };
 
 /** A message from the port. */
@@ -198,6 +208,14 @@ export function handle(data: unknown): void {
   }
   if (type === 'uo:gfonts') {
     commands['uo:gfonts'](message);
+    return;
+  }
+  if (type === 'uo:links-value') {
+    commands['uo:links-value'](message);
+    return;
+  }
+  if (type === 'uo:links-again') {
+    commands['uo:links-again'](message);
     return;
   }
   if (!hasOwn(handlers, type)) return;
@@ -229,4 +247,5 @@ export function started(message: PortMessage): void {
   applyUnmarked(document, unmarkedAtStart);
   rememberLoaded();
   afterRender();
+  linksReady();
 }
