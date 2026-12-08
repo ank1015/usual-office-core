@@ -262,7 +262,8 @@ the engines as both sides started from, the own changes not yet accepted (any al
 others' left out) and the others' in order. It answers what each own change became. A moved
 change is applied, and committed, in place of the own one. A change with nothing left is let go
 without a message, and a refused one is dropped as above. When the function throws, the own
-changes are applied unchanged.
+changes are applied unchanged. It reads each engine's state from the engine: the book's JSON,
+and each tab's file with its assets' bytes (`toJsonWithAssets`), the grids' included.
 
 A canvas part's `ifRevision` is checked where its change is made, not when an accepted change is
 applied: a frame's revision counts every batch applied to it on that page, a taken-back one too.
