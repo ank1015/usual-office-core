@@ -956,7 +956,7 @@ impl Stats {
             return stats;
         }
         stats.numbers = values.iter().filter_map(number).collect();
-        stats.numbers.sort_unstable_by(f64::total_cmp);
+        usual_ooxml::sort::sort_by(&mut stats.numbers, f64::total_cmp);
         let numbers = &stats.numbers;
         let resolve =
             |threshold: &Threshold| resolve_threshold(workbook, sheet, rule, threshold, numbers);

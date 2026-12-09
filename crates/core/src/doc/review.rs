@@ -55,7 +55,7 @@ pub(crate) fn range_checker(doc: &Doc) -> impl Fn(&DocRange) -> Result<(), Error
 
 /// Paragraphs with their places, sorted by their (unique) IDs for `find_id`.
 pub(crate) fn by_id(mut paragraphs: Vec<(usize, &Paragraph)>) -> Vec<(usize, &Paragraph)> {
-    paragraphs.sort_unstable_by_key(|(_, p)| p.id.as_str());
+    usual_ooxml::sort::sort_by(&mut paragraphs, |a, b| a.1.id.cmp(&b.1.id));
     paragraphs
 }
 

@@ -511,6 +511,20 @@ export class Workbook implements Disposable {
   }
 
   /**
+   * Applies a sequence of accepted changes in a single engine call without computing reverse
+   * operations or change summaries.
+   */
+  applyAccepted(changes: readonly { id: string; time: Clock; ops: Op[] }[]): void {
+    if (changes.length === 0) return;
+    const payload = changes.map((c) => {
+      const [unixMs, utcOffsetMinutes] = checkClock(c.time);
+      return { id: c.id, unixMs, utcOffsetMinutes, ops: c.ops };
+    });
+    this.#open = undefined;
+    call(() => this.#inner.applyAccepted(toJson(payload)));
+  }
+
+  /**
    * Apply one edit and return its reverse, changed regions and local history summary. `change`
    * is as `apply` takes it.
    */
@@ -683,6 +697,97 @@ export class Workbook implements Disposable {
     );
     this.#open = { sheet, cells };
     return cells;
+  }
+
+  /**
+   * Starts tracking incremental cell deltas on `sheet` via `cellChanges()` without serializing
+   * every cell of the sheet.
+   */
+  watchCells(sheet: string): void {
+    this.#open = undefined;
+    call(() => this.#inner.watchCells(sheet));
+  }
+
+  /**
+   * Drains incremental cell changes on the watched sheet since `watchCells`/`openCells` or the
+   * previous call. Returns `'unchanged'` when nothing changed, `'whole'` when cached rows must be
+   * invalidated, or `{ areas, cells, removed }` for targeted patching.
+   */
+  cellChanges(): 'unchanged' | 'whole' | { areas: Range[]; cells: CellView[]; removed: CellRef[] } {
+    const raw = call(() => this.#inner.cellChanges());
+    if (raw === '') return 'unchanged';
+    if (raw === undefined) return 'whole';
+    const parsed = parseJson<{ areas: Range[]; cells: unknown[]; removed: CellRef[] }>(raw);
+    return {
+      areas: parsed.areas,
+      cells: decodeCompactCells(parsed.cells),
+      removed: parsed.removed,
+    };
+  }
+
+  /** One cell's view, or `undefined` when empty. */
+  cell(sheet: string, row: number, col: number): CellView | undefined {
+    return parseOptionalJson<CellView>(
+      call(() => this.#inner.cell(sheet, checkU32(row, 'row'), checkU32(col, 'col'))),
+    );
+  }
+
+  /** The cells inside a rectangular area, in row then column order. */
+  cellsIn(sheet: string, area: Range): CellView[] {
+    return decodeCompactCells(
+      parseJson<unknown[]>(
+        call(() =>
+          this.#inner.cellsIn(
+            sheet,
+            checkU32(area.startRow, 'startRow'),
+            checkU32(area.startCol, 'startCol'),
+            checkU32(area.endRow, 'endRow'),
+            checkU32(area.endCol, 'endCol'),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /** The last row and column on `sheet` with anything in them, or `undefined` when empty. */
+  usedEnd(sheet: string): CellRef | undefined {
+    return parseOptionalJson<CellRef>(call(() => this.#inner.usedEnd(sheet)));
+  }
+
+  /** The first column strictly after `col` in `row` with an input or spilled value. */
+  nextInputColumn(sheet: string, row: number, col: number): number | undefined {
+    return call(() => this.#inner.nextInputCol(sheet, checkU32(row, 'row'), checkU32(col, 'col')));
+  }
+
+  /** Ctrl+Arrow jump target from `from` along `axis` (`'row'` or `'col'`). */
+  jumpCell(
+    sheet: string,
+    from: CellRef,
+    axis: 'row' | 'col',
+    delta: number,
+    count: number,
+  ): CellRef {
+    return parseJson<CellRef>(
+      call(() =>
+        this.#inner.jumpCell(
+          sheet,
+          checkU32(from.row, 'row'),
+          checkU32(from.col, 'col'),
+          axis === 'row',
+          delta > 0,
+          checkU32(count, 'count'),
+        ),
+      ),
+    );
+  }
+
+  /** The contiguous data region around `active` (Ctrl+A / Filter). */
+  currentRegion(sheet: string, active: CellRef): Range {
+    return parseJson<Range>(
+      call(() =>
+        this.#inner.currentRegion(sheet, checkU32(active.row, 'row'), checkU32(active.col, 'col')),
+      ),
+    );
   }
 
   /** One cell's set format attributes, or an empty object. */

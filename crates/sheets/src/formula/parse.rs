@@ -4,7 +4,9 @@ use std::ops::Range;
 
 use crate::{CellRef, FormulaError, MAX_COLS, MAX_ROWS, Value};
 
-use super::{Area, Binary, Expr, Formula, Function, Node, TableRef, Unary, name_char};
+use super::{
+    Area, Binary, CallArgs, Expr, Formula, Function, LocalVar, Node, TableRef, Unary, name_char,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -198,14 +200,20 @@ fn token_at(text: &str) -> Option<(Kind, usize)> {
 
 pub(super) fn tokenize(input: &str) -> Option<Vec<Token>> {
     let mut tokens = Vec::new();
+    tokenize_into(input, &mut tokens)?;
+    Some(tokens)
+}
+
+pub(super) fn tokenize_into(input: &str, tokens: &mut Vec<Token>) -> Option<()> {
+    tokens.clear();
     let mut rest = &input[1..]; // The caller has already matched the leading '='.
     loop {
         rest = rest.trim_start();
         if rest.is_empty() {
             if input.as_bytes().contains(&b'[') {
-                mark_optional_parameters(input, &mut tokens);
+                mark_optional_parameters(input, tokens);
             }
-            return Some(tokens);
+            return Some(());
         }
         let start = input.len() - rest.len();
         let (kind, len) = token_at(rest)?;
@@ -319,7 +327,7 @@ impl Level {
         self.needs_term = false;
     }
 
-    fn reduce(&mut self, priority: u8, formula: &mut Formula) -> Option<()> {
+    fn reduce(&mut self, priority: u8, nodes: &mut Vec<Expr>) -> Option<()> {
         while self
             .operators
             .last()
@@ -330,25 +338,31 @@ impl Level {
                 Operator::Unary(op) => Expr::Unary(op, right),
                 Operator::Binary(op, _) => Expr::Binary(op, self.terms.pop()?, right),
             };
-            self.push(formula.push(node));
+            let idx = nodes.len();
+            nodes.push(node);
+            self.push(idx);
         }
         Some(())
     }
 
-    fn expression(&mut self, formula: &mut Formula) -> Option<Node> {
-        let last = self.finish(formula)?;
+    fn expression(&mut self, nodes: &mut Vec<Expr>) -> Option<Node> {
+        let last = self.finish(nodes)?;
         if self.args.is_empty() {
             return Some(last);
         }
         self.args.push(last);
-        Some(formula.push(Expr::Union(std::mem::take(&mut self.args))))
+        let idx = nodes.len();
+        nodes.push(Expr::Union(
+            std::mem::take(&mut self.args).into_boxed_slice(),
+        ));
+        Some(idx)
     }
 
-    fn finish(&mut self, formula: &mut Formula) -> Option<Node> {
+    fn finish(&mut self, nodes: &mut Vec<Expr>) -> Option<Node> {
         if self.needs_term {
             return None;
         }
-        self.reduce(0, formula)?;
+        self.reduce(0, nodes)?;
         self.needs_term = true;
         self.terms.pop()
     }
@@ -419,7 +433,10 @@ impl End {
                     col: right - 1,
                 },
             });
-        Some(Expr::Reference(area))
+        Some(match area {
+            Some(area) => Expr::Reference(area),
+            None => Expr::InvalidRef,
+        })
     }
 }
 
@@ -430,115 +447,150 @@ fn col_number(letters: &str) -> u32 {
     })
 }
 
-struct Parser<'a, F> {
-    input: &'a str,
-    tokens: std::vec::IntoIter<Token>,
-    local_sheet: usize,
-    resolve: F,
-    formula: Formula,
+/// Reusable scratch buffers for parsing many formulas (e.g., workbook load) without
+/// repeated per-formula vector allocations.
+#[derive(Default)]
+pub(super) struct ParseScratch {
+    tokens: Vec<Token>,
+    levels: Vec<Level>,
+    nodes: Vec<Expr>,
+    names: Vec<(Range<usize>, String)>,
 }
 
-impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
+struct Parser<'a, 's, F> {
+    input: &'a str,
+    tokens: &'s [Token],
+    pos: usize,
+    local_sheet: usize,
+    resolve: F,
+    nodes: &'s mut Vec<Expr>,
+    names: &'s mut Vec<(Range<usize>, String)>,
+    levels: &'s mut Vec<Level>,
+}
+
+impl<F: Fn(&str) -> Option<usize>> Parser<'_, '_, F> {
+    fn push_node(&mut self, expr: Expr) -> Node {
+        let node = self.nodes.len();
+        self.nodes.push(expr);
+        node
+    }
+
+    fn next_token(&mut self) -> Option<Token> {
+        let tok = self.tokens.get(self.pos)?;
+        self.pos += 1;
+        Some(Token {
+            kind: tok.kind,
+            span: tok.span.clone(),
+        })
+    }
+
     fn next_is(&self, kind: Kind) -> bool {
         self.tokens
-            .as_slice()
-            .first()
+            .get(self.pos)
             .is_some_and(|token| token.kind == kind)
     }
 
     fn close_group(&mut self, mut closed: Level) -> Option<Node> {
         Some(match closed.group {
             Group::Root | Group::Array => return None,
-            Group::Parentheses => closed.expression(&mut self.formula)?,
+            Group::Parentheses => closed.expression(self.nodes)?,
             Group::Call(_) | Group::Invoke(_) => {
                 if !closed.needs_term {
-                    let arg = closed.finish(&mut self.formula)?;
+                    let arg = closed.finish(self.nodes)?;
                     closed.args.push(arg);
                 } else if !closed.operators.is_empty() {
                     return None;
                 } else if !closed.args.is_empty() {
                     // An argument left out after a comma (`IF(A1,,1)`) is empty.
-                    let empty = self.formula.push(Expr::Literal(Value::Empty));
+                    let empty = self.push_node(Expr::Literal(Value::Empty));
                     closed.args.push(empty);
                 }
                 match closed.group {
                     Group::Call(function) => {
-                        self.formula.bind_locals(function, &closed.args);
-                        self.formula.push(Expr::Call(function, closed.args))
+                        bind_locals(self.nodes, function, &closed.args);
+                        self.push_node(Expr::Call(function, CallArgs::from_vec(closed.args)))
                     }
-                    Group::Invoke(callee) => self.formula.push(Expr::Invoke(callee, closed.args)),
+                    Group::Invoke(callee) => {
+                        self.push_node(Expr::Invoke(callee, CallArgs::from_vec(closed.args)))
+                    }
                     _ => unreachable!(),
                 }
             }
         })
     }
 
+    #[allow(clippy::too_many_lines)]
     fn parse(mut self) -> Option<Formula> {
-        let mut levels = vec![Level::new(Group::Root)];
-        while let Some(token) = self.tokens.next() {
-            let level = levels.last_mut()?;
+        self.levels.clear();
+        self.nodes.clear();
+        self.names.clear();
+        self.levels.push(Level::new(Group::Root));
+        while let Some(token) = self.next_token() {
+            let next_is_open = token.kind == Kind::Word && self.next_is(Kind::Open);
+            let level = self.levels.last_mut()?;
             match token.kind {
                 Kind::Close => {
-                    let node = self.close_group(levels.pop()?)?;
-                    levels.last_mut()?.push(node);
+                    let closed = self.levels.pop()?;
+                    let node = self.close_group(closed)?;
+                    self.levels.last_mut()?.push(node);
                 }
                 Kind::CloseBrace => {
-                    let mut closed = levels.pop()?;
+                    let mut closed = self.levels.pop()?;
                     if !matches!(closed.group, Group::Array) {
                         return None;
                     }
-                    let item = closed.finish(&mut self.formula)?;
+                    let item = closed.finish(self.nodes)?;
                     closed.args.push(item);
                     closed.rows.push(closed.args);
-                    let node = self.formula.push(Expr::Array(closed.rows));
-                    levels.last_mut()?.push(node);
+                    let node = self.push_node(Expr::Array(closed.rows.into_boxed_slice()));
+                    self.levels.last_mut()?.push(node);
                 }
                 Kind::Comma
                     if matches!(level.group, Group::Call(_) | Group::Invoke(_))
                         && level.needs_term
                         && level.operators.is_empty() =>
                 {
-                    let empty = self.formula.push(Expr::Literal(Value::Empty));
+                    let empty = self.nodes.len();
+                    self.nodes.push(Expr::Literal(Value::Empty));
                     level.args.push(empty);
                 }
                 Kind::Comma => {
-                    let arg = level.finish(&mut self.formula)?;
+                    let arg = level.finish(self.nodes)?;
                     level.args.push(arg);
                 }
                 Kind::Semicolon if matches!(level.group, Group::Array) => {
-                    let item = level.finish(&mut self.formula)?;
+                    let item = level.finish(self.nodes)?;
                     level.args.push(item);
                     let row = std::mem::take(&mut level.args);
                     level.rows.push(row);
                 }
-                Kind::OpenBrace if level.needs_term => levels.push(Level::new(Group::Array)),
-                Kind::Open if level.needs_term => levels.push(Level::new(Group::Parentheses)),
+                Kind::OpenBrace if level.needs_term => self.levels.push(Level::new(Group::Array)),
+                Kind::Open if level.needs_term => {
+                    self.levels.push(Level::new(Group::Parentheses));
+                }
                 Kind::Open => {
                     let callee = level.terms.pop()?;
                     if !matches!(
-                        self.formula.nodes[callee],
+                        self.nodes[callee],
                         Expr::Call(..) | Expr::Invoke(..) | Expr::Table(_)
                     ) {
                         return None;
                     }
-                    levels.push(Level::new(Group::Invoke(callee)));
+                    self.levels.push(Level::new(Group::Invoke(callee)));
                 }
-                Kind::Word if level.needs_term && self.next_is(Kind::Open) => {
-                    self.tokens.next();
+                Kind::Word if level.needs_term && next_is_open => {
+                    self.next_token();
                     let name = &self.input[token.span];
                     if !name.chars().all(|c| name_char(c) || c == '.') {
                         return None;
                     }
                     let function = Function::named(name);
                     let group = if function == Function::UNKNOWN {
-                        Group::Invoke(
-                            self.formula
-                                .push(Expr::Table(Box::new(TableRef::bare(name)))),
-                        )
+                        Group::Invoke(self.push_node(Expr::Table(Box::new(TableRef::bare(name)))))
                     } else {
                         Group::Call(function)
                     };
-                    levels.push(Level::new(group));
+                    self.levels.push(Level::new(group));
                 }
                 Kind::Plus | Kind::Minus if level.needs_term => {
                     let op = if token.kind == Kind::Minus {
@@ -550,26 +602,35 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
                 }
                 _ if level.needs_term => {
                     let term = self.term(token)?;
-                    level.push(self.formula.push(term));
+                    let idx = self.push_node(term);
+                    self.levels.last_mut()?.push(idx);
                 }
                 Kind::Percent => {
-                    level.reduce(7, &mut self.formula)?;
+                    level.reduce(7, self.nodes)?;
                     let node = Expr::Unary(Unary::Percent, level.terms.pop()?);
-                    level.push(self.formula.push(node));
+                    let idx = self.nodes.len();
+                    self.nodes.push(node);
+                    level.push(idx);
                 }
                 _ => {
                     let op = token.kind.binary()?;
-                    level.reduce(op.priority(), &mut self.formula)?;
+                    level.reduce(op.priority(), self.nodes)?;
                     level.operators.push(op);
                     level.needs_term = true;
                 }
             }
         }
-        if levels.len() != 1 {
+        if self.levels.len() != 1 {
             return None;
         }
-        self.formula.root = levels.pop()?.expression(&mut self.formula)?;
-        Some(self.formula)
+        let root = self.levels.pop()?.expression(self.nodes)?;
+        let nodes = self.nodes.drain(..).collect::<Vec<_>>().into_boxed_slice();
+        let names = if self.names.is_empty() {
+            None
+        } else {
+            Some(self.names.drain(..).collect::<Vec<_>>().into_boxed_slice())
+        };
+        Some(Formula { nodes, root, names })
     }
 
     fn term(&mut self, token: Token) -> Option<Expr> {
@@ -601,10 +662,10 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
                         && !name.eq_ignore_ascii_case("false")
                 };
                 Some(if valid {
-                    Expr::Local {
+                    Expr::Local(Box::new(LocalVar {
                         name: name.to_ascii_lowercase(),
                         optional: true,
-                    }
+                    }))
                 } else {
                     Expr::Invalid
                 })
@@ -635,7 +696,7 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
     }
 
     fn qualified(&mut self, token: Token) -> Option<Expr> {
-        if self.tokens.next()?.kind != Kind::Bang {
+        if self.next_token()?.kind != Kind::Bang {
             return None;
         }
         let text = &self.input[token.span.clone()];
@@ -646,7 +707,7 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
         }
         .to_lowercase();
         let sheet = (self.resolve)(&name);
-        self.formula.names.push((token.span, name));
+        self.names.push((token.span, name));
         if let Some(name) = self.qualified_name() {
             return Some(match sheet {
                 Some(sheet) => Expr::Table(Box::new(TableRef::qualified_name(name, sheet))),
@@ -665,7 +726,7 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
 
     /// After `Sheet!`, a name that is not an address nor a range's start: a defined name.
     fn qualified_name(&mut self) -> Option<&str> {
-        let [token, rest @ ..] = self.tokens.as_slice() else {
+        let [token, rest @ ..] = &self.tokens[self.pos..] else {
             return None;
         };
         let text = &self.input[token.span.clone()];
@@ -677,38 +738,42 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
             return None;
         }
         let span = token.span.clone();
-        self.tokens.next();
+        self.pos += 1;
         Some(&self.input[span])
     }
 
     fn endpoint(&mut self) -> Option<End> {
-        let token = self.tokens.next()?;
+        let token = self.next_token()?;
         matches!(token.kind, Kind::Word | Kind::Number).then_some(())?;
         End::parse(&self.input[token.span])
     }
 
     fn range(&mut self, first: End, sheet: Option<usize>) -> Option<Expr> {
-        self.tokens.next(); // ':'
+        self.next_token(); // ':'
         first.reference_to(self.endpoint()?, sheet)
     }
 }
 
 impl Formula {
-    fn push(&mut self, expr: Expr) -> Node {
-        let node = self.nodes.len();
-        self.nodes.push(expr);
-        node
-    }
-
     pub(super) fn parse(
         input: &str,
         local_sheet: usize,
         resolve: impl Fn(&str) -> Option<usize>,
     ) -> Self {
-        Self::try_parse(input, local_sheet, resolve).unwrap_or_else(|| Self {
-            nodes: vec![Expr::Invalid],
+        let mut scratch = ParseScratch::default();
+        Self::parse_with(input, local_sheet, resolve, &mut scratch)
+    }
+
+    pub(super) fn parse_with(
+        input: &str,
+        local_sheet: usize,
+        resolve: impl Fn(&str) -> Option<usize>,
+        scratch: &mut ParseScratch,
+    ) -> Self {
+        Self::try_parse_with(input, local_sheet, resolve, scratch).unwrap_or_else(|| Self {
+            nodes: Box::new([Expr::Invalid]),
             root: 0,
-            names: Vec::new(),
+            names: None,
         })
     }
 
@@ -717,79 +782,82 @@ impl Formula {
         local_sheet: usize,
         resolve: impl Fn(&str) -> Option<usize>,
     ) -> Option<Self> {
-        tokenize(input).and_then(|tokens| {
-            Parser {
-                input,
-                tokens: tokens.into_iter(),
-                local_sheet,
-                resolve,
-                formula: Self {
-                    nodes: Vec::new(),
-                    root: 0,
-                    names: Vec::new(),
-                },
-            }
-            .parse()
-        })
+        let mut scratch = ParseScratch::default();
+        Self::try_parse_with(input, local_sheet, resolve, &mut scratch)
+    }
+
+    pub(super) fn try_parse_with(
+        input: &str,
+        local_sheet: usize,
+        resolve: impl Fn(&str) -> Option<usize>,
+        scratch: &mut ParseScratch,
+    ) -> Option<Self> {
+        tokenize_into(input, &mut scratch.tokens)?;
+        Parser {
+            input,
+            tokens: &scratch.tokens,
+            pos: 0,
+            local_sheet,
+            resolve,
+            nodes: &mut scratch.nodes,
+            names: &mut scratch.names,
+            levels: &mut scratch.levels,
+        }
+        .parse()
     }
 }
 
 // Mark local identifiers before workbook names are expanded. Parser nodes are
 // emitted in postfix order, so each binding's visibility is a contiguous span.
-impl Formula {
-    fn bind_locals(&mut self, function: Function, args: &[Node]) {
-        let stride = match function.name() {
-            Some("LET") if args.len() >= 3 && args.len() % 2 == 1 => 2,
-            Some("LAMBDA") if !args.is_empty() => 1,
-            _ => return,
-        };
-        let end = *args.last().expect("has a body");
-        let mut names = std::collections::HashSet::new();
-        for i in (0..args.len() - 1).step_by(stride) {
-            let declaration = args[i];
-            let (name, optional) = match &self.nodes[declaration] {
-                Expr::Table(reference) if reference.implicit && reference.sheet.is_none() => {
-                    (reference.table.to_ascii_lowercase(), false)
-                }
-                Expr::Local {
-                    name,
-                    optional: true,
-                } if stride == 1 => (name.clone(), true),
-                _ => continue,
-            };
-            // R and C cannot name a range in the Name Manager, but a formula's own names can be
-            // either (`LAMBDA(r,c,r*c)`, `LET(r,ROWS(A1:A9),…)`): bare, they are no reference.
-            if stride == 1 && name.contains('.') {
-                continue;
+fn bind_locals(nodes: &mut [Expr], function: Function, args: &[Node]) {
+    let stride = match function.name() {
+        Some("LET") if args.len() >= 3 && args.len() % 2 == 1 => 2,
+        Some("LAMBDA") if !args.is_empty() => 1,
+        _ => return,
+    };
+    let end = *args.last().expect("has a body");
+    let mut names = std::collections::HashSet::new();
+    for i in (0..args.len() - 1).step_by(stride) {
+        let declaration = args[i];
+        let (name, optional) = match &nodes[declaration] {
+            Expr::Table(reference) if reference.implicit && reference.sheet.is_none() => {
+                (reference.table.to_ascii_lowercase(), false)
             }
-            self.nodes[declaration] = Expr::Local {
-                name: name.clone(),
-                optional,
-            };
-            names.insert(name);
-            let start = args[i + stride - 1] + 1;
-            let stop = args
-                .get(i + stride)
-                .copied()
-                .filter(|_| i + stride < args.len() - 1)
-                .unwrap_or(end + 1);
-            // LET's next initializer can see previous bindings.
-            let stop = if stride == 2 && i + stride < args.len() - 1 {
-                args[i + stride + 1] + 1
-            } else {
-                stop
-            };
-            for node in &mut self.nodes[start..stop] {
-                if let Expr::Table(reference) = node
-                    && reference.implicit
-                    && reference.sheet.is_none()
-                    && names.contains(&reference.table.to_ascii_lowercase())
-                {
-                    *node = Expr::Local {
-                        name: reference.table.to_ascii_lowercase(),
-                        optional: false,
-                    };
-                }
+            Expr::Local(local) if local.optional && stride == 1 => (local.name.clone(), true),
+            _ => continue,
+        };
+        // R and C cannot name a range in the Name Manager, but a formula's own names can be
+        // either (`LAMBDA(r,c,r*c)`, `LET(r,ROWS(A1:A9),…)`): bare, they are no reference.
+        if stride == 1 && name.contains('.') {
+            continue;
+        }
+        nodes[declaration] = Expr::Local(Box::new(LocalVar {
+            name: name.clone(),
+            optional,
+        }));
+        names.insert(name);
+        let start = args[i + stride - 1] + 1;
+        let stop = args
+            .get(i + stride)
+            .copied()
+            .filter(|_| i + stride < args.len() - 1)
+            .unwrap_or(end + 1);
+        // LET's next initializer can see previous bindings.
+        let stop = if stride == 2 && i + stride < args.len() - 1 {
+            args[i + stride + 1] + 1
+        } else {
+            stop
+        };
+        for node in &mut nodes[start..stop] {
+            if let Expr::Table(reference) = node
+                && reference.implicit
+                && reference.sheet.is_none()
+                && names.contains(&reference.table.to_ascii_lowercase())
+            {
+                *node = Expr::Local(Box::new(LocalVar {
+                    name: reference.table.to_ascii_lowercase(),
+                    optional: false,
+                }));
             }
         }
     }

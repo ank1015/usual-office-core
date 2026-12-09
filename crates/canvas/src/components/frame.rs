@@ -295,7 +295,7 @@ pub fn change_instances(
         checked.push((change, depth));
     }
     // Innermost first; in the order given among equals.
-    checked.sort_by_key(|c| std::cmp::Reverse(c.1));
+    crate::de::sort_by_key(&mut checked, |c| std::cmp::Reverse(c.1));
     let start = renderer.issues.len();
     let mut out = ChangedInstances::default();
     for (change, _) in checked {

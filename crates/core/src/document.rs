@@ -63,15 +63,27 @@ fn written_assets(written: BTreeMap<String, String>, assets: &mut Assets) -> Res
 /// a string within it (as an operation carries a whole file).
 #[must_use]
 pub fn named_assets(json: &str) -> BTreeSet<String> {
-    [r#""asset":""#, r#"\"asset\":\""#]
-        .iter()
-        .flat_map(|key| {
-            json.match_indices(key)
-                .filter_map(|(at, _)| json.get(at + key.len()..at + key.len() + 64))
-        })
-        .filter(|id| asset::is_id(id))
-        .map(str::to_owned)
-        .collect()
+    let bytes = json.as_bytes();
+    let mut ids = BTreeSet::new();
+    for (at, _) in json.match_indices("asset") {
+        let candidate_start =
+            if at >= 1 && bytes[at - 1] == b'"' && bytes.get(at + 5..at + 8) == Some(b"\":\"") {
+                at + 8
+            } else if at >= 2
+                && bytes.get(at - 2..at) == Some(b"\\\"")
+                && bytes.get(at + 5..at + 10) == Some(b"\\\":\\\"")
+            {
+                at + 10
+            } else {
+                continue;
+            };
+        if let Some(id) = json.get(candidate_start..candidate_start + 64)
+            && asset::is_id(id)
+        {
+            ids.insert(id.to_owned());
+        }
+    }
+    ids
 }
 
 impl Document {
@@ -224,7 +236,7 @@ impl Document {
             #[serde(skip_serializing_if = "BTreeMap::is_empty")]
             assets: BTreeMap<String, String>,
         }
-        let assets = if with_assets {
+        let assets = if with_assets && !self.assets.is_empty() {
             self.asset_ids()
                 .into_iter()
                 .filter_map(|id| {

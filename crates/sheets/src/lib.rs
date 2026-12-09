@@ -1,4 +1,5 @@
 //! The local spreadsheet engine. All workbook edits are operations.
+#![recursion_limit = "1024"]
 
 pub mod border;
 pub mod cell;

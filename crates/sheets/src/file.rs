@@ -2,10 +2,13 @@
 mod grid;
 mod snapshot;
 use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::fmt;
 
+use serde::de::{Deserializer, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 
-use crate::cell::check_input_length;
+use crate::cell::{CellStr, check_input_length};
 use crate::{CellRef, Error, Workbook};
 
 /// What every workbook file says it is.
@@ -32,6 +35,121 @@ struct Cell {
     cached: Option<Box<crate::Value>>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CellBorrow<'a> {
+    row: u32,
+    col: u32,
+    #[serde(borrow)]
+    input: Cow<'a, str>,
+    #[serde(default)]
+    cached: Option<Box<crate::Value>>,
+}
+
+/// Cells streamed directly from JSON into a dense `BTreeMap<CellRef, CellStr>` when sorted and
+/// valid (the common case for saved workbooks), falling back to `Vec<Cell>` on any out-of-order,
+/// duplicate, blank, or invalid entry so exact validation and error messages are preserved.
+struct ParsedCells {
+    cells: BTreeMap<CellRef, CellStr>,
+    cached: BTreeMap<CellRef, crate::Value>,
+    fallback: Vec<Cell>,
+}
+
+struct SortedCellsIter<'a, A, E> {
+    seq: &'a mut A,
+    prev: Option<CellRef>,
+    cached: &'a mut BTreeMap<CellRef, crate::Value>,
+    fallback: &'a mut Vec<Cell>,
+    error: &'a mut Option<E>,
+}
+
+impl<'de, A: SeqAccess<'de>> Iterator for SortedCellsIter<'_, A, A::Error> {
+    type Item = (CellRef, CellStr);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if !self.fallback.is_empty() || self.error.is_some() {
+            return None;
+        }
+        match self.seq.next_element::<CellBorrow<'de>>() {
+            Ok(Some(cell)) => {
+                if cell.row < crate::MAX_ROWS
+                    && cell.col < crate::MAX_COLS
+                    && !cell.input.trim().is_empty()
+                    && check_input_length(&cell.input).is_ok()
+                    && (cell.cached.is_none() || cell.input.starts_with('='))
+                {
+                    let at = CellRef {
+                        row: cell.row,
+                        col: cell.col,
+                    };
+                    if self.prev.is_none_or(|p| p < at) {
+                        self.prev = Some(at);
+                        if let Some(v) = cell.cached {
+                            self.cached.insert(at, *v);
+                        }
+                        return Some((at, CellStr::from(cell.input)));
+                    }
+                }
+                self.fallback.push(Cell {
+                    row: cell.row,
+                    col: cell.col,
+                    input: cell.input.into_owned(),
+                    cached: cell.cached,
+                });
+                None
+            }
+            Ok(None) => None,
+            Err(err) => {
+                *self.error = Some(err);
+                None
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ParsedCells {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct CellsVisitor;
+
+        impl<'de> Visitor<'de> for CellsVisitor {
+            type Value = ParsedCells;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a sequence of cells")
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                let mut cached = BTreeMap::new();
+                let mut fallback = Vec::new();
+                let mut error = None;
+                let cells: BTreeMap<CellRef, CellStr> = SortedCellsIter {
+                    seq: &mut seq,
+                    prev: None,
+                    cached: &mut cached,
+                    fallback: &mut fallback,
+                    error: &mut error,
+                }
+                .collect();
+                if let Some(err) = error {
+                    return Err(err);
+                }
+                if !fallback.is_empty() {
+                    while let Some(cell) = seq.next_element::<Cell>()? {
+                        fallback.push(cell);
+                    }
+                }
+                Ok(ParsedCells {
+                    cells,
+                    cached,
+                    fallback,
+                })
+            }
+        }
+
+        deserializer.deserialize_seq(CellsVisitor)
+    }
+}
+
 /// The file of a workbook, at the current version.
 ///
 /// # Panics
@@ -49,20 +167,33 @@ pub fn to_json(workbook: &Workbook) -> String {
 /// Never: a workbook holds only strings and numbers, which JSON always takes.
 pub fn to_json_with_assets(workbook: &Workbook) -> String {
     let mut file = snapshot::FileRef::from(workbook);
-    file.assets = workbook
-        .asset_ids()
-        .into_iter()
-        .filter_map(|id| {
-            let bytes = usual_ooxml::asset::base64(workbook.assets.get(&id)?);
-            Some((id, bytes))
-        })
-        .collect();
+    if !workbook.assets.is_empty() {
+        file.assets = workbook
+            .asset_ids()
+            .into_iter()
+            .filter_map(|id| {
+                let bytes = usual_ooxml::asset::base64(workbook.assets.get(&id)?);
+                Some((id, bytes))
+            })
+            .collect();
+    }
     write(&file, workbook)
 }
 
 fn write(file: &snapshot::FileRef<'_>, workbook: &Workbook) -> String {
-    let total_cells: usize = workbook.sheets.iter().map(|s| s.cells.len()).sum();
-    let mut buf = Vec::with_capacity(total_cells.saturating_mul(40).saturating_add(4096));
+    let mut total_cells: usize = 0;
+    let mut total_input_bytes: usize = 0;
+    for sheet in &workbook.sheets {
+        total_cells += sheet.cells.len();
+        for input in sheet.cells.values() {
+            total_input_bytes += input.len();
+        }
+    }
+    let cap = total_cells
+        .saturating_mul(36)
+        .saturating_add(total_input_bytes)
+        .saturating_add(4096);
+    let mut buf = Vec::with_capacity(cap);
     serde_json::to_writer(&mut buf, file).expect("a workbook's file is always JSON");
     String::from_utf8(buf).expect("serde_json writes UTF-8")
 }
@@ -117,42 +248,41 @@ fn empty_workbook(empty: bool) -> Result<Workbook, Error> {
     Ok(Workbook::without_sheets())
 }
 
-fn read_cells(workbook: &mut Workbook, id: &str, cells: Vec<Cell>) -> Result<(), Error> {
+fn read_cells(workbook: &mut Workbook, id: &str, parsed: ParsedCells) -> Result<(), Error> {
     let sheet = workbook.sheet_mut(id).map_err(invalid)?;
-    // A file lists a new sheet's inputs in order, each once and none blank, as it writes them.
-    // Validate and collect in a single pass, falling back to set_cell only if unsorted or blank.
     if sheet.cells.is_empty() && sheet.cached.is_empty() {
-        let mut fast = true;
-        let mut prev: Option<(u32, u32)> = None;
-        for cell in &cells {
-            let key = (cell.row, cell.col);
-            if prev.is_some_and(|p| p >= key) || cell.input.trim().is_empty() {
-                fast = false;
-                break;
+        sheet.cells = parsed.cells;
+        sheet.cached = parsed.cached;
+        if !sheet.merges.is_empty() {
+            for m in &sheet.merges {
+                let start = CellRef {
+                    row: m.start_row,
+                    col: m.start_col,
+                };
+                let end = CellRef {
+                    row: m.end_row,
+                    col: m.end_col,
+                };
+                if sheet
+                    .cells
+                    .range(start..=end)
+                    .any(|(&at, _)| m.has(at) && at != start)
+                {
+                    return Err(invalid(Error::InvalidMerge));
+                }
             }
-            prev = Some(key);
         }
-        if fast {
-            let mut inputs = Vec::with_capacity(cells.len());
-            for cell in cells {
-                let at = CellRef::new(cell.row, cell.col).map_err(invalid)?;
-                check_input_length(&cell.input).map_err(invalid)?;
-                if cell.cached.is_some() && !cell.input.starts_with('=') {
-                    return Err(invalid("a cached result requires a formula"));
-                }
-                if !sheet.merges.is_empty() {
-                    sheet.check_uncovered(at).map_err(invalid)?;
-                }
-                if let Some(v) = cell.cached {
-                    sheet.cached.insert(at, *v);
-                }
-                inputs.push((at, cell.input));
-            }
-            sheet.cells = inputs.into_iter().collect();
-            return Ok(());
+    } else {
+        for (at, input) in parsed.cells {
+            sheet
+                .set_cell(at, input.to_string_owned())
+                .map_err(invalid)?;
+        }
+        for (at, value) in parsed.cached {
+            sheet.cached.insert(at, value);
         }
     }
-    for cell in cells {
+    for cell in parsed.fallback {
         let at = CellRef::new(cell.row, cell.col).map_err(invalid)?;
         check_input_length(&cell.input).map_err(invalid)?;
         if cell.cached.is_some() && !cell.input.starts_with('=') {

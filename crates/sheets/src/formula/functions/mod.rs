@@ -220,11 +220,33 @@ impl Function {
     pub(super) const UNKNOWN: Self = Self(u16::MAX);
 
     pub(super) fn named(name: &str) -> Self {
-        SPECS
-            .iter()
-            .position(|spec| spec.name.eq_ignore_ascii_case(name))
-            .and_then(|i| u16::try_from(i).ok())
-            .map_or(Self::UNKNOWN, Self)
+        static INDEX: std::sync::OnceLock<Box<[(&'static str, u16)]>> = std::sync::OnceLock::new();
+        if !name.is_ascii() {
+            return Self::UNKNOWN;
+        }
+        let table = INDEX.get_or_init(|| {
+            let mut entries: Vec<(&'static str, u16)> = SPECS
+                .iter()
+                .enumerate()
+                .filter_map(|(i, spec)| Some((spec.name, u16::try_from(i).ok()?)))
+                .collect();
+            usual_ooxml::sort::sort_by(&mut entries, |a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+            entries.into_boxed_slice()
+        });
+        let target = name.as_bytes();
+        table
+            .binary_search_by(|&(spec_name, _)| {
+                let a = spec_name.as_bytes();
+                let len = a.len().min(target.len());
+                for i in 0..len {
+                    let cmp = a[i].cmp(&target[i].to_ascii_uppercase());
+                    if cmp != std::cmp::Ordering::Equal {
+                        return cmp;
+                    }
+                }
+                a.len().cmp(&target.len())
+            })
+            .map_or(Self::UNKNOWN, |pos| Self(table[pos].1))
     }
 
     pub(super) fn name(self) -> Option<&'static str> {

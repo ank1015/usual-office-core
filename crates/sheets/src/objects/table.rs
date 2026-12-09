@@ -510,7 +510,7 @@ impl Workbook {
         }
         for (index, at, input) in changed {
             self.sheets[index].cached.remove(&at);
-            self.sheets[index].cells.insert(at, input);
+            self.sheets[index].cells.insert(at, input.into());
         }
         self.update_name_references(definitions);
         Ok(())
@@ -624,7 +624,10 @@ impl Workbook {
             row: range.start_row,
             col: range.start_col + column,
         };
-        let input = self.sheets[found.sheet].cells.get(&at).cloned();
+        let input = self.sheets[found.sheet]
+            .cells
+            .get(&at)
+            .map(crate::cell::CellStr::to_string_owned);
         let text = input.as_deref().unwrap_or_default();
         if text.strip_prefix('\'').unwrap_or(text).trim() != name {
             self.restore_imported_table_header(id, column, ImportedTableHeader { name, input })?;
@@ -730,7 +733,9 @@ impl Workbook {
             return;
         }
         for (place, input) in changes {
-            self.sheets[place.sheet].cells.insert(place.at, input);
+            self.sheets[place.sheet]
+                .cells
+                .insert(place.at, input.into());
         }
         self.formulas.reindex(&self.sheets);
     }
@@ -752,7 +757,8 @@ pub(crate) fn column_names(
                 };
                 let text = value_text(&header(at)).trim().to_owned();
                 let base = if let Some(imported) = &column.imported_header
-                    && sheet.cells.get(&at) == imported.input.as_ref()
+                    && sheet.cells.get(&at).map(crate::cell::CellStr::as_str)
+                        == imported.input.as_deref()
                 {
                     imported.name.clone()
                 } else if text.is_empty() {

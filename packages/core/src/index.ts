@@ -182,7 +182,10 @@ const NAMED_ASSET = /\\?"asset\\?":\\?"([0-9a-f]{64})/g;
 
 /** The asset IDs a document's or workbook's JSON (or operations) names, each once. */
 export function namedAssets(json: string): string[] {
-  return [...new Set(Array.from(json.matchAll(NAMED_ASSET), (m) => m[1] as string))];
+  if (!json.includes('asset')) return [];
+  const ids = new Set<string>();
+  for (const m of json.matchAll(NAMED_ASSET)) ids.add(m[1] as string);
+  return [...ids];
 }
 
 /** The assets the JSON names whose bytes this page has, for a copy elsewhere (a worker). */
@@ -245,6 +248,11 @@ export class Document implements Disposable {
   /** A shared, read-only projection of the current document for editor consumers. */
   editorView(): EditorView {
     return (this.#editor ??= parseJson<EditorView>(call(() => this.#inner.editorView())));
+  }
+  /** Starts tracking the editor view after replaying changes, optionally retaining a checkpoint. */
+  openEditorView(checkpoint?: string): EditorView {
+    if (checkpoint !== undefined) this.#checkpoint = { content: checkpoint, pendingJson: [] };
+    return this.editorView();
   }
   view(): Doc {
     return parseJson<Doc>(call(() => this.#inner.view()));

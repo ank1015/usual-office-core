@@ -55,7 +55,7 @@ pub(super) fn write(book: &Workbook) -> Option<Vec<u8>> {
         cells.push(KeptCell {
             sheet: place.sheet,
             cell: place.at.to_a1(),
-            formula: formula.clone(),
+            formula: formula.to_string_owned(),
             rows,
             cols,
         });

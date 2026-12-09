@@ -4,5 +4,6 @@
 
 pub mod asset;
 mod inflate;
+pub mod sort;
 pub mod xml;
 pub mod zip;

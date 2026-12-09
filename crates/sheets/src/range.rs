@@ -194,7 +194,7 @@ impl<T: Clone> Regions<T> {
                 range,
                 value: value.clone(),
             }));
-            self.0.sort_unstable_by_key(|r| r.range);
+            usual_ooxml::sort::sort_by_key(&mut self.0, |r| r.range);
         }
     }
 
@@ -242,7 +242,7 @@ impl<T: Clone> Regions<T> {
                 });
             }
         }
-        self.0.sort_unstable_by_key(|r| r.range);
+        usual_ooxml::sort::sort_by_key(&mut self.0, |r| r.range);
         self.0.extend(tail);
     }
 
@@ -252,7 +252,7 @@ impl<T: Clone> Regions<T> {
     /// join or split. `None` when they overlap, or one holds nothing.
     pub(crate) fn as_written(&self, written: &[Range]) -> Option<Self> {
         let mut ranges = written.to_vec();
-        ranges.sort_unstable();
+        usual_ooxml::sort::sort(&mut ranges);
         let mut open: Vec<Range> = Vec::new();
         let mut regions = Vec::with_capacity(ranges.len());
         for range in ranges {
@@ -282,7 +282,7 @@ impl<T: Clone> Regions<T> {
                 }
             }
         }
-        entries.sort_unstable_by_key(|(at, _)| *at);
+        usual_ooxml::sort::sort_by_key(&mut entries, |(at, _)| *at);
         entries
     }
 }

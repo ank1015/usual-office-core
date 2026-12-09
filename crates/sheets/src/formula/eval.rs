@@ -690,20 +690,20 @@ impl Evaluation {
     fn enter(&mut self, formula: &Formula, node: Node, book: &Book) {
         match &formula.nodes[node] {
             Expr::NamedLambda(target) => self.tasks.push(Task::Enter(*target)),
-            Expr::Local { name, .. } => {
+            Expr::Local(local) => {
                 let value = self
                     .bindings
                     .iter()
                     .rev()
                     .find(|(binding, _)| {
-                        matches!(&formula.nodes[*binding], Expr::Local { name: local, .. } if local == name)
+                        matches!(&formula.nodes[*binding], Expr::Local(b) if b.name == local.name)
                     })
                     .map_or(Operand::Value(Value::Error(Code::Name)), |(_, v)| v.clone());
                 self.operands.push(value);
             }
             Expr::Invoke(callee, args) => {
                 self.tasks.push(Task::Invoke(self.operands.len()));
-                for &arg in args.iter().rev() {
+                for &arg in args.as_slice().iter().rev() {
                     if matches!(formula.nodes[arg], Expr::Literal(Value::Empty)) {
                         self.tasks.push(Task::Omitted);
                     } else {
@@ -713,15 +713,15 @@ impl Evaluation {
                 self.tasks.push(Task::Enter(*callee));
             }
             Expr::Invalid => self.push(Err(Code::Value)),
+            Expr::InvalidRef => self.push(Err(Code::Reference)),
             Expr::Literal(value) => self.push(Ok(value.clone())),
-            Expr::Reference(None) => self.push(Err(Code::Reference)),
             Expr::Link(key) => match book.link(key) {
                 crate::data_links::LinkAnswer::Value(value) => self.push(Ok(value)),
                 crate::data_links::LinkAnswer::Array(rows, cols, values) => self.push_operand(
                     Array::new(rows, cols, values).map(|array| Operand::Array(Rc::new(array))),
                 ),
             },
-            Expr::Reference(Some(area)) => self.operands.push(Operand::Ref(*area)),
+            Expr::Reference(area) => self.operands.push(Operand::Ref(*area)),
             Expr::Table(reference) => match book.table_area(reference, self.place) {
                 Ok((area, table)) => {
                     // The whole table counts as read: its header names the columns.
@@ -754,6 +754,7 @@ impl Evaluation {
                 self.tasks.push(Task::Enter(*left));
             }
             Expr::Call(function, args) => {
+                let args = args.as_slice();
                 let Some(spec) = function.spec() else {
                     return self.push(Err(Code::Name));
                 };
@@ -790,7 +791,7 @@ impl Evaluation {
                     || bindings
                         .iter()
                         .step_by(stride)
-                        .any(|&n| !matches!(formula.nodes[n], Expr::Local { .. }))
+                        .any(|&n| !matches!(formula.nodes[n], Expr::Local(_)))
                 {
                     return self.push(Err(Code::Value));
                 }
@@ -798,18 +799,12 @@ impl Evaluation {
                     let required = bindings
                         .iter()
                         .take_while(|&&n| {
-                            !matches!(formula.nodes[n], Expr::Local { optional: true, .. })
+                            !matches!(&formula.nodes[n], Expr::Local(local) if local.optional)
                         })
                         .count();
-                    if bindings[required..].iter().any(|&n| {
-                        matches!(
-                            formula.nodes[n],
-                            Expr::Local {
-                                optional: false,
-                                ..
-                            }
-                        )
-                    }) {
+                    if bindings[required..].iter().any(
+                        |&n| matches!(&formula.nodes[n], Expr::Local(local) if !local.optional),
+                    ) {
                         return self.push(Err(Code::Value));
                     }
                     self.operands.push(Operand::Closure(Rc::new(Closure {
@@ -1150,20 +1145,37 @@ impl Evaluation {
 /// Whether a formula's answer can be a range as written: a reference, or one that `IF` or
 /// another function choosing among its arguments gives.
 fn written(formula: &Formula) -> bool {
-    let mut pending = vec![formula.root];
-    while let Some(node) = pending.pop() {
-        match &formula.nodes[node] {
-            Expr::Reference(_) => return true,
-            Expr::Call(function, args) => match function.spec().map(|spec| spec.imp) {
-                Some(Imp::Lazy(Lazy::IfError | Lazy::IfNa)) => pending.extend(args),
-                Some(Imp::Lazy(Lazy::Let | Lazy::Lambda | Lazy::Helper(_) | Lazy::Group(_))) => {}
-                Some(Imp::Lazy(_)) => pending.extend(args.iter().skip(1)),
-                _ => {}
-            },
-            _ => {}
+    match &formula.nodes[formula.root] {
+        Expr::Reference(_) | Expr::InvalidRef => true,
+        Expr::Call(function, args) => {
+            let mut pending: Vec<Node> = match function.spec().map(|spec| spec.imp) {
+                Some(Imp::Lazy(Lazy::IfError | Lazy::IfNa)) => args.as_slice().to_vec(),
+                Some(Imp::Lazy(Lazy::Let | Lazy::Lambda | Lazy::Helper(_) | Lazy::Group(_))) => {
+                    return false;
+                }
+                Some(Imp::Lazy(_)) => args.as_slice().iter().skip(1).copied().collect(),
+                _ => return false,
+            };
+            while let Some(node) = pending.pop() {
+                match &formula.nodes[node] {
+                    Expr::Reference(_) | Expr::InvalidRef => return true,
+                    Expr::Call(function, args) => match function.spec().map(|spec| spec.imp) {
+                        Some(Imp::Lazy(Lazy::IfError | Lazy::IfNa)) => {
+                            pending.extend(args.as_slice());
+                        }
+                        Some(Imp::Lazy(
+                            Lazy::Let | Lazy::Lambda | Lazy::Helper(_) | Lazy::Group(_),
+                        )) => {}
+                        Some(Imp::Lazy(_)) => pending.extend(args.as_slice().iter().skip(1)),
+                        _ => {}
+                    },
+                    _ => {}
+                }
+            }
+            false
         }
+        _ => false,
     }
-    false
 }
 
 /// The arguments of the call at `node`.
@@ -1175,7 +1187,7 @@ fn choose_index(value: &Value, limit: usize) -> Result<usize> {
 
 fn call_args(formula: &Formula, node: Node) -> &[Node] {
     match &formula.nodes[node] {
-        Expr::Call(_, args) => args,
+        Expr::Call(_, args) => args.as_slice(),
         _ => unreachable!("a lazy function's node is its call"),
     }
 }

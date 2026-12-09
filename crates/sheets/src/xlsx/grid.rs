@@ -459,7 +459,7 @@ impl CellStyles {
                 .into_iter()
                 .map(|((_, _, index), run)| (run, index)),
         );
-        self.finished.sort_unstable_by_key(|&(run, _)| run);
+        usual_ooxml::sort::sort_by_key(&mut self.finished, |&(run, _)| run);
         for (run, index) in self.finished {
             // An explicit XF replaces the format inherited from a row or column.
             sheet.clear_format(run, false)?;

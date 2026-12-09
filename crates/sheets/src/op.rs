@@ -20,11 +20,84 @@ pub enum MergeHow {
     Vertically,
 }
 
+/// Defines `pub enum Op` (internally tagged for `Serialize`, `Tsify`, and `JsonSchema`) alongside
+/// an externally-tagged `enum OpDe` (`Deserialize` only) and `From<OpDe> for Op`.
+///
+/// Avoiding `#[serde(tag = "type")]` on `Deserialize` eliminates `ContentDeserializer`
+/// monomorphizations for every transitive sheet type, shrinking the WebAssembly binary.
+macro_rules! define_op {
+    (
+        $(#[$enum_meta:meta])*
+        pub enum Op {
+            $($body:tt)*
+        }
+    ) => {
+        $(#[$enum_meta])*
+        pub enum Op {
+            $($body)*
+        }
+
+        define_op!(@emit_de [] $($body)*);
+        define_op!(@emit_from [] $($body)*);
+    };
+
+    (@emit_de [$($acc:tt)*]) => {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
+        enum OpDe {
+            $($acc)*
+        }
+    };
+    (@emit_de [$($acc:tt)*] $(#[$_vm:meta])* $v:ident { $($fields:tt)* }, $($rest:tt)*) => {
+        define_op!(@filter_fields [$($acc)*] $v [] [$($fields)*] $($rest)*);
+    };
+    (@emit_de [$($acc:tt)*] $(#[$_vm:meta])* $v:ident ( $ty:ty ), $($rest:tt)*) => {
+        define_op!(@emit_de [$($acc)* $v($ty),] $($rest)*);
+    };
+    (@emit_de [$($acc:tt)*] $(#[$_vm:meta])* $v:ident, $($rest:tt)*) => {
+        define_op!(@emit_de [$($acc)* $v {},] $($rest)*);
+    };
+
+    (@filter_fields [$($acc:tt)*] $v:ident [$($facc:tt)*] [] $($rest:tt)*) => {
+        define_op!(@emit_de [$($acc)* $v { $($facc)* },] $($rest)*);
+    };
+    (@filter_fields [$($acc:tt)*] $v:ident [$($facc:tt)*] [#[serde($($s:tt)*)] $($frest:tt)*] $($rest:tt)*) => {
+        define_op!(@filter_fields [$($acc)*] $v [$($facc)* #[serde($($s)*)]] [$($frest)*] $($rest)*);
+    };
+    (@filter_fields [$($acc:tt)*] $v:ident [$($facc:tt)*] [#[$_other:meta] $($frest:tt)*] $($rest:tt)*) => {
+        define_op!(@filter_fields [$($acc)*] $v [$($facc)*] [$($frest)*] $($rest)*);
+    };
+    (@filter_fields [$($acc:tt)*] $v:ident [$($facc:tt)*] [$f:ident : $ty:ty $(, $($frest:tt)*)?] $($rest:tt)*) => {
+        define_op!(@filter_fields [$($acc)*] $v [$($facc)* $f : $ty,] [$($($frest)*)?] $($rest)*);
+    };
+
+    (@emit_from [$($arms:tt)*]) => {
+        impl From<OpDe> for Op {
+            #[allow(clippy::too_many_lines)]
+            fn from(op: OpDe) -> Self {
+                match op {
+                    $($arms)*
+                }
+            }
+        }
+    };
+    (@emit_from [$($arms:tt)*] $(#[$_vm:meta])* $v:ident { $($(#[$_fm:meta])* $f:ident : $_ty:ty),* $(,)? }, $($rest:tt)*) => {
+        define_op!(@emit_from [$($arms)* OpDe::$v { $($f),* } => Self::$v { $($f),* },] $($rest)*);
+    };
+    (@emit_from [$($arms:tt)*] $(#[$_vm:meta])* $v:ident ( $_ty:ty ), $($rest:tt)*) => {
+        define_op!(@emit_from [$($arms)* OpDe::$v(inner) => Self::$v(inner),] $($rest)*);
+    };
+    (@emit_from [$($arms:tt)*] $(#[$_vm:meta])* $v:ident, $($rest:tt)*) => {
+        define_op!(@emit_from [$($arms)* OpDe::$v {} => Self::$v,] $($rest)*);
+    };
+}
+
+define_op! {
 /// One change to a workbook. Applying it either does all of it or, refused, nothing.
 ///
 /// IDs are given by the caller, not made here: the engine makes no random numbers, so the same
 /// operations on the same workbook always give the same workbook.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
@@ -685,6 +758,106 @@ pub enum Op {
     },
     /// Locks or unlocks the workbook's sheet structure.
     ProtectWorkbook { enabled: bool },
+}
+}
+
+fn rewrite_tagged_raw(raw: &str) -> Result<String, serde_json::Error> {
+    use serde::de::{MapAccess, Visitor};
+    use serde_json::value::RawValue;
+    use std::borrow::Cow;
+
+    struct ScanVisitor;
+    impl<'de> Visitor<'de> for ScanVisitor {
+        type Value = (Option<&'de RawValue>, Vec<(Cow<'de, str>, &'de RawValue)>);
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a JSON object")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut tag = None;
+            let mut fields = Vec::with_capacity(map.size_hint().unwrap_or(4));
+            while let Some((k, v)) = map.next_entry::<Cow<'de, str>, &'de RawValue>()? {
+                if k == "type" {
+                    tag = Some(v);
+                } else {
+                    fields.push((k, v));
+                }
+            }
+            Ok((tag, fields))
+        }
+    }
+
+    let mut d = serde_json::Deserializer::from_str(raw);
+    let (tag, fields) = d.deserialize_map(ScanVisitor)?;
+    d.end()?;
+    let tag_raw = tag.ok_or_else(|| de::Error::missing_field("type"))?;
+    if !tag_raw.get().starts_with('"') {
+        return Err(de::Error::custom("expected string for `type`"));
+    }
+    let mut out = String::with_capacity(raw.len() + 4);
+    out.push('{');
+    out.push_str(tag_raw.get());
+    out.push_str(":{");
+    for (i, (k, v)) in fields.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        if k.bytes().any(|b| b < 0x20 || b == b'"' || b == b'\\') {
+            out.push_str(&serde_json::to_string(k.as_ref())?);
+        } else {
+            out.push('"');
+            out.push_str(k.as_ref());
+            out.push('"');
+        }
+        out.push(':');
+        out.push_str(v.get());
+    }
+    out.push_str("}}");
+    Ok(out)
+}
+
+impl Op {
+    /// Deserializes one operation directly from a JSON string without intermediate DOM trees.
+    ///
+    /// # Errors
+    /// Returns any JSON syntax or operation schema error.
+    pub fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let wrapped = rewrite_tagged_raw(raw)?;
+        serde_json::from_str::<OpDe>(&wrapped).map(Self::from)
+    }
+
+    /// Deserializes a JSON array of operations directly from a JSON string.
+    ///
+    /// # Errors
+    /// Returns any JSON syntax or operation schema error.
+    pub fn vec_from_json_str(raw: &str) -> Result<Vec<Self>, serde_json::Error> {
+        let items: Vec<&serde_json::value::RawValue> = serde_json::from_str(raw)?;
+        let mut ops = Vec::with_capacity(items.len());
+        for item in items {
+            ops.push(Self::from_json_str(item.get())?);
+        }
+        Ok(ops)
+    }
+}
+
+impl<'de> Deserialize<'de> for Op {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let mut map = serde_json::Map::<String, serde_json::Value>::deserialize(d)?;
+        let Some(serde_json::Value::String(tag)) = map.remove("type") else {
+            return Err(de::Error::missing_field("type"));
+        };
+        let tag_json = serde_json::to_string(&tag).map_err(de::Error::custom)?;
+        let body_json =
+            serde_json::to_string(&serde_json::Value::Object(map)).map_err(de::Error::custom)?;
+        let mut wrapped = String::with_capacity(tag_json.len() + body_json.len() + 3);
+        wrapped.push('{');
+        wrapped.push_str(&tag_json);
+        wrapped.push(':');
+        wrapped.push_str(&body_json);
+        wrapped.push('}');
+        serde_json::from_str::<OpDe>(&wrapped)
+            .map(Self::from)
+            .map_err(de::Error::custom)
+    }
 }
 
 /// Which way inserted cells push the others.

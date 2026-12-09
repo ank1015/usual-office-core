@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::border::LineEdit;
+use crate::cell::CellStr;
 use crate::data::ValidationRegions;
 use crate::layout::{Axis, MAX_FROZEN};
 use crate::objects::Objects;
@@ -19,7 +20,7 @@ pub(crate) struct Sheet {
     pub(crate) color: Option<String>,
     pub(crate) hidden: bool,
     pub(crate) protection: crate::Protection,
-    pub(crate) cells: BTreeMap<CellRef, String>,
+    pub(crate) cells: BTreeMap<CellRef, CellStr>,
     pub(crate) cached: BTreeMap<CellRef, crate::Value>,
     pub(crate) formats: Regions<CellFormat>,
     pub(crate) horizontal: Regions<Border>,
@@ -66,7 +67,7 @@ impl Sheet {
             self.cells.remove(&at);
             self.objects.links.remove(&at);
         } else {
-            self.cells.insert(at, input);
+            self.cells.insert(at, CellStr::from(input));
         }
         Ok(())
     }
@@ -197,7 +198,7 @@ impl Sheet {
             }
             _ => return Ok(()),
         }
-        self.merges.sort_unstable();
+        usual_ooxml::sort::sort(&mut self.merges);
         self.cells.retain(|&at, _| {
             !range.has(at)
                 || match how {

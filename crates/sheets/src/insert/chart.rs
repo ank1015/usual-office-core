@@ -67,7 +67,7 @@ impl ChartOptions {
         for data in self.bubble_sizes.iter().chain(&self.hierarchy) {
             check_data_range(workbook, data)?;
         }
-        self.total_points.sort_unstable();
+        usual_ooxml::sort::sort(&mut self.total_points);
         self.total_points.dedup();
         Ok(())
     }
@@ -506,7 +506,9 @@ fn pareto(
             .map(|bin| (format!("{}–{}", bin.start, bin.end), f64::from(bin.count)))
             .collect()
     };
-    list.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    usual_ooxml::sort::sort_by(&mut list, |a, b| {
+        b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0))
+    });
     let total: f64 = list.iter().map(|(_, n)| n).sum();
     check_total(total)?;
     let mut running = 0.0;
@@ -531,7 +533,7 @@ fn box_summary(data: &[Option<f64>]) -> Option<BoxSummary> {
     if values.is_empty() {
         return None;
     }
-    values.sort_unstable_by(f64::total_cmp);
+    usual_ooxml::sort::sort_by(&mut values, f64::total_cmp);
     let median = |values: &[f64]| {
         let half = values.len() / 2;
         if values.len() % 2 == 1 {

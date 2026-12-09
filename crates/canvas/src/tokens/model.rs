@@ -491,7 +491,7 @@ impl Tokens {
                 .filter(|t| t.kind == kind)
                 .map(|t| t.order)
                 .collect();
-            orders.sort_unstable();
+            crate::de::sort(&mut orders);
             if orders.iter().enumerate().any(|(i, &o)| o as usize != i) {
                 return Err(Error::invalid(format!(
                     "the orders of the {} tokens are not 0 to {}",
@@ -501,7 +501,7 @@ impl Tokens {
             }
         }
         let mut sorted = ids.clone();
-        sorted.sort_unstable();
+        crate::de::sort(&mut sorted);
         if let Some([id, ..]) = sorted.windows(2).find(|pair| pair[0] == pair[1]) {
             return Err(Error::new(
                 Code::DuplicateId,
@@ -513,7 +513,7 @@ impl Tokens {
 
     /// Puts the tokens in listing order.
     pub(crate) fn sort(&mut self) {
-        self.tokens.sort_by(|a, b| {
+        crate::de::sort_by(&mut self.tokens, |a, b| {
             a.kind
                 .rank()
                 .cmp(&b.kind.rank())

@@ -309,7 +309,7 @@ impl FilterCriteria {
         for value in &self.hidden_values {
             check_text(value)?;
         }
-        self.hidden_values.sort();
+        usual_ooxml::sort::sort(&mut self.hidden_values);
         self.hidden_values.dedup();
         if let Some(condition) = &self.condition {
             condition.check()?;

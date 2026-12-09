@@ -68,7 +68,7 @@ impl Workbook {
                 row: cell.row,
                 col: cell.col,
             };
-            let now = data.cells.get(&at).map(String::as_str);
+            let now = data.cells.get(&at).map(crate::cell::CellStr::as_str);
             if now == cell.input.as_deref() {
                 continue;
             }
@@ -268,7 +268,16 @@ fn covers(outer: &[Range], inner: &[Range]) -> bool {
 /// them, and references to cells (`{ sheet, range }`) anywhere inside, including one that was
 /// lost with its sheet (a source `missing` or `unavailable`, a chart's series gone).
 fn same_but_references<T: Serialize + ?Sized>(a: &T, b: &T) -> bool {
-    match (serde_json::to_value(a), serde_json::to_value(b)) {
+    let (Ok(a), Ok(b)) = (serde_json::to_string(a), serde_json::to_string(b)) else {
+        return false;
+    };
+    if a == b {
+        return true;
+    }
+    match (
+        serde_json::from_str::<Json>(&a),
+        serde_json::from_str::<Json>(&b),
+    ) {
         (Ok(a), Ok(b)) => same_json(&a, &b),
         _ => false,
     }

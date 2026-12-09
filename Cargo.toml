@@ -22,9 +22,12 @@ module_name_repetitions = "allow"
 must_use_candidate = "allow"
 
 [profile.release]
-opt-level = "s"
+opt-level = "z"
 lto = true
 codegen-units = 1
 
-[profile.release.package.usual-canvas]
-opt-level = "z"
+[profile.release.package.usual-sheets]
+opt-level = "s"
+
+[profile.release.package.serde_json]
+opt-level = "s"

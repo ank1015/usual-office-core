@@ -187,7 +187,7 @@ fn read_series(
             ));
         }
     }
-    series.sort_by_key(|s| s.0);
+    usual_ooxml::sort::sort_by_key(&mut series, |s| s.0);
     Some(ParsedSeries {
         series: series.into_iter().map(|(_, s)| s).collect(),
         labels,

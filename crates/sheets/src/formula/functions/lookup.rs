@@ -710,7 +710,7 @@ pub(super) fn indirect(c: &mut Call) -> Result<Operand> {
             c.book.sheet_named(name)
         });
         match &formula.nodes[formula.root] {
-            Expr::Reference(Some(area)) => Some(*area),
+            Expr::Reference(area) => Some(*area),
             _ => None,
         }
     } else {

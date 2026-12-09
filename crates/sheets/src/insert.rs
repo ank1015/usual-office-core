@@ -158,7 +158,7 @@ impl Workbook {
             {
                 continue;
             }
-            let is_checked = match data.cells.get(&at).map(String::as_str) {
+            let is_checked = match data.cells.get(&at).map(crate::cell::CellStr::as_str) {
                 Some(input) if !input.starts_with('=') => match self.value_at(sheet, at) {
                     Value::Bool(checked) => checked,
                     _ => {

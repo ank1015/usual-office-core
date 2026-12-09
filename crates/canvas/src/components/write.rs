@@ -74,7 +74,7 @@ pub fn close_uses(html: &str) -> ClosedUses {
             ),
         ));
     }
-    edits.sort_by_key(|e| e.0);
+    crate::de::sort_by_key(&mut edits, |e| e.0);
     let mut out = String::with_capacity(html.len() + edits.len() * 10);
     let mut at = 0;
     for (index, text, replaces) in edits {

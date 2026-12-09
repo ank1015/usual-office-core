@@ -1,8 +1,161 @@
 //! A cell's address, and the value its input stands for.
 
+use std::borrow::{Borrow, Cow};
+use std::fmt;
+use std::ops::Deref;
+
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
+
+#[cfg(target_pointer_width = "32")]
+const CELL_STR_INLINE_CAP: usize = 14;
+#[cfg(not(target_pointer_width = "32"))]
+const CELL_STR_INLINE_CAP: usize = 22;
+
+/// Compact cell input string: stores short inputs inline (zero heap allocation) and spills
+/// longer inputs to a slim `Box<str>` with no spare capacity word.
+#[derive(Clone)]
+pub(crate) enum CellStr {
+    Inline {
+        len: u8,
+        buf: [u8; CELL_STR_INLINE_CAP],
+    },
+    Heap(Box<str>),
+}
+
+impl CellStr {
+    #[inline]
+    pub(crate) fn as_bytes(&self) -> &[u8] {
+        match self {
+            Self::Inline { len, buf } => &buf[..usize::from(*len)],
+            Self::Heap(s) => s.as_bytes(),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn is_formula(&self) -> bool {
+        self.as_bytes().first() == Some(&b'=')
+    }
+
+    #[inline]
+    pub(crate) fn as_str(&self) -> &str {
+        match self {
+            Self::Inline { len, buf } => {
+                std::str::from_utf8(&buf[..usize::from(*len)]).expect("CellStr is valid UTF-8")
+            }
+            Self::Heap(s) => s,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn to_string_owned(&self) -> String {
+        self.as_str().to_owned()
+    }
+}
+
+impl Deref for CellStr {
+    type Target = str;
+
+    #[inline]
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl AsRef<str> for CellStr {
+    #[inline]
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl Borrow<str> for CellStr {
+    #[inline]
+    fn borrow(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl From<&str> for CellStr {
+    #[inline]
+    fn from(s: &str) -> Self {
+        if s.len() <= CELL_STR_INLINE_CAP {
+            let mut buf = [0u8; CELL_STR_INLINE_CAP];
+            buf[..s.len()].copy_from_slice(s.as_bytes());
+            #[allow(clippy::cast_possible_truncation)]
+            Self::Inline {
+                len: s.len() as u8,
+                buf,
+            }
+        } else {
+            Self::Heap(Box::from(s))
+        }
+    }
+}
+
+impl From<String> for CellStr {
+    #[inline]
+    fn from(s: String) -> Self {
+        if s.len() <= CELL_STR_INLINE_CAP {
+            Self::from(s.as_str())
+        } else {
+            Self::Heap(s.into_boxed_str())
+        }
+    }
+}
+
+impl From<Cow<'_, str>> for CellStr {
+    #[inline]
+    fn from(s: Cow<'_, str>) -> Self {
+        match s {
+            Cow::Borrowed(b) => Self::from(b),
+            Cow::Owned(o) => Self::from(o),
+        }
+    }
+}
+
+impl PartialEq for CellStr {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.as_str() == other.as_str()
+    }
+}
+
+impl Eq for CellStr {}
+
+impl PartialEq<str> for CellStr {
+    #[inline]
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+
+impl PartialEq<&str> for CellStr {
+    #[inline]
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
+impl PartialEq<String> for CellStr {
+    #[inline]
+    fn eq(&self, other: &String) -> bool {
+        self.as_str() == other.as_str()
+    }
+}
+
+impl fmt::Debug for CellStr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self.as_str(), f)
+    }
+}
+
+impl fmt::Display for CellStr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
 
 /// Maximum rows in a sheet: the same as Excel's, so that any workbook it opens fits.
 pub const MAX_ROWS: u32 = 1_048_576;
@@ -129,6 +282,15 @@ pub enum FormulaError {
 }
 
 impl Value {
+    /// Fast path parsing a stored `CellStr` without UTF-8 validation for plain integers.
+    #[inline]
+    pub(crate) fn parse_cell(input: &CellStr) -> Option<Self> {
+        if let Some(n) = parse_fast_int(input.as_bytes()) {
+            return Some(Self::Number(n));
+        }
+        Self::parse(input.as_str())
+    }
+
     /// The value of a literal input. Formulas are evaluated by the workbook. `None` for an empty one, which is no cell.
     ///
     /// A number is written in decimal, with an optional sign, point and exponent: `inf` and
@@ -137,9 +299,20 @@ impl Value {
         if let Some(text) = input.strip_prefix('\'') {
             return Some(Self::Text(text.to_owned()));
         }
-        let trimmed = input.trim();
+        let raw = input.as_bytes();
+        let trimmed = if !raw.is_empty()
+            && (b'!'..=b'~').contains(&raw[0])
+            && (b'!'..=b'~').contains(&raw[raw.len() - 1])
+        {
+            input
+        } else {
+            input.trim()
+        };
         if trimmed.is_empty() {
             return None;
+        }
+        if let Some(n) = parse_fast_int(trimmed.as_bytes()) {
+            return Some(Self::Number(n));
         }
         if trimmed.eq_ignore_ascii_case("true") {
             return Some(Self::Bool(true));
@@ -155,6 +328,29 @@ impl Value {
         }
         Some(Self::Text(input.to_owned()))
     }
+}
+
+/// Fast path for exact ASCII integers (up to 15 digits, exact in IEEE-754 `f64`).
+#[inline]
+fn parse_fast_int(bytes: &[u8]) -> Option<f64> {
+    let (neg, digits) = match bytes.first()? {
+        b'-' => (true, &bytes[1..]),
+        b'+' => (false, &bytes[1..]),
+        _ => (false, bytes),
+    };
+    if digits.is_empty() || digits.len() > 15 {
+        return None;
+    }
+    let mut acc: u64 = 0;
+    for &b in digits {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        acc = acc * 10 + u64::from(b - b'0');
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let value = acc as f64;
+    Some(if neg { -value } else { value })
 }
 
 pub(crate) fn is_decimal(s: &str) -> bool {

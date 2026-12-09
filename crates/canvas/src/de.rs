@@ -52,11 +52,122 @@ pub(crate) fn scan_object(raw: &str) -> Result<RawObj<'_>, serde_json::Error> {
     Ok(RawObj { raw, fields })
 }
 
+/// Compact stable sort without per-closure `driftsort` monomorphization bloat.
+#[inline]
+pub(crate) fn sort_by<T>(slice: &mut [T], mut cmp: impl FnMut(&T, &T) -> std::cmp::Ordering) {
+    sort_by_dyn(slice, &mut cmp);
+}
+
+#[inline]
+pub(crate) fn sort_by_key<T, K: Ord>(slice: &mut [T], mut key: impl FnMut(&T) -> K) {
+    sort_by_dyn(slice, &mut |a, b| key(a).cmp(&key(b)));
+}
+
+#[inline]
+pub(crate) fn sort<T: Ord>(slice: &mut [T]) {
+    sort_by_dyn(slice, &mut Ord::cmp);
+}
+
+#[inline(never)]
+fn sort_by_dyn<T>(slice: &mut [T], cmp: &mut dyn FnMut(&T, &T) -> std::cmp::Ordering) {
+    let len = slice.len();
+    if len <= 1 {
+        return;
+    }
+    if len <= 24 {
+        for i in 1..len {
+            let mut j = i;
+            while j > 0 && cmp(&slice[j], &slice[j - 1]) == std::cmp::Ordering::Less {
+                slice.swap(j - 1, j);
+                j -= 1;
+            }
+        }
+        return;
+    }
+    let mut order: Vec<usize> = (0..len).collect();
+    merge_sort_indices(&mut order, &mut |a, b| cmp(&slice[a], &slice[b]));
+    for i in 0..len {
+        let mut cur = i;
+        while order[cur] != cur {
+            let target = order[cur];
+            if target == i {
+                order[cur] = cur;
+                break;
+            }
+            slice.swap(cur, target);
+            order[cur] = cur;
+            cur = target;
+        }
+    }
+}
+
+#[inline(never)]
+fn merge_sort_indices(
+    indices: &mut [usize],
+    cmp: &mut dyn FnMut(usize, usize) -> std::cmp::Ordering,
+) {
+    let len = indices.len();
+    let run = 16;
+    let mut start = 0;
+    while start < len {
+        let end = (start + run).min(len);
+        for i in (start + 1)..end {
+            let val = indices[i];
+            let mut j = i;
+            while j > start && cmp(val, indices[j - 1]) == std::cmp::Ordering::Less {
+                indices[j] = indices[j - 1];
+                j -= 1;
+            }
+            indices[j] = val;
+        }
+        start = end;
+    }
+    let mut scratch = vec![0usize; len];
+    let mut width = run;
+    let mut from_indices = true;
+    while width < len {
+        let (src, dst) = if from_indices {
+            (&*indices, &mut scratch[..])
+        } else {
+            (&scratch[..], &mut *indices)
+        };
+        let mut left = 0;
+        while left < len {
+            let mid = (left + width).min(len);
+            let right = (mid + width).min(len);
+            let mut i = left;
+            let mut j = mid;
+            let mut out = left;
+            while i < mid && j < right {
+                if cmp(src[j], src[i]) == std::cmp::Ordering::Less {
+                    dst[out] = src[j];
+                    j += 1;
+                } else {
+                    dst[out] = src[i];
+                    i += 1;
+                }
+                out += 1;
+            }
+            if i < mid {
+                dst[out..out + (mid - i)].copy_from_slice(&src[i..mid]);
+            } else if j < right {
+                dst[out..out + (right - j)].copy_from_slice(&src[j..right]);
+            }
+            left = right;
+        }
+        from_indices = !from_indices;
+        width *= 2;
+    }
+    if !from_indices {
+        indices.copy_from_slice(&scratch);
+    }
+}
+
 /// A scanned object's entries in key order (one sort for every operation's reader).
 #[inline(never)]
 pub(crate) fn sorted<'a, 'de>(obj: &'a RawObj<'de>) -> Vec<&'a (Cow<'de, str>, &'de RawValue)> {
     let mut out: Vec<_> = obj.fields.iter().collect();
-    out.sort_by(|a, b| a.0.cmp(&b.0));
+    sort_by(&mut out, |a, b| a.0.cmp(&b.0));
     out
 }
 

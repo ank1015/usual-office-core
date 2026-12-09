@@ -680,7 +680,7 @@ impl Workbook {
             return Err(invalid("invalid timeline date range or source"));
         }
         valid_values(&slicer.selected)?;
-        slicer.pivots.sort();
+        usual_ooxml::sort::sort(&mut slicer.pivots);
         slicer.pivots.dedup();
         if let Some(table) = &slicer.table {
             if !slicer.pivots.is_empty() {
@@ -1040,7 +1040,7 @@ fn left_out_of(
     let mut out = Vec::new();
     for mut group in siblings.into_values() {
         // Largest first for Top, smallest for Bottom; an item without a value never kept.
-        group.sort_by(|a, b| match (a.1, b.1) {
+        usual_ooxml::sort::sort_by(&mut group, |a, b| match (a.1, b.1) {
             (Some(x), Some(y)) if bottom => x.total_cmp(&y),
             (Some(x), Some(y)) => y.total_cmp(&x),
             (Some(_), None) => std::cmp::Ordering::Less,
@@ -1513,7 +1513,7 @@ impl Report {
                 .iter()
                 .filter_map(|item| item.last())
                 .all(|key| *key == Key::Empty || month_rank(key).is_some());
-            items.sort_by(|a, b| {
+            usual_ooxml::sort::sort_by(items, |a, b| {
                 sibling_order(
                     sort,
                     (a.last().expect("a prefix"), sort_value(a)),
@@ -1552,7 +1552,7 @@ impl Report {
             }
         }
         if months.iter().any(|&month| month) {
-            columns.sort_by(|a, b| {
+            usual_ooxml::sort::sort_by(&mut columns, |a, b| {
                 a.iter()
                     .zip(*b)
                     .zip(&months)

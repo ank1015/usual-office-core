@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize, Serializer};
 
 use super::grid::{self, Grid};
-use super::{Cell, FORMAT, VERSION, empty_workbook, invalid};
+use super::{FORMAT, ParsedCells, VERSION, empty_workbook, invalid};
 use crate::insert::InsertObjects;
 use crate::objects::Table;
 use crate::range::Region;
@@ -266,7 +266,7 @@ struct SheetFile {
     color: Option<String>,
     hidden: bool,
     layout: SheetLayout,
-    cells: Vec<Cell>,
+    cells: ParsedCells,
     formats: Vec<Region<CellFormat>>,
     horizontal: Vec<Region<Border>>,
     vertical: Vec<Region<Border>>,

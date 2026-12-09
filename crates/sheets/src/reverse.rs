@@ -910,14 +910,14 @@ fn list_diff<T: Identified + Clone + PartialEq>(was: &[T], now: &[T]) -> Option<
     })
 }
 
-fn inputs(changes: Vec<(CellRef, Option<String>)>) -> Option<Vec<CellInput>> {
+fn inputs(changes: Vec<(CellRef, Option<crate::cell::CellStr>)>) -> Option<Vec<CellInput>> {
     (!changes.is_empty()).then(|| {
         changes
             .into_iter()
             .map(|(at, input)| CellInput {
                 row: at.row,
                 col: at.col,
-                input,
+                input: input.map(|s| s.to_string_owned()),
             })
             .collect()
     })

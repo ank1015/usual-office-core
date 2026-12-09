@@ -828,7 +828,7 @@ impl Tx<'_> {
             made.push((copy.id.clone(), page.clone()));
             undo.splice(0..0, delete_reverse(&copy.id, false));
         }
-        planned.sort_by_key(|p| p.0);
+        crate::de::sort_by_key(&mut planned, |p| p.0);
         for (_, copy, page, ..) in &planned {
             self.s
                 .page_mut(page)
@@ -982,7 +982,7 @@ impl Tx<'_> {
             );
             order.push((key, id.clone(), frame.page.clone(), frame.x, frame.y));
         }
-        order.sort_by_key(|o| o.0);
+        crate::de::sort_by_key(&mut order, |o| o.0);
         let min_x = order.iter().map(|o| o.3).reduce(f64::min).unwrap_or(0.0);
         let min_y = order.iter().map(|o| o.4).reduce(f64::min).unwrap_or(0.0);
         let dx = x.map(|x| x_or_y(x, "x").map(|x| x - min_x)).transpose()?;
@@ -1362,7 +1362,7 @@ fn place_back(old: &[String], moving: &[String]) -> Vec<Op> {
         .iter()
         .filter_map(|f| old.iter().position(|o| o == f).map(|i| (i, f)))
         .collect();
-    places.sort();
+    crate::de::sort(&mut places);
     places
         .into_iter()
         .map(|(index, frame)| {

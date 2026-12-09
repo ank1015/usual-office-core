@@ -544,7 +544,7 @@ fn shift_decimals(pattern: &str, more: bool) -> Option<String> {
     if edits.is_empty() {
         return None;
     }
-    edits.sort_by_key(|&(at, ..)| std::cmp::Reverse(at));
+    usual_ooxml::sort::sort_by_key(&mut edits, |&(at, ..)| std::cmp::Reverse(at));
     for (at, insert, remove) in edits {
         chars.drain(at..at + remove);
         if let Some(text) = insert {

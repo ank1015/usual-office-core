@@ -149,7 +149,9 @@ pub(super) fn sort(c: &mut Call) -> Result<Operand> {
         _ => return Err(Code::Value),
     };
     let mut order: Vec<usize> = (0..source.rows).collect();
-    order.sort_by(|&a, &b| sort_order(source.get(a, key), source.get(b, key), ascending));
+    usual_ooxml::sort::sort_by(&mut order, |&a, &b| {
+        sort_order(source.get(a, key), source.get(b, key), ascending)
+    });
     let mut values = Vec::with_capacity(source.values.len());
     for row in order {
         values.extend_from_slice(source.row(row));
@@ -431,7 +433,7 @@ pub(super) fn sortby(c: &mut Call) -> Result<Operand> {
         keys.push((key, ascending));
     }
     let mut order: Vec<_> = (0..length).collect();
-    order.sort_by(|&l, &r| {
+    usual_ooxml::sort::sort_by(&mut order, |&l, &r| {
         keys.iter()
             .map(|(key, asc)| sort_order(&key.values[l], &key.values[r], *asc))
             .find(|o| !o.is_eq())

@@ -25,6 +25,9 @@ pub(crate) fn named(json: &str, held: &Assets) -> Assets {
     let mut lent = Assets::default();
     PAGE.with(|page| {
         let page = page.borrow();
+        if page.is_empty() {
+            return;
+        }
         for id in usual_core::named_assets(json) {
             if !held.contains(&id)
                 && let Some(bytes) = page.get(&id)
@@ -46,8 +49,19 @@ pub(crate) fn named(json: &str, held: &Assets) -> Assets {
 #[wasm_bindgen(js_name = addAsset)]
 pub fn add_asset(bytes: &[u8], format: Option<String>) -> Result<String, JsError> {
     if let Some(format) = format {
-        let format: usual_core::ImageFormat = serde_json::from_value(format.into())
-            .map_err(|_| JsError::new("[invalid_value] not an image format"))?;
+        let format = match format.as_str() {
+            "png" => usual_core::ImageFormat::Png,
+            "jpeg" => usual_core::ImageFormat::Jpeg,
+            "gif" => usual_core::ImageFormat::Gif,
+            "webp" => usual_core::ImageFormat::Webp,
+            "bmp" => usual_core::ImageFormat::Bmp,
+            "tiff" => usual_core::ImageFormat::Tiff,
+            "ico" => usual_core::ImageFormat::Ico,
+            "svg" => usual_core::ImageFormat::Svg,
+            "emf" => usual_core::ImageFormat::Emf,
+            "wmf" => usual_core::ImageFormat::Wmf,
+            _ => return Err(JsError::new("[invalid_value] not an image format")),
+        };
         if bytes.len() > 4 * 1024 * 1024 || !format.accepts(bytes) {
             return Err(JsError::new(
                 "[invalid_value] the bytes are not a picture of that format, up to 4 MB",

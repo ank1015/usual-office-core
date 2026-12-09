@@ -305,24 +305,52 @@ fn compress(h: &mut [u32; 8], block: &[u8]) {
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
+const BASE64_DECODE: [u8; 256] = {
+    let mut table = [0xFF_u8; 256];
+    let mut i = 0;
+    while i < 64 {
+        table[ALPHABET[i] as usize] = i as u8;
+        i += 1;
+    }
+    table
+};
+
 /// Standard base64 with padding, as files wrote pictures before assets and as JSON written with
 /// its bytes holds them.
+///
+/// # Panics
+///
+/// Never: base64 output is strictly ASCII.
 #[must_use]
 pub fn base64(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let n = (u32::from(chunk[0]) << 16)
-            | (u32::from(chunk.get(1).copied().unwrap_or(0)) << 8)
-            | u32::from(chunk.get(2).copied().unwrap_or(0));
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(char::from(ALPHABET[(n >> (18 - 6 * i)) as usize & 63]));
-            } else {
-                out.push('=');
-            }
-        }
+    let mut out = Vec::with_capacity(bytes.len().div_ceil(3) * 4);
+    let mut chunks = bytes.chunks_exact(3);
+    for chunk in &mut chunks {
+        let n = (u32::from(chunk[0]) << 16) | (u32::from(chunk[1]) << 8) | u32::from(chunk[2]);
+        out.push(ALPHABET[((n >> 18) & 63) as usize]);
+        out.push(ALPHABET[((n >> 12) & 63) as usize]);
+        out.push(ALPHABET[((n >> 6) & 63) as usize]);
+        out.push(ALPHABET[(n & 63) as usize]);
     }
-    out
+    let rem = chunks.remainder();
+    match rem.len() {
+        1 => {
+            let n = u32::from(rem[0]) << 16;
+            out.push(ALPHABET[((n >> 18) & 63) as usize]);
+            out.push(ALPHABET[((n >> 12) & 63) as usize]);
+            out.push(b'=');
+            out.push(b'=');
+        }
+        2 => {
+            let n = (u32::from(rem[0]) << 16) | (u32::from(rem[1]) << 8);
+            out.push(ALPHABET[((n >> 18) & 63) as usize]);
+            out.push(ALPHABET[((n >> 12) & 63) as usize]);
+            out.push(ALPHABET[((n >> 6) & 63) as usize]);
+            out.push(b'=');
+        }
+        _ => {}
+    }
+    String::from_utf8(out).expect("base64 is ASCII")
 }
 
 /// The bytes of standard base64 with padding, or `None` when it is not that.
@@ -332,22 +360,42 @@ pub fn from_base64(text: &str) -> Option<Vec<u8>> {
     if !text.len().is_multiple_of(4) {
         return None;
     }
+    if text.is_empty() {
+        return Some(Vec::new());
+    }
     let chunks = text.len() / 4;
     let mut out = Vec::with_capacity(chunks * 3);
-    for (index, chunk) in text.chunks(4).enumerate() {
-        let padding = chunk.iter().rev().take_while(|&&c| c == b'=').count();
-        if padding > 2 || (padding > 0 && index + 1 != chunks) {
+    // Process all full non-final chunks without padding checks in the hot loop.
+    for chunk in text[..text.len() - 4].chunks_exact(4) {
+        let v0 = BASE64_DECODE[usize::from(chunk[0])];
+        let v1 = BASE64_DECODE[usize::from(chunk[1])];
+        let v2 = BASE64_DECODE[usize::from(chunk[2])];
+        let v3 = BASE64_DECODE[usize::from(chunk[3])];
+        if (v0 | v1 | v2 | v3) & 0xC0 != 0 {
             return None;
         }
-        let mut n = 0_u32;
-        for &c in &chunk[..4 - padding] {
-            let value = ALPHABET.iter().position(|&a| a == c)?;
-            n = (n << 6) | u32::try_from(value).ok()?;
-        }
-        n <<= 6 * padding;
-        let bytes = n.to_be_bytes();
-        out.extend_from_slice(&bytes[1..4 - padding]);
+        let word =
+            (u32::from(v0) << 18) | (u32::from(v1) << 12) | (u32::from(v2) << 6) | u32::from(v3);
+        out.push((word >> 16) as u8);
+        out.push(((word >> 8) & 0xFF) as u8);
+        out.push((word & 0xFF) as u8);
     }
+    let last = &text[text.len() - 4..];
+    let padding = last.iter().rev().take_while(|&&c| c == b'=').count();
+    if padding > 2 {
+        return None;
+    }
+    let mut n = 0_u32;
+    for &c in &last[..4 - padding] {
+        let value = BASE64_DECODE[usize::from(c)];
+        if value == 0xFF {
+            return None;
+        }
+        n = (n << 6) | u32::from(value);
+    }
+    n <<= 6 * padding;
+    let bytes = n.to_be_bytes();
+    out.extend_from_slice(&bytes[1..4 - padding]);
     Some(out)
 }
 

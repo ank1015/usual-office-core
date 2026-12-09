@@ -726,12 +726,12 @@ fn coalesce_areas(areas: &mut Vec<Range>) {
             break;
         }
     }
-    areas.sort_unstable();
+    usual_ooxml::sort::sort(areas);
 }
 
 fn coalesce(areas: &mut Vec<Range>, transpose: bool) {
     let orient = |area: Range| if transpose { area.transpose() } else { area };
-    areas.sort_unstable_by_key(|&area| {
+    usual_ooxml::sort::sort_by_key(areas, |&area| {
         let area = orient(area);
         (area.start_col, area.end_col, area.start_row)
     });

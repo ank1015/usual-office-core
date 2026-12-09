@@ -291,7 +291,7 @@ pub(super) fn networkdays(c: &mut Call) -> Result<Operand> {
     let start = date_arg(c, 0)?.floor();
     let end = date_arg(c, 1)?.floor();
     let mut holidays = holidays(c, 2)?;
-    holidays.sort_by(f64::total_cmp);
+    usual_ooxml::sort::sort_by(&mut holidays, f64::total_cmp);
     holidays.dedup();
     let (low, high, sign) = if start <= end {
         (start, end, 1.0)
@@ -469,7 +469,7 @@ pub(super) fn networkdays_intl(c: &mut Call) -> Result<Operand> {
     let end = date_arg(c, 1)?.floor();
     let off = weekend(c)?;
     let mut h = holidays(c, 3)?;
-    h.sort_by(f64::total_cmp);
+    usual_ooxml::sort::sort_by(&mut h, f64::total_cmp);
     h.dedup();
     let days = network_span(start.min(end), start.max(end), off, &h);
     num(if start > end { -days } else { days })
@@ -485,7 +485,7 @@ pub(super) fn workday_intl(c: &mut Call) -> Result<Operand> {
         return Err(Code::Value);
     }
     let mut h = holidays(c, 3)?;
-    h.sort_by(f64::total_cmp);
+    usual_ooxml::sort::sort_by(&mut h, f64::total_cmp);
     h.dedup();
     let direction = n.signum();
     let mut lo = 1.0;
