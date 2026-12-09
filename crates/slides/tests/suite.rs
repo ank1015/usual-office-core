@@ -448,3 +448,406 @@ fn a_new_deck_has_the_usual_theme_master_and_eleven_layouts() {
     let standard = Deck::create(NewSize::Standard).unwrap();
     assert_eq!(standard.size.width, 9_144_000);
 }
+
+fn run(
+    deck: &mut Deck,
+    ops: serde_json::Value,
+) -> Result<usual_slides::ops::Applied, usual_slides::Error> {
+    let ops: Vec<usual_slides::ops::Op> = match ops {
+        serde_json::Value::Array(_) => serde_json::from_value(ops).unwrap(),
+        one => vec![serde_json::from_value(one).unwrap()],
+    };
+    let context = usual_slides::ops::Context {
+        author: usual_slides::ops::Author {
+            id: "a1".into(),
+            kind: "agent".into(),
+            name: "Agent".into(),
+        },
+        at: 1_765_000_000_000,
+        if_revision: None,
+    };
+    deck.apply(&ops, &context)
+}
+
+fn kinds(applied: &usual_slides::ops::Applied) -> Vec<String> {
+    applied.changes.iter().map(|c| c.kind.clone()).collect()
+}
+
+fn plain_text(deck: &Deck, id: &str) -> String {
+    deck.shape(id)
+        .unwrap()
+        .1
+        .text_body()
+        .map(usual_slides::drawingml::text::TextBody::plain_text)
+        .unwrap_or_default()
+}
+
+/// A deck's JSON without what every batch moves.
+fn without_revisions(d: &Deck) -> serde_json::Value {
+    fn clean(v: &mut serde_json::Value) {
+        match v {
+            serde_json::Value::Object(m) => {
+                m.remove("revision");
+                m.remove("updatedBy");
+                m.remove("updatedAt");
+                m.values_mut().for_each(clean);
+            }
+            serde_json::Value::Array(a) => a.iter_mut().for_each(clean),
+            _ => {}
+        }
+    }
+    let mut v: serde_json::Value = serde_json::from_str(&d.to_json(false)).unwrap();
+    clean(&mut v);
+    v
+}
+
+fn code(e: Result<usual_slides::ops::Applied, usual_slides::Error>) -> &'static str {
+    e.err().map_or("ok", |e| e.code())
+}
+
+#[allow(clippy::too_many_lines)]
+/// README "Operations", SLIDES-AGENT-002 to -005: batches, records, revisions, reverses (every
+/// batch here is also checked by verify-reverse to undo exactly).
+#[test]
+fn operations_apply_in_batches_with_records_revisions_and_reverses() {
+    use serde_json::json;
+    use usual_slides::template::NewSize;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    let start = deck.clone();
+    let mut reverses = Vec::new();
+
+    // Slides (SLIDES-MODEL-006): placeholders s2-1 (title) and s2-2 (content).
+    let a = run(
+        &mut deck,
+        json!({ "type": "addSlide", "id": "s2", "layout": "l2" }),
+    )
+    .unwrap();
+    assert_eq!(kinds(&a), ["slide.created"]);
+    let ids: Vec<_> = Owner::Slide(deck.slide("s2").unwrap())
+        .shapes()
+        .iter()
+        .map(|s| s.id().to_owned())
+        .collect();
+    assert_eq!(ids, ["s2-1", "s2-2"]);
+    assert_eq!((deck.slide("s2").unwrap().revision, deck.revision), (1, 1));
+    reverses.push(a.reverse);
+    assert_eq!(
+        code(run(
+            &mut deck,
+            json!({ "type": "addSlide", "id": "s2-1", "layout": "l2" })
+        )),
+        "duplicate_id"
+    );
+
+    // One text.changed and one shape.changed with fields x, y (SLIDES-AGENT-002).
+    let a = run(
+        &mut deck,
+        json!([
+            { "type": "insertText", "target": "s1-1", "at": 0, "text": "Hello" },
+            { "type": "updateShape", "shape": "s1-2", "set": { "x": 10, "y": 20 } },
+        ]),
+    )
+    .unwrap();
+    assert_eq!(kinds(&a), ["text.changed", "shape.changed"]);
+    assert_eq!(a.changes[1].fields["fields"], json!(["x", "y"]));
+    assert_eq!(
+        deck.slide("s1").unwrap().updated_by.as_ref().unwrap().kind,
+        "agent"
+    );
+    reverses.push(a.reverse);
+    // A placeholder's x set to null takes its layout's place again.
+    let a = run(
+        &mut deck,
+        json!({ "type": "updateShape", "shape": "s1-2", "set": { "x": null } }),
+    )
+    .unwrap();
+    assert!(deck.shape("s1-2").unwrap().1.transform().is_none());
+    reverses.push(a.reverse);
+
+    // Revisions and conflicts (SLIDES-AGENT-003, -004), dry runs (-005).
+    let s1 = deck.slide("s1").unwrap().revision;
+    assert_eq!(s1, 3);
+    let ops: Vec<usual_slides::ops::Op> = serde_json::from_value(
+        json!([{ "type": "insertText", "target": "s1-1", "at": 5, "text": "!" }]),
+    )
+    .unwrap();
+    let context = usual_slides::ops::Context {
+        if_revision: Some([("s1".to_owned(), 2)].into()),
+        ..usual_slides::ops::Context::default()
+    };
+    let e = deck.apply(&ops, &context).unwrap_err();
+    assert_eq!(
+        (e.code(), e.details().cloned()),
+        (
+            "conflict",
+            Some(json!({ "revisions": [{ "id": "s1", "revision": 3 }] }))
+        )
+    );
+    let dry = deck
+        .dry_run(&ops, &usual_slides::ops::Context::default())
+        .unwrap();
+    assert_eq!(
+        (kinds(&dry), deck.revision),
+        (vec!["text.changed".to_owned()], 3)
+    );
+    // A batch that changes nothing moves no revision; a refused one changes nothing.
+    let none = run(
+        &mut deck,
+        json!({ "type": "updateSlide", "slide": "s1", "set": { "hidden": false } }),
+    )
+    .unwrap();
+    assert!(none.changes.is_empty() && deck.revision == 3);
+    let before = deck.to_json(true);
+    assert_eq!(
+        code(run(
+            &mut deck,
+            json!([{ "type": "insertText", "target": "s1-1", "at": 0, "text": "x" }, { "type": "addShape", "id": "r1", "on": "s1", "kind": "shape", "rotation": 450 }])
+        )),
+        "invalid_value"
+    );
+    assert_eq!(deck.to_json(true), before);
+
+    // Moving and sections (SLIDES-MODEL-011): sections at 0 and 3 of six slides.
+    for n in 3..=6 {
+        reverses.push(
+            run(
+                &mut deck,
+                json!({ "type": "addSlide", "id": format!("s{n}"), "layout": "l6" }),
+            )
+            .unwrap()
+            .reverse,
+        );
+    }
+    let order = |d: &Deck| {
+        d.slides
+            .iter()
+            .map(|s| s.id.clone())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let a = run(
+        &mut deck,
+        json!([
+            { "type": "addSection", "id": "intro", "name": "Intro", "at": 0 },
+            { "type": "addSection", "id": "body", "name": "Body", "at": 3 },
+            { "type": "moveSection", "section": "body", "to": 0 },
+        ]),
+    )
+    .unwrap();
+    assert_eq!(order(&deck), "s4 s5 s6 s1 s2 s3");
+    assert_eq!(
+        deck.sections.iter().map(|s| s.start).collect::<Vec<_>>(),
+        [0, 3]
+    );
+    reverses.push(a.reverse);
+    let a = run(
+        &mut deck,
+        json!({ "type": "moveSlides", "slides": ["s3"], "to": 0 }),
+    )
+    .unwrap();
+    assert_eq!(order(&deck), "s3 s4 s5 s6 s1 s2");
+    assert_eq!(kinds(&a), ["slide.moved", "deck.meta"]);
+    reverses.push(a.reverse);
+    let a = run(
+        &mut deck,
+        json!({ "type": "deleteSection", "section": "intro", "slides": "delete" }),
+    )
+    .unwrap();
+    assert_eq!(order(&deck), "s3 s4 s5 s6");
+    reverses.push(a.reverse);
+
+    // Changing the layout (SLIDES-MODEL-009): Title and Content to Two Content.
+    let a = run(
+        &mut deck,
+        json!([
+            { "type": "addSlide", "id": "s8", "layout": "l2" },
+            { "type": "insertText", "target": "s8-2", "at": 0, "text": "Point" },
+            { "type": "setLayout", "slides": ["s8"], "layout": "l4" },
+        ]),
+    )
+    .unwrap();
+    let shapes: Vec<_> = Owner::Slide(deck.slide("s8").unwrap())
+        .shapes()
+        .iter()
+        .map(|s| (s.id().to_owned(), s.placeholder().and_then(|p| p.idx)))
+        .collect();
+    assert_eq!(
+        shapes,
+        [
+            ("s8-1".to_owned(), None),
+            ("s8-2".to_owned(), Some(1)),
+            ("s8-3".to_owned(), Some(2))
+        ]
+    );
+    assert_eq!(plain_text(&deck, "s8-2"), "Point");
+    reverses.push(a.reverse);
+    reverses.push(
+        run(
+            &mut deck,
+            json!({ "type": "deleteSlides", "slides": ["s8"] }),
+        )
+        .unwrap()
+        .reverse,
+    );
+
+    // Objects (SLIDES-SHAPE).
+    let a = run(&mut deck, json!({ "type": "addShape", "id": "r1", "on": "s3", "kind": "shape", "geometry": "rect", "x": 100, "y": 100, "width": 200, "height": 100, "text": "Box" })).unwrap();
+    assert_eq!(kinds(&a), ["shape.created"]);
+    reverses.push(a.reverse);
+    reverses.push(run(&mut deck, json!({ "type": "addShape", "id": "r2", "on": "s3", "kind": "shape", "geometry": "ellipse", "x": 400, "y": 100, "width": 100, "height": 100 })).unwrap().reverse);
+    let a = run(&mut deck, json!({ "type": "updateShape", "shape": "r1", "set": { "locks": { "move": true }, "fill": { "type": "solid", "color": "#ff0000" }, "line": { "width": 2, "tail": { "type": "triangle", "width": "lg", "length": "lg" } } } })).unwrap();
+    reverses.push(a.reverse);
+    assert_eq!(
+        code(run(
+            &mut deck,
+            json!({ "type": "updateShape", "shape": "r1", "set": { "x": 5 } })
+        )),
+        "locked"
+    );
+    let a = run(&mut deck, json!([{ "type": "group", "id": "g1", "shapes": ["r1", "r2"] }, { "type": "restack", "shapes": ["g1"], "to": "back" }])).unwrap();
+    assert_eq!(deck.shape("g1").unwrap().1.children().len(), 2);
+    reverses.push(a.reverse);
+    let a = run(&mut deck, json!({ "type": "ungroup", "group": "g1" })).unwrap();
+    assert!(deck.shape("g1").is_none() && deck.shape("r2").is_some());
+    reverses.push(a.reverse);
+
+    // Text (SLIDES-TEXT).
+    let a = run(&mut deck, json!([
+        { "type": "setPlainText", "target": "r1", "text": "Hello\nWorld" },
+        { "type": "formatText", "target": "r1", "from": 6, "to": 11, "set": { "bold": true, "size": 24 } },
+        { "type": "formatParagraphs", "target": "r1", "from": 0, "to": 0, "set": { "align": "left", "bullet": { "type": "char", "char": "•" } } },
+        { "type": "setBodyProperties", "target": "r1", "set": { "anchor": "bottom", "columns": { "count": 2 } } },
+    ])).unwrap();
+    assert_eq!(plain_text(&deck, "r1"), "Hello\nWorld");
+    reverses.push(a.reverse);
+    let a = run(
+        &mut deck,
+        json!({ "type": "replaceText", "target": "r1", "from": 4, "to": 7, "text": "o, w" }),
+    )
+    .unwrap();
+    assert_eq!(plain_text(&deck, "r1"), "Hello, world");
+    reverses.push(a.reverse);
+    assert_eq!(
+        code(run(
+            &mut deck,
+            json!({ "type": "formatText", "target": "r1", "from": 0, "to": 2, "set": { "underline": "zigzag" } })
+        )),
+        "invalid_value"
+    );
+    let a = run(
+        &mut deck,
+        json!({ "type": "insertText", "target": "s3:notes", "at": 0, "text": "Say hello" }),
+    )
+    .unwrap();
+    assert_eq!(kinds(&a), ["text.changed"]);
+    reverses.push(a.reverse);
+
+    // Tables (SLIDES-TABLE).
+    let a = run(&mut deck, json!([
+        { "type": "addShape", "id": "t1", "on": "s4", "kind": "table", "rows": [{ "id": "r1" }, { "id": "r2" }], "columns": [{ "id": "c1" }, { "id": "c2" }, { "id": "c3" }] },
+        { "type": "insertText", "target": "t1:r2:c3", "at": 0, "text": "Cell" },
+        { "type": "insertRows", "table": "t1", "at": 1, "rows": [{ "id": "r9" }] },
+        { "type": "mergeCells", "table": "t1", "from": "r1:c1", "to": "r9:c2" },
+        { "type": "updateCells", "cells": ["t1:r1:c1"], "set": { "fill": { "type": "solid", "color": { "scheme": "accent2" } } } },
+    ])).unwrap();
+    reverses.push(a.reverse);
+
+    // Transitions and animations (SLIDES-MOTION).
+    let a = run(&mut deck, json!({ "type": "setTransition", "slides": "all", "transition": { "effect": "push", "options": { "direction": "up" }, "duration": 800 } })).unwrap();
+    assert_eq!(a.changes.len(), 4);
+    reverses.push(a.reverse);
+    assert_eq!(
+        code(run(
+            &mut deck,
+            json!({ "type": "setTransition", "slides": ["s3"], "transition": { "effect": "fade", "duration": 5 } })
+        )),
+        "invalid_value"
+    );
+    let a = run(&mut deck, json!([
+        { "type": "addEffect", "id": "e1", "shape": "r1", "class": "entrance", "preset": "fade" },
+        { "type": "addEffect", "id": "e2", "shape": "r2", "class": "entrance", "preset": "flyIn", "direction": "fromLeft", "start": "afterPrevious" },
+        { "type": "moveEffect", "effect": "e2", "to": 0 },
+    ])).unwrap();
+    assert_eq!(kinds(&a), ["animation.changed"]);
+    let effects: Vec<_> = usual_slides::motion::effects(deck.slide("s3").unwrap())
+        .into_iter()
+        .map(|e| (e.id, e.preset))
+        .collect();
+    assert_eq!(
+        effects,
+        [
+            ("e2".to_owned(), "flyIn".to_owned()),
+            ("e1".to_owned(), "fade".to_owned())
+        ]
+    );
+    reverses.push(a.reverse);
+    // Deleting an object takes its effects with it.
+    let a = run(
+        &mut deck,
+        json!({ "type": "deleteShapes", "shapes": ["r2"] }),
+    )
+    .unwrap();
+    assert_eq!(
+        usual_slides::motion::effects(deck.slide("s3").unwrap()).len(),
+        1
+    );
+    reverses.push(a.reverse);
+
+    // Comments.
+    let a = run(
+        &mut deck,
+        json!({ "type": "addComment", "id": "c1", "slide": "s3", "text": "Looks good" }),
+    )
+    .unwrap();
+    assert_eq!(kinds(&a), ["comment.created"]);
+    reverses.push(a.reverse);
+
+    // Duplicating, deleting.
+    let a = run(&mut deck, json!({ "type": "duplicateSlides", "slides": ["s3"], "ids": { "s3": "s7", "s3-1": "s7-1", "r1": "r7" } })).unwrap();
+    assert_eq!(order(&deck), "s3 s7 s4 s5 s6");
+    reverses.push(a.reverse);
+
+    // It saves as a file that opens again with the same content.
+    let bytes = deck.to_pptx(&PptxOptions::default());
+    let again = Deck::from_pptx(&bytes).unwrap();
+    assert!(content_differences(&bytes, &again.to_pptx(&PptxOptions::default())).is_empty());
+
+    // Every reverse, last first, gives back the new deck.
+    for r in reverses.into_iter().rev() {
+        deck.apply(&r, &usual_slides::ops::Context::default())
+            .unwrap();
+    }
+    assert!(
+        without_revisions(&deck) == without_revisions(&start),
+        "undoing everything gives the new deck back"
+    );
+
+    // An edit to a PowerPoint file writes again only the parts it changed.
+    let bytes = corpus()
+        .into_iter()
+        .find(|(n, _)| n == "powerpoint/05-text.pptx")
+        .unwrap()
+        .1;
+    let mut deck = Deck::from_pptx(&bytes).unwrap();
+    let first = deck.slides[0].clone();
+    let shape = Owner::Slide(&first).shapes()[0].id().to_owned();
+    run(
+        &mut deck,
+        json!({ "type": "updateShape", "shape": shape, "set": { "x": 12 } }),
+    )
+    .unwrap();
+    let (before, after) = (parts(&bytes), parts(&deck.to_pptx(&PptxOptions::default())));
+    let changed: Vec<&String> = before
+        .keys()
+        .filter(|k| after.get(*k) != before.get(*k))
+        .collect();
+    let rels = format!(
+        "ppt/slides/_rels/{}.rels",
+        first.path.rsplit('/').next().unwrap()
+    );
+    assert!(
+        changed.iter().all(|p| **p == first.path || **p == rels),
+        "{changed:?}"
+    );
+    assert!(changed.contains(&&first.path));
+}

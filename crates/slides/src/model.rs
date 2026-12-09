@@ -41,7 +41,7 @@ pub type Rels = Vec<Rel>;
 pub const RT: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
 
 /// Whether a relationship is of a standard type, named by its last segment (`slideLayout`,
-/// `image`, …). Others' types of the same name are not it: PowerPoint's modern comments are
+/// `image`, …). Others' types of the same name are not it: `PowerPoint`'s modern comments are
 /// `…/office/2018/10/relationships/comments`, not the legacy `p:cmLst`.
 pub fn rel_is(rel: &Rel, kind: &str) -> bool {
     [
@@ -110,6 +110,16 @@ pub struct NotesSize {
     pub height: i64,
 }
 
+/// Who made a batch (CANVAS README): `kind` is `person` or `agent`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Author {
+    pub id: String,
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+}
+
 /// A theme (SLIDES-THEME-001).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -131,6 +141,11 @@ pub struct Master {
     pub entry: IdEntry,
     pub theme: String,
     pub revision: u64,
+    /// Who last changed it, and when (SLIDES-AGENT-001).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_by: Option<Author>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<i64>,
     pub xml: MasterXml,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rels: Rels,
@@ -145,6 +160,11 @@ pub struct Layout {
     pub path: String,
     pub entry: IdEntry,
     pub revision: u64,
+    /// Who last changed it, and when (SLIDES-AGENT-001).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_by: Option<Author>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<i64>,
     pub xml: LayoutXml,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rels: Rels,
@@ -160,6 +180,11 @@ pub struct Slide {
     pub entry: IdEntry,
     pub layout: String,
     pub revision: u64,
+    /// Who last changed it, and when (SLIDES-AGENT-001).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_by: Option<Author>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<i64>,
     pub xml: SlideXml,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rels: Rels,

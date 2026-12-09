@@ -216,7 +216,7 @@ fn style_of(shape: &ShapeChoice) -> Option<&ShapeStyle> {
     }
 }
 
-fn kind_name(shape: &ShapeChoice) -> &'static str {
+pub(crate) fn kind_name(shape: &ShapeChoice) -> &'static str {
     match shape {
         ShapeChoice::Shape(_) => "shape",
         ShapeChoice::Group(_) => "group",

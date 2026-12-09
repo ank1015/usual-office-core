@@ -869,6 +869,7 @@ xml_element! {
 xml_element! {
     /// `p:cm`: a legacy comment.
     pub struct CommentXml {
+        plain { id: String }
         attrs { author_id: u32 = "authorId", dt: String = "dt", idx: u32 = "idx" }
         children {
             pos: Option<Box<Point>> = one "p:pos",

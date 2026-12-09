@@ -60,7 +60,7 @@ pub struct Color {
     pub kept: Kept,
 }
 
-const MODS: [&str; 28] = [
+pub const MODS: [&str; 28] = [
     "tint", "shade", "comp", "inv", "gray", "alpha", "alphaOff", "alphaMod", "hue", "hueOff",
     "hueMod", "sat", "satOff", "satMod", "lum", "lumOff", "lumMod", "red", "redOff", "redMod",
     "green", "greenOff", "greenMod", "blue", "blueOff", "blueMod", "gamma", "invGamma",

@@ -399,7 +399,7 @@ fn renumber(t: &mut Timing) {
 }
 
 /// The `DrawingML` id a behaviour targets.
-fn target(node: &TimeNode) -> Option<String> {
+pub fn target(node: &TimeNode) -> Option<String> {
     let mut found = None;
     walk_nodes(std::slice::from_ref(node), &mut |n| {
         if found.is_none()
@@ -774,7 +774,7 @@ pub fn set_duration(node: &mut TimeNode, duration: i64) {
 }
 
 /// A text body's build entry for an effect on it, as `PowerPoint` adds one (`p:bldP`).
-pub fn ensure_build(timing: &mut Timing, spid: u32) {
+pub fn ensure_build(timing: &mut Timing, spid: u32, grp_id: u32) {
     let list = timing
         .bld_lst
         .get_or_insert_with(|| Box::new(BuildList::default()));
@@ -782,11 +782,11 @@ pub fn ensure_build(timing: &mut Timing, spid: u32) {
     if !list
         .builds
         .iter()
-        .any(|b| matches!(b, Build::Paragraph(p) if p.spid.as_deref() == Some(spid.as_str())))
+        .any(|b| matches!(b, Build::Paragraph(p) if p.spid.as_deref() == Some(spid.as_str()) && p.grp_id.unwrap_or(0) == grp_id))
     {
         list.builds.push(Build::Paragraph(BuildParagraph {
-            spid: Some(spid),
-            grp_id: Some(0),
+                        spid: Some(spid),
+            grp_id: Some(grp_id),
             anim_bg: Some(true),
             ..BuildParagraph::default()
         }));

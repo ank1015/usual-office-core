@@ -153,6 +153,11 @@ pub(crate) fn assign_object_ids(deck: &mut Deck) {
     }
     for s in &mut deck.slides {
         crate::motion::assign_ids(s);
+        if let Some(c) = &mut s.comments {
+            for (i, cm) in c.xml.comments.iter_mut().enumerate() {
+                cm.id = format!("{}-c{}", s.id, cm.idx.map_or(i + 1, |n| n as usize));
+            }
+        }
         tree_ids(
             s.xml
                 .c_sld

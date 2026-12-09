@@ -7,6 +7,7 @@ use std::fmt;
 pub struct Error {
     code: &'static str,
     message: String,
+    details: Option<serde_json::Value>,
 }
 
 impl Error {
@@ -14,7 +15,19 @@ impl Error {
         Self {
             code,
             message: message.into(),
+            details: None,
         }
+    }
+
+    /// The same error with details: `conflict` gives `{ revisions: [{ id, revision }] }`.
+    #[must_use]
+    pub fn with_details(mut self, details: serde_json::Value) -> Self {
+        self.details = Some(details);
+        self
+    }
+
+    pub fn details(&self) -> Option<&serde_json::Value> {
+        self.details.as_ref()
     }
 
     /// `not_found`, `duplicate_id`, `invalid_value`, `locked`, `conflict`, `too_large`,
@@ -37,6 +50,24 @@ impl Error {
 
     pub fn invalid(message: impl Into<String>) -> Self {
         Self::new("invalid_value", message)
+    }
+
+    pub fn duplicate(id: &str) -> Self {
+        Self::new(
+            "duplicate_id",
+            format!("{id:?} is already used in this deck"),
+        )
+    }
+
+    pub fn locked(id: &str, what: &str) -> Self {
+        Self::new("locked", format!("{id:?} is locked against {what}"))
+    }
+
+    pub fn kept(id: &str) -> Self {
+        Self::new(
+            "kept",
+            format!("{id:?} is kept as the file has it and cannot be edited"),
+        )
     }
 }
 

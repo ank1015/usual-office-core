@@ -3,12 +3,15 @@
 //! from slide to layout to master to theme; `PowerPoint` files read and written with everything
 //! the deck does not model kept; and the native JSON file.
 
+pub mod api;
+mod apply;
+mod edit;
 mod error;
-#[cfg(feature = "files")]
 mod ids;
 mod json;
 pub mod model;
 pub mod motion;
+pub mod ops;
 pub mod pml;
 #[cfg(feature = "files")]
 pub mod pptx;
