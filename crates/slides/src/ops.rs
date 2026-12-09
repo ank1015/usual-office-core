@@ -17,6 +17,7 @@ use usual_drawingml::table::TableStyleList;
 /// A batch's context.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase")]
 pub struct Context {
     pub author: Author,
@@ -29,6 +30,7 @@ pub struct Context {
 
 /// What a successful batch gives (README).
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase")]
 pub struct Applied {
     /// The batch that undoes it, in the order to apply it.
@@ -39,15 +41,18 @@ pub struct Applied {
 
 /// A change record (SLIDES-AGENT-002), plain JSON without text content.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase")]
 pub struct Change {
     pub kind: String,
     #[serde(flatten)]
+    #[cfg_attr(feature = "tsify", tsify(type = "Record<string, unknown>"))]
     pub fields: serde_json::Map<String, serde_json::Value>,
 }
 
 /// A warning that did not refuse the batch (SLIDES-AGENT-009).
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase")]
 pub struct Issue {
     pub code: String,
@@ -60,6 +65,7 @@ pub struct Issue {
 /// Slides an operation names: a list, or `all`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(untagged)]
 pub enum Targets {
     All(String),
@@ -69,6 +75,7 @@ pub enum Targets {
 /// A slide's own fields to set.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SlideSet {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -80,6 +87,7 @@ pub struct SlideSet {
 /// A transition (SLIDES-MOTION-001).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TransitionSpec {
     pub effect: String,
@@ -93,6 +101,7 @@ pub struct TransitionSpec {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AdvanceSpec {
     #[serde(default = "yes")]
@@ -109,6 +118,7 @@ fn yes() -> bool {
 /// default.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ShapeSet {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -171,6 +181,7 @@ pub struct ShapeSet {
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AltText {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -182,6 +193,7 @@ pub struct AltText {
 /// A new object (SLIDES-SHAPE-001).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AddShape {
     pub id: String,
@@ -227,6 +239,7 @@ pub struct AddShape {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RowSpec {
     pub id: String,
@@ -236,6 +249,7 @@ pub struct RowSpec {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ColumnSpec {
     pub id: String,
@@ -245,6 +259,7 @@ pub struct ColumnSpec {
 
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(deny_unknown_fields)]
 pub struct Offset {
     pub x: f64,
@@ -254,6 +269,7 @@ pub struct Offset {
 /// Where `restack` moves objects.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(untagged)]
 pub enum RestackTo {
     Index(usize),
@@ -263,6 +279,7 @@ pub enum RestackTo {
 /// A text box's properties to set (SLIDES-TEXT-005); `null` clears one.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BodySet {
     /// `top`, `middle`, `bottom`, `justified` or `distributed`.
@@ -296,6 +313,12 @@ pub struct BodySet {
         deserialize_with = "nullable",
         skip_serializing_if = "Option::is_none"
     )]
+    #[cfg_attr(
+        feature = "tsify",
+        tsify(
+            type = "'none' | 'resize' | { shrink: { fontScale?: number; lineSpacingReduction?: number } } | null"
+        )
+    )]
     pub autofit: Set<serde_json::Value>,
     #[serde(
         default,
@@ -319,6 +342,7 @@ pub struct BodySet {
 
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Insets {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -333,6 +357,7 @@ pub struct Insets {
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Columns {
     pub count: u8,
@@ -343,6 +368,7 @@ pub struct Columns {
 /// Cells' fields to set (SLIDES-TABLE-003).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CellSet {
     #[serde(
@@ -376,6 +402,7 @@ pub struct CellSet {
 /// A cell's margins to set, in px.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MarginSet {
     #[serde(
@@ -407,6 +434,7 @@ pub struct MarginSet {
 /// Cells: a list of `<table>:<row>:<column>`, or the rectangle between two.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(untagged)]
 pub enum Cells {
     List(Vec<String>),
@@ -416,6 +444,7 @@ pub enum Cells {
 /// The ids of the rows and columns a split adds.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SplitIds {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -427,6 +456,7 @@ pub struct SplitIds {
 /// A table's style options (SLIDES-TABLE-004).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TableOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -446,6 +476,7 @@ pub struct TableOptions {
 /// An effect's fields to set.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EffectSet {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -524,6 +555,7 @@ pub struct Put<T> {
 /// One of the theme's background styles (SLIDES-THEME-005): 1 to 3, in a colour (default `bg1`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BackgroundStyle {
     pub index: u32,
@@ -534,6 +566,7 @@ pub struct BackgroundStyle {
 /// The date of `setHeaderFooter`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DateSpec {
     pub show: bool,
@@ -551,6 +584,7 @@ pub struct DateSpec {
 /// Whether to show something, and its text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ShowSpec {
     pub show: bool,
@@ -561,6 +595,7 @@ pub struct ShowSpec {
 /// What fills a placeholder: a picture of an asset, or a table.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlaceholderFill {
     /// `picture` or `table`.
@@ -576,6 +611,7 @@ pub struct PlaceholderFill {
 /// A master's fields to set (SLIDES-MODEL-004).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MasterSet {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -593,6 +629,7 @@ pub struct MasterSet {
 /// A layout's fields to set (SLIDES-MODEL-005).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LayoutSet {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -734,11 +771,132 @@ impl Op {
             _ => None,
         }
     }
+
+    /// Takes the bytes that crossed beside the JSON for `{ "$bytes": index }`.
+    ///
+    /// # Errors
+    ///
+    /// `invalid_value` when they are not there.
+    pub fn take_bytes(&mut self, side: &mut [Option<Vec<u8>>]) -> Result<(), crate::Error> {
+        if let Some(b) = self.bytes_mut()
+            && let Bytes::Pending(i) = *b
+        {
+            let data = side
+                .get_mut(i)
+                .and_then(Option::take)
+                .ok_or_else(|| crate::Error::invalid("an asset's bytes are missing"))?;
+            *b = data.into();
+        }
+        Ok(())
+    }
+
+    /// Gives bytes named by their SHA-256 their data, from `bytes_of`: an `addAsset`'s
+    /// `{ "asset": … }`, and the assets of a reverse that crossed as JSON without their bytes.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` when `bytes_of` has none for an `addAsset` (CHANGE-ASSET-003).
+    pub fn take_assets(
+        &mut self,
+        bytes_of: impl Fn(&str) -> Option<Vec<u8>>,
+    ) -> Result<(), crate::Error> {
+        match self {
+            Self::AddAsset { bytes, .. } => {
+                if let Bytes::Asset(id) = &*bytes {
+                    let data = bytes_of(id).ok_or_else(|| {
+                        crate::Error::new(
+                            "not_found",
+                            format!("the bytes of asset {id} were not added before the operation"),
+                        )
+                    })?;
+                    *bytes = data.into();
+                }
+            }
+            Self::Restore(r) => {
+                if let Some(assets) = r.deck.as_mut().and_then(|d| d.assets.as_mut()) {
+                    for a in assets.iter_mut().filter(|a| a.bytes.is_empty()) {
+                        if let Some(b) = bytes_of(&a.sha256) {
+                            a.bytes = b.into();
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
 }
 
+/// Defines `Op` (internally tagged for `Serialize`, `Tsify` and `JsonSchema`) with an externally
+/// tagged `OpDe` that only deserializes, and `From<OpDe> for Op`. Reading `{ "type": … }`
+/// through serde's internally tagged path buffers every operation, and so the whole model in a
+/// reverse, through its content type: a second copy of every deserializer in the wasm. Reading
+/// `{ "<type>": { … } }` from the text instead keeps one, as the sheets' operations do.
+macro_rules! define_op {
+    (
+        $(#[$enum_meta:meta])*
+        pub enum Op {
+            $($body:tt)*
+        }
+    ) => {
+        $(#[$enum_meta])*
+        pub enum Op {
+            $($body)*
+        }
+        define_op!(@de [] $($body)*);
+        define_op!(@from [] $($body)*);
+    };
+
+    (@de [$($acc:tt)*]) => {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+        enum OpDe {
+            $($acc)*
+        }
+    };
+    (@de [$($acc:tt)*] $(#[$_vm:meta])* $v:ident { $($fields:tt)* }, $($rest:tt)*) => {
+        define_op!(@fields [$($acc)*] $v [] [$($fields)*] $($rest)*);
+    };
+    (@de [$($acc:tt)*] $(#[$_vm:meta])* $v:ident ( $(#[$_fm:meta])* $ty:ty $(,)? ), $($rest:tt)*) => {
+        define_op!(@de [$($acc)* $v($ty),] $($rest)*);
+    };
+
+    (@fields [$($acc:tt)*] $v:ident [$($f_acc:tt)*] [] $($rest:tt)*) => {
+        define_op!(@de [$($acc)* $v { $($f_acc)* },] $($rest)*);
+    };
+    (@fields [$($acc:tt)*] $v:ident [$($f_acc:tt)*] [#[serde($($s:tt)*)] $($f_rest:tt)*] $($rest:tt)*) => {
+        define_op!(@fields [$($acc)*] $v [$($f_acc)* #[serde($($s)*)]] [$($f_rest)*] $($rest)*);
+    };
+    (@fields [$($acc:tt)*] $v:ident [$($f_acc:tt)*] [#[$_other:meta] $($f_rest:tt)*] $($rest:tt)*) => {
+        define_op!(@fields [$($acc)*] $v [$($f_acc)*] [$($f_rest)*] $($rest)*);
+    };
+    (@fields [$($acc:tt)*] $v:ident [$($f_acc:tt)*] [$f:ident : $ty:ty $(, $($f_rest:tt)*)?] $($rest:tt)*) => {
+        define_op!(@fields [$($acc)*] $v [$($f_acc)* $f : $ty,] [$($($f_rest)*)?] $($rest)*);
+    };
+
+    (@from [$($arms:tt)*]) => {
+        impl From<OpDe> for Op {
+            #[allow(clippy::too_many_lines)]
+            fn from(op: OpDe) -> Self {
+                match op {
+                    $($arms)*
+                }
+            }
+        }
+    };
+    (@from [$($arms:tt)*] $(#[$_vm:meta])* $v:ident { $($(#[$_fm:meta])* $f:ident : $_ty:ty),* $(,)? }, $($rest:tt)*) => {
+        define_op!(@from [$($arms)* OpDe::$v { $($f),* } => Self::$v { $($f),* },] $($rest)*);
+    };
+    (@from [$($arms:tt)*] $(#[$_vm:meta])* $v:ident ( $(#[$_fm:meta])* $_ty:ty $(,)? ), $($rest:tt)*) => {
+        define_op!(@from [$($arms)* OpDe::$v(inner) => Self::$v(inner),] $($rest)*);
+    };
+}
+
+define_op! {
 /// An operation (README). Each names its targets by id.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -1076,7 +1234,97 @@ pub enum Op {
     /// Deletes a layout no slide uses, unless it is its master's last.
     DeleteLayout { layout: String },
     /// What a reverse puts back (made by the engine).
-    Restore(#[cfg_attr(feature = "schema", schemars(with = "RestoreSchema"))] Box<Restore>),
+    Restore(
+        #[cfg_attr(feature = "schema", schemars(with = "RestoreSchema"))]
+        #[cfg_attr(feature = "tsify", tsify(type = "SlidesRestore"))]
+        Box<Restore>,
+    ),
+}
+}
+
+/// `{ "type": "<t>", …fields }` as `{ "<t>": { …fields } }`, from the text.
+fn retagged(raw: &str) -> Result<String, serde_json::Error> {
+    use serde::de::{Error as _, MapAccess, Visitor};
+    use serde_json::value::RawValue;
+    use std::borrow::Cow;
+    struct Scan;
+    impl<'de> Visitor<'de> for Scan {
+        type Value = (Option<&'de RawValue>, Vec<(Cow<'de, str>, &'de RawValue)>);
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("an operation")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut tag = None;
+            let mut fields = Vec::new();
+            while let Some((k, v)) = map.next_entry::<Cow<'de, str>, &'de RawValue>()? {
+                if k == "type" {
+                    if tag.is_some() {
+                        return Err(A::Error::duplicate_field("type"));
+                    }
+                    tag = Some(v);
+                } else {
+                    fields.push((k, v));
+                }
+            }
+            Ok((tag, fields))
+        }
+    }
+    let mut d = serde_json::Deserializer::from_str(raw);
+    let (tag, fields) = serde::Deserializer::deserialize_map(&mut d, Scan)?;
+    d.end()?;
+    let tag = tag.ok_or_else(|| serde_json::Error::missing_field("type"))?;
+    if !tag.get().starts_with('"') {
+        return Err(serde_json::Error::custom("an operation's type is a string"));
+    }
+    let mut out = String::with_capacity(raw.len() + 4);
+    out.push('{');
+    out.push_str(tag.get());
+    out.push_str(":{");
+    for (i, (k, v)) in fields.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(&serde_json::to_string(k.as_ref())?);
+        out.push(':');
+        out.push_str(v.get());
+    }
+    out.push_str("}}");
+    Ok(out)
+}
+
+impl Op {
+    /// An operation from its JSON text.
+    ///
+    /// # Errors
+    ///
+    /// When it is not an operation.
+    pub fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        serde_json::from_str::<OpDe>(&retagged(raw)?).map(Self::from)
+    }
+
+    /// One operation or an array of them, from JSON text.
+    ///
+    /// # Errors
+    ///
+    /// When they are not operations.
+    pub fn list_from_json_str(raw: &str) -> Result<Vec<Self>, serde_json::Error> {
+        if raw.trim_start().starts_with('[') {
+            let items: Vec<&serde_json::value::RawValue> = serde_json::from_str(raw)?;
+            items
+                .into_iter()
+                .map(|i| Self::from_json_str(i.get()))
+                .collect()
+        } else {
+            Ok(vec![Self::from_json_str(raw)?])
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Op {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(d)?;
+        Self::from_json_str(&value.to_string()).map_err(serde::de::Error::custom)
+    }
 }
 
 /// How `restore` is described in the operation schema: written by the engine as the reverse of

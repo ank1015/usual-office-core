@@ -73,6 +73,7 @@ pub struct DisplayOptions {
 
 /// A colour or other fill, worked out.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -110,6 +111,7 @@ pub enum Paint {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 pub struct Stop {
     pub at: f64,
     pub color: String,
@@ -117,6 +119,7 @@ pub struct Stop {
 
 /// A line's end.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 pub struct End {
     /// `triangle`, `stealth`, `diamond`, `oval` or `arrow`.
     pub kind: String,
@@ -127,6 +130,7 @@ pub struct End {
 
 /// A line, worked out.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase")]
 pub struct Stroke {
     pub paint: Paint,
@@ -149,6 +153,7 @@ pub struct Stroke {
 
 /// A shadow, worked out: lengths in px, the direction in degrees.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 pub struct Shadow {
     pub color: String,
     pub blur: f64,
@@ -158,6 +163,7 @@ pub struct Shadow {
 
 /// Effects, worked out.
 #[derive(Debug, Clone, PartialEq, Serialize, Default)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase")]
 pub struct EffectsView {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -176,6 +182,7 @@ pub struct EffectsView {
 
 /// A run of glyphs on a line, in the text item's own px.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase")]
 pub struct GlyphRun {
     pub text: String,
@@ -207,6 +214,7 @@ fn is_zero(v: &f64) -> bool {
 
 /// A line of text.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 pub struct TextLine {
     pub x: f64,
     pub y: f64,
@@ -219,6 +227,7 @@ pub struct TextLine {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase")]
 pub struct PathItem {
     pub id: String,
@@ -237,6 +246,7 @@ pub struct PathItem {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase")]
 pub struct ImageItem {
     pub id: String,
@@ -255,6 +265,7 @@ pub struct ImageItem {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase")]
 pub struct TextItem {
     /// The object's id, or a cell's `<table>:<row>:<col>`.
@@ -270,6 +281,7 @@ pub struct TextItem {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 pub struct GroupItem {
     pub id: String,
     pub items: Vec<Item>,
@@ -278,6 +290,7 @@ pub struct GroupItem {
 /// An object the engine does not draw itself: a chart (drawn by the sheets chart painter), or
 /// a kept object, as its box.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase")]
 pub struct FrameItem {
     pub id: String,
@@ -290,6 +303,7 @@ pub struct FrameItem {
 
 /// One thing to draw. Every item carries its object's id.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Item {
     Path(PathItem),
@@ -323,6 +337,7 @@ impl Item {
 
 /// A slide's drawing (SLIDES-RENDER-001).
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 pub struct DisplayList {
     pub slide: String,
     pub width: f64,

@@ -17,7 +17,7 @@ import {
 /** A named group of a workbook's documents (DOCS-BOOK-008). */
 export type DocGroup = { id: string; name: string };
 export type FileRecord = {
-  kind?: 'doc' | 'sheet' | 'sheets' | 'canvas' | 'html';
+  kind?: 'doc' | 'sheet' | 'sheets' | 'canvas' | 'html' | 'slides';
   sheet?: string;
   color?: string | null;
   hidden?: boolean;

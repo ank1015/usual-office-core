@@ -2,6 +2,7 @@
 //! holds them, with `DrawingML`'s shapes, text and themes from `usual-drawingml`; inheritance
 //! from slide to layout to master to theme; `PowerPoint` files read and written with everything
 //! the deck does not model kept; and the native JSON file.
+#![recursion_limit = "1024"]
 
 pub mod api;
 mod apply;

@@ -142,6 +142,7 @@ pub struct NotesSize {
 /// Who made a batch (CANVAS README): `kind` is `person` or `agent`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase")]
 pub struct Author {
     pub id: String,

@@ -1,0 +1,275 @@
+// The slides engine (spec/slides): one `Deck` handle per slides tab, its operations applied in
+// atomic batches with a context, its reads, and its display list laid out with the app's
+// measurer.
+
+import { CoreError } from './errors.ts';
+import { parseJson } from './json.ts';
+export { CoreError } from './errors.ts';
+import { Slides as WasmSlides } from '../wasm/usual_wasm.js';
+import type {
+  SlidesApplied as Applied,
+  SlidesCommentThread as CommentThread,
+  SlidesContext as Context,
+  SlidesDesignContext as DesignContext,
+  SlidesDisplayList as DisplayList,
+  SlidesFont as Font,
+  SlidesIssue as Issue,
+  SlidesOp as Op,
+  SlidesOutlineSlide as OutlineSlide,
+  SlidesSummary as Summary,
+} from '../wasm/usual_wasm.js';
+
+export type {
+  SlidesAddShape as AddShape,
+  SlidesApplied as Applied,
+  SlidesAuthor as Author,
+  SlidesChange as Change,
+  SlidesCommentThread as CommentThread,
+  SlidesContext as Context,
+  SlidesDesignContext as DesignContext,
+  SlidesDisplayList as DisplayList,
+  SlidesFillSpec as FillSpec,
+  SlidesFont as Font,
+  SlidesIssue as Issue,
+  SlidesItem as Item,
+  SlidesOp as Op,
+  SlidesOutlineSlide as OutlineSlide,
+  SlidesSummary as Summary,
+} from '../wasm/usual_wasm.js';
+
+/** A run measured: each grapheme cluster's length in UTF-16 code units and its advance in px
+ * (with the font's spacing), and the font's ascent and descent in px, both positive. */
+export type Measured = { clusters: [number, number][]; ascent: number; descent: number };
+
+/** Measures text for the display list: the app gives the browser's (a canvas's `measureText`),
+ * as the documents' line metrics are measured. */
+export type Measurer = (text: string, font: Font) => Measured;
+
+/** What the display list is drawn for. */
+export type DisplayOptions = {
+  /** Draw empty placeholders' prompts, for the editor. */
+  prompts?: boolean;
+  /** The time for date fields, in ms since 1970; without it they show their stored text. */
+  now?: number;
+};
+
+/** A new deck's size: 1280 × 720 (`widescreen`), 960 × 720 (`standard`), or any, in px. */
+export type NewSize = 'widescreen' | 'standard' | { width: number; height: number };
+
+/** The engine's refusals, thrown as Errors whose message is `{ code, message, details? }` as
+ * JSON, as `CoreError`s. */
+function call<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (error) {
+    if (error instanceof CoreError) throw error;
+    const text = error instanceof Error ? error.message : String(error);
+    let refusal: { code?: unknown; message?: unknown; details?: unknown } | undefined;
+    try {
+      refusal = JSON.parse(text) as typeof refusal;
+    } catch {
+      refusal = undefined;
+    }
+    if (typeof refusal?.code === 'string' && typeof refusal.message === 'string') {
+      throw new CoreError(refusal.code, refusal.message, refusal.details);
+    }
+    throw new CoreError('unknown', text);
+  }
+}
+
+function read<T>(fn: () => string): T {
+  return parseJson<T>(call(fn));
+}
+
+// Operations cross as JSON. A property set to `undefined` is left out (as if not given: it never
+// clears a field, which `null` does), a lone surrogate reads as U+FFFD, and each `Uint8Array`
+// crosses beside the JSON, named in it as `{ "$bytes": index }`.
+const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+function opsJson(input: Op | Op[]) {
+  const binaries: Uint8Array[] = [];
+  const json = JSON.stringify(input, (_key, value: unknown) => {
+    if (value instanceof Uint8Array) {
+      binaries.push(value);
+      return { $bytes: binaries.length - 1 };
+    }
+    if (typeof value === 'string') return value.replace(loneSurrogate, '�');
+    return value;
+  });
+  return { json, ...packed(binaries) };
+}
+
+/** Byte arrays as one, with each one's length. */
+function packed(binaries: Uint8Array[]) {
+  const lengths = Uint32Array.from(binaries, (b) => b.length);
+  const data = new Uint8Array(lengths.reduce((sum, n) => sum + n, 0));
+  let at = 0;
+  for (const b of binaries) {
+    data.set(b, at);
+    at += b.length;
+  }
+  return { data, lengths };
+}
+
+/** The engine's measure callback for an app's measurer: fonts come as JSON, read once each. */
+function measureFn(measurer: Measurer): (text: string, font: string) => Float64Array {
+  const fonts = new Map<string, Font>();
+  return (text, fontJson) => {
+    let font = fonts.get(fontJson);
+    if (!font) {
+      font = parseJson<Font>(fontJson);
+      fonts.set(fontJson, font);
+    }
+    const m = measurer(text, font);
+    const out = new Float64Array(2 + m.clusters.length * 2);
+    out[0] = m.ascent;
+    out[1] = m.descent;
+    m.clusters.forEach(([units, advance], i) => {
+      out[2 + i * 2] = units;
+      out[3 + i * 2] = advance;
+    });
+    return out;
+  };
+}
+
+/**
+ * One slides tab, held in the engine's memory. Call `free()` (or use `using`) when done with it.
+ */
+export class Deck implements Disposable {
+  #inner: WasmSlides;
+
+  private constructor(inner: WasmSlides) {
+    this.#inner = inner;
+  }
+
+  /** A new deck from the Usual template: a master, its eleven layouts and a title slide. */
+  static create(size: NewSize = 'widescreen'): Deck {
+    return new Deck(call(() => WasmSlides.create(JSON.stringify(size))));
+  }
+
+  /** The deck a .pptx, .potx or .ppsx file holds. Throws `CoreError` when it does not open. */
+  static fromPptx(bytes: Uint8Array): Deck {
+    return new Deck(call(() => WasmSlides.fromPptx(bytes)));
+  }
+
+  /** The deck a native file holds. `assetData` gives assets' bytes by asset id; assets still
+   * without bytes take the page's. */
+  static fromJson(
+    json: string,
+    assetData?: Map<string, Uint8Array> | Record<string, Uint8Array>,
+  ): Deck {
+    const entries =
+      assetData === undefined
+        ? []
+        : assetData instanceof Map
+          ? [...assetData]
+          : Object.entries(assetData);
+    const { data, lengths } = packed(entries.map(([, b]) => b));
+    const ids = entries.map(([id]) => id);
+    return new Deck(call(() => WasmSlides.fromJson(json, ids, data, lengths)));
+  }
+
+  /** The deck as a .pptx file: the parts no batch changed as they were opened, byte for byte. */
+  toPptx(): Uint8Array {
+    return this.#inner.toPptx();
+  }
+
+  /** The native file. With `assetData: false`, assets leave out their bytes. */
+  toJson(options: { assetData?: boolean } = {}): string {
+    return this.#inner.toJson(options.assetData ?? true);
+  }
+
+  /** The native file with the bytes of every asset it names. */
+  toJsonWithAssets(): string {
+    return this.toJson();
+  }
+
+  get revision(): number {
+    return this.#inner.revision();
+  }
+
+  /** Applies one operation, or an array as one atomic batch. Apply `reverse` to undo it. */
+  apply(input: Op | Op[], context: Context): Applied {
+    const { json, data, lengths } = opsJson(input);
+    return read(() => this.#inner.apply(json, data, lengths, JSON.stringify(context)));
+  }
+
+  /** What `apply` would give, changing nothing; throws its refusal. */
+  dryRun(input: Op | Op[], context: Context): Applied {
+    const { json, data, lengths } = opsJson(input);
+    return read(() => this.#inner.dryRun(json, data, lengths, JSON.stringify(context)));
+  }
+
+  summary(): Summary {
+    return read(() => this.#inner.summary());
+  }
+
+  outline(): OutlineSlide[] {
+    return read(() => this.#inner.outline());
+  }
+
+  /** An object's, a cell's (`<table>:<row>:<column>`) or a notes page's (`<slide>:notes`) text. */
+  plainText(target: string): string {
+    return call(() => this.#inner.plainText(target));
+  }
+
+  /** A compact view of a slide, or of the deck, for an agent's context. */
+  describe(slide?: string, options: { fullText?: boolean } = {}): string {
+    return call(() => this.#inner.describe(slide, options.fullText ?? false));
+  }
+
+  /** The ids a selector matches. */
+  select(selector: string): string[] {
+    return read(() => this.#inner.select(selector));
+  }
+
+  designContext(): DesignContext {
+    return read(() => this.#inner.designContext());
+  }
+
+  /** The comment threads of a slide, or of the deck. */
+  comments(slide?: string): CommentThread[] {
+    return read(() => this.#inner.comments(slide));
+  }
+
+  /** A slide's display list, its text measured by `measurer`. */
+  displayList(slide: string, measurer: Measurer, options: DisplayOptions = {}): DisplayList {
+    return read(() => this.#inner.displayList(slide, JSON.stringify(options), measureFn(measurer)));
+  }
+
+  /** A layout's own objects, as a display list. */
+  layoutLayer(layout: string, measurer: Measurer, options: DisplayOptions = {}): DisplayList {
+    return read(() =>
+      this.#inner.layoutLayer(layout, JSON.stringify(options), measureFn(measurer)),
+    );
+  }
+
+  /** A master's own objects, as a display list. */
+  masterLayer(master: string, measurer: Measurer, options: DisplayOptions = {}): DisplayList {
+    return read(() =>
+      this.#inner.masterLayer(master, JSON.stringify(options), measureFn(measurer)),
+    );
+  }
+
+  /** Text that overflows, objects off the slide, missing assets, approximations. */
+  issues(measurer: Measurer, slide?: string): Issue[] {
+    return read(() => this.#inner.issues(slide, measureFn(measurer)));
+  }
+
+  /** An asset's bytes, when the deck has them. */
+  assetBytes(asset: string): Uint8Array | undefined {
+    return this.#inner.assetBytes(asset);
+  }
+
+  /** The assets the deck names whose bytes it does not have. */
+  missingAssets(): string[] {
+    return read(() => this.#inner.missingAssets());
+  }
+
+  free(): void {
+    this.#inner.free();
+  }
+
+  [Symbol.dispose](): void {
+    this.free();
+  }
+}

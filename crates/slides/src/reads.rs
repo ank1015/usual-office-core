@@ -17,6 +17,7 @@ use usual_drawingml::text::TextBody;
 
 /// A slide's line in [`Deck::summary`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase")]
 pub struct SlideSummary {
     pub id: String,
@@ -32,6 +33,7 @@ pub struct SlideSummary {
 
 /// [`Deck::summary`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase")]
 pub struct Summary {
     pub width: f64,
@@ -43,6 +45,7 @@ pub struct Summary {
 
 /// A paragraph of a slide's body text in [`Deck::outline`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 pub struct OutlineParagraph {
     /// 1 to 9.
     pub level: u8,
@@ -51,6 +54,7 @@ pub struct OutlineParagraph {
 
 /// A slide in [`Deck::outline`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 pub struct OutlineSlide {
     pub id: String,
     pub title: Option<String>,
@@ -59,6 +63,7 @@ pub struct OutlineSlide {
 
 /// A placeholder in [`DesignContext`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 pub struct DesignPlaceholder {
     pub id: String,
     /// `title`, `body`, `obj`, `dt`, … as `PresentationML` names them.
@@ -74,6 +79,7 @@ pub struct DesignPlaceholder {
 
 /// A layout in [`DesignContext`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 pub struct DesignLayout {
     pub id: String,
     pub master: String,
@@ -85,6 +91,7 @@ pub struct DesignLayout {
 
 /// A master's text style sizes in points, by level 1 to 9.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 pub struct TextStyleSizes {
     pub master: String,
     pub title: Vec<Option<f64>>,
@@ -94,6 +101,7 @@ pub struct TextStyleSizes {
 
 /// A theme with its colours resolved, in [`DesignContext`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase")]
 pub struct DesignTheme {
     pub id: String,
@@ -106,6 +114,7 @@ pub struct DesignTheme {
 
 /// [`Deck::design_context`] (SLIDES-AGENT-013).
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase")]
 pub struct DesignContext {
     pub width: f64,
@@ -185,6 +194,7 @@ fn px(emu: Option<i64>) -> f64 {
 
 /// A comment's author, as the file names them.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase")]
 pub struct CommentAuthor {
     pub name: String,
@@ -195,6 +205,7 @@ pub struct CommentAuthor {
 
 /// A message in a thread: its first one or a reply.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase")]
 pub struct CommentMessage {
     pub id: String,
@@ -206,6 +217,7 @@ pub struct CommentMessage {
 
 /// A comment thread of [`Deck::comments`] (SLIDES-AGENT-012).
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase")]
 pub struct CommentThread {
     pub id: String,

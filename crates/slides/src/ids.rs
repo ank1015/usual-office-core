@@ -1,5 +1,6 @@
 //! Ids worked out from a file (SLIDES-PPTX-003): the same every time the file is opened.
 
+#[cfg(feature = "files")]
 use crate::model::Deck;
 use crate::pml::{GrpSp, ShapeChoice};
 use std::collections::BTreeSet;
@@ -22,6 +23,7 @@ pub(crate) fn part_number(path: &str) -> Option<u32> {
 }
 
 /// A part's file name without its extension: `ppt/media/image3.png` gives `image3`.
+#[cfg(feature = "files")]
 pub(crate) fn stem(path: &str) -> &str {
     let file = path.rsplit('/').next().unwrap_or(path);
     file.rsplit_once('.').map_or(file, |(s, _)| s)
@@ -132,6 +134,7 @@ pub(crate) fn tree_ids(tree: Option<&mut GrpSp>, prefix: &str) {
 
 /// Gives every object its id: `<slide, layout or master id>-<its DrawingML id>`. Notes pages'
 /// objects are `n<slide number>-…`, so a notes body keeps the name `<slide>:notes`.
+#[cfg(feature = "files")]
 pub(crate) fn assign_object_ids(deck: &mut Deck) {
     for m in &mut deck.masters {
         tree_ids(

@@ -73,6 +73,16 @@ pub enum Part {
         #[cfg_attr(feature = "tsify", tsify(optional, type = "Record<string, number>"))]
         if_revision: Option<BTreeMap<String, f64>>,
     },
+    /// A slides tab's operations, applied as one batch (spec/slides).
+    Slides {
+        tab: String,
+        #[cfg_attr(feature = "tsify", tsify(type = "SlidesOp[]"))]
+        ops: Vec<usual_slides::ops::Op>,
+        /// The revisions the author read, by slide, layout or master (SLIDES-AGENT-004).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional, type = "Record<string, number>"))]
+        if_revision: Option<BTreeMap<String, u64>>,
+    },
 }
 
 /// A change: who made it, when, and each engine's operations, applied in order, all or none.

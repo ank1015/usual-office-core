@@ -1,0 +1,458 @@
+//! Slides bindings in the shared wasm module (spec/slides/README.md).
+//!
+//! As the canvas's: operations, contexts and options come in as JSON, reads go out as JSON, and
+//! bytes cross as `Uint8Array`s beside the JSON. Text is measured by a function the app gives.
+#![allow(
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen gives owned strings and vectors"
+)]
+use usual_slides::Deck;
+use usual_slides::display::DisplayOptions;
+use usual_slides::display::text::{Font, Measure, Measurer};
+use usual_slides::ops::{Context, Op};
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen(typescript_custom_section)]
+const SLIDES_TYPES: &str = r#"
+/** A field an operation sets: a value, or `null` to take it off. */
+export type SlidesSet<T> = T | null;
+/** A rigid transform `[a, b, c, d, e, f]`: x' = a·x + c·y + e, y' = b·x + d·y + f. */
+export type SlidesMatrix = [number, number, number, number, number, number];
+/** What a reverse puts back: made by the engine, applied as it is. */
+export type SlidesRestore = Record<string, unknown>;
+/** Measures a run for the display list: the font's ascent and descent in px, then each grapheme
+ * cluster's length in UTF-16 code units and its advance in px, with the font's spacing. `font`
+ * is a `SlidesFont` as JSON. */
+export type SlidesMeasureFn = (text: string, font: string) => Float64Array | number[];
+"#;
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(typescript_type = "SlidesMeasureFn")]
+    pub type MeasureFn;
+
+    #[wasm_bindgen(method, js_name = call)]
+    fn call(this: &MeasureFn, this_arg: &JsValue, text: &str, font: &str) -> Vec<f64>;
+}
+
+/// The app's measurer, as the engine asks for it.
+struct JsMeasurer<'a>(&'a MeasureFn);
+
+impl Measurer for JsMeasurer<'_> {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    fn measure(&self, text: &str, font: &Font) -> Measure {
+        let font = serde_json::to_string(font).unwrap_or_default();
+        let out = self.0.call(&JsValue::UNDEFINED, text, &font);
+        let mut m = Measure {
+            ascent: out.first().copied().unwrap_or(0.0),
+            descent: out.get(1).copied().unwrap_or(0.0),
+            clusters: Vec::new(),
+        };
+        // UTF-16 lengths to the text's UTF-8 bytes.
+        let mut chars = text.chars();
+        for pair in out.get(2..).unwrap_or_default().chunks_exact(2) {
+            let (mut units, mut bytes) = (pair[0].max(0.0) as usize, 0);
+            while units > 0 {
+                let Some(c) = chars.next() else { break };
+                units = units.saturating_sub(c.len_utf16());
+                bytes += c.len_utf8();
+            }
+            m.clusters.push((bytes, pair[1]));
+        }
+        m
+    }
+}
+
+/// A refusal, thrown as an `Error` whose message is `{ code, message, details? }` as JSON.
+#[allow(clippy::needless_pass_by_value)]
+fn refusal(e: usual_slides::Error) -> JsError {
+    let mut json = serde_json::json!({ "code": e.code(), "message": e.message() });
+    if let Some(details) = e.details() {
+        json["details"] = details.clone();
+    }
+    JsError::new(&json.to_string())
+}
+
+fn invalid(message: impl std::fmt::Display) -> JsError {
+    refusal(usual_slides::Error::invalid(message.to_string()))
+}
+
+fn read<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, JsError> {
+    serde_json::from_str(json).map_err(invalid)
+}
+
+fn out<T: serde::Serialize>(value: &T) -> Result<String, JsError> {
+    serde_json::to_string(value).map_err(invalid)
+}
+
+/// `data` cut at `lengths`.
+fn split(data: &[u8], lengths: &[u32]) -> Result<Vec<Vec<u8>>, JsError> {
+    let mut parts = Vec::with_capacity(lengths.len());
+    let mut at = 0usize;
+    for &len in lengths {
+        let end = at.saturating_add(len as usize);
+        let part = data
+            .get(at..end)
+            .ok_or_else(|| invalid("the bytes are shorter than their lengths"))?;
+        parts.push(part.to_vec());
+        at = end;
+    }
+    Ok(parts)
+}
+
+/// Operations as JSON, each `Uint8Array` as `{ "$bytes": index }` into `data` cut at
+/// `lengths`; bytes named by their SHA-256 are the page's.
+fn ops(json: &str, data: &[u8], lengths: &[u32]) -> Result<Vec<Op>, JsError> {
+    let mut ops = Op::list_from_json_str(json).map_err(invalid)?;
+    let mut side: Vec<Option<Vec<u8>>> = split(data, lengths)?.into_iter().map(Some).collect();
+    for op in &mut ops {
+        op.take_bytes(&mut side).map_err(refusal)?;
+        op.take_assets(crate::assets::page_bytes).map_err(refusal)?;
+        if let Some(b) = op.bytes_mut().and_then(|b| b.data().cloned()) {
+            crate::assets::keep(&b);
+        }
+    }
+    Ok(ops)
+}
+
+fn options(json: Option<String>) -> Result<DisplayOptions, JsError> {
+    #[derive(serde::Deserialize, Default)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct In {
+        #[serde(default)]
+        prompts: bool,
+        #[serde(default)]
+        now: Option<i64>,
+    }
+    let i: In = match json.as_deref().map(str::trim) {
+        None | Some("" | "null" | "undefined") => In::default(),
+        Some(j) => read(j)?,
+    };
+    Ok(DisplayOptions {
+        prompts: i.prompts,
+        now: i.now,
+    })
+}
+
+/// A deck (SLIDES-MODEL-001).
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct Slides {
+    inner: Deck,
+}
+
+impl Slides {
+    fn opened(inner: Deck) -> Self {
+        for a in &inner.assets {
+            if !a.bytes.is_empty() {
+                crate::assets::keep(&a.bytes);
+            }
+        }
+        Self { inner }
+    }
+
+    fn apply_with(
+        &mut self,
+        ops_json: &str,
+        data: &[u8],
+        lengths: &[u32],
+        context_json: &str,
+        dry: bool,
+    ) -> Result<String, JsError> {
+        let ops = ops(ops_json, data, lengths)?;
+        let context: Context = read(context_json)?;
+        let applied = if dry {
+            self.inner.dry_run(&ops, &context)
+        } else {
+            self.inner.apply(&ops, &context)
+        }
+        .map_err(refusal)?;
+        out(&applied)
+    }
+}
+
+#[wasm_bindgen]
+impl Slides {
+    /// A new deck: `widescreen` (default), `standard`, or `{ width, height }` in px.
+    ///
+    /// # Errors
+    ///
+    /// A size out of a slide's limits.
+    #[cfg(feature = "files")]
+    pub fn create(size_json: Option<String>) -> Result<Slides, JsError> {
+        use usual_slides::template::NewSize;
+        #[derive(serde::Deserialize)]
+        #[serde(untagged)]
+        enum Size {
+            Named(String),
+            Custom { width: f64, height: f64 },
+        }
+        let size = match size_json.as_deref().map(str::trim) {
+            None | Some("" | "null" | "undefined") => NewSize::Widescreen,
+            Some(j) => match read::<Size>(j)? {
+                Size::Named(n) if n == "widescreen" => NewSize::Widescreen,
+                Size::Named(n) if n == "standard" => NewSize::Standard,
+                Size::Named(n) => return Err(invalid(format!("{n:?} is not a size"))),
+                Size::Custom { width, height } => NewSize::Custom { width, height },
+            },
+        };
+        Ok(Self::opened(Deck::create(size).map_err(refusal)?))
+    }
+
+    /// The deck a .pptx, .potx or .ppsx file holds.
+    ///
+    /// # Errors
+    ///
+    /// Why the file does not open.
+    #[cfg(feature = "files")]
+    #[wasm_bindgen(js_name = fromPptx)]
+    pub fn from_pptx(bytes: &[u8]) -> Result<Slides, JsError> {
+        Ok(Self::opened(Deck::from_pptx(bytes).map_err(refusal)?))
+    }
+
+    /// The deck as a .pptx file: what it opened from, byte for byte, but for what changed.
+    #[cfg(feature = "files")]
+    #[wasm_bindgen(js_name = toPptx)]
+    #[must_use]
+    pub fn to_pptx(&self) -> Vec<u8> {
+        self.inner
+            .to_pptx(&usual_slides::pptx::PptxOptions::default())
+    }
+
+    /// The deck a native file holds. `ids` name the assets whose bytes are in `data`, cut at
+    /// `lengths`; assets still without bytes take the page's.
+    ///
+    /// # Errors
+    ///
+    /// Why the file does not open.
+    #[wasm_bindgen(js_name = fromJson)]
+    pub fn from_json(
+        json: &str,
+        ids: Vec<String>,
+        data: &[u8],
+        lengths: Vec<u32>,
+    ) -> Result<Slides, JsError> {
+        let parts = split(data, &lengths)?;
+        if parts.len() != ids.len() {
+            return Err(invalid("each asset id has its bytes"));
+        }
+        let beside: std::collections::BTreeMap<String, Vec<u8>> =
+            ids.into_iter().zip(parts).collect();
+        let beside = (!beside.is_empty()).then_some(&beside);
+        let mut inner = Deck::from_json(json, beside).map_err(refusal)?;
+        for a in &mut inner.assets {
+            if a.bytes.is_empty()
+                && let Some(b) = crate::assets::page_bytes(&a.sha256)
+            {
+                a.bytes = b.into();
+            }
+        }
+        Ok(Self::opened(inner))
+    }
+
+    /// The native file; with `assetData`, the assets' bytes in it.
+    #[wasm_bindgen(js_name = toJson)]
+    #[must_use]
+    pub fn to_json(&self, asset_data: bool) -> String {
+        self.inner.to_json(asset_data)
+    }
+
+    /// The deck's revision.
+    #[allow(clippy::cast_precision_loss)]
+    #[must_use]
+    pub fn revision(&self) -> f64 {
+        self.inner.revision as f64
+    }
+
+    /// Applies a batch: `SlidesOp`s as JSON, their bytes beside it, and the `SlidesContext` as
+    /// JSON. Returns `SlidesApplied` as JSON.
+    ///
+    /// # Errors
+    ///
+    /// The refusal; nothing changed.
+    pub fn apply(
+        &mut self,
+        ops_json: &str,
+        data: &[u8],
+        lengths: Vec<u32>,
+        context_json: &str,
+    ) -> Result<String, JsError> {
+        self.apply_with(ops_json, data, &lengths, context_json, false)
+    }
+
+    /// What `apply` would give, changing nothing.
+    ///
+    /// # Errors
+    ///
+    /// The refusal.
+    #[wasm_bindgen(js_name = dryRun)]
+    pub fn dry_run(
+        &mut self,
+        ops_json: &str,
+        data: &[u8],
+        lengths: Vec<u32>,
+        context_json: &str,
+    ) -> Result<String, JsError> {
+        self.apply_with(ops_json, data, &lengths, context_json, true)
+    }
+
+    /// `SlidesSummary` as JSON.
+    ///
+    /// # Errors
+    ///
+    /// Never in practice.
+    pub fn summary(&self) -> Result<String, JsError> {
+        out(&self.inner.summary())
+    }
+
+    /// `SlidesOutlineSlide[]` as JSON.
+    ///
+    /// # Errors
+    ///
+    /// Never in practice.
+    pub fn outline(&self) -> Result<String, JsError> {
+        out(&self.inner.outline())
+    }
+
+    /// An object's, a cell's or a notes page's text, as plain text.
+    ///
+    /// # Errors
+    ///
+    /// `not_found`.
+    #[wasm_bindgen(js_name = plainText)]
+    pub fn plain_text(&self, target: &str) -> Result<String, JsError> {
+        self.inner.plain_text(target).map_err(refusal)
+    }
+
+    /// A compact view of a slide, or of the deck, for an agent.
+    ///
+    /// # Errors
+    ///
+    /// `not_found`.
+    pub fn describe(&self, slide: Option<String>, full_text: bool) -> Result<String, JsError> {
+        self.inner
+            .describe(slide.as_deref(), full_text)
+            .map_err(refusal)
+    }
+
+    /// The ids a selector matches, as JSON.
+    ///
+    /// # Errors
+    ///
+    /// A selector that is not one.
+    pub fn select(&self, selector: &str) -> Result<String, JsError> {
+        out(&self.inner.select(selector).map_err(refusal)?)
+    }
+
+    /// `SlidesDesignContext` as JSON.
+    ///
+    /// # Errors
+    ///
+    /// Never in practice.
+    #[wasm_bindgen(js_name = designContext)]
+    pub fn design_context(&self) -> Result<String, JsError> {
+        out(&self.inner.design_context())
+    }
+
+    /// `SlidesCommentThread[]` of a slide or the deck, as JSON.
+    ///
+    /// # Errors
+    ///
+    /// `not_found`.
+    pub fn comments(&self, slide: Option<String>) -> Result<String, JsError> {
+        out(&self.inner.comments(slide.as_deref()).map_err(refusal)?)
+    }
+
+    /// A slide's `SlidesDisplayList` as JSON, its text measured by `measure`.
+    ///
+    /// # Errors
+    ///
+    /// `not_found`.
+    #[wasm_bindgen(js_name = displayList)]
+    pub fn display_list(
+        &self,
+        slide: &str,
+        options_json: Option<String>,
+        measure: &MeasureFn,
+    ) -> Result<String, JsError> {
+        let o = options(options_json)?;
+        let m = JsMeasurer(measure);
+        out(&self
+            .inner
+            .display_list(slide, &o, Some(&m))
+            .map_err(refusal)?)
+    }
+
+    /// A layout's own objects as a display list.
+    ///
+    /// # Errors
+    ///
+    /// `not_found`.
+    #[wasm_bindgen(js_name = layoutLayer)]
+    pub fn layout_layer(
+        &self,
+        layout: &str,
+        options_json: Option<String>,
+        measure: &MeasureFn,
+    ) -> Result<String, JsError> {
+        let o = options(options_json)?;
+        let m = JsMeasurer(measure);
+        out(&self
+            .inner
+            .layout_layer(layout, &o, Some(&m))
+            .map_err(refusal)?)
+    }
+
+    /// A master's own objects as a display list.
+    ///
+    /// # Errors
+    ///
+    /// `not_found`.
+    #[wasm_bindgen(js_name = masterLayer)]
+    pub fn master_layer(
+        &self,
+        master: &str,
+        options_json: Option<String>,
+        measure: &MeasureFn,
+    ) -> Result<String, JsError> {
+        let o = options(options_json)?;
+        let m = JsMeasurer(measure);
+        out(&self
+            .inner
+            .master_layer(master, &o, Some(&m))
+            .map_err(refusal)?)
+    }
+
+    /// `SlidesIssue[]` of a slide, or of every slide, as JSON.
+    ///
+    /// # Errors
+    ///
+    /// `not_found`.
+    pub fn issues(&self, slide: Option<String>, measure: &MeasureFn) -> Result<String, JsError> {
+        let m = JsMeasurer(measure);
+        out(&self
+            .inner
+            .issues(slide.as_deref(), Some(&m))
+            .map_err(refusal)?)
+    }
+
+    /// An asset's bytes, if the deck has them.
+    #[wasm_bindgen(js_name = assetBytes)]
+    #[must_use]
+    pub fn asset_bytes(&self, asset: &str) -> Option<Vec<u8>> {
+        self.inner
+            .asset(asset)
+            .filter(|a| !a.bytes.is_empty())
+            .map(|a| a.bytes.to_vec())
+    }
+
+    /// The assets the deck names whose bytes it does not have, as JSON.
+    ///
+    /// # Errors
+    ///
+    /// Never in practice.
+    #[wasm_bindgen(js_name = missingAssets)]
+    pub fn missing_assets(&self) -> Result<String, JsError> {
+        out(&self.inner.missing_assets())
+    }
+}

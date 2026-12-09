@@ -18,6 +18,7 @@ use usual_drawingml::text::{Autofit, Bullet, BulletSize, SpacingKind};
 
 /// What a run is drawn with, as the measurer takes it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase")]
 pub struct Font {
     pub family: String,

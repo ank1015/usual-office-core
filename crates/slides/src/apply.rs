@@ -1057,6 +1057,9 @@ pub(crate) fn restore(deck: &mut Deck, r: &Restore) -> Result<(), Error> {
     }
     if let Some(p) = &r.deck {
         let p = (**p).clone();
+        // A reverse that crossed as JSON has its assets without their bytes: the deck still has
+        // them, or the caller gives them by SHA-256 first.
+        let held = deck.assets.clone();
         macro_rules! put {
             ($($field:ident),*) => {
                 $(if let Some(v) = p.$field {
@@ -1082,6 +1085,15 @@ pub(crate) fn restore(deck: &mut Deck, r: &Restore) -> Result<(), Error> {
             kept,
             package
         );
+        for a in &mut deck.assets {
+            if a.bytes.is_empty()
+                && let Some(b) = held
+                    .iter()
+                    .find(|h| h.sha256 == a.sha256 && !h.bytes.is_empty())
+            {
+                a.bytes = b.bytes.clone();
+            }
+        }
     }
     Ok(())
 }

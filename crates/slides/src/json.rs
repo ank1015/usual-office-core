@@ -20,13 +20,13 @@ struct Out<'a> {
     asset_data: Option<BTreeMap<&'a str, String>>,
 }
 
+/// The file's own fields. The deck is read apart from them, from the same text: a flattened
+/// deck would be read through serde's buffered content, a second copy of every reader.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct In {
+struct Head {
     format: String,
     version: u32,
-    #[serde(flatten)]
-    deck: Deck,
     #[serde(default)]
     asset_data: BTreeMap<String, String>,
 }
@@ -61,8 +61,9 @@ impl Deck {
         json: &str,
         asset_data: Option<&BTreeMap<String, Vec<u8>>>,
     ) -> Result<Deck, Error> {
-        let file: In = serde_json::from_str(json)
-            .map_err(|e| Error::invalid_file(format!("This is not a slides file: {e}")))?;
+        let not =
+            |e: serde_json::Error| Error::invalid_file(format!("This is not a slides file: {e}"));
+        let file: Head = serde_json::from_str(json).map_err(not)?;
         if file.format != FORMAT {
             return Err(Error::invalid_file(format!(
                 "This is a {} file, not a slides file",
@@ -75,7 +76,7 @@ impl Deck {
                 file.version
             )));
         }
-        let mut deck = file.deck;
+        let mut deck: Deck = serde_json::from_str(json).map_err(not)?;
         for a in &mut deck.assets {
             let bytes = asset_data.and_then(|d| d.get(&a.id).cloned()).or_else(|| {
                 file.asset_data

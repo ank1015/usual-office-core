@@ -286,6 +286,7 @@ dependencies = [
  "usual-canvas",
  "usual-core",
  "usual-sheets",
+ "usual-slides",
  "wasm-bindgen",
 ]
 
@@ -361,6 +362,7 @@ dependencies = [
  "usual-canvas",
  "usual-core",
  "usual-sheets",
+ "usual-slides",
  "wasm-bindgen",
 ]
 
