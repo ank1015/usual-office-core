@@ -134,33 +134,42 @@ fn sections_ext(deck: &Deck, ext_lst: Option<&Raw>) -> Option<Raw> {
             )],
         });
     };
+    let has_sections = |t: &str| t.contains(SECTIONS_URI);
+    if section_xml.is_none() && !has_sections(&raw.xml) {
+        return Some(raw.clone());
+    }
+    // Spans are in the standalone text, which has the namespaces declared on its root: the
+    // children are as far on as those declarations are long.
     let text = raw.standalone();
     let node = usual_ooxml::tree::parse(&text).ok()?;
+    let shift = text.len().saturating_sub(raw.xml.len());
+    let open_end = raw.xml.find('>').map_or(0, |e| e + 1);
     let mut out = String::new();
-    let open_end = text.find('>').map_or(0, |e| e + 1);
-    out.push_str(&text[..open_end]);
     let mut written = false;
+    if raw.xml[..open_end].ends_with("/>") {
+        out.push_str(raw.xml[..open_end - 2].trim_end());
+        out.push('>');
+    } else {
+        out.push_str(&raw.xml[..open_end]);
+    }
     for e in node.elements() {
-        let text = &text[e.span.clone()];
+        let child = &raw.xml[e.span.start - shift..e.span.end - shift];
         if e.attr("uri") == Some(SECTIONS_URI) {
             if let Some(s) = &section_xml {
-                let start = text.find('>').map_or(0, |i| i + 1);
-                out.push_str(&text[..start]);
+                let start = child.find('>').map_or(0, |i| i + 1);
+                out.push_str(&child[..start]);
                 out.push_str(s);
                 let _ = write!(out, "</{}>", e.qname());
                 written = true;
             }
         } else {
-            out.push_str(text);
+            out.push_str(child);
         }
     }
     if !written && let Some(s) = &section_xml {
         let _ = write!(out, "<p:ext uri=\"{SECTIONS_URI}\">{s}</p:ext>");
     }
     let _ = write!(out, "</{}>", node.qname());
-    if text.ends_with("/>") && !written {
-        return Some(raw.clone());
-    }
     Some(Raw {
         xml: out,
         ns: raw.ns.clone(),
