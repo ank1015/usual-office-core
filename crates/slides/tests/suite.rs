@@ -309,3 +309,62 @@ fn files_that_do_not_open_say_why() {
     let opened = Deck::from_json(&deck.to_json(false), None).unwrap();
     assert!(opened.missing_assets().contains(&"image1"));
 }
+
+/// SLIDES-MOTION-003 to -005: the timing tree is read into effects, and an edit writes it back
+/// as `PowerPoint` arranges it, with each preset as `PowerPoint` writes it.
+#[test]
+fn animations_are_read_as_effects_and_written_as_powerpoint_writes_them() {
+    use usual_slides::motion::{self, Start};
+    let deck = open("12-animations.pptx");
+    let s = &deck.slides[0];
+    let effects = motion::effects(s);
+    let named: Vec<_> = effects
+        .iter()
+        .map(|e| (e.preset.as_str(), e.start))
+        .collect();
+    assert_eq!(
+        named,
+        [
+            ("appear", Start::OnClick),
+            ("fade", Start::OnClick),
+            ("flyIn", Start::AfterPrevious)
+        ]
+    );
+    assert_eq!(effects[2].direction.as_deref(), Some("fromBottom"));
+    for s in &deck.slides {
+        let timing = s.xml.timing.clone();
+        let mut again = timing.clone();
+        motion::put(
+            &mut again,
+            motion::take(timing.as_deref().unwrap()).unwrap(),
+        );
+        assert_eq!(again, timing, "{}: the same tree, put back", s.id);
+        for (placed, e) in motion::take(timing.as_deref().unwrap())
+            .unwrap()
+            .iter()
+            .zip(motion::effects(s))
+        {
+            let spid = motion::drawing_id(s, e.shape.as_deref().unwrap()).unwrap();
+            let mut made = motion::preset_node(
+                &e.id,
+                &e.class,
+                &e.preset,
+                e.direction.as_deref(),
+                spid,
+                Some(e.duration),
+            )
+            .unwrap();
+            let mut file = placed.node.clone();
+            for n in [&mut made, &mut file] {
+                usual_slides::timing::walk_nodes_mut(std::slice::from_mut(n), &mut |x| {
+                    if let Some(c) = x.c_tn_mut() {
+                        c.id = None;
+                    }
+                });
+                let c = n.c_tn_mut().unwrap();
+                (c.node_type, c.st_cond_lst, c.grp_id) = (None, None, None);
+            }
+            assert_eq!(made, file, "{}: {} as PowerPoint writes it", s.id, e.preset);
+        }
+    }
+}

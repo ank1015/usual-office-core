@@ -152,6 +152,7 @@ pub(crate) fn assign_object_ids(deck: &mut Deck) {
         }
     }
     for s in &mut deck.slides {
+        crate::motion::assign_ids(s);
         tree_ids(
             s.xml
                 .c_sld

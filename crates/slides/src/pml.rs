@@ -650,7 +650,7 @@ xml_element! {
             c_sld: Option<Box<CommonSlideData>> = one "p:cSld",
             clr_map_ovr: Option<Box<ColorMapOverride>> = one "p:clrMapOvr",
             transition: Option<Box<TransitionSlot>> = choice,
-            timing: Option<Box<Raw>> = one "p:timing",
+            timing: Option<Box<crate::timing::Timing>> = one "p:timing",
         }
     }
 }
@@ -667,7 +667,7 @@ xml_element! {
             c_sld: Option<Box<CommonSlideData>> = one "p:cSld",
             clr_map_ovr: Option<Box<ColorMapOverride>> = one "p:clrMapOvr",
             transition: Option<Box<TransitionSlot>> = choice,
-            timing: Option<Box<Raw>> = one "p:timing",
+            timing: Option<Box<crate::timing::Timing>> = one "p:timing",
             hf: Option<Box<HeaderFooter>> = one "p:hf",
         }
     }
@@ -715,7 +715,7 @@ xml_element! {
             clr_map: Option<Box<ColorMap>> = one "p:clrMap",
             sld_layout_id_lst: Option<Box<IdList>> = one "p:sldLayoutIdLst",
             transition: Option<Box<TransitionSlot>> = choice,
-            timing: Option<Box<Raw>> = one "p:timing",
+            timing: Option<Box<crate::timing::Timing>> = one "p:timing",
             hf: Option<Box<HeaderFooter>> = one "p:hf",
             tx_styles: Option<Box<TextStyles>> = one "p:txStyles",
         }

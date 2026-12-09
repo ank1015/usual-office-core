@@ -8,10 +8,12 @@ mod error;
 mod ids;
 mod json;
 pub mod model;
+pub mod motion;
 pub mod pml;
 #[cfg(feature = "files")]
 pub mod pptx;
 pub mod resolve;
+pub mod timing;
 
 pub use error::Error;
 pub use json::{FORMAT, VERSION};
