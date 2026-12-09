@@ -204,8 +204,53 @@ fn every_corpus_file_opens_and_saves_back_with_the_same_content() {
         // Laid out (SLIDES-RENDER-001): every slide, with a text item for each object's text
         // and an outline for each shape's geometry.
         failures.extend(lays_out(&name, &deck));
+        if name.contains("p02-comments") {
+            modern_comments(deck);
+        }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// SLIDES-AGENT-012: `PowerPoint`'s modern thread opens with its replies and authors, takes a
+/// reply, and saves back with it; the parts it does not touch stay byte for byte.
+fn modern_comments(mut deck: Deck) {
+    let threads = deck.comments(None).unwrap();
+    assert_eq!(threads.len(), 2);
+    let (t, r) = (&threads[0], &threads[1]);
+    assert_eq!(t.messages.len(), 2);
+    assert_eq!(t.messages[1].text, "A reply in the same thread.");
+    assert_eq!(t.messages[0].author.as_ref().unwrap().name, "Corpus Author");
+    assert!(t.shape.is_some() && !t.resolved && r.resolved && r.shape.is_none());
+    let before = deck.to_pptx(&PptxOptions::default());
+    let id = t.id.clone();
+    run(
+        &mut deck,
+        serde_json::json!({ "type": "replyComment", "comment": id, "id": "x1", "text": "Done" }),
+    )
+    .unwrap();
+    let saved = deck.to_pptx(&PptxOptions::default());
+    let again = Deck::from_pptx(&saved).unwrap();
+    let t = &again.comments(None).unwrap()[0];
+    assert_eq!(
+        t.messages
+            .iter()
+            .map(|m| m.text.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "A comment anchored to the title.",
+            "A reply in the same thread.",
+            "Done"
+        ]
+    );
+    let (a, b) = (parts(&before), parts(&saved));
+    let changed: Vec<&String> = a.keys().filter(|k| a.get(*k) != b.get(*k)).collect();
+    assert_eq!(
+        changed,
+        [
+            "ppt/authors.xml",
+            "ppt/comments/modernComment_100_68C49C6.xml"
+        ]
+    );
 }
 
 fn lays_out(name: &str, deck: &Deck) -> Vec<String> {
@@ -820,6 +865,25 @@ fn operations_apply_in_batches_with_records_revisions_and_reverses() {
         { "type": "mergeCells", "table": "t1", "from": "r1:c1", "to": "r9:c2" },
         { "type": "updateCells", "cells": ["t1:r1:c1"], "set": { "fill": { "type": "solid", "color": { "scheme": "accent2" } } } },
     ])).unwrap();
+    reverses.push(a.reverse);
+    // Merged, then split: four cells again (SLIDES-TABLE-003).
+    let spans = |deck: &Deck| -> String {
+        let (_, s) = deck.shape("t1").unwrap();
+        let json = serde_json::to_value(s).unwrap().to_string();
+        ["gridSpan", "rowSpan", "hMerge", "vMerge"]
+            .iter()
+            .filter(|k| json.contains(*k))
+            .copied()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    assert_eq!(spans(&deck), "gridSpan rowSpan hMerge vMerge");
+    let a = run(
+        &mut deck,
+        json!({ "type": "splitCell", "cell": "t1:r1:c1" }),
+    )
+    .unwrap();
+    assert_eq!(spans(&deck), "");
     reverses.push(a.reverse);
 
     // Transitions and animations (SLIDES-MOTION).

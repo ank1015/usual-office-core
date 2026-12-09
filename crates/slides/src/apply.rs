@@ -181,6 +181,7 @@ fn part_paths(deck: &Deck) -> BTreeSet<String> {
         out.insert(s.path.clone());
         out.extend(s.notes.iter().map(|n| n.path.clone()));
         out.extend(s.comments.iter().map(|c| c.path.clone()));
+        out.extend(s.threads.iter().map(|c| c.path.clone()));
     }
     for m in &deck.masters {
         out.insert(m.path.clone());
@@ -191,6 +192,7 @@ fn part_paths(deck: &Deck) -> BTreeSet<String> {
     out.extend(deck.handout_master.iter().map(|n| n.path.clone()));
     out.extend(deck.assets.iter().map(|a| a.path.clone()));
     out.extend(deck.comment_authors.iter().map(|p| p.path.clone()));
+    out.extend(deck.authors.iter().map(|p| p.path.clone()));
     out
 }
 
@@ -239,6 +241,7 @@ fn same_slide(a: &Slide, b: &Slide) -> bool {
         && a.rels == b.rels
         && a.notes == b.notes
         && a.comments == b.comments
+        && a.threads == b.threads
 }
 
 fn same_layout(a: &Layout, b: &Layout) -> bool {
@@ -356,6 +359,9 @@ fn diff(before: &Deck, after: &Deck) -> Option<Diff> {
                     forget_part(&mut d.forget, &p.path);
                 }
                 for p in s.comments.iter().chain(&n.comments) {
+                    forget_part(&mut d.forget, &p.path);
+                }
+                for p in s.threads.iter().chain(&n.threads) {
                     forget_part(&mut d.forget, &p.path);
                 }
                 slide_records((before, after), s, n, &mut d.changes);
@@ -545,11 +551,19 @@ fn diff(before: &Deck, after: &Deck) -> Option<Diff> {
                 .push(record("asset.removed", json!({ "asset": a.id })));
         }
     }
+    // What presentation.xml and its relationships are written from.
     let presentation_changed = slide_set_changed
         || masters_order_changed
-        || parts.is_some()
+        || before.presentation != after.presentation
+        || before.size != after.size
+        || before.notes_size != after.notes_size
+        || before.sections != after.sections
+        || before.sections_kept != after.sections_kept
+        || before.shows != after.shows
         || before.notes_master.as_ref().map(|n| &n.id)
-            != after.notes_master.as_ref().map(|n| &n.id);
+            != after.notes_master.as_ref().map(|n| &n.id)
+        || before.handout_master.as_ref().map(|n| &n.id)
+            != after.handout_master.as_ref().map(|n| &n.id);
     if presentation_changed {
         forget_part(&mut d.forget, &after.presentation.path);
     }
@@ -596,6 +610,7 @@ fn deck_parts(
     part!(handout_master, None::<&'static str>);
     part!(assets, None::<&'static str>);
     part!(comment_authors, None::<&'static str>);
+    part!(authors, None::<&'static str>);
     part!(table_styles, None::<&'static str>);
     part!(kept, None::<&'static str>);
     part!(package, None::<&'static str>);
@@ -611,6 +626,11 @@ fn deck_parts(
     }
     if before.comment_authors != after.comment_authors
         && let Some(p) = &after.comment_authors
+    {
+        forget_part(forget, &p.path);
+    }
+    if before.authors != after.authors
+        && let Some(p) = &after.authors
     {
         forget_part(forget, &p.path);
     }
@@ -949,13 +969,20 @@ fn slide_records(decks: (&Deck, &Deck), s: &Slide, n: &Slide, out: &mut Vec<Chan
             json!({ "slide": s.id, "effects": effects }),
         ));
     }
-    if s.comments != n.comments {
+    if s.comments != n.comments || s.threads != n.threads {
+        // A thread changes with its replies.
         let ids = |x: &Slide| -> Vec<(String, Value)> {
-            x.comments
+            let legacy = x
+                .comments
                 .iter()
                 .flat_map(|c| c.xml.comments.iter())
-                .map(|c| (c.id.clone(), serde_json::to_value(c).unwrap_or_default()))
-                .collect()
+                .map(|c| (c.id.clone(), serde_json::to_value(c).unwrap_or_default()));
+            let modern = x
+                .threads
+                .iter()
+                .flat_map(|c| c.xml.comments.iter())
+                .map(|c| (c.id.clone(), serde_json::to_value(c).unwrap_or_default()));
+            legacy.chain(modern).collect()
         };
         let (a, b) = (ids(s), ids(n));
         for (id, v) in &b {
@@ -1050,6 +1077,7 @@ pub(crate) fn restore(deck: &mut Deck, r: &Restore) -> Result<(), Error> {
             handout_master,
             assets,
             comment_authors,
+            authors,
             table_styles,
             kept,
             package

@@ -183,6 +183,45 @@ fn px(emu: Option<i64>) -> f64 {
     round2(to_px(emu.unwrap_or(0)))
 }
 
+/// A comment's author, as the file names them.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentAuthor {
+    pub name: String,
+    pub initials: String,
+    /// The user id (modern comments) or the author's number (legacy ones).
+    pub id: String,
+}
+
+/// A message in a thread: its first one or a reply.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentMessage {
+    pub id: String,
+    pub author: Option<CommentAuthor>,
+    /// As the file writes it (ISO 8601, without a zone).
+    pub at: Option<String>,
+    pub text: String,
+}
+
+/// A comment thread of [`Deck::comments`] (SLIDES-AGENT-012).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentThread {
+    pub id: String,
+    pub slide: String,
+    /// The object it is on, when it is on one.
+    pub shape: Option<String>,
+    /// The point it is pinned to, in px.
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    pub resolved: bool,
+    /// A legacy comment: one message, never resolved, no replies.
+    pub legacy: bool,
+    /// The first message, then the replies.
+    pub messages: Vec<CommentMessage>,
+}
+
 impl Deck {
     /// The deck at a glance (SLIDES-MODEL-018).
     pub fn summary(&self) -> Summary {
@@ -302,6 +341,112 @@ impl Deck {
             .text(target)?
             .map(TextBody::plain_text)
             .unwrap_or_default())
+    }
+
+    /// The comment threads of a slide, or of the deck (SLIDES-AGENT-012): legacy comments first,
+    /// then modern threads, each in the file's order.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for a missing slide.
+    pub fn comments(&self, slide: Option<&str>) -> Result<Vec<CommentThread>, Error> {
+        if let Some(id) = slide
+            && self.slide(id).is_none()
+        {
+            return Err(Error::not_found("slide", id));
+        }
+        let modern = |id: Option<&str>| -> Option<CommentAuthor> {
+            let a = self
+                .authors
+                .as_ref()?
+                .xml
+                .authors
+                .iter()
+                .find(|a| a.id.as_deref() == id)?;
+            Some(CommentAuthor {
+                name: a.name.clone().unwrap_or_default(),
+                initials: a.initials.clone().unwrap_or_default(),
+                id: a.user_id.clone().unwrap_or_default(),
+            })
+        };
+        let legacy = |id: Option<u32>| -> Option<CommentAuthor> {
+            let a = self
+                .comment_authors
+                .as_ref()?
+                .xml
+                .authors
+                .iter()
+                .find(|a| a.id == id)?;
+            Some(CommentAuthor {
+                name: a.name.clone().unwrap_or_default(),
+                initials: a.initials.clone().unwrap_or_default(),
+                id: a.id.map(|n| n.to_string()).unwrap_or_default(),
+            })
+        };
+        let text = |t: Option<&TextBody>| t.map(TextBody::plain_text).unwrap_or_default();
+        let mut out = Vec::new();
+        for s in self
+            .slides
+            .iter()
+            .filter(|s| slide.is_none_or(|id| s.id == id))
+        {
+            for c in s.comments.iter().flat_map(|c| c.xml.comments.iter()) {
+                let pos = c.pos.as_deref();
+                out.push(CommentThread {
+                    id: c.id.clone(),
+                    slide: s.id.clone(),
+                    shape: None,
+                    // Legacy positions are in px already.
+                    x: pos.and_then(|p| p.x).map(|v| v as f64),
+                    y: pos.and_then(|p| p.y).map(|v| v as f64),
+                    resolved: false,
+                    legacy: true,
+                    messages: vec![CommentMessage {
+                        id: c.id.clone(),
+                        author: legacy(c.author_id),
+                        at: c.dt.clone(),
+                        text: c.text.as_ref().map(|t| t.text.clone()).unwrap_or_default(),
+                    }],
+                });
+            }
+            for c in s.threads.iter().flat_map(|t| t.xml.comments.iter()) {
+                let pos = c.pos.as_deref();
+                // An object moniker names the object by its cNvPr id.
+                let shape = c.kept.children.iter().find_map(|k| {
+                    let xml = &k.raw.xml;
+                    let at = xml.find("spMk ")?;
+                    let rest = &xml[at..];
+                    let a = rest.find("id=\"")? + 4;
+                    let n = &rest[a..a + rest[a..].find('"')?];
+                    Some(format!("{}-{n}", s.id))
+                });
+                let mut messages = vec![CommentMessage {
+                    id: c.id.clone(),
+                    author: modern(c.author_id.as_deref()),
+                    at: c.created.clone(),
+                    text: text(c.tx_body.as_deref()),
+                }];
+                for r in c.reply_lst.iter().flat_map(|l| l.replies.iter()) {
+                    messages.push(CommentMessage {
+                        id: r.id.clone(),
+                        author: modern(r.author_id.as_deref()),
+                        at: r.created.clone(),
+                        text: text(r.tx_body.as_deref()),
+                    });
+                }
+                out.push(CommentThread {
+                    id: c.id.clone(),
+                    slide: s.id.clone(),
+                    shape,
+                    x: pos.and_then(|p| p.x).map(to_px),
+                    y: pos.and_then(|p| p.y).map(to_px),
+                    resolved: c.status.as_deref() == Some("resolved"),
+                    legacy: false,
+                    messages,
+                });
+            }
+        }
+        Ok(out)
     }
 
     /// A compact view of a slide for an agent's context, or of the deck when `slide` is `None`

@@ -28,6 +28,8 @@ const NOTES_MASTER: &str =
     "application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml";
 const HANDOUT_MASTER: &str =
     "application/vnd.openxmlformats-officedocument.presentationml.handoutMaster+xml";
+const MODERN_COMMENTS: &str = "application/vnd.ms-powerpoint.comments+xml";
+const MODERN_AUTHORS: &str = "application/vnd.ms-powerpoint.authors+xml";
 const COMMENTS: &str = "application/vnd.openxmlformats-officedocument.presentationml.comments+xml";
 const AUTHORS: &str =
     "application/vnd.openxmlformats-officedocument.presentationml.commentAuthors+xml";
@@ -310,6 +312,10 @@ pub fn write(deck: &Deck, options: &PptxOptions) -> Vec<u8> {
             rel_id(&mut rels, "comments", &c.path);
             w.part(&c.path, COMMENTS, &c.xml, "p:cmLst", &c.rels);
         }
+        if let Some(c) = &s.threads {
+            crate::model::rel_id_uri(&mut rels, crate::model::MODERN_COMMENTS, &c.path);
+            w.part(&c.path, MODERN_COMMENTS, &c.xml, "p188:cmLst", &c.rels);
+        }
         w.part(&s.path, SLIDE, &s.xml, "p:sld", &rels);
     }
 
@@ -394,6 +400,9 @@ pub fn write(deck: &Deck, options: &PptxOptions) -> Vec<u8> {
     }
     if let Some(p) = &deck.comment_authors {
         w.part(&p.path, AUTHORS, &p.xml, "p:cmAuthorLst", &p.rels);
+    }
+    if let Some(p) = &deck.authors {
+        w.part(&p.path, MODERN_AUTHORS, &p.xml, "p188:authorLst", &p.rels);
     }
     if let Some(p) = &deck.properties {
         w.part(&p.path, CORE, &p.xml, "cp:coreProperties", &p.rels);

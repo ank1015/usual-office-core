@@ -634,7 +634,7 @@ pub(crate) fn update(deck: &mut Deck, id: &str, set: &ShapeSet) -> Result<(), Er
     Ok(())
 }
 
-fn nv_mut(s: &mut ShapeChoice) -> &mut usual_drawingml::props::NonVisual {
+pub(crate) fn nv_mut(s: &mut ShapeChoice) -> &mut usual_drawingml::props::NonVisual {
     match s {
         ShapeChoice::Shape(x) => {
             x.nv.get_or_insert_with(Box::default)

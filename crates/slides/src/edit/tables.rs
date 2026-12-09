@@ -7,14 +7,20 @@
     clippy::similar_names,
     clippy::too_many_lines
 )]
-// Lengths are EMU, at most about 5 × 10^7 (±5,376 px), far inside what an f64 holds exactly.
-#![allow(clippy::cast_precision_loss)]
+// Lengths are EMU, at most about 5 × 10^7 (±5,376 px), far inside what an f64 holds exactly;
+// counts of rows and columns are at most 75.
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_wrap,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
 
 use super::{at, at_mut, locate, valid_id};
 use crate::Error;
 use crate::api::{FillSpec, size};
 use crate::model::Deck;
-use crate::ops::{AddShape, CellSet, ColumnSpec, RowSpec};
+use crate::ops::{AddShape, CellSet, Cells, ColumnSpec, RowSpec, SplitIds, TableOptions};
 use crate::pml::ShapeChoice;
 use std::collections::BTreeSet;
 use usual_drawingml::table::{Table, TableCell};
@@ -327,6 +333,12 @@ fn origin_col(t: &Table, r: usize, c: usize) -> usize {
     k
 }
 
+/// A copied row's or column's kept `a16:rowId`/`a16:colId` taken off: two may not share one.
+fn drop_line_id(kept: &mut usual_drawingml::Kept) {
+    kept.children
+        .retain(|c| !(c.raw.xml.contains("colId") || c.raw.xml.contains("rowId")));
+}
+
 fn span(v: Option<i32>) -> i32 {
     v.unwrap_or(1).max(1)
 }
@@ -354,6 +366,7 @@ pub(crate) fn insert_rows(
             let i = at + k;
             let template = t.rows[if i > 0 { i - 1 } else { 0 }].clone();
             let mut row = template.clone();
+            drop_line_id(&mut row.kept);
             row.id.clone_from(&spec.id);
             row.h = Some(
                 spec.height
@@ -453,6 +466,7 @@ pub(crate) fn insert_columns(
             let i = at + k;
             let tpl = if i > 0 { i - 1 } else { 0 };
             let mut col = columns_of(t)[tpl].clone();
+            drop_line_id(&mut col.kept);
             col.id.clone_from(&spec.id);
             if let Some(w) = spec.width {
                 col.w = Some(size(w, "A column's width")?);
@@ -630,16 +644,50 @@ pub(crate) fn merge(deck: &mut Deck, table: &str, from: &str, to: &str) -> Resul
     })
 }
 
-pub(crate) fn update_cells(deck: &mut Deck, cells: &[String], set: &CellSet) -> Result<(), Error> {
-    for name in cells {
+/// Cells named as a list or a rectangle, as `<table>:<row>:<column>`.
+fn cell_list(deck: &Deck, cells: &Cells) -> Result<Vec<(String, String, String)>, Error> {
+    let split = |name: &str| -> Result<(String, String, String), Error> {
         let parts: Vec<&str> = name.split(':').collect();
         let [table, row, col] = parts[..] else {
             return Err(Error::invalid(format!(
                 "{name:?} is not a cell: <table>:<row>:<column>"
             )));
         };
-        let loc = locate(deck, table)?;
-        let (r, c) = cell_index(at(deck, &loc), row, col)?;
+        Ok((table.into(), row.into(), col.into()))
+    };
+    match cells {
+        Cells::List(list) => list.iter().map(|n| split(n)).collect(),
+        Cells::Rectangle { from, to } => {
+            let (table, fr, fc) = split(from)?;
+            let (t2, tr, tc) = split(to)?;
+            if t2 != table {
+                return Err(Error::invalid("A rectangle of cells is in one table"));
+            }
+            let loc = locate(deck, &table)?;
+            let s = at(deck, &loc);
+            let (r0, c0) = cell_index(s, &fr, &fc)?;
+            let (r1, c1) = cell_index(s, &tr, &tc)?;
+            let t = table_of(s).expect("a table");
+            let cols = t
+                .tbl_grid
+                .as_deref()
+                .map(|g| &g.columns[..])
+                .unwrap_or_default();
+            let mut out = Vec::new();
+            for r in r0.min(r1)..=r0.max(r1) {
+                for col in &cols[c0.min(c1)..=c0.max(c1)] {
+                    out.push((table.clone(), t.rows[r].id.clone(), col.id.clone()));
+                }
+            }
+            Ok(out)
+        }
+    }
+}
+
+pub(crate) fn update_cells(deck: &mut Deck, cells: &Cells, set: &CellSet) -> Result<(), Error> {
+    for (table, row, col) in cell_list(deck, cells)? {
+        let loc = locate(deck, &table)?;
+        let (r, c) = cell_index(at(deck, &loc), &row, &col)?;
         let place = loc.place;
         let mut rels = super::rels_mut(deck, place).clone();
         let fill = match &set.fill {
@@ -652,11 +700,63 @@ pub(crate) fn update_cells(deck: &mut Deck, cells: &[String], set: &CellSet) -> 
             Some(None) => Some(None),
             None => None,
         };
+        let mut lines = Vec::new();
+        for (side, spec) in &set.borders {
+            let line = match spec {
+                Some(spec) => {
+                    let mut l = usual_drawingml::props::Line::default();
+                    spec.apply(&mut l, deck, &mut rels)?;
+                    Some(Box::new(l))
+                }
+                None => None,
+            };
+            lines.push((side.as_str(), line));
+        }
         *super::rels_mut(deck, place) = rels;
         let t = table_mut(at_mut(deck, &loc)).expect("a table");
         let pr = t.rows[r].cells[c].tc_pr.get_or_insert_with(Box::default);
         if let Some(f) = fill {
             pr.fill = f.map(Box::new);
+        }
+        for (side, line) in lines {
+            let slot = match side {
+                "left" => &mut pr.ln_l,
+                "right" => &mut pr.ln_r,
+                "top" => &mut pr.ln_t,
+                "bottom" => &mut pr.ln_b,
+                "diagonalDown" => &mut pr.ln_tl_to_br,
+                "diagonalUp" => &mut pr.ln_bl_to_tr,
+                other => return Err(Error::invalid(format!("{other:?} is not a cell's side"))),
+            };
+            *slot = line;
+        }
+        if let Some(m) = &set.margins {
+            let emu = |v: &Option<Option<f64>>,
+                       slot: &mut Option<i64>,
+                       what: &str|
+             -> Result<(), Error> {
+                match v {
+                    Some(Some(px)) => *slot = Some(size(*px, what)?),
+                    Some(None) => *slot = None,
+                    None => {}
+                }
+                Ok(())
+            };
+            emu(&m.left, &mut pr.mar_l, "A margin")?;
+            emu(&m.right, &mut pr.mar_r, "A margin")?;
+            emu(&m.top, &mut pr.mar_t, "A margin")?;
+            emu(&m.bottom, &mut pr.mar_b, "A margin")?;
+        }
+        if let Some(v) = &set.vertical {
+            pr.vert = match v.as_deref() {
+                None | Some("horizontal") => None,
+                Some("vertical") => Some("vert".into()),
+                Some("vertical270") => Some("vert270".into()),
+                Some("stacked") => Some("wordArtVert".into()),
+                Some(other) => {
+                    return Err(Error::invalid(format!("{other:?} is not a text direction")));
+                }
+            };
         }
         if let Some(a) = &set.anchor {
             pr.anchor = match a.as_deref() {
@@ -671,4 +771,288 @@ pub(crate) fn update_cells(deck: &mut Deck, cells: &[String], set: &CellSet) -> 
         }
     }
     Ok(())
+}
+
+/// `splitCell`.
+pub(crate) fn split(
+    deck: &mut Deck,
+    cell: &str,
+    rows: Option<usize>,
+    columns: Option<usize>,
+    ids: Option<&SplitIds>,
+) -> Result<(), Error> {
+    let parts: Vec<&str> = cell.split(':').collect();
+    let [table, row, col] = parts[..] else {
+        return Err(Error::invalid(format!(
+            "{cell:?} is not a cell: <table>:<row>:<column>"
+        )));
+    };
+    let loc = locate(deck, table)?;
+    let (r, c) = cell_index(at(deck, &loc), row, col)?;
+    let empty = SplitIds::default();
+    let ids = ids.unwrap_or(&empty);
+    with_table(deck, table, |t| {
+        let origin = &t.rows[r].cells[c];
+        if origin.h_merge == Some(true) || origin.v_merge == Some(true) {
+            return Err(Error::invalid(format!(
+                "{cell:?} is covered by a merged cell"
+            )));
+        }
+        let (rs, cs) = (
+            span(origin.row_span) as usize,
+            span(origin.grid_span) as usize,
+        );
+        let (nr, nc) = (rows.unwrap_or(rs), columns.unwrap_or(cs));
+        if nr == 0 || nc == 0 || nr > MAX_ROWS || nc > MAX_COLUMNS {
+            return Err(Error::invalid(
+                "A cell splits into 1 to 75 rows and columns",
+            ));
+        }
+        let wanted = |n: usize, span: usize, given: usize, what: &str| -> Result<(), Error> {
+            let need = if span == 1 && n > 1 { n - 1 } else { 0 };
+            if n != 1 && n != span && !(span > 1 && span.is_multiple_of(n)) && span != 1 {
+                return Err(Error::invalid(format!(
+                    "A merged cell of {span} {what} splits into a number of {what} that divides {span}"
+                )));
+            }
+            if given != need {
+                return Err(Error::invalid(format!(
+                    "ids names {need} new {what}, not {given}"
+                )));
+            }
+            Ok(())
+        };
+        wanted(nc, cs, ids.columns.len(), "columns")?;
+        wanted(nr, rs, ids.rows.len(), "rows")?;
+        let mut taken: BTreeSet<String> = columns_of(t).iter().map(|x| x.id.clone()).collect();
+        check_ids(ids.columns.iter(), &mut taken)?;
+        let mut taken: BTreeSet<String> = t.rows.iter().map(|x| x.id.clone()).collect();
+        check_ids(ids.rows.iter(), &mut taken)?;
+        if t.rows.len() + ids.rows.len() > MAX_ROWS {
+            return Err(Error::new("too_large", "A table has at most 75 rows"));
+        }
+        if columns_of(t).len() + ids.columns.len() > MAX_COLUMNS {
+            return Err(Error::new("too_large", "A table has at most 75 columns"));
+        }
+
+        // Columns first.
+        let mut cs = cs;
+        if cs == 1 && nc > 1 {
+            let w = columns_of(t)[c].w.unwrap_or(0);
+            let part = w / nc as i64;
+            for (k, id) in ids.columns.iter().enumerate() {
+                let mut g = columns_of(t)[c].clone();
+                drop_line_id(&mut g.kept);
+                g.id.clone_from(id);
+                g.w = Some(part);
+                columns_of(t).insert(c + 1 + k, g);
+            }
+            columns_of(t)[c].w = Some(w - part * (nc as i64 - 1));
+            for k in 0..t.rows.len() {
+                let x = t.rows[k].cells[c].clone();
+                let inside = (r..r + rs).contains(&k);
+                for j in 0..nc - 1 {
+                    let mut n = blank_like(&x);
+                    n.v_merge = x.v_merge;
+                    if inside {
+                        if k == r {
+                            n.row_span = x.row_span;
+                        }
+                    } else {
+                        n.h_merge = Some(true);
+                        n.row_span = x.row_span;
+                    }
+                    t.rows[k].cells.insert(c + 1 + j, n);
+                }
+                if !inside {
+                    let oc = origin_col(t, k, c);
+                    let o = &mut t.rows[k].cells[oc];
+                    if !(o.v_merge == Some(true) && o.grid_span.is_none()) {
+                        o.grid_span = set_span(span(o.grid_span) + (nc as i32 - 1));
+                    }
+                }
+            }
+            cs = nc;
+        } else if cs > 1 {
+            let step = cs / nc;
+            for k in r..r + rs {
+                for j in c..c + cs {
+                    let x = &mut t.rows[k].cells[j];
+                    let start = (j - c) % step == 0;
+                    x.h_merge = (!start).then_some(true);
+                    if start {
+                        x.grid_span = set_span(step as i32);
+                        if k == r {
+                            x.row_span = set_span(rs as i32);
+                        }
+                    }
+                }
+            }
+        }
+        // Then rows, in each of the columns the cell now has.
+        if rs == 1 && nr > 1 {
+            let h = t.rows[r].h.unwrap_or(ROW);
+            let part = h / nr as i64;
+            for (k, id) in ids.rows.iter().enumerate() {
+                let mut new = t.rows[r].clone();
+                drop_line_id(&mut new.kept);
+                new.id.clone_from(id);
+                new.h = Some(part);
+                for j in 0..new.cells.len() {
+                    let x = &t.rows[r].cells[j];
+                    let mut n = blank_like(x);
+                    n.grid_span = x.grid_span;
+                    n.h_merge = x.h_merge;
+                    if !(c..c + cs).contains(&j) {
+                        n.v_merge = Some(true);
+                    }
+                    new.cells[j] = n;
+                }
+                t.rows.insert(r + 1 + k, new);
+            }
+            t.rows[r].h = Some(h - part * (nr as i64 - 1));
+            for j in 0..t.rows[r].cells.len() {
+                if (c..c + cs).contains(&j) {
+                    continue;
+                }
+                let o = origin_row(t, r, j);
+                let x = &mut t.rows[o].cells[j];
+                if !(x.h_merge == Some(true) && x.row_span.is_none()) {
+                    x.row_span = set_span(span(x.row_span) + (nr as i32 - 1));
+                }
+            }
+        } else if rs > 1 {
+            let step = rs / nr;
+            for k in r..r + rs {
+                for j in c..c + cs {
+                    let x = &mut t.rows[k].cells[j];
+                    let start = (k - r) % step == 0;
+                    x.v_merge = (!start).then_some(true);
+                    if start && x.h_merge != Some(true) {
+                        x.row_span = set_span(step as i32);
+                    }
+                }
+            }
+        }
+        Ok(())
+    })
+}
+
+/// `distribute` for a table: the named rows or columns, or all, share their total evenly.
+pub(crate) fn distribute(
+    deck: &mut Deck,
+    table: &str,
+    axis: &str,
+    rows: Option<&[String]>,
+    columns: Option<&[String]>,
+) -> Result<(), Error> {
+    with_table(deck, table, |t| {
+        let even = |sizes: Vec<&mut Option<i64>>| {
+            let n = sizes.len() as i64;
+            if n == 0 {
+                return;
+            }
+            let total: i64 = sizes.iter().map(|s| s.unwrap_or(0)).sum();
+            let each = total / n;
+            let last = total - each * (n - 1);
+            let len = sizes.len();
+            for (k, s) in sizes.into_iter().enumerate() {
+                *s = Some(if k + 1 == len { last } else { each });
+            }
+        };
+        let pick =
+            |all: Vec<String>, named: Option<&[String]>, what: &str| -> Result<Vec<usize>, Error> {
+                match named {
+                    None => Ok((0..all.len()).collect()),
+                    Some(list) => list
+                        .iter()
+                        .map(|id| {
+                            all.iter()
+                                .position(|x| x == id)
+                                .ok_or_else(|| Error::not_found(what, id))
+                        })
+                        .collect(),
+                }
+            };
+        match axis {
+            "rows" => {
+                let k = pick(t.rows.iter().map(|x| x.id.clone()).collect(), rows, "row")?;
+                even(
+                    t.rows
+                        .iter_mut()
+                        .enumerate()
+                        .filter(|(i, _)| k.contains(i))
+                        .map(|(_, x)| &mut x.h)
+                        .collect(),
+                );
+            }
+            "columns" => {
+                let k = pick(
+                    columns_of(t).iter().map(|x| x.id.clone()).collect(),
+                    columns,
+                    "column",
+                )?;
+                even(
+                    columns_of(t)
+                        .iter_mut()
+                        .enumerate()
+                        .filter(|(i, _)| k.contains(i))
+                        .map(|(_, x)| &mut x.w)
+                        .collect(),
+                );
+            }
+            other => {
+                return Err(Error::invalid(format!(
+                    "{other:?} is not an axis: rows or columns"
+                )));
+            }
+        }
+        Ok(())
+    })
+}
+
+/// `setTableStyle`: a style the deck has, or the default, or none; and its options.
+pub(crate) fn set_style(
+    deck: &mut Deck,
+    table: &str,
+    style: Option<&Option<String>>,
+    options: Option<&TableOptions>,
+) -> Result<(), Error> {
+    if let Some(Some(id)) = style {
+        if id == DEFAULT_STYLE {
+            ensure_default_style(deck);
+        } else if !deck.table_styles.as_ref().is_some_and(|p| {
+            p.xml
+                .styles
+                .iter()
+                .any(|s| s.style_id.as_deref() == Some(id.as_str()))
+        }) {
+            return Err(Error::not_found("table style", id));
+        }
+    }
+    with_table(deck, table, |t| {
+        let pr = t.tbl_pr.get_or_insert_with(Box::default);
+        if let Some(s) = style {
+            pr.table_style_id = s.as_ref().map(|id| {
+                Box::new(usual_drawingml::xml::Text {
+                    text: id.clone(),
+                    kept: usual_drawingml::Kept::default(),
+                })
+            });
+        }
+        if let Some(o) = options {
+            let set = |slot: &mut Option<bool>, v: Option<bool>| {
+                if let Some(v) = v {
+                    *slot = v.then_some(true);
+                }
+            };
+            set(&mut pr.first_row, o.first_row);
+            set(&mut pr.last_row, o.last_row);
+            set(&mut pr.band_row, o.band_row);
+            set(&mut pr.first_col, o.first_col);
+            set(&mut pr.last_col, o.last_col);
+            set(&mut pr.band_col, o.band_col);
+        }
+        Ok(())
+    })
 }

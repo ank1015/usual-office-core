@@ -906,6 +906,68 @@ xml_element! {
 }
 
 xml_element! {
+    /// `p188:reply`: a reply in a modern comment's thread. `id` is the deck's
+    /// (`<comment>-r<n>`); `guid` is `PowerPoint`'s.
+    pub struct ModernReplyXml {
+        plain { id: String }
+        attrs { guid: String = "id", author_id: String = "authorId", status: String = "status", created: String = "created" }
+        children { tx_body: Option<Box<TextBody>> = one "p188:txBody" }
+    }
+}
+
+xml_element! {
+    /// `p188:replyLst`.
+    pub struct ModernReplyListXml {
+        attrs {}
+        children { replies: Vec<ModernReplyXml> = many "p188:reply" }
+    }
+}
+
+xml_element! {
+    /// `p188:cm`: a modern comment thread (SLIDES-AGENT-012). Its anchor (a slide or an object
+    /// moniker) is kept as written.
+    pub struct ModernCommentXml {
+        plain { id: String }
+        attrs {
+            guid: String = "id", author_id: String = "authorId", status: String = "status",
+            created: String = "created", complete: i64 = "complete", title: String = "title",
+        }
+        children {
+            pos: Option<Box<Point>> = one "p188:pos",
+            reply_lst: Option<Box<ModernReplyListXml>> = one "p188:replyLst",
+            tx_body: Option<Box<TextBody>> = one "p188:txBody",
+        }
+    }
+}
+
+xml_element! {
+    /// `p188:cmLst`, a slide's modern comments part.
+    pub struct ModernCommentListXml {
+        attrs {}
+        children { comments: Vec<ModernCommentXml> = many "p188:cm" }
+    }
+}
+
+xml_element! {
+    /// `p188:author`.
+    pub struct ModernAuthorXml {
+        attrs {
+            id: String = "id", name: String = "name", initials: String = "initials",
+            user_id: String = "userId", provider_id: String = "providerId",
+        }
+        children {}
+    }
+}
+
+xml_element! {
+    /// `p188:authorLst`, the `authors.xml` part.
+    pub struct ModernAuthorListXml {
+        attrs {}
+        children { authors: Vec<ModernAuthorXml> = many "p188:author" }
+    }
+}
+
+xml_element! {
     /// `cp:coreProperties`, `docProps/core.xml` (SLIDES-MODEL-017).
     pub struct CorePropsXml {
         attrs {}

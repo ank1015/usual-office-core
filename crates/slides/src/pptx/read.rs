@@ -333,6 +333,17 @@ pub fn read(bytes: &[u8]) -> Result<Deck, Error> {
             Some(p) => Some(r.load::<crate::pml::CommentListXml>(&p)?),
             None => None,
         };
+        let threads = match part
+            .rels
+            .iter()
+            .find(|r| !r.external && r.kind == crate::model::MODERN_COMMENTS)
+            .map(|n| n.target.clone())
+        {
+            Some(p) if r.name(&p).is_some() => {
+                Some(r.load::<crate::pml::ModernCommentListXml>(&p)?)
+            }
+            _ => None,
+        };
         let number = entry.id.unwrap_or(256 + slides.len() as u32);
         let id = format!("s{number}");
         slide_by_rel.insert(rel, id.clone());
@@ -349,6 +360,7 @@ pub fn read(bytes: &[u8]) -> Result<Deck, Error> {
             rels: part.rels,
             notes,
             comments,
+            threads,
         });
     }
 
@@ -389,6 +401,15 @@ pub fn read(bytes: &[u8]) -> Result<Deck, Error> {
     let comment_authors = match pres_rel("commentAuthors") {
         Some(p) => Some(r.load(&p)?),
         None => None,
+    };
+    let authors = match presentation
+        .rels
+        .iter()
+        .find(|rel| !rel.external && rel.kind == crate::model::MODERN_AUTHORS)
+        .map(|rel| rel.target.clone())
+    {
+        Some(p) if r.name(&p).is_some() => Some(r.load(&p)?),
+        _ => None,
     };
     let properties = match package_rels
         .iter()
@@ -467,6 +488,7 @@ pub fn read(bytes: &[u8]) -> Result<Deck, Error> {
         handout_master,
         assets,
         comment_authors,
+        authors,
         show_settings,
         table_styles,
         properties,

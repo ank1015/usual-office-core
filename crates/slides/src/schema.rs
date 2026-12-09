@@ -44,20 +44,42 @@ fn examples() -> Vec<Value> {
         json!({ "type": "setColumnWidth", "table": "t1", "column": "c1", "width": 200 }),
         json!({ "type": "setRowHeight", "table": "t1", "row": "r1", "height": 60 }),
         json!({ "type": "mergeCells", "table": "t1", "from": "r1:c1", "to": "r1:c2" }),
-        json!({ "type": "updateCells", "cells": ["t1:r2:c1", "t1:r2:c2"], "set": { "fill": { "type": "solid", "color": "#ffeeaa" }, "anchor": "middle" } }),
+        json!({ "type": "splitCell", "cell": "t1:r1:c1", "columns": 2, "ids": { "columns": ["c3"] } }),
+        json!({ "type": "distribute", "table": "t1", "axis": "columns" }),
+        json!({ "type": "updateCells", "cells": { "from": "t1:r2:c1", "to": "t1:r2:c2" }, "set": { "fill": { "type": "solid", "color": "#ffeeaa" }, "anchor": "middle",
+                "borders": { "bottom": { "width": 2, "fill": { "type": "solid", "color": "#333333" } } }, "margins": { "left": 12 } } }),
+        json!({ "type": "setTableStyle", "table": "t1", "style": "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}", "options": { "bandRow": false, "firstCol": true } }),
         json!({ "type": "addEffect", "id": "e9", "shape": "dot", "class": "entrance", "preset": "flyIn", "direction": "fromLeft", "start": "afterPrevious" }),
         json!({ "type": "deleteEffects", "effects": ["e1"] }),
         json!({ "type": "moveEffect", "effect": "e1", "to": 0 }),
         json!({ "type": "updateEffect", "effect": "e1", "set": { "delay": 250, "duration": 1000 } }),
-        json!({ "type": "addComment", "id": "c9", "slide": "s1", "text": "Shorter title?", "x": 100, "y": 40 }),
+        json!({ "type": "addComment", "id": "c9", "slide": "s1", "shape": "box", "text": "Shorter title?" }),
+        json!({ "type": "replyComment", "comment": "c1", "id": "c1r1", "text": "Agreed" }),
+        json!({ "type": "editComment", "comment": "c1", "text": "Looks good to me" }),
+        json!({ "type": "resolveComment", "comment": "c1", "resolved": true }),
         json!({ "type": "deleteComment", "comment": "c1" }),
+        json!({ "type": "addAsset", "id": "logo", "mime": "image/png", "bytes": [137, 80, 78, 71, 13, 10, 26, 10] }),
+        json!({ "type": "removeAsset", "asset": "img" }),
+        json!({ "type": "setBackground", "targets": ["l2"], "fill": { "type": "solid", "color": { "scheme": "accent1" } } }),
+        json!({ "type": "setHeaderFooter", "slides": "all", "slideNumber": { "show": true }, "footer": { "show": true, "text": "Usual" }, "hideOnTitle": true }),
+        json!({ "type": "setFirstSlideNumber", "number": 0 }),
+        json!({ "type": "fillPlaceholder", "shape": "s2-2", "with": { "kind": "picture", "asset": "img" } }),
+        json!({ "type": "setSlideSize", "width": 960, "height": 720, "scale": "fit" }),
+        json!({ "type": "addMaster", "id": "m9", "name": "Second", "from": "m1",
+                "layoutIds": ["m9-l1", "m9-l2", "m9-l3", "m9-l4", "m9-l5", "m9-l6", "m9-l7", "m9-l8", "m9-l9", "m9-l10", "m9-l11"] }),
+        json!({ "type": "updateMaster", "master": "m1", "set": { "name": "Main", "colorMap": { "bg1": "lt1" } } }),
+        json!({ "type": "deleteMaster", "master": "m2" }),
+        json!({ "type": "addLayout", "id": "quote", "master": "m1", "name": "Quote", "kind": "cust" }),
+        json!({ "type": "updateLayout", "layout": "l2", "set": { "name": "Content", "showMasterShapes": false } }),
+        json!({ "type": "moveLayout", "layout": "l7", "to": 0 }),
+        json!({ "type": "deleteLayout", "layout": "l7" }),
         json!({ "type": "restore" }),
     ]
 }
 
 /// The deck every example applies to: a new deck with a second slide holding a table, objects
-/// `box` (with text), `dot`, and the group `pair`, an effect `e1`, a section `intro` and a
-/// comment `c1`.
+/// `box` (with text), `dot`, and the group `pair`, an effect `e1`, a section `intro`, a comment
+/// thread `c1`, an unused picture asset `img` and a second master `m2`.
 ///
 /// # Panics
 ///
@@ -76,6 +98,9 @@ pub fn fixture() -> crate::Deck {
         { "type": "addEffect", "id": "e1", "shape": "box", "class": "entrance", "preset": "fade" },
         { "type": "addSection", "id": "intro", "name": "Intro", "at": 1 },
         { "type": "addComment", "id": "c1", "slide": "s1", "text": "Looks good" },
+        { "type": "addAsset", "id": "img", "mime": "image/png", "bytes": [137, 80, 78, 71, 13, 10, 26, 10] },
+        { "type": "addMaster", "id": "m2", "name": "Spare", "from": "m1",
+          "layoutIds": ["m2-l1", "m2-l2", "m2-l3", "m2-l4", "m2-l5", "m2-l6", "m2-l7", "m2-l8", "m2-l9", "m2-l10", "m2-l11"] },
     ]))
     .expect("the fixture's operations");
     deck.apply(&ops, &crate::ops::Context::default())

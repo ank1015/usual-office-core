@@ -1,7 +1,7 @@
 //! Operations (README, "Operations"): every change to a deck is one, applied alone or in an
 //! atomic batch with a context, and giving back its reverse, change records and issues.
 
-use crate::api::{EffectsSpec, FillSpec, LineSpec, ParaSet, RunSet, Set, nullable};
+use crate::api::{ColorSpec, EffectsSpec, FillSpec, LineSpec, ParaSet, RunSet, Set, nullable};
 pub use crate::model::Author;
 use crate::model::{
     Asset, CustomShow, KeptPart, Master, NotesMaster, NotesSize, Package, Part, Section, Slide,
@@ -357,6 +357,90 @@ pub struct CellSet {
         skip_serializing_if = "Option::is_none"
     )]
     pub anchor: Set<String>,
+    /// Borders by side: `left`, `right`, `top`, `bottom`, `diagonalDown`, `diagonalUp`; `null`
+    /// takes one off, to the style's.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub borders: BTreeMap<String, Option<LineSpec>>,
+    /// Text margins in px; `null` gives back the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub margins: Option<MarginSet>,
+    /// `horizontal`, `vertical`, `vertical270` or `stacked`.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub vertical: Set<String>,
+}
+
+/// A cell's margins to set, in px.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MarginSet {
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub left: Set<f64>,
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub right: Set<f64>,
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub top: Set<f64>,
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub bottom: Set<f64>,
+}
+
+/// Cells: a list of `<table>:<row>:<column>`, or the rectangle between two.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(untagged)]
+pub enum Cells {
+    List(Vec<String>),
+    Rectangle { from: String, to: String },
+}
+
+/// The ids of the rows and columns a split adds.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SplitIds {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<String>,
+}
+
+/// A table's style options (SLIDES-TABLE-004).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TableOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_row: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_row: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub band_row: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_col: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_col: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub band_col: Option<bool>,
 }
 
 /// An effect's fields to set.
@@ -419,6 +503,8 @@ pub struct DeckParts {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub comment_authors: Option<Option<Part<CommentAuthorListXml>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub authors: Option<Option<Part<crate::pml::ModernAuthorListXml>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub table_styles: Option<Option<Part<TableStyleList>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kept: Option<Vec<KeptPart>>,
@@ -433,6 +519,221 @@ pub struct Put<T> {
     pub order: Vec<String>,
     #[serde(default = "Vec::new", skip_serializing_if = "Vec::is_empty")]
     pub put: Vec<T>,
+}
+
+/// One of the theme's background styles (SLIDES-THEME-005): 1 to 3, in a colour (default `bg1`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BackgroundStyle {
+    pub index: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<ColorSpec>,
+}
+
+/// The date of `setHeaderFooter`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DateSpec {
+    pub show: bool,
+    /// `auto` (default) or `fixed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// `datetime1` (default) to `datetime13`, for an auto date.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    /// A fixed date's text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// Whether to show something, and its text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ShowSpec {
+    pub show: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// What fills a placeholder: a picture of an asset, or a table.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlaceholderFill {
+    /// `picture` or `table`.
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<RowSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<ColumnSpec>,
+}
+
+/// A master's fields to set (SLIDES-MODEL-004).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MasterSet {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// A theme of the deck, by id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preserve: Option<bool>,
+    /// Which theme colour each mapped name takes: `bg1` to `folHlink` to `dk1` to `folHlink`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_map: Option<BTreeMap<String, String>>,
+}
+
+/// A layout's fields to set (SLIDES-MODEL-005).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LayoutSet {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_master_shapes: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preserve: Option<bool>,
+}
+
+/// Bytes in an operation (`addAsset`), as on the canvas: from JavaScript they cross beside the
+/// operations' JSON and are named in it as `{ "$bytes": index }`; an array of numbers is read
+/// too. In a change kept in a workbook's log they are named by their SHA-256,
+/// `{ "asset": "<SHA-256>" }`, and whoever applies it gives them first (CHANGE-ASSET-003).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Bytes {
+    Data(std::sync::Arc<[u8]>),
+    Pending(usize),
+    Asset(String),
+}
+
+impl Bytes {
+    /// The bytes, or none while they are only named.
+    pub fn data(&self) -> Option<&std::sync::Arc<[u8]>> {
+        match self {
+            Self::Data(d) => Some(d),
+            Self::Pending(_) | Self::Asset(_) => None,
+        }
+    }
+}
+
+impl From<Vec<u8>> for Bytes {
+    fn from(v: Vec<u8>) -> Self {
+        Self::Data(v.into())
+    }
+}
+
+impl Serialize for Bytes {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        match self {
+            Self::Data(d) => s.serialize_bytes(d),
+            Self::Pending(i) => {
+                let mut m = s.serialize_map(Some(1))?;
+                m.serialize_entry("$bytes", i)?;
+                m.end()
+            }
+            Self::Asset(id) => {
+                let mut m = s.serialize_map(Some(1))?;
+                m.serialize_entry("asset", id)?;
+                m.end()
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Bytes {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = Bytes;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("bytes, { \"$bytes\": index } or { \"asset\": sha256 }")
+            }
+            fn visit_bytes<E: serde::de::Error>(self, v: &[u8]) -> Result<Bytes, E> {
+                Ok(v.to_vec().into())
+            }
+            fn visit_byte_buf<E: serde::de::Error>(self, v: Vec<u8>) -> Result<Bytes, E> {
+                Ok(v.into())
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Bytes, A::Error> {
+                let mut out = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+                while let Some(b) = seq.next_element::<u8>()? {
+                    out.push(b);
+                }
+                Ok(out.into())
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Bytes, A::Error> {
+                let (mut index, mut asset) = (None, None);
+                while let Some(k) = map.next_key::<String>()? {
+                    match k.as_str() {
+                        "$bytes" => index = Some(map.next_value::<usize>()?),
+                        "asset" => asset = Some(map.next_value::<String>()?),
+                        _ => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                match (index, asset) {
+                    (Some(i), _) => Ok(Bytes::Pending(i)),
+                    (None, Some(a))
+                        if a.len() == 64
+                            && a.bytes()
+                                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) =>
+                    {
+                        Ok(Bytes::Asset(a))
+                    }
+                    (None, Some(_)) => Err(serde::de::Error::custom(
+                        "an asset is named by the lowercase hex SHA-256 of its bytes",
+                    )),
+                    (None, None) => Err(serde::de::Error::custom("bytes are a Uint8Array")),
+                }
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
+/// How [`Bytes`] are described in the operation schema.
+#[cfg(feature = "schema")]
+#[derive(schemars::JsonSchema)]
+#[serde(untagged)]
+#[allow(dead_code)]
+enum BytesSchema {
+    /// The bytes, as numbers.
+    Data(Vec<u8>),
+    /// The index of the bytes that cross beside the JSON.
+    Pending {
+        #[serde(rename = "$bytes")]
+        index: usize,
+    },
+    /// The SHA-256 of bytes given before the operation.
+    Asset { asset: String },
+}
+
+impl Op {
+    /// The operation's bytes, when it has some.
+    pub fn bytes_mut(&mut self) -> Option<&mut Bytes> {
+        match self {
+            Self::AddAsset { bytes, .. } => Some(bytes),
+            _ => None,
+        }
+    }
 }
 
 /// An operation (README). Each names its targets by id.
@@ -597,8 +898,42 @@ pub enum Op {
         from: String,
         to: String,
     },
-    /// Sets cells' fill and anchor.
-    UpdateCells { cells: Vec<String>, set: CellSet },
+    /// Splits a cell (`<table>:<row>:<column>`) into `rows` × `columns` cells, or undoes a merge:
+    /// by default into the cells it covers. A cell that covers one row or column splits by adding
+    /// rows or columns, whose ids `ids` gives.
+    SplitCell {
+        cell: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rows: Option<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        columns: Option<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ids: Option<SplitIds>,
+    },
+    /// Evens the heights of a table's rows (`axis: 'rows'`) or the widths of its columns
+    /// (`axis: 'columns'`), of those named or all.
+    Distribute {
+        table: String,
+        axis: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rows: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        columns: Option<Vec<String>>,
+    },
+    /// Sets cells' fill, borders, margins, anchor and text direction.
+    UpdateCells { cells: Cells, set: CellSet },
+    /// Sets a table's style by its GUID (`null` for none) and its options (SLIDES-TABLE-004).
+    SetTableStyle {
+        table: String,
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        style: Set<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        options: Option<TableOptions>,
+    },
     /// Adds an animation effect to an object (SLIDES-MOTION-003). Durations and delays are ms.
     AddEffect {
         id: String,
@@ -622,18 +957,124 @@ pub enum Op {
     MoveEffect { effect: String, to: usize },
     /// Sets an effect's start, delay and duration.
     UpdateEffect { effect: String, set: EffectSet },
-    /// Adds a comment at a point of a slide, in px.
+    /// Starts a comment thread on a slide, at a point of it (px) or on one of its objects.
     AddComment {
         id: String,
         slide: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shape: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        y: Option<f64>,
         text: String,
-        #[serde(default)]
-        x: f64,
-        #[serde(default)]
-        y: f64,
     },
-    /// Deletes a comment.
+    /// Adds a reply at the end of a thread.
+    ReplyComment {
+        comment: String,
+        id: String,
+        text: String,
+    },
+    /// Gives a thread, a reply or a legacy comment new text.
+    EditComment { comment: String, text: String },
+    /// Marks a thread resolved, or open again.
+    ResolveComment { comment: String, resolved: bool },
+    /// Deletes a thread with its replies, one reply, or a legacy comment.
     DeleteComment { comment: String },
+    /// Adds a picture, video or audio clip the deck holds once (SLIDES-MODEL-015). Its bytes are
+    /// checked against `mime`.
+    AddAsset {
+        id: String,
+        mime: String,
+        #[cfg_attr(feature = "schema", schemars(with = "BytesSchema"))]
+        #[cfg_attr(
+            feature = "tsify",
+            tsify(type = "Uint8Array | { $bytes: number } | { asset: string }")
+        )]
+        bytes: Bytes,
+    },
+    /// Removes an asset no object, background, bullet or kept part names.
+    RemoveAsset { asset: String },
+    /// Sets the background of slides, layouts or masters (`'all'`: every slide, Apply to All)
+    /// to a fill, a theme background style, or `fill: null` to inherit (SLIDES-MODEL-010).
+    SetBackground {
+        targets: Targets,
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        fill: Set<FillSpec>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        style: Option<BackgroundStyle>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hide_master_shapes: Option<bool>,
+    },
+    /// Shows or hides slides' date, number and footer placeholders (SLIDES-MODEL-013).
+    SetHeaderFooter {
+        slides: Targets,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        date: Option<DateSpec>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        slide_number: Option<ShowSpec>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        footer: Option<ShowSpec>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hide_on_title: Option<bool>,
+    },
+    /// Sets the number of the first slide, 0 to 9,999.
+    SetFirstSlideNumber { number: i32 },
+    /// Fills an empty content placeholder with a picture or a table at its place and size; it
+    /// stays a placeholder (SLIDES-MODEL-007).
+    FillPlaceholder {
+        shape: String,
+        with: PlaceholderFill,
+    },
+    /// Sets the size of every slide, 96 to 5,376 px, scaling objects `none` (default), to `fit`
+    /// or to `maximize` (SLIDES-MODEL-003). `kind` is `widescreen`, `standard`, `a4`, `letter`
+    /// or `custom`, worked out from the size when left out.
+    SetSlideSize {
+        width: f64,
+        height: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scale: Option<String>,
+    },
+    /// Adds a master after the last, a copy of `from` with its layouts (ids in `layoutIds`) or a
+    /// new deck's, with a copy of the theme `theme` (SLIDES-MODEL-004).
+    AddMaster {
+        id: String,
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        theme: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+        layout_ids: Vec<String>,
+    },
+    /// Sets a master's name, theme, colour map and `preserve`.
+    UpdateMaster { master: String, set: MasterSet },
+    /// Deletes a master no slide uses, with its layouts, unless it is the last.
+    DeleteMaster { master: String },
+    /// Adds a layout to a master at index `at` (default the end), empty or a copy of `from`
+    /// (SLIDES-MODEL-005).
+    AddLayout {
+        id: String,
+        master: String,
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+    },
+    /// Sets a layout's name, kind, `showMasterShapes` and `preserve`.
+    UpdateLayout { layout: String, set: LayoutSet },
+    /// Moves a layout to index `to` in its master.
+    MoveLayout { layout: String, to: usize },
+    /// Deletes a layout no slide uses, unless it is its master's last.
+    DeleteLayout { layout: String },
     /// What a reverse puts back (made by the engine).
     Restore(#[cfg_attr(feature = "schema", schemars(with = "RestoreSchema"))] Box<Restore>),
 }

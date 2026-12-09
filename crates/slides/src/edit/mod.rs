@@ -11,6 +11,10 @@
 // Lengths are EMU, at most about 5 × 10^7 (±5,376 px), far inside what an f64 holds exactly.
 #![allow(clippy::cast_precision_loss)]
 
+mod assets;
+mod comments;
+mod design;
+mod masters;
 mod motion;
 mod notes;
 mod shapes;
@@ -112,6 +116,23 @@ pub(crate) fn apply(
         Op::SetRowHeight { table, row, height } => tables::row_height(deck, table, row, *height),
         Op::MergeCells { table, from, to } => tables::merge(deck, table, from, to),
         Op::UpdateCells { cells, set } => tables::update_cells(deck, cells, set),
+        Op::SplitCell {
+            cell,
+            rows,
+            columns,
+            ids,
+        } => tables::split(deck, cell, *rows, *columns, ids.as_ref()),
+        Op::Distribute {
+            table,
+            axis,
+            rows,
+            columns,
+        } => tables::distribute(deck, table, axis, rows.as_deref(), columns.as_deref()),
+        Op::SetTableStyle {
+            table,
+            style,
+            options,
+        } => tables::set_style(deck, table, style.as_ref(), options.as_ref()),
         Op::AddEffect {
             id,
             shape,
@@ -142,11 +163,87 @@ pub(crate) fn apply(
         Op::AddComment {
             id,
             slide,
-            text,
+            shape,
             x,
             y,
-        } => notes::add_comment(deck, id, slide, text, (*x, *y), context),
-        Op::DeleteComment { comment } => notes::delete_comment(deck, comment),
+            text,
+        } => comments::add(deck, id, slide, shape.as_deref(), (*x, *y), text, context),
+        Op::ReplyComment { comment, id, text } => comments::reply(deck, comment, id, text, context),
+        Op::EditComment { comment, text } => comments::edit(deck, comment, text),
+        Op::ResolveComment { comment, resolved } => comments::resolve(deck, comment, *resolved),
+        Op::DeleteComment { comment } => comments::delete(deck, comment),
+        Op::AddAsset { id, mime, bytes } => assets::add(deck, id, mime, bytes),
+        Op::RemoveAsset { asset } => assets::remove(deck, asset),
+        Op::SetBackground {
+            targets,
+            fill,
+            style,
+            hide_master_shapes,
+        } => design::set_background(
+            deck,
+            targets,
+            fill.as_ref(),
+            style.as_ref(),
+            *hide_master_shapes,
+        ),
+        Op::SetHeaderFooter {
+            slides,
+            date,
+            slide_number,
+            footer,
+            hide_on_title,
+        } => design::set_header_footer(
+            deck,
+            slides,
+            date.as_ref(),
+            slide_number.as_ref(),
+            footer.as_ref(),
+            *hide_on_title,
+            context,
+        ),
+        Op::SetFirstSlideNumber { number } => design::set_first_slide_number(deck, *number),
+        Op::FillPlaceholder { shape, with } => design::fill_placeholder(deck, shape, with),
+        Op::SetSlideSize {
+            width,
+            height,
+            kind,
+            scale,
+        } => design::set_slide_size(deck, *width, *height, kind.as_deref(), scale.as_deref()),
+        Op::AddMaster {
+            id,
+            name,
+            theme,
+            from,
+            layout_ids,
+        } => masters::add_master(
+            deck,
+            id,
+            name,
+            theme.as_deref(),
+            from.as_deref(),
+            layout_ids,
+        ),
+        Op::UpdateMaster { master, set } => masters::update_master(deck, master, set),
+        Op::DeleteMaster { master } => masters::delete_master(deck, master),
+        Op::AddLayout {
+            id,
+            master,
+            name,
+            kind,
+            at,
+            from,
+        } => masters::add_layout(
+            deck,
+            id,
+            master,
+            name,
+            kind.as_deref(),
+            *at,
+            from.as_deref(),
+        ),
+        Op::UpdateLayout { layout, set } => masters::update_layout(deck, layout, set),
+        Op::MoveLayout { layout, to } => masters::move_layout(deck, layout, *to),
+        Op::DeleteLayout { layout } => masters::delete_layout(deck, layout),
         Op::Restore(r) => crate::apply::restore(deck, r),
     }?;
     let _ = issues;
@@ -331,6 +428,15 @@ pub(crate) fn taken_ids(deck: &Deck) -> BTreeSet<String> {
         for c in s.comments.iter().flat_map(|c| c.xml.comments.iter()) {
             out.insert(c.id.clone());
         }
+        for c in s.threads.iter().flat_map(|c| c.xml.comments.iter()) {
+            out.insert(c.id.clone());
+            out.extend(
+                c.reply_lst
+                    .iter()
+                    .flat_map(|l| l.replies.iter())
+                    .map(|r| r.id.clone()),
+            );
+        }
     }
     for m in &deck.masters {
         out.insert(m.id.clone());
@@ -387,7 +493,7 @@ pub(crate) fn next_drawing_id(tree: Option<&GrpSp>) -> u32 {
     max + 1
 }
 
-const NAMESPACES: &str = "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:p14=\"http://schemas.microsoft.com/office/powerpoint/2010/main\" xmlns:p15=\"http://schemas.microsoft.com/office/powerpoint/2012/main\" xmlns:p159=\"http://schemas.microsoft.com/office/powerpoint/2015/09/main\"";
+const NAMESPACES: &str = "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:p14=\"http://schemas.microsoft.com/office/powerpoint/2010/main\" xmlns:p15=\"http://schemas.microsoft.com/office/powerpoint/2012/main\" xmlns:p159=\"http://schemas.microsoft.com/office/powerpoint/2015/09/main\" xmlns:p188=\"http://schemas.microsoft.com/office/powerpoint/2018/8/main\"";
 
 /// Reads an element written here as text, with the standard prefixes.
 pub(crate) fn fragment<T: XmlChoice>(xml: &str) -> Option<T> {

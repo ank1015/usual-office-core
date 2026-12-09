@@ -1230,14 +1230,93 @@
       "required": ["type", "table", "from", "to"]
     },
     {
-      "description": "Sets cells' fill and anchor.",
+      "description": "Splits a cell (`<table>:<row>:<column>`) into `rows` × `columns` cells, or undoes a merge:\nby default into the cells it covers. A cell that covers one row or column splits by adding\nrows or columns, whose ids `ids` gives.",
       "type": "object",
       "properties": {
-        "cells": {
-          "type": "array",
+        "cell": {
+          "type": "string"
+        },
+        "columns": {
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "ids": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SplitIds"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rows": {
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "splitCell"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "cell": "t1:r1:c1",
+          "columns": 2,
+          "ids": {
+            "columns": ["c3"]
+          },
+          "type": "splitCell"
+        }
+      ],
+      "required": ["type", "cell"]
+    },
+    {
+      "description": "Evens the heights of a table's rows (`axis: 'rows'`) or the widths of its columns\n(`axis: 'columns'`), of those named or all.",
+      "type": "object",
+      "properties": {
+        "axis": {
+          "type": "string"
+        },
+        "columns": {
+          "type": ["array", "null"],
           "items": {
             "type": "string"
           }
+        },
+        "rows": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "string"
+          }
+        },
+        "table": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "distribute"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "axis": "columns",
+          "table": "t1",
+          "type": "distribute"
+        }
+      ],
+      "required": ["type", "table", "axis"]
+    },
+    {
+      "description": "Sets cells' fill, borders, margins, anchor and text direction.",
+      "type": "object",
+      "properties": {
+        "cells": {
+          "$ref": "#/$defs/Cells"
         },
         "set": {
           "$ref": "#/$defs/CellSet"
@@ -1250,18 +1329,72 @@
       "additionalProperties": false,
       "examples": [
         {
-          "cells": ["t1:r2:c1", "t1:r2:c2"],
+          "cells": {
+            "from": "t1:r2:c1",
+            "to": "t1:r2:c2"
+          },
           "set": {
             "anchor": "middle",
+            "borders": {
+              "bottom": {
+                "fill": {
+                  "color": "#333333",
+                  "type": "solid"
+                },
+                "width": 2
+              }
+            },
             "fill": {
               "color": "#ffeeaa",
               "type": "solid"
+            },
+            "margins": {
+              "left": 12
             }
           },
           "type": "updateCells"
         }
       ],
       "required": ["type", "cells", "set"]
+    },
+    {
+      "description": "Sets a table's style by its GUID (`null` for none) and its options (SLIDES-TABLE-004).",
+      "type": "object",
+      "properties": {
+        "options": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TableOptions"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "style": {
+          "type": ["string", "null"]
+        },
+        "table": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "setTableStyle"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "options": {
+            "bandRow": false,
+            "firstCol": true
+          },
+          "style": "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}",
+          "table": "t1",
+          "type": "setTableStyle"
+        }
+      ],
+      "required": ["type", "table"]
     },
     {
       "description": "Adds an animation effect to an object (SLIDES-MOTION-003). Durations and delays are ms.",
@@ -1399,11 +1532,14 @@
       "required": ["type", "effect", "set"]
     },
     {
-      "description": "Adds a comment at a point of a slide, in px.",
+      "description": "Starts a comment thread on a slide, at a point of it (px) or on one of its objects.",
       "type": "object",
       "properties": {
         "id": {
           "type": "string"
+        },
+        "shape": {
+          "type": ["string", "null"]
         },
         "slide": {
           "type": "string"
@@ -1416,31 +1552,107 @@
           "const": "addComment"
         },
         "x": {
-          "type": "number",
-          "format": "double",
-          "default": 0.0
+          "type": ["number", "null"],
+          "format": "double"
         },
         "y": {
-          "type": "number",
-          "format": "double",
-          "default": 0.0
+          "type": ["number", "null"],
+          "format": "double"
         }
       },
       "additionalProperties": false,
       "examples": [
         {
           "id": "c9",
+          "shape": "box",
           "slide": "s1",
           "text": "Shorter title?",
-          "type": "addComment",
-          "x": 100,
-          "y": 40
+          "type": "addComment"
         }
       ],
       "required": ["type", "id", "slide", "text"]
     },
     {
-      "description": "Deletes a comment.",
+      "description": "Adds a reply at the end of a thread.",
+      "type": "object",
+      "properties": {
+        "comment": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "replyComment"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "comment": "c1",
+          "id": "c1r1",
+          "text": "Agreed",
+          "type": "replyComment"
+        }
+      ],
+      "required": ["type", "comment", "id", "text"]
+    },
+    {
+      "description": "Gives a thread, a reply or a legacy comment new text.",
+      "type": "object",
+      "properties": {
+        "comment": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "editComment"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "comment": "c1",
+          "text": "Looks good to me",
+          "type": "editComment"
+        }
+      ],
+      "required": ["type", "comment", "text"]
+    },
+    {
+      "description": "Marks a thread resolved, or open again.",
+      "type": "object",
+      "properties": {
+        "comment": {
+          "type": "string"
+        },
+        "resolved": {
+          "type": "boolean"
+        },
+        "type": {
+          "type": "string",
+          "const": "resolveComment"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "comment": "c1",
+          "resolved": true,
+          "type": "resolveComment"
+        }
+      ],
+      "required": ["type", "comment", "resolved"]
+    },
+    {
+      "description": "Deletes a thread with its replies, one reply, or a legacy comment.",
       "type": "object",
       "properties": {
         "comment": {
@@ -1459,6 +1671,471 @@
         }
       ],
       "required": ["type", "comment"]
+    },
+    {
+      "description": "Adds a picture, video or audio clip the deck holds once (SLIDES-MODEL-015). Its bytes are\nchecked against `mime`.",
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "$ref": "#/$defs/BytesSchema"
+        },
+        "id": {
+          "type": "string"
+        },
+        "mime": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "addAsset"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "bytes": [137, 80, 78, 71, 13, 10, 26, 10],
+          "id": "logo",
+          "mime": "image/png",
+          "type": "addAsset"
+        }
+      ],
+      "required": ["type", "id", "mime", "bytes"]
+    },
+    {
+      "description": "Removes an asset no object, background, bullet or kept part names.",
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "removeAsset"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "asset": "img",
+          "type": "removeAsset"
+        }
+      ],
+      "required": ["type", "asset"]
+    },
+    {
+      "description": "Sets the background of slides, layouts or masters (`'all'`: every slide, Apply to All)\nto a fill, a theme background style, or `fill: null` to inherit (SLIDES-MODEL-010).",
+      "type": "object",
+      "properties": {
+        "fill": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FillSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hideMasterShapes": {
+          "type": ["boolean", "null"]
+        },
+        "style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BackgroundStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "targets": {
+          "$ref": "#/$defs/Targets"
+        },
+        "type": {
+          "type": "string",
+          "const": "setBackground"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "fill": {
+            "color": {
+              "scheme": "accent1"
+            },
+            "type": "solid"
+          },
+          "targets": ["l2"],
+          "type": "setBackground"
+        }
+      ],
+      "required": ["type", "targets"]
+    },
+    {
+      "description": "Shows or hides slides' date, number and footer placeholders (SLIDES-MODEL-013).",
+      "type": "object",
+      "properties": {
+        "date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "footer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShowSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hideOnTitle": {
+          "type": ["boolean", "null"]
+        },
+        "slideNumber": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShowSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "slides": {
+          "$ref": "#/$defs/Targets"
+        },
+        "type": {
+          "type": "string",
+          "const": "setHeaderFooter"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "footer": {
+            "show": true,
+            "text": "Usual"
+          },
+          "hideOnTitle": true,
+          "slideNumber": {
+            "show": true
+          },
+          "slides": "all",
+          "type": "setHeaderFooter"
+        }
+      ],
+      "required": ["type", "slides"]
+    },
+    {
+      "description": "Sets the number of the first slide, 0 to 9,999.",
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "type": {
+          "type": "string",
+          "const": "setFirstSlideNumber"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "number": 0,
+          "type": "setFirstSlideNumber"
+        }
+      ],
+      "required": ["type", "number"]
+    },
+    {
+      "description": "Fills an empty content placeholder with a picture or a table at its place and size; it\nstays a placeholder (SLIDES-MODEL-007).",
+      "type": "object",
+      "properties": {
+        "shape": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "fillPlaceholder"
+        },
+        "with": {
+          "$ref": "#/$defs/PlaceholderFill"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "shape": "s2-2",
+          "type": "fillPlaceholder",
+          "with": {
+            "asset": "img",
+            "kind": "picture"
+          }
+        }
+      ],
+      "required": ["type", "shape", "with"]
+    },
+    {
+      "description": "Sets the size of every slide, 96 to 5,376 px, scaling objects `none` (default), to `fit`\nor to `maximize` (SLIDES-MODEL-003). `kind` is `widescreen`, `standard`, `a4`, `letter`\nor `custom`, worked out from the size when left out.",
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": "number",
+          "format": "double"
+        },
+        "kind": {
+          "type": ["string", "null"]
+        },
+        "scale": {
+          "type": ["string", "null"]
+        },
+        "type": {
+          "type": "string",
+          "const": "setSlideSize"
+        },
+        "width": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "height": 720,
+          "scale": "fit",
+          "type": "setSlideSize",
+          "width": 960
+        }
+      ],
+      "required": ["type", "width", "height"]
+    },
+    {
+      "description": "Adds a master after the last, a copy of `from` with its layouts (ids in `layoutIds`) or a\nnew deck's, with a copy of the theme `theme` (SLIDES-MODEL-004).",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": ["string", "null"]
+        },
+        "id": {
+          "type": "string"
+        },
+        "layoutIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "theme": {
+          "type": ["string", "null"]
+        },
+        "type": {
+          "type": "string",
+          "const": "addMaster"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "from": "m1",
+          "id": "m9",
+          "layoutIds": [
+            "m9-l1",
+            "m9-l2",
+            "m9-l3",
+            "m9-l4",
+            "m9-l5",
+            "m9-l6",
+            "m9-l7",
+            "m9-l8",
+            "m9-l9",
+            "m9-l10",
+            "m9-l11"
+          ],
+          "name": "Second",
+          "type": "addMaster"
+        }
+      ],
+      "required": ["type", "id", "name", "layoutIds"]
+    },
+    {
+      "description": "Sets a master's name, theme, colour map and `preserve`.",
+      "type": "object",
+      "properties": {
+        "master": {
+          "type": "string"
+        },
+        "set": {
+          "$ref": "#/$defs/MasterSet"
+        },
+        "type": {
+          "type": "string",
+          "const": "updateMaster"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "master": "m1",
+          "set": {
+            "colorMap": {
+              "bg1": "lt1"
+            },
+            "name": "Main"
+          },
+          "type": "updateMaster"
+        }
+      ],
+      "required": ["type", "master", "set"]
+    },
+    {
+      "description": "Deletes a master no slide uses, with its layouts, unless it is the last.",
+      "type": "object",
+      "properties": {
+        "master": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "deleteMaster"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "master": "m2",
+          "type": "deleteMaster"
+        }
+      ],
+      "required": ["type", "master"]
+    },
+    {
+      "description": "Adds a layout to a master at index `at` (default the end), empty or a copy of `from`\n(SLIDES-MODEL-005).",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "from": {
+          "type": ["string", "null"]
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": ["string", "null"]
+        },
+        "master": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "addLayout"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "id": "quote",
+          "kind": "cust",
+          "master": "m1",
+          "name": "Quote",
+          "type": "addLayout"
+        }
+      ],
+      "required": ["type", "id", "master", "name"]
+    },
+    {
+      "description": "Sets a layout's name, kind, `showMasterShapes` and `preserve`.",
+      "type": "object",
+      "properties": {
+        "layout": {
+          "type": "string"
+        },
+        "set": {
+          "$ref": "#/$defs/LayoutSet"
+        },
+        "type": {
+          "type": "string",
+          "const": "updateLayout"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "layout": "l2",
+          "set": {
+            "name": "Content",
+            "showMasterShapes": false
+          },
+          "type": "updateLayout"
+        }
+      ],
+      "required": ["type", "layout", "set"]
+    },
+    {
+      "description": "Moves a layout to index `to` in its master.",
+      "type": "object",
+      "properties": {
+        "layout": {
+          "type": "string"
+        },
+        "to": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "moveLayout"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "layout": "l7",
+          "to": 0,
+          "type": "moveLayout"
+        }
+      ],
+      "required": ["type", "layout", "to"]
+    },
+    {
+      "description": "Deletes a layout no slide uses, unless it is its master's last.",
+      "type": "object",
+      "properties": {
+        "layout": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "deleteLayout"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "layout": "l7",
+          "type": "deleteLayout"
+        }
+      ],
+      "required": ["type", "layout"]
     },
     {
       "description": "What a reverse puts back (made by the engine).",
@@ -1528,6 +2205,29 @@
         }
       },
       "additionalProperties": false
+    },
+    "BackgroundStyle": {
+      "description": "One of the theme's background styles (SLIDES-THEME-005): 1 to 3, in a colour (default `bg1`).",
+      "type": "object",
+      "properties": {
+        "color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ColorSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "index": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["index"]
     },
     "BodySet": {
       "description": "A text box's properties to set (SLIDES-TEXT-005); `null` clears one.",
@@ -1627,12 +2327,63 @@
         }
       ]
     },
+    "BytesSchema": {
+      "description": "How [`Bytes`] are described in the operation schema.",
+      "anyOf": [
+        {
+          "description": "The bytes, as numbers.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0
+          }
+        },
+        {
+          "description": "The index of the bytes that cross beside the JSON.",
+          "type": "object",
+          "properties": {
+            "$bytes": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            }
+          },
+          "required": ["$bytes"]
+        },
+        {
+          "description": "The SHA-256 of bytes given before the operation.",
+          "type": "object",
+          "properties": {
+            "asset": {
+              "type": "string"
+            }
+          },
+          "required": ["asset"]
+        }
+      ]
+    },
     "CellSet": {
       "description": "Cells' fields to set (SLIDES-TABLE-003).",
       "type": "object",
       "properties": {
         "anchor": {
           "type": ["string", "null"]
+        },
+        "borders": {
+          "description": "Borders by side: `left`, `right`, `top`, `bottom`, `diagonalDown`, `diagonalUp`; `null`\ntakes one off, to the style's.",
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LineSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
         },
         "fill": {
           "anyOf": [
@@ -1643,9 +2394,47 @@
               "type": "null"
             }
           ]
+        },
+        "margins": {
+          "description": "Text margins in px; `null` gives back the default.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MarginSet"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "vertical": {
+          "description": "`horizontal`, `vertical`, `vertical270` or `stacked`.",
+          "type": ["string", "null"]
         }
       },
       "additionalProperties": false
+    },
+    "Cells": {
+      "description": "Cells: a list of `<table>:<row>:<column>`, or the rectangle between two.",
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            }
+          },
+          "required": ["from", "to"]
+        }
+      ]
     },
     "ColorObject": {
       "type": "object",
@@ -1713,6 +2502,29 @@
       },
       "additionalProperties": false,
       "required": ["count"]
+    },
+    "DateSpec": {
+      "description": "The date of `setHeaderFooter`.",
+      "type": "object",
+      "properties": {
+        "format": {
+          "description": "`datetime1` (default) to `datetime13`, for an auto date.",
+          "type": ["string", "null"]
+        },
+        "kind": {
+          "description": "`auto` (default) or `fixed`.",
+          "type": ["string", "null"]
+        },
+        "show": {
+          "type": "boolean"
+        },
+        "text": {
+          "description": "A fixed date's text.",
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["show"]
     },
     "EffectSet": {
       "description": "An effect's fields to set.",
@@ -1942,6 +2754,25 @@
       },
       "additionalProperties": false
     },
+    "LayoutSet": {
+      "description": "A layout's fields to set (SLIDES-MODEL-005).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": ["string", "null"]
+        },
+        "name": {
+          "type": ["string", "null"]
+        },
+        "preserve": {
+          "type": ["boolean", "null"]
+        },
+        "showMasterShapes": {
+          "type": ["boolean", "null"]
+        }
+      },
+      "additionalProperties": false
+    },
     "LineSpec": {
       "description": "A line (SLIDES-SHAPE-008).",
       "type": "object",
@@ -1995,6 +2826,53 @@
         "width": {
           "type": ["number", "null"],
           "format": "double"
+        }
+      },
+      "additionalProperties": false
+    },
+    "MarginSet": {
+      "description": "A cell's margins to set, in px.",
+      "type": "object",
+      "properties": {
+        "bottom": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "left": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "right": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "top": {
+          "type": ["number", "null"],
+          "format": "double"
+        }
+      },
+      "additionalProperties": false
+    },
+    "MasterSet": {
+      "description": "A master's fields to set (SLIDES-MODEL-004).",
+      "type": "object",
+      "properties": {
+        "colorMap": {
+          "description": "Which theme colour each mapped name takes: `bg1` to `folHlink` to `dk1` to `folHlink`.",
+          "type": ["object", "null"],
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": ["string", "null"]
+        },
+        "preserve": {
+          "type": ["boolean", "null"]
+        },
+        "theme": {
+          "description": "A theme of the deck, by id.",
+          "type": ["string", "null"]
         }
       },
       "additionalProperties": false
@@ -2077,6 +2955,33 @@
         }
       },
       "additionalProperties": false
+    },
+    "PlaceholderFill": {
+      "description": "What fills a placeholder: a picture of an asset, or a table.",
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": ["string", "null"]
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ColumnSpec"
+          }
+        },
+        "kind": {
+          "description": "`picture` or `table`.",
+          "type": "string"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RowSpec"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["kind"]
     },
     "RestackTo": {
       "description": "Where `restack` moves objects.",
@@ -2289,6 +3194,20 @@
       },
       "additionalProperties": false
     },
+    "ShowSpec": {
+      "description": "Whether to show something, and its text.",
+      "type": "object",
+      "properties": {
+        "show": {
+          "type": "boolean"
+        },
+        "text": {
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["show"]
+    },
     "SlideSet": {
       "description": "A slide's own fields to set.",
       "type": "object",
@@ -2327,6 +3246,25 @@
       },
       "additionalProperties": false
     },
+    "SplitIds": {
+      "description": "The ids of the rows and columns a split adds.",
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "Start": {
       "description": "When an effect starts.",
       "type": "string",
@@ -2346,6 +3284,31 @@
       },
       "additionalProperties": false,
       "required": ["at", "color"]
+    },
+    "TableOptions": {
+      "description": "A table's style options (SLIDES-TABLE-004).",
+      "type": "object",
+      "properties": {
+        "bandCol": {
+          "type": ["boolean", "null"]
+        },
+        "bandRow": {
+          "type": ["boolean", "null"]
+        },
+        "firstCol": {
+          "type": ["boolean", "null"]
+        },
+        "firstRow": {
+          "type": ["boolean", "null"]
+        },
+        "lastCol": {
+          "type": ["boolean", "null"]
+        },
+        "lastRow": {
+          "type": ["boolean", "null"]
+        }
+      },
+      "additionalProperties": false
     },
     "Targets": {
       "description": "Slides an operation names: a list, or `all`.",

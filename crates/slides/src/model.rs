@@ -76,6 +76,35 @@ pub fn rel_id(rels: &mut Rels, kind: &str, target: &str) -> String {
     id
 }
 
+/// `PowerPoint`'s modern comments and their authors: relationship types outside the standard's.
+pub const MODERN_COMMENTS: &str =
+    "http://schemas.microsoft.com/office/2018/10/relationships/comments";
+pub const MODERN_AUTHORS: &str =
+    "http://schemas.microsoft.com/office/2018/10/relationships/authors";
+
+/// The id of a relationship of a whole type URI to `target`, added when there is none.
+pub fn rel_id_uri(rels: &mut Rels, uri: &str, target: &str) -> String {
+    if let Some(r) = rels
+        .iter()
+        .find(|r| !r.external && r.target == target && r.kind == uri)
+    {
+        return r.id.clone();
+    }
+    let mut n = rels.len() + 1;
+    while rels.iter().any(|r| r.id == format!("rId{n}")) {
+        n += 1;
+    }
+    let id = format!("rId{n}");
+    rels.push(Rel {
+        id: id.clone(),
+        kind: uri.to_owned(),
+        target: target.to_owned(),
+        external: false,
+        written: String::new(),
+    });
+    id
+}
+
 /// The part a relationship of `rels` names by its id.
 pub fn rel_target<'a>(rels: &'a Rels, id: &str) -> Option<&'a str> {
     rels.iter()
@@ -194,6 +223,9 @@ pub struct Slide {
     /// Legacy comments (`p:cmLst`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comments: Option<Part<CommentListXml>>,
+    /// Modern comment threads (`p188:cmLst`, SLIDES-AGENT-012).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threads: Option<Part<crate::pml::ModernCommentListXml>>,
 }
 
 /// The notes master or the handout master (SLIDES-MODEL-012).
@@ -302,6 +334,9 @@ pub struct Deck {
     /// Comment authors (`commentAuthors.xml`); each slide holds its own comments.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comment_authors: Option<Part<CommentAuthorListXml>>,
+    /// Modern comments' authors (`authors.xml`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authors: Option<Part<crate::pml::ModernAuthorListXml>>,
     /// `presProps.xml`, with the show settings (SLIDES-SHOW-001).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_settings: Option<Part<PresentationPropsXml>>,

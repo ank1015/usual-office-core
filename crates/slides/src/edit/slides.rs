@@ -225,6 +225,7 @@ pub(crate) fn add(deck: &mut Deck, id: &str, layout: &str, at: Option<usize>) ->
         rels: vec![rel("slideLayout", &layout_path, "rId1")],
         notes: None,
         comments: None,
+        threads: None,
     };
     let at = at.unwrap_or(deck.slides.len());
     if at > deck.slides.len() {
@@ -291,6 +292,8 @@ pub(crate) fn duplicate(
                 return Err(Error::kept(sid));
             }
         }
+        // Comments stay with their slide, as PowerPoint copies slides.
+        drop_comments(&mut s);
         s.id.clone_from(new_id);
         s.path = new_path(deck, "ppt/slides/slide");
         // Paths taken by copies before this one.
@@ -542,7 +545,7 @@ pub(crate) fn set_layout(deck: &mut Deck, slides: &[String], layout: &str) -> Re
 }
 
 /// A section's GUID, from its id: the same every time.
-fn guid(id: &str) -> String {
+pub(crate) fn guid(id: &str) -> String {
     let h = crate::sha256_hex(id.as_bytes()).to_ascii_uppercase();
     format!(
         "{{{}-{}-{}-{}-{}}}",
@@ -649,4 +652,15 @@ pub(crate) fn delete_section(deck: &mut Deck, section: &str, slides: &str) -> Re
         }
     }
     Ok(())
+}
+
+/// Takes a slide's comments off it, with their relationships and the extension that names
+/// the modern ones.
+pub(crate) fn drop_comments(s: &mut Slide) {
+    s.comments = None;
+    s.threads = None;
+    s.rels.retain(|r| {
+        !(crate::model::rel_is(r, "comments") || r.kind == crate::model::MODERN_COMMENTS)
+    });
+    super::comments::set_comment_rel(s, None);
 }

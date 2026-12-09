@@ -9,14 +9,10 @@
 )]
 
 use super::slides::{new_path, rel};
-use super::{element, fresh_id, take_id, taken_ids};
+use super::{element, fresh_id, taken_ids};
 use crate::Error;
 use crate::model::{Deck, NotesMaster, Part, Theme, rel_id};
-use crate::ops::Context;
-use crate::pml::{
-    CommentAuthorListXml, CommentAuthorXml, CommentListXml, CommentXml, IdEntry, NotesMasterXml,
-    NotesXml, ShapeChoice,
-};
+use crate::pml::{IdEntry, NotesMasterXml, NotesXml, ShapeChoice};
 use usual_drawingml::text::TextBody;
 
 fn sp(id: u32, name: &str, ph: &str, locks: &str, xfrm: Option<[i64; 4]>, text: bool) -> String {
@@ -227,8 +223,8 @@ pub(crate) fn notes_body(deck: &mut Deck, i: usize) -> &mut TextBody {
     }
 }
 
-/// An ISO 8601 time from milliseconds since the epoch, as legacy comments write it.
-fn iso(ms: i64) -> String {
+/// An ISO 8601 time from milliseconds since the epoch, as comments write it.
+pub(crate) fn iso(ms: i64) -> String {
     let secs = ms.div_euclid(1000);
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);
@@ -249,122 +245,4 @@ fn iso(ms: i64) -> String {
         rem % 60,
         ms.rem_euclid(1000)
     )
-}
-
-pub(crate) fn add_comment(
-    deck: &mut Deck,
-    id: &str,
-    slide: &str,
-    text: &str,
-    (x, y): (f64, f64),
-    context: &Context,
-) -> Result<(), Error> {
-    let mut taken = taken_ids(deck);
-    take_id(&mut taken, id)?;
-    let i = deck
-        .slides
-        .iter()
-        .position(|s| s.id == slide)
-        .ok_or_else(|| Error::not_found("slide", slide))?;
-    if text.encode_utf16().count() > 100_000 {
-        return Err(Error::new(
-            "too_large",
-            "A comment holds at most 100,000 code units",
-        ));
-    }
-    let (x, y) = (crate::api::px(x, "x")?, crate::api::px(y, "y")?);
-    if deck.comment_authors.is_none() {
-        let path = "ppt/commentAuthors.xml".to_owned();
-        rel_id(&mut deck.presentation.rels, "commentAuthors", &path);
-        deck.comment_authors = Some(Part {
-            path,
-            xml: CommentAuthorListXml::default(),
-            rels: Vec::new(),
-        });
-    }
-    let authors = &mut deck.comment_authors.as_mut().expect("authors").xml.authors;
-    let name = if context.author.name.is_empty() {
-        context.author.id.clone()
-    } else {
-        context.author.name.clone()
-    };
-    let k = if let Some(k) = authors
-        .iter()
-        .position(|a| a.name.as_deref() == Some(name.as_str()))
-    {
-        k
-    } else {
-        let next = authors
-            .iter()
-            .filter_map(|a| a.id)
-            .max()
-            .map_or(1, |n| n + 1);
-        let initials: String = name
-            .split_whitespace()
-            .filter_map(|w| w.chars().next())
-            .collect();
-        authors.push(CommentAuthorXml {
-            id: Some(next),
-            name: Some(name),
-            initials: Some(initials),
-            last_idx: Some(0),
-            clr_idx: Some(next - 1),
-            ..CommentAuthorXml::default()
-        });
-        authors.len() - 1
-    };
-    let author = &mut authors[k];
-    let idx = author.last_idx.unwrap_or(0) + 1;
-    author.last_idx = Some(idx);
-    let author_id = author.id;
-    let comment = CommentXml {
-        id: id.into(),
-        author_id,
-        dt: Some(iso(context.at)),
-        idx: Some(idx),
-        pos: Some(Box::new(usual_drawingml::props::Point {
-            x: Some(x / 9525),
-            y: Some(y / 9525),
-            ..Default::default()
-        })),
-        text: Some(Box::new(usual_drawingml::xml::Text {
-            text: text.into(),
-            kept: usual_drawingml::Kept::default(),
-        })),
-        ..CommentXml::default()
-    };
-    if deck.slides[i].comments.is_none() {
-        let path = new_path(deck, "ppt/comments/comment");
-        let s = &mut deck.slides[i];
-        rel_id(&mut s.rels, "comments", &path);
-        s.comments = Some(Part {
-            path,
-            xml: CommentListXml::default(),
-            rels: Vec::new(),
-        });
-    }
-    deck.slides[i]
-        .comments
-        .as_mut()
-        .expect("comments")
-        .xml
-        .comments
-        .push(comment);
-    Ok(())
-}
-
-pub(crate) fn delete_comment(deck: &mut Deck, comment: &str) -> Result<(), Error> {
-    for s in &mut deck.slides {
-        let Some(c) = &mut s.comments else { continue };
-        if let Some(k) = c.xml.comments.iter().position(|x| x.id == comment) {
-            c.xml.comments.remove(k);
-            if c.xml.comments.is_empty() {
-                let path = c.path.clone();
-                s.comments = None;
-                s.rels.retain(|r| r.target != path);
-            }
-            return Ok(());
-        }
-    }
-    Err(Error::not_found("comment", comment))
 }

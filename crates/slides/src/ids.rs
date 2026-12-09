@@ -122,7 +122,7 @@ fn table_ids(t: &mut Table) {
     }
 }
 
-fn tree_ids(tree: Option<&mut GrpSp>, prefix: &str) {
+pub(crate) fn tree_ids(tree: Option<&mut GrpSp>, prefix: &str) {
     let Some(tree) = tree else { return };
     let mut all = BTreeSet::new();
     collect_drawing_ids(&tree.shapes, &mut all);
@@ -156,6 +156,30 @@ pub(crate) fn assign_object_ids(deck: &mut Deck) {
         if let Some(c) = &mut s.comments {
             for (i, cm) in c.xml.comments.iter_mut().enumerate() {
                 cm.id = format!("{}-c{}", s.id, cm.idx.map_or(i + 1, |n| n as usize));
+            }
+        }
+        // Modern threads go on after the legacy comments' numbers; replies are numbered in
+        // their thread.
+        let mut next = s
+            .comments
+            .iter()
+            .flat_map(|c| c.xml.comments.iter())
+            .map(|c| c.idx.unwrap_or(0) as usize)
+            .max()
+            .unwrap_or(0)
+            .max(s.comments.as_ref().map_or(0, |c| c.xml.comments.len()));
+        if let Some(t) = &mut s.threads {
+            for cm in &mut t.xml.comments {
+                next += 1;
+                cm.id = format!("{}-c{next}", s.id);
+                for (k, r) in cm
+                    .reply_lst
+                    .iter_mut()
+                    .flat_map(|l| l.replies.iter_mut())
+                    .enumerate()
+                {
+                    r.id = format!("{}-r{}", cm.id, k + 1);
+                }
             }
         }
         tree_ids(

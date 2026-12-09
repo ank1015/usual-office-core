@@ -90,7 +90,7 @@ const DIRECTIONS: [(&str, &str); 12] = [
     ("out", "out"),
 ];
 
-fn slides_of(deck: &Deck, targets: &Targets) -> Result<Vec<usize>, Error> {
+pub(crate) fn slides_of(deck: &Deck, targets: &Targets) -> Result<Vec<usize>, Error> {
     match targets {
         Targets::All(a) if a == "all" => Ok((0..deck.slides.len()).collect()),
         Targets::All(a) => Err(Error::invalid(format!(
