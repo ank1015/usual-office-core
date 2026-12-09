@@ -6,7 +6,9 @@ export const paragraphs = (page: Page) => text(page).getByRole('paragraph');
 export async function newDocument(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: 'New workbook', exact: true }).click();
-  await expect(text(page)).toBeFocused();
+  // The first workbook of a page waits for the engine to compile, which on CI's runners, with
+  // four browsers at once, can take longer than an assertion's usual five seconds.
+  await expect(text(page)).toBeFocused({ timeout: 15_000 });
 }
 export async function addDocument(page: Page) {
   await page.getByRole('link', { name: 'Back to the workspace' }).click();
