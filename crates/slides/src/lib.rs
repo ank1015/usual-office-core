@@ -15,6 +15,7 @@ pub mod ops;
 pub mod pml;
 #[cfg(feature = "files")]
 pub mod pptx;
+pub mod reads;
 pub mod resolve;
 #[cfg(feature = "files")]
 pub mod template;

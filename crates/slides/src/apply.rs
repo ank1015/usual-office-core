@@ -804,7 +804,7 @@ fn object_records(
         if !b.contains_key(id) {
             out.push(record(
                 "shape.removed",
-                json!({ "shape": id, "on": on, "kind": crate::resolve::kind_name(p.shape) }),
+                json!({ "shape": id, "on": on, "kind": crate::reads::object_kind(p.shape) }),
             ));
         }
     }
@@ -812,7 +812,7 @@ fn object_records(
         let Some(o) = a.get(id) else {
             out.push(record(
                 "shape.created",
-                json!({ "shape": id, "on": on, "kind": crate::resolve::kind_name(p.shape) }),
+                json!({ "shape": id, "on": on, "kind": crate::reads::object_kind(p.shape) }),
             ));
             continue;
         };

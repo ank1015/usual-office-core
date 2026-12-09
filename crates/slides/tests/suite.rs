@@ -851,3 +851,98 @@ fn operations_apply_in_batches_with_records_revisions_and_reverses() {
     );
     assert!(changed.contains(&&first.path));
 }
+
+/// SLIDES-MODEL-018, SLIDES-TEXT-008, SLIDES-AGENT-006, -007, -013: the reads an agent works from.
+#[test]
+fn agents_read_a_summary_an_outline_a_description_selections_and_the_design() {
+    use serde_json::json;
+    use usual_slides::template::NewSize;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    assert_eq!(deck.summary().slides[0].title, None);
+    let d = deck.describe(Some("s1"), false).unwrap();
+    let title = d.lines().find(|l| l.starts_with("s1-1 ")).unwrap();
+    assert!(
+        title.contains(" ph=ctrTitle 160,117.83 960x250.67 ") && title.ends_with(" empty"),
+        "{d}"
+    );
+    let design = deck.design_context();
+    assert_eq!(
+        (design.layouts.len(), design.themes[0].colors.len()),
+        (11, 12)
+    );
+
+    run(
+        &mut deck,
+        json!([
+            { "type": "insertText", "target": "s1-1", "at": 0, "text": "Hello" },
+            { "type": "addSlide", "id": "s2", "layout": "l2" },
+            { "type": "insertText", "target": "s2-1", "at": 0, "text": "Results for Q3" },
+            { "type": "insertText", "target": "s2-2", "at": 0, "text": "Revenue\nCosts" },
+            { "type": "formatParagraphs", "target": "s2-2", "from": 8, "to": 13, "set": { "level": 2 } },
+        ]),
+    )
+    .unwrap();
+    assert_eq!(deck.summary().slides[0].title.as_deref(), Some("Hello"));
+    let outline = serde_json::to_value(deck.outline()).unwrap();
+    assert_eq!(
+        outline[1],
+        json!({ "id": "s2", "title": "Results for Q3", "paragraphs": [{ "level": 1, "text": "Revenue" }, { "level": 2, "text": "Costs" }] })
+    );
+    assert_eq!(deck.plain_text("s2-2").unwrap(), "Revenue\nCosts");
+    assert_eq!(deck.plain_text("s9:notes").unwrap_err().code(), "not_found");
+
+    assert_eq!(
+        deck.select("slide(2) [placeholder=title]").unwrap(),
+        ["s2-1"]
+    );
+    assert_eq!(
+        deck.select("[placeholder=title]").unwrap(),
+        ["s1-1", "s2-1"]
+    );
+    assert_eq!(
+        deck.select(":text(\"q3\"), #s1-2").unwrap(),
+        ["s1-2", "s2-1"]
+    );
+    assert_eq!(
+        deck.select("layout(#l2) [placeholder^=\"dt\"]")
+            .unwrap()
+            .len(),
+        1
+    );
+    let e = deck.select("slide(2) [colour=red]").unwrap_err();
+    assert_eq!(
+        (e.code(), e.details().cloned()),
+        ("invalid_value", Some(json!({ "position": 10 })))
+    );
+
+    // Pictures and text, in slide order, from a file PowerPoint saved.
+    let bytes = corpus()
+        .into_iter()
+        .find(|(n, _)| n == "powerpoint/07-pictures-media.pptx")
+        .unwrap()
+        .1;
+    let deck = Deck::from_pptx(&bytes).unwrap();
+    let pictures = deck.select("[kind=picture]").unwrap();
+    assert!(!pictures.is_empty());
+    let both = deck.select("[kind=picture], :text(\"a\")").unwrap();
+    let order: Vec<_> = deck
+        .select("[kind=picture], [kind=shape], [kind=textBox]")
+        .unwrap();
+    assert!(both.iter().all(|id| order.contains(id)));
+    let at = |id: &String| order.iter().position(|x| x == id).unwrap();
+    assert!(both.windows(2).all(|w| at(&w[0]) < at(&w[1])));
+
+    // A slide of fifty objects stays under 4,000 characters.
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    let ops: Vec<_> = (0..48)
+        .map(|n| json!({ "type": "addShape", "id": format!("r{n}"), "on": "s1", "kind": "shape", "geometry": "rect", "x": n * 10, "y": n * 5, "width": 100, "height": 50, "text": "Some words in a box" }))
+        .collect();
+    run(&mut deck, serde_json::Value::Array(ops)).unwrap();
+    let d = deck.describe(Some("s1"), false).unwrap();
+    assert!(d.len() < 4000, "{} characters:\n{d}", d.len());
+    assert!(
+        deck.describe(None, false)
+            .unwrap()
+            .contains("theme t1 colors dk1=#")
+    );
+}

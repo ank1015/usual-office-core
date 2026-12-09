@@ -16,6 +16,7 @@ mod notes;
 mod shapes;
 mod slides;
 mod tables;
+pub(crate) use tables::{cell_index, table_of};
 mod text;
 
 use crate::Error;
