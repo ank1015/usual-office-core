@@ -172,7 +172,7 @@ export function DocumentScreen(props: {
                 }
                 search={
                   canvas
-                    ? canvasFrame &&
+                    ? canvasFrame?.session &&
                       canvasChunk && (
                         <canvasChunk.CanvasSearchBox
                           session={canvasFrame.session}
@@ -254,7 +254,7 @@ export function DocumentScreen(props: {
                     }}
                   />
                   {canvas
-                    ? canvasFrame &&
+                    ? canvasFrame?.session &&
                       canvasChunk && (
                         <canvasChunk.CanvasStatus
                           session={canvasFrame.session}

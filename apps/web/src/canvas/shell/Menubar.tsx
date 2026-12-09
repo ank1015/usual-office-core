@@ -299,3 +299,18 @@ function RightToggle({ session }: { session: CanvasSession }) {
     />
   );
 }
+
+/** The menu bar's names while the canvas opens, not yet usable. */
+export function PendingMenubar({ page }: { page: boolean }) {
+  const menus = page ? MENUS.filter((m) => m.id !== 'object') : MENUS;
+  return (
+    <div className="cv-menubar" role="menubar" aria-label="Menus" aria-disabled="true" inert>
+      {menus.map((m) => (
+        <button key={m.id} type="button" role="menuitem" className="cv-menu-name" disabled>
+          {m.label}
+        </button>
+      ))}
+      <span className="cv-menubar-end" />
+    </div>
+  );
+}
