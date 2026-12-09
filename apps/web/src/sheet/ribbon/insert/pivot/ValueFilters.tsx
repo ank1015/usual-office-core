@@ -12,10 +12,11 @@ import type {
 import { useState } from 'react';
 
 import { useEditor } from '../../../editor.tsx';
-import { openDialog, RibbonDialog } from '../../controls.tsx';
-import type { MenuEntry } from '../../menu.tsx';
+import type { MenuEntry } from '../../../../editor/ribbon/menu.tsx';
 import { Select } from '../../Select.tsx';
 import { measureName } from './model.ts';
+import { openDialog } from '../../hosts.tsx';
+import { RibbonDialog } from '../../RibbonDialog.tsx';
 
 type Comparing = Exclude<PivotValueCondition['type'], 'top'>;
 

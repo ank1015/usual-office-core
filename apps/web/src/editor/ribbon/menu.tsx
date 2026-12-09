@@ -23,6 +23,7 @@ import {
 } from 'react';
 
 import { useEditorFocus } from '../editorFocus.ts';
+import { useRibbonEnv } from './env.ts';
 import { Icon, type IconRef } from './Icon.tsx';
 
 export type MenuItemEntry = {
@@ -151,7 +152,11 @@ export function typeAhead(
   return found;
 }
 
-function onMenuKey(e: KeyboardEvent<HTMLElement>, close: (all: boolean) => void) {
+function onMenuKey(
+  e: KeyboardEvent<HTMLElement>,
+  close: (all: boolean) => void,
+  wordMenus: boolean | undefined,
+) {
   const menu = e.currentTarget;
   // A key in a submenu is its own.
   if ((e.target as HTMLElement).closest('[popover]') !== menu) return;
@@ -207,9 +212,10 @@ function onMenuKey(e: KeyboardEvent<HTMLElement>, close: (all: boolean) => void)
       break;
     default: {
       if (
-        e.target instanceof Element &&
-        e.target.closest('input,textarea,[contenteditable=true]') &&
-        !e.target.closest('button')
+        !wordMenus ||
+        (e.target instanceof Element &&
+          e.target.closest('input,textarea,[contenteditable=true]') &&
+          !e.target.closest('button'))
       )
         return;
       next = typeAhead(
@@ -339,6 +345,7 @@ export function Dropdown({
   onDismiss?: (() => void) | undefined;
   children: () => ReactNode;
 }) {
+  const { wordMenus } = useRibbonEnv();
   return (
     <div
       id={id}
@@ -351,7 +358,7 @@ export function Dropdown({
         state.onToggle(event);
         if (event.target === event.currentTarget && event.newState === 'closed') onDismiss?.();
       }}
-      onKeyDown={(e) => onMenuKey(e, () => state.close())}
+      onKeyDown={(e) => onMenuKey(e, () => state.close(), wordMenus)}
     >
       {state.open ? (
         <MenuCloseContext value={() => state.close()}>{children()}</MenuCloseContext>
@@ -415,6 +422,7 @@ export function MenuItemView({
   setOpen?: ((open: boolean) => void) | undefined;
 }) {
   const closeAll = useContext(MenuCloseContext);
+  const { wordMenus } = useRibbonEnv();
   const [ownOpen, setOwnOpen] = useState(false);
   const open = shownByList ?? ownOpen;
   const setOpen = setByList ?? setOwnOpen;
@@ -518,8 +526,8 @@ export function MenuItemView({
           (typeof entry.preview === 'string' ? entry.preview : entry.preview?.join(', '))
         }
         aria-keyshortcuts={entry.shortcut}
-        data-tip={entry.shortcut ? entry.label : undefined}
-        data-tip-key={entry.shortcut && shortcutText(entry.shortcut)}
+        data-tip={wordMenus && entry.shortcut ? entry.label : undefined}
+        data-tip-key={wordMenus && entry.shortcut ? shortcutText(entry.shortcut) : undefined}
         aria-haspopup={hasSub && !split ? 'menu' : undefined}
         aria-expanded={hasSub && !split ? open : undefined}
         aria-disabled={entry.disabled ? 'true' : undefined}
@@ -588,14 +596,18 @@ export function MenuItemView({
             if (e.newState === 'closed' && open) setOpen(false);
           }}
           onKeyDown={(e) =>
-            onMenuKey(e, (all) => {
-              if (all) {
-                closeAll();
-                return;
-              }
-              setOpen(false);
-              item.current?.focus();
-            })
+            onMenuKey(
+              e,
+              (all) => {
+                if (all) {
+                  closeAll();
+                  return;
+                }
+                setOpen(false);
+                item.current?.focus();
+              },
+              wordMenus,
+            )
           }
         >
           {open && entry.submenu !== undefined ? (
@@ -611,14 +623,23 @@ export function MenuItemView({
 export function searchableItems(
   entries: MenuEntry[],
   path: string[] = [],
-): { entry: MenuItemEntry; path: string[] }[] {
+  includeDisabled = false,
+  unavailable = false,
+): { entry: MenuItemEntry; path: string[]; disabled: boolean }[] {
   return entries.flatMap((entry) => {
-    if (!isItem(entry) || entry.disabled) return [];
-    const own = entry.run === undefined ? [] : [{ entry, path }];
-    // Submenus made by a function are made when opened: one level is read, not deeper.
+    if (!isItem(entry)) return [];
+    if (!includeDisabled && entry.disabled) return [];
+    const disabled = unavailable || entry.disabled === true;
+    const own = entry.run === undefined ? [] : [{ entry, path, disabled }];
+    // Submenus made by a function are made when opened: one level is read unless includeDisabled.
     const inner =
-      entry.submenu !== undefined && path.length < 2
-        ? searchableItems(entriesOf(entry.submenu), [...path, entry.label])
+      entry.submenu !== undefined && (includeDisabled || path.length < 2)
+        ? searchableItems(
+            entriesOf(entry.submenu),
+            [...path, entry.label],
+            includeDisabled,
+            disabled,
+          )
         : [];
     return [...own, ...inner];
   });

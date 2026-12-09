@@ -1037,13 +1037,6 @@ impl State {
         self.components.publish_plan(components).1
     }
 
-    /// The tokens a `publishLibrary` would publish, when a token the published components name
-    /// changed since the publication (CANVAS-COMP-028): shown beside `publishPreview`, it is
-    /// why publishing makes a new version with no component changed. `None` otherwise.
-    pub fn publish_tokens_preview(&self) -> Option<Vec<components::PublishedToken>> {
-        self.components.token_republish(&self.tokens)
-    }
-
     pub fn library_updates(&self) -> Vec<LibraryUpdate> {
         self.components.library_updates(&self.libraries)
     }

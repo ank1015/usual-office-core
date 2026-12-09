@@ -1,3 +1,5 @@
+import { cellText, fromTsv } from '../editor/clipboard.ts';
+export { fromTsv };
 import { resolvedPolicy, may, selectionEditable } from './protection/policy.ts';
 // Copy, cut and paste of cells, Paste Special, and Format Painter.
 //
@@ -224,56 +226,6 @@ export function toTsv(grid: string[][]): string {
     .join('\n');
 }
 
-/** Tab-separated text as cells. A quoted cell may hold tabs, line breaks and doubled quotes. */
-export function fromTsv(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let i = 0;
-  const s = text.replaceAll('\r\n', '\n');
-  while (i <= s.length) {
-    let cell: string | undefined;
-    if (s[i] === '"') {
-      // Quoted only when a closing quote ends the cell: a cell may start with a quote.
-      let j = i + 1;
-      let out = '';
-      for (;;) {
-        const q = s.indexOf('"', j);
-        if (q === -1) break;
-        if (s[q + 1] === '"') {
-          out += s.slice(j, q + 1);
-          j = q + 2;
-          continue;
-        }
-        if (q + 1 === s.length || s[q + 1] === '\t' || s[q + 1] === '\n') {
-          cell = out + s.slice(j, q);
-          i = q + 1;
-        }
-        break;
-      }
-    }
-    if (cell === undefined) {
-      let end = i;
-      while (end < s.length && s[end] !== '\t' && s[end] !== '\n') end++;
-      cell = s.slice(i, end);
-      i = end;
-    }
-    row.push(cell);
-    if (i >= s.length) {
-      rows.push(row);
-      break;
-    }
-    if (s[i] === '\n') {
-      rows.push(row);
-      row = [];
-    }
-    i++;
-  }
-  // A last line break ends the last row rather than starting an empty one.
-  const lastRow = rows.at(-1);
-  if (rows.length > 1 && lastRow?.length === 1 && lastRow[0] === '') rows.pop();
-  return rows;
-}
-
 const escapeHtml = (s: string) =>
   s
     .replaceAll('&', '&amp;')
@@ -353,18 +305,6 @@ function toHtml(c: Copied, reference = ''): string {
     `<meta charset="utf-8"><table data-usual-office-copy="${c.id}"${reference} ` +
     `style="border-collapse:collapse"><colgroup>${cols}</colgroup><tbody>${rows}</tbody></table>`
   );
-}
-
-/** The text of an HTML table cell, its line breaks kept. */
-function cellText(node: Node): string {
-  let out = '';
-  for (const child of node.childNodes) {
-    if (child.nodeType === Node.TEXT_NODE) out += (child.textContent ?? '').replaceAll(/\s+/g, ' ');
-    else if (child.nodeName === 'BR') out += '\n';
-    else if (/^(P|DIV|LI)$/.test(child.nodeName)) out += `\n${cellText(child)}\n`;
-    else out += cellText(child);
-  }
-  return out;
 }
 
 /** Colors from inline styles and legacy table attributes, in the engine's opaque hex format. */

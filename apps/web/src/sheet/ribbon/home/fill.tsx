@@ -3,8 +3,10 @@ import { useState } from 'react';
 import { type Editor, useEditor } from '../../editor.tsx';
 import { type Direction, fillCopy } from '../../fill/fill.ts';
 import { type DateUnit, type Sequence, sequenceOps } from '../../fill/sequence.ts';
-import { openDialog, RibbonDialog, RibbonField } from '../controls.tsx';
-import type { MenuEntry } from '../menu.tsx';
+import { RibbonField } from '../../../editor/ribbon/controls.tsx';
+import type { MenuEntry } from '../../../editor/ribbon/menu.tsx';
+import { openDialog } from '../hosts.tsx';
+import { RibbonDialog } from '../RibbonDialog.tsx';
 
 const DIRECTIONS: { label: string; direction: Direction; shortcut?: string }[] = [
   { label: 'Down', direction: 'down', shortcut: 'mod+d' },

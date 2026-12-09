@@ -16,7 +16,7 @@ import {
   useState,
 } from 'react';
 
-import { currentAuthor } from '../comments/author.ts';
+import { currentAuthor } from '../../editor/comments/author.ts';
 import { type Editor, useEditor } from '../editor.tsx';
 import {
   clearPeek,

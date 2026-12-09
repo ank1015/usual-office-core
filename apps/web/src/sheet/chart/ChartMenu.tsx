@@ -3,7 +3,7 @@ import { type RefObject, useState } from 'react';
 
 import { useEditor, type Editor } from '../editor.tsx';
 import { closePanel } from '../panels.ts';
-import { openDialog, RibbonDialog, RibbonField, type MenuEntry } from '../ribbon/controls.tsx';
+import { RibbonField, type MenuEntry } from '../../editor/ribbon/controls.tsx';
 import { ObjectMenu, useObjectMenu } from '../ribbon/insert/ObjectMenu.tsx';
 import { Select } from '../ribbon/Select.tsx';
 import { addSheet } from '../../storage.ts';
@@ -13,6 +13,8 @@ import { editChart, revealChart, selectChart } from './chartStore.ts';
 import { downloadPng, downloadSvg } from './download.ts';
 import { ColorButton } from './controls.tsx';
 import { type Arrange, arranged, arrangeOp, objectStack } from '../objectOrder.ts';
+import { openDialog } from '../ribbon/hosts.tsx';
+import { RibbonDialog } from '../ribbon/RibbonDialog.tsx';
 
 function place(chart: Chart, sheet: string): Op {
   const { z: _z, ...placed } = chart;

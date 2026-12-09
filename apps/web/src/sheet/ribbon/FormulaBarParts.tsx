@@ -6,8 +6,8 @@ import { useRef } from 'react';
 import { useEditor } from '../editor.tsx';
 import { openNameManager } from './formulas/NameManager.tsx';
 import { reachableNames } from './home/menus.tsx';
-import { Icon } from './Icon.tsx';
-import { Dropdown, MenuEntries, useDropdown } from './menu.tsx';
+import { Icon } from '../../editor/ribbon/Icon.tsx';
+import { Dropdown, MenuEntries, useDropdown } from '../../editor/ribbon/menu.tsx';
 
 export function NameBoxList({ onChoose }: { onChoose: (name: string) => void }) {
   const editor = useEditor();

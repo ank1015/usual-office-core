@@ -7,7 +7,7 @@ import { openMessage } from '../ribbon/data/message.tsx';
 import { newFilterRange, sheetFilter } from '../filter/sheetFilter.ts';
 import { visibleBands } from '../filter/visibleRows.ts';
 import { openFormatCells } from '../ribbon/home/FormatCellsPane.tsx';
-import { shortcutText } from '../ribbon/menu.tsx';
+import { shortcutText } from '../../editor/ribbon/menu.tsx';
 import type { MenuEntry } from './entries.ts';
 
 export function clearContents(editor: Editor): MenuEntry {

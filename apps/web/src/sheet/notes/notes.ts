@@ -7,7 +7,7 @@
 import type { CellNote, CellRef, Op, Workbook } from '@usual-office/core/sheets';
 import { useSyncExternalStore } from 'react';
 
-import { currentAuthor } from '../comments/author.ts';
+import { currentAuthor } from '../../editor/comments/author.ts';
 import { openThreadAt } from '../comments/threads.ts';
 import type { Editor } from '../editor.tsx';
 import { contains, type Selection } from '../gridSelection.ts';

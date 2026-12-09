@@ -3,7 +3,10 @@ import {
   type ReactNode,
   type RefObject,
   Suspense,
+  useCallback,
   useEffect,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -24,9 +27,11 @@ import { getCanvasChunk, getDocChunk, getSheetChunk } from './chunks.ts';
 import type { WorkbookUndo } from './editor.tsx';
 import { EditorFocus } from './editorFocus.ts';
 import { type FileInfo, FileInfoContext } from './fileInfo.ts';
+import { type RibbonEnv, RibbonEnvContext } from './ribbon/env.ts';
 import { DialogHost } from './ribbon/hosts.tsx';
 import { Icon } from './ribbon/Icon.tsx';
 import { Tooltips } from './ribbon/Tooltips.tsx';
+import { displayChord, shortcutForLabel } from './shortcuts.ts';
 import { showToast, Toasts } from './toast.tsx';
 import './editor.css';
 import './ribbon/ribbon.css';
@@ -133,161 +138,186 @@ export function DocumentScreen(props: {
     }
   }, [props.file.sheet, props.contentReady, sheetFrame, sheetChunk]);
 
+  // The sheet's editor is made again on every change; what the ribbon reads of it is read
+  // through this, so that the ribbon's controls are not drawn again with each one.
+  const sheetEditor = useRef(sheetFrame?.editor);
+  useLayoutEffect(() => {
+    sheetEditor.current = sheetFrame?.editor;
+  });
+  const focusSheet = useCallback(() => sheetEditor.current?.focusGrid(), []);
+  const ribbonEnv = useMemo<RibbonEnv>(
+    () =>
+      sheet
+        ? {
+            iconPrefix: '/sheet/ribbon',
+            undo: () => sheetEditor.current?.undo(),
+            redo: () => sheetEditor.current?.redo(),
+          }
+        : { iconPrefix: '/ribbon', shortcutForLabel, displayChord, wordMenus: true },
+    [sheet],
+  );
+
   const inner = (
-    <EditorFocus
-      value={
-        canvas
-          ? (canvasFrame?.focus ?? noFocus)
-          : sheet
-            ? (sheetFrame?.editor.focusGrid ?? noFocus)
-            : (docFrame?.commands.focusEditor ?? noFocus)
-      }
-    >
-      <SheetContext value={sheet ? (sheetFrame?.editor ?? null) : null}>
-        <FileInfoContext value={info}>
-          <div
-            className={'editor' + (sheet ? ' sheet-active' : canvas ? ' canvas-active' : '')}
-            data-focus={focus || undefined}
-          >
-            {frame && (
-              <WorkbookHeader
-                info={info ?? frame.info}
-                requestedName={canvasFrame?.requestedName ?? frame.requestedName}
-                state={
-                  canvas || sheet
-                    ? (info ?? frame.info).status === 'Saving…'
-                      ? 'saving'
-                      : (info ?? frame.info).status === 'Not saved'
-                        ? 'failed'
-                        : 'saved'
-                    : (docFrame?.state ?? 'saved')
-                }
-                nameFailed={!!(canvasFrame ?? frame).nameFailed}
-                focus={
-                  canvas
-                    ? (canvasFrame?.focus ?? noFocus)
-                    : sheet
-                      ? (sheetFrame?.editor.focusGrid ?? noFocus)
-                      : (docFrame?.editor.focusEditor ?? noFocus)
-                }
-                search={
-                  canvas
-                    ? canvasFrame?.session &&
-                      canvasChunk && (
-                        <canvasChunk.CanvasSearchBox
-                          session={canvasFrame.session}
-                          focus={canvasFrame.focus}
-                        />
-                      )
-                    : sheet
-                      ? sheetFrame && sheetChunk && <sheetChunk.SheetSearch />
-                      : docFrame && docChunk && <docChunk.SearchBox />
-                }
-                titleRef={titleRef}
-              />
-            )}
-            {props.file.importNote && (
-              <ImportNotice key={'notice-' + props.file.id} file={props.file} />
-            )}
-            {props.grids && sheetChunk && (
-              <sheetChunk.SheetSession
-                session={props.grids}
-                docs={props.docs}
-                file={props.file}
-                publish={publishSheet}
-                titleRef={titleRef}
-              />
-            )}
-            {sheet && sheetFrame && sheetChunk ? (
-              <sheetChunk.SheetEditor pending={!props.contentReady} />
-            ) : null}
-            {canvasChunk &&
-              keptCanvases.map((kept) => (
-                <canvasChunk.CanvasTab
-                  key={kept.id}
-                  file={kept}
-                  docs={props.docs}
-                  publish={publishCanvas}
+    <RibbonEnvContext value={ribbonEnv}>
+      <EditorFocus
+        value={
+          canvas
+            ? (canvasFrame?.focus ?? noFocus)
+            : sheet
+              ? sheetFrame
+                ? focusSheet
+                : noFocus
+              : (docFrame?.commands.focusEditor ?? noFocus)
+        }
+      >
+        <SheetContext value={sheet ? (sheetFrame?.editor ?? null) : null}>
+          <FileInfoContext value={info}>
+            <div
+              className={'editor' + (sheet ? ' sheet-active' : canvas ? ' canvas-active' : '')}
+              data-focus={focus || undefined}
+            >
+              {frame && (
+                <WorkbookHeader
+                  info={info ?? frame.info}
+                  requestedName={canvasFrame?.requestedName ?? frame.requestedName}
+                  state={
+                    canvas || sheet
+                      ? (info ?? frame.info).status === 'Saving…'
+                        ? 'saving'
+                        : (info ?? frame.info).status === 'Not saved'
+                          ? 'failed'
+                          : 'saved'
+                      : (docFrame?.state ?? 'saved')
+                  }
+                  nameFailed={!!(canvasFrame ?? frame).nameFailed}
+                  focus={
+                    canvas
+                      ? (canvasFrame?.focus ?? noFocus)
+                      : sheet
+                        ? (sheetFrame?.editor.focusGrid ?? noFocus)
+                        : (docFrame?.editor.focusEditor ?? noFocus)
+                  }
+                  search={
+                    canvas
+                      ? canvasFrame?.session &&
+                        canvasChunk && (
+                          <canvasChunk.CanvasSearchBox
+                            session={canvasFrame.session}
+                            focus={canvasFrame.focus}
+                          />
+                        )
+                      : sheet
+                        ? sheetFrame && sheetChunk && <sheetChunk.SheetSearch />
+                        : docFrame && docChunk && <docChunk.SearchBox />
+                  }
                   titleRef={titleRef}
-                  pending={kept.id === props.file.id && !props.contentReady}
-                  active={canvas && kept.id === props.file.id}
                 />
-              ))}
-            {!sheet && !canvas && docFrame && docChunk && (
-              <div
-                className="x-ribbon-slot"
-                inert={!props.contentReady || docFrame.info.id !== props.file.id}
-                aria-hidden={!props.contentReady || docFrame.info.id !== props.file.id || undefined}
-              >
-                <docChunk.DocTabRibbon
-                  canUndo={docFrame.editor.canUndo}
-                  canRedo={docFrame.editor.canRedo}
+              )}
+              {props.file.importNote && (
+                <ImportNotice key={'notice-' + props.file.id} file={props.file} />
+              )}
+              {props.grids && sheetChunk && (
+                <sheetChunk.SheetSession
+                  session={props.grids}
+                  docs={props.docs}
+                  file={props.file}
+                  publish={publishSheet}
+                  titleRef={titleRef}
                 />
-              </div>
-            )}
-            {!sheet && !canvas && props.document && docChunk && (
-              <docChunk.DocumentSession
-                key={props.document.file.id}
-                {...props}
-                {...props.document}
-                publish={publish}
-                titleRef={titleRef}
-              />
-            )}
-            {frame && (
-              <div className="x-status-bar">
-                <div
-                  className="model-status x-status-bar doc-status"
-                  role="group"
-                  aria-label={sheet || canvas ? 'Workbook status' : 'Document status'}
-                >
-                  <DocumentTabs
-                    structureProtected={props.grids?.model.structureProtected() ?? false}
-                    protectedSheets={
-                      sheetFrame?.editor.sheets
-                        .filter((s) => s.protection?.enabled)
-                        .map((s) => s.id) ?? []
-                    }
-                    manageProtection={(id) => {
-                      if (props.file.sheet === id) sheetChunk?.openProtection();
-                      else manageSheet.current = id;
-                    }}
+              )}
+              {sheet && sheetFrame && sheetChunk ? (
+                <sheetChunk.SheetEditor pending={!props.contentReady} />
+              ) : null}
+              {canvasChunk &&
+                keptCanvases.map((kept) => (
+                  <canvasChunk.CanvasTab
+                    key={kept.id}
+                    file={kept}
+                    docs={props.docs}
+                    publish={publishCanvas}
+                    titleRef={titleRef}
+                    pending={kept.id === props.file.id && !props.contentReady}
+                    active={canvas && kept.id === props.file.id}
                   />
-                  {canvas
-                    ? canvasFrame?.session &&
-                      canvasChunk && (
-                        <canvasChunk.CanvasStatus
-                          session={canvasFrame.session}
-                          focus={canvasFrame.focus}
-                        />
-                      )
-                    : sheet
-                      ? sheetFrame && sheetChunk && <sheetChunk.SheetStatus />
-                      : docFrame && docChunk && <docChunk.DocTabStatus />}
+                ))}
+              {!sheet && !canvas && docFrame && docChunk && (
+                <div
+                  className="x-ribbon-slot"
+                  inert={!props.contentReady || docFrame.info.id !== props.file.id}
+                  aria-hidden={
+                    !props.contentReady || docFrame.info.id !== props.file.id || undefined
+                  }
+                >
+                  <docChunk.DocTabRibbon
+                    canUndo={docFrame.editor.canUndo}
+                    canRedo={docFrame.editor.canRedo}
+                  />
                 </div>
-              </div>
-            )}
-            {!sheet && !canvas && docFrame?.editor.error && (
-              <p role="alert">{docFrame.editor.error.message}</p>
-            )}
-            {canvas && canvasChunk ? (
-              <canvasChunk.CanvasErrorBoundary dialog>
+              )}
+              {!sheet && !canvas && props.document && docChunk && (
+                <docChunk.DocumentSession
+                  key={props.document.file.id}
+                  {...props}
+                  {...props.document}
+                  publish={publish}
+                  titleRef={titleRef}
+                />
+              )}
+              {frame && (
+                <div className="x-status-bar">
+                  <div
+                    className="model-status x-status-bar doc-status"
+                    role="group"
+                    aria-label={sheet || canvas ? 'Workbook status' : 'Document status'}
+                  >
+                    <DocumentTabs
+                      structureProtected={props.grids?.model.structureProtected() ?? false}
+                      protectedSheets={
+                        sheetFrame?.editor.sheets
+                          .filter((s) => s.protection?.enabled)
+                          .map((s) => s.id) ?? []
+                      }
+                      manageProtection={(id) => {
+                        if (props.file.sheet === id) sheetChunk?.openProtection();
+                        else manageSheet.current = id;
+                      }}
+                    />
+                    {canvas
+                      ? canvasFrame?.session &&
+                        canvasChunk && (
+                          <canvasChunk.CanvasStatus
+                            session={canvasFrame.session}
+                            focus={canvasFrame.focus}
+                          />
+                        )
+                      : sheet
+                        ? sheetFrame && sheetChunk && <sheetChunk.SheetStatus />
+                        : docFrame && docChunk && <docChunk.DocTabStatus />}
+                  </div>
+                </div>
+              )}
+              {!sheet && !canvas && docFrame?.editor.error && (
+                <p role="alert">{docFrame.editor.error.message}</p>
+              )}
+              {canvas && canvasChunk ? (
+                <canvasChunk.CanvasErrorBoundary dialog>
+                  <DialogHost />
+                </canvasChunk.CanvasErrorBoundary>
+              ) : (
                 <DialogHost />
-              </canvasChunk.CanvasErrorBoundary>
-            ) : (
-              <DialogHost />
-            )}
-            {pdfOpen && (
-              <Suspense fallback={null}>
-                <LazyPdfExport current={props.file.id} workbook={props.grids?.model} />
-              </Suspense>
-            )}
-            <Toasts />
-            {sheet ? sheetChunk && <sheetChunk.SheetTips /> : <Tooltips />}
-          </div>
-        </FileInfoContext>
-      </SheetContext>
-    </EditorFocus>
+              )}
+              {pdfOpen && (
+                <Suspense fallback={null}>
+                  <LazyPdfExport current={props.file.id} workbook={props.grids?.model} />
+                </Suspense>
+              )}
+              <Toasts />
+              <Tooltips />
+            </div>
+          </FileInfoContext>
+        </SheetContext>
+      </EditorFocus>
+    </RibbonEnvContext>
   );
 
   if (docChunk) {

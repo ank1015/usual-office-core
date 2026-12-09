@@ -6,6 +6,7 @@ import {
   type ComponentType,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
   useEffect,
   useId,
   useLayoutEffect,
@@ -21,20 +22,20 @@ import { Icon } from './Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from './menu.tsx';
 
 /** A ribbon tab: its name, and what it shows. */
-export type RibbonTabSpec = { name: string; Commands: ComponentType };
+export type RibbonTabSpec = { name: string; Commands: ComponentType; keyTip?: string };
 
 function FileEntries() {
   const entries = useFileMenu();
   return <MenuEntries entries={entries()} />;
 }
-function FileButton() {
+function FileButton({ keyTip }: { keyTip?: string | undefined }) {
   const file = useDropdown();
   return (
     <>
-      {' '}
       <button
         type="button"
         className="x-tab x-file"
+        data-sheet-key-tip={keyTip}
         aria-haspopup="menu"
         aria-expanded={file.open}
         onPointerDown={(e) => e.preventDefault()}
@@ -48,7 +49,33 @@ function FileButton() {
     </>
   );
 }
-export function Ribbon({ tabs, end }: { tabs: readonly RibbonTabSpec[]; end?: ReactNode }) {
+export function Ribbon({
+  tabs,
+  end,
+  areaRef,
+  tabListLabel = 'Document commands',
+  contextualFrom,
+  keyTips,
+  viewing,
+  focusOnToggle,
+  syncActiveTab,
+  onUnmount,
+  renderTab,
+  after,
+}: {
+  tabs: readonly RibbonTabSpec[];
+  end?: ReactNode;
+  areaRef?: RefObject<HTMLDivElement | null>;
+  tabListLabel?: string;
+  contextualFrom?: number;
+  keyTips?: boolean;
+  viewing?: boolean;
+  focusOnToggle?: boolean;
+  syncActiveTab?: boolean;
+  onUnmount?: () => void;
+  renderTab?: (Commands: ComponentType, shown: boolean) => ReactNode;
+  after?: ReactNode;
+}) {
   const focus = useEditorFocus();
   const { tab: chosen, collapsed } = useRibbonTab();
   const active = tabs.some((t) => t.name === chosen) ? chosen : tabs[0]?.name;
@@ -60,8 +87,22 @@ export function Ribbon({ tabs, end }: { tabs: readonly RibbonTabSpec[]; end?: Re
     0,
     tabs.findIndex((t) => t.name === active),
   );
+  const onUnmountRef = useRef(onUnmount);
+  useLayoutEffect(() => {
+    onUnmountRef.current = onUnmount;
+  }, [onUnmount]);
 
-  useEffect(() => resetRibbonTab, []);
+  useEffect(
+    () => () => {
+      resetRibbonTab();
+      onUnmountRef.current?.();
+    },
+    [],
+  );
+
+  useLayoutEffect(() => {
+    if (syncActiveTab && active && active !== chosen) setRibbonTab({ tab: active });
+  }, [syncActiveTab, active, chosen]);
 
   // The green underline, under the chosen tab's text; it slides when another is chosen.
   useLayoutEffect(() => {
@@ -100,11 +141,11 @@ export function Ribbon({ tabs, end }: { tabs: readonly RibbonTabSpec[]; end?: Re
   }
 
   return (
-    <div className="x-ribbon-area">
+    <div ref={areaRef} className="x-ribbon-area">
       <div className="x-tab-row">
-        <FileButton />
-        <div className="x-tabs" role="tablist" aria-label="Document commands">
-          {tabs.map(({ name }, at) => (
+        <FileButton keyTip={keyTips ? 'F' : undefined} />
+        <div className="x-tabs" role="tablist" aria-label={tabListLabel}>
+          {tabs.map(({ name, keyTip }, at) => (
             <button
               key={name}
               ref={(button) => {
@@ -113,9 +154,14 @@ export function Ribbon({ tabs, end }: { tabs: readonly RibbonTabSpec[]; end?: Re
               type="button"
               id={`${id}-tab-${at}`}
               role="tab"
-              className="x-tab"
+              className={
+                contextualFrom !== undefined && at >= contextualFrom
+                  ? 'x-tab x-contextual-tab'
+                  : 'x-tab'
+              }
               aria-selected={active === name}
               aria-controls={`${id}-panel-${at}`}
+              data-sheet-key-tip={keyTips ? (keyTip ?? `J${name[0]}`) : undefined}
               tabIndex={active === name ? 0 : -1}
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => {
@@ -141,14 +187,18 @@ export function Ribbon({ tabs, end }: { tabs: readonly RibbonTabSpec[]; end?: Re
           className="x-ribbon-toggle"
           aria-label={collapsed ? 'Expand the ribbon' : 'Collapse the ribbon'}
           aria-expanded={!collapsed}
+          data-sheet-key-tip={keyTips ? 'ZR' : undefined}
           data-tip={collapsed ? 'Expand the ribbon' : 'Collapse the ribbon'}
           onPointerDown={(e) => e.preventDefault()}
-          onClick={() => setRibbonTab({ collapsed: !collapsed })}
+          onClick={() => {
+            setRibbonTab({ collapsed: !collapsed });
+            if (focusOnToggle) focus();
+          }}
         >
           <Icon icon={collapsed ? 'chevron-down' : 'chevron-up'} size={16} />
         </button>
       </div>
-      <div className="x-ribbon" hidden={collapsed}>
+      <div className="x-ribbon" hidden={collapsed} data-viewing={viewing || undefined}>
         {tabs.map(({ name, Commands }, at) => (
           <TabContext key={name} value={name}>
             <div
@@ -157,12 +207,14 @@ export function Ribbon({ tabs, end }: { tabs: readonly RibbonTabSpec[]; end?: Re
               role="tabpanel"
               aria-labelledby={`${id}-tab-${at}`}
               hidden={active !== name}
+              inert={viewing || undefined}
             >
-              <Commands />
+              {renderTab ? renderTab(Commands, active === name) : <Commands />}
             </div>
           </TabContext>
         ))}
       </div>
+      {after}
     </div>
   );
 }

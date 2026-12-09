@@ -50,7 +50,7 @@ export function SymbolsGroup() {
                   columns={5}
                   name={(symbol) => symbol}
                   render={(symbol) => symbol}
-                  onPick={insertSymbol}
+                  onPick={(glyph) => insertSymbol(glyph)}
                   className="doc-symbol-tiles"
                 />
               ),

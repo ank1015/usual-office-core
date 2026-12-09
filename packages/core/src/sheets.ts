@@ -74,9 +74,17 @@ function checkClock(clock: Clock): [number, number] {
   return [clock.unixMs, clock.utcOffsetMinutes];
 }
 
-function parseOptionalJson<T>(raw: string | undefined): T | undefined {
+const readJson = <T>(fn: () => string): T => parseJson<T>(call(fn));
+const readOptJson = <T>(fn: () => string | undefined): T | undefined => {
+  const raw = call(fn);
   return raw === undefined ? undefined : parseJson<T>(raw);
-}
+};
+const checkRange = (r: Range): [number, number, number, number] => [
+  checkU32(r.startRow, 'startRow'),
+  checkU32(r.startCol, 'startCol'),
+  checkU32(r.endRow, 'endRow'),
+  checkU32(r.endCol, 'endCol'),
+];
 import type {
   SheetImageFormat,
   SheetBorderLines as BorderLines,
@@ -375,8 +383,8 @@ export type {
 
 /** Creates an Excel sheet/range password verifier with a fresh 128-bit salt. */
 export function protectionHash(password: string): PasswordHash {
-  return parseJson<PasswordHash>(
-    call(() => wasmProtectionHash(password, crypto.getRandomValues(new Uint8Array(16)))),
+  return readJson<PasswordHash>(() =>
+    wasmProtectionHash(password, crypto.getRandomValues(new Uint8Array(16))),
   );
 }
 
@@ -449,8 +457,8 @@ export class Workbook implements Disposable {
   }
 
   static readXlsx(bytes: Uint8Array, prefix = ''): { content: string; leftOut: string[] } {
-    const [content, leftOut] = parseJson<[string, string[]]>(
-      call(() => WasmWorkbook.readXlsx(bytes, prefix)),
+    const [content, leftOut] = readJson<[string, string[]]>(() =>
+      WasmWorkbook.readXlsx(bytes, prefix),
     );
     return { content, leftOut };
   }
@@ -493,21 +501,19 @@ export class Workbook implements Disposable {
       single.col <= 0xffff_ffff &&
       Object.keys(single).length === 5
     ) {
-      return parseJson<Applied>(
-        call(() =>
-          this.#inner.applySetCell(
-            single.sheet,
-            single.row,
-            single.col,
-            single.input,
-            unixMs,
-            offset,
-          ),
+      return readJson<Applied>(() =>
+        this.#inner.applySetCell(
+          single.sheet,
+          single.row,
+          single.col,
+          single.input,
+          unixMs,
+          offset,
         ),
       );
     }
     const ops = toJson(Array.isArray(input) ? input : [input]);
-    return parseJson<Applied>(call(() => this.#inner.applyBatch(ops, unixMs, offset, change)));
+    return readJson<Applied>(() => this.#inner.applyBatch(ops, unixMs, offset, change));
   }
 
   /**
@@ -536,8 +542,8 @@ export class Workbook implements Disposable {
   ): Summarized {
     const ops = toJson(Array.isArray(input) ? input : [input]);
     const [unixMs, offset] = checkClock(clock);
-    return parseJson<Summarized>(
-      call(() => this.#inner.applySummarized(ops, undo, unixMs, offset, change)),
+    return readJson<Summarized>(() =>
+      this.#inner.applySummarized(ops, undo, unixMs, offset, change),
     );
   }
 
@@ -566,24 +572,24 @@ export class Workbook implements Disposable {
    * to the sheet's used end.
    */
   readRange(sheet: string, address: string): RangeRead {
-    return parseJson<RangeRead>(call(() => this.#inner.readRange(sheet, address)));
+    return readJson<RangeRead>(() => this.#inner.readRange(sheet, address));
   }
 
   /** The selected array's outline and anchor formula, including blocked spills. */
   spillRange(sheet: string, at: CellRef): SpillRange | undefined {
     const row = checkU32(at.row, 'row');
     const col = checkU32(at.col, 'col');
-    return parseOptionalJson<SpillRange>(call(() => this.#inner.spillRange(sheet, row, col)));
+    return readOptJson<SpillRange>(() => this.#inner.spillRange(sheet, row, col));
   }
 
   /** The first circular reference, preferring the current sheet. */
   circularReference(sheet: string): CircularReference | undefined {
-    return parseOptionalJson<CircularReference>(call(() => this.#inner.circularReference(sheet)));
+    return readOptJson<CircularReference>(() => this.#inner.circularReference(sheet));
   }
 
   /** What a sheet, given by its ID or name, holds, in short: its used range, tables, charts… */
   sheetSummary(sheet: string): SheetSummary {
-    return parseJson<SheetSummary>(call(() => this.#inner.sheetSummary(sheet)));
+    return readJson<SheetSummary>(() => this.#inner.sheetSummary(sheet));
   }
 
   /**
@@ -622,18 +628,10 @@ export class Workbook implements Disposable {
     return this.#inner.protectionPaused(sheet);
   }
   unlockedAreas(sheet: string): Range[] {
-    return parseJson<Range[]>(call(() => this.#inner.unlockedAreas(sheet)));
+    return readJson<Range[]>(() => this.#inner.unlockedAreas(sheet));
   }
   editableRange(sheet: string, range: Range): boolean {
-    return call(() =>
-      this.#inner.editableRange(
-        sheet,
-        checkU32(range.startRow, 'startRow'),
-        checkU32(range.startCol, 'startCol'),
-        checkU32(range.endRow, 'endRow'),
-        checkU32(range.endCol, 'endCol'),
-      ),
-    );
+    return call(() => this.#inner.editableRange(sheet, ...checkRange(range)));
   }
   structurePasswordRequired() {
     return this.#inner.structurePasswordRequired();
@@ -656,13 +654,13 @@ export class Workbook implements Disposable {
 
   /** The sheets, in order. */
   sheets(): SheetInfo[] {
-    return parseJson<SheetInfo[]>(call(() => this.#inner.sheets()));
+    return readJson<SheetInfo[]>(() => this.#inner.sheets());
   }
 
   /** The cells of a sheet that have an input, in row and then column order. */
   cells(sheet: string): CellView[] {
     if (this.#open?.sheet === sheet) return this.openCells(sheet);
-    return decodeCompactCells(parseJson<unknown[]>(call(() => this.#inner.cells(sheet))));
+    return decodeCompactCells(readJson<unknown[]>(() => this.#inner.cells(sheet)));
   }
 
   /**
@@ -692,9 +690,7 @@ export class Workbook implements Disposable {
       }
     }
     this.#open = undefined;
-    const cells = decodeCompactCells(
-      parseJson<unknown[]>(call(() => this.#inner.openCells(sheet))),
-    );
+    const cells = decodeCompactCells(readJson<unknown[]>(() => this.#inner.openCells(sheet)));
     this.#open = { sheet, cells };
     return cells;
   }
@@ -727,31 +723,21 @@ export class Workbook implements Disposable {
 
   /** One cell's view, or `undefined` when empty. */
   cell(sheet: string, row: number, col: number): CellView | undefined {
-    return parseOptionalJson<CellView>(
-      call(() => this.#inner.cell(sheet, checkU32(row, 'row'), checkU32(col, 'col'))),
+    return readOptJson<CellView>(() =>
+      this.#inner.cell(sheet, checkU32(row, 'row'), checkU32(col, 'col')),
     );
   }
 
   /** The cells inside a rectangular area, in row then column order. */
   cellsIn(sheet: string, area: Range): CellView[] {
     return decodeCompactCells(
-      parseJson<unknown[]>(
-        call(() =>
-          this.#inner.cellsIn(
-            sheet,
-            checkU32(area.startRow, 'startRow'),
-            checkU32(area.startCol, 'startCol'),
-            checkU32(area.endRow, 'endRow'),
-            checkU32(area.endCol, 'endCol'),
-          ),
-        ),
-      ),
+      readJson<unknown[]>(() => this.#inner.cellsIn(sheet, ...checkRange(area))),
     );
   }
 
   /** The last row and column on `sheet` with anything in them, or `undefined` when empty. */
   usedEnd(sheet: string): CellRef | undefined {
-    return parseOptionalJson<CellRef>(call(() => this.#inner.usedEnd(sheet)));
+    return readOptJson<CellRef>(() => this.#inner.usedEnd(sheet));
   }
 
   /** The first column strictly after `col` in `row` with an input or spilled value. */
@@ -767,104 +753,82 @@ export class Workbook implements Disposable {
     delta: number,
     count: number,
   ): CellRef {
-    return parseJson<CellRef>(
-      call(() =>
-        this.#inner.jumpCell(
-          sheet,
-          checkU32(from.row, 'row'),
-          checkU32(from.col, 'col'),
-          axis === 'row',
-          delta > 0,
-          checkU32(count, 'count'),
-        ),
+    return readJson<CellRef>(() =>
+      this.#inner.jumpCell(
+        sheet,
+        checkU32(from.row, 'row'),
+        checkU32(from.col, 'col'),
+        axis === 'row',
+        delta > 0,
+        checkU32(count, 'count'),
       ),
     );
   }
 
   /** The contiguous data region around `active` (Ctrl+A / Filter). */
   currentRegion(sheet: string, active: CellRef): Range {
-    return parseJson<Range>(
-      call(() =>
-        this.#inner.currentRegion(sheet, checkU32(active.row, 'row'), checkU32(active.col, 'col')),
-      ),
+    return readJson<Range>(() =>
+      this.#inner.currentRegion(sheet, checkU32(active.row, 'row'), checkU32(active.col, 'col')),
     );
   }
 
   /** One cell's set format attributes, or an empty object. */
   format(sheet: string, row: number, col: number): CellFormat {
-    return parseJson<CellFormat>(
-      call(() => this.#inner.format(sheet, checkU32(row, 'row'), checkU32(col, 'col'))),
+    return readJson<CellFormat>(() =>
+      this.#inner.format(sheet, checkU32(row, 'row'), checkU32(col, 'col')),
     );
   }
 
   /** The formatted cells, in row and then column order. */
   formats(sheet: string): FormattedCell[] {
-    return parseJson<FormattedCell[]>(call(() => this.#inner.formats(sheet)));
+    return readJson<FormattedCell[]>(() => this.#inner.formats(sheet));
   }
 
   /** The marked border lines, horizontal and vertical. */
   borders(sheet: string): BorderLines {
-    return parseJson<BorderLines>(call(() => this.#inner.borders(sheet)));
+    return readJson<BorderLines>(() => this.#inner.borders(sheet));
   }
 
   /** The formatted cells as rectangles of one format each: a whole column formatted is one. */
   formatRegions(sheet: string): FormatRegion[] {
-    return parseJson<FormatRegion[]>(call(() => this.#inner.formatRegions(sheet)));
+    return readJson<FormatRegion[]>(() => this.#inner.formatRegions(sheet));
   }
 
   /** The marked border lines as rectangles of one line each, horizontal and vertical. */
   borderRegions(sheet: string): BorderRegions {
-    return parseJson<BorderRegions>(call(() => this.#inner.borderRegions(sheet)));
+    return readJson<BorderRegions>(() => this.#inner.borderRegions(sheet));
   }
 
   /** The merged ranges, in top-left cell order. */
   merges(sheet: string): Range[] {
-    return parseJson<Range[]>(call(() => this.#inner.merges(sheet)));
+    return readJson<Range[]>(() => this.#inner.merges(sheet));
   }
 
   /** The sheet size, row and column overrides, and frozen counts. */
   layout(sheet: string): SheetLayout {
-    return parseJson<SheetLayout>(call(() => this.#inner.layout(sheet)));
+    return readJson<SheetLayout>(() => this.#inner.layout(sheet));
   }
 
   /** Notes, separate from comment threads, in row and column order. */
   notes(sheet: string): CellNote[] {
-    return parseJson<CellNote[]>(call(() => this.#inner.notes(sheet)));
+    return readJson<CellNote[]>(() => this.#inner.notes(sheet));
   }
 
   /** Conditional rules in priority order. */
   conditionalRules(sheet: string): ConditionalRule[] {
-    return parseJson<ConditionalRule[]>(call(() => this.#inner.conditionalRules(sheet)));
+    return readJson<ConditionalRule[]>(() => this.#inner.conditionalRules(sheet));
   }
 
   /** Conditional effects that apply to cells in an area of the sheet. */
   conditionalFormats(sheet: string, area: Range): ConditionalFormat[] {
-    return parseJson<ConditionalFormat[]>(
-      call(() =>
-        this.#inner.conditionalFormats(
-          sheet,
-          checkU32(area.startRow, 'startRow'),
-          checkU32(area.startCol, 'startCol'),
-          checkU32(area.endRow, 'endRow'),
-          checkU32(area.endCol, 'endCol'),
-        ),
-      ),
+    return readJson<ConditionalFormat[]>(() =>
+      this.#inner.conditionalFormats(sheet, ...checkRange(area)),
     );
   }
 
   /** A snapshot of the source cells for a paste command. */
   copyRange(sheet: string, area: Range): ClipboardRange {
-    return parseJson<ClipboardRange>(
-      call(() =>
-        this.#inner.copyRange(
-          sheet,
-          checkU32(area.startRow, 'startRow'),
-          checkU32(area.startCol, 'startCol'),
-          checkU32(area.endRow, 'endRow'),
-          checkU32(area.endCol, 'endCol'),
-        ),
-      ),
-    );
+    return readJson<ClipboardRange>(() => this.#inner.copyRange(sheet, ...checkRange(area)));
   }
 
   /** A snapshot of a sheet suitable for Paste Sheet in another workbook. */
@@ -874,34 +838,34 @@ export class Workbook implements Disposable {
 
   /** The numeric run above or to the left of a cell. */
   autoSumRange(sheet: string, at: CellRef): Range | null {
-    return parseJson<Range | null>(
-      call(() => this.#inner.autoSumRange(sheet, checkU32(at.row, 'row'), checkU32(at.col, 'col'))),
+    return readJson<Range | null>(() =>
+      this.#inner.autoSumRange(sheet, checkU32(at.row, 'row'), checkU32(at.col, 'col')),
     );
   }
 
   /** The sheet's drawings in stacking order. */
   drawings(sheet: string): Drawing[] {
-    return parseJson<Drawing[]>(call(() => this.#inner.drawings(sheet)));
+    return readJson<Drawing[]>(() => this.#inner.drawings(sheet));
   }
 
   /** The sheet's pivot table definitions. */
   pivotTables(sheet: string): PivotTable[] {
-    return parseJson<PivotTable[]>(call(() => this.#inner.pivotTables(sheet)));
+    return readJson<PivotTable[]>(() => this.#inner.pivotTables(sheet));
   }
 
   /** The current values in a pivot table. */
   pivotData(sheet: string, id: string): PivotData {
-    return parseJson<PivotData>(call(() => this.#inner.pivotData(sheet, id)));
+    return readJson<PivotData>(() => this.#inner.pivotData(sheet, id));
   }
 
   /** The sheet's saved print settings. */
   pageLayout(sheet: string): PageLayout {
-    return parseJson<PageLayout>(call(() => this.#inner.pageLayout(sheet)));
+    return readJson<PageLayout>(() => this.#inner.pageLayout(sheet));
   }
 
   /** Printable pages for a sheet, workbook or selection. */
   printPlan(request: PrintPlanRequest): PrintPage[] {
-    return parseJson<PrintPage[]>(call(() => this.#inner.printPlan(toJson(request))));
+    return readJson<PrintPage[]>(() => this.#inner.printPlan(toJson(request)));
   }
 
   /**
@@ -914,7 +878,7 @@ export class Workbook implements Disposable {
 
   /** Every defined name, the hidden `_Link` ones too. */
   allDefinedNames(): DefinedName[] {
-    return parseJson<DefinedName[]>(call(() => this.#inner.definedNames()));
+    return readJson<DefinedName[]>(() => this.#inner.definedNames());
   }
 
   /**
@@ -922,30 +886,22 @@ export class Workbook implements Disposable {
    * Throws `missingAddress` when there is no such sheet, anchor or address.
    */
   linkValue(sheet: string, at: LinkAddress): LinkValue {
-    return parseJson<LinkValue>(call(() => this.#inner.linkValue(sheet, toJson(at))));
+    return readJson<LinkValue>(() => this.#inner.linkValue(sheet, toJson(at)));
   }
 
   /** The documents' anchors formulas name, with their cached values and cells (LINK-SHEET-002). */
   dataLinks(): DataLinkUse[] {
-    return parseJson<DataLinkUse[]>(call(() => this.#inner.dataLinks()));
+    return readJson<DataLinkUse[]>(() => this.#inner.dataLinks());
   }
 
   /** The Sheet Tables and visible defined names of a sheet a document can link to. */
   linkSources(sheet: string): LinkSource[] {
-    return parseJson<LinkSource[]>(call(() => this.#inner.linkSources(sheet)));
+    return readJson<LinkSource[]>(() => this.#inner.linkSources(sheet));
   }
 
   /** The ID of the Sheet Table or defined name a range is exactly, if there is one. */
   linkAnchorAt(sheet: string, range: Range): string | undefined {
-    return call(() =>
-      this.#inner.linkAnchorAt(
-        sheet,
-        checkU32(range.startRow, 'startRow'),
-        checkU32(range.startCol, 'startCol'),
-        checkU32(range.endRow, 'endRow'),
-        checkU32(range.endCol, 'endCol'),
-      ),
-    );
+    return call(() => this.#inner.linkAnchorAt(sheet, ...checkRange(range)));
   }
 
   /** The name the next hidden link anchor takes: `_Link1`, `_Link2`, … */
@@ -955,85 +911,72 @@ export class Workbook implements Disposable {
 
   /** The links a formula names by names the workbook has no link for yet, as written. */
   unknownLinks(input: string): LinkPlace[] {
-    return parseJson<LinkPlace[]>(call(() => this.#inner.unknownLinks(input)));
+    return readJson<LinkPlace[]>(() => this.#inner.unknownLinks(input));
   }
 
   /** The links one cell's formula names, each once. */
   cellLinks(sheet: string, row: number, col: number): LinkPlace[] {
-    return parseJson<LinkPlace[]>(
-      call(() => this.#inner.cellLinks(sheet, checkU32(row, 'row'), checkU32(col, 'col'))),
+    return readJson<LinkPlace[]>(() =>
+      this.#inner.cellLinks(sheet, checkU32(row, 'row'), checkU32(col, 'col')),
     );
   }
 
   /** The link the workbook keeps for a document's anchor, if any. */
   dataLink(part: string, anchor: string): DataLink | undefined {
-    return parseOptionalJson<DataLink>(call(() => this.#inner.dataLink(part, anchor)));
+    return readOptJson<DataLink>(() => this.#inner.dataLink(part, anchor));
   }
 
   /** The references of the links one sheet's formulas name, each once (LINK-SHEET-003). */
   sheetLinkReferences(sheet: string): LinkReference[] {
-    return parseJson<LinkReference[]>(call(() => this.#inner.sheetLinkReferences(sheet)));
+    return readJson<LinkReference[]>(() => this.#inner.sheetLinkReferences(sheet));
   }
 
   /** The cells a Sheet Table or defined name covers, by its ID. */
   linkAnchorArea(anchor: string): LinkArea | undefined {
-    return parseOptionalJson<LinkArea>(call(() => this.#inner.linkAnchorArea(anchor)));
+    return readOptJson<LinkArea>(() => this.#inner.linkAnchorArea(anchor));
   }
 
   /** What a formula (`=...`) gives in a cell without being put there: its values, row by row. */
   evaluateFormula(sheet: string, at: CellRef, input: string): Value[] {
-    return parseJson<Value[]>(
-      call(() =>
-        this.#inner.evaluateFormula(sheet, checkU32(at.row, 'row'), checkU32(at.col, 'col'), input),
-      ),
+    return readJson<Value[]>(() =>
+      this.#inner.evaluateFormula(sheet, checkU32(at.row, 'row'), checkU32(at.col, 'col'), input),
     );
   }
 
   /** The imported workbook's theme colours (light 1, dark 1, light 2, dark 2, accents 1 to 6,
    * hyperlink, followed hyperlink), or null for the default theme. */
   theme(): string[] | null {
-    return parseJson<string[] | null>(call(() => this.#inner.theme()));
+    return readJson<string[] | null>(() => this.#inner.theme());
   }
 
   /** When the workbook recalculates formulas. */
   calculationMode(): CalculationMode {
-    return parseJson<CalculationMode>(call(() => this.#inner.calculationMode()));
+    return readJson<CalculationMode>(() => this.#inner.calculationMode());
   }
 
   /** The worksheet's saved outline groups. */
   outlineGroups(sheet: string): OutlineGroup[] {
-    return parseJson<OutlineGroup[]>(call(() => this.#inner.outlineGroups(sheet)));
+    return readJson<OutlineGroup[]>(() => this.#inner.outlineGroups(sheet));
   }
 
   /** The validation rule interpreted at the cell. */
   dataValidation(sheet: string, at: CellRef): DataValidation | null {
-    return parseJson<DataValidation | null>(
-      call(() =>
-        this.#inner.dataValidation(sheet, checkU32(at.row, 'row'), checkU32(at.col, 'col')),
-      ),
+    return readJson<DataValidation | null>(() =>
+      this.#inner.dataValidation(sheet, checkU32(at.row, 'row'), checkU32(at.col, 'col')),
     );
   }
 
   /** The choices a list rule offers in the cell's dropdown, in order. */
   validationChoices(sheet: string, at: CellRef): string[] {
-    return parseJson<string[]>(
-      call(() =>
-        this.#inner.validationChoices(sheet, checkU32(at.row, 'row'), checkU32(at.col, 'col')),
-      ),
+    return readJson<string[]>(() =>
+      this.#inner.validationChoices(sheet, checkU32(at.row, 'row'), checkU32(at.col, 'col')),
     );
   }
 
   /** Checks a prospective input without changing the workbook. */
   validateCellInput(sheet: string, at: CellRef, input: string): ValidationResult {
-    return parseJson<ValidationResult>(
-      call(() =>
-        this.#inner.validateCellInput(
-          sheet,
-          checkU32(at.row, 'row'),
-          checkU32(at.col, 'col'),
-          input,
-        ),
-      ),
+    return readJson<ValidationResult>(() =>
+      this.#inner.validateCellInput(sheet, checkU32(at.row, 'row'), checkU32(at.col, 'col'), input),
     );
   }
 
@@ -1044,48 +987,28 @@ export class Workbook implements Disposable {
     delimiters: SplitDelimiter[],
     options?: SplitOptions,
   ): SplitTextPreview {
-    return parseJson<SplitTextPreview>(
-      call(() =>
-        this.#inner.splitTextPreview(
-          sheet,
-          checkU32(range.startRow, 'startRow'),
-          checkU32(range.startCol, 'startCol'),
-          checkU32(range.endRow, 'endRow'),
-          checkU32(range.endCol, 'endCol'),
-          toJson(delimiters),
-          options === undefined ? undefined : toJson(options),
-        ),
+    return readJson<SplitTextPreview>(() =>
+      this.#inner.splitTextPreview(
+        sheet,
+        ...checkRange(range),
+        toJson(delimiters),
+        options === undefined ? undefined : toJson(options),
       ),
     );
   }
 
   /** Excel's Circle Invalid Data: the range's cells that fail their rule, at most 255. */
   invalidCells(sheet: string, range: Range): CellRef[] {
-    return parseJson<CellRef[]>(
-      call(() =>
-        this.#inner.invalidCells(
-          sheet,
-          checkU32(range.startRow, 'startRow'),
-          checkU32(range.startCol, 'startCol'),
-          checkU32(range.endRow, 'endRow'),
-          checkU32(range.endCol, 'endCol'),
-        ),
-      ),
-    );
+    return readJson<CellRef[]>(() => this.#inner.invalidCells(sheet, ...checkRange(range)));
   }
 
   /** Values inferred from the existing examples in a destination column. */
   flashFillPreview(sheet: string, source: Range, outputColumn: number): DataWrite[] {
-    return parseJson<DataWrite[]>(
-      call(() =>
-        this.#inner.flashFillPreview(
-          sheet,
-          checkU32(source.startRow, 'startRow'),
-          checkU32(source.startCol, 'startCol'),
-          checkU32(source.endRow, 'endRow'),
-          checkU32(source.endCol, 'endCol'),
-          checkU32(outputColumn, 'outputColumn'),
-        ),
+    return readJson<DataWrite[]>(() =>
+      this.#inner.flashFillPreview(
+        sheet,
+        ...checkRange(source),
+        checkU32(outputColumn, 'outputColumn'),
       ),
     );
   }
@@ -1094,48 +1017,38 @@ export class Workbook implements Disposable {
   duplicateRows(sheet: string, range: Range, columns: number[], hasHeader: boolean): number[] {
     const cols = Uint32Array.from(columns, (c) => checkU32(c, 'column'));
     return Array.from(
-      call(() =>
-        this.#inner.duplicateRows(
-          sheet,
-          checkU32(range.startRow, 'startRow'),
-          checkU32(range.startCol, 'startCol'),
-          checkU32(range.endRow, 'endRow'),
-          checkU32(range.endCol, 'endCol'),
-          cols,
-          hasHeader,
-        ),
-      ),
+      call(() => this.#inner.duplicateRows(sheet, ...checkRange(range), cols, hasHeader)),
     );
   }
 
   /** The sheet's slicers. */
   slicers(sheet: string): Slicer[] {
-    return parseJson<Slicer[]>(call(() => this.#inner.slicers(sheet)));
+    return readJson<Slicer[]>(() => this.#inner.slicers(sheet));
   }
 
   /** The available values of a slicer's selected field. */
   slicerValues(sheet: string, id: string): Value[] {
-    return parseJson<Value[]>(call(() => this.#inner.slicerValues(sheet, id)));
+    return readJson<Value[]>(() => this.#inner.slicerValues(sheet, id));
   }
 
   /** Calculated data for the chart's Insert gallery type. */
   insertChartData(sheet: string, id: string): InsertChartData {
-    return parseJson<InsertChartData>(call(() => this.#inner.insertChartData(sheet, id)));
+    return readJson<InsertChartData>(() => this.#inner.insertChartData(sheet, id));
   }
 
   /** Linked cells in row and column order, including formula results unless storedOnly is true. */
   links(sheet: string, storedOnly?: boolean): CellLink[] {
-    return parseJson<CellLink[]>(call(() => this.#inner.links(sheet, storedOnly)));
+    return readJson<CellLink[]>(() => this.#inner.links(sheet, storedOnly));
   }
 
   /** The comment threads, by cell in row and then column order, then as they were added. */
   comments(sheet: string): CommentThread[] {
-    return parseJson<CommentThread[]>(call(() => this.#inner.comments(sheet)));
+    return readJson<CommentThread[]>(() => this.#inner.comments(sheet));
   }
 
   /** The sheet's filter, or null when it has none. */
   filter(sheet: string): Filter | null {
-    return parseJson<Filter | null>(call(() => this.#inner.filter(sheet)));
+    return readJson<Filter | null>(() => this.#inner.filter(sheet));
   }
 
   /**
@@ -1148,17 +1061,17 @@ export class Workbook implements Disposable {
 
   /** The tables, in the order they were added, with their columns' names and types. */
   tables(sheet: string): TableView[] {
-    return parseJson<TableView[]>(call(() => this.#inner.tables(sheet)));
+    return readJson<TableView[]>(() => this.#inner.tables(sheet));
   }
 
   /** The charts floating over the sheet, bottom to top. */
   charts(sheet: string): Chart[] {
-    return parseJson<Chart[]>(call(() => this.#inner.charts(sheet)));
+    return readJson<Chart[]>(() => this.#inner.charts(sheet));
   }
 
   /** A chart's labels and series values, read from the cells, ready to draw. */
   chartData(sheet: string, id: string): ChartData {
-    return parseJson<ChartData>(call(() => this.#inner.chartData(sheet, id)));
+    return readJson<ChartData>(() => this.#inner.chartData(sheet, id));
   }
 
   /** The workbook's file, at the current version. */
@@ -1291,7 +1204,7 @@ export function formatNumber(value: number, format?: NumberFormat): Shown {
   const key = `${Object.is(value, -0) ? '-0' : value}|${fmtJson ?? ''}`;
   const cached = formatNumberCache.get(key);
   if (cached !== undefined) return cached;
-  const shown = parseJson<Shown>(call(() => wasmFormatNumber(value, fmtJson)));
+  const shown = readJson<Shown>(() => wasmFormatNumber(value, fmtJson));
   if (formatNumberCache.size >= 4096) formatNumberCache.clear();
   formatNumberCache.set(key, shown);
   return shown;
@@ -1331,13 +1244,11 @@ export function changeDecimals(
   value: Value | undefined,
   more: boolean,
 ): NumberFormat | undefined {
-  return parseOptionalJson<NumberFormat>(
-    call(() =>
-      wasmChangeDecimals(
-        format === undefined ? undefined : toJson(format),
-        value === undefined ? undefined : toJson(value),
-        more,
-      ),
+  return readOptJson<NumberFormat>(() =>
+    wasmChangeDecimals(
+      format === undefined ? undefined : toJson(format),
+      value === undefined ? undefined : toJson(value),
+      more,
     ),
   );
 }
@@ -1351,32 +1262,32 @@ export function workbookFileVersion(): number {
 export function homeNumberFormat(preset: HomeNumberFormat): NumberFormat {
   const cached = cachedHomeFormats.get(preset);
   if (cached !== undefined) return cached;
-  const format = parseJson<NumberFormat>(call(() => wasmHomeNumberFormat(toJson(preset))));
+  const format = readJson<NumberFormat>(() => wasmHomeNumberFormat(toJson(preset)));
   cachedHomeFormats.set(preset, format);
   return format;
 }
 
 /** Named cell styles for the Home gallery. */
 export function cellStyleCatalog(): CellStyle[] {
-  return (cachedCellStyles ??= parseJson<CellStyle[]>(call(wasmCellStyleCatalog)));
+  return (cachedCellStyles ??= readJson<CellStyle[]>(wasmCellStyleCatalog));
 }
 
 /** Named table styles for the Home gallery. */
 export function tableStyleCatalog(): TableStylePreset[] {
-  return (cachedTableStyles ??= parseJson<TableStylePreset[]>(call(wasmTableStyleCatalog)));
+  return (cachedTableStyles ??= readJson<TableStylePreset[]>(wasmTableStyleCatalog));
 }
 
 /** Colors and shades from the default workbook theme. */
 export function themeColors(): ThemeColor[] {
-  return (cachedThemeColors ??= parseJson<ThemeColor[]>(call(wasmThemeColors)));
+  return (cachedThemeColors ??= readJson<ThemeColor[]>(wasmThemeColors));
 }
 
 /** Shape choices in the Insert gallery. */
 export function shapeCatalog(): ShapePreset[] {
-  return (cachedShapes ??= parseJson<ShapePreset[]>(call(wasmShapeCatalog)));
+  return (cachedShapes ??= readJson<ShapePreset[]>(wasmShapeCatalog));
 }
 
 /** Chart choices in the Insert gallery. */
 export function insertChartCatalog(): ChartPreset[] {
-  return (cachedCharts ??= parseJson<ChartPreset[]>(call(wasmInsertChartCatalog)));
+  return (cachedCharts ??= readJson<ChartPreset[]>(wasmInsertChartCatalog));
 }

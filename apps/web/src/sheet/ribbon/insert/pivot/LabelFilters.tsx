@@ -2,10 +2,12 @@ import type { PivotTable, Value } from '@usual-office/core/sheets';
 import { useState } from 'react';
 
 import { IN_PERIOD, PERIODS, parseDate } from '../../../filter/filterRules.ts';
-import { openDialog, RibbonDialog, RibbonField } from '../../controls.tsx';
-import type { MenuEntry } from '../../menu.tsx';
+import { RibbonField } from '../../../../editor/ribbon/controls.tsx';
+import type { MenuEntry } from '../../../../editor/ribbon/menu.tsx';
 import { Select } from '../../Select.tsx';
 import { fieldText } from './model.ts';
+import { openDialog } from '../../hosts.tsx';
+import { RibbonDialog } from '../../RibbonDialog.tsx';
 
 type Operator =
   | 'equals'

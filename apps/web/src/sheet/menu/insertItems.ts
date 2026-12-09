@@ -1,7 +1,7 @@
 import { may, selectionEditable } from '../protection/policy.ts';
 import { hrefOf as routeHref } from '../../route.ts';
 import type { FileInfo } from '../../editor/fileInfo.ts';
-import { shortcutText } from '../ribbon/menu.tsx';
+import { shortcutText } from '../../editor/ribbon/menu.tsx';
 import { cellKey, type Editor } from '../editor.tsx';
 import { followLink, linksOf } from '../links/links.ts';
 import { hrefOf } from '../links/linkUrl.ts';
@@ -9,9 +9,9 @@ import { copyCells } from '../clipboard.ts';
 import { copySheetLink, updateSheetLinks } from '../links/dataLinks.ts';
 import { openEditLinks } from '../links/EditLinks.tsx';
 import { liveTabOf } from '../../dataLinks/live.ts';
-import { showToast } from '../toast.tsx';
 import { openInsertLink } from '../ribbon/insert/InsertLink.tsx';
 import type { MenuEntry } from './entries.ts';
+import { showToast } from '../toast.tsx';
 
 export function linkItem(editor: Editor): MenuEntry {
   const { active } = editor.selection;

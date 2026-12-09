@@ -27,9 +27,15 @@ import {
   workbookHasNotes,
 } from '../notes/notes.ts';
 import { openSpelling } from '../proofing/SpellingPane.tsx';
-import { Button, Group, MenuButton, type MenuEntry, RibbonTab } from './controls.tsx';
-import { closePane, openDialog, usePaneId } from './hosts.tsx';
+import {
+  Button,
+  Group,
+  MenuButton,
+  type MenuEntry,
+  RibbonTab,
+} from '../../editor/ribbon/controls.tsx';
 import './review.css';
+import { closePane, openDialog, usePaneId } from './hosts.tsx';
 
 const statistics = () => openDialog((close) => <WorkbookStatistics close={close} />);
 

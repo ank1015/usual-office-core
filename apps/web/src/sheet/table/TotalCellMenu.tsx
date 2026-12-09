@@ -1,7 +1,7 @@
 import type { TableView } from '@usual-office/core/sheets';
 import { useEditor } from '../editor.tsx';
 import { openInsertFunction } from '../ribbon/formulas/InsertFunction.tsx';
-import { Dropdown, MenuEntries, useDropdown } from '../ribbon/menu.tsx';
+import { Dropdown, MenuEntries, useDropdown } from '../../editor/ribbon/menu.tsx';
 import { TOTAL_FUNCTIONS, totalFormula } from './tableTotals.ts';
 
 export function TotalCellMenu({

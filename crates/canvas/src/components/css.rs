@@ -461,12 +461,6 @@ pub enum AtBlock {
 }
 
 impl AtRule {
-    /// Is it a statement or a block holding rules (`@media`, `@supports`, `@container`,
-    /// `@layer`)?
-    pub fn is_group(&self) -> bool {
-        matches!(self.block, Some(AtBlock::Rules(_)))
-    }
-
     /// The at-rule as text; `inner` stands for a group's rules.
     pub fn text(&self, inner: &str) -> String {
         match &self.block {

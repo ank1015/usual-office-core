@@ -301,11 +301,6 @@ impl ComponentDef {
         matches!(self.source, Some(Source::Library { .. }))
     }
 
-    /// Does it have no markup?
-    pub fn is_hollow(&self) -> bool {
-        self.template.trim().is_empty()
-    }
-
     /// What it renders from now.
     pub fn current(&self) -> RenderSource<'_> {
         RenderSource {
@@ -363,13 +358,6 @@ impl ComponentDef {
             format!(" slots: {}", names.join(", "))
         };
         format!("{}({}){slots}", self.name, props.join(", "))
-    }
-
-    /// The next part key, counting it as handed out.
-    pub fn take_part_key(&mut self) -> String {
-        let key = format!("k{}", self.next_part);
-        self.next_part += 1;
-        key
     }
 
     /// Opens a new revision with `change` applied to the markup, rules, head, props and slots:

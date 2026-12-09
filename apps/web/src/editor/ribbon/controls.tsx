@@ -61,7 +61,6 @@
 // Each control keeps the keyboard on the cells: pressing one does not take the focus from the
 // formula bar's input (AGENTS.md), and closing a menu gives the keyboard back to the cells.
 
-import { shortcutForLabel } from '../shortcuts.ts';
 import {
   createContext,
   type CSSProperties,
@@ -82,6 +81,7 @@ import { createPortal } from 'react-dom';
 import { EditorContext } from '../editor.tsx';
 import { useEditorFocus } from '../editorFocus.ts';
 import { type Command, registerCommand } from './commands.ts';
+import { useRibbonEnv } from './env.ts';
 import { Icon, type IconRef } from './Icon.tsx';
 import {
   Dropdown,
@@ -186,6 +186,27 @@ const Chevron = memo(function Chevron() {
   );
 });
 
+/** A named style option, with the same command in search and narrow-window overflow. */
+export function RibbonCheckbox({
+  label,
+  checked,
+  toggle,
+}: {
+  label: string;
+  checked: boolean;
+  toggle: () => void;
+}) {
+  const place = useContext(PlaceContext);
+  useCommand({ label, run: toggle });
+  if (place === 'stash') return null;
+  return (
+    <label className="x-check">
+      <input type="checkbox" checked={checked} onChange={toggle} />
+      {label}
+    </label>
+  );
+}
+
 /** A ribbon button: an icon, with its label when `text`. */
 export function Button({
   label,
@@ -203,7 +224,8 @@ export function Button({
   onClick?: () => void;
   onDoubleClick?: (() => void) | undefined;
 }) {
-  shortcut = shortcutForLabel(label) ?? shortcut;
+  const { shortcutForLabel } = useRibbonEnv();
+  shortcut = shortcutForLabel?.(label) ?? shortcut;
   const place = useContext(PlaceContext);
   const off = disabled === true || onClick === undefined;
   useCommand({ label, icon, shortcut, keywords, disabled: off, run: onClick });
@@ -288,7 +310,8 @@ export function SplitButton({
     /** For the main part: `--swatch` colours the bar under Fill Color's icon. */
     style?: CSSProperties | undefined;
   }) {
-  shortcut = shortcutForLabel(label) ?? shortcut;
+  const { shortcutForLabel } = useRibbonEnv();
+  shortcut = shortcutForLabel?.(label) ?? shortcut;
   const place = useContext(PlaceContext);
   const state = useDropdown();
   const arrow = useRef<HTMLButtonElement>(null);
@@ -369,7 +392,8 @@ export function MenuButton({
   menuClassName,
   chevron = true,
 }: Common & MenuProps & { chevron?: boolean }) {
-  shortcut = shortcutForLabel(label) ?? shortcut;
+  const { shortcutForLabel } = useRibbonEnv();
+  shortcut = shortcutForLabel?.(label) ?? shortcut;
   const place = useContext(PlaceContext);
   const state = useDropdown();
   const button = useRef<HTMLButtonElement>(null);
@@ -432,17 +456,21 @@ export function Tiles<T>({
   items,
   columns,
   name,
+  tooltip,
   render,
   onPick,
   className,
+  equalColumns = false,
 }: {
   label?: string | undefined;
   items: T[];
   columns: number;
   name: (item: T) => string;
+  tooltip?: ((item: T) => string) | undefined;
   render: (item: T) => ReactNode;
-  onPick: (item: T) => void;
+  onPick: (item: T, draw: boolean) => void;
   className?: string | undefined;
+  equalColumns?: boolean;
 }) {
   const close = useContext(MenuCloseContextValue);
   return (
@@ -450,7 +478,9 @@ export function Tiles<T>({
       className={className === undefined ? 'x-tiles' : `x-tiles ${className}`}
       role="group"
       aria-label={label}
-      style={{ gridTemplateColumns: `repeat(${columns}, auto)` }}
+      style={{
+        gridTemplateColumns: `repeat(${columns}, ${equalColumns ? 'minmax(0, 1fr)' : 'auto'})`,
+      }}
     >
       {items.map((item) => (
         <button
@@ -460,11 +490,11 @@ export function Tiles<T>({
           tabIndex={-1}
           className="x-tile"
           aria-label={name(item)}
-          data-tip={name(item)}
+          data-tip={tooltip?.(item) ?? name(item)}
           onPointerDown={keep}
-          onClick={() => {
+          onClick={(event) => {
             close();
-            onPick(item);
+            onPick(item, event.shiftKey);
           }}
         >
           {render(item)}
@@ -921,6 +951,7 @@ export function RibbonDialog({
   busy?: boolean;
   focusCancel?: boolean;
 }) {
+  const env = useRibbonEnv();
   const editor = useContext(EditorContext);
   const error = editor?.error;
   const [previousError] = useState(error);
@@ -1042,7 +1073,7 @@ export function RibbonDialog({
           }}
         >
           <h2
-            data-tip={shortcutLabel && shortcutForLabel(shortcutLabel) ? title : undefined}
+            data-tip={shortcutLabel && env.shortcutForLabel?.(shortcutLabel) ? title : undefined}
             data-shortcut-label={shortcutLabel}
           >
             {title}
@@ -1087,20 +1118,4 @@ export function RibbonDialog({
       </form>
     </dialog>
   );
-}
-
-/**
- * The previous ribbon's labelled group, for the tabs not yet rebuilt on these blocks: a group
- * whose controls are the older toolbar's (`toolbar/tools.tsx`). Being rebuilt, a tab uses
- * `Group` instead.
- */
-export function RibbonGroup({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-  width?: number;
-}) {
-  return <Group name={label}>{children}</Group>;
 }

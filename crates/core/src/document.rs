@@ -598,22 +598,3 @@ fn upgrade_cover_drawings(doc: &mut Doc) {
         });
     }
 }
-
-impl Doc {
-    /// JSON representation of an editor projection alongside its resolved review threads.
-    ///
-    /// # Panics
-    /// If a document field cannot be represented in JSON.
-    pub fn editor_json(&self, comments: &[CommentThread]) -> String {
-        #[derive(Serialize)]
-        struct View<'a> {
-            doc: &'a Doc,
-            comments: &'a [CommentThread],
-        }
-        serde_json::to_string(&View {
-            doc: self,
-            comments,
-        })
-        .expect("valid document view")
-    }
-}

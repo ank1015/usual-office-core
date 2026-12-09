@@ -9,6 +9,7 @@ export type Action = {
   icon?: IconRef | undefined;
   shortcut?: string | undefined;
   keywords?: string[] | undefined;
+  disabled?: boolean | undefined;
   /** How many menus deep it is: a button is 0. Of two alike, the shallower is shown. */
   depth: number;
   run: () => void;
@@ -26,7 +27,7 @@ export function normalize(text: string): string {
  * The words people search for a command by, by its name (normalized). Excel's own names are
  * found as they are; these are the other words for them.
  */
-const SYNONYMS: Record<string, string[]> = {
+const WORD_SYNONYMS: Record<string, string[]> = {
   'download as word document docx': ['docx', 'word', 'save as', 'export'],
   'download as pdf pdf': ['pdf', 'export pdf'],
   'new comment': ['comment', 'annotate'],
@@ -40,8 +41,17 @@ const SYNONYMS: Record<string, string[]> = {
   copy: ['duplicate'],
   paste: ['insert clipboard'],
 };
-const POPULAR = ['find', 'replace', 'bold', 'print', 'new comment', 'link'];
-const POPULARITY = new Map(POPULAR.map((name, i) => [name, i]));
+const WORD_POPULAR = ['find', 'replace', 'bold', 'print', 'new comment', 'link'];
+
+/** Other words for commands, and the commands shown first of those that match equally well. */
+export type Vocabulary = { synonyms: Record<string, string[]>; popular: Map<string, number> };
+
+export function vocabulary(synonyms: Record<string, string[]>, popular: string[]): Vocabulary {
+  return { synonyms, popular: new Map(popular.map((name, i) => [name, i])) };
+}
+
+/** Word's. */
+export const WORD = vocabulary(WORD_SYNONYMS, WORD_POPULAR);
 
 /**
  * How well a name matches what was typed, lower better: the whole name, then its start, then
@@ -66,12 +76,16 @@ function matchScore(typed: string, words: string[], name: string): number | unde
 }
 
 /** How well an action matches: by its name, else (a little worse) by another word for it. */
-export function scoreAction(query: string, action: Action): number | undefined {
+export function scoreAction(
+  query: string,
+  action: Action,
+  vocab: Vocabulary = WORD,
+): number | undefined {
   const typed = normalize(query);
   if (typed === '') return;
   const words = typed.split(' ');
   const own = matchScore(typed, words, action.label);
-  const others = [...(SYNONYMS[normalize(action.label)] ?? []), ...(action.keywords ?? [])]
+  const others = [...(vocab.synonyms[normalize(action.label)] ?? []), ...(action.keywords ?? [])]
     .map((k) => matchScore(typed, words, k))
     .filter((s) => s !== undefined)
     .map((s) => s + 0.5);
@@ -83,16 +97,22 @@ export function scoreAction(query: string, action: Action): number | undefined {
  * The actions that match, best first, each name once (the best place of a command that is in
  * two), at most `most`.
  */
-export function rankActions(query: string, actions: Action[], most: number): Action[] {
+export function rankActions(
+  query: string,
+  actions: Action[],
+  most: number,
+  vocab: Vocabulary = WORD,
+): Action[] {
   const scored = actions.flatMap((action, order) => {
-    const score = scoreAction(query, action);
+    const score = scoreAction(query, action, vocab);
     if (score === undefined) return [];
-    const popular = POPULARITY.get(normalize(action.label)) ?? POPULAR.length;
+    const popular = vocab.popular.get(normalize(action.label)) ?? vocab.popular.size;
     return [{ action, score, popular, order }];
   });
   scored.sort(
     (a, b) =>
       a.score - b.score ||
+      Number(a.action.disabled === true) - Number(b.action.disabled === true) ||
       a.popular - b.popular ||
       a.action.depth - b.action.depth ||
       a.order - b.order,

@@ -111,13 +111,6 @@ impl Fragment {
         }
     }
 
-    /// Renames an element.
-    pub fn set_tag(&mut self, id: usize, new: &str) {
-        if let NodeData::Element { tag, .. } = &mut self.nodes[id].data {
-            new.clone_into(tag);
-        }
-    }
-
     /// Is the node an element?
     pub fn is_element(&self, id: usize) -> bool {
         matches!(self.nodes[id].data, NodeData::Element { .. })

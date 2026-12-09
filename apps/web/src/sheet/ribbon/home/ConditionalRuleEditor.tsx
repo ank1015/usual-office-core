@@ -13,9 +13,9 @@ import {
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../../editor.tsx';
-import { RibbonField } from '../controls.tsx';
+import { RibbonField } from '../../../editor/ribbon/controls.tsx';
 import { rangeText } from '../data/region.ts';
-import { Icon } from '../Icon.tsx';
+import { Icon } from '../../../editor/ribbon/Icon.tsx';
 import { absolute, parseReference } from '../insert/reference.ts';
 import { Select } from '../Select.tsx';
 import {

@@ -731,20 +731,12 @@ export function useCanvasMirror<T>(session: CanvasSession, select: (mirror: Canv
 }
 
 const selectPages = (m: CanvasMirror) => m.pages;
-const selectAllFrames = (m: CanvasMirror) => m.frames;
-const selectAssets = (m: CanvasMirror) => m.assets;
 const selectFonts = (m: CanvasMirror) => m.fonts;
 const selectTokens = (m: CanvasMirror) => m.tokens;
 const selectThemes = (m: CanvasMirror) => m.themes;
 const selectComponents = (m: CanvasMirror) => m.components;
-const selectDeletedComponents = (m: CanvasMirror) => m.deletedComponents;
 const selectLibraryState = (m: CanvasMirror) => m.libraryState;
 const selectCommentCounts = (m: CanvasMirror) => m.commentCounts;
-const selectAllLinks = (m: CanvasMirror) => m.links;
-const selectAnchors = (m: CanvasMirror) => m.anchors;
-const selectAllComments = (m: CanvasMirror) => m.allComments();
-const selectPrototype = (m: CanvasMirror) => m.prototype();
-const selectPublishPreview = (m: CanvasMirror) => m.publishPreview();
 
 export const useCanvasPages = (session: CanvasSession): readonly PageEntry[] =>
   useCanvasMirror(session, selectPages);
@@ -763,9 +755,6 @@ export function usePageFrames(session: CanvasSession, pageId: string): readonly 
   );
 }
 
-export const useAllCanvasFrames = (session: CanvasSession): readonly FrameEntry[] =>
-  useCanvasMirror(session, selectAllFrames);
-
 export function useCanvasFrame(
   session: CanvasSession,
   frameId: string | undefined,
@@ -782,9 +771,6 @@ export function usePageGuides(session: CanvasSession, pageId: string): readonly 
     useCallback((m) => m.guidesOnPage(pageId), [pageId]),
   );
 }
-
-export const useCanvasAssets = (session: CanvasSession): readonly AssetEntry[] =>
-  useCanvasMirror(session, selectAssets);
 
 export const useCanvasFonts = (session: CanvasSession): readonly FontFamily[] =>
   useCanvasMirror(session, selectFonts);
@@ -805,9 +791,6 @@ export const useCanvasThemes = (session: CanvasSession): readonly Theme[] =>
 export const useCanvasComponents = (session: CanvasSession): readonly CatalogEntry[] =>
   useCanvasMirror(session, selectComponents);
 
-export const useCanvasDeletedComponents = (session: CanvasSession): readonly CatalogEntry[] =>
-  useCanvasMirror(session, selectDeletedComponents);
-
 export const useCanvasLibraryState = (session: CanvasSession): LibraryState =>
   useCanvasMirror(session, selectLibraryState);
 
@@ -822,27 +805,12 @@ export function usePageComments(session: CanvasSession, pageId: string): readonl
   );
 }
 
-export const useAllCanvasComments = (session: CanvasSession): readonly ThreadView[] =>
-  useCanvasMirror(session, selectAllComments);
-
-export const useCanvasLinks = (session: CanvasSession): readonly LinkView[] =>
-  useCanvasMirror(session, selectAllLinks);
-
 export function usePageLinks(session: CanvasSession, pageId: string): readonly LinkView[] {
   return useCanvasMirror(
     session,
     useCallback((m) => m.linksOnPage(pageId), [pageId]),
   );
 }
-
-export const useCanvasAnchors = (session: CanvasSession): readonly Anchor[] =>
-  useCanvasMirror(session, selectAnchors);
-
-export const useCanvasPrototype = (session: CanvasSession): Prototype =>
-  useCanvasMirror(session, selectPrototype);
-
-export const usePublishPreview = (session: CanvasSession): readonly PublishEntry[] =>
-  useCanvasMirror(session, selectPublishPreview);
 
 export function useFrameLayers(
   session: CanvasSession,
@@ -851,12 +819,5 @@ export function useFrameLayers(
   return useCanvasMirror(
     session,
     useCallback((m) => (frameId ? m.frameLayers(frameId) : EMPTY_LAYERS), [frameId]),
-  );
-}
-
-export function useFrameTheme(session: CanvasSession, frameId: string | undefined): string | null {
-  return useCanvasMirror(
-    session,
-    useCallback((m) => (frameId ? m.frameTheme(frameId) : null), [frameId]),
   );
 }

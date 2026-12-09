@@ -8,9 +8,13 @@ import type { PivotTable } from '@usual-office/core/sheets';
 import { type DragEvent, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useEditor } from '../../../editor.tsx';
-import { Icon } from '../../Icon.tsx';
-import { Dropdown, type MenuEntry, MenuEntries, useDropdown } from '../../menu.tsx';
-import { closePane, openPane } from '../../hosts.tsx';
+import { Icon } from '../../../../editor/ribbon/Icon.tsx';
+import {
+  Dropdown,
+  type MenuEntry,
+  MenuEntries,
+  useDropdown,
+} from '../../../../editor/ribbon/menu.tsx';
 import {
   type Area,
   AREAS,
@@ -28,6 +32,7 @@ import { openValueFieldSettings } from './ValueFieldSettings.tsx';
 import { readPivot, readPivotData } from './data.ts';
 import { pivotOps } from './fit.ts';
 import { valueFilterEntries } from './ValueFilters.tsx';
+import { closePane, openPane } from '../../hosts.tsx';
 
 export const PIVOT_PANE = 'pivot-fields';
 

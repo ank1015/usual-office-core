@@ -13,7 +13,9 @@ import { linkLabel, placeOf, placeUrl, withTypedLink } from '../../links/linkUrl
 import { isOneCell, linksOf } from '../../links/links.ts';
 import { parseReference, sheetPrefix } from './reference.ts';
 import type { Shortcut } from '../../shortcuts.ts';
-import { openDialog, RibbonDialog, RibbonField } from '../controls.tsx';
+import { RibbonField } from '../../../editor/ribbon/controls.tsx';
+import { openDialog } from '../hosts.tsx';
+import { RibbonDialog } from '../RibbonDialog.tsx';
 
 export const linkShortcuts: Shortcut[] = [
   { keys: 'mod+k', run: (editor) => openInsertLink(editor), whileEditing: true },

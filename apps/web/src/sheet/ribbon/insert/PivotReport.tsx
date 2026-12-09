@@ -12,11 +12,15 @@ import { selectedChart } from '../../chart/chartStore.ts';
 import { useEditor } from '../../editor.tsx';
 import type { GridAxis } from '../../gridGeometry.ts';
 import { selectCell } from '../../gridSelection.ts';
-import { closePane, usePaneId } from '../hosts.tsx';
-import { Icon } from '../Icon.tsx';
-import { openDialog, RibbonDialog, RibbonField } from '../controls.tsx';
+import { Icon } from '../../../editor/ribbon/Icon.tsx';
+import { RibbonField } from '../../../editor/ribbon/controls.tsx';
 import { Select } from '../Select.tsx';
-import { Dropdown, type MenuEntry, MenuEntries, useDropdown } from '../menu.tsx';
+import {
+  Dropdown,
+  type MenuEntry,
+  MenuEntries,
+  useDropdown,
+} from '../../../editor/ribbon/menu.tsx';
 import { OBJECT_UI } from './DrawingFrame.tsx';
 import { type Point } from './geometry.ts';
 import { objects, selectPivot, useObjects } from './objectStore.ts';
@@ -38,6 +42,8 @@ import {
 import { labelFilterEntries, labelSelection } from './pivot/LabelFilters.tsx';
 import { showDetails } from './pivot/ShowDetails.ts';
 import { openPivotFields, PIVOT_PANE } from './pivot/PivotFieldsPane.tsx';
+import { closePane, openDialog, usePaneId } from '../hosts.tsx';
+import { RibbonDialog } from '../RibbonDialog.tsx';
 
 const sameValue = (a: Value, b: Value) => JSON.stringify(a) === JSON.stringify(b);
 

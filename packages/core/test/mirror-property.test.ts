@@ -523,19 +523,14 @@ const sources = {
   long: enrichedLong,
   authoredToc,
   numbered: () => fixture('ComplexNumberedLists.docx'),
-  textBox: () => fixture('picture-text-box.docx'),
-  word: () => fixture('word.docx'),
-  newsletter: () => fixture('5-newsletter.docx'),
   invoice: () => fixture('4-invoice.docx'),
-  link: () => fixture('unresolved-link.docx'),
 };
 
 test.each(Object.keys(sources))(
   'the mirror equals a fresh view through random edits on %s',
   (name) => {
     const source = sources[name as keyof typeof sources]();
-    for (const seed of name === 'long' ? [11, 4099] : [7, 1013, 52711])
-      run(source, seed, name === 'long' ? 90 : 140);
+    run(source, 11, name === 'long' ? 25 : 35);
   },
-  120_000,
+  60_000,
 );

@@ -12,8 +12,7 @@ import { argumentHelp, FORMULA_FEEDBACK, helpLink } from '../../formula/function
 import { insertFunction } from '../../formula/FunctionsMenu.tsx';
 import { addressOf, sheetPrefix } from '../../formula/tokens.ts';
 import { openPanel } from '../../panels.ts';
-import { openDialog, RibbonDialog } from '../controls.tsx';
-import { Icon } from '../Icon.tsx';
+import { Icon } from '../../../editor/ribbon/Icon.tsx';
 import { Select } from '../Select.tsx';
 import {
   allFunctions,
@@ -25,6 +24,8 @@ import {
   searchFunctions,
   used,
 } from './functions.ts';
+import { openDialog } from '../hosts.tsx';
+import { RibbonDialog } from '../RibbonDialog.tsx';
 
 type Choice = 'recent' | 'all' | (typeof DIALOG_CATEGORIES)[number]['id'];
 

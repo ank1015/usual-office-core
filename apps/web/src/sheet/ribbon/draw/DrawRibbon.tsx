@@ -1,5 +1,5 @@
-import { Group, RibbonTab } from '../controls.tsx';
-import { Dropdown, useDropdown } from '../menu.tsx';
+import { Group, RibbonTab } from '../../../editor/ribbon/controls.tsx';
+import { Dropdown, useDropdown } from '../../../editor/ribbon/menu.tsx';
 import { leaveObjects } from '../insert/objectStore.ts';
 import {
   highlightColors,

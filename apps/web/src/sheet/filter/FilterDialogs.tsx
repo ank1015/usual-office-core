@@ -6,7 +6,6 @@ import type { Condition, Op } from '@usual-office/core/sheets';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
-import { openDialog, RibbonDialog } from '../ribbon/controls.tsx';
 import {
   type ColumnKind,
   customCondition,
@@ -19,6 +18,8 @@ import {
   type TopRule,
 } from './filterRules.ts';
 import { Select } from '../ribbon/Select.tsx';
+import { openDialog } from '../ribbon/hosts.tsx';
+import { RibbonDialog } from '../ribbon/RibbonDialog.tsx';
 
 type Target = {
   applyFilter: (op: Op) => void;

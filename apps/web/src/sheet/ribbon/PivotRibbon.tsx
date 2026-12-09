@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import type { PivotTable, TableStylePreset, PivotDesign } from '@usual-office/core/sheets';
 import { Field } from '../chart/controls.tsx';
 import { useEditor } from '../editor.tsx';
-import { showToast } from '../toast.tsx';
 import { presetName } from '../table/tableStyles.ts';
 import {
   Button,
@@ -12,9 +11,7 @@ import {
   RibbonTab,
   SplitButton,
   Tiles,
-  openDialog,
-} from './controls.tsx';
-import { openPane, closePane, usePaneId } from './hosts.tsx';
+} from '../../editor/ribbon/controls.tsx';
 import { openInsertSlicers } from './insert/InsertSlicers.tsx';
 import { useObjects } from './insert/objectStore.ts';
 import { openPivotFields, PIVOT_PANE } from './insert/pivot/PivotFieldsPane.tsx';
@@ -23,6 +20,8 @@ import { pivotName, sourceOf } from './insert/pivot/model.ts';
 import { PivotLocation } from './insert/pivot/PivotLocation.tsx';
 import { showDetails } from './insert/pivot/ShowDetails.ts';
 import { families, pivotStyle } from './insert/pivot/styles.ts';
+import { showToast } from '../toast.tsx';
+import { closePane, openDialog, openPane, usePaneId } from './hosts.tsx';
 
 function usePivot() {
   const editor = useEditor();

@@ -9,11 +9,12 @@ import {
 import { useState } from 'react';
 import { type Editor, useEditor } from '../editor.tsx';
 import { parseSelection } from '../gridSelection.ts';
-import { Button, Group, SplitButton, RibbonDialog, RibbonField } from '../ribbon/controls.tsx';
-import { closePane, openDialog, openPane } from '../ribbon/hosts.tsx';
-import { showProtectionToast } from '../toast.tsx';
+import { Button, Group, SplitButton, RibbonField } from '../../editor/ribbon/controls.tsx';
 import { ACTIONS, sheetPolicy } from './policy.ts';
 import './protection.css';
+import { closePane, openDialog, openPane } from '../ribbon/hosts.tsx';
+import { showProtectionToast } from '../toast.tsx';
+import { RibbonDialog } from '../ribbon/RibbonDialog.tsx';
 
 export function openProtection(ranges = false) {
   openPane({

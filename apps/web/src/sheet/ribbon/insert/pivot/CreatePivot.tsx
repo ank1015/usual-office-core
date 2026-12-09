@@ -10,11 +10,13 @@ import { single } from '../../../gridSelection.ts';
 import { dataRegion } from '../../../filter/sheetFilter.ts';
 import { tableAt } from '../../../table/tableModel.ts';
 import { sheetTables } from '../../../table/tableActions.ts';
-import { openDialog, RibbonDialog, RibbonField } from '../../controls.tsx';
+import { RibbonField } from '../../../../editor/ribbon/controls.tsx';
 import { selectPivot } from '../objectStore.ts';
 import { absolute, parseReference } from '../reference.ts';
 import { pivotName } from './model.ts';
 import { openPivotFields } from './PivotFieldsPane.tsx';
+import { openDialog } from '../../hosts.tsx';
+import { RibbonDialog } from '../../RibbonDialog.tsx';
 
 /** The data a new PivotTable starts with: the active cell's table, or the data around it. */
 function startingSource(editor: Editor) {

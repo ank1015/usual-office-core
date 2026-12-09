@@ -173,31 +173,6 @@ impl Canvas {
         Ok(applied)
     }
 
-    /// Applies a batch that a part of the engine builds itself (a token rename's consequential
-    /// rewrites, a link refresh), with the same atomicity, records and revisions.
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "the tokens, components and links modules call it")
-    )]
-    pub(crate) fn apply_with(
-        &mut self,
-        cx: &Context,
-        build: impl FnOnce(&mut Tx) -> Result<()>,
-    ) -> Result<Applied> {
-        let mut tx = Tx::new(self.state.clone(), cx);
-        build(&mut tx)?;
-        tx.anchors_lost(&self.state);
-        let (mut state, applied) = tx.finish();
-        crate::model::Retired::note(&self.state, &mut state);
-        #[cfg(test)]
-        crate::tests::assert_guarded(&applied);
-        self.state = state;
-        if let Some(unit) = self.units.last_mut() {
-            unit.batches.push((applied.clone(), cx.clone()));
-        }
-        Ok(applied)
-    }
-
     /// Runs a batch as `apply` would and keeps nothing (CANVAS-AGENT-007).
     pub fn check(&self, ops: Vec<Op>, cx: &Context) -> Checked {
         match run(&self.state, ops, cx) {
@@ -293,10 +268,6 @@ impl Canvas {
         state.streams = streams;
         self.state = state;
         Ok(changes)
-    }
-
-    pub fn units_open(&self) -> usize {
-        self.units.len()
     }
 
     /// The bytes of frame HTML the tokenizer has read since the handle was made (CANVAS-EL-035).

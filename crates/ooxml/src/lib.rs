@@ -3,6 +3,7 @@
 //! writer and reader with CRC-32, an inflater for the parts other apps compress, and XML.
 
 pub mod asset;
+pub mod date;
 mod inflate;
 pub mod sort;
 pub mod xml;

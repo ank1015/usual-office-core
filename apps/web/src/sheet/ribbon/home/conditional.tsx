@@ -3,10 +3,10 @@ import { useRef, useState } from 'react';
 
 import { type Editor, useEditor } from '../../editor.tsx';
 import { intersect } from '../../sheetData.ts';
-import { openPane, Tiles } from '../controls.tsx';
+import { Tiles } from '../../../editor/ribbon/controls.tsx';
 import { rangeText } from '../data/region.ts';
-import { Icon } from '../Icon.tsx';
-import type { MenuEntry } from '../menu.tsx';
+import { Icon } from '../../../editor/ribbon/Icon.tsx';
+import type { MenuEntry } from '../../../editor/ribbon/menu.tsx';
 import { Select } from '../Select.tsx';
 import {
   cellValue,
@@ -35,6 +35,7 @@ import {
   scalePreset,
 } from './conditionalVisuals.tsx';
 import './conditional.css';
+import { openPane } from '../hosts.tsx';
 
 let lastTab: RuleTab = 'highlight';
 let nextPane = 0;

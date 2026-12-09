@@ -11,7 +11,7 @@ import {
 } from '../clipboard.ts';
 import type { Editor } from '../editor.tsx';
 import { pasteSpecialCommands } from '../pasteCommands.ts';
-import { shortcutText } from '../ribbon/menu.tsx';
+import { shortcutText } from '../../editor/ribbon/menu.tsx';
 import type { Shortcut } from '../shortcuts.ts';
 import type { MenuEntry } from './entries.ts';
 

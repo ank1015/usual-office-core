@@ -7,15 +7,19 @@
 import { memo, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { useEditorFocus } from '../editorFocus.ts';
+import { useRibbonEnv } from './env.ts';
 import { Icon } from './Icon.tsx';
 import { type MenuEntry, Dropdown, MenuEntries, useDropdown } from './menu.tsx';
 
 type Render = (close: () => void) => ReactNode;
+type Back = (close: () => void) => void;
 
 export type Pane = {
   /** Which pane: opening the one open again keeps it. */
   id: string;
   title: string;
+  heading?: string | undefined;
+  back?: Back | undefined;
   render: Render;
   /** A pane editing a document-specific target opens fresh when the document changes. */
   renderOnSwitch?: Render;
@@ -23,129 +27,182 @@ export type Pane = {
   menu?: (() => MenuEntry[]) | undefined;
   /** `dialog` for a pane that is a non-modal dialog (Name Manager); else complementary. */
   role?: 'dialog' | undefined;
+  /** Handles a request to close the pane, for example to confirm discarding edits. */
+  onClose?: ((close: () => void) => void) | undefined;
 };
 
 type State = { dialog: { render: Render; key: number } | undefined; pane: Pane | undefined };
 
-let state: State = { dialog: undefined, pane: undefined };
-let opened = 0;
-const listeners = new Set<() => void>();
-
-function set(next: State) {
-  state = next;
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-const useHosts = () => useSyncExternalStore(subscribe, () => state);
-
 /**
- * Shows a dialog: `render(close)` gives its element, usually a `RibbonDialog`. One at a time:
- * opening another replaces it.
+ * A place for one dialog and one pane. Docs (and canvases) have the one below; a sheet has its
+ * own (`sheet/ribbon/hosts.tsx`), shown inside `.sheet-surface`, so neither sees the other's.
  */
-export function openDialog(render: Render) {
-  opened++;
-  set({ ...state, dialog: { render, key: opened } });
-}
+export function createHosts() {
+  let state: State = { dialog: undefined, pane: undefined };
+  let opened = 0;
+  const listeners = new Set<() => void>();
 
-export function closeDialog() {
-  if (state.dialog !== undefined) set({ ...state, dialog: undefined });
-}
+  function set(next: State) {
+    state = next;
+    for (const listener of listeners) listener();
+  }
 
-/** Opens a task pane on the right of the grid, which narrows beside it. One at a time. */
-export function openPane(pane: Pane) {
-  set({ ...state, pane });
-}
+  function subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  }
 
-export function closePane() {
-  if (state.pane !== undefined) set({ ...state, pane: undefined });
-}
+  /**
+   * Shows a dialog: `render(close)` gives its element, usually a `RibbonDialog`. One at a time:
+   * opening another replaces it.
+   */
+  function openDialog(render: Render) {
+    opened++;
+    set({ ...state, dialog: { render, key: opened } });
+  }
 
-export function resetDocumentHosts(sameWorkbook: boolean) {
-  const pane = sameWorkbook ? state.pane : undefined;
-  set({
-    dialog: undefined,
-    pane: pane?.renderOnSwitch ? { ...pane, render: pane.renderOnSwitch } : pane,
+  function closeDialog() {
+    if (state.dialog !== undefined) set({ ...state, dialog: undefined });
+  }
+
+  /** Opens a task pane on the right of the grid, which narrows beside it. One at a time. */
+  function openPane(pane: Pane) {
+    set({ ...state, pane });
+  }
+
+  function closePane() {
+    if (state.pane !== undefined) set({ ...state, pane: undefined });
+  }
+
+  function resetDocumentHosts(sameWorkbook: boolean) {
+    const pane = sameWorkbook ? state.pane : undefined;
+    set({
+      dialog: undefined,
+      pane: pane?.renderOnSwitch ? { ...pane, render: pane.renderOnSwitch } : pane,
+    });
+  }
+
+  /** The open pane's ID, if any. */
+  function usePaneId(): string | undefined {
+    return useSyncExternalStore(subscribe, () => state).pane?.id;
+  }
+
+  /** Shows the open dialog. Rendered once, in the editor. */
+  const DialogHost = memo(function DialogHost() {
+    const dialog = useSyncExternalStore(subscribe, () => state.dialog);
+    useEffect(() => closeDialog, []);
+    if (dialog === undefined) return null;
+    return <DialogSlot key={dialog.key} render={dialog.render} />;
   });
-}
 
-/** The open pane's ID, if any. */
-export function usePaneId(): string | undefined {
-  return useHosts().pane?.id;
-}
+  function DialogSlot({ render }: { render: Render }) {
+    return render(closeDialog);
+  }
 
-/** Shows the open dialog. Rendered once, in the editor. */
-export const DialogHost = memo(function DialogHost() {
-  const dialog = useSyncExternalStore(subscribe, () => state.dialog);
-  useEffect(() => closeDialog, []);
-  if (dialog === undefined) return null;
-  return <DialogSlot key={dialog.key} render={dialog.render} />;
-});
+  /** Shows the open pane, beside the grid. */
+  const TaskPaneHost = memo(function TaskPaneHost() {
+    const pane = useSyncExternalStore(subscribe, () => state.pane);
+    const focusEditor = useEditorFocus();
+    // A pane already open when the grid is made again (another documentId opened) does not slide in.
+    const [first, setFirst] = useState(() => state.pane?.id);
+    if (pane === undefined && first !== undefined) setFirst(undefined);
+    if (pane === undefined) return null;
+    const close = () => {
+      closePane();
+      focusEditor();
+    };
+    return (
+      <TaskPane
+        key={pane.id}
+        title={pane.title}
+        heading={pane.heading}
+        back={pane.back}
+        menu={pane.menu}
+        role={pane.role}
+        still={pane.id === first}
+        close={() => (pane.onClose ? pane.onClose(close) : close())}
+      >
+        {pane.render(close)}
+      </TaskPane>
+    );
+  });
 
-function DialogSlot({ render }: { render: Render }) {
-  return render(closeDialog);
-}
-
-/** Shows the open pane, beside the grid. */
-export const TaskPaneHost = memo(function TaskPaneHost() {
-  const pane = useSyncExternalStore(subscribe, () => state.pane);
-  const focusEditor = useEditorFocus();
-  // A pane already open when the grid is made again (another documentId opened) does not slide in.
-  const [first, setFirst] = useState(() => state.pane?.id);
-  if (pane === undefined && first !== undefined) setFirst(undefined);
-  if (pane === undefined) return null;
-  const close = () => {
-    closePane();
-    focusEditor();
+  return {
+    openDialog,
+    closeDialog,
+    openPane,
+    closePane,
+    resetDocumentHosts,
+    usePaneId,
+    DialogHost,
+    TaskPaneHost,
   };
-  return (
-    <TaskPane
-      key={pane.id}
-      title={pane.title}
-      menu={pane.menu}
-      role={pane.role}
-      still={pane.id === first}
-      close={close}
-    >
-      {pane.render(close)}
-    </TaskPane>
-  );
-});
+}
+
+export const {
+  openDialog,
+  closeDialog,
+  openPane,
+  closePane,
+  resetDocumentHosts,
+  usePaneId,
+  DialogHost,
+  TaskPaneHost,
+} = createHosts();
 
 /**
- * Excel's task pane: ~320px on the right, between the formula bar and the documentId bar; its title,
+ * Excel's task pane: ~320px on the right, between the formula bar and the sheet bar; its title,
  * then ⋯ (when it has a menu) and ✕. Escape closes it when the keyboard is in it.
  */
 export function TaskPane({
   title,
+  heading,
+  back,
   menu,
   role,
   close,
   still,
-  back = false,
   children,
 }: {
   title: string;
+  heading?: string | undefined;
+  /** `true` closes with ← before the title (Navigation); a callback adds a Back button before ✕. */
+  back?: boolean | Back | undefined;
   menu?: (() => MenuEntry[]) | undefined;
   role?: 'dialog' | undefined;
   close: () => void;
   still?: boolean | undefined;
-  /** A pane at the pages' left closes with ← before its title, as Word's Navigation. */
-  back?: boolean | undefined;
   children: ReactNode;
 }) {
+  const { undo, redo } = useRibbonEnv();
   const more = useDropdown();
   const moreButton = useRef<HTMLButtonElement>(null);
+  const backCloses = back === true;
   return (
     <aside
       className="x-pane"
       role={role}
       aria-label={title}
       data-still={still || undefined}
+      onKeyDownCapture={(e) => {
+        if (!undo || !redo || e.nativeEvent.isComposing || !(e.ctrlKey || e.metaKey) || e.altKey)
+          return;
+        const key = e.key.toLowerCase();
+        // A text field in a pane still has its own typing history.
+        if (
+          e.target instanceof HTMLElement &&
+          (e.target.isContentEditable ||
+            e.target.matches(
+              'textarea, input:not([type=checkbox]):not([type=radio]):not([type=button])',
+            ))
+        )
+          return;
+        if (key !== 'z' && (key !== 'y' || e.shiftKey)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (key === 'y' || e.shiftKey) redo();
+        else undo();
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Escape' && !e.defaultPrevented) {
           e.preventDefault();
@@ -153,8 +210,8 @@ export function TaskPane({
         }
       }}
     >
-      <header className="x-pane-header" data-back={back || undefined}>
-        {back && (
+      <header className="x-pane-header" data-back={backCloses || undefined}>
+        {backCloses ? (
           <button
             type="button"
             className="x-pane-button"
@@ -165,8 +222,17 @@ export function TaskPane({
           >
             <Icon icon="layout:back" />
           </button>
-        )}
-        <h2>{title}</h2>
+        ) : typeof back === 'function' ? (
+          <button
+            type="button"
+            className="x-pane-button x-pane-back-button"
+            aria-label="Back"
+            onClick={() => back(close)}
+          >
+            <Icon icon="chevron-left" size={16} />
+          </button>
+        ) : null}
+        <h2>{heading ?? title}</h2>
         {menu === undefined ? null : (
           <>
             <button
@@ -185,7 +251,7 @@ export function TaskPane({
             </Dropdown>
           </>
         )}
-        {!back && (
+        {!backCloses && (
           <button
             type="button"
             className="x-pane-button"

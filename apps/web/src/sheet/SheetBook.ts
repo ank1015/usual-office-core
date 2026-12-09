@@ -11,7 +11,7 @@ import {
   type OpenWorkbook,
 } from '../store/workbook.ts';
 import { showToast } from '../editor/toast.tsx';
-import { currentAuthor } from './comments/author.ts';
+import { currentAuthor } from '../editor/comments/author.ts';
 import { rangeText } from './ribbon/data/region.ts';
 
 /**

@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 
 import { useFileInfo } from '../../editor/fileInfo.ts';
 import { useEditor } from '../editor.tsx';
-import { Icon } from '../ribbon/Icon.tsx';
+import { Icon } from '../../editor/ribbon/Icon.tsx';
 import type { Shortcut } from '../shortcuts.ts';
 import { MenuDivider } from '../toolbar/tools.tsx';
 import { clipboardItems, clipboardShortcuts } from './clipboardItems.ts';
@@ -81,7 +81,7 @@ function Submenu({
   close,
 }: {
   label: string;
-  icon: import('../ribbon/Icon.tsx').IconRef;
+  icon: import('../../editor/ribbon/Icon.tsx').IconRef;
   entries: MenuEntry[];
   open: boolean;
   setOpen: (open: boolean) => void;

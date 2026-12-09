@@ -7,8 +7,8 @@ import { type ChartPreset, insertChartCatalog, shapeCatalog } from '@usual-offic
 
 import { insertChart } from '../../chart/insertChart.ts';
 import type { Editor } from '../../editor.tsx';
-import { Icon, Tiles } from '../controls.tsx';
-import type { MenuEntry } from '../menu.tsx';
+import { Icon, Tiles } from '../../../editor/ribbon/controls.tsx';
+import type { MenuEntry } from '../../../editor/ribbon/menu.tsx';
 import { insertDrawing, startDrawing } from './objectStore.ts';
 import { COMMON_SHAPES } from './shapes.ts';
 import { ShapeSvg } from './ShapeSvg.tsx';

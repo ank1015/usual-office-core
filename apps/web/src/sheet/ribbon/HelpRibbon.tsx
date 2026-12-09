@@ -3,18 +3,11 @@ import { useId, useState } from 'react';
 import { Icon as WorkbookIcon } from '../../editor/ribbon/Icon.tsx';
 import { useEditor } from '../editor.tsx';
 import type { Shortcut } from '../shortcuts.ts';
-import {
-  Button,
-  Group,
-  Icon,
-  openDialog,
-  openPane,
-  RibbonDialog,
-  RibbonTab,
-  shortcutText,
-} from './controls.tsx';
+import { Button, Group, Icon, RibbonTab, shortcutText } from '../../editor/ribbon/controls.tsx';
 import { openInsertFunction } from './formulas/InsertFunction.tsx';
 import { Select } from './Select.tsx';
+import { openDialog, openPane } from './hosts.tsx';
+import { RibbonDialog } from './RibbonDialog.tsx';
 
 const categories = ['General', 'Navigation', 'Editing', 'Formatting', 'Data and review'] as const;
 type Category = (typeof categories)[number];
