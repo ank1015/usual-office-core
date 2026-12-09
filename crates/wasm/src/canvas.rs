@@ -225,12 +225,15 @@ impl Canvas {
     /// # Errors
     ///
     /// Why the file was refused (`invalid_file`).
+    /// With `loading`, a video whose bytes are not given is taken as loading
+    /// (CANVAS-MODEL-002): `fillAsset` gives them later.
     #[wasm_bindgen(js_name = fromJson)]
     pub fn from_json(
         json: &str,
         ids: Vec<String>,
         data: &[u8],
         lengths: Vec<u32>,
+        loading: Option<bool>,
     ) -> Result<Canvas, JsError> {
         let parts = split(data, &lengths)?;
         if parts.len() != ids.len() {
@@ -238,8 +241,13 @@ impl Canvas {
         }
         let beside: BTreeMap<String, Vec<u8>> = ids.into_iter().zip(parts).collect();
         let beside = (!beside.is_empty()).then_some(&beside);
+        let inner = if loading == Some(true) {
+            usual_canvas::Canvas::from_json_loading(json, beside)
+        } else {
+            usual_canvas::Canvas::from_json(json, beside)
+        };
         Ok(Self {
-            inner: usual_canvas::Canvas::from_json(json, beside).map_err(refusal)?,
+            inner: inner.map_err(refusal)?,
             delta_mask: None,
             unit_depth: 0,
         })
@@ -817,6 +825,28 @@ impl Canvas {
     /// When the result cannot be written.
     pub fn assets(&self) -> Result<String, JsError> {
         out(&self.inner.state().assets_read())
+    }
+
+    /// The ids of the assets whose bytes are still loading (CANVAS-MODEL-002).
+    #[wasm_bindgen(js_name = loadingAssets)]
+    pub fn loading_assets(&self) -> Vec<String> {
+        self.inner.loading_assets()
+    }
+
+    /// Gives a loading asset its bytes (CANVAS-MODEL-002). Not an edit: no change is made.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown asset, `conflict` for one not loading, and why the bytes are
+    /// refused.
+    #[wasm_bindgen(js_name = fillAsset)]
+    pub fn fill_asset(&mut self, asset: &str, bytes: Vec<u8>) -> Result<(), JsError> {
+        self.inner.fill_asset(asset, bytes).map_err(refusal)?;
+        if let Some(mask) = self.delta_mask.as_mut() {
+            mask.dirty = true;
+            mask.assets = true;
+        }
+        Ok(())
     }
 
     /// # Errors

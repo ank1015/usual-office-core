@@ -210,6 +210,31 @@ export class CanvasSession {
   getSettledView = (): SettledView => this.#settled;
 
   /** Called after every batch that reached the canvas, with its changes. */
+  #filledListeners = new Set<(asset: string) => void>();
+
+  /** Called when a loading asset gets its bytes (`fillAsset`). */
+  onAssetFilled(listener: (asset: string) => void): () => void {
+    this.#filledListeners.add(listener);
+    return () => this.#filledListeners.delete(listener);
+  }
+
+  /**
+   * Gives an asset the canvas opened loading its bytes (CANVAS-MODEL-002): not an edit, so
+   * nothing is saved or undone. False when the canvas has no such asset loading now.
+   */
+  fillAsset(asset: string, bytes: Uint8Array): boolean {
+    if (this.#disposed || !this.#canvas.loadingAssets().includes(asset)) return false;
+    try {
+      this.#canvas.fillAsset(asset, bytes);
+    } catch {
+      return false;
+    }
+    for (const listener of this.#filledListeners) listener(asset);
+    // What shows the asset (its size, its panel) draws again from the mirror.
+    this.#set({ generation: this.#view.generation + 1 });
+    return true;
+  }
+
   onApplied(listener: (event: AppliedEvent) => void): () => void {
     this.#appliedListeners.add(listener);
     return () => this.#appliedListeners.delete(listener);
@@ -633,6 +658,7 @@ export class CanvasSession {
     this.#disposers.clear();
     this.#listeners.clear();
     this.#appliedListeners.clear();
+    this.#filledListeners.clear();
     this.#settlers.clear();
     this.#canvas.setDeltaListener(undefined);
     this.#canvas.free();

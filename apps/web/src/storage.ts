@@ -859,6 +859,126 @@ export function pictureAssetRange(book: string) {
 const storedPictures = new Map<string, Set<string>>();
 const loadingPictures = new Map<string, Promise<void>>();
 
+// Assets a device has no bytes of yet (a workbook opened from its upstream): fetched when content
+// naming them is opened, a few at a time, and once the workbook is open, the rest in the
+// background (CHANGE-ASSET-001). The session following an upstream says where they come from.
+
+/** Where a workbook's asset bytes come from when its store lacks them. */
+export type AssetSource = (asset: string) => Promise<Uint8Array | undefined>;
+const assetSources = new Map<string, AssetSource>();
+/** How many assets are fetched at once. */
+const FETCH_AT_ONCE = 6;
+type Fetch = { key: string; start: () => void };
+/** Fetches waiting for a slot, the next first; and those running or waiting, by record ID. */
+const waiting: Fetch[] = [];
+const fetches = new Map<string, Promise<void>>();
+let fetching = 0;
+
+/** Sets (or, with `undefined`, clears) where a workbook's missing asset bytes are fetched from;
+ * the answer clears it again if it is still this one. */
+export function setAssetSource(book: string, source: AssetSource | undefined): () => void {
+  if (source) assetSources.set(book, source);
+  else assetSources.delete(book);
+  return () => {
+    if (source && assetSources.get(book) === source) assetSources.delete(book);
+  };
+}
+
+function nextFetch() {
+  while (fetching < FETCH_AT_ONCE && waiting.length) {
+    fetching++;
+    waiting.shift()?.start();
+  }
+}
+
+/** Puts an asset's bytes in the workbook's asset store. */
+export async function storeAsset(book: string, asset: string, bytes: Uint8Array): Promise<void> {
+  await run('readwrite', (tx) => {
+    tx.objectStore(FILES).put({
+      id: pictureAssetId(book, asset),
+      kind: 'picture-asset',
+      asset,
+      bytes: new Blob([bytes as Uint8Array<ArrayBuffer>]),
+    } satisfies PictureAssetRecord);
+    tx.addEventListener('complete', () => markPictureStored(book, asset));
+    return () => undefined;
+  });
+}
+
+/**
+ * Fetches the bytes of those `assets` the workbook's store lacks from where its session follows,
+ * and stores them: six at a time, each once however often it is asked for. Asked with `first`,
+ * they go before those waiting (content being opened before the background's). Without a
+ * source, or when one cannot be fetched, the store is left without it.
+ */
+export async function fetchMissingAssets(
+  book: string,
+  assets: readonly string[],
+  { first = false }: { first?: boolean } = {},
+): Promise<void> {
+  const source = assetSources.get(book);
+  if (!source || !assets.length) return;
+  const wanted = [...new Set(assets)].filter(
+    (asset) => !pictureStored(book, asset) && assetBytes(asset) === undefined,
+  );
+  if (!wanted.length) return;
+  const have = await run('readonly', (tx) => {
+    const store = tx.objectStore(FILES);
+    const keys = wanted.map((asset) => store.getKey(pictureAssetId(book, asset)));
+    return () => new Set(wanted.filter((_, i) => keys[i]?.result !== undefined));
+  });
+  for (const asset of have) markPictureStored(book, asset);
+  const jobs: Promise<void>[] = [];
+  for (const asset of wanted) {
+    if (have.has(asset)) continue;
+    const key = pictureAssetId(book, asset);
+    const running = fetches.get(key);
+    if (running) {
+      // Waiting still: asked for first, it goes to the front.
+      const at = first ? waiting.findIndex((w) => w.key === key) : -1;
+      if (at > 0) waiting.unshift(...waiting.splice(at, 1));
+      jobs.push(running);
+      continue;
+    }
+    const job = new Promise<void>((resolve) => {
+      const fetch: Fetch = {
+        key,
+        start: () => {
+          void source(asset)
+            .then((bytes) => (bytes ? storeAsset(book, asset, bytes) : undefined))
+            .catch(() => undefined)
+            .finally(() => {
+              fetching--;
+              fetches.delete(key);
+              resolve();
+              nextFetch();
+            });
+        },
+      };
+      if (first) waiting.unshift(fetch);
+      else waiting.push(fetch);
+    });
+    fetches.set(key, job);
+    jobs.push(job);
+  }
+  nextFetch();
+  await Promise.all(jobs);
+}
+
+/** An asset's bytes: the page's, or the workbook's store's, fetched first when it lacks them. */
+export async function readAsset(book: string, asset: string): Promise<Uint8Array | undefined> {
+  const known = assetBytes(asset);
+  if (known) return known;
+  await fetchMissingAssets(book, [asset], { first: true });
+  const record = await run('readonly', (tx) => {
+    const req: IDBRequest<PictureAssetRecord | undefined> = tx
+      .objectStore(FILES)
+      .get(pictureAssetId(book, asset));
+    return () => req.result;
+  });
+  return record && new Uint8Array(await record.bytes.arrayBuffer());
+}
+
 /** Whether this page knows the workbook's asset store has the bytes of an asset. */
 export function pictureStored(book: string, asset: string): boolean {
   return storedPictures.get(book)?.has(asset) ?? false;
@@ -879,6 +999,8 @@ export async function loadPictureAssetIds(book: string, ids?: readonly string[])
   const missing = () =>
     ids === undefined ? undefined : new Set(ids.filter((asset) => assetBytes(asset) === undefined));
   if (missing()?.size === 0) return;
+  // Those the store lacks too come from the workbook's upstream first.
+  if (ids) await fetchMissingAssets(book, [...(missing() ?? [])], { first: true });
   await loadingPictures.get(book)?.catch(() => undefined);
   const wanted = missing();
   if (wanted?.size === 0) return;
@@ -1045,11 +1167,14 @@ export async function addHtmlTab(
  * A canvas tab's asset bytes by asset id (only the ids `only` gives, when it does): from the
  * asset store, where its record names them (`assets`), and from the records an earlier version
  * kept for the tab. Given a record, read as it is (with changes from the log after its fold
- * applied, see `readFile`); given an id, the stored record's.
+ * applied, see `readFile`); given an id, the stored record's. Bytes the store lacks are fetched
+ * from the workbook's upstream first (`fetchMissingAssets`), but for the ids in `later`, which
+ * are read only when stored already.
  */
 export async function readCanvasAssets(
   tab: string | Pick<FileRecord, 'id' | 'book' | 'assets'>,
   only?: readonly string[],
+  { later }: { later?: ReadonlySet<string> | undefined } = {},
 ): Promise<Map<string, Uint8Array>> {
   if (only && only.length === 0) return new Map();
   const record = typeof tab === 'string' ? await readStoredFile(tab) : tab;
@@ -1066,6 +1191,12 @@ export async function readCanvasAssets(
     if (bytes) out.set(entry.id, bytes);
     else stored.push(entry);
   }
+  // Those the store lacks are fetched first, but for the ones that may come `later`.
+  await fetchMissingAssets(
+    record.book,
+    stored.filter((entry) => !later?.has(entry.id)).map((entry) => entry.asset),
+    { first: true },
+  );
   const read = await run('readonly', (tx) => {
     const store = tx.objectStore(FILES);
     const assets = stored.map(

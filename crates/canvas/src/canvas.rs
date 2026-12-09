@@ -78,12 +78,66 @@ impl Canvas {
         })
     }
 
-    /// Writes the native file. Refused with `conflict` while a unit is open.
+    /// As `from_json`, taking a video whose bytes are not given as loading (CANVAS-MODEL-002):
+    /// its bytes are filled in later with `fill_asset`.
+    pub fn from_json_loading(
+        json: &str,
+        asset_data: Option<&BTreeMap<String, Vec<u8>>>,
+    ) -> Result<Self> {
+        Ok(Self {
+            state: crate::file::from_json_loading(json, asset_data, true)?,
+            units: Vec::new(),
+        })
+    }
+
+    /// The assets whose bytes are still loading (CANVAS-MODEL-002).
+    pub fn loading_assets(&self) -> Vec<String> {
+        self.state
+            .assets
+            .iter()
+            .filter(|a| a.bytes.is_empty())
+            .map(|a| a.id.clone())
+            .collect()
+    }
+
+    /// Gives a loading asset its bytes, checked as an added asset's are (CANVAS-MODEL-002).
+    /// Refused with `not_found` for an unknown asset and `conflict` for one not loading. Not an
+    /// edit: no change is made and nothing is undone.
+    pub fn fill_asset(&mut self, id: &str, bytes: Vec<u8>) -> Result<()> {
+        let at = self
+            .state
+            .assets
+            .iter()
+            .position(|a| a.id == id)
+            .ok_or_else(|| Error::not_found("asset", id))?;
+        let asset = &self.state.assets[at];
+        if !asset.bytes.is_empty() {
+            return Err(Error::conflict(format!("asset {id:?} is not loading")));
+        }
+        let (width, height) = crate::assets::check(&asset.mime, &bytes, asset.font.as_ref())?;
+        let total: usize = self.state.assets.iter().map(|a| a.bytes.len()).sum();
+        if total + bytes.len() > crate::model::MAX_ASSET_BYTES {
+            return Err(Error::too_large(
+                "a canvas's assets are at most 500 MiB together",
+            ));
+        }
+        let asset = std::sync::Arc::make_mut(&mut self.state.assets[at]);
+        asset.bytes = std::sync::Arc::new(bytes);
+        asset.width = width;
+        asset.height = height;
+        Ok(())
+    }
+
+    /// Writes the native file. Refused with `conflict` while a unit is open, and with the
+    /// assets' bytes while one is loading.
     pub fn to_json(&self, asset_data: bool) -> Result<String> {
         if !self.units.is_empty() {
             return Err(Error::conflict(
                 "a unit is open: commit or roll it back before saving",
             ));
+        }
+        if asset_data && self.state.assets.iter().any(|a| a.bytes.is_empty()) {
+            return Err(Error::conflict("an asset's bytes are still loading"));
         }
         Ok(crate::file::to_json(&self.state, asset_data))
     }
@@ -259,10 +313,16 @@ impl Canvas {
     }
 
     pub fn asset_bytes(&self, asset: &str) -> Result<&[u8]> {
-        self.state
+        let found = self
+            .state
             .asset(asset)
-            .map(|a| a.bytes.as_slice())
-            .ok_or_else(|| Error::not_found("asset", asset))
+            .ok_or_else(|| Error::not_found("asset", asset))?;
+        if found.bytes.is_empty() {
+            return Err(Error::conflict(format!(
+                "asset {asset:?}: its bytes are still loading"
+            )));
+        }
+        Ok(found.bytes.as_slice())
     }
 
     pub fn asset_uses(&self, asset: &str) -> Result<crate::assets::AssetUses> {

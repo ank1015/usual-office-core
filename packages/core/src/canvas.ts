@@ -384,11 +384,13 @@ export class Canvas implements Disposable {
 
   /**
    * The canvas a native file holds. `assetData` gives the bytes of assets the file was written
-   * without (`toJson({ assetData: false })`).
+   * without (`toJson({ assetData: false })`). With `loading`, a video whose bytes are not given
+   * is opened loading (CANVAS-MODEL-002): `fillAsset` gives them later.
    */
   static fromJson(
     json: string,
     assetData?: Map<string, Uint8Array> | Record<string, Uint8Array>,
+    options: { loading?: boolean } = {},
   ): Canvas {
     const entries =
       assetData === undefined
@@ -398,7 +400,22 @@ export class Canvas implements Disposable {
           : Object.entries(assetData);
     const { data, lengths } = packed(entries.map(([, bytes]) => bytes));
     const ids = entries.map(([id]) => id);
-    return new Canvas(call(() => WasmCanvas.fromJson(json, ids, data, lengths)));
+    const loading = options.loading === true;
+    return new Canvas(call(() => WasmCanvas.fromJson(json, ids, data, lengths, loading)));
+  }
+
+  /** The ids of the assets opened loading (`fromJson` with `loading`): their bytes come later. */
+  loadingAssets(): string[] {
+    return this.#inner.loadingAssets();
+  }
+
+  /** Gives a loading asset its bytes. Not an edit: no change is made, nothing is undone. */
+  fillAsset(asset: string, bytes: Uint8Array): void {
+    call(() => this.#inner.fillAsset(asset, bytes));
+    if (this.#deltaListener) {
+      const delta = this.consumeEditorDelta();
+      if (delta) this.#deltaListener(delta);
+    }
   }
 
   /** The canvas's native file. With `assetData: false`, assets leave out their bytes. */

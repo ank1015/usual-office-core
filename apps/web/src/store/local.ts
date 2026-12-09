@@ -32,6 +32,7 @@ import {
   canvasAssetRange,
   canvasKind,
   deleteWorkbook,
+  fetchMissingAssets,
   isDocumentKey,
   keepPictureAssetIds,
   keepPictures,
@@ -50,7 +51,9 @@ import {
   saveSheetEdits,
   sheetBackupIds,
   sheetEditRange,
+  setAssetSource,
   sheetsId,
+  storeAsset,
   workbookDocuments,
   type FileRecord,
   type HistoryEntry,
@@ -508,6 +511,8 @@ export class LocalSession implements WorkbookSession {
   /** The log this workbook follows, if a plugin gives one (CHANGE-BACKEND-003). */
   #up: Upstream | undefined;
   #unfollowUp: (() => void) | undefined;
+  /** The upstream the workbook's missing asset bytes are fetched from, and its undoing. */
+  #sourced: { up: Upstream; stop: () => void } | undefined;
   /** Writes of the upstream's changes, one after another. */
   #taking: Promise<unknown> = Promise.resolve();
   /** Short-lived in-memory snapshot cache populated by `#write` to avoid reading back what was
@@ -652,7 +657,10 @@ export class LocalSession implements WorkbookSession {
       await awaitPluginsReady();
       this.#up ??= plugins().upstream?.(this.id);
     }
-    if (this.#up) await this.#pull(this.#up);
+    if (this.#up) {
+      this.#fetchFrom(this.#up);
+      await this.#pull(this.#up);
+    }
     await loadCore();
     if (this.#warm) {
       const { record } = this.#warm;
@@ -1036,6 +1044,8 @@ export class LocalSession implements WorkbookSession {
     this.#follows.clear();
     this.#unfollowUp?.();
     this.#unfollowUp = undefined;
+    this.#sourced?.stop();
+    this.#sourced = undefined;
     this.#up?.close();
   }
 
@@ -1116,25 +1126,29 @@ export class LocalSession implements WorkbookSession {
     return record && new Uint8Array(await record.bytes.arrayBuffer());
   }
 
-  /** Fetches the bytes of the assets `named` lists that the device lacks. */
-  async #fetchAssetIds(up: Upstream, named: readonly string[]): Promise<void> {
+  /** The workbook's missing asset bytes come from `up` (`fetchMissingAssets`). */
+  #fetchFrom(up: Upstream): void {
+    if (this.#sourced?.up === up) return;
+    this.#sourced?.stop();
+    this.#sourced = { up, stop: setAssetSource(this.id, (asset) => up.assets.get(asset)) };
+  }
+
+  /**
+   * Fetches the bytes of the assets `named` lists that the device lacks, in the background:
+   * nothing waits for them. Content that names one fetches it first when it is opened
+   * (`readCanvasAssets`, `loadPictureAssetIds`).
+   */
+  #fetchAssetIds(up: Upstream, named: readonly string[]): void {
     if (!named.length) return;
-    const keys = await run('readonly', (tx) => {
-      const req = tx.objectStore(FILES).getAllKeys(pictureAssetRange(this.id));
-      return () => new Set(req.result.map(String));
-    });
-    for (const asset of named) {
-      if (keys.has(pictureAssetId(this.id, asset))) continue;
-      const bytes = await up.assets.get(asset);
-      if (bytes) await storeAsset(this.id, asset, bytes);
-    }
+    this.#fetchFrom(up);
+    void fetchMissingAssets(this.id, named).catch(() => undefined);
   }
 
   /** Replaces the device's copy of the workbook with the upstream's snapshot. */
   async #write(up: Upstream, snapshot: Snapshot): Promise<void> {
     this.#clearWarm();
     await loadCore();
-    await this.#fetchAssetIds(up, collectSnapshotAssets(snapshot.contents, snapshot.changes));
+    this.#fetchAssetIds(up, collectSnapshotAssets(snapshot.contents, snapshot.changes));
     // The book brought to the latest revision by the changes after its own.
     using latest = Book.from(snapshot.book);
     for (const { revision: at, change } of snapshot.changes)
@@ -1239,7 +1253,7 @@ export class LocalSession implements WorkbookSession {
    * on from it. */
   async #keep(up: Upstream, entries: readonly Accepted[], from?: object): Promise<boolean> {
     this.#clearWarm();
-    await this.#fetchAssetIds(up, collectAcceptedAssets(entries));
+    this.#fetchAssetIds(up, collectAcceptedAssets(entries));
     let notices: SaveNotice[] = [];
     let kept: Accepted[] = [];
     let follows = true;
@@ -1319,19 +1333,6 @@ export class LocalSession implements WorkbookSession {
 }
 
 /** Keeps an asset's bytes on the device. */
-async function storeAsset(book: string, asset: string, bytes: Uint8Array): Promise<void> {
-  await run('readwrite', (tx) => {
-    tx.objectStore(FILES).put({
-      id: pictureAssetId(book, asset),
-      kind: 'picture-asset',
-      asset,
-      bytes: new Blob([bytes as Uint8Array<ArrayBuffer>]),
-    });
-    tx.addEventListener('complete', () => markPictureStored(book, asset));
-    return () => undefined;
-  });
-}
-
 /** The canvas assets operations add, by their bytes' asset (CHANGE-ASSET-003). */
 export function addedAssets(ops: readonly CanvasOp[]): CanvasAsset[] {
   const added: CanvasAsset[] = [];

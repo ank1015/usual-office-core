@@ -383,6 +383,70 @@ fn canvas_model_002_asset_data_beside_the_file() {
 }
 
 #[test]
+fn canvas_model_002_a_video_may_be_opened_loading() {
+    let mp4 = |n: u8| [&[0, 0, 0, 24][..], b"ftypmp42", &[n; 12]].concat();
+    let mut c = sample();
+    add_asset(&mut c, "clip", "video/mp4", mp4(1), None).unwrap();
+    let json = c.to_json(false).unwrap();
+    let mut map = BTreeMap::new();
+    map.insert("img".to_owned(), png(300, 200));
+    map.insert("font".to_owned(), b"wOF2rest".to_vec());
+    // Without its bytes only a video is taken loading, and only when asked.
+    assert_eq!(
+        Canvas::from_json(&json, Some(&map)).unwrap_err().code(),
+        "invalid_file"
+    );
+    let mut open = Canvas::from_json_loading(&json, Some(&map)).unwrap();
+    assert_eq!(open.loading_assets(), vec!["clip".to_owned()]);
+    let entry = open
+        .state()
+        .assets_read()
+        .into_iter()
+        .find(|a| a.id == "clip")
+        .unwrap();
+    assert!(entry.loading);
+    assert_eq!(entry.size, 0);
+    // Its bytes are not read, written, or removed with an undo that has none.
+    assert_eq!(open.asset_bytes("clip").unwrap_err().code(), "conflict");
+    assert_eq!(open.to_json(true).unwrap_err().code(), "conflict");
+    assert_eq!(open.to_json(false).unwrap(), json);
+    let remove = ops(json!({ "type": "removeAsset", "asset": "clip" }));
+    assert_eq!(
+        open.apply(remove, &at(1000)).unwrap_err().code(),
+        "conflict"
+    );
+    assert_eq!(open.loading_assets(), vec!["clip".to_owned()]);
+    // Filled in with bytes it would be added with: then it is as it was.
+    assert_eq!(
+        open.fill_asset("img", png(300, 200)).unwrap_err().code(),
+        "conflict"
+    );
+    assert_eq!(
+        open.fill_asset("nope", mp4(1)).unwrap_err().code(),
+        "not_found"
+    );
+    assert_eq!(
+        open.fill_asset("clip", b"not a video".to_vec())
+            .unwrap_err()
+            .code(),
+        "invalid_value"
+    );
+    open.fill_asset("clip", mp4(1)).unwrap();
+    assert!(open.loading_assets().is_empty());
+    assert_eq!(open.to_json(true).unwrap(), c.to_json(true).unwrap());
+    assert_eq!(open.asset_bytes("clip").unwrap(), mp4(1).as_slice());
+    // A picture or font is never taken loading.
+    map.remove("img");
+    map.insert("clip".to_owned(), mp4(1));
+    assert_eq!(
+        Canvas::from_json_loading(&json, Some(&map))
+            .unwrap_err()
+            .code(),
+        "invalid_file"
+    );
+}
+
+#[test]
 fn canvas_model_002_refusals() {
     for file in [
         json!({ "format": "usual-office/canvas", "version": 2 }),
