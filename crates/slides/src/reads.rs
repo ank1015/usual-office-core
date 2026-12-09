@@ -520,7 +520,7 @@ impl Deck {
             }
             let styles = m.xml.tx_styles.as_deref();
             let sizes = |l: Option<&usual_drawingml::text::ListStyle>| -> Vec<Option<f64>> {
-                (0..9u8)
+                (1..=9u8)
                     .map(|i| {
                         l.and_then(|l| l.level(i))
                             .and_then(|p| p.def_rpr.as_deref())
