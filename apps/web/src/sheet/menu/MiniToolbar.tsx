@@ -3,7 +3,7 @@ import { useState, useSyncExternalStore } from 'react';
 import { DEFAULT_FONT_SIZE } from '../cellStyle.ts';
 import { painting, snapshot, subscribe, togglePaint } from '../clipboard.ts';
 import { useEditor } from '../editor.tsx';
-import { Button, ComboBox, MenuButton } from '../ribbon/controls.tsx';
+import { Button, ComboBox, MenuButton } from '../../editor/ribbon/controls.tsx';
 import { colorEntries } from '../ribbon/home/colors.tsx';
 import {
   activeFormat,

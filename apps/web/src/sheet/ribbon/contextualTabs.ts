@@ -8,7 +8,7 @@ import { useSheetTables } from '../table/tableActions.ts';
 import { tableAt } from '../table/tableModel.ts';
 import { useObjects } from './insert/objectStore.ts';
 import { TableDesignRibbon } from './TableDesignRibbon.tsx';
-import { setRibbonTab } from './commands.ts';
+import { setRibbonTab } from '../../editor/ribbon/commands.ts';
 import { DrawingFormatRibbon } from './DrawingFormatRibbon.tsx';
 import { PivotAnalyzeRibbon, PivotDesignRibbon } from './PivotRibbon.tsx';
 import { ChartDesignRibbon, ChartFormatRibbon } from './ChartRibbon.tsx';

@@ -6,7 +6,7 @@ import type { Condition, Op } from '@usual-office/core/sheets';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
-import { openDialog, RibbonDialog } from '../ribbon/controls.tsx';
+import { openDialog, RibbonDialog } from '../../editor/ribbon/controls.tsx';
 import {
   type ColumnKind,
   customCondition,

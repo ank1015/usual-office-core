@@ -5,7 +5,7 @@ import { useFileInfo } from '../../editor/fileInfo.ts';
 import { type Editor, useEditor } from '../editor.tsx';
 import { between } from '../gridSelection.ts';
 import { closePanel, lastQuery, rememberQuery, switchFindTab } from '../panels.ts';
-import { Icon } from '../ribbon/Icon.tsx';
+import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { Select } from '../ribbon/Select.tsx';
 import { FindHighlights, FindResults } from './FindResults.tsx';
 import { navigateTo } from './navigation.ts';

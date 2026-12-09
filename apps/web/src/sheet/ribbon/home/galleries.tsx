@@ -6,8 +6,8 @@ import type { CSSProperties } from 'react';
 
 import type { Editor } from '../../editor.tsx';
 export { formatTableEntries } from '../../table/TableGallery.tsx';
-import { Tiles } from '../controls.tsx';
-import type { MenuEntry } from '../menu.tsx';
+import { Tiles } from '../../../editor/ribbon/controls.tsx';
+import type { MenuEntry } from '../../../editor/ribbon/menu.tsx';
 import { eachRange } from './format.ts';
 
 const ACCENTS = ['#4472c4', '#ed7d31', '#a5a5a5', '#ffc000', '#5b9bd5', '#70ad47'];

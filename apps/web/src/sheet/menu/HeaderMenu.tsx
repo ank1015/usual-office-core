@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useEditor } from '../editor.tsx';
 import { fitOps, resizeOps } from '../gridFit.ts';
 import { DEFAULT_COLUMN_WIDTH, DEFAULT_ROW_HEIGHT } from '../gridGeometry.ts';
-import { openDialog, RibbonDialog, RibbonField } from '../ribbon/controls.tsx';
+import { openDialog, RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
 import { columnAt, rowAt } from '../sheetData.ts';
 import { clearContents, formatItem } from './cellItems.ts';
 import { clipboardItems } from './clipboardItems.ts';

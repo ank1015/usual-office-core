@@ -47,7 +47,7 @@ export function fromTsv(text: string): string[][] {
   return rows;
 }
 
-function cellText(node: Node): string {
+export function cellText(node: Node): string {
   let out = '';
   for (const child of node.childNodes) {
     if (child.nodeType === Node.TEXT_NODE) out += (child.textContent ?? '').replaceAll(/\s+/g, ' ');

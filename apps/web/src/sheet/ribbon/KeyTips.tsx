@@ -2,7 +2,7 @@ import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 're
 import { flushSync } from 'react-dom';
 
 import { allocateKeyTips, commandLetters, matchKeyTip, menuLetters } from './keyTipLetters.ts';
-import { IS_MAC } from './menu.tsx';
+import { IS_MAC } from '../../editor/ribbon/menu.tsx';
 import './keyTips.css';
 
 type Level =

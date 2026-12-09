@@ -1,8 +1,8 @@
 import { tableStyleCatalog, type TableStylePreset } from '@usual-office/core/sheets';
 import type { KeyboardEvent } from 'react';
 import type { Editor } from '../editor.tsx';
-import { Tiles } from '../ribbon/controls.tsx';
-import type { MenuEntry } from '../ribbon/menu.tsx';
+import { Tiles } from '../../editor/ribbon/controls.tsx';
+import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { tableAt } from './tableModel.ts';
 import { openCreateTable } from '../ribbon/insert/CreateTable.tsx';
 import { sheetTables } from './tableActions.ts';

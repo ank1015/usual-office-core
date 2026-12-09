@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { Icon } from '../ribbon/Icon.tsx';
+import { Icon } from '../../editor/ribbon/Icon.tsx';
 
 const fullDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'full' });
 const monthName = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' });

@@ -7,7 +7,7 @@ import { useLayoutEffect, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { type GridPlacement, rangeBox } from '../GridMerges.tsx';
-import { Icon } from '../ribbon/Icon.tsx';
+import { Icon } from '../../editor/ribbon/Icon.tsx';
 import {
   closeValidationList,
   hasDropdown,

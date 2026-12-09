@@ -17,7 +17,7 @@ import { useRef, useState } from 'react';
 import { cellKey, type Editor, useEditor } from '../../editor.tsx';
 import { sheetFilter } from '../../filter/sheetFilter.ts';
 import { effectiveCellFormat } from '../CellDecorations.tsx';
-import { Icon, openDialog, RibbonDialog } from '../controls.tsx';
+import { Icon, openDialog, RibbonDialog } from '../../../editor/ribbon/controls.tsx';
 import { currentRegion, guessHeaders, lineName, usedPart } from './region.ts';
 import { Select } from '../Select.tsx';
 

@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { type Editor, useEditor } from '../../editor.tsx';
 import { tableAt } from '../../table/tableModel.ts';
 import { sheetTables } from '../../table/tableActions.ts';
-import { openDialog, RibbonDialog } from '../controls.tsx';
+import { openDialog, RibbonDialog } from '../../../editor/ribbon/controls.tsx';
 import { readKinds, sourceOf } from './pivot/model.ts';
 import { reportLayout } from './pivot/fit.ts';
 import { objects } from './objectStore.ts';

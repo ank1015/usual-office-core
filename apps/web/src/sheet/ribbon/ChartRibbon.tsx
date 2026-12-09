@@ -2,11 +2,11 @@ import type { ChartSpec, LabelPosition } from '@usual-office/core/sheets';
 import { useEditor } from '../editor.tsx';
 import { editChart, useSelectedChart } from '../chart/chartStore.ts';
 import { cutOf, recut, specRange } from '../chart/data.ts';
-import { Button, Group, MenuButton, RibbonTab } from './controls.tsx';
+import { Button, Group, MenuButton, RibbonTab } from '../../editor/ribbon/controls.tsx';
 import { CHART_SECTIONS, presetNamed, chartChoices } from './insert/galleries.tsx';
 import { hasDataTable, withDataTable } from '../chart/look.ts';
 import { withChartPreset } from '../chart/insertChart.ts';
-import type { MenuEntry } from './menu.tsx';
+import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 
 const ACCENTS = ['#4472c4', '#ed7d31', '#70ad47', '#5b9bd5', '#a5a5a5', '#ffc000'];
 

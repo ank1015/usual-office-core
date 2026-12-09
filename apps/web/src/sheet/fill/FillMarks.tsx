@@ -7,7 +7,7 @@ import type { Range } from '@usual-office/core/sheets';
 import type { PaneColumn, PaneRow } from '../GridWindow.tsx';
 import { useEditor } from '../editor.tsx';
 import { flashFill } from '../ribbon/data/duplicates.tsx';
-import { MenuButton } from '../ribbon/controls.tsx';
+import { MenuButton } from '../../editor/ribbon/controls.tsx';
 import type { FillHandle, FillOption } from './useFillHandle.ts';
 import './fill.css';
 

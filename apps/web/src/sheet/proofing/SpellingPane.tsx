@@ -2,8 +2,8 @@ import { type CellRef, formattedEntryDisplay, type Op } from '@usual-office/core
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { cellKey, type Editor, useEditor } from '../editor.tsx';
-import { Icon } from '../ribbon/Icon.tsx';
-import { openPane } from '../ribbon/hosts.tsx';
+import { Icon } from '../../editor/ribbon/Icon.tsx';
+import { openPane } from '../../editor/ribbon/hosts.tsx';
 import { Select } from '../ribbon/Select.tsx';
 import type { Shortcut } from '../shortcuts.ts';
 import {

@@ -1,7 +1,7 @@
 import { useEditor } from '../editor.tsx';
 import { COLUMN_HEADER, type GridAxis, ROW_HEADER } from '../gridGeometry.ts';
-import { Icon } from '../ribbon/Icon.tsx';
-import { Dropdown, MenuEntries, useDropdown } from '../ribbon/menu.tsx';
+import { Icon } from '../../editor/ribbon/Icon.tsx';
+import { Dropdown, MenuEntries, useDropdown } from '../../editor/ribbon/menu.tsx';
 import type { useGridViewport } from '../useGridViewport.ts';
 
 export function AutoCorrectOptions({

@@ -6,7 +6,7 @@ import { useState } from 'react';
 
 import { DEFAULT_FONT, fontStack } from '../../cellStyle.ts';
 import type { Editor } from '../../editor.tsx';
-import { type MenuEntry, MenuItemView } from '../menu.tsx';
+import { type MenuEntry, MenuItemView } from '../../../editor/ribbon/menu.tsx';
 import { formatSelection } from './format.ts';
 
 /** The theme's fonts: the body font is the cells' default. */

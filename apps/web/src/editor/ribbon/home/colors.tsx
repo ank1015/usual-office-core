@@ -29,60 +29,63 @@ export const STANDARD: [string, string][] = [
 
 export type Swatch = { name: string; color: string };
 
+export type ThemeSwatch = { name: string; color: string; shades: string[] };
+
+const DEFAULT_THEME: ThemeSwatch[] = [
+  {
+    name: 'White, Background 1',
+    color: '#ffffff',
+    shades: ['#f2f2f2', '#d9d9d9', '#bfbfbf', '#a6a6a6', '#808080'],
+  },
+  {
+    name: 'Black, Text 1',
+    color: '#000000',
+    shades: ['#808080', '#595959', '#404040', '#262626', '#0d0d0d'],
+  },
+  {
+    name: 'Light Gray, Background 2',
+    color: '#e7e6e6',
+    shades: ['#d0cece', '#afabab', '#767171', '#3b3838', '#181717'],
+  },
+  {
+    name: 'Blue Gray, Text 2',
+    color: '#44546a',
+    shades: ['#d6dce5', '#adb9ca', '#8497b0', '#333f50', '#222a35'],
+  },
+  {
+    name: 'Blue, Accent 1',
+    color: '#4472c4',
+    shades: ['#dae3f3', '#b4c7e7', '#8faadc', '#2f5597', '#203864'],
+  },
+  {
+    name: 'Orange, Accent 2',
+    color: '#ed7d31',
+    shades: ['#fbe5d6', '#f8cbad', '#f4b183', '#c55a11', '#843c0b'],
+  },
+  {
+    name: 'Gray, Accent 3',
+    color: '#a5a5a5',
+    shades: ['#ededed', '#dbdbdb', '#c9c9c9', '#7c7c7c', '#525252'],
+  },
+  {
+    name: 'Gold, Accent 4',
+    color: '#ffc000',
+    shades: ['#fff2cc', '#ffe699', '#ffd966', '#bf9000', '#806000'],
+  },
+  {
+    name: 'Blue, Accent 5',
+    color: '#5b9bd5',
+    shades: ['#deebf7', '#bdd7ee', '#9dc3e6', '#2e75b6', '#1f4e79'],
+  },
+  {
+    name: 'Green, Accent 6',
+    color: '#70ad47',
+    shades: ['#e2f0d9', '#c5e0b4', '#a9d18e', '#548235', '#385723'],
+  },
+];
+
 /** The theme's ten colours, then a row for each of their five lighter and darker choices. */
-export function themeGrid(): Swatch[][] {
-  const theme = [
-    {
-      name: 'White, Background 1',
-      color: '#ffffff',
-      shades: ['#f2f2f2', '#d9d9d9', '#bfbfbf', '#a6a6a6', '#808080'],
-    },
-    {
-      name: 'Black, Text 1',
-      color: '#000000',
-      shades: ['#808080', '#595959', '#404040', '#262626', '#0d0d0d'],
-    },
-    {
-      name: 'Light Gray, Background 2',
-      color: '#e7e6e6',
-      shades: ['#d0cece', '#afabab', '#767171', '#3b3838', '#181717'],
-    },
-    {
-      name: 'Blue Gray, Text 2',
-      color: '#44546a',
-      shades: ['#d6dce5', '#adb9ca', '#8497b0', '#333f50', '#222a35'],
-    },
-    {
-      name: 'Blue, Accent 1',
-      color: '#4472c4',
-      shades: ['#dae3f3', '#b4c7e7', '#8faadc', '#2f5597', '#203864'],
-    },
-    {
-      name: 'Orange, Accent 2',
-      color: '#ed7d31',
-      shades: ['#fbe5d6', '#f8cbad', '#f4b183', '#c55a11', '#843c0b'],
-    },
-    {
-      name: 'Gray, Accent 3',
-      color: '#a5a5a5',
-      shades: ['#ededed', '#dbdbdb', '#c9c9c9', '#7c7c7c', '#525252'],
-    },
-    {
-      name: 'Gold, Accent 4',
-      color: '#ffc000',
-      shades: ['#fff2cc', '#ffe699', '#ffd966', '#bf9000', '#806000'],
-    },
-    {
-      name: 'Blue, Accent 5',
-      color: '#5b9bd5',
-      shades: ['#deebf7', '#bdd7ee', '#9dc3e6', '#2e75b6', '#1f4e79'],
-    },
-    {
-      name: 'Green, Accent 6',
-      color: '#70ad47',
-      shades: ['#e2f0d9', '#c5e0b4', '#a9d18e', '#548235', '#385723'],
-    },
-  ];
+export function themeGrid(theme: ThemeSwatch[] = DEFAULT_THEME): Swatch[][] {
   const rows: Swatch[][] = [theme.map(({ name, color }) => ({ name, color }))];
   for (let i = 0; i < 5; i++) {
     rows.push(
@@ -154,6 +157,9 @@ export function colorEntries({
   none,
   highlight,
   preview,
+  theme,
+  automaticTop = false,
+  eyedropper = true,
 }: {
   value: string | undefined;
   onPick: (color: string | null) => void;
@@ -162,14 +168,23 @@ export function colorEntries({
   highlight?: () => void;
   /** More Colors…' colour while it is being picked, then `undefined`. */
   preview?: (color: string | undefined) => void;
+  theme?: ThemeSwatch[] | undefined;
+  automaticTop?: boolean;
+  eyedropper?: boolean;
 }): MenuEntry[] {
+  const automatic: MenuEntry = {
+    label: 'Automatic',
+    icon: <span className="x-automatic-dot" aria-hidden="true" />,
+    run: () => onPick(null),
+  };
   return [
+    ...(automaticTop && none === 'Automatic' ? [automatic, { type: 'divider' } as const] : []),
     { type: 'heading', label: 'Theme Colors' },
     {
       type: 'custom',
       label: 'Theme Colors',
       render: (close) => (
-        <Swatches rows={themeGrid()} value={value} onPick={onPick} close={close} />
+        <Swatches rows={themeGrid(theme)} value={value} onPick={onPick} close={close} />
       ),
     },
     { type: 'heading', label: 'Standard Colors' },
@@ -186,7 +201,7 @@ export function colorEntries({
       ),
     },
     { type: 'divider' },
-    ...(none === undefined
+    ...(none === undefined || (automaticTop && none === 'Automatic')
       ? []
       : [
           {
@@ -207,7 +222,11 @@ export function colorEntries({
       icon: 'more-colors',
       run: () => openMoreColors(value, onPick, preview),
     },
-    { type: 'divider' },
-    { label: 'Eyedropper', icon: 'eyedropper', disabled: true },
+    ...(eyedropper
+      ? ([
+          { type: 'divider' },
+          { label: 'Eyedropper', icon: 'eyedropper', disabled: true },
+        ] as MenuEntry[])
+      : []),
   ];
 }

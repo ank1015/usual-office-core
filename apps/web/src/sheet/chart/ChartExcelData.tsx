@@ -2,7 +2,7 @@ import type { ChartSpec, DataRange } from '@usual-office/core/sheets';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
-import { Icon } from '../ribbon/Icon.tsx';
+import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { setChartRangePicking } from './chartStore.ts';
 import { Check, Field, Section } from './controls.tsx';
 import { cutOf, newChartSpec, parseRange, rangeText, recut, specRange } from './data.ts';

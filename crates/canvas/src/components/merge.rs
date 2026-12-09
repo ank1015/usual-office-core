@@ -144,13 +144,6 @@ impl Renderer<'_> {
         tag
     }
 
-    /// An instance's whole state from its markup: the marker's props and overrides, plus slot
-    /// content and nested instances found in place. A nested instance whose state is what the
-    /// template's own `<uo-use>` gives is no override.
-    pub fn read_instance(&mut self, fragment: &Fragment, root: usize) -> Option<Marker> {
-        self.read_at(fragment, root, 0)
-    }
-
     fn read_at(&mut self, fragment: &Fragment, root: usize, depth: usize) -> Option<Marker> {
         let mut marker = read_marker(fragment.attrs(root))?;
         let components = self.components;

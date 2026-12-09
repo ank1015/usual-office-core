@@ -1,7 +1,7 @@
 import type { Drawing, Op } from '@usual-office/core/sheets';
 import type { Editor } from '../../editor.tsx';
-import type { MenuEntry } from '../menu.tsx';
-import { openDialog } from '../hosts.tsx';
+import type { MenuEntry } from '../../../editor/ribbon/menu.tsx';
+import { openDialog } from '../../../editor/ribbon/hosts.tsx';
 import { objects } from './objectStore.ts';
 import { newDrawingGroup } from './drawingActions.ts';
 import { type Arrange, arranged, arrangeOp, objectStack } from '../../objectOrder.ts';

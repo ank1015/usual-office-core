@@ -19,8 +19,8 @@ import {
   useState,
 } from 'react';
 
-import { Icon } from './Icon.tsx';
-import { placeUnder } from './menu.tsx';
+import { Icon } from '../../editor/ribbon/Icon.tsx';
+import { placeUnder } from '../../editor/ribbon/menu.tsx';
 
 type Choice = { value: string; label: string; disabled: boolean };
 

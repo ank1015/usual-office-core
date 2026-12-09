@@ -8,7 +8,7 @@ import { insertComment } from '../comments/threads.ts';
 import { useEditor } from '../editor.tsx';
 import { closeParentheses } from '../formula/tokens.ts';
 import { withTypedLink } from '../links/linkUrl.ts';
-import { Button, Gallery, Group, MenuButton, RibbonTab } from './controls.tsx';
+import { Button, Gallery, Group, MenuButton, RibbonTab } from '../../editor/ribbon/controls.tsx';
 import { openCreateTable } from './insert/CreateTable.tsx';
 import {
   CHART_SECTIONS,

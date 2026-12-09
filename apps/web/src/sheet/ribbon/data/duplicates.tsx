@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { type Editor, useEditor } from '../../editor.tsx';
 import { sameRange } from '../../gridSelection.ts';
 import { tableDataRange, withTotalRow } from '../../table/tableTotals.ts';
-import { openDialog, RibbonDialog } from '../controls.tsx';
+import { openDialog, RibbonDialog } from '../../../editor/ribbon/controls.tsx';
 import { openMessage } from './message.tsx';
 import { currentRegion, guessHeaders, lineName } from './region.ts';
 

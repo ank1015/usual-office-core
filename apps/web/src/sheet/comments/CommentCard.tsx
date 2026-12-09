@@ -5,11 +5,17 @@ import { useFileInfo } from '../../editor/fileInfo.ts';
 import { hrefOf, useRoute } from '../../route.ts';
 import { type Editor, useEditor } from '../editor.tsx';
 import type { Selection } from '../gridSelection.ts';
-import { Icon } from '../ribbon/Icon.tsx';
-import { usePaneId } from '../ribbon/hosts.tsx';
-import { Dropdown, IS_MAC, type MenuEntry, MenuEntries, useDropdown } from '../ribbon/menu.tsx';
-import { showToast } from '../toast.tsx';
-import { currentAuthor } from './author.ts';
+import { Icon } from '../../editor/ribbon/Icon.tsx';
+import { usePaneId } from '../../editor/ribbon/hosts.tsx';
+import {
+  Dropdown,
+  IS_MAC,
+  type MenuEntry,
+  MenuEntries,
+  useDropdown,
+} from '../../editor/ribbon/menu.tsx';
+import { showToast } from '../../editor/toast.tsx';
+import { currentAuthor } from '../../editor/comments/author.ts';
 import { openCommentsPane } from './CommentsPane.tsx';
 import { COMMENTS_PANE } from './navigate.ts';
 import {

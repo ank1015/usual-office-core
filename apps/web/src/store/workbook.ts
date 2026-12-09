@@ -1016,11 +1016,6 @@ export async function withWorkbook<T>(
   }
 }
 
-/** The page's copy of a workbook if it has one open. */
-export function openCopy(book: string): Promise<OpenWorkbook> | undefined {
-  return opened.get(book)?.workbook;
-}
-
 /** The ids of a canvas file's video assets. */
 function videoAssets(json: string): Set<string> {
   try {

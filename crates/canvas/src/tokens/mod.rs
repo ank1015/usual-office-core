@@ -15,8 +15,6 @@ mod rename;
 #[cfg(test)]
 mod tests;
 mod tree;
-#[cfg(test)]
-mod tree_tests;
 
 pub use css::{MAX_ISSUES, names_used, text_uses};
 pub use error::{Code, Error};

@@ -19,10 +19,7 @@ import {
 } from '../../fonts/googleFonts.ts';
 import { navigate } from '../../route.ts';
 import { TEMPLATES, type Template } from '../../sheet/ribbon/templates.ts';
-import {
-  openDialog as openSheetDialog,
-  RibbonDialog as SheetDialog,
-} from '../../sheet/ribbon/controls.tsx';
+import { openDialog as openSheetDialog, RibbonDialog as SheetDialog } from './controls.tsx';
 import { downloadWorkbook } from '../../file/workbookFile.ts';
 import {
   addDocument,

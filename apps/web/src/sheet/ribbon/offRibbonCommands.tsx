@@ -5,8 +5,8 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { may } from '../protection/policy.ts';
 import { insertChart } from '../chart/insertChart.ts';
 import { useEditor } from '../editor.tsx';
-import { type Command, registerCommand } from './commands.ts';
-import { useFileMenu } from './FileMenu.tsx';
+import { type Command, registerCommand } from '../../editor/ribbon/commands.ts';
+import { useFileMenu } from '../../editor/ribbon/FileMenu.tsx';
 import { openInsertLink } from './insert/InsertLink.tsx';
 
 /** Registers the commands while the editor is open. */

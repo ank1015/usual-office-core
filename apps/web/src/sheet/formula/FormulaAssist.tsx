@@ -5,7 +5,7 @@
 
 import { Fragment, useLayoutEffect, useRef } from 'react';
 
-import { Icon } from '../ribbon/Icon.tsx';
+import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { SheetIcon } from '../SheetIcon.tsx';
 import { argumentIndex, type FunctionInfo, type Suggestion, syntaxParts } from './catalog.ts';
 import { argumentHelp, FORMULA_FEEDBACK, functionExample, helpLink } from './functionHelp.ts';

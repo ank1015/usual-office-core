@@ -3,10 +3,8 @@
 // batch.
 import type { CanvasSession } from '../session.ts';
 import { unionBox, type Box } from './camera.ts';
-import { stageOf } from './controller.ts';
-import { bodyOf, darkPage } from './draw.ts';
-import { DEFAULT_SIZE, drawingMarkup, FRAME_SOURCE, shellHtml } from './drawing.ts';
-import { newId, selectedFrames } from './frames.ts';
+import { shellHtml } from './drawing.ts';
+import { newId } from './frames.ts';
 
 /** A dragged element and its box on the page at the drop, as the frame runtime measured it. */
 export type DroppedElement = {
@@ -90,99 +88,6 @@ export function elementsOntoPage(
       },
       { type: 'removeElements', frame: drop.frame, elements: drop.elements.map((e) => e.element) },
     ],
-    { select: [id] },
-  );
-  return applied ? id : undefined;
-}
-
-/**
- * Where a paste of elements goes (CANVAS-STAGE-035): the end of the one selected frame's body,
- * the bare page with nothing selected, or `undefined` (elements picked or several frames: the
- * clipboard's own rules).
- */
-export function pasteTarget(
-  session: CanvasSession,
-): { frame: string; element: string } | 'page' | undefined {
-  const view = session.view;
-  if (view.picked) return undefined;
-  if (view.selection.length === 0) return 'page';
-  const [frame] = selectedFrames(session);
-  if (view.selection.length !== 1 || !frame) return undefined;
-  const element = bodyOf(session, frame.id);
-  return element ? { frame: frame.id, element } : undefined;
-}
-
-/** The stage's centre on the page, in design px. */
-function stageCentre(session: CanvasSession): { x: number; y: number } {
-  const stage = stageOf(session);
-  const area = stage.area();
-  const { camera } = session.view;
-  return {
-    x: (area.x + area.width / 2 - camera.x) / camera.zoom,
-    y: (area.y + area.height / 2 - camera.y) / camera.zoom,
-  };
-}
-
-/**
- * Elements pasted with nothing selected: a new 640 × 480 "Frame N" centred on the stage with the
- * Frame tool's source, the elements at the end of its body and the carried CSS in its head. The
- * pasted elements are picked. Returns the new frame's id.
- */
-export function pasteOntoPage(
-  session: CanvasSession,
-  paste: { html: string; carried?: string | undefined },
-): string | undefined {
-  const { width, height } = DEFAULT_SIZE.frame;
-  const centre = stageCentre(session);
-  let html = FRAME_SOURCE.replace('</body>', `${paste.html}</body>`);
-  if (paste.carried) html = html.replace('</head>', `${carriedBlock(paste.carried)}</head>`);
-  const id = newId('f');
-  const applied = session.apply(
-    {
-      type: 'addFrame',
-      id,
-      page: session.view.page,
-      x: Math.round(centre.x - width / 2),
-      y: Math.round(centre.y - height / 2),
-      width,
-      height,
-      html,
-    },
-    { select: [id] },
-  );
-  if (!applied) return undefined;
-  const body = bodyOf(session, id);
-  const roots = body
-    ? session.canvas
-        .childNodes(id, body)
-        .flatMap((node) => (node.kind === 'element' ? [node.id] : []))
-    : [];
-  if (roots.length > 0) session.pick({ frame: id, elements: roots });
-  return id;
-}
-
-/** Plain text pasted with nothing selected: a standalone "Text" frame at the stage's centre. */
-export function pasteTextOntoPage(session: CanvasSession, text: string): string | undefined {
-  if (text === '') return undefined;
-  const { width, height } = DEFAULT_SIZE.text;
-  const centre = stageCentre(session);
-  const box = {
-    x: Math.round(centre.x - width / 2),
-    y: Math.round(centre.y - height / 2),
-    width,
-    height,
-  };
-  const id = newId('f');
-  const applied = session.apply(
-    {
-      type: 'addFrame',
-      id,
-      page: session.view.page,
-      name: 'Text',
-      ...box,
-      standalone: true,
-      html: shellHtml(drawingMarkup('text', box, { dark: darkPage(session), inset: true, text })),
-    },
     { select: [id] },
   );
   return applied ? id : undefined;

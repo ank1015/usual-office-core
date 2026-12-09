@@ -16,13 +16,14 @@ jobs:
   check:
     name: Check
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-      - uses: pnpm/action-setup@v6
+          cache: pnpm
       - uses: Swatinem/rust-cache@v2
       # wasm-bindgen's command, prebuilt, at the crate's version: setup.sh would build it.
       - name: wasm-bindgen
@@ -40,13 +41,14 @@ jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-      - uses: pnpm/action-setup@v6
+          cache: pnpm
       - uses: Swatinem/rust-cache@v2
       - name: wasm-bindgen
         run: echo "version=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)" >> "$GITHUB_OUTPUT"
@@ -66,24 +68,26 @@ jobs:
           name: engine
           path: packages/core/wasm/
           retention-days: 7
+
   browser:
-    name: Browser tests (${{ matrix.shard }}/4)
+    name: Browser tests (${{ matrix.shard }}/2)
     needs: build
     runs-on: ubuntu-latest
     # Playwright's own image, the browser and what it needs installed: nothing comes from
     # Ubuntu's package mirror, which times out now and then. Its version is the lockfile's.
     container: mcr.microsoft.com/playwright:v1.65.1-noble
-    timeout-minutes: 15
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-      - uses: pnpm/action-setup@v6
+          cache: pnpm
       - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v6
         with:
@@ -94,7 +98,7 @@ jobs:
           name: engine
           path: packages/core/wasm/
       # Each test as it runs, so that a slow one shows where.
-      - run: pnpm exec playwright test --shard ${{ matrix.shard }}/4
+      - run: pnpm exec playwright test --shard ${{ matrix.shard }}/2
       - uses: actions/upload-artifact@v5
         if: failure()
         with:

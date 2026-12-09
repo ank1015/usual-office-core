@@ -30,7 +30,7 @@ import {
   MenuButton,
   RibbonTab,
   SplitButton,
-} from './controls.tsx';
+} from '../../editor/ribbon/controls.tsx';
 import { fillEntries } from './home/fill.tsx';
 import { colorEntries } from './home/colors.tsx';
 import {

@@ -16,7 +16,7 @@ import {
 import { useId, useRef, useState } from 'react';
 
 import { type Editor, useEditor } from '../../editor.tsx';
-import { Icon, openDialog, RibbonDialog } from '../controls.tsx';
+import { Icon, openDialog, RibbonDialog } from '../../../editor/ribbon/controls.tsx';
 import { absoluteText } from './region.ts';
 import { Select } from '../Select.tsx';
 

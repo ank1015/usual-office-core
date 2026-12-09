@@ -1,5 +1,5 @@
 import { type PasteMode } from './clipboard.ts';
-import type { IconRef } from './ribbon/Icon.tsx';
+import type { IconRef } from '../editor/ribbon/Icon.tsx';
 
 type Command = { mode: PasteMode; label: string; icon: IconRef; shortcut?: string };
 

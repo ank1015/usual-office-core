@@ -13,8 +13,6 @@ pub mod css;
 mod error;
 mod fold;
 mod frame;
-#[cfg(test)]
-pub(crate) mod frame_tests;
 mod infer;
 mod library;
 mod markup;

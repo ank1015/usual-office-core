@@ -32,19 +32,6 @@
   .ribbon-dialog-fields textarea {
     resize: vertical;
   }
-  .ribbon-checks {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 7px 12px;
-  }
-  .ribbon-checks label {
-    display: inline-flex;
-    gap: 4px;
-    align-items: center;
-  }
-  .ribbon-checks input {
-    accent-color: var(--accent);
-  }
   .ribbon-dialog-fields .ribbon-grid-two {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -68,38 +55,6 @@
   .ribbon-list button:hover,
   .ribbon-list button[aria-pressed='true'] {
     background: var(--accent-soft);
-  }
-  .ribbon-info {
-    margin: 0;
-    color: var(--ribbon-muted);
-  }
-  .ribbon-error {
-    color: #982a45;
-    margin: 0;
-  }
-  .ribbon-preview {
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    padding: 8px;
-    max-height: 180px;
-    overflow: auto;
-  }
-  .ribbon-preview table {
-    border-collapse: collapse;
-    width: 100%;
-  }
-  .ribbon-preview td {
-    padding: 4px;
-    border: 1px solid var(--line);
-  }
-  .ribbon-function-menu {
-    max-height: min(390px, 56dvh);
-    overflow-y: auto;
-  }
-  .ribbon-menu-heading {
-    padding: 5px 9px;
-    color: var(--ribbon-muted);
-    font-size: 11px;
   }
 
   .cell-data-bar-track {
@@ -140,21 +95,6 @@
     position: absolute;
     inset: 0;
     pointer-events: none;
-  }
-  .grid-standalone-checkbox {
-    display: grid;
-    place-items: center;
-    padding: 0;
-    width: 14px;
-    height: 14px;
-    align-self: center;
-    margin: auto;
-    border: 1px solid var(--accent);
-    border-radius: 3px;
-    color: var(--accent);
-    background: white;
-    font-size: 11px;
-    line-height: 1;
   }
 
   :scope .grid-header[data-on='true'],

@@ -8,9 +8,14 @@ import type { PivotTable } from '@usual-office/core/sheets';
 import { type DragEvent, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useEditor } from '../../../editor.tsx';
-import { Icon } from '../../Icon.tsx';
-import { Dropdown, type MenuEntry, MenuEntries, useDropdown } from '../../menu.tsx';
-import { closePane, openPane } from '../../hosts.tsx';
+import { Icon } from '../../../../editor/ribbon/Icon.tsx';
+import {
+  Dropdown,
+  type MenuEntry,
+  MenuEntries,
+  useDropdown,
+} from '../../../../editor/ribbon/menu.tsx';
+import { closePane, openPane } from '../../../../editor/ribbon/hosts.tsx';
 import {
   type Area,
   AREAS,
