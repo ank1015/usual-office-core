@@ -605,4 +605,25 @@ mod tests {
             "{x} {y}"
         );
     }
+
+    #[test]
+    fn preset_definitions_are_read_as_the_standard_writes_them() {
+        // The form of presetShapeDefinitions.xml: unprefixed shape elements, DrawingML's
+        // namespace declared on each list.
+        let ns = "xmlns=\"http://schemas.openxmlformats.org/drawingml/2006/main\"";
+        let xml = format!(
+            "<presetShapeDefinitons><plaque><avLst {ns}><gd name=\"adj\" fmla=\"val 16667\"/></avLst>\
+             <gdLst {ns}><gd name=\"x1\" fmla=\"*/ ss adj 100000\"/></gdLst>\
+             <pathLst {ns}><path><moveTo><pt x=\"x1\" y=\"t\"/></moveTo><lnTo><pt x=\"r\" y=\"b\"/></lnTo><close/></path></pathLst>\
+             </plaque></presetShapeDefinitons>"
+        );
+        let defs = parse_definitions(&xml).unwrap();
+        let plaque = &defs["plaque"];
+        let e = plaque.evaluate(600.0, 300.0, None);
+        // x1 is the shorter side times the adjust value: 300 × 16 667 / 100 000.
+        let Segment::MoveTo(x, y) = e.paths[0].segments[0] else {
+            panic!("a move first")
+        };
+        assert!((x - 50.001).abs() < 1e-9 && y.abs() < 1e-9);
+    }
 }
