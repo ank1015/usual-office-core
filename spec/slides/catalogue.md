@@ -239,13 +239,14 @@ push to `slides`. Larger pieces of a phase may go through pull requests into `sl
 ### Phase 1: catalogue and specs (no code)
 
 - Settle this catalogue with you.
-- Write `spec/slides/` with requirement ids: SLIDES-MODEL, -OBJ, -TEXT, -THEME, -TABLE, -MEDIA,
-  -TRANS, -ANIM, -SHOW, -IO, -RIBBON, -VIEW, -AGENT, -PLUGIN.
+- Write `spec/slides/` with requirement ids: SLIDES-MODEL, -SHAPE, -TEXT, -THEME, -TABLE,
+  -CHART, -PPTX, -MOTION, -AGENT, -RENDER, -SHOW, -PLUGIN, -EDIT, -RIBBON, -TAB.
 - Decision 0039 (Slides tabs) with the choices above.
 - Reference captures of PowerPoint for the web in `spec/reference/powerpoint/`, as for Word.
 - A .pptx test corpus we make ourselves, covering every catalogue row marked P2.
 
-Done when: the specs and decision are merged.
+Done when: the specs, decision, captures and corpus are on `slides` and you have settled the
+catalogue.
 
 ### Phase 2: the engine
 
