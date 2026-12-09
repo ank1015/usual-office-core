@@ -59,3 +59,20 @@ export type Plugins = {
 export function plugins(): Plugins {
   return (globalThis as { usualOfficePlugins?: Plugins }).usualOfficePlugins ?? {};
 }
+
+let readyPromise: Promise<unknown> | undefined;
+let readyDone = false;
+
+/** Waits for `plugins().ready` when present and not yet settled. */
+export async function awaitPluginsReady(): Promise<void> {
+  const ready = plugins().ready;
+  if (!ready) return;
+  if (readyPromise === ready && readyDone) return;
+  readyPromise = ready;
+  readyDone = false;
+  try {
+    await ready;
+  } finally {
+    if (readyPromise === ready) readyDone = true;
+  }
+}

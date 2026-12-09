@@ -125,7 +125,9 @@ function Picker({
   const column = col - table.range.startCol;
   const type = table.columns[column]?.columnType;
   if (type?.type !== 'dropdown') return null;
-  const cell = editor.view.cells.find((c) => c.row === row && c.col === col);
+  const cell = editor.view.data
+    ? editor.view.data.get(row, col)
+    : editor.view.cells.find((c) => c.row === row && c.col === col);
   const chosen = optionOf(type, cell?.value);
   const address = toA1(row, col);
   return (

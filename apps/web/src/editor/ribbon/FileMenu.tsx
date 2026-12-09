@@ -11,7 +11,7 @@ import { docView, openPrintPreview } from '../../doc/docState.ts';
 import { DeleteDialog } from '../../file/DeleteDialog.tsx';
 import { DOCX_TYPE } from '../../file/docx.ts';
 import { documentMarkdown, documentText } from '../../file/exportText.ts';
-import { importFromDevice } from '../../file/readOfficeFile.ts';
+import { openFromDevice } from '../../file/openFromDevice.ts';
 import { writeWordFile } from '../../file/writeWordFile.ts';
 import {
   downloadGoogleFontsWhenUsed,
@@ -19,12 +19,11 @@ import {
 } from '../../fonts/googleFonts.ts';
 import { navigate } from '../../route.ts';
 import { TEMPLATES, type Template } from '../../sheet/ribbon/templates.ts';
-import { ExportTabsDialog } from '../../file/ExportTabs.tsx';
 import {
   openDialog as openSheetDialog,
   RibbonDialog as SheetDialog,
 } from '../../sheet/ribbon/controls.tsx';
-import { downloadWorkbook, WORKBOOK_EXTENSION } from '../../file/workbookFile.ts';
+import { downloadWorkbook } from '../../file/workbookFile.ts';
 import {
   addDocument,
   addSheet,
@@ -95,25 +94,7 @@ async function openTemplate(template: Template) {
 }
 
 /** Opens the device's file picker; the Word file chosen becomes a document here and opens. */
-export function openFromDevice(book?: string) {
-  const input = document.createElement('input');
-  input.type = 'file';
-  // A workbook file opens as a workbook of its own, so a tab's upload does not offer it.
-  input.accept = `.docx,.xlsx,${DOCX_TYPE}${book ? '' : ',.' + WORKBOOK_EXTENSION}`;
-  input.hidden = true;
-  input.addEventListener('cancel', () => input.remove());
-  input.addEventListener('change', () => {
-    const chosen = input.files?.[0];
-    input.remove();
-    if (chosen === undefined) return;
-    void importFromDevice(chosen, book)
-      .then((file) => navigate({ page: 'doc', book: file.book, id: file.id }))
-      .catch(report);
-  });
-  // In the page while the picker is open, as browsers expect of a file input.
-  document.body.append(input);
-  input.click();
-}
+export { openFromDevice } from '../../file/openFromDevice.ts';
 
 function downloadWord(editor: Editor, name: string) {
   void writeWordFile(editor.model.workerSnapshot(), name).then(
@@ -436,11 +417,13 @@ export function fileMenu(
           disabled: file === undefined,
           run: () => {
             if (!file) return;
-            if (file.sheetExport)
-              openSheetDialog((close) => (
-                <ExportTabsDialog file={file} close={close} Dialog={SheetDialog} />
-              ));
-            else openDialog((close) => <ExportTabsDialog file={file} close={close} />);
+            void import('../../file/ExportTabs.tsx').then(({ ExportTabsDialog }) => {
+              if (file.sheetExport)
+                openSheetDialog((close) => (
+                  <ExportTabsDialog file={file} close={close} Dialog={SheetDialog} />
+                ));
+              else openDialog((close) => <ExportTabsDialog file={file} close={close} />);
+            });
           },
         },
       ],

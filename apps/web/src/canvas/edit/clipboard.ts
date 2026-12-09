@@ -438,7 +438,13 @@ function outer(session: CanvasSession, frame: string, ids: readonly string[]): s
   );
 }
 
-export async function copy(cx: ActionContext, cut: boolean): Promise<void> {
+export function copy(cx: ActionContext, cut: boolean): Promise<void> {
+  const running = copyNow(cx, cut);
+  writing = running.catch(() => undefined);
+  return running;
+}
+
+async function copyNow(cx: ActionContext, cut: boolean): Promise<void> {
   const session = cx.session;
   const p = picked(session);
   if (p) {

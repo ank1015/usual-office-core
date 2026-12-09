@@ -21,7 +21,7 @@ import { sheetCsv } from '../sheet/csv.ts';
 import type { RibbonDialog as SheetDialog } from '../sheet/ribbon/controls.tsx';
 import { canvasKind, type FileRecord, readFile, sheetsId } from '../storage.ts';
 import { DOCX_TYPE } from './docx.ts';
-import { startPdf } from './exportPdf.tsx';
+import { startPdf } from './pdfState.ts';
 import { chosenSheetsXlsx, sheetViewOps, valuesSaved } from './exportSheets.ts';
 import { documentMarkdown, documentText } from './exportText.ts';
 import { downloadWorkbook } from './workbookFile.ts';

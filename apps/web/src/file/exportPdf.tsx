@@ -7,7 +7,6 @@ import type { Workbook } from '@usual-office/core/sheets';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 
-import type { PrintPage as CanvasPage } from '../canvas/io/PrintPreview.tsx';
 import { lateFrames, usePrintReady } from '../canvas/io/printReady.ts';
 import { CanvasPdfPart } from '../canvas/io/workbookPdf.tsx';
 import { printDocument } from '../doc/print.ts';
@@ -15,83 +14,18 @@ import { navigate } from '../route.ts';
 import { PrintPage } from '../sheet/print/PrintPage.tsx';
 import { paperRules, plannedPages } from '../sheet/print/pages.ts';
 import '../sheet/print/print.css';
-import { canvasKind, type FileRecord } from '../storage.ts';
+import type { FileRecord } from '../storage.ts';
+import { type DocPages, getPdfJob, type PdfJob, setPdfJob, subscribePdf } from './pdfState.ts';
 import './export.css';
 
-/** A document's print pages as drawn: the section's style and its pages' markup. */
-type DocPages = { style: string; html: string };
+export { startPdf, usePdfCapture, usePdfOpen } from './pdfState.ts';
 
-type PdfJob = {
-  book: string;
-  name: string;
-  /** The tab showing when Export was chosen: shown again when the pages are ready. */
-  back: string;
-  tabs: readonly FileRecord[];
-  docs: readonly string[];
-  at: number;
-  pages: ReadonlyMap<string, DocPages>;
-  /** Each ticked canvas tab's pages (CANVAS-IO-010), made before the job starts. */
-  canvases: ReadonlyMap<string, readonly CanvasPage[]>;
-  phase: 'preparing' | 'preview';
-  /** When Export was chosen: what a sheet's header date and time show. */
-  made: number;
-};
-
-let job: PdfJob | undefined;
-const listeners = new Set<() => void>();
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-};
-function set(next: PdfJob | undefined) {
-  job = next;
-  for (const listener of listeners) listener();
-}
-
-/** Starts the PDF of these tabs, in tab order. */
-export function startPdf(
-  book: string,
-  name: string,
-  back: string,
-  tabs: readonly FileRecord[],
-  canvases: ReadonlyMap<string, readonly CanvasPage[]> = new Map(),
-) {
-  const docs = tabs.filter((t) => !t.sheet && !canvasKind(t.kind)).map((t) => t.id);
-  // The document showing is laid out first: it is already drawn.
-  const ordered = docs.includes(back) ? [back, ...docs.filter((d) => d !== back)] : docs;
-  set({
-    book,
-    name,
-    back,
-    tabs,
-    docs: ordered,
-    at: 0,
-    pages: new Map(),
-    canvases,
-    phase: ordered.length ? 'preparing' : 'preview',
-    made: Date.now(),
-  });
-}
-
-const close = () => set(undefined);
+const close = () => setPdfJob(undefined);
 
 function stop() {
-  const was = job;
-  set(undefined);
+  const was = getPdfJob();
+  setPdfJob(undefined);
   if (was) navigate({ page: 'doc', book: was.book, id: was.back });
-}
-
-/** Whether a PDF is being made or previewed: a document's own print tree stays out of it. */
-export function usePdfOpen(): boolean {
-  return useSyncExternalStore(subscribe, () => job !== undefined);
-}
-
-/** Whether this document's print pages are wanted now, drawn off screen to be kept. */
-export function usePdfCapture(id: string | undefined): boolean {
-  return useSyncExternalStore(
-    subscribe,
-    () => id !== undefined && job?.phase === 'preparing' && job.docs[job.at] === id,
-  );
 }
 
 /**
@@ -111,12 +45,12 @@ const LONGEST_MS = 20_000;
 
 /** Shows each document in turn and keeps its pages once they stop changing. */
 function useCollect(current: string) {
-  const state = useSyncExternalStore(subscribe, () => job);
+  const state = useSyncExternalStore(subscribePdf, getPdfJob);
   useEffect(() => {
     if (state?.phase !== 'preparing') return;
     const target = state.docs[state.at];
     if (target === undefined) {
-      set({ ...state, phase: 'preview' });
+      setPdfJob({ ...state, phase: 'preview' });
       if (current !== state.back) navigate({ page: 'doc', book: state.book, id: state.back });
       return;
     }
@@ -136,12 +70,12 @@ function useCollect(current: string) {
       same = section && html === last && document.fonts.status === 'loaded' ? same + 1 : 0;
       last = html;
       if (section && (same >= STEADY || performance.now() - started > LONGEST_MS)) {
-        if (job !== state) return;
+        if (getPdfJob() !== state) return;
         const pages = new Map(state.pages).set(target, {
           style: section.getAttribute('style') ?? '',
           html: ownPageNames(html, state.at),
         });
-        set({ ...state, at: state.at + 1, pages });
+        setPdfJob({ ...state, at: state.at + 1, pages });
         return;
       }
       timer = setTimeout(tick, POLL_MS);

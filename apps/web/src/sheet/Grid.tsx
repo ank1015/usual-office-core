@@ -175,9 +175,9 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
   const columnHeader = headings ? COLUMN_HEADER : 0;
   const rtl = editor.view.pageLayout.rightToLeft;
   const input = editor.cellInput;
-  const { layout, cells, formats, merges } = editor.view;
+  const { layout, formats, merges } = editor.view;
   const { rowCount, columnCount } = layout;
-  const data = useMemo(() => indexCells(cells), [cells]);
+  const data = useMemo(() => editor.view.data ?? indexCells(editor.view.cells), [editor.view]);
   const formatAt = useMemo(() => formats.at.bind(formats), [formats]);
   const { filtered } = useSheetFilter();
   const onClear = (ranges: Range[]) => {
@@ -188,7 +188,7 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
     () => formats.regions.some(({ format }) => mayFit(format)),
     [formats],
   );
-  const rowFitCells = hasFitFormats ? cells : EMPTY_CELLS;
+  const rowFitCells = hasFitFormats ? data : EMPTY_CELLS;
   const rows = useMemo(
     () => buildRowAxis(rowCount, rowRuns(layout, formats, rowFitCells, merges, filtered)),
     [rowCount, layout, formats, rowFitCells, merges, filtered],
@@ -702,7 +702,31 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
       if (!ghost) setEditing(current?.input ?? '', 'cell', 'edit');
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
-      if (cells.some(({ row, col }) => ranges.some((range) => contains(range, row, col)))) {
+      const hasAnyCell = ranges.some((range) => {
+        if (!used) return false;
+        const startRow = Math.max(range.startRow, 0);
+        const endRow = Math.min(range.endRow, used.row);
+        const startCol = Math.max(range.startCol, 0);
+        const endCol = Math.min(range.endCol, used.col);
+        if (startRow > endRow || startCol > endCol) return false;
+        if (startRow === endRow && startCol === endCol) {
+          return data.get(startRow, startCol) !== undefined;
+        }
+        for (let r = startRow; r <= endRow; r += 128) {
+          if (
+            editor.workbook.cellsIn(sheet, {
+              startRow: r,
+              startCol,
+              endRow: Math.min(endRow, r + 127),
+              endCol,
+            }).length > 0
+          ) {
+            return true;
+          }
+        }
+        return false;
+      });
+      if (hasAnyCell) {
         onClear(ranges);
       }
     } else if (e.key.length === 1 && !ctrl && !e.altKey && !ghost) {
@@ -1136,7 +1160,7 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
   function onFit(axis: Dimension, index: number) {
     commit();
     const content = {
-      cells,
+      cells: editor.view.cells,
       formatAt: (row: number, col: number) => formats.at(row, col),
       merges: editor.view.merges,
       columnWidth: (col: number) => cols.size(col),

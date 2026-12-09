@@ -401,7 +401,10 @@ function FunctionArguments({
   const [sheet] = useState(editor.sheet);
   const [values, setValues] = useState<string[]>(() => {
     const input =
-      editor.view.cells.find((c) => c.row === active.row && c.col === active.col)?.input ?? '';
+      (editor.view.data
+        ? editor.view.data.get(active.row, active.col)
+        : editor.view.cells.find((c) => c.row === active.row && c.col === active.col)
+      )?.input ?? '';
     return writtenArguments(input, name) ?? [];
   });
   const inputs = useRef<(HTMLInputElement | null)[]>([]);

@@ -25,7 +25,7 @@ import {
   GridAxis,
   lowerBound,
 } from './gridGeometry.ts';
-import { indexCells, mergeAt } from './gridSelection.ts';
+import { type CellIndex, indexCells, mergeAt } from './gridSelection.ts';
 import { type CellFormats, SHEET_COLUMNS, SHEET_ROWS } from './sheetData.ts';
 
 /** Room above and below the lines of a fitted row. */
@@ -131,7 +131,7 @@ export function sameAxisRuns(a: readonly AxisRun[], b: readonly AxisRun[]): bool
 export function rowRuns(
   layout: SheetLayout,
   formats: CellFormats,
-  cells: CellView[],
+  cells: CellView[] | CellIndex,
   merges: Range[],
   filtered: readonly number[] = [],
 ): AxisRun[] {
@@ -143,14 +143,14 @@ export function rowRuns(
   }));
   const fitted = new Map<number, number>();
   const fitRegions = formats.regions.filter(({ format }) => mayFit(format));
-  if (fitRegions.length > 0 && cells.length > 0) {
+  if (fitRegions.length > 0 && (!Array.isArray(cells) || cells.length > 0)) {
     const widths = new GridAxis(
       SHEET_COLUMNS,
       DEFAULT_COLUMN_WIDTH,
       layout.columns.map(({ col, end, width }) => ({ start: col, end: end ?? col, size: width })),
     );
     const own = new GridAxis(SHEET_ROWS, DEFAULT_ROW_HEIGHT, given);
-    const data = indexCells(cells);
+    const data = Array.isArray(cells) ? indexCells(cells) : cells;
     for (const { range, format } of fitRegions) {
       data.eachInRows(range.startRow, range.endRow, ({ row, col, value }) => {
         if (col < range.startCol || col > range.endCol) return;

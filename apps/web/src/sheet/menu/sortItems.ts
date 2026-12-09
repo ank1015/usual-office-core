@@ -34,7 +34,11 @@ export function sortItems(editor: Editor): MenuEntry[] {
   };
   const condition = editor.workbook.conditionalFormats(editor.sheet, cell)[0];
   const format = effectiveCellFormat(editor.view.formats.at(active.row, active.col), condition);
-  const value = editor.view.cells.find((c) => c.row === active.row && c.col === active.col)?.value;
+  const value = (
+    editor.view.data
+      ? editor.view.data.get(active.row, active.col)
+      : editor.view.cells.find((c) => c.row === active.row && c.col === active.col)
+  )?.value;
   const numeric = value?.type === 'number';
   const command = (label: string, icon: string, order: DataSortOrder, supported = true) => ({
     label,

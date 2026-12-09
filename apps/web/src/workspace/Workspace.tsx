@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Document as LocalDocument } from '@usual-office/core';
+import { Document as LocalDocument, loadCore } from '@usual-office/core';
 import {
   listFiles,
   lastOpened,
@@ -19,6 +19,7 @@ import { importFromDevice } from '../file/readOfficeFile.ts';
 import { downloadWorkbook } from '../file/workbookFile.ts';
 import './workspace.css';
 async function create(source?: File, progress?: (stage: string) => void) {
+  await loadCore();
   let file: FileRecord;
   if (source) file = await importFromDevice(source, undefined, progress);
   else {
