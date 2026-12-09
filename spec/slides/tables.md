@@ -1,0 +1,88 @@
+# Slides: tables
+
+A table is DrawingML's `a:tbl` in a graphic frame: a grid of columns and rows whose cells hold
+text, with a table style that formats whole rows, columns and bands from the theme.
+
+### SLIDES-TABLE-001: A table
+
+A table object has `columns` (`[{ id, width }]`), `rows` (`[{ id, height }]`), a `style` (a table
+style id, SLIDES-TABLE-004), its style options, and its cells. Row and column ids are the
+caller's, as every id is, and a cell is named `<table>:<row>:<column>` by them (README). A cell
+has a text body (SLIDES-TEXT), `fill`, borders (`left`, `right`, `top`, `bottom`, `diagonalDown`,
+`diagonalUp`, each a SLIDES-SHAPE-008 line), `margins` (default 9.6, 4.8, 9.6, 4.8 px), `anchor`,
+`vertical`, and a span (`columns`, `rows`) or `merged` when another cell covers it.
+
+A row's `height` is its smallest height. It grows to fit its cells' text when laid out, as
+PowerPoint's rows do. A table holds at most 75 rows and 75 columns, as PowerPoint inserts them,
+and at most 1,000 of each from a file.
+
+**Acceptance:**
+
+- `addShape { kind: 'table', rows: [{ id: 'r1' }, { id: 'r2' }], columns: [{ id: 'c1' }, { id:
+'c2' }, { id: 'c3' }], … }` gives a table whose cell `t1:r2:c3` can take text.
+- A row whose text needs more than its height is drawn taller, and the rows below move down.
+
+### SLIDES-TABLE-002: A new table
+
+A table added without a style gets "Medium Style 2 – Accent 1" with a header row and banded
+rows, as PowerPoint gives one. Without sizes its columns share the given width, rows are 40 px,
+and the table is placed in the middle of the slide, or in the placeholder it fills.
+
+**Acceptance:**
+
+- A new 3 × 2 table has `options: { firstRow: true, bandRow: true }` and the style's id
+  `{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}`.
+
+### SLIDES-TABLE-003: Changing a table
+
+| Operation                                                                        | What it does                                                                                                             |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `insertRows { table, at, rows }`                                                 | Inserts rows (with their ids) at index `at`, formatted as the row above, or below for `at: 0`                            |
+| `deleteRows { table, rows }`                                                     | Deletes rows. Deleting every row deletes the table                                                                       |
+| `insertColumns { table, at, columns }`, `deleteColumns { table, columns }`       | The same for columns. Inserting keeps the table's width when it would pass the slide, as PowerPoint does                 |
+| `mergeCells { table, from, to }`                                                 | Merges a rectangle of cells into the top-left one; their text joins in reading order                                     |
+| `splitCell { cell, rows, columns, ids }`                                         | Splits a cell, or undoes a merge                                                                                         |
+| `setColumnWidth { table, column, width }`, `setRowHeight { table, row, height }` | Sizes                                                                                                                    |
+| `distribute { table, axis, rows?, columns? }`                                    | Evens the sizes of the rows or columns named, or all                                                                     |
+| `updateCells { cells, set }`                                                     | Sets `fill`, borders, `margins`, `anchor` and `vertical` on cells. `cells` lists cells or is `{ from, to }`, a rectangle |
+| `setTableStyle { table, style?, options? }`                                      | SLIDES-TABLE-004                                                                                                         |
+
+A rectangle that cuts through a merged cell is refused with `invalid_value`.
+
+**Acceptance:**
+
+- Inserting a row at 1 in a three-row table gives four rows, with the new row's id at index 1.
+- `mergeCells` of `r1:c1` to `r2:c2` gives one cell spanning two rows and two columns with the
+  four texts joined, and `splitCell` gives back four cells.
+
+### SLIDES-TABLE-004: Table styles
+
+A table style is DrawingML's: a whole-table part and parts for the first and last row and
+column, horizontal and vertical bands, and the four corner cells, each with fill, borders and
+text colour and weight, mostly from the theme. Its options are `firstRow`, `lastRow`, `bandRow`,
+`firstCol`, `lastCol` and `bandCol`.
+
+- The engine has PowerPoint's 74 built-in table styles by their GUIDs and names ("No Style, No
+  Grid", "Themed Style 1 – Accent 1", "Light Style 1", "Medium Style 2 – Accent 1", "Dark Style
+  2 – Accent 1/Accent 2", …), with their definitions as PowerPoint writes them into the files
+  that use them. `deck.tableStyles()` gives them in PowerPoint's gallery order.
+- A deck keeps the definitions in `tableStyles.xml` and writes every style it uses, so the file
+  opens alike anywhere.
+- A cell's resolved formatting takes its own first, then the style's parts in this order, the
+  later winning: whole table, bands, first and last column, first and last row, corner cells.
+
+**Acceptance:**
+
+- A table with `bandRow` in Medium Style 2 – Accent 1 shows alternate rows in accent 1 tints, as
+  PowerPoint does, checked against the corpus's PowerPoint pictures.
+- Turning off `firstRow` draws the first row like the others.
+
+### SLIDES-TABLE-005: Tables from sheets
+
+Pasting a range copied from a sheet tab gives a table with the range's values as shown, its
+column widths and row heights, and the cells' fill, borders and text formatting (P3). A table
+can be copied to a sheet the same way.
+
+**Acceptance (Chromium):**
+
+- Copying A1:C3 of a sheet and pasting on a slide gives a 3 × 3 table with the same text.
