@@ -368,3 +368,44 @@ fn animations_are_read_as_effects_and_written_as_powerpoint_writes_them() {
         }
     }
 }
+
+/// SLIDES-MODEL-001, SLIDES-THEME-007: a new deck, in the Usual theme.
+#[test]
+fn a_new_deck_has_the_usual_theme_master_and_eleven_layouts() {
+    use usual_slides::template::NewSize;
+    let deck = Deck::create(NewSize::Widescreen).unwrap();
+    assert_eq!((deck.size.width, deck.size.height), (12_192_000, 6_858_000));
+    let layouts: Vec<_> = deck.masters[0]
+        .layouts
+        .iter()
+        .map(|l| l.id.as_str())
+        .collect();
+    assert_eq!(
+        layouts,
+        [
+            "l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8", "l9", "l10", "l11"
+        ]
+    );
+    assert_eq!(
+        (deck.slides[0].id.as_str(), deck.slides[0].layout.as_str()),
+        ("s1", "l1")
+    );
+    assert_eq!(deck.slides[0].revision, 1);
+    let title = deck.resolved_shape("s1-1").unwrap();
+    let p = &title.text.unwrap().paragraphs[0];
+    assert_eq!(
+        (p.end.sz, p.props.algn.as_deref()),
+        (Some(6000), Some("ctr"))
+    );
+    let l2_title = deck.resolved_shape("l2-2").unwrap();
+    assert_eq!(
+        l2_title.text.unwrap().paragraphs[0].runs[0].props.sz,
+        Some(4400)
+    );
+    // It saves as a file that opens again with the same content.
+    let bytes = deck.to_pptx(&PptxOptions::default());
+    let again = Deck::from_pptx(&bytes).unwrap();
+    assert!(content_differences(&bytes, &again.to_pptx(&PptxOptions::default())).is_empty());
+    let standard = Deck::create(NewSize::Standard).unwrap();
+    assert_eq!(standard.size.width, 9_144_000);
+}

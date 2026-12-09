@@ -13,6 +13,8 @@ pub mod pml;
 #[cfg(feature = "files")]
 pub mod pptx;
 pub mod resolve;
+#[cfg(feature = "files")]
+pub mod template;
 pub mod timing;
 
 pub use error::Error;

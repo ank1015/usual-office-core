@@ -943,6 +943,20 @@ impl ShapeChoice {
         }
     }
 
+    /// Gives it another deck id.
+    pub fn set_id(&mut self, id: String) {
+        match self {
+            Self::Shape(s) => s.id = id,
+            Self::Group(s) => s.id = id,
+            Self::Frame(s) => s.id = id,
+            Self::Connector(s) => s.id = id,
+            Self::Picture(s) => s.id = id,
+            Self::ContentPart(s) => s.id = id,
+            Self::Alternate(s) => s.id = id,
+            Self::Other(_) => {}
+        }
+    }
+
     /// Its `DrawingML` non-visual properties: id, name, alt text.
     pub fn non_visual(&self) -> Option<&NonVisual> {
         match self {
