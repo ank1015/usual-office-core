@@ -11,14 +11,14 @@ import {
   Button,
   Group,
   MenuButton,
-  openDialog,
-  RibbonDialog,
   RibbonCheckbox,
   RibbonTab,
 } from '../../editor/ribbon/controls.tsx';
 import { openRemoveDuplicates } from './data/duplicates.tsx';
 import { openInsertSlicers } from './insert/InsertSlicers.tsx';
 import { AltTextDialog, ResizeTableDialog } from '../table/TableDesignDialogs.tsx';
+import { openDialog } from './hosts.tsx';
+import { RibbonDialog } from './RibbonDialog.tsx';
 
 function NameBox({ table }: { table: TableView }) {
   const editor = useEditor();

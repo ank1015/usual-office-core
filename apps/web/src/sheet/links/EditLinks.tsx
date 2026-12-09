@@ -8,10 +8,11 @@ import { resolver } from '../../dataLinks/resolver.ts';
 import { errorMessage, sourceUrl } from '../../dataLinks/commands.ts';
 import { liveTabOf } from '../../dataLinks/live.ts';
 import { useEditor, type Editor } from '../editor.tsx';
-import { openDialog, RibbonDialog } from '../../editor/ribbon/controls.tsx';
 import { useSheetMode } from '../sheetMode.ts';
 import { breakSheetLinks, changes, updateSheetLinks } from './dataLinks.ts';
 import { LinksList, type LinkRow } from '../../dataLinks/LinksList.tsx';
+import { openDialog } from '../ribbon/hosts.tsx';
+import { RibbonDialog } from '../ribbon/RibbonDialog.tsx';
 
 const keyOf = (use: DataLinkUse) =>
   'anchor' in use.link.at ? (use.link.part ?? '') + '\n' + use.link.at.anchor : '';

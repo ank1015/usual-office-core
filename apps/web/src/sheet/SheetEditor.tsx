@@ -2,7 +2,6 @@ import type { CellRef } from '@usual-office/core/sheets';
 import { useViewOptions } from './viewOptions.ts';
 import { VersionGrid, VersionBar, VersionContext } from './versions/VersionHistory.tsx';
 import type { SheetVersion } from '../storage.ts';
-import { usePaneId } from '../editor/ribbon/hosts.tsx';
 import { memo, useState, useEffect, useMemo, useRef } from 'react';
 import { useRoute } from '../route.ts';
 import { goToRange } from './ribbon/home/menus.tsx';
@@ -14,7 +13,6 @@ import { NoteBoxes } from './notes/NoteBoxes.tsx';
 import { LinkLayer } from './links/LinkLayer.tsx';
 import { TablePopups } from './table/TablePopups.tsx';
 import { WorkbookRibbon } from './ribbon/WorkbookRibbon.tsx';
-import { closeDialog, closePane, openPane } from '../editor/ribbon/hosts.tsx';
 import { closeChanges, useChangesRequest } from './history/request.ts';
 import { ChangesPane } from './history/ChangesPane.tsx';
 import { useEditor } from './editor.tsx';
@@ -24,6 +22,8 @@ import { FullScreenExit } from './FullScreen.tsx';
 import './sheet.css';
 import './ribbon/ribbon.css';
 import './excel.css';
+import { closeDialog, closePane, DialogHost, openPane, usePaneId } from './ribbon/hosts.tsx';
+import { Toasts } from './toast.tsx';
 
 /** The parts drawn the same however the file's details change (its saving, its name). */
 const ribbon = <WorkbookRibbon />;
@@ -40,7 +40,13 @@ const overlays = (
     <TablePopups />
   </>
 );
-const hosts = <FullScreenExit />;
+const hosts = (
+  <>
+    <DialogHost />
+    <Toasts />
+    <FullScreenExit />
+  </>
+);
 
 export const SheetEditor = memo(function SheetEditor({ pending }: { pending: boolean }) {
   const editor = useEditor();

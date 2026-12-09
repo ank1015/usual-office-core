@@ -3,7 +3,9 @@ import {
   type ReactNode,
   type RefObject,
   Suspense,
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -136,37 +138,24 @@ export function DocumentScreen(props: {
     }
   }, [props.file.sheet, props.contentReady, sheetFrame, sheetChunk]);
 
-  const sheetEditor = sheet ? sheetFrame?.editor : undefined;
-  const ribbonEnv = useMemo<RibbonEnv>(() => {
-    if (!sheet) {
-      return {
-        iconPrefix: '/ribbon',
-        shortcutForLabel,
-        displayChord,
-        dialogAction: 'OK',
-        dialogClass: 'editor-dialog',
-        dialogButtonsClass: 'editor-dialog-buttons',
-      };
-    }
-    return {
-      iconPrefix: '/sheet/ribbon',
-      dialogAction: 'Apply',
-      dialogClass: 'sheet-dialog',
-      dialogButtonsClass: 'sheet-dialog-buttons',
-      dialogError: sheetEditor?.error,
-      undo: sheetEditor?.undo,
-      redo: sheetEditor?.redo,
-      onDialogUnmount: () => {
-        const input = sheetEditor?.cellInput.current;
-        queueMicrotask(() => {
-          if (input && document.activeElement === input) {
-            input.blur();
-            input.focus({ preventScroll: true });
+  // The sheet's editor is made again on every change; what the ribbon reads of it is read
+  // through this, so that the ribbon's controls are not drawn again with each one.
+  const sheetEditor = useRef(sheetFrame?.editor);
+  useLayoutEffect(() => {
+    sheetEditor.current = sheetFrame?.editor;
+  });
+  const focusSheet = useCallback(() => sheetEditor.current?.focusGrid(), []);
+  const ribbonEnv = useMemo<RibbonEnv>(
+    () =>
+      sheet
+        ? {
+            iconPrefix: '/sheet/ribbon',
+            undo: () => sheetEditor.current?.undo(),
+            redo: () => sheetEditor.current?.redo(),
           }
-        });
-      },
-    };
-  }, [sheet, sheetEditor]);
+        : { iconPrefix: '/ribbon', shortcutForLabel, displayChord, wordMenus: true },
+    [sheet],
+  );
 
   const inner = (
     <RibbonEnvContext value={ribbonEnv}>
@@ -175,7 +164,9 @@ export function DocumentScreen(props: {
           canvas
             ? (canvasFrame?.focus ?? noFocus)
             : sheet
-              ? (sheetFrame?.editor.focusGrid ?? noFocus)
+              ? sheetFrame
+                ? focusSheet
+                : noFocus
               : (docFrame?.commands.focusEditor ?? noFocus)
         }
       >

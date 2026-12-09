@@ -17,9 +17,11 @@ import { useRef, useState } from 'react';
 import { cellKey, type Editor, useEditor } from '../../editor.tsx';
 import { sheetFilter } from '../../filter/sheetFilter.ts';
 import { effectiveCellFormat } from '../CellDecorations.tsx';
-import { Icon, openDialog, RibbonDialog } from '../../../editor/ribbon/controls.tsx';
+import { Icon } from '../../../editor/ribbon/controls.tsx';
 import { currentRegion, guessHeaders, lineName, usedPart } from './region.ts';
 import { Select } from '../Select.tsx';
+import { openDialog } from '../hosts.tsx';
+import { RibbonDialog } from '../RibbonDialog.tsx';
 
 /** Sort Ascending / Sort Descending: by the active cell's column, as Excel's. */
 export function quickSort(editor: Editor, ascending: boolean) {

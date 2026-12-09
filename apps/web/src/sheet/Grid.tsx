@@ -39,7 +39,6 @@ import { anchorAt, boxAt, cascade, chartBox } from './ribbon/insert/geometry.ts'
 import { pivotName } from './ribbon/insert/pivot/model.ts';
 import { useObjects } from './ribbon/insert/objectStore.ts';
 import { BAR_LINES, BarResize, barHeight, NameBoxList } from './ribbon/FormulaBarParts.tsx';
-import { TaskPaneHost } from '../editor/ribbon/hosts.tsx';
 import { Icon } from '../editor/ribbon/Icon.tsx';
 import { useCellEditing } from './formula/useCellEditing.tsx';
 import {
@@ -91,6 +90,7 @@ import { useFillHandle } from './fill/useFillHandle.ts';
 import { FilterPopups } from './filter/FilterPopups.tsx';
 import { useSheetFilter } from './filter/sheetFilter.ts';
 import { visibleBands } from './filter/visibleRows.ts';
+import { TaskPaneHost } from './ribbon/hosts.tsx';
 
 const ORIGIN = { row: 0, col: 0 };
 const EMPTY_CELLS: CellView[] = [];

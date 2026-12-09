@@ -1,23 +1,19 @@
 import { createContext, useContext } from 'react';
 
+/** What differs between the Docs ribbon and a sheet's, for the controls they share. */
 export type RibbonEnv = {
   iconPrefix: string;
   shortcutForLabel?: ((label: string) => string | undefined) | undefined;
   displayChord?: ((chord: string) => string) | undefined;
-  dialogAction: string;
-  dialogClass: string;
-  dialogButtonsClass: string;
-  dialogError?: { message: string } | undefined;
-  onDialogUnmount?: (() => void) | undefined;
+  /** Word's menus: a letter moves to the next item it starts, and an item with a shortcut has a tooltip. */
+  wordMenus?: boolean | undefined;
   undo?: (() => void) | undefined;
   redo?: (() => void) | undefined;
 };
 
 export const RibbonEnvContext = createContext<RibbonEnv>({
   iconPrefix: '/ribbon',
-  dialogAction: 'OK',
-  dialogClass: 'editor-dialog',
-  dialogButtonsClass: 'editor-dialog-buttons',
+  wordMenus: true,
 });
 
 export const useRibbonEnv = () => useContext(RibbonEnvContext);

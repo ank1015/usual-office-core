@@ -494,7 +494,7 @@ export function Tiles<T>({
           onPointerDown={keep}
           onClick={(event) => {
             close();
-            onPick(item, event.detail > 0);
+            onPick(item, event.shiftKey);
           }}
         >
           {render(item)}
@@ -922,7 +922,7 @@ export function RibbonDialog({
   children,
   close,
   submit,
-  action,
+  action = 'OK',
   disabled,
   className,
   buttons,
@@ -930,7 +930,6 @@ export function RibbonDialog({
   closeLabel,
   busy,
   focusCancel,
-  showCancel = true,
 }: {
   title: string;
   shortcutLabel?: string;
@@ -943,27 +942,20 @@ export function RibbonDialog({
   /** More buttons, left of the primary one (Data Validation's Clear All). */
   buttons?: ReactNode | undefined;
   /**
-   * The document or sheet stays usable while it is open, its page not dimmed: Function Arguments,
-   * whose boxes take ranges picked on the grid.
+   * The documentId stays usable while it is open, its page not dimmed: Function Arguments, whose
+   * boxes take ranges picked on the grid.
    */
   modeless?: boolean | undefined;
   /** The only footer action for an informational dialog. */
   closeLabel?: string | undefined;
   busy?: boolean;
   focusCancel?: boolean;
-  showCancel?: boolean | undefined;
 }) {
   const env = useRibbonEnv();
-  const focusEditor = useEditorFocus();
   const editor = useContext(EditorContext);
-  const error = env.dialogError ?? editor?.error;
-  const resolvedAction = action ?? env.dialogAction;
+  const error = editor?.error;
   const [previousError] = useState(error);
   const ref = useRef<HTMLDialogElement>(null);
-  const onUnmount = useRef(env.onDialogUnmount);
-  useLayoutEffect(() => {
-    onUnmount.current = env.onDialogUnmount;
-  }, [env.onDialogUnmount]);
   useLayoutEffect(() => {
     const dialog = ref.current;
 
@@ -972,14 +964,13 @@ export function RibbonDialog({
     const first =
       dialog?.querySelector<HTMLElement>('[data-dialog-initial]') ??
       dialog?.querySelector<HTMLElement>(
-        `.ribbon-dialog-fields :is(input:not([type=hidden]), [role=combobox], textarea):not(:disabled), .${env.dialogButtonsClass} .primary:not(:disabled)`,
+        '.ribbon-dialog-fields :is(input:not([type=hidden]), [role=combobox], textarea):not(:disabled), .editor-dialog-buttons .primary:not(:disabled)',
       );
     first?.focus();
     return () => {
       if (dialog?.open) dialog.close();
-      onUnmount.current?.();
     };
-  }, [env.dialogButtonsClass, modeless]);
+  }, [modeless]);
 
   const drag = useRef<{ x: number; y: number }>(undefined);
   /** A press that began on the backdrop, outside the dialog's box. */
@@ -989,7 +980,7 @@ export function RibbonDialog({
     if (busy) return;
     ref.current?.close();
     close();
-    focusEditor();
+    editor?.focusEditor();
   }
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -1001,8 +992,8 @@ export function RibbonDialog({
     <dialog
       className={
         className === undefined
-          ? `${env.dialogClass} ribbon-dialog x-dialog`
-          : `${env.dialogClass} ribbon-dialog x-dialog ${className}`
+          ? 'editor-dialog ribbon-dialog x-dialog'
+          : `editor-dialog ribbon-dialog x-dialog ${className}`
       }
       ref={ref}
       aria-label={title}
@@ -1105,25 +1096,23 @@ export function RibbonDialog({
             </p>
           ) : null}
         </div>
-        <div className={`${env.dialogButtonsClass} ribbon-dialog-actions`}>
+        <div className="editor-dialog-buttons ribbon-dialog-actions">
           {buttons === undefined ? null : <div className="ribbon-dialog-extra">{buttons}</div>}
           <div className="ribbon-dialog-main">
             {submit === undefined ? null : (
               <button type="submit" className="primary" disabled={disabled || busy}>
-                {resolvedAction}
+                {action}
               </button>
             )}
-            {showCancel ? (
-              <button
-                type="button"
-                className={closeLabel === undefined ? undefined : 'primary'}
-                data-dialog-initial={focusCancel || undefined}
-                disabled={busy}
-                onClick={dismiss}
-              >
-                {submit === undefined ? (closeLabel ?? 'Close') : 'Cancel'}
-              </button>
-            ) : null}
+            <button
+              type="button"
+              className={closeLabel === undefined ? undefined : 'primary'}
+              data-dialog-initial={focusCancel || undefined}
+              disabled={busy}
+              onClick={dismiss}
+            >
+              {submit === undefined ? (closeLabel ?? 'Close') : 'Cancel'}
+            </button>
           </div>
         </div>
       </form>

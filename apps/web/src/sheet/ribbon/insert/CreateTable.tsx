@@ -9,8 +9,9 @@ import { useState } from 'react';
 import { cellKey, type Editor, useEditor } from '../../editor.tsx';
 import { convertOps, freeTableName } from '../../table/tableModel.ts';
 import { rangeToConvert } from '../../table/tableActions.ts';
-import { openDialog, RibbonDialog } from '../../../editor/ribbon/controls.tsx';
 import { addressOf } from '../../formula/tokens.ts';
+import { openDialog } from '../hosts.tsx';
+import { RibbonDialog } from '../RibbonDialog.tsx';
 
 /** Whether a range's first row looks like headers: all text, over something else. */
 function looksLikeHeaders(editor: Editor, range: Range) {

@@ -31,7 +31,7 @@ import { deleteLines, insertLines } from '../../menu/rowColumnItems.ts';
 import { openPanel } from '../../panels.ts';
 import { sheetTables } from '../../table/tableActions.ts';
 import { insertOps, tableAt } from '../../table/tableModel.ts';
-import { openDialog, RibbonDialog, RibbonField } from '../../../editor/ribbon/controls.tsx';
+import { RibbonField } from '../../../editor/ribbon/controls.tsx';
 import { openCustomSort, quickSort } from '../data/sort.tsx';
 import { Icon } from '../../../editor/ribbon/Icon.tsx';
 import type { MenuEntry } from '../../../editor/ribbon/menu.tsx';
@@ -43,6 +43,8 @@ import { mergeEntries, mergeOrUnmerge } from './merge.tsx';
 import { cellStylesEntries, formatTableEntries } from './galleries.tsx';
 const renameActiveSheet = () => window.dispatchEvent(new Event('rename-sheet'));
 import { Select } from '../Select.tsx';
+import { openDialog } from '../hosts.tsx';
+import { RibbonDialog } from '../RibbonDialog.tsx';
 
 export { conditionalEntries, openHighlightRules, mergeEntries, mergeOrUnmerge };
 export { cellStylesEntries, formatTableEntries };

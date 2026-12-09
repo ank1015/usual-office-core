@@ -12,7 +12,7 @@ import {
 import { useEditor } from '../editor.tsx';
 import { single } from '../gridSelection.ts';
 import { openPanel, rememberQuery } from '../panels.ts';
-import { type CellMatch, findCells } from './commandSearch.ts';
+import { type CellMatch, EXCEL, findCells } from './commandSearch.ts';
 import { useOffRibbonCommands } from './offRibbonCommands.tsx';
 
 const MOST_CELLS = 5;
@@ -65,6 +65,7 @@ export const SearchBox = memo(function SearchBox() {
       altQ
       onOpenChange={setSearching}
       extraHeading="Find in Workbook"
+      vocabulary={EXCEL}
       extraOptions={(query, leave) => {
         const { workbook } = editor;
         const cells = findCells(

@@ -4,7 +4,7 @@
 import { toA1, type Workbook } from '@usual-office/core/sheets';
 
 import { useEditor } from '../editor.tsx';
-import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
+import { RibbonDialog } from '../ribbon/RibbonDialog.tsx';
 
 type Counts = {
   cells: number;

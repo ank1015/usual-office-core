@@ -2,8 +2,9 @@ import type { Drawing } from '@usual-office/core/sheets';
 import { useState } from 'react';
 
 import { useEditor } from '../../editor.tsx';
-import { RibbonDialog, RibbonField } from '../../../editor/ribbon/controls.tsx';
+import { RibbonField } from '../../../editor/ribbon/controls.tsx';
 import { Picture } from './Picture.tsx';
+import { RibbonDialog } from '../RibbonDialog.tsx';
 
 export function DrawingAltText({ drawing, close }: { drawing: Drawing; close: () => void }) {
   const editor = useEditor();

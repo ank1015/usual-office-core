@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { sheetFilter, toggleFilter } from '../filter/sheetFilter.ts';
-import { Button, Group, MenuButton, openPane, RibbonTab } from '../../editor/ribbon/controls.tsx';
+import { Button, Group, MenuButton, RibbonTab } from '../../editor/ribbon/controls.tsx';
 import { flashFill, openRemoveDuplicates } from './data/duplicates.tsx';
 import { autoOutline, clearOutline, groupLines, ungroupLines } from './data/outline.tsx';
 import { openCustomSort, quickSort } from './data/sort.tsx';
@@ -11,6 +11,7 @@ import { openTextToColumns } from './data/textToColumns.tsx';
 import { openDataValidation } from './data/validation.tsx';
 import { openEditLinks } from '../links/EditLinks.tsx';
 import './data/data.css';
+import { openPane } from './hosts.tsx';
 
 // Below this window width the first groups' labels go, as Excel's simplified ribbon drops labels
 // before moving controls into ⋯: the Data Tools group then still fits a 1280-pixel window.
