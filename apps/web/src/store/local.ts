@@ -4,7 +4,7 @@
 // revision and the revision each engine's content is at; `<book>/log/<revision>` keeps each
 // accepted change. Other pages are told of accepted changes by `BroadcastChannel`.
 
-import { addAsset, Document, namedAssets } from '@usual-office/core';
+import { addAsset, Document, loadCore, namedAssets } from '@usual-office/core';
 import type {
   Accepted,
   AssetStore,
@@ -25,7 +25,7 @@ import {
   type Tab,
 } from '@usual-office/core/book';
 import { Canvas, type Op as CanvasOp } from '@usual-office/core/canvas';
-import { Access, Workbook } from '@usual-office/core/sheets';
+import { Access, type Op as SheetOp, Workbook } from '@usual-office/core/sheets';
 
 import {
   announce,
@@ -33,9 +33,11 @@ import {
   canvasKind,
   deleteWorkbook,
   isDocumentKey,
+  keepPictureAssetIds,
   keepPictures,
   keepSheetVersion,
   listFiles,
+  loadPictureAssetIds,
   loadPictureAssets,
   markPictureStored,
   newRecord,
@@ -45,6 +47,9 @@ import {
   readCanvasAssets,
   readStoreRecords,
   readStoredFile,
+  saveSheetEdits,
+  sheetBackupIds,
+  sheetEditRange,
   sheetsId,
   workbookDocuments,
   type FileRecord,
@@ -53,7 +58,7 @@ import {
   type SheetVersion,
   type StoredDocument,
 } from '../storage.ts';
-import { plugins, type Snapshot, type Upstream } from '../plugins.ts';
+import { awaitPluginsReady, plugins, type Snapshot, type Upstream } from '../plugins.ts';
 import { bookKey, FILES, logKey, logRange, run } from './db.ts';
 
 /** `<book>/book`: the book model and the revisions of the log and of each engine's content. */
@@ -86,13 +91,148 @@ const RECENT = 1000;
 /** A grids version is kept at most this often while editing (as Excel's AutoSave). */
 const VERSION_MS = 300_000;
 
+const ASSET_ID = /^[0-9a-f]{64}$/;
+
+function addJsonAssets(json: string, out: Set<string>): void {
+  if (!json.includes('asset')) return;
+  for (const id of namedAssets(json)) out.add(id);
+}
+
+function addObjectAssets(value: unknown, out: Set<string>): void {
+  if (typeof value === 'string') {
+    addJsonAssets(value, out);
+    return;
+  }
+  if (!value || typeof value !== 'object') return;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) addObjectAssets(value[i], out);
+    return;
+  }
+  for (const [k, v] of Object.entries(value)) {
+    if (k === 'asset' && typeof v === 'string' && ASSET_ID.test(v)) out.add(v);
+    else addObjectAssets(v, out);
+  }
+}
+
+function addContentAssets(
+  content: { json: string; assets?: CanvasAsset[] },
+  out: Set<string>,
+): void {
+  addJsonAssets(content.json, out);
+  if (content.assets) {
+    for (const entry of content.assets) {
+      if (ASSET_ID.test(entry.asset)) out.add(entry.asset);
+    }
+  }
+}
+
+function addChangeAssets(change: Change, out: Set<string>): void {
+  for (const part of change.parts) {
+    if (part.kind === 'book') continue;
+    if (part.kind === 'sheets') {
+      for (const op of part.ops) {
+        if (op.type === 'pasteSheet') addJsonAssets(op.snapshot, out);
+        else if (op.type === 'replaceWorkbook') addJsonAssets(op.file, out);
+        else if (op.type === 'setDrawing' || op.type === 'restore') addObjectAssets(op, out);
+      }
+      continue;
+    }
+    addObjectAssets(part.ops, out);
+  }
+}
+
+/** Asset IDs named by changes (and any created tab contents) without double-escaping large JSON. */
+export function collectChangeAssets(changes: readonly Change[]): string[] {
+  const out = new Set<string>();
+  for (const change of changes) addChangeAssets(change, out);
+  return [...out];
+}
+
+/** Asset IDs named by accepted log entries (changes + created contents) without full JSON.stringify. */
+export function collectAcceptedAssets(entries: readonly Accepted[]): string[] {
+  const out = new Set<string>();
+  for (const entry of entries) {
+    addChangeAssets(entry.change, out);
+    if (entry.created) {
+      for (const content of entry.created) addContentAssets(content, out);
+    }
+  }
+  return [...out];
+}
+
+function collectSnapshotAssets(
+  contents: readonly { json: string; assets?: CanvasAsset[] }[],
+  changes: readonly Accepted[],
+): string[] {
+  const out = new Set<string>();
+  for (const content of contents) addContentAssets(content, out);
+  for (const entry of changes) {
+    addChangeAssets(entry.change, out);
+    if (entry.created) {
+      for (const content of entry.created) addContentAssets(content, out);
+    }
+  }
+  return [...out];
+}
+
+function collectCommitAssets(
+  changes: readonly Change[],
+  notes: readonly (CommitNote | undefined)[],
+): string[] {
+  const out = new Set<string>();
+  for (const change of changes) addChangeAssets(change, out);
+  for (const note of notes) {
+    if (note?.created) {
+      for (const content of note.created) addContentAssets(content, out);
+    }
+  }
+  return [...out];
+}
+
+/** Reads only the specified tab record IDs inside the caller's transaction (no full-DB scan). */
+function readTabRecords(
+  store: IDBObjectStore,
+  ids: Iterable<string>,
+  onDone: (records: StoredDocument[]) => void,
+): void {
+  const keys = [...new Set(ids)];
+  if (!keys.length) {
+    onDone([]);
+    return;
+  }
+  const ordered: (StoredDocument | undefined)[] = Array.from({ length: keys.length });
+  let pending = keys.length;
+  keys.forEach((key, i) => {
+    const req: IDBRequest<StoredDocument | undefined> = store.get(key);
+    req.onsuccess = () => {
+      ordered[i] = req.result;
+      if (--pending === 0) onDone(ordered.filter((r): r is StoredDocument => r !== undefined));
+    };
+  });
+}
+
+type WarmSnapshot = {
+  record: BookRecord;
+  sheets?: { revision: number; record: StoredDocument } | undefined;
+  contents: Map<string, { revision: number; json: string; assets?: CanvasAsset[] }>;
+  changes: Accepted[];
+};
+
 const CHANNEL = 'usual-office-workbook-log';
 type LogMessage = { book: string; accepted: Accepted[] };
 type Follower = { session: object; listener: (accepted: readonly Accepted[]) => void };
 const followers = new Map<string, Set<Follower>>();
+const warmSessions = new Map<string, Set<() => void>>();
 let channel: BroadcastChannel | undefined;
 
+function invalidateWarm(book: string) {
+  const set = warmSessions.get(book);
+  if (!set) return;
+  for (const clear of set) clear();
+}
+
 function tell(book: string, accepted: Accepted[], from?: object) {
+  invalidateWarm(book);
   for (const follower of followers.get(book) ?? [])
     if (follower.session !== from) follower.listener(structuredClone(accepted));
 }
@@ -177,6 +317,7 @@ function syncRecords(
   records: StoredDocument[],
   created: ReadonlyMap<string, Content>,
   create = true,
+  captured?: { sheets?: StoredDocument },
 ): SaveNotice[] {
   const notices: SaveNotice[] = [];
   const now = Date.now();
@@ -244,6 +385,7 @@ function syncRecords(
       createdAt,
     };
     store.put(record);
+    if (captured) captured.sheets = record;
   } else if (!value.tabs.some((t) => t.kind === 'sheet')) store.delete(sheetsId(value.id));
   return notices;
 }
@@ -283,14 +425,7 @@ function writeEntries(
   }
   // The bytes of the pictures and canvas assets the changes bring (CHANGE-ASSET-001,
   // CHANGE-ASSET-003), those the page has and the store not yet.
-  keepPictures(
-    store,
-    id,
-    JSON.stringify(entries.map((e) => e.change)),
-    ...[...created.values()]
-      .map((c) => (c.assets ? JSON.stringify(c.assets) : c.json))
-      .filter((json) => namedAssets(json).length),
-  );
+  keepPictureAssetIds(store, id, collectAcceptedAssets(entries));
   const latest = entries.at(-1)?.revision ?? record.revision;
   record.revision = latest;
   record.book = book.value;
@@ -353,12 +488,14 @@ function trim(store: IDBObjectStore, record: BookRecord, now: number) {
 
 /** Applies the sheets parts of accepted changes to grids, as their authors did. */
 export function applySheets(grids: Workbook, changes: readonly Accepted[]): void {
-  if (!changes.some((a) => a.change.parts.some((p) => p.kind === 'sheets'))) return;
+  const batch: { id: string; time: Change['time']; ops: SheetOp[] }[] = [];
+  for (const { change } of changes)
+    for (const part of change.parts)
+      if (part.kind === 'sheets') batch.push({ id: change.id, time: change.time, ops: part.ops });
+  if (!batch.length) return;
   const own = grids.swapAccess(Access.accepted());
   try {
-    for (const { change } of changes)
-      for (const part of change.parts)
-        if (part.kind === 'sheets') grids.apply(part.ops, change.time, change.id);
+    grids.applyAccepted(batch);
   } finally {
     grids.swapAccess(own).free();
   }
@@ -373,6 +510,27 @@ export class LocalSession implements WorkbookSession {
   #unfollowUp: (() => void) | undefined;
   /** Writes of the upstream's changes, one after another. */
   #taking: Promise<unknown> = Promise.resolve();
+  /** Short-lived in-memory snapshot cache populated by `#write` to avoid reading back what was
+   * just written into IndexedDB; cleared immediately on consumption or any mutation. */
+  #warm: WarmSnapshot | undefined;
+
+  #clearWarm = (): void => {
+    if (!this.#warm) return;
+    this.#warm = undefined;
+    const set = warmSessions.get(this.id);
+    set?.delete(this.#clearWarm);
+    if (set?.size === 0) warmSessions.delete(this.id);
+  };
+
+  #setWarm(warm: WarmSnapshot): void {
+    this.#warm = warm;
+    let set = warmSessions.get(this.id);
+    if (!set) {
+      set = new Set();
+      warmSessions.set(this.id, set);
+    }
+    set.add(this.#clearWarm);
+  }
 
   constructor(id: string) {
     this.id = id;
@@ -489,9 +647,22 @@ export class LocalSession implements WorkbookSession {
   }
 
   async open() {
-    await plugins().ready;
     this.#up ??= plugins().upstream?.(this.id);
+    if (!this.#up && plugins().ready) {
+      await awaitPluginsReady();
+      this.#up ??= plugins().upstream?.(this.id);
+    }
     if (this.#up) await this.#pull(this.#up);
+    await loadCore();
+    if (this.#warm) {
+      const { record } = this.#warm;
+      return {
+        revision: record.revision,
+        book: record.book,
+        bookRevision: record.contents.book ?? record.revision,
+        changes: [],
+      };
+    }
     const had = await run('readonly', (tx) => {
       const req = tx.objectStore(FILES).count(bookKey(this.id));
       return () => req.result > 0;
@@ -513,17 +684,52 @@ export class LocalSession implements WorkbookSession {
   }
 
   async content(of: string) {
-    // Reading it folds the grids' queued edits of an earlier version, and loads its pictures.
+    const warm = this.#warm?.contents.get(of);
+    if (warm) {
+      this.#warm?.contents.delete(of);
+      if (this.#warm && !this.#warm.sheets && this.#warm.contents.size === 0) {
+        // Keep `changes` until the caller finishes replaying if any exist.
+        if (!this.#warm.changes.length) this.#clearWarm();
+      }
+      if (!warm.assets) await loadPictureAssets(this.id, warm.json);
+      return {
+        revision: warm.revision,
+        json: warm.json,
+        ...(warm.assets && { assets: warm.assets }),
+        history: [] as HistoryEntry[],
+      };
+    }
     const key = contentKey(this.id, of);
-    if (!(await readStoredFile(key))) return undefined;
-    // The content and the revision it is at, read together: a fold may come between reads.
-    const read = await run('readonly', (tx) => {
+    const sheets = of === 'sheets';
+    const backedUp = sheets && sheetBackupIds(key).length > 0;
+    // The content, its revision, and any legacy queued edits read in one transaction.
+    let read = await run('readonly', (tx) => {
       const store = tx.objectStore(FILES);
       const file: IDBRequest<StoredDocument | undefined> = store.get(key);
       const book: IDBRequest<BookRecord | DeletedBook | undefined> = store.get(bookKey(this.id));
-      return () => ({ file: file.result, book: book.result });
+      const count = sheets ? store.count(sheetEditRange(key)) : undefined;
+      return () => ({
+        file: file.result?.book ? file.result : undefined,
+        book: book.result,
+        queued: count?.result ?? 0,
+      });
     });
     if (!read.file) return undefined;
+    if (!canvasKind(read.file.kind)) await loadPictureAssets(read.file.book, read.file.content);
+    if (read.file.kind === 'sheets' && (read.queued || backedUp || sheetBackupIds(key).length)) {
+      await saveSheetEdits(key);
+      read = await run('readonly', (tx) => {
+        const store = tx.objectStore(FILES);
+        const file: IDBRequest<StoredDocument | undefined> = store.get(key);
+        const book: IDBRequest<BookRecord | DeletedBook | undefined> = store.get(bookKey(this.id));
+        return () => ({
+          file: file.result?.book ? file.result : undefined,
+          book: book.result,
+          queued: 0,
+        });
+      });
+      if (!read.file) return undefined;
+    }
     const revision = isBook(read.book) ? (read.book.contents[of] ?? 0) : 0;
     const { content: json, assets, history } = read.file;
     return { revision, json, ...(assets && { assets }), history: history ?? [] };
@@ -531,15 +737,42 @@ export class LocalSession implements WorkbookSession {
 
   /** The grids' record and the revision its content is at, read together. */
   async grids(): Promise<{ revision: number; record: StoredDocument } | undefined> {
+    if (this.#warm?.sheets) {
+      const entry = this.#warm.sheets;
+      this.#warm.sheets = undefined;
+      if (!this.#warm.contents.size && !this.#warm.changes.length) this.#clearWarm();
+      await loadPictureAssets(this.id, entry.record.content);
+      return entry;
+    }
     const key = sheetsId(this.id);
-    if (!(await readStoredFile(key))) return undefined;
-    const read = await run('readonly', (tx) => {
+    const backedUp = sheetBackupIds(key).length > 0;
+    let read = await run('readonly', (tx) => {
       const store = tx.objectStore(FILES);
       const file: IDBRequest<StoredDocument | undefined> = store.get(key);
       const book: IDBRequest<BookRecord | DeletedBook | undefined> = store.get(bookKey(this.id));
-      return () => ({ file: file.result, book: book.result });
+      const count = store.count(sheetEditRange(key));
+      return () => ({
+        file: file.result?.book ? file.result : undefined,
+        book: book.result,
+        queued: count.result,
+      });
     });
-    if (!read.file?.book) return undefined;
+    if (!read.file) return undefined;
+    await loadPictureAssets(read.file.book, read.file.content);
+    if (read.file.kind === 'sheets' && (read.queued || backedUp || sheetBackupIds(key).length)) {
+      await saveSheetEdits(key);
+      read = await run('readonly', (tx) => {
+        const store = tx.objectStore(FILES);
+        const file: IDBRequest<StoredDocument | undefined> = store.get(key);
+        const book: IDBRequest<BookRecord | DeletedBook | undefined> = store.get(bookKey(this.id));
+        return () => ({
+          file: file.result?.book ? file.result : undefined,
+          book: book.result,
+          queued: 0,
+        });
+      });
+      if (!read.file) return undefined;
+    }
     const revision = isBook(read.book) ? (read.book.contents.sheets ?? 0) : 0;
     return { revision, record: read.file };
   }
@@ -549,6 +782,7 @@ export class LocalSession implements WorkbookSession {
     changes: Change[],
     notes: (CommitNote | undefined)[] = [],
   ): Promise<CommitResult> {
+    this.#clearWarm();
     const up = this.#up;
     if (up) return this.#commitUp(up, revision, changes, notes);
     let notices: SaveNotice[] = [];
@@ -586,11 +820,12 @@ export class LocalSession implements WorkbookSession {
                   ...(history?.length && { history }),
                 };
               });
+              const oldTabIds = record.book.tabs.map((t) => t.id);
               const { created, structure, value } = writeEntries(store, this.id, record, entries);
               accepted = entries;
               // Each tab's history is kept with its change and folded with the tab's content.
               if (structure || created.size) {
-                readStoreRecords(store, isDocumentKey, (records) => {
+                readTabRecords(store, [...oldTabIds, ...value.tabs.map((t) => t.id)], (records) => {
                   try {
                     notices = syncRecords(store, value, records, created);
                   } catch (error) {
@@ -626,6 +861,22 @@ export class LocalSession implements WorkbookSession {
   }
 
   async changesAfter(revision: number): Promise<Accepted[] | undefined> {
+    if (this.#warm) {
+      const { record, changes } = this.#warm;
+      if (revision >= record.revision) {
+        if (!this.#warm.sheets && !this.#warm.contents.size) this.#clearWarm();
+        return [];
+      }
+      const slice = changes.filter((a) => a.revision > revision);
+      if (
+        slice.length === record.revision - revision &&
+        slice[0]?.revision === revision + 1 &&
+        slice.at(-1)?.revision === record.revision
+      ) {
+        if (!this.#warm.sheets && !this.#warm.contents.size) this.#clearWarm();
+        return slice;
+      }
+    }
     const { after, latest } = await run('readonly', (tx) => {
       const store = tx.objectStore(FILES);
       const log: IDBRequest<LogRecord[]> = store.getAll(logAfter(this.id, revision));
@@ -685,6 +936,7 @@ export class LocalSession implements WorkbookSession {
     json: string,
     extra: { history?: HistoryEntry[]; assets?: CanvasAsset[] } = {},
   ): Promise<{ assets: CanvasAsset[] } | undefined> {
+    this.#clearWarm();
     const now = Date.now();
     const folded = await run('readwrite', (tx) => {
       const store = tx.objectStore(FILES);
@@ -730,6 +982,7 @@ export class LocalSession implements WorkbookSession {
     json: string,
     keepVersion?: boolean,
   ): Promise<{ versions: SheetVersion[]; history: HistoryEntry[] } | undefined> {
+    this.#clearWarm();
     return run('readwrite', (tx) => {
       const store = tx.objectStore(FILES);
       let result: { versions: SheetVersion[]; history: HistoryEntry[] } | undefined;
@@ -778,6 +1031,7 @@ export class LocalSession implements WorkbookSession {
   }
 
   async [Symbol.asyncDispose]() {
+    this.#clearWarm();
     for (const follower of this.#follows) followers.get(this.id)?.delete(follower);
     this.#follows.clear();
     this.#unfollowUp?.();
@@ -792,11 +1046,27 @@ export class LocalSession implements WorkbookSession {
    * the upstream's changes are followed into the device's log.
    */
   async #pull(up: Upstream): Promise<void> {
-    const record = await this.#record().catch(() => undefined);
+    const peek = await run('readonly', (tx) => {
+      const store = tx.objectStore(FILES);
+      const book: IDBRequest<BookRecord | DeletedBook | undefined> = store.get(bookKey(this.id));
+      let count: IDBRequest<number> | undefined;
+      book.onsuccess = () => {
+        if (!book.result) count = store.count();
+      };
+      return () => ({ book: book.result, empty: count ? count.result === 0 : false });
+    });
+    const record = isBook(peek.book)
+      ? peek.book
+      : peek.book || peek.empty
+        ? undefined
+        : await loadCore().then(() => this.#record().catch(() => undefined));
     const after = record && (await up.changesAfter(record.revision));
-    if (after) await this.#take(up, after);
-    else {
+    if (after) {
+      await loadCore();
+      await this.#take(up, after);
+    } else {
       const snapshot = await up.snapshot();
+      await loadCore();
       if (snapshot) await this.#write(up, snapshot);
       else if (!record || !(await up.seed(await this.#snapshot(up, record))))
         throw new Error('There is no such workbook.');
@@ -819,8 +1089,8 @@ export class LocalSession implements WorkbookSession {
     }
     const from = Math.min(record.revision, ...contents.map((c) => c.revision));
     const changes = (await this.changesAfter(from)) ?? [];
-    const named = namedAssets(JSON.stringify([contents, changes]));
-    const have = await up.assets.has(named);
+    const named = collectSnapshotAssets(contents, changes);
+    const have = named.length ? await up.assets.has(named) : new Set<string>();
     for (const asset of named)
       if (!have.has(asset)) {
         const bytes = await this.#localAsset(asset);
@@ -846,9 +1116,8 @@ export class LocalSession implements WorkbookSession {
     return record && new Uint8Array(await record.bytes.arrayBuffer());
   }
 
-  /** Fetches the bytes of the assets `json` names that the device lacks. */
-  async #fetchAssets(up: Upstream, json: string): Promise<void> {
-    const named = namedAssets(json);
+  /** Fetches the bytes of the assets `named` lists that the device lacks. */
+  async #fetchAssetIds(up: Upstream, named: readonly string[]): Promise<void> {
     if (!named.length) return;
     const keys = await run('readonly', (tx) => {
       const req = tx.objectStore(FILES).getAllKeys(pictureAssetRange(this.id));
@@ -863,7 +1132,9 @@ export class LocalSession implements WorkbookSession {
 
   /** Replaces the device's copy of the workbook with the upstream's snapshot. */
   async #write(up: Upstream, snapshot: Snapshot): Promise<void> {
-    await this.#fetchAssets(up, JSON.stringify([snapshot.contents, snapshot.changes]));
+    this.#clearWarm();
+    await loadCore();
+    await this.#fetchAssetIds(up, collectSnapshotAssets(snapshot.contents, snapshot.changes));
     // The book brought to the latest revision by the changes after its own.
     using latest = Book.from(snapshot.book);
     for (const { revision: at, change } of snapshot.changes)
@@ -871,25 +1142,26 @@ export class LocalSession implements WorkbookSession {
         for (const part of change.parts) if (part.kind === 'book') latest.apply(part.ops);
     const book = latest.value;
     const revision = Math.max(snapshot.revision, snapshot.changes.at(-1)?.revision ?? 0);
+    const contents: Record<string, number> = { book: revision };
+    for (const c of snapshot.contents) contents[c.of] = c.revision;
+    const bookRecord: BookRecord = {
+      id: bookKey(this.id),
+      kind: 'book-model',
+      revision,
+      book,
+      contents,
+      recent: snapshot.changes.map((a) => a.change.id).slice(-RECENT),
+      version: VERSION,
+    };
     let notices: SaveNotice[] = [];
+    const captured: { sheets?: StoredDocument } = {};
     await run(
       'readwrite',
       (tx) => {
         const store = tx.objectStore(FILES);
-        readStoreRecords(store, isDocumentKey, (records) => {
-          for (const r of workbookDocuments(records, this.id)) store.delete(r.id);
+        const writeAll = () => {
           store.delete(logRange(this.id));
-          const contents: Record<string, number> = { book: revision };
-          for (const c of snapshot.contents) contents[c.of] = c.revision;
-          store.put({
-            id: bookKey(this.id),
-            kind: 'book-model',
-            revision,
-            book,
-            contents,
-            recent: snapshot.changes.map((a) => a.change.id).slice(-RECENT),
-            version: VERSION,
-          } satisfies BookRecord);
+          store.put(bookRecord);
           const now = Date.now();
           for (const entry of snapshot.changes)
             store.put({
@@ -899,13 +1171,50 @@ export class LocalSession implements WorkbookSession {
               at: now,
             } satisfies LogRecord);
           const created = new Map(snapshot.contents.map((c) => [c.of, c]));
-          notices = syncRecords(store, book, [], created);
-        });
+          notices = syncRecords(store, book, [], created, true, captured);
+        };
+        const prevReq: IDBRequest<BookRecord | DeletedBook | undefined> = store.get(
+          bookKey(this.id),
+        );
+        prevReq.onsuccess = () => {
+          const prev = prevReq.result;
+          if (isBook(prev)) {
+            for (const t of prev.book.tabs) store.delete(t.id);
+            store.delete(sheetsId(this.id));
+            writeAll();
+          } else {
+            readStoreRecords(store, isDocumentKey, (records) => {
+              for (const r of workbookDocuments(records, this.id)) store.delete(r.id);
+              store.delete(sheetsId(this.id));
+              writeAll();
+            });
+          }
+        };
         return () => undefined;
       },
       [FILES],
-      { durability: 'strict' },
+      { durability: 'relaxed' },
     );
+    const warmContents = new Map<
+      string,
+      { revision: number; json: string; assets?: CanvasAsset[] }
+    >();
+    for (const c of snapshot.contents) {
+      if (c.of === 'book' || c.of === 'sheets') continue;
+      warmContents.set(c.of, {
+        revision: c.revision,
+        json: c.json,
+        ...(c.assets && { assets: c.assets }),
+      });
+    }
+    this.#setWarm({
+      record: bookRecord,
+      ...(captured.sheets && {
+        sheets: { revision: contents.sheets ?? 0, record: captured.sheets },
+      }),
+      contents: warmContents,
+      changes: snapshot.changes.toSorted((a, b) => a.revision - b.revision),
+    });
     for (const { file, updatedAt, ...extra } of notices) announce(file, updatedAt, extra);
   }
 
@@ -929,7 +1238,8 @@ export class LocalSession implements WorkbookSession {
   /** Writes the upstream's changes after the device's revision; false when they do not follow
    * on from it. */
   async #keep(up: Upstream, entries: readonly Accepted[], from?: object): Promise<boolean> {
-    await this.#fetchAssets(up, JSON.stringify(entries));
+    this.#clearWarm();
+    await this.#fetchAssetIds(up, collectAcceptedAssets(entries));
     let notices: SaveNotice[] = [];
     let kept: Accepted[] = [];
     let follows = true;
@@ -949,17 +1259,18 @@ export class LocalSession implements WorkbookSession {
             follows = false;
             return;
           }
+          const oldTabIds = record.book.tabs.map((t) => t.id);
           const { created, structure, value } = writeEntries(store, this.id, record, fresh);
           kept = fresh;
           if (structure || created.size)
-            readStoreRecords(store, isDocumentKey, (records) => {
+            readTabRecords(store, [...oldTabIds, ...value.tabs.map((t) => t.id)], (records) => {
               notices = syncRecords(store, value, records, created);
             });
         };
         return () => undefined;
       },
       [FILES],
-      { durability: 'strict' },
+      { durability: 'relaxed' },
     );
     if (kept.length) {
       const message: LogMessage = { book: this.id, accepted: kept };
@@ -979,7 +1290,7 @@ export class LocalSession implements WorkbookSession {
     changes: Change[],
     notes: (CommitNote | undefined)[],
   ): Promise<CommitResult> {
-    const named = namedAssets(JSON.stringify([changes, notes]));
+    const named = collectCommitAssets(changes, notes);
     if (named.length) {
       const have = await up.assets.has(named);
       for (const asset of named)
@@ -1078,7 +1389,10 @@ export async function latestTab(file: StoredDocument): Promise<StoredDocument> {
     .filter((a) => a.change.parts.some((p) => partOf(p) === id))
     .map((a) => a.change);
   if (!changes.length) return current;
-  await loadPictureAssets(book, current.content + JSON.stringify(changes));
+  await loadPictureAssetIds(book, [
+    ...namedAssets(current.content),
+    ...collectChangeAssets(changes),
+  ]);
   const only = { only: (engine: string) => engine === id, accepted: true };
   if (canvasKind(current.kind)) {
     using canvas = Canvas.fromJson(current.content, await readCanvasAssets(current));
@@ -1135,7 +1449,7 @@ export async function latestGrids(file: StoredDocument): Promise<StoredDocument>
   });
   const current = read.grids ?? file;
   if (!read.log.some((a) => a.change.parts.some((p) => p.kind === 'sheets'))) return current;
-  await loadPictureAssets(book, JSON.stringify(read.log.map((a) => a.change)));
+  await loadPictureAssetIds(book, collectAcceptedAssets(read.log));
   using grids = Workbook.fromJson(current.content);
   applySheets(grids, read.log);
   const history = [
@@ -1213,6 +1527,7 @@ export function newBookRecord(book: string, records: FileRecord[]): BookRecord {
 /** The tab records of a workbook written again as its book has them: after a closing page's
  * write of a record as it last knew it (`checkpointSave`). */
 export async function resyncRecords(book: string): Promise<void> {
+  invalidateWarm(book);
   let notices: SaveNotice[] = [];
   await run('readwrite', (tx) => {
     const store = tx.objectStore(FILES);
@@ -1236,6 +1551,7 @@ export async function resyncRecords(book: string): Promise<void> {
 
 /** Every log record of a workbook, and its book record: what deleting it deletes too. */
 export function deleteLog(store: IDBObjectStore, book: string): void {
+  invalidateWarm(book);
   store.delete(logRange(book));
   store.put({ id: bookKey(book), kind: 'book-model', deleted: true } satisfies DeletedBook);
 }

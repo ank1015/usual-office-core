@@ -1,28 +1,39 @@
-import { useState, useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { resetDocView } from '../doc/docState.ts';
-import { resetFind } from '../doc/findState.ts';
+
+import type { DocumentBook } from '../doc/DocumentBook.ts';
 import { setFocusView } from '../doc/focusView.ts';
-import { resetDocumentHosts } from '../editor/ribbon/hosts.tsx';
+import { loadCanvasChunk, loadDocChunk, loadSheetChunk } from '../editor/chunks.ts';
+import type { DocumentScreen as DocumentScreenComponent } from '../editor/DocumentScreen.tsx';
+import type { WorkbookUndo } from '../editor/editor.tsx';
+import { navigate } from '../route.ts';
+import type { SheetBook } from '../sheet/SheetBook.ts';
 import {
-  openFile,
   canvasKind,
+  listBookFiles,
   listFiles,
+  openFile,
   recentWorkbooks,
   watchSaves,
   workbookDocuments,
   type FileRecord,
   type StoredDocument,
 } from '../storage.ts';
-import { acquire, release, type OpenWorkbook } from '../store/workbook.ts';
-import type { WorkbookUndo } from '../editor/editor.tsx';
-import { navigate } from '../route.ts';
-import { DocumentScreen } from '../editor/DocumentScreen.tsx';
-import { SheetBook } from '../sheet/SheetBook.ts';
-import { DocumentBook } from '../doc/DocumentBook.ts';
+import { acquire, type OpenWorkbook, release } from '../store/workbook.ts';
 
 type Address = { book: string; id?: string | undefined };
 type OpenDocument = { file: StoredDocument; book: DocumentBook };
+
+let screenMod: typeof DocumentScreenComponent | undefined;
+let screenPromise: Promise<typeof DocumentScreenComponent> | undefined;
+function loadDocumentScreen(): Promise<typeof DocumentScreenComponent> {
+  if (screenMod) return Promise.resolve(screenMod);
+  screenPromise ??= import('../editor/DocumentScreen.tsx').then((m) => {
+    screenMod = m.DocumentScreen;
+    return screenMod;
+  });
+  return screenPromise;
+}
 
 export function FilePage({ book, id }: Address) {
   const [undo] = useState<WorkbookUndo>(() => new Map());
@@ -42,6 +53,8 @@ export function FilePage({ book, id }: Address) {
   useEffect(() => {
     // Another workbook starts without Focus or Full Screen (DOCS-BOOK-004).
     setFocusView(false);
+    // Download the editor chrome shell in parallel with opening the workbook & fetching upstream.
+    void loadDocumentScreen();
     const opening = acquire(book);
     workbook.current = opening;
     opening.catch(() => undefined);
@@ -89,7 +102,11 @@ export function FilePage({ book, id }: Address) {
         if (live && token === refreshId) navigate({ page: 'workspace' });
         return;
       }
-      const files = workbookDocuments(await listFiles(), book);
+      const tabIds = wb.book.value.tabs.map((t) => t.id);
+      const files =
+        initial && (!id || tabIds.includes(id))
+          ? await listBookFiles(book, tabIds)
+          : workbookDocuments(await listFiles(), book);
       if (!live || token !== refreshId) return;
       const file = files.find((d) => d.id === id && !d.hidden);
       if (!file) {
@@ -101,12 +118,25 @@ export function FilePage({ book, id }: Address) {
         navigate(next ? { page: 'doc', book, id: next.id } : { page: 'workspace' });
         return;
       }
+      const hasSheets = files.some((d) => d.sheet);
+      const isCanvas = canvasKind(file.kind);
+      const isDoc = !file.sheet && !isCanvas;
+      const screenReady = loadDocumentScreen();
+      // Load the needed editor chunk in parallel with opening grids/doc models.
+      const sheetReady = hasSheets ? loadSheetChunk() : undefined;
+      const canvasReady = isCanvas ? loadCanvasChunk() : undefined;
+      const docReady = isDoc ? loadDocChunk() : undefined;
       // The grids follow the log by themselves; they are opened once, when there are sheets.
-      if (files.some((d) => d.sheet) && !grids.current) {
-        const loaded = await wb.loadGrids();
+      if (hasSheets && !grids.current) {
+        const [loaded, sheetChunk] = await Promise.all([wb.loadGrids(), sheetReady]);
         if (!live) return;
-        if (loaded && !grids.current) grids.current = new SheetBook(wb, loaded);
+        if (loaded && sheetChunk && !grids.current) {
+          grids.current = new sheetChunk.SheetBook(wb, loaded);
+        }
         if (token !== refreshId) return;
+      } else if (sheetReady) {
+        await sheetReady;
+        if (!live || token !== refreshId) return;
       }
       if (!recovered) {
         recovered = true;
@@ -117,10 +147,17 @@ export function FilePage({ book, id }: Address) {
       const openedFile = initial ? await openFile(book, file.id) : file;
       if (!live || token !== refreshId || !openedFile) return;
       const previous = active.current;
-      const replace = !file.sheet && !canvasKind(file.kind) && previous?.file.id !== file.id;
+      const replace = isDoc && previous?.file.id !== file.id;
+      const docChunk = docReady ? await docReady : undefined;
+      if (!live || token !== refreshId) return;
       // The document as the log has it, which the copy keeps following (CHANGE-LOG-004).
-      const model = replace ? await DocumentBook.open(wb, file.id) : undefined;
+      const model = replace && docChunk ? await docChunk.DocumentBook.open(wb, file.id) : undefined;
       if (!live || token !== refreshId || (replace && !model)) {
+        void model?.close().catch(() => undefined);
+        return;
+      }
+      await Promise.all([screenReady, canvasReady]);
+      if (!live || token !== refreshId) {
         void model?.close().catch(() => undefined);
         return;
       }
@@ -131,16 +168,16 @@ export function FilePage({ book, id }: Address) {
           ? focus
           : undefined;
       flushSync(() => {
-        if (model) {
-          resetDocView(!!previous);
-          resetFind();
-          resetDocumentHosts(!!previous);
+        if (model && docChunk) {
+          docChunk.resetDocView(!!previous);
+          docChunk.resetFind();
+          docChunk.resetDocumentHosts(!!previous);
           active.current = { file: openedFile, book: model };
         } else if (initial && previous?.file.id === file.id)
           active.current = { ...previous, file: openedFile };
         setHandles({
           document: active.current,
-          grids: files.some((d) => d.sheet) ? grids.current : undefined,
+          grids: hasSheets ? grids.current : undefined,
         });
         showingSheet.current = !!file.sheet;
         setOpened(openedFile);
@@ -148,7 +185,7 @@ export function FilePage({ book, id }: Address) {
       });
       if (replace && tabFocus?.isConnected) tabFocus.focus({ preventScroll: true });
       if (replace) void previous?.book.close().catch(() => undefined);
-      if (!files.some((d) => d.sheet) && grids.current) {
+      if (!hasSheets && grids.current) {
         const old = grids.current;
         grids.current = undefined;
         old.dispose();
@@ -174,7 +211,8 @@ export function FilePage({ book, id }: Address) {
         <a href="#/">Back to the workspace</a>
       </main>
     );
-  if (!opened) return null;
+  if (!opened || !screenMod) return null;
+  const Screen = screenMod;
   const immediate =
     handles.grids &&
     docs.find(
@@ -186,7 +224,7 @@ export function FilePage({ book, id }: Address) {
     );
   const file = immediate || opened;
   return (
-    <DocumentScreen
+    <Screen
       file={file}
       contentReady={file.id === id}
       document={handles.document}

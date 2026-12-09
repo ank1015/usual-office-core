@@ -20,23 +20,16 @@ import {
   CoreError,
   Workbook,
 } from '@usual-office/core/sheets';
-import {
-  createContext,
-  type RefObject,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 
 import { widenNumberEntry } from './numberDisplay.ts';
 import { useLatest } from './useLatest.ts';
 import { EditStore } from './formula/editStore.ts';
 import { readViewOptions } from './viewOptions.ts';
-import { type Selection, sameRange, single } from './gridSelection.ts';
+import { type CellIndex, type Selection, sameRange, single } from './gridSelection.ts';
 import { tableDataRange } from './table/tableTotals.ts';
 import { CellBorders, CellFormats, usedEnd } from './sheetData.ts';
+import { syncViewportCells } from './viewportCells.ts';
 import {
   calculatedColumn,
   continuingFormulas,
@@ -286,6 +279,8 @@ export type SheetView = {
   layout: SheetLayout;
   pageLayout: PageLayout;
   cells: CellView[];
+  /** Viewport-backed cell index when open in the editor; falls back to `indexCells(view.cells)`. */
+  data?: CellIndex;
   /** The cells' set format attributes, by cell or as the engine's rectangles. */
   formats: CellFormats;
   borders: CellBorders;
@@ -293,6 +288,13 @@ export type SheetView = {
   /** The last row and column with anything in them, as Excel's used range; none when empty. */
   used: CellRef | undefined;
 };
+
+/** Looks up one cell in `view` without materializing the full sheet when viewport-backed. */
+export function cellAt(view: SheetView, row: number, col: number): CellView | undefined {
+  return view.data
+    ? view.data.get(row, col)
+    : view.cells.find((c) => c.row === row && c.col === col);
+}
 
 export type Editor = {
   /** Adds a tab structure change made outside the editor to its undo. */
@@ -368,13 +370,7 @@ export type Editor = {
   setShowFormulas: (shown: boolean) => void;
 };
 
-export const EditorContext = createContext<Editor | null>(null);
-
-export function useEditor(): Editor {
-  const editor = useContext(EditorContext);
-  if (editor === null) throw new Error('useEditor is for the spreadsheet editor only.');
-  return editor;
-}
+export { EditorContext, useEditor } from './editorContext.ts';
 
 export const cellKey = (row: number, col: number) => `${row}:${col}`;
 
@@ -398,9 +394,6 @@ function readView(workbook: Workbook, sheet: string, _version: number, open = tr
 
 const EMPTY_UNLOCKED: Range[] = [];
 
-function readOpenCells(book: Workbook, sheet: string, _v: number) {
-  return book.openCells(sheet);
-}
 function readFormats(book: Workbook, sheet: string, _v: number) {
   return new CellFormats(book.formatRegions(sheet));
 }
@@ -426,7 +419,11 @@ function useSheetView(
   parts: PartVersions,
   guarded: boolean,
 ): SheetView {
-  const cells = useMemo(() => readOpenCells(book, sheet, parts.cells), [book, sheet, parts.cells]);
+  const layoutVersion = parts.formats + parts.merges;
+  const viewport = useMemo(
+    () => syncViewportCells(book, sheet, parts.cells, layoutVersion),
+    [book, sheet, parts.cells, layoutVersion],
+  );
   const formats = useMemo(
     () => readFormats(book, sheet, parts.formats),
     [book, sheet, parts.formats],
@@ -445,22 +442,21 @@ function useSheetView(
     () => readUnlocked(book, sheet, parts.protection, guarded),
     [book, sheet, parts.protection, guarded],
   );
-  const used = useMemo(
-    () => usedEnd(cells, formats.regions, merges),
-    [cells, formats.regions, merges],
-  );
   return useMemo(
     () => ({
       unlockedAreas,
       layout,
       pageLayout,
-      cells,
+      get cells() {
+        return viewport.allCells();
+      },
+      data: viewport.index,
       formats,
       borders,
       merges,
-      used,
+      used: viewport.used,
     }),
-    [unlockedAreas, layout, pageLayout, cells, formats, borders, merges, used],
+    [unlockedAreas, layout, pageLayout, viewport, formats, borders, merges],
   );
 }
 function readSheets(book: Workbook, _version: number) {

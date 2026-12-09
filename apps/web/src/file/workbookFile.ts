@@ -4,7 +4,7 @@
 import { Canvas } from '@usual-office/core/canvas';
 
 import { fileName, saveBlob } from '../editor/ribbon/download.ts';
-import { namedAssets } from '@usual-office/core';
+import { loadCore, namedAssets } from '@usual-office/core';
 
 import { openWorkbookFile, type WorkbookFile, workbookFile } from '../storage.ts';
 import { chosenSheetsJson } from './exportSheets.ts';
@@ -37,7 +37,7 @@ export async function downloadWorkbook(
   flush?: () => Promise<void>,
   only?: { ids: ReadonlySet<string>; name: string },
 ) {
-  await flush?.();
+  await Promise.all([loadCore(), flush?.()]);
   const whole = await workbookFile(book);
   const file = only ? chosen(whole, only.ids, only.name) : whole;
   saveBlob(
@@ -91,9 +91,10 @@ function valid(file: unknown): file is WorkbookFile {
 
 /** Opens a workbook file as a new workbook, or refuses it. */
 export async function openWorkbook(file: File) {
+  const [text] = await Promise.all([file.text(), loadCore()]);
   let parsed: unknown;
   try {
-    parsed = JSON.parse(await file.text());
+    parsed = JSON.parse(text);
   } catch {
     throw new Error(REFUSED);
   }

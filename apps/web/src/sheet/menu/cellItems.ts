@@ -51,7 +51,9 @@ export function filterItem(editor: Editor): MenuEntry {
     row <= range.endRow &&
     col >= range.startCol &&
     col <= range.endCol;
-  const cell = view.cells.find((candidate) => candidate.row === row && candidate.col === col);
+  const cell = view.data
+    ? view.data.get(row, col)
+    : view.cells.find((candidate) => candidate.row === row && candidate.col === col);
   const text = cell?.display ?? '';
   const format = view.formats.at(row, col);
   const by = (criteria: FilterCriteria) => {

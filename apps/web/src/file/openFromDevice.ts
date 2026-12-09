@@ -1,0 +1,26 @@
+import { showToast } from '../editor/toast.tsx';
+import { navigate } from '../route.ts';
+import { DOCX_TYPE } from './docx.ts';
+
+const WORKBOOK_EXTENSION = 'uoffice';
+
+export function openFromDevice(book?: string) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  // A workbook file opens as a workbook of its own, so a tab's upload does not offer it.
+  input.accept = `.docx,.xlsx,${DOCX_TYPE}${book ? '' : ',.' + WORKBOOK_EXTENSION}`;
+  input.hidden = true;
+  input.addEventListener('cancel', () => input.remove());
+  input.addEventListener('change', () => {
+    const chosen = input.files?.[0];
+    input.remove();
+    if (chosen === undefined) return;
+    void import('./readOfficeFile.ts')
+      .then(({ importFromDevice }) => importFromDevice(chosen, book))
+      .then((file) => navigate({ page: 'doc', book: file.book, id: file.id }))
+      .catch((error: unknown) => showToast(error instanceof Error ? error.message : String(error)));
+  });
+  // In the page while the picker is open, as browsers expect of a file input.
+  document.body.append(input);
+  input.click();
+}

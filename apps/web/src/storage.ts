@@ -105,6 +105,24 @@ export function listFiles(): Promise<FileRecord[]> {
   });
 }
 
+/** Reads only the tab records belonging to `book`, avoiding scanning unrelated workbooks. */
+export function listBookFiles(book: string, tabIds: readonly string[]): Promise<FileRecord[]> {
+  return run('readonly', (tx) => {
+    const store = tx.objectStore(FILES);
+    if (!tabIds.length) return () => [];
+    const ordered: (FileRecord | undefined)[] = Array.from({ length: tabIds.length });
+    tabIds.forEach((tabId, i) => {
+      const req: IDBRequest<StoredDocument | undefined> = store.get(tabId);
+      req.onsuccess = () => {
+        const file = req.result;
+        if (file && file.book === book && file.kind !== 'sheets') ordered[i] = file;
+      };
+    });
+    return () =>
+      ordered.filter((f): f is FileRecord => f !== undefined).toSorted((a, b) => a.tab - b.tab);
+  });
+}
+
 type Metadata = Partial<Pick<FileRecord, 'name' | 'bookName' | 'tab' | 'group' | 'color'>>;
 export type SaveNotice = Metadata & {
   remote?: boolean;
@@ -854,14 +872,12 @@ export function markPictureStored(book: string, asset: string): void {
 
 /**
  * Gives the page the bytes of a workbook's pictures before content naming them is opened or a
- * change naming them applied: those `json` names that it does not have yet (all of them when no
- * `json` is given), as another tab of the browser may have added some since.
+ * change naming them applied: those `ids` names that it does not have yet (all of them when no
+ * `ids` is given), as another tab of the browser may have added some since.
  */
-export async function loadPictureAssets(book: string, json?: string): Promise<void> {
+export async function loadPictureAssetIds(book: string, ids?: readonly string[]): Promise<void> {
   const missing = () =>
-    json === undefined
-      ? undefined
-      : new Set(namedAssets(json).filter((asset) => assetBytes(asset) === undefined));
+    ids === undefined ? undefined : new Set(ids.filter((asset) => assetBytes(asset) === undefined));
   if (missing()?.size === 0) return;
   await loadingPictures.get(book)?.catch(() => undefined);
   const wanted = missing();
@@ -891,18 +907,21 @@ export async function loadPictureAssets(book: string, json?: string): Promise<vo
   return loading;
 }
 
+export async function loadPictureAssets(book: string, json?: string): Promise<void> {
+  return loadPictureAssetIds(book, json === undefined ? undefined : namedAssets(json));
+}
+
 /**
- * Writes, in the caller's transaction, the bytes of the pictures the JSON names that the
+ * Writes, in the caller's transaction, the bytes of the pictures `ids` names that the
  * workbook has no record of: content is saved naming its pictures, so their bytes are written
  * once, when first saved, and never again with it.
  */
-export function keepPictures(store: IDBObjectStore, book: string, ...json: (string | undefined)[]) {
-  const named = namedAssets(json.join('\n'));
-  if (!named.length) return;
+export function keepPictureAssetIds(store: IDBObjectStore, book: string, ids: readonly string[]) {
+  if (!ids.length) return;
   const stored = storedPictures.get(book) ?? new Set<string>();
   storedPictures.set(book, stored);
   const written: string[] = [];
-  for (const asset of named) {
+  for (const asset of ids) {
     const bytes = stored.has(asset) ? undefined : assetBytes(asset);
     if (!bytes) continue;
     const record: PictureAssetRecord = {
@@ -919,6 +938,15 @@ export function keepPictures(store: IDBObjectStore, book: string, ...json: (stri
     store.transaction.addEventListener('abort', () => {
       for (const asset of written) stored.delete(asset);
     });
+}
+
+export function keepPictures(store: IDBObjectStore, book: string, ...json: (string | undefined)[]) {
+  const ids = new Set<string>();
+  for (const s of json) {
+    if (!s) continue;
+    for (const id of namedAssets(s)) ids.add(id);
+  }
+  if (ids.size) keepPictureAssetIds(store, book, [...ids]);
 }
 
 // Canvas tabs (CANVAS-IO-001): the tab record holds the native file without asset bytes, and
@@ -1519,7 +1547,7 @@ export function replaySheetEdit(model: Workbook, { ops, snapshot }: SheetEdit) {
   return () => model.apply(reverse);
 }
 
-function sheetEditRange(id: string, folder = 'edits') {
+export function sheetEditRange(id: string, folder = 'edits') {
   const prefix = `${id}/${folder}/`;
   return IDBKeyRange.bound(prefix, prefix + '\uffff');
 }
@@ -1529,7 +1557,7 @@ const rejectedSheetEditId = (id: string, editId: string) =>
 
 const sheetBackupKey = (id: string) => 'usual-office-sheet-edits/1/' + id;
 
-function sheetBackupIds(id: string): string[] {
+export function sheetBackupIds(id: string): string[] {
   try {
     const prefix = sheetBackupKey(id) + '/edits/';
     const storage = globalThis.window?.localStorage;

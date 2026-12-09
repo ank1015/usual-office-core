@@ -19,7 +19,11 @@ function ChoiceList({ at }: { at: CellRef }) {
   const editor = useEditor();
   const ref = useRef<HTMLDivElement>(null);
   const [choices] = useState(() => editor.workbook.validationChoices(editor.sheet, at));
-  const current = editor.view.cells.find((c) => c.row === at.row && c.col === at.col)?.display;
+  const current = (
+    editor.view.data
+      ? editor.view.data.get(at.row, at.col)
+      : editor.view.cells.find((c) => c.row === at.row && c.col === at.col)
+  )?.display;
   const [focused, setFocusedState] = useState(() => Math.max(0, choices.indexOf(current ?? '')));
   // Keys read the choice from here, not from the last render: an Enter right after an arrow
   // chooses what the arrow moved to, even before that is drawn.

@@ -138,7 +138,9 @@ export const alignShortcuts: Shortcut[] = (
 /** The active cell, when it has an input. */
 export function activeCell(editor: Editor): CellView | undefined {
   const { row, col } = editor.selection.active;
-  return editor.view.cells.find((c) => c.row === row && c.col === col);
+  return editor.view.data
+    ? editor.view.data.get(row, col)
+    : editor.view.cells.find((c) => c.row === row && c.col === col);
 }
 
 export function setKind(editor: Editor, kind: NumberFormatKind) {

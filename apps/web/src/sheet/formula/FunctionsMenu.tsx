@@ -51,7 +51,10 @@ export function insertFunction(editor: Editor, name: string, proposeRange = true
   }
   const { active } = editor.selection;
   const initial =
-    editor.view.cells.find((c) => c.row === active.row && c.col === active.col)?.input ?? '';
+    (editor.view.data
+      ? editor.view.data.get(active.row, active.col)
+      : editor.view.cells.find((c) => c.row === active.row && c.col === active.col)
+    )?.input ?? '';
   let text = `=${name}(`;
   let caret = text.length;
   let pointing: Pointing | undefined;

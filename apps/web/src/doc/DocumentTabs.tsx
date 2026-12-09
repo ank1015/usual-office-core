@@ -9,7 +9,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { EditorContext as SheetContext } from '../sheet/editor.tsx';
+import { EditorContext as SheetContext } from '../sheet/editorContext.ts';
 import { copiedSheet, copySheet } from '../sheet/sheetClipboard.ts';
 import { useFileInfo } from '../editor/fileInfo.ts';
 import {
@@ -22,12 +22,11 @@ import {
 import { Icon } from '../editor/ribbon/Icon.tsx';
 import type { MenuEntry } from '../editor/ribbon/menu.tsx';
 import { ObjectMenu, useObjectMenu } from '../editor/ribbon/insert/ObjectMenu.tsx';
-import { openFromDevice } from '../editor/ribbon/FileMenu.tsx';
+import { openFromDevice } from '../file/openFromDevice.ts';
 import { showToast } from '../editor/toast.tsx';
 import { DeleteDialog } from '../file/DeleteDialog.tsx';
 import { showChanges } from '../sheet/history/request.ts';
 import { hrefOf, navigate, parseRoute, useRoute } from '../route.ts';
-import { addBlankCanvas, addBlankHtml } from '../canvas/shell/newCanvas.ts';
 import {
   type DocGroup,
   type FileRecord,
@@ -221,7 +220,8 @@ export function DocumentTabs({
       label: 'New Canvas',
       icon: 'canvas:canvas',
       run: () =>
-        void addBlankCanvas(book)
+        void import('../canvas/shell/newCanvas.ts')
+          .then(({ addBlankCanvas }) => addBlankCanvas(book))
           .then((d) => open(d.id))
           .catch(report),
     },
@@ -229,7 +229,8 @@ export function DocumentTabs({
       label: 'New HTML Page',
       icon: 'canvas:html',
       run: () =>
-        void addBlankHtml(book)
+        void import('../canvas/shell/newCanvas.ts')
+          .then(({ addBlankHtml }) => addBlankHtml(book))
           .then((d) => open(d.id))
           .catch(report),
     },

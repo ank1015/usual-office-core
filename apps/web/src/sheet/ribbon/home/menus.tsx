@@ -903,7 +903,10 @@ export function autoSum(editor: Editor, name: string) {
   }
   const range = editor.workbook.autoSumRange(editor.sheet, active) ?? undefined;
   const initial =
-    editor.view.cells.find((c) => c.row === active.row && c.col === active.col)?.input ?? '';
+    (editor.view.data
+      ? editor.view.data.get(active.row, active.col)
+      : editor.view.cells.find((c) => c.row === active.row && c.col === active.col)
+    )?.input ?? '';
   let text: string;
   if (name in OPERATORS) {
     const op = OPERATORS[name as keyof typeof OPERATORS];

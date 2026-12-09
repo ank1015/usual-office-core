@@ -512,7 +512,9 @@ export function useCellEditing(
     const candidates = new Map<string, string>();
     if (autocomplete) {
       // The column's own cells, in order: not the whole sheet's on each key.
-      for (const cell of indexCells(editor.view.cells).columnCells(active.col)) {
+      for (const cell of (editor.view.data ?? indexCells(editor.view.cells)).columnCells(
+        active.col,
+      )) {
         if (
           cell.col !== active.col ||
           cell.row === active.row ||

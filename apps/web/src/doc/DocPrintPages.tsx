@@ -10,7 +10,7 @@ import { createPortal, flushSync } from 'react-dom';
 import { sectionsOf } from './sections.ts';
 import type { PrintMode } from './docState.ts';
 import { printDocument } from './print.ts';
-import { usePdfCapture, usePdfOpen } from '../file/exportPdf.tsx';
+import { usePdfCapture, usePdfOpen } from '../file/pdfState.ts';
 import { person, ReviewAppearance } from './review/appearance.ts';
 import { borderHidden, ColumnRules, PageLineNumbers, pageStyles } from './DocPages.tsx';
 import { paragraphLayoutKey } from './parts/Fields.tsx';

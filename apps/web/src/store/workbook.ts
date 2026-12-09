@@ -3,7 +3,7 @@
 // log and applies the changes other pages commit. The tab structure functions of storage.ts and
 // the sheet editor both change the workbook through it.
 
-import { addAsset, assetBytes, Document, namedAssets } from '@usual-office/core';
+import { addAsset, assetBytes, Document } from '@usual-office/core';
 import type {
   Accepted,
   CanvasAsset,
@@ -31,27 +31,35 @@ import { Access, Workbook } from '@usual-office/core/sheets';
 import { withEdit } from '../doc/changes/history.ts';
 import { currentAuthor } from '../editor/comments/author.ts';
 import {
+  loadPictureAssetIds,
   loadPictureAssets,
   readCanvasAssets,
   type HistoryEntry,
   type StoredDocument,
 } from '../storage.ts';
-import { plugins } from '../plugins.ts';
-import { addedAssets, applySheets, LocalSession } from './local.ts';
+import { awaitPluginsReady, plugins } from '../plugins.ts';
+import { addedAssets, applySheets, collectAcceptedAssets, LocalSession } from './local.ts';
+
+const offsetFormatters = new Map<string, Intl.DateTimeFormat>();
 
 /** The workbook timezone's offset from UTC at an instant, in minutes (CHANGE-SAME-001). */
 export function offsetMinutes(timeZone: string, ms: number): number {
   try {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone,
-      hourCycle: 'h23',
-      year: 'numeric',
-      month: 'numeric',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: 'numeric',
-      second: 'numeric',
-    }).formatToParts(ms);
+    let formatter = offsetFormatters.get(timeZone);
+    if (!formatter) {
+      formatter = new Intl.DateTimeFormat('en-US', {
+        timeZone,
+        hourCycle: 'h23',
+        year: 'numeric',
+        month: 'numeric',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: 'numeric',
+        second: 'numeric',
+      });
+      offsetFormatters.set(timeZone, formatter);
+    }
+    const parts = formatter.formatToParts(ms);
     const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
     const local = Date.UTC(
       get('year'),
@@ -275,20 +283,22 @@ export function bookOpsBetween(before: readonly Tab[], after: readonly Tab[]): B
 const partsFor = (change: Change, kind: Part['kind']) =>
   change.parts.filter((p) => p.kind === kind);
 
-/** Whether a change names a picture whose bytes this page does not have yet. */
-const needsPictures = (accepted: readonly Accepted[]) =>
-  accepted.some((a) =>
-    namedAssets(JSON.stringify(a.change)).some((asset) => assetBytes(asset) === undefined),
-  );
+/** Picture or canvas asset IDs named by changes whose bytes this page does not have yet. */
+const missingPictures = (accepted: readonly Accepted[]) =>
+  collectAcceptedAssets(accepted).filter((asset) => assetBytes(asset) === undefined);
 
 /** The session a copy is given: others' changes come once the pictures and canvas assets they
  * name are loaded, as an operation naming an asset without its bytes is refused
  * (CHANGE-ASSET-001, CHANGE-ASSET-003). */
-function withPictures(session: LocalSession, book: string): WorkbookSession {
+function withPictures(
+  session: LocalSession,
+  book: string,
+  hasPending: () => boolean,
+): WorkbookSession {
   let chain = Promise.resolve();
   const ready = async (accepted: readonly Accepted[]) => {
-    if (needsPictures(accepted))
-      await loadPictureAssets(book, JSON.stringify(accepted.map((a) => a.change)));
+    const missing = missingPictures(accepted);
+    if (missing.length) await loadPictureAssetIds(book, missing);
   };
   return {
     id: session.id,
@@ -297,19 +307,26 @@ function withPictures(session: LocalSession, book: string): WorkbookSession {
     content: (of) => session.content(of),
     async commit(revision, changes, notes) {
       const result = await session.commit(revision, changes, notes);
-      if ('behind' in result) await ready(result.behind);
+      if ('behind' in result) {
+        await Promise.all([ready(result.behind), awaitPluginsReady()]);
+      }
       return result;
     },
     async changesAfter(revision) {
       const after = await session.changesAfter(revision);
       if (after) await ready(after);
+      // A catch-up moves own changes past these: a hosted build's move needs its plugins.
+      if (after?.length && hasPending()) await awaitPluginsReady();
       return after;
     },
     accepted: (ids) => session.accepted(ids),
     follow: (listener) =>
       session.follow((accepted) => {
         chain = chain
-          .then(() => ready(accepted))
+          .then(async () => {
+            await ready(accepted);
+            if (hasPending()) await awaitPluginsReady();
+          })
           .then(
             () => listener(accepted),
             () => listener(accepted),
@@ -470,31 +487,42 @@ export class OpenWorkbook {
       for (const listener of this.#listeners)
         (listener[name] as ((...a: typeof args) => void) | undefined)?.(...args);
     };
-    this.copy = new WorkbookCopy(withPictures(session, id), holder, revision, {
-      changed: (applied) => each('changed', applied),
-      dropped: (change, error) => {
-        forget(this.#kept.get(change.id));
-        this.#kept.delete(change.id);
-        each('dropped', change, error);
-      },
-      gone: (change) => {
-        forget(this.#kept.get(change.id));
-        this.#kept.delete(change.id);
-        each('dropped', change, GONE);
-      },
-      // A hosted build moves own changes past others' (CHANGE-LOG-003).
-      ...(plugins().move && { move: plugins().move }),
-      reversed: (change, reverse) => each('reversed', change, reverse),
-      saved: (saved) => each('saved', saved),
-      accepted: (changes) => {
-        for (const change of changes) {
+    this.copy = new WorkbookCopy(
+      withPictures(session, id, () => !this.copy.saved),
+      holder,
+      revision,
+      {
+        changed: (applied) => each('changed', applied),
+        dropped: (change, error) => {
           forget(this.#kept.get(change.id));
           this.#kept.delete(change.id);
-        }
+          each('dropped', change, error);
+        },
+        gone: (change) => {
+          forget(this.#kept.get(change.id));
+          this.#kept.delete(change.id);
+          each('dropped', change, GONE);
+        },
+        // A hosted build moves own changes past others' (CHANGE-LOG-003).
+        ...((plugins().move || plugins().ready) && {
+          move: (h, own, past) => {
+            const fn = plugins().move;
+            if (!fn) throw new Error('move unavailable');
+            return fn(h, own, past);
+          },
+        }),
+        reversed: (change, reverse) => each('reversed', change, reverse),
+        saved: (saved) => each('saved', saved),
+        accepted: (changes) => {
+          for (const change of changes) {
+            forget(this.#kept.get(change.id));
+            this.#kept.delete(change.id);
+          }
+        },
+        // The changes after this page's revision were folded away: it opens the workbook again.
+        reopen: () => globalThis.location?.reload(),
       },
-      // The changes after this page's revision were folded away: it opens the workbook again.
-      reopen: () => globalThis.location?.reload(),
-    });
+    );
   }
 
   static async open(id: string): Promise<OpenWorkbook> {
@@ -650,16 +678,21 @@ export class OpenWorkbook {
     attach: (model: Document) => DocumentEngine = (model) => model,
   ): Promise<OpenedTab<Document> | undefined> {
     let opened: OpenedTab<Document> | undefined;
+    let initialJson = '';
     await this.#open(
       tab,
       // The bytes of its pictures, which another page may have added since this one loaded.
+      // Open without EditorView tracking while replaying log changes, then start the view once.
       async ({ json }) => {
+        initialJson = json;
         await loadPictureAssets(this.id, json);
-        return Document.openEditor(json);
+        return Document.fromJson(json);
       },
       (model) => ({ document: (t) => (t === tab ? model : undefined), canvas: () => undefined }),
       (model) => model.free(),
       (engine, read) => {
+        const hasPending = this.copy.pending.some((c) => c.parts.some((p) => partOf(p) === tab));
+        engine.openEditorView(read.applied === 0 && !hasPending ? initialJson : undefined);
         const applied = attach(engine);
         this.#documents.set(tab, applied);
         opened = {
@@ -801,14 +834,14 @@ export class OpenWorkbook {
       while (at < this.copy.revision) {
         const after = await this.session.changesAfter(at);
         if (!after) throw new Error('The workbook changed too much to follow: open it again.');
-        if (needsPictures(after))
-          await loadPictureAssets(this.id, JSON.stringify(after.map((a) => a.change)));
+        const missing = missingPictures(after);
+        if (missing.length) await loadPictureAssetIds(this.id, missing);
         const upTo = after.filter((a) => a.revision <= this.copy.revision);
         if (!upTo.length) break;
         applySheets(model, upTo);
-        for (const a of upTo.toReversed())
+        for (const a of upTo)
           for (const h of a.history ?? [])
-            if (h.tab === 'sheets') history.unshift(...(h.entries as HistoryEntry[]));
+            if (h.tab === 'sheets') history.push(...(h.entries as HistoryEntry[]));
         at = upTo.at(-1)?.revision ?? at;
       }
     } catch (error) {
