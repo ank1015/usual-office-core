@@ -15,6 +15,8 @@ const chrome = {
 // passes only sometimes is a bug to fix, not to hide.
 export default defineConfig({
   fullyParallel: true,
+  // CI's runners have 4 cores; Playwright's default would use half of them.
+  ...(process.env['CI'] ? { workers: 4 } : {}),
   forbidOnly: !!process.env['CI'],
   retries: 0,
   reporter: process.env['CI'] ? [['list'], ['html', { open: 'never' }]] : 'list',
