@@ -6241,7 +6241,8 @@ function chartFrame(s, o) {
           el('c:cat', null, el('c:strLit', null, strPts(labels))),
           el('c:val', null, el('c:numLit', null, numPts(nums))),
         ];
-    const [cat, val] = [c.uint('catAx'), c.uint('valAx')];
+    // The schema allows any unsigned int, but PowerPoint repairs a chart whose axis id is 2^31 or more.
+    const [cat, val] = [c.uint('catAx') & 0x7fffffff, c.uint('valAx') & 0x7fffffff];
     const plot =
       o.kind === 'bar'
         ? [
