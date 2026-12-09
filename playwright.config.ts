@@ -16,7 +16,7 @@ const chrome = {
 export default defineConfig({
   fullyParallel: true,
   // CI's runners have 4 cores; Playwright's default would use half of them.
-  workers: process.env['CI'] ? 4 : undefined,
+  ...(process.env['CI'] ? { workers: 4 } : {}),
   forbidOnly: !!process.env['CI'],
   retries: 0,
   reporter: process.env['CI'] ? [['list'], ['html', { open: 'never' }]] : 'list',
