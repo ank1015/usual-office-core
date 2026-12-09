@@ -448,7 +448,10 @@ macro_rules! xml_element {
                         i += 1;
                     )*
                     if !found {
-                        v.kept.child(slot, n, cx);
+                        // An extension list is always an element's last child, whatever the
+                        // file leaves out before it, so it stays last when the model adds one.
+                        let last = if n.local == "extLst" { i } else { slot };
+                        v.kept.child(last, n, cx);
                     }
                 }
                 v
