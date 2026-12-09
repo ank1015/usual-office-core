@@ -5,6 +5,8 @@
 pub mod asset;
 pub mod date;
 mod inflate;
+pub mod opc;
 pub mod sort;
+pub mod tree;
 pub mod xml;
 pub mod zip;
