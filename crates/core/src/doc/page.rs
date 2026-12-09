@@ -441,7 +441,9 @@ pub(super) fn valid_decoration(p: &DocPage) -> bool {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+// Read only as the flattened settings of `setDocPage` and `restoreDocPage`, which ignore keys
+// they do not know, as every operation does.
+#[serde(rename_all = "camelCase")]
 pub struct DocPageChanges {
     #[serde(default, skip_serializing_if = "Change::is_keep")]
     pub section: Change<Box<super::SectionOptions>>,
