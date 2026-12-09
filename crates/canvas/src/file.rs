@@ -336,6 +336,16 @@ pub fn check_frame_record(r: &FrameRecord) -> Result<()> {
 
 /// Reads a file. `asset_data` gives the bytes of assets written without `data`.
 pub fn from_json(json: &str, asset_data: Option<&BTreeMap<String, Vec<u8>>>) -> Result<State> {
+    from_json_loading(json, asset_data, false)
+}
+
+/// As `from_json`; with `loading`, a video whose bytes are not given is taken as loading: its
+/// bytes come later (`Canvas::fill_asset`, CANVAS-MODEL-002).
+pub fn from_json_loading(
+    json: &str,
+    asset_data: Option<&BTreeMap<String, Vec<u8>>>,
+    loading: bool,
+) -> Result<State> {
     let value: serde_json::Value =
         serde_json::from_str(json).map_err(|e| bad(format!("this is not JSON: {e}")))?;
     let format = value.get("format").and_then(|f| f.as_str());
@@ -351,7 +361,7 @@ pub fn from_json(json: &str, asset_data: Option<&BTreeMap<String, Vec<u8>>>) -> 
             crate::util::json_message(&e)
         ))
     })?;
-    let state = read(file, asset_data).map_err(|e| {
+    let state = read(file, asset_data, loading).map_err(|e| {
         if e.code() == "invalid_file" {
             e
         } else {
@@ -454,7 +464,11 @@ fn first_difference(
     }
 }
 
-fn read(file: CanvasFile, asset_data: Option<&BTreeMap<String, Vec<u8>>>) -> Result<State> {
+fn read(
+    file: CanvasFile,
+    asset_data: Option<&BTreeMap<String, Vec<u8>>>,
+    loading: bool,
+) -> Result<State> {
     let mut ids: BTreeSet<String> = BTreeSet::new();
     let mut claim = |id: &str, what: &str| -> Result<()> {
         check_id(id).map_err(|e| bad(format!("{what} {id:?}: {}", e.message())))?;
@@ -548,18 +562,31 @@ fn read(file: CanvasFile, asset_data: Option<&BTreeMap<String, Vec<u8>>>) -> Res
     let mut total = 0;
     for asset in file.assets {
         claim(&asset.id, "asset")?;
-        let bytes = match &asset.data {
-            Some(data) => base64_decode(data)
-                .ok_or_else(|| bad(format!("asset {:?}: its data is not base64", asset.id)))?,
-            None => asset_data
-                .and_then(|map| map.get(&asset.id))
-                .cloned()
-                .ok_or_else(|| bad(format!("asset {:?}: its bytes are missing", asset.id)))?,
+        let given = match &asset.data {
+            Some(data) => Some(
+                base64_decode(data)
+                    .ok_or_else(|| bad(format!("asset {:?}: its data is not base64", asset.id)))?,
+            ),
+            None => asset_data.and_then(|map| map.get(&asset.id)).cloned(),
         };
         crate::util::check_text_len(&asset.name, 255, "file name")
             .map_err(|e| bad(format!("asset {:?}: {}", asset.id, e.message())))?;
-        let (width, height) = crate::assets::check(&asset.mime, &bytes, asset.font.as_ref())
-            .map_err(|e| bad(format!("asset {:?}: {}", asset.id, e.message())))?;
+        // A video may be taken loading: no bytes until they are filled in. Every asset's bytes
+        // are checked as they come, and none is empty, so empty bytes mark a loading one.
+        let (bytes, (width, height)) = match given {
+            None if loading
+                && asset.font.is_none()
+                && crate::assets::is_video_mime(&asset.mime) =>
+            {
+                (Vec::new(), (None, None))
+            }
+            None => return Err(bad(format!("asset {:?}: its bytes are missing", asset.id))),
+            Some(bytes) => {
+                let size = crate::assets::check(&asset.mime, &bytes, asset.font.as_ref())
+                    .map_err(|e| bad(format!("asset {:?}: {}", asset.id, e.message())))?;
+                (bytes, size)
+            }
+        };
         if let Some(face) = &asset.font {
             crate::assets::check_font_unique(&state, face, None)
                 .map_err(|e| bad(format!("asset {:?}: {}", asset.id, e.message())))?;

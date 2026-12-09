@@ -158,8 +158,12 @@ export class FrameHost {
   readonly session: CanvasSession;
   #buses = new Map<string, FrameBus>();
   #mounted = new Map<string, Mounted>();
-  /** Per-host sentinel prefix so `renderFrameBundle` never touches multi-MB base64 strings. */
-  #sentinelPrefix = `__UO_A_${Math.random().toString(36).slice(2, 10)}_`;
+  /**
+   * Per-host sentinel prefix so `renderFrameBundle` never touches multi-MB base64 strings. A
+   * sentinel is a URL that loads nothing (`about:blank`): one the frame shows before its
+   * asset's URL comes (a video's) is not asked of the server.
+   */
+  #sentinelPrefix = `about:blank#__UO_A_${Math.random().toString(36).slice(2, 10)}_`;
   /** Cached sentinel map keyed on `mirror.assets` identity. */
   #sentinelCache: { assets: readonly AssetEntry[]; map: Record<string, string> } | undefined;
   /**
@@ -197,6 +201,7 @@ export class FrameHost {
           this.#local = true;
         }
       }),
+      session.onAssetFilled((asset) => this.#filled(asset)),
       session.addSettler(() => this.settle()),
       session.onDispose(() => this.dispose()),
       // A new runtime script needs a fresh load: frames remount (FrameView keys on it).
@@ -245,7 +250,8 @@ export class FrameHost {
     const known = this.#assetBytes.get(assetId);
     if (known) return known;
     const entry = this.session.mirror.asset(assetId);
-    if (!entry) return undefined;
+    // A video opened loading has no bytes yet: they are sent once it is filled in.
+    if (!entry || this.session.canvas.loadingAssets().includes(assetId)) return undefined;
     const bytes = this.session.canvas.assetBytes(assetId);
     const data = { mime: entry.mime, bytes };
     this.#assetBytes.set(assetId, data);
@@ -601,6 +607,22 @@ export class FrameHost {
       // Even when bare HTML didn't change, an updated asset or Google font may need delivery.
       const bus = this.#buses.get(frame);
       if (bus?.ready) this.#syncPortAssets(frame, mounted, bus);
+    }
+  }
+
+  /** A loading asset got its bytes: the frames that show it are sent them. */
+  #filled(asset: string): void {
+    const canvas = this.session.canvas;
+    for (const frame of this.mounted()) {
+      const mounted = this.#mounted.get(frame);
+      const bus = this.#buses.get(frame);
+      if (!mounted || !bus?.ready) continue;
+      try {
+        if (!canvas.frameAssets(frame).refs.some((r) => r.asset === asset)) continue;
+      } catch {
+        continue;
+      }
+      this.#syncPortAssets(frame, mounted, bus);
     }
   }
 

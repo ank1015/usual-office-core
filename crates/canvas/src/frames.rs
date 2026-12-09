@@ -1254,6 +1254,12 @@ impl Tx<'_> {
                 format!("asset {id:?} is used by {user}"),
             ));
         }
+        // Its undo adds it back with its bytes: there are none yet.
+        if self.s.assets[index].bytes.is_empty() {
+            return Err(Error::conflict(format!(
+                "asset {id:?}: its bytes are still loading"
+            )));
+        }
         let asset = self.s.assets.remove(index);
         let kind = if asset.font.is_some() {
             ChangeKind::FontDeleted

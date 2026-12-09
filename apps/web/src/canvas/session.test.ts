@@ -75,3 +75,34 @@ test('CANVAS-STAGE-034 undo and redo keep the picked element while it exists', a
   await session.redo();
   expect(session.view.picked).toEqual({ frame: 'f1', elements: [p] });
 });
+
+test('CANVAS-MODEL-002 a video opened loading is filled in without an edit', () => {
+  const author = localAuthor('Ana');
+  const mp4 = new Uint8Array([0, 0, 0, 24, ...new TextEncoder().encode('ftypmp42'), 0, 0, 0, 0]);
+  const source = Canvas.create();
+  source.apply(
+    { type: 'addAsset', id: 'clip', name: 'clip.mp4', mime: 'video/mp4', bytes: mp4 },
+    { author, at: 1 },
+  );
+  const json = source.toJson({ assetData: false });
+  const session = new CanvasSession(Canvas.fromJson(json, undefined, { loading: true }), {
+    author,
+  });
+  expect(session.canvas.loadingAssets()).toEqual(['clip']);
+  expect(session.mirror.asset('clip')).toMatchObject({ loading: true, size: 0 });
+  const filled: string[] = [];
+  session.onAssetFilled((asset) => filled.push(asset));
+  const before = session.view.generation;
+  expect(session.fillAsset('clip', mp4)).toBe(true);
+  expect(filled).toEqual(['clip']);
+  expect(session.view.generation).toBe(before + 1);
+  expect(session.view.canUndo).toBe(false);
+  expect(session.mirror.asset('clip')).toMatchObject({ size: mp4.length });
+  expect(session.mirror.asset('clip')?.loading).toBeUndefined();
+  expect(session.canvas.toJson()).toBe(source.toJson());
+  // Not loading any more: nothing is filled again.
+  expect(session.fillAsset('clip', mp4)).toBe(false);
+  expect(filled).toEqual(['clip']);
+  session.dispose();
+  source.free();
+});

@@ -235,7 +235,14 @@ export const CanvasTab = memo(function CanvasTab({
           open: (format) => openExport(session, format),
           print: () => printPage(session),
         },
-        current: () => session.canvas.toJson(),
+        // A video still loading has no bytes to write: the file is then written without them.
+        current: () => {
+          try {
+            return session.canvas.toJson();
+          } catch {
+            return session.canvas.toJson({ assetData: false });
+          }
+        },
         remove: async () => {
           await book.flush().catch(() => undefined);
           await deleteWorkbook(file.book);

@@ -5,6 +5,7 @@
 // or closed (CHANGE-LOG-006). A link's update in Viewing is shown and not saved
 // (CANVAS-LINK-004): the canvas has it, the log does not, until Viewing is left.
 import type { Author, Op } from '@usual-office/core/canvas';
+import type { CanvasAsset } from '@usual-office/core/backend';
 import type { Change, Part } from '@usual-office/core/book';
 
 import { currentAuthor } from '../../editor/comments/author.ts';
@@ -18,6 +19,7 @@ import {
   type OpenedTab,
 } from '../../store/workbook.ts';
 import { addedAssets } from '../../store/local.ts';
+import { readAsset } from '../../storage.ts';
 import { ShownUpdates, type ShownBatch } from '../../store/shown.ts';
 import type { Canvas } from '@usual-office/core/canvas';
 import { CanvasSession, localAuthor, type LogEnvelope, type SessionOptions } from '../session.ts';
@@ -101,26 +103,30 @@ export class CanvasBook {
   ): Promise<CanvasBook | undefined> {
     const book = new CanvasBook(workbook, tab);
     try {
-      const opened = await workbook.openCanvas(tab, (canvas) => {
-        book.#session = new CanvasSession(canvas, {
-          ...options,
-          author: localAuthor(currentAuthor()),
-          log: {
-            begin: () => book.#begin(),
-            record: (c, b) => book.#record(c, b),
-            show: (ops, reverse, context) => book.#shown.add(ops, reverse, context),
-          },
-        });
-        const session = book.#session;
-        // Leaving Viewing keeps what it showed: the next edit is made over it.
-        book.#unwatch = session.subscribe(() => {
-          if (!session.viewing) book.#commitShown();
-        });
-        return {
-          apply: (ops, context) => book.#follow(ops, context),
-          toJsonWithAssets: () => canvas.toJsonWithAssets(),
-        };
-      });
+      const opened = await workbook.openCanvas(
+        tab,
+        (canvas) => {
+          book.#session = new CanvasSession(canvas, {
+            ...options,
+            author: localAuthor(currentAuthor()),
+            log: {
+              begin: () => book.#begin(),
+              record: (c, b) => book.#record(c, b),
+              show: (ops, reverse, context) => book.#shown.add(ops, reverse, context),
+            },
+          });
+          const session = book.#session;
+          // Leaving Viewing keeps what it showed: the next edit is made over it.
+          book.#unwatch = session.subscribe(() => {
+            if (!session.viewing) book.#commitShown();
+          });
+          return {
+            apply: (ops, context) => book.#follow(ops, context),
+            toJsonWithAssets: () => canvas.toJsonWithAssets(),
+          };
+        },
+        { loading: true },
+      );
       if (!opened) {
         book.#stop();
         book.#unwatch?.();
@@ -134,12 +140,28 @@ export class CanvasBook {
       }
       for (const { id, asset } of opened.assets)
         if (!book.#known.has(id)) book.#known.set(id, asset);
+      void book.#fillLoading(opened.assets);
       return book;
     } catch (error) {
       book.#stop();
       book.#unwatch?.();
       throw error;
     }
+  }
+
+  /** The videos opened loading get their bytes as they come (CANVAS-MODEL-002). */
+  async #fillLoading(assets: readonly CanvasAsset[]): Promise<void> {
+    const session = this.#session;
+    if (!session) return;
+    const loading = new Set(session.canvas.loadingAssets());
+    await Promise.all(
+      assets
+        .filter(({ id }) => loading.has(id))
+        .map(async ({ id, asset }) => {
+          const bytes = await readAsset(this.workbook.id, asset).catch(() => undefined);
+          if (bytes && this.#session === session) session.fillAsset(id, bytes);
+        }),
+    );
   }
 
   get session(): CanvasSession {

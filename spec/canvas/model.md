@@ -86,6 +86,13 @@ approval?, versions?, nextVersion? }`. `html` is the stored source, byte for byt
   names the first problem found. Nothing is opened.
 - Writing then reading gives the same canvas, and writing it again gives the same JSON. The
   reader keeps frame sources byte for byte, element ids, revisions, authors and times.
+- `fromJson(json, assetData, { loading: true })` opens a video whose bytes are in neither the
+  file nor `assetData` as loading: a picture's or font's are still needed. `loadingAssets()`
+  lists such assets, and their read says `loading` with `size` 0. `assetBytes`, `toJson()` with
+  the bytes, and `removeAsset` of one are refused with `conflict`; `toJson({ assetData: false })`
+  is as before. `fillAsset(id, bytes)` gives one its bytes, checked as `addAsset`'s are: not an
+  edit, so no change is made and nothing is undone. It is refused with `not_found` for an
+  unknown asset and `conflict` for one not loading.
 
 **Acceptance:**
 
@@ -98,6 +105,9 @@ approval?, versions?, nextVersion? }`. `html` is the stored source, byte for byt
   without the map is refused with `invalid_file` naming the asset.
 - `{ format: 'usual-office/canvas', version: 2 }` and `{ format: 'usual-office/workbook',
 version: 1 }` are refused with `invalid_file`.
+- Without its video's bytes, a file opens only with `loading`, and lists the video loading.
+  Once `fillAsset` gives it the bytes the file was written from, `toJson()` is the first
+  canvas's. Without a picture's bytes it is refused even with `loading`.
 - A file whose frame names a page that is not there is refused with `invalid_file` naming the
   frame.
 - A rotation of 0 and `hidden: false` are left out of the written frame.

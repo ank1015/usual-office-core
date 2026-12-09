@@ -413,7 +413,10 @@ upstream, the device's log is a copy of the upstream's:
 - **Following:** every change the upstream accepts is kept in the device's log as it comes, and
   the device's pages are told as for a local commit. Changes the upstream tells together are
   kept in one write and told together. A gap is filled from the upstream first.
-- **Assets:** the bytes a change or a snapshot names go to the upstream before the commit, and
-  bytes the device lacks are read from the upstream before what names them is kept.
+- **Assets:** the bytes a change or a snapshot names go to the upstream before the commit.
+  Bytes the device lacks are read from the upstream in the background once what names them is
+  kept, so nothing waits for them, a few at a time; content opened before they come reads
+  those it names first. A canvas or HTML tab's editor opens before its videos' bytes come,
+  with them loading (CANVAS-MODEL-002), and shows each once its bytes come.
 
 Folding stays the device's: it folds its own copy, and the upstream keeps its own.

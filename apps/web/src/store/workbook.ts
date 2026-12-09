@@ -707,16 +707,26 @@ export class OpenWorkbook {
     return opened;
   }
 
-  /** As `openDocument`, for a canvas or HTML tab; its assets' bytes are read from the store. */
+  /**
+   * As `openDocument`, for a canvas or HTML tab; its assets' bytes are read from the store.
+   * With `loading`, a video whose bytes the device does not have yet is opened loading
+   * (CANVAS-MODEL-002): the opener gives them with `fillAsset` once they come.
+   */
   async openCanvas(
     tab: string,
     attach: (canvas: Canvas) => CanvasEngine = (canvas) => canvas,
+    { loading = false }: { loading?: boolean } = {},
   ): Promise<OpenedTab<Canvas> | undefined> {
     let opened: OpenedTab<Canvas> | undefined;
     await this.#open(
       tab,
-      async ({ json, assets }) =>
-        Canvas.fromJson(json, await readCanvasAssets({ id: tab, book: this.id, assets })),
+      async ({ json, assets }) => {
+        const later = loading ? videoAssets(json) : undefined;
+        const bytes = await readCanvasAssets({ id: tab, book: this.id, assets }, undefined, {
+          later,
+        });
+        return Canvas.fromJson(json, bytes, { loading });
+      },
       (canvas) => ({ document: () => undefined, canvas: (t) => (t === tab ? canvas : undefined) }),
       (canvas) => canvas.free(),
       (engine, read) => {
@@ -1009,4 +1019,14 @@ export async function withWorkbook<T>(
 /** The page's copy of a workbook if it has one open. */
 export function openCopy(book: string): Promise<OpenWorkbook> | undefined {
   return opened.get(book)?.workbook;
+}
+
+/** The ids of a canvas file's video assets. */
+function videoAssets(json: string): Set<string> {
+  try {
+    const { assets } = JSON.parse(json) as { assets?: { id: string; mime: string }[] };
+    return new Set((assets ?? []).filter((a) => a.mime.startsWith('video/')).map((a) => a.id));
+  } catch {
+    return new Set();
+  }
 }

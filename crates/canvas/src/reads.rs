@@ -118,6 +118,10 @@ pub struct AssetEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub font: Option<FontFace>,
+    /// Its bytes are still loading (CANVAS-MODEL-002): `size` is 0 until they come.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub loading: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -336,6 +340,7 @@ impl State {
                 width: a.width,
                 height: a.height,
                 font: a.font.clone(),
+                loading: a.bytes.is_empty(),
             })
             .collect()
     }
