@@ -135,7 +135,7 @@ export type SlidesEngine = {
       at: number;
       ifRevision?: Record<string, number>;
     },
-  ): { reverse: SlidesOp };
+  ): { reverse: SlidesOp[] };
   /** The deck's native file with the bytes of its assets, as for a document. */
   toJsonWithAssets?(): string;
 };
@@ -216,7 +216,7 @@ function applyPart(
         at: change.time.unixMs,
         ...(part.ifRevision && !accepted && { ifRevision: part.ifRevision }),
       };
-      return { kind: 'slides', tab: part.tab, ops: [slides.apply(part.ops, context).reverse] };
+      return { kind: 'slides', tab: part.tab, ops: slides.apply(part.ops, context).reverse };
     }
   }
 }
