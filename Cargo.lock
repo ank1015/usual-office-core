@@ -312,6 +312,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "usual-drawingml"
+version = "0.6.0"
+dependencies = [
+ "serde",
+ "usual-ooxml",
+]
+
+[[package]]
 name = "usual-ooxml"
 version = "0.6.0"
 
@@ -325,6 +333,19 @@ dependencies = [
  "tsify",
  "usual-ooxml",
  "usual-sheets",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "usual-slides"
+version = "0.6.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tsify",
+ "usual-drawingml",
+ "usual-ooxml",
+ "usual-slides",
  "wasm-bindgen",
 ]
 

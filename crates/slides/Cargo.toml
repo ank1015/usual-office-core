@@ -1,0 +1,33 @@
+[package]
+name = "usual-slides"
+description = "The slides engine: decks of masters, layouts and slides as PresentationML holds them, and PowerPoint files read and written without losing what is not modelled."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["files"]
+# PowerPoint files (.pptx, .potx, .ppsx): reading and writing them. Off in a build that only
+# applies changes.
+files = []
+# TypeScript types for the bindings, generated from these very types. Only the wasm crate turns it on.
+tsify = ["dep:tsify", "dep:wasm-bindgen"]
+# Checks that every operation applied to a small deck is reversed exactly. On in the engine's
+# own tests (below), never in a build that ships.
+verify-reverse = []
+
+[dependencies]
+usual-ooxml = { path = "../ooxml" }
+usual-drawingml = { path = "../drawingml" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
+tsify = { version = "0.5", optional = true, default-features = false, features = ["js"] }
+# Only for tsify's generated code, under the same feature.
+wasm-bindgen = { version = "=0.2.130", optional = true }
+
+[dev-dependencies]
+usual-slides = { path = ".", features = ["verify-reverse"] }
+
+[lints]
+workspace = true
