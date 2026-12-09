@@ -5,7 +5,7 @@
     "usual-drawingml": { "workspace": ["usual-ooxml"], "external": ["serde"] },
     "usual-slides": {
       "workspace": ["usual-ooxml", "usual-drawingml"],
-      "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
+      "external": ["serde", "serde_json", "tsify", "wasm-bindgen", "schemars"]
     },
     "usual-core": {
       "workspace": ["usual-ooxml"],

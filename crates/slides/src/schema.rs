@@ -1,0 +1,133 @@
+//! The operation schema (SLIDES-AGENT-008): a JSON Schema of every operation, generated from the
+//! types, with an example of each. Every example applies to [`fixture`].
+
+use crate::ops::Op;
+use schemars::{Schema, schema_for};
+use serde_json::{Value, json};
+
+/// One example of each operation, by its `type`. Each applies to [`fixture`].
+fn examples() -> Vec<Value> {
+    vec![
+        json!({ "type": "addSlide", "id": "s9", "layout": "l2", "at": 1 }),
+        json!({ "type": "duplicateSlides", "slides": ["s2"], "ids": { "s2": "s3", "s2-1": "s3-1", "s2-2": "s3-2", "t1": "t3" } }),
+        json!({ "type": "deleteSlides", "slides": ["s2"] }),
+        json!({ "type": "moveSlides", "slides": ["s2"], "to": 0 }),
+        json!({ "type": "updateSlide", "slide": "s2", "set": { "hidden": true } }),
+        json!({ "type": "setLayout", "slides": ["s2"], "layout": "l4" }),
+        json!({ "type": "addSection", "id": "end", "name": "The end", "at": 1 }),
+        json!({ "type": "renameSection", "section": "intro", "name": "Opening" }),
+        json!({ "type": "moveSection", "section": "intro", "to": 0 }),
+        json!({ "type": "deleteSection", "section": "intro", "slides": "keep" }),
+        json!({ "type": "setTransition", "slides": "all", "transition": { "effect": "push", "options": { "direction": "up" }, "duration": 800 } }),
+        json!({ "type": "setAdvance", "slides": ["s1"], "advance": { "onClick": true, "after": 5000 } }),
+        json!({ "type": "addShape", "id": "r9", "on": "s1", "kind": "shape", "geometry": "roundRect", "x": 100, "y": 100, "width": 200, "height": 100,
+                "fill": { "type": "solid", "color": { "scheme": "accent2" } }, "text": "Hello" }),
+        json!({ "type": "updateShape", "shape": "box", "set": { "x": 120, "rotation": 15, "line": { "width": 2, "dash": "dash" } } }),
+        json!({ "type": "updateShapes", "shapes": ["box", "dot"], "set": { "fill": { "type": "solid", "color": "#336699" } } }),
+        json!({ "type": "deleteShapes", "shapes": ["dot"] }),
+        json!({ "type": "duplicateShapes", "shapes": ["box"], "ids": { "box": "box2" }, "offset": { "x": 20, "y": 20 } }),
+        json!({ "type": "changeShape", "shape": "box", "geometry": "chevron", "adjust": { "adj": 30000 } }),
+        json!({ "type": "group", "id": "g2", "shapes": ["box", "dot"] }),
+        json!({ "type": "ungroup", "group": "pair" }),
+        json!({ "type": "restack", "shapes": ["box"], "to": "back" }),
+        json!({ "type": "insertText", "target": "box", "at": 5, "text": ", dear", "properties": { "italic": true } }),
+        json!({ "type": "deleteText", "target": "box", "from": 0, "to": 6 }),
+        json!({ "type": "replaceText", "target": "box", "from": 6, "to": 11, "text": "slides" }),
+        json!({ "type": "formatText", "target": "box", "from": 0, "to": 5, "set": { "bold": true, "size": 28, "color": "#c00000" } }),
+        json!({ "type": "formatParagraphs", "target": "box", "from": 0, "to": 11, "set": { "align": "center", "bullet": { "type": "char", "char": "•" } } }),
+        json!({ "type": "setPlainText", "target": "s1:notes", "text": "Say hello\nThen go on" }),
+        json!({ "type": "setBodyProperties", "target": "box", "set": { "anchor": "middle", "autofit": { "shrink": { "fontScale": 0.9, "lineSpacingReduction": 0.1 } } } }),
+        json!({ "type": "insertRows", "table": "t1", "at": 1, "rows": [{ "id": "r9" }] }),
+        json!({ "type": "deleteRows", "table": "t1", "rows": ["r2"] }),
+        json!({ "type": "insertColumns", "table": "t1", "at": 2, "columns": [{ "id": "c9", "width": 120 }] }),
+        json!({ "type": "deleteColumns", "table": "t1", "columns": ["c2"] }),
+        json!({ "type": "setColumnWidth", "table": "t1", "column": "c1", "width": 200 }),
+        json!({ "type": "setRowHeight", "table": "t1", "row": "r1", "height": 60 }),
+        json!({ "type": "mergeCells", "table": "t1", "from": "r1:c1", "to": "r1:c2" }),
+        json!({ "type": "updateCells", "cells": ["t1:r2:c1", "t1:r2:c2"], "set": { "fill": { "type": "solid", "color": "#ffeeaa" }, "anchor": "middle" } }),
+        json!({ "type": "addEffect", "id": "e9", "shape": "dot", "class": "entrance", "preset": "flyIn", "direction": "fromLeft", "start": "afterPrevious" }),
+        json!({ "type": "deleteEffects", "effects": ["e1"] }),
+        json!({ "type": "moveEffect", "effect": "e1", "to": 0 }),
+        json!({ "type": "updateEffect", "effect": "e1", "set": { "delay": 250, "duration": 1000 } }),
+        json!({ "type": "addComment", "id": "c9", "slide": "s1", "text": "Shorter title?", "x": 100, "y": 40 }),
+        json!({ "type": "deleteComment", "comment": "c1" }),
+        json!({ "type": "restore" }),
+    ]
+}
+
+/// The deck every example applies to: a new deck with a second slide holding a table, objects
+/// `box` (with text), `dot`, and the group `pair`, an effect `e1`, a section `intro` and a
+/// comment `c1`.
+///
+/// # Panics
+///
+/// Never: the batch is the engine's own.
+#[cfg(feature = "files")]
+pub fn fixture() -> crate::Deck {
+    let mut deck = crate::Deck::create(crate::template::NewSize::Widescreen).expect("a new deck");
+    let ops: Vec<Op> = serde_json::from_value(json!([
+        { "type": "addSlide", "id": "s2", "layout": "l2" },
+        { "type": "addShape", "id": "t1", "on": "s2", "kind": "table", "rows": [{ "id": "r1" }, { "id": "r2" }], "columns": [{ "id": "c1" }, { "id": "c2" }] },
+        { "type": "addShape", "id": "box", "on": "s1", "kind": "shape", "geometry": "rect", "x": 80, "y": 500, "width": 300, "height": 120, "text": "Hello world" },
+        { "type": "addShape", "id": "dot", "on": "s1", "kind": "shape", "geometry": "ellipse", "x": 500, "y": 500, "width": 100, "height": 100 },
+        { "type": "addShape", "id": "a", "on": "s1", "kind": "shape", "geometry": "rect", "x": 700, "y": 500, "width": 50, "height": 50 },
+        { "type": "addShape", "id": "b", "on": "s1", "kind": "shape", "geometry": "rect", "x": 800, "y": 500, "width": 50, "height": 50 },
+        { "type": "group", "id": "pair", "shapes": ["a", "b"] },
+        { "type": "addEffect", "id": "e1", "shape": "box", "class": "entrance", "preset": "fade" },
+        { "type": "addSection", "id": "intro", "name": "Intro", "at": 1 },
+        { "type": "addComment", "id": "c1", "slide": "s1", "text": "Looks good" },
+    ]))
+    .expect("the fixture's operations");
+    deck.apply(&ops, &crate::ops::Context::default())
+        .expect("the fixture applies");
+    deck
+}
+
+/// The JSON Schema of an [`Op`], with an example under each operation.
+pub fn op() -> Schema {
+    let mut schema = schema_for!(Op);
+    let examples = examples();
+    if let Some(variants) = schema.get_mut("oneOf").and_then(Value::as_array_mut) {
+        for v in variants {
+            let kind = v
+                .pointer("/properties/type/const")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let example = kind.and_then(|k| examples.iter().find(|e| e["type"] == k.as_str()));
+            if let (Some(e), Some(obj)) = (example, v.as_object_mut()) {
+                obj.insert("examples".into(), json!([e]));
+            }
+        }
+    }
+    schema
+}
+
+/// Every kind of operation, as its `type`, in the order `Op` lists them.
+pub fn op_kinds() -> Vec<String> {
+    op().get("oneOf")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|v| {
+            v.pointer("/properties/type/const")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .collect()
+}
+
+/// Each operation's example, by kind, as the schema holds it.
+pub fn op_examples() -> Vec<(String, Value)> {
+    op().get("oneOf")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|v| {
+            let kind = v.pointer("/properties/type/const")?.as_str()?.to_owned();
+            Some((
+                kind,
+                v.pointer("/examples/0").cloned().unwrap_or(Value::Null),
+            ))
+        })
+        .collect()
+}

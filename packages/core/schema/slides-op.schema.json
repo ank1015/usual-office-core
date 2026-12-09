@@ -1,0 +1,2396 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Op",
+  "description": "An operation (README). Each names its targets by id.",
+  "oneOf": [
+    {
+      "description": "Adds a slide on a layout at index `at` (default the end), with an empty placeholder `<id>-<n>` for each of the layout's placeholders a slide shows (SLIDES-MODEL-006).",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "id": {
+          "type": "string"
+        },
+        "layout": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "addSlide"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "at": 1,
+          "id": "s9",
+          "layout": "l2",
+          "type": "addSlide"
+        }
+      ],
+      "required": ["type", "id", "layout"]
+    },
+    {
+      "description": "Copies slides with everything on them; `ids` maps every old slide and object id to its new one. The copies go after the last of the slides, or at `at`.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "ids": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "slides": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "duplicateSlides"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "ids": {
+            "s2": "s3",
+            "s2-1": "s3-1",
+            "s2-2": "s3-2",
+            "t1": "t3"
+          },
+          "slides": ["s2"],
+          "type": "duplicateSlides"
+        }
+      ],
+      "required": ["type", "slides", "ids"]
+    },
+    {
+      "description": "Removes slides with their objects, notes, animations and comments.",
+      "type": "object",
+      "properties": {
+        "slides": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "deleteSlides"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "slides": ["s2"],
+          "type": "deleteSlides"
+        }
+      ],
+      "required": ["type", "slides"]
+    },
+    {
+      "description": "Moves slides, keeping their order, so that the first is at index `to` of the slides that remain.",
+      "type": "object",
+      "properties": {
+        "slides": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "to": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "moveSlides"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "slides": ["s2"],
+          "to": 0,
+          "type": "moveSlides"
+        }
+      ],
+      "required": ["type", "slides", "to"]
+    },
+    {
+      "description": "Sets a slide's `hidden` and `showMasterShapes`.",
+      "type": "object",
+      "properties": {
+        "set": {
+          "$ref": "#/$defs/SlideSet"
+        },
+        "slide": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "updateSlide"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "set": {
+            "hidden": true
+          },
+          "slide": "s2",
+          "type": "updateSlide"
+        }
+      ],
+      "required": ["type", "slide", "set"]
+    },
+    {
+      "description": "Moves slides to another layout, matching placeholders as `PowerPoint`'s Layout menu does (SLIDES-MODEL-009).",
+      "type": "object",
+      "properties": {
+        "layout": {
+          "type": "string"
+        },
+        "slides": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "setLayout"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "layout": "l4",
+          "slides": ["s2"],
+          "type": "setLayout"
+        }
+      ],
+      "required": ["type", "slides", "layout"]
+    },
+    {
+      "description": "Starts a section at slide index `at` (SLIDES-MODEL-011).",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "addSection"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "at": 1,
+          "id": "end",
+          "name": "The end",
+          "type": "addSection"
+        }
+      ],
+      "required": ["type", "id", "name", "at"]
+    },
+    {
+      "description": "Renames a section.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "section": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "renameSection"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "name": "Opening",
+          "section": "intro",
+          "type": "renameSection"
+        }
+      ],
+      "required": ["type", "section", "name"]
+    },
+    {
+      "description": "Moves a section with its slides to section index `to`.",
+      "type": "object",
+      "properties": {
+        "section": {
+          "type": "string"
+        },
+        "to": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "moveSection"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "section": "intro",
+          "to": 0,
+          "type": "moveSection"
+        }
+      ],
+      "required": ["type", "section", "to"]
+    },
+    {
+      "description": "Deletes a section; `keep` joins its slides to the section before, `delete` deletes them.",
+      "type": "object",
+      "properties": {
+        "section": {
+          "type": "string"
+        },
+        "slides": {
+          "description": "`keep` or `delete`.",
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "deleteSection"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "section": "intro",
+          "slides": "keep",
+          "type": "deleteSection"
+        }
+      ],
+      "required": ["type", "section", "slides"]
+    },
+    {
+      "description": "Sets the transition of slides, or of `all`; `null` removes it (SLIDES-MOTION-001). Durations are ms.",
+      "type": "object",
+      "properties": {
+        "slides": {
+          "$ref": "#/$defs/Targets"
+        },
+        "transition": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TransitionSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "type": "string",
+          "const": "setTransition"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "slides": "all",
+          "transition": {
+            "duration": 800,
+            "effect": "push",
+            "options": {
+              "direction": "up"
+            }
+          },
+          "type": "setTransition"
+        }
+      ],
+      "required": ["type", "slides"]
+    },
+    {
+      "description": "Sets how slides advance: on a click, after `after` ms, or both.",
+      "type": "object",
+      "properties": {
+        "advance": {
+          "$ref": "#/$defs/AdvanceSpec"
+        },
+        "slides": {
+          "$ref": "#/$defs/Targets"
+        },
+        "type": {
+          "type": "string",
+          "const": "setAdvance"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "advance": {
+            "after": 5000,
+            "onClick": true
+          },
+          "slides": ["s1"],
+          "type": "setAdvance"
+        }
+      ],
+      "required": ["type", "slides", "advance"]
+    },
+    {
+      "description": "Adds an object (`shape`, `textBox`, `picture`, `table` or `connector`) to a slide, layout or master, at stacking index `at` (default in front). Lengths are px (SLIDES-SHAPE-001).",
+      "type": "object",
+      "properties": {
+        "adjust": {
+          "type": ["object", "null"],
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "asset": {
+          "description": "A picture's asset.",
+          "type": ["string", "null"]
+        },
+        "at": {
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ColumnSpec"
+          }
+        },
+        "effects": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EffectsSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fill": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FillSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "geometry": {
+          "type": ["string", "null"]
+        },
+        "height": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "description": "`shape`, `textBox`, `picture`, `table`, `connector`.",
+          "type": "string"
+        },
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": ["string", "null"]
+        },
+        "on": {
+          "type": "string"
+        },
+        "rotation": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "rows": {
+          "description": "A table's rows and columns.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RowSpec"
+          }
+        },
+        "text": {
+          "description": "Plain text, with `\\n` between paragraphs.",
+          "type": ["string", "null"]
+        },
+        "type": {
+          "type": "string",
+          "const": "addShape"
+        },
+        "width": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "x": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "y": {
+          "type": ["number", "null"],
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "fill": {
+            "color": {
+              "scheme": "accent2"
+            },
+            "type": "solid"
+          },
+          "geometry": "roundRect",
+          "height": 100,
+          "id": "r9",
+          "kind": "shape",
+          "on": "s1",
+          "text": "Hello",
+          "type": "addShape",
+          "width": 200,
+          "x": 100,
+          "y": 100
+        }
+      ],
+      "required": ["type", "id", "on", "kind"]
+    },
+    {
+      "description": "Sets an object's name, box, rotation, flips, fill, line, effects, alt text, hidden and locks; `null` goes back to what it inherits.",
+      "type": "object",
+      "properties": {
+        "set": {
+          "$ref": "#/$defs/ShapeSet"
+        },
+        "shape": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "updateShape"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "set": {
+            "line": {
+              "dash": "dash",
+              "width": 2
+            },
+            "rotation": 15,
+            "x": 120
+          },
+          "shape": "box",
+          "type": "updateShape"
+        }
+      ],
+      "required": ["type", "shape", "set"]
+    },
+    {
+      "description": "`updateShape` for several objects at once.",
+      "type": "object",
+      "properties": {
+        "set": {
+          "$ref": "#/$defs/ShapeSet"
+        },
+        "shapes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "updateShapes"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "set": {
+            "fill": {
+              "color": "#336699",
+              "type": "solid"
+            }
+          },
+          "shapes": ["box", "dot"],
+          "type": "updateShapes"
+        }
+      ],
+      "required": ["type", "shapes", "set"]
+    },
+    {
+      "description": "Removes objects with their animations.",
+      "type": "object",
+      "properties": {
+        "shapes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "deleteShapes"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "shapes": ["dot"],
+          "type": "deleteShapes"
+        }
+      ],
+      "required": ["type", "shapes"]
+    },
+    {
+      "description": "Copies objects; `ids` maps each old id to its new one. The copies are moved by `offset` (default 10, 10 px) or put on another slide `on`.",
+      "type": "object",
+      "properties": {
+        "ids": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Offset"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "on": {
+          "type": ["string", "null"]
+        },
+        "shapes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "duplicateShapes"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "ids": {
+            "box": "box2"
+          },
+          "offset": {
+            "x": 20,
+            "y": 20
+          },
+          "shapes": ["box"],
+          "type": "duplicateShapes"
+        }
+      ],
+      "required": ["type", "shapes", "ids"]
+    },
+    {
+      "description": "Gives a shape another preset geometry, with adjust values by guide name.",
+      "type": "object",
+      "properties": {
+        "adjust": {
+          "type": ["object", "null"],
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "geometry": {
+          "type": "string"
+        },
+        "shape": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "changeShape"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "adjust": {
+            "adj": 30000
+          },
+          "geometry": "chevron",
+          "shape": "box",
+          "type": "changeShape"
+        }
+      ],
+      "required": ["type", "shape", "geometry"]
+    },
+    {
+      "description": "Groups objects of one owner as `id`, where the frontmost of them was.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "shapes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "group"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "id": "g2",
+          "shapes": ["box", "dot"],
+          "type": "group"
+        }
+      ],
+      "required": ["type", "id", "shapes"]
+    },
+    {
+      "description": "Puts a group's objects back on its owner in its place, and removes it.",
+      "type": "object",
+      "properties": {
+        "group": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "ungroup"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "group": "pair",
+          "type": "ungroup"
+        }
+      ],
+      "required": ["type", "group"]
+    },
+    {
+      "description": "Moves objects to `front`, `back`, `forward`, `backward` or a stacking index.",
+      "type": "object",
+      "properties": {
+        "shapes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "to": {
+          "$ref": "#/$defs/RestackTo"
+        },
+        "type": {
+          "type": "string",
+          "const": "restack"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "shapes": ["box"],
+          "to": "back",
+          "type": "restack"
+        }
+      ],
+      "required": ["type", "shapes", "to"]
+    },
+    {
+      "description": "Inserts text at a UTF-16 offset of a body's plain text; `\\n` starts a paragraph, `\\u000b` breaks a line (SLIDES-TEXT-001).",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "properties": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunSet"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "insertText"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "at": 5,
+          "properties": {
+            "italic": true
+          },
+          "target": "box",
+          "text": ", dear",
+          "type": "insertText"
+        }
+      ],
+      "required": ["type", "target", "at", "text"]
+    },
+    {
+      "description": "Deletes the text between two offsets.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "target": {
+          "type": "string"
+        },
+        "to": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "deleteText"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "from": 0,
+          "target": "box",
+          "to": 6,
+          "type": "deleteText"
+        }
+      ],
+      "required": ["type", "target", "from", "to"]
+    },
+    {
+      "description": "Replaces the text between two offsets.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "properties": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunSet"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "to": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "replaceText"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "from": 6,
+          "target": "box",
+          "text": "slides",
+          "to": 11,
+          "type": "replaceText"
+        }
+      ],
+      "required": ["type", "target", "from", "to", "text"]
+    },
+    {
+      "description": "Sets character properties between two offsets; `null` goes back to what the run inherits (SLIDES-TEXT-002).",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "set": {
+          "$ref": "#/$defs/RunSet"
+        },
+        "target": {
+          "type": "string"
+        },
+        "to": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "formatText"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "from": 0,
+          "set": {
+            "bold": true,
+            "color": "#c00000",
+            "size": 28
+          },
+          "target": "box",
+          "to": 5,
+          "type": "formatText"
+        }
+      ],
+      "required": ["type", "target", "from", "to", "set"]
+    },
+    {
+      "description": "Sets the properties of the paragraphs the offsets touch (SLIDES-TEXT-003).",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "set": {
+          "$ref": "#/$defs/ParaSet"
+        },
+        "target": {
+          "type": "string"
+        },
+        "to": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "formatParagraphs"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "from": 0,
+          "set": {
+            "align": "center",
+            "bullet": {
+              "char": "•",
+              "type": "char"
+            }
+          },
+          "target": "box",
+          "to": 11,
+          "type": "formatParagraphs"
+        }
+      ],
+      "required": ["type", "target", "from", "to", "set"]
+    },
+    {
+      "description": "Replaces all of a body's text, keeping the first run's properties.",
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "setPlainText"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "target": "s1:notes",
+          "text": "Say hello\nThen go on",
+          "type": "setPlainText"
+        }
+      ],
+      "required": ["type", "target", "text"]
+    },
+    {
+      "description": "Sets a body's anchor, wrap, insets, `AutoFit`, vertical text, rotation and columns.",
+      "type": "object",
+      "properties": {
+        "set": {
+          "$ref": "#/$defs/BodySet"
+        },
+        "target": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "setBodyProperties"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "set": {
+            "anchor": "middle",
+            "autofit": {
+              "shrink": {
+                "fontScale": 0.9,
+                "lineSpacingReduction": 0.1
+              }
+            }
+          },
+          "target": "box",
+          "type": "setBodyProperties"
+        }
+      ],
+      "required": ["type", "target", "set"]
+    },
+    {
+      "description": "Inserts rows into a table at index `at`, like the row above (SLIDES-TABLE-002).",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RowSpec"
+          }
+        },
+        "table": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "insertRows"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "at": 1,
+          "rows": [
+            {
+              "id": "r9"
+            }
+          ],
+          "table": "t1",
+          "type": "insertRows"
+        }
+      ],
+      "required": ["type", "table", "at", "rows"]
+    },
+    {
+      "description": "Deletes rows of a table; deleting them all deletes the table.",
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "table": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "deleteRows"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "rows": ["r2"],
+          "table": "t1",
+          "type": "deleteRows"
+        }
+      ],
+      "required": ["type", "table", "rows"]
+    },
+    {
+      "description": "Inserts columns into a table at index `at`.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ColumnSpec"
+          }
+        },
+        "table": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "insertColumns"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "at": 2,
+          "columns": [
+            {
+              "id": "c9",
+              "width": 120
+            }
+          ],
+          "table": "t1",
+          "type": "insertColumns"
+        }
+      ],
+      "required": ["type", "table", "at", "columns"]
+    },
+    {
+      "description": "Deletes columns of a table; deleting them all deletes the table.",
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "table": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "deleteColumns"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "columns": ["c2"],
+          "table": "t1",
+          "type": "deleteColumns"
+        }
+      ],
+      "required": ["type", "table", "columns"]
+    },
+    {
+      "description": "Sets a column's width in px.",
+      "type": "object",
+      "properties": {
+        "column": {
+          "type": "string"
+        },
+        "table": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "setColumnWidth"
+        },
+        "width": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "column": "c1",
+          "table": "t1",
+          "type": "setColumnWidth",
+          "width": 200
+        }
+      ],
+      "required": ["type", "table", "column", "width"]
+    },
+    {
+      "description": "Sets a row's height in px.",
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": "number",
+          "format": "double"
+        },
+        "row": {
+          "type": "string"
+        },
+        "table": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "setRowHeight"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "height": 60,
+          "row": "r1",
+          "table": "t1",
+          "type": "setRowHeight"
+        }
+      ],
+      "required": ["type", "table", "row", "height"]
+    },
+    {
+      "description": "Merges the rectangle of cells between two `<row>:<column>` corners, joining their text.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "table": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "mergeCells"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "from": "r1:c1",
+          "table": "t1",
+          "to": "r1:c2",
+          "type": "mergeCells"
+        }
+      ],
+      "required": ["type", "table", "from", "to"]
+    },
+    {
+      "description": "Sets cells' fill and anchor.",
+      "type": "object",
+      "properties": {
+        "cells": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "set": {
+          "$ref": "#/$defs/CellSet"
+        },
+        "type": {
+          "type": "string",
+          "const": "updateCells"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "cells": ["t1:r2:c1", "t1:r2:c2"],
+          "set": {
+            "anchor": "middle",
+            "fill": {
+              "color": "#ffeeaa",
+              "type": "solid"
+            }
+          },
+          "type": "updateCells"
+        }
+      ],
+      "required": ["type", "cells", "set"]
+    },
+    {
+      "description": "Adds an animation effect to an object (SLIDES-MOTION-003). Durations and delays are ms.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "class": {
+          "type": "string"
+        },
+        "delay": {
+          "type": "integer",
+          "format": "int64",
+          "default": 0
+        },
+        "direction": {
+          "type": ["string", "null"]
+        },
+        "duration": {
+          "type": ["integer", "null"],
+          "format": "int64"
+        },
+        "id": {
+          "type": "string"
+        },
+        "preset": {
+          "type": "string"
+        },
+        "shape": {
+          "type": "string"
+        },
+        "start": {
+          "$ref": "#/$defs/Start",
+          "default": "onClick"
+        },
+        "type": {
+          "type": "string",
+          "const": "addEffect"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "class": "entrance",
+          "direction": "fromLeft",
+          "id": "e9",
+          "preset": "flyIn",
+          "shape": "dot",
+          "start": "afterPrevious",
+          "type": "addEffect"
+        }
+      ],
+      "required": ["type", "id", "shape", "class", "preset"]
+    },
+    {
+      "description": "Removes animation effects.",
+      "type": "object",
+      "properties": {
+        "effects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "deleteEffects"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "effects": ["e1"],
+          "type": "deleteEffects"
+        }
+      ],
+      "required": ["type", "effects"]
+    },
+    {
+      "description": "Moves an effect to index `to` of its slide's effects.",
+      "type": "object",
+      "properties": {
+        "effect": {
+          "type": "string"
+        },
+        "to": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "moveEffect"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "effect": "e1",
+          "to": 0,
+          "type": "moveEffect"
+        }
+      ],
+      "required": ["type", "effect", "to"]
+    },
+    {
+      "description": "Sets an effect's start, delay and duration.",
+      "type": "object",
+      "properties": {
+        "effect": {
+          "type": "string"
+        },
+        "set": {
+          "$ref": "#/$defs/EffectSet"
+        },
+        "type": {
+          "type": "string",
+          "const": "updateEffect"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "effect": "e1",
+          "set": {
+            "delay": 250,
+            "duration": 1000
+          },
+          "type": "updateEffect"
+        }
+      ],
+      "required": ["type", "effect", "set"]
+    },
+    {
+      "description": "Adds a comment at a point of a slide, in px.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "slide": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "addComment"
+        },
+        "x": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "y": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "id": "c9",
+          "slide": "s1",
+          "text": "Shorter title?",
+          "type": "addComment",
+          "x": 100,
+          "y": 40
+        }
+      ],
+      "required": ["type", "id", "slide", "text"]
+    },
+    {
+      "description": "Deletes a comment.",
+      "type": "object",
+      "properties": {
+        "comment": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "deleteComment"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "comment": "c1",
+          "type": "deleteComment"
+        }
+      ],
+      "required": ["type", "comment"]
+    },
+    {
+      "description": "What a reverse puts back (made by the engine).",
+      "type": "object",
+      "properties": {
+        "deck": {
+          "description": "The deck's parts as they were: size, sections, shows, properties and the rest.",
+          "type": ["object", "null"],
+          "additionalProperties": true,
+          "default": null
+        },
+        "masters": {
+          "description": "`{ order, put }` for masters with their layouts.",
+          "type": ["object", "null"],
+          "additionalProperties": true,
+          "default": null
+        },
+        "slides": {
+          "description": "`{ order, put }`: the slide ids in order, and the slides to put back by id.",
+          "type": ["object", "null"],
+          "additionalProperties": true,
+          "default": null
+        },
+        "themes": {
+          "description": "`{ order, put }` for themes.",
+          "type": ["object", "null"],
+          "additionalProperties": true,
+          "default": null
+        },
+        "type": {
+          "type": "string",
+          "const": "restore"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "type": "restore"
+        }
+      ],
+      "required": ["type"]
+    }
+  ],
+  "$defs": {
+    "AdvanceSpec": {
+      "type": "object",
+      "properties": {
+        "after": {
+          "type": ["integer", "null"],
+          "format": "int64"
+        },
+        "onClick": {
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "AltText": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": ["string", "null"]
+        },
+        "title": {
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "BodySet": {
+      "description": "A text box's properties to set (SLIDES-TEXT-005); `null` clears one.",
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "description": "`top`, `middle`, `bottom`, `justified` or `distributed`.",
+          "type": ["string", "null"]
+        },
+        "anchorCenter": {
+          "type": ["boolean", "null"]
+        },
+        "autofit": {
+          "description": "`none`, `resize`, or `{ shrink: { fontScale, lineSpacingReduction } }`."
+        },
+        "columns": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Columns"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "insets": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Insets"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rotation": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "vertical": {
+          "type": ["string", "null"]
+        },
+        "wrap": {
+          "type": ["boolean", "null"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "BulletSpec": {
+      "description": "A bullet (SLIDES-TEXT-004).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "none"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "char": {
+              "type": "string"
+            },
+            "font": {
+              "type": ["string", "null"]
+            },
+            "type": {
+              "type": "string",
+              "const": "char"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "char"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "scheme": {
+              "type": "string"
+            },
+            "startAt": {
+              "type": ["integer", "null"],
+              "format": "int32"
+            },
+            "type": {
+              "type": "string",
+              "const": "number"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "scheme"]
+        }
+      ]
+    },
+    "CellSet": {
+      "description": "Cells' fields to set (SLIDES-TABLE-003).",
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "type": ["string", "null"]
+        },
+        "fill": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FillSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ColorObject": {
+      "type": "object",
+      "properties": {
+        "mods": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "preset": {
+          "type": ["string", "null"]
+        },
+        "rgb": {
+          "type": ["string", "null"]
+        },
+        "scheme": {
+          "type": ["string", "null"]
+        },
+        "system": {
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ColorSpec": {
+      "description": "A colour (SLIDES-THEME-002): `#rrggbb` or an object.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/ColorObject"
+        }
+      ]
+    },
+    "ColumnSpec": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "width": {
+          "type": ["number", "null"],
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id"]
+    },
+    "Columns": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "spacing": {
+          "type": ["number", "null"],
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["count"]
+    },
+    "EffectSet": {
+      "description": "An effect's fields to set.",
+      "type": "object",
+      "properties": {
+        "delay": {
+          "type": ["integer", "null"],
+          "format": "int64"
+        },
+        "duration": {
+          "type": ["integer", "null"],
+          "format": "int64"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Start"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "EffectsSpec": {
+      "description": "Effects (SLIDES-SHAPE-009): those the API sets; the others a file has are kept.",
+      "type": "object",
+      "properties": {
+        "glow": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GlowSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "shadow": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShadowSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "softEdges": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SoftEdgesSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "EndSpec": {
+      "description": "An arrowhead.",
+      "type": "object",
+      "properties": {
+        "length": {
+          "type": ["string", "null"]
+        },
+        "type": {
+          "type": "string"
+        },
+        "width": {
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false,
+      "required": ["type"]
+    },
+    "FillSpec": {
+      "description": "A fill (SLIDES-SHAPE-007).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "none"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "color": {
+              "$ref": "#/$defs/ColorSpec"
+            },
+            "type": {
+              "type": "string",
+              "const": "solid"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "color"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "angle": {
+              "type": ["number", "null"],
+              "format": "double"
+            },
+            "kind": {
+              "type": ["string", "null"]
+            },
+            "rotateWithShape": {
+              "type": ["boolean", "null"]
+            },
+            "stops": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/StopSpec"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "gradient"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "stops"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "asset": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "picture"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "asset"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "background": {
+              "$ref": "#/$defs/ColorSpec"
+            },
+            "foreground": {
+              "$ref": "#/$defs/ColorSpec"
+            },
+            "pattern": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "pattern"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type", "pattern", "foreground", "background"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "group"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "background"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        }
+      ]
+    },
+    "GlowSpec": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/ColorSpec"
+        },
+        "radius": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["color", "radius"]
+    },
+    "Insets": {
+      "type": "object",
+      "properties": {
+        "bottom": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "left": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "right": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "top": {
+          "type": ["number", "null"],
+          "format": "double"
+        }
+      },
+      "additionalProperties": false
+    },
+    "LineSpec": {
+      "description": "A line (SLIDES-SHAPE-008).",
+      "type": "object",
+      "properties": {
+        "align": {
+          "description": "`center` or `inset`.",
+          "type": ["string", "null"]
+        },
+        "cap": {
+          "type": ["string", "null"]
+        },
+        "compound": {
+          "type": ["string", "null"]
+        },
+        "dash": {
+          "type": ["string", "null"]
+        },
+        "fill": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FillSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "head": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EndSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "join": {
+          "type": ["string", "null"]
+        },
+        "tail": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EndSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "width": {
+          "type": ["number", "null"],
+          "format": "double"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Offset": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["x", "y"]
+    },
+    "ParaSet": {
+      "description": "Paragraph properties to set (SLIDES-TEXT-003); `null` clears one.",
+      "type": "object",
+      "properties": {
+        "align": {
+          "type": ["string", "null"]
+        },
+        "bullet": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BulletSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "indent": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "level": {
+          "type": ["integer", "null"],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "lineSpacing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpacingSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "marginLeft": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "spaceAfter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpacingSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "spaceBefore": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpacingSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "RestackTo": {
+      "description": "Where `restack` moves objects.",
+      "anyOf": [
+        {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "RowSpec": {
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["id"]
+    },
+    "RunSet": {
+      "description": "Character properties to set (SLIDES-TEXT-002); `null` clears one.",
+      "type": "object",
+      "properties": {
+        "baseline": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "bold": {
+          "type": ["boolean", "null"]
+        },
+        "caps": {
+          "type": ["string", "null"]
+        },
+        "color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ColorSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "complexFont": {
+          "type": ["string", "null"]
+        },
+        "eastAsianFont": {
+          "type": ["string", "null"]
+        },
+        "font": {
+          "type": ["string", "null"]
+        },
+        "highlight": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ColorSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "italic": {
+          "type": ["boolean", "null"]
+        },
+        "kern": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "language": {
+          "type": ["string", "null"]
+        },
+        "size": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "spacing": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "strike": {
+          "type": ["string", "null"]
+        },
+        "symbolFont": {
+          "type": ["string", "null"]
+        },
+        "underline": {
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ShadowSpec": {
+      "description": "An outer shadow.",
+      "type": "object",
+      "properties": {
+        "angle": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "blur": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "color": {
+          "$ref": "#/$defs/ColorSpec"
+        },
+        "distance": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["color"]
+    },
+    "ShapeSet": {
+      "description": "An object's fields to set (SLIDES-SHAPE-002, -003); `null` goes back to inheriting or the\ndefault.",
+      "type": "object",
+      "properties": {
+        "altText": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AltText"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "effects": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EffectsSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fill": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FillSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "flipH": {
+          "type": ["boolean", "null"]
+        },
+        "flipV": {
+          "type": ["boolean", "null"]
+        },
+        "height": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "hidden": {
+          "type": ["boolean", "null"]
+        },
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "locks": {
+          "type": ["object", "null"],
+          "additionalProperties": {
+            "type": "boolean"
+          }
+        },
+        "name": {
+          "type": ["string", "null"]
+        },
+        "rotation": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "width": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "x": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "y": {
+          "type": ["number", "null"],
+          "format": "double"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SlideSet": {
+      "description": "A slide's own fields to set.",
+      "type": "object",
+      "properties": {
+        "hidden": {
+          "type": ["boolean", "null"]
+        },
+        "showMasterShapes": {
+          "type": ["boolean", "null"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "SoftEdgesSpec": {
+      "type": "object",
+      "properties": {
+        "radius": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["radius"]
+    },
+    "SpacingSpec": {
+      "type": "object",
+      "properties": {
+        "percent": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "points": {
+          "type": ["number", "null"],
+          "format": "double"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Start": {
+      "description": "When an effect starts.",
+      "type": "string",
+      "enum": ["onClick", "withPrevious", "afterPrevious"]
+    },
+    "StopSpec": {
+      "description": "A gradient stop.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "number",
+          "format": "double"
+        },
+        "color": {
+          "$ref": "#/$defs/ColorSpec"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["at", "color"]
+    },
+    "Targets": {
+      "description": "Slides an operation names: a list, or `all`.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "TransitionSpec": {
+      "description": "A transition (SLIDES-MOTION-001).",
+      "type": "object",
+      "properties": {
+        "advance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AdvanceSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "duration": {
+          "type": ["integer", "null"],
+          "format": "int64"
+        },
+        "effect": {
+          "type": "string"
+        },
+        "options": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["effect"]
+    }
+  }
+}

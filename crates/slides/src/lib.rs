@@ -18,6 +18,8 @@ pub mod pml;
 pub mod pptx;
 pub mod reads;
 pub mod resolve;
+#[cfg(feature = "schema")]
+pub mod schema;
 #[cfg(feature = "files")]
 pub mod template;
 pub mod timing;

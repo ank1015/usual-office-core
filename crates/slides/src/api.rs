@@ -94,6 +94,7 @@ fn fraction(v: f64) -> i64 {
 
 /// A colour (SLIDES-THEME-002): `#rrggbb` or an object.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(untagged)]
 pub enum ColorSpec {
     Hex(String),
@@ -101,6 +102,7 @@ pub enum ColorSpec {
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ColorObject {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -242,6 +244,7 @@ fn holder(c: &ColorSpec) -> Result<ColorHolder, Error> {
 
 /// A gradient stop.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StopSpec {
     pub at: f64,
@@ -250,6 +253,7 @@ pub struct StopSpec {
 
 /// A fill (SLIDES-SHAPE-007).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum FillSpec {
     None,
@@ -503,6 +507,7 @@ impl FillSpec {
 
 /// An arrowhead.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EndSpec {
     #[serde(rename = "type")]
@@ -515,6 +520,7 @@ pub struct EndSpec {
 
 /// A line (SLIDES-SHAPE-008).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LineSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -700,6 +706,7 @@ impl LineSpec {
 
 /// An outer shadow.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ShadowSpec {
     pub color: ColorSpec,
@@ -712,6 +719,7 @@ pub struct ShadowSpec {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GlowSpec {
     pub color: ColorSpec,
@@ -719,6 +727,7 @@ pub struct GlowSpec {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SoftEdgesSpec {
     pub radius: f64,
@@ -726,6 +735,7 @@ pub struct SoftEdgesSpec {
 
 /// Effects (SLIDES-SHAPE-009): those the API sets; the others a file has are kept.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EffectsSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -797,6 +807,7 @@ impl EffectsSpec {
 
 /// Character properties to set (SLIDES-TEXT-002); `null` clears one.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RunSet {
     #[serde(
@@ -1021,6 +1032,7 @@ impl RunSet {
 
 /// Paragraph properties to set (SLIDES-TEXT-003); `null` clears one.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ParaSet {
     #[serde(
@@ -1074,6 +1086,7 @@ pub struct ParaSet {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SpacingSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1084,6 +1097,7 @@ pub struct SpacingSpec {
 
 /// A bullet (SLIDES-TEXT-004).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",

@@ -340,6 +340,7 @@ dependencies = [
 name = "usual-slides"
 version = "0.6.0"
 dependencies = [
+ "schemars",
  "serde",
  "serde_json",
  "tsify",
