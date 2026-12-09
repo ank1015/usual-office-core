@@ -11,7 +11,7 @@ use crate::sheet::Sheet;
 use crate::structure::Move;
 use crate::{CellRef, Error, FormulaError, MAX_INPUT_LEN, Op, Value, Workbook};
 
-use super::parse::{Kind, tokenize};
+use super::parse::{Kind, ParseScratch, tokenize};
 use super::rewrite::translate_wrapping;
 use super::structured::{Rename, rewrite_token};
 use super::{Expr, Formula, Node, Place, moved_input, name_char};
@@ -106,7 +106,7 @@ struct Expansion<'a> {
 }
 
 impl<'a> Expansion<'a> {
-    fn nodes(&mut self, nodes: Vec<Expr>, root: Node, depth: usize, sheet: usize) -> Node {
+    fn nodes(&mut self, nodes: Box<[Expr]>, root: Node, depth: usize, sheet: usize) -> Node {
         if self.nodes.len() + nodes.len() > MAX_EXPANDED_NODES {
             return 0;
         }
@@ -131,11 +131,14 @@ impl<'a> Expansion<'a> {
                     }
                     Expr::Union(areas)
                 }
-                Expr::Invoke(callee, args) => {
-                    Expr::Invoke(prior(callee), args.into_iter().map(prior).collect())
+                Expr::Invoke(callee, mut args) => {
+                    for node in args.as_mut_slice() {
+                        *node = prior(*node);
+                    }
+                    Expr::Invoke(prior(callee), args)
                 }
                 Expr::Call(fun, mut args) => {
-                    for node in &mut args {
+                    for node in args.as_mut_slice() {
                         *node = prior(*node);
                     }
                     Expr::Call(fun, args)
@@ -175,8 +178,9 @@ impl<'a> Expansion<'a> {
             Expr::Unary(_, child) => add(1, child),
             Expr::Binary(_, left, right) => add(add(1, left), right),
             Expr::Array(items) => items.iter().flatten().fold(1, add),
-            Expr::Invoke(callee, args) => args.iter().fold(add(1, callee), add),
-            Expr::Call(_, args) | Expr::Union(args) => args.iter().fold(1, add),
+            Expr::Invoke(callee, args) => args.as_slice().iter().fold(add(1, callee), add),
+            Expr::Call(_, args) => args.as_slice().iter().fold(1, add),
+            Expr::Union(args) => args.iter().fold(1, add),
             _ => 1,
         }
     }
@@ -241,7 +245,7 @@ impl Workbook {
             find_sheet(&self.sheets, name)
         })?;
         match formula.nodes.get(formula.root)? {
-            Expr::Reference(Some(area)) => Some((
+            Expr::Reference(area) => Some((
                 area.sheet,
                 crate::Range {
                     start_row: area.first.row,
@@ -263,8 +267,20 @@ fn find_sheet(sheets: &[Sheet], name: &str) -> Option<usize> {
 
 /// A formula in the cell at `place`, its names expanded as they mean there.
 pub(super) fn compile(input: &str, place: Place, sheets: &[Sheet], definitions: &Names) -> Formula {
+    let mut scratch = ParseScratch::default();
+    compile_with(input, place, sheets, definitions, &mut scratch)
+}
+
+/// Like [`compile`], reusing `scratch` buffers across calls.
+pub(super) fn compile_with(
+    input: &str,
+    place: Place,
+    sheets: &[Sheet],
+    definitions: &Names,
+    scratch: &mut ParseScratch,
+) -> Formula {
     let Place { sheet, at } = place;
-    let formula = Formula::parse(input, sheet, |name| find_sheet(sheets, name));
+    let formula = Formula::parse_with(input, sheet, |name| find_sheet(sheets, name), scratch);
     if !formula.nodes.iter().any(|node| {
         matches!(node, Expr::Table(table)
             if table.implicit && (!definitions.is_empty() || table.sheet.is_some()))
@@ -284,13 +300,13 @@ pub(super) fn compile(input: &str, place: Place, sheets: &[Sheet], definitions: 
     // work as well, even when the same name appears twice in each nested definition.
     if expansion.costs[root] > MAX_EXPANDED_NODES {
         return Formula {
-            nodes: vec![expansion.nodes.swap_remove(0)],
+            nodes: Box::new([expansion.nodes.swap_remove(0)]),
             root: 0,
             names: formula.names,
         };
     }
     Formula {
-        nodes: expansion.nodes,
+        nodes: expansion.nodes.into_boxed_slice(),
         root,
         names: formula.names,
     }
@@ -628,7 +644,7 @@ impl Workbook {
             }
         }
         for (sheet, at, next) in edits {
-            self.sheets[sheet].cells.insert(at, next);
+            self.sheets[sheet].cells.insert(at, next.into());
         }
         for (key, next) in definitions {
             if let Some(definition) = self.formulas.names.get_mut(&key) {
@@ -804,8 +820,8 @@ pub(crate) fn renamed_qualifiers(
     let formula = Formula::parse(input, 0, |name| find_sheet(sheets, name));
     let mut rewritten = String::new();
     let mut start = 0;
-    for (span, name) in formula.names {
-        if name == old {
+    for (span, name) in formula.names_slice() {
+        if name == &old {
             rewritten.push_str(&input[start..span.start]);
             rewritten.push_str(&written);
             start = span.end;

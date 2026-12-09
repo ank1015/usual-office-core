@@ -23,7 +23,7 @@ schema = ["dep:schemars"]
 usual-ooxml = { path = "../ooxml" }
 serde = { version = "1", features = ["derive"] }
 # Fractional font sizes and rotations must reopen as the exact values the writer kept.
-serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 tsify = { version = "0.5", optional = true, default-features = false, features = ["js"] }
 schemars = { version = "1.2", optional = true }
 # Only for tsify's generated code, under the same feature.

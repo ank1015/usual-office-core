@@ -57,7 +57,7 @@ struct Splice {
 
 fn splice(src: &str, splices: &[Splice]) -> Option<String> {
     let mut sorted: Vec<&Splice> = splices.iter().collect();
-    sorted.sort_by_key(|s| (s.start, s.end));
+    crate::de::sort_by_key(&mut sorted, |s| (s.start, s.end));
     let mut out = String::with_capacity(src.len());
     let mut from = 0;
     for s in sorted {
@@ -1774,7 +1774,7 @@ impl FrameDoc {
                 format!("</{}>", e.name),
             ));
         }
-        out.sort();
+        crate::de::sort(&mut out);
         out
     }
 
@@ -3191,7 +3191,7 @@ fn find_with_angles(
             }
         }
     }
-    escapes.sort_unstable();
+    crate::de::sort(&mut escapes);
     let mut unescaped = String::with_capacity(text.len());
     let mut from = 0;
     for &at in &escapes {

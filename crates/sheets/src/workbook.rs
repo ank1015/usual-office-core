@@ -507,7 +507,7 @@ impl Workbook {
             } else {
                 at
             };
-            self.sheets[sheet].cells.insert(at, input);
+            self.sheets[sheet].cells.insert(at, input.into());
         }
         self.formulas.sheets_changed(&self.sheets);
         Ok(())
@@ -597,7 +597,9 @@ impl Workbook {
             let rules = self.rule_formulas_rewritten(|_, formula| rename(formula))?;
             let filters = self.filter_formulas_rewritten(|_, formula| rename(formula))?;
             for (place, input) in changes {
-                self.sheets[place.sheet].cells.insert(place.at, input);
+                self.sheets[place.sheet]
+                    .cells
+                    .insert(place.at, input.into());
             }
             self.set_rule_formulas(rules);
             self.set_filter_formulas(filters);
@@ -734,7 +736,7 @@ impl Workbook {
                     .into_iter()
                     .map(|(at, value)| self.shown(Place { sheet, at }, "", value)),
             );
-            cells.sort_by_key(|cell| (cell.row, cell.col));
+            usual_ooxml::sort::sort_by_key(&mut cells, |cell| (cell.row, cell.col));
         }
         Ok(cells)
     }
@@ -786,6 +788,30 @@ impl Workbook {
         id: &str,
     ) -> Result<crate::Applied, Error> {
         self.in_change(clock, id, |book| book.apply_joined(ops))
+    }
+
+    /// Applies an accepted change without computing reverse operations or change summaries.
+    ///
+    /// Preserves exact permission, clock, random-seed, and rollback semantics while avoiding
+    /// snapshot/diff overhead during log replay.
+    ///
+    /// # Errors
+    ///
+    /// Why the change was refused: an operation, the clock, or the ID.
+    pub fn apply_change_no_reverse(
+        &mut self,
+        ops: Vec<Op>,
+        clock: Clock,
+        id: &str,
+    ) -> Result<(), Error> {
+        self.in_change(clock, id, |book| match <[Op; 1]>::try_from(ops) {
+            Ok([op]) => {
+                book.check_permission(&op)?;
+                book.apply_op(op)
+            }
+            Err(ops) if ops.is_empty() => Ok(()),
+            Err(ops) => book.apply_joined(ops).map(|_| ()),
+        })
     }
 
     /// Applies a change, as [`Workbook::apply_change`] does, and summarizes it, as

@@ -623,8 +623,9 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
             });
         }
     }
-    doc.notes
-        .sort_by_key(|n| reader.note_order.get(&n.id).copied().unwrap_or(usize::MAX));
+    usual_ooxml::sort::sort_by_key(&mut doc.notes, |n| {
+        reader.note_order.get(&n.id).copied().unwrap_or(usize::MAX)
+    });
     reader.finish_bookmarks(&mut doc);
     reader.bind_contents(&mut doc);
     reader.resolve_anchors(&mut doc);

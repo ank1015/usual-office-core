@@ -232,7 +232,7 @@ pub(super) fn minifs(c: &mut Call) -> Result<Operand> {
 }
 
 fn sorted(mut values: Vec<f64>) -> Vec<f64> {
-    values.sort_by(f64::total_cmp);
+    usual_ooxml::sort::sort_by(&mut values, f64::total_cmp);
     values
 }
 
@@ -579,7 +579,7 @@ pub(super) fn frequency(c: &mut Call) -> Result<Operand> {
     let values = sorted(data(c, 0)?);
     let bins = data(c, 1)?;
     let mut order: Vec<_> = (0..bins.len()).collect();
-    order.sort_by(|&a, &b| bins[a].total_cmp(&bins[b]));
+    usual_ooxml::sort::sort_by(&mut order, |&a, &b| bins[a].total_cmp(&bins[b]));
     let mut counts = vec![Value::Number(0.0); bins.len() + 1];
     let mut index = 0;
     for i in order {

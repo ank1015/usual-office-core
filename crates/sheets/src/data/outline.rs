@@ -53,7 +53,9 @@ fn levels(groups: &[OutlineGroup], axis: DataAxis) -> Result<Vec<(usize, u8)>, E
         .enumerate()
         .filter(|(_, group)| group.axis == axis)
         .collect();
-    ordered.sort_by_key(|(_, group)| (group.start, std::cmp::Reverse(group.end)));
+    usual_ooxml::sort::sort_by_key(&mut ordered, |(_, group)| {
+        (group.start, std::cmp::Reverse(group.end))
+    });
     let mut open = Vec::new();
     let mut result = Vec::with_capacity(ordered.len());
     for (index, group) in ordered {
@@ -311,7 +313,7 @@ impl Workbook {
             if groups.is_empty() {
                 continue;
             }
-            groups.sort_unstable();
+            usual_ooxml::sort::sort(&mut groups);
             groups.dedup();
             let runs: Vec<_> = line_levels(&groups)
                 .into_iter()
@@ -406,7 +408,7 @@ fn level_groups(runs: &[(u32, u32, u8)]) -> Vec<(u32, u32, u8)> {
             groups.push((s, e, level));
         }
     }
-    groups.sort_by_key(|&(start, _, level)| (start, level));
+    usual_ooxml::sort::sort_by_key(&mut groups, |&(start, _, level)| (start, level));
     groups
 }
 

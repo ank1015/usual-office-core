@@ -1071,7 +1071,7 @@ impl FrameDoc {
                     _ => {}
                 }
             }
-            places.sort_by_key(|p| p.0.start);
+            crate::de::sort_by_key(&mut places, |p| p.0.start);
             places
         };
         let mut hits: Vec<(usize, usize, String, usize)> = Vec::new(); // (form byte start, form byte end, where, source)
@@ -1157,7 +1157,7 @@ impl FrameDoc {
                 // reference both cover it whole, so the ends need not be in order).
                 let points: Vec<usize> = hits.iter().flat_map(|h| [h.0, h.1]).collect();
                 let mut order: Vec<usize> = (0..points.len()).collect();
-                order.sort_by_key(|&k| points[k]);
+                crate::de::sort_by_key(&mut order, |&k| points[k]);
                 let swept = ft.to_form_sweep(&order.iter().map(|&k| points[k]).collect::<Vec<_>>());
                 let mut forms = vec![0; points.len()];
                 for (&k, &f) in order.iter().zip(&swept) {
@@ -1167,13 +1167,13 @@ impl FrameDoc {
                     h.0 = f[0];
                     h.1 = f[1];
                 }
-                hits.sort_by_key(|h| h.0);
+                crate::de::sort_by_key(&mut hits, |h| h.0);
                 ft
             }
         };
         let ranges = self.element_ranges();
         let mut byte_points: Vec<usize> = hits.iter().flat_map(|h| [h.0, h.1]).collect();
-        byte_points.sort_unstable();
+        crate::de::sort(&mut byte_points);
         let u16s = if ft.text.is_ascii() {
             byte_points.clone()
         } else {
@@ -1232,7 +1232,7 @@ fn utf16_to_bytes(s: &str, units: &[usize]) -> Vec<usize> {
         .enumerate()
         .map(|(i, u)| (u, i))
         .collect();
-    sorted.sort_unstable();
+    crate::de::sort(&mut sorted);
     let mut out = vec![0; units.len()];
     let (mut b, mut u) = (0usize, 0usize);
     let mut chars = s.chars();

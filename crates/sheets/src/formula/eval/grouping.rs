@@ -40,7 +40,7 @@ fn axis(
             order.push((field, true));
         }
     }
-    indices.sort_by(|&a, &b| {
+    usual_ooxml::sort::sort_by(&mut indices, |&a, &b| {
         order
             .iter()
             .map(|&(j, asc)| {

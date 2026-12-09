@@ -127,7 +127,7 @@ impl Workbook {
             .map(|(&at, input)| ClipboardCell {
                 row: at.row,
                 col: at.col,
-                input: input.clone(),
+                input: input.to_string_owned(),
                 link: sheet.objects.links.get(&at).cloned(),
             })
             .collect();
@@ -547,7 +547,7 @@ impl Workbook {
         for rename in table_renames {
             for (place, input) in self.formulas.renamed_table_inputs(&self.sheets, &rename) {
                 if place.sheet == index && input.chars().count() <= MAX_INPUT_LEN {
-                    self.sheets[index].cells.insert(place.at, input);
+                    self.sheets[index].cells.insert(place.at, input.into());
                 }
             }
         }

@@ -190,7 +190,7 @@ impl Workbook {
     /// [`Error::UnknownSheet`] when no sheet has the ID.
     pub fn comments(&self, sheet: &str) -> Result<Vec<CommentThread>, Error> {
         let mut threads = self.sheet(sheet)?.objects.comments.clone();
-        threads.sort_by_key(|t| (t.row, t.col));
+        usual_ooxml::sort::sort_by_key(&mut threads, |t| (t.row, t.col));
         Ok(threads)
     }
 }

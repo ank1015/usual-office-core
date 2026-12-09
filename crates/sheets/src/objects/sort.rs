@@ -265,7 +265,7 @@ impl Workbook {
             .map(|(key, values)| self.list_places(sheet, block, axis, key, values))
             .collect::<Result<Vec<_>, _>>()?;
         let mut lines: Vec<u32> = (first..=block.end_row).collect();
-        lines.sort_by(|&a, &b| {
+        usual_ooxml::sort::sort_by(&mut lines, |&a, &b| {
             options
                 .keys
                 .iter()
@@ -584,7 +584,7 @@ impl Workbook {
                 if len > MAX_INPUT_LEN {
                     return Err(Error::InputTooLong { len });
                 }
-                if moved != *input {
+                if moved != input.as_str() {
                     rewritten.insert(at, moved);
                 }
             }
@@ -717,7 +717,7 @@ impl Sheet {
             .filter_map(|(at, input)| {
                 moved(at).map(|dest| {
                     let value = if input.starts_with('=') {
-                        rewritten.remove(&at).unwrap_or(input)
+                        rewritten.remove(&at).map_or(input, Into::into)
                     } else {
                         input
                     };
@@ -764,7 +764,7 @@ impl Sheet {
             }
             true
         });
-        self.merges.sort_unstable();
+        usual_ooxml::sort::sort(&mut self.merges);
         permute_lines(&mut self.formats, block, axis, to);
         let sides = Range {
             end_col: block.end_col + 1,
@@ -802,7 +802,7 @@ fn permute_lines<T: Clone + PartialEq>(
             }
             let mut dst_rows: Vec<u32> =
                 (inside.start_row..=inside.end_row).filter_map(to).collect();
-            dst_rows.sort_unstable();
+            usual_ooxml::sort::sort(&mut dst_rows);
             // Coalesce contiguous destination rows so uniform column formats stay as one region.
             let mut iter = dst_rows.into_iter();
             if let Some(mut run_start) = iter.next() {
@@ -837,7 +837,7 @@ fn permute_lines<T: Clone + PartialEq>(
     regions.set(axis.orient(block), None);
     regions.0.extend(pieces);
     regions.0.extend(kept);
-    regions.0.sort_unstable_by_key(|r| r.range);
+    usual_ooxml::sort::sort_by_key(&mut regions.0, |r| r.range);
 }
 
 #[cfg(test)]
@@ -858,7 +858,7 @@ mod tests {
             Value::Text(String::new()),
             Value::Number(-1.0),
         ];
-        values.sort_by(|a, b| compare(a, b, true, false));
+        usual_ooxml::sort::sort_by(&mut values, |a, b| compare(a, b, true, false));
         assert_eq!(
             values,
             [
@@ -873,7 +873,7 @@ mod tests {
                 Value::Text(String::new()),
             ]
         );
-        values.sort_by(|a, b| compare(a, b, false, false));
+        usual_ooxml::sort::sort_by(&mut values, |a, b| compare(a, b, false, false));
         assert_eq!(values[0], Value::Error(FormulaError::Value));
         assert_eq!(values[6], Value::Number(-1.0));
         assert!(matches!(values[7], Value::Empty | Value::Text(_)));

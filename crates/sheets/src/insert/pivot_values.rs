@@ -35,7 +35,7 @@ fn series(
                 .iter()
                 .filter_map(|&i| value(i).map(|n| (i, n)))
                 .collect();
-            sorted.sort_by(|a, b| {
+            usual_ooxml::sort::sort_by(&mut sorted, |a, b| {
                 if mode == Mode::RankSmallestToLargest {
                     a.1.total_cmp(&b.1)
                 } else {

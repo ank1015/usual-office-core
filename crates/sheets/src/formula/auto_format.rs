@@ -33,7 +33,7 @@ pub(super) fn inherited(
     for node in &formula.nodes {
         let of = |i: usize| formats.get(i).cloned().flatten();
         let format = match node {
-            Expr::Reference(Some(area)) => sheets[area.sheet]
+            Expr::Reference(area) => sheets[area.sheet]
                 .formats
                 .get(area.first)
                 .and_then(|f| f.number_format.clone())
@@ -59,22 +59,24 @@ pub(super) fn inherited(
                     _ => None,
                 }
             }
-            Expr::Call(function, args) => match function.name().unwrap_or("") {
-                "DATE" | "TODAY" | "EDATE" | "EOMONTH" | "WORKDAY" | "DATEVALUE" => {
-                    Some(kind(NumberFormatKind::Date))
+            Expr::Call(function, args) => {
+                let args = args.as_slice();
+                match function.name().unwrap_or("") {
+                    "DATE" | "TODAY" | "EDATE" | "EOMONTH" | "WORKDAY" | "DATEVALUE" => {
+                        Some(kind(NumberFormatKind::Date))
+                    }
+                    "NOW" => Some(kind(NumberFormatKind::DateTime)),
+                    "TIME" | "TIMEVALUE" => Some(kind(NumberFormatKind::Time)),
+                    "SUM" | "AVERAGE" | "AVERAGEA" | "MIN" | "MAX" | "MINA" | "MAXA" | "MEDIAN"
+                    | "MODE" | "LARGE" | "SMALL" | "PERCENTILE" | "QUARTILE" | "ROUND"
+                    | "ROUNDUP" | "ROUNDDOWN" | "INT" | "TRUNC" | "ABS" | "CEILING" | "FLOOR"
+                    | "MROUND" | "SUMIFS" | "AVERAGEIFS" | "MAXIFS" | "MINIFS" | "INDEX"
+                    | "IFERROR" | "IFNA" => args.iter().find_map(|&i| of(i)),
+                    "SUMIF" | "AVERAGEIF" => args.get(2).or(args.first()).and_then(|&i| of(i)),
+                    "IF" | "CHOOSE" | "IFS" | "SWITCH" => args.iter().skip(1).find_map(|&i| of(i)),
+                    _ => None,
                 }
-                "NOW" => Some(kind(NumberFormatKind::DateTime)),
-                "TIME" | "TIMEVALUE" => Some(kind(NumberFormatKind::Time)),
-                "SUM" | "AVERAGE" | "AVERAGEA" | "MIN" | "MAX" | "MINA" | "MAXA" | "MEDIAN"
-                | "MODE" | "LARGE" | "SMALL" | "PERCENTILE" | "QUARTILE" | "ROUND" | "ROUNDUP"
-                | "ROUNDDOWN" | "INT" | "TRUNC" | "ABS" | "CEILING" | "FLOOR" | "MROUND"
-                | "SUMIFS" | "AVERAGEIFS" | "MAXIFS" | "MINIFS" | "INDEX" | "IFERROR" | "IFNA" => {
-                    args.iter().find_map(|&i| of(i))
-                }
-                "SUMIF" | "AVERAGEIF" => args.get(2).or(args.first()).and_then(|&i| of(i)),
-                "IF" | "CHOOSE" | "IFS" | "SWITCH" => args.iter().skip(1).find_map(|&i| of(i)),
-                _ => None,
-            },
+            }
             _ => None,
         };
         formats.push(format);

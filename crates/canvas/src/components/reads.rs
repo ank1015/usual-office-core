@@ -512,7 +512,7 @@ pub fn candidates(frames: &[(String, &Fragment)], options: CandidateOptions) -> 
                 .unwrap_or_default()
                 .split_ascii_whitespace()
                 .collect();
-            classes.sort_unstable();
+            crate::de::sort(&mut classes);
             let mut size = 1;
             let mut children = Vec::new();
             let mut whole = true;
@@ -569,7 +569,9 @@ pub fn candidates(frames: &[(String, &Fragment)], options: CandidateOptions) -> 
         }
     }
     let mut ranked: Vec<usize> = (0..groups.len()).collect();
-    ranked.sort_by_key(|&g| std::cmp::Reverse(groups[g].1 * groups[g].2.len()));
+    crate::de::sort_by_key(&mut ranked, |&g| {
+        std::cmp::Reverse(groups[g].1 * groups[g].2.len())
+    });
     let mut covered: Vec<Vec<bool>> = frames
         .iter()
         .map(|(_, f)| vec![false; f.nodes.len()])

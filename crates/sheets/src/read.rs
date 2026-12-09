@@ -413,9 +413,9 @@ fn summed_objects(data: &crate::sheet::Sheet) -> [Vec<ObjectSummary>; 4] {
     let objects = &data.objects;
     let cell = |row: u32, col: u32| CellRef { row, col }.to_a1();
     let kind = |kind: ChartKind| {
-        serde_json::to_value(kind)
+        serde_json::to_string(&kind)
             .ok()
-            .and_then(|v| v.as_str().map(str::to_owned))
+            .map(|v| v.trim_matches('"').to_owned())
             .unwrap_or_default()
     };
     let charts = objects

@@ -127,7 +127,7 @@ impl Document {
     /// Why the operation was refused, or that it is not an operation.
     pub fn apply(&mut self, ops: &str) -> Result<String, JsError> {
         self.lend(ops);
-        let ops: Vec<Op> = from_json(ops)?;
+        let ops = Op::vec_from_json_str(ops).map_err(json_error)?;
         to_json_str(&self.inner.apply(ops).map_err(error)?)
     }
 
@@ -154,7 +154,7 @@ impl Document {
             .editor
             .as_mut()
             .ok_or_else(|| JsError::new("Open the editor view first"))?;
-        let ops = from_json(ops)?;
+        let ops = Op::vec_from_json_str(ops).map_err(json_error)?;
         editor
             .apply(&mut self.inner, ops, |changes| to_json_str(changes))
             .map_err(error)?
@@ -199,7 +199,7 @@ impl Document {
     /// The input or an edit is invalid.
     #[wasm_bindgen(js_name = suggestEdits)]
     pub fn suggest_edits(&self, ops: &str, mark: &str) -> Result<String, JsError> {
-        let ops: Vec<Op> = from_json(ops)?;
+        let ops = Op::vec_from_json_str(ops).map_err(json_error)?;
         let mark = from_json(mark)?;
         to_json_str(&self.inner.suggest_edits(&ops, &mark).map_err(error)?)
     }
@@ -248,7 +248,7 @@ impl Document {
     #[wasm_bindgen(js_name = rangeAfter)]
     pub fn range_after(&self, range: &str, ops: &str) -> Result<String, JsError> {
         let range = from_json(range)?;
-        let ops: Vec<Op> = from_json(ops)?;
+        let ops = Op::vec_from_json_str(ops).map_err(json_error)?;
         to_json_str(&self.inner.range_after(range, &ops).map_err(error)?)
     }
 }
@@ -298,13 +298,16 @@ fn error(e: usual_core::Error) -> JsError {
     JsError::new(&format!("[{}] {e}", e.code()))
 }
 
+#[allow(clippy::needless_pass_by_value)]
+pub(crate) fn json_error(e: serde_json::Error) -> JsError {
+    let message = e.to_string();
+    let place = format!(" at line {} column {}", e.line(), e.column());
+    JsError::new(message.strip_suffix(&place).unwrap_or(&message))
+}
+
 /// Deserializes a JSON string from JavaScript using the single `serde_json` path shared with files.
 fn from_json<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, JsError> {
-    timed!(serde_json::from_str(json)).map_err(|e: serde_json::Error| {
-        let message = e.to_string();
-        let place = format!(" at line {} column {}", e.line(), e.column());
-        JsError::new(message.strip_suffix(&place).unwrap_or(&message))
-    })
+    timed!(serde_json::from_str(json)).map_err(json_error)
 }
 
 /// Serializes a value to JSON using the single `serde_json` path shared with files.

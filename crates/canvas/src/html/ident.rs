@@ -167,7 +167,7 @@ pub(crate) fn strip(
             out.tree = Some(tree);
             break;
         }
-        removals.sort_by_key(|r| (r.start, r.end));
+        crate::de::sort_by_key(&mut removals, |r| (r.start, r.end));
         let mut merged: Vec<Range<usize>> = Vec::new();
         for r in removals {
             match merged.last_mut() {
@@ -511,7 +511,7 @@ fn prints(tree: &Tree) -> Vec<Print> {
             .filter(|a| !a.name.starts_with("data-uo-"))
             .map(|a| (a.name.as_str(), a.value.as_str()))
             .collect();
-        attrs.sort_unstable();
+        crate::de::sort(&mut attrs);
         let mut deep: Vec<u64> = Vec::new();
         let mut text: Vec<u64> = Vec::new();
         for &c in &tree.node(n).children {

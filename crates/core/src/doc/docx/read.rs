@@ -292,7 +292,7 @@ impl ParagraphProps {
                 .retain(|(position, _)| !same(*position, entry.0, TWIPS));
             self.tabs.push(entry.clone());
         }
-        self.tabs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        usual_ooxml::sort::sort_by(&mut self.tabs, |a, b| a.0.total_cmp(&b.0));
     }
 }
 

@@ -84,22 +84,65 @@ impl Area {
 
 type Node = usize;
 
+/// Compact call argument list: 0, 1, or 2 arguments live inline inside `Expr` without heap
+/// allocation (covering `SUM(A1:B1)`, `TODAY()`, `ROUND(A1, 2)`, etc.).
+#[derive(Debug, Clone, PartialEq)]
+enum CallArgs {
+    Empty,
+    One(Node),
+    Two([Node; 2]),
+    Many(Box<[Node]>),
+}
+
+impl CallArgs {
+    fn from_vec(args: Vec<Node>) -> Self {
+        match args.len() {
+            0 => Self::Empty,
+            1 => Self::One(args[0]),
+            2 => Self::Two([args[0], args[1]]),
+            _ => Self::Many(args.into_boxed_slice()),
+        }
+    }
+
+    fn as_slice(&self) -> &[Node] {
+        match self {
+            Self::Empty => &[],
+            Self::One(a) => std::slice::from_ref(a),
+            Self::Two(pair) => pair.as_slice(),
+            Self::Many(many) => many,
+        }
+    }
+
+    fn as_mut_slice(&mut self) -> &mut [Node] {
+        match self {
+            Self::Empty => &mut [],
+            Self::One(a) => std::slice::from_mut(a),
+            Self::Two(pair) => pair.as_mut_slice(),
+            Self::Many(many) => many,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct LocalVar {
+    name: String,
+    optional: bool,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum Expr {
     Invalid,
+    InvalidRef,
     Literal(Value),
-    Reference(Option<Area>),
+    Reference(Area),
     /// An array literal, such as `{1, 2; 3, 4}`: its rows of items.
-    Array(Vec<Vec<Node>>),
-    Union(Vec<Node>),
+    Array(Box<[Vec<Node>]>),
+    Union(Box<[Node]>),
     Unary(Unary, Node),
     Binary(Binary, Node, Node),
-    Call(Function, Vec<Node>),
-    Invoke(Node, Vec<Node>),
-    Local {
-        name: String,
-        optional: bool,
-    },
+    Call(Function, CallArgs),
+    Invoke(Node, CallArgs),
+    Local(Box<LocalVar>),
     NamedLambda(Node),
     /// A table reference (`Table1[Column]`), found by the table's name when worked out.
     Table(Box<TableRef>),
@@ -130,15 +173,21 @@ enum Binary {
     GreaterEqual,
 }
 
+type NameSpans = Box<[(Range<usize>, String)]>;
+
 #[derive(Debug, Clone, PartialEq)]
 struct Formula {
-    nodes: Vec<Expr>,
+    nodes: Box<[Expr]>,
     root: Node,
     /// Byte spans of sheet qualifiers, including quotes but not `!`, in the original input.
-    names: Vec<(Range<usize>, String)>,
+    names: Option<NameSpans>,
 }
 
 impl Formula {
+    fn names_slice(&self) -> &[(Range<usize>, String)] {
+        self.names.as_deref().unwrap_or(&[])
+    }
+
     /// Imported Excel results can stand in for syntax and names the engine cannot resolve.
     fn needs_imported_result(&self, result: &Value) -> bool {
         matches!(result, Value::Error(FormulaError::Name))

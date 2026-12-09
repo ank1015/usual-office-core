@@ -1,4 +1,4 @@
-use super::{Cell, invalid, read_cells};
+use super::{ParsedCells, invalid, read_cells};
 use crate::range::Region;
 use crate::{
     Border, BorderPatch, CellFormat, Change, Error, MergeHow, Op, Range, SheetLayout, Workbook,
@@ -10,7 +10,7 @@ pub(super) struct Grid {
     pub(super) color: Option<String>,
     pub(super) hidden: bool,
     pub(super) layout: SheetLayout,
-    pub(super) cells: Vec<Cell>,
+    pub(super) cells: ParsedCells,
     pub(super) formats: Vec<Region<CellFormat>>,
     pub(super) horizontal: Vec<Region<Border>>,
     pub(super) vertical: Vec<Region<Border>>,
@@ -62,6 +62,7 @@ pub(super) fn read_sheet(
     }
     if data
         .cells
+        .fallback
         .iter()
         .any(|cell| cell.row >= rows || cell.col >= columns)
     {

@@ -103,7 +103,7 @@ impl Workbook {
         self.sheets[to].clear_moved_cells(area, target_guarded)?;
         self.set_data_validation(&target, area, None)?;
         self.sheets[to].merges.extend(merges);
-        self.sheets[to].merges.sort_unstable();
+        usual_ooxml::sort::sort(&mut self.sheets[to].merges);
         for (place, snapshot) in placements.iter().zip(snapshots) {
             self.paste_range_format(&target, &snapshot, place)?;
             for validation in snapshot.validations {
@@ -119,7 +119,7 @@ impl Workbook {
                     col: cell.col,
                 });
                 let sheet = &mut self.sheets[to];
-                sheet.cells.insert(at, cell.input);
+                sheet.cells.insert(at, cell.input.into());
                 if let Some(link) = cell.link {
                     sheet.objects.links.insert(at, link);
                 }
@@ -203,7 +203,7 @@ impl Workbook {
                     if len > MAX_INPUT_LEN {
                         return Err(Error::InputTooLong { len });
                     }
-                    *input = next;
+                    *input = next.into();
                 }
             }
         }

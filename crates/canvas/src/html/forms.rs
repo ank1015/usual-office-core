@@ -651,7 +651,7 @@ impl FrameDoc {
                 ),
             );
         }
-        edits.sort_by_key(|(at, order, _)| (*at, *order));
+        crate::de::sort_by_key(&mut edits, |(at, order, _)| (*at, *order));
         (edits.into_iter().map(|(_, _, e)| e).collect(), missing)
     }
 

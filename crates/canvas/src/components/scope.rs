@@ -730,7 +730,7 @@ pub fn component_css(component: &str, main: &MainCss<'_>, page: &str, own: &str)
         }
     }
     let charset_first = |list: &mut Vec<String>| {
-        list.sort_by_key(|s| !s.to_ascii_lowercase().starts_with("@charset"));
+        crate::de::sort_by_key(list, |s| !s.to_ascii_lowercase().starts_with("@charset"));
     };
     charset_first(&mut statements);
     let mut css = statements.clone();

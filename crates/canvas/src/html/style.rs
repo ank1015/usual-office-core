@@ -214,7 +214,7 @@ pub(crate) fn get_property(style: &str, property: &str) -> Option<(String, bool)
 }
 
 fn cut(s: &str, ranges: &mut [(usize, usize)]) -> String {
-    ranges.sort_unstable();
+    crate::de::sort(ranges);
     let mut out = String::with_capacity(s.len());
     let mut from = 0;
     for &(a, b) in ranges.iter() {

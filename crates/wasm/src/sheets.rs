@@ -1,5 +1,5 @@
 //! Spreadsheet bindings in the shared wasm module.
-use super::{from_json, to_json_str};
+use super::{from_json, json_error, to_json_str};
 use crate::sheet_cells::{ChangesRead, OpenCells};
 use usual_sheets::{
     CellRef, Clock, HomeNumberFormat, NumberFormat, Op, PrintPlanRequest, Range, SplitDelimiter,
@@ -305,7 +305,7 @@ impl Workbook {
     /// Why the operation was refused, or that it is not an operation.
     pub fn apply(&mut self, op: &str) -> Result<(), JsError> {
         self.lend(op);
-        let op: Op = from_json(op)?;
+        let op = Op::from_json_str(op).map_err(json_error)?;
         self.inner.apply(op).map_err(error)?;
         self.invalidate();
         Ok(())
@@ -325,7 +325,8 @@ impl Workbook {
         change: Option<String>,
     ) -> Result<String, JsError> {
         self.lend(ops);
-        let (ops, clock) = (from_json(ops)?, clock_of(unix_ms, utc_offset_minutes));
+        let ops = Op::vec_from_json_str(ops).map_err(json_error)?;
+        let clock = clock_of(unix_ms, utc_offset_minutes);
         let applied = match change {
             Some(id) => self.inner.apply_change(ops, clock, &id),
             None => self.inner.apply_ops_at(ops, clock),
@@ -333,6 +334,42 @@ impl Workbook {
         .map_err(error)?;
         self.note(&applied.changed);
         to_json_str(&applied)
+    }
+
+    /// Applies a batch of accepted changes (JSON array of `{ id, unixMs, utcOffsetMinutes, ops }`)
+    /// without computing reverse operations or change summaries.
+    ///
+    /// # Errors
+    /// Why any change was refused or malformed.
+    #[wasm_bindgen(js_name = applyAccepted)]
+    pub fn apply_accepted(&mut self, changes: &str) -> Result<(), JsError> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct AcceptedSheetChange<'a> {
+            id: std::borrow::Cow<'a, str>,
+            unix_ms: f64,
+            utc_offset_minutes: f64,
+            #[serde(borrow)]
+            ops: Vec<&'a serde_json::value::RawValue>,
+        }
+        self.lend(changes);
+        let changes: Vec<AcceptedSheetChange<'_>> =
+            serde_json::from_str(changes).map_err(|e| JsError::new(&e.to_string()))?;
+        if changes.is_empty() {
+            return Ok(());
+        }
+        for change in changes {
+            let mut ops = Vec::with_capacity(change.ops.len());
+            for raw in change.ops {
+                ops.push(Op::from_json_str(raw.get()).map_err(json_error)?);
+            }
+            let clock = clock_of(change.unix_ms, change.utc_offset_minutes);
+            self.inner
+                .apply_change_no_reverse(ops, clock, &change.id)
+                .map_err(error)?;
+        }
+        self.invalidate();
+        Ok(())
     }
 
     /// Fast path for a single `setCell` edit without JSON-parsing `Op`.
@@ -378,7 +415,8 @@ impl Workbook {
         change: Option<String>,
     ) -> Result<String, JsError> {
         self.lend(ops);
-        let (ops, clock) = (from_json(ops)?, clock_of(unix_ms, utc_offset_minutes));
+        let ops = Op::vec_from_json_str(ops).map_err(json_error)?;
+        let clock = clock_of(unix_ms, utc_offset_minutes);
         let summarized = match change {
             Some(id) => self.inner.apply_change_summarized(ops, undo, clock, &id),
             None => self.inner.apply_ops_summarized_at(ops, undo, clock),
@@ -421,7 +459,7 @@ impl Workbook {
         utc_offset_minutes: f64,
     ) -> Result<(), JsError> {
         self.lend(op);
-        let op: Op = from_json(op)?;
+        let op = Op::from_json_str(op).map_err(json_error)?;
         self.inner
             .apply_at(op, clock_of(unix_ms, utc_offset_minutes))
             .map_err(error)?;
@@ -462,6 +500,118 @@ impl Workbook {
     /// When no sheet has the ID.
     pub fn cells(&self, sheet: &str) -> Result<String, JsError> {
         self.inner.open_cells_compact(sheet).map_err(error)
+    }
+
+    /// Starts following a sheet's cell deltas via `cellChanges` without serializing every cell.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    #[wasm_bindgen(js_name = watchCells)]
+    pub fn watch_cells(&mut self, sheet: &str) -> Result<(), JsError> {
+        self.open = None;
+        self.inner.track_recalc(false);
+        // Verify the sheet exists in O(1) before enabling tracking.
+        let _ = self.inner.merges(sheet).map_err(error)?;
+        self.inner.track_recalc(true);
+        self.open = Some(OpenCells::new(sheet));
+        Ok(())
+    }
+
+    /// One cell's view (JSON), or `None` when the cell is empty.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID, or the coordinate is outside the engine limits.
+    pub fn cell(&self, sheet: &str, row: u32, col: u32) -> Result<Option<String>, JsError> {
+        let cell = self.inner.cell(sheet, row, col).map_err(error)?;
+        cell.map(|c| to_json_str(&c)).transpose()
+    }
+
+    /// The cells of a rectangular area in compact wire JSON.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    #[wasm_bindgen(js_name = cellsIn)]
+    pub fn cells_in(
+        &self,
+        sheet: &str,
+        start_row: u32,
+        start_col: u32,
+        end_row: u32,
+        end_col: u32,
+    ) -> Result<String, JsError> {
+        self.inner
+            .cells_in_compact(
+                sheet,
+                Range {
+                    start_row,
+                    start_col,
+                    end_row,
+                    end_col,
+                },
+            )
+            .map_err(error)
+    }
+
+    /// The last row and column on `sheet` with anything in them (JSON), or `None` when empty.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    #[wasm_bindgen(js_name = usedEnd)]
+    pub fn used_end(&self, sheet: &str) -> Result<Option<String>, JsError> {
+        let end = self.inner.used_end_of(sheet).map_err(error)?;
+        end.map(|r| to_json_str(&r)).transpose()
+    }
+
+    /// The first column strictly after `col` in `row` with an input or spilled value.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    #[wasm_bindgen(js_name = nextInputCol)]
+    pub fn next_input_col(&self, sheet: &str, row: u32, col: u32) -> Result<Option<u32>, JsError> {
+        self.inner.next_input_col(sheet, row, col).map_err(error)
+    }
+
+    /// Ctrl+Arrow jump target from `(row, col)` (JSON `CellRef`).
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    #[wasm_bindgen(js_name = jumpCell)]
+    pub fn jump_cell(
+        &self,
+        sheet: &str,
+        row: u32,
+        col: u32,
+        by_row: bool,
+        forward: bool,
+        count: u32,
+    ) -> Result<String, JsError> {
+        to_json_str(
+            &self
+                .inner
+                .jump_cell(sheet, CellRef { row, col }, by_row, forward, count)
+                .map_err(error)?,
+        )
+    }
+
+    /// The contiguous data region around `(row, col)` (JSON `Range`).
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    #[wasm_bindgen(js_name = currentRegion)]
+    pub fn current_region(&self, sheet: &str, row: u32, col: u32) -> Result<String, JsError> {
+        to_json_str(
+            &self
+                .inner
+                .current_region(sheet, CellRef { row, col })
+                .map_err(error)?,
+        )
     }
 
     /// The cells of a sheet in compact wire JSON, and from now on followed by `cellChanges`.

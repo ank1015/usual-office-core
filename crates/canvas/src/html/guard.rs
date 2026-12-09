@@ -267,7 +267,7 @@ pub fn retired_data(before: &str, after: &str) -> Vec<String> {
             }
         }
     }
-    out.sort_unstable();
+    crate::de::sort(&mut out);
     out.dedup();
     out
 }

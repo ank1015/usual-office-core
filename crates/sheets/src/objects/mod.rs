@@ -91,10 +91,18 @@ pub(crate) fn value_text(value: &Value) -> String {
         Value::Text(text) => text.clone(),
         Value::Bool(b) => if *b { "TRUE" } else { "FALSE" }.into(),
         Value::Empty => String::new(),
-        Value::Error(code) => serde_json::to_value(code)
-            .ok()
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .unwrap_or_default(),
+        Value::Error(code) => match code {
+            crate::FormulaError::Null => "#NULL!",
+            crate::FormulaError::DivideByZero => "#DIV/0!",
+            crate::FormulaError::Value => "#VALUE!",
+            crate::FormulaError::Reference => "#REF!",
+            crate::FormulaError::Name => "#NAME?",
+            crate::FormulaError::NotAvailable => "#N/A",
+            crate::FormulaError::Number => "#NUM!",
+            crate::FormulaError::Spill => "#SPILL!",
+            crate::FormulaError::Calc => "#CALC!",
+        }
+        .to_owned(),
     }
 }
 

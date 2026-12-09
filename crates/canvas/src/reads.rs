@@ -369,7 +369,7 @@ impl State {
                 .unwrap_or(0)
         };
         for family in &mut families {
-            family.faces.sort_by(|a, b| {
+            crate::de::sort_by(&mut family.faces, |a, b| {
                 first_weight(&a.weight)
                     .cmp(&first_weight(&b.weight))
                     .then_with(|| a.weight.cmp(&b.weight))
@@ -378,7 +378,7 @@ impl State {
                     })
             });
         }
-        families.sort_by_key(|f| f.family.to_lowercase());
+        crate::de::sort_by_key(&mut families, |f| f.family.to_lowercase());
         families
     }
 
@@ -494,7 +494,7 @@ impl State {
             .filter(|(_, f)| options.hidden.unwrap_or(false) || !f.hidden)
             .filter(|(_, f)| options.standalone.unwrap_or(true) || !f.standalone)
             .collect();
-        frames.sort_by(|a, b| {
+        crate::de::sort_by(&mut frames, |a, b| {
             a.1.y
                 .total_cmp(&b.1.y)
                 .then(a.1.x.total_cmp(&b.1.x))
@@ -510,7 +510,7 @@ impl State {
         Ok(rows
             .into_iter()
             .flat_map(|mut row| {
-                row.sort_by(|a, b| a.1.x.total_cmp(&b.1.x).then(a.0.cmp(&b.0)));
+                crate::de::sort_by(&mut row, |a, b| a.1.x.total_cmp(&b.1.x).then(a.0.cmp(&b.0)));
                 row.into_iter().map(|(_, f)| f.id.clone())
             })
             .collect())
@@ -829,7 +829,7 @@ fn top(per_frame: &[Vec<String>], keep: usize, fold: bool) -> Vec<(String, usize
         }
     }
     counts.retain(|(_, n)| *n >= 2);
-    counts.sort_by_key(|c| std::cmp::Reverse(c.1));
+    crate::de::sort_by_key(&mut counts, |c| std::cmp::Reverse(c.1));
     counts.truncate(keep);
     counts
 }

@@ -1,4 +1,5 @@
 //! Local document editing, native files and Word interchange.
+#![recursion_limit = "1024"]
 mod border;
 mod comments;
 mod doc;

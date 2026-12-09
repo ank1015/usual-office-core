@@ -105,7 +105,7 @@ impl Shape {
                 }
             })
             .collect();
-        out.sort_by_key(|&(a, e)| (a, e.seq));
+        crate::de::sort_by_key(&mut out, |&(a, e)| (a, e.seq));
         out
     }
 
@@ -117,7 +117,7 @@ impl Shape {
             .filter(|e| (lo..hi).contains(&e.anchor))
             .copied()
             .collect();
-        out.sort_by_key(|e| (e.anchor, e.seq));
+        crate::de::sort_by_key(&mut out, |e| (e.anchor, e.seq));
         out
     }
 
@@ -134,7 +134,7 @@ impl Shape {
                 out.push((kind, from - hi + shift_to, end - hi + shift_to, parent));
             }
         }
-        out.sort_by_key(|&(_, a, b, _)| (a, b));
+        crate::de::sort_by_key(&mut out, |&(_, a, b, _)| (a, b));
         let mut joined: Vec<(u8, usize, usize, u32)> = Vec::with_capacity(out.len());
         for x in out {
             match joined.last_mut() {
@@ -525,7 +525,9 @@ fn attributes_reverse(
     if tags.is_empty() {
         return None;
     }
-    tags.sort_by_key(|&(_, m)| at.el(m).start.as_ref().map_or(0, |t| t.span.start));
+    crate::de::sort_by_key(&mut tags, |&(_, m)| {
+        at.el(m).start.as_ref().map_or(0, |t| t.span.start)
+    });
     // The tags alone must make the difference, and only through their own attributes.
     let mut a_from = 0usize;
     let mut b_from = 0usize;
