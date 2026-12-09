@@ -62,7 +62,7 @@ const CLASSES: [(&str, &str); 5] = [
 ];
 
 /// The presets the engine names, by class and `PowerPoint`'s preset id.
-pub const PRESETS: [(&str, i32, &str); 36] = [
+pub const PRESETS: [(&str, i32, &str); 37] = [
     ("entr", 1, "appear"),
     ("entr", 2, "flyIn"),
     ("entr", 3, "blinds"),
@@ -99,6 +99,7 @@ pub const PRESETS: [(&str, i32, &str); 36] = [
     ("exit", 18, "strips"),
     ("exit", 22, "wipe"),
     ("exit", 23, "zoom"),
+    ("exit", 53, "basicZoom"),
 ];
 
 /// Fly In's and Fly Out's directions, by preset subtype.

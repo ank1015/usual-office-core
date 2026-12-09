@@ -11,9 +11,41 @@ use usual_slides::drawingml::Color;
 use usual_slides::model::Owner;
 use usual_slides::pptx::PptxOptions;
 
-/// The generated corpus: `generated/` when it has been made, or made now with Node into the
-/// test's own folder (it is git-ignored, so CI makes it).
+/// The corpus: the generated half (`generated/` when it has been made, or made now with Node
+/// into the test's own folder, as it is git-ignored) and the PowerPoint-saved half, committed.
 fn corpus() -> Vec<(String, Vec<u8>)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/slides/corpus");
+    let mut files = generated();
+    files.extend(decks_in(&root.join("powerpoint"), "powerpoint/"));
+    assert_eq!(
+        files.len(),
+        21 + 23,
+        "the corpus has 21 generated files and 23 PowerPoint saved"
+    );
+    files
+}
+
+fn decks_in(dir: &Path, prefix: &str) -> Vec<(String, Vec<u8>)> {
+    let mut files: Vec<(String, Vec<u8>)> = std::fs::read_dir(dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|e| e == "pptx" || e == "potx" || e == "ppsx")
+        })
+        .map(|p| {
+            (
+                format!("{prefix}{}", p.file_name().unwrap().to_string_lossy()),
+                std::fs::read(&p).unwrap(),
+            )
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+fn generated() -> Vec<(String, Vec<u8>)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/slides/corpus");
     let mut dir = root.join("generated");
     if !dir.join("21-show.ppsx").exists() {
@@ -27,22 +59,7 @@ fn corpus() -> Vec<(String, Vec<u8>)> {
             assert!(status.success(), "make.mjs failed");
         }
     }
-    let mut files: Vec<(String, Vec<u8>)> = std::fs::read_dir(&dir)
-        .unwrap()
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| {
-            p.extension()
-                .is_some_and(|e| e == "pptx" || e == "potx" || e == "ppsx")
-        })
-        .map(|p| {
-            (
-                p.file_name().unwrap().to_string_lossy().into_owned(),
-                std::fs::read(&p).unwrap(),
-            )
-        })
-        .collect();
-    files.sort();
+    let files = decks_in(&dir, "");
     assert_eq!(files.len(), 21, "the generated corpus has 21 files");
     files
 }
@@ -153,16 +170,13 @@ fn every_corpus_file_opens_and_saves_back_with_the_same_content() {
         // Untouched: every part as it was opened, byte for byte.
         let saved = deck.to_pptx(&PptxOptions::default());
         let (before, after) = (parts(&bytes), parts(&saved));
-        assert_eq!(
-            before.keys().collect::<Vec<_>>(),
-            after.keys().collect::<Vec<_>>(),
-            "{name}: the same parts"
-        );
+        if before.keys().ne(after.keys()) {
+            failures.push(format!("{name}: other parts"));
+        }
         for (part, b) in &before {
-            assert!(
-                after[part] == *b,
-                "{name}: {part} is byte for byte the same"
-            );
+            if after.get(part) != Some(b) {
+                failures.push(format!("{name}: {part} is not byte for byte the same"));
+            }
         }
         // Written from the model: the same content.
         let rewritten = deck.to_pptx(&PptxOptions {
@@ -173,22 +187,37 @@ fn every_corpus_file_opens_and_saves_back_with_the_same_content() {
             failures.push(format!("{name}: {p}"));
         }
         // And opened again, the same deck, with the same ids.
-        let again = Deck::from_pptx(&rewritten).unwrap();
-        assert_eq!(
-            deck.to_json(true),
-            again.to_json(true),
-            "{name}: the same deck again"
-        );
+        let json = deck.to_json(true);
+        let again = Deck::from_pptx(&rewritten).unwrap().to_json(true);
+        if let Some(d) = first_difference(&json, &again) {
+            failures.push(format!("{name}: opened again, another deck at {d}"));
+        }
         // The native file: toJson, fromJson, toJson gives the same text, and the deck it
         // opens saves the same content.
-        let json = deck.to_json(true);
         let opened = Deck::from_json(&json, None).unwrap();
-        assert!(json == opened.to_json(true), "{name}: the same JSON again");
+        if let Some(d) = first_difference(&json, &opened.to_json(true)) {
+            failures.push(format!("{name}: other JSON again at {d}"));
+        }
         for p in content_differences(&bytes, &opened.to_pptx(&PptxOptions::default())) {
             failures.push(format!("{name} from JSON: {p}"));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Where two texts first differ, with a little of each.
+fn first_difference(a: &str, b: &str) -> Option<String> {
+    let at = a
+        .bytes()
+        .zip(b.bytes())
+        .position(|(x, y)| x != y)
+        .or_else(|| (a.len() != b.len()).then(|| a.len().min(b.len())))?;
+    let near = |s: &str| {
+        let from = s.floor_char_boundary(at.saturating_sub(60));
+        let to = s.ceil_char_boundary((at + 60).min(s.len()));
+        s[from..to].to_owned()
+    };
+    Some(format!("{at}: {:?} / {:?}", near(a), near(b)))
 }
 
 fn open(name: &str) -> Deck {
@@ -331,6 +360,16 @@ fn animations_are_read_as_effects_and_written_as_powerpoint_writes_them() {
         ]
     );
     assert_eq!(effects[2].direction.as_deref(), Some("fromBottom"));
+    // PowerPoint's own: every preset its Animation pane made is named, with its timing.
+    let web = open("powerpoint/p04-animations.pptx");
+    let all: Vec<_> = web.slides.iter().flat_map(motion::effects).collect();
+    assert_eq!(all.len(), 17);
+    assert!(all.iter().all(|e| e.preset != "custom"), "{all:#?}");
+    let with = all.iter().find(|e| e.start == Start::WithPrevious).unwrap();
+    assert_eq!(
+        (with.preset.as_str(), with.delay, with.duration),
+        ("fade", 500, 1250)
+    );
     for s in &deck.slides {
         let timing = s.xml.timing.clone();
         let mut again = timing.clone();

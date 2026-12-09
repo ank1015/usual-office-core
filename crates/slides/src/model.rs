@@ -40,9 +40,16 @@ pub type Rels = Vec<Rel>;
 /// Relationship types, after `http://schemas.openxmlformats.org/officeDocument/2006/relationships/`.
 pub const RT: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
 
-/// Whether a relationship is of a type: its last segment (`slideLayout`, `image`, …).
+/// Whether a relationship is of a standard type, named by its last segment (`slideLayout`,
+/// `image`, …). Others' types of the same name are not it: PowerPoint's modern comments are
+/// `…/office/2018/10/relationships/comments`, not the legacy `p:cmLst`.
 pub fn rel_is(rel: &Rel, kind: &str) -> bool {
-    rel.kind.rsplit('/').next() == Some(kind)
+    [
+        "http://purl.oclc.org/ooxml/officeDocument/relationships/",
+        RT,
+    ]
+    .iter()
+    .any(|ns| rel.kind.strip_prefix(ns) == Some(kind))
 }
 
 /// The id of a relationship to `target` of `kind` (a last segment), added when there is none.
