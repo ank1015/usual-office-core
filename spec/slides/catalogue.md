@@ -1,4 +1,4 @@
-# Slides: feature catalogue (draft)
+# Slides: feature catalogue
 
 This is the working list for the Slides tab, from three sources:
 
@@ -12,6 +12,9 @@ This is the working list for the Slides tab, from three sources:
 Each line ends with the phase that delivers it (P1–P5, see the plan at the end). **Keep** means
 we read it, show it as well as we can and write it back unchanged, without an editor for it.
 **Not planned** means left out on purpose.
+
+Settled on 2026-12-09: the status bar (SLIDES-TAB-007), the Not planned rows, and a PowerPoint-saved
+half of the corpus made in PowerPoint for the web.
 
 ## 1. Files and compatibility
 
