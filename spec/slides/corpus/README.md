@@ -6,8 +6,8 @@ two halves:
 - **Generated.** `make.mjs` writes 21 files from hand-written PresentationML: 19 decks, a
   template and a show. Each one covers one part of the catalogue and has the smallest XML that shows it. These files are not
   checked in. They are made again when needed, with the same bytes every time.
-- **Saved by PowerPoint**, in `powerpoint/` (to come). These are real files from PowerPoint,
-  with PowerPoint's own pictures and video exports of them. Some tests need what only
+- **Saved by PowerPoint**, in `powerpoint/`. These are real files from PowerPoint for the web,
+  with PowerPoint's own pictures of them. Some tests need what only
   PowerPoint gives: its line breaks and pixels (SLIDES-RENDER-002, SLIDES-RENDER-003), and its
   exact bytes for parts the engine keeps without modelling them (SLIDES-PPTX-004).
 
@@ -110,26 +110,44 @@ the overridden one. It numbers slides from 1 even when the first slide number is
 nothing for the ink in 14-kept-objects. python-pptx opens only the .pptx main content types,
 so it refuses the template and the show.
 
-## Left to the PowerPoint-saved half
+## The PowerPoint-saved half
 
-These are left out of the generated half on purpose. Their XML is not fully published, so
-we would be guessing at what PowerPoint writes. Or the tests need PowerPoint's own output.
+Made on 2026-12-09 in PowerPoint for the web, in a personal OneDrive.
 
-- The `p14:` and `p15:` transitions (vortex, ripple, `p15:prstTrans` and the rest), which make
-  up the rest of the 44 in SLIDES-MOTION-002.
-- Modern comments and threaded replies (`p188:`), for SLIDES-AGENT.
+- `01-minimal.pptx` to `19-size-portrait.pptx`: each generated deck, uploaded and changed in a
+  way that leaves no trace (a slide duplicated, then the duplicate undone), so that PowerPoint
+  saved it again, then downloaded with "Download a copy". Every file's bytes differ from the
+  generated one.
+- `renders/<deck>/SlideN.jpg`: PowerPoint's "Export to images" of those decks. They are
+  1280 × 720 for 16:9, 960 × 720 for 4:3, 768 × 768 for the custom size and 720 × 1280 for
+  portrait.
+- Four decks made in PowerPoint for the web itself:
+
+| File                       | What it has                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| p01-transitions.pptx       | 44 slides, one transition each, in the order of the web gallery: Morph (with its `p:fade` fallback), Fade, Push, Wipe, Split, Reveal, Cut, Random Bars, Shape, Uncover, Cover, the eleven `p15:prstTrans` presets (Fall Over to Crush, Peel Off and the rest), Dissolve, Checkerboard, Blinds, Clock, Ripple, Glitter, Vortex, Switch, Flip, Gallery, Cube, Doors, Box, Comb, Zoom, Random, Pan, Conveyor, Rotate, Window, Orbit and Fly Through. |
+| p02-comments.pptx          | Modern comments (`p188:`): a comment anchored to the title with a reply in its thread, and a resolved comment on the slide. The author's name and account id are replaced with "Corpus Author" in `ppt/authors.xml`; nothing else in the file is changed.                                                                                                                                                                                         |
+| p03-smartart-alt-text.pptx | A SmartArt list (Basic Block List) with three of its five nodes filled in, with its data, layout, style, colour and drawing parts. A rectangle marked decorative (`adec:decorative`).                                                                                                                                                                                                                                                             |
+| p04-animations.pptx        | 13 slides of animations from the web's Animation pane. Entrance: Fade (`presetID` 10), Fade With Previous with a duration of 1.25 s and a delay of 0.5 s, Split (16), Fly In (2) with a subtitle that fades in by paragraph, Wipe From Left (22), Zoom (53). Emphasis: Spin (8), Change Font Color (3, twice), Transparency (9). Exit: Fade, Fly Out, Zoom; the last slide adds paragraphs that fade in, the second After Previous.               |
+
+The template and the show (20, 21) are not in this half: PowerPoint for the web opens .potx and
+.ppsx files only in its viewer, so it can't save them again.
+
+PowerPoint repairs a chart whose axis ids (`c:axId`) are 2^31 or more, though the schema allows
+any unsigned int. It opened 15-charts as one empty slide until `make.mjs` kept its ids below
+2^31.
+
+## Left to later
+
+PowerPoint for the web can't make these, so they wait for desktop PowerPoint:
+
+- Charts made by PowerPoint (the web could not create the linked workbook), the other chart
+  types, chart styles and colour parts (SLIDES-CHART).
 - Media timing nodes (`p:video`, `p:cMediaNode`), and trim, fade and bookmarks in `p14:media`
   (SLIDES-MOTION-010, SLIDES-SHOW-006).
-- Animations that start by themselves on the first effect, and the other presets of
-  SLIDES-MOTION-004.
-- Decorative alt text (`adec:`) and the theme family extension.
-- SmartArt and embedded fonts (SLIDES-SHAPE-015, SLIDES-MODEL-016). Also the chart types,
-  chart styles and colour parts beyond the two charts (SLIDES-CHART).
-- PowerPoint's own form of the kept objects in 14-kept-objects. The generated half follows
-  the published extension schemas, but the `am3d:` model, the VML shape and the ink are written
-  from what PowerPoint is known to write. The original picture under the artistic effect is a
-  PNG, where PowerPoint writes HD Photo (.wdp).
-- The bytes PowerPoint writes for the built-in table styles, and for parts the engine keeps
-  (SLIDES-PPTX-004).
-- PowerPoint's pictures of each slide, and its video exports of transitions and animations
-  (SLIDES-RENDER-002, SLIDES-RENDER-003, SLIDES-MOTION-008).
+- Embedded fonts (SLIDES-MODEL-016) and the theme family extension.
+- PowerPoint's own form of the kept objects in 14-kept-objects: an OLE object, ink and a 3D
+  model inserted in PowerPoint, and an artistic effect over an HD Photo (.wdp).
+- Video exports of transitions and animations (SLIDES-MOTION-008).
+
+Icons were left out: they are Microsoft's stock content and not ours to publish.
