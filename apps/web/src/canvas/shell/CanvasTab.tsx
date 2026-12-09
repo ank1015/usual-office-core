@@ -27,13 +27,15 @@ import { printPage } from '../io/PrintPreview.tsx';
 import { registerParts } from '../register.ts';
 import { setIoContext } from '../io/context.ts';
 import type { CanvasSession } from '../session.ts';
+import { PendingMenubar } from './Menubar.tsx';
 import { CanvasEditor } from './CanvasEditor.tsx';
 import { CanvasErrorBoundary } from './CanvasErrorBoundary.tsx';
 import { CanvasBook, type SaveStatus } from './canvasBook.ts';
 
 /** What the workbook screen shows of the canvas tab: the top bar's and status bar's parts. */
 export type CanvasFrame = {
-  session: CanvasSession;
+  /** Undefined while the tab's canvas opens: the top bar and tabs show before it. */
+  session: CanvasSession | undefined;
   info: FileInfo;
   requestedName: RefObject<string>;
   nameFailed: boolean;
@@ -208,59 +210,87 @@ export const CanvasTab = memo(function CanvasTab({
         : 'Saved to this device';
   const focusStage = useRef<() => void>(() => undefined);
   const focus = useCallback(() => focusStage.current(), []);
-  const info = useMemo<FileInfo | undefined>(
+  // Before the canvas opens, the top bar's file commands act on the workbook alone.
+  const info = useMemo<FileInfo>(
     () =>
-      book &&
-      session && {
-        id: file.id,
-        book: file.book,
-        bookName: name,
-        name: file.name,
-        docs,
-        history: [],
-        createdAt: file.createdAt,
-        updatedAt: file.updatedAt,
-        status: stateText,
-        flush: () => book.flush(),
-        rename: (next) => {
-          requestedName.current = next;
-          setNameStatus('saving');
-          void renameWorkbook(file.book, next).then(
-            () => setNameStatus('saved'),
-            () => setNameStatus('failed'),
-          );
-        },
-        editName: () => titleRef.current?.focus(),
-        canvasExport: {
-          open: (format) => openExport(session, format),
-          print: () => printPage(session),
-        },
-        // A video still loading has no bytes to write: the file is then written without them.
-        current: () => {
-          try {
-            return session.canvas.toJson();
-          } catch {
-            return session.canvas.toJson({ assetData: false });
+      !book || !session
+        ? {
+            id: file.id,
+            book: file.book,
+            bookName: name,
+            name: file.name,
+            docs,
+            history: [],
+            createdAt: file.createdAt,
+            updatedAt: file.updatedAt,
+            status: stateText,
+            flush: async () => undefined,
+            rename: (next) => {
+              requestedName.current = next;
+              setNameStatus('saving');
+              void renameWorkbook(file.book, next).then(
+                () => setNameStatus('saved'),
+                () => setNameStatus('failed'),
+              );
+            },
+            editName: () => titleRef.current?.focus(),
+            current: () => file.content,
+            remove: async () => {
+              await deleteWorkbook(file.book);
+              navigate({ page: 'workspace' });
+            },
+            saveNow: () => titleRef.current?.blur(),
           }
-        },
-        remove: async () => {
-          await book.flush().catch(() => undefined);
-          await deleteWorkbook(file.book);
-          navigate({ page: 'workspace' });
-        },
-        saveNow: () => {
-          titleRef.current?.blur();
-          void book.flush().then(
-            () => showToast('Saved'),
-            () => undefined,
-          );
-        },
-      },
+        : {
+            id: file.id,
+            book: file.book,
+            bookName: name,
+            name: file.name,
+            docs,
+            history: [],
+            createdAt: file.createdAt,
+            updatedAt: file.updatedAt,
+            status: stateText,
+            flush: () => book.flush(),
+            rename: (next) => {
+              requestedName.current = next;
+              setNameStatus('saving');
+              void renameWorkbook(file.book, next).then(
+                () => setNameStatus('saved'),
+                () => setNameStatus('failed'),
+              );
+            },
+            editName: () => titleRef.current?.focus(),
+            canvasExport: {
+              open: (format) => openExport(session, format),
+              print: () => printPage(session),
+            },
+            // A video still loading has no bytes to write: the file is then written without them.
+            current: () => {
+              try {
+                return session.canvas.toJson();
+              } catch {
+                return session.canvas.toJson({ assetData: false });
+              }
+            },
+            remove: async () => {
+              await book.flush().catch(() => undefined);
+              await deleteWorkbook(file.book);
+              navigate({ page: 'workspace' });
+            },
+            saveNow: () => {
+              titleRef.current?.blur();
+              void book.flush().then(
+                () => showToast('Saved'),
+                () => undefined,
+              );
+            },
+          },
     [book, session, file, name, docs, stateText, titleRef],
   );
   const nameFailed = nameStatus === 'failed';
   useLayoutEffect(() => {
-    if (!session || !info || !active) return;
+    if (!active) return;
     publish({ session, info, requestedName, nameFailed, focus });
   }, [publish, session, info, nameFailed, focus, active]);
   useLayoutEffect(() => (active ? () => publish(undefined) : undefined), [publish, active]);
@@ -272,7 +302,10 @@ export const CanvasTab = memo(function CanvasTab({
           {error}
         </p>
       ) : !session ? (
-        <div className="cv-body" aria-busy="true" />
+        <div className="cv-editor" aria-busy="true">
+          <PendingMenubar page={file.kind === 'html'} />
+          <div className="cv-body" />
+        </div>
       ) : (
         <CanvasErrorBoundary>
           <CanvasEditor session={session} file={file} pending={pending} focusRef={focusStage} />

@@ -160,10 +160,10 @@ export class FrameHost {
   #mounted = new Map<string, Mounted>();
   /**
    * Per-host sentinel prefix so `renderFrameBundle` never touches multi-MB base64 strings. A
-   * sentinel is a URL that loads nothing (`about:blank`): one the frame shows before its
-   * asset's URL comes (a video's) is not asked of the server.
+   * sentinel is an empty `data:` URL: one the frame shows before its asset's URL comes (a
+   * video's) loads nothing and is not asked of the server.
    */
-  #sentinelPrefix = `about:blank#__UO_A_${Math.random().toString(36).slice(2, 10)}_`;
+  #sentinelPrefix = `data:,__UO_A_${Math.random().toString(36).slice(2, 10)}_`;
   /** Cached sentinel map keyed on `mirror.assets` identity. */
   #sentinelCache: { assets: readonly AssetEntry[]; map: Record<string, string> } | undefined;
   /**
