@@ -4,13 +4,17 @@
 //! the deck does not model kept; and the native JSON file.
 
 mod error;
+#[cfg(feature = "files")]
 mod ids;
+mod json;
 pub mod model;
 pub mod pml;
 #[cfg(feature = "files")]
 pub mod pptx;
+pub mod resolve;
 
 pub use error::Error;
+pub use json::{FORMAT, VERSION};
 pub use model::Deck;
 pub use usual_drawingml as drawingml;
 
@@ -29,4 +33,15 @@ impl Deck {
     pub fn to_pptx(&self, options: &pptx::PptxOptions) -> Vec<u8> {
         pptx::write(self, options)
     }
+}
+
+/// The SHA-256 of bytes, in lowercase hex, as assets name it (SLIDES-MODEL-015).
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    usual_ooxml::asset::sha256(bytes)
+        .iter()
+        .fold(String::new(), |mut s, b| {
+            let _ = write!(s, "{b:02x}");
+            s
+        })
 }

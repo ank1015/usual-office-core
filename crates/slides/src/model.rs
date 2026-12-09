@@ -38,15 +38,15 @@ pub struct Rel {
 pub type Rels = Vec<Rel>;
 
 /// Relationship types, after `http://schemas.openxmlformats.org/officeDocument/2006/relationships/`.
-pub(crate) const RT: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+pub const RT: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
 
 /// Whether a relationship is of a type: its last segment (`slideLayout`, `image`, …).
-pub(crate) fn rel_is(rel: &Rel, kind: &str) -> bool {
+pub fn rel_is(rel: &Rel, kind: &str) -> bool {
     rel.kind.rsplit('/').next() == Some(kind)
 }
 
 /// The id of a relationship to `target` of `kind` (a last segment), added when there is none.
-pub(crate) fn rel_id(rels: &mut Rels, kind: &str, target: &str) -> String {
+pub fn rel_id(rels: &mut Rels, kind: &str, target: &str) -> String {
     if let Some(r) = rels
         .iter()
         .find(|r| !r.external && r.target == target && rel_is(r, kind))
@@ -70,7 +70,7 @@ pub(crate) fn rel_id(rels: &mut Rels, kind: &str, target: &str) -> String {
 }
 
 /// The part a relationship of `rels` names by its id.
-pub(crate) fn rel_target<'a>(rels: &'a Rels, id: &str) -> Option<&'a str> {
+pub fn rel_target<'a>(rels: &'a Rels, id: &str) -> Option<&'a str> {
     rels.iter()
         .find(|r| r.id == id && !r.external)
         .map(|r| r.target.as_str())

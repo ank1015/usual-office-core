@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use usual_ooxml::tree::{self, Child, Node};
 use usual_ooxml::zip::Archive;
 use usual_slides::Deck;
+use usual_slides::drawingml::Color;
+use usual_slides::model::Owner;
 use usual_slides::pptx::PptxOptions;
 
 /// The generated corpus: `generated/` when it has been made, or made now with Node into the
@@ -170,10 +172,140 @@ fn every_corpus_file_opens_and_saves_back_with_the_same_content() {
         for p in content_differences(&bytes, &rewritten) {
             failures.push(format!("{name}: {p}"));
         }
-        // And opened again, the same deck.
+        // And opened again, the same deck, with the same ids.
         let again = Deck::from_pptx(&rewritten).unwrap();
-        let ids = |d: &Deck| d.slides.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
-        assert_eq!(ids(&deck), ids(&again), "{name}: the same slide ids");
+        assert_eq!(
+            deck.to_json(true),
+            again.to_json(true),
+            "{name}: the same deck again"
+        );
+        // The native file: toJson, fromJson, toJson gives the same text, and the deck it
+        // opens saves the same content.
+        let json = deck.to_json(true);
+        let opened = Deck::from_json(&json, None).unwrap();
+        assert!(json == opened.to_json(true), "{name}: the same JSON again");
+        for p in content_differences(&bytes, &opened.to_pptx(&PptxOptions::default())) {
+            failures.push(format!("{name} from JSON: {p}"));
+        }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+fn open(name: &str) -> Deck {
+    let bytes = corpus().into_iter().find(|(n, _)| n == name).unwrap().1;
+    Deck::from_pptx(&bytes).unwrap()
+}
+
+/// SLIDES-MODEL-008, SLIDES-TEXT-012: placeholders inherit from their layout's and master's,
+/// and text from the master's text styles.
+#[test]
+fn objects_inherit_from_layout_master_and_text_styles() {
+    let deck = open("01-minimal.pptx");
+    // The empty centre title takes its place and size from the Title Slide layout's, its
+    // 60 pt from the layout's list style, and its font from the master's title style.
+    assert_eq!(deck.inherits("s256-2", "position").as_deref(), Some("l1-2"));
+    assert_eq!(deck.inherits("s256-2", "fontSize").as_deref(), Some("l1-2"));
+    assert_eq!(
+        deck.inherits("s256-2", "font").as_deref(),
+        Some("master:m1:title:1")
+    );
+    assert_eq!(
+        deck.inherits("s256-3", "font").as_deref(),
+        Some("master:m1:body:1")
+    );
+    let slide = deck.resolved_slide("s256").unwrap();
+    let title = slide.shapes.iter().find(|s| s.id == "s256-2").unwrap();
+    let layout_title = deck.resolved_shape("l1-2").unwrap();
+    assert_eq!(title.transform, layout_title.transform);
+    assert_eq!(
+        title.text.as_ref().unwrap().paragraphs[0].end.sz,
+        Some(6000)
+    );
+
+    // Body levels come from the master's body style: 28, 24 and 20 pt.
+    let deck = open("02-layouts.pptx");
+    let content = deck.resolved_shape("s257-3").unwrap();
+    let sizes: Vec<_> = content
+        .text
+        .unwrap()
+        .paragraphs
+        .iter()
+        .map(|p| p.runs[0].props.sz)
+        .collect();
+    assert_eq!(sizes, [Some(2800), Some(2400), Some(2000)]);
+    assert_eq!(
+        deck.inherits("s257-2", "fontSize").as_deref(),
+        Some("master:m1:title:1")
+    );
+}
+
+/// SLIDES-THEME-003, SLIDES-MODEL-010: colour map overrides and the background chain.
+#[test]
+fn colour_maps_and_backgrounds_follow_slide_layout_master() {
+    let deck = open("10-structure.pptx");
+    let colour = |id: &str, name: &str| {
+        deck.scope(Owner::Slide(deck.slide(id).unwrap()))
+            .color(&Color::scheme(name))
+    };
+    // s261 maps tx1 and bg1 the other way round.
+    assert_eq!(colour("s256", "tx1"), colour("s261", "bg1"));
+    assert_eq!(colour("s256", "bg1"), colour("s261", "tx1"));
+    assert_ne!(colour("s261", "tx1"), colour("s261", "bg1"));
+    let from = |id: &str| deck.resolved_slide(id).unwrap().background.map(|b| b.from);
+    assert_eq!(from("s256").as_deref(), Some("m1"));
+    assert_eq!(from("s257").as_deref(), Some("s257"));
+}
+
+/// SLIDES-PPTX-004: what the deck does not model is kept: parts, objects and extensions.
+#[test]
+fn unknown_parts_objects_and_extensions_are_kept() {
+    let deck = open("14-kept-objects.pptx");
+    let kept: Vec<_> = deck.kept.iter().map(|k| k.path.as_str()).collect();
+    for path in [
+        "ppt/embeddings/Microsoft_Excel_Worksheet.xlsx",
+        "ppt/drawings/vmlDrawing1.vml",
+        "ppt/ink/ink1.xml",
+        "customXml/item1.xml",
+    ] {
+        assert!(kept.contains(&path), "{path} is kept");
+    }
+    assert!(
+        deck.asset("model3d1").is_some(),
+        "the 3D model's bytes are an asset"
+    );
+    // The ink and OLE object are objects with ids, in mc:AlternateContent.
+    assert!(deck.shape("s256-3").is_some() && deck.shape("s257-3").is_some());
+    let json = deck.to_json(true);
+    assert!(
+        json.contains("a14:m") && json.contains("am3d:model3d"),
+        "unknown elements are kept in place"
+    );
+}
+
+/// SLIDES-PPTX-001, SLIDES-MODEL-002: what does not open, and why.
+#[test]
+fn files_that_do_not_open_say_why() {
+    let err = Deck::from_pptx(b"not a zip").unwrap_err();
+    assert_eq!(err.code(), "invalid_file");
+    let mut ole = vec![0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+    ole.resize(1024, 0);
+    let err = Deck::from_pptx(&ole).unwrap_err();
+    assert_eq!(err.code(), "invalid_file");
+    assert!(err.message().contains("97"), "{}", err.message());
+
+    let deck = open("07-pictures-media.pptx");
+    let json = deck.to_json(true);
+    let broken = json.replacen("\"layout\":\"l", "\"layout\":\"missing", 1);
+    assert_eq!(
+        Deck::from_json(&broken, None).unwrap_err().code(),
+        "invalid_file"
+    );
+    let other = json.replacen("usual-office/slides", "usual-office/sheets", 1);
+    assert_eq!(
+        Deck::from_json(&other, None).unwrap_err().code(),
+        "invalid_file"
+    );
+    // Without asset data, the pictures open empty and are listed as missing.
+    let opened = Deck::from_json(&deck.to_json(false), None).unwrap();
+    assert!(opened.missing_assets().contains(&"image1"));
 }
