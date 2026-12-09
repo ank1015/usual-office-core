@@ -240,6 +240,11 @@ impl Workbook {
     ///
     /// Never panics: compact cell JSON is always valid UTF-8.
     pub fn cells_in_compact(&self, sheet: &str, area: Range) -> Result<String, Error> {
+        self.sheet_index(sheet)?;
+        // An area given from outside may be backwards: it holds no cells.
+        if area.start_row > area.end_row || area.start_col > area.end_col {
+            return Ok(Self::encode_cells_compact(&[]));
+        }
         let cells = self.cells_in(sheet, area)?;
         Ok(Self::encode_cells_compact(&cells))
     }
@@ -291,7 +296,8 @@ impl Workbook {
     ///
     /// # Errors
     ///
-    /// [`Error::UnknownSheet`] when no sheet has the ID.
+    /// [`Error::UnknownSheet`] when no sheet has the ID, [`Error::OutOfBounds`] when `from` is
+    /// past the sheet.
     pub fn jump_cell(
         &self,
         sheet: &str,
@@ -301,6 +307,7 @@ impl Workbook {
         count: u32,
     ) -> Result<CellRef, Error> {
         let index = self.sheet_index(sheet)?;
+        CellRef::new(from.row, from.col)?;
         let edge = if forward { count.saturating_sub(1) } else { 0 };
         if !by_row {
             let mut cols: Vec<u32> = self.sheets[index]
@@ -402,9 +409,11 @@ impl Workbook {
     ///
     /// # Errors
     ///
-    /// [`Error::UnknownSheet`] when no sheet has the ID.
+    /// [`Error::UnknownSheet`] when no sheet has the ID, [`Error::OutOfBounds`] when `active` is
+    /// past the sheet.
     pub fn current_region(&self, sheet: &str, active: CellRef) -> Result<Range, Error> {
         let index = self.sheet_index(sheet)?;
+        CellRef::new(active.row, active.col)?;
         let spilled = self.formulas.spilled_cells(index);
         let mut range = Range {
             start_row: active.row,

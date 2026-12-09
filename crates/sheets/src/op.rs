@@ -777,6 +777,9 @@ fn rewrite_tagged_raw(raw: &str) -> Result<String, serde_json::Error> {
             let mut fields = Vec::with_capacity(map.size_hint().unwrap_or(4));
             while let Some((k, v)) = map.next_entry::<Cow<'de, str>, &'de RawValue>()? {
                 if k == "type" {
+                    if tag.is_some() {
+                        return Err(de::Error::duplicate_field("type"));
+                    }
                     tag = Some(v);
                 } else {
                     fields.push((k, v));
@@ -841,19 +844,44 @@ impl Op {
 
 impl<'de> Deserialize<'de> for Op {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let mut map = serde_json::Map::<String, serde_json::Value>::deserialize(d)?;
-        let Some(serde_json::Value::String(tag)) = map.remove("type") else {
-            return Err(de::Error::missing_field("type"));
-        };
-        let tag_json = serde_json::to_string(&tag).map_err(de::Error::custom)?;
-        let body_json =
-            serde_json::to_string(&serde_json::Value::Object(map)).map_err(de::Error::custom)?;
-        let mut wrapped = String::with_capacity(tag_json.len() + body_json.len() + 3);
+        // The keys as given, repeats kept, so that a repeated field is refused as before.
+        struct Fields;
+        impl<'de> de::Visitor<'de> for Fields {
+            type Value = (Option<String>, Vec<(String, serde_json::Value)>);
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("an operation")
+            }
+            fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut tag = None;
+                let mut fields = Vec::with_capacity(map.size_hint().unwrap_or(4));
+                while let Some(key) = map.next_key::<String>()? {
+                    if key == "type" {
+                        if tag.is_some() {
+                            return Err(de::Error::duplicate_field("type"));
+                        }
+                        tag = Some(map.next_value::<String>()?);
+                    } else {
+                        fields.push((key, map.next_value::<serde_json::Value>()?));
+                    }
+                }
+                Ok((tag, fields))
+            }
+        }
+        let (tag, fields) = d.deserialize_map(Fields)?;
+        let tag = tag.ok_or_else(|| de::Error::missing_field("type"))?;
+        let mut wrapped = String::with_capacity(16 + fields.len() * 16);
         wrapped.push('{');
-        wrapped.push_str(&tag_json);
-        wrapped.push(':');
-        wrapped.push_str(&body_json);
-        wrapped.push('}');
+        wrapped.push_str(&serde_json::to_string(&tag).map_err(de::Error::custom)?);
+        wrapped.push_str(":{");
+        for (i, (key, value)) in fields.iter().enumerate() {
+            if i > 0 {
+                wrapped.push(',');
+            }
+            wrapped.push_str(&serde_json::to_string(key).map_err(de::Error::custom)?);
+            wrapped.push(':');
+            wrapped.push_str(&serde_json::to_string(value).map_err(de::Error::custom)?);
+        }
+        wrapped.push_str("}}");
         serde_json::from_str::<OpDe>(&wrapped)
             .map(Self::from)
             .map_err(de::Error::custom)
