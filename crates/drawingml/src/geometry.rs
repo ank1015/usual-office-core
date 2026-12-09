@@ -545,15 +545,34 @@ pub fn parse_definitions(xml: &str) -> Result<BTreeMap<String, CustomGeometry>, 
         .collect())
 }
 
-/// The preset geometries. Empty until the standard's definitions are added as data, and then
-/// read from them once.
-pub fn presets() -> &'static BTreeMap<String, CustomGeometry> {
-    static PRESETS: OnceLock<BTreeMap<String, CustomGeometry>> = OnceLock::new();
-    PRESETS.get_or_init(|| parse_definitions(PRESET_DEFINITIONS).unwrap_or_default())
+mod packed {
+    #![allow(clippy::unreadable_literal)]
+    include!(concat!(env!("OUT_DIR"), "/sizes.rs"));
+    pub const SHAPES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shapes.deflate"));
+    pub const WARPS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/warps.deflate"));
 }
 
-/// ECMA-376's `presetShapeDefinitions.xml`, to be supplied: until then, no presets.
-const PRESET_DEFINITIONS: &str = "<presetShapeDefinitons/>";
+/// Definitions packed by the build (`build.rs`), unpacked and read.
+fn unpack(data: &[u8], size: usize) -> BTreeMap<String, CustomGeometry> {
+    usual_ooxml::inflate::inflate(data, size)
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+        .and_then(|xml| parse_definitions(&xml).ok())
+        .unwrap_or_default()
+}
+
+/// The 187 preset geometries of ECMA-376 (`presetShapeDefinitions.xml`, in `data/`), read once.
+pub fn presets() -> &'static BTreeMap<String, CustomGeometry> {
+    static PRESETS: OnceLock<BTreeMap<String, CustomGeometry>> = OnceLock::new();
+    PRESETS.get_or_init(|| unpack(packed::SHAPES, packed::SHAPES_SIZE))
+}
+
+/// The preset text warps (`presetTextWarpDefinitions.xml`), read once: each is a pair of paths,
+/// the top and bottom lines text is bent between.
+pub fn text_warps() -> &'static BTreeMap<String, CustomGeometry> {
+    static WARPS: OnceLock<BTreeMap<String, CustomGeometry>> = OnceLock::new();
+    WARPS.get_or_init(|| unpack(packed::WARPS, packed::WARPS_SIZE))
+}
 
 impl PresetGeometry {
     /// Its preset's definition, when the engine has it.
@@ -625,5 +644,31 @@ mod tests {
             panic!("a move first")
         };
         assert!((x - 50.001).abs() < 1e-9 && y.abs() < 1e-9);
+    }
+
+    #[test]
+    fn every_preset_evaluates_to_paths() {
+        let all = presets();
+        assert_eq!(all.len(), 187);
+        for (name, geometry) in all {
+            let e = geometry.evaluate(200.0, 100.0, None);
+            assert!(!e.paths.is_empty(), "{name} has paths");
+            for p in &e.paths {
+                for s in &p.segments {
+                    let finite = match *s {
+                        Segment::MoveTo(x, y) | Segment::LineTo(x, y) => {
+                            x.is_finite() && y.is_finite()
+                        }
+                        Segment::QuadTo(a, b, c, d) => [a, b, c, d].iter().all(|v| v.is_finite()),
+                        Segment::CubicTo(a, b, c, d, e, f) => {
+                            [a, b, c, d, e, f].iter().all(|v| v.is_finite())
+                        }
+                        Segment::Close => true,
+                    };
+                    assert!(finite, "{name} evaluates to finite points");
+                }
+            }
+        }
+        assert!(text_warps().contains_key("textArchUp"));
     }
 }

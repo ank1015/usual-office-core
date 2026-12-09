@@ -15,6 +15,13 @@ xml_element! {
     }
 }
 
+impl TextWarp {
+    /// Its preset's definition (`textArchUp`, `textWave1`, …), when the engine has it.
+    pub fn definition(&self) -> Option<&'static crate::geometry::CustomGeometry> {
+        crate::geometry::text_warps().get(self.prst.as_deref()?)
+    }
+}
+
 xml_element! {
     /// `a:normAutofit`: shrink on overflow, as last worked out.
     pub struct NormalAutofit {
