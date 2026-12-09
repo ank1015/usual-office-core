@@ -20,7 +20,7 @@ import {
 } from '@usual-office/core/sheets';
 import { useRef, useState } from 'react';
 
-import { Icon } from '../ribbon/Icon.tsx';
+import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { useEditor } from '../editor.tsx';
 import {
   hasDataTable,

@@ -9,11 +9,11 @@ import type { ColorFilter, FilterCriteria, Filter, Range, Op } from '@usual-offi
 import { Fragment, type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react';
 
 import { sameRange } from '../gridSelection.ts';
-import { showToast } from '../toast.tsx';
+import { showToast } from '../../editor/toast.tsx';
 import { useEditor } from '../editor.tsx';
 import { openCustomSort } from '../ribbon/data/sort.tsx';
-import { Icon } from '../ribbon/Icon.tsx';
-import { type MenuEntry, MenuCloseContext, MenuEntries } from '../ribbon/menu.tsx';
+import { Icon } from '../../editor/ribbon/Icon.tsx';
+import { type MenuEntry, MenuCloseContext, MenuEntries } from '../../editor/ribbon/menu.tsx';
 import { type FilterTarget, openCustomFilter, openTopFilter } from './FilterDialogs.tsx';
 import {
   averageCondition,

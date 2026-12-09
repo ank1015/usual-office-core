@@ -3,7 +3,14 @@ import { setFocusView } from '../../doc/focusView.ts';
 import { ZOOM_PRESETS } from '../bottom/zoom.ts';
 import { type Editor, useEditor } from '../editor.tsx';
 import { setViewOptions, useViewOptions } from '../viewOptions.ts';
-import { Button, ComboBox, Group, MenuButton, RibbonTab, type MenuEntry } from './controls.tsx';
+import {
+  Button,
+  ComboBox,
+  Group,
+  MenuButton,
+  RibbonTab,
+  type MenuEntry,
+} from '../../editor/ribbon/controls.tsx';
 
 function freeze(editor: Editor, rows: number, columns: number) {
   editor.apply({

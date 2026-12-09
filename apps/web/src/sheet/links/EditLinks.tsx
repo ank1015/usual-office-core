@@ -8,7 +8,7 @@ import { resolver } from '../../dataLinks/resolver.ts';
 import { errorMessage, sourceUrl } from '../../dataLinks/commands.ts';
 import { liveTabOf } from '../../dataLinks/live.ts';
 import { useEditor, type Editor } from '../editor.tsx';
-import { openDialog, RibbonDialog } from '../ribbon/controls.tsx';
+import { openDialog, RibbonDialog } from '../../editor/ribbon/controls.tsx';
 import { useSheetMode } from '../sheetMode.ts';
 import { breakSheetLinks, changes, updateSheetLinks } from './dataLinks.ts';
 import { LinksList, type LinkRow } from '../../dataLinks/LinksList.tsx';

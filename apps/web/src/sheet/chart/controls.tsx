@@ -3,7 +3,7 @@
 
 import { type ReactNode, useId, useRef, useState } from 'react';
 
-import { Icon } from '../ribbon/Icon.tsx';
+import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { ColorPicker } from '../toolbar/ColorPicker.tsx';
 
 type FieldProps = {

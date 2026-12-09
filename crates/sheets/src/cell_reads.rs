@@ -207,29 +207,6 @@ impl Workbook {
         Ok(cells)
     }
 
-    /// The cells of a sheet whose values formulas work out, as [`Workbook::cells`] gives them:
-    /// those with a formula and those showing a spilled value, in row and then column order.
-    /// An edit can change what these show anywhere; other cells change only where it says
-    /// ([`crate::Changed`]).
-    ///
-    /// # Errors
-    ///
-    /// [`Error::UnknownSheet`] when no sheet has the ID.
-    pub fn computed_cells(&self, sheet: &str) -> Result<Vec<CellView>, Error> {
-        let index = self.sheet_index(sheet)?;
-        let inputs = &self.sheets[index].cells;
-        let mut cells: Vec<CellView> = self
-            .formulas
-            .formula_cells(index)
-            .filter_map(|at| {
-                let input = inputs.get(&at)?;
-                Some(self.view(Place { sheet: index, at }, input))
-            })
-            .collect();
-        self.add_spilled(index, None, &mut cells);
-        Ok(cells)
-    }
-
     /// Streams the cells of `area` on `sheet` directly into the compact wire JSON array format.
     ///
     /// # Errors

@@ -2,7 +2,7 @@ import { type TableView, toA1 } from '@usual-office/core/sheets';
 import { useState } from 'react';
 import { useEditor } from '../editor.tsx';
 import { sameRange } from '../gridSelection.ts';
-import { Icon, RibbonDialog, RibbonField } from '../ribbon/controls.tsx';
+import { Icon, RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
 import { parseReference } from '../ribbon/insert/reference.ts';
 import { overlaps } from './tableModel.ts';
 import { resizeTableOps, tableDataRange } from './tableTotals.ts';

@@ -18,7 +18,7 @@ import {
 
 import { useEditor } from '../../editor.tsx';
 import type { GridAxis } from '../../gridGeometry.ts';
-import type { MenuEntry } from '../menu.tsx';
+import type { MenuEntry } from '../../../editor/ribbon/menu.tsx';
 import {
   anchorAt,
   type Box,

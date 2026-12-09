@@ -3,7 +3,12 @@ import { type RefObject, useState } from 'react';
 
 import { useEditor, type Editor } from '../editor.tsx';
 import { closePanel } from '../panels.ts';
-import { openDialog, RibbonDialog, RibbonField, type MenuEntry } from '../ribbon/controls.tsx';
+import {
+  openDialog,
+  RibbonDialog,
+  RibbonField,
+  type MenuEntry,
+} from '../../editor/ribbon/controls.tsx';
 import { ObjectMenu, useObjectMenu } from '../ribbon/insert/ObjectMenu.tsx';
 import { Select } from '../ribbon/Select.tsx';
 import { addSheet } from '../../storage.ts';

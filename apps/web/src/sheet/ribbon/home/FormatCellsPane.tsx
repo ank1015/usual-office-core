@@ -7,7 +7,7 @@ import { protectedSheet } from '../../protection/policy.ts';
 import { BORDER_TOOLS, chooseBorderTool, useBorderDrawing } from '../../borders/drawing.ts';
 import { DEFAULT_FONT_SIZE } from '../../cellStyle.ts';
 import { type Editor, useEditor } from '../../editor.tsx';
-import { Button, ComboBox, MenuButton, openPane } from '../controls.tsx';
+import { Button, ComboBox, MenuButton, openPane } from '../../../editor/ribbon/controls.tsx';
 import { activeFormat, parseSize, SIZES, stepSize } from './format.ts';
 import { colorEntries } from './colors.tsx';
 import { mergeEntries } from './merge.tsx';

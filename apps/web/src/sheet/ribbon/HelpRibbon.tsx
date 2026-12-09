@@ -12,7 +12,7 @@ import {
   RibbonDialog,
   RibbonTab,
   shortcutText,
-} from './controls.tsx';
+} from '../../editor/ribbon/controls.tsx';
 import { openInsertFunction } from './formulas/InsertFunction.tsx';
 import { Select } from './Select.tsx';
 

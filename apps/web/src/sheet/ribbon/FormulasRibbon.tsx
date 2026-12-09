@@ -16,9 +16,9 @@ import {
   MenuButton,
   RibbonTab,
   SplitButton,
-} from './controls.tsx';
+} from '../../editor/ribbon/controls.tsx';
 import { autoSum } from './home/menus.tsx';
-import { Icon } from './Icon.tsx';
+import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { functionsIn, MORE_CATEGORIES, RIBBON_CATEGORIES } from './formulas/functions.ts';
 import { InsertFunctionDialog, openInsertFunction } from './formulas/InsertFunction.tsx';
 import { openNameManager } from './formulas/NameManager.tsx';

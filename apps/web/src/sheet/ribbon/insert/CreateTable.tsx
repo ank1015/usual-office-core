@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { cellKey, type Editor, useEditor } from '../../editor.tsx';
 import { convertOps, freeTableName } from '../../table/tableModel.ts';
 import { rangeToConvert } from '../../table/tableActions.ts';
-import { openDialog, RibbonDialog } from '../controls.tsx';
+import { openDialog, RibbonDialog } from '../../../editor/ribbon/controls.tsx';
 import { addressOf } from '../../formula/tokens.ts';
 
 /** Whether a range's first row looks like headers: all text, over something else. */

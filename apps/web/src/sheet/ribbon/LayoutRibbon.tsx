@@ -5,7 +5,13 @@ import type { Op } from '@usual-office/core/sheets';
 
 import { useEditor } from '../editor.tsx';
 import { openPanel } from '../panels.ts';
-import { Button, Group, type MenuEntry, MenuButton, RibbonTab } from './controls.tsx';
+import {
+  Button,
+  Group,
+  type MenuEntry,
+  MenuButton,
+  RibbonTab,
+} from '../../editor/ribbon/controls.tsx';
 
 export function LayoutRibbon() {
   const editor = useEditor();

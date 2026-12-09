@@ -15,7 +15,7 @@ import {
   RibbonDialog,
   RibbonCheckbox,
   RibbonTab,
-} from './controls.tsx';
+} from '../../editor/ribbon/controls.tsx';
 import { openRemoveDuplicates } from './data/duplicates.tsx';
 import { openInsertSlicers } from './insert/InsertSlicers.tsx';
 import { AltTextDialog, ResizeTableDialog } from '../table/TableDesignDialogs.tsx';

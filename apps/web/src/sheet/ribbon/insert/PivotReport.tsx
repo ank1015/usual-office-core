@@ -12,11 +12,16 @@ import { selectedChart } from '../../chart/chartStore.ts';
 import { useEditor } from '../../editor.tsx';
 import type { GridAxis } from '../../gridGeometry.ts';
 import { selectCell } from '../../gridSelection.ts';
-import { closePane, usePaneId } from '../hosts.tsx';
-import { Icon } from '../Icon.tsx';
-import { openDialog, RibbonDialog, RibbonField } from '../controls.tsx';
+import { closePane, usePaneId } from '../../../editor/ribbon/hosts.tsx';
+import { Icon } from '../../../editor/ribbon/Icon.tsx';
+import { openDialog, RibbonDialog, RibbonField } from '../../../editor/ribbon/controls.tsx';
 import { Select } from '../Select.tsx';
-import { Dropdown, type MenuEntry, MenuEntries, useDropdown } from '../menu.tsx';
+import {
+  Dropdown,
+  type MenuEntry,
+  MenuEntries,
+  useDropdown,
+} from '../../../editor/ribbon/menu.tsx';
 import { OBJECT_UI } from './DrawingFrame.tsx';
 import { type Point } from './geometry.ts';
 import { objects, selectPivot, useObjects } from './objectStore.ts';

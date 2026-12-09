@@ -7,8 +7,8 @@
 import { type PointerEvent, useEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
-import { openPane } from '../ribbon/hosts.tsx';
-import { Icon } from '../ribbon/Icon.tsx';
+import { openPane } from '../../editor/ribbon/hosts.tsx';
+import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { Thread } from './CommentCard.tsx';
 import { COMMENTS_PANE } from './navigate.ts';
 import { insertComment, threadsOf } from './threads.ts';

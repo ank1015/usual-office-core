@@ -8,13 +8,11 @@ import { addAsset, Document, loadCore, namedAssets } from '@usual-office/core';
 import type {
   Accepted,
   AssetStore,
-  Backend,
   CanvasAsset,
   CommitNote,
   CommitResult,
   Content,
   WorkbookSession,
-  WorkbookSummary,
 } from '@usual-office/core/backend';
 import {
   applyChange,
@@ -31,13 +29,11 @@ import {
   announce,
   canvasAssetRange,
   canvasKind,
-  deleteWorkbook,
   fetchMissingAssets,
   isDocumentKey,
   keepPictureAssetIds,
   keepPictures,
   keepSheetVersion,
-  listFiles,
   loadPictureAssetIds,
   loadPictureAssets,
   markPictureStored,
@@ -1464,54 +1460,6 @@ export async function latestGrids(file: StoredDocument): Promise<StoredDocument>
   return { ...current, content: grids.toJson(), history };
 }
 
-export class LocalBackend implements Backend {
-  async workbooks(): Promise<WorkbookSummary[]> {
-    const files = await listFiles();
-    const books = new Map<string, WorkbookSummary>();
-    for (const file of files) {
-      const was = books.get(file.book);
-      books.set(file.book, {
-        id: file.book,
-        name: file.bookName,
-        revision: 0,
-        createdAt: Math.min(was?.createdAt ?? Infinity, file.createdAt),
-        updatedAt: Math.max(was?.updatedAt ?? 0, file.updatedAt),
-      });
-    }
-    return [...books.values()];
-  }
-
-  async create(book: BookValue, contents: Content[]): Promise<WorkbookSummary> {
-    using checked = Book.from(book);
-    const value = checked.value;
-    const created = new Map(contents.map((c) => [c.of, c]));
-    await run('readwrite', (tx) => {
-      const store = tx.objectStore(FILES);
-      syncRecords(store, value, [], created);
-      store.put({
-        id: bookKey(value.id),
-        kind: 'book-model',
-        revision: 0,
-        book: value,
-        contents: {},
-        version: VERSION,
-      } satisfies BookRecord);
-      return () => undefined;
-    });
-    const at = Date.now();
-    announce(value.tabs[0]?.id ?? value.id, at, { book: value.id });
-    return { id: value.id, name: value.name, revision: 0, createdAt: at, updatedAt: at };
-  }
-
-  async delete(id: string): Promise<void> {
-    await deleteWorkbook(id);
-  }
-
-  session(id: string): WorkbookSession {
-    return new LocalSession(id);
-  }
-}
-
 /** The book record of a new workbook, worked out from its records (CHANGE-LOG-001). */
 export function newBookRecord(book: string, records: FileRecord[]): BookRecord {
   using checked = checkedBook(bookOf(book, records));
@@ -1548,11 +1496,4 @@ export async function resyncRecords(book: string): Promise<void> {
     return () => undefined;
   });
   for (const { file, updatedAt, ...extra } of notices) announce(file, updatedAt, extra);
-}
-
-/** Every log record of a workbook, and its book record: what deleting it deletes too. */
-export function deleteLog(store: IDBObjectStore, book: string): void {
-  invalidateWarm(book);
-  store.delete(logRange(book));
-  store.put({ id: bookKey(book), kind: 'book-model', deleted: true } satisfies DeletedBook);
 }

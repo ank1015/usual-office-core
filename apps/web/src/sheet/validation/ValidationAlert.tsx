@@ -3,8 +3,8 @@
 // Warning: "Continue?" Yes, No, Cancel; Information: OK, Cancel.
 
 import type { ValidationAlertState } from '../formula/useCellEditing.tsx';
-import { RibbonDialog } from '../ribbon/controls.tsx';
-import { Icon } from '../ribbon/Icon.tsx';
+import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
+import { Icon } from '../../editor/ribbon/Icon.tsx';
 
 const DEFAULT_TEXT =
   "This value doesn't match the data validation restrictions defined for this cell.";

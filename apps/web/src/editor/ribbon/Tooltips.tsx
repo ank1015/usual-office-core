@@ -2,15 +2,16 @@
 // `data-tip-key`, its shortcut) fades in under it. One for the whole editor. They are for the
 // eye only: the control's accessible name says the same.
 
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 
-import { displayChord, shortcutForLabel } from '../shortcuts.ts';
+import { useRibbonEnv } from './env.ts';
 
 const DELAY = 500;
 
 type Shown = { text: string; key: string | undefined; x: number; y: number; above: boolean };
 
-export function Tooltips() {
+export const Tooltips = memo(function Tooltips() {
+  const { shortcutForLabel, displayChord } = useRibbonEnv();
   const [shown, setShown] = useState<Shown>();
   const ref = useRef<HTMLDivElement>(null);
 
@@ -32,12 +33,12 @@ export function Tooltips() {
         if (!el.isConnected) return;
         const box = el.getBoundingClientRect();
         const above = box.bottom + 40 > innerHeight;
-        const shortcut = shortcutForLabel(
+        const shortcut = shortcutForLabel?.(
           el.dataset['shortcutLabel'] ?? el.getAttribute('aria-label') ?? el.dataset['tip'] ?? '',
         );
         setShown({
           text: el.dataset['tip'] ?? '',
-          key: shortcut ? displayChord(shortcut) : el.dataset['tipKey'],
+          key: shortcut && displayChord ? displayChord(shortcut) : el.dataset['tipKey'],
           x: box.left + box.width / 2,
           y: above ? box.top - 6 : box.bottom + 6,
           above,
@@ -55,7 +56,7 @@ export function Tooltips() {
       window.removeEventListener('keydown', hide, true);
       window.removeEventListener('scroll', hide, true);
     };
-  }, []);
+  }, [shortcutForLabel, displayChord]);
 
   useEffect(() => {
     const el = ref.current;
@@ -74,4 +75,4 @@ export function Tooltips() {
       {shown.key === undefined ? null : ` (${shown.key})`}
     </div>
   );
-}
+});

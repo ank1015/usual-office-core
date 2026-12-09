@@ -7,7 +7,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 /** How long a toast stays. */
 const SHOWN_MS = 4000;
 
-type Toast = { text: string; key: number };
+type Toast = { text: string; key: number; protection?: boolean };
 
 let toast: Toast | undefined;
 let shown = 0;
@@ -25,6 +25,14 @@ function subscribe(listener: () => void) {
 
 export function showToast(text: string) {
   set({ text, key: ++shown });
+}
+
+export function showProtectionToast() {
+  set({
+    text: "Some parts may be view-only and can't be changed.",
+    protection: true,
+    key: ++shown,
+  });
 }
 
 /** A toast for the editor about to open: leaving this one drops what it shows. */
@@ -60,8 +68,20 @@ export function Toasts() {
   if (current === undefined) return null;
   // An alert, not a status: the page's status is whether the file is saved.
   return (
-    <div key={current.key} className="x-toast" role="alert">
-      {current.text}
+    <div
+      key={current.key}
+      className={current.protection ? 'x-toast protection-toast' : 'x-toast'}
+      role="alert"
+    >
+      {current.protection && (
+        <>
+          <svg width="20" height="20" aria-hidden="true">
+            <use href="/sheet/ribbon-protection.svg#lock" />
+          </svg>
+          <strong>This sheet is protected</strong>
+        </>
+      )}
+      <span>{current.text}</span>
     </div>
   );
 }

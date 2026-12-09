@@ -14,7 +14,7 @@ import { DEFAULT_FONT_SIZE } from '../../cellStyle.ts';
 import { type Editor } from '../../editor.tsx';
 import type { Shortcut } from '../../shortcuts.ts';
 import { activeFormat, formatSelection } from '../../toolbar/actions.ts';
-import { IS_MAC } from '../menu.tsx';
+import { IS_MAC } from '../../../editor/ribbon/menu.tsx';
 
 export { activeFormat, formatSelection, eachRange } from '../../toolbar/actions.ts';
 

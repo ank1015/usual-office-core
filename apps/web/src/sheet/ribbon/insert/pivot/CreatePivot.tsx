@@ -10,7 +10,7 @@ import { single } from '../../../gridSelection.ts';
 import { dataRegion } from '../../../filter/sheetFilter.ts';
 import { tableAt } from '../../../table/tableModel.ts';
 import { sheetTables } from '../../../table/tableActions.ts';
-import { openDialog, RibbonDialog, RibbonField } from '../../controls.tsx';
+import { openDialog, RibbonDialog, RibbonField } from '../../../../editor/ribbon/controls.tsx';
 import { selectPivot } from '../objectStore.ts';
 import { absolute, parseReference } from '../reference.ts';
 import { pivotName } from './model.ts';

@@ -611,14 +611,23 @@ export function MenuItemView({
 export function searchableItems(
   entries: MenuEntry[],
   path: string[] = [],
-): { entry: MenuItemEntry; path: string[] }[] {
+  includeDisabled = false,
+  unavailable = false,
+): { entry: MenuItemEntry; path: string[]; disabled: boolean }[] {
   return entries.flatMap((entry) => {
-    if (!isItem(entry) || entry.disabled) return [];
-    const own = entry.run === undefined ? [] : [{ entry, path }];
-    // Submenus made by a function are made when opened: one level is read, not deeper.
+    if (!isItem(entry)) return [];
+    if (!includeDisabled && entry.disabled) return [];
+    const disabled = unavailable || entry.disabled === true;
+    const own = entry.run === undefined ? [] : [{ entry, path, disabled }];
+    // Submenus made by a function are made when opened: one level is read unless includeDisabled.
     const inner =
-      entry.submenu !== undefined && path.length < 2
-        ? searchableItems(entriesOf(entry.submenu), [...path, entry.label])
+      entry.submenu !== undefined && (includeDisabled || path.length < 2)
+        ? searchableItems(
+            entriesOf(entry.submenu),
+            [...path, entry.label],
+            includeDisabled,
+            disabled,
+          )
         : [];
     return [...own, ...inner];
   });

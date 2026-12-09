@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { sheetFilter, toggleFilter } from '../filter/sheetFilter.ts';
-import { Button, Group, MenuButton, openPane, RibbonTab } from './controls.tsx';
+import { Button, Group, MenuButton, openPane, RibbonTab } from '../../editor/ribbon/controls.tsx';
 import { flashFill, openRemoveDuplicates } from './data/duplicates.tsx';
 import { autoOutline, clearOutline, groupLines, ungroupLines } from './data/outline.tsx';
 import { openCustomSort, quickSort } from './data/sort.tsx';

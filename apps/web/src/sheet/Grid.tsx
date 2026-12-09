@@ -39,8 +39,8 @@ import { anchorAt, boxAt, cascade, chartBox } from './ribbon/insert/geometry.ts'
 import { pivotName } from './ribbon/insert/pivot/model.ts';
 import { useObjects } from './ribbon/insert/objectStore.ts';
 import { BAR_LINES, BarResize, barHeight, NameBoxList } from './ribbon/FormulaBarParts.tsx';
-import { TaskPaneHost } from './ribbon/hosts.tsx';
-import { Icon } from './ribbon/Icon.tsx';
+import { TaskPaneHost } from '../editor/ribbon/hosts.tsx';
+import { Icon } from '../editor/ribbon/Icon.tsx';
 import { useCellEditing } from './formula/useCellEditing.tsx';
 import {
   type AxisRun,

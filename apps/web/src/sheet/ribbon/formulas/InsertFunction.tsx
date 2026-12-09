@@ -12,8 +12,8 @@ import { argumentHelp, FORMULA_FEEDBACK, helpLink } from '../../formula/function
 import { insertFunction } from '../../formula/FunctionsMenu.tsx';
 import { addressOf, sheetPrefix } from '../../formula/tokens.ts';
 import { openPanel } from '../../panels.ts';
-import { openDialog, RibbonDialog } from '../controls.tsx';
-import { Icon } from '../Icon.tsx';
+import { openDialog, RibbonDialog } from '../../../editor/ribbon/controls.tsx';
+import { Icon } from '../../../editor/ribbon/Icon.tsx';
 import { Select } from '../Select.tsx';
 import {
   allFunctions,

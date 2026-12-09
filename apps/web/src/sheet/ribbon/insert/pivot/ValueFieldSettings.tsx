@@ -7,7 +7,7 @@ import type { PivotAggregate, PivotMeasure, PivotShowAs } from '@usual-office/co
 import { useId, useRef, useState } from 'react';
 
 import { type Editor, useEditor } from '../../../editor.tsx';
-import { openDialog, RibbonDialog, RibbonField } from '../../controls.tsx';
+import { openDialog, RibbonDialog, RibbonField } from '../../../../editor/ribbon/controls.tsx';
 import { pivotOps } from './fit.ts';
 import { AGGREGATES, fieldValues, fieldText, readKinds, measureName, sourceOf } from './model.ts';
 

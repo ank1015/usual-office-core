@@ -1,6 +1,6 @@
 // An item of the grid's right-click menu. Each feature makes its own, in its own file.
 
-import type { IconRef } from '../ribbon/Icon.tsx';
+import type { IconRef } from '../../editor/ribbon/Icon.tsx';
 
 export type MenuEntry =
   | {

@@ -14,7 +14,7 @@ import {
 import { useState } from 'react';
 
 import { type Editor, useEditor } from '../../editor.tsx';
-import { openPane, RibbonDialog } from '../controls.tsx';
+import { openPane, RibbonDialog } from '../../../editor/ribbon/controls.tsx';
 import { Select } from '../Select.tsx';
 
 export function openTextToColumns() {

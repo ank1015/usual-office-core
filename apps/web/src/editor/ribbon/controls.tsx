@@ -61,7 +61,6 @@
 // Each control keeps the keyboard on the cells: pressing one does not take the focus from the
 // formula bar's input (AGENTS.md), and closing a menu gives the keyboard back to the cells.
 
-import { shortcutForLabel } from '../shortcuts.ts';
 import {
   createContext,
   type CSSProperties,
@@ -82,6 +81,7 @@ import { createPortal } from 'react-dom';
 import { EditorContext } from '../editor.tsx';
 import { useEditorFocus } from '../editorFocus.ts';
 import { type Command, registerCommand } from './commands.ts';
+import { useRibbonEnv } from './env.ts';
 import { Icon, type IconRef } from './Icon.tsx';
 import {
   Dropdown,
@@ -186,6 +186,27 @@ const Chevron = memo(function Chevron() {
   );
 });
 
+/** A named style option, with the same command in search and narrow-window overflow. */
+export function RibbonCheckbox({
+  label,
+  checked,
+  toggle,
+}: {
+  label: string;
+  checked: boolean;
+  toggle: () => void;
+}) {
+  const place = useContext(PlaceContext);
+  useCommand({ label, run: toggle });
+  if (place === 'stash') return null;
+  return (
+    <label className="x-check">
+      <input type="checkbox" checked={checked} onChange={toggle} />
+      {label}
+    </label>
+  );
+}
+
 /** A ribbon button: an icon, with its label when `text`. */
 export function Button({
   label,
@@ -203,7 +224,8 @@ export function Button({
   onClick?: () => void;
   onDoubleClick?: (() => void) | undefined;
 }) {
-  shortcut = shortcutForLabel(label) ?? shortcut;
+  const { shortcutForLabel } = useRibbonEnv();
+  shortcut = shortcutForLabel?.(label) ?? shortcut;
   const place = useContext(PlaceContext);
   const off = disabled === true || onClick === undefined;
   useCommand({ label, icon, shortcut, keywords, disabled: off, run: onClick });
@@ -288,7 +310,8 @@ export function SplitButton({
     /** For the main part: `--swatch` colours the bar under Fill Color's icon. */
     style?: CSSProperties | undefined;
   }) {
-  shortcut = shortcutForLabel(label) ?? shortcut;
+  const { shortcutForLabel } = useRibbonEnv();
+  shortcut = shortcutForLabel?.(label) ?? shortcut;
   const place = useContext(PlaceContext);
   const state = useDropdown();
   const arrow = useRef<HTMLButtonElement>(null);
@@ -369,7 +392,8 @@ export function MenuButton({
   menuClassName,
   chevron = true,
 }: Common & MenuProps & { chevron?: boolean }) {
-  shortcut = shortcutForLabel(label) ?? shortcut;
+  const { shortcutForLabel } = useRibbonEnv();
+  shortcut = shortcutForLabel?.(label) ?? shortcut;
   const place = useContext(PlaceContext);
   const state = useDropdown();
   const button = useRef<HTMLButtonElement>(null);
@@ -432,17 +456,21 @@ export function Tiles<T>({
   items,
   columns,
   name,
+  tooltip,
   render,
   onPick,
   className,
+  equalColumns = false,
 }: {
   label?: string | undefined;
   items: T[];
   columns: number;
   name: (item: T) => string;
+  tooltip?: ((item: T) => string) | undefined;
   render: (item: T) => ReactNode;
-  onPick: (item: T) => void;
+  onPick: (item: T, draw: boolean) => void;
   className?: string | undefined;
+  equalColumns?: boolean;
 }) {
   const close = useContext(MenuCloseContextValue);
   return (
@@ -450,7 +478,9 @@ export function Tiles<T>({
       className={className === undefined ? 'x-tiles' : `x-tiles ${className}`}
       role="group"
       aria-label={label}
-      style={{ gridTemplateColumns: `repeat(${columns}, auto)` }}
+      style={{
+        gridTemplateColumns: `repeat(${columns}, ${equalColumns ? 'minmax(0, 1fr)' : 'auto'})`,
+      }}
     >
       {items.map((item) => (
         <button
@@ -460,11 +490,11 @@ export function Tiles<T>({
           tabIndex={-1}
           className="x-tile"
           aria-label={name(item)}
-          data-tip={name(item)}
+          data-tip={tooltip?.(item) ?? name(item)}
           onPointerDown={keep}
-          onClick={() => {
+          onClick={(event) => {
             close();
-            onPick(item);
+            onPick(item, event.detail > 0);
           }}
         >
           {render(item)}
@@ -892,7 +922,7 @@ export function RibbonDialog({
   children,
   close,
   submit,
-  action = 'OK',
+  action,
   disabled,
   className,
   buttons,
@@ -900,6 +930,7 @@ export function RibbonDialog({
   closeLabel,
   busy,
   focusCancel,
+  showCancel = true,
 }: {
   title: string;
   shortcutLabel?: string;
@@ -912,19 +943,27 @@ export function RibbonDialog({
   /** More buttons, left of the primary one (Data Validation's Clear All). */
   buttons?: ReactNode | undefined;
   /**
-   * The documentId stays usable while it is open, its page not dimmed: Function Arguments, whose
-   * boxes take ranges picked on the grid.
+   * The document or sheet stays usable while it is open, its page not dimmed: Function Arguments,
+   * whose boxes take ranges picked on the grid.
    */
   modeless?: boolean | undefined;
   /** The only footer action for an informational dialog. */
   closeLabel?: string | undefined;
   busy?: boolean;
   focusCancel?: boolean;
+  showCancel?: boolean | undefined;
 }) {
+  const env = useRibbonEnv();
+  const focusEditor = useEditorFocus();
   const editor = useContext(EditorContext);
-  const error = editor?.error;
+  const error = env.dialogError ?? editor?.error;
+  const resolvedAction = action ?? env.dialogAction;
   const [previousError] = useState(error);
   const ref = useRef<HTMLDialogElement>(null);
+  const onUnmount = useRef(env.onDialogUnmount);
+  useLayoutEffect(() => {
+    onUnmount.current = env.onDialogUnmount;
+  }, [env.onDialogUnmount]);
   useLayoutEffect(() => {
     const dialog = ref.current;
 
@@ -933,13 +972,14 @@ export function RibbonDialog({
     const first =
       dialog?.querySelector<HTMLElement>('[data-dialog-initial]') ??
       dialog?.querySelector<HTMLElement>(
-        '.ribbon-dialog-fields :is(input:not([type=hidden]), [role=combobox], textarea):not(:disabled), .editor-dialog-buttons .primary:not(:disabled)',
+        `.ribbon-dialog-fields :is(input:not([type=hidden]), [role=combobox], textarea):not(:disabled), .${env.dialogButtonsClass} .primary:not(:disabled)`,
       );
     first?.focus();
     return () => {
       if (dialog?.open) dialog.close();
+      onUnmount.current?.();
     };
-  }, [modeless]);
+  }, [env.dialogButtonsClass, modeless]);
 
   const drag = useRef<{ x: number; y: number }>(undefined);
   /** A press that began on the backdrop, outside the dialog's box. */
@@ -949,7 +989,7 @@ export function RibbonDialog({
     if (busy) return;
     ref.current?.close();
     close();
-    editor?.focusEditor();
+    focusEditor();
   }
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -961,8 +1001,8 @@ export function RibbonDialog({
     <dialog
       className={
         className === undefined
-          ? 'editor-dialog ribbon-dialog x-dialog'
-          : `editor-dialog ribbon-dialog x-dialog ${className}`
+          ? `${env.dialogClass} ribbon-dialog x-dialog`
+          : `${env.dialogClass} ribbon-dialog x-dialog ${className}`
       }
       ref={ref}
       aria-label={title}
@@ -1042,7 +1082,7 @@ export function RibbonDialog({
           }}
         >
           <h2
-            data-tip={shortcutLabel && shortcutForLabel(shortcutLabel) ? title : undefined}
+            data-tip={shortcutLabel && env.shortcutForLabel?.(shortcutLabel) ? title : undefined}
             data-shortcut-label={shortcutLabel}
           >
             {title}
@@ -1065,42 +1105,28 @@ export function RibbonDialog({
             </p>
           ) : null}
         </div>
-        <div className="editor-dialog-buttons ribbon-dialog-actions">
+        <div className={`${env.dialogButtonsClass} ribbon-dialog-actions`}>
           {buttons === undefined ? null : <div className="ribbon-dialog-extra">{buttons}</div>}
           <div className="ribbon-dialog-main">
             {submit === undefined ? null : (
               <button type="submit" className="primary" disabled={disabled || busy}>
-                {action}
+                {resolvedAction}
               </button>
             )}
-            <button
-              type="button"
-              className={closeLabel === undefined ? undefined : 'primary'}
-              data-dialog-initial={focusCancel || undefined}
-              disabled={busy}
-              onClick={dismiss}
-            >
-              {submit === undefined ? (closeLabel ?? 'Close') : 'Cancel'}
-            </button>
+            {showCancel ? (
+              <button
+                type="button"
+                className={closeLabel === undefined ? undefined : 'primary'}
+                data-dialog-initial={focusCancel || undefined}
+                disabled={busy}
+                onClick={dismiss}
+              >
+                {submit === undefined ? (closeLabel ?? 'Close') : 'Cancel'}
+              </button>
+            ) : null}
           </div>
         </div>
       </form>
     </dialog>
   );
-}
-
-/**
- * The previous ribbon's labelled group, for the tabs not yet rebuilt on these blocks: a group
- * whose controls are the older toolbar's (`toolbar/tools.tsx`). Being rebuilt, a tab uses
- * `Group` instead.
- */
-export function RibbonGroup({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-  width?: number;
-}) {
-  return <Group name={label}>{children}</Group>;
 }

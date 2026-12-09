@@ -1,4 +1,4 @@
-import { showProtectionToast } from './toast.tsx';
+import { showProtectionToast } from '../editor/toast.tsx';
 import { sheetMode } from './sheetMode.ts';
 import { intersects, firstSelectable, resolvedPolicy } from './protection/policy.ts';
 import { clampZoom, readSheetZoom, saveSheetZoom } from './bottom/zoom.ts';

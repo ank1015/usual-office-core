@@ -2,12 +2,12 @@ import type { Drawing, DrawingStyle } from '@usual-office/core/sheets';
 import { useEffect } from 'react';
 import { Field, Row } from '../chart/controls.tsx';
 import { useEditor, type Editor } from '../editor.tsx';
-import { Button, Group, MenuButton, RibbonTab, Tiles } from './controls.tsx';
-import { closePane, openPane } from './hosts.tsx';
+import { Button, Group, MenuButton, RibbonTab, Tiles } from '../../editor/ribbon/controls.tsx';
+import { closePane, openPane } from '../../editor/ribbon/hosts.tsx';
 import { shapesEntries } from './insert/galleries.tsx';
 import { drawingCommands } from './insert/drawingCommands.tsx';
 import { useObjects } from './insert/objectStore.ts';
-import { entriesOf, type MenuEntry } from './menu.tsx';
+import { entriesOf, type MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { SHAPE_FILL, SHAPE_STROKE } from './insert/ShapeSvg.tsx';
 
 const colors = [

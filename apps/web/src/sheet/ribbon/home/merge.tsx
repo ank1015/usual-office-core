@@ -5,9 +5,9 @@ import type { MergeHow, Op, Range } from '@usual-office/core/sheets';
 
 import type { Editor } from '../../editor.tsx';
 import { contains, mergesIn, sameRange } from '../../gridSelection.ts';
-import { openDialog, RibbonDialog } from '../controls.tsx';
-import { Icon } from '../Icon.tsx';
-import type { MenuEntry } from '../menu.tsx';
+import { openDialog, RibbonDialog } from '../../../editor/ribbon/controls.tsx';
+import { Icon } from '../../../editor/ribbon/Icon.tsx';
+import type { MenuEntry } from '../../../editor/ribbon/menu.tsx';
 
 type How = MergeHow | 'center';
 

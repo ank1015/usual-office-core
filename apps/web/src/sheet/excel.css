@@ -105,10 +105,6 @@
     height: 48px;
   }
 
-  .x-home:hover {
-    background: var(--x-pressed);
-  }
-
   :scope .x-cloud {
     display: grid;
     flex: none;
@@ -145,32 +141,6 @@
 
   /* The saved status: for screen readers only while all is well (Excel shows no icon for it on
    this device), in the bar's row, after the name; a small red note when a save failed. */
-  .x-saved {
-    flex: none;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  .x-saved[data-state='failed'] {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    width: auto;
-    height: 24px;
-    margin-left: 6px;
-    padding: 0 8px 0 6px;
-    overflow: visible;
-    clip-path: none;
-    border-radius: 4px;
-    background: #fdf3f4;
-    color: var(--x-red);
-    font-size: 12px;
-    font-weight: 600;
-    cursor: default;
-  }
 
   .x-search {
     position: absolute;
@@ -191,62 +161,8 @@
     z-index: 30;
   }
 
-  .x-search:focus-within {
-    border-color: var(--x-stroke);
-    background: var(--x-surface);
-  }
-
   .x-search .x-icon {
     color: var(--x-text-3);
-  }
-
-  .x-search input {
-    flex: 1;
-    min-width: 0;
-    height: 100%;
-    padding: 0;
-    border: 0;
-    outline: none;
-    background: transparent;
-    color: var(--x-text);
-    font: inherit;
-    font-size: 14px;
-  }
-
-  .x-search input::placeholder {
-    color: var(--x-text-3);
-  }
-
-  .x-search input::-webkit-search-cancel-button {
-    display: none;
-  }
-
-  .x-search-results {
-    position: absolute;
-    top: calc(100% + 4px);
-    left: -1px;
-    right: -1px;
-    z-index: 20;
-    max-height: 420px;
-    overflow-y: auto;
-    padding: 4px 0;
-    border-radius: 4px;
-    background: var(--x-surface);
-    box-shadow: var(--x-shadow-menu);
-    animation: x-menu-in var(--x-slow) var(--x-ease);
-  }
-
-  .x-search-result {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 32px;
-    padding: 0 12px 0 8px;
-    cursor: default;
-  }
-
-  .x-search-result[aria-selected='true'] {
-    background: var(--x-hover);
   }
 
   .x-search-cell {
@@ -261,24 +177,7 @@
     font-weight: 700;
   }
 
-  .x-search-none {
-    padding: 8px 12px;
-    color: var(--x-text-3);
-  }
-
-  .x-search-where {
-    margin-left: auto;
-    overflow: hidden;
-    color: var(--x-text-3);
-    font-size: 12px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
   /* While an earlier version is shown, the ribbon is there but cannot be used. */
-  .x-ribbon-slot {
-    display: contents;
-  }
 
   .x-ribbon-slot[inert] .x-ribbon-area {
     opacity: 0.5;
@@ -290,21 +189,6 @@
     position: relative;
     flex: none;
     min-width: 0;
-  }
-
-  .x-tab-row {
-    display: flex;
-    align-items: stretch;
-    height: 32px;
-    padding: 0 0 0 11px;
-  }
-
-  .x-tabs {
-    position: relative;
-    display: flex;
-    align-items: stretch;
-    min-width: 0;
-    overflow: hidden;
   }
 
   .x-tab {
@@ -350,22 +234,6 @@
     background: var(--x-pressed);
   }
 
-  .x-tab-underline {
-    position: absolute;
-    bottom: 2px;
-    left: 0;
-    height: 3px;
-    border-radius: 2px;
-    background: var(--x-green);
-    pointer-events: none;
-  }
-
-  .x-tab-underline[data-moved] {
-    transition:
-      transform 200ms var(--x-ease),
-      width 200ms var(--x-ease);
-  }
-
   /* ─── The ribbon's card ─────────────────────────────────────────────────────────────────── */
 
   .x-ribbon {
@@ -397,16 +265,6 @@
   /* Viewing: the commands are there, and off. */
   .x-ribbon[data-viewing] .x-tab-panel {
     opacity: 0.45;
-  }
-
-  .x-tab-panel {
-    flex: 1;
-    min-width: 0;
-    height: 100%;
-  }
-
-  .x-tab-panel[hidden] {
-    display: none;
   }
 
   .x-ribbon-row {
@@ -463,24 +321,6 @@
     content: '';
   }
 
-  /* A ribbon button: 32px tall, hover and pressed backgrounds at once (no transition). */
-  .x-btn {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    min-width: 32px;
-    height: 32px;
-    padding: 0 6px;
-    border: 0;
-    border-radius: 4px;
-    background: transparent;
-    color: var(--x-text);
-    font-size: 14px;
-    white-space: nowrap;
-  }
-
   .x-ribbon-row > .x-group[aria-label='Clipboard'] {
     gap: 2px;
   }
@@ -515,20 +355,6 @@
     filter: grayscale(1) opacity(0.55);
   }
 
-  .x-btn-labelled {
-    padding: 0 8px 0 6px;
-  }
-
-  .x-menu-button {
-    gap: 2px;
-    padding: 0 2px 0 6px;
-  }
-
-  .x-chevron {
-    display: inline-flex;
-    color: var(--x-icon);
-  }
-
   .x-split {
     display: inline-flex;
     flex: none;
@@ -540,104 +366,12 @@
     box-shadow: inset 0 0 0 1px var(--x-stroke-soft);
   }
 
-  .x-split-main {
-    min-width: 28px;
-    padding: 0 4px;
-    border-radius: 4px 0 0 4px;
-  }
-
-  .x-split-arrow {
-    min-width: 16px;
-    width: 16px;
-    padding: 0;
-    border-radius: 0 4px 4px 0;
-  }
-
   /* Fill Color's and Font Color's bar shows the colour the main part applies. */
   .x-split-main[style*='--swatch'] .x-icon {
     --x-swatch: var(--swatch);
   }
 
   /* A combo box: Font, Font Size, Number Format. */
-  .x-combo {
-    position: relative;
-    display: flex;
-    flex: none;
-    align-items: center;
-    height: 28px;
-    border: 1px solid var(--x-stroke);
-    border-radius: 4px;
-    background: var(--x-surface);
-  }
-
-  .x-combo:hover {
-    border-color: #c7c7c7;
-  }
-
-  .x-combo[data-open],
-  .x-combo:focus-within {
-    border-color: var(--x-text-3);
-  }
-
-  .x-combo input {
-    flex: 1;
-    min-width: 0;
-    height: 100%;
-    padding: 0 0 0 6px;
-    border: 0;
-    outline: none;
-    background: transparent;
-    color: var(--x-text);
-    font: inherit;
-    font-size: 14px;
-    text-overflow: ellipsis;
-  }
-
-  .x-combo input::selection {
-    background: #c7e0f4;
-  }
-
-  .x-combo-arrow {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 24px;
-    height: 100%;
-    padding: 0;
-    border: 0;
-    border-radius: 0 3px 3px 0;
-    background: transparent;
-  }
-
-  .x-combo-arrow:hover {
-    background: var(--x-hover);
-  }
-
-  .x-joined {
-    display: flex;
-    flex: none;
-    margin-right: 4px;
-  }
-
-  .x-joined > .x-combo:first-child {
-    border-radius: 4px 0 0 4px;
-  }
-
-  .x-joined > .x-combo + .x-combo {
-    margin-left: -1px;
-    border-radius: 0 4px 4px 0;
-  }
-
-  .x-overflow-group:empty {
-    display: none;
-  }
-
-  .x-overflow-group + .x-overflow-group:not(:empty)::before {
-    display: block;
-    margin: 4px 0;
-    border-top: 1px solid var(--x-stroke-soft);
-    content: '';
-  }
 
   /* ─── The dialogs' dropdown (Select.tsx): Fluent's Dropdown ────────────────────────────── */
 
@@ -793,27 +527,6 @@
     }
   }
 
-  .x-menu-heading {
-    padding: 6px 12px 4px;
-    color: var(--x-text);
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 20px;
-    white-space: nowrap;
-  }
-
-  .x-menu-divider {
-    height: 0;
-    margin: 4px 8px;
-    border: 0;
-    border-top: 1px solid var(--x-stroke-soft);
-  }
-
-  .x-menu-row {
-    display: flex;
-    align-items: stretch;
-  }
-
   .x-menu-item {
     display: flex;
     flex: 1;
@@ -860,48 +573,11 @@
     min-height: 20px;
   }
 
-  .x-menu-text {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
   .x-menu-key,
   .x-menu-note {
     margin-left: 24px;
     color: var(--x-text-3);
     font-size: 13px;
-  }
-
-  .x-menu-arrow {
-    display: grid;
-    place-items: center;
-    margin-left: 16px;
-    margin-right: -6px;
-  }
-
-  .x-menu-split-arrow {
-    position: relative;
-    display: grid;
-    place-items: center;
-    width: 32px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-  }
-
-  .x-menu-split-arrow::before {
-    position: absolute;
-    top: 8px;
-    bottom: 8px;
-    left: 0;
-    border-left: 1px solid var(--x-stroke);
-    content: '';
-  }
-
-  .x-menu-split-arrow .x-menu-arrow {
-    margin: 0;
   }
 
   /* Tiles: galleries, the borders grid, the alignment buttons. */
@@ -1007,22 +683,6 @@
   }
 
   /* The colour grid: round swatches. */
-  .x-swatches {
-    padding: 2px 12px 4px;
-  }
-
-  .x-swatch-row {
-    display: flex;
-    gap: 5px;
-  }
-
-  .x-swatch-row + .x-swatch-row {
-    margin-top: 5px;
-  }
-
-  .x-swatch-row[data-first] + .x-swatch-row {
-    margin-top: 10px;
-  }
 
   .x-swatch {
     width: 16px;
@@ -1030,13 +690,6 @@
     padding: 0;
     border: 1px solid rgb(0 0 0 / 16%);
     border-radius: 50%;
-  }
-
-  .x-swatch:hover,
-  .x-swatch:focus-visible,
-  .x-swatch[aria-checked='true'] {
-    outline: 2px solid var(--x-text);
-    outline-offset: 1px;
   }
 
   .x-font-menu {
@@ -1128,25 +781,6 @@
   }
 
   /* ─── Tooltips ──────────────────────────────────────────────────────────────────────────── */
-
-  .x-tooltip {
-    position: fixed;
-    inset: auto;
-    max-width: 280px;
-    margin: 0;
-    padding: 5px 8px;
-    border: 0;
-    border-radius: 4px;
-    background: var(--x-surface);
-    color: var(--x-text);
-    box-shadow: var(--x-shadow-menu);
-    font-family: var(--x-font);
-    font-size: 12px;
-    line-height: 16px;
-    pointer-events: none;
-    opacity: 1;
-    transition: opacity var(--x-fast) linear;
-  }
 
   @starting-style {
     .x-tooltip:popover-open {
@@ -1896,23 +1530,6 @@
     background: var(--x-page);
   }
 
-  .x-bar-button {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 32px;
-    height: 28px;
-    padding: 0;
-    border: 0;
-    border-radius: 4px;
-    background: transparent;
-    color: var(--x-icon);
-  }
-
-  .x-bar-button:hover:not(:disabled) {
-    background: var(--x-pressed);
-  }
-
   .x-bar-button:disabled .x-icon {
     color: var(--x-disabled);
   }
@@ -1992,10 +1609,6 @@
     font-size: 12px;
   }
 
-  .x-status-bar > .status-spacer {
-    flex: 1;
-  }
-
   .x-status-message {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2016,17 +1629,6 @@
 
   .x-status-button:hover {
     background: var(--x-hover);
-  }
-
-  .x-status-bar .x-bar-button {
-    width: 28px;
-    height: 20px;
-  }
-
-  .x-zoom {
-    display: flex;
-    align-items: center;
-    gap: 2px;
   }
 
   /* ─── The older menus (the grid's, the headers', filters'), in Excel's style ────────────── */
