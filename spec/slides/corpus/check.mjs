@@ -2,7 +2,7 @@
 //
 //   node spec/slides/corpus/check.mjs [folder] [--python] [--soffice <out>] [--schemas <xsd>]
 //
-// For every .pptx in `folder` (default spec/slides/corpus/generated/) it checks the zip, the
+// For every .pptx, .potx and .ppsx in `folder` (default spec/slides/corpus/generated/) it checks the zip, the
 // content types, the relationships, that every XML part is well formed with its prefixes
 // declared, the element order and attributes of the PresentationML and DrawingML it uses, and a
 // set of PresentationML rules (ids, placeholders, glue, tables, sections). It then checks that
@@ -27,7 +27,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import {
   AUTONUMBER_SCHEMES,
@@ -812,6 +812,142 @@ const SEQ = {
   'a:fill': [FILLS],
 };
 for (const c of COLORS) SEQ[c] = [COLOR_MODS];
+// The chart elements the corpus uses, in CT_ChartSpace's, CT_BarChart's and the axes' order.
+Object.assign(SEQ, {
+  'c:chartSpace': [
+    ['c:date1904'],
+    ['c:lang'],
+    ['c:roundedCorners'],
+    ['mc:AlternateContent'],
+    ['c:style'],
+    ['c:clrMapOvr'],
+    ['c:pivotSource'],
+    ['c:protection'],
+    ['c:chart'],
+    ['c:spPr'],
+    ['c:txPr'],
+    ['c:externalData'],
+    ['c:printSettings'],
+    ['c:userShapes'],
+    ['c:extLst'],
+  ],
+  'c:chart': [
+    ['c:title'],
+    ['c:autoTitleDeleted'],
+    ['c:pivotFmts'],
+    ['c:view3D'],
+    ['c:floor'],
+    ['c:sideWall'],
+    ['c:backWall'],
+    ['c:plotArea'],
+    ['c:legend'],
+    ['c:plotVisOnly'],
+    ['c:dispBlanksAs'],
+    ['c:extLst'],
+  ],
+  'c:plotArea': [
+    ['c:layout'],
+    ['c:barChart', 'c:pieChart', 'c:lineChart', 'c:areaChart', 'c:scatterChart', 'c:doughnutChart'],
+    ['c:valAx', 'c:catAx', 'c:dateAx', 'c:serAx'],
+    ['c:dTable'],
+    ['c:spPr'],
+    ['c:extLst'],
+  ],
+  'c:barChart': [
+    ['c:barDir'],
+    ['c:grouping'],
+    ['c:varyColors'],
+    ['c:ser'],
+    ['c:dLbls'],
+    ['c:gapWidth'],
+    ['c:overlap'],
+    ['c:serLines'],
+    ['c:axId'],
+    ['c:extLst'],
+  ],
+  'c:pieChart': [['c:varyColors'], ['c:ser'], ['c:dLbls'], ['c:firstSliceAng'], ['c:extLst']],
+  'c:ser': [
+    ['c:idx'],
+    ['c:order'],
+    ['c:tx'],
+    ['c:spPr'],
+    ['c:invertIfNegative', 'c:explosion'],
+    ['c:pictureOptions'],
+    ['c:dPt'],
+    ['c:dLbls'],
+    ['c:trendline'],
+    ['c:errBars'],
+    ['c:cat'],
+    ['c:val'],
+    ['c:shape'],
+    ['c:extLst'],
+  ],
+  'c:tx': [['c:strRef', 'c:v']],
+  'c:cat': [['c:strRef', 'c:numRef', 'c:strLit', 'c:numLit', 'c:multiLvlStrRef']],
+  'c:val': [['c:numRef', 'c:numLit']],
+  'c:strRef': [['c:f'], ['c:strCache'], ['c:extLst']],
+  'c:numRef': [['c:f'], ['c:numCache'], ['c:extLst']],
+  'c:strCache': [['c:ptCount'], ['c:pt'], ['c:extLst']],
+  'c:strLit': [['c:ptCount'], ['c:pt'], ['c:extLst']],
+  'c:numCache': [['c:formatCode'], ['c:ptCount'], ['c:pt'], ['c:extLst']],
+  'c:numLit': [['c:formatCode'], ['c:ptCount'], ['c:pt'], ['c:extLst']],
+  'c:pt': [['c:v']],
+  'c:catAx': [
+    ['c:axId'],
+    ['c:scaling'],
+    ['c:delete'],
+    ['c:axPos'],
+    ['c:majorGridlines'],
+    ['c:minorGridlines'],
+    ['c:title'],
+    ['c:numFmt'],
+    ['c:majorTickMark'],
+    ['c:minorTickMark'],
+    ['c:tickLblPos'],
+    ['c:spPr'],
+    ['c:txPr'],
+    ['c:crossAx'],
+    ['c:crosses', 'c:crossesAt'],
+    ['c:auto'],
+    ['c:lblAlgn'],
+    ['c:lblOffset'],
+    ['c:tickLblSkip'],
+    ['c:tickMarkSkip'],
+    ['c:noMultiLvlLbl'],
+    ['c:extLst'],
+  ],
+  'c:valAx': [
+    ['c:axId'],
+    ['c:scaling'],
+    ['c:delete'],
+    ['c:axPos'],
+    ['c:majorGridlines'],
+    ['c:minorGridlines'],
+    ['c:title'],
+    ['c:numFmt'],
+    ['c:majorTickMark'],
+    ['c:minorTickMark'],
+    ['c:tickLblPos'],
+    ['c:spPr'],
+    ['c:txPr'],
+    ['c:crossAx'],
+    ['c:crosses', 'c:crossesAt'],
+    ['c:crossBetween'],
+    ['c:majorUnit'],
+    ['c:minorUnit'],
+    ['c:dispUnits'],
+    ['c:extLst'],
+  ],
+  'c:legend': [
+    ['c:legendPos'],
+    ['c:legendEntry'],
+    ['c:layout'],
+    ['c:overlay'],
+    ['c:spPr'],
+    ['c:txPr'],
+  ],
+  'c:externalData': [['c:autoUpdate']],
+});
 
 const RPR_ATTRS =
   'kumimoji lang altLang sz b i u strike kern cap spc normalizeH baseline noProof dirty err smtClean smtId bmk';
@@ -952,6 +1088,7 @@ const ATTRS = {
   'p:cm': 'authorId dt idx',
   'p:cmAuthor': 'id name initials lastIdx clrIdx',
   'p:custShow': 'name id',
+  'p:sldSz': 'cx cy type',
   'p:showPr': 'loop showNarration showAnimation useTimings',
   'p:bgRef': 'idx',
   'a:lnRef': 'idx',
@@ -1020,6 +1157,24 @@ const VALUES = {
     'datetimeFigureOut',
     ...Array.from({ length: 13 }, (_, i) => `datetime${i + 1}`),
   ],
+  'p:sldSz@type': [
+    'screen4x3',
+    'letter',
+    'A4',
+    '35mm',
+    'overhead',
+    'banner',
+    'custom',
+    'ledger',
+    'A3',
+    'B4ISO',
+    'B5ISO',
+    'B4JIS',
+    'B5JIS',
+    'hagakiCard',
+    'screen16x9',
+    'screen16x10',
+  ],
   'p:sldLayout@type': [
     'title',
     'tx',
@@ -1076,8 +1231,12 @@ for (const tag of ['a:defPPr', ...Array.from({ length: 9 }, (_, i) => `a:lvl${i 
   VALUES[`${tag}@algn`] = VALUES['a:pPr@algn'];
 }
 
+const underChoice = (n) => (n ? n.name === 'mc:Choice' || underChoice(n.parent) : false);
+
 function checkSchemaShape(root, report) {
   for (const node of walk(root)) {
+    // A Choice holds what its extension defines; the Fallback is what the schema checks.
+    if (underChoice(node.parent)) continue;
     const parentName = node.parent?.name;
     const key = (map) =>
       parentName && map[`${parentName}>${node.name}`] !== undefined
@@ -1133,7 +1292,8 @@ function checkSchemaShape(root, report) {
 const OD = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/';
 const PML_TYPE = 'application/vnd.openxmlformats-officedocument.presentationml.';
 const EXPECTED_TYPE = {
-  [`${OD}officeDocument`]: `${PML_TYPE}presentation.main+xml`,
+  [`${OD}officeDocument`]:
+    /presentationml\.(presentation|template|slideshow)\.main\+xml$|spreadsheetml\.sheet\.main\+xml$/,
   'http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties':
     'application/vnd.openxmlformats-package.core-properties+xml',
   [`${OD}extended-properties`]:
@@ -1152,7 +1312,20 @@ const EXPECTED_TYPE = {
   [`${OD}image`]: /^image\//,
   [`${OD}video`]: /^video\//,
   'http://schemas.microsoft.com/office/2007/relationships/media': /^(video|audio)\//,
+  [`${OD}chart`]: 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml',
+  [`${OD}package`]: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  [`${OD}vmlDrawing`]: 'application/vnd.openxmlformats-officedocument.vmlDrawing',
+  [`${OD}customXmlProps`]: 'application/vnd.openxmlformats-officedocument.customXmlProperties+xml',
+  'http://schemas.microsoft.com/office/2007/relationships/hdphoto': /^image\//,
+  'http://schemas.microsoft.com/office/2017/06/relationships/model3d': 'model/gltf-binary',
 };
+/** The main part's content type for each file extension. */
+const MAIN_TYPE = {
+  pptx: `${PML_TYPE}presentation.main+xml`,
+  potx: `${PML_TYPE}template.main+xml`,
+  ppsx: `${PML_TYPE}slideshow.main+xml`,
+};
+const OFFICE_NS = 'urn:schemas-microsoft-com:office:office';
 /** Relationships a part has without naming them in an r: attribute. */
 const IMPLICIT = new Set([
   'officeDocument',
@@ -1171,6 +1344,9 @@ const IMPLICIT = new Set([
   'viewProps@presentation',
   'tableStyles@presentation',
   'commentAuthors@presentation',
+  'vmlDrawing@slide',
+  'customXml@presentation',
+  'customXmlProps',
 ]);
 const kindOf = (type) => type.split('/').pop();
 const partKind = (name) => {
@@ -1184,11 +1360,13 @@ function relsName(part) {
   return `${part.slice(0, i + 1)}_rels/${part.slice(i + 1)}.rels`;
 }
 
-function checkPackage(file, parts) {
+/** Checks a package; `embedded` packages (a chart's workbook) get the OPC checks alone. */
+function checkPackage(file, parts, embedded = false) {
   const report = (m) => fail(file, m);
   const xml = new Map();
   for (const [name, data] of parts) {
-    if (!/\.(xml|rels)$/.test(name)) continue;
+    if (name.endsWith('.xlsx')) checkPackage(`${file} ${name}`, readZip(data, name), true);
+    if (!/\.(xml|rels|vml)$/.test(name)) continue;
     const text = data.toString('utf8');
     if (Buffer.from(text, 'utf8').compare(data) !== 0) report(`${name}: not UTF-8`);
     try {
@@ -1214,6 +1392,9 @@ function checkPackage(file, parts) {
     if (name === '[Content_Types].xml') continue;
     if (!typeOf(name)) report(`${name}: no content type`);
   }
+  const main = MAIN_TYPE[file.split('.').pop()];
+  if (!embedded && typeOf('ppt/presentation.xml') !== main)
+    report(`ppt/presentation.xml is not typed ${main}`);
   for (const pn of overrides.keys()) {
     if (![...parts.keys()].some((n) => `/${n}`.toLowerCase() === pn))
       report(`an override for missing part ${pn}`);
@@ -1287,7 +1468,9 @@ function checkPackage(file, parts) {
     for (const node of walk(root)) {
       for (const [a, v] of Object.entries(node.attrs)) {
         const prefix = a.split(':')[0];
-        if (!a.includes(':') || node.ns[prefix] !== KNOWN_NS.r) continue;
+        const named =
+          node.ns[prefix] === KNOWN_NS.r || (node.ns[prefix] === OFFICE_NS && a.endsWith(':relid'));
+        if (!a.includes(':') || !named) continue;
         if (v === '') continue;
         const r = list.get(v);
         if (!r) report(`${name}: <${node.name} ${a}="${v}"> names no relationship`);
@@ -1302,6 +1485,7 @@ function checkPackage(file, parts) {
     }
   }
 
+  if (embedded) return;
   // Schema order and attributes
   for (const [name, root] of xml) {
     if (name.endsWith('.rels') || name === '[Content_Types].xml' || name.startsWith('docProps/'))
@@ -1322,6 +1506,25 @@ function checkPresentation(file, parts, xml, rels, report) {
   const pres = xml.get('ppt/presentation.xml');
   if (!pres) return report('no ppt/presentation.xml');
   const presRels = rels.get('ppt/presentation.xml');
+
+  const size = childNamed(pres, 'p:sldSz')?.attrs ?? {};
+  for (const k of ['cx', 'cy'])
+    if (!(size[k] >= 914400 && size[k] <= 51206400))
+      report(`sldSz ${k}=${size[k]} is out of range`);
+
+  // Each table style a table names is defined in tableStyles.xml, as PowerPoint writes it.
+  const defined = new Set(
+    allNamed(xml.get('ppt/tableStyles.xml') ?? pres, 'a:tblStyle').map((n) => n.attrs.styleId),
+  );
+  for (const [name, root] of xml) {
+    for (const n of allNamed(root, 'a:tableStyleId'))
+      if (!defined.has(n.text)) report(`${name}: table style ${n.text} is not in tableStyles.xml`);
+    // Chart caches hold as many points as they say.
+    for (const n of allNamed(root, 'c:ptCount')) {
+      const pts = n.parent.children.filter((c) => c.name === 'c:pt').length;
+      if (pts !== Number(n.attrs.val)) report(`${name}: ptCount ${n.attrs.val} with ${pts} points`);
+    }
+  }
 
   const slideIds = new Map();
   for (const s of allNamed(pres, 'p:sldId')) {
@@ -1389,7 +1592,8 @@ function checkPresentation(file, parts, xml, rels, report) {
 
     // DrawingML ids unique in a part, and what names them exists.
     const ids = new Set();
-    for (const c of allNamed(root, 'p:cNvPr')) {
+    // A Choice and its Fallback are one object, so ids count once: in the Fallback.
+    for (const c of allNamed(root, 'p:cNvPr').filter((n) => !underChoice(n))) {
       if (ids.has(c.attrs.id)) report(`${name}: shape id ${c.attrs.id} twice`);
       ids.add(c.attrs.id);
     }
@@ -1470,14 +1674,23 @@ function checkPresentation(file, parts, xml, rels, report) {
 
 function runPython(files) {
   const script = String.raw`
-import sys
+import io, sys
 from pptx import Presentation
+try:
+    import openpyxl
+except ImportError:
+    openpyxl = None
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 failed = False
 for path in sys.argv[1:]:
     try:
         prs = Presentation(path)
-        counts = {'shapes': 0, 'pictures': 0, 'tables': 0, 'text': 0, 'notes': 0, 'unnamed': set()}
+        counts = {'shapes': 0, 'pictures': 0, 'tables': 0, 'text': 0, 'notes': 0, 'unnamed': set(), 'more': []}
+        def workbook(blob, what):
+            if openpyxl is None:
+                return
+            sheet = openpyxl.load_workbook(io.BytesIO(blob)).active
+            counts['more'].append(f"{what} workbook {sheet.max_row}x{sheet.max_column}")
         def visit(shapes):
             for shape in shapes:
                 counts['shapes'] += 1
@@ -1492,6 +1705,14 @@ for path in sys.argv[1:]:
                         counts['unnamed'].add(shape._element.spPr.prstGeom.get('prst'))
                 if shape.has_text_frame:
                     counts['text'] += len(shape.text_frame.text)
+                if shape.shape_type == MSO_SHAPE_TYPE.EMBEDDED_OLE_OBJECT:
+                    workbook(shape.ole_format.blob, f"OLE {shape.ole_format.prog_id}")
+                if getattr(shape, 'has_chart', False) and shape.has_chart:
+                    chart = shape.chart
+                    values = [list(s.values) for s in chart.plots[0].series]
+                    counts['more'].append(f"chart {chart.chart_type} {values}")
+                    if chart.part.chart_workbook.xlsx_part is not None:
+                        workbook(chart.part.chart_workbook.xlsx_part.blob, 'chart')
                 if getattr(shape, 'has_table', False) and shape.has_table:
                     counts['tables'] += 1
                     _ = [c.text for row in shape.table.rows for c in row.cells]
@@ -1507,7 +1728,17 @@ for path in sys.argv[1:]:
         for layout in prs.slide_layouts:
             visit(layout.placeholders)
         extra = f", prst python-pptx has no name for: {' '.join(sorted(counts['unnamed']))}" if counts['unnamed'] else ''
+        extra += ''.join(f", {m}" for m in counts['more'])
+        if prs.slide_width != 12192000 or prs.slide_height != 6858000:
+            extra += f", size {prs.slide_width}x{prs.slide_height}"
         print(f"ok   {path.split('/')[-1]}: {len(prs.slides)} slides, {len(prs.slide_layouts)} layouts, {counts['shapes']} shapes, {counts['pictures']} pictures, {counts['tables']} tables, {counts['notes']} notes, {counts['text']} characters{extra}")
+    except ValueError as e:
+        # python-pptx opens only the .pptx main content types; a template or show is refused.
+        if path.endswith(('.potx', '.ppsx')) and 'not a PowerPoint file' in str(e):
+            print(f"note {path.split('/')[-1]}: python-pptx refuses it by content type, as it does every template and show")
+        else:
+            failed = True
+            print(f"FAIL {path.split('/')[-1]}: python-pptx: {e}")
     except Exception as e:
         failed = True
         print(f"FAIL {path.split('/')[-1]}: python-pptx: {type(e).__name__}: {e}")
@@ -1545,10 +1776,10 @@ function runSoffice(files, dir) {
     const base = f
       .split('/')
       .pop()
-      .replace(/\.pptx$/, '');
+      .replace(/\.(pptx|potx|ppsx)$/, '');
     for (const ext of ['pdf', 'png']) {
       if (existsSync(join(dir, `${base}.${ext}`))) out(`ok   ${base}.${ext}`);
-      else fail(`${base}.pptx`, `LibreOffice wrote no ${ext}`);
+      else fail(f.split('/').pop(), `LibreOffice wrote no ${ext}`);
     }
   }
 }
@@ -1562,11 +1793,28 @@ const KNOWN_SCHEMA_DIFFERENCES = [
   /element buSzPct: .*The value '\d+' is not accepted by the pattern/,
 ];
 
+/** Parts with no published schema: VML, InkML and the unknown custom XML. */
+const NO_SCHEMA = /^(docProps\/core\.xml|ppt\/ink\/.*|customXml\/item\d+\.xml)$/;
+
 function runSchemas(file, parts, dir) {
   const tmp = mkdtempSync(join(tmpdir(), 'corpus-xsd-'));
+  // Graphic frames hold charts, so slides are checked against PresentationML and charts at once.
+  const driver = join(tmp, 'pml-and-charts.xsd');
+  writeFileSync(
+    driver,
+    '<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema">' +
+      `<xsd:import namespace="${KNOWN_NS.p}" schemaLocation="${pathToFileURL(join(dir, 'pml.xsd'))}"/>` +
+      `<xsd:import namespace="http://schemas.openxmlformats.org/drawingml/2006/chart" schemaLocation="${pathToFileURL(join(dir, 'dml-chart.xsd'))}"/>` +
+      '</xsd:schema>',
+  );
   const bySchema = new Map();
+  const all = [...parts];
   for (const [name, data] of parts) {
-    if (!/\.(xml|rels)$/.test(name) || name === 'docProps/core.xml') continue;
+    if (!name.endsWith('.xlsx')) continue;
+    for (const [inner, bytes] of readZip(data, name)) all.push([`${name}/${inner}`, bytes]);
+  }
+  for (const [name, data] of all) {
+    if (!/\.(xml|rels)$/.test(name) || NO_SCHEMA.test(name)) continue;
     let text = data.toString('utf8');
     // Validate what a reader without the extension sees: the Fallback of each choice.
     text = text.replace(
@@ -1574,16 +1822,21 @@ function runSchemas(file, parts, dir) {
       '$1',
     );
     const root = /<([\w:]+)[\s>/]/.exec(text.replace(/^<\?xml[^>]*\?>\s*/, ''))?.[1];
-    const schema =
-      name === '[Content_Types].xml'
-        ? 'opc-contentTypes.xsd'
-        : name.endsWith('.rels')
-          ? 'opc-relationships.xsd'
-          : root === 'Properties'
-            ? 'shared-documentPropertiesExtended.xsd'
-            : root?.startsWith('p:')
-              ? 'pml.xsd'
-              : 'dml-main.xsd';
+    const schema = name.endsWith('[Content_Types].xml')
+      ? 'opc-contentTypes.xsd'
+      : name.endsWith('.rels')
+        ? 'opc-relationships.xsd'
+        : root === 'Properties'
+          ? 'shared-documentPropertiesExtended.xsd'
+          : root?.startsWith('p:')
+            ? driver
+            : root?.startsWith('c:')
+              ? 'dml-chart.xsd'
+              : root?.startsWith('ds:')
+                ? 'shared-customXmlDataProperties.xsd'
+                : root === 'workbook' || root === 'worksheet'
+                  ? 'sml.xsd'
+                  : 'dml-main.xsd';
     const path = join(tmp, name.replace(/[/[\]]/g, '_'));
     writeFileSync(path, text);
     if (!bySchema.has(schema)) bySchema.set(schema, []);
@@ -1592,7 +1845,7 @@ function runSchemas(file, parts, dir) {
   for (const [schema, paths] of bySchema) {
     const r = spawnSync(
       'xmllint',
-      ['--noout', '--nonet', '--schema', join(dir, schema), ...paths],
+      ['--noout', '--nonet', '--schema', schema === driver ? driver : join(dir, schema), ...paths],
       { encoding: 'utf8' },
     );
     for (const line of r.stderr.split('\n')) {
@@ -1607,10 +1860,10 @@ function runSchemas(file, parts, dir) {
 // ---------------------------------------------------------------------------------------------
 
 const files = readdirSync(folder)
-  .filter((f) => f.endsWith('.pptx'))
+  .filter((f) => /\.(pptx|potx|ppsx)$/.test(f))
   .toSorted();
 if (!files.length) {
-  out(`no .pptx files in ${folder}`);
+  out(`no .pptx, .potx or .ppsx files in ${folder}`);
   process.exit(1);
 }
 const fresh = buildAll();

@@ -3,8 +3,8 @@
 The acceptance tests open, lay out and save these files (README, "Acceptance"). The corpus has
 two halves:
 
-- **Generated.** `make.mjs` writes thirteen decks from hand-written PresentationML. Each one
-  covers one part of the catalogue and has the smallest XML that shows it. These files are not
+- **Generated.** `make.mjs` writes 21 files from hand-written PresentationML: 19 decks, a
+  template and a show. Each one covers one part of the catalogue and has the smallest XML that shows it. These files are not
   checked in. They are made again when needed, with the same bytes every time.
 - **Saved by PowerPoint**, in `powerpoint/` (to come). These are real files from PowerPoint,
   with PowerPoint's own pictures and video exports of them. Some tests need what only
@@ -51,6 +51,10 @@ Every run of `check.mjs` checks the following:
   - Sections hold every slide once.
   - Custom shows name slides.
   - Every `mc:AlternateContent` has a Choice and a Fallback.
+- **Embedded workbooks** get the zip, content type, relationship and XML checks.
+- **Charts and table styles.** Chart caches hold as many points as `c:ptCount` says. Every
+  table style a table names is defined in `tableStyles.xml`.
+- **Main content type.** The main part's type matches the extension: .pptx, .potx or .ppsx.
 - **Determinism.** The files on disk are the bytes `make.mjs` gives now.
 
 The options run real readers:
@@ -61,8 +65,11 @@ The options run real readers:
   (`soffice` on the PATH). It uses a fresh profile in `<out>`.
 - `--schemas <xsd>` validates each part with `xmllint` against the ECMA-376 transitional
   schemas (`pml.xsd`, `dml-main.xsd`, `opc-*.xsd`, `shared-documentPropertiesExtended.xsd` and
-  their imports) in `<xsd>`. Where there is an `mc:AlternateContent`, it validates the
-  Fallback. It skips `docProps/core.xml`, whose schema imports Dublin Core from the network.
+  their imports, with `dml-chart.xsd`, `sml.xsd` and `shared-customXmlDataProperties.xsd` for
+  charts, workbooks and custom XML properties) in `<xsd>`. Where there is an
+  `mc:AlternateContent`, it validates the Fallback. It skips `docProps/core.xml`, whose schema
+  imports Dublin Core from the network. It also skips the VML, the InkML and the unknown custom
+  XML, which have no schema there.
 - One schema message is expected: `a:buSzPct` in `150000` form. The 2016 schema wants `150%`,
   but PowerPoint writes the 1st edition's form, and so does `make.mjs`.
 
@@ -88,10 +95,20 @@ properties. Notes have a notes master.
 | 11-transitions       | The 21 base `p:` transitions on 23 slides, with their options, speed, advance on click and advance after a time. On 17 slides a `p14:dur` sits in `mc:AlternateContent`, with the Fallback PowerPoint writes. The other slides have `spd` alone, as older files do.                                                                                                                                                                                 | MOTION-001, MOTION-002 (in part)                                |
 | 12-animations        | Appear (1), Fade (10) and Fly In (2, from the bottom) entrances; Spin (8) emphasis; Fade and Disappear exits. They start on click, with the previous effect and after it, and have a build list.                                                                                                                                                                                                                                                    | MOTION-003 to 005 (in part)                                     |
 | 13-comments          | Legacy comments (`p:cmLst`, `p:cmAuthorLst`) from two authors on two slides.                                                                                                                                                                                                                                                                                                                                                                        | AGENT-012, PPTX-002                                             |
+| 14-kept-objects      | An embedded Excel worksheet as an OLE object (`Excel.Sheet.12`, with its VML shape); ink (`p:contentPart`, InkML); a 3D model (`am3d:model3d`, a one-triangle .glb); an OMML equation (`a14:m`). Each sits in `mc:AlternateContent` with the fallback picture PowerPoint writes. Also a pencil-sketch artistic effect (`a14:imgProps`), a shape with an unknown `p:ext` in its `p:nvPr`, and an unknown custom XML part with its properties.        | PPTX-004, SHAPE-015                                             |
+| 15-charts            | A clustered column chart whose data is in an embedded workbook (`c:externalData`, a minimal .xlsx made by the same zip writer), and a pie chart with literal data and no workbook.                                                                                                                                                                                                                                                                  | CHART-001, CHART-002                                            |
+| 16-table-styles      | Three more built-in table styles, each defined in `tableStyles.xml` and applied to a table with header, total and banded rows: Medium Style 2, Light Style 1 – Accent 1 and No Style, Table Grid.                                                                                                                                                                                                                                                   | TABLE-004                                                       |
+| 17-size-4x3          | 01-minimal at Standard 4:3 (`type="screen4x3"`), with the master and layouts scaled to it.                                                                                                                                                                                                                                                                                                                                                          | MODEL-003                                                       |
+| 18-size-custom       | 01-minimal at a custom 8 × 8 in size.                                                                                                                                                                                                                                                                                                                                                                                                               | MODEL-003                                                       |
+| 19-size-portrait     | 01-minimal in portrait, 7.5 × 13.333 in.                                                                                                                                                                                                                                                                                                                                                                                                            | MODEL-003                                                       |
+| 20-template.potx     | 01-minimal with the template main content type.                                                                                                                                                                                                                                                                                                                                                                                                     | PPTX-001, PPTX-005                                              |
+| 21-show.ppsx         | 01-minimal with the show main content type.                                                                                                                                                                                                                                                                                                                                                                                                         | PPTX-001, PPTX-005                                              |
 
-LibreOffice opens every file. It draws two things differently from PowerPoint, which says
+LibreOffice opens every file. It draws three things differently from PowerPoint, which says
 nothing about the files. On slide 6 of 10-structure it keeps the master's background instead of
-the overridden one. It numbers slides from 1 even when the first slide number is 0.
+the overridden one. It numbers slides from 1 even when the first slide number is 0. It draws
+nothing for the ink in 14-kept-objects. python-pptx opens only the .pptx main content types,
+so it refuses the template and the show.
 
 ## Left to the PowerPoint-saved half
 
@@ -106,9 +123,13 @@ we would be guessing at what PowerPoint writes. Or the tests need PowerPoint's o
 - Animations that start by themselves on the first effect, and the other presets of
   SLIDES-MOTION-004.
 - Decorative alt text (`adec:`) and the theme family extension.
-- Charts, SmartArt, OLE objects, ink, 3D models, equations and embedded fonts (SLIDES-CHART,
-  SLIDES-SHAPE-015, SLIDES-MODEL-016).
-- The bytes PowerPoint writes for built-in table styles and for parts the engine keeps
+- SmartArt and embedded fonts (SLIDES-SHAPE-015, SLIDES-MODEL-016). Also the chart types,
+  chart styles and colour parts beyond the two charts (SLIDES-CHART).
+- PowerPoint's own form of the kept objects in 14-kept-objects. The generated half follows
+  the published extension schemas, but the `am3d:` model, the VML shape and the ink are written
+  from what PowerPoint is known to write. The original picture under the artistic effect is a
+  PNG, where PowerPoint writes HD Photo (.wdp).
+- The bytes PowerPoint writes for the built-in table styles, and for parts the engine keeps
   (SLIDES-PPTX-004).
 - PowerPoint's pictures of each slide, and its video exports of transitions and animations
   (SLIDES-RENDER-002, SLIDES-RENDER-003, SLIDES-MOTION-008).

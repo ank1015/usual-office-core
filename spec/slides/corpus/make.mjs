@@ -796,6 +796,9 @@ const NS = {
   a14: 'http://schemas.microsoft.com/office/drawing/2010/main',
   a16: 'http://schemas.microsoft.com/office/drawing/2014/main',
   asvg: 'http://schemas.microsoft.com/office/drawing/2016/SVG/main',
+  am3d: 'http://schemas.microsoft.com/office/drawing/2017/model3d',
+  c: 'http://schemas.openxmlformats.org/drawingml/2006/chart',
+  m: 'http://schemas.openxmlformats.org/officeDocument/2006/math',
   mc: 'http://schemas.openxmlformats.org/markup-compatibility/2006',
 };
 const PML = { 'xmlns:a': NS.a, 'xmlns:r': NS.r, 'xmlns:p': NS.p };
@@ -820,6 +823,13 @@ const RT = {
   commentAuthors: `${OD}commentAuthors`,
   comments: `${OD}comments`,
   media: 'http://schemas.microsoft.com/office/2007/relationships/media',
+  chart: `${OD}chart`,
+  package: `${OD}package`,
+  vmlDrawing: `${OD}vmlDrawing`,
+  customXml: `${OD}customXml`,
+  customXmlProps: `${OD}customXmlProps`,
+  hdphoto: 'http://schemas.microsoft.com/office/2007/relationships/hdphoto',
+  model3d: 'http://schemas.microsoft.com/office/2017/06/relationships/model3d',
 };
 
 const PCT = 'application/vnd.openxmlformats-officedocument.presentationml.';
@@ -843,6 +853,14 @@ const CT = {
   png: 'image/png',
   svg: 'image/svg+xml',
   mp4: 'video/mp4',
+  template: `${PCT}template.main+xml`,
+  slideshow: `${PCT}slideshow.main+xml`,
+  chart: 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml',
+  inkml: 'application/inkml+xml',
+  customXmlProps: 'application/vnd.openxmlformats-officedocument.customXmlProperties+xml',
+  vml: 'application/vnd.openxmlformats-officedocument.vmlDrawing',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  glb: 'model/gltf-binary',
 };
 
 function hash(seed) {
@@ -1257,7 +1275,7 @@ class Package {
     this.counts = {};
   }
   add(name, xml, type) {
-    this.parts.set(name, Buffer.from(xml, 'utf8'));
+    this.parts.set(name, Buffer.isBuffer(xml) ? xml : Buffer.from(xml, 'utf8'));
     if (type) this.overrides.set(name, type);
   }
   addRels(rels) {
@@ -1326,6 +1344,19 @@ class Part {
   video(bytes, ext = 'mp4') {
     const name = this.pkg.addMedia(bytes, ext, 'media');
     return { media: this.rels.add(RT.media, name), video: this.rels.add(RT.video, name) };
+  }
+  /** Adds a part `name` with its own relationships: `make(part)` gives its content. */
+  child(name, type, relType, make) {
+    const part = new Part(this.pkg, name);
+    const data = make(part);
+    this.pkg.add(name, data, type);
+    if (part.rels.list.length) this.pkg.addRels(part.rels);
+    return this.rels.add(relType, name);
+  }
+  /** Adds a binary part as it is, typed by its extension. */
+  embed(name, bytes, relType) {
+    this.pkg.parts.set(name, bytes);
+    return this.rels.add(relType, name);
   }
   /** A video linked to a file outside the package, as PowerPoint writes "Link to File". */
   linkedVideo(target) {
@@ -1408,7 +1439,13 @@ function sp(s, o) {
   return el(
     'p:sp',
     { useBgFill: o.useBgFill },
-    el('p:nvSpPr', null, cNvPr(s, id, name, o), el('p:cNvSpPr', { txBox: o.txBox }), el('p:nvPr')),
+    el(
+      'p:nvSpPr',
+      null,
+      cNvPr(s, id, name, o),
+      el('p:cNvSpPr', { txBox: o.txBox }),
+      el('p:nvPr', null, o.nvPrExt),
+    ),
     spPr({ ...o, geom: o.custGeom ? undefined : (o.geom ?? 'rect') }),
     styled ? shapeStyle() : o.style || null,
     o.paras || styled
@@ -2329,15 +2366,24 @@ function viewPropsXml() {
 }
 
 /** Medium Style 2 – Accent 1, as PowerPoint writes it into tableStyles.xml. */
-function mediumStyle2() {
+function mediumStyle2(
+  color = 'accent1',
+  id = MEDIUM_STYLE_2_ACCENT_1,
+  name = 'Medium Style 2 - Accent 1',
+) {
   const line = (w) => el('a:ln', { w, cmpd: 'sng' }, solid(sc('lt1')));
   const border = (side, w = 12700) => el(`a:${side}`, null, line(w));
-  const txStyle = (b, color) =>
-    el('a:tcTxStyle', { b }, el('a:fontRef', { idx: 'minor' }, clr(prst('black'))), clr(sc(color)));
+  const txStyle = (b, textColor) =>
+    el(
+      'a:tcTxStyle',
+      { b },
+      el('a:fontRef', { idx: 'minor' }, clr(prst('black'))),
+      clr(sc(textColor)),
+    );
   const fill = (c) => el('a:fill', null, solid(c));
   return el(
     'a:tblStyle',
-    { styleId: MEDIUM_STYLE_2_ACCENT_1, styleName: 'Medium Style 2 - Accent 1' },
+    { styleId: id, styleName: name },
     el(
       'a:wholeTbl',
       null,
@@ -2350,55 +2396,151 @@ function mediumStyle2() {
           null,
           ['left', 'right', 'top', 'bottom', 'insideH', 'insideV'].map((side) => border(side)),
         ),
-        fill(sc('accent1', ['tint', 20000])),
+        fill(sc(color, ['tint', 20000])),
       ),
     ),
-    el(
-      'a:band1H',
-      null,
-      el('a:tcStyle', null, el('a:tcBdr'), fill(sc('accent1', ['tint', 40000]))),
-    ),
+    el('a:band1H', null, el('a:tcStyle', null, el('a:tcBdr'), fill(sc(color, ['tint', 40000])))),
     el('a:band2H', null, el('a:tcStyle', null, el('a:tcBdr'))),
-    el(
-      'a:band1V',
-      null,
-      el('a:tcStyle', null, el('a:tcBdr'), fill(sc('accent1', ['tint', 40000]))),
-    ),
+    el('a:band1V', null, el('a:tcStyle', null, el('a:tcBdr'), fill(sc(color, ['tint', 40000])))),
     el('a:band2V', null, el('a:tcStyle', null, el('a:tcBdr'))),
     el(
       'a:lastCol',
       null,
       txStyle('on', 'lt1'),
-      el('a:tcStyle', null, el('a:tcBdr'), fill(sc('accent1'))),
+      el('a:tcStyle', null, el('a:tcBdr'), fill(sc(color))),
     ),
     el(
       'a:firstCol',
       null,
       txStyle('on', 'lt1'),
-      el('a:tcStyle', null, el('a:tcBdr'), fill(sc('accent1'))),
+      el('a:tcStyle', null, el('a:tcBdr'), fill(sc(color))),
     ),
     el(
       'a:lastRow',
       null,
       txStyle('on', 'lt1'),
-      el('a:tcStyle', null, el('a:tcBdr', null, border('top', 38100)), fill(sc('accent1'))),
+      el('a:tcStyle', null, el('a:tcBdr', null, border('top', 38100)), fill(sc(color))),
     ),
     el(
       'a:firstRow',
       null,
       txStyle('on', 'lt1'),
-      el('a:tcStyle', null, el('a:tcBdr', null, border('bottom', 38100)), fill(sc('accent1'))),
+      el('a:tcStyle', null, el('a:tcBdr', null, border('bottom', 38100)), fill(sc(color))),
     ),
   );
 }
 
-function tableStylesXml(withStyle) {
+/** A light style: lines above and below in `color`, bands at 20% alpha, as Light Style 1. */
+function lightStyle1(color, id, name) {
+  const line = el('a:ln', { w: 12700, cmpd: 'sng' }, solid(sc(color)));
+  const none = el('a:ln', null, noFill());
+  const bold = el('a:tcTxStyle', { b: 'on' });
+  const band = el(
+    'a:tcStyle',
+    null,
+    el('a:tcBdr'),
+    el('a:fill', null, solid(sc(color, ['alpha', 20000]))),
+  );
+  const empty = el('a:tcStyle', null, el('a:tcBdr'));
+  const edge = (side) =>
+    el(
+      'a:tcStyle',
+      null,
+      el('a:tcBdr', null, el(`a:${side}`, null, line)),
+      el('a:fill', null, noFill()),
+    );
+  return el(
+    'a:tblStyle',
+    { styleId: id, styleName: name },
+    el(
+      'a:wholeTbl',
+      null,
+      el(
+        'a:tcTxStyle',
+        null,
+        el('a:fontRef', { idx: 'minor' }, clr(prst('black'))),
+        clr(sc('tx1')),
+      ),
+      el(
+        'a:tcStyle',
+        null,
+        el(
+          'a:tcBdr',
+          null,
+          el('a:left', null, none),
+          el('a:right', null, none),
+          el('a:top', null, line),
+          el('a:bottom', null, line),
+          el('a:insideH', null, none),
+          el('a:insideV', null, none),
+        ),
+        el('a:fill', null, noFill()),
+      ),
+    ),
+    el('a:band1H', null, band),
+    el('a:band2H', null, empty),
+    el('a:band1V', null, band),
+    el('a:band2V', null, empty),
+    el('a:lastCol', null, bold, empty),
+    el('a:firstCol', null, bold, empty),
+    el('a:lastRow', null, bold, edge('top')),
+    el('a:firstRow', null, bold, edge('bottom')),
+  );
+}
+
+/** No Style, Table Grid: the text colour and a grid of tx1 lines. */
+function tableGridStyle(id, name) {
+  const line = el('a:ln', { w: 12700, cmpd: 'sng' }, solid(sc('tx1')));
+  const sides = ['left', 'right', 'top', 'bottom', 'insideH', 'insideV'];
+  return el(
+    'a:tblStyle',
+    { styleId: id, styleName: name },
+    el(
+      'a:wholeTbl',
+      null,
+      el(
+        'a:tcTxStyle',
+        null,
+        el('a:fontRef', { idx: 'minor' }, clr(prst('black'))),
+        clr(sc('tx1')),
+      ),
+      el(
+        'a:tcStyle',
+        null,
+        el(
+          'a:tcBdr',
+          null,
+          sides.map((side) => el(`a:${side}`, null, line)),
+        ),
+        el('a:fill', null, noFill()),
+      ),
+    ),
+  );
+}
+
+export const MEDIUM_STYLE_2 = '{073A0DAA-6AF3-43AB-8588-CEC1D06C72B9}';
+export const LIGHT_STYLE_1_ACCENT_1 = '{3B4B98B0-60AC-42C2-AFA5-B58CD77FA1E5}';
+export const TABLE_GRID = '{5940675A-B579-460E-94D1-54222C63F5DA}';
+
+/** The built-in table styles make.mjs can write, in the order tableStyles.xml lists them. */
+const TABLE_STYLES = [
+  [MEDIUM_STYLE_2_ACCENT_1, () => mediumStyle2()],
+  [MEDIUM_STYLE_2, () => mediumStyle2('dk1', MEDIUM_STYLE_2, 'Medium Style 2')],
+  [
+    LIGHT_STYLE_1_ACCENT_1,
+    () => lightStyle1('accent1', LIGHT_STYLE_1_ACCENT_1, 'Light Style 1 - Accent 1'),
+  ],
+  [TABLE_GRID, () => tableGridStyle(TABLE_GRID, 'No Style, Table Grid')],
+];
+
+/** tableStyles.xml, with a definition of each built-in style the slides use, as PowerPoint writes. */
+function tableStylesXml(used) {
   return (
     XML_DECL +
     el(
       'a:tblStyleLst',
       { 'xmlns:a': NS.a, def: MEDIUM_STYLE_2_ACCENT_1 },
-      withStyle ? mediumStyle2() : null,
+      TABLE_STYLES.filter(([id]) => used.has(id)).map(([, make]) => make()),
     )
   );
 }
@@ -2576,6 +2718,20 @@ function appXml(stats) {
  * layouts { type: { showMasterSp } }, authors [{ name, initials }].
  */
 function buildDeck(file, spec) {
+  const scale = spec.size
+    ? (xml) =>
+        xml
+          .replace(
+            /<a:off x="(\d+)" y="(\d+)"\/>/g,
+            (_, x, y) =>
+              `<a:off x="${Math.round((x * spec.size.cx) / SLIDE_W)}" y="${Math.round((y * spec.size.cy) / SLIDE_H)}"/>`,
+          )
+          .replace(
+            /<a:ext cx="(\d+)" cy="(\d+)"\/>/g,
+            (_, x, y) =>
+              `<a:ext cx="${Math.round((x * spec.size.cx) / SLIDE_W)}" cy="${Math.round((y * spec.size.cy) / SLIDE_H)}"/>`,
+          )
+    : (xml) => xml;
   const pkg = new Package(file);
   const root = new Rels('');
   root.add(RT.officeDocument, 'ppt/presentation.xml');
@@ -2588,19 +2744,19 @@ function buildDeck(file, spec) {
   const layoutRids = LAYOUTS.map((layout, i) => {
     const part = new Part(pkg, `ppt/slideLayouts/slideLayout${i + 1}.xml`);
     part.rels.add(RT.slideMaster, master.name);
-    pkg.add(part.name, layoutXml(part, layout, spec.layouts?.[layout.type]), CT.slideLayout);
+    pkg.add(part.name, scale(layoutXml(part, layout, spec.layouts?.[layout.type])), CT.slideLayout);
     pkg.addRels(part.rels);
     return master.rels.add(RT.slideLayout, part.name);
   });
   master.rels.add(RT.theme, 'ppt/theme/theme1.xml');
-  pkg.add(master.name, masterXml(master, layoutRids, spec.master), CT.slideMaster);
+  pkg.add(master.name, scale(masterXml(master, layoutRids, spec.master)), CT.slideMaster);
   pkg.addRels(master.rels);
 
   const first = spec.firstSlideNum ?? 1;
   const slideRids = [];
   const authors = (spec.authors ?? []).map((a) => ({ ...a, last: 0 }));
   const stats = { slides: spec.slides.length, notes: 0, hidden: 0, clips: 0 };
-  let tables = false;
+  const tableStyles = new Set();
   spec.slides.forEach((make, i) => {
     const part = new Part(pkg, `ppt/slides/slide${i + 1}.xml`, { number: first + i, parent: true });
     const sl = make(part);
@@ -2646,7 +2802,7 @@ function buildDeck(file, spec) {
         sl.transition,
         sl.timing,
       );
-    if (xml.includes('<a:tbl>')) tables = true;
+    for (const m of xml.matchAll(/<a:tableStyleId>([^<]+)</g)) tableStyles.add(m[1]);
     pkg.add(part.name, xml, CT.slide);
     pkg.addRels(part.rels);
     slideRids.push(pres.rels.add(RT.slide, part.name));
@@ -2706,7 +2862,7 @@ function buildDeck(file, spec) {
         null,
         slideRids.map((rid, i) => el('p:sldId', { id: 256 + i, 'r:id': rid })),
       ),
-      el('p:sldSz', { cx: SLIDE_W, cy: SLIDE_H }),
+      el('p:sldSz', spec.size ?? { cx: SLIDE_W, cy: SLIDE_H }),
       el('p:notesSz', { cx: 6858000, cy: 9144000 }),
       spec.shows
         ? el(
@@ -2729,6 +2885,7 @@ function buildDeck(file, spec) {
       el(
         'p:extLst',
         null,
+        spec.presentationExt,
         spec.sections
           ? el(
               'p:ext',
@@ -2757,12 +2914,13 @@ function buildDeck(file, spec) {
         ),
       ),
     );
-  pkg.add(pres.name, presentation, CT.presentation);
+  pkg.add(pres.name, presentation, spec.mainType ?? CT.presentation);
+  if (spec.extra) spec.extra(pres);
   pkg.addRels(pres.rels);
   pkg.add('ppt/presProps.xml', presPropsXml(spec.showPr), CT.presProps);
   pkg.add('ppt/viewProps.xml', viewPropsXml(), CT.viewProps);
   pkg.add('ppt/theme/theme1.xml', themeXml(), CT.theme);
-  pkg.add('ppt/tableStyles.xml', tableStylesXml(tables), CT.tableStyles);
+  pkg.add('ppt/tableStyles.xml', tableStylesXml(tableStyles), CT.tableStyles);
   pkg.add('docProps/core.xml', coreXml(spec), CT.core);
   pkg.add('docProps/app.xml', appXml(stats), CT.extended);
   pkg.parts = new Map([[root.name, Buffer.from(root.xml(), 'utf8')], ...pkg.parts]);
@@ -5506,6 +5664,746 @@ function file13() {
   });
 }
 
+// ---------------------------------------------------------------------------------------------
+// Kept objects, charts, table styles, slide sizes, templates and shows
+
+/** A graphic frame: { name, x, y, w, h, locks, uri, data }. */
+function graphicFrame(s, o, id = s.id()) {
+  return el(
+    'p:graphicFrame',
+    null,
+    el(
+      'p:nvGraphicFramePr',
+      null,
+      cNvPr(s, id, `${o.name} ${id - 1}`, o),
+      el('p:cNvGraphicFramePr', null, o.locks ? el('a:graphicFrameLocks', o.locks) : null),
+      el('p:nvPr'),
+    ),
+    el('p:xfrm', null, el('a:off', { x: o.x, y: o.y }), el('a:ext', { cx: o.w, cy: o.h })),
+    el('a:graphic', null, el('a:graphicData', { uri: o.uri }, o.data)),
+  );
+}
+
+/** A plain picture for a fallback: `id` and `name` are the object's own. */
+function fallbackPic(s, id, name, rId, box) {
+  return el(
+    'p:pic',
+    null,
+    el(
+      'p:nvPicPr',
+      null,
+      id ? cNvPr(s, id, name) : el('p:cNvPr', { id: 0, name: '' }),
+      el('p:cNvPicPr', null, el('a:picLocks', { noGrp: 1, noChangeAspect: 1 })),
+      el('p:nvPr'),
+    ),
+    blipFill('p:blipFill', rId),
+    spPr({ ...box, geom: 'rect' }),
+  );
+}
+
+const choice = (requires, ns, choiceContent, fallback) =>
+  el(
+    'mc:AlternateContent',
+    { 'xmlns:mc': NS.mc },
+    el('mc:Choice', { ...ns, Requires: requires }, choiceContent),
+    el('mc:Fallback', null, fallback),
+  );
+
+/** Sheet1 of a tiny workbook: a header row, then [label, number] rows. */
+function xlsx(header, rows) {
+  const SML = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const inline = (ref, text) =>
+    el('c', { r: ref, t: 'inlineStr' }, el('is', null, el('t', null, escText(text))));
+  const sheetRows = [
+    el('row', { r: 1 }, inline('B1', header)),
+    ...rows.map(([text, n], i) =>
+      el(
+        'row',
+        { r: i + 2 },
+        inline(`A${i + 2}`, text),
+        el('c', { r: `B${i + 2}` }, el('v', null, n)),
+      ),
+    ),
+  ];
+  const rels = (type, target) =>
+    XML_DECL +
+    el(
+      'Relationships',
+      { xmlns: 'http://schemas.openxmlformats.org/package/2006/relationships' },
+      el('Relationship', { Id: 'rId1', Type: `${OD}${type}`, Target: target }),
+    );
+  const SCT = 'application/vnd.openxmlformats-officedocument.spreadsheetml.';
+  const parts = [
+    [
+      '[Content_Types].xml',
+      el(
+        'Types',
+        { xmlns: 'http://schemas.openxmlformats.org/package/2006/content-types' },
+        el('Default', { Extension: 'rels', ContentType: CT.rels }),
+        el('Default', { Extension: 'xml', ContentType: CT.xml }),
+        el('Override', { PartName: '/xl/workbook.xml', ContentType: `${SCT}sheet.main+xml` }),
+        el('Override', {
+          PartName: '/xl/worksheets/sheet1.xml',
+          ContentType: `${SCT}worksheet+xml`,
+        }),
+      ),
+    ],
+    ['_rels/.rels', null, rels('officeDocument', 'xl/workbook.xml')],
+    [
+      'xl/workbook.xml',
+      el(
+        'workbook',
+        { xmlns: SML, 'xmlns:r': NS.r },
+        el('sheets', null, el('sheet', { name: 'Sheet1', sheetId: 1, 'r:id': 'rId1' })),
+      ),
+    ],
+    ['xl/_rels/workbook.xml.rels', null, rels('worksheet', 'worksheets/sheet1.xml')],
+    ['xl/worksheets/sheet1.xml', el('worksheet', { xmlns: SML }, el('sheetData', null, sheetRows))],
+  ];
+  return zip(
+    parts.map(([name, xml, raw]) => ({ name, data: Buffer.from(raw ?? XML_DECL + xml, 'utf8') })),
+  );
+}
+
+const glbChunk = (type, data) => {
+  const head = Buffer.alloc(8);
+  head.writeUInt32LE(data.length, 0);
+  head.writeUInt32LE(type, 4);
+  return Buffer.concat([head, data]);
+};
+
+/** A glTF 2.0 binary holding one triangle. */
+function glb() {
+  const bin = Buffer.alloc(36);
+  [0, 0, 0, 1, 0, 0, 0, 1, 0].forEach((v, i) => bin.writeFloatLE(v, i * 4));
+  let json = JSON.stringify({
+    asset: { version: '2.0', generator: 'Usual Office corpus' },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    buffers: [{ byteLength: 36 }],
+    bufferViews: [{ buffer: 0, byteLength: 36 }],
+    accessors: [
+      {
+        bufferView: 0,
+        componentType: 5126,
+        count: 3,
+        type: 'VEC3',
+        min: [0, 0, 0],
+        max: [1, 1, 0],
+      },
+    ],
+  });
+  json += ' '.repeat((4 - (json.length % 4)) % 4);
+  const body = Buffer.concat([glbChunk(0x4e4f534a, Buffer.from(json)), glbChunk(0x004e4942, bin)]);
+  const head = Buffer.alloc(12);
+  head.writeUInt32LE(0x46546c67, 0);
+  head.writeUInt32LE(2, 4);
+  head.writeUInt32LE(12 + body.length, 8);
+  return Buffer.concat([head, body]);
+}
+
+const SALES = [
+  ['North', 1200],
+  ['South', 950],
+  ['East', 1430],
+];
+const WORKBOOK = xlsx('Sales', SALES);
+
+/** Fallback pictures, drawn as simply as the objects they stand for. */
+const GRID_PICTURE = png(120, 60, (x, y) =>
+  x % 40 === 0 || y % 20 === 0 || x === 119 || y === 59 ? [80, 80, 80, 255] : [255, 255, 255, 255],
+);
+const INK_PICTURE = png(120, 60, (x, y) =>
+  Math.abs(y - (30 + 20 * Math.sin(x / 12))) < 2 ? [...rgbOf(PALETTE.accent6), 255] : [0, 0, 0, 0],
+);
+const MODEL_PICTURE = png(80, 80, (x, y) =>
+  y >= 10 && y <= 70 && x >= 10 && x - 10 <= ((70 - y) * 60) / 60
+    ? [...mix(rgbOf(PALETTE.accent1), rgbOf(PALETTE.accent3), x / 80), 255]
+    : [0, 0, 0, 0],
+);
+const EQUATION_PICTURE = png(60, 30, (x, y) => {
+  const cross = x < 24 && y > 8 && (Math.abs(x - (y - 8)) < 2 || Math.abs(x - (30 - y)) < 2);
+  const two = x >= 28 && x < 38 && y >= 2 && y < 14 && (y < 4 || y > 11 || x > 35);
+  return cross || two ? [0, 0, 0, 255] : [0, 0, 0, 0];
+});
+const SKETCH_PICTURE = png(PICTURE_SIZE.w, PICTURE_SIZE.h, (x, y) => {
+  const edge =
+    Math.abs(y - (128 + 10 * Math.sin(x / 15 + 1))) < 1.5 ||
+    Math.abs(y - (108 + 14 * Math.sin(x / 22))) < 1.5;
+  const sun = Math.abs(Math.hypot(x - 180, y - 45) - 22) < 1.5;
+  const v = edge || sun ? 70 : 245 - ((x * 7 + y * 3) % 9);
+  return [v, v, v, 255];
+});
+
+const UNKNOWN_NS = 'urn:usual-office:corpus:unknown';
+
+function file14() {
+  return buildDeck('14-kept-objects.pptx', {
+    title: 'Corpus: objects kept with their fallbacks',
+    extra: (pres) =>
+      pres.child('customXml/item1.xml', null, RT.customXml, (item) => {
+        item.child(
+          'customXml/itemProps1.xml',
+          CT.customXmlProps,
+          RT.customXmlProps,
+          () =>
+            XML_DECL +
+            el(
+              'ds:datastoreItem',
+              {
+                'ds:itemID': item.guid('item'),
+                'xmlns:ds': 'http://schemas.openxmlformats.org/officeDocument/2006/customXml',
+              },
+              el('ds:schemaRefs', null, el('ds:schemaRef', { 'ds:uri': UNKNOWN_NS })),
+            ),
+        );
+        return (
+          XML_DECL + el('corpus', { xmlns: UNKNOWN_NS }, el('kept', { by: 'SLIDES-PPTX-004' }))
+        );
+      }),
+    slides: [
+      (s) =>
+        titled(s, 'An OLE workbook, ink and a 3D model', () => {
+          const box = inches(0.6, 1.6, 3.6, 1.8);
+          const preview = s.image(GRID_PICTURE);
+          const workbook = s.embed(
+            'ppt/embeddings/Microsoft_Excel_Worksheet.xlsx',
+            WORKBOOK,
+            RT.package,
+          );
+          s.child('ppt/drawings/vmlDrawing1.vml', null, RT.vmlDrawing, (vml) =>
+            el(
+              'xml',
+              {
+                'xmlns:v': 'urn:schemas-microsoft-com:vml',
+                'xmlns:o': 'urn:schemas-microsoft-com:office:office',
+              },
+              el('o:shapelayout', { 'v:ext': 'edit' }, el('o:idmap', { 'v:ext': 'edit', data: 1 })),
+              el(
+                'v:shape',
+                {
+                  id: '_x0000_s1026',
+                  style:
+                    'position:absolute;left:0;text-align:left;margin-left:43.2pt;margin-top:115.2pt;width:259.2pt;height:129.6pt;z-index:1',
+                  'o:ole': '',
+                  filled: 'f',
+                  stroked: 'f',
+                },
+                el('v:imagedata', { 'o:relid': vml.image(GRID_PICTURE), 'o:title': '' }),
+              ),
+            ),
+          );
+          const ole = (spid) =>
+            el(
+              'p:oleObj',
+              {
+                spid,
+                name: 'Worksheet',
+                'r:id': workbook,
+                imgW: box.w,
+                imgH: box.h,
+                progId: 'Excel.Sheet.12',
+              },
+              el('p:embed'),
+              spid ? null : fallbackPic(s, 0, '', preview, box),
+            );
+          const ink = s.id();
+          const inkRid = s.child(
+            'ppt/ink/ink1.xml',
+            CT.inkml,
+            RT.customXml,
+            () =>
+              XML_DECL +
+              el(
+                'inkml:ink',
+                { 'xmlns:inkml': 'http://www.w3.org/2003/InkML' },
+                el(
+                  'inkml:definitions',
+                  null,
+                  el(
+                    'inkml:brush',
+                    { 'xml:id': 'br0' },
+                    el('inkml:brushProperty', { name: 'width', value: '0.1', units: 'cm' }),
+                    el('inkml:brushProperty', { name: 'color', value: `#${PALETTE.accent6}` }),
+                  ),
+                ),
+                el(
+                  'inkml:trace',
+                  { brushRef: '#br0' },
+                  Array.from(
+                    { length: 11 },
+                    (_, i) => `${i * 300} ${Math.round(1000 + 700 * Math.sin(i / 1.6))}`,
+                  ).join(', '),
+                ),
+              ),
+          );
+          const inkBox = inches(4.9, 1.6, 3.6, 1.8);
+          const model = s.id();
+          const modelBox = inches(9.2, 1.4, 2.4, 2.4);
+          const modelRid = s.embed('ppt/media/model3d1.glb', glb(), RT.model3d);
+          const modelPicture = s.image(MODEL_PICTURE);
+          const xf = (b, tag) =>
+            el(tag, null, el('a:off', { x: b.x, y: b.y }), el('a:ext', { cx: b.w, cy: b.h }));
+          return [
+            graphicFrame(s, {
+              name: 'Object',
+              ...box,
+              locks: { noChangeAspect: 1 },
+              uri: 'http://schemas.openxmlformats.org/presentationml/2006/ole',
+              data: choice(
+                'v',
+                { 'xmlns:v': 'urn:schemas-microsoft-com:vml' },
+                ole('_x0000_s1026'),
+                ole(),
+              ),
+            }),
+            choice(
+              'p14',
+              { 'xmlns:p14': NS.p14 },
+              el(
+                'p:contentPart',
+                { 'p14:bwMode': 'auto', 'r:id': inkRid },
+                el(
+                  'p14:nvContentPartPr',
+                  null,
+                  el('p14:cNvPr', { id: ink, name: `Ink ${ink - 1}` }),
+                  el('p14:cNvContentPartPr'),
+                  el('p14:nvPr'),
+                ),
+                xf(inkBox, 'p14:xfrm'),
+              ),
+              fallbackPic(s, ink, `Ink ${ink - 1}`, s.image(INK_PICTURE), inkBox),
+            ),
+            choice(
+              'am3d',
+              { 'xmlns:am3d': NS.am3d },
+              graphicFrame(
+                s,
+                {
+                  name: '3D Model',
+                  ...modelBox,
+                  locks: { noGrp: 1, noChangeAspect: 1 },
+                  uri: NS.am3d,
+                  data: el(
+                    'am3d:model3d',
+                    { 'r:embed': modelRid },
+                    el(
+                      'am3d:spPr',
+                      null,
+                      xf(modelBox, 'a:xfrm'),
+                      el('a:prstGeom', { prst: 'rect' }, el('a:avLst')),
+                    ),
+                    el(
+                      'am3d:camera',
+                      null,
+                      el('am3d:pos', { x: 0, y: 0, z: 68000000 }),
+                      el('am3d:up', { dx: 0, dy: 36000000, dz: 0 }),
+                      el('am3d:lookAt', { x: 0, y: 0, z: 0 }),
+                      el('am3d:perspective', { fov: 2700000 }),
+                    ),
+                    el(
+                      'am3d:trans',
+                      null,
+                      el('am3d:meterPerModelUnit', { n: 1, d: 1 }),
+                      el('am3d:preTrans', { dx: 0, dy: 0, dz: 0 }),
+                      el(
+                        'am3d:scale',
+                        null,
+                        ['sx', 'sy', 'sz'].map((k) => el(`am3d:${k}`, { n: 1000000, d: 1000000 })),
+                      ),
+                      el('am3d:rot', { ax: 0, ay: 0, az: 0 }),
+                      el('am3d:postTrans', { dx: 0, dy: 0, dz: 0 }),
+                    ),
+                    el(
+                      'am3d:raster',
+                      { rName: 'Office3DRenderer', rVer: '16.0.8326' },
+                      el('am3d:blip', { 'r:embed': modelPicture }),
+                    ),
+                    el('am3d:objViewport', { viewportSz: modelBox.w }),
+                  ),
+                },
+                model,
+              ),
+              fallbackPic(s, model, `3D Model ${model - 1}`, modelPicture, modelBox),
+            ),
+            label(s, inches(0.6, 3.5, 3.6, 0.3), 'Excel.Sheet.12 OLE object, VML and picture', 11),
+            label(s, inches(4.9, 3.5, 3.6, 0.3), 'ink: p:contentPart in p14', 11),
+            label(s, inches(9, 3.9, 2.8, 0.3), '3D model: am3d with a .glb', 11),
+          ];
+        }),
+      (s) =>
+        titled(s, 'An equation, an artistic effect and an unknown extension', () => {
+          const eqBox = inches(0.8, 1.6, 2, 1);
+          const id = s.id();
+          const run = (t, italic) =>
+            el(
+              'm:r',
+              null,
+              el(
+                'a:rPr',
+                { lang: 'en-US', i: italic ? 1 : undefined },
+                el('a:latin', { typeface: 'Cambria Math' }),
+              ),
+              el('m:t', null, escText(t)),
+            );
+          const equation = el(
+            'p:sp',
+            null,
+            el(
+              'p:nvSpPr',
+              null,
+              cNvPr(s, id, `TextBox ${id - 1}`),
+              el('p:cNvSpPr', { txBox: 1 }),
+              el('p:nvPr'),
+            ),
+            spPr({ ...eqBox, geom: 'rect', fill: noFill() }),
+            el(
+              'p:txBody',
+              null,
+              bodyPr({ wrap: 'none', rtlCol: 0, autofit: 'shape' }),
+              el('a:lstStyle'),
+              el(
+                'a:p',
+                null,
+                el(
+                  'a14:m',
+                  null,
+                  el(
+                    'm:oMathPara',
+                    { 'xmlns:m': NS.m },
+                    el('m:oMathParaPr', null, el('m:jc', { 'm:val': 'centerGroup' })),
+                    el(
+                      'm:oMath',
+                      null,
+                      el(
+                        'm:sSup',
+                        null,
+                        el('m:e', null, run('𝑥', true)),
+                        el('m:sup', null, run('2')),
+                      ),
+                    ),
+                  ),
+                ),
+                el('a:endParaRPr', { lang: 'en-US' }),
+              ),
+            ),
+          );
+          const fallback = el(
+            'p:sp',
+            null,
+            el(
+              'p:nvSpPr',
+              null,
+              cNvPr(s, id, `TextBox ${id - 1}`),
+              el(
+                'p:cNvSpPr',
+                { txBox: 1 },
+                el('a:spLocks', {
+                  noRot: 1,
+                  noChangeAspect: 1,
+                  noMove: 1,
+                  noResize: 1,
+                  noEditPoints: 1,
+                  noAdjustHandles: 1,
+                  noChangeArrowheads: 1,
+                  noChangeShapeType: 1,
+                  noTextEdit: 1,
+                }),
+              ),
+              el('p:nvPr'),
+            ),
+            el(
+              'p:spPr',
+              null,
+              xfrm(eqBox),
+              el('a:prstGeom', { prst: 'rect' }, el('a:avLst')),
+              blipFill('a:blipFill', s.image(EQUATION_PICTURE)),
+            ),
+            el(
+              'p:txBody',
+              null,
+              el('a:bodyPr'),
+              el('a:lstStyle'),
+              el(
+                'a:p',
+                null,
+                el('a:r', null, el('a:rPr', { lang: 'en-US' }, noFill()), el('a:t', null, ' ')),
+              ),
+            ),
+          );
+          const original = s.rels.add(RT.hdphoto, s.pkg.addMedia(PICTURE, 'png', 'image'));
+          return [
+            el(
+              'mc:AlternateContent',
+              { 'xmlns:mc': NS.mc, 'xmlns:a14': NS.a14 },
+              el('mc:Choice', { Requires: 'a14' }, equation),
+              el('mc:Fallback', null, fallback),
+            ),
+            pic(s, {
+              rId: s.image(SKETCH_PICTURE),
+              name: 'Picture with an artistic effect',
+              blip: el(
+                'a:extLst',
+                null,
+                el(
+                  'a:ext',
+                  { uri: '{BEBA8EAE-BF5A-486C-A8C5-ECC9F3942E4B}' },
+                  el(
+                    'a14:imgProps',
+                    { 'xmlns:a14': NS.a14 },
+                    el(
+                      'a14:imgLayer',
+                      { 'r:embed': original },
+                      el('a14:imgEffect', null, el('a14:artisticPencilSketch')),
+                    ),
+                  ),
+                ),
+              ),
+              ...inches(4.2, 1.5, 3.6, 2.4),
+            }),
+            sp(s, {
+              name: 'Shape with an unknown extension',
+              ...inches(9, 1.5, 3.4, 2.4),
+              paras: [para('Its p:nvPr holds an extension no one knows')],
+              nvPrExt: el(
+                'p:extLst',
+                null,
+                el(
+                  'p:ext',
+                  { uri: s.guid('unknown ext') },
+                  el('uoc:note', { 'xmlns:uoc': UNKNOWN_NS, kept: 'yes' }),
+                ),
+              ),
+            }),
+            label(s, inches(0.6, 3.5, 2.4, 0.3), 'OMML in a14:m', 11),
+            label(s, inches(4.2, 4.0, 3.6, 0.3), 'a14:artisticPencilSketch over the original', 11),
+            label(s, inches(9, 4.0, 3.4, 0.3), 'unknown p:ext; customXml part in the package', 11),
+          ];
+        }),
+    ],
+  });
+}
+
+/** A chart part with its graphic frame. `workbook` embeds the data; without it the data is literal. */
+function chartFrame(s, o) {
+  const rId = s.child(`ppt/charts/chart${o.n}.xml`, CT.chart, RT.chart, (c) => {
+    const v = (tag, val) => el(`c:${tag}`, { val });
+    const strPts = (texts) => [
+      v('ptCount', texts.length),
+      texts.map((t, i) => el('c:pt', { idx: i }, el('c:v', null, escText(t)))),
+    ];
+    const numPts = (nums) => [
+      el('c:formatCode', null, 'General'),
+      v('ptCount', nums.length),
+      nums.map((n, i) => el('c:pt', { idx: i }, el('c:v', null, n))),
+    ];
+    const labels = SALES.map(([t]) => t);
+    const nums = SALES.map(([, n]) => n);
+    const series = o.workbook
+      ? [
+          el(
+            'c:tx',
+            null,
+            el(
+              'c:strRef',
+              null,
+              el('c:f', null, 'Sheet1!$B$1'),
+              el('c:strCache', null, strPts(['Sales'])),
+            ),
+          ),
+          el('c:spPr', null, solid(sc('accent1'))),
+          v('invertIfNegative', 0),
+          el(
+            'c:cat',
+            null,
+            el(
+              'c:strRef',
+              null,
+              el('c:f', null, 'Sheet1!$A$2:$A$4'),
+              el('c:strCache', null, strPts(labels)),
+            ),
+          ),
+          el(
+            'c:val',
+            null,
+            el(
+              'c:numRef',
+              null,
+              el('c:f', null, 'Sheet1!$B$2:$B$4'),
+              el('c:numCache', null, numPts(nums)),
+            ),
+          ),
+        ]
+      : [
+          el('c:tx', null, el('c:v', null, 'Share')),
+          el('c:cat', null, el('c:strLit', null, strPts(labels))),
+          el('c:val', null, el('c:numLit', null, numPts(nums))),
+        ];
+    const [cat, val] = [c.uint('catAx'), c.uint('valAx')];
+    const plot =
+      o.kind === 'bar'
+        ? [
+            el(
+              'c:barChart',
+              null,
+              v('barDir', 'col'),
+              v('grouping', 'clustered'),
+              v('varyColors', 0),
+              el('c:ser', null, v('idx', 0), v('order', 0), series),
+              v('gapWidth', 219),
+              v('overlap', -27),
+              v('axId', cat),
+              v('axId', val),
+            ),
+            el(
+              'c:catAx',
+              null,
+              v('axId', cat),
+              el('c:scaling', null, v('orientation', 'minMax')),
+              v('delete', 0),
+              v('axPos', 'b'),
+              el('c:numFmt', { formatCode: 'General', sourceLinked: 1 }),
+              v('majorTickMark', 'none'),
+              v('minorTickMark', 'none'),
+              v('tickLblPos', 'nextTo'),
+              v('crossAx', val),
+              v('crosses', 'autoZero'),
+              v('auto', 1),
+              v('lblAlgn', 'ctr'),
+              v('lblOffset', 100),
+              v('noMultiLvlLbl', 0),
+            ),
+            el(
+              'c:valAx',
+              null,
+              v('axId', val),
+              el('c:scaling', null, v('orientation', 'minMax')),
+              v('delete', 0),
+              v('axPos', 'l'),
+              el('c:majorGridlines'),
+              el('c:numFmt', { formatCode: 'General', sourceLinked: 1 }),
+              v('majorTickMark', 'none'),
+              v('minorTickMark', 'none'),
+              v('tickLblPos', 'nextTo'),
+              v('crossAx', cat),
+              v('crosses', 'autoZero'),
+              v('crossBetween', 'between'),
+            ),
+          ]
+        : [
+            el(
+              'c:pieChart',
+              null,
+              v('varyColors', 1),
+              el('c:ser', null, v('idx', 0), v('order', 0), series),
+              v('firstSliceAng', 0),
+            ),
+          ];
+    return (
+      XML_DECL +
+      el(
+        'c:chartSpace',
+        { 'xmlns:c': NS.c, 'xmlns:a': NS.a, 'xmlns:r': NS.r },
+        v('date1904', 0),
+        v('lang', 'en-US'),
+        v('roundedCorners', 0),
+        el(
+          'c:chart',
+          null,
+          v('autoTitleDeleted', 1),
+          el('c:plotArea', null, el('c:layout'), plot),
+          el('c:legend', null, v('legendPos', o.kind === 'bar' ? 'b' : 'r'), v('overlay', 0)),
+          v('plotVisOnly', 1),
+          v('dispBlanksAs', 'gap'),
+        ),
+        o.workbook
+          ? el(
+              'c:externalData',
+              {
+                'r:id': c.embed(
+                  'ppt/embeddings/Microsoft_Excel_Worksheet.xlsx',
+                  WORKBOOK,
+                  RT.package,
+                ),
+              },
+              v('autoUpdate', 0),
+            )
+          : null,
+      )
+    );
+  });
+  return graphicFrame(s, {
+    name: 'Chart',
+    ...o.box,
+    uri: NS.c,
+    data: el('c:chart', { 'xmlns:c': NS.c, 'r:id': rId }),
+  });
+}
+
+const chartBox = (x) => ({ x: E(x), y: E(1.3), w: E(5.8), h: E(4.6) });
+
+function file15() {
+  return buildDeck('15-charts.pptx', {
+    title: 'Corpus: charts',
+    slides: [
+      (s) =>
+        titled(s, 'A column chart with its workbook, and a pie chart with literal data', () => [
+          chartFrame(s, { n: 1, kind: 'bar', workbook: true, box: chartBox(0.5) }),
+          chartFrame(s, { n: 2, kind: 'pie', box: chartBox(7) }),
+        ]),
+    ],
+  });
+}
+
+function file16() {
+  const col = E(2);
+  const rows = [
+    ['Region', 'Q1', 'Q2'],
+    ['North', '1,200', '1,310'],
+    ['South', '950', '1,020'],
+    ['Total', '2,150', '2,330'],
+  ].map((cells) => ({ h: 370840, cells }));
+  const styled = (s, x, style) =>
+    table(s, {
+      x: E(x),
+      y: E(1.6),
+      cols: [col, col / 2, col / 2],
+      options: { firstRow: 1, lastRow: 1, bandRow: 1 },
+      rows,
+      style,
+    });
+  return buildDeck('16-table-styles.pptx', {
+    title: 'Corpus: table styles',
+    slides: [
+      (s) =>
+        titled(s, 'Medium Style 2, Light Style 1 – Accent 1 and No Style, Table Grid', () => [
+          styled(s, 0.5, MEDIUM_STYLE_2),
+          styled(s, 4.67, LIGHT_STYLE_1_ACCENT_1),
+          styled(s, 8.83, TABLE_GRID),
+        ]),
+    ],
+  });
+}
+
+/** 01-minimal again, with another slide size, or another main content type. */
+function minimalVariant(file, title, extra) {
+  return buildDeck(file, {
+    title,
+    ...extra,
+    slides: [(s) => ({ layout: 'title', shapes: placeholders(s, 'title', [title]) })],
+  });
+}
+
+const sizeVariants = () => [
+  ['17-size-4x3.pptx', 'Standard 4:3', { size: { cx: 9144000, cy: 6858000, type: 'screen4x3' } }],
+  ['18-size-custom.pptx', 'A custom size, 8 × 8 in', { size: { cx: E(8), cy: E(8) } }],
+  ['19-size-portrait.pptx', 'Portrait, 7.5 × 13.333 in', { size: { cx: SLIDE_H, cy: SLIDE_W } }],
+  ['20-template.potx', 'A template', { mainType: CT.template }],
+  ['21-show.ppsx', 'A show', { mainType: CT.slideshow }],
+];
+
 /** Every corpus file, by name, in order. */
 export function buildAll() {
   return new Map([
@@ -5522,6 +6420,10 @@ export function buildAll() {
     ['11-transitions.pptx', file11()],
     ['12-animations.pptx', file12()],
     ['13-comments.pptx', file13()],
+    ['14-kept-objects.pptx', file14()],
+    ['15-charts.pptx', file15()],
+    ['16-table-styles.pptx', file16()],
+    ...sizeVariants().map(([file, title, extra]) => [file, minimalVariant(file, title, extra)]),
   ]);
 }
 
