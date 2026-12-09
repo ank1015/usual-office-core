@@ -3,12 +3,12 @@ import { useEffect } from 'react';
 import { Field, Row } from '../chart/controls.tsx';
 import { useEditor, type Editor } from '../editor.tsx';
 import { Button, Group, MenuButton, RibbonTab, Tiles } from '../../editor/ribbon/controls.tsx';
-import { closePane, openPane } from '../../editor/ribbon/hosts.tsx';
 import { shapesEntries } from './insert/galleries.tsx';
 import { drawingCommands } from './insert/drawingCommands.tsx';
 import { useObjects } from './insert/objectStore.ts';
 import { entriesOf, type MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { SHAPE_FILL, SHAPE_STROKE } from './insert/ShapeSvg.tsx';
+import { closePane, openPane } from './hosts.tsx';
 
 const colors = [
   '#000000',

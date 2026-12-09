@@ -18,7 +18,7 @@ import { Select } from '../editor/ribbon/Select.tsx';
 import type { FileInfo } from '../editor/fileInfo.ts';
 import { showToast } from '../editor/toast.tsx';
 import { sheetCsv } from '../sheet/csv.ts';
-import type { RibbonDialog as SheetDialog } from '../editor/ribbon/controls.tsx';
+import type { RibbonDialog as SheetDialog } from '../sheet/ribbon/RibbonDialog.tsx';
 import { canvasKind, type FileRecord, readFile, sheetsId } from '../storage.ts';
 import { DOCX_TYPE } from './docx.ts';
 import { startPdf } from './pdfState.ts';

@@ -6,10 +6,10 @@ import { useFileInfo } from '../../editor/fileInfo.ts';
 import { type Editor, EditorContext, useEditorState } from '../editor.tsx';
 import { Grid } from '../Grid.tsx';
 import { Icon } from '../../editor/ribbon/Icon.tsx';
-import { openPane } from '../../editor/ribbon/hosts.tsx';
-import { showToast } from '../../editor/toast.tsx';
 import { SheetBook } from '../SheetBook.ts';
 import './versions.css';
+import { openPane } from '../ribbon/hosts.tsx';
+import { showToast } from '../toast.tsx';
 
 export const VersionContext = createContext<{
   viewing: SheetVersion | undefined;

@@ -3,11 +3,12 @@ import { useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { sheetPrefix } from '../formula/tokens.ts';
-import { RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
-import { openDialog } from '../../editor/ribbon/hosts.tsx';
+import { RibbonField } from '../../editor/ribbon/controls.tsx';
 import { Select } from '../ribbon/Select.tsx';
 import { navigateTo } from './navigation.ts';
 import { referenceText, resolveName, resolveReference } from './reference.ts';
+import { openDialog } from '../ribbon/hosts.tsx';
+import { RibbonDialog } from '../ribbon/RibbonDialog.tsx';
 
 type History = { input: string; entries: string[] };
 const recent = new WeakMap<Workbook, History>();

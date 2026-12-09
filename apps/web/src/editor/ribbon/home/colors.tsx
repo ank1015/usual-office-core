@@ -160,6 +160,7 @@ export function colorEntries({
   theme,
   automaticTop = false,
   eyedropper = true,
+  more = openMoreColors,
 }: {
   value: string | undefined;
   onPick: (color: string | null) => void;
@@ -171,6 +172,8 @@ export function colorEntries({
   theme?: ThemeSwatch[] | undefined;
   automaticTop?: boolean;
   eyedropper?: boolean;
+  /** Opens More Colors…; a sheet's is Excel's. */
+  more?: typeof openMoreColors;
 }): MenuEntry[] {
   const automatic: MenuEntry = {
     label: 'Automatic',
@@ -220,7 +223,7 @@ export function colorEntries({
     {
       label: 'More Colors...',
       icon: 'more-colors',
-      run: () => openMoreColors(value, onPick, preview),
+      run: () => more(value, onPick, preview),
     },
     ...(eyedropper
       ? ([

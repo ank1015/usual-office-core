@@ -8,10 +8,11 @@ import { useState } from 'react';
 import { type Editor, useEditor } from '../../editor.tsx';
 import { tableAt } from '../../table/tableModel.ts';
 import { sheetTables } from '../../table/tableActions.ts';
-import { openDialog, RibbonDialog } from '../../../editor/ribbon/controls.tsx';
 import { readKinds, sourceOf } from './pivot/model.ts';
 import { reportLayout } from './pivot/fit.ts';
 import { objects } from './objectStore.ts';
+import { openDialog } from '../hosts.tsx';
+import { RibbonDialog } from '../RibbonDialog.tsx';
 
 /** Excel's slicer size: 1.8 in × 2.5 in. */
 export const SLICER_SIZE = { width: 173, height: 240 };

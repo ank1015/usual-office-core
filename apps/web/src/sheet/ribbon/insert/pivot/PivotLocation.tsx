@@ -2,12 +2,13 @@ import type { Op, PivotTable } from '@usual-office/core/sheets';
 import { useState } from 'react';
 import { useEditor } from '../../../editor.tsx';
 import { single } from '../../../gridSelection.ts';
-import { RibbonDialog, RibbonField } from '../../../../editor/ribbon/controls.tsx';
+import { RibbonField } from '../../../../editor/ribbon/controls.tsx';
 import { selectPivot } from '../objectStore.ts';
 import { absolute, parseReference } from '../reference.ts';
 import { parsePivotSource, nextSheetName } from './CreatePivot.tsx';
 import { sourceOf } from './model.ts';
 import { pivotOps, reportLayout } from './fit.ts';
+import { RibbonDialog } from '../../RibbonDialog.tsx';
 
 export function PivotLocation({
   pivot,

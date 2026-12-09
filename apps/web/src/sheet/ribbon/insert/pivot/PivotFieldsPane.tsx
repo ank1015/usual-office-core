@@ -15,7 +15,6 @@ import {
   MenuEntries,
   useDropdown,
 } from '../../../../editor/ribbon/menu.tsx';
-import { closePane, openPane } from '../../../../editor/ribbon/hosts.tsx';
 import {
   type Area,
   AREAS,
@@ -33,6 +32,7 @@ import { openValueFieldSettings } from './ValueFieldSettings.tsx';
 import { readPivot, readPivotData } from './data.ts';
 import { pivotOps } from './fit.ts';
 import { valueFilterEntries } from './ValueFilters.tsx';
+import { closePane, openPane } from '../../hosts.tsx';
 
 export const PIVOT_PANE = 'pivot-fields';
 

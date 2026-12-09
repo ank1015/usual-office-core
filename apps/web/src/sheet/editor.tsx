@@ -1,4 +1,3 @@
-import { showProtectionToast } from '../editor/toast.tsx';
 import { sheetMode } from './sheetMode.ts';
 import { intersects, firstSelectable, resolvedPolicy } from './protection/policy.ts';
 import { clampZoom, readSheetZoom, saveSheetZoom } from './bottom/zoom.ts';
@@ -36,6 +35,7 @@ import {
   growTables,
   type TableExpansion,
 } from './table/tableActions.ts';
+import { showProtectionToast } from './toast.tsx';
 
 /** How many changes can be undone. */
 const HISTORY = 100;

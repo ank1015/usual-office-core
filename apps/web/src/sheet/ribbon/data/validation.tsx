@@ -16,9 +16,11 @@ import {
 import { useId, useRef, useState } from 'react';
 
 import { type Editor, useEditor } from '../../editor.tsx';
-import { Icon, openDialog, RibbonDialog } from '../../../editor/ribbon/controls.tsx';
+import { Icon } from '../../../editor/ribbon/controls.tsx';
 import { absoluteText } from './region.ts';
 import { Select } from '../Select.tsx';
+import { openDialog } from '../hosts.tsx';
+import { RibbonDialog } from '../RibbonDialog.tsx';
 
 type Allow = ValidationCriteria['type'];
 

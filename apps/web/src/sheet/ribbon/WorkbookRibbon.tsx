@@ -7,7 +7,6 @@ import { MenuButton } from '../../editor/ribbon/controls.tsx';
 import { Ribbon as BaseRibbon, type RibbonTabSpec } from '../../editor/ribbon/DocumentRibbon.tsx';
 import { openCommentsPane } from '../comments/CommentsPane.tsx';
 import { COMMENTS_PANE } from '../comments/navigate.ts';
-import { closePane, usePaneId } from '../../editor/ribbon/hosts.tsx';
 import { resetSheetMode, SHEET_MODES, setSheetMode, useSheetMode } from '../sheetMode.ts';
 import { useContextualTabs } from './contextualTabs.ts';
 import { DataRibbon } from './DataRibbon.tsx';
@@ -21,6 +20,7 @@ import { KeyTips } from './KeyTips.tsx';
 import { LayoutRibbon } from './LayoutRibbon.tsx';
 import { ViewRibbon } from './ViewRibbon.tsx';
 import { ReviewRibbon } from './ReviewRibbon.tsx';
+import { closePane, usePaneId } from './hosts.tsx';
 
 export type { RibbonTabSpec };
 

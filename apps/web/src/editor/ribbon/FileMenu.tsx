@@ -19,7 +19,6 @@ import {
 } from '../../fonts/googleFonts.ts';
 import { navigate } from '../../route.ts';
 import { TEMPLATES, type Template } from '../../sheet/ribbon/templates.ts';
-import { openDialog as openSheetDialog, RibbonDialog as SheetDialog } from './controls.tsx';
 import { downloadWorkbook } from '../../file/workbookFile.ts';
 import {
   addDocument,
@@ -46,6 +45,8 @@ import { openDialog } from './hosts.tsx';
 import { Icon } from './Icon.tsx';
 import type { MenuEntry } from './menu.tsx';
 import { addBlankCanvas, addBlankHtml } from '../../canvas/shell/newCanvas.ts';
+import { openDialog as openSheetDialog } from '../../sheet/ribbon/hosts.tsx';
+import { RibbonDialog as SheetDialog } from '../../sheet/ribbon/RibbonDialog.tsx';
 
 /** How many files Open lists, as Word's. */
 const RECENT = 10;

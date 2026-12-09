@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 
 import { useEditorFocus } from '../editorFocus.ts';
 import { openFindPane, setFind } from '../../doc/findState.ts';
-import { type Action, rankActions, withRecent } from './commandSearch.ts';
+import { type Action, rankActions, type Vocabulary, withRecent, WORD } from './commandSearch.ts';
 import { allCommands, type Command, setRibbonTab } from './commands.ts';
 import { Icon } from './Icon.tsx';
 import { chordWords, shortcutForLabel } from '../shortcuts.ts';
@@ -100,6 +100,7 @@ export function CommandSearchBox({
   onOpenChange,
   extraHeading,
   extraOptions,
+  vocabulary = WORD,
 }: {
   placeholder: string;
   keyTip?: string | undefined;
@@ -108,6 +109,7 @@ export function CommandSearchBox({
   onOpenChange?: (open: boolean) => void;
   extraHeading: string;
   extraOptions: (query: string, leave: () => void) => SearchExtraOption[];
+  vocabulary?: Vocabulary;
 }) {
   const focus = useEditorFocus();
   const id = useId();
@@ -153,6 +155,7 @@ export function CommandSearchBox({
       query,
       actionsOf(allCommands(), runCommand, includeDisabled),
       MOST_ACTIONS,
+      vocabulary,
     );
     options.push(...actions.map((action): Option => ({ kind: 'action', action })));
     options.push(...extraOptions(query, leave).map((extra): Option => ({ kind: 'extra', extra })));

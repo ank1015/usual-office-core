@@ -33,96 +33,122 @@ export type Pane = {
 
 type State = { dialog: { render: Render; key: number } | undefined; pane: Pane | undefined };
 
-let state: State = { dialog: undefined, pane: undefined };
-let opened = 0;
-const listeners = new Set<() => void>();
-
-function set(next: State) {
-  state = next;
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-const useHosts = () => useSyncExternalStore(subscribe, () => state);
-
 /**
- * Shows a dialog: `render(close)` gives its element, usually a `RibbonDialog`. One at a time:
- * opening another replaces it.
+ * A place for one dialog and one pane. Docs (and canvases) have the one below; a sheet has its
+ * own (`sheet/ribbon/hosts.tsx`), shown inside `.sheet-surface`, so neither sees the other's.
  */
-export function openDialog(render: Render) {
-  opened++;
-  set({ ...state, dialog: { render, key: opened } });
-}
+export function createHosts() {
+  let state: State = { dialog: undefined, pane: undefined };
+  let opened = 0;
+  const listeners = new Set<() => void>();
 
-export function closeDialog() {
-  if (state.dialog !== undefined) set({ ...state, dialog: undefined });
-}
+  function set(next: State) {
+    state = next;
+    for (const listener of listeners) listener();
+  }
 
-/** Opens a task pane on the right of the grid, which narrows beside it. One at a time. */
-export function openPane(pane: Pane) {
-  set({ ...state, pane });
-}
+  function subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  }
 
-export function closePane() {
-  if (state.pane !== undefined) set({ ...state, pane: undefined });
-}
+  /**
+   * Shows a dialog: `render(close)` gives its element, usually a `RibbonDialog`. One at a time:
+   * opening another replaces it.
+   */
+  function openDialog(render: Render) {
+    opened++;
+    set({ ...state, dialog: { render, key: opened } });
+  }
 
-export function resetDocumentHosts(sameWorkbook: boolean) {
-  const pane = sameWorkbook ? state.pane : undefined;
-  set({
-    dialog: undefined,
-    pane: pane?.renderOnSwitch ? { ...pane, render: pane.renderOnSwitch } : pane,
+  function closeDialog() {
+    if (state.dialog !== undefined) set({ ...state, dialog: undefined });
+  }
+
+  /** Opens a task pane on the right of the grid, which narrows beside it. One at a time. */
+  function openPane(pane: Pane) {
+    set({ ...state, pane });
+  }
+
+  function closePane() {
+    if (state.pane !== undefined) set({ ...state, pane: undefined });
+  }
+
+  function resetDocumentHosts(sameWorkbook: boolean) {
+    const pane = sameWorkbook ? state.pane : undefined;
+    set({
+      dialog: undefined,
+      pane: pane?.renderOnSwitch ? { ...pane, render: pane.renderOnSwitch } : pane,
+    });
+  }
+
+  /** The open pane's ID, if any. */
+  function usePaneId(): string | undefined {
+    return useSyncExternalStore(subscribe, () => state).pane?.id;
+  }
+
+  /** Shows the open dialog. Rendered once, in the editor. */
+  const DialogHost = memo(function DialogHost() {
+    const dialog = useSyncExternalStore(subscribe, () => state.dialog);
+    useEffect(() => closeDialog, []);
+    if (dialog === undefined) return null;
+    return <DialogSlot key={dialog.key} render={dialog.render} />;
   });
-}
 
-/** The open pane's ID, if any. */
-export function usePaneId(): string | undefined {
-  return useHosts().pane?.id;
-}
+  function DialogSlot({ render }: { render: Render }) {
+    return render(closeDialog);
+  }
 
-/** Shows the open dialog. Rendered once, in the editor. */
-export const DialogHost = memo(function DialogHost() {
-  const dialog = useSyncExternalStore(subscribe, () => state.dialog);
-  useEffect(() => closeDialog, []);
-  if (dialog === undefined) return null;
-  return <DialogSlot key={dialog.key} render={dialog.render} />;
-});
+  /** Shows the open pane, beside the grid. */
+  const TaskPaneHost = memo(function TaskPaneHost() {
+    const pane = useSyncExternalStore(subscribe, () => state.pane);
+    const focusEditor = useEditorFocus();
+    // A pane already open when the grid is made again (another documentId opened) does not slide in.
+    const [first, setFirst] = useState(() => state.pane?.id);
+    if (pane === undefined && first !== undefined) setFirst(undefined);
+    if (pane === undefined) return null;
+    const close = () => {
+      closePane();
+      focusEditor();
+    };
+    return (
+      <TaskPane
+        key={pane.id}
+        title={pane.title}
+        heading={pane.heading}
+        back={pane.back}
+        menu={pane.menu}
+        role={pane.role}
+        still={pane.id === first}
+        close={() => (pane.onClose ? pane.onClose(close) : close())}
+      >
+        {pane.render(close)}
+      </TaskPane>
+    );
+  });
 
-function DialogSlot({ render }: { render: Render }) {
-  return render(closeDialog);
-}
-
-/** Shows the open pane, beside the grid. */
-export const TaskPaneHost = memo(function TaskPaneHost() {
-  const pane = useSyncExternalStore(subscribe, () => state.pane);
-  const focusEditor = useEditorFocus();
-  // A pane already open when the grid is made again (another documentId opened) does not slide in.
-  const [first, setFirst] = useState(() => state.pane?.id);
-  if (pane === undefined && first !== undefined) setFirst(undefined);
-  if (pane === undefined) return null;
-  const close = () => {
-    closePane();
-    focusEditor();
+  return {
+    openDialog,
+    closeDialog,
+    openPane,
+    closePane,
+    resetDocumentHosts,
+    usePaneId,
+    DialogHost,
+    TaskPaneHost,
   };
-  return (
-    <TaskPane
-      key={pane.id}
-      title={pane.title}
-      heading={pane.heading}
-      back={pane.back}
-      menu={pane.menu}
-      role={pane.role}
-      still={pane.id === first}
-      close={() => (pane.onClose ? pane.onClose(close) : close())}
-    >
-      {pane.render(close)}
-    </TaskPane>
-  );
-});
+}
+
+export const {
+  openDialog,
+  closeDialog,
+  openPane,
+  closePane,
+  resetDocumentHosts,
+  usePaneId,
+  DialogHost,
+  TaskPaneHost,
+} = createHosts();
 
 /**
  * Excel's task pane: ~320px on the right, between the formula bar and the sheet bar; its title,

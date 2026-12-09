@@ -9,9 +9,9 @@ import { copyCells } from '../clipboard.ts';
 import { copySheetLink, updateSheetLinks } from '../links/dataLinks.ts';
 import { openEditLinks } from '../links/EditLinks.tsx';
 import { liveTabOf } from '../../dataLinks/live.ts';
-import { showToast } from '../../editor/toast.tsx';
 import { openInsertLink } from '../ribbon/insert/InsertLink.tsx';
 import type { MenuEntry } from './entries.ts';
+import { showToast } from '../toast.tsx';
 
 export function linkItem(editor: Editor): MenuEntry {
   const { active } = editor.selection;

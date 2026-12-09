@@ -20,10 +20,11 @@ import {
   tokenize,
 } from '../../formula/tokens.ts';
 import { FORMULA_FEEDBACK } from '../../formula/functionHelp.ts';
-import { openDialog, openPane, RibbonDialog } from '../../../editor/ribbon/controls.tsx';
 import { goToRange } from '../home/menus.tsx';
 import { Icon } from '../../../editor/ribbon/Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from '../../../editor/ribbon/menu.tsx';
+import { openDialog, openPane } from '../hosts.tsx';
+import { RibbonDialog } from '../RibbonDialog.tsx';
 
 /** Opens Name Manager: its list, or with `define`, the form for a new name. */
 export function openNameManager(define = false) {

@@ -2,7 +2,8 @@
 // Auto Outline's "cannot" use it.
 
 import { useEditor } from '../../editor.tsx';
-import { openDialog, RibbonDialog } from '../../../editor/ribbon/controls.tsx';
+import { openDialog } from '../hosts.tsx';
+import { RibbonDialog } from '../RibbonDialog.tsx';
 
 function Message({ title, text, close }: { title: string; text: string; close: () => void }) {
   const { focusGrid } = useEditor();

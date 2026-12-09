@@ -21,13 +21,13 @@ import { createPortal } from 'react-dom';
 import { useEditor } from '../editor.tsx';
 import { useFileInfo } from '../../editor/fileInfo.ts';
 import { closePanel } from '../panels.ts';
-import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
-import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import { Icon, type IconRef } from '../../editor/ribbon/Icon.tsx';
 import { Dropdown, type MenuEntry, MenuEntries, useDropdown } from '../../editor/ribbon/menu.tsx';
 import { marginInches, paperRules, plannedPages } from './pages.ts';
 import { setViewOptions } from '../viewOptions.ts';
 import { PrintPage } from './PrintPage.tsx';
+import { openDialog } from '../ribbon/hosts.tsx';
+import { RibbonDialog } from '../ribbon/RibbonDialog.tsx';
 
 /** Excel's paper sizes, as its list names them. */
 export const PAPERS: [PaperSize, string][] = [

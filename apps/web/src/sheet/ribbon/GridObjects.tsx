@@ -14,7 +14,6 @@ import type { useGridViewport } from '../useGridViewport.ts';
 import { useRibbonTab } from '../../editor/ribbon/commands.ts';
 import { useInkTools } from './draw/tools.ts';
 import { InkLayer } from './draw/InkLayer.tsx';
-import { closePane, usePaneId } from '../../editor/ribbon/hosts.tsx';
 import { DrawingFrame, type Floating, OBJECT_UI } from './insert/DrawingFrame.tsx';
 import { PIVOT_PANE } from './insert/pivot/PivotFieldsPane.tsx';
 import { addDrawing, drawingGroupName, drawingPlacement } from './insert/drawingActions.ts';
@@ -25,6 +24,7 @@ import { clearInsert, leaveObjects, useObjects } from './insert/objectStore.ts';
 import { PivotReport } from './insert/PivotReport.tsx';
 import { SlicerPanel } from './insert/SlicerPanel.tsx';
 import './insert/insert.css';
+import { closePane, usePaneId } from './hosts.tsx';
 
 export { Picture } from './insert/Picture.tsx';
 

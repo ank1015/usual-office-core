@@ -8,12 +8,12 @@ import { activeMark, snapshot, subscribe } from '../clipboard.ts';
 import { useEditor } from '../editor.tsx';
 import { useSheetFilter } from '../filter/sheetFilter.ts';
 import { filteredRowCount } from '../filter/visibleRows.ts';
-import { openDialog } from '../../editor/ribbon/controls.tsx';
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from '../../editor/ribbon/menu.tsx';
 import { WorkbookStatistics } from './WorkbookStatistics.tsx';
 
 import { ZOOM_PRESETS } from './zoom.ts';
+import { openDialog } from '../ribbon/hosts.tsx';
 
 /** Kept when the screen around it is drawn again: it draws again for the editor's changes. */
 export const StatusBar = memo(function StatusBar() {
