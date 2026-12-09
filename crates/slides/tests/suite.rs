@@ -201,8 +201,78 @@ fn every_corpus_file_opens_and_saves_back_with_the_same_content() {
         for p in content_differences(&bytes, &opened.to_pptx(&PptxOptions::default())) {
             failures.push(format!("{name} from JSON: {p}"));
         }
+        // Laid out (SLIDES-RENDER-001): every slide, with a text item for each object's text
+        // and an outline for each shape's geometry.
+        failures.extend(lays_out(&name, &deck));
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+fn lays_out(name: &str, deck: &Deck) -> Vec<String> {
+    use usual_slides::display::{DisplayOptions, Item, text::FixedMeasurer};
+    let m = FixedMeasurer;
+    let options = DisplayOptions::default();
+    let mut failures = Vec::new();
+    for slide in &deck.slides {
+        let list = match deck.display_list(&slide.id, &options, Some(&m)) {
+            Ok(l) => l,
+            Err(e) => {
+                failures.push(format!("{name}: {} does not lay out: {e}", slide.id));
+                continue;
+            }
+        };
+        let items: Vec<&Item> = list.items.iter().flat_map(Item::flatten).collect();
+        // Groups size their children's boxes, not their lines and text: every matrix is rigid.
+        for i in &items {
+            let t = match i {
+                Item::Path(p) => p.transform,
+                Item::Text(t) => t.transform,
+                Item::Image(p) => p.transform,
+                _ => continue,
+            };
+            if (t[0].hypot(t[1]) - 1.0).abs() > 1e-3 || (t[2].hypot(t[3]) - 1.0).abs() > 1e-3 {
+                failures.push(format!("{name}: {} is drawn scaled: {t:?}", i.id()));
+            }
+        }
+        let mut shapes = Vec::new();
+        usual_slides::model::walk(Owner::Slide(slide).shapes(), &mut |s| shapes.push(s));
+        for s in shapes {
+            let visible =
+                s.non_visual().and_then(|n| n.hidden) != Some(true) && s.transform().is_some();
+            let text = s.text_body().is_some_and(|b| !b.plain_text().is_empty());
+            if visible
+                && text
+                && !items
+                    .iter()
+                    .any(|i| matches!(i, Item::Text(t) if t.id == s.id()))
+            {
+                failures.push(format!("{name}: {}'s text is not laid out", s.id()));
+            }
+            let preset = s
+                .shape_props()
+                .and_then(|p| p.geometry.as_deref())
+                .and_then(|g| match g {
+                    usual_slides::drawingml::geometry::Geometry::Preset(p) => p.prst.clone(),
+                    usual_slides::drawingml::geometry::Geometry::Custom(_) => None,
+                });
+            if let Some(p) =
+                preset.filter(|p| !usual_slides::drawingml::geometry::presets().contains_key(p))
+            {
+                failures.push(format!("{name}: {} has the unknown preset {p}", s.id()));
+            }
+        }
+    }
+    for master in &deck.masters {
+        if let Err(e) = deck.master_layer(&master.id, &options, Some(&m)) {
+            failures.push(format!("{name}: {}'s layer: {e}", master.id));
+        }
+        for l in &master.layouts {
+            if let Err(e) = deck.layout_layer(&l.id, &options, Some(&m)) {
+                failures.push(format!("{name}: {}'s layer: {e}", l.id));
+            }
+        }
+    }
+    failures
 }
 
 /// Where two texts first differ, with a little of each.
@@ -850,6 +920,91 @@ fn operations_apply_in_batches_with_records_revisions_and_reverses() {
         "{changed:?}"
     );
     assert!(changed.contains(&&first.path));
+}
+
+/// SLIDES-RENDER-001, -002: a slide laid out to draw, with the fallback measurer.
+#[test]
+#[allow(clippy::float_cmp)]
+fn a_slide_lays_out_into_a_display_list() {
+    use serde_json::json;
+    use usual_slides::display::{DisplayOptions, Item, text::FixedMeasurer};
+    use usual_slides::template::NewSize;
+    let m = FixedMeasurer;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    let plain = DisplayOptions::default();
+    assert_eq!(
+        deck.display_list("s1", &plain, None).unwrap_err().code(),
+        "invalid_value"
+    );
+    run(
+        &mut deck,
+        json!({ "type": "insertText", "target": "s1-1", "at": 0, "text": "Hello" }),
+    )
+    .unwrap();
+    let list = deck.display_list("s1", &plain, Some(&m)).unwrap();
+    let texts: Vec<_> = list
+        .items
+        .iter()
+        .filter(|i| matches!(i, Item::Text(_)))
+        .map(Item::id)
+        .collect();
+    assert_eq!((list.items[0].id(), texts), ("s1", vec!["s1-1"]));
+    let prompts = DisplayOptions {
+        prompts: true,
+        ..DisplayOptions::default()
+    };
+    let list = deck.display_list("s1", &prompts, Some(&m)).unwrap();
+    let Some(Item::Text(sub)) = list.items.iter().find(|i| i.id() == "s1-2") else {
+        panic!("the subtitle's prompt")
+    };
+    assert!(sub.prompt && sub.lines[0].runs[0].text == "Click to add subtitle");
+
+    // A 200 px box of 20 px words breaks them, numbers them, and overflows when AutoFit is off.
+    run(
+        &mut deck,
+        json!([
+            { "type": "addShape", "id": "b1", "on": "s1", "kind": "textBox", "x": 100, "y": 100, "width": 200, "height": 100,
+              "text": "one two three four five six seven eight nine ten eleven twelve" },
+            { "type": "formatParagraphs", "target": "b1", "from": 0, "to": 0, "set": { "bullet": { "type": "number", "scheme": "romanUcPeriod", "startAt": 4 } } },
+            { "type": "formatText", "target": "b1", "from": 0, "to": 62, "set": { "size": 15 } },
+            { "type": "setBodyProperties", "target": "b1", "set": { "autofit": "none" } },
+        ]),
+    )
+    .unwrap();
+    let list = deck.display_list("s1", &plain, Some(&m)).unwrap();
+    let Some(Item::Text(b)) = list.items.iter().find(|i| i.id() == "b1") else {
+        panic!("b1's text")
+    };
+    assert!(b.lines.len() > 3 && b.overflow, "{b:?}");
+    assert_eq!(b.lines[0].bullet.as_ref().unwrap().text, "IV. ");
+    assert!(b.lines.iter().all(|l| l.x + l.width <= 200.0 - 9.6 + 0.01));
+    // Offsets run on across lines: the second line starts where the first ended.
+    let ends: Vec<(usize, usize)> = b
+        .lines
+        .iter()
+        .map(|l| (l.runs[0].from, l.runs.last().unwrap().to))
+        .collect();
+    assert!(
+        ends.windows(2).all(|w| w[1].0 >= w[0].1) && ends[0].0 == 0,
+        "{ends:?}"
+    );
+    assert_eq!(b.transform, [1.0, 0.0, 0.0, 1.0, 100.0, 100.0]);
+
+    // SLIDES-AGENT-009: the issues it gives.
+    run(&mut deck, json!({ "type": "addShape", "id": "far", "on": "s1", "kind": "shape", "geometry": "ellipse", "x": 2000, "y": 100, "width": 50, "height": 50 })).unwrap();
+    let issues: Vec<_> = deck
+        .issues(Some("s1"), Some(&m))
+        .unwrap()
+        .into_iter()
+        .map(|i| (i.code, i.shape.unwrap()))
+        .collect();
+    assert_eq!(
+        issues,
+        [
+            ("overflow".to_owned(), "b1".to_owned()),
+            ("off_slide".to_owned(), "far".to_owned())
+        ]
+    );
 }
 
 /// SLIDES-MODEL-018, SLIDES-TEXT-008, SLIDES-AGENT-006, -007, -013: the reads an agent works from.

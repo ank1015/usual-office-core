@@ -5,6 +5,7 @@
 
 pub mod api;
 mod apply;
+pub mod display;
 mod edit;
 mod error;
 mod ids;

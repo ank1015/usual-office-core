@@ -394,6 +394,7 @@ impl Deck {
         &'a self,
         chain: &Chain<'a>,
         shape: &'a ShapeChoice,
+        body: &'a TextBody,
         level: u8,
     ) -> Vec<(String, &'a ParaProps)> {
         let mut out: Vec<(String, &ParaProps)> = Vec::new();
@@ -401,7 +402,7 @@ impl Deck {
             b.and_then(|b| b.lst_style.as_deref())
                 .and_then(|l| l.level(level))
         };
-        if let Some(p) = lst(shape.text_body()) {
+        if let Some(p) = lst(Some(body)) {
             out.push(("own".into(), p));
         }
         for (id, s) in self.behind(chain, shape) {
@@ -470,7 +471,23 @@ impl Deck {
     }
 
     fn resolve_text(&self, chain: &Chain<'_>, shape: &ShapeChoice) -> Option<ResolvedText> {
-        let body = shape.text_body()?;
+        Some(self.resolve_body(chain, shape, shape.text_body()?))
+    }
+
+    /// A body that is not its object's own, such as a table cell's, resolved as the object's
+    /// text would be.
+    pub fn resolved_body(&self, shape_id: &str, body: &TextBody) -> Option<ResolvedText> {
+        let (owner, shape) = self.shape(shape_id)?;
+        let chain = self.chain(owner);
+        Some(self.resolve_body(&chain, shape, body))
+    }
+
+    fn resolve_body(
+        &self,
+        chain: &Chain<'_>,
+        shape: &ShapeChoice,
+        body: &TextBody,
+    ) -> ResolvedText {
         let mut body_pr = body.body_pr.as_deref().cloned().unwrap_or_default();
         for (_, s) in self.behind(chain, shape) {
             if let Some(b) = s.text_body().and_then(|b| b.body_pr.as_deref()) {
@@ -492,7 +509,7 @@ impl Deck {
             .map(|p| {
                 let level = p.level();
                 let mut props = p.p_pr.as_deref().cloned().unwrap_or_default();
-                for (_, l) in self.levels(chain, shape, level) {
+                for (_, l) in self.levels(chain, shape, body, level) {
                     props.inherit_deep(l);
                 }
                 props.inherit_deep(&Self::text_defaults(chain));
@@ -532,10 +549,10 @@ impl Deck {
                 }
             })
             .collect();
-        Some(ResolvedText {
+        ResolvedText {
             body: body_pr,
             paragraphs,
-        })
+        }
     }
 
     /// A property from the object, the placeholders behind it, then the theme's style through
@@ -805,7 +822,8 @@ impl Deck {
         if run.is_some_and(run_has) || para.and_then(|p| p.p_pr.as_deref()).is_some_and(para_has) {
             return Some("own".into());
         }
-        self.levels(chain, shape, level)
+        let empty = TextBody::default();
+        self.levels(chain, shape, shape.text_body().unwrap_or(&empty), level)
             .into_iter()
             .find(|(_, p)| para_has(p))
             .map(|(from, _)| from)
