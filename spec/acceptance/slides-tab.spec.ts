@@ -56,7 +56,7 @@ test('SLIDES-TAB-003, SLIDES-EDIT-001 to -005: a new presentation, its slides an
 test('SLIDES-TAB-005: a .pptx opens as a slides tab and downloads as a .pptx that opens again', async ({
   page,
 }) => {
-  const file = readFileSync('spec/slides/corpus/generated/02-layouts.pptx');
+  const file = readFileSync('spec/slides/corpus/powerpoint/02-layouts.pptx');
   await page.goto('/');
   await page.getByLabel('Import Word document or Excel workbook').setInputFiles({
     name: 'Layouts.pptx',
