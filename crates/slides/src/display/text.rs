@@ -169,6 +169,8 @@ pub(crate) struct Para {
     /// What an empty paragraph, or the end of one, is measured with.
     pub end: Font,
     pub margin_left: f64,
+    /// `marR`: room kept free on the right.
+    pub margin_right: f64,
     pub indent: f64,
     /// `l`, `ctr`, `r`, `just`, `dist`.
     pub align: String,
@@ -346,7 +348,11 @@ pub(crate) fn lay_out(
         } else {
             bullet_x
         };
-        let wide = if wrap { col_width } else { f64::INFINITY };
+        let wide = if wrap {
+            (col_width - p.margin_right).max(1.0)
+        } else {
+            f64::INFINITY
+        };
         let spans = break_lines(p, &atoms, wide - first_x, wide - p.margin_left);
         // PowerPoint's single line is 1.2 em of the line's largest font, whatever the font's own
         // ascent and descent, with the baseline 0.9 em down: its pictures of Calibri, Arial,
@@ -407,7 +413,7 @@ pub(crate) fn lay_out(
             let room = if wrap {
                 (wide - x0 - width).max(0.0)
             } else {
-                col_width - x0 - width
+                col_width - p.margin_right - x0 - width
             };
             let last = li + 1 == count;
             let justify = wrap && ((p.align == "just" && !last) || p.align == "dist");

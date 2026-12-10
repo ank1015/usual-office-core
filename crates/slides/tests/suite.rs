@@ -2300,6 +2300,25 @@ fn the_display_list_carries_effects_text_looks_and_cell_directions() {
     let capital = looks.iter().find(|r| r.text.trim() == "S").unwrap();
     let small = looks.iter().find(|r| r.text.starts_with("MALL")).unwrap();
     assert!((small.font.size - capital.font.size * 0.8).abs() < 0.1);
+    // marR 1 in keeps its lines 96 px short of the right side the other paragraphs reach.
+    let indents = list("05-text.pptx", 5);
+    let lines = indents
+        .iter()
+        .find_map(|i| match i {
+            Item::Text(t) if t.lines.iter().any(|l| l.runs[0].text.starts_with("marR")) => {
+                Some(&t.lines)
+            }
+            _ => None,
+        })
+        .unwrap();
+    let at = lines
+        .iter()
+        .position(|l| l.runs[0].text.starts_with("marR"))
+        .unwrap();
+    let right = |ls: &[usual_slides::display::TextLine]| {
+        ls.iter().map(|l| l.x + l.width).fold(0.0, f64::max)
+    };
+    assert!(right(&lines[at..]) < right(&lines[..at]) - 60.0);
     let underlines = runs(&list("05-text.pptx", 2));
     assert!(
         underlines

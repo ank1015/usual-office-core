@@ -1885,6 +1885,7 @@ impl Ctx<'_> {
                 start,
                 end,
                 margin_left: to_px(pp.mar_l.unwrap_or(0)),
+                margin_right: to_px(pp.mar_r.unwrap_or(0)),
                 indent: to_px(pp.indent.unwrap_or(0)),
                 align: pp.algn.clone().unwrap_or_else(|| "l".into()),
                 line: text::spacing(pp.ln_spc.as_deref(), Spacing::Lines(1.0), 1.0),
