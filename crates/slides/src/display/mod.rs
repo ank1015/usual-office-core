@@ -402,6 +402,7 @@ fn bevel(props: Option<&usual_drawingml::props::ShapeProps>) -> Option<f64> {
 /// A picture's brightness and contrast (-1 to 1) and saturation (1 for none).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+#[serde(rename_all = "camelCase")]
 pub struct Corrections {
     pub brightness: f64,
     pub contrast: f64,
