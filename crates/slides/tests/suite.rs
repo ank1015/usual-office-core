@@ -2030,6 +2030,7 @@ fn picture_styles() {
 #[test]
 fn a_cells_margins_anchor_and_alignment() {
     use serde_json::json;
+    use usual_slides::display::{DisplayOptions, Item, text::FixedMeasurer};
     use usual_slides::template::NewSize;
     let mut deck = Deck::create(NewSize::Widescreen).unwrap();
     run(
@@ -2061,6 +2062,33 @@ fn a_cells_margins_anchor_and_alignment() {
         ),
         ("bottom", "center", 0.0, 0.0)
     );
+    // A bottom-anchored cell's row keeps its height; its text sits at the bottom.
+    let list = deck
+        .display_list("s1", &DisplayOptions::default(), Some(&FixedMeasurer))
+        .unwrap();
+    let group = list
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Item::Group(g) if g.id == "t1" => Some(g),
+            _ => None,
+        })
+        .unwrap();
+    let cells = group.cells.as_ref().unwrap();
+    let row = t.rows[0].1;
+    assert!(
+        cells.iter().all(|c| (c.height - row).abs() < 0.5),
+        "{cells:?}"
+    );
+    let low = group
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Item::Text(x) if x.id == "t1:r1:c2" => x.lines.first().map(|l| l.y + l.height),
+            _ => None,
+        })
+        .unwrap();
+    assert!((low - row).abs() < 1.0, "{low} {row}");
 }
 
 /// SLIDES-TEXT-002: Set Proofing Language: a range's language and Don't check spelling.
