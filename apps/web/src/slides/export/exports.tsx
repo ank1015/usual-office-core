@@ -52,6 +52,7 @@ async function saveImages(book: SlidesBook, tab: string) {
   const image = await decodeImages(book);
   const summary = book.deck.summary();
   const scale = 1920 / summary.width;
+  // Each slide is painted in turn; the PNGs are encoded meanwhile, off the main thread.
   const entries = [];
   for (const s of summary.slides) {
     const canvas = document.createElement('canvas');
@@ -60,12 +61,13 @@ async function saveImages(book: SlidesBook, tab: string) {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('The picture could not be drawn.');
     paintPage(ctx, slidePage(book, s.id), scale, image);
-    const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'));
-    if (!blob) throw new Error('The picture could not be drawn.');
-    entries.push({
-      name: `Slide${s.index + 1}.png`,
-      bytes: new Uint8Array(await blob.arrayBuffer()),
-    });
+    entries.push(
+      new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png')).then(async (blob) => {
+        if (!blob) throw new Error('The picture could not be drawn.');
+        return { name: `Slide${s.index + 1}.png`, bytes: new Uint8Array(await blob.arrayBuffer()) };
+      }),
+    );
   }
-  download(new Blob([zipFiles(entries).slice()], { type: 'application/zip' }), `${tab}.zip`);
+  const files = await Promise.all(entries);
+  download(new Blob([zipFiles(files).slice()], { type: 'application/zip' }), `${tab}.zip`);
 }

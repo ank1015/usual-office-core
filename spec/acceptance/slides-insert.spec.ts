@@ -49,6 +49,22 @@ test('SLIDES-TABLE-006, SLIDES-RIBBON-003, SLIDES-RIBBON-009: Insert › Table, 
     .toBeGreaterThan(before + 10);
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(async () => (await cells.boundingBox())?.height ?? 0).toBeLessThan(before + 10);
+
+  // While a cell is edited, a click just above a column selects the column; a circle on its
+  // edge inserts a column there, the table keeping its width.
+  await page.mouse.click(area.x + area.width / 6, area.y + area.height / 4);
+  const strips = page.getByLabel('Select Column', { exact: true });
+  await expect(strips).toHaveCount(3);
+  await strips.nth(1).click();
+  await expect(strips.nth(1)).toHaveAttribute('data-picked', '');
+  await expect(page.locator('.sl-cell-selected')).toHaveCount(2);
+  await strips.nth(1).hover();
+  await page.getByLabel('Insert Column', { exact: true }).last().click();
+  await expect(strips).toHaveCount(4);
+  await expect(field(page)).toBeFocused();
+  await expect
+    .poll(async () => Math.round((await cells.boundingBox())?.width ?? 0))
+    .toBeLessThanOrEqual(Math.round(area.width) + 1);
 });
 
 test('SLIDES-CHART-004, SLIDES-EDIT-014: a chart with its data in a sheet tab, and a comment', async ({

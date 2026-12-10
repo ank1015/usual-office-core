@@ -463,14 +463,21 @@ export async function pageSvg(
 
 /** Every picture a deck's pages draw, decoded before they are drawn. */
 export async function decodeImages(book: SlidesBook): Promise<ImageSource> {
-  const out = new Map<string, ImageBitmap>();
+  const out = new Map<string, ImageBitmap | HTMLImageElement>();
   await Promise.all(
     book.deck.assets().map(async (a) => {
       if (!a.type.startsWith('image/')) return;
       const bytes = book.deck.assetBytes(a.id);
       if (!bytes) return;
+      const blob = new Blob([bytes.slice()], { type: a.type });
       try {
-        out.set(a.id, await createImageBitmap(new Blob([bytes.slice()], { type: a.type })));
+        if (a.type === 'image/svg+xml') {
+          // SVG does not decode as a bitmap: as an image element, as the editor draws it.
+          const img = new Image();
+          img.src = URL.createObjectURL(blob);
+          await img.decode();
+          out.set(a.id, img);
+        } else out.set(a.id, await createImageBitmap(blob));
       } catch {
         // Drawn as an empty box, as the painter does.
       }

@@ -121,7 +121,11 @@ Made on 2026-12-09 in PowerPoint for the web, in a personal OneDrive.
   generated one.
 - `renders/<deck>/SlideN.jpg`: PowerPoint's "Export to images" of those decks. They are
   1280 × 720 for 16:9, 960 × 720 for 4:3, 768 × 768 for the custom size and 720 × 1280 for
-  portrait.
+  portrait. 10-structure's are in another order: picture 1 is slide 4, 2 is 2, 3 is 1 and 4
+  is 3.
+- `renders/thresholds.json`: each picture's threshold for SLIDES-RENDER-003, the share of
+  pixels (in %) that may differ from the painter's drawing; `slides-render.spec.ts` checks
+  them and, with `UPDATE_THRESHOLDS=1`, records them again.
 - Four decks made in PowerPoint for the web itself:
 
 | File                       | What it has                                                                                                                                                                                                                                                                                                                                                                                                                                       |

@@ -153,6 +153,8 @@ pub(crate) struct Piece {
     pub underline: Option<String>,
     pub strike: Option<String>,
     pub highlight: Option<String>,
+    pub underline_color: Option<String>,
+    pub effects: Option<super::EffectsView>,
     /// Up from the baseline, in px.
     pub shift: f64,
     pub line_break: bool,
@@ -329,8 +331,7 @@ pub(crate) fn lay_out(
     let mut lines: Vec<TextLine> = Vec::new();
     let mut y = 0.0;
     for (pi, p) in paras.iter().enumerate() {
-        let (atoms, measures) = atoms(cache, p);
-        let end = cache.measure("", &p.end);
+        let (atoms, _) = atoms(cache, p);
         let bullet_m = p.bullet.as_ref().map(|b| cache.measure(&b.text, &b.font));
         let bullet_w: f64 = bullet_m
             .as_ref()
@@ -347,7 +348,10 @@ pub(crate) fn lay_out(
         };
         let wide = if wrap { col_width } else { f64::INFINITY };
         let spans = break_lines(p, &atoms, wide - first_x, wide - p.margin_left);
-        let single = |asc: f64, desc: f64| (asc + desc) * 1.2;
+        // PowerPoint's single line is 1.2 em of the line's largest font, whatever the font's own
+        // ascent and descent, with the baseline 0.9 em down: its pictures of Calibri, Arial,
+        // Times New Roman and Courier New text in the corpus (05-text) all space lines so.
+        let single = |asc: f64, desc: f64| asc + desc;
         let first_size = p.pieces.first().map_or(p.end.size, |x| x.font.size);
         let space = |s: Spacing| match s {
             Spacing::Lines(f) => f * first_size * 1.2,
@@ -380,13 +384,13 @@ pub(crate) fn lay_out(
             next_from = on.last().map_or(line_from, |a| unit(a, true));
             let (mut asc, mut desc) = (0.0f64, 0.0f64);
             for a in on {
-                let m = &measures[a.piece];
-                asc = asc.max(m.ascent);
-                desc = desc.max(m.descent);
+                let size = p.pieces[a.piece].font.size;
+                asc = asc.max(size * 0.9);
+                desc = desc.max(size * 0.3);
             }
             if on.iter().all(|a| p.pieces[a.piece].line_break) {
-                asc = asc.max(end.ascent);
-                desc = desc.max(end.descent);
+                asc = asc.max(p.end.size * 0.9);
+                desc = desc.max(p.end.size * 0.3);
             }
             let height = match p.line {
                 Spacing::Lines(f) => single(asc, desc) * f * line_scale,
@@ -539,6 +543,8 @@ fn run_of(piece: &Piece, text: String, from: usize, to: usize, x: f64, width: f6
         underline: piece.underline.clone(),
         strike: piece.strike.clone(),
         highlight: piece.highlight.clone(),
+        underline_color: piece.underline_color.clone(),
+        effects: piece.effects.clone(),
         shift: piece.shift,
     }
 }

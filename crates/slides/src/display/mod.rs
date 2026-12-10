@@ -111,7 +111,25 @@ pub enum Paint {
         #[serde(skip_serializing_if = "Option::is_none")]
         stretch: Option<[f64; 4]>,
         tile: bool,
+        /// A tiled picture's tiles: their scale, offset in px, flip and where they start.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        tiling: Option<Tiling>,
     },
+}
+
+/// `a:tile`: the picture at `sx`, `sy` of its size, moved by `tx`, `ty` px from the `align`
+/// point of the box (`tl`, `ctr`, ...), every other tile mirrored by `flip` (`none`, `x`, `y`,
+/// `xy`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+pub struct Tiling {
+    pub sx: f64,
+    pub sy: f64,
+    pub tx: f64,
+    pub ty: f64,
+    pub flip: String,
+    pub align: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -163,6 +181,36 @@ pub struct Shadow {
     pub blur: f64,
     pub distance: f64,
     pub direction: f64,
+    /// An outer shadow's own shape: the object scaled and skewed about a point of its box
+    /// (a perspective shadow), when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub shape: Option<ShadowShape>,
+}
+
+/// A shadow scaled by `sx`, `sy` and skewed by `kx`, `ky` degrees about `align` of the box
+/// (`tl`, `t`, `tr`, `l`, `ctr`, `r`, `bl`, `b`, `br`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+pub struct ShadowShape {
+    pub sx: f64,
+    pub sy: f64,
+    pub kx: f64,
+    pub ky: f64,
+    pub align: String,
+}
+
+/// A 3D extrusion drawn flat: its depth in px, towards the lower right as the camera turns
+/// it, and its colour (`None`: the object's own fill, darkened).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+pub struct Extrusion {
+    pub depth: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub color: Option<String>,
+    /// The turn's direction in degrees, clockwise from the right: where the sides show.
+    pub direction: f64,
 }
 
 /// A reflection, worked out: its opacity at the top and the part of the object it shows (0 to
@@ -196,6 +244,9 @@ pub struct EffectsView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub bevel: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub extrusion: Option<Extrusion>,
     /// Effects the painter cannot draw (a preset shadow, a blur, an effect graph).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub approximated: bool,
@@ -223,6 +274,14 @@ pub struct GlyphRun {
     pub strike: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub highlight: Option<String>,
+    /// The underline's own colour (`a:uFill`), else the text's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub underline_color: Option<String>,
+    /// The run's shadow, glow and the like (SLIDES-RENDER-003).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub effects: Option<EffectsView>,
     /// Up from the baseline, in px (superscript and subscript).
     #[serde(skip_serializing_if = "is_zero")]
     pub shift: f64,
@@ -264,6 +323,11 @@ pub struct PathItem {
     /// `lighten`, `lightenLess`, `darken` or `darkenLess`: the fill made lighter or darker.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fill_mode: Option<String>,
+    /// The fill laid over the whole slide, `[width, height]` in px, not over the path's box: a
+    /// shape filled with the slide's background (`useBgFill`), which shows through it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub fill_slide: Option<[f64; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<Stroke>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -343,19 +407,43 @@ fn bevel(props: Option<&usual_drawingml::props::ShapeProps>) -> Option<f64> {
 /// A picture's brightness and contrast (-1 to 1) and saturation (1 for none).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+#[serde(rename_all = "camelCase")]
 pub struct Corrections {
     pub brightness: f64,
     pub contrast: f64,
     pub saturation: f64,
+    /// `a:grayscl`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub grayscale: bool,
+    /// `a:biLevel`: black below this luminance (0 to 1), white above.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub bi_level: Option<f64>,
+    /// `a:duotone`: the luminance mapped from the first colour (dark) to the second (light).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub duotone: Option<[String; 2]>,
+    /// `a:clrChange`: pixels of the first colour made the second (`#rrggbbaa`, its alpha 0 for
+    /// transparent).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub color_change: Option<[String; 2]>,
 }
 
-fn corrections(blip: Option<&usual_drawingml::props::Blip>) -> Option<Corrections> {
+fn corrections(
+    scope: &Scope<'_>,
+    blip: Option<&usual_drawingml::props::Blip>,
+) -> Option<Corrections> {
     use usual_drawingml::props::BlipEffect;
     let blip = blip?;
     let mut c = Corrections {
         brightness: 0.0,
         contrast: 0.0,
         saturation: 1.0,
+        grayscale: false,
+        bi_level: None,
+        duotone: None,
+        color_change: None,
     };
     for e in &blip.effects {
         match e {
@@ -364,10 +452,40 @@ fn corrections(blip: Option<&usual_drawingml::props::Blip>) -> Option<Correction
                 c.contrast = fraction(l.contrast).clamp(-1.0, 1.0);
             }
             BlipEffect::Hsl(h) => c.saturation = (1.0 + fraction(h.sat)).clamp(0.0, 2.0),
+            BlipEffect::Grayscale(_) => c.grayscale = true,
+            BlipEffect::BiLevel(t) => {
+                c.bi_level = Some(t.thresh.map_or(0.5, |v| fraction(Some(v))));
+            }
+            BlipEffect::Duotone(d) => {
+                let colors: Vec<String> = d
+                    .colors
+                    .iter()
+                    .filter_map(|k| color(scope, Some(k)))
+                    .collect();
+                if let [a, b] = colors.as_slice() {
+                    c.duotone = Some([a.clone(), b.clone()]);
+                }
+            }
+            BlipEffect::ColorChange(k) => {
+                let pick = |h: Option<&usual_drawingml::color::ColorHolder>| {
+                    color(scope, h.and_then(|h| h.color.as_deref()))
+                };
+                if let (Some(from), Some(to)) = (pick(k.from.as_deref()), pick(k.to.as_deref())) {
+                    c.color_change = Some([from, to]);
+                }
+            }
             _ => {}
         }
     }
-    (c.brightness != 0.0 || c.contrast != 0.0 || c.saturation != 1.0).then_some(c)
+    #[allow(clippy::float_cmp)]
+    let changed = c.brightness != 0.0
+        || c.contrast != 0.0
+        || c.saturation != 1.0
+        || c.grayscale
+        || c.bi_level.is_some()
+        || c.duotone.is_some()
+        || c.color_change.is_some();
+    changed.then_some(c)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -487,6 +605,8 @@ struct Ctx<'a> {
     options: &'a DisplayOptions,
     /// The slide being drawn's number, for slide number fields.
     number: Option<i64>,
+    /// The slide's background, for shapes filled with it (`useBgFill`), and the slide's size.
+    background: Option<(Paint, [f64; 2])>,
 }
 
 fn no_measurer() -> Error {
@@ -518,28 +638,35 @@ impl Deck {
             self.slides.iter().position(|x| x.id == slide).map(|index| {
                 i64::from(self.first_slide_number()) + i64::try_from(index).unwrap_or(0)
             });
+        let scope = self.scope(owner);
+        let (w, h) = (to_px(self.size.width), to_px(self.size.height));
+        let background = r
+            .background
+            .as_ref()
+            .and_then(|b| {
+                let scope = scope.with_placeholder(b.placeholder_color.as_ref());
+                let owner = self.owner_rels(&b.from).or_else(|| self.owner_rels(slide));
+                b.fill.as_ref().and_then(|f| paint(self, &scope, owner, f))
+            })
+            .unwrap_or(Paint::Solid {
+                color: "#ffffffff".into(),
+            });
         let cx = Ctx {
             deck: self,
-            scope: self.scope(owner),
+            scope,
             cache: Cache::new(measurer),
             options,
             number,
+            background: Some((background.clone(), [w, h])),
         };
-        let (w, h) = (to_px(self.size.width), to_px(self.size.height));
         let mut items = Vec::new();
-        let background = r.background.as_ref().and_then(|b| {
-            let scope = cx.scope.with_placeholder(b.placeholder_color.as_ref());
-            let owner = self.owner_rels(&b.from).or_else(|| self.owner_rels(slide));
-            b.fill.as_ref().and_then(|f| paint(self, &scope, owner, f))
-        });
         items.push(Item::Path(PathItem {
             id: slide.to_owned(),
             transform: IDENTITY,
             d: rect_path(w, h),
-            fill: Some(background.unwrap_or(Paint::Solid {
-                color: "#ffffffff".into(),
-            })),
+            fill: Some(background),
             fill_mode: None,
+            fill_slide: None,
             line: None,
             effects: None,
         }));
@@ -603,6 +730,7 @@ impl Deck {
             cache: Cache::new(measurer),
             options,
             number: None,
+            background: None,
         };
         let mut items = Vec::new();
         for s in owner.shapes().iter().filter(|s| s.placeholder().is_none()) {
@@ -649,6 +777,7 @@ impl Deck {
             cache: Cache::new(measurer),
             options: &options,
             number: None,
+            background: None,
         };
         let own = placed(t, SAME);
         let (w, h) = (own.w, own.h);
@@ -1006,17 +1135,39 @@ fn paint(deck: &Deck, scope: &Scope<'_>, rels: Option<&Rels>, fill: &Fill) -> Op
                 None => Some([0.0; 4]),
             },
             tile: matches!(b.mode.as_deref(), Some(FillMode::Tile(_))),
+            tiling: match b.mode.as_deref() {
+                Some(FillMode::Tile(t)) => Some(Tiling {
+                    sx: t.sx.map_or(1.0, |v| v as f64 / 100_000.0),
+                    sy: t.sy.map_or(1.0, |v| v as f64 / 100_000.0),
+                    tx: round(to_px(t.tx.unwrap_or(0))),
+                    ty: round(to_px(t.ty.unwrap_or(0))),
+                    flip: t.flip.clone().unwrap_or_else(|| "none".into()),
+                    align: t.algn.clone().unwrap_or_else(|| "tl".into()),
+                }),
+                _ => None,
+            },
         },
     })
 }
+
+/// `a:blip`'s extension for an SVG picture.
+const SVG_BLIP: &str = "{96DAC541-7B7A-43D3-8B79-37D633B846F1}";
 
 fn picture_asset(
     deck: &Deck,
     rels: Option<&Rels>,
     b: &usual_drawingml::props::BlipFill,
 ) -> Option<String> {
-    let rid = b.blip.as_deref()?.embed.as_deref()?;
-    let path = rel_target(rels?, rid)?;
+    let blip = b.blip.as_deref()?;
+    // An SVG picture is drawn from its SVG, as PowerPoint draws it; its PNG, if it has one,
+    // is only for readers without SVG.
+    let svg = blip.kept.extension(SVG_BLIP).and_then(|ext| {
+        ext.elements()
+            .find(|e| e.local == "svgBlip")
+            .and_then(|e| e.attr("r:embed").map(str::to_owned))
+    });
+    let rid = svg.or_else(|| blip.embed.clone())?;
+    let path = rel_target(rels?, &rid)?;
     deck.assets
         .iter()
         .find(|a| a.path == path)
@@ -1100,13 +1251,39 @@ fn effects_view(scope: &Scope<'_>, e: &Effects) -> Option<EffectsView> {
             blur: round(to_px(blur.unwrap_or(0))),
             distance: round(to_px(dist.unwrap_or(0))),
             direction: round(dir.unwrap_or(0) as f64 / 60_000.0),
+            shape: None,
         })
     };
+    let outer = l.outer_shadow.as_deref().and_then(|s| {
+        let mut v = shadow(s.blur_rad, s.dist, s.dir, s.color.as_deref())?;
+        let pct = |v: Option<i64>| v.map_or(1.0, |v| v as f64 / 100_000.0);
+        let deg = |v: Option<i64>| v.map_or(0.0, |v| round(v as f64 / 60_000.0));
+        let (sx, sy, kx, ky) = (pct(s.sx), pct(s.sy), deg(s.kx), deg(s.ky));
+        #[allow(clippy::float_cmp)]
+        if sx != 1.0 || sy != 1.0 || kx != 0.0 || ky != 0.0 {
+            v.shape = Some(ShadowShape {
+                sx,
+                sy,
+                kx,
+                ky,
+                align: s.algn.clone().unwrap_or_else(|| "b".into()),
+            });
+        }
+        Some(v)
+    });
+    // A preset shadow drawn as a plain one at its distance and direction.
+    let preset = l.preset_shadow.as_deref().and_then(|s| {
+        shadow(Some(0), s.dist, s.dir, s.color.as_deref()).or_else(|| {
+            shadow(
+                Some(0),
+                s.dist,
+                s.dir,
+                Some(&usual_drawingml::color::Color::rgb("000000")),
+            )
+        })
+    });
     let v = EffectsView {
-        shadow: l
-            .outer_shadow
-            .as_deref()
-            .and_then(|s| shadow(s.blur_rad, s.dist, s.dir, s.color.as_deref())),
+        shadow: outer.or(preset),
         inner_shadow: l
             .inner_shadow
             .as_deref()
@@ -1128,6 +1305,7 @@ fn effects_view(scope: &Scope<'_>, e: &Effects) -> Option<EffectsView> {
             distance: round(to_px(r.dist.unwrap_or(0))),
         }),
         bevel: None,
+        extrusion: None,
         approximated: l.preset_shadow.is_some() || l.blur.is_some(),
     };
     (v != EffectsView::default()).then_some(v)
@@ -1273,7 +1451,7 @@ impl Ctx<'_> {
                             })
                         })
                         .map(|amt| round((amt as f64 / 100_000.0).clamp(0.0, 1.0))),
-                    corrections: corrections(blip.and_then(|b| b.blip.as_deref())),
+                    corrections: corrections(&self.scope, blip.and_then(|b| b.blip.as_deref())),
                     outline: line.as_ref().map(|l| l.width),
                 }));
                 if let Some(line) = line {
@@ -1293,6 +1471,7 @@ impl Ctx<'_> {
                         d,
                         fill: None,
                         fill_mode: None,
+                        fill_slide: None,
                         line: Some(line),
                         effects: bevel.map(|b| EffectsView {
                             bevel: Some(b),
@@ -1321,7 +1500,15 @@ impl Ctx<'_> {
                     })
                 });
                 let evaluated = geometry.evaluate(w, h);
+                // A shape filled with the slide's background shows the slide through it.
+                let on_slide = match shape {
+                    ShapeChoice::Shape(sp) if sp.use_bg_fill == Some(true) => {
+                        self.background.as_ref()
+                    }
+                    _ => None,
+                };
                 let fill = match r.fill.as_ref().map(|f| &f.value) {
+                    _ if on_slide.is_some() => on_slide.map(|(p, _)| p.clone()),
                     Some(Fill::Group(_)) => group_fill.cloned(),
                     Some(f) => {
                         let s = r.fill.as_ref().expect("a fill");
@@ -1331,7 +1518,42 @@ impl Ctx<'_> {
                     None => None,
                 };
                 let line = self.line(r);
-                let effects = self.effects(r);
+                let mut effects = self.effects(r);
+                // 3D drawn flat (SLIDES-SHAPE-009): the camera's turn, a top bevel and the
+                // extrusion's sides.
+                let props = shape.shape_props();
+                let turned = camera_turn(props, w, h);
+                let (m, tm) = turned.map_or((m, tm), |t| (mul(m, t), mul(tm, t)));
+                let sp3d = props.and_then(|p| p.sp3d.as_deref());
+                let extrusion = sp3d
+                    .and_then(|d| d.extrusion_h)
+                    .filter(|h| *h > 0)
+                    .and_then(|h| {
+                        let rot = props?
+                            .scene3d
+                            .as_deref()?
+                            .camera
+                            .as_deref()?
+                            .rot
+                            .as_deref()?;
+                        let deg = |v: Option<i64>| (v.unwrap_or(0) as f64 / 60_000.0).to_radians();
+                        let (dx, dy) = (deg(rot.lon).sin(), deg(rot.lat).sin());
+                        let seen = to_px(h) * dx.hypot(dy);
+                        (seen > 0.5).then(|| Extrusion {
+                            depth: round(seen),
+                            color: sp3d
+                                .and_then(|d| d.extrusion_clr.as_deref())
+                                .and_then(|c| color(&self.scope, c.color.as_deref())),
+                            direction: round(dy.atan2(dx).to_degrees()),
+                        })
+                    });
+                let bevelled = bevel(props);
+                if bevelled.is_some() || extrusion.is_some() || turned.is_some() {
+                    let e = effects.get_or_insert_with(EffectsView::default);
+                    e.bevel = bevelled;
+                    e.approximated |= extrusion.is_some() || turned.is_some();
+                    e.extrusion = extrusion;
+                }
                 let paths = evaluated.as_ref().map_or_else(
                     || vec![(rect_path(w, h), true, true, None)],
                     |e| {
@@ -1355,6 +1577,7 @@ impl Ctx<'_> {
                         id: r.id.clone(),
                         transform: m,
                         d,
+                        fill_slide: fill.as_ref().and(on_slide).map(|(_, size)| *size),
                         fill,
                         fill_mode: mode,
                         line,
@@ -1482,6 +1705,10 @@ impl Ctx<'_> {
             _ => text,
         };
         let shift = props.baseline.map_or(0.0, |b| b as f64 / 100_000.0 * size);
+        // Superscript and subscript are drawn two thirds the size, as PowerPoint draws them.
+        if props.baseline.is_some_and(|b| b != 0) {
+            size *= 2.0 / 3.0;
+        }
         let rels = None;
         Piece {
             text,
@@ -1503,10 +1730,14 @@ impl Ctx<'_> {
                         .color(&usual_drawingml::color::Color::scheme("hlink")),
                 })
             } else {
-                props.fill.as_deref().map_or_else(
-                    || default_fill.cloned(),
-                    |f| paint(self.deck, &self.scope, rels, f),
-                )
+                match props.fill.as_deref() {
+                    // Outline only: nothing filled.
+                    Some(Fill::None(_)) => Some(Paint::Solid {
+                        color: "#00000000".into(),
+                    }),
+                    Some(f) => paint(self.deck, &self.scope, rels, f),
+                    None => default_fill.cloned(),
+                }
             },
             outline: props
                 .ln
@@ -1522,6 +1753,17 @@ impl Ctx<'_> {
                 &self.scope,
                 props.highlight.as_deref().and_then(|h| h.color.as_deref()),
             ),
+            underline_color: match props.u_fill.as_deref() {
+                Some(usual_drawingml::text::UnderlineFill::Fill(h)) => match h.fill.as_deref() {
+                    Some(Fill::Solid(s)) => color(&self.scope, s.color.as_deref()),
+                    _ => None,
+                },
+                _ => None,
+            },
+            effects: props
+                .effects
+                .as_deref()
+                .and_then(|e| effects_view(&self.scope, e)),
             shift: round(shift),
             line_break: false,
         }
