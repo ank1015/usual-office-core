@@ -12,6 +12,7 @@ import type {
 } from '@usual-office/core/slides';
 
 import { paintChart } from './charts/paintChart.ts';
+import { bevelOutline, drawnApart, paintPicture, strokeCompound } from './insert/effects.ts';
 import { cssFont } from './measure.ts';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -228,7 +229,8 @@ function paintPath(ctx: Ctx, item: Extract<Item, { type: 'path' }>, options: Pai
       }
     }
     if (item.line && strokeWith(ctx, item.line, box)) {
-      ctx.stroke(path);
+      if (!strokeCompound(ctx, path, item.d, item.line)) ctx.stroke(path);
+      if (item.effects?.bevel) bevelOutline(ctx, path, item.line.width, box);
       ctx.setLineDash([]);
       paintEnds(ctx, item.d, item.line);
     }
@@ -286,9 +288,26 @@ function paintImage(ctx: Ctx, item: Extract<Item, { type: 'image' }>, options: P
       ctx.fillStyle = color;
       if (clip) ctx.fill(clip);
       else ctx.fillRect(0, 0, item.width, item.height);
+      if (item.outline) {
+        ctx.lineWidth = item.outline;
+        ctx.strokeStyle = color;
+        if (clip) ctx.stroke(clip);
+        else ctx.strokeRect(0, 0, item.width, item.height);
+      }
     });
-    if (clip) ctx.clip(clip);
     const size = source && imageSize(source);
+    if (source && size && drawnApart(item)) {
+      const [l, t, r, b] = item.crop;
+      const from: [number, number, number, number] = [
+        size.w * l,
+        size.h * t,
+        size.w * (1 - l - r),
+        size.h * (1 - t - b),
+      ];
+      if (from[2] > 0 && from[3] > 0) paintPicture(ctx, item, source, from, clip, options.scale);
+      return;
+    }
+    if (clip) ctx.clip(clip);
     if (!source || !size) {
       ctx.fillStyle = '#e8e8e8';
       ctx.fillRect(0, 0, item.width, item.height);
