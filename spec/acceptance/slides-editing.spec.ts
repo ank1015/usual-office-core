@@ -52,7 +52,7 @@ test('SLIDES-EDIT-007, SLIDES-RIBBON-009, SLIDES-RIBBON-005: text typed in place
     'true',
   );
   await page.keyboard.press('Escape');
-  await field(page).focus();
+  await expect(field(page)).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(field(page)).toBeHidden();
 
