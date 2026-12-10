@@ -391,9 +391,17 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         field()?.focus({ preventScroll: true });
         document.execCommand(name);
       };
+      // With nothing selected, Cut and Copy are off (`48-text-context-menu.png`).
+      const none = editing.anchor === editing.focus;
       return textMenu(book, view, [
-        { label: 'Cut', icon: 'cut', shortcut: 'mod+x', run: () => command('cut') },
-        { label: 'Copy', icon: 'copy', shortcut: 'mod+c', run: () => command('copy') },
+        { label: 'Cut', icon: 'cut', shortcut: 'mod+x', disabled: none, run: () => command('cut') },
+        {
+          label: 'Copy',
+          icon: 'copy',
+          shortcut: 'mod+c',
+          disabled: none,
+          run: () => command('copy'),
+        },
         {
           label: 'Paste',
           icon: 'paste',
