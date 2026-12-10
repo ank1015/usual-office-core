@@ -8,7 +8,9 @@ import type { RibbonTabSpec } from '../../editor/ribbon/DocumentRibbon.tsx';
 import { openDialog } from '../../editor/ribbon/controls.tsx';
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { useChartLinks } from '../charts/charts.ts';
-import { formatParagraphs, hasClip, type selectedObjects } from '../commands.ts';
+import { hasClip, type selectedObjects } from '../commands.ts';
+import { bulletMenu, numberingMenu } from '../menus.tsx';
+import { openParagraph } from '../ParagraphDialog.tsx';
 import { CommentMarker, newComment, ReviewTab } from '../comments/Comments.tsx';
 import { arrangeEntries, openAltText } from '../ShapeRibbon.tsx';
 import { restack } from '../shapeCommands.ts';
@@ -147,39 +149,12 @@ export function objectMenu(
       { label: 'Split', run: () => splitMerged(book, view) },
       { label: 'Format Table', run: () => openFormatTable(book, view) },
       { type: 'divider' },
+      { label: 'Bullet', icon: 'doc:bullets', submenu: () => bulletMenu(book, view) },
+      { label: 'Numbering', icon: 'doc:numbering', submenu: () => numberingMenu(book, view) },
       {
-        label: 'Bullet',
-        icon: 'doc:bullets',
-        submenu: () => [
-          { label: 'None', run: () => formatParagraphs(book, view, { bullet: { type: 'none' } }) },
-          ...['•', '○', '■', '◆', '➢', '✓'].map((char) => ({
-            label: char,
-            run: () => formatParagraphs(book, view, { bullet: { type: 'char', char } }),
-          })),
-        ],
-      },
-      {
-        label: 'Numbering',
-        icon: 'doc:numbering',
-        submenu: () =>
-          (
-            [
-              ['None', null],
-              ['1. 2. 3.', 'arabicPeriod'],
-              ['1) 2) 3)', 'arabicParenR'],
-              ['I. II. III.', 'romanUcPeriod'],
-              ['A. B. C.', 'alphaUcPeriod'],
-              ['a) b) c)', 'alphaLcParenR'],
-              ['a. b. c.', 'alphaLcPeriod'],
-              ['i. ii. iii.', 'romanLcPeriod'],
-            ] as const
-          ).map(([label, scheme]) => ({
-            label,
-            run: () =>
-              formatParagraphs(book, view, {
-                bullet: scheme ? { type: 'number', scheme } : { type: 'none' },
-              }),
-          })),
+        label: 'Paragraph Options',
+        icon: 'doc:paragraph-options',
+        run: () => openParagraph(book, view),
       },
       { type: 'divider' },
       { label: 'Insert Link', icon: 'insert:link', run: link },

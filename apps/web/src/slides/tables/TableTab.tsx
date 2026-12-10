@@ -147,6 +147,20 @@ function setBorders(book: SlidesBook, view: SlidesView, which: Border): void {
   book.seal();
 }
 
+/** The first selected cell, whose alignment and margins Align and Cell Margins show. */
+function firstCell(book: SlidesBook, view: SlidesView) {
+  const name = targetCells(book, view)[0];
+  return name ? target(book, view)?.t.cells.find((c) => c.name === name) : undefined;
+}
+
+const near = (px: number, inch: number) => Math.abs(px - inch * PX_PER_INCH) < 0.5;
+
+function hasMargins(cell: ReturnType<typeof firstCell>, tb: number, lr: number): boolean {
+  if (!cell) return false;
+  const m = cell.margins;
+  return near(m.top, tb) && near(m.bottom, tb) && near(m.left, lr) && near(m.right, lr);
+}
+
 /** Align ⌄'s horizontal ones set the cells' paragraphs; the vertical ones their anchor. */
 function alignCells(book: SlidesBook, view: SlidesView, align: string): void {
   const editing = view.state.editing;
@@ -241,6 +255,7 @@ function FormatTablePane({ book, view }: Env) {
     if (lock && object[side] > 0) set[other] = (object[other] * px) / object[side];
     run(book, [{ type: 'updateShape', shape: object.id, set }]);
   };
+  const m = firstCell(book, view)?.margins;
   const margin = (side: 'left' | 'right' | 'top' | 'bottom', px: number) =>
     updateCells(book, view, { margins: { [side]: px } });
   return (
@@ -267,10 +282,10 @@ function FormatTablePane({ book, view }: Env) {
       </section>
       <section className="sl-pane-section">
         <h3 className="sl-pane-section-head">Cell Margins</h3>
-        {field('Left Margin', inches(9.6), (px) => margin('left', px))}
-        {field('Right Margin', inches(9.6), (px) => margin('right', px))}
-        {field('Top Margin', inches(4.8), (px) => margin('top', px))}
-        {field('Bottom Margin', inches(4.8), (px) => margin('bottom', px))}
+        {field('Left Margin', inches(m?.left ?? 9.6), (px) => margin('left', px))}
+        {field('Right Margin', inches(m?.right ?? 9.6), (px) => margin('right', px))}
+        {field('Top Margin', inches(m?.top ?? 4.8), (px) => margin('top', px))}
+        {field('Bottom Margin', inches(m?.bottom ?? 4.8), (px) => margin('bottom', px))}
       </section>
     </div>
   );
@@ -424,28 +439,37 @@ export function TableTab({ book, view }: Env) {
           label="Align"
           icon="align-middle"
           text
-          menu={() => [
-            { type: 'heading', label: 'Alignment' },
-            { label: 'Align Left', icon: 'align-left', run: () => alignCells(book, view, 'l') },
-            { label: 'Center', icon: 'align-center', run: () => alignCells(book, view, 'ctr') },
-            { label: 'Align Right', icon: 'align-right', run: () => alignCells(book, view, 'r') },
-            { type: 'divider' },
-            {
-              label: 'Align Top',
-              icon: 'align-top',
-              run: () => updateCells(book, view, { anchor: 't' }),
-            },
-            {
-              label: 'Center Vertically',
-              icon: 'align-middle',
-              run: () => updateCells(book, view, { anchor: 'ctr' }),
-            },
-            {
-              label: 'Align Bottom',
-              icon: 'align-bottom',
-              run: () => updateCells(book, view, { anchor: 'b' }),
-            },
-          ]}
+          menu={() => {
+            const cell = firstCell(book, view);
+            return [
+              { type: 'heading', label: 'Alignment' },
+              ...(
+                [
+                  ['Align Left', 'align-left', 'l', 'left'],
+                  ['Center', 'align-center', 'ctr', 'center'],
+                  ['Align Right', 'align-right', 'r', 'right'],
+                ] as const
+              ).map(([label, icon, align, read]) => ({
+                label,
+                icon,
+                checked: cell?.align === read,
+                run: () => alignCells(book, view, align),
+              })),
+              { type: 'divider' as const },
+              ...(
+                [
+                  ['Align Top', 'align-top', 'top'],
+                  ['Center Vertically', 'align-middle', 'middle'],
+                  ['Align Bottom', 'align-bottom', 'bottom'],
+                ] as const
+              ).map(([label, icon, anchor]) => ({
+                label,
+                icon,
+                checked: cell?.anchor === anchor,
+                run: () => updateCells(book, view, { anchor }),
+              })),
+            ];
+          }}
         />
         <MenuButton
           label="Cell Margins"
@@ -454,6 +478,7 @@ export function TableTab({ book, view }: Env) {
           menu={() => [
             ...MARGINS.map(([label, tb, lr]) => ({
               label,
+              checked: hasMargins(firstCell(book, view), tb, lr),
               preview: [`Top: ${tb}"`, `Bottom: ${tb}"`, `Left: ${lr}"`, `Right: ${lr}"`],
               run: () =>
                 updateCells(book, view, {
