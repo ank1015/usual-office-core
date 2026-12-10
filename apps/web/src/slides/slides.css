@@ -16,6 +16,15 @@
   color: var(--sl-accent);
 }
 
+/* The contextual tab's name and the chosen tab's underline in PowerPoint's orange. */
+.slides-active .x-contextual-tab {
+  color: var(--sl-accent);
+}
+
+.slides-active .x-tab-underline {
+  background: var(--sl-accent);
+}
+
 .sl-editor {
   display: flex;
   flex: 1;
@@ -630,28 +639,11 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 6px 4px 2px;
+  padding: 6px 4px 6px;
   font-size: 12px;
   font-weight: 600;
   color: var(--x-text, #242424);
   user-select: none;
-}
-
-.sl-section-toggle {
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 0;
-  border-radius: 3px;
-  background: none;
-  color: inherit;
-  cursor: pointer;
-}
-
-.sl-section-toggle:hover {
-  background: var(--x-hover, rgb(0 0 0 / 6%));
 }
 
 .sl-section-name {
@@ -660,9 +652,10 @@
   white-space: nowrap;
 }
 
-.sl-section-count {
-  font-weight: 400;
-  color: var(--x-muted, #616161);
+.sl-section-rename {
+  min-width: 0;
+  flex: 1;
+  font: inherit;
 }
 
 /* The group of a selected child (SLIDES-EDIT-003). */
@@ -672,4 +665,254 @@
   stroke-dasharray: 4 3;
   stroke-width: 1;
   vector-effect: non-scaling-stroke;
+}
+
+/* New Slide ⌄ and Layout ⌄: the master's layouts as pictures. */
+.sl-layout-tiles {
+  gap: 4px;
+  padding: 2px 8px 8px;
+}
+
+.sl-layout-tile {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  width: 112px;
+  font-size: 12px;
+}
+
+.sl-layout-tile svg {
+  width: 104px;
+  height: auto;
+  border: 1px solid var(--x-stroke);
+  background: #fff;
+}
+
+.sl-layout-tile[data-current] svg {
+  outline: 2px solid var(--x-accent, #c43e1c);
+  outline-offset: 1px;
+}
+
+.sl-layout-page {
+  fill: #fff;
+}
+
+.sl-layout-box {
+  fill: none;
+  stroke: #8a8a8a;
+  stroke-dasharray: 3 2;
+  stroke-width: 1;
+}
+
+.sl-layout-name {
+  max-width: 108px;
+  text-align: center;
+}
+
+/* Bullets ⌄, Numbering Library and Align ⌄. */
+.sl-bullet-tiles {
+  gap: 4px;
+  padding: 2px 8px 6px;
+}
+
+.sl-bullet,
+.sl-list-tile {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border: 1px solid var(--x-stroke);
+  background: var(--x-bg, #fff);
+  font-size: 16px;
+}
+
+.sl-list-tile {
+  place-items: center start;
+  padding: 4px 6px;
+  font-size: 10px;
+}
+
+.sl-align-tiles {
+  display: flex;
+  gap: 12px;
+  padding: 2px 8px 6px;
+}
+
+/* A line's connection sites while it is drawn. */
+.sl-site {
+  fill: #fff;
+  stroke: #605e5c;
+  stroke-width: 1;
+}
+
+.sl-paragraph-fields h3 {
+  margin: 8px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sl-overlay[data-painting] {
+  cursor: copy;
+}
+
+/* Format Options: spinners, sliders with their values, and switches. */
+.sl-pane-section-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sl-spin {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--x-line);
+  border-radius: 4px;
+}
+
+.sl-spin .sl-pane-field {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+}
+
+.sl-spin-arrows {
+  display: grid;
+}
+
+.sl-spin-arrows button {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+.sl-spin-arrows .x-icon {
+  width: 10px;
+  height: 10px;
+}
+
+.sl-pane-slider-row {
+  display: grid;
+  grid-template-columns: 1fr 124px 40px;
+  align-items: center;
+  gap: 8px;
+}
+
+.sl-pane-value {
+  color: var(--x-text-secondary, #616161);
+  text-align: right;
+}
+
+.sl-pane-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sl-pane-switch {
+  width: 32px;
+  height: 18px;
+  margin: 0;
+  border: 1px solid var(--x-text-secondary, #616161);
+  border-radius: 9px;
+  appearance: none;
+  background: radial-gradient(
+    circle at 8px 50%,
+    var(--x-text-secondary, #616161) 5px,
+    transparent 5.5px
+  );
+  cursor: pointer;
+}
+
+.sl-pane-switch:checked {
+  border-color: var(--x-accent, #c43e1c);
+  background: radial-gradient(circle at 22px 50%, #fff 5px, transparent 5.5px)
+    var(--x-accent, #c43e1c);
+}
+
+/* The Selection Pane's tree and the Alt Text pane, as PowerPoint for the web's. */
+.sl-selection-bar {
+  display: flex;
+  gap: 6px;
+  padding-bottom: 8px;
+}
+
+.sl-selection-order {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.sl-selection-twist {
+  display: grid;
+  width: 20px;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+.sl-selection-rename {
+  flex: 1;
+  min-width: 0;
+  margin: 3px 0;
+  font: inherit;
+}
+
+.sl-alt-text p {
+  margin: 0;
+}
+
+.sl-alt-text-hint {
+  font-style: italic;
+}
+
+.sl-dialog-cards {
+  display: flex;
+  gap: 16px;
+  margin: 8px 0;
+  border: 0;
+  padding: 0;
+}
+
+/* View › Ruler. */
+.sl-ruler {
+  position: absolute;
+  z-index: 1;
+  overflow: visible;
+  background: var(--x-ribbon-bg, #f3f3f3);
+  color: var(--x-text-secondary, #616161);
+  font-size: 9px;
+  touch-action: none;
+}
+
+.sl-ruler-text {
+  fill: #fff;
+}
+
+.sl-ruler-ticks line {
+  stroke: currentcolor;
+  stroke-width: 1;
+}
+
+.sl-ruler-number {
+  fill: currentcolor;
+}
+
+.sl-ruler-marker {
+  fill: #f3f3f3;
+  stroke: #605e5c;
+  stroke-width: 1;
+  cursor: ew-resize;
+}
+
+.sl-ruler-tab {
+  fill: none;
+  stroke: #242424;
+  stroke-width: 1.5;
+  cursor: ew-resize;
 }

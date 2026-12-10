@@ -8,8 +8,38 @@ import { Tiles } from '../editor/ribbon/controls.tsx';
 import type { MenuEntry } from '../editor/ribbon/menu.tsx';
 import { measure } from './measure.ts';
 
+/** The Lines tools: each line, then with an arrow at its end, then at both ends. */
+const LINES = ['line', 'bentConnector3', 'curvedConnector3'].flatMap((g) => [
+  g,
+  `${g}:arrow`,
+  `${g}:double`,
+]);
+
+/** PowerPoint for the web's first section, Shapes: the ones most used. */
+const SHAPES = [
+  'textBox',
+  'rect',
+  'roundRect',
+  'ellipse',
+  'wedgeRoundRectCallout',
+  'star5',
+  'triangle',
+  'can',
+  'cube',
+  'line',
+  'line:arrow',
+  'line:double',
+  'rightArrow',
+  'downArrow',
+  'leftArrow',
+  'upArrow',
+  'upDownArrow',
+  'leftRightArrow',
+];
+
 const GROUPS: readonly (readonly [string, readonly string[]])[] = [
-  ['Lines', ['line', 'straightConnector1', 'bentConnector3', 'curvedConnector3']],
+  ['Shapes', SHAPES],
+  ['Lines', LINES],
   [
     'Rectangles',
     [
@@ -191,9 +221,14 @@ const GROUPS: readonly (readonly [string, readonly string[]])[] = [
 /** PowerPoint's names, where the preset's own does not read as one. */
 const NAMES: Record<string, string> = {
   line: 'Line',
-  straightConnector1: 'Line Arrow',
-  bentConnector3: 'Connector: Elbow',
-  curvedConnector3: 'Connector: Curved',
+  'line:arrow': 'Line Arrow',
+  'line:double': 'Double Arrow',
+  bentConnector3: 'Elbow',
+  'bentConnector3:arrow': 'Elbow Arrow',
+  'bentConnector3:double': 'Elbow Double-Arrow',
+  curvedConnector3: 'Curved',
+  'curvedConnector3:arrow': 'Curved Arrow',
+  'curvedConnector3:double': 'Curved Double-Arrow',
   rect: 'Rectangle',
   roundRect: 'Rectangle: Rounded Corners',
   snip1Rect: 'Rectangle: Single Corner Snipped',
@@ -247,7 +282,9 @@ function outlinesOf(): Map<string, string[]> {
   const found = new Map<string, string[]>();
   const deck = Deck.create();
   try {
-    const presets = GROUPS.flatMap(([, list]) => list).filter((p) => p !== 'textBox');
+    const presets = [
+      ...new Set(GROUPS.flatMap(([, list]) => list).filter((p) => !p.includes(':'))),
+    ].filter((p) => p !== 'textBox');
     const ops: Op[] = presets.map((geometry, i) => ({
       type: 'addShape',
       id: `g${i}`,
@@ -274,8 +311,36 @@ function outlinesOf(): Map<string, string[]> {
   return found;
 }
 
+/** An arrowhead at (x, y) pointing along (dx, dy). */
+function head(x: number, y: number, dx: number, dy: number): string {
+  const l = Math.hypot(dx, dy);
+  const [ux, uy] = [dx / l, dy / l];
+  const [bx, by] = [x - ux * 5, y - uy * 5];
+  return `M${x} ${y}L${bx - uy * 2.5} ${by + ux * 2.5}L${bx + uy * 2.5} ${by - ux * 2.5}Z`;
+}
+
+/** A line tool's tile: its path from the bottom left to the top right, with its arrowheads. */
+function LineTile({ tool }: { tool: string }) {
+  const [geometry, ends] = tool.split(':');
+  const d =
+    geometry === 'bentConnector3'
+      ? 'M2 18H10V2H18'
+      : geometry === 'curvedConnector3'
+        ? 'M2 18C10 18 10 2 18 2'
+        : 'M2 18L18 2';
+  const [ex, ey, sx, sy] = geometry === 'line' ? [1, -1, -1, 1] : [1, 0, -1, 0];
+  return (
+    <svg viewBox="-1 -1 22 22" width="16" height="16" aria-hidden="true">
+      <path d={d} fill="none" stroke="currentColor" strokeWidth="1.1" />
+      {ends && <path d={head(18, 2, ex, ey)} fill="currentColor" />}
+      {ends === 'double' && <path d={head(2, 18, sx, sy)} fill="currentColor" />}
+    </svg>
+  );
+}
+
 function Tile({ preset }: { preset: string }) {
   if (preset === 'textBox') return <Icon icon="insert:text-box" />;
+  if (LINES.includes(preset)) return <LineTile tool={preset} />;
   const paths = outlinesOf().get(preset) ?? [];
   return (
     <svg viewBox="-1 -1 22 22" width="16" height="16" aria-hidden="true">
@@ -286,8 +351,20 @@ function Tile({ preset }: { preset: string }) {
   );
 }
 
-export function shapeEntries(onPick: (preset: string) => void): MenuEntry[] {
-  return GROUPS.flatMap(([title, presets]): MenuEntry[] => [
+/**
+ * The Shapes gallery's sections. Change Shape's has no Shapes or Lines section and no Text Box,
+ * as PowerPoint for the web's.
+ */
+export function shapeEntries(
+  onPick: (preset: string) => void,
+  { change = false }: { change?: boolean } = {},
+): MenuEntry[] {
+  const groups = change
+    ? GROUPS.filter(([title]) => title !== 'Shapes' && title !== 'Lines').map(
+        ([title, presets]) => [title, presets.filter((p) => p !== 'textBox')] as const,
+      )
+    : GROUPS;
+  return groups.flatMap(([title, presets]): MenuEntry[] => [
     { type: 'heading', label: title },
     {
       type: 'custom',

@@ -82,20 +82,26 @@ export function ungroup(book: SlidesBook, view: SlidesView): void {
 
 export type Alignment = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
 
-/** Aligns the selection to the slide (one object) or to each other (more). */
+/** Align › Align to Slide, or Align Selected Objects: chosen for more than one object. */
+let toSlide = false;
+export const alignsToSlide = (count: number) => count < 2 || toSlide;
+export function setAlignToSlide(on: boolean): void {
+  toSlide = on;
+}
+
+/** Aligns the selection to the slide, or, with Align Selected Objects, to each other. */
 export function align(book: SlidesBook, view: SlidesView, how: Alignment): void {
   const objects = selectedObjects(book, view);
   if (!objects.length) return;
   const size = book.deck.designContext();
-  const box =
-    objects.length === 1
-      ? { left: 0, top: 0, right: size.width, bottom: size.height }
-      : {
-          left: Math.min(...objects.map((o) => o.x)),
-          top: Math.min(...objects.map((o) => o.y)),
-          right: Math.max(...objects.map((o) => o.x + o.width)),
-          bottom: Math.max(...objects.map((o) => o.y + o.height)),
-        };
+  const box = alignsToSlide(objects.length)
+    ? { left: 0, top: 0, right: size.width, bottom: size.height }
+    : {
+        left: Math.min(...objects.map((o) => o.x)),
+        top: Math.min(...objects.map((o) => o.y)),
+        right: Math.max(...objects.map((o) => o.x + o.width)),
+        bottom: Math.max(...objects.map((o) => o.y + o.height)),
+      };
   const ops = objects.map((o): Op => {
     const at = {
       left: { x: box.left },
