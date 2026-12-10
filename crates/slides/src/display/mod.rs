@@ -1872,15 +1872,25 @@ impl Ctx<'_> {
                 props.strike = None;
                 let (chars, picture) = match shown {
                     text::Shown::Text(chars) => (chars, None),
-                    // The picture from the body's own part, as its relationships name it.
-                    text::Shown::Picture(blip) => (
-                        String::new(),
-                        Some(
-                            self.deck
-                                .owner_rels(id.split(':').next().unwrap_or(id))
-                                .and_then(|rels| blip_asset(self.deck, Some(rels), blip)),
-                        ),
-                    ),
+                    // The picture from the part the bullet is set in, as its relationships
+                    // name it: the object's, a placeholder's behind it, or a master's.
+                    text::Shown::Picture(blip) => {
+                        let part = match p.bullet_from.as_deref() {
+                            Some(from) if from.starts_with("master:") => {
+                                from.split(':').nth(1).unwrap_or_default()
+                            }
+                            Some("own") | None => id.split(':').next().unwrap_or(id),
+                            Some(from) => from,
+                        };
+                        (
+                            String::new(),
+                            Some(
+                                self.deck
+                                    .owner_rels(part)
+                                    .and_then(|rels| blip_asset(self.deck, Some(rels), blip)),
+                            ),
+                        )
+                    }
                 };
                 let mut piece = self.piece(&props, chars, 0, 0, fscale, default_fill.as_ref());
                 piece.text.push(' ');

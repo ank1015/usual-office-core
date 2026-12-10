@@ -88,6 +88,10 @@ pub struct ResolvedParagraph {
     pub runs: Vec<ResolvedRun>,
     /// The end mark's character properties, which give an empty paragraph its height.
     pub end: RunProps,
+    /// The part its bullet is set in, for a picture bullet's relationships: `own` (the
+    /// object's), a placeholder's id, or a master's (`master:<id>:…`), `theme` or `deck`.
+    #[serde(skip)]
+    pub bullet_from: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -509,7 +513,11 @@ impl Deck {
             .map(|p| {
                 let level = p.level();
                 let mut props = p.p_pr.as_deref().cloned().unwrap_or_default();
-                for (_, l) in self.levels(chain, shape, body, level) {
+                let mut bullet_from = props.bullet.is_some().then(|| "own".to_owned());
+                for (from, l) in self.levels(chain, shape, body, level) {
+                    if bullet_from.is_none() && l.bullet.is_some() {
+                        bullet_from = Some(from);
+                    }
                     props.inherit_deep(l);
                 }
                 props.inherit_deep(&Self::text_defaults(chain));
@@ -546,6 +554,7 @@ impl Deck {
                     props,
                     runs,
                     end: with(p.end_para_rpr.as_deref()),
+                    bullet_from,
                 }
             })
             .collect();
