@@ -1824,6 +1824,25 @@ impl Ctx<'_> {
                 } else {
                     1
                 };
+                // Small caps shrink only the lowercase letters; capitals and the rest keep the
+                // run's size, as PowerPoint draws them.
+                if run.kind == "run" && run.props.cap.as_deref() == Some("small") {
+                    let mut full = run.props.clone();
+                    full.cap = None;
+                    let mut at = offset;
+                    for (lower, part) in small_caps_parts(&shown) {
+                        let n = part.encode_utf16().count();
+                        let props = if lower { &run.props } else { &full };
+                        let piece =
+                            self.piece(props, part, at, at + n, fscale, default_fill.as_ref());
+                        at += n;
+                        if !piece.text.is_empty() {
+                            pieces.push(piece);
+                        }
+                    }
+                    offset += units;
+                    continue;
+                }
                 let mut piece = self.piece(
                     &run.props,
                     shown,
@@ -2103,4 +2122,17 @@ impl Deck {
         }
         Ok(out)
     }
+}
+
+/// A small-caps run's text in parts, each marked whether it is lowercase letters.
+fn small_caps_parts(text: &str) -> Vec<(bool, String)> {
+    let mut parts: Vec<(bool, String)> = Vec::new();
+    for c in text.chars() {
+        let lower = c.is_lowercase();
+        match parts.last_mut() {
+            Some((l, part)) if *l == lower => part.push(c),
+            _ => parts.push((lower, c.to_string())),
+        }
+    }
+    parts
 }

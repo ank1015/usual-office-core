@@ -2296,6 +2296,10 @@ fn the_display_list_carries_effects_text_looks_and_cell_directions() {
         two.font.size,
         mc.font.size
     );
+    // Small caps shrink only the lowercase letters: "Small Caps" keeps its S and C full size.
+    let capital = looks.iter().find(|r| r.text.trim() == "S").unwrap();
+    let small = looks.iter().find(|r| r.text.starts_with("MALL")).unwrap();
+    assert!((small.font.size - capital.font.size * 0.8).abs() < 0.1);
     let underlines = runs(&list("05-text.pptx", 2));
     assert!(
         underlines
