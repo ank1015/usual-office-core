@@ -34,10 +34,12 @@ test('SLIDES-TAB-003, SLIDES-EDIT-001 to -005: a new presentation, its slides an
   await page.keyboard.press('ControlOrMeta+Shift+z');
   await expect(thumbnails(page)).toHaveCount(2);
 
-  // On the title slide, a click selects the title; the arrows nudge it as one undo step.
+  // On the title slide, a click puts the caret in the title and Escape leaves it selected; the
+  // arrows nudge it as one undo step.
   const box = await slide(page).boundingBox();
   if (!box) throw new Error('The slide is not shown.');
   await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.4);
+  await page.keyboard.press('Escape');
   await expect(selection(page)).toHaveCount(1);
   const before = await selection(page).getAttribute('transform');
   for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
