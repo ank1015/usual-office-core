@@ -41,7 +41,8 @@ canvases (CHANGE-BACKEND-003). A `.uoffice` workbook file carries the deck and i
   N ≥ 1 that no tab has (ignoring case), with `Deck.create()`'s deck, and shows it.
 - Its tab shows a slides icon. Rename, Duplicate, Move Left and Right, Tab Color, Move to Group
   and Delete work as for a canvas tab.
-- The workspace's New menu gets "Presentation": a new workbook with one slides tab.
+- The workspace has no New menu of its own: a presentation starts in a new workbook with New
+  Presentation, or by opening a .pptx (SLIDES-TAB-005).
 
 **Acceptance (Chromium):**
 
