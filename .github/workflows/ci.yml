@@ -18,9 +18,13 @@ concurrency:
 
 jobs:
   check-rust:
-    name: Check (Rust)
+    name: Check (Rust ${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [lint, test]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -29,6 +33,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.part }}
       # wasm-bindgen's command, prebuilt, at the crate's version: setup.sh would build it.
       - name: wasm-bindgen
         run: echo "version=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)" >> "$GITHUB_OUTPUT"
@@ -37,9 +43,10 @@ jobs:
         with:
           tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
       - run: scripts/setup.sh --no-browser --no-engine
-      - run: scripts/check.sh --rust
+      - run: scripts/check.sh --rust-${{ matrix.part }}
       # The engine without Word and Excel files, for a copy that only applies changes.
       - name: Rust lint, for the browser, without files
+        if: matrix.part == 'lint'
         run: cargo clippy --quiet -p usual-wasm --target wasm32-unknown-unknown --no-default-features -- -D warnings
 
   check-web:
@@ -96,7 +103,7 @@ jobs:
           retention-days: 7
 
   browser:
-    name: Browser tests (${{ matrix.shard }}/5)
+    name: Browser tests (${{ matrix.shard }}/6)
     needs: build
     runs-on: ubuntu-latest
     # Playwright's own image, the browser and what it needs installed: nothing comes from
@@ -106,7 +113,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -124,7 +131,7 @@ jobs:
           name: engine
           path: packages/core/wasm/
       # Each test as it runs, so that a slow one shows where.
-      - run: pnpm exec playwright test --shard ${{ matrix.shard }}/5
+      - run: pnpm exec playwright test --shard ${{ matrix.shard }}/6
       - uses: actions/upload-artifact@v5
         if: failure()
         with:
