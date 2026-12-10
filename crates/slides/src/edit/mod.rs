@@ -22,7 +22,7 @@ mod slides;
 mod tables;
 mod themes;
 pub(crate) use tables::{cell_index, table_of};
-mod text;
+pub(crate) mod text;
 
 use crate::Error;
 use crate::model::{Deck, Rels};

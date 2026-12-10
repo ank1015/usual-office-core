@@ -1314,6 +1314,7 @@ fn text_edited_in_place_has_line_offsets_its_formatting_and_autofit() {
     assert_eq!(at.run.font.as_deref(), Some("Calibri Light"));
     assert_eq!(at.paragraph.align.as_deref(), Some("ctr"));
     assert_eq!(at.body.autofit, "shrink");
+    assert_eq!(at.body.anchor, "bottom");
     assert_eq!(at.length, 18);
     run(
         &mut deck,

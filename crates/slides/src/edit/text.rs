@@ -411,7 +411,8 @@ pub(crate) fn format_paragraphs(
     Ok(())
 }
 
-const ANCHORS: [(&str, &str); 5] = [
+/// The anchors' names in operations and views, with their `DrawingML` values.
+pub(crate) const ANCHORS: [(&str, &str); 5] = [
     ("top", "t"),
     ("middle", "ctr"),
     ("bottom", "b"),

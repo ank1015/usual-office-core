@@ -105,7 +105,7 @@ pub struct SpacingValue {
 pub struct BodyFormat {
     /// `none`, `shrink` or `resize`.
     pub autofit: String,
-    /// `t`, `ctr`, `b`, `just` or `dist`.
+    /// `top`, `middle`, `bottom`, `justified` or `distributed`, as `setBodyProperties` takes.
     pub anchor: String,
     pub wrap: bool,
     /// `horz`, `vert`, `vert270`, …
@@ -390,7 +390,11 @@ impl Deck {
                 _ => "none",
             }
             .to_owned(),
-            anchor: b.anchor.clone().unwrap_or_else(|| "t".into()),
+            anchor: crate::edit::text::ANCHORS
+                .iter()
+                .find(|(_, code)| Some(*code) == b.anchor.as_deref())
+                .map_or("top", |(name, _)| name)
+                .to_owned(),
             wrap: b.wrap.as_deref() != Some("none"),
             vertical: b.vert.clone().unwrap_or_else(|| "horz".into()),
             insets: [
