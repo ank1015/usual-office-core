@@ -10,7 +10,7 @@ features, with the phase that brings each one, is `catalogue.md`.
 | `model.md`    | `SLIDES-MODEL`  | The deck, slide size, masters, layouts, slides, placeholders and inheritance, sections, notes, headers and footers, custom shows, assets, fonts, the native file |
 | `shapes.md`   | `SLIDES-SHAPE`  | Objects on a slide: shapes, geometry, position, fill, line, effects, pictures, media, groups, connectors, kept objects, arranging                                |
 | `text.md`     | `SLIDES-TEXT`   | Text bodies: runs, paragraphs, lists, text box properties, AutoFit, fields, links, text operations, style inheritance                                            |
-| `theme.md`    | `SLIDES-THEME`  | Colours and their modifiers, theme fonts, effect and style matrices, backgrounds, built-in themes                                                                |
+| `theme.md`    | `SLIDES-THEME`  | Colours and their modifiers, theme fonts, effect and style matrices, backgrounds, the Usual theme                                                                |
 | `tables.md`   | `SLIDES-TABLE`  | Tables and table styles                                                                                                                                          |
 | `charts.md`   | `SLIDES-CHART`  | Charts on slides, from the sheets engine                                                                                                                         |
 | `render.md`   | `SLIDES-RENDER` | Layout, the display list, measuring text, the painter, fonts, pictures of slides                                                                                 |

@@ -6,7 +6,6 @@
 
 pub mod api;
 mod apply;
-pub mod builtin;
 pub mod display;
 mod edit;
 pub mod editing;
@@ -24,6 +23,7 @@ pub mod reads;
 pub mod resolve;
 #[cfg(feature = "schema")]
 pub mod schema;
+pub mod styles;
 #[cfg(feature = "files")]
 pub mod template;
 pub mod timing;

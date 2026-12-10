@@ -25,8 +25,7 @@ no name of its own. Its name is the workbook tab's.
 - the eleven layouts of SLIDES-MODEL-005, ids `l1` to `l11` in that order, all on `m1`;
 - one slide `s1` on `l1` (Title Slide), with empty title and subtitle placeholders.
 
-`options.size` (`'widescreen'`, `'standard'`, or `{ width, height }`) and `options.theme` (a
-built-in theme's id, SLIDES-THEME-007) change those.
+`options.size` (`'widescreen'`, `'standard'`, or `{ width, height }`) changes the size.
 
 Limits for a whole deck: at most 5,000 slides, 50 masters, 1,000 layouts, 5,000 objects on one
 slide, layout or master, 100,000 objects in all, and 5,000 assets of at most 2 GiB together. A

@@ -112,22 +112,13 @@ crosses; Lasso Select selects the strokes inside it.
 
 ### SLIDES-RIBBON-005: Design
 
-`05-design-ribbon.png`: Themes (the built-in themes, SLIDES-THEME-007) · Variants · Slide Layout
-⌄ · Slide Size ⌄ (Standard, Widescreen, Custom Slide Size…) · Format Background. Visualize
-Slide and Design Suggestions are left out; asking an agent to restyle a slide is the hosted
-product's.
+`05-design-ribbon.png`: Slide Layout ⌄ · Slide Size ⌄ (Standard, Widescreen, Custom Slide
+Size…) · Format Background. Themes and Variants are Not planned for now (a deck keeps its
+file's themes, and a new deck uses Usual, SLIDES-THEME-007). Visualize Slide and Design
+Suggestions are left out; asking an agent to restyle a slide is the hosted product's.
 
 **Acceptance (Chromium, 1512 × 862):**
 
-- The Themes gallery shows six themes inline and the rest under ⌄: "This Presentation" (the
-  deck's own themes) first, then the built-in themes (SLIDES-THEME-007), each drawn as a
-  title-slide picture in its colours and fonts ("Aa"), with its name as the tooltip.
-- Choosing a theme puts it on the deck's masters (`applyTheme`), so slides' backgrounds, text
-  fonts and colours change, as one undo step; slides' own formatting stays.
-- Variants show the theme's variants (other colour schemes and backgrounds) as four pictures;
-  choosing one sets the master's colours and background, as one undo step. Its ⌄ has Colors ›,
-  Fonts › and Background Styles ›, each the built-in schemes, which set the theme's colours,
-  fonts, or the slides' background style.
 - Slide Layout ⌄ is the same layout gallery as Home's Layout.
 - Slide Size ⌄: Standard (4:3), Widescreen (16:9), and Custom Slide Size… (a dialog with Width,
   Height, Orientation and the preset sizes). Changing to a smaller size asks Maximize or Ensure

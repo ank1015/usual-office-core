@@ -23,7 +23,6 @@ import type {
   SlidesAssetView as AssetView,
   SlidesHandleView as HandleView,
   SlidesTextFormat as TextFormat,
-  SlidesBuiltInTheme as BuiltInTheme,
   SlidesShapeStyleView as ShapeStyleView,
   SlidesNotesPage as NotesPage,
   SlidesMasterView as MasterView,
@@ -72,11 +71,8 @@ export type {
   SlidesBodyFormat as BodyFormat,
   SlidesTextItem as TextItem,
   SlidesPathItem as PathItem,
-  SlidesBuiltInTheme as BuiltInTheme,
-  SlidesThemeVariant as ThemeVariant,
   SlidesShapeStyleView as ShapeStyleView,
   SlidesStyleSpec as StyleSpec,
-  SlidesThemeSet as ThemeSet,
   SlidesColorSpec as ColorSpec,
   SlidesLineSpec as LineSpec,
 } from '../wasm/usual_wasm.js';
@@ -190,11 +186,6 @@ export class Deck implements Disposable {
   /** A new deck from the Usual template: a master, its eleven layouts and a title slide. */
   static create(size: NewSize = 'widescreen'): Deck {
     return new Deck(call(() => WasmSlides.create(JSON.stringify(size))));
-  }
-
-  /** The engine's built-in themes with their variants (SLIDES-THEME-007). */
-  static themesAvailable(): BuiltInTheme[] {
-    return read(() => WasmSlides.themesAvailable());
   }
 
   /** The deck a .pptx, .potx or .ppsx file holds. Throws `CoreError` when it does not open. */

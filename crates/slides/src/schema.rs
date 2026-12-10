@@ -69,8 +69,6 @@ fn examples() -> Vec<Value> {
         json!({ "type": "addMaster", "id": "m9", "name": "Second", "from": "m1",
                 "layoutIds": ["m9-l1", "m9-l2", "m9-l3", "m9-l4", "m9-l5", "m9-l6", "m9-l7", "m9-l8", "m9-l9", "m9-l10", "m9-l11"] }),
         json!({ "type": "updateMaster", "master": "m1", "set": { "name": "Main", "colorMap": { "bg1": "lt1" } } }),
-        json!({ "type": "updateTheme", "theme": "t1", "set": { "name": "Mine", "colors": { "accent1": "#336699" }, "fonts": { "major": "Georgia" } } }),
-        json!({ "type": "applyTheme", "masters": ["m1"], "theme": "press", "variant": 2 }),
         json!({ "type": "deleteMaster", "master": "m2" }),
         json!({ "type": "addLayout", "id": "quote", "master": "m1", "name": "Quote", "kind": "cust" }),
         json!({ "type": "updateLayout", "layout": "l2", "set": { "name": "Content", "showMasterShapes": false } }),

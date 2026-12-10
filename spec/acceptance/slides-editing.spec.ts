@@ -1,4 +1,4 @@
-// Editing a slide's text in place, the Shape tab and the Design tab (spec/slides/editor.md
+// Editing a slide's text in place, the Shape tab and the Design tab's Slide Size (spec/slides/editor.md
 // SLIDES-EDIT-007, ribbon.md SLIDES-RIBBON-005 and -009).
 import { expect, test, type Page } from '@playwright/test';
 
@@ -16,7 +16,7 @@ async function newPresentation(page: Page) {
   await expect(slide(page)).toBeVisible();
 }
 
-test('SLIDES-EDIT-007, SLIDES-RIBBON-009, SLIDES-RIBBON-005: text typed in place, the Shape tab and themes', async ({
+test('SLIDES-EDIT-007, SLIDES-RIBBON-009, SLIDES-RIBBON-005: text typed in place, the Shape tab and slide size', async ({
   page,
   context,
 }) => {
@@ -59,18 +59,13 @@ test('SLIDES-EDIT-007, SLIDES-RIBBON-009, SLIDES-RIBBON-005: text typed in place
   await page.getByRole('menuitem', { name: 'Colored Fill - Accent 1', exact: true }).click();
   await expect(styles).toHaveCount(0);
 
-  // Design › Themes: a built-in theme goes on the deck as one undo step.
+  // Design › Slide Size: Standard makes the slide 4:3, as one undo step.
   await page.getByRole('tab', { name: 'Design', exact: true }).click();
-  const themes = page.getByRole('group', { name: 'Themes' });
-  await themes.getByRole('button', { name: 'Grid', exact: true }).click();
-  await expect(themes.getByRole('button', { name: 'Grid', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  const wide = (await slide(page).boundingBox())?.width ?? 0;
+  await page.getByRole('button', { name: 'Slide Size', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Standard (4:3)' }).click();
+  await expect.poll(async () => (await slide(page).boundingBox())?.width ?? 0).toBeLessThan(wide);
   await page.mouse.click(box.x + 5, box.y + 5);
   await page.keyboard.press('ControlOrMeta+z');
-  await expect(themes.getByRole('button', { name: 'Usual', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  await expect.poll(async () => (await slide(page).boundingBox())?.width ?? 0).toBe(wide);
 });

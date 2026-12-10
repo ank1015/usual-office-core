@@ -1411,7 +1411,7 @@ fn text_edited_in_place_has_line_offsets_its_formatting_and_autofit() {
 }
 
 #[test]
-fn shape_styles_and_built_in_themes_come_from_the_theme() {
+fn shape_styles_come_from_the_theme_and_views_show_background_graphics_and_alt_text() {
     use serde_json::json;
     use usual_slides::display::{DisplayOptions, Item, text::FixedMeasurer};
     use usual_slides::template::NewSize;
@@ -1447,37 +1447,6 @@ fn shape_styles_and_built_in_themes_come_from_the_theme() {
     assert_eq!(p["fill"]["color"], "#ffffffff");
     assert_eq!(p["line"]["paint"]["color"], "#2f6fb0ff");
 
-    // A built-in theme's dark variant: its colours, fonts and a dark background.
-    let themes = Deck::themes_available();
-    let grid = themes.iter().find(|t| t.id == "grid").unwrap();
-    assert!(grid.variants[1].dark);
-    let applied = run(
-        &mut deck,
-        json!({ "type": "applyTheme", "masters": [], "theme": "grid", "variant": 1 }),
-    )
-    .unwrap();
-    let theme = &deck.design_context().themes[0];
-    assert_eq!(theme.name.as_deref(), Some("Grid"));
-    assert_eq!(theme.minor_font.as_deref(), Some("Arial"));
-    assert_eq!(paint(&deck)["line"]["paint"]["color"], "#4c9affff");
-    assert_eq!(
-        deck.masters[0].xml.clr_map.as_ref().unwrap().bg1.as_deref(),
-        Some("dk1")
-    );
-    assert!(
-        run(
-            &mut deck,
-            json!({ "type": "applyTheme", "masters": [], "theme": "grid", "variant": 9 })
-        )
-        .is_err()
-    );
-    // Undone, the Usual theme is back.
-    deck.apply(&applied.reverse, &usual_slides::ops::Context::default())
-        .unwrap();
-    assert_eq!(
-        deck.design_context().themes[0].name.as_deref(),
-        Some("Usual")
-    );
     // Hide Background Graphics shows in the slide's view.
     assert!(deck.slide_view("s1", false).unwrap().show_master_shapes);
     run(

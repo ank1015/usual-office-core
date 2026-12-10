@@ -126,7 +126,7 @@ half of the corpus made in PowerPoint for the web.
 
 | Feature                       | Scope                                                                                         | Phase |
 | ----------------------------- | --------------------------------------------------------------------------------------------- | ----- |
-| Themes                        | a built-in gallery we design ourselves (not Microsoft's), plus variants                       | P3    |
+| Themes and variants           | Not planned for now: decks keep their files' themes, and a new deck uses Usual                | —     |
 | Theme parts                   | the 12 theme colours, major/minor fonts, effects, background styles; custom colours and fonts | P2/P3 |
 | Format background             | solid, gradient, picture, pattern; hide background graphics; apply to all                     | P2/P3 |
 | Slide size                    | see §2                                                                                        | P2/P3 |

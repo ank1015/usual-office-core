@@ -1461,30 +1461,3 @@ impl StyleSpec {
         })
     }
 }
-
-/// A theme's fields to set (SLIDES-THEME-001).
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ThemeSet {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-    /// Scheme colours by name, `dk1` to `folHlink`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub colors: Option<BTreeMap<String, ColorSpec>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fonts: Option<ThemeFonts>,
-}
-
-/// A theme's heading and body Latin fonts.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ThemeFonts {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub major: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub minor: Option<String>,
-}
