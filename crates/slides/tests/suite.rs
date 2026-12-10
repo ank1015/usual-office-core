@@ -1792,3 +1792,70 @@ fn tables_pictures_charts_links_and_wordart_for_the_insert_tab() {
         Some(5400)
     );
 }
+
+/// SLIDES-SHAPE-011: Format Picture's Picture Corrections, kept in the file and drawn.
+#[test]
+fn picture_corrections() {
+    use serde_json::json;
+    use usual_slides::display::{DisplayOptions, Item, text::FixedMeasurer};
+    use usual_slides::template::NewSize;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    run(
+        &mut deck,
+        json!([
+            { "type": "addAsset", "id": "a1", "mime": "image/png", "bytes": [137, 80, 78, 71, 13, 10, 26, 10, 1] },
+            { "type": "addShape", "id": "p1", "on": "s1", "kind": "picture", "asset": "a1", "width": 200, "height": 100 },
+            { "type": "updateShape", "shape": "p1", "set": { "adjust": { "brightness": 0.2, "contrast": -0.4, "saturation": 1.5, "transparency": 0.25 } } },
+        ]),
+    )
+    .unwrap();
+    let saved = Deck::from_pptx(&deck.to_pptx(&PptxOptions::default())).unwrap();
+    let slide = saved.slides[0].id.clone();
+    let id = saved
+        .owners()
+        .iter()
+        .flat_map(|o| o.shapes().iter().map(|s| s.id().to_owned()))
+        .find(|id| saved.picture(id).is_some())
+        .unwrap();
+    let p = saved.picture(&id).unwrap();
+    assert_eq!(
+        (p.brightness, p.contrast, p.saturation, p.transparency),
+        (0.2, -0.4, 1.5, 0.25)
+    );
+    let list = saved
+        .display_list(&slide, &DisplayOptions::default(), Some(&FixedMeasurer))
+        .unwrap();
+    let Some(Item::Image(image)) = list.items.iter().find(|i| i.id() == id) else {
+        panic!("the picture's item")
+    };
+    let c = image.corrections.as_ref().unwrap();
+    assert_eq!((c.brightness, c.contrast, c.saturation), (0.2, -0.4, 1.5));
+
+    // Back to none, one at a time; out of range is refused.
+    run(
+        &mut deck,
+        json!({ "type": "updateShape", "shape": "p1", "set": { "adjust": { "brightness": 0, "saturation": null } } }),
+    )
+    .unwrap();
+    let p = deck.picture("p1").unwrap();
+    assert_eq!((p.brightness, p.contrast, p.saturation), (0.0, -0.4, 1.0));
+    run(
+        &mut deck,
+        json!({ "type": "updateShape", "shape": "p1", "set": { "adjust": { "contrast": null } } }),
+    )
+    .unwrap();
+    let list = deck
+        .display_list("s1", &DisplayOptions::default(), Some(&FixedMeasurer))
+        .unwrap();
+    let Some(Item::Image(image)) = list.items.iter().find(|i| i.id() == "p1") else {
+        panic!("the picture's item")
+    };
+    assert!(image.corrections.is_none());
+    assert!(
+        run(
+            &mut deck,
+            json!({ "type": "updateShape", "shape": "p1", "set": { "adjust": { "saturation": 3 } } }),
+        )
+        .is_err()
+    );
+}

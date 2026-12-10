@@ -77,6 +77,10 @@ pub struct PictureView {
     /// `stretch` or `tile`.
     pub fit: String,
     pub transparency: f64,
+    /// Picture Corrections: brightness and contrast -1 to 1, saturation 0 to 2 (1 for none).
+    pub brightness: f64,
+    pub contrast: f64,
+    pub saturation: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub alt_text: Option<String>,
 }
@@ -165,7 +169,7 @@ impl Deck {
         })
     }
 
-    /// A picture's asset, crop, fit, transparency and alt text.
+    /// A picture's asset, crop, fit, transparency, corrections and alt text.
     pub fn picture(&self, id: &str) -> Option<PictureView> {
         let (owner, shape) = self.shape(id)?;
         let ShapeChoice::Picture(p) = shape else {
@@ -195,6 +199,21 @@ impl Deck {
                 })
             })
             .map_or(0.0, |amt| round2(1.0 - amt as f64 / 100_000.0));
+        let lum = blip.and_then(|b| {
+            b.effects.iter().find_map(|e| match e {
+                BlipEffect::Luminance(l) => Some(l),
+                _ => None,
+            })
+        });
+        let fixed = |v: Option<i64>| round2(v.unwrap_or(0) as f64 / 100_000.0);
+        let saturation = blip
+            .and_then(|b| {
+                b.effects.iter().find_map(|e| match e {
+                    BlipEffect::Hsl(h) => h.sat,
+                    _ => None,
+                })
+            })
+            .map_or(1.0, |s| round2(1.0 + s as f64 / 100_000.0));
         let fit = match fill.and_then(|f| f.mode.as_deref()) {
             Some(FillMode::Tile(_)) => "tile",
             _ => "stretch",
@@ -206,6 +225,9 @@ impl Deck {
             crop,
             fit: fit.into(),
             transparency,
+            brightness: fixed(lum.and_then(|l| l.bright)),
+            contrast: fixed(lum.and_then(|l| l.contrast)),
+            saturation,
             alt_text,
         })
     }

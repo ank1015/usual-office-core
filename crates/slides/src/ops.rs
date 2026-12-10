@@ -268,6 +268,26 @@ pub struct AdjustSet {
         skip_serializing_if = "Option::is_none"
     )]
     pub transparency: Set<f64>,
+    /// Picture Corrections: -1 to 1, 0 for none; `null` takes it off.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub brightness: Set<f64>,
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub contrast: Set<f64>,
+    /// 0 to 2, 1 for none (`a:hsl` holds up to 200%).
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub saturation: Set<f64>,
 }
 
 /// A link of text (SLIDES-TEXT-010): an address, or a slide of the deck.

@@ -8,7 +8,7 @@ use crate::Error;
 use crate::model::Deck;
 use crate::ops::{CropSpec, ShapeSet};
 use crate::pml::ShapeChoice;
-use usual_drawingml::props::{AlphaModFix, BlipEffect, RelativeRect};
+use usual_drawingml::props::{AlphaModFix, BlipEffect, Luminance, RelativeRect};
 
 /// A fraction as `a:srcRect` holds it, in 1,000ths of a percent.
 fn per(v: f64, what: &str) -> Result<Option<i64>, Error> {
@@ -49,6 +49,9 @@ pub(crate) fn apply(s: &mut ShapeChoice, set: &ShapeSet, id: &str) -> Result<(),
             }
         };
     }
+    if let Some(adjust) = &set.adjust {
+        corrections(fill.blip.get_or_insert_with(Box::default), adjust)?;
+    }
     if let Some(adjust) = &set.adjust
         && let Some(t) = adjust.transparency
     {
@@ -66,6 +69,66 @@ pub(crate) fn apply(s: &mut ShapeChoice, set: &ShapeSet, id: &str) -> Result<(),
                     }),
                 );
             }
+        }
+    }
+    Ok(())
+}
+
+/// Brightness and contrast as `a:lum`, saturation as `a:hsl`'s (Picture Corrections).
+fn corrections(
+    blip: &mut usual_drawingml::props::Blip,
+    adjust: &crate::ops::AdjustSet,
+) -> Result<(), Error> {
+    let mut lum = blip.effects.iter().find_map(|e| match e {
+        BlipEffect::Luminance(l) => Some(l.clone()),
+        _ => None,
+    });
+    let fixed = |v: f64, what: &str| -> Result<Option<i64>, Error> {
+        let v = crate::api::in_range(v, -1.0, 1.0, what)?;
+        let n = (v * 100_000.0).round() as i64;
+        Ok((n != 0).then_some(n))
+    };
+    if let Some(b) = adjust.brightness {
+        let l = lum.get_or_insert_with(Luminance::default);
+        l.bright = b.map(|b| fixed(b, "brightness")).transpose()?.flatten();
+    }
+    if let Some(c) = adjust.contrast {
+        let l = lum.get_or_insert_with(Luminance::default);
+        l.contrast = c.map(|c| fixed(c, "contrast")).transpose()?.flatten();
+    }
+    if adjust.brightness.is_some() || adjust.contrast.is_some() {
+        let at = blip
+            .effects
+            .iter()
+            .position(|e| matches!(e, BlipEffect::Luminance(_)));
+        blip.effects
+            .retain(|e| !matches!(e, BlipEffect::Luminance(_)));
+        if let Some(l) = lum.filter(|l| l.bright.is_some() || l.contrast.is_some()) {
+            let at = at.unwrap_or(blip.effects.len()).min(blip.effects.len());
+            blip.effects.insert(at, BlipEffect::Luminance(l));
+        }
+    }
+    if let Some(s) = adjust.saturation {
+        let mut hsl = blip
+            .effects
+            .iter()
+            .find_map(|e| match e {
+                BlipEffect::Hsl(h) => Some(h.clone()),
+                _ => None,
+            })
+            .unwrap_or_default();
+        hsl.sat = s
+            .map(|s| {
+                fixed(
+                    crate::api::in_range(s, 0.0, 2.0, "saturation")? - 1.0,
+                    "saturation",
+                )
+            })
+            .transpose()?
+            .flatten();
+        blip.effects.retain(|e| !matches!(e, BlipEffect::Hsl(_)));
+        if hsl.sat.is_some() || hsl.hue.is_some() || hsl.lum.is_some() {
+            blip.effects.push(BlipEffect::Hsl(hsl));
         }
     }
     Ok(())

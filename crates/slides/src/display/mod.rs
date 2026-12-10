@@ -287,6 +287,40 @@ pub struct ImageItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub alpha: Option<f64>,
+    /// Picture Corrections, when it has some.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub corrections: Option<Corrections>,
+}
+
+/// A picture's brightness and contrast (-1 to 1) and saturation (1 for none).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+pub struct Corrections {
+    pub brightness: f64,
+    pub contrast: f64,
+    pub saturation: f64,
+}
+
+fn corrections(blip: Option<&usual_drawingml::props::Blip>) -> Option<Corrections> {
+    use usual_drawingml::props::BlipEffect;
+    let blip = blip?;
+    let mut c = Corrections {
+        brightness: 0.0,
+        contrast: 0.0,
+        saturation: 1.0,
+    };
+    for e in &blip.effects {
+        match e {
+            BlipEffect::Luminance(l) => {
+                c.brightness = fraction(l.bright).clamp(-1.0, 1.0);
+                c.contrast = fraction(l.contrast).clamp(-1.0, 1.0);
+            }
+            BlipEffect::Hsl(h) => c.saturation = (1.0 + fraction(h.sat)).clamp(0.0, 2.0),
+            _ => {}
+        }
+    }
+    (c.brightness != 0.0 || c.contrast != 0.0 || c.saturation != 1.0).then_some(c)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1180,6 +1214,7 @@ impl Ctx<'_> {
                             })
                         })
                         .map(|amt| round((amt as f64 / 100_000.0).clamp(0.0, 1.0))),
+                    corrections: corrections(blip.and_then(|b| b.blip.as_deref())),
                 }));
                 if let Some(line) = self.line(r) {
                     let d = geometry.and_then(|g| g.evaluate(w, h)).map_or_else(
