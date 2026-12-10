@@ -79,7 +79,7 @@ test('SLIDES-EDIT-009, SLIDES-EDIT-013: Slide Sorter moves slides; Slide Master 
   await page.getByRole('menuitem', { name: 'Text' }).click();
   await page.getByRole('tab', { name: 'Home' }).click();
   await page.getByRole('button', { name: 'Arrange' }).click();
-  await page.getByRole('menuitem', { name: 'Selection Pane…' }).click();
+  await page.getByRole('menuitem', { name: 'Selection Pane' }).click();
   const placed = page
     .getByRole('list', { name: 'Objects on this slide' })
     .getByRole('listitem')

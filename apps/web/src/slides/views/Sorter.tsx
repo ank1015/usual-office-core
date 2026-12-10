@@ -19,6 +19,8 @@ import type { SlidesBook } from '../slidesBook.ts';
 import { type SlidesView, useView } from '../view.ts';
 import { showView } from './mode.ts';
 import { SlideCanvas } from './SlideCanvas.tsx';
+import { SectionName } from '../SectionName.tsx';
+import { renameSection } from '../sections.ts';
 import { sectionMenu, slideMenu } from './slideMenu.ts';
 import './views.css';
 
@@ -217,6 +219,7 @@ export function Sorter({ book, view }: { book: SlidesBook; view: SlidesView }) {
               focus: 'thumbnails',
             });
         };
+        const head = book.deck.sections().find((x) => x.id === block.id);
         return (
           <section key={block.id || 'default'} className="sl-sorter-section">
             {block.name !== undefined && (
@@ -231,6 +234,7 @@ export function Sorter({ book, view }: { book: SlidesBook; view: SlidesView }) {
                   undefined
                 }
                 onClick={chooseAll}
+                onDoubleClick={() => head && renameSection(view, head)}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   chooseAll();
@@ -239,7 +243,7 @@ export function Sorter({ book, view }: { book: SlidesBook; view: SlidesView }) {
                   headMenu.show({ getBoundingClientRect: () => at });
                 }}
               >
-                {block.name}
+                {head ? <SectionName book={book} view={view} section={head} /> : block.name}
               </div>
             )}
             <div className="sl-sorter-grid" style={{ gap: GAP }}>
@@ -322,6 +326,7 @@ export function Sorter({ book, view }: { book: SlidesBook; view: SlidesView }) {
           <MenuEntries
             entries={sectionMenu(
               book,
+              view,
               book.deck.sections().find((x) => x.id === section),
             )}
           />
