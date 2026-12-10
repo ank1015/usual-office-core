@@ -44,7 +44,14 @@ export function findAll(book: SlidesBook, query: string): Match[] {
 
 function show(view: SlidesView, m: Match): void {
   if (view.state.slide !== m.slide) view.show(m.slide);
-  if (m.target.endsWith(':notes')) view.set({ notes: true });
+  // A match in the notes is selected in the notes pane, as the pane edits its text.
+  if (m.target.endsWith(':notes'))
+    view.set({
+      notes: true,
+      objects: [],
+      focus: 'notes',
+      editing: { id: m.target, anchor: m.from, focus: m.to },
+    });
   else startEditing(view, m.target, m.from, m.to);
 }
 

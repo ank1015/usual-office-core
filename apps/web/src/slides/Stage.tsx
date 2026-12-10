@@ -464,31 +464,38 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
     const only = picked.length === 1 ? picked[0] : undefined;
     const theirs = objectMenu(book, view, picked, clipboard);
     if (theirs) return theirs;
+    // Group › is there with two or more objects, or a group, first after the clipboard
+    // (`174-two-shapes-context-menu.png`); one shape's menu has none (`171-`).
+    const grouping = picked.length > 1 || picked.some((o) => o.kind === 'group');
     return [
       ...clipboard,
+      ...(grouping
+        ? [
+            {
+              label: 'Group',
+              icon: 'tabs:group',
+              submenu: () => [
+                {
+                  label: 'Group',
+                  icon: 'tabs:group',
+                  disabled: picked.length < 2,
+                  run: () => group(book, view),
+                },
+                {
+                  label: 'Ungroup',
+                  icon: 'tabs:ungroup',
+                  disabled: !picked.some((o) => o.kind === 'group'),
+                  run: () => ungroup(book, view),
+                },
+              ],
+            },
+          ]
+        : []),
       {
         label: 'Layers',
         icon: 'doc:select',
         shortcut: 'mod+F10',
         run: () => openSelectionPane(book, view),
-      },
-      {
-        label: 'Group',
-        icon: 'tabs:group',
-        submenu: () => [
-          {
-            label: 'Group',
-            icon: 'tabs:group',
-            disabled: picked.length < 2,
-            run: () => group(book, view),
-          },
-          {
-            label: 'Ungroup',
-            icon: 'tabs:ungroup',
-            disabled: !picked.some((o) => o.kind === 'group'),
-            run: () => ungroup(book, view),
-          },
-        ],
       },
       {
         label: 'Change Shape',
