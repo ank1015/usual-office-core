@@ -7,6 +7,7 @@ import { openDialog, openPane, RibbonDialog } from '../../editor/ribbon/controls
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { idMaker, run, selectedObjects } from '../commands.ts';
 import type { SlidesBook } from '../slidesBook.ts';
+import { notePointer } from '../SlidesRibbon.tsx';
 import { plainText, typeText } from '../textEdit.ts';
 import type { SlidesView } from '../view.ts';
 import { ICON_CATEGORIES, ICONS, iconSvg, matches } from './icons.ts';
@@ -107,6 +108,7 @@ export function IconsDialog({
         },
       );
     });
+    notePointer();
     if (run(book, ops)) view.set({ objects: ids, focus: 'slide' });
   };
   return (

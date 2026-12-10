@@ -10,6 +10,7 @@ import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { CHART_GROUPS, insertChart } from '../charts/charts.ts';
 import { newComment } from '../comments/Comments.tsx';
 import type { SlidesBook } from '../slidesBook.ts';
+import { notePointer } from '../SlidesRibbon.tsx';
 import { insertTable } from '../tables/tables.ts';
 import { type SlidesView, useView } from '../view.ts';
 import { canLink, IconsDialog, openFooterPane, openLink, symbolEntries } from './dialogs.tsx';
@@ -20,27 +21,31 @@ type Env = { book: SlidesBook; view: SlidesView };
 const COLUMNS = 10;
 const ROWS = 8;
 
+/** The grid under its heading, which names the size pointed at (`181-`). */
 function TableGrid({ pick }: { pick: (columns: number, rows: number) => void }) {
   const [at, setAt] = useState<[number, number]>([0, 0]);
   return (
-    <div className="sl-table-grid" role="grid" aria-label="Insert Table">
-      {Array.from({ length: ROWS }, (_, r) => (
-        <div key={r} role="row">
-          {Array.from({ length: COLUMNS }, (_cell, c) => (
-            <button
-              key={c}
-              type="button"
-              role="gridcell"
-              aria-label={`${c + 1} x ${r + 1}`}
-              data-on={c < at[0] && r < at[1] ? '' : undefined}
-              onPointerEnter={() => setAt([c + 1, r + 1])}
-              onFocus={() => setAt([c + 1, r + 1])}
-              onClick={() => pick(c + 1, r + 1)}
-            />
-          ))}
-        </div>
-      ))}
-    </div>
+    <>
+      <div className="x-menu-heading">{at[0] ? `${at[0]}x${at[1]} Table` : 'Insert Table'}</div>
+      <div className="sl-table-grid" role="grid" aria-label="Insert Table">
+        {Array.from({ length: ROWS }, (_, r) => (
+          <div key={r} role="row">
+            {Array.from({ length: COLUMNS }, (_cell, c) => (
+              <button
+                key={c}
+                type="button"
+                role="gridcell"
+                aria-label={`${c + 1} x ${r + 1}`}
+                data-on={c < at[0] && r < at[1] ? '' : undefined}
+                onPointerEnter={() => setAt([c + 1, r + 1])}
+                onFocus={() => setAt([c + 1, r + 1])}
+                onClick={() => pick(c + 1, r + 1)}
+              />
+            ))}
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -52,7 +57,6 @@ export function TableButton({ book, view }: Env) {
       icon="insert:table"
       text
       menu={(): MenuEntry[] => [
-        { type: 'heading', label: 'Insert Table' },
         {
           type: 'custom',
           label: 'Insert Table',
@@ -60,6 +64,8 @@ export function TableButton({ book, view }: Env) {
             <TableGrid
               pick={(columns, rows) => {
                 close();
+                // What Insert adds is selected with its tab chosen, as a click on it would.
+                notePointer();
                 insertTable(book, view, columns, rows);
               }}
             />
@@ -80,7 +86,11 @@ export function PicturesButton({ book, view }: Env) {
         { type: 'heading', label: 'Insert Picture' },
         {
           label: 'This Device',
-          run: () => choosePictures((files) => void insertPictureFiles(book, view, files)),
+          run: () =>
+            choosePictures((files) => {
+              notePointer();
+              void insertPictureFiles(book, view, files);
+            }),
         },
       ]}
     />
@@ -118,6 +128,7 @@ export function IconsAndChart({ book, view }: Env) {
                       data-tip={k.label}
                       onClick={() => {
                         close();
+                        notePointer();
                         void insertChart(book, view, k.spec);
                       }}
                     >

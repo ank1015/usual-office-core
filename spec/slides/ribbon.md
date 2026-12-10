@@ -115,8 +115,11 @@ no Header and Footer dialog.
   Buttons), each tile drawn by the engine; choosing Oval then dragging adds an oval in the
   theme's fill.
 - Table ⌄ (`112-insert-table-grid.png`) shows a grid of 10 × 8 cells under "Insert Table" and
-  nothing else; pointing at a cell highlights the cells above and left of it; clicking adds that
-  table (SLIDES-TABLE-002) in the middle of the slide and selects it.
+  nothing else; pointing at a cell highlights the cells above and left of it and the heading
+  names the size, "3x2 Table" (`181-`); clicking adds that table (SLIDES-TABLE-002) in the
+  middle of the slide and selects it.
+- What Insert adds (a table, pictures, icons) is selected with its contextual tab chosen, as a
+  click on it would (`182-`, `183-`).
 - Pictures ⌄ (`113-insert-pictures-menu.png`), under "Insert Picture", › This Device opens the
   file picker for PNG, JPEG, GIF, WebP, SVG and BMP; the picture is added (`addAsset`,
   `addShape` with `kind: 'picture'`) at its own size in CSS px, scaled to fit the slide when
