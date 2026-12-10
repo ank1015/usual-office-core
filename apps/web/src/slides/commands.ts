@@ -9,6 +9,7 @@ import type {
   SlideView,
 } from '@usual-office/core/slides';
 
+import { setRibbonTab } from '../editor/ribbon/commands.ts';
 import { showToast } from '../editor/toast.tsx';
 import { lineEnds, lineTool, unglued } from './glue.ts';
 import type { SlidesBook } from './slidesBook.ts';
@@ -355,7 +356,10 @@ export function insertShape(
         set: { glue: { start: glue.start ?? null, end: glue.end ?? null } },
       });
   } else ops.push({ type: 'addShape', id, on: slide, kind: 'shape', geometry: tool, ...place });
-  if (run(book, ops)) view.set({ objects: [id], drawing: undefined });
+  if (!run(book, ops)) return;
+  view.set({ objects: [id], drawing: undefined });
+  // A drawn shape or line shows the Shape tab (SLIDES-RIBBON-001).
+  if (!textBox && !placeholder) setRibbonTab({ tab: 'Shape' });
 }
 
 /** What Cut and Copy keep: objects or slides, each with the ids of everything in it, and, for
@@ -479,6 +483,8 @@ export function paste(book: SlidesBook, view: SlidesView): void {
   // A cut's things come back with their ids: those are not free.
   for (const [, ids] of clip.restore ? trees : []) for (const id of ids) make.take(id);
   if (clip.kind === 'objects') {
+    const here = new Set(slideView(book, slide)?.shapes.map((o) => o.id));
+    const onShown = sources.some((id) => here.has(id));
     const pairs = trees.flatMap(([, ids]) =>
       ids.map((id): [string, string] => [id, make.object(slide)]),
     );
@@ -490,7 +496,9 @@ export function paste(book: SlidesBook, view: SlidesView): void {
         shapes: sources,
         ids: idMap(pairs),
         on: slide,
-        ...(cut ? {} : { offset: { x: 10, y: 10 } }),
+        // Copies land 10 px down and right on the slide they came from, and in the same place
+        // on another one, as PowerPoint's do (SLIDES-EDIT-012).
+        ...(cut || !onShown ? {} : { offset: { x: 10, y: 10 } }),
       },
       ...(cut ? [{ type: 'deleteShapes', shapes: sources } as const] : []),
     ];

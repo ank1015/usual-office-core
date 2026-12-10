@@ -67,8 +67,8 @@ Add-ins, Designer and Copilot are left out.
 - More Font Options: Strikethrough, Subscript (⌘⇧-), Superscript (⌘⇧+), Change Case ›
   (Sentence case., lower case, UPPER CASE, Capitalize Each Word, tOGGLE cASE, keeping each run's
   formatting, SLIDES-TEXT-002), Clear Formatting, each one undo step.
-- Bullets ⌄: Bullets (None and six characters) and Multi-Level List tiles. Numbering Library ›:
-  None and seven schemes. Decrease and Increase List Level change the level; Line Spacing ›
+- Bullets ⌄: Bullets (None and seven characters, `36-bullets-menu.png`) and Multi-Level List
+  tiles. Numbering Library ›: None and seven schemes. Decrease and Increase List Level change the level; Line Spacing ›
   (1.0 to 3.0, Line Spacing Options...); Left To Right and Right To Left set the direction.
 - Align ⌄: an Alignment tile row for Left, Center, Right and Justify, and one for Top, Middle
   and Bottom.
@@ -83,11 +83,11 @@ Add-ins, Designer and Copilot are left out.
   Dot, Dash, Arrows › with a line selected) set the selected shapes' fill and line.
 - Quick Styles ⌄ shows the theme's shape styles (SLIDES-THEME-006), each drawn in the theme's
   colours; choosing one sets the selected shapes' fill, line and text colour.
-- Arrange ⌄: Bring to Front (⌘⇧F), Bring Forward, Send Backward, Send to Back; Group, Ungroup,
-  Regroup; Align › (Align to Slide or Align Selected Objects, then Left, Center, Right, Top,
-  Middle, Bottom, and Distribute Horizontally and Vertically); Rotate › (Right 90°, Left 90°,
-  Flip Vertical, Flip Horizontal, More Rotation Options...); Selection Pane (⌘F10). Each is one
-  undo step.
+- Arrange ⌄: Bring to Front (⌘⇧F), Bring Forward, Send Backward, Send to Back; Group, Ungroup
+  (`27-arrange-menu.png`: no Regroup); Align › (Align to Slide or Align Selected Objects, then
+  Left, Center, Right, Top, Middle, Bottom, and Distribute Horizontally and Vertically);
+  Rotate › (Right 90°, Left 90°, Flip Vertical, Flip Horizontal, More Rotation Options...);
+  Selection Pane (⌘F10). Each is one undo step.
 - Find opens a find bar that finds text in every slide's objects and notes, in order, selecting
   each match on its slide with Next and Previous; Replace replaces the match, and Replace All
   every match, as one undo step, saying how many.
@@ -108,9 +108,10 @@ no Header and Footer dialog.
 - New Slide works as on Home.
 - Text Box, then a drag on the slide, adds a text box of that size and selects it; a click
   without a drag adds one of PowerPoint's default size there.
-- Shapes ⌄ shows PowerPoint's groups (Recently Used Shapes, Lines, Rectangles, Basic Shapes,
-  Block Arrows, Equation Shapes, Flowchart, Stars and Banners, Callouts, Action Buttons), each
-  tile drawn by the engine; choosing Oval then dragging adds an oval in the theme's fill.
+- Shapes ⌄ shows PowerPoint's groups (`40-shapes-gallery-top.png`: Shapes, Lines, Rectangles,
+  Basic Shapes, Block Arrows, Equation Shapes, Flowchart, Stars and Banners, Callouts, Action
+  Buttons), each tile drawn by the engine; choosing Oval then dragging adds an oval in the
+  theme's fill.
 - Table ⌄ (`112-insert-table-grid.png`) shows a grid of 10 × 8 cells under "Insert Table" and
   nothing else; pointing at a cell highlights the cells above and left of it; clicking adds that
   table (SLIDES-TABLE-002) in the middle of the slide and selects it.
@@ -222,8 +223,8 @@ plays; Start, Duration and Delay change it; Move Earlier and Later reorder it.
 - Shape, `11-shape-ribbon.png`: Change Shape ⌄ · Edit Points · Text Box | Shape Styles
   gallery · Shape Fill ⌄ · Shape Outline ⌄ · Shape Effects ⌄ | WordArt Styles · Text Fill ⌄ ·
   Text Outline ⌄ · Text Effects ⌄ | Alt Text | Arrange ⌄ (Bring Forward, Bring to Front, Send
-  Backward, Send to Back, Group, Ungroup, Regroup, Align ›, Rotate ›, Selection Pane) · Merge
-  Shapes ⌄ | Width · Height.
+  Backward, Send to Back, Group, Ungroup, Align ›, Rotate ›, Selection Pane) · Merge Shapes ⌄
+  | Width · Height.
 - Picture, `131-picture-ribbon.png`: Edit Picture · Remove Background · Upscale · Erase | Change
   Picture ⌄ · Reset Picture ⌄ | Picture Styles gallery | Picture Border ⌄ · Format Picture | Alt
   Text | Arrange ⌄ | Crop ⌄ | ⋯ (Width, Height).

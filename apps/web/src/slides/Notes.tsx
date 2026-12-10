@@ -1,6 +1,6 @@
 // The notes pane (SLIDES-EDIT-001): the shown slide's notes as plain text under the slide,
 // resizable. Typing is one undo step per pause, as a word's keys are.
-import { type PointerEvent, useEffect, useRef, useState } from 'react';
+import { type PointerEvent, useState } from 'react';
 
 import { run } from './commands.ts';
 import { useDeckVersion } from './hooks.ts';
@@ -19,14 +19,15 @@ export function Notes({ book, view }: { book: SlidesBook; view: SlidesView }) {
   useDeckVersion(book);
   const slide = useView(view, (s) => s.slide);
   const [height, setHeight] = useState(96);
-  const [text, setText] = useState('');
-  const editing = useRef(false);
   const saved = slide ? notesOf(book, slide) : '';
-
-  // Follows the deck unless this field is being typed in.
-  useEffect(() => {
-    if (!editing.current) setText(saved);
-  }, [saved]);
+  const [text, setText] = useState(saved);
+  const [shown, setShown] = useState(saved);
+  // Follows the deck: typing here is in it at once, so a change there came from elsewhere, an
+  // undo included.
+  if (shown !== saved) {
+    setShown(saved);
+    setText(saved);
+  }
 
   function commit(value: string) {
     if (!slide || value === notesOf(book, slide)) return;
@@ -61,18 +62,12 @@ export function Notes({ book, view }: { book: SlidesBook; view: SlidesView }) {
         aria-label="Notes"
         placeholder="Click to add notes"
         value={text}
-        onFocus={() => {
-          editing.current = true;
-          view.set({ focus: 'notes' });
-        }}
+        onFocus={() => view.set({ focus: 'notes' })}
         onChange={(e) => {
           setText(e.target.value);
           commit(e.target.value);
         }}
-        onBlur={() => {
-          editing.current = false;
-          book.seal();
-        }}
+        onBlur={() => book.seal()}
       />
     </div>
   );
