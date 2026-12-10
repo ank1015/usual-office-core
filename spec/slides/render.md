@@ -95,13 +95,17 @@ master edit the slides that show it.
 - Thumbnails are painted at their own size, lazily, and only for slides in view.
 
 The editor keeps its timings as User Timing measures: `slides:layout` (the engine laying out the
-slide), `slides:paint` (the painter drawing it) and `slides:frame` (from the layout's start to the
-paint's end, what showing a slide or an edit costs). The performance spec runs only with
-`PERFORMANCE=1`, on the reference machine, never in CI.
+slide), `slides:paint` (the painter drawing it) and `slides:frame` (from the change, an edit
+applied or another slide shown, to the paint's end, what showing a slide or an edit costs). In the
+frame the editor renders only what the change touches: spelling marks and the edited slide's
+thumbnail follow after it. The performance spec runs only with `PERFORMANCE=1`, on the reference
+machine, never in CI.
 
 **Acceptance (Chromium):**
 
 - The performance spec's slides case meets both times.
+- Of a deck's 64 slides, the thumbnails drawn are those in the pane's view and a pane's height
+  above and below it; those scrolled into view are drawn then.
 
 ### SLIDES-RENDER-006: Pictures of slides
 

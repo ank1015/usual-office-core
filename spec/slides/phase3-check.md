@@ -10,51 +10,51 @@ but wrong) or **not checked**.
 
 ## Acceptance criteria
 
-| Criterion                               | Result      | What's wrong                                                                                                                                             |
-| --------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| EDIT-001 Normal view                    | works       | Notes typing was not undone in the pane while it had the focus: fixed.                                                                                   |
-| EDIT-002 thumbnails: numbers, selection | works       | Numbers did not count from `firstSlideNum` (a deck starting at 0 showed 1): fixed.                                                                       |
-| EDIT-002 drag, Enter, Delete, menu      | works       |                                                                                                                                                          |
-| EDIT-002 sections                       | partly      | Header menu right; double-click rename, Add Section typing and drops on a section name not tried (drops are being done).                                 |
-| EDIT-002 selection, groups              | partly      | Click, child click, Tab, Esc, ⌘A work; no dashed box around the group while a child is selected.                                                         |
-| EDIT-002 right-click menus              | partly      | The empty-slide menu is Paste, Slide Layout, Background: no Ruler.                                                                                       |
-| EDIT-004 handles                        | partly      | Eight handles, rotate, Shift ratio, adjust and line ends work; Alt from the centre and connector glue not tried.                                         |
-| EDIT-005 moving and nudging             | works       | Shift axis lock, Snap to Grid and Alt+arrow not tried.                                                                                                   |
-| EDIT-006 rulers                         | partly      | Rulers and indent markers show; dragging markers and tab stops not tried.                                                                                |
-| EDIT-007 editing text                   | partly      | Typing, keys, IME, sizes, copy and AutoFit work; pasting text from another app inserts nothing.                                                          |
-| EDIT-008 Format Options pane            | works       | Shadow and Reflection sections' fields not tried.                                                                                                        |
-| EDIT-009 Slide Sorter                   | works       |                                                                                                                                                          |
-| EDIT-012 clipboard: shape to a slide    | works       | A copy pasted on another slide was offset 10 px: fixed.                                                                                                  |
-| EDIT-012 pictures, text, TSV from apps  | missing     | Pasting from other apps adds nothing; tab-separated text gives no table.                                                                                 |
-| EDIT-013 Slide Master view              | works       |                                                                                                                                                          |
-| EDIT-014 comments                       | partly      | New, Delete ⌄ items and Previous/Next states work, .pptx comments show; reply and resolve not tried; no thumbnail marker.                                |
-| EDIT-015 Viewing mode                   | works       | The mode menu at the tab row's end, as PowerPoint's; nothing changes the deck while Viewing, tried by hand.                                              |
-| RIBBON-001 chrome                       | works       | Drawing a shape left Insert selected instead of the Shape tab: fixed.                                                                                    |
-| RIBBON-002 Home menus                   | partly      | Font list showed Theme Fonts: fixed. New Slide's gallery is headed "Layouts", not the master's name.                                                     |
-| RIBBON-002 Format Painter               | broken      | Painting a theme-coloured fill fails: "#e07a3fff is not a colour #rrggbb" (the colour keeps its alpha).                                                  |
-| RIBBON-002 bullets, Arrange             | works       | The spec said six bullets and Regroup; PowerPoint for the web has seven and no Regroup: spec fixed.                                                      |
-| RIBBON-003 Insert                       | works       | Text Box, Link (both tabs), Symbol at the caret, More Symbols, Footer pane, Icons dialog, Chart. Spec's "Recently Used Shapes" fixed.                    |
-| RIBBON-004 Draw (Keep)                  | not checked | Ink kept in .pptx not tried.                                                                                                                             |
-| RIBBON-005 Design                       | works       | Slide Size dialog and Background menu as the spec.                                                                                                       |
-| RIBBON-008 Review                       | partly      | No Proofing or Check Accessibility.                                                                                                                      |
-| RIBBON-008 View                         | works       | Notes, views, Zoom dialog, Fit To Window, Ruler; markers as EDIT-006.                                                                                    |
-| RIBBON-009 Shape tab                    | partly      | No Shape Effects, WordArt Styles, Text Fill, Text Outline or Text Effects (in ⋯ or anywhere); Edit Points, Merge Shapes later.                           |
-| RIBBON-009 Picture tab                  | partly      | No Picture Styles gallery; the rest is there.                                                                                                            |
-| RIBBON-009 Table tab                    | works       | Select, Delete, Insert, Distribute, Align, Cell Margins, Style Options, Shading, Borders menus as the spec.                                              |
-| TAB-001 one change, two parts           | not checked | No test covers it.                                                                                                                                       |
-| TAB-002 stored                          | works       |                                                                                                                                                          |
-| TAB-003 in the menus                    | partly      | File › New and the Add menu work; one undo does not take a new tab away (the same for every tab kind).                                                   |
-| TAB-004 address                         | works       | Going back to a slides tab from another shows its first slide, as the spec says (not the slide left).                                                    |
-| TAB-005 opening and exporting           | works       | Macros notice not tried (no corpus deck has macros).                                                                                                     |
-| TAB-006 data links                      | works       | Paste Options' Link puts a `link` field in text; it showed 42, then 43 after B2 changed. Copying it pastes the same field.                               |
-| TAB-007 status bar                      | works       |                                                                                                                                                          |
-| TABLE-005 tables from sheets            | missing     | Pasting a sheet range gives no table (the paste from apps above).                                                                                        |
-| TABLE-006 tables in the editor          | partly      | A click just above a column shows no column selection; the rest works.                                                                                   |
-| CHART-004 charts in the editor          | works       | Corpus deck 15 draws both charts.                                                                                                                        |
-| RENDER-003 the painter                  | broken      | See below; no per-slide thresholds are recorded and no test compares.                                                                                    |
-| RENDER-004 fonts                        | not checked | No corpus deck embeds a font.                                                                                                                            |
-| RENDER-005 speed                        | partly      | `app-performance.spec.ts` (PERFORMANCE=1 only). Medians on an M3 Pro: a slide 7.6 to 8.0 ms, an edit 7.7 to 8.7 ms, over the 8 ms limit in 2 runs of 11. |
-| RENDER-006 pictures of slides           | works       |                                                                                                                                                          |
+| Criterion                               | Result      | What's wrong                                                                                                                                                        |
+| --------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| EDIT-001 Normal view                    | works       | Notes typing was not undone in the pane while it had the focus: fixed.                                                                                              |
+| EDIT-002 thumbnails: numbers, selection | works       | Numbers did not count from `firstSlideNum` (a deck starting at 0 showed 1): fixed.                                                                                  |
+| EDIT-002 drag, Enter, Delete, menu      | works       |                                                                                                                                                                     |
+| EDIT-002 sections                       | partly      | Header menu right; double-click rename, Add Section typing and drops on a section name not tried (drops are being done).                                            |
+| EDIT-002 selection, groups              | partly      | Click, child click, Tab, Esc, ⌘A work; no dashed box around the group while a child is selected.                                                                    |
+| EDIT-002 right-click menus              | partly      | The empty-slide menu is Paste, Slide Layout, Background: no Ruler.                                                                                                  |
+| EDIT-004 handles                        | partly      | Eight handles, rotate, Shift ratio, adjust and line ends work; Alt from the centre and connector glue not tried.                                                    |
+| EDIT-005 moving and nudging             | works       | Shift axis lock, Snap to Grid and Alt+arrow not tried.                                                                                                              |
+| EDIT-006 rulers                         | partly      | Rulers and indent markers show; dragging markers and tab stops not tried.                                                                                           |
+| EDIT-007 editing text                   | partly      | Typing, keys, IME, sizes, copy and AutoFit work; pasting text from another app inserts nothing.                                                                     |
+| EDIT-008 Format Options pane            | works       | Shadow and Reflection sections' fields not tried.                                                                                                                   |
+| EDIT-009 Slide Sorter                   | works       |                                                                                                                                                                     |
+| EDIT-012 clipboard: shape to a slide    | works       | A copy pasted on another slide was offset 10 px: fixed.                                                                                                             |
+| EDIT-012 pictures, text, TSV from apps  | missing     | Pasting from other apps adds nothing; tab-separated text gives no table.                                                                                            |
+| EDIT-013 Slide Master view              | works       |                                                                                                                                                                     |
+| EDIT-014 comments                       | partly      | New, Delete ⌄ items and Previous/Next states work, .pptx comments show; reply and resolve not tried; no thumbnail marker.                                           |
+| EDIT-015 Viewing mode                   | works       | The mode menu at the tab row's end, as PowerPoint's; nothing changes the deck while Viewing, tried by hand.                                                         |
+| RIBBON-001 chrome                       | works       | Drawing a shape left Insert selected instead of the Shape tab: fixed.                                                                                               |
+| RIBBON-002 Home menus                   | partly      | Font list showed Theme Fonts: fixed. New Slide's gallery is headed "Layouts", not the master's name.                                                                |
+| RIBBON-002 Format Painter               | broken      | Painting a theme-coloured fill fails: "#e07a3fff is not a colour #rrggbb" (the colour keeps its alpha).                                                             |
+| RIBBON-002 bullets, Arrange             | works       | The spec said six bullets and Regroup; PowerPoint for the web has seven and no Regroup: spec fixed.                                                                 |
+| RIBBON-003 Insert                       | works       | Text Box, Link (both tabs), Symbol at the caret, More Symbols, Footer pane, Icons dialog, Chart. Spec's "Recently Used Shapes" fixed.                               |
+| RIBBON-004 Draw (Keep)                  | not checked | Ink kept in .pptx not tried.                                                                                                                                        |
+| RIBBON-005 Design                       | works       | Slide Size dialog and Background menu as the spec.                                                                                                                  |
+| RIBBON-008 Review                       | partly      | No Proofing or Check Accessibility.                                                                                                                                 |
+| RIBBON-008 View                         | works       | Notes, views, Zoom dialog, Fit To Window, Ruler; markers as EDIT-006.                                                                                               |
+| RIBBON-009 Shape tab                    | partly      | No Shape Effects, WordArt Styles, Text Fill, Text Outline or Text Effects (in ⋯ or anywhere); Edit Points, Merge Shapes later.                                      |
+| RIBBON-009 Picture tab                  | partly      | No Picture Styles gallery; the rest is there.                                                                                                                       |
+| RIBBON-009 Table tab                    | works       | Select, Delete, Insert, Distribute, Align, Cell Margins, Style Options, Shading, Borders menus as the spec.                                                         |
+| TAB-001 one change, two parts           | not checked | No test covers it.                                                                                                                                                  |
+| TAB-002 stored                          | works       |                                                                                                                                                                     |
+| TAB-003 in the menus                    | partly      | File › New and the Add menu work; one undo does not take a new tab away (the same for every tab kind).                                                              |
+| TAB-004 address                         | works       | Going back to a slides tab from another shows its first slide, as the spec says (not the slide left).                                                               |
+| TAB-005 opening and exporting           | works       | Macros notice not tried (no corpus deck has macros).                                                                                                                |
+| TAB-006 data links                      | works       | Paste Options' Link puts a `link` field in text; it showed 42, then 43 after B2 changed. Copying it pastes the same field.                                          |
+| TAB-007 status bar                      | works       |                                                                                                                                                                     |
+| TABLE-005 tables from sheets            | missing     | Pasting a sheet range gives no table (the paste from apps above).                                                                                                   |
+| TABLE-006 tables in the editor          | partly      | A click just above a column shows no column selection; the rest works.                                                                                              |
+| CHART-004 charts in the editor          | works       | Corpus deck 15 draws both charts.                                                                                                                                   |
+| RENDER-003 the painter                  | broken      | See below; no per-slide thresholds are recorded and no test compares.                                                                                               |
+| RENDER-004 fonts                        | not checked | No corpus deck embeds a font.                                                                                                                                       |
+| RENDER-005 speed                        | works       | `app-performance.spec.ts` (PERFORMANCE=1 only). Medians on an M3 Pro, 11 runs: a slide 3.9 ms (3.7 to 4.3), an edit 3.7 ms (3.4 to 4.4); 24 of 64 thumbnails drawn. |
+| RENDER-006 pictures of slides           | works       |                                                                                                                                                                     |
 
 RENDER-003 against PowerPoint's pictures in `corpus/powerpoint/renders` (slides 1–3 of decks 03,
 04, 05, 06, 08 and 09): shapes, fills, lines, groups and connectors are close (2–4% of pixels
@@ -133,10 +133,16 @@ differ); these are not:
 - Viewing mode, Version History, rich notes and link fields were added on `slides-views`, and
   copied text now carries its fields (TEXT-009).
 - RENDER-005, measured by `PERFORMANCE=1 npx playwright test spec/acceptance/app-performance.spec.ts`
-  on an Apple M3 Pro at 1600 × 1000, the slide at 100% (1280 wide), medians of 10 in each of 11 runs:
-  a slide of 30 objects and 300 words shown, frame 7.6 to 8.0 ms (the engine's layout 1.9 ms, the
-  painter 0.3 ms); one letter typed in one object, frame 7.7 to 8.7 ms (layout 1.4 ms, paint
-  0.2 ms). A frame runs from the layout's start to the paint's end, so it holds React's render of
-  the editor in between, about 5.5 ms of it; the painter's time is what it takes to send the
-  canvas its commands, not the GPU's drawing. The edit is at the 8 ms limit, by React's render, not
-  the engine's. Lazy thumbnails for slides out of view were not measured.
+  on an Apple M3 Pro at 1600 × 1000, the slide at 100% (1280 wide), medians of 10 in each of 11 runs.
+  A frame now runs from the change (the edit applied, or another slide shown) to the paint's end,
+  earlier than the layout's start it ran from before. A slide of 30 objects and 300 words shown:
+  frame 3.9 ms, 3.7 to 4.3 (the engine's layout 2.0 ms, the painter 0.3 ms). One letter typed in
+  one object: frame 3.7 ms, 3.4 to 4.4 (layout 1.8 ms, paint 0.3 ms); it was 7.7 to 8.7 ms. The
+  editor's render in the frame went from about 5.5 ms to about 1.5 ms: the Shape Fill and Outline
+  buttons read the drawn slide only when their menu opens, the slide, its look and the theme's
+  colours are read once per version of the deck, the Shape Styles gallery's styles once, the Slide
+  Size button and the thumbnails read the size and the themes without the whole design context,
+  and the spelling marks and the edited slide's thumbnail are drawn after the frame. The painter's
+  time is what it takes to send the canvas its commands, not the GPU's drawing.
+- Thumbnails: of 64 slides, 24 are drawn when the deck opens, the 8 in view and a pane's height
+  above and below; scrolled to the end, those then in view are drawn, 40 in all.

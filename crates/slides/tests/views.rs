@@ -401,3 +401,11 @@ fn a_bodys_fields_are_listed_so_that_copied_text_pastes_them_again() {
     );
     assert!(deck.fields("nothing").is_err());
 }
+
+#[test]
+fn the_themes_are_read_alone_as_the_design_context_has_them() {
+    let deck = Deck::create(NewSize::Widescreen).unwrap();
+    let themes = deck.themes();
+    assert_eq!(themes, deck.design_context().themes);
+    assert_eq!(themes[0].colors.len(), 12);
+}

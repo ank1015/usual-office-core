@@ -708,11 +708,10 @@ impl Deck {
         Ok(out)
     }
 
-    /// What an agent needs to build on the deck's design (SLIDES-AGENT-013).
-    #[allow(clippy::too_many_lines)]
-    pub fn design_context(&self) -> DesignContext {
-        let themes = self
-            .themes
+    /// The deck's themes: their colours and fonts (`deck.themes()`), what `designContext` gives
+    /// in `themes`, read alone for the editor's controls and thumbnails.
+    pub fn themes(&self) -> Vec<DesignTheme> {
+        self.themes
             .iter()
             .map(|t| {
                 let colors = t.xml.colors();
@@ -735,7 +734,13 @@ impl Deck {
                     minor_font: face(fonts.and_then(|f| f.minor.as_deref())),
                 }
             })
-            .collect();
+            .collect()
+    }
+
+    /// What an agent needs to build on the deck's design (SLIDES-AGENT-013).
+    #[allow(clippy::too_many_lines)]
+    pub fn design_context(&self) -> DesignContext {
+        let themes = self.themes();
         let mut layouts = Vec::new();
         let mut text_styles = Vec::new();
         for m in &self.masters {

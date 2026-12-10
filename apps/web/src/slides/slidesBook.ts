@@ -8,6 +8,7 @@ import type { Deck, Op } from '@usual-office/core/slides';
 
 import { showToast } from '../editor/toast.tsx';
 import { readStoredFile, type SheetVersion } from '../storage.ts';
+import { changeStarts } from './perf.ts';
 import { GONE, slidesContent, type OpenWorkbook, type OpenedTab } from '../store/workbook.ts';
 import { addedAssets, slidesEngine } from '../store/local.ts';
 
@@ -138,6 +139,7 @@ export class SlidesBook {
   }
 
   #changed(): void {
+    changeStarts();
     this.version++;
     this.#notify();
   }
