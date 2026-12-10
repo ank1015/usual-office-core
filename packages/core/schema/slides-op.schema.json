@@ -100,9 +100,12 @@
       "required": ["type", "slides"]
     },
     {
-      "description": "Moves slides, keeping their order, so that the first is at index `to` of the slides that remain.",
+      "description": "Moves slides, keeping their order, so that the first is at index `to` of the slides that remain.\nThey join `section`, or else the section of the slide before them (SLIDES-MODEL-011).",
       "type": "object",
       "properties": {
+        "section": {
+          "type": ["string", "null"]
+        },
         "slides": {
           "type": "array",
           "items": {

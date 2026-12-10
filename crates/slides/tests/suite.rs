@@ -766,6 +766,31 @@ fn operations_apply_in_batches_with_records_revisions_and_reverses() {
     assert_eq!(order(&deck), "s3 s4 s5 s6 s1 s2");
     assert_eq!(kinds(&a), ["slide.moved", "deck.meta"]);
     reverses.push(a.reverse);
+    // Dropped under Intro's header, a slide joins Intro; and back under Body's last slide.
+    let starts = |d: &Deck| {
+        d.section_views()
+            .iter()
+            .map(|s| s.start)
+            .collect::<Vec<_>>()
+    };
+    for (section, want) in [("intro", [0, 3]), ("body", [0, 4])] {
+        run(
+            &mut deck,
+            json!({ "type": "moveSlides", "slides": ["s6"], "to": 3, "section": section }),
+        )
+        .unwrap();
+        assert_eq!(
+            (order(&deck).as_str(), starts(&deck)),
+            ("s3 s4 s5 s6 s1 s2", want.to_vec())
+        );
+    }
+    assert!(
+        run(
+            &mut deck,
+            json!({ "type": "moveSlides", "slides": ["s6"], "to": 3, "section": "x" })
+        )
+        .is_err()
+    );
     let a = run(
         &mut deck,
         json!({ "type": "deleteSection", "section": "intro", "slides": "delete" }),

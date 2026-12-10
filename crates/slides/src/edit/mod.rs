@@ -42,7 +42,11 @@ pub(crate) fn apply(
         Op::AddSlide { id, layout, at } => slides::add(deck, id, layout, *at),
         Op::DuplicateSlides { slides, ids, at } => slides::duplicate(deck, slides, ids, *at),
         Op::DeleteSlides { slides } => slides::delete(deck, slides),
-        Op::MoveSlides { slides, to } => slides::move_to(deck, slides, *to),
+        Op::MoveSlides {
+            slides,
+            to,
+            section,
+        } => slides::move_to(deck, slides, *to, section.as_deref()),
         Op::UpdateSlide { slide, set } => slides::update(deck, slide, set),
         Op::SetLayout { slides, layout } => slides::set_layout(deck, slides, layout),
         Op::AddSection { id, name, at } => slides::add_section(deck, id, name, *at),

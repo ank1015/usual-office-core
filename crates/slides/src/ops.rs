@@ -964,7 +964,13 @@ pub enum Op {
     /// Removes slides with their objects, notes, animations and comments.
     DeleteSlides { slides: Vec<String> },
     /// Moves slides, keeping their order, so that the first is at index `to` of the slides that remain.
-    MoveSlides { slides: Vec<String>, to: usize },
+    /// They join `section`, or else the section of the slide before them (SLIDES-MODEL-011).
+    MoveSlides {
+        slides: Vec<String>,
+        to: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        section: Option<String>,
+    },
     /// Sets a slide's `hidden` and `showMasterShapes`.
     UpdateSlide { slide: String, set: SlideSet },
     /// Moves slides to another layout, matching placeholders as `PowerPoint`'s Layout menu does (SLIDES-MODEL-009).
