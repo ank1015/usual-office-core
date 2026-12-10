@@ -27,12 +27,12 @@ export function SlideMasterTab() {
                   {
                     label: 'Content',
                     icon: 'slideviews:content-placeholder',
-                    run: () => insertPlaceholder(book, view, layout, 'content'),
+                    run: () => insertPlaceholder(view, 'content'),
                   },
                   {
                     label: 'Text',
                     icon: 'doc:bullets',
-                    run: () => insertPlaceholder(book, view, layout, 'text'),
+                    run: () => insertPlaceholder(view, 'text'),
                   },
                 ]
               : []

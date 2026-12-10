@@ -2,7 +2,6 @@
 // master or layout shown, its pane's tooltip, and Insert Placeholder on a layout.
 import type { MasterView } from '@usual-office/core/slides';
 
-import { idMaker, run } from '../commands.ts';
 import type { SlidesBook } from '../slidesBook.ts';
 import type { SlidesView } from '../view.ts';
 
@@ -28,32 +27,8 @@ export function paneTip(name: string, kind: 'Layout' | 'Slide Master', n: number
   return `${name} ${kind}, ${kind} ${n} of ${of}`;
 }
 
-/** Insert Placeholder › Content or Text: a placeholder in the middle of the shown layout,
- * selected. */
-export function insertPlaceholder(
-  book: SlidesBook,
-  view: SlidesView,
-  layout: string,
-  kind: 'content' | 'text',
-): void {
-  const { width, height } = book.deck.summary();
-  const id = idMaker(book).object(layout);
-  const w = Math.round(width / 2);
-  const h = Math.round(height / 2);
-  if (
-    run(book, [
-      {
-        type: 'addShape',
-        id,
-        on: layout,
-        kind: 'placeholder',
-        placeholder: kind,
-        x: Math.round((width - w) / 2),
-        y: Math.round((height - h) / 2),
-        width: w,
-        height: h,
-      },
-    ])
-  )
-    view.set({ objects: [id], focus: 'slide' });
+/** Insert Placeholder › Content or Text: the next drag on the shown layout draws the
+ * placeholder; a click puts one 2 inches square there, as PowerPoint for the web does. */
+export function insertPlaceholder(view: SlidesView, kind: 'content' | 'text'): void {
+  view.set({ drawing: `placeholder:${kind}`, objects: [], focus: 'slide' });
 }

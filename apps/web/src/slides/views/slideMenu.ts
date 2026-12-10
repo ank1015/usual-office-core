@@ -1,7 +1,7 @@
 // Slide Sorter's right-click menus, as PowerPoint for the web's (SLIDES-EDIT-009): a slide's
 // Cut, Copy, Paste | New Slide, Duplicate Slide, Delete Slide | Hide Slide | Link to this Slide
 // | Add Section, on the selected slides; a section header's Rename Section, Remove Section, Move
-// Section Up and Move Section Down. Slide Master view's pane has the slide's items, off.
+// Section Up and Move Section Down. Slide Master view's pane has the slide's items, off but Paste.
 import type { SectionView } from '@usual-office/core/slides';
 
 import { layoutGallery } from '../menus.tsx';
@@ -11,6 +11,7 @@ import { showToast } from '../../editor/toast.tsx';
 import { hrefOf, parseRoute } from '../../route.ts';
 import {
   copySelection,
+  clipKind,
   cutSelection,
   deleteSlides,
   duplicateSlides,
@@ -74,7 +75,8 @@ export function slideMenu(
       label: 'Paste',
       icon: 'paste',
       shortcut: 'mod+v',
-      disabled: off || !hasClip(),
+      // Slide Master view's pane pastes copied objects on the shown master or layout.
+      disabled: off ? clipKind() !== 'objects' : !hasClip(),
       run: () => paste(book, view),
     },
     { type: 'divider' },
