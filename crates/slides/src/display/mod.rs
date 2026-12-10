@@ -283,6 +283,10 @@ pub struct ImageItem {
     pub clip: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effects: Option<EffectsView>,
+    /// Its opacity, 0 to 1, when the picture is made transparent (SLIDES-SHAPE-011).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub alpha: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -306,6 +310,29 @@ pub struct TextItem {
 pub struct GroupItem {
     pub id: String,
     pub items: Vec<Item>,
+    /// A table's cells as laid out, rows grown to their text, for the editor to find them by
+    /// (SLIDES-TABLE-006).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub cells: Option<Vec<CellBox>>,
+}
+
+/// A table cell's box in the slide's px: its table's transform, then its place in the table.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+#[serde(rename_all = "camelCase")]
+pub struct CellBox {
+    /// `<table>:<row>:<column>`.
+    pub name: String,
+    pub row: usize,
+    pub column: usize,
+    pub row_span: usize,
+    pub column_span: usize,
+    pub transform: Matrix,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
 }
 
 /// An object the engine does not draw itself: a chart (drawn by the sheets chart painter), or
@@ -1096,6 +1123,7 @@ impl Ctx<'_> {
                 out.push(Item::Group(GroupItem {
                     id: r.id.clone(),
                     items,
+                    cells: None,
                 }));
             }
             ShapeChoice::Frame(_) if kind == "table" => self.table(r, shape, m, tm, out),
@@ -1143,6 +1171,15 @@ impl Ctx<'_> {
                     crop: rect4(blip.and_then(|b| b.src_rect.as_deref())),
                     clip,
                     effects: self.effects(r),
+                    alpha: blip
+                        .and_then(|b| b.blip.as_deref())
+                        .and_then(|b| {
+                            b.effects.iter().find_map(|e| match e {
+                                usual_drawingml::props::BlipEffect::AlphaModFix(a) => a.amt,
+                                _ => None,
+                            })
+                        })
+                        .map(|amt| round((amt as f64 / 100_000.0).clamp(0.0, 1.0))),
                 }));
                 if let Some(line) = self.line(r) {
                     let d = geometry.and_then(|g| g.evaluate(w, h)).map_or_else(
@@ -1578,14 +1615,16 @@ impl Ctx<'_> {
         out: &mut Vec<Item>,
     ) {
         let mut items = Vec::new();
+        let mut boxes = Vec::new();
         if let Some(t) = crate::edit::table_of(shape) {
-            for item in self.cells(r, shape, t, m) {
+            for item in self.cells(r, shape, t, m, &mut boxes) {
                 items.push(item);
             }
         }
         out.push(Item::Group(GroupItem {
             id: r.id.clone(),
             items,
+            cells: Some(boxes),
         }));
     }
 }

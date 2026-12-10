@@ -1748,6 +1748,18 @@ fn tables_pictures_charts_links_and_wordart_for_the_insert_tab() {
         panic!("the text box")
     };
     assert_eq!(t.lines[0].runs[0].underline.as_deref(), Some("sng"));
+    let Some(Item::Image(picture)) = list.items.iter().find(|i| i.id() == "p1") else {
+        panic!("the picture")
+    };
+    assert_eq!(picture.alpha, Some(0.5));
+    let Some(Item::Group(table)) = list.items.iter().find(|i| i.id() == "t1") else {
+        panic!("the table")
+    };
+    let cells = table.cells.as_ref().unwrap();
+    assert_eq!(
+        (cells.len(), cells[0].column_span, cells[0].name.as_str()),
+        (3, 2, "t1:r1:c1")
+    );
     assert_eq!(plain_text(&deck, "w1"), "Your text here");
     let body = deck.shape("w1").unwrap().1.text_body().unwrap();
     assert_eq!(

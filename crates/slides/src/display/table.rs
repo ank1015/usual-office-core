@@ -173,6 +173,7 @@ impl Ctx<'_> {
         shape: &ShapeChoice,
         t: &Table,
         m: Matrix,
+        boxes: &mut Vec<super::CellBox>,
     ) -> Vec<Item> {
         let style = self.table_style(t);
         let widths: Vec<f64> = t
@@ -290,6 +291,18 @@ impl Ctx<'_> {
                         .as_deref()
                         .map_or("", |g| g.columns[ci].id.as_str())
                 );
+                boxes.push(super::CellBox {
+                    name: name.clone(),
+                    row: ri,
+                    column: ci,
+                    row_span: span_r,
+                    column_span: span_c,
+                    transform: m,
+                    x: round(x0),
+                    y: round(y0),
+                    width: round(w),
+                    height: round(h),
+                });
                 if let Some(p) = fill
                     .as_ref()
                     .and_then(|f| super::paint(self.deck, &self.scope, rels, f))
