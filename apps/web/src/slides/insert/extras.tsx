@@ -14,7 +14,7 @@ import { arrangeEntries, openAltText } from '../ShapeRibbon.tsx';
 import { restack } from '../shapeCommands.ts';
 import type { SlidesBook } from '../slidesBook.ts';
 import { TableOverlay } from '../tables/TableOverlay.tsx';
-import { clearCells, tableSelected } from '../tables/tables.ts';
+import { clearCells, fitRows, tableSelected } from '../tables/tables.ts';
 import { openFormatTable, splitMerged, TableTab } from '../tables/TableTab.tsx';
 import type { SlidesView } from '../view.ts';
 import { CropOverlay, useCropping } from './crop.tsx';
@@ -119,6 +119,7 @@ export function StageExtras({
       overlay.removeEventListener('keydown', key, true);
     };
   }, [book, view, z]);
+  useEffect(() => fitRows(book, list, objects), [book, list, objects]);
   const cropped = cropping ? objects.find((o) => o.id === cropping) : undefined;
   return (
     <>

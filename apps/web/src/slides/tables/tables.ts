@@ -491,3 +491,36 @@ export function tableSelected(book: SlidesBook, view: SlidesView): boolean {
   const objects = selectedObjects(book, view);
   return objects.length === 1 && objects[0]?.kind === 'table';
 }
+
+/**
+ * Rows grow to their text, as PowerPoint's do: a row laid out taller than its height takes the
+ * laid-out height, so the table's frame holds its rows. No undo step of its own.
+ */
+export function fitRows(
+  book: SlidesBook,
+  list: DisplayList | undefined,
+  objects: readonly { id: string; kind: string }[],
+): void {
+  const ops: Op[] = [];
+  for (const o of objects) {
+    if (o.kind !== 'table') continue;
+    const t = tableOf(book, o.id);
+    const boxes = cellBoxes(list, o.id);
+    if (!t || !boxes.length) continue;
+    const laid = new Map<number, number>();
+    for (const b of boxes)
+      if (b.rowSpan === 1) laid.set(b.row, Math.max(laid.get(b.row) ?? 0, slideBox(b).height));
+    t.rows.forEach(([row, height], i) => {
+      const need = laid.get(i);
+      if (need !== undefined && need > height + 0.5)
+        ops.push({ type: 'setRowHeight', table: o.id, row, height: Math.ceil(need * 10) / 10 });
+    });
+  }
+  if (ops.length) {
+    try {
+      book.follow(ops);
+    } catch {
+      // Left as it is.
+    }
+  }
+}
