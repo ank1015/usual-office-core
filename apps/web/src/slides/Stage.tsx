@@ -56,6 +56,7 @@ import { TextEditing } from './TextEditing.tsx';
 import { endEditing, plainText, startEditing, typeText } from './textEdit.ts';
 import { hitText, paragraphAt, textItemOf, toItem, wordAt } from './textGeometry.ts';
 import { imageOf } from './images.ts';
+import { useCropping } from './insert/crop.tsx';
 import { objectMenu, StageExtras } from './insert/extras.tsx';
 import { measure } from './measure.ts';
 import { type Matrix, paintSlide } from './paint.ts';
@@ -174,6 +175,8 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   const drawing = useView(view, (s) => s.drawing);
   const editing = useView(view, (s) => s.editing);
   const editingId = editing?.id;
+  // Crop mode shows its own handles (SLIDES-EDIT-004).
+  const cropping = useCropping(view);
   const zoom = useView(view, (s) => s.zoom);
   const fitted = useView(view, (s) => s.fitted);
   const scroller = useRef<HTMLDivElement>(null);
@@ -828,6 +831,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         />
       )}
       {chosen.map((o) => {
+        if (o.id === cropping) return null;
         const box =
           (gesture?.kind === 'resize' || gesture?.kind === 'rotate'
             ? gesture.next.get(o.id)
