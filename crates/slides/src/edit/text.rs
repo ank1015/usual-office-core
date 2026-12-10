@@ -590,8 +590,18 @@ pub(crate) fn set_link(
                     tooltip,
                     ..Hyperlink::default()
                 })
+            } else if let Some(jump) = &l.jump {
+                if !["first", "last", "next", "previous"].contains(&jump.as_str()) {
+                    return Err(Error::invalid(format!("{jump:?} is not a jump")));
+                }
+                Some(Hyperlink {
+                    id: Some(String::new()),
+                    action: Some(format!("ppaction://hlinkshowjump?jump={jump}slide")),
+                    tooltip,
+                    ..Hyperlink::default()
+                })
             } else {
-                return Err(Error::invalid("A link gives a url or a slide"));
+                return Err(Error::invalid("A link gives a url, a slide or a jump"));
             }
         }
     };

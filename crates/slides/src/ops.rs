@@ -280,6 +280,9 @@ pub struct LinkSpec {
     pub url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slide: Option<String>,
+    /// `first`, `last`, `next` or `previous`: a jump in the show (This Presentation's first four).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jump: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tooltip: Option<String>,
 }

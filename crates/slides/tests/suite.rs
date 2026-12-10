@@ -1743,6 +1743,15 @@ fn tables_pictures_charts_links_and_wordart_for_the_insert_tab() {
     );
     let format = deck.text_format("tb", 0, 5).unwrap();
     assert_eq!(format.run.link.as_deref(), Some("https://example.com"));
+    run(
+        &mut deck,
+        json!({ "type": "setLink", "target": "tb", "from": 6, "to": 8, "link": { "jump": "next" } }),
+    )
+    .unwrap();
+    assert_eq!(
+        deck.text_format("tb", 6, 8).unwrap().run.link.as_deref(),
+        Some("jump:next")
+    );
     let list = deck
         .display_list("s1", &DisplayOptions::default(), Some(&FixedMeasurer))
         .unwrap();

@@ -3254,6 +3254,13 @@
       "description": "A link of text (SLIDES-TEXT-010): an address, or a slide of the deck.",
       "type": "object",
       "properties": {
+        "jump": {
+          "description": "`first`, `last`, `next` or `previous`: a jump in the show (This Presentation's first four).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "slide": {
           "type": ["string", "null"]
         },

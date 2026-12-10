@@ -50,7 +50,8 @@ pub struct RunFormat {
     /// `#rrggbbaa`, or `none`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub highlight: Option<String>,
-    /// The link (SLIDES-TEXT-010): its address, `slide:<id>` for a slide of the deck, or `none`.
+    /// The link (SLIDES-TEXT-010): its address, `slide:<id>` for a slide of the deck, `jump:next`
+    /// (`first`, `last`, `previous`) for a jump in the show, or `none`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
 }
@@ -328,6 +329,15 @@ impl Deck {
                 )
             })),
             link: same(chosen.iter().map(|r| {
+                let jump = r
+                    .hlink_click
+                    .as_deref()
+                    .and_then(|h| h.action.as_deref())
+                    .and_then(|a| a.strip_prefix("ppaction://hlinkshowjump?jump="))
+                    .map(|j| j.trim_end_matches("slide"));
+                if let Some(j) = jump {
+                    return Some(format!("jump:{j}"));
+                }
                 let rels = crate::insert::owner_rels(&owner);
                 let rid = r.hlink_click.as_deref().and_then(|h| h.id.as_deref());
                 let rel = rid.and_then(|id| rels?.iter().find(|x| x.id == id));
