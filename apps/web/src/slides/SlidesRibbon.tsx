@@ -6,6 +6,7 @@ import { createContext, type CSSProperties, useContext, useMemo, useState } from
 import {
   Button,
   ComboBox,
+  Gallery,
   Group,
   Joined,
   MenuButton,
@@ -13,24 +14,23 @@ import {
   SplitButton,
 } from '../editor/ribbon/controls.tsx';
 import { Ribbon, type RibbonTabSpec } from '../editor/ribbon/DocumentRibbon.tsx';
-import { colorEntries } from '../editor/ribbon/home/colors.tsx';
 import { fontListEntries, rememberFont } from '../editor/ribbon/home/fonts.tsx';
 import type { MenuEntry } from '../editor/ribbon/menu.tsx';
+import { HIGHLIGHTS } from '../doc/menus.tsx';
+import { Swatches } from '../editor/ribbon/home/colors.tsx';
 import {
   copySelection,
   cutSelection,
   deleteObjects,
-  deleteSlides,
+  duplicateObjects,
   duplicateSlides,
   formatParagraphs,
   formatText,
   hasClip,
-  layoutsFor,
   newSlide,
   paste,
   run as runOps,
   selectedObjects,
-  selectedSlides,
   setHidden,
   setLayout,
   textTargets,
@@ -39,10 +39,20 @@ import {
 import { DesignTab } from './DesignRibbon.tsx';
 import { insertTabs, withContextual } from './insert/extras.tsx';
 import { IconsAndChart, InsertTail, PicturesButton, TableButton } from './insert/InsertGroups.tsx';
-import { DrawingControls, openSelectionPane, ShapeTab } from './ShapeRibbon.tsx';
+import { DrawingControls, ShapeTab } from './ShapeRibbon.tsx';
 import { shapeEntries } from './ShapesGallery.tsx';
-import { addSection, currentSection, sectionEntries } from './sections.ts';
 import { useDeckVersion } from './hooks.ts';
+import {
+  alignMenu,
+  bulletMenu,
+  colorMenu,
+  eyedropperEntry,
+  layoutGallery,
+  numberingMenu,
+} from './menus.tsx';
+import { formatPainter } from './painter.ts';
+import { openParagraph } from './ParagraphDialog.tsx';
+import { themeSwatches } from './shapeCommands.ts';
 import type { SlidesBook } from './slidesBook.ts';
 import { SIZES, stepSize } from './textEdit.ts';
 import { type SlidesView, useView } from './view.ts';
@@ -165,9 +175,11 @@ function UndoGroup() {
   );
 }
 
-function ClipboardGroup() {
-  const { book, view } = useEnv();
-  const entries = (): MenuEntry[] => [
+/** Paste ⌄: Cut, Copy, Paste and Duplicate, as PowerPoint for the web has them. */
+export function clipboardEntries(book: SlidesBook, view: SlidesView): MenuEntry[] {
+  return [
+    { label: 'Cut', icon: 'cut', shortcut: 'mod+x', run: () => cutSelection(book, view) },
+    { label: 'Copy', icon: 'copy', shortcut: 'mod+c', run: () => copySelection(book, view) },
     {
       label: 'Paste',
       icon: 'paste',
@@ -175,50 +187,86 @@ function ClipboardGroup() {
       disabled: !hasClip(),
       run: () => paste(book, view),
     },
-    { label: 'Cut', icon: 'cut', shortcut: 'mod+x', run: () => cutSelection(book, view) },
-    { label: 'Copy', icon: 'copy', shortcut: 'mod+c', run: () => copySelection(book, view) },
+    {
+      label: 'Duplicate',
+      icon: 'slides:duplicate-slide',
+      shortcut: 'mod+d',
+      run: () =>
+        view.state.objects.length ? duplicateObjects(book, view) : duplicateSlides(book, view),
+    },
   ];
+}
+
+function ClipboardGroup() {
+  const { book, view } = useEnv();
+  const painting = useView(view, (s) => s.painting);
+  useView(view, (s) => s.objects);
   return (
-    <Group name="Clipboard">
+    <Group
+      name="Clipboard"
+      more={
+        <Button
+          label="Delete"
+          icon="insert:delete"
+          text
+          disabled={!view.state.objects.length}
+          onClick={() => deleteObjects(book, view)}
+        />
+      }
+    >
       <SplitButton
         label="Paste"
         icon="paste"
         disabled={!hasClip()}
         onClick={() => paste(book, view)}
-        keywords={['Cut', 'Copy']}
-        menu={entries}
+        keywords={['Cut', 'Copy', 'Duplicate']}
+        menu={() => clipboardEntries(book, view)}
+      />
+      <Button
+        label="Format Painter"
+        icon="format-painter"
+        pressed={painting !== undefined}
+        onClick={() => formatPainter(book, view)}
+        onDoubleClick={() => formatPainter(book, view, true)}
       />
     </Group>
   );
 }
 
-function layoutEntries(env: Env, pick: (layout: string) => void, checked?: string): MenuEntry[] {
-  return layoutsFor(env.book, env.view.state.slide).map((l) => ({
-    label: l.name,
-    checked: checked === undefined ? undefined : checked === l.id,
-    run: () => pick(l.id),
-  }));
-}
-
 function LayoutButton({ text }: { text?: boolean }) {
-  const env = useEnv();
-  const { book, view } = env;
+  const { book, view } = useEnv();
   useDeckVersion(book);
   const slide = useView(view, (s) => s.slide);
   const current = book.deck.summary().slides.find((s) => s.id === slide);
   return (
-    <MenuButton
+    <Gallery
       label={text ? 'Slide Layout' : 'Layout'}
       icon="slides:layout"
       text={text}
-      menu={() => layoutEntries(env, (layout) => setLayout(book, view, layout), current?.layout)}
+      menuClassName="sl-layout-menu"
+      menu={() =>
+        layoutGallery(book, slide, (layout) => setLayout(book, view, layout), current?.layout)
+      }
+    />
+  );
+}
+
+function NewSlideButton({ text }: { text?: boolean }) {
+  const { book, view } = useEnv();
+  return (
+    <SplitButton
+      label="New Slide"
+      icon="slides:new-slide"
+      text={text}
+      onClick={() => newSlide(book, view)}
+      menuClassName="x-gallery sl-layout-menu"
+      menu={() => layoutGallery(book, view.state.slide, (layout) => newSlide(book, view, layout))}
     />
   );
 }
 
 function SlidesGroup() {
-  const env = useEnv();
-  const { book, view } = env;
+  const { book, view } = useEnv();
   useDeckVersion(book);
   const slides = useView(view, (s) => s.slides);
   const summary = book.deck.summary();
@@ -226,43 +274,13 @@ function SlidesGroup() {
     slides.length > 0 && slides.every((id) => summary.slides.find((s) => s.id === id)?.hidden);
   return (
     <Group name="Slides">
-      <SplitButton
-        label="New Slide"
-        icon="slides:new-slide"
-        text
-        onClick={() => newSlide(book, view)}
-        menuLabel="Layouts"
-        menu={() => [
-          { type: 'heading', label: 'Layouts' },
-          ...layoutEntries(env, (layout) => newSlide(book, view, layout)),
-          { type: 'divider' },
-          {
-            label: 'Duplicate Slide',
-            icon: 'slides:duplicate-slide',
-            run: () => duplicateSlides(book, view),
-          },
-        ]}
-      />
+      <NewSlideButton text />
       <LayoutButton />
-      <Button
-        label="Delete Slide"
-        icon="slides:delete-slide"
-        disabled={selectedSlides(book, view).length >= summary.slideCount}
-        onClick={() => deleteSlides(book, view)}
-      />
       <Button
         label="Hide Slide"
         icon="slides:hide-slide"
         pressed={hidden}
         onClick={() => setHidden(book, view, !hidden)}
-      />
-      <MenuButton
-        label="Section"
-        icon="slides:section"
-        menu={() => [
-          { label: 'Add Section', run: () => addSection(book, view) },
-          ...sectionEntries(book, view, currentSection(book, view)),
-        ]}
       />
     </Group>
   );
@@ -274,6 +292,10 @@ function FontGroup() {
   const [color, setColor] = useState('#c00000');
   const [highlight, setHighlight] = useState('#ffff00');
   const off = !state.any;
+  const pickHighlight = (picked: string | null) => {
+    if (picked !== null) setHighlight(picked);
+    formatText(book, view, { highlight: picked });
+  };
   const fonts = (query = '') =>
     fontListEntries(
       (family) => family === state.font,
@@ -357,16 +379,22 @@ function FontGroup() {
         onClick={() => formatText(book, view, { highlight })}
         menuRole="dialog"
         menuClassName="x-color-menu"
-        menu={() =>
-          colorEntries({
-            value: undefined,
-            none: 'No Color',
-            onPick: (picked) => {
-              if (picked !== null) setHighlight(picked);
-              formatText(book, view, { highlight: picked });
+        menu={() => {
+          const pick = pickHighlight;
+          return [
+            { type: 'heading', label: 'Highlight Color' },
+            {
+              type: 'custom',
+              label: 'Highlight Colors',
+              render: (close) => (
+                <Swatches rows={HIGHLIGHTS} value={undefined} onPick={pick} close={close} />
+              ),
             },
-          })
-        }
+            { type: 'divider' },
+            eyedropperEntry(pick),
+            { label: 'No Color', icon: 'doc:no-color', run: () => pick(null) },
+          ];
+        }}
       />
       <SplitButton
         label="Font Color"
@@ -377,9 +405,9 @@ function FontGroup() {
         menuRole="dialog"
         menuClassName="x-color-menu"
         menu={() =>
-          colorEntries({
+          colorMenu({
             value: state.color,
-            none: 'Automatic',
+            theme: themeSwatches(book),
             onPick: (picked) => {
               if (picked !== null) setColor(picked);
               formatText(book, view, { color: picked });
@@ -407,13 +435,13 @@ function moreFontEntries(book: SlidesBook, view: SlidesView): MenuEntry[] {
   } catch {
     run = undefined;
   }
-  const spacing: [string, number][] = [
-    ['Very Tight', -3],
-    ['Tight', -1.5],
-    ['Normal', 0],
-    ['Loose', 3],
-    ['Very Loose', 6],
-  ];
+  const changeCase = (kind: string) =>
+    runOps(
+      book,
+      textTargets(book, view).map(
+        (x) => ({ type: 'changeCase', target: x.id, from: x.from, to: x.to, case: kind }) as Op,
+      ),
+    );
   return [
     {
       label: 'Strikethrough',
@@ -424,25 +452,31 @@ function moreFontEntries(book: SlidesBook, view: SlidesView): MenuEntry[] {
     {
       label: 'Subscript',
       icon: 'subscript',
+      shortcut: 'mod+shift+-',
       checked: (run?.baseline ?? 0) < 0,
       run: () => formatText(book, view, { baseline: (run?.baseline ?? 0) < 0 ? 0 : -0.25 }),
     },
     {
       label: 'Superscript',
       icon: 'superscript',
+      shortcut: 'mod+shift++',
       checked: (run?.baseline ?? 0) > 0,
       run: () => formatText(book, view, { baseline: (run?.baseline ?? 0) > 0 ? 0 : 0.3 }),
     },
     {
-      label: 'Character Spacing',
+      label: 'Change Case',
+      icon: 'doc:change-case',
       submenu: () =>
-        spacing.map(([label, pt]) => ({
-          label,
-          checked: run?.spacing === pt,
-          run: () => formatText(book, view, { spacing: pt }),
-        })),
+        (
+          [
+            ['Sentence case.', 'sentence'],
+            ['lower case', 'lower'],
+            ['UPPER CASE', 'upper'],
+            ['Capitalize Each Word', 'capitalize'],
+            ['tOGGLE cASE', 'toggle'],
+          ] as const
+        ).map(([label, kind]) => ({ label, run: () => changeCase(kind) })),
     },
-    { type: 'divider' },
     {
       label: 'Clear Formatting',
       icon: 'clear-formats',
@@ -464,16 +498,6 @@ function moreFontEntries(book: SlidesBook, view: SlidesView): MenuEntry[] {
   ];
 }
 
-const NUMBERING: [string, string][] = [
-  ['1.', 'arabicPeriod'],
-  ['1)', 'arabicParenR'],
-  ['I.', 'romanUcPeriod'],
-  ['A.', 'alphaUcPeriod'],
-  ['a)', 'alphaLcParenR'],
-  ['a.', 'alphaLcPeriod'],
-  ['i.', 'romanLcPeriod'],
-];
-
 /** Paragraph formatting the paragraph group has no room for (SLIDES-RIBBON-002). */
 function moreParagraphEntries(book: SlidesBook, view: SlidesView): MenuEntry[] {
   const at = textTargets(book, view)[0];
@@ -483,22 +507,17 @@ function moreParagraphEntries(book: SlidesBook, view: SlidesView): MenuEntry[] {
   } catch {
     level = 1;
   }
-  const body = (set: Record<string, unknown>) =>
-    runOps(
-      book,
-      textTargets(book, view).map((t) => ({ type: 'setBodyProperties', target: t.id, set }) as Op),
-    );
+  let rtl = false;
+  try {
+    rtl = at ? book.deck.textFormat(at.id, at.from, at.to).paragraph.rtl === true : false;
+  } catch {
+    rtl = false;
+  }
   return [
     {
-      label: 'Numbering',
+      label: 'Numbering Library',
       icon: 'doc:numbering',
-      submenu: () => [
-        { label: 'None', run: () => formatParagraphs(book, view, { bullet: { type: 'none' } }) },
-        ...NUMBERING.map(([label, scheme]) => ({
-          label,
-          run: () => formatParagraphs(book, view, { bullet: { type: 'number', scheme } }),
-        })),
-      ],
+      submenu: () => numberingMenu(book, view),
     },
     {
       label: 'Decrease List Level',
@@ -515,46 +534,33 @@ function moreParagraphEntries(book: SlidesBook, view: SlidesView): MenuEntry[] {
     {
       label: 'Line Spacing',
       icon: 'doc:line-spacing',
-      submenu: () =>
-        [1, 1.5, 2, 2.5, 3].map((lines) => ({
+      submenu: () => [
+        ...[1, 1.5, 2, 2.5, 3].map((lines) => ({
           label: lines.toFixed(1),
           run: () => formatParagraphs(book, view, { lineSpacing: { percent: lines } }),
         })),
+        { label: 'Line Spacing Options...', run: () => openParagraph(book, view) },
+      ],
     },
     {
-      label: 'Text Direction',
-      icon: 'orient-vertical',
-      submenu: () =>
-        (
-          [
-            ['Horizontal', 'horz'],
-            ['Rotate all text 90°', 'vert'],
-            ['Rotate all text 270°', 'vert270'],
-            ['Stacked', 'wordArtVert'],
-          ] as const
-        ).map(([label, vertical]) => ({ label, run: () => body({ vertical }) })),
+      label: 'Left To Right',
+      icon: 'doc:left-to-right',
+      checked: !rtl,
+      run: () => formatParagraphs(book, view, { rtl: false }),
     },
     {
-      label: 'Align Text',
-      icon: 'align-middle',
-      submenu: () =>
-        (
-          [
-            ['Top', 'top'],
-            ['Middle', 'middle'],
-            ['Bottom', 'bottom'],
-          ] as const
-        ).map(([label, anchor]) => ({ label, run: () => body({ anchor }) })),
+      label: 'Right To Left',
+      icon: 'doc:right-to-left',
+      checked: rtl,
+      run: () => formatParagraphs(book, view, { rtl: true }),
+    },
+    {
+      label: 'Paragraph Options',
+      icon: 'doc:paragraph-options',
+      run: () => openParagraph(book, view),
     },
   ];
 }
-
-const ALIGNMENTS = [
-  { label: 'Align Left', icon: 'align-left', value: 'l' },
-  { label: 'Center', icon: 'align-center', value: 'ctr' },
-  { label: 'Align Right', icon: 'align-right', value: 'r' },
-  { label: 'Justify', icon: 'doc:align-justify', value: 'just' },
-] as const;
 
 function ParagraphGroup() {
   const { book, view } = useEnv();
@@ -567,33 +573,24 @@ function ParagraphGroup() {
         icon="doc:bullets"
         disabled={off}
         onClick={() => formatParagraphs(book, view, { bullet: { type: 'char', char: '•' } })}
-        menu={() => [
-          { label: 'None', run: () => formatParagraphs(book, view, { bullet: { type: 'none' } }) },
-          ...['•', '○', '■', '◆', '➢', '✓'].map((char) => ({
-            label: char,
-            run: () => formatParagraphs(book, view, { bullet: { type: 'char', char } }),
-          })),
-          { type: 'divider' },
-          {
-            label: 'Numbering',
-            icon: 'doc:numbering',
-            run: () =>
-              formatParagraphs(book, view, { bullet: { type: 'number', scheme: 'arabicPeriod' } }),
-          },
-        ]}
+        menuClassName="x-gallery"
+        menu={() => bulletMenu(book, view)}
       />
-      <MenuButton
+      <Gallery
         label="Align"
         icon="align-left"
         disabled={off}
-        keywords={ALIGNMENTS.map((a) => a.label)}
-        menu={() =>
-          ALIGNMENTS.map((a) => ({
-            label: a.label,
-            icon: a.icon,
-            run: () => formatParagraphs(book, view, { align: a.value }),
-          }))
-        }
+        keywords={['Align Left', 'Center', 'Align Right', 'Justify']}
+        menu={() => {
+          const at = textTargets(book, view)[0];
+          let format;
+          try {
+            format = at ? book.deck.textFormat(at.id, at.from, at.to) : undefined;
+          } catch {
+            format = undefined;
+          }
+          return alignMenu(book, view, format?.paragraph.align, format?.body.anchor);
+        }}
       />
       <MenuButton
         label="More Paragraph Options"
@@ -608,7 +605,6 @@ function ParagraphGroup() {
 
 function DrawingGroup() {
   const { book, view } = useEnv();
-  useView(view, (s) => s.objects);
   return (
     <Group name="Drawing">
       <MenuButton
@@ -618,43 +614,32 @@ function DrawingGroup() {
         menu={() => shapeEntries((preset) => view.set({ drawing: preset, focus: 'slide' }))}
       />
       <DrawingControls book={book} view={view} />
-      <Button
-        label="Delete"
-        icon="insert:delete"
-        disabled={!view.state.objects.length}
-        onClick={() => deleteObjects(book, view)}
-      />
     </Group>
   );
 }
 
 function EditingGroup() {
-  const { book, view } = useEnv();
+  const { view } = useEnv();
   return (
     <Group name="Editing">
       <SplitButton
         label="Find"
         icon="find"
+        shortcut="mod+f"
         onClick={() => view.set({ finding: 'find' })}
         menu={() => [
-          { label: 'Find', icon: 'find', run: () => view.set({ finding: 'find' }) },
-          { label: 'Replace', icon: 'replace', run: () => view.set({ finding: 'replace' }) },
-        ]}
-      />
-      <MenuButton
-        label="Select"
-        icon="doc:select"
-        menu={() => [
           {
-            label: 'Select All',
-            run: () => {
-              const { slide } = view.state;
-              if (!slide) return;
-              const ids = book.deck.slide(slide).shapes.map((o) => o.id);
-              view.set({ objects: ids, editing: undefined, focus: 'slide' });
-            },
+            label: 'Find',
+            icon: 'find',
+            shortcut: 'mod+f',
+            run: () => view.set({ finding: 'find' }),
           },
-          { label: 'Selection Pane…', run: () => openSelectionPane(book, view) },
+          {
+            label: 'Replace',
+            icon: 'replace',
+            shortcut: 'mod+h',
+            run: () => view.set({ finding: 'replace' }),
+          },
         ]}
       />
     </Group>
@@ -676,22 +661,11 @@ function HomeTab() {
 }
 
 function InsertTab() {
-  const env = useEnv();
-  const { book, view } = env;
+  const { book, view } = useEnv();
   return (
     <RibbonTab label="Insert">
       <Group name="Slides">
-        <SplitButton
-          label="New Slide"
-          icon="slides:new-slide"
-          text
-          onClick={() => newSlide(book, view)}
-          menuLabel="Layouts"
-          menu={() => [
-            { type: 'heading', label: 'Layouts' },
-            ...layoutEntries(env, (layout) => newSlide(book, view, layout)),
-          ]}
-        />
+        <NewSlideButton text />
       </Group>
       <Group name="Text">
         <Button
@@ -723,6 +697,7 @@ function InsertTab() {
 function ViewTab() {
   const { book, view } = useEnv();
   const notes = useView(view, (s) => s.notes);
+  const ruler = useView(view, (s) => s.ruler);
   useView(view, (s) => s.zoom);
   const mode = useView(mainView(view), (s) => s.mode);
   const target = zoomOf(view);
@@ -736,6 +711,14 @@ function ViewTab() {
           pressed={notes && mode !== 'sorter'}
           disabled={mode === 'sorter'}
           onClick={() => view.set({ notes: !notes })}
+        />
+        <Button
+          label="Ruler"
+          icon="doc:ruler"
+          text
+          pressed={ruler && mode === 'normal'}
+          disabled={mode !== 'normal'}
+          onClick={() => view.set({ ruler: !ruler })}
         />
       </Group>
       <ViewButtons book={book} view={view} mode={mode} />

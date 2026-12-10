@@ -390,9 +390,19 @@ pub(crate) fn delete(deck: &mut Deck, slides: &[String]) -> Result<(), Error> {
     Ok(())
 }
 
-pub(crate) fn move_to(deck: &mut Deck, slides: &[String], to: usize) -> Result<(), Error> {
+pub(crate) fn move_to(
+    deck: &mut Deck,
+    slides: &[String],
+    to: usize,
+    into: Option<&str>,
+) -> Result<(), Error> {
     for s in slides {
         slide_index(deck, s)?;
+    }
+    if let Some(id) = into
+        && !deck.sections.iter().any(|s| s.id == id)
+    {
+        return Err(Error::not_found("section", id));
     }
     let mut member: BTreeMap<String, Option<String>> = membership(deck).into_iter().collect();
     let mut moving: Vec<Slide> = Vec::new();
@@ -406,8 +416,11 @@ pub(crate) fn move_to(deck: &mut Deck, slides: &[String], to: usize) -> Result<(
             "to {to} is past the slides that remain"
         )));
     }
-    // The moved slides join the section of the slide before them, or of the first.
-    let section = if to == 0 {
+    // The moved slides join the section asked for, or that of the slide before them, or of the
+    // first.
+    let section = if let Some(id) = into {
+        Some(id.to_owned())
+    } else if to == 0 {
         deck.slides
             .first()
             .and_then(|s| member.get(&s.id).cloned().flatten())

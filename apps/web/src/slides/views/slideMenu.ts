@@ -1,14 +1,17 @@
 // Slide Sorter's right-click menus, as PowerPoint for the web's (SLIDES-EDIT-009): a slide's
 // Cut, Copy, Paste | New Slide, Duplicate Slide, Delete Slide | Hide Slide | Link to this Slide
 // | Add Section, on the selected slides; a section header's Rename Section, Remove Section, Move
-// Section Up and Move Section Down. Slide Master view's pane has the slide's items, off.
+// Section Up and Move Section Down. Slide Master view's pane has the slide's items, off but Paste.
 import type { SectionView } from '@usual-office/core/slides';
+
+import { layoutGallery } from '../menus.tsx';
 
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { showToast } from '../../editor/toast.tsx';
 import { hrefOf, parseRoute } from '../../route.ts';
 import {
   copySelection,
+  clipKind,
   cutSelection,
   deleteSlides,
   duplicateSlides,
@@ -18,6 +21,7 @@ import {
   run,
   selectedSlides,
   setHidden,
+  setLayout,
 } from '../commands.ts';
 import { addSection, renameSection } from '../sections.ts';
 import type { SlidesBook } from '../slidesBook.ts';
@@ -35,7 +39,13 @@ function copySlideLink(view: SlidesView): void {
   );
 }
 
-export function slideMenu(book: SlidesBook, view: SlidesView, off = false): MenuEntry[] {
+/** A slide's menu; the thumbnails pane's has Slide Layout too. */
+export function slideMenu(
+  book: SlidesBook,
+  view: SlidesView,
+  off = false,
+  { layouts = false }: { layouts?: boolean } = {},
+): MenuEntry[] {
   const summary = book.deck.summary();
   const slides = selectedSlides(book, view);
   const allHidden = slides.every((id) => summary.slides.find((s) => s.id === id)?.hidden);
@@ -65,7 +75,8 @@ export function slideMenu(book: SlidesBook, view: SlidesView, off = false): Menu
       label: 'Paste',
       icon: 'paste',
       shortcut: 'mod+v',
-      disabled: off || !hasClip(),
+      // Slide Master view's pane pastes copied objects on the shown master or layout.
+      disabled: off ? clipKind() !== 'objects' : !hasClip(),
       run: () => paste(book, view),
     },
     { type: 'divider' },
@@ -89,6 +100,22 @@ export function slideMenu(book: SlidesBook, view: SlidesView, off = false): Menu
       run: () => deleteSlides(book, view),
     },
     { type: 'divider' },
+    ...(layouts
+      ? ([
+          {
+            label: 'Slide Layout',
+            icon: 'slides:layout',
+            submenu: () =>
+              layoutGallery(
+                book,
+                view.state.slide,
+                (layout) => setLayout(book, view, layout),
+                summary.slides.find((s) => s.id === view.state.slide)?.layout,
+              ),
+          },
+          { type: 'divider' },
+        ] as MenuEntry[])
+      : []),
     {
       label: allHidden && !off ? 'Show Slide' : 'Hide Slide',
       icon: 'slides:hide-slide',
@@ -112,7 +139,11 @@ export function slideMenu(book: SlidesBook, view: SlidesView, off = false): Menu
   ];
 }
 
-export function sectionMenu(book: SlidesBook, section: SectionView | undefined): MenuEntry[] {
+export function sectionMenu(
+  book: SlidesBook,
+  view: SlidesView,
+  section: SectionView | undefined,
+): MenuEntry[] {
   const sections = book.deck.sections();
   const index = section ? sections.findIndex((s) => s.id === section.id) : -1;
   const move = (to: number) =>
@@ -121,7 +152,7 @@ export function sectionMenu(book: SlidesBook, section: SectionView | undefined):
     {
       label: 'Rename Section',
       disabled: !section,
-      run: () => section && renameSection(book, section),
+      run: () => section && renameSection(view, section),
     },
     {
       label: 'Remove Section',

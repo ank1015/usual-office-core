@@ -21,8 +21,8 @@ export type ViewState = {
   fitted: number;
   notes: boolean;
   thumbnails: boolean;
-  /** Sections collapsed in the thumbnails pane. */
-  collapsed: string[];
+  /** The section whose name is being edited in place. */
+  renaming: string | undefined;
   /** Where the keyboard is: the thumbnails pane or the slide. */
   focus: 'thumbnails' | 'slide' | 'notes';
   /** A shape to draw with the next drag on the slide (Insert › Shapes, Text Box). */
@@ -37,6 +37,10 @@ export type ViewState = {
   back: ViewMode;
   /** The slide show is past the last slide, on its end page. */
   ended: boolean;
+  /** Format Painter is on: for one selection, or until it is turned off. */
+  painting: 'once' | 'sticky' | undefined;
+  /** The ruler above and beside the slide (View › Ruler). */
+  ruler: boolean;
 };
 
 export type ViewMode = 'normal' | 'sorter' | 'show' | 'master';
@@ -53,7 +57,7 @@ export class SlidesView {
     fitted: 100,
     notes: true,
     thumbnails: true,
-    collapsed: [],
+    renaming: undefined,
     focus: 'slide',
     drawing: undefined,
     editing: undefined,
@@ -62,6 +66,8 @@ export class SlidesView {
     mode: 'normal',
     back: 'normal',
     ended: false,
+    painting: undefined,
+    ruler: false,
   };
   #listeners = new Set<() => void>();
 

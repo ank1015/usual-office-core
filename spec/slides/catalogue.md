@@ -53,23 +53,24 @@ half of the corpus made in PowerPoint for the web.
 
 ## 3. Objects (DrawingML)
 
-| Feature                                           | Scope                                                                                                                                                                          | Phase                |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------- |
-| Preset shapes                                     | all 187 DrawingML preset geometries with their adjust handles: lines, rectangles, basic shapes, block arrows, equation, flowchart, stars and banners, callouts, action buttons | P2                   |
-| Custom geometry                                   | freeform and scribble drawing, edit points                                                                                                                                     | P2 model, P3 tool    |
-| Connectors                                        | straight, elbow, curved; glued to connection sites, rerouted when a shape moves                                                                                                | P2/P3                |
-| Fill                                              | none, solid, gradient (linear, radial, rectangular, path; stops, angle), picture or texture (stretch, tile), pattern, slide background; transparency                           | P2                   |
-| Line                                              | colour, width, the 11 dash types, compound lines, caps, joins, arrowheads (type and size)                                                                                      | P2                   |
-| Effects                                           | outer, inner and perspective shadow, reflection, glow, soft edges, bevel, 3D rotation and depth (bevel and 3D drawn approximately)                                             | P2 model, P3 drawing |
-| Shape styles and theme styles                     | the theme's style matrix, Quick Styles                                                                                                                                         | P2/P3                |
-| Transform                                         | position, size, rotation, flip, lock aspect ratio                                                                                                                              | P2                   |
-| Arrange                                           | bring forward, bring to front, send backward, send to back, group/ungroup/regroup, align (to the slide or the selection), distribute, rotate 90°, flip                         | P2/P3                |
-| Merge shapes                                      | union, combine, fragment, intersect, subtract                                                                                                                                  | P3                   |
-| Selection pane                                    | names, order, hide, lock                                                                                                                                                       | P3                   |
-| Alt text, decorative                              | per object                                                                                                                                                                     | P2/P3                |
-| Smart guides, gridlines, guides, rulers, snapping | as PowerPoint                                                                                                                                                                  | P3                   |
-| Format painter                                    | objects and text                                                                                                                                                               | P3                   |
-| Action settings                                   | hyperlink or run on click or hover (next slide, a URL, a slide)                                                                                                                | P2/P4                |
+| Feature                                 | Scope                                                                                                                                                                          | Phase                |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------- |
+| Preset shapes                           | all 187 DrawingML preset geometries with their adjust handles: lines, rectangles, basic shapes, block arrows, equation, flowchart, stars and banners, callouts, action buttons | P2                   |
+| Custom geometry                         | freeform and scribble drawing, edit points                                                                                                                                     | P2 model, P3 tool    |
+| Connectors                              | straight, elbow, curved; glued to connection sites, rerouted when a shape moves                                                                                                | P2/P3                |
+| Fill                                    | none, solid, gradient (linear, radial, rectangular, path; stops, angle), picture or texture (stretch, tile), pattern, slide background; transparency                           | P2                   |
+| Line                                    | colour, width, the 11 dash types, compound lines, caps, joins, arrowheads (type and size)                                                                                      | P2                   |
+| Effects                                 | outer, inner and perspective shadow, reflection, glow, soft edges, bevel, 3D rotation and depth (bevel and 3D drawn approximately)                                             | P2 model, P3 drawing |
+| Shape styles and theme styles           | the theme's style matrix, Quick Styles                                                                                                                                         | P2/P3                |
+| Transform                               | position, size, rotation, flip, lock aspect ratio                                                                                                                              | P2                   |
+| Arrange                                 | bring forward, bring to front, send backward, send to back, group/ungroup/regroup, align (to the slide or the selection), distribute, rotate 90°, flip                         | P2/P3                |
+| Merge shapes                            | union, combine, fragment, intersect, subtract                                                                                                                                  | P3                   |
+| Selection pane                          | names, order, hide, lock                                                                                                                                                       | P3                   |
+| Alt text, decorative                    | per object                                                                                                                                                                     | P2/P3                |
+| Smart guides, rulers                    | as PowerPoint for the web                                                                                                                                                      | P3                   |
+| Gridlines, drawing guides, snap to grid | Not planned: PowerPoint for the web has none; a file's grid and guide settings are kept                                                                                        | —                    |
+| Format painter                          | objects and text                                                                                                                                                               | P3                   |
+| Action settings                         | hyperlink or run on click or hover (next slide, a URL, a slide)                                                                                                                | P2/P4                |
 
 ## 4. Text
 
@@ -172,19 +173,20 @@ half of the corpus made in PowerPoint for the web.
 
 ## 12. Review, view and draw
 
-| Feature               | Scope                                                                                   | Phase              |
-| --------------------- | --------------------------------------------------------------------------------------- | ------------------ |
-| Comments              | threaded, resolve, on a slide or an object; read and written in .pptx (modern comments) | P3                 |
-| Version history       | the workbook's                                                                          | P3                 |
-| Accessibility checker | missing alt text, slide titles, reading order, contrast                                 | P5 (from the lint) |
-| Show changes          | the hosted product's                                                                    | P5                 |
-| Views                 | Normal, Slide Sorter, Slide Master; the status bar's Slide Show from the current slide  | P3                 |
-| Outline view          | Not planned: PowerPoint for the web has no such view                                    | —                  |
-| Notes Page view       | Not planned: PowerPoint for the web has no such view                                    | —                  |
-| Reading view          | Not planned: PowerPoint for the web has no such view                                    | —                  |
-| Panes                 | slide thumbnails (collapsible), notes pane, ruler, gridlines, guides                    | P3                 |
-| Zoom                  | slider, fit to window                                                                   | P3                 |
-| Draw                  | pens, highlighter, eraser, lasso select, ruler; ink stored as `p:contentPart`           | P3 Keep, P5 tools  |
+| Feature                                           | Scope                                                                                       | Phase              |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------ |
+| Comments                                          | threaded, resolve, on a slide or an object; read and written in .pptx (modern comments)     | P3                 |
+| Version history                                   | the workbook's                                                                              | P3                 |
+| Accessibility checker                             | missing alt text, slide titles, reading order, contrast                                     | P5 (from the lint) |
+| Show changes                                      | the hosted product's                                                                        | P5                 |
+| Views                                             | Normal, Slide Sorter, Slide Master; the status bar's Slide Show from the current slide      | P3                 |
+| Outline view                                      | Not planned: PowerPoint for the web has no such view                                        | —                  |
+| Notes Page view                                   | Not planned: PowerPoint for the web has no such view                                        | —                  |
+| Reading view                                      | Not planned: PowerPoint for the web has no such view                                        | —                  |
+| Panes                                             | slide thumbnails (collapsible), notes pane, ruler, Selection Pane, Format Options, Alt Text | P3                 |
+| Add-ins, Sketched outlines, Set Proofing Language | Not planned                                                                                 | —                  |
+| Zoom                                              | slider, fit to window                                                                       | P3                 |
+| Draw                                              | pens, highlighter, eraser, lasso select, ruler; ink stored as `p:contentPart`               | P3 Keep, P5 tools  |
 
 ## 13. Extra: agent-built decks
 

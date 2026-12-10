@@ -1057,7 +1057,13 @@ pub enum Op {
     /// Removes slides with their objects, notes, animations and comments.
     DeleteSlides { slides: Vec<String> },
     /// Moves slides, keeping their order, so that the first is at index `to` of the slides that remain.
-    MoveSlides { slides: Vec<String>, to: usize },
+    /// They join `section`, or else the section of the slide before them (SLIDES-MODEL-011).
+    MoveSlides {
+        slides: Vec<String>,
+        to: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        section: Option<String>,
+    },
     /// Sets a slide's `hidden` and `showMasterShapes`.
     UpdateSlide { slide: String, set: SlideSet },
     /// Moves slides to another layout, matching placeholders as `PowerPoint`'s Layout menu does (SLIDES-MODEL-009).
@@ -1142,6 +1148,14 @@ pub enum Op {
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         properties: Option<RunSet>,
+    },
+    /// Changes the case of the text between two offsets, keeping every run's formatting
+    /// (SLIDES-TEXT-002): `sentence`, `lower`, `upper`, `capitalize` (each word) or `toggle`.
+    ChangeCase {
+        target: String,
+        from: usize,
+        to: usize,
+        case: String,
     },
     /// Sets character properties between two offsets; `null` goes back to what the run inherits (SLIDES-TEXT-002).
     FormatText {

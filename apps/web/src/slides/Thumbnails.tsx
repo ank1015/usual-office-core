@@ -18,17 +18,15 @@ import {
   cutSelection,
   deleteSlides,
   duplicateSlides,
-  hasClip,
-  layoutsFor,
   moveSlides,
   newSlide,
   paste,
   selectedSlides,
-  setHidden,
-  setLayout,
 } from './commands.ts';
 import { imageOf } from './images.ts';
-import { addSection, renameSection, sectionEntries } from './sections.ts';
+import { SectionName } from './SectionName.tsx';
+import { renameSection } from './sections.ts';
+import { sectionMenu as sectionEntries, slideMenu } from './views/slideMenu.ts';
 import { measure } from './measure.ts';
 import { paintSlide } from './paint.ts';
 import { useDeckVersion, useRepaint } from './hooks.ts';
@@ -58,13 +56,13 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
   const menu = useDropdown();
   const sectionMenu = useDropdown();
   const sections = book.deck.sections();
-  const collapsed = useView(view, (s) => s.collapsed);
   const [section, setSection] = useState<string>();
-  const sizeOf = (id: string) => summary.slides.filter((x) => x.section === id).length;
   const [drag, setDrag] = useState<{
     from: number;
     to: number | undefined;
     line: number | undefined;
+    /** Dropped under a section's header: the section the slides join. */
+    section?: string | undefined;
   }>();
 
   // The shown slide stays in view.
@@ -178,53 +176,22 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
     return y === undefined ? undefined : y - box.top + (list.current?.scrollTop ?? 0);
   }
 
-  const contextEntries = (): MenuEntry[] => {
-    const slides = selectedSlides(book, view);
-    const allHidden = slides.every((id) => summary.slides.find((s) => s.id === id)?.hidden);
-    return [
-      { label: 'Cut', icon: 'cut', shortcut: 'mod+x', run: () => cutSelection(book, view) },
-      { label: 'Copy', icon: 'copy', shortcut: 'mod+c', run: () => copySelection(book, view) },
-      {
-        label: 'Paste',
-        icon: 'paste',
-        shortcut: 'mod+v',
-        disabled: !hasClip(),
-        run: () => paste(book, view),
-      },
-      { type: 'divider' },
-      { label: 'New Slide', icon: 'slides:new-slide', run: () => newSlide(book, view) },
-      {
-        label: 'Duplicate Slide',
-        icon: 'slides:duplicate-slide',
-        shortcut: 'mod+d',
-        run: () => duplicateSlides(book, view),
-      },
-      {
-        label: 'Delete Slide',
-        icon: 'slides:delete-slide',
-        disabled: slides.length >= summary.slideCount,
-        run: () => deleteSlides(book, view),
-      },
-      { type: 'divider' },
-      {
-        label: 'Slide Layout',
-        icon: 'slides:layout',
-        submenu: () =>
-          layoutsFor(book, shown).map((l) => ({
-            label: l.name,
-            checked: slides.every((id) => summary.slides.find((s) => s.id === id)?.layout === l.id),
-            run: () => setLayout(book, view, l.id),
-          })),
-      },
-      { label: 'Add Section', run: () => addSection(book, view) },
-      { type: 'divider' },
-      {
-        label: allHidden ? 'Show Slide' : 'Hide Slide',
-        icon: 'slides:hide-slide',
-        run: () => setHidden(book, view, !allHidden),
-      },
-    ];
-  };
+  /** Over a section's header, the slides go to the top of that section. */
+  function dropOnHeader(clientX: number, clientY: number) {
+    const head = document
+      .elementFromPoint(clientX, clientY)
+      ?.closest<HTMLElement>('.sl-thumb-list [data-section]');
+    const id = head?.dataset['section'];
+    const found = sections.find((x) => x.id === id);
+    if (!head || !found || !list.current) return undefined;
+    const moving = new Set(selectedSlides(book, view));
+    const to = summary.slides.filter((x) => x.index < found.start && !moving.has(x.id)).length;
+    const box = list.current.getBoundingClientRect();
+    const line = head.getBoundingClientRect().bottom + 2 - box.top + list.current.scrollTop;
+    return { to, line, section: found.id };
+  }
+
+  const contextEntries = (): MenuEntry[] => slideMenu(book, view, false, { layouts: true });
 
   return (
     <div className="sl-thumbs">
@@ -261,10 +228,7 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
                     const ids = summary.slides.filter((y) => y.section === x.id).map((y) => y.id);
                     if (ids[0]) view.set({ slides: ids, slide: ids[0], objects: [] });
                   }}
-                  onDoubleClick={() => {
-                    setSection(x.id);
-                    renameSection(book, x);
-                  }}
+                  onDoubleClick={() => renameSection(view, x)}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     setSection(x.id);
@@ -272,31 +236,10 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
                     sectionMenu.show({ getBoundingClientRect: () => at });
                   }}
                 >
-                  <button
-                    type="button"
-                    className="sl-section-toggle"
-                    aria-expanded={!collapsed.includes(x.id)}
-                    aria-label={`${collapsed.includes(x.id) ? 'Expand' : 'Collapse'} ${x.name}`}
-                    onClick={() =>
-                      view.set({
-                        collapsed: collapsed.includes(x.id)
-                          ? collapsed.filter((c) => c !== x.id)
-                          : [...collapsed, x.id],
-                      })
-                    }
-                  >
-                    <Icon
-                      icon={collapsed.includes(x.id) ? 'chevron-right' : 'chevron-down'}
-                      size={12}
-                    />
-                  </button>
-                  <span className="sl-section-name">{x.name}</span>
-                  {collapsed.includes(x.id) && (
-                    <span className="sl-section-count">({sizeOf(x.id)})</span>
-                  )}
+                  <SectionName book={book} view={view} section={x} />
                 </div>
               ))}
-            {!collapsed.includes(s.section ?? '') && (
+            {
               <ThumbItem
                 key={s.id}
                 deck={book.deck}
@@ -321,11 +264,16 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
                 onPointerMove={(e: PointerEvent<HTMLDivElement>) => {
                   if (!drag) return;
                   if (drag.to === undefined && Math.abs(e.clientY - drag.from) < 6) return;
+                  const head = dropOnHeader(e.clientX, e.clientY);
+                  if (head) {
+                    setDrag({ ...drag, ...head });
+                    return;
+                  }
                   const to = dropIndex(e.clientY);
-                  setDrag({ ...drag, to, line: lineAt(to) });
+                  setDrag({ ...drag, to, line: lineAt(to), section: undefined });
                 }}
                 onPointerUp={() => {
-                  if (drag?.to !== undefined) moveSlides(book, view, drag.to);
+                  if (drag?.to !== undefined) moveSlides(book, view, drag.to, drag.section);
                   setDrag(undefined);
                 }}
                 onContextMenu={(e) => {
@@ -334,7 +282,7 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
                   menu.show({ getBoundingClientRect: () => at });
                 }}
               />
-            )}
+            }
           </Fragment>
         ))}
         {drag?.to !== undefined && <div className="sl-drop-line" style={{ top: drag.line ?? 0 }} />}

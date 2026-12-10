@@ -766,6 +766,31 @@ fn operations_apply_in_batches_with_records_revisions_and_reverses() {
     assert_eq!(order(&deck), "s3 s4 s5 s6 s1 s2");
     assert_eq!(kinds(&a), ["slide.moved", "deck.meta"]);
     reverses.push(a.reverse);
+    // Dropped under Intro's header, a slide joins Intro; and back under Body's last slide.
+    let starts = |d: &Deck| {
+        d.section_views()
+            .iter()
+            .map(|s| s.start)
+            .collect::<Vec<_>>()
+    };
+    for (section, want) in [("intro", [0, 3]), ("body", [0, 4])] {
+        run(
+            &mut deck,
+            json!({ "type": "moveSlides", "slides": ["s6"], "to": 3, "section": section }),
+        )
+        .unwrap();
+        assert_eq!(
+            (order(&deck).as_str(), starts(&deck)),
+            ("s3 s4 s5 s6 s1 s2", want.to_vec())
+        );
+    }
+    assert!(
+        run(
+            &mut deck,
+            json!({ "type": "moveSlides", "slides": ["s6"], "to": 3, "section": "x" })
+        )
+        .is_err()
+    );
     let a = run(
         &mut deck,
         json!({ "type": "deleteSection", "section": "intro", "slides": "delete" }),
@@ -1548,6 +1573,49 @@ fn shape_styles_come_from_the_theme_and_views_show_background_graphics_and_alt_t
     assert_eq!(p["effects"]["reflection"]["size"], 0.54);
     assert_eq!(p["effects"]["reflection"]["distance"], 4.0);
     assert!(p["effects"].get("approximated").is_none());
+}
+
+#[test]
+fn change_case_keeps_each_runs_formatting() {
+    use serde_json::json;
+    use usual_slides::template::NewSize;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    run(
+        &mut deck,
+        json!([
+            { "type": "insertText", "target": "s1-1", "at": 0, "text": "hello WORLD. next one" },
+            { "type": "formatText", "target": "s1-1", "from": 6, "to": 11, "set": { "bold": true } }
+        ]),
+    )
+    .unwrap();
+    let case = |deck: &mut Deck, case: &str, from: usize, to: usize| {
+        run(
+            deck,
+            json!({ "type": "changeCase", "target": "s1-1", "from": from, "to": to, "case": case }),
+        )
+        .unwrap();
+        deck.plain_text("s1-1").unwrap()
+    };
+    assert_eq!(case(&mut deck, "sentence", 0, 21), "Hello world. Next one");
+    assert_eq!(
+        case(&mut deck, "capitalize", 0, 21),
+        "Hello World. Next One"
+    );
+    assert_eq!(case(&mut deck, "toggle", 0, 5), "hELLO World. Next One");
+    assert_eq!(case(&mut deck, "upper", 13, 21), "hELLO World. NEXT ONE");
+    assert_eq!(case(&mut deck, "lower", 0, 21), "hello world. next one");
+    assert_eq!(
+        deck.text_format("s1-1", 6, 11).unwrap().run.bold,
+        Some(true)
+    );
+    assert_ne!(deck.text_format("s1-1", 0, 5).unwrap().run.bold, Some(true));
+    assert!(
+        run(
+            &mut deck,
+            json!({ "type": "changeCase", "target": "s1-1", "from": 0, "to": 3, "case": "title" })
+        )
+        .is_err()
+    );
 }
 
 /// SLIDES-TABLE-001, -004, SLIDES-SHAPE-011, SLIDES-CHART-001, -003, SLIDES-TEXT-010, -013:

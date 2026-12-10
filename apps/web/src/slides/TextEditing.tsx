@@ -297,6 +297,13 @@ export function TextEditing({
         const align = { e: 'ctr', l: 'l', r: 'r', j: 'just' }[lower as 'e' | 'l' | 'r' | 'j'];
         formatParagraphs(book, view, { align });
         handled();
+      } else if (e.shiftKey && (e.code === 'Minus' || e.code === 'Equal')) {
+        // Subscript ⌘⇧-, Superscript ⌘⇧+: on, or off again.
+        const now = pending?.baseline ?? fmt?.run.baseline ?? 0;
+        const sub = e.code === 'Minus';
+        const on = sub ? now < 0 : now > 0;
+        formatText(book, view, { baseline: on ? 0 : sub ? -0.25 : 0.3 });
+        handled();
       } else if (e.shiftKey && (e.code === 'Period' || e.code === 'Comma')) {
         const size = fmt?.run.size ?? 18;
         formatText(book, view, { size: stepSize(size, e.code === 'Period' ? 1 : -1) });

@@ -1,5 +1,5 @@
 // Picture effects as PowerPoint draws them (SLIDES-RENDER-003, SLIDES-SHAPE-011): Picture
-// Corrections, soft edges, a reflection and a top bevel on pictures, and compound and bevelled
+// Corrections, soft edges and a top bevel on pictures, and compound and bevelled
 // outlines. The painter calls these; the 3D turn is already in the item's transform.
 import type { Item, Stroke } from '@usual-office/core/slides';
 
@@ -24,7 +24,7 @@ function context(c: OffscreenCanvas | HTMLCanvasElement): Ctx {
 /** Whether the picture needs more than a plain draw. */
 export function drawnApart(item: Image): boolean {
   const fx = item.effects;
-  return Boolean(item.corrections || fx?.softEdge || fx?.reflection || fx?.bevel);
+  return Boolean(item.corrections || fx?.softEdge || fx?.bevel);
 }
 
 /** The light and shade of a bevel across a box. */
@@ -36,14 +36,18 @@ function bevelPaint(ctx: Ctx, box: Box): CanvasGradient {
   return g;
 }
 
-/** The picture as it shows, clipped and corrected, in a canvas `k` device px per px. */
-function look(
+/** The picture as it shows, clipped, corrected, bevelled and with soft edges, in a canvas of
+ * its own at the device's resolution. */
+export function pictureLook(
+  ctx: Ctx,
   item: Image,
   source: CanvasImageSource,
   from: [number, number, number, number],
   clip: Path2D | undefined,
-  k: number,
-) {
+  scale: number,
+): OffscreenCanvas | HTMLCanvasElement {
+  const t = ctx.getTransform();
+  const k = Math.max(0.25, Math.min(8, Math.hypot(t.a, t.b) || scale));
   const { width: w, height: h } = item;
   const out = canvas(w * k, h * k);
   const o = context(out);
@@ -89,44 +93,6 @@ function rect(w: number, h: number): Path2D {
   const p = new Path2D();
   p.rect(0, 0, w, h);
   return p;
-}
-
-/** Draws the picture with its corrections, bevel, soft edges and reflection, in its own px. */
-export function paintPicture(
-  ctx: Ctx,
-  item: Image,
-  source: CanvasImageSource,
-  from: [number, number, number, number],
-  clip: Path2D | undefined,
-  scale: number,
-): void {
-  const { width: w, height: h } = item;
-  const t = ctx.getTransform();
-  const k = Math.max(0.25, Math.min(4, Math.hypot(t.a, t.b) || scale));
-  const picture = look(item, source, from, clip, k);
-  ctx.save();
-  if (item.alpha !== undefined) ctx.globalAlpha *= item.alpha;
-  const r = item.effects?.reflection;
-  if (r && r.size > 0) {
-    // Upside down under it, fading from `opacity` to nothing over `size` of it.
-    const faded = canvas(w * k, h * k);
-    const f = context(faded);
-    f.drawImage(picture, 0, 0);
-    f.globalCompositeOperation = 'destination-in';
-    const g = f.createLinearGradient(0, h * k, 0, h * k * (1 - r.size));
-    g.addColorStop(0, `rgb(0 0 0 / ${r.opacity})`);
-    g.addColorStop(1, 'rgb(0 0 0 / 0)');
-    f.fillStyle = g;
-    f.fillRect(0, 0, w * k, h * k);
-    ctx.save();
-    if (r.blur > 0) ctx.filter = `blur(${(r.blur * k) / 2}px)`;
-    ctx.translate(0, 2 * h + r.distance);
-    ctx.scale(1, -1);
-    ctx.drawImage(faded, 0, 0, w, h);
-    ctx.restore();
-  }
-  ctx.drawImage(picture, 0, 0, w, h);
-  ctx.restore();
 }
 
 /** The bands of a compound line across its width, as fractions from its inner edge (−½) to its

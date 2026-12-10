@@ -35,6 +35,7 @@ fn examples() -> Vec<Value> {
         json!({ "type": "deleteText", "target": "box", "from": 0, "to": 6 }),
         json!({ "type": "replaceText", "target": "box", "from": 6, "to": 11, "text": "slides" }),
         json!({ "type": "formatText", "target": "box", "from": 0, "to": 5, "set": { "bold": true, "size": 28, "color": "#c00000" } }),
+        json!({ "type": "changeCase", "target": "box", "from": 0, "to": 5, "case": "upper" }),
         json!({ "type": "formatParagraphs", "target": "box", "from": 0, "to": 11, "set": { "align": "center", "bullet": { "type": "char", "char": "•" } } }),
         json!({ "type": "setPlainText", "target": "s1:notes", "text": "Say hello\nThen go on" }),
         json!({ "type": "setBodyProperties", "target": "box", "set": { "anchor": "middle", "autofit": { "shrink": { "fontScale": 0.9, "lineSpacingReduction": 0.1 } } } }),

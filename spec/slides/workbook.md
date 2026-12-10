@@ -84,7 +84,7 @@ Create a Copy.
 
 - **Print and Download as PDF** use the app's print path, as documents and canvases do
   (DOCS-PRINT-002, CANVAS-IO-006), with no dialog of their own: the pages go straight to the
-  browser's print, where Save as PDF writes the file, suggested the tab's name. Print full page
+  browser's print, as PowerPoint for the web's do after "Saving any changes…" (`82-print-saving.jpg`), where Save as PDF writes the file, suggested the tab's name. Print full page
   slides (and Download as PDF, and ⌘P on the slides tab) gives one page per slide at the
   slide's size; Print slides with notes one page per slide at the notes size, the slide above
   its notes (`deck.notesPage`); Print handouts three slides to a page at the notes size, down

@@ -1,6 +1,6 @@
 // Slide Master view (SLIDES-EDIT-013), as PowerPoint for the web's: each master with its layouts
 // under it on a dotted tree in the left pane, and the chosen one on Normal view's stage, edited
-// with the same tools. The pane's right-click menu is the slides' one, off.
+// with the same tools. The pane's right-click menu is the slides' one, off but Paste.
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef } from 'react';
 
 import { TaskPaneHost } from '../../editor/ribbon/hosts.tsx';
@@ -121,7 +121,7 @@ function MasterPane({ book, view }: { book: SlidesBook; view: SlidesView }) {
               {item(
                 m.id,
                 m.name || 'Slide Master',
-                paneTip(m.name || 'Office Theme', 'Slide Master', i + 1, masters.length),
+                paneTip(m.name || `Slide ${i + 1}`, 'Slide Master', i + 1, masters.length),
                 MASTER_WIDTH,
                 false,
               )}

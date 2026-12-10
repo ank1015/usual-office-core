@@ -177,8 +177,9 @@ transition and animations (SLIDES-MOTION), and its revision.
   old object id to its new id, and must name every slide and object copied. The copies go after
   the last of the slides, or at `at`.
 - `deleteSlides { slides }` removes slides with their objects, notes, animations and comments.
-- `moveSlides { slides, to }` moves slides, keeping their order, so the first is at index `to`
-  of the remaining slides.
+- `moveSlides { slides, to, section? }` moves slides, keeping their order, so the first is at
+  index `to` of the remaining slides. They join `section`, or else the section of the slide
+  before them: a slide dropped under a section's header in the thumbnails joins that section.
 - `updateSlide { slide, set: { hidden?, showMasterShapes?, colorMap? } }`.
 - `resetSlide { slide }` puts every placeholder back to its layout's position, size and
   formatting and keeps its text. PowerPoint's Reset.

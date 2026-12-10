@@ -10,9 +10,12 @@ import type {
 } from '@usual-office/core/slides';
 
 import { showToast } from '../editor/toast.tsx';
+import { lineEnds, lineTool, unglued } from './glue.ts';
 import type { SlidesBook } from './slidesBook.ts';
 import type { SlidesView } from './view.ts';
 import { cellTargets } from './tables/tables.ts';
+
+type Glue = { shape: string; site: number };
 
 /** `ids` crosses as a JSON object (the engine's map). */
 const idMap = (pairs: [string, string][]) =>
@@ -142,10 +145,11 @@ export function deleteSlides(book: SlidesBook, view: SlidesView): void {
 }
 
 /** Moves the selected slides so the first is at `to` of the others. */
-export function moveSlides(book: SlidesBook, view: SlidesView, to: number): void {
+/** Moves the selected slides to `to`, into `section` when given (dropped under its header). */
+export function moveSlides(book: SlidesBook, view: SlidesView, to: number, section?: string): void {
   const slides = selectedSlides(book, view);
   if (!slides.length) return;
-  run(book, [{ type: 'moveSlides', slides, to: Math.max(0, to) }]);
+  run(book, [{ type: 'moveSlides', slides, to: Math.max(0, to), ...(section && { section }) }]);
 }
 
 export function setHidden(book: SlidesBook, view: SlidesView, hidden: boolean): void {
@@ -208,11 +212,14 @@ export function nudge(book: SlidesBook, view: SlidesView, dx: number, dy: number
   if (!objects.length) return;
   run(
     book,
-    objects.map((o) => ({
-      type: 'updateShape',
-      shape: o.id,
-      set: { x: o.x + dx, y: o.y + dy },
-    })),
+    [
+      ...unglued(objects, view.state.objects),
+      ...objects.map((o): Op => ({
+        type: 'updateShape',
+        shape: o.id,
+        set: { x: o.x + dx, y: o.y + dy },
+      })),
+    ],
     'nudge',
   );
 }
@@ -275,19 +282,37 @@ export function formatParagraphs(book: SlidesBook, view: SlidesView, set: ParaSe
   book.seal();
 }
 
-/** Inserts a shape (or a text box) on the shown slide, at a box or PowerPoint's default size
- * in the slide's middle, and selects it. */
+/** Inserts a shape, a text box or a line on the shown slide, at a box or PowerPoint's default
+ * size in the slide's middle, and selects it. A line goes from its box's start to its end, as
+ * its flips say, its ends glued where they were drawn on connection sites. */
 export function insertShape(
   book: SlidesBook,
   view: SlidesView,
-  geometry: string,
-  box?: { x: number; y: number; width?: number; height?: number },
+  tool: string,
+  box?: {
+    x: number;
+    y: number;
+    width?: number;
+    height?: number;
+    flipH?: boolean;
+    flipV?: boolean;
+  },
+  glue?: { start?: Glue | undefined; end?: Glue | undefined },
 ): void {
   const { slide } = view.state;
   if (!slide) return;
   const { width, height } = book.deck.summary();
-  const textBox = geometry === 'textBox';
-  const size = textBox ? { width: 240, height: 40 } : { width: 96, height: 96 };
+  const textBox = tool === 'textBox';
+  // Slide Master › Insert Placeholder (SLIDES-EDIT-013) draws `placeholder:content` or `:text`.
+  const placeholder = tool.startsWith('placeholder:') ? tool.slice(12) : undefined;
+  const line = lineTool(tool);
+  const size = textBox
+    ? { width: 240, height: 40 }
+    : placeholder
+      ? { width: 192, height: 192 }
+      : line
+        ? { width: 96, height: 0 }
+        : { width: 96, height: 96 };
   // A box as drawn, a point clicked (the default size from there), or the slide's middle.
   const place = box
     ? {
@@ -302,11 +327,34 @@ export function insertShape(
         ...size,
       };
   const id = idMaker(book).object(slide);
-  const ops: Op[] = [
-    textBox
-      ? { type: 'addShape', id, on: slide, kind: 'textBox', ...place }
-      : { type: 'addShape', id, on: slide, kind: 'shape', geometry, ...place },
-  ];
+  const ops: Op[] = [];
+  if (textBox) ops.push({ type: 'addShape', id, on: slide, kind: 'textBox', ...place });
+  else if (placeholder)
+    ops.push({ type: 'addShape', id, on: slide, kind: 'placeholder', placeholder, ...place } as Op);
+  else if (line) {
+    const ends = lineEnds(line);
+    ops.push({
+      type: 'addShape',
+      id,
+      on: slide,
+      kind: 'connector',
+      geometry: line.geometry,
+      ...place,
+      ...(ends && { line: ends }),
+    } as Op);
+    if (box?.flipH || box?.flipV)
+      ops.push({
+        type: 'updateShape',
+        shape: id,
+        set: { flipH: box.flipH ?? false, flipV: box.flipV ?? false },
+      });
+    if (glue?.start || glue?.end)
+      ops.push({
+        type: 'updateShape',
+        shape: id,
+        set: { glue: { start: glue.start ?? null, end: glue.end ?? null } },
+      });
+  } else ops.push({ type: 'addShape', id, on: slide, kind: 'shape', geometry: tool, ...place });
   if (run(book, ops)) view.set({ objects: [id], drawing: undefined });
 }
 
@@ -321,6 +369,7 @@ type Clip = {
 let clip: Clip | undefined;
 
 export const hasClip = () => clip !== undefined;
+export const clipKind = () => clip?.kind;
 
 function objectTrees(book: SlidesBook, ids: readonly string[]): [string, string[]][] | undefined {
   const out: [string, string[]][] = [];
@@ -439,8 +488,13 @@ export function paste(book: SlidesBook, view: SlidesView): void {
 }
 
 function findTree(book: SlidesBook, id: string): ObjectView | undefined {
-  for (const s of book.deck.summary().slides) {
-    const found = findIn(book.deck.slide(s.id).shapes, id);
+  // Slides, and the masters and layouts Slide Master view edits.
+  const pages = [
+    ...book.deck.summary().slides.map((s) => s.id),
+    ...book.deck.masters().flatMap((m) => [m.id, ...m.layouts.map((l) => l.id)]),
+  ];
+  for (const page of pages) {
+    const found = findIn(book.deck.slide(page).shapes, id);
     if (found) return found;
   }
   return undefined;
