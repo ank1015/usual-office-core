@@ -284,7 +284,13 @@ export function insertShape(
   if (!slide) return;
   const { width, height } = book.deck.summary();
   const textBox = geometry === 'textBox';
-  const size = textBox ? { width: 240, height: 40 } : { width: 96, height: 96 };
+  // Slide Master › Insert Placeholder (SLIDES-EDIT-013) draws `placeholder:content` or `:text`.
+  const placeholder = geometry.startsWith('placeholder:') ? geometry.slice(12) : undefined;
+  const size = textBox
+    ? { width: 240, height: 40 }
+    : placeholder
+      ? { width: 192, height: 192 }
+      : { width: 96, height: 96 };
   // A box as drawn, a point clicked (the default size from there), or the slide's middle.
   const place = box
     ? {
@@ -302,7 +308,9 @@ export function insertShape(
   const ops: Op[] = [
     textBox
       ? { type: 'addShape', id, on: slide, kind: 'textBox', ...place }
-      : { type: 'addShape', id, on: slide, kind: 'shape', geometry, ...place },
+      : placeholder
+        ? { type: 'addShape', id, on: slide, kind: 'placeholder', placeholder, ...place }
+        : { type: 'addShape', id, on: slide, kind: 'shape', geometry, ...place },
   ];
   if (run(book, ops)) view.set({ objects: [id], drawing: undefined });
 }
@@ -318,6 +326,7 @@ type Clip = {
 let clip: Clip | undefined;
 
 export const hasClip = () => clip !== undefined;
+export const clipKind = () => clip?.kind;
 
 function objectTrees(book: SlidesBook, ids: readonly string[]): [string, string[]][] | undefined {
   const out: [string, string[]][] = [];
@@ -436,8 +445,13 @@ export function paste(book: SlidesBook, view: SlidesView): void {
 }
 
 function findTree(book: SlidesBook, id: string): ObjectView | undefined {
-  for (const s of book.deck.summary().slides) {
-    const found = findIn(book.deck.slide(s.id).shapes, id);
+  // Slides, and the masters and layouts Slide Master view edits.
+  const pages = [
+    ...book.deck.summary().slides.map((s) => s.id),
+    ...book.deck.masters().flatMap((m) => [m.id, ...m.layouts.map((l) => l.id)]),
+  ];
+  for (const page of pages) {
+    const found = findIn(book.deck.slide(page).shapes, id);
     if (found) return found;
   }
   return undefined;

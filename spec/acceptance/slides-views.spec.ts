@@ -75,8 +75,16 @@ test('SLIDES-EDIT-009, SLIDES-EDIT-013: Slide Sorter moves slides; Slide Master 
   await expect(
     page.getByRole('option', { name: 'Title and Content', exact: true }),
   ).toHaveAttribute('data-tip', 'Title and Content Layout, Layout 2 of 11');
+  // Insert Placeholder › Text, then a drag on the layout, draws the placeholder.
   await page.getByRole('button', { name: 'Insert Placeholder' }).click();
   await page.getByRole('menuitem', { name: 'Text' }).click();
+  const stage = await page.getByLabel('Slide editor').boundingBox();
+  if (!stage) throw new Error('The stage is not shown.');
+  const at = { x: stage.x + stage.width / 2, y: stage.y + stage.height / 2 };
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 200, at.y + 120, { steps: 6 });
+  await page.mouse.up();
   await page.getByRole('tab', { name: 'Home' }).click();
   await page.getByRole('button', { name: 'Arrange' }).click();
   await page.getByRole('menuitem', { name: 'Selection Pane…' }).click();
@@ -92,6 +100,16 @@ test('SLIDES-EDIT-009, SLIDES-EDIT-013: Slide Sorter moves slides; Slide Master 
   await page.getByRole('button', { name: 'Close Master View' }).click();
   await expect(page.getByRole('tab', { name: 'Home' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('listbox', { name: 'Slides' })).toBeVisible();
+
+  // View › Zoom: the Zoom to dialog, Fit and seven percents.
+  await page.getByRole('tab', { name: 'View' }).click();
+  await page.getByRole('button', { name: 'Zoom', exact: true }).click();
+  const zoom = page.getByRole('dialog', { name: 'Zoom to' });
+  await expect(zoom.getByRole('radio')).toHaveCount(8);
+  await zoom.getByLabel('150%').check();
+  await zoom.getByRole('button', { name: 'OK' }).click();
+  await expect(zoom).toHaveCount(0);
+  await expect(statusBar(page).getByText('150%')).toBeVisible();
 });
 
 test('SLIDES-TAB-005, SLIDES-RENDER-006: File › Print prints slides, notes and handouts with text as text, and Export to images gives a PNG of each slide', async ({
