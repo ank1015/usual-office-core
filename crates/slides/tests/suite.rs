@@ -1291,7 +1291,12 @@ fn the_editor_reads_a_slide_its_layouts_assets_and_adjust_handles() {
     // Past its range, it stops at the end.
     assert!((deck.adjust_at("r1", 0, (500.0, 0.0)).unwrap()["adj"] - 50_000.0).abs() < 0.5);
     assert!(deck.adjust_at("r1", 3, (0.0, 0.0)).is_err());
+}
 
+#[test]
+fn connectors_follow_the_sites_they_are_glued_to_and_layouts_outline_their_placeholders() {
+    use usual_slides::template::NewSize;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
     // Connector glue: a rectangle's four sites, top, left, bottom, right; a connector glued from
     // one box's right to another's left follows the second box when it moves.
     run(
@@ -1322,6 +1327,21 @@ fn the_editor_reads_a_slide_its_layouts_assets_and_adjust_handles() {
     )
     .unwrap();
     assert_eq!(c1(&deck), (100.0, -175.0, 200.0, 200.0, true));
+
+    // A layout's picture outlines its placeholders, not its date, footer and number.
+    let layouts = deck.layout_views(None).unwrap();
+    let kinds: Vec<_> = layouts[0]
+        .placeholders
+        .iter()
+        .map(|p| p.kind.as_str())
+        .collect();
+    assert_eq!(kinds, vec!["ctrTitle", "subTitle"]);
+    assert!(
+        layouts[0]
+            .placeholders
+            .iter()
+            .all(|p| p.width > 0.0 && p.height > 0.0)
+    );
 }
 
 #[test]

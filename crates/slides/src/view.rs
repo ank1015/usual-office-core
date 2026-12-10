@@ -98,6 +98,21 @@ pub struct LayoutView {
     /// Its type (`title`, `obj`, `secHead`, `twoObj`, `titleOnly`, `blank`, …), when it gives one.
     #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    /// Its placeholders but the date, footer and slide number, in px: what the layout's picture
+    /// in the New Slide and Layout galleries outlines.
+    pub placeholders: Vec<PlaceholderBox>,
+}
+
+/// A layout placeholder's kind and box.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+pub struct PlaceholderBox {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
 }
 
 /// An asset, as `deck.assets` gives it.
@@ -364,6 +379,39 @@ impl Deck {
                         .unwrap_or_default(),
                     master: m.id.clone(),
                     kind: l.xml.kind.clone(),
+                    placeholders: l
+                        .xml
+                        .c_sld
+                        .as_deref()
+                        .and_then(|c| c.sp_tree.as_deref())
+                        .map(|tree| {
+                            tree.shapes
+                                .iter()
+                                .filter_map(|s| {
+                                    let kind = s
+                                        .placeholder()?
+                                        .kind
+                                        .clone()
+                                        .unwrap_or_else(|| "body".into());
+                                    if matches!(kind.as_str(), "dt" | "ftr" | "sldNum") {
+                                        return None;
+                                    }
+                                    let resolved = self.resolved_shape(s.id());
+                                    let t = s.transform().or_else(|| {
+                                        resolved.as_ref().and_then(|r| r.transform.as_ref())
+                                    });
+                                    let [x, y, width, height] = frame_of(t);
+                                    Some(PlaceholderBox {
+                                        kind,
+                                        x: round2(x),
+                                        y: round2(y),
+                                        width: round2(width),
+                                        height: round2(height),
+                                    })
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default(),
                 })
             })
             .collect())
