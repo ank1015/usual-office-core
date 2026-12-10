@@ -10,7 +10,7 @@ use crate::{
 pub(super) fn equation_namespaces(runs: &[Run]) -> xml::Namespaces {
     let mut scope = xml::Namespaces::new();
     for run in runs {
-        if let Some(DocObject::Equation { namespaces, .. }) = &run.marks.object {
+        if let Some(DocObject::Equation { namespaces, .. }) = run.marks.object() {
             for (prefix, uri) in namespaces {
                 let attr = xml::namespace_attr(prefix);
                 if super::parts::story_attributes()
@@ -33,7 +33,7 @@ pub(super) fn run<'a>(
     scope: &xml::Namespaces,
 ) {
     let marks = &run.marks;
-    if let Some(link) = &marks.link {
+    if let Some(link) = marks.link() {
         if let Some(anchor) = link.strip_prefix('#') {
             x.open(
                 "w:hyperlink",
@@ -46,11 +46,11 @@ pub(super) fn run<'a>(
             );
         }
     }
-    if let Some(DocObject::Link(s)) = &marks.object {
+    if let Some(DocObject::Link(s)) = marks.object() {
         open_link(x, s, None);
     }
     let instruction;
-    let field = match &marks.object {
+    let field = match marks.object() {
         Some(DocObject::Sequence { label, .. }) => {
             instruction = format!(r"SEQ {} \* ARABIC", label.name());
             Some(instruction.as_str())
@@ -74,23 +74,23 @@ pub(super) fn run<'a>(
         Some(DocObject::Pages) => Some("NUMPAGES"),
         _ => None,
     };
-    let tracked = marks.inserted.is_some() || marks.deleted.is_some();
+    let tracked = marks.inserted().is_some() || marks.deleted().is_some();
     // A revision can contain runs, but cannot contain a simple field or hyperlink.
     if let Some(instr) = field.filter(|_| !tracked) {
         // Word computes these when it paginates. The engine has no page layout.
         x.open("w:fldSimple", &[("w:instr", instr), ("w:dirty", "true")]);
     }
-    if let Some(mark) = &marks.inserted {
+    if let Some(mark) = marks.inserted() {
         stories.revision(x, "w:ins", mark, false);
     }
-    if let Some(mark) = &marks.deleted {
+    if let Some(mark) = marks.deleted() {
         stories.revision(x, "w:del", mark, false);
     }
     if let Some(instr) = field.filter(|_| tracked) {
         field_marker(x, "begin");
         x.open("w:r", &[]);
         x.leaf(
-            if marks.deleted.is_some() {
+            if marks.deleted().is_some() {
                 "w:delInstrText"
             } else {
                 "w:instrText"
@@ -103,7 +103,7 @@ pub(super) fn run<'a>(
     }
     if let Some(DocObject::Equation {
         omml, namespaces, ..
-    }) = &marks.object
+    }) = marks.object()
     {
         if namespaces
             .iter()
@@ -120,39 +120,39 @@ pub(super) fn run<'a>(
     if field.is_some() && tracked {
         field_marker(x, "end");
     }
-    if marks.deleted.is_some() {
+    if marks.deleted().is_some() {
         x.close("w:del");
     }
-    if marks.inserted.is_some() {
+    if marks.inserted().is_some() {
         x.close("w:ins");
     }
     if field.is_some() && !tracked {
         x.close("w:fldSimple");
     }
-    if matches!(marks.object, Some(DocObject::Link(_))) {
+    if matches!(marks.object(), Some(DocObject::Link(_))) {
         close_link(x);
     }
-    if marks.link.is_some() {
+    if marks.link().is_some() {
         x.close("w:hyperlink");
     }
 }
 
 fn content<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
     let marks = &run.marks;
-    let text = if marks.deleted.is_some() {
+    let text = if marks.deleted().is_some() {
         "w:delText"
     } else {
         "w:t"
     };
-    if let Some(history) = &marks.formatted {
+    if let Some(history) = marks.formatted() {
         let data = serde_json::to_string(history).expect("checked format revisions");
         x.open("w:r", &[("uo:formatted", &data)]);
     } else {
         x.open("w:r", &[]);
     }
-    let style = if marks.link.is_some() {
+    let style = if marks.link().is_some() {
         Some("Hyperlink")
-    } else if let Some(DocObject::Note { note }) = &marks.object {
+    } else if let Some(DocObject::Note { note }) = marks.object() {
         stories
             .notes
             .get(note.as_str())
@@ -161,7 +161,7 @@ fn content<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
         None
     };
     run_properties(x, marks, style, stories);
-    match &marks.object {
+    match marks.object() {
         Some(object @ (DocObject::Picture { .. } | DocObject::Shape(_))) => {
             stories.drawing_count += 1;
             let id = stories.drawing_count.to_string();

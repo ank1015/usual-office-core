@@ -264,7 +264,7 @@ pub(super) fn styles(x: &mut xml::Writer, doc: &Doc, styles: &[DocTableStyle]) {
         .blocks
         .iter()
         .filter_map(|b| match b {
-            DocBlock::Table(t) => Some(t),
+            DocBlock::Table(t) => Some(t.as_ref()),
             _ => None,
         })
         .flat_map(DocTable::descendants);

@@ -145,8 +145,8 @@ fn paragraph_text(p: &Paragraph, from: u32, to: u32) -> Option<String> {
     Some(
         text::pieces(p, from, to)?
             .into_iter()
-            .filter(|(_, r)| r.marks.deleted.is_none())
-            .map(|(_, r)| match r.marks.object {
+            .filter(|(_, r)| r.marks.deleted().is_none())
+            .map(|(_, mut r)| match r.marks.take_object() {
                 Some(DocObject::Link(link)) => link.display(),
                 Some(_) => String::new(),
                 None => r.text,
@@ -241,7 +241,7 @@ fn inline(p: &Paragraph, at: u32) -> Option<(usize, &LinkState)> {
     let mut offset = 0;
     for (i, r) in p.runs.iter().enumerate() {
         if offset == at
-            && let Some(DocObject::Link(s)) = &r.marks.object
+            && let Some(DocObject::Link(s)) = r.marks.object()
         {
             return Some((i, s));
         }
@@ -269,7 +269,9 @@ impl LinkTarget {
         match self {
             Self::Object { object } => super::one(doc, &object.paragraph, None, |p| {
                 let (i, _) = inline(p, object.at).ok_or_else(missing)?;
-                p.runs[i].marks.object = Some(DocObject::Link(Box::new(state)));
+                p.runs[i]
+                    .marks
+                    .set_object(Some(DocObject::Link(Box::new(state))));
                 Ok(())
             }),
             Self::Block { block } => {
@@ -291,7 +293,7 @@ impl LinkTarget {
                 let p = doc.paragraph(&object.paragraph).ok_or_else(missing)?;
                 let (i, s) = inline(p, object.at).ok_or_else(missing)?;
                 let mut marks = p.runs[i].marks.clone();
-                marks.object = None;
+                marks.set_object(None);
                 Ok(vec![
                     Op::DeleteText {
                         paragraph: p.id.clone(),
@@ -330,12 +332,11 @@ fn plain(s: &str) -> String {
 }
 impl LinkedBlock {
     fn materialize(&self, doc: &Doc) -> Vec<DocBlock> {
-        let taken = doc.ids();
         let mut n = 0;
         let mut id = || loop {
             n += 1;
             let s = format!("unlinked-{n}");
-            if !taken.contains(&s.as_str()) {
+            if !doc.has_id(&s) {
                 break s;
             }
         };
@@ -399,7 +400,7 @@ impl LinkedBlock {
                             .collect(),
                     });
                 }
-                vec![DocBlock::Table(table)]
+                vec![DocBlock::Table(Box::new(table))]
             }
             Some(LinkValue::Text { paragraphs }) if !paragraphs.is_empty() => paragraphs
                 .iter()
@@ -415,11 +416,11 @@ impl LinkedBlock {
 }
 pub(super) fn change(doc: &mut Doc, op: Op) -> Result<bool, Error> {
     let (target, state) = match op {
-        Op::RestoreLink { target, state } => (target, state),
+        Op::RestoreLink { target, state } => (*target, *state),
         Op::SetLink { target, link } => (
-            target,
+            *target,
             LinkState {
-                link,
+                link: *link,
                 cached: None,
                 checked: 0.,
                 error: None,
@@ -436,17 +437,17 @@ pub(super) fn change(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             state.checked = checked;
             state.error = error;
             if state.error.is_none()
-                && matches!(target, LinkTarget::Object { .. })
-                && matches!(cached, Some(LinkValue::Table { .. }))
+                && matches!(target.as_ref(), LinkTarget::Object { .. })
+                && matches!(cached.as_deref(), Some(LinkValue::Table { .. }))
             {
                 state.error = Some(LinkError::WrongKind);
             } else if state.error.is_none() {
-                state.cached = cached;
+                state.cached = cached.map(|c| *c);
             }
             if let Some(shown) = shown {
                 state.link.shown = shown;
             }
-            (target, state)
+            (*target, state)
         }
         _ => unreachable!(),
     };

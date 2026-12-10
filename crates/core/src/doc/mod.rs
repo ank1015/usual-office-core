@@ -9,6 +9,7 @@
 mod anchors;
 pub(crate) use anchors::shift_insert;
 mod format_review;
+pub(crate) mod index;
 pub mod links;
 pub use format_review::{FormatProperty, FormatRevision};
 mod blocks;
@@ -26,7 +27,7 @@ pub(crate) mod grid;
 pub(crate) mod table;
 pub use table::{DocCellChanges, DocTableChanges, DocTableStyle, SplitCellIds};
 pub mod drawing;
-mod page;
+pub(crate) mod page;
 mod references;
 pub(crate) use references::check_bookmarks;
 pub(crate) mod review;
@@ -47,7 +48,7 @@ pub use paragraph::{
 mod label;
 mod model;
 mod view_patch;
-pub use view_patch::{ViewEntry, ViewPart};
+pub use view_patch::{ViewEntry, ViewPart, ViewPatchPlan};
 pub(crate) mod styles;
 pub(crate) mod text;
 
@@ -88,6 +89,7 @@ impl Default for Doc {
                 FIRST_PARAGRAPH.to_owned(),
                 styles::NORMAL.to_owned(),
             ))],
+            index: std::sync::OnceLock::new(),
         }
     }
 }
@@ -101,23 +103,25 @@ impl Document {
     /// A document's content: its page, and its paragraphs, each list paragraph with its label.
     pub fn view(&self) -> Doc {
         let mut doc = self.doc.clone();
-        let styles: std::collections::BTreeMap<_, _> = styles::resolved(&doc)
-            .into_iter()
-            .filter_map(|s| {
-                let p = s.settings?.given();
-                p.list.map(|list| (s.name, (list, p.numbering)))
-            })
-            .collect();
+        let styles = styles::list_styles(&doc);
         let label = |labels: &mut label::Labels, p: &mut Paragraph| {
-            if p.list.is_none()
-                && p.suppress_style_list != Some(true)
+            let has_own_list = p.props().list.is_some();
+            let suppress = p.props().suppress_style_list == Some(true);
+            if !has_own_list
+                && !suppress
                 && let Some((list, numbering)) = styles.get(&p.style)
             {
-                p.list = Some(list.clone());
-                p.numbering.clone_from(numbering);
+                {
+                    let pr = p.props_mut();
+                    pr.list = Some(list.clone());
+                    pr.numbering.clone_from(numbering);
+                }
                 labels.apply(p);
-                p.list = None;
-                p.numbering = None;
+                if let Some(pr) = p.props.as_deref_mut() {
+                    pr.list = None;
+                    pr.numbering = None;
+                }
+                p.compact_props();
             } else {
                 labels.apply(p);
             }
@@ -129,12 +133,12 @@ impl Document {
             }
         }
         for boxes in [false, true] {
-            for (_, list) in doc.lists_mut(boxes) {
+            doc.for_each_list_mut(boxes, |_, list| {
                 let mut labels = label::Labels::default();
                 for p in list {
                     label(&mut labels, p);
                 }
-            }
+            });
         }
         references::labels(&mut doc);
         doc
@@ -153,10 +157,10 @@ impl Document {
             let Some(t) = self.comments.iter_mut().find(|t| t.id == thread) else {
                 return Ok(false);
             };
-            if t.doc_range().as_ref() == Some(&range) {
+            if t.doc_range().as_ref() == Some(range.as_ref()) {
                 return Ok(false);
             }
-            t.set_range(range);
+            t.set_range(*range);
             return Ok(true);
         }
         if self.comments.is_empty() {
@@ -189,7 +193,7 @@ impl Document {
         let restore = |thread: &crate::CommentThread| {
             Some(Op::SetCommentRange {
                 thread: thread.id.clone(),
-                range: thread.doc_range()?,
+                range: Box::new(thread.doc_range()?),
             })
         };
         if let Op::SetCommentRange { thread, .. } = op {
@@ -233,7 +237,7 @@ impl Document {
                         .filter(|(before, restored)| before.range != **restored)
                         .map(|(before, _)| Op::SetBookmarkRange {
                             id: before.id.clone(),
-                            range: before.range.clone(),
+                            range: Box::new(before.range.clone()),
                         }),
                 );
             }
@@ -307,7 +311,7 @@ fn deletes_note_text(doc: &Doc, op: &Op) -> bool {
         p.runs.iter().any(|run| {
             let at = offset;
             offset += text::length(&run.text);
-            at >= *from && at < *to && matches!(run.marks.object, Some(DocObject::Note { .. }))
+            at >= *from && at < *to && matches!(run.marks.object(), Some(DocObject::Note { .. }))
         })
     })
 }
@@ -374,7 +378,7 @@ fn edit_inner(doc: &mut Doc, op: Op, assets: Option<&crate::Assets>) -> Result<b
                 let last = text::cut(&mut p.runs, to);
                 for run in &mut p.runs[first..last] {
                     if marks.changes_picture()
-                        && !matches!(run.marks.object, Some(DocObject::Picture { .. }))
+                        && !matches!(run.marks.object(), Some(DocObject::Picture { .. }))
                     {
                         return Err(Error::InvalidDoc(
                             "only an existing picture can be changed".into(),
@@ -382,7 +386,7 @@ fn edit_inner(doc: &mut Doc, op: Op, assets: Option<&crate::Assets>) -> Result<b
                     }
                     if let Some(drawing) = marks.drawing.as_deref()
                         && !matches!(
-                            (&run.marks.object, drawing),
+                            (run.marks.object(), drawing),
                             (Some(DocObject::Picture { .. }), DocObject::Picture { .. })
                                 | (Some(DocObject::Shape(_)), DocObject::Shape(_))
                         )
@@ -422,11 +426,23 @@ fn edit_inner(doc: &mut Doc, op: Op, assets: Option<&crate::Assets>) -> Result<b
                 _ => p.style.clone(),
             };
             let mut new = Paragraph::new(id, style).setting_as(&p);
-            p.page_break_after = None;
-            p.section_end = None;
-            new.inserted = None;
-            new.joined = p.joined.take();
-            new.section_break_after = p.section_break_after.take();
+            if let Some(pp) = p.props.as_deref_mut() {
+                pp.page_break_after = None;
+                pp.section_end = None;
+                let joined = pp.joined.take();
+                let sba = pp.section_break_after.take();
+                if let Some(np) = new.props.as_deref_mut() {
+                    np.inserted = None;
+                    np.joined = joined;
+                    np.section_break_after = sba;
+                } else if joined.is_some() || sba.is_some() {
+                    let np = new.props_mut();
+                    np.joined = joined;
+                    np.section_break_after = sba;
+                }
+            }
+            p.compact_props();
+            new.compact_props();
             new.runs = rest;
             text::normalize(&mut new.runs);
             doc.splice(
@@ -445,10 +461,20 @@ fn edit_inner(doc: &mut Doc, op: Op, assets: Option<&crate::Assets>) -> Result<b
                     "{paragraph:?} is the document's last paragraph: there is none after it to join"
                 ))
             })?;
-            p.page_break_after = next.page_break_after;
-            p.section_end.clone_from(&next.section_end);
-            p.joined.clone_from(&next.joined);
-            p.section_break_after = next.section_break_after;
+            let np = next.props();
+            if np.page_break_after.is_some()
+                || np.section_end.is_some()
+                || np.joined.is_some()
+                || np.section_break_after.is_some()
+                || p.props.is_some()
+            {
+                let pp = p.props_mut();
+                pp.page_break_after = np.page_break_after;
+                pp.section_end.clone_from(&np.section_end);
+                pp.joined.clone_from(&np.joined);
+                pp.section_break_after = np.section_break_after;
+                p.compact_props();
+            }
             p.runs.extend(next.runs.clone());
             text::normalize(&mut p.runs);
             doc.splice(list.as_deref(), index, 2, vec![DocBlock::Paragraph(p)])?;
@@ -463,7 +489,7 @@ fn edit_inner(doc: &mut Doc, op: Op, assets: Option<&crate::Assets>) -> Result<b
             if let Some(style) = &style {
                 check_style(style, &doc.styles)?;
             }
-            let mut settings = settings.unwrap_or_default();
+            let mut settings = settings.map(|s| *s).unwrap_or_default();
             if let crate::Change::Set(mark) = &mut settings.mark {
                 **mark = checked_paragraph_mark(std::mem::take(mark.as_mut()))?;
             }
@@ -497,7 +523,7 @@ fn edit_inner(doc: &mut Doc, op: Op, assets: Option<&crate::Assets>) -> Result<b
         Op::InsertParagraphs {
             after,
             container,
-            paragraphs,
+            mut paragraphs,
             ..
         } => {
             let (list, at) = match (after, container) {
@@ -509,14 +535,85 @@ fn edit_inner(doc: &mut Doc, op: Op, assets: Option<&crate::Assets>) -> Result<b
                 (Some(DocAfter::Start { container }), None) => (Some(container), 0),
                 (None, container) => (container, 0),
             };
-            structural(doc, assets, |d| {
-                d.splice(list.as_deref(), at, 0, paragraphs)
-            })
+            let (in_body, in_box, is_cell) = match list.as_deref() {
+                None => (true, false, false),
+                Some("header" | "footer") => (false, false, false),
+                Some(key) => match doc.index().entries.get(key) {
+                    Some(index::IdEntry::Container(index::ContainerLoc::TextBox { .. })) => {
+                        (false, true, false)
+                    }
+                    Some(index::IdEntry::Container(index::ContainerLoc::TableCell { .. })) => {
+                        (false, false, true)
+                    }
+                    Some(index::IdEntry::Container(_)) => (false, false, false),
+                    _ => return Err(Error::InvalidDoc(format!("no paragraph list {key:?}"))),
+                },
+            };
+            if paragraphs.is_empty() {
+                return Ok(false);
+            }
+            if !in_body {
+                if !is_cell
+                    && paragraphs
+                        .iter()
+                        .any(|b| !matches!(b, DocBlock::Paragraph(_)))
+                {
+                    return Err(Error::InvalidDoc(
+                        "only a paragraph can go in this list".into(),
+                    ));
+                }
+                if is_cell
+                    && paragraphs
+                        .iter()
+                        .any(|b| matches!(b, DocBlock::Toc(_) | DocBlock::Linked(_)))
+                {
+                    return Err(Error::InvalidDoc(
+                        "a cell contains paragraphs and tables".into(),
+                    ));
+                }
+            }
+            validate_new_blocks(doc, &mut paragraphs, in_body, in_box, assets)?;
+            doc.splice(list.as_deref(), at, 0, paragraphs)?;
+            Ok(true)
         }
         Op::RemoveParagraphs { paragraphs, .. } => {
-            let ids: BTreeSet<_> = paragraphs.iter().map(String::as_str).collect();
-            for id in &ids {
-                doc.location(id)?;
+            let ids: usual_base::FxHashSet<&str> = paragraphs.iter().map(String::as_str).collect();
+            let mut all_body = true;
+            for &id in &ids {
+                match doc.index().entries.get(id) {
+                    Some(
+                        index::IdEntry::Paragraph(index::ParaLoc {
+                            container: index::ContainerLoc::Body,
+                            ..
+                        })
+                        | index::IdEntry::Table(index::TableLoc { nested: None, .. })
+                        | index::IdEntry::Toc(_)
+                        | index::IdEntry::Linked(_),
+                    ) => {}
+                    Some(index::IdEntry::Paragraph(_) | index::IdEntry::Table(_)) => {
+                        all_body = false;
+                    }
+                    _ => return Err(Error::UnknownParagraph(id.to_owned())),
+                }
+            }
+            if ids.is_empty() {
+                return Ok(false);
+            }
+            if all_body {
+                if ids.len() >= doc.blocks.len() {
+                    return Err(Error::InvalidDoc(
+                        "a document keeps at least one paragraph: removing all of them is refused"
+                            .into(),
+                    ));
+                }
+                let previous = (!doc.notes.is_empty() && removes_reference(doc, &paragraphs))
+                    .then(|| references::referenced(doc));
+                doc.blocks.retain(|b| !ids.contains(b.id()));
+                doc.invalidate_index();
+                if let Some(previous) = previous {
+                    references::prune(doc, &previous);
+                }
+                return Ok(true);
             }
             structural(doc, assets, |d| {
                 d.blocks.retain(|b| !ids.contains(b.id()));
@@ -525,30 +622,55 @@ fn edit_inner(doc: &mut Doc, op: Op, assets: Option<&crate::Assets>) -> Result<b
                         t.remove_nested(&ids)?;
                     }
                 }
+                let mut err: Option<Error> = None;
                 for boxes in [false, true] {
-                    for (key, list) in d.lists_mut(boxes) {
+                    d.for_each_list_mut(boxes, |key, list| {
+                        if err.is_some() {
+                            return;
+                        }
                         let occupied = !list.is_empty();
                         list.retain(|p| !ids.contains(p.id.as_str()));
                         if occupied && list.is_empty() && matches!(key, "header" | "footer") {
-                            return Err(Error::InvalidDoc(
+                            err = Some(Error::InvalidDoc(
                                 "a list keeps at least one paragraph".into(),
                             ));
                         }
-                    }
+                    });
+                }
+                if let Some(e) = err {
+                    return Err(e);
                 }
                 Ok(())
             })
         }
-        Op::SetStyle { key, definition } => structural(doc, assets, |d| {
+        Op::SetStyle { key, definition } => {
             if let Some(style) = definition {
-                d.styles.insert(key, *style);
+                if key.trim().is_empty() || style.name.trim().is_empty() {
+                    return Err(Error::InvalidDoc("empty style name".into()));
+                }
+                check_settings(&style.paragraph.given())?;
+                checked_paragraph_mark(style.run.given())?;
+                if doc.styles.get(&key).is_some_and(|s| s == style.as_ref()) {
+                    return Ok(false);
+                }
+                if style.character == Some(true) && style_used_in_doc(doc, &key) {
+                    return Err(Error::UnknownStyle(key));
+                }
+                doc.styles.insert(key, *style);
+                Ok(true)
             } else {
-                d.styles.remove(&key);
+                if !doc.styles.contains_key(&key) {
+                    return Ok(false);
+                }
+                if !styles::is_style(&key) && style_used_in_doc(doc, &key) {
+                    return Err(Error::UnknownStyle(key));
+                }
+                doc.styles.remove(&key);
+                Ok(true)
             }
-            Ok(())
-        }),
-        Op::SetDocPage { settings } => set_page(doc, settings, false, assets),
-        Op::RestoreDocPage { settings } => set_page(doc, settings, true, assets),
+        }
+        Op::SetDocPage { settings } => set_page(doc, *settings, false, assets),
+        Op::RestoreDocPage { settings } => set_page(doc, *settings, true, assets),
         Op::SetDocPart {
             part, paragraphs, ..
         } => structural(doc, assets, |d| {
@@ -583,7 +705,7 @@ fn edit_inner(doc: &mut Doc, op: Op, assets: Option<&crate::Assets>) -> Result<b
         } => one(doc, &paragraph, assets, |p| {
             let i = references::reference_run(p, at)
                 .ok_or_else(|| Error::InvalidDoc("no cross-reference at this position".into()))?;
-            if let Some(DocObject::Reference { value: old, .. }) = &mut p.runs[i].marks.object {
+            if let Some(DocObject::Reference { value: old, .. }) = p.runs[i].marks.object_mut() {
                 *old = value;
             }
             Ok(())
@@ -603,11 +725,15 @@ fn edit_inner(doc: &mut Doc, op: Op, assets: Option<&crate::Assets>) -> Result<b
             let Some(b) = doc.bookmarks.iter_mut().find(|b| b.id == id) else {
                 return Ok(false);
             };
-            Ok(std::mem::replace(&mut b.range, range) != b.range)
+            Ok(std::mem::replace(&mut b.range, *range) != b.range)
         }
         Op::SetBookmarks { bookmarks } => {
             references::check_bookmarks(doc, &bookmarks)?;
-            Ok(std::mem::replace(&mut doc.bookmarks, bookmarks) != doc.bookmarks)
+            let changed = std::mem::replace(&mut doc.bookmarks, bookmarks) != doc.bookmarks;
+            if changed {
+                doc.invalidate_index();
+            }
+            Ok(changed)
         }
         Op::AddBookmark { bookmark, at } => {
             let at = at.unwrap_or(doc.bookmarks.len());
@@ -618,15 +744,20 @@ fn edit_inner(doc: &mut Doc, op: Op, assets: Option<&crate::Assets>) -> Result<b
                 )));
             }
             let mut next = doc.bookmarks.clone();
-            next.insert(at, bookmark);
+            next.insert(at, *bookmark);
             references::check_bookmarks(doc, &next)?;
             doc.bookmarks = next;
+            doc.invalidate_index();
             Ok(true)
         }
         Op::RemoveBookmark { id } => {
             let before = doc.bookmarks.len();
             doc.bookmarks.retain(|b| b.id != id);
-            Ok(doc.bookmarks.len() != before)
+            let changed = doc.bookmarks.len() != before;
+            if changed {
+                doc.invalidate_index();
+            }
+            Ok(changed)
         }
         Op::RenameBookmark { id, name } => {
             let Some(at) = doc.bookmarks.iter().position(|b| b.id == id) else {
@@ -660,7 +791,11 @@ fn edit_inner(doc: &mut Doc, op: Op, assets: Option<&crate::Assets>) -> Result<b
                 })
                 .ok_or_else(|| Error::InvalidDoc(format!("no table of contents {toc:?}")))?;
             let previous = t.options.clone();
-            options.apply_to(&mut t.options);
+            match options {
+                crate::Change::Keep => {}
+                crate::Change::Clear => t.options = None,
+                crate::Change::Set(v) => t.options = Some(*v),
+            }
             let changed = t.levels != levels || t.options != previous || !t.manual_rows.is_empty();
             t.manual_rows.clear();
             t.levels = levels;
@@ -670,8 +805,10 @@ fn edit_inner(doc: &mut Doc, op: Op, assets: Option<&crate::Assets>) -> Result<b
             paragraph,
             at,
             note,
-        } => references::insert(doc, paragraph, at, note, assets),
-        Op::RestoreDocNote { id, at, note, .. } => references::set_note(doc, &id, at, note, assets),
+        } => references::insert(doc, paragraph, at, *note, assets),
+        Op::RestoreDocNote { id, at, note, .. } => {
+            references::set_note(doc, &id, at, note.map(|n| *n), assets)
+        }
         _ => table::edit(doc, op, assets),
     }
 }
@@ -732,7 +869,7 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                     paragraph: paragraph.clone(),
                     from,
                     to,
-                    marks,
+                    marks: Box::new(marks),
                 })
                 .collect()
         }
@@ -747,39 +884,50 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 at: text::paragraph_length(first),
                 id: next.id.clone(),
             }];
-            if first.joined.is_some()
-                || first.section_break_after.is_some()
-                || first.section_end.is_some()
-                || first.page_break_after.is_some()
+            let fp = first.props();
+            if fp.joined.is_some()
+                || fp.section_break_after.is_some()
+                || fp.section_end.is_some()
+                || fp.page_break_after.is_some()
             {
                 back.push(Op::SetParagraph {
                     paragraph: paragraph.clone(),
                     style: None,
-                    settings: Some(ParagraphChanges {
-                        page_break_after: first
+                    settings: Some(Box::new(ParagraphChanges {
+                        page_break_after: fp
                             .page_break_after
                             .map_or(crate::Change::Keep, crate::Change::Set),
-                        joined: first
+                        joined: fp
                             .joined
                             .clone()
                             .map_or(crate::Change::Keep, crate::Change::Set),
-                        section_end: first
+                        section_end: fp
                             .section_end
                             .clone()
                             .map_or(crate::Change::Keep, crate::Change::Set),
-                        section_break_after: first
+                        section_break_after: fp
                             .section_break_after
                             .map_or(crate::Change::Keep, crate::Change::Set),
                         ..Default::default()
-                    }),
+                    })),
                 });
             }
             let mut made = first.clone();
-            made.inserted = None;
-            made.page_break_after = next.page_break_after;
-            made.section_end.clone_from(&next.section_end);
-            made.joined.clone_from(&next.joined);
-            made.section_break_after = next.section_break_after;
+            let np = next.props();
+            if made.props.is_some()
+                || np.page_break_after.is_some()
+                || np.section_end.is_some()
+                || np.joined.is_some()
+                || np.section_break_after.is_some()
+            {
+                let mp = made.props_mut();
+                mp.inserted = None;
+                mp.page_break_after = np.page_break_after;
+                mp.section_end.clone_from(&np.section_end);
+                mp.joined.clone_from(&np.joined);
+                mp.section_break_after = np.section_break_after;
+                made.compact_props();
+            }
             if next.runs.is_empty()
                 && let Some(style) = styles::following(doc, &first.style)
             {
@@ -790,7 +938,7 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 back.push(Op::SetParagraph {
                     paragraph: next.id.clone(),
                     style: (next.style != made.style).then(|| next.style.clone()),
-                    settings: (!settings.is_empty()).then_some(settings),
+                    settings: (!settings.is_empty()).then(|| Box::new(settings)),
                 });
             }
             back
@@ -809,7 +957,8 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             let settings = settings
                 .as_ref()
                 .map(|settings| settings.undoing(was))
-                .filter(|settings| !settings.is_empty());
+                .filter(|settings| !settings.is_empty())
+                .map(Box::new);
             if style.is_none() && settings.is_none() {
                 return Some(Vec::new());
             }
@@ -826,9 +975,13 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
         Op::SetDocPage { settings, .. } | Op::RestoreDocPage { settings, .. } => {
             let settings = settings.undoing(&doc.page);
             if settings.clone().edit(&mut doc.page.clone(), false).is_ok() {
-                vec![Op::SetDocPage { settings }]
+                vec![Op::SetDocPage {
+                    settings: Box::new(settings),
+                }]
             } else {
-                vec![Op::RestoreDocPage { settings }]
+                vec![Op::RestoreDocPage {
+                    settings: Box::new(settings),
+                }]
             }
         }
         Op::SetDocPart { part, .. } => vec![Op::SetDocPart {
@@ -865,54 +1018,119 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
         }
         Op::RemoveParagraphs { paragraphs, .. } => {
             // Each run of paragraphs taken out side by side, put back after the one before it.
-            let gone: BTreeSet<&str> = paragraphs.iter().map(String::as_str).collect();
-            let mut back: Vec<Op> = Vec::new();
-            let mut restore_list = |container: Option<&str>, blocks: Vec<DocBlock>| {
-                let mut after = None;
-                for b in blocks {
-                    let id = b.id().to_owned();
-                    if gone.contains(id.as_str()) {
-                        back.push(Op::InsertParagraphs {
-                            container: if after.is_none() {
-                                container.map(str::to_owned)
-                            } else {
-                                None
-                            },
-                            after: after.clone().map(DocAfter::Id),
-                            paragraphs: vec![b],
-                        });
+            // Clone ONLY the removed blocks/paragraphs (never the untouched document).
+            let gone: usual_base::FxHashSet<&str> = paragraphs.iter().map(String::as_str).collect();
+            let mut back: Vec<Op> = Vec::with_capacity(gone.len());
+            let mut body_indices: Vec<usize> = Vec::new();
+            let mut removed_tables: Vec<&index::TableLoc> = Vec::new();
+            let mut other_touched = false;
+            let idx = doc.index();
+            for &id in &gone {
+                match idx.entries.get(id) {
+                    Some(index::IdEntry::Paragraph(loc)) => {
+                        if matches!(loc.container, index::ContainerLoc::Body) {
+                            body_indices.push(loc.index);
+                        } else {
+                            other_touched = true;
+                        }
                     }
-                    after = Some(id);
+                    Some(index::IdEntry::Table(tloc)) => {
+                        removed_tables.push(tloc);
+                        if tloc.nested.is_none() {
+                            body_indices.push(tloc.block_idx);
+                        } else {
+                            other_touched = true;
+                        }
+                    }
+                    Some(index::IdEntry::Toc(i) | index::IdEntry::Linked(i)) => {
+                        body_indices.push(*i);
+                    }
+                    _ => {}
                 }
-            };
-            restore_list(None, doc.blocks.clone());
-            let removed_cells: BTreeSet<_> = doc
-                .blocks
-                .iter()
-                .filter_map(|b| match b {
-                    DocBlock::Table(t) => Some(t),
-                    _ => None,
-                })
-                .flat_map(DocTable::descendants)
-                .filter(|t| gone.contains(t.id.as_str()))
-                .flat_map(DocTable::descendants)
-                .flat_map(|t| &t.rows)
-                .flat_map(|r| &r.cells)
-                .map(|c| c.id.as_str())
-                .collect();
-            let nested: std::collections::BTreeMap<_, _> = doc
-                .cells()
-                .filter(|c| !c.tables_before.is_empty())
-                .map(|c| (c.id.as_str(), c))
-                .collect();
-            for (key, list) in doc.lists().filter(|(k, _)| !removed_cells.contains(k)) {
-                restore_list(
-                    Some(key),
-                    nested.get(key).map_or_else(
-                        || list.iter().cloned().map(DocBlock::Paragraph).collect(),
-                        |c| c.blocks(),
-                    ),
-                );
+            }
+            body_indices.sort_unstable();
+            body_indices.dedup();
+            let mut run_start = 0;
+            while run_start < body_indices.len() {
+                let mut run_end = run_start + 1;
+                while run_end < body_indices.len()
+                    && body_indices[run_end] == body_indices[run_end - 1] + 1
+                {
+                    run_end += 1;
+                }
+                let first = body_indices[run_start];
+                let last = body_indices[run_end - 1];
+                back.push(Op::InsertParagraphs {
+                    container: None,
+                    after: (first > 0).then(|| DocAfter::Id(doc.blocks[first - 1].id().to_owned())),
+                    paragraphs: doc.blocks[first..=last].to_vec(),
+                });
+                run_start = run_end;
+            }
+            if other_touched {
+                let mut removed_cells: usual_base::FxHashSet<&str> =
+                    usual_base::FxHashSet::default();
+                for tloc in removed_tables {
+                    if let Some(table) = tloc.get(doc) {
+                        for t in table.descendants() {
+                            for r in &t.rows {
+                                for c in &r.cells {
+                                    removed_cells.insert(c.id.as_str());
+                                }
+                            }
+                        }
+                    }
+                }
+                doc.for_each_list(|key, list| {
+                    if !removed_cells.is_empty() && removed_cells.contains(key) {
+                        return;
+                    }
+                    if let Some(index::IdEntry::Container(
+                        c @ index::ContainerLoc::TableCell { .. },
+                    )) = idx.entries.get(key)
+                        && let Some(cell) = c.cell(doc)
+                        && !cell.tables_before.is_empty()
+                    {
+                        let mut after: Option<&str> = None;
+                        for p in &cell.paragraphs {
+                            if let Some(nested) = cell.tables_before.get(&p.id) {
+                                for t in nested {
+                                    let id = t.id.as_str();
+                                    if gone.contains(id) {
+                                        back.push(Op::InsertParagraphs {
+                                            container: after.is_none().then(|| key.to_owned()),
+                                            after: after.map(|a| DocAfter::Id(a.to_owned())),
+                                            paragraphs: vec![DocBlock::Table(Box::new(t.clone()))],
+                                        });
+                                    }
+                                    after = Some(id);
+                                }
+                            }
+                            let id = p.id.as_str();
+                            if gone.contains(id) {
+                                back.push(Op::InsertParagraphs {
+                                    container: after.is_none().then(|| key.to_owned()),
+                                    after: after.map(|a| DocAfter::Id(a.to_owned())),
+                                    paragraphs: vec![DocBlock::Paragraph(p.clone())],
+                                });
+                            }
+                            after = Some(id);
+                        }
+                        return;
+                    }
+                    let mut after: Option<&str> = None;
+                    for p in list {
+                        let id = p.id.as_str();
+                        if gone.contains(id) {
+                            back.push(Op::InsertParagraphs {
+                                container: after.is_none().then(|| key.to_owned()),
+                                after: after.map(|a| DocAfter::Id(a.to_owned())),
+                                paragraphs: vec![DocBlock::Paragraph(p.clone())],
+                            });
+                        }
+                        after = Some(id);
+                    }
+                });
             }
             back
         }
@@ -935,12 +1153,12 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
         | Op::RefreshLink { target, .. }
         | Op::RestoreLink { target, .. } => vec![Op::RestoreLink {
             target: target.clone(),
-            state: target.state(doc)?.clone(),
+            state: Box::new(target.state(doc)?.clone()),
         }],
         Op::UpdateField { paragraph, at, .. } => {
             let p = doc.paragraph(paragraph)?;
             let Some(DocObject::Reference { value, .. }) =
-                &p.runs[references::reference_run(p, *at)?].marks.object
+                p.runs[references::reference_run(p, *at)?].marks.object()
             else {
                 return None;
             };
@@ -963,7 +1181,7 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             .filter(|b| b.id == *id)
             .map(|b| Op::SetBookmarkRange {
                 id: id.clone(),
-                range: b.range.clone(),
+                range: Box::new(b.range.clone()),
             })
             .collect(),
         Op::SetBookmarks { .. } => vec![Op::SetBookmarks {
@@ -977,7 +1195,7 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             .iter()
             .position(|b| b.id == *id)
             .map(|at| Op::AddBookmark {
-                bookmark: doc.bookmarks[at].clone(),
+                bookmark: Box::new(doc.bookmarks[at].clone()),
                 at: Some(at),
             })
             .into_iter()
@@ -1005,7 +1223,7 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                     } else {
                         t.options
                             .clone()
-                            .map_or(crate::Change::Clear, crate::Change::Set)
+                            .map_or(crate::Change::Clear, |o| crate::Change::Set(Box::new(o)))
                     },
                 }]
             } else {
@@ -1081,7 +1299,7 @@ fn inverse_with_notes(doc: &Doc, op: &Op, always: bool) -> Option<Vec<Op>> {
     match op {
         Op::InsertText { marks, .. }
             if !matches!(
-                marks.as_ref().and_then(|m| m.object.as_ref()),
+                marks.as_ref().and_then(Marks::object),
                 Some(DocObject::Note { .. })
             ) =>
         {
@@ -1156,10 +1374,10 @@ fn may_hold_reference(block: &DocBlock) -> bool {
 }
 
 fn paragraph_may_hold_reference(p: &Paragraph) -> bool {
-    p.section_end.is_some()
+    p.props().section_end.is_some()
         || p.runs.iter().any(|r| {
             matches!(
-                r.marks.object,
+                r.marks.object(),
                 Some(DocObject::Note { .. } | DocObject::Shape(_))
             )
         })
@@ -1184,22 +1402,15 @@ fn cells_may_hold_reference<'a>(mut cells: impl Iterator<Item = &'a DocCell>) ->
 
 /// Whether taking out these paragraphs or blocks may take what keeps a note with them.
 fn removes_reference(doc: &Doc, ids: &[String]) -> bool {
-    let ids: BTreeSet<_> = ids.iter().map(String::as_str).collect();
-    doc.blocks
-        .iter()
-        .any(|b| ids.contains(b.id()) && may_hold_reference(b))
-        || doc
-            .blocks
-            .iter()
-            .filter_map(|b| match b {
-                DocBlock::Table(t) => Some(t),
-                _ => None,
-            })
-            .flat_map(DocTable::descendants)
-            .any(|t| ids.contains(t.id.as_str()) && table_may_hold_reference(t))
-        || doc
-            .all_paragraphs()
-            .any(|p| ids.contains(p.id.as_str()) && paragraph_may_hold_reference(p))
+    let idx = doc.index();
+    ids.iter().any(|id| match idx.entries.get(id.as_str()) {
+        Some(index::IdEntry::Paragraph(loc)) => {
+            loc.get(doc).is_some_and(paragraph_may_hold_reference)
+        }
+        Some(index::IdEntry::Table(tloc)) => tloc.get(doc).is_some_and(table_may_hold_reference),
+        Some(index::IdEntry::Linked(_)) => true,
+        _ => false,
+    })
 }
 
 /// An edit to one paragraph, made on a copy of it, put in its place when it is taken: whether
@@ -1210,25 +1421,33 @@ fn one(
     assets: Option<&crate::Assets>,
     change: impl FnOnce(&mut Paragraph) -> Result<(), Error>,
 ) -> Result<bool, Error> {
-    let (list, index) = doc.location(id)?;
-    let old = paragraph_of(doc, id)?;
+    let loc = doc
+        .paragraph_loc(id)
+        .ok_or_else(|| Error::UnknownParagraph(id.to_owned()))?;
+    let old = loc.get(doc).expect("located paragraph");
     let mut p = old.clone();
     change(&mut p)?;
     if p == *old {
         return Ok(false);
     }
     // Adding or replacing a drawing story also changes the document-wide paragraph namespace.
-    if stories_in(old).ne(stories_in(&p)) {
+    let had_stories = stories_in(old).next().is_some();
+    if (had_stories || stories_in(&p).next().is_some()) && stories_in(old).ne(stories_in(&p)) {
         return structural(doc, assets, |d| {
-            d.splice(list.as_deref(), index, 1, vec![DocBlock::Paragraph(p)])
+            *loc.get_mut(d).expect("located paragraph") = p;
+            Ok(())
         });
     }
-    doc.splice(list.as_deref(), index, 1, vec![DocBlock::Paragraph(p)])?;
+    *loc.get_mut(doc).expect("located paragraph") = p;
+    if had_stories {
+        // Splitting or merging runs may shift a text box's `run_idx` in `DocIndex`.
+        doc.invalidate_index();
+    }
     Ok(true)
 }
 
 fn stories_in(p: &Paragraph) -> impl Iterator<Item = &TextBoxStory> {
-    p.runs.iter().filter_map(|r| match &r.marks.object {
+    p.runs.iter().filter_map(|r| match r.marks.object() {
         Some(DocObject::Shape(s)) => s.story.as_deref(),
         _ => None,
     })
@@ -1283,7 +1502,7 @@ fn check_revision_styles(
     p: &Paragraph,
     styles: &std::collections::BTreeMap<String, NamedStyle>,
 ) -> Result<(), Error> {
-    for rev in p.formatted.iter().flatten() {
+    for rev in p.props().formatted.iter().flatten() {
         for value in [&rev.before, &rev.after] {
             if let FormatProperty::Style(name) = value {
                 check_style(name, styles)?;
@@ -1310,6 +1529,7 @@ fn check_style(
 /// Paragraphs given whole (pasted, or a document written whole), as they are kept: each
 /// checked, its runs joined where their marks are the same, its label dropped. Their IDs are
 /// unique among them, and (unless they replace the document's) not the document's.
+#[allow(clippy::too_many_lines)]
 pub(crate) fn normalize_doc(doc: &mut Doc, assets: Option<&crate::Assets>) -> Result<(), Error> {
     for (kind, options) in [
         (NoteKind::Foot, doc.footnote_options),
@@ -1324,15 +1544,25 @@ pub(crate) fn normalize_doc(doc: &mut Doc, assets: Option<&crate::Assets>) -> Re
             "a document keeps at least one paragraph: removing all of them is refused".into(),
         ));
     }
-    let mut taken = BTreeSet::new();
-    for id in doc.ids() {
-        crate::validate::check_id(id)?;
+    let mut taken = usual_base::FxHashSet::default();
+    let mut dup: Option<Error> = None;
+    doc.for_each_id(|id| {
+        if dup.is_some() {
+            return;
+        }
+        if let Err(e) = crate::validate::check_id(id) {
+            dup = Some(e);
+            return;
+        }
         if !taken.insert(id) {
-            return Err(Error::DuplicateId {
+            dup = Some(Error::DuplicateId {
                 kind: "paragraph",
                 id: id.to_owned(),
             });
         }
+    });
+    if let Some(e) = dup {
+        return Err(e);
     }
     for (key, style) in &doc.styles {
         if key.trim().is_empty() || style.name.trim().is_empty() {
@@ -1361,37 +1591,314 @@ pub(crate) fn normalize_doc(doc: &mut Doc, assets: Option<&crate::Assets>) -> Re
     for n in &mut doc.notes {
         n.label = None;
     }
+    let mut err: Option<Error> = None;
     for boxes in [false, true] {
-        for (index, (key, list)) in doc.lists_mut(boxes).enumerate() {
-            if (boxes || index >= 2) && matches!(key, "header" | "footer") {
-                return Err(Error::InvalidDoc(format!(
+        let mut index = 0usize;
+        doc.for_each_list_mut(boxes, |key, list| {
+            let i = index;
+            index += 1;
+            if err.is_some() {
+                return;
+            }
+            if (boxes || i >= 2) && matches!(key, "header" | "footer") {
+                err = Some(Error::InvalidDoc(format!(
                     "{key:?} already names a document part"
                 )));
+                return;
             }
-            if list.is_empty() && (boxes || index >= 2) {
-                return Err(Error::InvalidDoc(
+            if list.is_empty() && (boxes || i >= 2) {
+                err = Some(Error::InvalidDoc(
                     "a list keeps at least one paragraph".into(),
                 ));
+                return;
             }
             for p in list {
-                if p.section_end.is_some() {
-                    return Err(Error::InvalidDoc("a section must end in the body".into()));
+                if p.props().section_end.is_some() {
+                    err = Some(Error::InvalidDoc("a section must end in the body".into()));
+                    return;
                 }
                 if boxes && stories_in(p).next().is_some() {
-                    return Err(Error::InvalidDoc(
+                    err = Some(Error::InvalidDoc(
                         "a text box cannot contain another text box".into(),
                     ));
+                    return;
                 }
-                normalize_paragraph(p, assets)?;
+                if let Err(e) = normalize_paragraph(p, assets) {
+                    err = Some(e);
+                    return;
+                }
+            }
+        });
+        if let Some(e) = err {
+            return Err(e);
+        }
+    }
+    dedup_numbering(doc);
+    doc.invalidate_index();
+    Ok(())
+}
+
+fn style_used_in_doc(doc: &Doc, key: &str) -> bool {
+    let mut used = false;
+    doc.for_each_paragraph(|p| {
+        if used {
+            return;
+        }
+        if p.style == key
+            || p.props().formatted.iter().flatten().any(|rev| {
+                matches!(&rev.before, FormatProperty::Style(s) if s == key)
+                    || matches!(&rev.after, FormatProperty::Style(s) if s == key)
+            })
+        {
+            used = true;
+        }
+    });
+    used
+}
+
+fn for_each_block_id<'a>(block: &'a DocBlock, f: &mut impl FnMut(&'a str)) {
+    match block {
+        DocBlock::Paragraph(p) => for_each_paragraph_id(p, f),
+        DocBlock::Table(t) => for_each_table_id(t, f),
+        DocBlock::Toc(t) => f(&t.id),
+        DocBlock::Linked(l) => f(&l.id),
+    }
+}
+
+fn for_each_paragraph_id<'a>(p: &'a Paragraph, f: &mut impl FnMut(&'a str)) {
+    f(&p.id);
+    if let Some(sec) = p
+        .props()
+        .section_end
+        .as_deref()
+        .and_then(|pg| pg.section.as_deref())
+    {
+        for s in &sec.stories {
+            f(&s.id);
+            for sp in &s.paragraphs {
+                for_each_paragraph_id(sp, f);
+            }
+        }
+    }
+    for r in &p.runs {
+        if let Some(DocObject::Shape(shape)) = r.marks.object()
+            && let Some(s) = shape.story.as_deref()
+        {
+            f(&s.id);
+            for bp in &s.paragraphs {
+                f(&bp.id);
+            }
+        }
+    }
+}
+
+pub(super) fn for_each_table_id<'a>(t: &'a DocTable, f: &mut impl FnMut(&'a str)) {
+    f(&t.id);
+    for r in &t.rows {
+        f(&r.id);
+        for c in &r.cells {
+            f(&c.id);
+            for p in &c.paragraphs {
+                for_each_paragraph_id(p, f);
+            }
+            for nested in c.tables_before.values().flatten() {
+                for_each_table_id(nested, f);
+            }
+        }
+    }
+}
+
+fn validate_new_blocks(
+    doc: &Doc,
+    blocks: &mut [DocBlock],
+    in_body: bool,
+    in_box: bool,
+    assets: Option<&crate::Assets>,
+) -> Result<(), Error> {
+    let mut seen = usual_base::FxHashSet::default();
+    let mut id_err: Option<Error> = None;
+    for b in blocks.iter() {
+        for_each_block_id(b, &mut |id| {
+            if id_err.is_some() {
+                return;
+            }
+            if let Err(e) = crate::validate::check_id(id) {
+                id_err = Some(e);
+                return;
+            }
+            if doc.has_id(id) || !seen.insert(id.to_owned()) {
+                id_err = Some(Error::DuplicateId {
+                    kind: "paragraph",
+                    id: id.to_owned(),
+                });
+            }
+        });
+    }
+    if let Some(e) = id_err {
+        return Err(e);
+    }
+    for b in blocks {
+        match b {
+            DocBlock::Paragraph(p) => {
+                validate_new_paragraph(doc, p, in_body, in_box, assets)?;
+            }
+            DocBlock::Table(t) => {
+                validate_table_contents(doc, t, assets)?;
+            }
+            DocBlock::Toc(t) => {
+                if !(1..=9).contains(&t.levels) {
+                    return Err(Error::InvalidDoc(
+                        "a table of contents has 1 to 9 levels".into(),
+                    ));
+                }
+                t.entries = None;
+            }
+            DocBlock::Linked(l) => {
+                links::validate_link_state(&l.state)?;
             }
         }
     }
     Ok(())
 }
 
+fn validate_new_paragraph(
+    doc: &Doc,
+    p: &mut Paragraph,
+    in_body: bool,
+    in_box: bool,
+    assets: Option<&crate::Assets>,
+) -> Result<(), Error> {
+    check_style(&p.style, &doc.styles)?;
+    check_revision_styles(p, &doc.styles)?;
+    if !in_body && p.props().section_end.is_some() {
+        return Err(Error::InvalidDoc("a section must end in the body".into()));
+    }
+    if in_box && stories_in(p).next().is_some() {
+        return Err(Error::InvalidDoc(
+            "a text box cannot contain another text box".into(),
+        ));
+    }
+    normalize_paragraph(p, assets)?;
+    if let Some(sec) = p
+        .props
+        .as_deref_mut()
+        .and_then(|pr| pr.section_end.as_deref_mut())
+        .and_then(|pg| pg.section.as_deref_mut())
+    {
+        for s in &mut sec.stories {
+            if matches!(s.id.as_str(), "header" | "footer") {
+                return Err(Error::InvalidDoc(format!(
+                    "{:?} already names a document part",
+                    s.id
+                )));
+            }
+            if s.paragraphs.is_empty() {
+                return Err(Error::InvalidDoc(
+                    "a list keeps at least one paragraph".into(),
+                ));
+            }
+            for sp in &mut s.paragraphs {
+                validate_new_paragraph(doc, sp, false, false, assets)?;
+            }
+        }
+    }
+    for r in &mut p.runs {
+        if let Some(DocObject::Shape(shape)) = r.marks.object_mut()
+            && let Some(s) = shape.story.as_deref_mut()
+        {
+            if matches!(s.id.as_str(), "header" | "footer") {
+                return Err(Error::InvalidDoc(format!(
+                    "{:?} already names a document part",
+                    s.id
+                )));
+            }
+            if s.paragraphs.is_empty() {
+                return Err(Error::InvalidDoc(
+                    "a list keeps at least one paragraph".into(),
+                ));
+            }
+            for bp in &mut s.paragraphs {
+                validate_new_paragraph(doc, bp, false, true, assets)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn validate_table_contents(
+    doc: &Doc,
+    t: &mut DocTable,
+    assets: Option<&crate::Assets>,
+) -> Result<(), Error> {
+    table::validate(t, assets)?;
+    validate_table_cells(doc, t, assets)
+}
+
+fn validate_table_cells(
+    doc: &Doc,
+    t: &mut DocTable,
+    assets: Option<&crate::Assets>,
+) -> Result<(), Error> {
+    for r in &mut t.rows {
+        for c in &mut r.cells {
+            if matches!(c.id.as_str(), "header" | "footer") {
+                return Err(Error::InvalidDoc(format!(
+                    "{:?} already names a document part",
+                    c.id
+                )));
+            }
+            if c.paragraphs.is_empty() {
+                return Err(Error::InvalidDoc(
+                    "a list keeps at least one paragraph".into(),
+                ));
+            }
+            for p in &mut c.paragraphs {
+                validate_new_paragraph(doc, p, false, false, assets)?;
+            }
+            for nested in c.tables_before.values_mut().flatten() {
+                validate_table_cells(doc, nested, assets)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Deduplicates identical `ListNumbering` definitions across paragraphs so list paragraphs share
+/// one `Arc<ListNumbering>` allocation.
+pub(crate) fn dedup_numbering(doc: &mut Doc) {
+    let mut pool: usual_base::FxHashMap<String, Vec<std::sync::Arc<ListNumbering>>> =
+        usual_base::FxHashMap::default();
+    let mut intern = |p: &mut Paragraph| {
+        if let Some(pr) = p.props.as_deref_mut()
+            && let Some(num) = &mut pr.numbering
+        {
+            let bucket = pool.entry(num.id.clone()).or_default();
+            if let Some(existing) = bucket.iter().find(|e| **e == *num) {
+                *num = std::sync::Arc::clone(existing);
+            } else {
+                bucket.push(std::sync::Arc::clone(num));
+            }
+        }
+    };
+    for b in &mut doc.blocks {
+        if let DocBlock::Paragraph(p) = b {
+            intern(p);
+        }
+    }
+    for boxes in [false, true] {
+        doc.for_each_list_mut(boxes, |_, list| {
+            for p in list {
+                intern(p);
+            }
+        });
+    }
+}
+
 fn normalize_paragraph(p: &mut Paragraph, assets: Option<&crate::Assets>) -> Result<(), Error> {
     check_settings(p)?;
-    if let Some(mark) = &mut p.mark {
+    if let Some(pr) = p.props.as_deref_mut()
+        && let Some(mark) = &mut pr.mark
+    {
         **mark = checked_paragraph_mark(std::mem::take(mark.as_mut()))?;
     }
     for run in &mut p.runs {
@@ -1400,19 +1907,24 @@ fn normalize_paragraph(p: &mut Paragraph, assets: Option<&crate::Assets>) -> Res
         run.marks = checked_marks(std::mem::take(&mut run.marks))?;
     }
     text::normalize(&mut p.runs);
-    p.label = None;
-    if let Some(def) = &mut p.numbering {
-        def.values.clear();
+    if let Some(pr) = p.props.as_deref_mut() {
+        pr.label = None;
+        if let Some(def) = &mut pr.numbering
+            && !def.values.is_empty()
+        {
+            std::sync::Arc::make_mut(def).values.clear();
+        }
+        p.compact_props();
     }
     Ok(())
 }
 
 fn checked_paragraph_mark(mark: Marks) -> Result<Marks, Error> {
-    if mark.object.is_some()
-        || mark.link.is_some()
-        || mark.inserted.is_some()
-        || mark.deleted.is_some()
-        || mark.legacy_literal
+    if mark.object().is_some()
+        || mark.link().is_some()
+        || mark.inserted().is_some()
+        || mark.deleted().is_some()
+        || mark.legacy_literal()
     {
         return Err(Error::InvalidDoc(
             "a paragraph mark only has character formatting".into(),
@@ -1423,18 +1935,22 @@ fn checked_paragraph_mark(mark: Marks) -> Result<Marks, Error> {
 
 /// Marks as they are kept: colours as `#RRGGBB`.
 pub(crate) fn checked_marks(mut marks: Marks) -> Result<Marks, Error> {
+    if !marks.has_extras() {
+        return Ok(marks);
+    }
     let invalid = |why: &str| Err(Error::InvalidDoc(why.to_owned()));
-    format_review::validate(marks.formatted.as_ref(), true)?;
-    review::check_suggestions([marks.inserted.as_deref(), marks.deleted.as_deref()])?;
-    if let Some(link) = &marks.link {
+    let extras = marks.extras_opt_mut().expect("extras checked");
+    format_review::validate(extras.formatted.as_ref(), true)?;
+    review::check_suggestions([extras.inserted.as_deref(), extras.deleted.as_deref()])?;
+    if let Some(link) = &extras.link {
         page::check_link(link)?;
     }
-    if let Some(font) = &marks.font
+    if let Some(font) = &extras.font
         && font.trim().is_empty()
     {
         return invalid("a font's name is empty");
     }
-    if let Some(size) = marks.size
+    if let Some(size) = extras.size
         && !(1.0..=MAX_FONT_SIZE).contains(&size)
     {
         return Err(Error::InvalidDoc(format!(
@@ -1442,9 +1958,9 @@ pub(crate) fn checked_marks(mut marks: Marks) -> Result<Marks, Error> {
         )));
     }
     for color in [
-        &mut marks.color,
-        &mut marks.highlight,
-        &mut marks.underline_color,
+        &mut extras.color,
+        &mut extras.highlight,
+        &mut extras.underline_color,
     ]
     .into_iter()
     .flatten()
@@ -1456,59 +1972,63 @@ pub(crate) fn checked_marks(mut marks: Marks) -> Result<Marks, Error> {
         }
         color.make_ascii_uppercase();
     }
+    marks.compact();
     Ok(marks)
 }
 
 /// Refuses what a paragraph cannot set apart from its style.
 fn check_settings(paragraph: &Paragraph) -> Result<(), Error> {
-    format_review::validate(paragraph.formatted.as_ref(), false)?;
-    if paragraph
+    let Some(props) = paragraph.props.as_deref() else {
+        return Ok(());
+    };
+    format_review::validate(props.formatted.as_ref(), false)?;
+    if props
         .section_end
         .as_ref()
         .is_some_and(|page| !is_page(page))
     {
         return Err(Error::InvalidDoc("invalid section page setup".into()));
     }
-    review::check_suggestions([paragraph.inserted.as_deref(), paragraph.joined.as_deref()])?;
+    review::check_suggestions([props.inserted.as_deref(), props.joined.as_deref()])?;
     let invalid = |why: String| Err(Error::InvalidDoc(why));
     for (name, value) in [
-        ("indentLeft", paragraph.indent_left),
-        ("indentRight", paragraph.indent_right),
-        ("indentFirst", paragraph.indent_first),
+        ("indentLeft", props.indent_left),
+        ("indentRight", props.indent_right),
+        ("indentFirst", props.indent_first),
     ] {
         if value.is_some_and(|v| !v.is_finite()) {
             return invalid(format!("{name} is not a number of points"));
         }
     }
     for (name, value) in [
-        ("spaceBefore", paragraph.space_before),
-        ("spaceAfter", paragraph.space_after),
+        ("spaceBefore", props.space_before),
+        ("spaceAfter", props.space_after),
     ] {
         if value.is_some_and(|v| !v.is_finite() || v < 0.0) {
             return invalid(format!("{name} is not a number of points, 0 or more"));
         }
     }
-    if paragraph
+    if props
         .line_spacing
         .is_some_and(|v| !v.is_finite() || v <= 0.0)
     {
         return invalid("lineSpacing is not a multiple of a line above 0".to_owned());
     }
-    if paragraph
+    if props
         .tab_stops
         .as_ref()
         .is_some_and(|tabs| tabs.iter().any(|s| !s.position.is_finite()))
     {
         return invalid("tab positions must be finite".into());
     }
-    if paragraph
+    if props
         .shading
         .as_deref()
         .is_some_and(|s| !crate::format::valid_color(s))
     {
         return invalid("invalid paragraph shading color".into());
     }
-    if let Some(b) = &paragraph.borders
+    if let Some(b) = &props.borders
         && [&b.top, &b.left, &b.bottom, &b.right, &b.between]
             .into_iter()
             .flatten()
@@ -1522,7 +2042,7 @@ fn check_settings(paragraph: &Paragraph) -> Result<(), Error> {
     {
         return invalid("invalid paragraph border".into());
     }
-    if let Some(def) = &paragraph.numbering {
+    if let Some(def) = &props.numbering {
         let mut levels = BTreeSet::new();
         if def.id.is_empty()
             || def.levels.len() > usize::from(label::LEVELS)
@@ -1538,7 +2058,7 @@ fn check_settings(paragraph: &Paragraph) -> Result<(), Error> {
             return invalid("invalid list level definition".into());
         }
     }
-    match &paragraph.list {
+    match &props.list {
         Some(list) if list.level() >= label::LEVELS => invalid(format!(
             "a list's level is 0 to {}, not {}",
             label::LEVELS - 1,

@@ -1,8 +1,8 @@
 //! A local file holds one document and the threads anchored in its text.
-use crate::{Comment, CommentThread, Doc, DocRange, Error, Op, doc};
+use crate::{Comment, CommentThread, Doc, DocBlock, DocObject, DocRange, Error, Op, doc};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use usual_base::asset::{self, Assets, named_assets};
+use usual_base::asset::{self, Assets};
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -10,9 +10,6 @@ pub struct Document {
     pub(crate) doc: Doc,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) comments: Vec<CommentThread>,
-    /// The last body paragraph typed in. Only consecutive insertions can reuse this slot.
-    #[serde(skip)]
-    typing_block: Option<usize>,
     /// The bytes it was given, by asset ID: beside the content, which names them
     /// (CHANGE-ASSET-001).
     #[serde(skip)]
@@ -73,7 +70,6 @@ impl Document {
         let mut document = Self {
             doc,
             comments: vec![],
-            typing_block: None,
             assets: Assets::default(),
         };
         document.restore_comments(comments)?;
@@ -171,12 +167,11 @@ impl Document {
     }
 
     /// The asset IDs its content names: its pictures', their originals' and embedded parts'.
-    ///
-    /// # Panics
-    /// If a future model type cannot be represented in JSON.
     #[must_use]
     pub fn asset_ids(&self) -> BTreeSet<String> {
-        named_assets(&serde_json::to_string(&self.doc).expect("valid document"))
+        let mut out = BTreeSet::new();
+        collect_doc_assets(&self.doc, &mut out);
+        out
     }
 
     /// Serializes the native document, including its comment threads.
@@ -297,6 +292,36 @@ impl Document {
     /// # Errors
     /// Returns the reason the edit was refused.
     pub fn range_after(&self, mut range: DocRange, ops: &[Op]) -> Result<DocRange, Error> {
+        // Fast path: single plain text insertion without objects cannot reorder paragraphs
+        // or collapse ranges; validate in O(1) without cloning the document.
+        if let [
+            Op::InsertText {
+                paragraph,
+                at,
+                text,
+                marks,
+            },
+        ] = ops
+            && !text.contains('\u{fffc}')
+            && marks
+                .as_ref()
+                .is_none_or(|m| m.object().is_none() && !m.legacy_literal())
+        {
+            let p = self
+                .doc
+                .paragraph(paragraph)
+                .ok_or_else(|| Error::UnknownParagraph(paragraph.clone()))?;
+            doc::text::check_offset(p, *at)?;
+            doc::text::check_text(text)?;
+            let checked = marks.clone().map(doc::checked_marks).transpose()?;
+            let effective = checked.unwrap_or_else(|| doc::text::marks_at(p, *at));
+            doc::page::check_object(text, &effective, Some(&self.assets))?;
+            let len = doc::text::length(text);
+            if len > 0 {
+                doc::shift_insert(&mut range.from, &mut range.to, paragraph, *at, len);
+            }
+            return Ok(range);
+        }
         let mut cursor = self.doc.clone();
         for op in ops {
             doc::review::edit_anchored(
@@ -331,8 +356,9 @@ impl Document {
         Ok(reverse)
     }
 
+    #[allow(clippy::too_many_lines)]
     fn apply_batch(&mut self, mut ops: Vec<Op>) -> Result<Vec<Op>, Error> {
-        let mut typing_block = None;
+        // Fast path 1: single plain InsertText in ANY story via O(1) DocIndex.
         if let [
             Op::InsertText {
                 paragraph,
@@ -344,43 +370,94 @@ impl Document {
             && !text.is_empty()
             && marks
                 .as_ref()
-                .is_none_or(|m| m.object.is_none() && !m.legacy_literal)
+                .is_none_or(|m| m.object().is_none() && !m.legacy_literal())
+            && let Some(loc) = self.doc.paragraph_loc(paragraph)
+            && let Some(end) = at.checked_add(doc::text::length(text))
         {
-            if let Some(crate::DocBlock::Paragraph(p)) =
-                self.typing_block.and_then(|i| self.doc.blocks.get_mut(i))
-                && p.id == *paragraph
-                && let Some(end) = at.checked_add(doc::text::length(text))
-            {
-                // An insertion cannot reorder paragraphs or collapse a range. Its deletion
-                // restores both endpoints exactly, including a right-biased point at the cut.
-                let marks = marks.take().map(doc::checked_marks).transpose()?;
-                doc::text::insert(p, *at, std::mem::take(text), marks, Some(&self.assets))?;
-                for bookmark in &mut self.doc.bookmarks {
-                    doc::shift_insert(
-                        &mut bookmark.range.from,
-                        &mut bookmark.range.to,
-                        paragraph,
-                        *at,
-                        end - *at,
-                    );
-                }
-                for thread in &mut self.comments {
-                    if let (Some(from), Some(to)) = (&mut thread.from, &mut thread.to) {
-                        doc::shift_insert(from, to, paragraph, *at, end - *at);
-                    }
-                }
-                return Ok(vec![Op::DeleteText {
-                    paragraph: std::mem::take(paragraph),
-                    from: *at,
-                    to: end,
-                }]);
+            let marks = marks.take().map(doc::checked_marks).transpose()?;
+            let p = loc.get_mut(&mut self.doc).expect("indexed paragraph");
+            doc::text::insert(p, *at, std::mem::take(text), marks, Some(&self.assets))?;
+            let has_box = has_text_box(p);
+            if has_box {
+                self.doc.invalidate_index();
             }
-            typing_block = self
-                .doc
-                .blocks
-                .iter()
-                .position(|b| b.paragraph().is_some_and(|p| p.id == *paragraph));
+            let len = end - *at;
+            for bookmark in &mut self.doc.bookmarks {
+                doc::shift_insert(
+                    &mut bookmark.range.from,
+                    &mut bookmark.range.to,
+                    paragraph,
+                    *at,
+                    len,
+                );
+            }
+            for thread in &mut self.comments {
+                if let (Some(from), Some(to)) = (&mut thread.from, &mut thread.to) {
+                    doc::shift_insert(from, to, paragraph, *at, len);
+                }
+            }
+            return Ok(vec![Op::DeleteText {
+                paragraph: std::mem::take(paragraph),
+                from: *at,
+                to: end,
+            }]);
         }
+
+        // Fast path 2: single plain DeleteText (Backspace / Delete) in ANY story via O(1) DocIndex.
+        if let [
+            Op::DeleteText {
+                paragraph,
+                from,
+                to,
+            },
+        ] = ops.as_mut_slice()
+            && let Some(loc) = self.doc.paragraph_loc(paragraph)
+        {
+            let p = loc.get(&self.doc).expect("indexed paragraph");
+            doc::text::check_span(p, *from, *to)?;
+            if *from == *to {
+                return Ok(Vec::new());
+            }
+            let touches_anchor = self.doc.bookmarks.iter().any(|b| {
+                b.range.from.paragraph == *paragraph || b.range.to.paragraph == *paragraph
+            }) || self.comments.iter().any(|t| {
+                t.from.as_ref().is_some_and(|f| f.paragraph == *paragraph)
+                    || t.to.as_ref().is_some_and(|e| e.paragraph == *paragraph)
+            });
+            if !touches_anchor && !span_has_object(p, *from, *to) {
+                let pieces = doc::text::pieces(p, *from, *to).expect("checked span");
+                let reverse: Vec<Op> = pieces
+                    .into_iter()
+                    .map(|(at, run)| Op::InsertText {
+                        paragraph: paragraph.clone(),
+                        at,
+                        text: run.text,
+                        marks: Some(run.marks),
+                    })
+                    .collect();
+                let p = loc.get_mut(&mut self.doc).expect("indexed paragraph");
+                let first = doc::text::cut(&mut p.runs, *from);
+                let last = doc::text::cut(&mut p.runs, *to);
+                p.runs.drain(first..last);
+                doc::text::normalize(&mut p.runs);
+                let has_box = has_text_box(p);
+                if has_box {
+                    self.doc.invalidate_index();
+                }
+                return Ok(reverse);
+            }
+        }
+
+        // Fast path 3: AcceptSuggestions / RejectSuggestions resolved once without compounding Doc clones.
+        if let [op @ (Op::AcceptSuggestions { .. } | Op::RejectSuggestions { .. })] = ops.as_slice()
+        {
+            let edits = doc::review::decision(&self.doc, op).expect("review decision");
+            if edits.is_empty() {
+                return Ok(Vec::new());
+            }
+            return self.apply_batch(edits);
+        }
+
         if let [op] = ops.as_slice()
             && edits_in_place(op)
             && let Some(reverse) = self.doc_inverse(op)
@@ -389,23 +466,39 @@ impl Document {
             // leaves the document as it was without a copy to throw away.
             let op = ops.pop().expect("one edit");
             let changed = self.edit_doc(op)?;
-            self.typing_block = typing_block;
             return Ok(if changed { reverse } else { Vec::new() });
         }
-        let mut next = self.clone();
-        next.typing_block = None;
-        let mut inverse = Vec::new();
+
+        // Apply multi-op (or non-in-place) batches directly in place and roll back via collected
+        // reverses if any op fails, avoiding unconditional full-Document clones.
+        let mut inverse: Vec<Vec<Op>> = Vec::with_capacity(ops.len());
         for op in ops {
-            inverse.push(next.apply_one(op)?);
+            match self.apply_one(op) {
+                Ok(rev) => inverse.push(rev),
+                Err(err) => {
+                    for rev in inverse.into_iter().rev().flatten() {
+                        let _ = self.apply_one(rev);
+                    }
+                    return Err(err);
+                }
+            }
         }
-        next.typing_block = typing_block;
-        *self = next;
         Ok(inverse.into_iter().rev().flatten().collect())
     }
 
     fn apply_one(&mut self, op: Op) -> Result<Vec<Op>, Error> {
         if let Op::BreakLink { target } = &op {
-            return self.apply(target.break_ops(&self.doc)?);
+            return self.apply_batch(target.break_ops(&self.doc)?);
+        }
+        if matches!(
+            op,
+            Op::AcceptSuggestions { .. } | Op::RejectSuggestions { .. }
+        ) {
+            let edits = doc::review::decision(&self.doc, &op).expect("review decision");
+            if edits.is_empty() {
+                return Ok(Vec::new());
+            }
+            return self.apply_batch(edits);
         }
         let before = match &op {
             Op::AddComment { .. }
@@ -431,11 +524,11 @@ impl Document {
                 text,
                 at,
             } => self.add_comment(
-                anchor,
+                *anchor,
                 Comment {
-                    id,
-                    author,
-                    text,
+                    id: id.into_string(),
+                    author: author.into_string(),
+                    text: text.into_string(),
                     at,
                     edited_at: None,
                 },
@@ -449,9 +542,9 @@ impl Document {
             } => self.reply_comment(
                 &thread,
                 Comment {
-                    id,
-                    author,
-                    text,
+                    id: id.into_string(),
+                    author: author.into_string(),
+                    text: text.into_string(),
                     at,
                     edited_at: None,
                 },
@@ -460,7 +553,9 @@ impl Document {
             Op::DeleteComment { id } => self.delete_comment(&id)?,
             Op::ResolveThread { thread, resolved } => self.resolve_thread(&thread, resolved)?,
             Op::RestoreComments { comments } => self.restore_comments(comments)?,
-            Op::RestoreThread { thread, at, value } => self.restore_thread(&thread, at, value)?,
+            Op::RestoreThread { thread, at, value } => {
+                self.restore_thread(&thread, at, value.map(|v| *v))?;
+            }
             _ => unreachable!(),
         }
         Ok(threads_back(&before, &self.comments))
@@ -474,20 +569,26 @@ fn threads_back(before: &[CommentThread], after: &[CommentThread]) -> Vec<Op> {
     if before == after {
         return Vec::new();
     }
-    let kept = |list: &[CommentThread], other: &[CommentThread]| -> Vec<String> {
-        list.iter()
-            .filter(|t| other.iter().any(|o| o.id == t.id))
-            .map(|t| t.id.clone())
-            .collect()
-    };
-    if kept(before, after) != kept(after, before) {
+    let before_map: usual_base::FxHashMap<&str, &CommentThread> =
+        before.iter().map(|t| (t.id.as_str(), t)).collect();
+    let after_map: usual_base::FxHashMap<&str, &CommentThread> =
+        after.iter().map(|t| (t.id.as_str(), t)).collect();
+    let kept_before = before
+        .iter()
+        .filter(|t| after_map.contains_key(t.id.as_str()))
+        .map(|t| t.id.as_str());
+    let kept_after = after
+        .iter()
+        .filter(|t| before_map.contains_key(t.id.as_str()))
+        .map(|t| t.id.as_str());
+    if !kept_before.eq(kept_after) {
         return vec![Op::RestoreComments {
             comments: before.to_vec(),
         }];
     }
     let mut back: Vec<Op> = after
         .iter()
-        .filter(|t| !before.iter().any(|b| b.id == t.id))
+        .filter(|t| !before_map.contains_key(t.id.as_str()))
         .map(|t| Op::RestoreThread {
             thread: t.id.clone(),
             at: 0,
@@ -495,11 +596,11 @@ fn threads_back(before: &[CommentThread], after: &[CommentThread]) -> Vec<Op> {
         })
         .collect();
     for (at, thread) in before.iter().enumerate() {
-        if after.iter().find(|t| t.id == thread.id) != Some(thread) {
+        if after_map.get(thread.id.as_str()).copied() != Some(thread) {
             back.push(Op::RestoreThread {
                 thread: thread.id.clone(),
                 at,
-                value: Some(thread.clone()),
+                value: Some(Box::new(thread.clone())),
             });
         }
     }
@@ -521,10 +622,170 @@ fn edits_in_place(op: &Op) -> bool {
             | Op::InsertParagraphs { .. }
             | Op::RemoveParagraphs { .. }
             | Op::SetStyle { .. }
+            | Op::SetDocPage { .. }
+            | Op::RestoreDocPage { .. }
             | Op::InsertTable { .. }
             | Op::InsertTableRows { .. }
+            | Op::RemoveTableRows { .. }
             | Op::InsertTableColumns { .. }
+            | Op::RemoveTableColumns { .. }
+            | Op::MergeTableCells { .. }
+            | Op::SplitTableCell { .. }
+            | Op::SetTable { .. }
+            | Op::SetTableCell { .. }
+            | Op::RestoreDocTable { .. }
+            | Op::SetLinkedTableStyle { .. }
+            | Op::SetLink { .. }
+            | Op::RefreshLink { .. }
+            | Op::RestoreLink { .. }
+            | Op::UpdateField { .. }
+            | Op::SetNoteOptions { .. }
+            | Op::SetBookmarkRange { .. }
+            | Op::SetBookmarks { .. }
+            | Op::AddBookmark { .. }
+            | Op::RemoveBookmark { .. }
+            | Op::RenameBookmark { .. }
+            | Op::SetToc { .. }
     )
+}
+
+fn has_text_box(p: &crate::Paragraph) -> bool {
+    p.runs.iter().any(|r| {
+        r.marks.has_extras()
+            && matches!(r.marks.object(), Some(DocObject::Shape(s)) if s.story.is_some())
+    })
+}
+
+fn span_has_object(p: &crate::Paragraph, from: u32, to: u32) -> bool {
+    let mut at = 0_u32;
+    for r in &p.runs {
+        let len = doc::text::length(&r.text);
+        let end = at + len;
+        if end > from && at < to && r.marks.has_extras() && r.marks.object().is_some() {
+            return true;
+        }
+        at = end;
+        if at >= to {
+            break;
+        }
+    }
+    false
+}
+
+fn push_asset(id: &str, out: &mut BTreeSet<String>) {
+    if asset::is_id(id) {
+        out.insert(id.to_owned());
+    }
+}
+
+fn collect_section_assets(sec: &crate::SectionOptions, out: &mut BTreeSet<String>) {
+    for story in &sec.stories {
+        for p in &story.paragraphs {
+            collect_paragraph_assets(p, out);
+        }
+    }
+}
+
+fn collect_paragraph_assets(p: &crate::Paragraph, out: &mut BTreeSet<String>) {
+    for run in &p.runs {
+        if !run.marks.has_extras() {
+            continue;
+        }
+        match run.marks.object() {
+            Some(DocObject::Picture {
+                asset, original, ..
+            }) => {
+                push_asset(asset, out);
+                if let Some(orig) = original {
+                    push_asset(&orig.asset, out);
+                }
+            }
+            Some(DocObject::Attachment { parts, .. }) => {
+                for part in parts {
+                    push_asset(&part.asset, out);
+                }
+            }
+            Some(DocObject::Shape(shape)) => {
+                if let Some(story) = shape.story.as_deref() {
+                    for sp in &story.paragraphs {
+                        collect_paragraph_assets(sp, out);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(props) = p.props.as_deref() {
+        if let Some(sec) = props
+            .section_end
+            .as_deref()
+            .and_then(|pg| pg.section.as_deref())
+        {
+            collect_section_assets(sec, out);
+        }
+        if let Some(revs) = &props.formatted {
+            for rev in revs {
+                for val in [&rev.before, &rev.after] {
+                    match val {
+                        crate::FormatProperty::SectionEnd(Some(pg)) => {
+                            if let Some(sec) = pg.section.as_deref() {
+                                collect_section_assets(sec, out);
+                            }
+                        }
+                        crate::FormatProperty::FinalSection(Some(sec)) => {
+                            collect_section_assets(sec, out);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn collect_table_assets(t: &crate::DocTable, out: &mut BTreeSet<String>) {
+    if let Some(rev) = t.revision.as_deref() {
+        if let Some(orig) = &rev.original {
+            collect_table_assets(orig, out);
+        }
+        for band in &rev.bands {
+            collect_table_assets(&band.before, out);
+        }
+    }
+    for row in &t.rows {
+        for cell in &row.cells {
+            for p in &cell.paragraphs {
+                collect_paragraph_assets(p, out);
+            }
+            for nested in cell.tables_before.values().flatten() {
+                collect_table_assets(nested, out);
+            }
+        }
+    }
+}
+
+fn collect_doc_assets(doc: &Doc, out: &mut BTreeSet<String>) {
+    for block in &doc.blocks {
+        match block {
+            DocBlock::Paragraph(p) => collect_paragraph_assets(p, out),
+            DocBlock::Table(t) => collect_table_assets(t, out),
+            DocBlock::Toc(_) | DocBlock::Linked(_) => {}
+        }
+    }
+    for p in &doc.header {
+        collect_paragraph_assets(p, out);
+    }
+    for p in &doc.footer {
+        collect_paragraph_assets(p, out);
+    }
+    for note in &doc.notes {
+        for p in &note.paragraphs {
+            collect_paragraph_assets(p, out);
+        }
+    }
+    if let Some(sec) = doc.page.section.as_deref() {
+        collect_section_assets(sec, out);
+    }
 }
 
 impl usual_base::Engine for Document {

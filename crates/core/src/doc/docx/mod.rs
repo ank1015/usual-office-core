@@ -216,7 +216,7 @@ fn resolve_objects(
     notes: &std::collections::BTreeSet<String>,
 ) -> Result<(), Error> {
     for run in &mut p.runs {
-        if let Some(super::DocObject::Note { note }) = &run.marks.object
+        if let Some(super::DocObject::Note { note }) = run.marks.object()
             && !notes.contains(note)
         {
             return Err(Error::InvalidDoc(format!(

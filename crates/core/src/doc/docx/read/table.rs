@@ -344,7 +344,7 @@ fn read_cell(reader: &mut Reader, cell: &Cell<'_>) -> DocCell {
     let mut pending = Vec::new();
     for block in blocks {
         match block {
-            super::DocBlock::Table(table) => pending.push(table),
+            super::DocBlock::Table(table) => pending.push(*table),
             super::DocBlock::Paragraph(p) => {
                 if !pending.is_empty() {
                     tables_before.insert(p.id.clone(), std::mem::take(&mut pending));

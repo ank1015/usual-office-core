@@ -34,7 +34,45 @@ impl Document {
     /// A refused ordinary edit, a different target document, or invalid authorship.
     pub fn suggest_edits(&self, ops: &[Op], mark: &Suggestion) -> Result<Vec<Op>, Error> {
         super::review::check_suggestions([Some(mark), None])?;
-        let mut ordinary = None;
+        if ops.is_empty() {
+            return Ok(Vec::new());
+        }
+        // Zero-clone fast path for a single plain InsertText (typing while suggesting).
+        if let [
+            Op::InsertText {
+                paragraph,
+                at,
+                text,
+                marks,
+            },
+        ] = ops
+            && !text.contains('\u{fffc}')
+            && marks
+                .as_ref()
+                .is_none_or(|m| m.object().is_none() && !m.legacy_literal())
+        {
+            let p = super::paragraph_of(&self.doc, paragraph)?;
+            text::check_offset(p, *at)?;
+            text::check_text(text)?;
+            let mut m = match marks {
+                Some(m) => super::checked_marks(m.clone())?,
+                None => text::marks_at(p, *at),
+            };
+            super::page::check_object(text, &m, Some(self.assets()))?;
+            m.set_inserted(Some(Box::new(mark.clone())));
+            m.set_deleted(None);
+            return Ok(vec![Op::InsertText {
+                paragraph: paragraph.clone(),
+                at: *at,
+                text: text.clone(),
+                marks: Some(m),
+            }]);
+        }
+
+        // Clone `ordinary` at most ONCE across the entire batch (instead of once per op).
+        // Capture the small pre-op fields `convert` reads from `ordinary`, then validate and
+        // advance `ordinary` in place before converting.
+        let mut ordinary = self.doc.clone();
         let mut state = Suggesting {
             mark,
             spans: BTreeMap::new(),
@@ -47,13 +85,96 @@ impl Document {
                     "suggestEdits takes edits to one document".into(),
                 ));
             }
-            let previous = ordinary.as_ref().unwrap_or(&self.doc);
-            let mut next = previous.clone();
-            super::edit(&mut next, op.clone(), Some(self.assets()))?;
-            state.convert(previous, op)?;
-            ordinary = Some(next);
+            let pre = PreOpInfo::capture(&ordinary, op, &state.spans);
+            super::edit(&mut ordinary, op.clone(), Some(self.assets()))?;
+            state.convert_with_pre(pre, op)?;
         }
         Ok(state.edits)
+    }
+}
+
+/// Tiny metadata captured from `ordinary` right before advancing it in place.
+enum PreOpInfo {
+    None,
+    Insert {
+        para_len: Option<u32>,
+        marks_at: Option<super::Marks>,
+    },
+    SingleLen(Option<u32>),
+    Join {
+        para_len: Option<u32>,
+        next_id: Option<String>,
+        next_len: Option<u32>,
+    },
+    Remove {
+        /// For each unique paragraph ID in the removal that was a paragraph in `ordinary`,
+        /// its paragraph length (if not already tracked in `spans`).
+        para_lens: usual_base::FxHashMap<String, Option<u32>>,
+        all_paragraphs: bool,
+    },
+}
+
+impl PreOpInfo {
+    fn capture(ordinary: &Doc, op: &Op, spans: &BTreeMap<String, Vec<Span>>) -> Self {
+        let len_if_needed = |id: &str| {
+            if spans.contains_key(id) {
+                None
+            } else {
+                ordinary.paragraph(id).map(text::paragraph_length)
+            }
+        };
+        match op {
+            Op::InsertText {
+                paragraph,
+                at,
+                marks,
+                ..
+            } => Self::Insert {
+                para_len: len_if_needed(paragraph),
+                marks_at: if marks.is_none() {
+                    ordinary
+                        .paragraph(paragraph)
+                        .map(|p| text::marks_at(p, *at))
+                } else {
+                    None
+                },
+            },
+            Op::DeleteText { paragraph, .. }
+            | Op::FormatText { paragraph, .. }
+            | Op::SplitParagraph { paragraph, .. } => Self::SingleLen(len_if_needed(paragraph)),
+            Op::JoinParagraphs { paragraph } => {
+                let next = ordinary.following(paragraph);
+                Self::Join {
+                    para_len: len_if_needed(paragraph),
+                    next_id: next.map(|n| n.id.clone()),
+                    next_len: next.and_then(|n| {
+                        if spans.contains_key(&n.id) {
+                            None
+                        } else {
+                            Some(text::paragraph_length(n))
+                        }
+                    }),
+                }
+            }
+            Op::RemoveParagraphs { paragraphs } => {
+                let mut para_lens = usual_base::FxHashMap::default();
+                let mut all_paragraphs = true;
+                for id in paragraphs {
+                    if let Some(p) = ordinary.paragraph(id) {
+                        para_lens.entry(id.clone()).or_insert_with(|| {
+                            (!spans.contains_key(id)).then(|| text::paragraph_length(p))
+                        });
+                    } else {
+                        all_paragraphs = false;
+                    }
+                }
+                Self::Remove {
+                    para_lens,
+                    all_paragraphs,
+                }
+            }
+            _ => Self::None,
+        }
     }
 }
 
@@ -64,15 +185,15 @@ impl Suggesting<'_> {
         Ok(())
     }
 
-    fn take(&mut self, ordinary: &Doc, id: &str) -> Result<Vec<Span>, Error> {
+    fn take_with_len(&mut self, id: &str, len: Option<u32>) -> Result<Vec<Span>, Error> {
         if let Some(spans) = self.spans.remove(id) {
             return Ok(spans);
         }
-        let p = super::paragraph_of(ordinary, id)?;
+        let to = len.ok_or_else(|| Error::UnknownParagraph(id.to_owned()))?;
         Ok(vec![Span {
             paragraph: id.into(),
             from: 0,
-            to: text::paragraph_length(p),
+            to,
         }])
     }
 
@@ -80,11 +201,12 @@ impl Suggesting<'_> {
         self.emit(Op::SetParagraph {
             paragraph: p.into(),
             style: None,
-            settings: Some(settings),
+            settings: Some(Box::new(settings)),
         })
     }
 
-    fn convert(&mut self, ordinary: &Doc, op: &Op) -> Result<(), Error> {
+    #[allow(clippy::too_many_lines)] // One arm for each operation.
+    fn convert_with_pre(&mut self, pre: PreOpInfo, op: &Op) -> Result<(), Error> {
         match op {
             Op::InsertText {
                 paragraph,
@@ -92,7 +214,12 @@ impl Suggesting<'_> {
                 text,
                 marks,
                 ..
-            } => self.insert(ordinary, paragraph, *at, text, marks.as_ref()),
+            } => {
+                let PreOpInfo::Insert { para_len, marks_at } = pre else {
+                    unreachable!()
+                };
+                self.insert(paragraph, para_len, *at, text, marks.as_ref(), marks_at)
+            }
             Op::DeleteText {
                 paragraph,
                 from,
@@ -105,7 +232,10 @@ impl Suggesting<'_> {
                 to,
                 ..
             } => {
-                let spans = self.take(ordinary, paragraph)?;
+                let PreOpInfo::SingleLen(para_len) = pre else {
+                    unreachable!()
+                };
+                let spans = self.take_with_len(paragraph, para_len)?;
                 let (left, rest) = split(&spans, *from);
                 let (middle, right) = split(&rest, to - from);
                 let mut kept = left;
@@ -124,7 +254,10 @@ impl Suggesting<'_> {
             Op::SplitParagraph {
                 paragraph, at, id, ..
             } => {
-                let spans = self.take(ordinary, paragraph)?;
+                let PreOpInfo::SingleLen(para_len) = pre else {
+                    unreachable!()
+                };
+                let spans = self.take_with_len(paragraph, para_len)?;
                 let (left, mut right) = split(&spans, *at);
                 let last = left.last().expect("a split retains its endpoint");
                 self.emit(Op::SplitParagraph {
@@ -150,31 +283,48 @@ impl Suggesting<'_> {
                 )
             }
             Op::JoinParagraphs { paragraph, .. } => {
-                let next = ordinary.following(paragraph).expect("validated join");
-                let mut left = self.take(ordinary, paragraph)?;
-                let right = self.take(ordinary, &next.id)?;
+                let PreOpInfo::Join {
+                    para_len,
+                    next_id,
+                    next_len,
+                } = pre
+                else {
+                    unreachable!()
+                };
+                let next_id = next_id.expect("validated join");
+                let mut left = self.take_with_len(paragraph, para_len)?;
+                let right = self.take_with_len(&next_id, next_len)?;
                 self.join(&left.last().expect("paragraph endpoint").paragraph)?;
                 left.extend(right);
                 self.spans.insert(paragraph.clone(), left);
                 Ok(())
             }
-            Op::RemoveParagraphs { paragraphs, .. } => self.remove(ordinary, paragraphs),
+            Op::RemoveParagraphs { paragraphs, .. } => {
+                let PreOpInfo::Remove {
+                    para_lens,
+                    all_paragraphs,
+                } = pre
+                else {
+                    unreachable!()
+                };
+                self.remove(&para_lens, all_paragraphs, paragraphs)
+            }
             Op::SetParagraph {
                 paragraph,
                 style,
                 settings,
             } => {
                 let p = super::paragraph_of(&self.doc, paragraph)?;
-                let mut changes = settings.clone().unwrap_or_default();
+                let mut changes = settings.as_deref().cloned().unwrap_or_default();
                 changes.track(p, style.as_ref(), self.mark);
                 self.emit(Op::SetParagraph {
                     paragraph: paragraph.clone(),
                     style: style.clone(),
-                    settings: Some(changes),
+                    settings: Some(Box::new(changes)),
                 })
             }
             Op::SetDocPage { settings } if !settings.section.is_keep() => self.section(op.clone()),
-            _ => self.structure(ordinary, op),
+            _ => self.structure(None, op),
         }
     }
 
@@ -182,11 +332,12 @@ impl Suggesting<'_> {
         let before = self.doc.page.section.clone();
         self.emit(op)?;
         let after = self.doc.page.section.clone();
-        let anchor = self
-            .doc
-            .all_paragraphs()
-            .next()
-            .map(|p| (p.id.clone(), p.formatted.clone().unwrap_or_default()));
+        let anchor = self.doc.all_paragraphs().next().map(|p| {
+            (
+                p.id.clone(),
+                p.props().formatted.clone().unwrap_or_default(),
+            )
+        });
         if before != after
             && let Some((id, mut history)) = anchor
         {
@@ -215,13 +366,17 @@ impl Suggesting<'_> {
                 paragraph: s.paragraph.clone(),
                 from,
                 to: from + text::length(&run.text),
-                marks: changes,
+                marks: Box::new(changes),
             })?;
         }
         Ok(())
     }
 
-    fn structure(&mut self, ordinary: &Doc, op: &Op) -> Result<(), Error> {
+    fn structure(
+        &mut self,
+        para_lens: Option<&usual_base::FxHashMap<String, Option<u32>>>,
+        op: &Op,
+    ) -> Result<(), Error> {
         match op {
             Op::InsertTable { after, table } => {
                 let mut table = table.clone();
@@ -247,9 +402,10 @@ impl Suggesting<'_> {
                     if let DocBlock::Paragraph(p) = b
                         && p.style == "Caption"
                     {
-                        p.inserted = Some(Box::new(self.mark.clone()));
+                        let mark = Some(Box::new(self.mark.clone()));
+                        p.props_mut().inserted.clone_from(&mark);
                         for run in &mut p.runs {
-                            run.marks.inserted.clone_from(&p.inserted);
+                            run.marks.set_inserted(mark.clone());
                         }
                     }
                     if let DocBlock::Table(table) = b {
@@ -273,9 +429,13 @@ impl Suggesting<'_> {
                             "Deleted table",
                             true,
                         );
-                        self.emit(Op::RestoreDocTable { table: next })?;
-                    } else if ordinary.paragraph(id).is_some() {
-                        self.remove_paragraphs(ordinary, std::slice::from_ref(id))?;
+                        self.emit(Op::RestoreDocTable {
+                            table: Box::new(next),
+                        })?;
+                    } else if let Some(lens) = para_lens
+                        && lens.contains_key(id)
+                    {
+                        self.remove_paragraphs(lens, std::slice::from_ref(id))?;
                     } else {
                         self.emit(Op::RemoveParagraphs {
                             paragraphs: vec![id.clone()],
@@ -311,7 +471,9 @@ impl Suggesting<'_> {
                 };
                 next.revision.clone_from(&before.revision);
                 super::table_review::changed(&before, &mut next, self.mark, description, false);
-                self.emit(Op::RestoreDocTable { table: next })
+                self.emit(Op::RestoreDocTable {
+                    table: Box::new(next),
+                })
             }
             _ => self.emit(op.clone()),
         }
@@ -319,23 +481,21 @@ impl Suggesting<'_> {
 
     fn insert(
         &mut self,
-        ordinary: &Doc,
         paragraph: &str,
+        para_len: Option<u32>,
         at: u32,
         value: &str,
         marks: Option<&super::Marks>,
+        default_marks: Option<super::Marks>,
     ) -> Result<(), Error> {
-        let mut spans = self.take(ordinary, paragraph)?;
+        let mut spans = self.take_with_len(paragraph, para_len)?;
         let (i, physical) = locate(&spans, at);
         let target = spans[i].paragraph.clone();
-        let mut marks = marks.cloned().unwrap_or_else(|| {
-            text::marks_at(
-                ordinary.paragraph(paragraph).expect("validated insertion"),
-                at,
-            )
-        });
-        marks.inserted = Some(Box::new(self.mark.clone()));
-        marks.deleted = None;
+        let mut marks = marks
+            .cloned()
+            .unwrap_or_else(|| default_marks.expect("validated insertion"));
+        marks.set_inserted(Some(Box::new(self.mark.clone())));
+        marks.set_deleted(None);
         self.emit(Op::InsertText {
             paragraph: target.clone(),
             at: physical,
@@ -355,33 +515,40 @@ impl Suggesting<'_> {
     }
 
     /// An ordinary removal takes each paragraph once, however often it is named.
-    fn remove(&mut self, ordinary: &Doc, paragraphs: &[String]) -> Result<(), Error> {
+    fn remove(
+        &mut self,
+        para_lens: &usual_base::FxHashMap<String, Option<u32>>,
+        all_paragraphs: bool,
+        paragraphs: &[String],
+    ) -> Result<(), Error> {
         let mut named = BTreeSet::new();
         let paragraphs: Vec<String> = paragraphs
             .iter()
             .filter(|id| named.insert(id.as_str()))
             .cloned()
             .collect();
-        if paragraphs.iter().all(|id| ordinary.paragraph(id).is_some()) {
-            self.remove_paragraphs(ordinary, &paragraphs)
+        if all_paragraphs {
+            self.remove_paragraphs(para_lens, &paragraphs)
         } else {
-            self.structure(ordinary, &Op::RemoveParagraphs { paragraphs })
+            self.structure(Some(para_lens), &Op::RemoveParagraphs { paragraphs })
         }
     }
 
-    fn remove_paragraphs(&mut self, ordinary: &Doc, paragraphs: &[String]) -> Result<(), Error> {
+    fn remove_paragraphs(
+        &mut self,
+        para_lens: &usual_base::FxHashMap<String, Option<u32>>,
+        paragraphs: &[String],
+    ) -> Result<(), Error> {
         for id in paragraphs {
-            let spans = self.take(ordinary, id)?;
+            let len = para_lens.get(id).copied().flatten();
+            let spans = self.take_with_len(id, len)?;
             self.delete(&spans, &mut [])?;
             let first = &spans[0].paragraph;
             let last = &spans.last().expect("paragraph endpoint").paragraph;
             let join = if self.doc.following(last).is_some() {
                 Some(last.clone())
             } else {
-                self.doc
-                    .all_paragraphs()
-                    .find(|p| self.doc.following(&p.id).is_some_and(|q| q.id == *first))
-                    .map(|p| p.id.clone())
+                self.doc.preceding(first).map(|p| p.id.clone())
             };
             if let Some(join) = join {
                 self.join(&join)?;
@@ -412,8 +579,7 @@ impl Suggesting<'_> {
                 let to = from + text::length(&run.text);
                 if run
                     .marks
-                    .inserted
-                    .as_ref()
+                    .inserted()
                     .is_some_and(|m| m.author == self.mark.author)
                 {
                     self.emit(Op::DeleteText {
@@ -426,15 +592,15 @@ impl Suggesting<'_> {
                         s.from = shift(s.from);
                         s.to = shift(s.to);
                     }
-                } else if run.marks.deleted.is_none() {
+                } else if run.marks.deleted().is_none() {
                     self.emit(Op::FormatText {
                         paragraph: paragraph.clone(),
                         from,
                         to,
-                        marks: MarkChanges {
+                        marks: Box::new(MarkChanges {
                             deleted: Change::Set(Box::new(self.mark.clone())),
                             ..Default::default()
-                        },
+                        }),
                     })?;
                 }
             }

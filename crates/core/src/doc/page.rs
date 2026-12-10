@@ -265,16 +265,16 @@ pub enum ReferenceDisplay {
     Position,
 }
 
-pub(super) fn check_object(
+pub(crate) fn check_object(
     text: &str,
     marks: &super::Marks,
     assets: Option<&crate::Assets>,
 ) -> Result<(), Error> {
-    let object = marks.object.as_ref();
-    if marks.legacy_literal && object.is_none() && text == "\u{fffc}" {
+    let object = marks.object();
+    if marks.legacy_literal() && object.is_none() && text == "\u{fffc}" {
         return Ok(());
     }
-    if marks.legacy_literal
+    if marks.legacy_literal()
         || (object.is_some() && text != "\u{fffc}")
         || (object.is_none() && text.contains('\u{fffc}'))
     {

@@ -15,58 +15,88 @@ pub(crate) fn check_suggestions(marks: [Option<&Suggestion>; 2]) -> Result<(), E
 }
 
 impl Doc {
+    /// Zero-allocation visitor over every paragraph in reading order (body + cells, then
+    /// section stories, text boxes, header, footer, notes).
+    pub(crate) fn for_each_paragraph<'a>(&'a self, mut f: impl FnMut(&'a Paragraph)) {
+        for block in &self.blocks {
+            match block {
+                super::DocBlock::Paragraph(p) => f(p),
+                super::DocBlock::Table(t) => visit_table_paragraphs(t, &mut f),
+                super::DocBlock::Toc(_) | super::DocBlock::Linked(_) => {}
+            }
+        }
+        for block in &self.blocks {
+            if let Some(sec) = block
+                .paragraph()
+                .and_then(|p| p.props().section_end.as_deref())
+                .and_then(|pg| pg.section.as_deref())
+            {
+                for s in &sec.stories {
+                    for p in &s.paragraphs {
+                        f(p);
+                    }
+                }
+            }
+        }
+        if let Some(sec) = self.page.section.as_deref() {
+            for s in &sec.stories {
+                for p in &s.paragraphs {
+                    f(p);
+                }
+            }
+        }
+        self.for_each_box_list(|_, ps| {
+            for p in ps {
+                f(p);
+            }
+        });
+        for p in &self.header {
+            f(p);
+        }
+        for p in &self.footer {
+            f(p);
+        }
+        for n in &self.notes {
+            for p in &n.paragraphs {
+                f(p);
+            }
+        }
+    }
+
     /// Paragraphs in body reading order (including cells), then the other parts.
     pub(crate) fn all_paragraphs(&self) -> impl DoubleEndedIterator<Item = &Paragraph> {
-        let pages = self
-            .blocks
-            .iter()
-            .filter_map(|b| b.paragraph()?.section_end.as_deref())
-            .chain(std::iter::once(&self.page));
-        super::references::body(self)
-            .chain(
-                pages
-                    .filter_map(|page| page.section.as_ref())
-                    .flat_map(|section| &section.stories)
-                    .flat_map(|s| &s.paragraphs),
-            )
-            .chain(self.box_paragraphs())
-            .chain(&self.header)
-            .chain(&self.footer)
-            .chain(self.notes.iter().flat_map(|n| &n.paragraphs))
+        let mut out = Vec::with_capacity(self.blocks.len());
+        self.for_each_paragraph(|p| out.push(p));
+        out.into_iter()
+    }
+}
+
+fn visit_table_paragraphs<'a>(t: &'a super::DocTable, f: &mut impl FnMut(&'a Paragraph)) {
+    for row in &t.rows {
+        for cell in &row.cells {
+            for p in &cell.paragraphs {
+                if !cell.tables_before.is_empty()
+                    && let Some(nested) = cell.tables_before.get(&p.id)
+                {
+                    for nt in nested {
+                        visit_table_paragraphs(nt, f);
+                    }
+                }
+                f(p);
+            }
+        }
     }
 }
 
 pub(crate) fn check_range(doc: &Doc, range: &DocRange) -> Result<(), Error> {
-    let paragraphs: Vec<_> = doc.all_paragraphs().collect();
-    check_endpoints(range, paragraphs.is_empty(), |id| {
-        paragraphs
-            .iter()
-            .copied()
-            .enumerate()
-            .find(|(_, p)| p.id == id)
-    })
+    let empty = doc.index().paragraph_count == 0;
+    check_endpoints(range, empty, |id| doc.paragraph_with_order(id))
 }
 
 /// Opening a file validates many independent ranges on one immutable paragraph order.
 pub(crate) fn range_checker(doc: &Doc) -> impl Fn(&DocRange) -> Result<(), Error> + '_ {
-    let paragraphs = by_id(doc.all_paragraphs().enumerate().collect());
-    move |range| check_endpoints(range, paragraphs.is_empty(), |id| find_id(&paragraphs, id))
-}
-
-/// Paragraphs with their places, sorted by their (unique) IDs for `find_id`.
-pub(crate) fn by_id(mut paragraphs: Vec<(usize, &Paragraph)>) -> Vec<(usize, &Paragraph)> {
-    usual_base::sort::sort_by(&mut paragraphs, |a, b| a.1.id.cmp(&b.1.id));
-    paragraphs
-}
-
-pub(crate) fn find_id<'a>(
-    paragraphs: &[(usize, &'a Paragraph)],
-    id: &str,
-) -> Option<(usize, &'a Paragraph)> {
-    let i = paragraphs
-        .binary_search_by_key(&id, |(_, p)| p.id.as_str())
-        .ok()?;
-    Some(paragraphs[i])
+    let empty = doc.index().paragraph_count == 0;
+    move |range| check_endpoints(range, empty, |id| doc.paragraph_with_order(id))
 }
 
 fn check_endpoints<'a>(
@@ -119,9 +149,9 @@ pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
     let mut ops = Vec::new();
     let mut page = crate::DocPageChanges::default();
     // Resolve nested content before a reference to it can disappear.
-    let selected = |mark: &Option<Box<Suggestion>>| {
+    let selected = |mark: Option<&Suggestion>| {
         *category != Some(crate::RevisionCategory::Formatting)
-            && selected_mark(mark.as_deref(), ids.as_deref())
+            && selected_mark(mark, ids.as_deref())
     };
     // The paragraph after `p` in reading order. `Doc::following` is either that one or none,
     // so a join is looked up only when it could be one: `following` scans the document.
@@ -130,8 +160,8 @@ pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
         let mut to = text::paragraph_length(p);
         for run in p.runs.iter().rev() {
             let from = to - text::length(&run.text);
-            let inserted = selected(&run.marks.inserted);
-            let deleted = selected(&run.marks.deleted);
+            let inserted = selected(run.marks.inserted());
+            let deleted = selected(run.marks.deleted());
             if (accept && deleted) || (!accept && inserted) {
                 ops.push(Op::DeleteText {
                     paragraph: p.id.clone(),
@@ -146,7 +176,7 @@ pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 };
                 if *category != Some(crate::RevisionCategory::Content) {
                     marks.formatted = super::format_review::resolve(
-                        run.marks.formatted.as_deref().unwrap_or_default(),
+                        run.marks.formatted().map_or(&[], Vec::as_slice),
                         ids.as_ref(),
                         accept,
                         |v| marks.restore(v),
@@ -157,14 +187,15 @@ pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                         paragraph: p.id.clone(),
                         from,
                         to,
-                        marks,
+                        marks: Box::new(marks),
                     });
                 }
             }
             to = from;
         }
-        let inserted = selected(&p.inserted);
-        let joined = selected(&p.joined);
+        let pp = p.props();
+        let inserted = selected(pp.inserted.as_deref());
+        let joined = selected(pp.joined.as_deref());
         let mut changes = ParagraphChanges {
             inserted: cleared(inserted),
             joined: cleared(joined),
@@ -173,7 +204,7 @@ pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
         let mut style = None;
         if *category != Some(crate::RevisionCategory::Content) {
             changes.formatted = super::format_review::resolve(
-                p.formatted.as_deref().unwrap_or_default(),
+                pp.formatted.as_deref().unwrap_or_default(),
                 ids.as_ref(),
                 accept,
                 |v| match v {
@@ -188,17 +219,17 @@ pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             ops.push(Op::SetParagraph {
                 paragraph: p.id.clone(),
                 style,
-                settings: Some(changes),
+                settings: Some(Box::new(changes)),
             });
         }
         let may_join = if accept {
             joined
         } else {
-            later.is_some_and(|next| selected(&next.inserted))
+            later.is_some_and(|next| selected(next.props().inserted.as_deref()))
         };
         if may_join
             && let Some(next) = doc.following(&p.id)
-            && ((accept && joined) || (!accept && selected(&next.inserted)))
+            && ((accept && joined) || (!accept && selected(next.props().inserted.as_deref())))
         {
             ops.push(Op::JoinParagraphs {
                 paragraph: p.id.clone(),
@@ -207,7 +238,9 @@ pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
         later = Some(p);
     }
     if !page.section.is_keep() {
-        ops.push(Op::SetDocPage { settings: page });
+        ops.push(Op::SetDocPage {
+            settings: Box::new(page),
+        });
     }
     Some(
         tables

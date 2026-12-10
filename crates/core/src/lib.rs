@@ -23,7 +23,7 @@ pub use doc::{
     ParagraphChanges, ParagraphList, PictureBorder, PictureWrap, ReferenceDisplay, ResolvedAnchor,
     RevisionCategory, Run, SectionOptions, SectionStart, SplitCellIds, Suggestion, TabAlignment,
     TabLeader, TabStop, TableRevision, TextBoxStory, TextScript, Toc, TocEntry, TocOptions,
-    UnderlineStyle, ViewEntry, ViewPart, doc_styles,
+    UnderlineStyle, ViewEntry, ViewPart, ViewPatchPlan, doc_styles,
 };
 #[cfg(feature = "files")]
 pub use doc::{DocxLeftOut, DocxRead, doc_from_docx};

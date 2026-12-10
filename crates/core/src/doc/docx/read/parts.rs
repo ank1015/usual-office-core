@@ -509,8 +509,15 @@ fn open_reader(
                 &def.para,
                 &super::ParagraphProps::default(),
             );
-            named.paragraph.list = p.list.map_or(crate::Change::Clear, crate::Change::Set);
-            named.paragraph.numbering = p.numbering.map_or(crate::Change::Keep, crate::Change::Set);
+            let pr = p.props();
+            named.paragraph.list = pr
+                .list
+                .clone()
+                .map_or(crate::Change::Clear, crate::Change::Set);
+            named.paragraph.numbering = pr
+                .numbering
+                .clone()
+                .map_or(crate::Change::Keep, crate::Change::Set);
         }
     }
     Ok(Reader {
@@ -712,8 +719,9 @@ fn read_sections(
             && sections.peek().is_some_and(|(id, _)| id == &p.id)
         {
             let (_, section) = sections.next().unwrap();
-            p.section_break_after = Some(true);
-            p.section_end = Some(Box::new(read_section(
+            let pr = p.props_mut();
+            pr.section_break_after = Some(true);
+            pr.section_end = Some(Box::new(read_section(
                 archive,
                 reader,
                 &section,
@@ -941,16 +949,22 @@ impl Reader {
             u32::try_from(self.inserted_breaks.len()).unwrap_or(u32::MAX);
         let mut resolve = |p: &mut Paragraph| {
             if let Some(mark) = insertions.remove(&p.id) {
-                p.inserted = Some(mark);
+                p.props_mut().inserted = Some(mark);
             }
             for r in &mut p.runs {
-                if let Some(DocObject::Reference { anchor, .. }) = &mut r.marks.object
+                if let Some(DocObject::Reference { anchor, .. }) = r.marks.object_mut()
                     && let Some(id) = self.bookmarks.get(anchor)
                 {
                     anchor.clone_from(id);
                 }
-                if let Some(name) = r.marks.link.as_deref().and_then(|l| l.strip_prefix('#')) {
-                    r.marks.link = self.bookmarks.get(name).map(|id| format!("#{id}"));
+                if let Some(name) = r
+                    .marks
+                    .link()
+                    .and_then(|l| l.strip_prefix('#'))
+                    .map(str::to_owned)
+                {
+                    r.marks
+                        .set_link(self.bookmarks.get(&name).map(|id| format!("#{id}")));
                 }
             }
             text::normalize(&mut p.runs);

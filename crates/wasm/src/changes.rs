@@ -112,10 +112,7 @@ impl<'a> SettingsDelta<'a> {
             footnote_options,
             endnote_options,
             bookmarks,
-            blocks: _,
-            header: _,
-            footer: _,
-            notes: _,
+            ..
         } = doc;
         let changed = Self {
             page: (old.page != *page).then_some(page),
@@ -162,10 +159,7 @@ fn sync_settings(view: &mut Doc, doc: &Doc) {
         footnote_options,
         endnote_options,
         bookmarks,
-        blocks: _,
-        header: _,
-        footer: _,
-        notes: _,
+        ..
     } = doc;
     if view.page != *page {
         view.page.clone_from(page);
@@ -210,9 +204,9 @@ impl EditorView {
         ops: Vec<Op>,
         publish: impl FnOnce(&ViewChanges<'_>) -> R,
     ) -> Result<R, usual_core::Error> {
-        let targets = self.doc.text_edit_targets(&ops);
+        let plan = self.doc.view_patch_plan(&ops);
         let reverse = document.apply(ops)?;
-        let Some(entries) = targets.and_then(|t| document.text_edit_view(&self.doc, &t)) else {
+        let Some(entries) = plan.and_then(|p| document.patch_view(&self.doc, &p)) else {
             let next = Self::read(document);
             let result = publish(&next.changes(self, reverse));
             *self = next;
@@ -231,15 +225,25 @@ impl EditorView {
         for (part, index, entry) in &entries {
             match (part, entry) {
                 (ViewPart::Blocks, ViewEntry::Block(b)) => {
-                    entry_delta(&mut changes.blocks, *index, b);
+                    if self.doc.blocks.get(*index) != Some(b) {
+                        entry_delta(&mut changes.blocks, *index, b);
+                    }
                 }
                 (ViewPart::Header, ViewEntry::Margin(p)) => {
-                    entry_delta(&mut changes.header, *index, p);
+                    if self.doc.header.get(*index) != Some(p) {
+                        entry_delta(&mut changes.header, *index, p);
+                    }
                 }
                 (ViewPart::Footer, ViewEntry::Margin(p)) => {
-                    entry_delta(&mut changes.footer, *index, p);
+                    if self.doc.footer.get(*index) != Some(p) {
+                        entry_delta(&mut changes.footer, *index, p);
+                    }
                 }
-                (ViewPart::Notes, ViewEntry::Note(n)) => entry_delta(&mut changes.notes, *index, n),
+                (ViewPart::Notes, ViewEntry::Note(n)) => {
+                    if self.doc.notes.get(*index) != Some(n) {
+                        entry_delta(&mut changes.notes, *index, n);
+                    }
+                }
                 _ => unreachable!("a view entry is in its own part"),
             }
         }

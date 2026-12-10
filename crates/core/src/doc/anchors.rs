@@ -28,22 +28,13 @@ struct Bias {
 }
 
 fn changed_blocks(old: &Doc, new: &Doc) -> Vec<Step> {
-    // `Doc::paragraph` scans the document. Look each one up in a sorted list of the same
-    // paragraphs instead (IDs are unique), so a table edit is not quadratic in its size.
-    let found = super::review::by_id(
-        new.paragraphs()
-            .chain(new.lists().flat_map(|(_, ps)| ps))
-            .enumerate()
-            .collect(),
-    );
-    let find = |id: &str| super::review::find_id(&found, id).map(|(_, p)| p);
-    old.all_paragraphs()
-        .flat_map(|p| match find(&p.id) {
-            None => vec![Step::Gone { p: p.id.clone() }],
-            Some(q) if p.runs != q.runs => rewritten(p, q),
-            _ => Vec::new(),
-        })
-        .collect()
+    let mut out = Vec::new();
+    old.for_each_paragraph(|p| match new.paragraph(&p.id) {
+        None => out.push(Step::Gone { p: p.id.clone() }),
+        Some(q) if p.runs != q.runs => out.extend(rewritten(p, q)),
+        _ => {}
+    });
+    out
 }
 
 pub(crate) fn shift_insert(
@@ -268,7 +259,7 @@ fn keeps_paragraphs(doc: &Doc, op: &Op) -> bool {
         }
         Op::JoinParagraphs { paragraph } => doc
             .paragraph(paragraph)
-            .is_some_and(|p| p.section_end.is_none()),
+            .is_some_and(|p| p.props().section_end.is_none()),
         Op::SplitParagraph { .. }
         | Op::InsertParagraphs { .. }
         | Op::SetStyle { .. }
@@ -400,10 +391,10 @@ fn removed<'a>(doc: &'a Doc, ids: &'a [String]) -> Option<std::collections::BTre
         }
     }
     for p in paragraphs {
-        if p.section_end.is_some()
+        if p.props().section_end.is_some()
             || p.runs
                 .iter()
-                .any(|r| matches!(r.marks.object, Some(super::DocObject::Shape(_))))
+                .any(|r| matches!(r.marks.object(), Some(super::DocObject::Shape(_))))
         {
             return None;
         }
@@ -498,10 +489,10 @@ fn moved_range(
     if from.paragraph == to.paragraph {
         // When a whole selection was rewritten its two inward-biased ends can cross.
         from.at = from.at.min(to.at);
-    } else if after
-        .all_paragraphs()
-        .find(|p| p.id == from.paragraph || p.id == to.paragraph)
-        .is_some_and(|p| p.id == to.paragraph)
+    } else if let (Some(a), Some(b)) = (
+        after.reading_order(&from.paragraph),
+        after.reading_order(&to.paragraph),
+    ) && a > b
     {
         std::mem::swap(&mut from, &mut to);
     }

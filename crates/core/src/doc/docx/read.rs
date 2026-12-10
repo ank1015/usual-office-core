@@ -210,24 +210,47 @@ impl RunProps {
         );
     }
     fn over(self, base: &Marks) -> Marks {
-        Marks {
-            bold: self.bold.or(base.bold),
-            italic: self.italic.or(base.italic),
-            underline: self.underline.or(base.underline),
-            caps: self.caps.or(base.caps),
-            small_caps: self.small_caps.or(base.small_caps),
-            underline_style: self.underline_style.unwrap_or(base.underline_style),
-            underline_color: self
-                .underline_color
-                .unwrap_or_else(|| base.underline_color.clone()),
-            strike: self.strike.or(base.strike),
-            script: self.script.unwrap_or(base.script),
-            font: self.font.or_else(|| base.font.clone()),
-            size: self.size.or(base.size),
-            color: self.color.or_else(|| base.color.clone()),
-            highlight: self.highlight.unwrap_or_else(|| base.highlight.clone()),
-            ..base.clone()
+        let mut out = base.clone();
+        if let Some(v) = self.bold {
+            out.set_bold(Some(v));
         }
+        if let Some(v) = self.italic {
+            out.set_italic(Some(v));
+        }
+        if let Some(v) = self.underline {
+            out.set_underline(Some(v));
+        }
+        if let Some(v) = self.caps {
+            out.set_caps(Some(v));
+        }
+        if let Some(v) = self.small_caps {
+            out.set_small_caps(Some(v));
+        }
+        if let Some(v) = self.underline_style {
+            out.set_underline_style(v);
+        }
+        if let Some(v) = self.underline_color {
+            out.set_underline_color(v);
+        }
+        if let Some(v) = self.strike {
+            out.set_strike(Some(v));
+        }
+        if let Some(v) = self.script {
+            out.set_script(v);
+        }
+        if let Some(v) = self.font {
+            out.set_font(Some(v));
+        }
+        if let Some(v) = self.size {
+            out.set_size(Some(v));
+        }
+        if let Some(v) = self.color {
+            out.set_color(Some(v));
+        }
+        if let Some(v) = self.highlight {
+            out.set_highlight(v);
+        }
+        out
     }
 }
 
@@ -720,25 +743,29 @@ fn style_key(id: &str) -> &str {
 fn named_properties(run: &RunProps, para: &ParagraphProps) -> crate::NamedStyle {
     let empty = Paragraph::new(String::new(), String::new());
     let mut p = empty.clone();
-    p.align = para.align;
-    p.indent_left = para.left;
-    p.indent_right = para.right;
-    p.indent_first = para.first;
-    p.space_before = para.before;
-    p.space_after = para.after;
-    p.line_spacing = para.line;
-    p.line_rule = para.line_rule;
-    p.bidi = para.bidi;
-    p.keep_next = para.keep_next;
-    p.keep_lines = para.keep_lines;
-    p.widow_control = para.widow_control;
-    p.contextual_spacing = para.contextual;
-    p.page_break_before = para.page_break;
-    p.shading.clone_from(&para.shading);
-    p.borders = para.borders.clone().map(Box::new);
-    if !para.tabs.is_empty() {
-        p.tab_stops = Some(para.tabs.iter().filter_map(|(_, s)| s.clone()).collect());
+    {
+        let pp = p.props_mut();
+        pp.align = para.align;
+        pp.indent_left = para.left;
+        pp.indent_right = para.right;
+        pp.indent_first = para.first;
+        pp.space_before = para.before;
+        pp.space_after = para.after;
+        pp.line_spacing = para.line;
+        pp.line_rule = para.line_rule;
+        pp.bidi = para.bidi;
+        pp.keep_next = para.keep_next;
+        pp.keep_lines = para.keep_lines;
+        pp.widow_control = para.widow_control;
+        pp.contextual_spacing = para.contextual;
+        pp.page_break_before = para.page_break;
+        pp.shading.clone_from(&para.shading);
+        pp.borders = para.borders.clone().map(Box::new);
+        if !para.tabs.is_empty() {
+            pp.tab_stops = Some(para.tabs.iter().filter_map(|(_, s)| s.clone()).collect());
+        }
     }
+    p.compact_props();
     crate::NamedStyle {
         run: crate::MarkChanges::from_marks(run.clone().over(&Marks::default())),
         paragraph: crate::ParagraphChanges::between(&empty, &p),
@@ -851,7 +878,7 @@ struct Level {
 #[derive(Debug, Default)]
 struct Numbering {
     nums: HashMap<u32, Vec<Option<Level>>>,
-    definitions: std::collections::BTreeMap<u32, ListNumbering>,
+    definitions: std::collections::BTreeMap<u32, std::sync::Arc<ListNumbering>>,
 }
 
 fn level_of(lvl: &Element) -> Level {
@@ -974,13 +1001,13 @@ impl Numbering {
                     .collect();
                 definitions.insert(
                     id,
-                    ListNumbering {
+                    std::sync::Arc::new(ListNumbering {
                         values: Vec::new(),
                         id: name
                             .and_then(|s| s.strip_prefix("Usual Office list "))
                             .map_or_else(|| format!("num{id}"), str::to_owned),
                         levels: definitions_for_levels,
-                    },
+                    }),
                 );
             }
             nums.insert(id, levels);
@@ -1019,8 +1046,9 @@ impl Numbering {
             if let Some(found) = found {
                 level_para = found.para.clone();
             }
-            paragraph.list = Some(list_of(level, found));
-            paragraph.numbering = self.definitions.get(&num).cloned().map(Box::new);
+            let pr = paragraph.props_mut();
+            pr.list = Some(list_of(level, found));
+            pr.numbering = self.definitions.get(&num).cloned();
         }
         (level, level_para)
     }
@@ -1209,75 +1237,78 @@ fn fallback_format(
     let look = Look::from(style_run, style_para);
     let mut effective = style_para.clone();
     effective.under(direct);
-    paragraph.bidi = effective.bidi;
-    paragraph.keep_next = effective.keep_next;
-    paragraph.keep_lines = effective.keep_lines;
-    paragraph.widow_control = effective.widow_control;
-    paragraph.contextual_spacing = effective.contextual;
-    paragraph.shading = effective.shading;
-    paragraph.borders = effective.borders.map(Box::new);
-    paragraph.line_rule = effective.line_rule;
-    if !effective.tabs.is_empty() || has_tabs {
-        paragraph.tab_stops = Some(effective.tabs.into_iter().filter_map(|(_, s)| s).collect());
+    {
+        let pr = paragraph.props_mut();
+        pr.bidi = effective.bidi;
+        pr.keep_next = effective.keep_next;
+        pr.keep_lines = effective.keep_lines;
+        pr.widow_control = effective.widow_control;
+        pr.contextual_spacing = effective.contextual;
+        pr.shading = effective.shading;
+        pr.borders = effective.borders.map(Box::new);
+        pr.line_rule = effective.line_rule;
+        if !effective.tabs.is_empty() || has_tabs {
+            pr.tab_stops = Some(effective.tabs.into_iter().filter_map(|(_, s)| s).collect());
+        }
+        pr.page_break_before = direct.page_break.or(style_para.page_break);
+        pr.align = direct.align.or_else(|| unless(look.align, &our_look.align));
+        pr.space_before = direct
+            .before
+            .or_else(|| unless_length(look.before, our_look.before, TWIPS));
+        pr.space_after = direct
+            .after
+            .or_else(|| unless_length(look.after, our_look.after, TWIPS));
+        pr.line_spacing = if pr.line_rule.is_some() {
+            effective.line
+        } else {
+            direct
+                .line
+                .or_else(|| unless_length(look.line, our_look.line, LINES))
+        };
+        if anonymous_cell {
+            pr.space_after = direct.after;
+            pr.line_spacing = direct.line;
+        }
+        pr.indent_right = direct
+            .right
+            .or(level_para.right)
+            .or_else(|| unless_length(look.right, our_look.right, TWIPS));
+        if pr.list.is_some() {
+            // A list paragraph is where its level puts it, unless it sets otherwise
+            // (DOCS-MODEL-003): 36 points a level, hanging 18.
+            let at = 36.0 * f64::from(level + 1);
+            pr.indent_left = direct
+                .left
+                .or_else(|| unless_length(level_para.left.unwrap_or(look.left), at, TWIPS));
+            pr.indent_first = direct
+                .first
+                .or_else(|| unless_length(level_para.first.unwrap_or(look.first), -18.0, TWIPS));
+        } else {
+            pr.indent_left = direct
+                .left
+                .or_else(|| unless_length(look.left, our_look.left, TWIPS));
+            pr.indent_first = direct
+                .first
+                .or_else(|| unless_length(look.first, our_look.first, TWIPS));
+        }
     }
-    paragraph.page_break_before = direct.page_break.or(style_para.page_break);
-    paragraph.align = direct.align.or_else(|| unless(look.align, &our_look.align));
-    paragraph.space_before = direct
-        .before
-        .or_else(|| unless_length(look.before, our_look.before, TWIPS));
-    paragraph.space_after = direct
-        .after
-        .or_else(|| unless_length(look.after, our_look.after, TWIPS));
-    paragraph.line_spacing = if paragraph.line_rule.is_some() {
-        effective.line
-    } else {
-        direct
-            .line
-            .or_else(|| unless_length(look.line, our_look.line, LINES))
-    };
-    if anonymous_cell {
-        paragraph.space_after = direct.after;
-        paragraph.line_spacing = direct.line;
-    }
-    paragraph.indent_right = direct
-        .right
-        .or(level_para.right)
-        .or_else(|| unless_length(look.right, our_look.right, TWIPS));
-    if paragraph.list.is_some() {
-        // A list paragraph is where its level puts it, unless it sets otherwise
-        // (DOCS-MODEL-003): 36 points a level, hanging 18.
-        let at = 36.0 * f64::from(level + 1);
-        paragraph.indent_left = direct
-            .left
-            .or_else(|| unless_length(level_para.left.unwrap_or(look.left), at, TWIPS));
-        paragraph.indent_first = direct
-            .first
-            .or_else(|| unless_length(level_para.first.unwrap_or(look.first), -18.0, TWIPS));
-    } else {
-        paragraph.indent_left = direct
-            .left
-            .or_else(|| unless_length(look.left, our_look.left, TWIPS));
-        paragraph.indent_first = direct
-            .first
-            .or_else(|| unless_length(look.first, our_look.first, TWIPS));
-    }
+    paragraph.compact_props();
 
-    Marks {
-        bold: unless(look.bold, &our_look.bold),
-        italic: unless(look.italic, &our_look.italic),
-        underline: unless(look.underline, &our_look.underline),
-        strike: unless(look.strike, &our_look.strike),
-        font: (!look.font.eq_ignore_ascii_case(&our_look.font)).then(|| look.font.clone()),
-        size: unless_length(look.size, our_look.size, HALF_POINTS),
-        color: unless(look.color.clone(), &our_look.color),
-        script: style_run.script.flatten(),
-        caps: style_run.caps,
-        small_caps: style_run.small_caps,
-        underline_style: style_run.underline_style.flatten(),
-        underline_color: style_run.underline_color.clone().flatten(),
-        highlight: style_run.highlight.clone().flatten(),
-        ..Marks::default()
-    }
+    let mut marks = Marks::default();
+    marks.set_bold(unless(look.bold, &our_look.bold));
+    marks.set_italic(unless(look.italic, &our_look.italic));
+    marks.set_underline(unless(look.underline, &our_look.underline));
+    marks.set_strike(unless(look.strike, &our_look.strike));
+    marks.set_font((!look.font.eq_ignore_ascii_case(&our_look.font)).then(|| look.font.clone()));
+    marks.set_size(unless_length(look.size, our_look.size, HALF_POINTS));
+    marks.set_color(unless(look.color.clone(), &our_look.color));
+    marks.set_script(style_run.script.flatten());
+    marks.set_caps(style_run.caps);
+    marks.set_small_caps(style_run.small_caps);
+    marks.set_underline_style(style_run.underline_style.flatten());
+    marks.set_underline_color(style_run.underline_color.clone().flatten());
+    marks.set_highlight(style_run.highlight.clone().flatten());
+    marks
 }
 
 /// Whether two lengths are written as the same in a unit of Word's.
@@ -1414,7 +1445,7 @@ impl Reader {
             .skip_while(|e| !std::ptr::eq(*e, toc.start))
             .take_while(|e| include_tail || !std::ptr::eq(*e, toc.end));
         self.contents_comments(covered, &id);
-        blocks.push(DocBlock::Toc(Toc {
+        blocks.push(DocBlock::Toc(Box::new(Toc {
             id,
             levels: toc.options.levels,
             first_level: toc.options.first_level,
@@ -1424,7 +1455,7 @@ impl Reader {
             mapped_only: toc.options.mapped_only,
             manual_rows,
             entries: None,
-        }));
+        })));
         if !is_row && let Some(after) = after {
             self.paragraph(&after);
         }
@@ -1433,7 +1464,7 @@ impl Reader {
                 .any(|e| e.is(W, "br") && e.attr(W, "type") == Some("page"))
         {
             let mut boundary = Paragraph::new(self.paragraph_id(), "Normal".into());
-            boundary.page_break_after = Some(true);
+            boundary.props_mut().page_break_after = Some(true);
             self.paragraphs.push(boundary);
         }
     }
@@ -1466,7 +1497,7 @@ impl Reader {
                 blocks.extend(self.take_paragraphs().into_iter().map(DocBlock::Paragraph));
                 if let Some((t, pair)) = table::reviewed(self, e, children.get(at).copied()) {
                     at += usize::from(pair);
-                    blocks.push(DocBlock::Table(t));
+                    blocks.push(DocBlock::Table(Box::new(t)));
                 } else {
                     self.flat_table(e);
                 }
@@ -1474,7 +1505,7 @@ impl Reader {
                 if let Some(c) = e.child(W, "sdtContent") {
                     if let Some(state) = fields::link(e).filter(|_| !self.in_cell) {
                         blocks.extend(self.take_paragraphs().into_iter().map(DocBlock::Paragraph));
-                        blocks.push(DocBlock::Linked(crate::LinkedBlock {
+                        blocks.push(DocBlock::Linked(Box::new(crate::LinkedBlock {
                             id: self.id("linked"),
                             state,
                             style: e
@@ -1482,7 +1513,7 @@ impl Reader {
                                 .filter(|s| !s.is_empty())
                                 .map(str::to_owned),
                             look: e.attr(review::UO, "tableLook").and_then(|s| s.parse().ok()),
-                        }));
+                        })));
                     } else if e.child(W, "sdtPr").is_some_and(|pr| {
                         descendants(pr).any(|el| {
                             el.is(W, "docPartGallery")
@@ -1494,7 +1525,7 @@ impl Reader {
                         blocks.extend(self.take_paragraphs().into_iter().map(DocBlock::Paragraph));
                         let id = self.id("toc");
                         self.contents_comments(descendants(c), &id);
-                        blocks.push(DocBlock::Toc(Toc {
+                        blocks.push(DocBlock::Toc(Box::new(Toc {
                             id,
                             manual_rows: fields::static_rows(&c.elements().collect::<Vec<_>>()),
                             levels: options.levels,
@@ -1504,7 +1535,7 @@ impl Reader {
                             style_levels: options.styles,
                             mapped_only: options.mapped_only,
                             entries: None,
-                        }));
+                        })));
                     } else {
                         self.body(c, blocks);
                     }
@@ -1604,16 +1635,20 @@ impl Reader {
     }
 
     fn paragraph_mark(&mut self, p: &Element, ppr: Option<&Element>, paragraph: &mut Paragraph) {
-        paragraph.inserted = p
+        if let Some(ins) = p
             .attr(review::UO, "inserted")
             .and_then(|s| serde_json::from_str(s).ok())
             .filter(|mark| crate::doc::review::check_suggestions([Some(mark), None]).is_ok())
-            .map(Box::new);
+        {
+            paragraph.props_mut().inserted = Some(Box::new(ins));
+        }
         if let Some(rpr) = ppr.and_then(|p| p.child(W, "rPr")) {
             if let Some(ins) = rpr.child(W, "ins").and_then(review::suggestion) {
                 self.inserted_breaks.insert(paragraph.id.clone(), ins);
             }
-            paragraph.joined = rpr.child(W, "del").and_then(review::suggestion);
+            if let Some(del) = rpr.child(W, "del").and_then(review::suggestion) {
+                paragraph.props_mut().joined = Some(del);
+            }
         }
     }
 
@@ -1649,8 +1684,9 @@ impl Reader {
             self.left_out.styles += 1;
         }
         let mut paragraph = Paragraph::new(id, name);
-        paragraph.suppress_line_numbers =
-            ppr.and_then(|p| p.child(W, "suppressLineNumbers")).map(on);
+        if let Some(v) = ppr.and_then(|p| p.child(W, "suppressLineNumbers")).map(on) {
+            paragraph.props_mut().suppress_line_numbers = Some(v);
+        }
         let (level, level_para) =
             self.numbering
                 .apply(&mut paragraph, style_id, &direct, &style_para);
@@ -1681,27 +1717,35 @@ impl Reader {
         if self.styles.named.contains_key(&paragraph.style)
             || matches!(paragraph.style.as_str(), "List Bullet" | "List Number")
         {
-            if style_para.num.is_some() && direct.num.is_none() && direct.level.is_none() {
-                paragraph.list = None;
-                paragraph.numbering = None;
+            if style_para.num.is_some()
+                && direct.num.is_none()
+                && direct.level.is_none()
+                && let Some(pr) = paragraph.props.as_deref_mut()
+            {
+                pr.list = None;
+                pr.numbering = None;
             }
             if direct.num == Some(0) {
-                paragraph.suppress_style_list = Some(true);
+                paragraph.props_mut().suppress_style_list = Some(true);
             }
         }
         let mark = ppr.and_then(|p| p.child(W, "rPr")).map_or_else(
             || base.clone(),
             |rpr| {
                 let mut marks = run_props(rpr, &self.styles.theme).over(&base);
-                marks.character_style = rpr
-                    .child(W, "rStyle")
-                    .and_then(val)
-                    .filter(|id| self.styles.by_id.get(*id).is_some_and(|s| !s.paragraph))
-                    .map(|id| style_key(id).to_owned());
+                marks.set_character_style(
+                    rpr.child(W, "rStyle")
+                        .and_then(val)
+                        .filter(|id| self.styles.by_id.get(*id).is_some_and(|s| !s.paragraph))
+                        .map(|id| style_key(id).to_owned()),
+                );
                 marks
             },
         );
-        paragraph.mark = (mark != Marks::default()).then(|| Box::new(mark));
+        if mark != Marks::default() {
+            paragraph.props_mut().mark = Some(Box::new(mark));
+        }
+        paragraph.compact_props();
         (paragraph, base)
     }
     fn paragraph(&mut self, p: &Element) {
@@ -1724,7 +1768,7 @@ impl Reader {
                     paragraph.revisions_from(&old, &mark)
                 });
             if !history.is_empty() {
-                paragraph.formatted = Some(history);
+                paragraph.props_mut().formatted = Some(history);
             }
         }
         let mut building = self.start_paragraph(&paragraph.id);
@@ -1773,20 +1817,29 @@ impl Reader {
             .push((building.place.paragraph, building.runs, building.boundary));
         for (id, mut runs, boundary) in building.preceding {
             let mut part = paragraph.clone();
-            if id != paragraph.id {
-                part.page_break_before = None;
-                part.inserted = None;
+            if id != paragraph.id
+                && let Some(pr) = part.props.as_deref_mut()
+            {
+                pr.page_break_before = None;
+                pr.inserted = None;
             }
             if id != last {
-                part.joined = None;
+                if let Some(pr) = part.props.as_deref_mut() {
+                    pr.joined = None;
+                }
             } else if trailing_page {
-                part.page_break_after = Some(true);
+                part.props_mut().page_break_after = Some(true);
             }
             part.id = id;
-            part.column_break_before = (boundary == Some(Break::Column)).then_some(true);
-            if boundary == Some(Break::Page) {
-                part.page_break_before = Some(true);
+            if boundary == Some(Break::Column) {
+                part.props_mut().column_break_before = Some(true);
+            } else if let Some(pr) = part.props.as_deref_mut() {
+                pr.column_break_before = None;
             }
+            if boundary == Some(Break::Page) {
+                part.props_mut().page_break_before = Some(true);
+            }
+            part.compact_props();
             text::normalize(&mut runs);
             part.runs = runs;
             crate::doc::blocks::upgrade_literal_runs(&mut part);
@@ -1841,12 +1894,12 @@ impl Reader {
                 "hyperlink" => {
                     let mut linked = base.clone();
                     if let Some(link) = self.links.external(e) {
-                        linked.link = Some(link.to_owned());
+                        linked.set_link(Some(link.to_owned()));
                     } else if let Some(anchor) =
                         e.attr(W, "anchor").filter(|_| e.attr(R, "id").is_none())
                     {
                         *self.anchors.entry(anchor.into()).or_default() += 1;
-                        linked.link = Some(format!("#{anchor}"));
+                        linked.set_link(Some(format!("#{anchor}")));
                     } else {
                         self.left_out.links += 1;
                     }
@@ -1989,7 +2042,7 @@ impl Reader {
                     marks.revisions_from(&old, &mark)
                 });
             if !history.is_empty() {
-                marks.formatted = Some(history);
+                marks.set_formatted(Some(history));
             }
         }
         Some(marks)
@@ -2000,7 +2053,7 @@ impl Reader {
         if let Some(style) = rpr.and_then(|rpr| rpr.child(W, "rStyle")).and_then(val) {
             props = self.styles.character_style(style);
             let semantic = match style {
-                "Hyperlink" => base.link.is_some(),
+                "Hyperlink" => base.link().is_some(),
                 "FootnoteReference" => {
                     r.child(W, "footnoteReference").is_some() || r.child(W, "footnoteRef").is_some()
                 }
@@ -2025,10 +2078,9 @@ impl Reader {
         if props.hidden == Some(true) {
             return None;
         }
-        Some(Marks {
-            character_style,
-            ..props.over(base)
-        })
+        let mut out = props.over(base);
+        out.set_character_style(character_style);
+        Some(out)
     }
     fn run<'a>(&mut self, r: &'a Element, base: &Marks, building: &mut Building<'a>) {
         let Some(marks) = self.marks(r, base) else {
@@ -2231,12 +2283,11 @@ impl Building<'_> {
     }
     fn object(&mut self, object: DocObject, marks: &Marks) {
         self.place.at += 1;
+        let mut m = marks.clone();
+        m.set_object(Some(object));
         self.runs.push(Run {
             text: "￼".into(),
-            marks: Marks {
-                object: Some(object),
-                ..marks.clone()
-            },
+            marks: m,
         });
     }
 }

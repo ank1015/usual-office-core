@@ -118,8 +118,11 @@ pub(super) fn decision(doc: &Doc, ids: Option<&Vec<String>>, accept: bool) -> Ve
     ) {
         let decision = table.revision.as_ref().and_then(|rev| {
             if !rev.bands.is_empty() {
-                return super::table_bands::resolve(table, rev, ids, accept)
-                    .map(|table| Op::RestoreDocTable { table });
+                return super::table_bands::resolve(table, rev, ids, accept).map(|table| {
+                    Op::RestoreDocTable {
+                        table: Box::new(table),
+                    }
+                });
             }
             if ids.is_some_and(|ids| !ids.contains(&rev.mark.id)) {
                 return None;
@@ -142,13 +145,15 @@ pub(super) fn decision(doc: &Doc, ids: Option<&Vec<String>>, accept: bool) -> Ve
                     table.clone()
                 };
                 next.revision = None;
-                Some(Op::RestoreDocTable { table: next })
+                Some(Op::RestoreDocTable {
+                    table: Box::new(next),
+                })
             }
         });
         let mut nested_ops = Vec::new();
         let remaining = match &decision {
             Some(Op::RemoveParagraphs { .. }) => None,
-            Some(Op::RestoreDocTable { table }) => Some(table),
+            Some(Op::RestoreDocTable { table }) => Some(table.as_ref()),
             _ => Some(table),
         };
         if let Some(remaining) = remaining {

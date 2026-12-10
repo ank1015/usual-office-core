@@ -38,7 +38,7 @@ pub enum Op {
         paragraph: String,
         from: u32,
         to: u32,
-        marks: crate::MarkChanges,
+        marks: Box<crate::MarkChanges>,
     },
     /// Ends a document's paragraph at `at` (Enter): its text from there goes to a new paragraph
     /// `id` after it, with its style and what it sets. Split at the end of its text, a
@@ -62,7 +62,7 @@ pub enum Op {
         style: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "tsify", tsify(optional))]
-        settings: Option<crate::ParagraphChanges>,
+        settings: Option<Box<crate::ParagraphChanges>>,
     },
     /// Puts paragraphs (as `Document::view` gives them; a `label` is ignored) in a document after
     /// the paragraph `after`, or first when it is `null`.
@@ -90,7 +90,7 @@ pub enum Op {
     /// Sets the supplied page properties.
     SetDocPage {
         #[serde(flatten)]
-        settings: crate::DocPageChanges,
+        settings: Box<crate::DocPageChanges>,
     },
     /// Inserts a table in the body.
     InsertTable {
@@ -101,7 +101,7 @@ pub enum Op {
             feature = "tsify",
             tsify(type = "DocTable | Extract<DocBlock, { kind: 'table' }>")
         )]
-        table: crate::DocTable,
+        table: Box<crate::DocTable>,
     },
     /// Inserts a band of rows at a zero-based row boundary.
     InsertTableRows {
@@ -141,16 +141,16 @@ pub enum Op {
     /// Changes the given table settings.
     SetTable {
         table: String,
-        settings: crate::DocTableChanges,
+        settings: Box<crate::DocTableChanges>,
     },
     /// Changes the given cell settings.
     SetTableCell {
         cell: String,
-        settings: crate::DocCellChanges,
+        settings: Box<crate::DocCellChanges>,
     },
     /// Restores the structure and content of an existing table.
     RestoreDocTable {
-        table: crate::DocTable,
+        table: Box<crate::DocTable>,
     },
     SetLinkedTableStyle {
         block: String,
@@ -159,15 +159,15 @@ pub enum Op {
     },
     SetLink {
         #[serde(flatten)]
-        target: crate::LinkTarget,
-        link: crate::LinkReference,
+        target: Box<crate::LinkTarget>,
+        link: Box<crate::LinkReference>,
     },
     RefreshLink {
         #[serde(flatten)]
-        target: crate::LinkTarget,
+        target: Box<crate::LinkTarget>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "tsify", tsify(optional))]
-        cached: Option<crate::LinkValue>,
+        cached: Option<Box<crate::LinkValue>>,
         checked: f64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -178,12 +178,12 @@ pub enum Op {
     },
     RestoreLink {
         #[serde(flatten)]
-        target: crate::LinkTarget,
-        state: crate::LinkState,
+        target: Box<crate::LinkTarget>,
+        state: Box<crate::LinkState>,
     },
     BreakLink {
         #[serde(flatten)]
-        target: crate::LinkTarget,
+        target: Box<crate::LinkTarget>,
     },
     UpdateField {
         paragraph: String,
@@ -196,7 +196,7 @@ pub enum Op {
     },
     SetBookmarkRange {
         id: String,
-        range: crate::DocRange,
+        range: Box<crate::DocRange>,
     },
     /// Sets every bookmark at once. Kept so older edits still load; edits use the operations
     /// on one bookmark below (CHANGE-OP-001).
@@ -205,7 +205,7 @@ pub enum Op {
     },
     /// Adds a bookmark, at `at` in the list or at its end.
     AddBookmark {
-        bookmark: crate::Bookmark,
+        bookmark: Box<crate::Bookmark>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "tsify", tsify(optional))]
         at: Option<usize>,
@@ -221,7 +221,7 @@ pub enum Op {
     SetToc {
         #[serde(default, skip_serializing_if = "crate::Change::is_keep")]
         #[cfg_attr(feature = "tsify", tsify(optional, type = "TocOptions | null"))]
-        options: crate::Change<crate::TocOptions>,
+        options: crate::Change<Box<crate::TocOptions>>,
         toc: String,
         levels: u8,
     },
@@ -229,18 +229,18 @@ pub enum Op {
     InsertNote {
         paragraph: String,
         at: u32,
-        note: crate::DocNote,
+        note: Box<crate::DocNote>,
     },
     /// Puts back a note body removed along with its reference.
     RestoreDocNote {
         id: String,
         at: usize,
-        note: Option<crate::DocNote>,
+        note: Option<Box<crate::DocNote>>,
     },
     /// Restores page properties from a file predating the current page setup limits.
     RestoreDocPage {
         #[serde(flatten)]
-        settings: crate::DocPageChanges,
+        settings: Box<crate::DocPageChanges>,
     },
     /// Replaces the header or footer, clearing it when the list is empty.
     SetDocPart {
@@ -267,25 +267,25 @@ pub enum Op {
     SetCommentRange {
         thread: String,
         #[serde(flatten)]
-        range: crate::DocRange,
+        range: Box<crate::DocRange>,
     },
     /// Starts a comment thread at a cell, or on an element of a page, `id` its first message's
     /// and the thread's.
     AddComment {
         #[serde(flatten)]
-        anchor: crate::DocRange,
-        id: String,
-        author: String,
-        text: String,
+        anchor: Box<crate::DocRange>,
+        id: Box<str>,
+        author: Box<str>,
+        text: Box<str>,
         /// Milliseconds since 1970.
         at: f64,
     },
     /// Adds a reply to a thread. A resolved thread is reopened.
     ReplyComment {
-        thread: String,
-        id: String,
-        author: String,
-        text: String,
+        thread: Box<str>,
+        id: Box<str>,
+        author: Box<str>,
+        text: Box<str>,
         /// Milliseconds since 1970.
         at: f64,
     },
@@ -314,7 +314,7 @@ pub enum Op {
         thread: String,
         at: usize,
         #[cfg_attr(feature = "tsify", tsify(type = "CommentThread | null"))]
-        value: Option<crate::CommentThread>,
+        value: Option<Box<crate::CommentThread>>,
     },
 }
 
@@ -457,7 +457,7 @@ impl Op {
                     req "paragraph" => paragraph: String,
                     raw "from" => from: u32, whole_number_str,
                     raw "to" => to: u32, whole_number_str,
-                    req "marks" => marks: crate::MarkChanges
+                    req "marks" => marks: Box<crate::MarkChanges>
                 },
                 Self::FormatText { paragraph, from, to, marks }
             ),
@@ -486,7 +486,7 @@ impl Op {
                 {
                     req "paragraph" => paragraph: String,
                     opt "style" => style: String,
-                    opt "settings" => settings: crate::ParagraphChanges
+                    opt "settings" => settings: Box<crate::ParagraphChanges>
                 },
                 Self::SetParagraph { paragraph, style, settings }
             ),
@@ -530,7 +530,9 @@ impl Op {
             "setDocPage" => {
                 let stripped = obj.without_key("type")?;
                 let settings: crate::DocPageChanges = serde_json::from_str(&stripped)?;
-                Ok(Self::SetDocPage { settings })
+                Ok(Self::SetDocPage {
+                    settings: Box::new(settings),
+                })
             }
             "insertTable" => usual_base::de_map!(
                 obj,
@@ -540,7 +542,10 @@ impl Op {
                     opt "after" => after: String,
                     raw "table" => table: crate::DocTable, crate::doc::table::read_table_str
                 },
-                Self::InsertTable { after, table }
+                Self::InsertTable {
+                    after,
+                    table: Box::new(table),
+                }
             ),
             "insertTableRows" => usual_base::de_map!(
                 obj,
@@ -613,7 +618,7 @@ impl Op {
                 allow,
                 {
                     req "table" => table: String,
-                    req "settings" => settings: crate::DocTableChanges
+                    req "settings" => settings: Box<crate::DocTableChanges>
                 },
                 Self::SetTable { table, settings }
             ),
@@ -623,7 +628,7 @@ impl Op {
                 allow,
                 {
                     req "cell" => cell: String,
-                    req "settings" => settings: crate::DocCellChanges
+                    req "settings" => settings: Box<crate::DocCellChanges>
                 },
                 Self::SetTableCell { cell, settings }
             ),
@@ -631,7 +636,7 @@ impl Op {
                 obj,
                 Self,
                 allow,
-                { req "table" => table: crate::DocTable },
+                { req "table" => table: Box<crate::DocTable> },
                 Self::RestoreDocTable { table }
             ),
             "setLinkedTableStyle" => usual_base::de_map!(
@@ -648,17 +653,21 @@ impl Op {
             "setLink" => {
                 let (object, block, link) = usual_base::de_map!(
                     obj,
-                    (Option<crate::DocPlace>, Option<String>, crate::LinkReference),
+                    (
+                        Option<crate::DocPlace>,
+                        Option<String>,
+                        Box<crate::LinkReference>,
+                    ),
                     allow,
                     {
                         opt "object" => object: crate::DocPlace,
                         opt "block" => block: String,
-                        req "link" => link: crate::LinkReference
+                        req "link" => link: Box<crate::LinkReference>
                     },
                     (object, block, link)
                 )?;
                 Ok(Self::SetLink {
-                    target: target_from(object, block)?,
+                    target: Box::new(target_from(object, block)?),
                     link,
                 })
             }
@@ -668,7 +677,7 @@ impl Op {
                     (
                         Option<crate::DocPlace>,
                         Option<String>,
-                        Option<crate::LinkValue>,
+                        Option<Box<crate::LinkValue>>,
                         f64,
                         Option<crate::LinkError>,
                         Option<String>,
@@ -677,7 +686,7 @@ impl Op {
                     {
                         opt "object" => object: crate::DocPlace,
                         opt "block" => block: String,
-                        opt "cached" => cached: crate::LinkValue,
+                        opt "cached" => cached: Box<crate::LinkValue>,
                         req "checked" => checked: f64,
                         opt "error" => error: crate::LinkError,
                         opt "shown" => shown: String
@@ -685,7 +694,7 @@ impl Op {
                     (object, block, cached, checked, error, shown)
                 )?;
                 Ok(Self::RefreshLink {
-                    target: target_from(object, block)?,
+                    target: Box::new(target_from(object, block)?),
                     cached,
                     checked,
                     error,
@@ -695,17 +704,21 @@ impl Op {
             "restoreLink" => {
                 let (object, block, state) = usual_base::de_map!(
                     obj,
-                    (Option<crate::DocPlace>, Option<String>, crate::LinkState),
+                    (
+                        Option<crate::DocPlace>,
+                        Option<String>,
+                        Box<crate::LinkState>,
+                    ),
                     allow,
                     {
                         opt "object" => object: crate::DocPlace,
                         opt "block" => block: String,
-                        req "state" => state: crate::LinkState
+                        req "state" => state: Box<crate::LinkState>
                     },
                     (object, block, state)
                 )?;
                 Ok(Self::RestoreLink {
-                    target: target_from(object, block)?,
+                    target: Box::new(target_from(object, block)?),
                     state,
                 })
             }
@@ -721,7 +734,7 @@ impl Op {
                     (object, block)
                 )?;
                 Ok(Self::BreakLink {
-                    target: target_from(object, block)?,
+                    target: Box::new(target_from(object, block)?),
                 })
             }
             "updateField" => usual_base::de_map!(
@@ -751,7 +764,7 @@ impl Op {
                 allow,
                 {
                     req "id" => id: String,
-                    req "range" => range: crate::DocRange
+                    req "range" => range: Box<crate::DocRange>
                 },
                 Self::SetBookmarkRange { id, range }
             ),
@@ -767,7 +780,7 @@ impl Op {
                 Self,
                 allow,
                 {
-                    req "bookmark" => bookmark: crate::Bookmark,
+                    req "bookmark" => bookmark: Box<crate::Bookmark>,
                     opt "at" => at: usize
                 },
                 Self::AddBookmark { bookmark, at }
@@ -791,7 +804,7 @@ impl Op {
                 Self,
                 allow,
                 {
-                    def "options" => options: crate::Change<crate::TocOptions>,
+                    def "options" => options: crate::Change<Box<crate::TocOptions>>,
                     req "toc" => toc: String,
                     req "levels" => levels: u8
                 },
@@ -804,7 +817,7 @@ impl Op {
                 {
                     req "paragraph" => paragraph: String,
                     req "at" => at: u32,
-                    req "note" => note: crate::DocNote
+                    req "note" => note: Box<crate::DocNote>
                 },
                 Self::InsertNote { paragraph, at, note }
             ),
@@ -815,14 +828,16 @@ impl Op {
                 {
                     req "id" => id: String,
                     req "at" => at: usize,
-                    opt "note" => note: crate::DocNote
+                    opt "note" => note: Box<crate::DocNote>
                 },
                 Self::RestoreDocNote { id, at, note }
             ),
             "restoreDocPage" => {
                 let stripped = obj.without_key("type")?;
                 let settings: crate::DocPageChanges = serde_json::from_str(&stripped)?;
-                Ok(Self::RestoreDocPage { settings })
+                Ok(Self::RestoreDocPage {
+                    settings: Box::new(settings),
+                })
             }
             "setDocPart" => usual_base::de_map!(
                 obj,
@@ -866,7 +881,7 @@ impl Op {
                 },
                 Self::SetCommentRange {
                     thread,
-                    range: crate::DocRange { from, to, deleted }
+                    range: Box::new(crate::DocRange { from, to, deleted })
                 }
             ),
             "addComment" => usual_base::de_map!(
@@ -877,13 +892,13 @@ impl Op {
                     req "from" => from: crate::DocPlace,
                     req "to" => to: crate::DocPlace,
                     def "deleted" => deleted: bool,
-                    req "id" => id: String,
-                    req "author" => author: String,
-                    req "text" => text: String,
+                    req "id" => id: Box<str>,
+                    req "author" => author: Box<str>,
+                    req "text" => text: Box<str>,
                     req "at" => at: f64
                 },
                 Self::AddComment {
-                    anchor: crate::DocRange { from, to, deleted },
+                    anchor: Box::new(crate::DocRange { from, to, deleted }),
                     id,
                     author,
                     text,
@@ -895,10 +910,10 @@ impl Op {
                 Self,
                 allow,
                 {
-                    req "thread" => thread: String,
-                    req "id" => id: String,
-                    req "author" => author: String,
-                    req "text" => text: String,
+                    req "thread" => thread: Box<str>,
+                    req "id" => id: Box<str>,
+                    req "author" => author: Box<str>,
+                    req "text" => text: Box<str>,
                     req "at" => at: f64
                 },
                 Self::ReplyComment { thread, id, author, text, at }
@@ -942,7 +957,7 @@ impl Op {
                 {
                     req "thread" => thread: String,
                     req "at" => at: usize,
-                    opt "value" => value: crate::CommentThread
+                    opt "value" => value: Box<crate::CommentThread>
                 },
                 Self::RestoreThread { thread, at, value }
             ),

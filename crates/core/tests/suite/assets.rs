@@ -118,7 +118,7 @@ fn change_asset_001_a_picture_is_inserted_only_after_its_bytes_are_added() {
     if let Op::InsertText {
         marks: Some(marks), ..
     } = &mut wrong_format
-        && let Some(usual_core::DocObject::Picture { format, .. }) = &mut marks.object
+        && let Some(usual_core::DocObject::Picture { format, .. }) = marks.object_mut()
     {
         *format = ImageFormat::Png;
     }
