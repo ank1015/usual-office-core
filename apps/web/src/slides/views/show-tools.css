@@ -1,0 +1,183 @@
+/* The slide show bar's tools (ShowTools.tsx), as PowerPoint for the web's (`220-` to `230-`). */
+.sl-show-divider {
+  align-self: stretch;
+  width: 1px;
+  margin: 4px 4px;
+  background: rgb(255 255 255 / 60%);
+}
+
+.sl-show-bar .sl-show-button + .sl-show-button,
+.sl-show-bar .sl-ink-anchor,
+.sl-show-bar .sl-ink-anchor + .sl-show-button {
+  margin-left: 9px;
+}
+
+.sl-ink-anchor {
+  position: relative;
+  display: flex;
+}
+
+.sl-ink-menu .x-icon,
+.sl-all-back .x-icon {
+  color: inherit;
+}
+
+.sl-ink-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+
+.sl-ink-bar {
+  position: absolute;
+  bottom: -2px;
+  left: 1px;
+  width: 14px;
+  height: 3px;
+}
+
+.sl-ink-menu {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 0;
+  display: grid;
+  width: 240px;
+  padding: 4px 0 6px;
+  border-radius: 4px;
+  background: rgb(110 110 110 / 88%);
+  backdrop-filter: blur(16px);
+  color: white;
+  font-size: 13px;
+}
+
+.sl-ink-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 31px;
+  margin: 0 4px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.sl-ink-item:hover,
+.sl-ink-item[aria-checked='true'] {
+  background: rgb(0 0 0 / 35%);
+}
+
+.sl-ink-colors {
+  display: flex;
+  gap: 6px;
+  margin: 6px 8px 0;
+  padding-top: 8px;
+  border-top: 1px solid rgb(72 70 68);
+}
+
+.sl-ink-color {
+  width: 13px;
+  height: 13px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline-offset: 1px;
+}
+
+.sl-ink-color[aria-checked='true'],
+.sl-ink-color:hover {
+  outline: 2px solid #d0d0d0;
+}
+
+.sl-ink {
+  position: absolute;
+}
+
+.sl-ink canvas {
+  display: block;
+}
+
+.sl-laser {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  background: var(--laser);
+  box-shadow: 0 0 4px 2px color-mix(in srgb, var(--laser) 60%, transparent);
+  pointer-events: none;
+}
+
+.sl-all-slides {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  background: #1a1a1a;
+  cursor: default;
+}
+
+.sl-all-back {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: #e0e0e0;
+}
+
+.sl-all-back:hover {
+  background: rgb(255 255 255 / 25%);
+}
+
+.sl-all-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px 27px;
+  margin: 0;
+  padding: 77px 33px 33px;
+  list-style: none;
+}
+
+.sl-all-thumb {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: 3px solid transparent;
+  background: white;
+}
+
+.sl-all-thumb:hover {
+  outline-color: #b4b0ad;
+}
+
+.sl-all-thumb[aria-current='true'] {
+  outline-color: #e86e58;
+}
+
+.sl-all-thumb canvas {
+  display: block;
+}
+
+.sl-all-number {
+  display: block;
+  margin-top: 4px;
+  color: #a8a8a8;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sl-all-thumb[aria-current='true'] + .sl-all-number {
+  color: #e86e58;
+}

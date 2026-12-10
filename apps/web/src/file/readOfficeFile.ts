@@ -33,6 +33,11 @@ export async function importFromDevice(
     progress?.('Saving workbook…');
     return openWorkbook(file);
   }
+  const { isPowerPointFile, importPowerPoint } = await import('../slides/newSlides.ts');
+  if (isPowerPointFile(file.name)) {
+    progress?.('Saving presentation…');
+    return importPowerPoint(file, destination);
+  }
   const result = await readOfficeFile(file, progress);
   if (!result) throw new Error('This file could not be opened as a Word document.');
   const { createWorkbook, addDocument, importExcelWorkbook } = await import('../storage.ts');

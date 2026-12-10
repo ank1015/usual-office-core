@@ -76,7 +76,7 @@ export function Workspace({ blocked }: { blocked: boolean }) {
           ref={input}
           hidden
           type="file"
-          accept=".docx,.xlsx,.uoffice"
+          accept=".docx,.xlsx,.pptx,.pptm,.potx,.potm,.ppsx,.ppsm,.uoffice"
           aria-label="Import Word document or Excel workbook"
           onChange={(e) => {
             const file = e.target.files?.[0];

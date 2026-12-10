@@ -1,0 +1,32 @@
+/* Print of a slides tab (SLIDES-TAB-005): the pages go to the browser's print, nothing else. */
+.sl-print-root {
+  position: fixed;
+  top: 0;
+  left: -100000px;
+  pointer-events: none;
+}
+
+.sl-print-page > svg {
+  display: block;
+}
+
+@media print {
+  body:has(> .sl-print-root) > :not(.sl-print-root) {
+    display: none !important;
+  }
+
+  .sl-print-root {
+    position: static;
+    display: block;
+    print-color-adjust: exact;
+  }
+
+  .sl-print-page {
+    overflow: hidden;
+    break-after: page;
+  }
+
+  .sl-print-page:last-child {
+    break-after: auto;
+  }
+}

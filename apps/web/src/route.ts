@@ -11,6 +11,8 @@ export type Route =
       frame?: string;
       /** A canvas comment thread to open (CANVAS-COMMENT-012): `&comment=`. */
       comment?: string;
+      /** A slides tab's slide (SLIDES-TAB-004): `?slide=`. */
+      slide?: string;
     };
 export function parseRoute(hash: string): Route {
   const [path, query] = hash.split('?');
@@ -20,6 +22,7 @@ export function parseRoute(hash: string): Route {
   const canvasPage = params.get('page');
   const frame = params.get('frame');
   const comment = params.get('comment');
+  const slide = params.get('slide');
   try {
     if (match?.[1])
       return {
@@ -30,6 +33,7 @@ export function parseRoute(hash: string): Route {
         ...(canvasPage && { canvasPage }),
         ...(frame && { frame }),
         ...(comment && { comment }),
+        ...(slide && { slide }),
       };
   } catch {
     /* Invalid URL escape. */
@@ -49,6 +53,7 @@ function searchOf(route: Extract<Route, { page: 'doc' }>): string {
   if (route.canvasPage) params.set('page', route.canvasPage);
   if (route.frame) params.set('frame', route.frame);
   if (route.comment) params.set('comment', route.comment);
+  if (route.slide) params.set('slide', route.slide);
   if (route.at) params.set('at', route.at);
   const text = params.toString();
   return text ? '?' + text : '';

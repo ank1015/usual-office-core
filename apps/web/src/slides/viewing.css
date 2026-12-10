@@ -1,0 +1,17 @@
+/* Editing or Viewing (SLIDES-EDIT-015). */
+.sl-viewing {
+  display: contents;
+}
+
+.sl-mode {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin: 0 6px 0 auto;
+  align-self: center;
+}
+
+/* Viewing: the commands are there, and off. */
+.sl-editor .x-ribbon[data-viewing] .x-tab-panel {
+  opacity: 0.45;
+}

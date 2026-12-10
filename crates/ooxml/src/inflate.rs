@@ -139,7 +139,7 @@ impl Huffman {
 /// # Errors
 ///
 /// Why it cannot be unpacked: damaged, cut short, or larger than `size`.
-pub(crate) fn inflate(data: &[u8], size: usize) -> Result<Vec<u8>, &'static str> {
+pub fn inflate(data: &[u8], size: usize) -> Result<Vec<u8>, &'static str> {
     let mut bits = Bits {
         data,
         at: 0,

@@ -6,6 +6,7 @@ mod canvas_view;
 mod changes;
 mod sheet_cells;
 mod sheets;
+mod slides;
 use changes::EditorView;
 use usual_core::Op;
 use wasm_bindgen::prelude::*;

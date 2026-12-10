@@ -1,0 +1,228 @@
+/* The slides views (SLIDES-EDIT-009, -013) and the slide show (SLIDES-TAB-007). */
+
+/* Slide Sorter */
+.sl-sorter {
+  position: relative;
+  flex: 1;
+  overflow: auto;
+  padding: 16px 18px;
+  background: var(--x-page);
+  user-select: none;
+}
+
+.sl-sorter:focus-visible {
+  outline: none;
+}
+
+.sl-sorter-section + .sl-sorter-section {
+  margin-top: 16px;
+}
+
+.sl-sorter-head {
+  margin: 0 0 16px;
+  padding: 2px 0;
+  border-radius: 4px;
+  color: var(--x-text);
+  font-weight: 600;
+  cursor: default;
+}
+
+.sl-sorter-head[data-chosen] {
+  background: var(--x-hover, rgb(0 0 0 / 5%));
+}
+
+.sl-sorter-grid {
+  display: flex;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+}
+
+.sl-sorter-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sl-sorter-canvas {
+  display: block;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+  background: white;
+}
+
+.sl-sorter-item[aria-selected='true'] .sl-sorter-canvas {
+  outline: 2px solid var(--sl-accent);
+  outline-offset: 1px;
+}
+
+.sl-sorter:focus-visible .sl-sorter-item[aria-current='true'] .sl-sorter-canvas {
+  outline-color: var(--x-text);
+}
+
+.sl-sorter-number {
+  color: var(--x-text);
+  font-size: 14px;
+}
+
+.sl-sorter-item[aria-selected='true'] .sl-sorter-number {
+  color: var(--sl-accent);
+}
+
+.sl-sorter-drop {
+  position: absolute;
+  width: 2px;
+  background: var(--sl-accent);
+  pointer-events: none;
+}
+
+/* Slide Master view: the layouts hang from their master on a dotted tree. */
+.sl-master-list {
+  padding-right: 12px;
+}
+
+.sl-master-group {
+  margin-bottom: 8px;
+}
+
+.sl-master-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.sl-master-item {
+  position: relative;
+  margin-bottom: 8px;
+}
+
+.sl-master-layout {
+  margin-left: 80px;
+}
+
+.sl-master-layout::before,
+.sl-master-layout::after {
+  position: absolute;
+  left: -18px;
+  content: '';
+  border-color: var(--x-text-2);
+  border-style: dotted;
+  border-width: 0;
+  pointer-events: none;
+}
+
+.sl-master-layout::before {
+  top: 50%;
+  width: 16px;
+  border-top-width: 1px;
+}
+
+.sl-master-layout::after {
+  top: -8px;
+  bottom: -8px;
+  border-left-width: 1px;
+}
+
+.sl-master-layout:last-child::after {
+  bottom: 50%;
+}
+
+.sl-master-canvas {
+  display: block;
+  border: 1px solid var(--x-stroke);
+  background: white;
+}
+
+.sl-master-item[aria-selected='true'] .sl-master-canvas {
+  outline: 2px solid var(--sl-accent);
+  outline-offset: 1px;
+}
+
+/* The slide show */
+.sl-show {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+  background: black;
+  cursor: default;
+}
+
+.sl-show:focus-visible {
+  outline: none;
+}
+
+.sl-show-slide {
+  display: block;
+}
+
+.sl-show-end {
+  align-self: stretch;
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  margin: 0;
+  padding: 16px;
+  color: white;
+  font-size: 16px;
+}
+
+.sl-show-bar {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  height: 27px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #5c5c5c;
+  color: white;
+  font-size: 12px;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.sl-show:hover .sl-show-bar,
+.sl-show-bar:focus-within {
+  opacity: 1;
+}
+
+.sl-show-place {
+  padding: 0 10px;
+}
+
+.sl-show-button {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: inherit;
+}
+
+.sl-show-button .x-icon {
+  color: inherit;
+}
+
+.sl-show-button:hover {
+  background: #333;
+}
+
+/* View › Zoom */
+.sl-zoom-choice {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+
+.sl-zoom-choice label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

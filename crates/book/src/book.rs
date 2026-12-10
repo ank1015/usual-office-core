@@ -17,6 +17,7 @@ pub enum TabKind {
     Sheet,
     Canvas,
     Html,
+    Slides,
 }
 
 /// A named group of tabs (DOCS-BOOK-008).

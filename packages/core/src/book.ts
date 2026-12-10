@@ -18,6 +18,7 @@ import {
   type CanvasOp,
   type Op as DocOp,
   type SheetOp,
+  type SlidesOp,
 } from '../wasm/usual_wasm.js';
 import { call, CoreError } from './errors.ts';
 import { parseJson, toJson } from './json.ts';
@@ -125,12 +126,28 @@ export type CanvasEngine = {
   toJsonWithAssets?(): string;
 };
 
+/** A slides tab's engine, as a change needs it. */
+export type SlidesEngine = {
+  apply(
+    ops: SlidesOp[],
+    context: {
+      author: { id: string; kind: string; name?: string };
+      at: number;
+      ifRevision?: Record<string, number>;
+    },
+  ): { reverse: SlidesOp[] };
+  /** The deck's native file with the bytes of its assets, as for a document. */
+  toJsonWithAssets?(): string;
+};
+
 /** What holds a workbook's engines: its structure, and each tab's engine when asked. */
 export type ChangeHolder = {
   book: Book;
   document(tab: string): DocumentEngine | undefined;
   sheets(): SheetsEngine | undefined;
   canvas(tab: string): CanvasEngine | undefined;
+  /** A holder without slides tabs may leave it out. */
+  slides?(tab: string): SlidesEngine | undefined;
 };
 
 export type ApplyOptions = {
@@ -189,6 +206,17 @@ function applyPart(
         change: change.id,
       };
       return { kind: 'canvas', tab: part.tab, ops: canvas.apply(part.ops, context).reverse };
+    }
+    case 'slides': {
+      const slides = holder.slides?.(part.tab);
+      if (!slides) throw missing(at, `the slides ${part.tab}`);
+      // Revisions read were checked where an accepted change was made (CHANGE-LOG-003).
+      const context = {
+        author: change.author,
+        at: change.time.unixMs,
+        ...(part.ifRevision && !accepted && { ifRevision: part.ifRevision }),
+      };
+      return { kind: 'slides', tab: part.tab, ops: slides.apply(part.ops, context).reverse };
     }
   }
 }

@@ -21,14 +21,17 @@ import {
   type ChangeHolder,
   type DocumentEngine,
   type Part,
+  type SlidesEngine,
   type Tab,
   type Time,
 } from '@usual-office/core/book';
 import { Canvas, type Op as CanvasOp } from '@usual-office/core/canvas';
 import { WorkbookCopy } from '@usual-office/core/copy';
 import { Access, Workbook } from '@usual-office/core/sheets';
+import { Deck, type Op as SlidesOp } from '@usual-office/core/slides';
 
 import { withEdit } from '../doc/changes/history.ts';
+import { forgetAdded } from './addedTab.ts';
 import { currentAuthor } from '../editor/comments/author.ts';
 import {
   loadPictureAssetIds,
@@ -38,7 +41,13 @@ import {
   type StoredDocument,
 } from '../storage.ts';
 import { awaitPluginsReady, plugins } from '../plugins.ts';
-import { addedAssets, applySheets, collectAcceptedAssets, LocalSession } from './local.ts';
+import {
+  addedAssets,
+  applySheets,
+  collectAcceptedAssets,
+  LocalSession,
+  slidesEngine,
+} from './local.ts';
 
 const offsetFormatters = new Map<string, Intl.DateTimeFormat>();
 
@@ -381,6 +390,34 @@ export async function canvasContent(
 }
 
 /**
+ * A deck's content as it is now, without its assets' bytes, and each asset with its bytes' ID
+ * in the asset store (CHANGE-ASSET-003), as for a canvas (`canvasContent`).
+ */
+export async function slidesContent(
+  session: WorkbookSession,
+  deck: Deck,
+  known: Map<string, string>,
+): Promise<{ json: string; assets: CanvasAsset[] }> {
+  const json = deck.toJson({ assetData: false });
+  const read = deck.assets().map(({ id }) => {
+    const asset = known.get(id);
+    return asset ? { id, asset } : { id, bytes: deck.assetBytes(id) };
+  });
+  const assets: CanvasAsset[] = [];
+  for (const entry of read) {
+    if ('asset' in entry) {
+      assets.push({ id: entry.id, asset: entry.asset });
+      continue;
+    }
+    if (!entry.bytes) continue;
+    const asset = await session.assets.put(entry.bytes);
+    known.set(entry.id, asset);
+    assets.push({ id: entry.id, asset });
+  }
+  return { json, assets };
+}
+
+/**
  * Canvas operations as a change carries them: an asset's bytes are named by their asset ID, the
  * page given them first (CHANGE-ASSET-003). `known` learns which asset each added asset's bytes
  * are.
@@ -408,11 +445,19 @@ export type Borrowed = {
   release(): Promise<void>;
 };
 
-/** The parts' tabs that are documents, canvases or HTML tabs. */
+/** The parts' tabs that are documents, canvases, HTML or slides tabs. */
 const tabsOf = (change: Change) =>
   new Set(
-    change.parts.flatMap((p) => (p.kind === 'document' || p.kind === 'canvas' ? [p.tab] : [])),
+    change.parts.flatMap((p) =>
+      p.kind === 'document' || p.kind === 'canvas' || p.kind === 'slides' ? [p.tab] : [],
+    ),
   );
+
+/** The assets a part for a tab adds (CHANGE-ASSET-003). */
+const partAssets = (part: Part, tab: string): CanvasAsset[] =>
+  (part.kind === 'canvas' || part.kind === 'slides') && part.tab === tab
+    ? addedAssets(part.ops as (CanvasOp | SlidesOp)[])
+    : [];
 
 /** Why an own change moved past others' was let go: nothing was left of it (CHANGE-LOG-003). */
 export const GONE = Symbol('gone');
@@ -450,6 +495,7 @@ export class OpenWorkbook {
   /** The document, canvas and HTML tabs' engines this page has open, by tab. */
   #documents = new Map<string, DocumentEngine>();
   #canvases = new Map<string, CanvasEngine>();
+  #slides = new Map<string, SlidesEngine>();
   failed = false;
 
   private constructor(id: string, session: LocalSession, book: Book, revision: number) {
@@ -460,6 +506,7 @@ export class OpenWorkbook {
       book,
       document: (tab) => this.#documents.get(tab),
       canvas: (tab) => this.#canvases.get(tab),
+      slides: (tab) => this.#slides.get(tab),
       sheets: () => {
         const grids = this.#grids;
         if (!grids) return undefined;
@@ -565,6 +612,7 @@ export class OpenWorkbook {
   /** Applies the parts as one change and commits it; returns its reverse. Refused, throws and
    * nothing changes. */
   edit(parts: Part[], note?: CommitNote): Change {
+    forgetAdded();
     const change: Change = { ...this.envelope(), parts };
     const reverse = this.copy.edit(change, note);
     this.#kept.set(change.id, keep(this.id, { change, note }));
@@ -574,6 +622,7 @@ export class OpenWorkbook {
 
   /** Commits a change whose parts the caller already applied (the sheet editor's). */
   record(change: Change, reverse: Change, before: string | undefined, note?: CommitNote): void {
+    forgetAdded();
     this.copy.record(change, reverse, before, note);
     this.#kept.set(change.id, keep(this.id, { change, note }));
     this.#commit();
@@ -616,7 +665,7 @@ export class OpenWorkbook {
   async #open<E>(
     tab: string,
     make: (content: { json: string; assets: CanvasAsset[] }) => E | Promise<E>,
-    holder: (engine: E) => Pick<ChangeHolder, 'document' | 'canvas'>,
+    holder: (engine: E) => Pick<ChangeHolder, 'document' | 'canvas' | 'slides'>,
     free: (engine: E) => void,
     register: (engine: E, opened: Omit<OpenedTab<E>, 'close' | 'engine'>) => void,
   ): Promise<boolean> {
@@ -642,8 +691,7 @@ export class OpenWorkbook {
           applied++;
           for (const h of history ?? [])
             if (h.tab === tab) entries.push(...(h.entries as HistoryEntry[]));
-          for (const part of change.parts)
-            if (part.kind === 'canvas' && part.tab === tab) assets.push(...addedAssets(part.ops));
+          for (const part of change.parts) assets.push(...partAssets(part, tab));
         }
         at = upTo.at(-1)?.revision ?? at;
       }
@@ -651,8 +699,7 @@ export class OpenWorkbook {
       for (const change of this.copy.pending) {
         if (!change.parts.some((p) => partOf(p) === tab)) continue;
         applyChange(change, scratch, { only: (e) => e === tab });
-        for (const part of change.parts)
-          if (part.kind === 'canvas' && part.tab === tab) assets.push(...addedAssets(part.ops));
+        for (const part of change.parts) assets.push(...partAssets(part, tab));
       }
     } catch (error) {
       free(engine);
@@ -744,6 +791,37 @@ export class OpenWorkbook {
     return opened;
   }
 
+  /** As `openDocument`, for a slides tab; its assets' bytes are read from the store. */
+  async openSlides(
+    tab: string,
+    attach: (deck: Deck) => SlidesEngine = slidesEngine,
+  ): Promise<OpenedTab<Deck> | undefined> {
+    let opened: OpenedTab<Deck> | undefined;
+    await this.#open(
+      tab,
+      async ({ json, assets }) =>
+        Deck.fromJson(json, await readCanvasAssets({ id: tab, book: this.id, assets })),
+      (deck) => ({
+        document: () => undefined,
+        canvas: () => undefined,
+        slides: (t) => (t === tab ? slidesEngine(deck) : undefined),
+      }),
+      (deck) => deck.free(),
+      (engine, read) => {
+        const applied = attach(engine);
+        this.#slides.set(tab, applied);
+        opened = {
+          engine,
+          ...read,
+          close: () => {
+            if (this.#slides.get(tab) === applied) this.#slides.delete(tab);
+          },
+        };
+      },
+    );
+    return opened;
+  }
+
   /**
    * Opens the document, canvas and HTML tabs no page part has open here, for changes to them
    * made without their editor (a kept change, a library's update). The answer lets them go:
@@ -752,8 +830,8 @@ export class OpenWorkbook {
   async borrow(tabs: Iterable<string>): Promise<Borrowed> {
     const borrowed: {
       tab: string;
-      engine: Document | Canvas;
-      opened: OpenedTab<Document> | OpenedTab<Canvas>;
+      engine: Document | Canvas | Deck;
+      opened: OpenedTab<Document> | OpenedTab<Canvas> | OpenedTab<Deck>;
       known: Map<string, string>;
     }[] = [];
     const entries = new Map<string, HistoryEntry[]>();
@@ -770,12 +848,20 @@ export class OpenWorkbook {
         await this.flush();
         for (const { tab, engine, opened, known } of borrowed) {
           // An editor that opened the tab since folds it itself.
-          if (this.#documents.get(tab) !== engine && this.#canvases.get(tab) !== engine) continue;
+          if (
+            this.#documents.get(tab) !== engine &&
+            this.#canvases.get(tab) !== engine &&
+            this.#slides.get(tab) !== engine
+          )
+            continue;
           // The content is read with no wait after the revision: it is the content at it.
           if (!this.copy.saved) return;
           const revision = this.copy.revision;
           if (engine instanceof Canvas) {
             const { json, assets } = await canvasContent(this.session, engine, known);
+            await this.session.foldTab(revision, tab, json, { assets });
+          } else if (engine instanceof Deck) {
+            const { json, assets } = await slidesContent(this.session, engine, known);
             await this.session.foldTab(revision, tab, json, { assets });
           } else {
             const history = [...opened.entries, ...(entries.get(tab) ?? [])].reduce(
@@ -801,7 +887,9 @@ export class OpenWorkbook {
             ? await this.openDocument(tab)
             : kind === 'canvas' || kind === 'html'
               ? await this.openCanvas(tab)
-              : undefined;
+              : kind === 'slides'
+                ? await this.openSlides(tab)
+                : undefined;
         if (!opened) continue;
         const known = new Map(opened.assets.map((a) => [a.id, a.asset]));
         entries.set(tab, []);
@@ -966,6 +1054,7 @@ export class OpenWorkbook {
     this.dropGrids();
     this.#documents.clear();
     this.#canvases.clear();
+    this.#slides.clear();
   }
 }
 

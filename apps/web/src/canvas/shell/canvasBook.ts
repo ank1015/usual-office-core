@@ -108,6 +108,7 @@ export class CanvasBook {
         (canvas) => {
           book.#session = new CanvasSession(canvas, {
             ...options,
+            tab,
             author: localAuthor(currentAuthor()),
             log: {
               begin: () => book.#begin(),

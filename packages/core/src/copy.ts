@@ -98,7 +98,11 @@ export class WorkbookCopy {
   has(engine: string): boolean {
     if (engine === 'book') return true;
     if (engine === 'sheets') return this.holder.sheets() !== undefined;
-    return this.holder.document(engine) !== undefined || this.holder.canvas(engine) !== undefined;
+    return (
+      this.holder.document(engine) !== undefined ||
+      this.holder.canvas(engine) !== undefined ||
+      this.holder.slides?.(engine) !== undefined
+    );
   }
 
   /** Applies the change here and queues it to commit; returns its reverse. Refused, nothing

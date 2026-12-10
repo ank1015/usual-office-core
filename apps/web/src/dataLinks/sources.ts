@@ -228,6 +228,8 @@ export async function listPlaces(book: string, file: string) {
   const record = await readFile(file);
   if (record?.book !== book || record.kind === 'sheets') return [];
   if (record.kind === 'canvas' || record.kind === 'html') return canvasPlaces(textCanvas(record));
+  // A slide or object as a link's target comes with SLIDES-TAB-006.
+  if (record.kind === 'slides') return [];
   if (record.kind === 'sheet') {
     const sheet = await storedSheet(record);
     if (!sheet) return [];
@@ -306,6 +308,7 @@ export async function resolveBatch(queries: Query[], read = readFile): Promise<R
           const tab = { id: stored.id, name: stored.name, sheet: stored.sheet };
           return resolveSheet(workbook, tab, ref);
         }
+        if (stored?.kind === 'slides') return { error: 'missingAddress' };
         if ((stored?.kind === 'canvas' || stored?.kind === 'html') && stored.book === book) {
           if (!('anchor' in ref.at)) return { error: 'missingAddress' };
           if (ref.part === consumer) return { error: 'cycle' };

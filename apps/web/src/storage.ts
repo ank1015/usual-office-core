@@ -1,10 +1,12 @@
 import { addAsset, assetBytes, namedAssets } from '@usual-office/core';
 import { Canvas } from '@usual-office/core/canvas';
+import { Deck } from '@usual-office/core/slides';
 import { base64 } from './image.ts';
 import type { CanvasAsset, Content } from '@usual-office/core/backend';
 import type { Part, Tab } from '@usual-office/core/book';
 import { bookKey, FILES, logRange, run } from './store/db.ts';
 import { latestGrids, latestTab, newBookRecord, resyncRecords } from './store/local.ts';
+import { noteAdded } from './store/addedTab.ts';
 import { bookOpsBetween, withWorkbook } from './store/workbook.ts';
 export { isUpgradeBlocked, subscribeToUpgrade } from './store/db.ts';
 import {
@@ -17,7 +19,7 @@ import {
 /** A named group of a workbook's documents (DOCS-BOOK-008). */
 export type DocGroup = { id: string; name: string };
 export type FileRecord = {
-  kind?: 'doc' | 'sheet' | 'sheets' | 'canvas' | 'html';
+  kind?: 'doc' | 'sheet' | 'sheets' | 'canvas' | 'html' | 'slides';
   sheet?: string;
   color?: string | null;
   hidden?: boolean;
@@ -30,8 +32,8 @@ export type FileRecord = {
   name: string;
   content: string;
   importNote?: string;
-  /** A canvas or HTML tab's assets, and where their bytes are in the asset store
-   * (CHANGE-ASSET-003); one saved before names its bytes by `canvas-asset` records. */
+  /** A canvas, HTML or slides tab's assets, and where their bytes are in the asset store
+   * (CHANGE-ASSET-003); a canvas saved before names its bytes by `canvas-asset` records. */
   assets?: CanvasAsset[];
   createdAt: number;
   updatedAt: number;
@@ -48,7 +50,13 @@ export type HistoryEntry = {
   count?: number;
   sheetCells?: Pick<Extract<SummaryItem, { kind: 'cells' }>, 'cells' | 'count' | 'sheetName'>;
 };
-export type SheetVersion = { id: string; at: number; content: string };
+export type SheetVersion = {
+  id: string;
+  at: number;
+  content: string;
+  /** A slides tab's version: the assets its content names (SLIDES-TAB-002). */
+  assets?: CanvasAsset[];
+};
 export type StoredDocument = FileRecord & { history?: HistoryEntry[]; versions?: SheetVersion[] };
 export function lastOpened(file: FileRecord): number {
   return file.lastOpenedAt ?? file.updatedAt;
@@ -227,7 +235,7 @@ export async function readStoredFile(id: string): Promise<StoredDocument | undef
     return () => ({ file: req.result?.book ? req.result : undefined, queued: count?.result ?? 0 });
   });
   // Its pictures' bytes, for the engine that opens it (CHANGE-ASSET-001).
-  if (file && !canvasKind(file.kind)) await loadPictureAssets(file.book, file.content);
+  if (file && !assetTabKind(file.kind)) await loadPictureAssets(file.book, file.content);
   // A writer may have closed after committing its queue entry but before folding it in.
   if (file?.kind === 'sheets' && (queued || backedUp || sheetBackupIds(id).length))
     return (await saveSheetEdits(id)).record;
@@ -325,7 +333,7 @@ export type WorkbookFile = {
   assets?: Record<string, string>;
 };
 export type WorkbookFileTab = {
-  kind: 'document' | 'sheet' | 'canvas' | 'html';
+  kind: 'document' | 'sheet' | 'canvas' | 'html' | 'slides';
   id: string;
   name: string;
   group?: DocGroup;
@@ -335,6 +343,8 @@ export type WorkbookFileTab = {
   sheet?: string;
   /** A canvas tab's native file, with its assets' bytes (CANVAS-IO-011). */
   canvas?: string;
+  /** A slides tab's native file, with its assets' bytes (SLIDES-TAB-002). */
+  slides?: string;
 };
 
 /**
@@ -343,6 +353,40 @@ export type WorkbookFileTab = {
  */
 export function canvasKind(kind: string | undefined): kind is 'canvas' | 'html' {
   return kind === 'canvas' || kind === 'html';
+}
+
+/** Whether a tab is kept by the slides engine (SLIDES-TAB-001). */
+export function slidesKind(kind: string | undefined): kind is 'slides' {
+  return kind === 'slides';
+}
+
+/** Whether a tab's record names its assets' bytes in the asset store (`assets`): a canvas, an
+ * HTML tab or a slides tab (CHANGE-ASSET-003, SLIDES-TAB-002). */
+export function assetTabKind(kind: string | undefined): kind is 'canvas' | 'html' | 'slides' {
+  return canvasKind(kind) || slidesKind(kind);
+}
+
+/** A tab's kind as the book names it. */
+export function bookKind(record: Pick<FileRecord, 'kind' | 'sheet'>): Tab['kind'] {
+  return record.sheet ? 'sheet' : assetTabKind(record.kind) ? record.kind : 'document';
+}
+
+/** A slides tab's native file with its assets' bytes, from its record and the asset store. */
+async function slidesFileOf(tab: FileRecord): Promise<string> {
+  using deck = Deck.fromJson(tab.content, await readCanvasAssets(tab));
+  return deck.toJson();
+}
+
+/** A slides tab's record content (no asset bytes) and its assets, from its native file: the page
+ * keeps their bytes, which the record's workbook keeps when it is stored (CHANGE-ASSET-003). */
+export function slidesRecordsOf(deck: Deck) {
+  return {
+    content: deck.toJson({ assetData: false }),
+    assets: deck.assets().flatMap(({ id }) => {
+      const bytes = deck.assetBytes(id);
+      return bytes ? [{ id, asset: addAsset(bytes) }] : [];
+    }),
+  };
 }
 
 /** A canvas tab's native file with its assets' bytes, from its record and the asset store. */
@@ -411,7 +455,7 @@ export async function workbookFile(book: string): Promise<WorkbookFile> {
   const first = found(tabs[0]);
   const grids = tabs.some((t) => t.sheet) ? await readFile(sheetsId(book)) : undefined;
   const named = [
-    ...tabs.flatMap((t) => (canvasKind(t.kind) || t.sheet ? [] : [t.content])),
+    ...tabs.flatMap((t) => (assetTabKind(t.kind) || t.sheet ? [] : [t.content])),
     grids?.content ?? '',
   ];
   await loadPictureAssets(book, named.join('\n'));
@@ -423,7 +467,7 @@ export async function workbookFile(book: string): Promise<WorkbookFile> {
     name: first.bookName,
     tabs: await Promise.all(
       tabs.map(async (t): Promise<WorkbookFileTab> => ({
-        kind: canvasKind(t.kind) ? t.kind : t.sheet ? 'sheet' : 'document',
+        kind: bookKind(t),
         id: t.id,
         name: t.name,
         ...(t.group && { group: t.group }),
@@ -431,9 +475,11 @@ export async function workbookFile(book: string): Promise<WorkbookFile> {
         ...(t.hidden && { hidden: true }),
         ...(canvasKind(t.kind)
           ? { canvas: await canvasFileOf(t) }
-          : t.sheet
-            ? { sheet: t.sheet }
-            : { content: t.content }),
+          : slidesKind(t.kind)
+            ? { slides: await slidesFileOf(t) }
+            : t.sheet
+              ? { sheet: t.sheet }
+              : { content: t.content }),
       })),
     ),
     sheets: grids?.content ?? null,
@@ -467,6 +513,9 @@ export function openWorkbookFile(file: WorkbookFile) {
     let assets: CanvasAsset[] | undefined;
     if (canvasKind(t.kind)) {
       ({ content, assets } = canvasRecordsOf(relinked(t.canvas ?? '', from, book, ids)));
+    } else if (slidesKind(t.kind)) {
+      using deck = Deck.fromJson(t.slides ?? '');
+      ({ content, assets } = slidesRecordsOf(deck));
     }
     return {
       ...newRecord(book, file.name, t.name, content),
@@ -474,9 +523,9 @@ export function openWorkbookFile(file: WorkbookFile) {
       tab: i,
       ...(t.group && { group: t.group }),
       ...(t.color && { color: t.color }),
-      ...(t.hidden && !canvasKind(t.kind) && { hidden: true }),
+      ...(t.hidden && !assetTabKind(t.kind) && { hidden: true }),
       ...(t.kind === 'sheet' && { kind: 'sheet' as const, sheet: t.sheet }),
-      ...(canvasKind(t.kind) && { kind: t.kind }),
+      ...(assetTabKind(t.kind) && { kind: t.kind }),
       ...(assets && { assets }),
     };
   });
@@ -640,7 +689,7 @@ function tabRecord(
 function tabOf(doc: StoredDocument): Tab {
   return {
     id: doc.id,
-    kind: doc.sheet ? 'sheet' : canvasKind(doc.kind) ? doc.kind : 'document',
+    kind: bookKind(doc),
     name: doc.name,
     ...(doc.sheet && { sheet: doc.sheet }),
     ...(doc.group && { group: { id: doc.group.id, name: doc.group.name } }),
@@ -828,14 +877,32 @@ function availableName(docs: FileRecord[], name?: string) {
     if (!hasName(docs, candidate)) return candidate;
   }
 }
+/** A tab added by a New command, which one undo in it takes away (SLIDES-TAB-003). */
+async function noted<T extends { id: string; sheet?: string | undefined }>(
+  book: string,
+  adding: Promise<T>,
+): Promise<T> {
+  const tab = await adding;
+  noteAdded(book, tab.id, tab.sheet);
+  return tab;
+}
 export function addDocument(book: string, content: string, name?: string, note?: string) {
-  return editWorkbook(book, (docs, put) => {
-    const file = newRecord(book, found(docs[0]).bookName, availableName(docs, name), content, note);
-    // createdAt is the workbook creation time, including after its first document is removed.
-    file.createdAt = Math.min(...docs.map((doc) => doc.createdAt));
-    put(file, { tab: docs.length });
-    return file;
-  });
+  return noted(
+    book,
+    editWorkbook(book, (docs, put) => {
+      const file = newRecord(
+        book,
+        found(docs[0]).bookName,
+        availableName(docs, name),
+        content,
+        note,
+      );
+      // createdAt is the workbook creation time, including after its first document is removed.
+      file.createdAt = Math.min(...docs.map((doc) => doc.createdAt));
+      put(file, { tab: docs.length });
+      return file;
+    }),
+  );
 }
 export const sheetsId = (book: string) => book + '/sheets';
 
@@ -1097,15 +1164,18 @@ export function nextCanvasName(docs: FileRecord[]): string {
 
 /** Adds a canvas tab after the last tab (CANVAS-IO-001). */
 export function addCanvas(book: string, content: string) {
-  return editWorkbook(book, (docs, put) => {
-    const file: StoredDocument = {
-      ...newRecord(book, found(docs[0]).bookName, nextCanvasName(docs), content),
-      kind: 'canvas',
-    };
-    file.createdAt = Math.min(...docs.map((doc) => doc.createdAt));
-    put(file, { tab: Math.max(...docs.map((d) => d.tab)) + 1 });
-    return file;
-  });
+  return noted(
+    book,
+    editWorkbook(book, (docs, put) => {
+      const file: StoredDocument = {
+        ...newRecord(book, found(docs[0]).bookName, nextCanvasName(docs), content),
+        kind: 'canvas',
+      };
+      file.createdAt = Math.min(...docs.map((doc) => doc.createdAt));
+      put(file, { tab: Math.max(...docs.map((d) => d.tab)) + 1 });
+      return file;
+    }),
+  );
 }
 
 /** "HTML N" with the smallest N ≥ 1 that no tab of the workbook has, ignoring case. */
@@ -1140,27 +1210,89 @@ export async function addHtmlTab(
         ),
       )
     : undefined;
-  return editWorkbook(book, (docs, put) => {
-    const name = place ? freeName(docs, place.name) : nextHtmlName(docs);
-    const made: StoredDocument = {
-      ...newRecord(book, found(docs[0]).bookName, name, content),
-      kind: 'html',
-      ...(stored && { assets: stored }),
-    };
-    made.createdAt = Math.min(...docs.map((doc) => doc.createdAt));
-    const after = place ? docs.findIndex((d) => d.id === place.after) : -1;
-    if (after === -1) {
-      put(made, { tab: Math.max(...docs.map((d) => d.tab)) + 1 });
+  return noted(
+    book,
+    editWorkbook(book, (docs, put) => {
+      const name = place ? freeName(docs, place.name) : nextHtmlName(docs);
+      const made: StoredDocument = {
+        ...newRecord(book, found(docs[0]).bookName, name, content),
+        kind: 'html',
+        ...(stored && { assets: stored }),
+      };
+      made.createdAt = Math.min(...docs.map((doc) => doc.createdAt));
+      const after = place ? docs.findIndex((d) => d.id === place.after) : -1;
+      if (after === -1) {
+        put(made, { tab: Math.max(...docs.map((d) => d.tab)) + 1 });
+        return made;
+      }
+      // Right after the tab it came from, in its group when it has one.
+      const from = found(docs[after]);
+      if (from.group) made.group = from.group;
+      const order = docs.toSorted((x, y) => x.tab - y.tab);
+      order.splice(order.indexOf(from) + 1, 0, made);
+      reorder(order, put);
       return made;
-    }
-    // Right after the tab it came from, in its group when it has one.
-    const from = found(docs[after]);
-    if (from.group) made.group = from.group;
-    const order = docs.toSorted((x, y) => x.tab - y.tab);
-    order.splice(order.indexOf(from) + 1, 0, made);
-    reorder(order, put);
-    return made;
-  });
+    }),
+  );
+}
+
+/** "Slides N" with the smallest N ≥ 1 that no tab of the workbook has, ignoring case. */
+export function nextSlidesName(docs: FileRecord[]): string {
+  for (let n = 1; ; n++) if (!hasName(docs, 'Slides ' + n)) return 'Slides ' + n;
+}
+
+/**
+ * Adds a slides tab after the last tab (SLIDES-TAB-003), named "Slides N", or `name` (made
+ * unique) for an opened PowerPoint file (SLIDES-TAB-005). Its asset bytes are put in the
+ * workbook's asset store first (CHANGE-ASSET-003).
+ */
+export async function addSlides(
+  book: string,
+  content: string,
+  assets: ReadonlyMap<string, Uint8Array> = new Map(),
+  name?: string,
+  note?: string,
+) {
+  const stored = assets.size
+    ? await withWorkbook(book, (wb) =>
+        Promise.all(
+          [...assets].map(async ([id, bytes]) => ({
+            id,
+            asset: await wb.session.assets.put(bytes),
+          })),
+        ),
+      )
+    : undefined;
+  return noted(
+    book,
+    editWorkbook(book, (docs, put) => {
+      const file: StoredDocument = {
+        ...newRecord(
+          book,
+          found(docs[0]).bookName,
+          name ? freeName(docs, name) : nextSlidesName(docs),
+          content,
+          note,
+        ),
+        kind: 'slides',
+        ...(stored && { assets: stored }),
+      };
+      file.createdAt = Math.min(...docs.map((doc) => doc.createdAt));
+      put(file, { tab: Math.max(...docs.map((d) => d.tab)) + 1 });
+      return file;
+    }),
+  );
+}
+
+/** A new workbook of one slides tab, both named `name` (SLIDES-TAB-005). */
+export function createSlidesWorkbook(deck: Deck, name: string, note?: string) {
+  const { content, assets } = slidesRecordsOf(deck);
+  const file: StoredDocument = {
+    ...newRecord(crypto.randomUUID(), name, name, content, note),
+    kind: 'slides',
+    assets,
+  };
+  return storeNewWorkbook(file, [file]);
 }
 
 /**
@@ -1235,7 +1367,7 @@ export function addSheet(
   before?: string,
   move?: { chart: Chart; name: string },
 ) {
-  return editWorkbook(book, (docs, put, _remove, snapshot, grid) => {
+  const adding = editWorkbook(book, (docs, put, _remove, snapshot, grid) => {
     let n = 1;
     while (hasName(docs, 'Sheet' + n)) n++;
     let name = move?.name ?? 'Sheet' + n;
@@ -1272,6 +1404,7 @@ export function addSheet(
     }
     return tab;
   });
+  return pasted || move ? adding : noted(book, adding);
 }
 
 export function showSheets(book: string, ids: string[]) {
@@ -1626,9 +1759,12 @@ export function keepSheetVersion(
   content: string,
   at: number,
   current: string,
+  assets?: CanvasAsset[],
 ) {
   if (file.versions?.[0]?.content === content) return false;
-  const versions: SheetVersion[] = [{ id: crypto.randomUUID(), at, content }];
+  const versions: SheetVersion[] = [
+    { id: crypto.randomUUID(), at, content, ...(assets?.length && { assets }) },
+  ];
   const reserved = new Blob([current]).size;
   let bytes = new Blob([content]).size;
   if (reserved + bytes > RECORD_BUDGET) return false;

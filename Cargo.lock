@@ -286,6 +286,7 @@ dependencies = [
  "usual-canvas",
  "usual-core",
  "usual-sheets",
+ "usual-slides",
  "wasm-bindgen",
 ]
 
@@ -312,6 +313,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "usual-drawingml"
+version = "0.6.0"
+dependencies = [
+ "serde",
+ "usual-ooxml",
+]
+
+[[package]]
 name = "usual-ooxml"
 version = "0.6.0"
 
@@ -329,6 +338,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "usual-slides"
+version = "0.6.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "tsify",
+ "usual-drawingml",
+ "usual-ooxml",
+ "usual-slides",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "usual-wasm"
 version = "0.6.0"
 dependencies = [
@@ -339,6 +362,7 @@ dependencies = [
  "usual-canvas",
  "usual-core",
  "usual-sheets",
+ "usual-slides",
  "wasm-bindgen",
 ]
 

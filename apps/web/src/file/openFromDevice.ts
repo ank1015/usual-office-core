@@ -3,12 +3,14 @@ import { navigate } from '../route.ts';
 import { DOCX_TYPE } from './docx.ts';
 
 const WORKBOOK_EXTENSION = 'uoffice';
+/** PowerPoint's files (SLIDES-TAB-005). */
+const POWERPOINT = '.pptx,.pptm,.potx,.potm,.ppsx,.ppsm';
 
 export function openFromDevice(book?: string) {
   const input = document.createElement('input');
   input.type = 'file';
   // A workbook file opens as a workbook of its own, so a tab's upload does not offer it.
-  input.accept = `.docx,.xlsx,${DOCX_TYPE}${book ? '' : ',.' + WORKBOOK_EXTENSION}`;
+  input.accept = `.docx,.xlsx,${POWERPOINT},${DOCX_TYPE}${book ? '' : ',.' + WORKBOOK_EXTENSION}`;
   input.hidden = true;
   input.addEventListener('cancel', () => input.remove());
   input.addEventListener('change', () => {

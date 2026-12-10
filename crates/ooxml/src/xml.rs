@@ -157,7 +157,7 @@ pub fn escape(text: &str) -> String {
     out
 }
 
-fn push_escaped(out: &mut String, text: &str) {
+pub(crate) fn push_escaped(out: &mut String, text: &str) {
     // Text is mostly kept as it is: copy each run of it at once, up to what is escaped or left out.
     let mut kept = 0;
     for (at, c) in text.char_indices() {
@@ -553,7 +553,7 @@ impl<'a> Parser<'a> {
 }
 
 /// A namespace as it is read: a Strict one as its Transitional one.
-fn read_as(ns: &str) -> Cow<'static, str> {
+pub(crate) fn read_as(ns: &str) -> Cow<'static, str> {
     // Most elements and attributes share one of these schema URIs. Keep it once.
     for &(strict, transitional) in &STRICT {
         if ns == strict || ns == transitional {
@@ -564,7 +564,7 @@ fn read_as(ns: &str) -> Cow<'static, str> {
 }
 
 /// Text with its references put back as the characters they stand for.
-fn unescape(raw: &str) -> Result<String, String> {
+pub(crate) fn unescape(raw: &str) -> Result<String, String> {
     if !raw.contains('&') {
         return Ok(raw.to_owned());
     }

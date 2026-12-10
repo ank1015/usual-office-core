@@ -18,3 +18,4 @@
 - [0036 · HTML tabs](0036-html-tabs.md)
 - [0037 · Changes any copy can apply](0037-changes-any-copy-can-apply.md)
 - [0038 · A workbook saved as its changes](0038-a-workbook-saved-as-its-changes.md)
+- [0039 · Slides tabs](0039-slides.md)

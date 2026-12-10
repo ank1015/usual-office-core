@@ -15,6 +15,13 @@ pub(crate) fn share(assets: &Assets) {
     PAGE.with(|page| page.borrow_mut().extend(assets));
 }
 
+/// Keeps bytes for every later copy, by their SHA-256.
+pub(crate) fn keep(bytes: &[u8]) {
+    PAGE.with(|page| {
+        page.borrow_mut().add(bytes);
+    });
+}
+
 /// The bytes of an asset the page was given, for an operation naming them (CHANGE-ASSET-003).
 pub(crate) fn page_bytes(id: &str) -> Option<Vec<u8>> {
     PAGE.with(|page| page.borrow().get(id).map(<[u8]>::to_vec))

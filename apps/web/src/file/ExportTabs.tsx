@@ -45,6 +45,8 @@ export function formatsFor(tabs: readonly FileRecord[]): ExportFormat[] {
   const sheets = tabs.filter((t) => t.sheet).length;
   const docs = tabs.length - sheets;
   if (tabs.length === 0) return [];
+  // A slides tab goes into a workbook file; its PDF comes with SLIDES-RENDER-006.
+  if (tabs.some((t) => t.kind === 'slides')) return ['uoffice'];
   // A canvas goes only into a PDF or a workbook (CANVAS-IO-010).
   if (tabs.some((t) => canvasKind(t.kind))) return ['pdf', 'uoffice'];
   if (sheets && docs) return ['pdf', 'uoffice'];
@@ -302,7 +304,9 @@ export function ExportTabsDialog({
                         ? 'canvas:canvas'
                         : row.tab.kind === 'html'
                           ? 'canvas:html'
-                          : 'layout:docx'
+                          : row.tab.kind === 'slides'
+                            ? 'slides:slides'
+                            : 'layout:docx'
                   }
                   size={16}
                 />

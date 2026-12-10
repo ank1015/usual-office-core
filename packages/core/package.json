@@ -1,6 +1,6 @@
 {
   "name": "@usual-office/core",
-  "description": "The local document, spreadsheet and canvas engines, with typed wasm interfaces and browser and Node loaders.",
+  "description": "The local document, spreadsheet, slides and canvas engines, with typed wasm interfaces and browser and Node loaders.",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -9,10 +9,12 @@
     "./node": "./src/node.ts",
     "./sheets": "./src/sheets.ts",
     "./canvas": "./src/canvas.ts",
+    "./slides": "./src/slides.ts",
     "./book": "./src/book.ts",
     "./backend": "./src/backend.ts",
     "./copy": "./src/copy.ts",
     "./memoryBackend": "./src/memoryBackend.ts",
-    "./sheets/op.schema.json": "./schema/sheet-op.schema.json"
+    "./sheets/op.schema.json": "./schema/sheet-op.schema.json",
+    "./slides/op.schema.json": "./schema/slides-op.schema.json"
   }
 }

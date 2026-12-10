@@ -1,10 +1,12 @@
 import type * as CanvasChunk from '../canvas/shell/CanvasChunk.tsx';
 import type * as DocChunk from '../doc/DocChunk.tsx';
 import type * as SheetChunk from '../sheet/SheetChunk.tsx';
+import type * as SlidesChunk from '../slides/SlidesChunk.tsx';
 
 export type SheetModule = typeof SheetChunk;
 export type CanvasModule = typeof CanvasChunk;
 export type DocModule = typeof DocChunk;
+export type SlidesModule = typeof SlidesChunk;
 
 let sheetMod: SheetModule | undefined;
 let sheetPromise: Promise<SheetModule> | undefined;
@@ -12,6 +14,8 @@ let canvasMod: CanvasModule | undefined;
 let canvasPromise: Promise<CanvasModule> | undefined;
 let docMod: DocModule | undefined;
 let docPromise: Promise<DocModule> | undefined;
+let slidesMod: SlidesModule | undefined;
+let slidesPromise: Promise<SlidesModule> | undefined;
 
 export function getSheetChunk(): SheetModule | undefined {
   return sheetMod;
@@ -47,4 +51,16 @@ export function loadDocChunk(): Promise<DocModule> {
     return m;
   });
   return docPromise;
+}
+
+export function getSlidesChunk(): SlidesModule | undefined {
+  return slidesMod;
+}
+export function loadSlidesChunk(): Promise<SlidesModule> {
+  if (slidesMod) return Promise.resolve(slidesMod);
+  slidesPromise ??= import('../slides/SlidesChunk.tsx').then((m) => {
+    slidesMod = m;
+    return m;
+  });
+  return slidesPromise;
 }

@@ -1,0 +1,216 @@
+/* Version history (SLIDES-TAB-002), in place of the editor: its bar and slides at the left,
+   the Version History pane at the right, as PowerPoint for the web's. */
+.sl-versions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-rows: 48px minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  background: var(--x-app-bg, #f3f3f3);
+  font-size: 14px;
+}
+
+.sl-versions-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.sl-versions-bar button,
+.sl-versions-status button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.sl-versions-bar button:hover:not(:disabled),
+.sl-versions-status button:hover {
+  background: rgb(0 0 0 / 6%);
+}
+
+.sl-versions-shown {
+  position: absolute;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  transform: translateX(-50%);
+}
+
+.sl-versions-shown button {
+  border-color: #8a8a8a;
+}
+
+.sl-versions-main {
+  grid-column: 1;
+  grid-row: 2;
+  display: flex;
+  min-height: 0;
+}
+
+.sl-versions-empty {
+  margin: 160px auto 0;
+  font-size: 18px;
+}
+
+.sl-versions-pane {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  overflow: auto;
+  border-left: 1px solid #e0e0e0;
+  background: #fff;
+}
+
+.sl-versions-pane h2 {
+  margin: 0;
+  padding: 14px 16px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.sl-versions-pane ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sl-versions-pane li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 40px 10px 20px;
+  border-left: 3px solid transparent;
+  cursor: pointer;
+}
+
+.sl-versions-pane li:hover {
+  background: #f5f5f5;
+}
+
+.sl-versions-pane li[aria-selected='true'] {
+  border-left-color: #c43e1c;
+  background: #f0f0f0;
+}
+
+.sl-versions-time {
+  font-size: 15px;
+}
+
+.sl-versions-current,
+.sl-versions-who {
+  font-size: 12px;
+  color: #616161;
+}
+
+.sl-versions-more {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+
+.sl-versions-more:hover {
+  background: rgb(0 0 0 / 8%);
+}
+
+.sl-versions-deck {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.sl-versions-thumbs {
+  flex: none;
+  width: 232px;
+  overflow: auto;
+  padding: 8px 0;
+  border-right: 1px solid #e0e0e0;
+}
+
+.sl-versions-thumb {
+  display: flex;
+  gap: 8px;
+  padding: 6px 12px 6px 8px;
+  cursor: pointer;
+}
+
+.sl-versions-thumb > span {
+  width: 16px;
+  font-size: 12px;
+  text-align: right;
+}
+
+.sl-versions-thumb canvas {
+  border: 1px solid #d1d1d1;
+  border-radius: 4px;
+  background: #fff;
+}
+
+.sl-versions-thumb[aria-selected='true'] canvas {
+  outline: 2px solid #c43e1c;
+}
+
+.sl-versions-stage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sl-versions-slide {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
+.sl-versions-slide canvas {
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 15%);
+}
+
+.sl-versions-notes {
+  height: 96px;
+  overflow: auto;
+  padding: 8px 16px;
+  border-top: 1px solid #e0e0e0;
+  background: #fff;
+  white-space: pre-wrap;
+}
+
+.sl-versions-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  padding: 0 8px 0 14px;
+  border-top: 1px solid #e0e0e0;
+  font-size: 12px;
+}
+
+.sl-versions-status button {
+  height: 24px;
+  font-size: 12px;
+}
+
+.sl-versions-status button[aria-pressed='true'] {
+  background: rgb(0 0 0 / 8%);
+}

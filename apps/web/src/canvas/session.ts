@@ -13,6 +13,7 @@ import {
 } from '@usual-office/core/canvas';
 import { useCallback, useRef, useSyncExternalStore } from 'react';
 
+import { canUndoAdded, undoAdded } from '../store/addedTab.ts';
 import { CanvasMirror } from './mirror.ts';
 import { UndoHistory, type Step } from './undo.ts';
 
@@ -130,6 +131,8 @@ export type SessionOptions = {
   now?: (() => number) | undefined;
   /** The page to show first. */
   page?: string | undefined;
+  /** The workbook tab it is, whose first undo can take it away when just added. */
+  tab?: string | undefined;
 };
 
 /** How many pages' cameras are kept (CANVAS-STAGE-003). */
@@ -177,7 +180,7 @@ export class CanvasSession {
       tool: 'select',
       camera: { x: 80, y: 80, zoom: 1 },
       generation: 0,
-      canUndo: false,
+      canUndo: canUndoAdded(options.tab),
       canRedo: false,
     };
     this.#settled = this.#view;
@@ -514,7 +517,7 @@ export class CanvasSession {
       picked,
       ...(camera && { camera }),
       generation: this.#view.generation + 1,
-      canUndo: this.#history.canUndo,
+      canUndo: this.#canUndo(),
       canRedo: this.#history.canRedo,
     });
     for (const listener of this.#appliedListeners) listener(event);
@@ -544,6 +547,10 @@ export class CanvasSession {
 
   // Undo and redo.
 
+  #canUndo(): boolean {
+    return this.#history.canUndo || canUndoAdded(this.#options.tab);
+  }
+
   /**
    * Lets every frame's pending work land (CANVAS-EDIT-045): before undo and redo, and before the
    * tab closes. What a settler can do at once it does before this returns its promise.
@@ -566,7 +573,10 @@ export class CanvasSession {
     try {
       await this.settle();
       const step = kind === 'undo' ? this.#history.takeUndo() : this.#history.takeRedo();
-      if (!step) return;
+      if (!step) {
+        if (kind === 'undo') await undoAdded(this.#options.tab);
+        return;
+      }
       // Undo and redo are changes too: each batch a part of one (CHANGE-LOG-002).
       const change = this.#options.log?.begin();
       const context = this.#context({}, change);
@@ -585,7 +595,7 @@ export class CanvasSession {
         // Rolling back puts the reverses back, and the frames' revisions count on with no delta.
         this.mirror.syncAll(this.#canvas);
         this.#options.report?.(UNDO_REFUSED);
-        this.#set({ canUndo: this.#history.canUndo, canRedo: this.#history.canRedo });
+        this.#set({ canUndo: this.#canUndo(), canRedo: this.#history.canRedo });
         return;
       }
       const back: Step = {
