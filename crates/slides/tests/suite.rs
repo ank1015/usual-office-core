@@ -2198,6 +2198,88 @@ fn lines_are_spaced_as_powerpoint_spaces_them() {
     assert!(((y(&body.lines[1]) - y(&body.lines[0])) - 32.0).abs() < 0.5);
 }
 
+/// SLIDES-TEXT-005: a picture bullet (`a:buBlip`) is drawn from its picture, and its text keeps
+/// the hanging indent, as `PowerPoint`'s picture of 05-text slide 7 shows: the text at its left
+/// margin (105.6 px of 1280), like the character bullets' around it, the picture at the bullet's
+/// place.
+#[test]
+fn a_picture_bullet_is_drawn_and_keeps_its_hanging_indent() {
+    use usual_slides::display::text::FixedMeasurer;
+    use usual_slides::display::{DisplayOptions, Item};
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/slides/corpus/powerpoint");
+    let deck = Deck::from_pptx(&std::fs::read(root.join("05-text.pptx")).unwrap()).unwrap();
+    let slide = deck.summary().slides[6].id.clone();
+    let list = deck
+        .display_list(&slide, &DisplayOptions::default(), Some(&FixedMeasurer))
+        .unwrap();
+    let body = list
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Item::Text(t)
+                if t.lines
+                    .iter()
+                    .any(|l| l.runs.iter().any(|r| r.text.starts_with("buBlip"))) =>
+            {
+                Some(t)
+            }
+            _ => None,
+        })
+        .unwrap();
+    let line = |start: &str| {
+        body.lines
+            .iter()
+            .find(|l| l.runs.first().is_some_and(|r| r.text.starts_with(start)))
+            .unwrap()
+    };
+    let picture = line("buBlip");
+    let bullet = picture.bullet.as_ref().expect("the picture bullet");
+    let asset = bullet.picture.as_deref().expect("a picture");
+    assert!(deck.assets.iter().any(|a| a.id == asset), "{asset}");
+    let x = |l: &usual_slides::display::TextLine| body.transform[4] + l.runs[0].x;
+    assert!((x(picture) - 105.6).abs() < 0.5, "{}", x(picture));
+    assert!((x(picture) - x(line("buChar •"))).abs() < 0.01);
+    assert!((body.transform[4] + bullet.x - 57.6).abs() < 1.0);
+}
+
+/// SLIDES-TEXT-006: text `AutoFit` shrinks shows its drawn size, as `PowerPoint`'s Font Size box
+/// does (`217-autofit-shrunk-font-size.jpg`): 05-text slide 9 at 77.5%, levels 1, 2 and 9 of
+/// 28, 24 and 20 pt show 22, 19 and 16.
+#[test]
+fn shrunk_text_shows_its_drawn_size() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/slides/corpus/powerpoint");
+    let deck = Deck::from_pptx(&std::fs::read(root.join("05-text.pptx")).unwrap()).unwrap();
+    let slide = deck.summary().slides[8].id.clone();
+    let shapes = deck.slide_view(&slide, false).unwrap().shapes;
+    let body = shapes
+        .iter()
+        .find(|o| {
+            deck.plain_text(&o.id)
+                .is_ok_and(|t| t.starts_with("Level 1"))
+        })
+        .unwrap();
+    let title = shapes.iter().find(|o| o.id != body.id).unwrap();
+    let text = deck.plain_text(&body.id).unwrap();
+    let at = |line: &str| {
+        let i = text.split('\n').position(|l| l == line).unwrap();
+        let from: usize = text
+            .split('\n')
+            .take(i)
+            .map(|l| l.encode_utf16().count() + 1)
+            .sum();
+        deck.text_format(&body.id, from, from + 1).unwrap().run
+    };
+    let shown = |line: &str| (at(line).size, at(line).shown_size);
+    assert_eq!(shown("Level 1"), (Some(28.0), Some(22.0)));
+    assert_eq!(shown("Level 2"), (Some(24.0), Some(19.0)));
+    assert_eq!(shown("Level 9"), (Some(20.0), Some(16.0)));
+    // Text that is not shrunk has none.
+    assert_eq!(
+        deck.text_format(&title.id, 0, 1).unwrap().run.shown_size,
+        None
+    );
+}
+
 /// SLIDES-RENDER-001, SLIDES-SHAPE-009: what the painter needs to draw effects, text and table
 /// cells as `PowerPoint`'s pictures of the corpus show them (09-effects, 05-text, 06-tables).
 #[test]
@@ -2616,4 +2698,28 @@ fn a_line_with_only_a_width_or_arrowheads_keeps_its_styles_colour() {
             assert!((line.width - 6.0).abs() < 1e-9, "{line:?}");
         }
     }
+}
+
+/// SLIDES-RIBBON-005: a slide says whether its background is its own, for Reset Background,
+/// which `PowerPoint` for the web turns on only then (`219-format-background-menu.png`).
+#[test]
+fn a_slide_says_whether_its_background_is_its_own() {
+    use serde_json::json;
+    use usual_slides::template::NewSize;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    let slide = deck.slides[0].id.clone();
+    let own = |deck: &Deck| deck.slide_view(&slide, false).unwrap().own_background;
+    assert!(!own(&deck));
+    run(
+        &mut deck,
+        json!({ "type": "setBackground", "targets": [slide], "fill": { "type": "solid", "color": "#336699" } }),
+    )
+    .unwrap();
+    assert!(own(&deck));
+    run(
+        &mut deck,
+        json!({ "type": "setBackground", "targets": [slide], "fill": null }),
+    )
+    .unwrap();
+    assert!(!own(&deck));
 }

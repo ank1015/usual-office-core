@@ -25,6 +25,11 @@ pub struct RunFormat {
     /// Points.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size: Option<f64>,
+    /// Points as drawn, when `AutoFit` shrinks the text: what `PowerPoint`'s Font Size box shows,
+    /// the size scaled and rounded to whole points (28 at 77.5% shows 22).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub shown_size: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bold: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -300,7 +305,21 @@ impl Deck {
             }
             _ => None,
         };
+        let shrink = match text.body.autofit.as_deref() {
+            Some(Autofit::Normal(n)) => n.font_scale.filter(|s| *s < 100_000),
+            _ => None,
+        };
         let run = RunFormat {
+            shown_size: shrink.and_then(|scale| {
+                same(chosen.iter().map(|r| {
+                    Some(
+                        (r.sz.unwrap_or(1800) as f64 * scale as f64 / 1e7)
+                            .round()
+                            .to_bits(),
+                    )
+                }))
+                .map(f64::from_bits)
+            }),
             font: same(chosen.iter().map(|r| face(r))),
             theme_font: same(chosen.iter().map(|r| Some(theme_font(r)))).flatten(),
             size: same(

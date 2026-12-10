@@ -17,8 +17,9 @@ import { run, selectedObjects } from '../commands.ts';
 import { useDeckVersion } from '../hooks.ts';
 import { ArrangeButton, openAltText } from '../ShapeRibbon.tsx';
 import { colorMenu } from '../menus.tsx';
-import { PX_PER_INCH, resize, setLine, setLineColor, themeSwatches } from '../shapeCommands.ts';
+import { resize, setLine, setLineColor, themeSwatches } from '../shapeCommands.ts';
 import { shapeEntries } from '../ShapesGallery.tsx';
+import { SizeField } from '../SizeField.tsx';
 import type { SlidesBook } from '../slidesBook.ts';
 import { type SlidesView, useView } from '../view.ts';
 import { toggleCrop, useCropping } from './crop.tsx';
@@ -120,27 +121,14 @@ export function changePictureEntries(book: SlidesBook, view: SlidesView, id: str
   ];
 }
 
-function SizeField({ book, view, side }: Env & { side: 'width' | 'height' }) {
+function PictureSize({ book, view, side }: Env & { side: 'width' | 'height' }) {
   const first = selectedObjects(book, view)[0];
-  const label = side === 'width' ? 'Width' : 'Height';
-  const value = first ? `${(first[side] / PX_PER_INCH).toFixed(2)}"` : '';
   return (
-    <label className="sl-size-box">
-      <span>{label}</span>
-      <input
-        key={value}
-        aria-label={label}
-        defaultValue={value}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') e.currentTarget.blur();
-        }}
-        onBlur={(e) => {
-          const inches = Number.parseFloat(e.currentTarget.value.replace(/["in\s]/g, ''));
-          if (Number.isFinite(inches) && e.currentTarget.value !== value)
-            resize(book, view, side, inches * PX_PER_INCH, true);
-        }}
-      />
-    </label>
+    <SizeField
+      side={side}
+      px={first?.[side]}
+      onCommit={(px) => resize(book, view, side, px, true)}
+    />
   );
 }
 
@@ -201,8 +189,8 @@ export function PictureTab({ book, view }: Env) {
         name="Size"
         more={
           <>
-            <SizeField book={book} view={view} side="width" />
-            <SizeField book={book} view={view} side="height" />
+            <PictureSize book={book} view={view} side="width" />
+            <PictureSize book={book} view={view} side="height" />
           </>
         }
       >

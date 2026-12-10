@@ -70,7 +70,7 @@ function paintItem(ctx: Ctx, item: Item, options: PaintOptions): void {
     case 'image':
       return paintImage(ctx, item, options);
     case 'text':
-      return paintText(ctx, item, options.scale);
+      return paintText(ctx, item, options);
     case 'group':
       for (const child of item.items) paintItem(ctx, child, options);
       return;
@@ -447,9 +447,11 @@ function paintRun(
   }
 }
 
-function paintText(ctx: Ctx, item: Extract<Item, { type: 'text' }>, scale: number) {
+function paintText(ctx: Ctx, item: Extract<Item, { type: 'text' }>, options: PaintOptions) {
+  const scale = options.scale;
   const paintLine = (c: Ctx, line: TextLine) => {
-    if (line.bullet) paintRun(c, line.bullet, line, scale);
+    if (line.bullet?.picture !== undefined) pictureBullet(c, line.bullet, line, options);
+    else if (line.bullet) paintRun(c, line.bullet, line, scale);
     for (const run of line.runs) paintRun(c, run, line, scale);
   };
   withTransform(ctx, item.transform, () => {
@@ -458,6 +460,18 @@ function paintText(ctx: Ctx, item: Extract<Item, { type: 'text' }>, scale: numbe
     if (item.warp && paintWarped(ctx, item.warp, item.lines, paintLine)) return;
     for (const line of item.lines) paintLine(ctx, line);
   });
+}
+
+/** A picture bullet (`a:buBlip`): its picture fitted in a 0.55 em square on the baseline. */
+function pictureBullet(ctx: Ctx, run: GlyphRun, line: { baseline: number }, options: PaintOptions) {
+  const source = run.picture ? options.image?.(run.picture) : undefined;
+  const size = source && imageSize(source);
+  if (!source || !size || size.w <= 0 || size.h <= 0) return;
+  const side = run.font.size * 0.55;
+  const k = side / Math.max(size.w, size.h);
+  const w = size.w * k;
+  const h = size.h * k;
+  ctx.drawImage(source, run.x + (side - w) / 2, line.baseline - side + (side - h) / 2, w, h);
 }
 
 /** An object the painter does not draw itself yet (a chart, SmartArt, a kept object): its box. */

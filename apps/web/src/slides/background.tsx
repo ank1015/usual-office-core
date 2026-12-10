@@ -129,6 +129,14 @@ export function backgroundEntries(book: SlidesBook, view: SlidesView): MenuEntry
     },
     {
       label: 'Reset Background',
+      // On only when a selected slide has a background of its own.
+      disabled: !selectedSlides(book, view).some((id) => {
+        try {
+          return book.deck.slide(id).ownBackground;
+        } catch {
+          return false;
+        }
+      }),
       run: () =>
         run(book, [{ type: 'setBackground', targets: selectedSlides(book, view), fill: null }]),
     },

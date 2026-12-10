@@ -25,7 +25,6 @@ import {
   drawnLook,
   flip,
   group,
-  PX_PER_INCH,
   resize,
   restack,
   rotate,
@@ -39,6 +38,7 @@ import {
   ungroup,
 } from './shapeCommands.ts';
 import { shapeEntries } from './ShapesGallery.tsx';
+import { SizeField } from './SizeField.tsx';
 import type { SlidesBook } from './slidesBook.ts';
 import { type SlidesView, useView } from './view.ts';
 
@@ -654,28 +654,15 @@ export function openSelectionPane(book: SlidesBook, view: SlidesView): void {
 
 function SizeBox({ book, view, side }: Env & { side: 'width' | 'height' }) {
   useDeckVersion(book);
-  const objects = useView(view, (s) => s.objects);
+  useView(view, (s) => s.objects);
   const first = selectedObjects(book, view)[0];
-  const label = side === 'width' ? 'Width' : 'Height';
-  const value = first ? `${(first[side] / PX_PER_INCH).toFixed(2)}"` : '';
   return (
-    <label className="sl-size-box">
-      <span>{label}</span>
-      <input
-        key={`${objects.join(',')}:${value}`}
-        aria-label={`Shape ${label}`}
-        defaultValue={value}
-        disabled={!first}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') e.currentTarget.blur();
-        }}
-        onBlur={(e) => {
-          const inches = Number.parseFloat(e.currentTarget.value.replace(/["in\s]/g, ''));
-          if (Number.isFinite(inches) && e.currentTarget.value !== value)
-            resize(book, view, side, inches * PX_PER_INCH);
-        }}
-      />
-    </label>
+    <SizeField
+      side={side}
+      label={side === 'width' ? 'Shape Width' : 'Shape Height'}
+      px={first?.[side]}
+      onCommit={(px) => resize(book, view, side, px)}
+    />
   );
 }
 

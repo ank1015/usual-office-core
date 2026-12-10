@@ -285,6 +285,11 @@ pub struct GlyphRun {
     /// Up from the baseline, in px (superscript and subscript).
     #[serde(skip_serializing_if = "is_zero")]
     pub shift: f64,
+    /// A picture bullet's asset (`a:buBlip`), empty when its file is not in the deck: drawn at
+    /// `x`, a square `font.size` × 0.55 on a side, standing on the baseline.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub picture: Option<String>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -1248,7 +1253,15 @@ fn picture_asset(
     rels: Option<&Rels>,
     b: &usual_drawingml::props::BlipFill,
 ) -> Option<String> {
-    let blip = b.blip.as_deref()?;
+    blip_asset(deck, rels, b.blip.as_deref()?)
+}
+
+/// The asset a blip's picture is in.
+fn blip_asset(
+    deck: &Deck,
+    rels: Option<&Rels>,
+    blip: &usual_drawingml::props::Blip,
+) -> Option<String> {
     // An SVG picture is drawn from its SVG, as PowerPoint draws it; its PNG, if it has one,
     // is only for readers without SVG.
     let svg = blip.kept.extension(SVG_BLIP).and_then(|ext| {
@@ -1857,6 +1870,7 @@ impl Ctx<'_> {
                 .and_then(|e| effects_view(&self.scope, e)),
             shift: round(shift),
             line_break: false,
+            picture: None,
         }
     }
 
@@ -1943,7 +1957,7 @@ impl Ctx<'_> {
             offset += 1;
             let end = self.piece(&p.end, String::new(), 0, 0, fscale, None).font;
             let empty = pieces.is_empty();
-            let bullet = numbering.next(p, empty).map(|chars| {
+            let bullet = numbering.next(p, empty).map(|shown| {
                 let first = p.runs.first().map_or(&p.end, |r| &r.props);
                 let mut props = first.clone();
                 if let Some(BulletFont::Font(f)) = p.props.bu_font.as_deref() {
@@ -1958,8 +1972,22 @@ impl Ctx<'_> {
                 }
                 props.u = None;
                 props.strike = None;
+                let (chars, picture) = match shown {
+                    text::Shown::Text(chars) => (chars, None),
+                    // The picture from the body's own part, as its relationships name it.
+                    text::Shown::Picture(blip) => (
+                        String::new(),
+                        Some(
+                            self.deck
+                                .owner_rels(id.split(':').next().unwrap_or(id))
+                                .and_then(|rels| blip_asset(self.deck, Some(rels), blip)),
+                        ),
+                    ),
+                };
                 let mut piece = self.piece(&props, chars, 0, 0, fscale, default_fill.as_ref());
                 piece.text.push(' ');
+                // A picture whose file is not in the deck still keeps its place.
+                piece.picture = picture.map(Option::unwrap_or_default);
                 piece
             });
             let pp = &p.props;
