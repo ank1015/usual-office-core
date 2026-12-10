@@ -1956,3 +1956,41 @@ fn picture_styles() {
         .is_err()
     );
 }
+
+/// SLIDES-TABLE-003: a cell's margins, anchor and alignment as the Table tab's Align and Cell
+/// Margins show them.
+#[test]
+fn a_cells_margins_anchor_and_alignment() {
+    use serde_json::json;
+    use usual_slides::template::NewSize;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    run(
+        &mut deck,
+        json!([
+            { "type": "addShape", "id": "t1", "on": "s1", "kind": "table", "rows": [{ "id": "r1" }], "columns": [{ "id": "c1" }, { "id": "c2" }] },
+            { "type": "updateCells", "cells": ["t1:r1:c2"], "set": { "anchor": "bottom", "margins": { "left": 0, "right": 0, "top": 0, "bottom": 0 } } },
+            { "type": "formatParagraphs", "target": "t1:r1:c2", "from": 0, "to": 0, "set": { "align": "center" } },
+        ]),
+    )
+    .unwrap();
+    let t = deck.table("t1").unwrap();
+    let (a, b) = (&t.cells[0], &t.cells[1]);
+    assert_eq!(
+        (
+            a.anchor.as_str(),
+            a.align.as_str(),
+            a.margins.left,
+            a.margins.top
+        ),
+        ("top", "left", 9.6, 4.8)
+    );
+    assert_eq!(
+        (
+            b.anchor.as_str(),
+            b.align.as_str(),
+            b.margins.left,
+            b.margins.bottom
+        ),
+        ("bottom", "center", 0.0, 0.0)
+    );
+}
