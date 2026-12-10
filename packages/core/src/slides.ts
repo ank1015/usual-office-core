@@ -17,6 +17,10 @@ import type {
   SlidesOp as Op,
   SlidesOutlineSlide as OutlineSlide,
   SlidesSummary as Summary,
+  SlidesSlideView as SlideView,
+  SlidesLayoutView as LayoutView,
+  SlidesAssetView as AssetView,
+  SlidesHandleView as HandleView,
 } from '../wasm/usual_wasm.js';
 
 export type {
@@ -35,6 +39,20 @@ export type {
   SlidesOp as Op,
   SlidesOutlineSlide as OutlineSlide,
   SlidesSummary as Summary,
+  SlidesSlideView as SlideView,
+  SlidesObjectView as ObjectView,
+  SlidesPlaceholderView as PlaceholderView,
+  SlidesLayoutView as LayoutView,
+  SlidesAssetView as AssetView,
+  SlidesHandleView as HandleView,
+  SlidesPaint as Paint,
+  SlidesStroke as Stroke,
+  SlidesGlyphRun as GlyphRun,
+  SlidesTextLine as TextLine,
+  SlidesEffectsView as EffectsView,
+  SlidesRunSet as RunSet,
+  SlidesParaSet as ParaSet,
+  SlidesShapeSet as ShapeSet,
 } from '../wasm/usual_wasm.js';
 
 /** A run measured: each grapheme cluster's length in UTF-16 code units and its advance in px
@@ -224,6 +242,33 @@ export class Deck implements Disposable {
 
   designContext(): DesignContext {
     return read(() => this.#inner.designContext());
+  }
+
+  /** A slide with its own objects, back to front, their boxes in slide px. With `resolved`, a
+   * placeholder without a box or geometry of its own gives its layout's or master's. */
+  slide(id: string, options: { resolved?: boolean } = {}): SlideView {
+    return read(() => this.#inner.slide(id, options.resolved ?? false));
+  }
+
+  /** The layouts of a master, or of every master, in order. */
+  layouts(master?: string): LayoutView[] {
+    return read(() => this.#inner.layouts(master));
+  }
+
+  /** Every asset: its id, content type and SHA-256. */
+  assets(): AssetView[] {
+    return read(() => this.#inner.assets());
+  }
+
+  /** An object's adjust handles, in its own px (its box from 0, 0, before rotation). */
+  adjustHandles(shape: string): HandleView[] {
+    return read(() => this.#inner.adjustHandles(shape));
+  }
+
+  /** The adjust values that bring handle `handle` nearest to `point`, in the object's own px:
+   * every adjust value it has, for `changeShape`. */
+  adjustAt(shape: string, handle: number, point: { x: number; y: number }): Record<string, number> {
+    return read(() => this.#inner.adjustAt(shape, handle, point.x, point.y));
   }
 
   /** The comment threads of a slide, or of the deck. */

@@ -312,7 +312,7 @@ fn locks_mut(s: &mut ShapeChoice) -> Option<&mut Locks> {
 }
 
 /// The spec's lock names and `DrawingML`'s flags.
-const LOCKS: [&str; 12] = [
+pub(crate) const LOCKS: [&str; 12] = [
     "group",
     "select",
     "rotate",

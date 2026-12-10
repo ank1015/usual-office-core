@@ -33,6 +33,10 @@ test('slides WASM boundary: a PowerPoint file opens, takes a batch, undoes it, s
   const applied = deck.apply([...batch], context);
   expect(deck.summary().slideCount).toBe(start.slideCount + 1);
   expect(deck.plainText('note')).toBe('Added from the boundary');
+  // The editor's reads: the new object's box, the layouts.
+  const added = deck.slide('added').shapes.find((s) => s.id === 'note');
+  expect(added).toMatchObject({ x: 80, y: 80, width: 400, height: 120, geometry: 'rect' });
+  expect(deck.layouts().some((l) => l.id === layout)).toBe(true);
 
   // Undo: the batch's reverse gives the opened deck back, and it saves as it opened.
   deck.apply(applied.reverse, context);

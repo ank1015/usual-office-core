@@ -363,6 +363,60 @@ impl Slides {
         out(&self.inner.comments(slide.as_deref()).map_err(refusal)?)
     }
 
+    /// A slide's `SlidesSlideView` as JSON: its objects with their boxes; `resolved` gives a
+    /// placeholder's inherited box and geometry.
+    ///
+    /// # Errors
+    ///
+    /// `not_found`.
+    pub fn slide(&self, id: &str, resolved: bool) -> Result<String, JsError> {
+        out(&self.inner.slide_view(id, resolved).map_err(refusal)?)
+    }
+
+    /// `SlidesLayoutView[]` of a master, or of every master, as JSON.
+    ///
+    /// # Errors
+    ///
+    /// `not_found`.
+    pub fn layouts(&self, master: Option<String>) -> Result<String, JsError> {
+        out(&self
+            .inner
+            .layout_views(master.as_deref())
+            .map_err(refusal)?)
+    }
+
+    /// `SlidesAssetView[]` as JSON.
+    ///
+    /// # Errors
+    ///
+    /// Never in practice.
+    pub fn assets(&self) -> Result<String, JsError> {
+        out(&self.inner.asset_views())
+    }
+
+    /// An object's adjust handles, `SlidesHandleView[]` as JSON, in its own px.
+    ///
+    /// # Errors
+    ///
+    /// `not_found`, or `invalid_value` for an object without a preset geometry.
+    #[wasm_bindgen(js_name = adjustHandles)]
+    pub fn adjust_handles(&self, shape: &str) -> Result<String, JsError> {
+        out(&self.inner.adjust_handles(shape).map_err(refusal)?)
+    }
+
+    /// The adjust values that bring a handle nearest to a point in the object's own px, as JSON.
+    ///
+    /// # Errors
+    ///
+    /// As `adjustHandles`, and `not_found` for a handle it does not have.
+    #[wasm_bindgen(js_name = adjustAt)]
+    pub fn adjust_at(&self, shape: &str, handle: u32, x: f64, y: f64) -> Result<String, JsError> {
+        out(&self
+            .inner
+            .adjust_at(shape, handle as usize, (x, y))
+            .map_err(refusal)?)
+    }
+
     /// A slide's `SlidesDisplayList` as JSON, its text measured by `measure`.
     ///
     /// # Errors

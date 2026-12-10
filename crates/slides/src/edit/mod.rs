@@ -17,7 +17,7 @@ mod design;
 mod masters;
 mod motion;
 mod notes;
-mod shapes;
+pub(crate) mod shapes;
 mod slides;
 mod tables;
 pub(crate) use tables::{cell_index, table_of};

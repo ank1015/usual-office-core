@@ -24,6 +24,7 @@ pub mod schema;
 #[cfg(feature = "files")]
 pub mod template;
 pub mod timing;
+pub mod view;
 
 pub use error::Error;
 pub use json::{FORMAT, VERSION};

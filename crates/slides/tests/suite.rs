@@ -1209,3 +1209,62 @@ fn the_operation_schema_is_the_types_and_every_example_applies() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+#[test]
+fn the_editor_reads_a_slide_its_layouts_assets_and_adjust_handles() {
+    use usual_slides::template::NewSize;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    // A new deck's title slide: its placeholders, empty, at their layout's boxes.
+    let own = deck.slide_view("s1", false).unwrap();
+    let title = &own.shapes[0];
+    assert_eq!(title.id, "s1-1");
+    assert!(title.empty);
+    assert_eq!(title.placeholder.as_ref().unwrap().kind, "ctrTitle");
+    assert_eq!((title.width, title.height), (0.0, 0.0));
+    let resolved = deck.slide_view("s1", true).unwrap();
+    let title = &resolved.shapes[0];
+    assert!(title.width > 0.0 && title.height > 0.0);
+    assert!(deck.slide_view("s9", false).is_err());
+
+    let layouts = deck.layout_views(None).unwrap();
+    assert_eq!(layouts.len(), 11);
+    assert_eq!(
+        (layouts[1].id.as_str(), layouts[1].name.as_str()),
+        ("l2", "Title and Content")
+    );
+    assert!(deck.layout_views(Some("m9")).is_err());
+
+    run(
+        &mut deck,
+        serde_json::json!([
+            { "type": "addShape", "id": "r1", "on": "s1", "kind": "shape", "geometry": "roundRect",
+              "x": 100, "y": 100, "width": 200, "height": 100 },
+            { "type": "addShape", "id": "r2", "on": "s1", "kind": "shape", "geometry": "rect",
+              "x": 400, "y": 100, "width": 100, "height": 100 },
+            { "type": "group", "id": "g1", "shapes": ["r1", "r2"] },
+            { "type": "updateShape", "shape": "g1", "set": { "x": 110 } }
+        ]),
+    )
+    .unwrap();
+    // A group's child is read in slide px.
+    let view = deck.slide_view("s1", false).unwrap();
+    let group = view.shapes.iter().find(|s| s.id == "g1").unwrap();
+    assert_eq!(group.kind, "group");
+    assert_eq!(
+        (group.children[0].x, group.children[0].width),
+        (110.0, 200.0)
+    );
+    assert_eq!(group.children[0].geometry.as_deref(), Some("roundRect"));
+    assert!(deck.asset_views().iter().all(|a| a.sha256.len() == 64));
+
+    // roundRect's one handle sits at the corner radius, on the top edge; dragged to 25 px it
+    // gives a radius of a quarter of the shorter side.
+    let handles = deck.adjust_handles("r1").unwrap();
+    assert_eq!(handles.len(), 1);
+    assert_eq!((handles[0].y, handles[0].kind.as_str()), (0.0, "xy"));
+    let adjust = deck.adjust_at("r1", 0, (25.0, 0.0)).unwrap();
+    assert!((adjust["adj"] - 25_000.0).abs() <= 500.0, "{adjust:?}");
+    // Past its range, it stops at the end.
+    assert!((deck.adjust_at("r1", 0, (500.0, 0.0)).unwrap()["adj"] - 50_000.0).abs() < 0.5);
+    assert!(deck.adjust_at("r1", 3, (0.0, 0.0)).is_err());
+}
