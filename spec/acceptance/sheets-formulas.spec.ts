@@ -65,7 +65,8 @@ test('[SHEETS-FORMULA-008] an unsuccessful edit leaves the previously saved form
   await writeCell(page, 'A1', '=2+3');
   await saved(page);
 
-  // Fail the next save in the editing tab without disturbing the saved workbook.
+  // Fail the next save of an edit in the editing tab without disturbing the saved workbook. Only
+  // the edit's log entry: the grids' record, folded after the last save, may still be written.
   await page.evaluate(() => {
     const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function (
@@ -73,9 +74,11 @@ test('[SHEETS-FORMULA-008] an unsuccessful edit leaves the previously saved form
       value: unknown,
       key?: IDBValidKey,
     ) {
-      IDBObjectStore.prototype.put = put;
       const request = put.call(this, value, key);
-      this.transaction.abort();
+      if ((value as { kind?: unknown } | null)?.kind === 'log') {
+        IDBObjectStore.prototype.put = put;
+        this.transaction.abort();
+      }
       return request;
     };
   });
