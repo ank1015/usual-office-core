@@ -31,8 +31,11 @@ PowerPoint's orange accent in place of Excel's green.
   their phases come; the selected tab is underlined in PowerPoint's orange (#c43e1c).
 - The ribbon is one row in a rounded card; narrowing the window moves the last groups into ⋯,
   and its ⌄ collapses and shows it again.
-- Selecting a shape, text box or line adds the Shape tab after View, its name in orange, and
-  selects it when a shape is drawn; deselecting takes it away and goes back to Home.
+- Selecting a shape, text box or line adds the Shape tab after View, its name in orange.
+  Selecting objects with a click on the slide chooses their contextual tab (Shape, Picture,
+  Table) from whichever tab was chosen, as PowerPoint for the web does; a click that puts the
+  caret in an object's text chooses Home; a paste keeps the tab. Deselecting takes the tab away
+  and goes back to Home.
 
 ### SLIDES-RIBBON-002: Home
 
@@ -72,8 +75,9 @@ Add-ins, Designer and Copilot are left out.
 - Paragraph Options and Line Spacing Options... open the Paragraph dialog: Alignment;
   Indentation (Before text, Special: (none), First line or Hanging, By); Spacing (Before, After,
   Line Spacing: Single, 1.5 lines, Double, Exactly or Multiple, At).
-- Format Painter copies the selected text's character formatting, or the shape's fill and line,
-  and the next click on text or a shape applies it; a double-click keeps it on until Escape.
+- Format Painter copies the selected text's character formatting, or the shape's fill, line and
+  effects (shadow, reflection, glow, soft edges), and the next click on text or a shape applies
+  it; a double-click keeps it on until Escape.
 - Shape Fill ⌄ (Theme Colors, Standard Colors, No Fill, More Shape Fill Colors..., Eyedropper)
   and Shape Outline ⌄ (the same, No Outline, Weight › ½, 1, 2¼, 4½ pt, Dashes › Solid, Round
   Dot, Dash, Arrows › with a line selected) set the selected shapes' fill and line.

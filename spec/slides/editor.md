@@ -51,7 +51,8 @@ Layout › | Hide Slide | Link to this Slide | Add Section (New Comment comes wi
 - Delete removes the selected slides and shows the next; deleting the only slide is refused
   and the deck keeps it.
 - The right-click menu has PowerPoint's items in its order; Duplicate Slide adds a copy after
-  the slide and Slide Layout › Two Content changes its layout.
+  the slide and Slide Layout › Two Content changes its layout; New Comment starts a comment on
+  the slide.
 - A deck with sections shows each section's name above its first slide; clicking it selects
   its slides and a double-click renames it in place.
 - Add Section on the second slide adds a section "Untitled Section" starting there, its name a
@@ -68,9 +69,17 @@ Layout › | Hide Slide | Link to this Slide | Add Section (New Comment comes wi
 - Dragging a child moves only it; a resize of the group scales its children.
 - The right-click menu on objects is PowerPoint's: Cut, Copy, Paste | Layers (the Selection
   Pane), Group ›, Change Shape ›, Format Options, Arrange › (Bring to Front, Bring Forward, Send
-  Backward, Send to Back) | Alt Text. While editing text: Cut, Copy, Paste | Bullets ›,
-  Numbering ›, Paragraph Options. On the empty slide: Paste | Slide Layout ›, Background › |
-  Ruler.
+  Backward, Send to Back) | Alt Text | New Comment (⌘⇧M). While editing text: Cut, Copy, Paste
+  | Bullets ›, Numbering ›, Paragraph Options | Insert Link (⌘K) | New Comment. On the empty
+  slide: Paste | Slide Layout ›, Background › | Ruler. Add Animation comes with Phase 4; Set
+  Proofing Language is Not planned.
+- The mini toolbar (`150-`, `151-`, `153-mini-toolbar-*.png`) shows over text selected with a
+  drag (Font, Font Size, Grow Font Size, Shrink Font Size, Bold, Italic, Underline, Font Color ⌄
+  | Format Painter, Align ⌄ | New Comment), by an object selected with a click (a shape's Quick
+  Styles ⌄, Shape Fill ⌄, Shape Outline ⌄, Arrange ⌄; a picture's Crop, Change Picture ⌄,
+  Arrange ⌄; then | New Comment), and with the right-click menu, above it in text and below it
+  on objects. A click elsewhere, a key or a scroll takes it away; its commands act as the
+  ribbon's.
 
 ### SLIDES-EDIT-004: Handles
 
@@ -240,7 +249,8 @@ The menus are PowerPoint for the web's (`68-sorter-menu.jpg`, `69-sorter-section
 - Click, Shift-click and ⌘-click select as in the thumbnails pane; the arrow keys move the
   selection, Up and Down by a row; ⌘A selects every slide.
 - Dragging the fifth before the second moves it there, with a vertical line where it will go;
-  one undo puts it back.
+  one undo puts it back. Dropped on a section's name, with a line under it, the slides go to the
+  top of that section.
 - Delete removes the selected slides (never the last one); ⌘D duplicates them; ⌘C then ⌘V puts
   copies after the selection; each is one undo step.
 - The slide menu has PowerPoint's items in its order and acts on the selected slides; the
@@ -263,21 +273,25 @@ PowerPoint for the web's Slide Show from the current slide (SLIDES-TAB-007).
 
 ### SLIDES-EDIT-012: The clipboard
 
-Copying objects or slides writes the app's own format (the objects and their assets, resolved
-formatting, and the source theme), HTML of their text, and a PNG. PowerPoint for the web shows
-no paste options (`111-`, `142-`: its menus have Cut, Copy and Paste, and Home's Paste ⌄ adds
-Duplicate), so neither does the editor: a paste in the app keeps the destination theme, pasted
-text from other apps is plain text, pictures become pictures, and a sheet range becomes a table
-(SLIDES-TABLE-005).
+Copying objects or slides keeps them in the app and puts their text on the system clipboard,
+so a paste tells them from another app's copy. From another app, as PowerPoint for the web
+(`152-paste-options.png`): pictures become pictures; text on the slide becomes a text box half
+the slide wide, from the slide's middle, keeping the source's formatting; text pasted into
+edited text takes the text's formatting. After an HTML paste, Paste Options "(Ctrl) ⌄" shows
+under it (Ctrl on its own opens it): Keep Source Formatting, Merge Formatting (bold, italic and
+underline only) and Paste Text Only, each replacing the paste as one undo step. A sheet range
+becomes a table (SLIDES-TABLE-005).
 
 **Acceptance (Chromium):**
 
 - Copying a shape and pasting it on another slide adds it at the same place, selected.
 - Pasting a PNG or JPEG from another app (or a file) adds a picture in the middle of the slide,
   at its own size fitted to the slide, selected.
-- Pasting text from another app adds a text box of the plain text in the deck's body font in
-  the middle of the slide; pasting HTML takes its text only. While editing text, it is typed at
-  the caret.
+- Pasting HTML with bold, a colour and a size from another app adds a text box keeping them,
+  selected, with Paste Options under it; Paste Text Only makes it plain text, and one undo takes
+  the paste away.
+- While editing text, pasted HTML goes in at the caret in the text's formatting; Keep Source
+  Formatting gives it the source's.
 - Pasting tab-separated text or an HTML table (a sheet range, SLIDES-TABLE-005) adds a table
   with those cells.
 
