@@ -916,6 +916,43 @@
       "required": ["type", "target", "from", "to", "text"]
     },
     {
+      "description": "Changes the case of the text between two offsets, keeping every run's formatting\n(SLIDES-TEXT-002): `sentence`, `lower`, `upper`, `capitalize` (each word) or `toggle`.",
+      "type": "object",
+      "properties": {
+        "case": {
+          "type": "string"
+        },
+        "from": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "target": {
+          "type": "string"
+        },
+        "to": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "changeCase"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "case": "upper",
+          "from": 0,
+          "target": "box",
+          "to": 5,
+          "type": "changeCase"
+        }
+      ],
+      "required": ["type", "target", "from", "to", "case"]
+    },
+    {
       "description": "Sets character properties between two offsets; `null` goes back to what the run inherits (SLIDES-TEXT-002).",
       "type": "object",
       "properties": {

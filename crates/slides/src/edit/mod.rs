@@ -91,6 +91,12 @@ pub(crate) fn apply(
             let len = text::length(deck, target)?;
             text::replace(deck, target, 0, len, text, None)
         }
+        Op::ChangeCase {
+            target,
+            from,
+            to,
+            case,
+        } => text::change_case(deck, target, *from, *to, case),
         Op::FormatText {
             target,
             from,

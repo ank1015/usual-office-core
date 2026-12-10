@@ -1549,3 +1549,46 @@ fn shape_styles_come_from_the_theme_and_views_show_background_graphics_and_alt_t
     assert_eq!(p["effects"]["reflection"]["distance"], 4.0);
     assert!(p["effects"].get("approximated").is_none());
 }
+
+#[test]
+fn change_case_keeps_each_runs_formatting() {
+    use serde_json::json;
+    use usual_slides::template::NewSize;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    run(
+        &mut deck,
+        json!([
+            { "type": "insertText", "target": "s1-1", "at": 0, "text": "hello WORLD. next one" },
+            { "type": "formatText", "target": "s1-1", "from": 6, "to": 11, "set": { "bold": true } }
+        ]),
+    )
+    .unwrap();
+    let case = |deck: &mut Deck, case: &str, from: usize, to: usize| {
+        run(
+            deck,
+            json!({ "type": "changeCase", "target": "s1-1", "from": from, "to": to, "case": case }),
+        )
+        .unwrap();
+        deck.plain_text("s1-1").unwrap()
+    };
+    assert_eq!(case(&mut deck, "sentence", 0, 21), "Hello world. Next one");
+    assert_eq!(
+        case(&mut deck, "capitalize", 0, 21),
+        "Hello World. Next One"
+    );
+    assert_eq!(case(&mut deck, "toggle", 0, 5), "hELLO World. Next One");
+    assert_eq!(case(&mut deck, "upper", 13, 21), "hELLO World. NEXT ONE");
+    assert_eq!(case(&mut deck, "lower", 0, 21), "hello world. next one");
+    assert_eq!(
+        deck.text_format("s1-1", 6, 11).unwrap().run.bold,
+        Some(true)
+    );
+    assert_ne!(deck.text_format("s1-1", 0, 5).unwrap().run.bold, Some(true));
+    assert!(
+        run(
+            &mut deck,
+            json!({ "type": "changeCase", "target": "s1-1", "from": 0, "to": 3, "case": "title" })
+        )
+        .is_err()
+    );
+}

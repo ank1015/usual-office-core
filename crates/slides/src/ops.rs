@@ -1050,6 +1050,14 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         properties: Option<RunSet>,
     },
+    /// Changes the case of the text between two offsets, keeping every run's formatting
+    /// (SLIDES-TEXT-002): `sentence`, `lower`, `upper`, `capitalize` (each word) or `toggle`.
+    ChangeCase {
+        target: String,
+        from: usize,
+        to: usize,
+        case: String,
+    },
     /// Sets character properties between two offsets; `null` goes back to what the run inherits (SLIDES-TEXT-002).
     FormatText {
         target: String,

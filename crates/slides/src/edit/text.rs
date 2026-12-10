@@ -350,6 +350,90 @@ pub(crate) fn replace(
     Ok(())
 }
 
+/// Changes the case of a range in place: each character keeps its run, so its formatting. A
+/// character whose other case is not one character of the same length stays as it is.
+pub(crate) fn change_case(
+    deck: &mut Deck,
+    name: &str,
+    from: usize,
+    to: usize,
+    case: &str,
+) -> Result<(), Error> {
+    if !matches!(
+        case,
+        "sentence" | "lower" | "upper" | "capitalize" | "toggle"
+    ) {
+        return Err(Error::invalid(format!("{case} is not a case")));
+    }
+    let t = target(deck, name)?;
+    let b = body(deck, &t);
+    check_range(b, from, to)?;
+    let one = |s: String, c: char| {
+        let mut it = s.chars();
+        match (it.next(), it.next()) {
+            (Some(x), None) if x.len_utf16() == c.len_utf16() => x,
+            _ => c,
+        }
+    };
+    let lower = |c: char| one(c.to_lowercase().collect(), c);
+    let upper = |c: char| one(c.to_uppercase().collect(), c);
+    // Where a sentence or a word starts: at the range's start, after an end mark and space, or
+    // after a space.
+    let mut sentence_start = true;
+    let mut word_start = true;
+    let mut start = 0;
+    for (pi, p) in b.paragraphs.iter_mut().enumerate() {
+        if pi > 0 {
+            start += 1;
+            sentence_start = true;
+            word_start = true;
+        }
+        let mut ended = false;
+        for r in &mut p.runs {
+            let len = run_len(r);
+            if let TextRun::Run(run) = r {
+                if let Some(text) = run.t.as_deref_mut() {
+                    let mut at = start;
+                    let mut out = String::with_capacity(text.text.len());
+                    for c in text.text.chars() {
+                        let inside = at >= from && at < to;
+                        let mapped = if inside {
+                            match case {
+                                "upper" => upper(c),
+                                "toggle" if c.is_lowercase() => upper(c),
+                                "capitalize" if word_start => upper(c),
+                                "sentence" if sentence_start && c.is_alphabetic() => upper(c),
+                                _ => lower(c),
+                            }
+                        } else {
+                            c
+                        };
+                        out.push(mapped);
+                        if c.is_whitespace() {
+                            word_start = true;
+                            if ended {
+                                sentence_start = true;
+                            }
+                        } else {
+                            word_start = false;
+                            if c.is_alphanumeric() {
+                                sentence_start = false;
+                            }
+                            ended = matches!(c, '.' | '!' | '?');
+                        }
+                        at += c.len_utf16();
+                    }
+                    text.text = out;
+                }
+            } else {
+                word_start = true;
+            }
+            start += len;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn format(
     deck: &mut Deck,
     name: &str,
