@@ -80,8 +80,15 @@ function paintItem(ctx: Ctx, item: Item, options: PaintOptions): void {
         );
       }
       return paintFrame(ctx, item);
-    case 'frame':
+    case 'frame': {
+      // A kept object's own picture, when its file has one and it is loaded.
+      const source = item.picture ? options.image?.(item.picture) : undefined;
+      if (source)
+        return withTransform(ctx, item.transform, () =>
+          ctx.drawImage(source, 0, 0, item.width, item.height),
+        );
       return paintFrame(ctx, item);
+    }
   }
 }
 
