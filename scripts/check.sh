@@ -13,9 +13,13 @@ cd "$(dirname "$0")/.."
 full=false
 rust=true
 web=true
+rust_lint=true
+rust_test=true
 case "${1:-}" in
 --full) full=true ;;
 --rust) web=false ;;
+--rust-lint) web=false rust_test=false ;;
+--rust-test) web=false rust_lint=false ;;
 --web) rust=false ;;
 esac
 
@@ -41,10 +45,12 @@ if [ "$web" = true ]; then
   step "Lint" pnpm --silent oxlint --deny-warnings
   step "Boundaries (boundaries.json)" node scripts/check-boundaries.ts
 fi
-if [ "$rust" = true ]; then
+if [ "$rust" = true ] && [ "$rust_lint" = true ]; then
   step "Rust formatting (pnpm fix formats)" cargo fmt --all --check
   step "Rust lint" cargo clippy --quiet --workspace --all-targets -- -D warnings
   step "Rust lint, for the browser" cargo clippy --quiet -p usual-wasm --target wasm32-unknown-unknown -- -D warnings
+fi
+if [ "$rust" = true ] && [ "$rust_test" = true ]; then
   step "Rust tests" cargo test --quiet --workspace
 fi
 if [ "$web" = true ]; then
