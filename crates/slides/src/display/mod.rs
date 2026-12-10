@@ -12,6 +12,7 @@
 )]
 #![allow(clippy::cast_precision_loss)]
 
+pub mod notes;
 pub mod text;
 
 use crate::Error;
@@ -381,19 +382,23 @@ impl Deck {
         measurer: Option<&dyn Measurer>,
     ) -> Result<DisplayList, Error> {
         let measurer = measurer.ok_or_else(no_measurer)?;
-        let s = self
-            .slide(slide)
+        // A slide, or a layout or master for Slide Master view (SLIDES-EDIT-013).
+        let owner = self
+            .page(slide)
             .ok_or_else(|| Error::not_found("slide", slide))?;
         let r = self
             .resolved_slide(slide)
             .ok_or_else(|| Error::not_found("slide", slide))?;
-        let index = self.slides.iter().position(|x| x.id == slide).unwrap_or(0);
+        let number =
+            self.slides.iter().position(|x| x.id == slide).map(|index| {
+                i64::from(self.first_slide_number()) + i64::try_from(index).unwrap_or(0)
+            });
         let cx = Ctx {
             deck: self,
-            scope: self.scope(Owner::Slide(s)),
+            scope: self.scope(owner),
             cache: Cache::new(measurer),
             options,
-            number: Some(i64::from(self.first_slide_number()) + i64::try_from(index).unwrap_or(0)),
+            number,
         };
         let (w, h) = (to_px(self.size.width), to_px(self.size.height));
         let mut items = Vec::new();

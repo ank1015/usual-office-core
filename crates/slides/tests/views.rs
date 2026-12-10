@@ -1,0 +1,210 @@
+//! Reads for the editor's views (SLIDES-MODEL-018, SLIDES-EDIT-013, SLIDES-RENDER-006,
+//! SLIDES-PPTX-006): masters and sections, a layout or master read and drawn as a slide is, a
+//! notes page, the import report, and a deck saved as a template.
+
+use serde_json::json;
+use usual_slides::Deck;
+use usual_slides::display::{DisplayOptions, Item, text::FixedMeasurer};
+use usual_slides::pptx::{Format, PptxOptions};
+use usual_slides::template::NewSize;
+
+fn run(deck: &mut Deck, ops: serde_json::Value) {
+    let ops: Vec<usual_slides::ops::Op> = match ops {
+        serde_json::Value::Array(_) => serde_json::from_value(ops).unwrap(),
+        one => vec![serde_json::from_value(one).unwrap()],
+    };
+    let context = usual_slides::ops::Context {
+        author: usual_slides::ops::Author {
+            id: "a1".into(),
+            kind: "person".into(),
+            name: "Person".into(),
+        },
+        at: 1_765_000_000_000,
+        if_revision: None,
+    };
+    deck.apply(&ops, &context).unwrap();
+}
+
+fn texts(items: &[Item]) -> Vec<String> {
+    items
+        .iter()
+        .flat_map(Item::flatten)
+        .filter_map(|i| match i {
+            Item::Text(t) => Some(
+                t.lines
+                    .iter()
+                    .flat_map(|l| l.runs.iter().map(|r| r.text.as_str()))
+                    .collect::<String>(),
+            ),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn masters_and_sections_are_read_with_their_layouts_and_slides() {
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    run(
+        &mut deck,
+        json!([
+            { "type": "addSlide", "id": "s2", "layout": "l2" },
+            { "type": "addSlide", "id": "s3", "layout": "l2" },
+            { "type": "addSection", "id": "x1", "name": "Start", "at": 0 },
+            { "type": "addSection", "id": "x2", "name": "End", "at": 2 },
+            { "type": "updateMaster", "master": "m1", "set": { "preserve": true } },
+            { "type": "updateLayout", "layout": "l6", "set": { "showMasterShapes": false } }
+        ]),
+    );
+    let masters = deck.master_views();
+    assert_eq!(masters.len(), 1);
+    let m = &masters[0];
+    assert_eq!((m.id.as_str(), m.preserve), ("m1", true));
+    assert_eq!(m.layouts.len(), 11);
+    assert_eq!(m.layouts[0].slides, vec![0]);
+    assert_eq!(m.layouts[1].slides, vec![1, 2]);
+    assert_eq!(m.layouts[1].kind.as_deref(), Some("obj"));
+    assert!(!m.layouts[5].show_master_shapes && m.layouts[1].show_master_shapes);
+
+    let sections = deck.section_views();
+    let got: Vec<_> = sections
+        .iter()
+        .map(|s| (s.name.as_str(), s.start, s.count))
+        .collect();
+    assert_eq!(got, vec![("Start", 0, 2), ("End", 2, 1)]);
+}
+
+#[test]
+fn a_layout_or_master_is_read_and_drawn_as_a_slide() {
+    let m = FixedMeasurer;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    // Title and Content: its title and content placeholders, with the master as `layout`.
+    let view = deck.slide_view("l2", true).unwrap();
+    assert_eq!((view.layout.as_str(), view.index), ("m1", 1));
+    let kinds: Vec<_> = view
+        .shapes
+        .iter()
+        .filter_map(|s| s.placeholder.as_ref().map(|p| p.kind.as_str()))
+        .collect();
+    assert!(
+        kinds.contains(&"title") && kinds.contains(&"obj"),
+        "{kinds:?}"
+    );
+    assert!(view.shapes.iter().all(|s| s.width > 0.0));
+    let master = deck.slide_view("m1", false).unwrap();
+    assert_eq!(master.layout, "m1");
+    assert!(deck.slide_view("x9", false).is_err());
+
+    // Drawn with its placeholders' own text, and a shape added to it shows on its slides.
+    let list = deck
+        .display_list("l2", &DisplayOptions::default(), Some(&m))
+        .unwrap();
+    assert!(
+        texts(&list.items)
+            .iter()
+            .any(|t| t.contains("Master title"))
+    );
+    run(
+        &mut deck,
+        json!([
+            { "type": "addSlide", "id": "s2", "layout": "l2" },
+            { "type": "addShape", "id": "l2-x", "on": "l2", "kind": "textBox",
+              "x": 10, "y": 10, "width": 200, "height": 40, "text": "On every slide" }
+        ]),
+    );
+    let slide = deck
+        .display_list("s2", &DisplayOptions::default(), Some(&m))
+        .unwrap();
+    assert!(texts(&slide.items).iter().any(|t| t == "On every slide"));
+    assert!(
+        deck.slide_view("l2", false)
+            .unwrap()
+            .shapes
+            .iter()
+            .any(|s| s.id == "l2-x")
+    );
+    let master = deck
+        .display_list("m1", &DisplayOptions::default(), Some(&m))
+        .unwrap();
+    assert!(!texts(&master.items).iter().any(|t| t == "On every slide"));
+}
+
+#[test]
+#[allow(clippy::float_cmp)]
+fn a_notes_page_has_the_slide_box_and_the_notes() {
+    let m = FixedMeasurer;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    let page = deck
+        .notes_page("s1", &DisplayOptions::default(), Some(&m))
+        .unwrap();
+    assert_eq!((page.width, page.height), (720.0, 960.0));
+    assert_eq!(page.items.len(), 1);
+    run(
+        &mut deck,
+        json!({ "type": "insertText", "target": "s1:notes", "at": 0, "text": "Say hi" }),
+    );
+    let page = deck
+        .notes_page("s1", &DisplayOptions::default(), Some(&m))
+        .unwrap();
+    let b = page.slide_box;
+    assert!(b.y + b.height < page.height / 2.0 + 1.0, "{b:?}");
+    assert!((b.width / b.height - 1280.0 / 720.0).abs() < 0.01);
+    let notes = page
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Item::Text(t) => Some(t),
+            _ => None,
+        })
+        .expect("the notes' text");
+    assert_eq!(texts(&page.items), vec!["Say hi".to_owned()]);
+    assert!(notes.transform[5] + notes.lines[0].y > b.y + b.height);
+    assert!(
+        deck.notes_page("s9", &DisplayOptions::default(), Some(&m))
+            .is_err()
+    );
+}
+
+#[test]
+fn a_template_is_saved_with_its_content_type_and_the_report_lists_what_is_left_out() {
+    let deck = Deck::create(NewSize::Widescreen).unwrap();
+    assert!(deck.import_report().is_empty());
+    let bytes = deck.to_pptx(&PptxOptions {
+        format: Some(Format::Potx),
+        ..PptxOptions::default()
+    });
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(text.contains("presentationml.template.main+xml"));
+    let again = Deck::from_pptx(&bytes).unwrap();
+    assert_eq!(again.summary().slide_count, 1);
+
+    // A file with macros: listed once, kept.
+    let archive = usual_ooxml::zip::Archive::new(&bytes).unwrap();
+    let mut w = usual_ooxml::zip::Writer::default();
+    for name in archive.names() {
+        let mut part = archive.read(name).unwrap().unwrap();
+        let text = String::from_utf8_lossy(&part).into_owned();
+        if name == "[Content_Types].xml" {
+            part = text
+                .replace(
+                    "</Types>",
+                    "<Default Extension=\"bin\" ContentType=\"application/vnd.ms-office.vbaProject\"/></Types>",
+                )
+                .into_bytes();
+        } else if name == "ppt/_rels/presentation.xml.rels" {
+            part = text
+                .replace(
+                    "</Relationships>",
+                    "<Relationship Id=\"rId99\" Type=\"http://schemas.microsoft.com/office/2006/relationships/vbaProject\" Target=\"vbaProject.bin\"/></Relationships>",
+                )
+                .into_bytes();
+        }
+        w.add(name, &part);
+    }
+    w.add("ppt/vbaProject.bin", b"macros");
+    let deck = Deck::from_pptx(&w.finish()).unwrap();
+    let codes: Vec<_> = deck.import_report().into_iter().map(|f| f.code).collect();
+    assert_eq!(codes, vec!["macros".to_owned()]);
+    assert!(
+        String::from_utf8_lossy(&deck.to_pptx(&PptxOptions::default())).contains("vbaProject.bin")
+    );
+}

@@ -271,12 +271,9 @@ impl Deck {
     ///
     /// `not_found` for a missing slide.
     pub fn slide_view(&self, id: &str, resolved: bool) -> Result<SlideView, Error> {
-        let (index, s) = self
-            .slides
-            .iter()
-            .enumerate()
-            .find(|(_, s)| s.id == id)
-            .ok_or_else(|| Error::not_found("slide", id))?;
+        let Some((index, s)) = self.slides.iter().enumerate().find(|(_, s)| s.id == id) else {
+            return self.layer_view(id, resolved);
+        };
         Ok(SlideView {
             id: s.id.clone(),
             index,
@@ -284,6 +281,31 @@ impl Deck {
             hidden: s.xml.show == Some(false),
             revision: s.revision,
             shapes: Owner::Slide(s)
+                .shapes()
+                .iter()
+                .map(|x| self.object_view(x, SAME, resolved))
+                .collect(),
+        })
+    }
+
+    /// A layout or master as `deck.slide` gives it, for Slide Master view (SLIDES-EDIT-013):
+    /// its index in its master (a master's among the masters), and its master as `layout`.
+    fn layer_view(&self, id: &str, resolved: bool) -> Result<SlideView, Error> {
+        let (index, layout, revision, owner) = if let Some((m, l)) = self.layout(id) {
+            let index = m.layouts.iter().position(|x| x.id == id).unwrap_or(0);
+            (index, m.id.clone(), l.revision, Owner::Layout(m, l))
+        } else if let Some((index, m)) = self.masters.iter().enumerate().find(|(_, m)| m.id == id) {
+            (index, m.id.clone(), m.revision, Owner::Master(m))
+        } else {
+            return Err(Error::not_found("slide", id));
+        };
+        Ok(SlideView {
+            id: id.to_owned(),
+            index,
+            layout,
+            hidden: false,
+            revision,
+            shapes: owner
                 .shapes()
                 .iter()
                 .map(|x| self.object_view(x, SAME, resolved))

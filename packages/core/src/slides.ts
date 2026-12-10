@@ -22,9 +22,19 @@ import type {
   SlidesAssetView as AssetView,
   SlidesHandleView as HandleView,
   SlidesTextFormat as TextFormat,
+  SlidesNotesPage as NotesPage,
+  SlidesMasterView as MasterView,
+  SlidesSectionView as SectionView,
+  SlidesFinding as Finding,
 } from '../wasm/usual_wasm.js';
 
 export type {
+  SlidesNotesPage as NotesPage,
+  SlidesPageBox as PageBox,
+  SlidesMasterView as MasterView,
+  SlidesMasterLayoutView as MasterLayoutView,
+  SlidesSectionView as SectionView,
+  SlidesFinding as Finding,
   SlidesAddShape as AddShape,
   SlidesApplied as Applied,
   SlidesAuthor as Author,
@@ -194,9 +204,10 @@ export class Deck implements Disposable {
     return new Deck(call(() => WasmSlides.fromJson(json, ids, data, lengths)));
   }
 
-  /** The deck as a .pptx file: the parts no batch changed as they were opened, byte for byte. */
-  toPptx(): Uint8Array {
-    return this.#inner.toPptx();
+  /** The deck as a .pptx file: the parts no batch changed as they were opened, byte for byte.
+   * `format` `potx` or `ppsx` saves a template or a show (SLIDES-PPTX-005). */
+  toPptx(options: { format?: 'pptx' | 'potx' | 'ppsx' } = {}): Uint8Array {
+    return this.#inner.toPptx(options.format);
   }
 
   /** The native file. With `assetData: false`, assets leave out their bytes. */
@@ -253,7 +264,8 @@ export class Deck implements Disposable {
   }
 
   /** A slide with its own objects, back to front, their boxes in slide px. With `resolved`, a
-   * placeholder without a box or geometry of its own gives its layout's or master's. */
+   * placeholder without a box or geometry of its own gives its layout's or master's. A layout's
+   * or master's id gives it as a slide, for Slide Master view (SLIDES-EDIT-013). */
   slide(id: string, options: { resolved?: boolean } = {}): SlideView {
     return read(() => this.#inner.slide(id, options.resolved ?? false));
   }
@@ -296,7 +308,8 @@ export class Deck implements Disposable {
     return read(() => this.#inner.comments(slide));
   }
 
-  /** A slide's display list, its text measured by `measurer`. */
+  /** A slide's display list, its text measured by `measurer`; a layout's or master's id gives
+   * it as Slide Master view draws it. */
   displayList(slide: string, measurer: Measurer, options: DisplayOptions = {}): DisplayList {
     return read(() => this.#inner.displayList(slide, JSON.stringify(options), measureFn(measurer)));
   }
@@ -313,6 +326,27 @@ export class Deck implements Disposable {
     return read(() =>
       this.#inner.masterLayer(master, JSON.stringify(options), measureFn(measurer)),
     );
+  }
+
+  /** A slide's notes page: its size, the slide picture's box, and the page's own drawing
+   * (SLIDES-RENDER-006). */
+  notesPage(slide: string, measurer: Measurer, options: DisplayOptions = {}): NotesPage {
+    return read(() => this.#inner.notesPage(slide, JSON.stringify(options), measureFn(measurer)));
+  }
+
+  /** The masters, each with its layouts and the slides on them (SLIDES-MODEL-018). */
+  masters(): MasterView[] {
+    return read(() => this.#inner.masters());
+  }
+
+  /** The sections, each with its first slide's index and its slide count. */
+  sections(): SectionView[] {
+    return read(() => this.#inner.sections());
+  }
+
+  /** What the file had that the deck cannot keep or show (SLIDES-PPTX-006). */
+  importReport(): Finding[] {
+    return read(() => this.#inner.importReport());
   }
 
   /** Text that overflows, objects off the slide, missing assets, approximations. */

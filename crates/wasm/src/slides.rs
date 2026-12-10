@@ -213,13 +213,23 @@ impl Slides {
         Ok(Self::opened(Deck::from_pptx(bytes).map_err(refusal)?))
     }
 
-    /// The deck as a .pptx file: what it opened from, byte for byte, but for what changed.
+    /// The deck as a .pptx file: what it opened from, byte for byte, but for what changed. With
+    /// `format` `potx` or `ppsx`, a template or a show (SLIDES-PPTX-005).
     #[cfg(feature = "files")]
     #[wasm_bindgen(js_name = toPptx)]
     #[must_use]
-    pub fn to_pptx(&self) -> Vec<u8> {
-        self.inner
-            .to_pptx(&usual_slides::pptx::PptxOptions::default())
+    pub fn to_pptx(&self, format: Option<String>) -> Vec<u8> {
+        use usual_slides::pptx::Format;
+        let format = match format.as_deref() {
+            Some("potx") => Some(Format::Potx),
+            Some("ppsx") => Some(Format::Ppsx),
+            Some("pptx") => Some(Format::Pptx),
+            _ => None,
+        };
+        self.inner.to_pptx(&usual_slides::pptx::PptxOptions {
+            format,
+            ..Default::default()
+        })
     }
 
     /// The deck a native file holds. `ids` name the assets whose bytes are in `data`, cut at
@@ -502,6 +512,55 @@ impl Slides {
             .inner
             .master_layer(master, &o, Some(&m))
             .map_err(refusal)?)
+    }
+
+    /// A slide's `SlidesNotesPage` as JSON, its text measured by `measure` (SLIDES-RENDER-006).
+    ///
+    /// # Errors
+    ///
+    /// `not_found`.
+    #[wasm_bindgen(js_name = notesPage)]
+    pub fn notes_page(
+        &self,
+        slide: &str,
+        options_json: Option<String>,
+        measure: &MeasureFn,
+    ) -> Result<String, JsError> {
+        let o = options(options_json)?;
+        let m = JsMeasurer(measure);
+        out(&self
+            .inner
+            .notes_page(slide, &o, Some(&m))
+            .map_err(refusal)?)
+    }
+
+    /// `SlidesMasterView[]` as JSON: each master with its layouts (SLIDES-MODEL-018).
+    ///
+    /// # Errors
+    ///
+    /// Never in practice.
+    pub fn masters(&self) -> Result<String, JsError> {
+        out(&self.inner.master_views())
+    }
+
+    /// `SlidesSectionView[]` as JSON.
+    ///
+    /// # Errors
+    ///
+    /// Never in practice.
+    pub fn sections(&self) -> Result<String, JsError> {
+        out(&self.inner.section_views())
+    }
+
+    /// `SlidesFinding[]` as JSON: what the file had that the deck cannot keep or show
+    /// (SLIDES-PPTX-006).
+    ///
+    /// # Errors
+    ///
+    /// Never in practice.
+    #[wasm_bindgen(js_name = importReport)]
+    pub fn import_report(&self) -> Result<String, JsError> {
+        out(&self.inner.import_report())
     }
 
     /// `SlidesIssue[]` of a slide, or of every slide, as JSON.

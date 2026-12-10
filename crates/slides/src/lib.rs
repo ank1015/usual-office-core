@@ -15,6 +15,7 @@ mod json;
 pub mod model;
 pub mod motion;
 pub mod ops;
+pub mod pages;
 pub mod pml;
 #[cfg(feature = "files")]
 pub mod pptx;
