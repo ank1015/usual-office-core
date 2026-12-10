@@ -4,10 +4,10 @@ import type { LineSpec, Op, TableView } from '@usual-office/core/slides';
 import { useState } from 'react';
 
 import { Button, Group, MenuButton, openPane, RibbonTab } from '../../editor/ribbon/controls.tsx';
-import { colorEntries } from '../../editor/ribbon/home/colors.tsx';
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { run, selectedObjects } from '../commands.ts';
 import { useDeckVersion } from '../hooks.ts';
+import { colorMenu } from '../menus.tsx';
 import { PX_PER_INCH, themeSwatches } from '../shapeCommands.ts';
 import type { SlidesBook } from '../slidesBook.ts';
 import { themeColor } from '../insert/dialogs.tsx';
@@ -566,19 +566,16 @@ export function TableTab({ book, view }: Env) {
           menuRole="dialog"
           menuClassName="x-color-menu"
           menu={() =>
-            colorEntries({
+            colorMenu({
               value: undefined,
               none: 'No Fill',
+              more: 'Cell Shading More Colors...',
               theme: themeSwatches(book),
               onPick: (color) =>
                 updateCells(book, view, {
                   fill: color ? { type: 'solid', color } : { type: 'none' },
                 }),
-            }).map((e) =>
-              e.type === undefined && e.label === 'More Colors…'
-                ? { ...e, label: 'Cell Shading More Colors…' }
-                : e,
-            )
+            })
           }
         />
       </Group>
@@ -604,9 +601,8 @@ export function TableTab({ book, view }: Env) {
           menuRole="dialog"
           menuClassName="x-color-menu"
           menu={() =>
-            colorEntries({
+            colorMenu({
               value: pen.color,
-              none: undefined,
               theme: themeSwatches(book),
               onPick: (color) => {
                 if (color) pen.color = color;
