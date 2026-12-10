@@ -51,22 +51,20 @@ but wrong) or **not checked**.
 | TABLE-005 tables from sheets            | missing     | Pasting a sheet range gives no table (the paste from apps above).                                                                     |
 | TABLE-006 tables in the editor          | partly      | A click just above a column shows no column selection; the rest works.                                                                |
 | CHART-004 charts in the editor          | works       | Corpus deck 15 draws both charts.                                                                                                     |
-| RENDER-003 the painter                  | broken      | See below; no per-slide thresholds are recorded and no test compares.                                                                 |
+| RENDER-003 the painter                  | partly      | `slides-render.spec.ts` compares all 95 pictures with recorded thresholds; what's left is below.                                      |
 | RENDER-004 fonts                        | not checked | No corpus deck embeds a font.                                                                                                         |
 | RENDER-005 speed                        | missing     | There is no `app-performance.spec.ts`.                                                                                                |
 | RENDER-006 pictures of slides           | works       |                                                                                                                                       |
 
-RENDER-003 against PowerPoint's pictures in `corpus/powerpoint/renders` (slides 1–3 of decks 03,
-04, 05, 06, 08 and 09): shapes, fills, lines, groups and connectors are close (2–4% of pixels
-differ); these are not:
+RENDER-003 against PowerPoint's pictures in `corpus/powerpoint/renders`: effects, the 17
+underline styles, outline-only text, line spacing, turned cell text, diagonal borders, the 54
+patterns, picture fills and picture colour adjustments are drawn as PowerPoint draws them. Still
+off:
 
-- Shadows, glow, soft edges, bevels and 3D are not drawn (09 slide 1); text shadow and glow
-  neither (05 slide 3).
-- Every underline style is drawn single (05 slide 2).
-- Text with an outline and no fill is drawn filled (05 slide 3).
-- Lines are about 15% further apart than PowerPoint's (all of deck 05).
-- In a table, `vert270` text is laid out across, making its row far too tall; diagonal borders
-  and gradient cell fills are not drawn (06 slide 3).
+- 3D rotation and extrusion, and preset shadows, are approximations (09 slide 1).
+- Calibri Light is drawn as Calibri (Carlito has no light weight), so titles are heavier.
+- Text glow is a little stronger than PowerPoint's (05 slide 3).
+- Text warps (05 slide 13) and charts (15) are the furthest off: 13% and 9% of pixels.
 
 ## Catalogue rows
 
@@ -106,7 +104,7 @@ differ); these are not:
 | Insert table                         | works       |                                                                              |
 | Style options                        | works       |                                                                              |
 | Structure                            | works       |                                                                              |
-| Cells                                | partly      | Text direction and diagonal borders not drawn (RENDER-003).                  |
+| Cells                                | works       |                                                                              |
 | Charts                               | works       |                                                                              |
 | Theme parts                          | works       | Read and drawn; Themes on Design are Not planned.                            |
 | Format background                    | partly      | Solid and picture; no gradient, pattern or Hide Background Graphics.         |
