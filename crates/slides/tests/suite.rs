@@ -2630,3 +2630,27 @@ fn a_line_with_only_a_width_or_arrowheads_keeps_its_styles_colour() {
         }
     }
 }
+
+/// SLIDES-RIBBON-005: a slide says whether its background is its own, for Reset Background,
+/// which `PowerPoint` for the web turns on only then (`219-format-background-menu.png`).
+#[test]
+fn a_slide_says_whether_its_background_is_its_own() {
+    use serde_json::json;
+    use usual_slides::template::NewSize;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    let slide = deck.slides[0].id.clone();
+    let own = |deck: &Deck| deck.slide_view(&slide, false).unwrap().own_background;
+    assert!(!own(&deck));
+    run(
+        &mut deck,
+        json!({ "type": "setBackground", "targets": [slide], "fill": { "type": "solid", "color": "#336699" } }),
+    )
+    .unwrap();
+    assert!(own(&deck));
+    run(
+        &mut deck,
+        json!({ "type": "setBackground", "targets": [slide], "fill": null }),
+    )
+    .unwrap();
+    assert!(!own(&deck));
+}

@@ -83,6 +83,9 @@ pub struct SlideView {
     pub hidden: bool,
     /// Whether the layout's and master's objects show behind it (Hide Background Graphics).
     pub show_master_shapes: bool,
+    /// Whether it has a background of its own, not its layout's or master's: Reset Background
+    /// is on only then, as in `PowerPoint` for the web.
+    pub own_background: bool,
     pub revision: u64,
     /// The slide's own objects, back to front (not the layout's and master's).
     pub shapes: Vec<ObjectView>,
@@ -315,6 +318,7 @@ impl Deck {
             layout: s.layout.clone(),
             hidden: s.xml.show == Some(false),
             show_master_shapes: s.xml.show_master_sp != Some(false),
+            own_background: s.xml.c_sld.as_deref().is_some_and(|c| c.bg.is_some()),
             revision: s.revision,
             shapes: Owner::Slide(s)
                 .shapes()
@@ -327,23 +331,34 @@ impl Deck {
     /// A layout or master as `deck.slide` gives it, for Slide Master view (SLIDES-EDIT-013):
     /// its index in its master (a master's among the masters), and its master as `layout`.
     fn layer_view(&self, id: &str, resolved: bool) -> Result<SlideView, Error> {
-        let (index, layout, revision, show_master_shapes, owner) = if let Some((m, l)) =
-            self.layout(id)
-        {
-            let index = m.layouts.iter().position(|x| x.id == id).unwrap_or(0);
-            let show = l.xml.show_master_sp != Some(false);
-            (index, m.id.clone(), l.revision, show, Owner::Layout(m, l))
-        } else if let Some((index, m)) = self.masters.iter().enumerate().find(|(_, m)| m.id == id) {
-            (index, m.id.clone(), m.revision, true, Owner::Master(m))
-        } else {
-            return Err(Error::not_found("slide", id));
-        };
+        let (index, layout, revision, show_master_shapes, own_background, owner) =
+            if let Some((m, l)) = self.layout(id) {
+                let index = m.layouts.iter().position(|x| x.id == id).unwrap_or(0);
+                let show = l.xml.show_master_sp != Some(false);
+                let own = l.xml.c_sld.as_deref().is_some_and(|c| c.bg.is_some());
+                (
+                    index,
+                    m.id.clone(),
+                    l.revision,
+                    show,
+                    own,
+                    Owner::Layout(m, l),
+                )
+            } else if let Some((index, m)) =
+                self.masters.iter().enumerate().find(|(_, m)| m.id == id)
+            {
+                let own = m.xml.c_sld.as_deref().is_some_and(|c| c.bg.is_some());
+                (index, m.id.clone(), m.revision, true, own, Owner::Master(m))
+            } else {
+                return Err(Error::not_found("slide", id));
+            };
         Ok(SlideView {
             id: id.to_owned(),
             index,
             layout,
             hidden: false,
             show_master_shapes,
+            own_background,
             revision,
             shapes: owner
                 .shapes()
