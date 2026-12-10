@@ -113,14 +113,13 @@ handles; resizing the table scales its columns and rows.
 **Acceptance (Chromium):**
 
 - Insert › Table › 3 x 2 adds a 3 × 2 table in Medium Style 2 – Accent 1 (a dark accent header
-  row, banded rows) in the middle of the slide, selected, with Table Design selected in the
-  ribbon.
+  row, banded rows) in the middle of the slide, selected, with the Table tab shown.
 - Clicking in the table's second cell and typing "Q1" puts "Q1" in `t:r1:c2`; Tab goes to the
   next cell, Shift-Tab back; Tab in the last cell adds a row (`insertRows`) and goes to its first
   cell, in the same undo step as nothing else.
 - Arrow keys at the text's start or end move to the next cell in that direction.
 - Dragging from the first cell to the second row's second cell selects those four cells;
-  Layout › Merge Cells merges them into one cell spanning two rows and columns.
+  Table › Merge merges them into one cell spanning two rows and columns.
 - Pointing at a column's inner border shows a ↔ cursor; dragging it 40 px right makes the column
   40 px wider and the next 40 px narrower (`setColumnWidth` twice), one undo step; dragging a
   row's bottom border makes it taller (`setRowHeight`).

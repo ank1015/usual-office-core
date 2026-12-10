@@ -74,30 +74,23 @@ A chart's data is either its own or linked:
 
 ### SLIDES-CHART-004: Charts in the editor
 
-The painter draws a chart item with the sheets chart painter (`apps/web/src/sheet/chart`), from
-the item's spec and data, in the theme's accents and body font, at the item's size; until it is
-drawn the item's box is left empty. Thumbnails, PNG and PDF draw it the same way.
+The painter draws a chart item from its spec and data (`apps/web/src/slides/charts/
+paintChart.ts`, drawing what the sheets chart painter draws for these kinds), in the theme's
+accents and body font, at the item's size. Thumbnails, PNG and PDF draw it the same way.
 
-Edit Data opens the Chart Data pane at the right: the data as a small grid (the first row the
-series' names, the first column the categories) whose cells are a sheets engine workbook, so
-numbers, text and formulas work as in a sheet tab. Each committed cell sets the chart's data
-(`setChartData`) from the grid's values, as one undo step. Add Row, Add Column, Delete Row and
-Delete Column change the grid's size.
-
-Link Data… opens a dialog with the workbook's sheet tabs and a range box (`Sheet1!A1:D5`);
-OK links the chart (`updateChart` with `link`) and sets its data from the range. A linked chart
-redraws when the range's values change, with no undo step of its own, and its Chart Data pane
-shows the range read-only with Unlink and Open Sheet.
+PowerPoint for the web keeps a new chart's data in a linked Excel workbook that it makes and
+opens (`118-insert-chart-error.jpg`). The editor does the same within the workbook: Insert ›
+Chart adds a sheet tab named "Chart Data" (then "Chart Data 2", …) with the sample data, and
+links the chart to its range (`updateChart` with `link`, SLIDES-CHART-003). The chart's data is
+edited there, with numbers, text and formulas as in any sheet tab, and the chart follows the
+range's values, with no undo step of its own. A chart from a file keeps the data it holds until
+it is linked. PowerPoint for the web's Chart tab could not be looked at, so it is left out.
 
 **Acceptance (Chromium):**
 
 - Insert › Chart › Clustered Column adds a column chart of three series and four categories,
-  drawn with bars in accent 1 to 3, axes, gridlines and a legend at the bottom, not a grey box;
-  its thumbnail shows the same.
+  drawn with bars in accent 1 to 3, axes, gridlines and a legend at the bottom, not a grey box,
+  and a "Chart Data" sheet tab holding the data; the thumbnail shows the chart.
 - The corpus's charts deck shows its column chart's bars and pie chart's slices.
-- Edit Data, then typing 9 in Series 1's Category 1 cell and Enter, makes that bar taller, as
-  one undo step; typing `=2*3` gives 6.
-- Change Chart Type › Pie turns it into a pie of the first series, as one undo step.
-- Chart Elements › Legend › Right moves the legend; Chart Title shows "Chart Title" above it.
-- Link Data… with a sheet tab's A1:C4 shows that range's values; changing B2 in the sheet tab
-  redraws the chart with the new value when the slides tab is shown again.
+- Typing 9 in the Chart Data tab's B2 makes Series 1's Category 1 bar taller when the slides
+  tab is shown again; `=2*3` gives a bar of 6.
