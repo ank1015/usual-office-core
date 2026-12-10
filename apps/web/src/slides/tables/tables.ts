@@ -356,6 +356,46 @@ export function insertColumns(book: SlidesBook, view: SlidesView, right: boolean
   ]);
 }
 
+/** A circle on a column's (or row's) edge, clicked: a column or row inserted there, its first
+ * cell edited, as PowerPoint for the web does. A column shares the table's width with the
+ * others, which narrow in proportion; a row is as tall as the one it follows. */
+export function insertAtEdge(
+  book: SlidesBook,
+  view: SlidesView,
+  table: string,
+  axis: 'column' | 'row',
+  at: number,
+): void {
+  const t = tableOf(book, table);
+  if (!t) return;
+  const ops: Op[] = [];
+  if (axis === 'column') {
+    const id = freeId(
+      t.columns.map(([c]) => c),
+      'c',
+    );
+    const total = t.columns.reduce((sum, [, w]) => sum + w, 0);
+    const n = t.columns.length;
+    const keep = n / (n + 1);
+    for (const [column, width] of t.columns)
+      ops.push({ type: 'setColumnWidth', table, column, width: Math.max(8, width * keep) });
+    ops.push({ type: 'insertColumns', table, at, columns: [{ id, width: total / (n + 1) }] });
+  } else {
+    const id = freeId(
+      t.rows.map(([r]) => r),
+      'r',
+    );
+    ops.push({ type: 'insertRows', table, at, rows: [{ id }] });
+  }
+  if (!run(book, ops)) return;
+  book.seal();
+  const grown = tableOf(book, table);
+  const first = grown?.cells.find((c) =>
+    axis === 'column' ? c.row === 0 && c.column === at : c.column === 0 && c.row === at,
+  );
+  if (first) editCell(view, first.name, 0);
+}
+
 export function deleteRows(book: SlidesBook, view: SlidesView): void {
   const at = target(book, view);
   if (!at) return;

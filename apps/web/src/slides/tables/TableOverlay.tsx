@@ -1,6 +1,8 @@
 // Over each table on the slide (SLIDES-TABLE-006): a click in a cell edits its text, a drag
 // across cells selects them (drawn translucent blue), the selected table's inner borders resize
-// its columns and rows, and the strips just above and left of it select a column or a row.
+// its columns and rows, and the strips just above and left of it select a column or a row
+// (a grip over the one pointed at, an orange bar over the selected ones) or, at the circles on
+// their edges, insert one there.
 import type { DisplayList, ObjectView, Op } from '@usual-office/core/slides';
 import { type PointerEvent, useRef, useState } from 'react';
 
@@ -13,6 +15,7 @@ import {
   cellAt,
   cellBoxes,
   editCell,
+  insertAtEdge,
   setCellRange,
   slideBox,
   tableBounds,
@@ -22,6 +25,10 @@ import {
 
 /** Room at a table's edge left to the object (dragging there moves the table). */
 const EDGE = 5;
+/** The strips above and left of a selected table, in screen px: their distance from it and
+ * their depth (PowerPoint's, measured at 78%). */
+const STRIP_GAP = 6;
+const STRIP = 15;
 
 type Drag =
   | { kind: 'cells'; table: string; from: [number, number]; to: [number, number]; moved: boolean }
@@ -57,6 +64,7 @@ export function TableOverlay({
   const selected = useView(view, (s) => s.objects);
   const range = useCellRange(view);
   const [drag, setDrag] = useState<Drag>();
+  const [hover, setHover] = useState<{ table: string; axis: 'column' | 'row'; index: number }>();
   const live = useRef<Drag>(undefined);
   const clicks = useRef({ at: 0, count: 0 });
   const set = (d: Drag | undefined) => {
@@ -287,36 +295,77 @@ export function TableOverlay({
               />
             ))}
             {isSelected && t
-              ? boxes
-                  .filter((b) => b.row === 0 && b.columnSpan === 1)
-                  .map((b) => {
-                    const s = slideBox(b);
+              ? (['column', 'row'] as const).flatMap((axis) =>
+                  strips(t, outline, axis, rowEdges).map(({ index, at, size }) => {
+                    const picked = whole(shownRange, t, axis, index);
+                    const pointed =
+                      hover?.table === o.id && hover.axis === axis && hover.index === index;
+                    const column = axis === 'column';
                     return (
                       <div
-                        key={'sc' + b.name}
-                        className="sl-table-pick sl-table-pick-column"
-                        aria-label="Select Column"
-                        style={{ left: px(s.x), top: px(outline.y) - 14, width: px(s.width) }}
-                        onPointerDown={(e) => pick(e, o.id, undefined, b.column)}
-                      />
+                        key={axis + index}
+                        className={`sl-table-pick sl-table-pick-${axis}`}
+                        aria-label={column ? 'Select Column' : 'Select Row'}
+                        data-picked={picked ? '' : undefined}
+                        data-pointed={pointed ? '' : undefined}
+                        style={
+                          column
+                            ? {
+                                left: px(at),
+                                top: px(outline.y) - STRIP_GAP - STRIP,
+                                width: px(size),
+                                height: STRIP,
+                              }
+                            : {
+                                top: px(at),
+                                left: px(outline.x) - STRIP_GAP - STRIP,
+                                height: px(size),
+                                width: STRIP,
+                              }
+                        }
+                        onPointerEnter={() => setHover({ table: o.id, axis, index })}
+                        onPointerLeave={() => setHover(undefined)}
+                        onPointerDown={(e) =>
+                          column ? pick(e, o.id, undefined, index) : pick(e, o.id, index)
+                        }
+                      >
+                        {pointed
+                          ? [index, index + 1].map((edge) => (
+                              <button
+                                key={edge}
+                                type="button"
+                                className="sl-table-insert"
+                                aria-label={column ? 'Insert Column' : 'Insert Row'}
+                                style={
+                                  column
+                                    ? { left: edge === index ? 0 : '100%' }
+                                    : { top: edge === index ? 0 : '100%' }
+                                }
+                                onPointerDown={(e) => {
+                                  if (e.button !== 0) return;
+                                  e.stopPropagation();
+                                  e.preventDefault();
+                                  focusStage(e);
+                                  setHover(undefined);
+                                  book.seal();
+                                  insertAtEdge(book, view, o.id, axis, edge);
+                                }}
+                              >
+                                <span
+                                  className="sl-table-insert-line"
+                                  style={
+                                    column
+                                      ? { height: px(outline.height) + STRIP_GAP + STRIP / 2 }
+                                      : { width: px(outline.width) + STRIP_GAP + STRIP / 2 }
+                                  }
+                                />
+                              </button>
+                            ))
+                          : null}
+                      </div>
                     );
-                  })
-              : null}
-            {isSelected && t
-              ? boxes
-                  .filter((b) => b.column === 0 && b.rowSpan === 1)
-                  .map((b) => {
-                    const s = slideBox(b);
-                    return (
-                      <div
-                        key={'sr' + b.name}
-                        className="sl-table-pick sl-table-pick-row"
-                        aria-label="Select Row"
-                        style={{ top: px(s.y), left: px(outline.x) - 14, height: px(s.height) }}
-                        onPointerDown={(e) => pick(e, o.id, b.row)}
-                      />
-                    );
-                  })
+                  }),
+                )
               : null}
             {drag?.kind === 'border' && drag.table === o.id ? (
               <div
@@ -338,4 +387,43 @@ export function TableOverlay({
       })}
     </div>
   );
+}
+
+/** A selected table's columns (or rows) as their strips take them: index, start and size in
+ * slide px. Rows as drawn, which may be taller than set, to fit their text. */
+function strips(
+  t: NonNullable<ReturnType<typeof tableOf>>,
+  outline: { x: number; y: number; width: number; height: number },
+  axis: 'column' | 'row',
+  rowEdges: readonly { index: number; y: number }[],
+): { index: number; at: number; size: number }[] {
+  if (axis === 'row') {
+    let at = outline.y;
+    return rowEdges.map(({ index, y }) => {
+      const strip = { index, at, size: y - at };
+      at = y;
+      return strip;
+    });
+  }
+  let at = outline.x;
+  return t.columns.map(([, size], index) => {
+    const strip = { index, at, size };
+    at += size;
+    return strip;
+  });
+}
+
+/** Whether the selected cells are the whole of a column (or row). */
+function whole(
+  range: { from: [number, number]; to: [number, number] } | undefined,
+  t: NonNullable<ReturnType<typeof tableOf>>,
+  axis: 'column' | 'row',
+  index: number,
+): boolean {
+  if (!range) return false;
+  const [r0, r1] = [Math.min(range.from[0], range.to[0]), Math.max(range.from[0], range.to[0])];
+  const [c0, c1] = [Math.min(range.from[1], range.to[1]), Math.max(range.from[1], range.to[1])];
+  return axis === 'column'
+    ? r0 === 0 && r1 === t.rows.length - 1 && index >= c0 && index <= c1
+    : c0 === 0 && c1 === t.columns.length - 1 && index >= r0 && index <= r1;
 }
