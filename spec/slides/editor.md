@@ -293,8 +293,11 @@ so a paste tells them from another app's copy. From another app, as PowerPoint f
 the slide wide, from the slide's middle, keeping the source's formatting; text pasted into
 edited text takes the text's formatting. After an HTML paste, Paste Options "(Ctrl) ⌄" shows
 under it (Ctrl on its own opens it): Keep Source Formatting, Merge Formatting (bold, italic and
-underline only) and Paste Text Only, each replacing the paste as one undo step. A sheet range
-becomes a table (SLIDES-TABLE-005).
+underline only) and Paste Text Only, each replacing the paste as one undo step. An HTML table
+(a sheet range, SLIDES-TABLE-005, or a web page's) becomes a table as wide as the slide, in its
+middle, with no table style, each cell keeping its text's formatting, fill and borders, and no
+Paste Options (`173-paste-html-table.jpg`); tab-separated text stays text in a text box
+(`172-paste-tab-separated-text.jpg`).
 
 Slides and objects copied in one slides tab paste into another as PowerPoint pastes into
 another presentation (`pasteFrom`): Copy keeps what they are, with their pictures and charts,
@@ -314,8 +317,8 @@ transition and animations; objects land where they were, a placeholder as a plai
   the paste away.
 - While editing text, pasted HTML goes in at the caret in the text's formatting; Keep Source
   Formatting gives it the source's.
-- Pasting tab-separated text or an HTML table (a sheet range, SLIDES-TABLE-005) adds a table
-  with those cells.
+- Pasting an HTML table (a sheet range, SLIDES-TABLE-005) adds a table with those cells,
+  selected, as one undo step; pasting tab-separated text adds a text box.
 
 ### SLIDES-EDIT-013: Slide Master view
 
