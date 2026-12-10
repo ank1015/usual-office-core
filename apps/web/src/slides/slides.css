@@ -456,22 +456,6 @@
   height: 10px;
 }
 
-.sl-size-box {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0 4px;
-}
-
-.sl-size-box input {
-  width: 56px;
-  height: 24px;
-  padding: 0 6px;
-  border: 1px solid var(--x-line);
-  border-radius: 4px;
-  font: inherit;
-}
-
 /* The Format, Alt Text and Selection panes (SLIDES-EDIT-008). */
 .sl-pane {
   display: flex;

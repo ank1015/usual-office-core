@@ -61,6 +61,12 @@ test('SLIDES-EDIT-007, SLIDES-RIBBON-009, SLIDES-RIBBON-005: text typed in place
   await expect(page.getByRole('button', { name: 'Change Shape' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Alt Text' })).toBeVisible();
   await expect(page.getByLabel('Shape Width')).toHaveValue(/^\d+\.\d\d"$/);
+  // Its spin arrow moves the width to the next tenth of an inch, as PowerPoint's does.
+  const width = Number.parseFloat(await page.getByLabel('Shape Width').inputValue());
+  await page.locator('.sl-size-arrows button').first().click();
+  await expect(page.getByLabel('Shape Width')).toHaveValue(
+    `${((Math.floor(Math.round(width * 100) / 10 + 1e-6) + 1) / 10).toFixed(2)}"`,
+  );
   await page
     .getByRole('group', { name: 'Shape Styles' })
     .getByRole('button', { name: 'Shape Styles' })

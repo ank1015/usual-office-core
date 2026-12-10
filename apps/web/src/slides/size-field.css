@@ -1,0 +1,52 @@
+/* The ribbon's Width and Height fields (SizeField.tsx). */
+.sl-size-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 4px;
+  white-space: nowrap;
+}
+
+.sl-size-spin {
+  display: flex;
+  align-items: stretch;
+  height: 24px;
+  margin-left: 4px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+}
+
+.sl-size-spin input {
+  width: 48px;
+  min-width: 0;
+  padding: 0 4px 0 6px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+.sl-size-arrows {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+}
+
+.sl-size-arrows button {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+.sl-size-arrows button:hover:not(:disabled) {
+  background: var(--x-hover);
+}
+
+.sl-size-field:has(input:disabled) {
+  color: var(--x-disabled);
+  --x-icon-accent: var(--x-disabled);
+}
