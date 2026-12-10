@@ -142,11 +142,13 @@ export function overEffects(
   if (!effects) return;
   const inner = effects.innerShadow;
   if (inner) {
+    // PowerPoint shows an inner shadow on the side its direction points to (`dir` 225° shades
+    // the top and left edges), so the hole that lets it through moves the other way.
     const a = (inner.direction * Math.PI) / 180;
     const [dx, dy] = slideOffset(
       ctx,
-      Math.cos(a) * inner.distance,
-      Math.sin(a) * inner.distance,
+      -Math.cos(a) * inner.distance,
+      -Math.sin(a) * inner.distance,
       scale,
     );
     const pad = inner.blur * 2 + inner.distance + 10;
