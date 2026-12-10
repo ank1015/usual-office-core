@@ -2186,6 +2186,50 @@ fn lines_are_spaced_as_powerpoint_spaces_them() {
     assert!(((y(&body.lines[1]) - y(&body.lines[0])) - 32.0).abs() < 0.5);
 }
 
+/// SLIDES-TEXT-005: a picture bullet (`a:buBlip`) is drawn from its picture, and its text keeps
+/// the hanging indent, as `PowerPoint`'s picture of 05-text slide 7 shows: the text at its left
+/// margin (105.6 px of 1280), like the character bullets' around it, the picture at the bullet's
+/// place.
+#[test]
+fn a_picture_bullet_is_drawn_and_keeps_its_hanging_indent() {
+    use usual_slides::display::text::FixedMeasurer;
+    use usual_slides::display::{DisplayOptions, Item};
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/slides/corpus/powerpoint");
+    let deck = Deck::from_pptx(&std::fs::read(root.join("05-text.pptx")).unwrap()).unwrap();
+    let slide = deck.summary().slides[6].id.clone();
+    let list = deck
+        .display_list(&slide, &DisplayOptions::default(), Some(&FixedMeasurer))
+        .unwrap();
+    let body = list
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Item::Text(t)
+                if t.lines
+                    .iter()
+                    .any(|l| l.runs.iter().any(|r| r.text.starts_with("buBlip"))) =>
+            {
+                Some(t)
+            }
+            _ => None,
+        })
+        .unwrap();
+    let line = |start: &str| {
+        body.lines
+            .iter()
+            .find(|l| l.runs.first().is_some_and(|r| r.text.starts_with(start)))
+            .unwrap()
+    };
+    let picture = line("buBlip");
+    let bullet = picture.bullet.as_ref().expect("the picture bullet");
+    let asset = bullet.picture.as_deref().expect("a picture");
+    assert!(deck.assets.iter().any(|a| a.id == asset), "{asset}");
+    let x = |l: &usual_slides::display::TextLine| body.transform[4] + l.runs[0].x;
+    assert!((x(picture) - 105.6).abs() < 0.5, "{}", x(picture));
+    assert!((x(picture) - x(line("buChar •"))).abs() < 0.01);
+    assert!((body.transform[4] + bullet.x - 57.6).abs() < 1.0);
+}
+
 /// SLIDES-RENDER-001, SLIDES-SHAPE-009: what the painter needs to draw effects, text and table
 /// cells as `PowerPoint`'s pictures of the corpus show them (09-effects, 05-text, 06-tables).
 #[test]

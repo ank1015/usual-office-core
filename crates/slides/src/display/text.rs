@@ -158,6 +158,8 @@ pub(crate) struct Piece {
     /// Up from the baseline, in px.
     pub shift: f64,
     pub line_break: bool,
+    /// A picture bullet's asset, drawn before its text (`a:buBlip`).
+    pub picture: Option<String>,
 }
 
 /// A paragraph ready to lay out.
@@ -335,7 +337,11 @@ pub(crate) fn lay_out(
         let bullet_m = p.bullet.as_ref().map(|b| cache.measure(&b.text, &b.font));
         let bullet_w: f64 = bullet_m
             .as_ref()
-            .map_or(0.0, |m| m.clusters.iter().map(|c| c.1).sum());
+            .map_or(0.0, |m| m.clusters.iter().map(|c| c.1).sum::<f64>())
+            + p.bullet
+                .as_ref()
+                .filter(|b| b.picture.is_some())
+                .map_or(0.0, |b| picture_side(b.font.size));
         let bullet_x = p.margin_left + p.indent;
         let first_x = if p.bullet.is_some() && !p.pieces.is_empty() {
             if p.indent < 0.0 {
@@ -546,7 +552,20 @@ fn run_of(piece: &Piece, text: String, from: usize, to: usize, x: f64, width: f6
         underline_color: piece.underline_color.clone(),
         effects: piece.effects.clone(),
         shift: piece.shift,
+        picture: piece.picture.clone(),
     }
+}
+
+/// A picture bullet's side for its text size: `PowerPoint` draws one 0.55 em square, standing on
+/// the baseline (its render of 05-text slide 7).
+pub(crate) fn picture_side(size: f64) -> f64 {
+    size * 0.55
+}
+
+/// What a paragraph's bullet shows.
+pub(crate) enum Shown<'a> {
+    Text(String),
+    Picture(&'a usual_drawingml::props::Blip),
 }
 
 /// A body's `AutoFit` scales: the font scale and the line spacing's.
@@ -590,8 +609,8 @@ impl Numbering {
         }
     }
 
-    /// The bullet's text, or `None` for none.
-    pub(crate) fn next(&mut self, p: &ResolvedParagraph, empty: bool) -> Option<String> {
+    /// The bullet's text or picture, or `None` for none.
+    pub(crate) fn next<'a>(&mut self, p: &'a ResolvedParagraph, empty: bool) -> Option<Shown<'a>> {
         let level = usize::from(p.level.clamp(1, 9)) - 1;
         for c in &mut self.counters[level + 1..] {
             *c = None;
@@ -602,7 +621,11 @@ impl Numbering {
         match p.props.bullet.as_deref() {
             Some(Bullet::Char(c)) => {
                 self.counters[level] = None;
-                c.char.clone()
+                c.char.clone().map(Shown::Text)
+            }
+            Some(Bullet::Picture(b)) => {
+                self.counters[level] = None;
+                b.blip.as_deref().map(Shown::Picture)
             }
             Some(Bullet::Number(n)) => {
                 let scheme = n.kind.clone().unwrap_or_else(|| "arabicPeriod".into());
@@ -612,7 +635,7 @@ impl Numbering {
                     _ => start,
                 };
                 self.counters[level] = Some((scheme.clone(), k));
-                Some(number(&scheme, k))
+                Some(Shown::Text(number(&scheme, k)))
             }
             _ => {
                 self.counters[level] = None;
