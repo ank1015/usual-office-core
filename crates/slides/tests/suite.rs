@@ -2242,6 +2242,15 @@ fn the_display_list_carries_effects_text_looks_and_cell_directions() {
             .iter()
             .any(|(_, e)| e.bevel == Some(16.0) && e.extrusion.is_none())
     );
+    // effectRef idx 3: the theme's third effect style, a soft shadow straight down.
+    let themed = paths
+        .iter()
+        .find(|(p, _)| p.id.ends_with("-23"))
+        .and_then(|(_, e)| e.shadow.as_ref());
+    assert!(
+        themed.is_some_and(|s| (s.blur - 4.0).abs() < 1e-9 && s.color.ends_with("59")),
+        "{themed:?}"
+    );
     let (deep, e) = paths.iter().find(|(_, e)| e.extrusion.is_some()).unwrap();
     assert!(e.extrusion.as_ref().unwrap().depth > 10.0 && deep.transform[1].abs() > 0.05);
     let glowing = effects.iter().find_map(|i| match i {
@@ -2315,6 +2324,15 @@ fn the_display_list_carries_effects_text_looks_and_cell_directions() {
             .as_ref()
             .is_some_and(|[_, to]| to.ends_with("00"))
     }));
+
+    // A shape filled with the slide's background: its gradient, laid over the whole slide.
+    assert!(
+        fills
+            .iter()
+            .any(|i| matches!(i, Item::Path(p) if p.id.ends_with("-14")
+        && p.fill_slide.is_some_and(|[w, h]| (w - 1280.0).abs() < 1e-9 && (h - 720.0).abs() < 1e-9)
+        && matches!(p.fill, Some(usual_slides::display::Paint::Linear { .. }))))
+    );
 
     // An SVG picture saved without its PNG is drawn from its SVG.
     let svg = list("07-pictures-media.pptx", 3);

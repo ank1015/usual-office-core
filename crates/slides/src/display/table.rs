@@ -319,6 +319,7 @@ impl Ctx<'_> {
                         d: super::rect_path(w, h),
                         fill: Some(p),
                         fill_mode: None,
+                        fill_slide: None,
                         line: None,
                         effects: None,
                     }));
@@ -394,6 +395,7 @@ impl Ctx<'_> {
                             d,
                             fill: None,
                             fill_mode: None,
+                            fill_slide: None,
                             line: Some(s),
                             effects: None,
                         }));

@@ -89,6 +89,7 @@ impl Deck {
                 color: "#ffffffff".into(),
             })),
             fill_mode: None,
+            fill_slide: None,
             line: None,
             effects: None,
         }));
@@ -162,6 +163,7 @@ impl Deck {
                 number: Some(
                     i64::from(self.first_slide_number()) + i64::try_from(index).unwrap_or(0),
                 ),
+                background: None,
             };
             for x in o.shapes().iter().filter(|x| !is_slide_image(x)) {
                 if let Some(r) = self.resolved_shape(x.id()) {
@@ -245,6 +247,7 @@ impl Deck {
             cache: Cache::new(measurer),
             options: &options,
             number: Some(i64::from(self.first_slide_number()) + i64::try_from(index).unwrap_or(0)),
+            background: None,
         };
         let mut items = Vec::new();
         cx.shape(&r, IDENTITY, SAME, None, &mut items);

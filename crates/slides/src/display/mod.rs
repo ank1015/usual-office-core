@@ -323,6 +323,11 @@ pub struct PathItem {
     /// `lighten`, `lightenLess`, `darken` or `darkenLess`: the fill made lighter or darker.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fill_mode: Option<String>,
+    /// The fill laid over the whole slide, `[width, height]` in px, not over the path's box: a
+    /// shape filled with the slide's background (`useBgFill`), which shows through it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub fill_slide: Option<[f64; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<Stroke>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -600,6 +605,8 @@ struct Ctx<'a> {
     options: &'a DisplayOptions,
     /// The slide being drawn's number, for slide number fields.
     number: Option<i64>,
+    /// The slide's background, for shapes filled with it (`useBgFill`), and the slide's size.
+    background: Option<(Paint, [f64; 2])>,
 }
 
 fn no_measurer() -> Error {
@@ -631,28 +638,35 @@ impl Deck {
             self.slides.iter().position(|x| x.id == slide).map(|index| {
                 i64::from(self.first_slide_number()) + i64::try_from(index).unwrap_or(0)
             });
+        let scope = self.scope(owner);
+        let (w, h) = (to_px(self.size.width), to_px(self.size.height));
+        let background = r
+            .background
+            .as_ref()
+            .and_then(|b| {
+                let scope = scope.with_placeholder(b.placeholder_color.as_ref());
+                let owner = self.owner_rels(&b.from).or_else(|| self.owner_rels(slide));
+                b.fill.as_ref().and_then(|f| paint(self, &scope, owner, f))
+            })
+            .unwrap_or(Paint::Solid {
+                color: "#ffffffff".into(),
+            });
         let cx = Ctx {
             deck: self,
-            scope: self.scope(owner),
+            scope,
             cache: Cache::new(measurer),
             options,
             number,
+            background: Some((background.clone(), [w, h])),
         };
-        let (w, h) = (to_px(self.size.width), to_px(self.size.height));
         let mut items = Vec::new();
-        let background = r.background.as_ref().and_then(|b| {
-            let scope = cx.scope.with_placeholder(b.placeholder_color.as_ref());
-            let owner = self.owner_rels(&b.from).or_else(|| self.owner_rels(slide));
-            b.fill.as_ref().and_then(|f| paint(self, &scope, owner, f))
-        });
         items.push(Item::Path(PathItem {
             id: slide.to_owned(),
             transform: IDENTITY,
             d: rect_path(w, h),
-            fill: Some(background.unwrap_or(Paint::Solid {
-                color: "#ffffffff".into(),
-            })),
+            fill: Some(background),
             fill_mode: None,
+            fill_slide: None,
             line: None,
             effects: None,
         }));
@@ -716,6 +730,7 @@ impl Deck {
             cache: Cache::new(measurer),
             options,
             number: None,
+            background: None,
         };
         let mut items = Vec::new();
         for s in owner.shapes().iter().filter(|s| s.placeholder().is_none()) {
@@ -762,6 +777,7 @@ impl Deck {
             cache: Cache::new(measurer),
             options: &options,
             number: None,
+            background: None,
         };
         let own = placed(t, SAME);
         let (w, h) = (own.w, own.h);
@@ -1455,6 +1471,7 @@ impl Ctx<'_> {
                         d,
                         fill: None,
                         fill_mode: None,
+                        fill_slide: None,
                         line: Some(line),
                         effects: bevel.map(|b| EffectsView {
                             bevel: Some(b),
@@ -1483,7 +1500,15 @@ impl Ctx<'_> {
                     })
                 });
                 let evaluated = geometry.evaluate(w, h);
+                // A shape filled with the slide's background shows the slide through it.
+                let on_slide = match shape {
+                    ShapeChoice::Shape(sp) if sp.use_bg_fill == Some(true) => {
+                        self.background.as_ref()
+                    }
+                    _ => None,
+                };
                 let fill = match r.fill.as_ref().map(|f| &f.value) {
+                    _ if on_slide.is_some() => on_slide.map(|(p, _)| p.clone()),
                     Some(Fill::Group(_)) => group_fill.cloned(),
                     Some(f) => {
                         let s = r.fill.as_ref().expect("a fill");
@@ -1552,6 +1577,7 @@ impl Ctx<'_> {
                         id: r.id.clone(),
                         transform: m,
                         d,
+                        fill_slide: fill.as_ref().and(on_slide).map(|(_, size)| *size),
                         fill,
                         fill_mode: mode,
                         line,
