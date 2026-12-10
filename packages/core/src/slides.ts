@@ -31,6 +31,7 @@ import type {
   SlidesTableStyleView as TableStyleView,
   SlidesPictureView as PictureView,
   SlidesChartView as ChartView,
+  SlidesClip as Clip,
 } from '../wasm/usual_wasm.js';
 
 export type {
@@ -93,6 +94,7 @@ export type {
   SlidesImageItem as ImageItem,
   SlidesCellBox as CellBox,
   SlidesCorrections as Corrections,
+  SlidesClip as Clip,
 } from '../wasm/usual_wasm.js';
 
 /** A run measured: each grapheme cluster's length in UTF-16 code units and its advance in px
@@ -421,6 +423,12 @@ export class Deck implements Disposable {
   /** A chart's spec and data, its colours worked out. */
   chart(id: string): ChartView | null {
     return read(() => this.#inner.chart(id));
+  }
+
+  /** What Copy takes for `pasteFrom` in another deck: slides, or objects from one slide, with
+   * what they use. Pictures are named by SHA-256: the other deck adds them first. */
+  clip(ids: string[]): Clip {
+    return read(() => this.#inner.clip(ids));
   }
 
   free(): void {

@@ -262,11 +262,12 @@ export function repaste(book: SlidesBook, view: SlidesView, mode: PasteMode): vo
  * clipboard's data. */
 export function pasteData(book: SlidesBook, view: SlidesView, data: DataTransfer): void {
   const text = data.getData('text/plain');
-  if (ownClip(text)) {
+  const files = [...data.files].filter((f) => PICTURE_TYPES.includes(f.type));
+  // Cut and Copy here put only text on the clipboard: pictures are another app's.
+  if (!files.length && ownClip(text)) {
     paste(book, view);
     return;
   }
-  const files = [...data.files].filter((f) => PICTURE_TYPES.includes(f.type));
   if (files.length) {
     void insertPictureFiles(book, view, files);
     return;

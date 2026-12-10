@@ -61,6 +61,7 @@ import { newComment } from './comments/Comments.tsx';
 import { useCropping } from './insert/crop.tsx';
 import { openLink } from './insert/dialogs.tsx';
 import { objectMenu, StageExtras, textMenu } from './insert/extras.tsx';
+import { proofingLanguageEntry } from './review/Review.tsx';
 import { measure } from './measure.ts';
 import { gluable, lineTool, objectUnder, type Site, siteNear, sitesOf, unglued } from './glue.ts';
 import { type Matrix, paintSlide } from './paint.ts';
@@ -538,6 +539,8 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         disabled: !only,
         run: () => openAltText(book, view),
       },
+      { type: 'divider' },
+      proofingLanguageEntry(book, view),
       { type: 'divider' },
       commentEntry,
     ];

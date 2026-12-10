@@ -92,4 +92,15 @@ test('SLIDES-EDIT-007, SLIDES-RIBBON-009, SLIDES-RIBBON-005: text typed in place
   });
   await expect(page.getByRole('toolbar', { name: 'Mini toolbar' })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'New Comment' })).toBeVisible();
+
+  // Copied, it pastes into another presentation, selected (SLIDES-EDIT-012).
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ControlOrMeta+c');
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New Presentation' }).click();
+  await expect(page.locator('.sl-selection')).toHaveCount(0);
+  await page.getByRole('application', { name: 'Slide editor' }).focus();
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(page.locator('.sl-selection')).toHaveCount(1);
 });

@@ -133,9 +133,11 @@ export function layoutGallery(
 ): MenuEntry[] {
   const layouts = galleryLayouts(book, slide);
   const master = book.deck.masters().find((m) => m.id === layouts[0]?.master);
+  // Headed as PowerPoint heads it: the master's theme's name (`31-new-slide-menu.png`).
+  const theme = book.deck.designContext().themes.find((t) => t.id === master?.theme)?.name;
   const { width, height } = book.deck.summary();
   return [
-    { type: 'heading', label: master?.name || 'Layouts' },
+    { type: 'heading', label: theme || master?.name || 'Layouts' },
     {
       type: 'custom',
       label: 'Layouts',
