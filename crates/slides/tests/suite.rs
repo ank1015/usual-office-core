@@ -1752,6 +1752,20 @@ fn tables_pictures_charts_links_and_wordart_for_the_insert_tab() {
         deck.text_format("tb", 6, 8).unwrap().run.link.as_deref(),
         Some("jump:next")
     );
+
+    // A comment on an object names the object by its own id, whatever its cNvPr id.
+    run(
+        &mut deck,
+        json!({ "type": "addComment", "id": "cm", "slide": "s1", "shape": "tb", "text": "Check this" }),
+    )
+    .unwrap();
+    let thread = deck
+        .comments(Some("s1"))
+        .unwrap()
+        .into_iter()
+        .find(|t| t.id == "cm")
+        .unwrap();
+    assert_eq!(thread.shape.as_deref(), Some("tb"));
     let list = deck
         .display_list("s1", &DisplayOptions::default(), Some(&FixedMeasurer))
         .unwrap();

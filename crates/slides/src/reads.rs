@@ -185,6 +185,21 @@ fn some_text(t: Option<String>) -> Option<String> {
     t.filter(|t| !t.is_empty())
 }
 
+/// The object a comment's moniker names (`spMk id`, its cNvPr id), by the object's own id.
+fn moniker_object(slide: &crate::model::Slide, xml: &str) -> Option<String> {
+    let at = xml.find("spMk ")?;
+    let rest = &xml[at..];
+    let a = rest.find("id=\"")? + 4;
+    let n: u32 = rest[a..a + rest[a..].find('"')?].parse().ok()?;
+    let mut found = None;
+    crate::model::walk(Owner::Slide(slide).shapes(), &mut |o| {
+        if found.is_none() && o.non_visual().and_then(|nv| nv.id) == Some(n) {
+            found = Some(o.id().to_owned());
+        }
+    });
+    found
+}
+
 fn flat(shapes: &[ShapeChoice]) -> Vec<&ShapeChoice> {
     let mut out = Vec::new();
     walk(shapes, &mut |s| out.push(s));
@@ -428,14 +443,11 @@ impl Deck {
             for c in s.threads.iter().flat_map(|t| t.xml.comments.iter()) {
                 let pos = c.pos.as_deref();
                 // An object moniker names the object by its cNvPr id.
-                let shape = c.kept.children.iter().find_map(|k| {
-                    let xml = &k.raw.xml;
-                    let at = xml.find("spMk ")?;
-                    let rest = &xml[at..];
-                    let a = rest.find("id=\"")? + 4;
-                    let n = &rest[a..a + rest[a..].find('"')?];
-                    Some(format!("{}-{n}", s.id))
-                });
+                let shape = c
+                    .kept
+                    .children
+                    .iter()
+                    .find_map(|k| moniker_object(s, &k.raw.xml));
                 let mut messages = vec![CommentMessage {
                     id: c.id.clone(),
                     author: modern(c.author_id.as_deref()),
