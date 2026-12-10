@@ -162,6 +162,8 @@ pub(crate) struct Piece {
 #[derive(Debug, Clone)]
 pub(crate) struct Para {
     pub pieces: Vec<Piece>,
+    /// The offset of its first unit in the body's plain text.
+    pub start: usize,
     /// What an empty paragraph, or the end of one, is measured with.
     pub end: Font,
     pub margin_left: f64,
@@ -355,8 +357,27 @@ pub(crate) fn lay_out(
             y += space(p.before);
         }
         let count = spans.len();
+        // The offset where a line starts: a cluster's, a field's, or after the line before.
+        let unit = |a: &Atom, end: bool| {
+            let piece = &p.pieces[a.piece];
+            if piece.to - piece.from == utf16(&piece.text) {
+                piece.from + utf16(&piece.text[..if end { a.end } else { a.start }])
+            } else if end {
+                piece.to
+            } else {
+                piece.from
+            }
+        };
+        let mut next_from = p.start;
         for (li, (s, e)) in spans.into_iter().enumerate() {
             let on = &atoms[s..e];
+            let line_from = on.first().map_or(next_from, |a| unit(a, false));
+            let line_to = on
+                .iter()
+                .rev()
+                .find(|a| !p.pieces[a.piece].line_break)
+                .map_or(line_from, |a| unit(a, true));
+            next_from = on.last().map_or(line_from, |a| unit(a, true));
             let (mut asc, mut desc) = (0.0f64, 0.0f64);
             for a in on {
                 let m = &measures[a.piece];
@@ -444,6 +465,8 @@ pub(crate) fn lay_out(
                     )
                 });
             lines.push(TextLine {
+                from: line_from,
+                to: line_to,
                 x: x0 + offset,
                 y,
                 width,

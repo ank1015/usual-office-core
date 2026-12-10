@@ -123,6 +123,8 @@ fn options(json: Option<String>) -> Result<DisplayOptions, JsError> {
         prompts: bool,
         #[serde(default)]
         now: Option<i64>,
+        #[serde(default)]
+        editing: Option<String>,
     }
     let i: In = match json.as_deref().map(str::trim) {
         None | Some("" | "null" | "undefined") => In::default(),
@@ -131,6 +133,7 @@ fn options(json: Option<String>) -> Result<DisplayOptions, JsError> {
     Ok(DisplayOptions {
         prompts: i.prompts,
         now: i.now,
+        editing: i.editing,
     })
 }
 
@@ -415,6 +418,30 @@ impl Slides {
             .inner
             .adjust_at(shape, handle as usize, (x, y))
             .map_err(refusal)?)
+    }
+
+    /// `SlidesTextFormat` of a range of an object's text, as JSON.
+    ///
+    /// # Errors
+    ///
+    /// `not_found`, or `invalid_value` for an object without text or a range past its end.
+    #[wasm_bindgen(js_name = textFormat)]
+    pub fn text_format(&self, target: &str, from: u32, to: u32) -> Result<String, JsError> {
+        out(&self
+            .inner
+            .text_format(target, from as usize, to as usize)
+            .map_err(refusal)?)
+    }
+
+    /// The operations that bring an object's `AutoFit` up to date, `SlidesOp[]` as JSON.
+    ///
+    /// # Errors
+    ///
+    /// `not_found`.
+    #[wasm_bindgen(js_name = fitText)]
+    pub fn fit_text(&self, shape: &str, measure: &MeasureFn) -> Result<String, JsError> {
+        let m = JsMeasurer(measure);
+        out(&self.inner.fit_text(shape, Some(&m)).map_err(refusal)?)
     }
 
     /// A slide's `SlidesDisplayList` as JSON, its text measured by `measure`.

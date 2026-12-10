@@ -21,6 +21,7 @@ import type {
   SlidesLayoutView as LayoutView,
   SlidesAssetView as AssetView,
   SlidesHandleView as HandleView,
+  SlidesTextFormat as TextFormat,
 } from '../wasm/usual_wasm.js';
 
 export type {
@@ -53,6 +54,11 @@ export type {
   SlidesRunSet as RunSet,
   SlidesParaSet as ParaSet,
   SlidesShapeSet as ShapeSet,
+  SlidesTextFormat as TextFormat,
+  SlidesRunFormat as RunFormat,
+  SlidesParaFormat as ParaFormat,
+  SlidesBodyFormat as BodyFormat,
+  SlidesTextItem as TextItem,
 } from '../wasm/usual_wasm.js';
 
 /** A run measured: each grapheme cluster's length in UTF-16 code units and its advance in px
@@ -69,6 +75,8 @@ export type DisplayOptions = {
   prompts?: boolean;
   /** The time for date fields, in ms since 1970; without it they show their stored text. */
   now?: number;
+  /** The object whose text is being edited: no prompt, and a text item even when empty. */
+  editing?: string;
 };
 
 /** A new deck's size: 1280 × 720 (`widescreen`), 960 × 720 (`standard`), or any, in px. */
@@ -269,6 +277,18 @@ export class Deck implements Disposable {
    * every adjust value it has, for `changeShape`. */
   adjustAt(shape: string, handle: number, point: { x: number; y: number }): Record<string, number> {
     return read(() => this.#inner.adjustAt(shape, handle, point.x, point.y));
+  }
+
+  /** The formatting a range of an object's text shows, worked out: the runs it covers (or
+   * with `from` equal to `to` the run typing there takes), its paragraphs and the body. */
+  textFormat(target: string, from: number, to: number): TextFormat {
+    return read(() => this.#inner.textFormat(target, from, to));
+  }
+
+  /** The operations that bring an object's AutoFit up to date with its text and box: apply
+   * them with the edit, in its batch's undo step. */
+  fitText(shape: string, measurer: Measurer): Op[] {
+    return read(() => this.#inner.fitText(shape, measureFn(measurer)));
   }
 
   /** The comment threads of a slide, or of the deck. */

@@ -137,9 +137,11 @@ A shape's text sits in its geometry's text rectangle (SLIDES-SHAPE-005), less th
   anchor says, as PowerPoint grows it.
 
 A deck opened from a .pptx keeps the file's `fontScale`, `lineSpacingReduction` and sizes until
-the text, the box or its formatting changes. Then the engine works them out again, in the same
-batch, which therefore needs a measurer. Without one the batch applies and leaves them as they
-were, with the issue `autofit_pending`.
+the text, the box or its formatting changes. Then they are worked out again with a measurer:
+`deck.fitText(shape, measurer)` gives the `setBodyProperties` or `updateShape` operations that
+bring them up to date (none when they are), and the editor applies them with the edit, in the
+same undo step. The values are in the log like any other change, so every copy of the deck gets
+the same ones without measuring.
 
 **Acceptance:**
 
@@ -175,14 +177,18 @@ paragraph keeps one empty paragraph.
 ### SLIDES-TEXT-008: What text reads give
 
 - `deck.plainText(target)`, SLIDES-TEXT-001.
-- `deck.runsAt(target, from, to)`: the resolved character properties over a range, with
-  `mixed` for any that differ, which is what the ribbon shows.
+- `deck.textFormat(target, from, to)`: what the ribbon shows. `run` holds the resolved character
+  properties over a range (with `from` equal to `to`, of the run typing there takes: the one
+  before the caret, at a paragraph's start the one after it, or an empty paragraph's end mark),
+  each left out where the runs differ. `paragraph` holds the properties of the paragraphs the
+  range touches, the same way, and `body` the body's AutoFit, anchor, wrap, insets and columns.
 - `deck.outline()`: for each slide, its title's plain text and the plain text of its body
   placeholders, by paragraph with levels. This is PowerPoint's Outline view (SLIDES-EDIT-010).
 
 **Acceptance:**
 
-- `deck.runsAt` over "**bold** plain" gives `bold: 'mixed'`.
+- `deck.textFormat` over "**bold** plain" gives a `run` without `bold`, and at a caret inside
+  "bold" gives `bold: true`.
 
 ### SLIDES-TEXT-009: Fields
 

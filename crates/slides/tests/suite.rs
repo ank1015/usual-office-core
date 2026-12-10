@@ -1268,3 +1268,106 @@ fn the_editor_reads_a_slide_its_layouts_assets_and_adjust_handles() {
     assert!((deck.adjust_at("r1", 0, (500.0, 0.0)).unwrap()["adj"] - 50_000.0).abs() < 0.5);
     assert!(deck.adjust_at("r1", 3, (0.0, 0.0)).is_err());
 }
+
+#[test]
+fn text_edited_in_place_has_line_offsets_its_formatting_and_autofit() {
+    use serde_json::json;
+    use usual_slides::display::{DisplayOptions, Item, text::FixedMeasurer};
+    use usual_slides::template::NewSize;
+    let m = FixedMeasurer;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    let text_of = |deck: &Deck, options: &DisplayOptions, id: &str| {
+        let list = deck.display_list("s1", options, Some(&m)).unwrap();
+        list.items.into_iter().find_map(|i| match i {
+            Item::Text(t) if t.id == id => Some(t),
+            _ => None,
+        })
+    };
+    // The empty title being edited: no prompt, one empty line where the caret goes.
+    let editing = DisplayOptions {
+        prompts: true,
+        editing: Some("s1-1".into()),
+        ..DisplayOptions::default()
+    };
+    let empty = text_of(&deck, &editing, "s1-1").unwrap();
+    assert!(!empty.prompt);
+    assert_eq!(empty.lines.len(), 1);
+    assert_eq!((empty.lines[0].from, empty.lines[0].to), (0, 0));
+    assert!(empty.lines[0].runs.is_empty());
+
+    // Lines know their offsets, a line break left out of the line it ends.
+    run(
+        &mut deck,
+        json!({ "type": "insertText", "target": "s1-1", "at": 0, "text": "Hello\nWorld\u{b}again\n" }),
+    )
+    .unwrap();
+    let item = text_of(&deck, &DisplayOptions::default(), "s1-1").unwrap();
+    let offsets: Vec<_> = item.lines.iter().map(|l| (l.from, l.to)).collect();
+    assert_eq!(offsets, vec![(0, 5), (6, 11), (12, 17), (18, 18)]);
+
+    // The formatting at a caret and over a range, worked out from the master and theme.
+    let at = deck.text_format("s1-1", 3, 3).unwrap();
+    assert_eq!(at.run.size, Some(60.0));
+    assert_eq!(at.run.bold, Some(false));
+    assert_eq!(at.run.theme_font.as_deref(), Some("major"));
+    assert_eq!(at.run.font.as_deref(), Some("Calibri Light"));
+    assert_eq!(at.paragraph.align.as_deref(), Some("ctr"));
+    assert_eq!(at.body.autofit, "shrink");
+    assert_eq!(at.length, 18);
+    run(
+        &mut deck,
+        json!({ "type": "formatText", "target": "s1-1", "from": 0, "to": 5, "set": { "bold": true, "size": 40 } }),
+    )
+    .unwrap();
+    assert_eq!(deck.text_format("s1-1", 0, 5).unwrap().run.bold, Some(true));
+    assert_eq!(deck.text_format("s1-1", 5, 5).unwrap().run.size, Some(40.0));
+    assert_eq!(deck.text_format("s1-1", 6, 6).unwrap().run.size, Some(60.0));
+    assert_eq!(deck.text_format("s1-1", 0, 11).unwrap().run.bold, None);
+    assert!(deck.text_format("s1-1", 0, 99).is_err());
+
+    // Shrink on overflow: many lines in the title shrink it, and fewer give it back.
+    assert!(deck.fit_text("s1-1", None).is_err());
+    let many = "Line\n".repeat(12);
+    run(
+        &mut deck,
+        json!({ "type": "setPlainText", "target": "s1-1", "text": many }),
+    )
+    .unwrap();
+    let ops = deck.fit_text("s1-1", Some(&m)).unwrap();
+    let ops_json = serde_json::to_value(&ops).unwrap();
+    assert_eq!(ops_json[0]["type"], "setBodyProperties");
+    assert!(
+        ops_json[0]["set"]["autofit"]["shrink"]["fontScale"]
+            .as_f64()
+            .unwrap()
+            < 1.0
+    );
+    run(&mut deck, ops_json.clone()).unwrap();
+    assert!(
+        !text_of(&deck, &DisplayOptions::default(), "s1-1")
+            .unwrap()
+            .overflow
+    );
+    assert!(deck.fit_text("s1-1", Some(&m)).unwrap().is_empty());
+    run(
+        &mut deck,
+        json!({ "type": "setPlainText", "target": "s1-1", "text": "Short" }),
+    )
+    .unwrap();
+    let back = serde_json::to_value(deck.fit_text("s1-1", Some(&m)).unwrap()).unwrap();
+    assert_eq!(back[0]["set"]["autofit"], json!({ "shrink": {} }));
+
+    // Resize shape to fit text: a text box grows with its lines.
+    run(
+        &mut deck,
+        json!([
+            { "type": "addShape", "id": "t1", "on": "s1", "kind": "textBox", "x": 100, "y": 100, "width": 300, "height": 40 },
+            { "type": "insertText", "target": "t1", "at": 0, "text": "One\nTwo\nThree" }
+        ]),
+    )
+    .unwrap();
+    let grow = serde_json::to_value(deck.fit_text("t1", Some(&m)).unwrap()).unwrap();
+    assert_eq!(grow[0]["type"], "updateShape");
+    assert!(grow[0]["set"]["height"].as_f64().unwrap() > 40.0);
+    assert_eq!(deck.text_format("t1", 0, 0).unwrap().body.autofit, "resize");
+}

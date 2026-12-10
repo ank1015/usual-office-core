@@ -8,6 +8,7 @@ pub mod api;
 mod apply;
 pub mod display;
 mod edit;
+pub mod editing;
 mod error;
 mod ids;
 mod json;

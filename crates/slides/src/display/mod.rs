@@ -69,6 +69,9 @@ pub struct DisplayOptions {
     pub prompts: bool,
     /// The time for date fields, in ms since 1970; without it they show their stored text.
     pub now: Option<i64>,
+    /// The object whose text is being edited: drawn without its prompt, with a text item even
+    /// when empty, for the caret.
+    pub editing: Option<String>,
 }
 
 /// A colour or other fill, worked out.
@@ -216,6 +219,10 @@ fn is_zero(v: &f64) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 pub struct TextLine {
+    /// Its text's UTF-16 offsets in the body's plain text, from its first unit to after its
+    /// last, a line break that ends it left out (equal on an empty line), for carets.
+    pub from: usize,
+    pub to: usize,
     pub x: f64,
     pub y: f64,
     pub width: f64,
@@ -475,6 +482,166 @@ impl Deck {
         }
         tidy(&mut items);
         Ok(items)
+    }
+
+    /// The operations that bring an object's `AutoFit` up to date with its text and box
+    /// (SLIDES-TEXT-006): for `shrink`, the largest of `PowerPoint`'s steps (line spacing down by
+    /// 10% and 20%, then the font by 7.5% steps to 25%) at which the text fits, set with
+    /// `setBodyProperties`; for `resize`, the height the text takes (and the width, without
+    /// wrapping), set with `updateShape`, growing as the anchor says. Nothing when it is up to
+    /// date, or the object has no `AutoFit`. The editor applies them with the edit, in its undo
+    /// step, so every copy of the deck gets them through the log.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for a missing object; `invalid_value` without a measurer.
+    pub fn fit_text(
+        &self,
+        id: &str,
+        measurer: Option<&dyn Measurer>,
+    ) -> Result<Vec<crate::ops::Op>, Error> {
+        use crate::ops::{BodySet, Op, ShapeSet};
+        use usual_drawingml::text::{Autofit, NormalAutofit};
+        let measurer = measurer.ok_or_else(no_measurer)?;
+        let (owner, shape) = self
+            .shape(id)
+            .ok_or_else(|| Error::not_found("object", id))?;
+        let Some(r) = self.resolved_shape(id) else {
+            return Ok(Vec::new());
+        };
+        let (Some(text), Some(t)) = (r.text.as_ref(), r.transform.as_ref()) else {
+            return Ok(Vec::new());
+        };
+        let options = DisplayOptions::default();
+        let cx = Ctx {
+            deck: self,
+            scope: self.scope(owner),
+            cache: Cache::new(measurer),
+            options: &options,
+            number: None,
+        };
+        let own = placed(t, SAME);
+        let (w, h) = (own.w, own.h);
+        let rect = r
+            .geometry
+            .as_ref()
+            .and_then(|g| g.evaluate(w, h))
+            .map_or([0.0, 0.0, w, h], |e| e.text_rect);
+        let lay = |autofit: Option<Autofit>| {
+            let mut t = text.clone();
+            t.body.autofit = autofit.map(Box::new);
+            if t.paragraphs.is_empty() {
+                return None;
+            }
+            cx.text(id, shape, &t, rect, IDENTITY, false)
+        };
+        let body = &text.body;
+        let ins = |v: Option<i64>, d: i64| to_px(v.unwrap_or(d));
+        // The text's height, and the room for it.
+        let used = |item: &TextItem| {
+            let top = item.lines.iter().map(|l| l.y).fold(f64::INFINITY, f64::min);
+            let bottom = item
+                .lines
+                .iter()
+                .map(|l| l.y + l.height)
+                .fold(0.0, f64::max);
+            if top.is_finite() { bottom - top } else { 0.0 }
+        };
+        let room = (rect[3] - rect[1]) - ins(body.t_ins, 45_720) - ins(body.b_ins, 45_720);
+        match body.autofit.as_deref() {
+            Some(Autofit::Normal(now)) => {
+                let mut steps = vec![(1.0, 0.0), (1.0, 0.1), (1.0, 0.2)];
+                let mut f = 0.925;
+                while f > 0.2 {
+                    steps.push((f, 0.2));
+                    f -= 0.075;
+                }
+                let fits = |&(f, l): &(f64, f64)| {
+                    let n = NormalAutofit {
+                        font_scale: (f < 1.0).then(|| (f * 100_000.0).round() as i64),
+                        ln_spc_reduction: (l > 0.0).then(|| (l * 100_000.0).round() as i64),
+                        ..NormalAutofit::default()
+                    };
+                    lay(Some(Autofit::Normal(n))).is_none_or(|i| used(&i) <= room + 0.5)
+                };
+                let (f, l) = steps
+                    .iter()
+                    .copied()
+                    .find(|s| fits(s))
+                    .unwrap_or((0.25, 0.2));
+                let want = (
+                    (f < 1.0).then(|| (f * 100_000.0).round() as i64),
+                    (l > 0.0).then(|| (l * 100_000.0).round() as i64),
+                );
+                let has = (
+                    now.font_scale.filter(|v| *v != 100_000),
+                    now.ln_spc_reduction.filter(|v| *v != 0),
+                );
+                if want == has {
+                    return Ok(Vec::new());
+                }
+                let mut shrink = serde_json::Map::new();
+                if let Some(v) = want.0 {
+                    shrink.insert("fontScale".into(), (v as f64 / 100_000.0).into());
+                }
+                if let Some(v) = want.1 {
+                    shrink.insert("lineSpacingReduction".into(), (v as f64 / 100_000.0).into());
+                }
+                Ok(vec![Op::SetBodyProperties {
+                    target: id.to_owned(),
+                    set: BodySet {
+                        autofit: Some(Some(serde_json::json!({ "shrink": shrink }))),
+                        ..BodySet::default()
+                    },
+                }])
+            }
+            Some(Autofit::Shape(_)) => {
+                let Some(item) = lay(text.body.autofit.as_deref().cloned()) else {
+                    return Ok(Vec::new());
+                };
+                let new_h = (used(&item)
+                    + ins(body.t_ins, 45_720)
+                    + ins(body.b_ins, 45_720)
+                    + (h - (rect[3] - rect[1])))
+                    .round();
+                let mut set = ShapeSet::default();
+                let mut changed = false;
+                if (new_h - h).abs() >= 1.0 {
+                    let grow = new_h - h;
+                    let dy = match body.anchor.as_deref() {
+                        Some("ctr") => grow / 2.0,
+                        Some("b") => grow,
+                        _ => 0.0,
+                    };
+                    set.height = Some(Some(new_h));
+                    if dy != 0.0 {
+                        set.y = Some(Some((own.y - dy).round()));
+                    }
+                    changed = true;
+                }
+                if body.wrap.as_deref() == Some("none") {
+                    let wide = item.lines.iter().map(|l| l.width).fold(0.0, f64::max);
+                    let new_w = (wide
+                        + ins(body.l_ins, 91_440)
+                        + ins(body.r_ins, 91_440)
+                        + (w - (rect[2] - rect[0])))
+                        .ceil();
+                    if (new_w - w).abs() >= 1.0 {
+                        set.width = Some(Some(new_w));
+                        changed = true;
+                    }
+                }
+                Ok(if changed {
+                    vec![Op::UpdateShape {
+                        shape: id.to_owned(),
+                        set: Box::new(set),
+                    }]
+                } else {
+                    Vec::new()
+                })
+            }
+            _ => Ok(Vec::new()),
+        }
     }
 
     /// The relationships of the slide, layout or master an id names, or of the one holding
@@ -969,7 +1136,12 @@ impl Ctx<'_> {
                 }
             }
             ShapeChoice::Shape(_) | ShapeChoice::Connector(_) => {
+                let editing = self.options.editing.as_deref() == Some(r.id.as_str());
                 let empty_ph = shape.placeholder().is_some() && is_empty_text(r.text.as_ref());
+                if empty_ph && editing {
+                    self.empty_text(r, w, h, tm, out);
+                    return;
+                }
                 if empty_ph {
                     if self.options.prompts {
                         self.prompt_text(r, shape, w, h, tm, out);
@@ -1028,6 +1200,8 @@ impl Ctx<'_> {
                     if let Some(item) = self.text(&r.id, shape, text, rect, tm, false) {
                         out.push(Item::Text(item));
                     }
+                } else if editing {
+                    self.empty_text(r, w, h, tm, out);
                 }
             }
         }
@@ -1079,6 +1253,30 @@ impl Ctx<'_> {
             .map_or([0.0, 0.0, w, h], |e| e.text_rect);
         if let Some(mut item) = self.text(&r.id, shape, &text, rect, m, false) {
             item.prompt = true;
+            out.push(Item::Text(item));
+        }
+    }
+
+    /// An empty body being edited: its empty lines, where the caret goes.
+    fn empty_text(&self, r: &ResolvedShape, w: f64, h: f64, m: Matrix, out: &mut Vec<Item>) {
+        let Some((_, shape)) = self.deck.shape(&r.id) else {
+            return;
+        };
+        let Some(text) = r.text.clone().or_else(|| {
+            let body = usual_drawingml::text::TextBody {
+                paragraphs: vec![usual_drawingml::text::Paragraph::default()],
+                ..Default::default()
+            };
+            self.deck.resolved_body(&r.id, &body)
+        }) else {
+            return;
+        };
+        let rect = r
+            .geometry
+            .as_ref()
+            .and_then(|g| g.evaluate(w, h))
+            .map_or([0.0, 0.0, w, h], |e| e.text_rect);
+        if let Some(item) = self.text(&r.id, shape, &text, rect, m, false) {
             out.push(Item::Text(item));
         }
     }
@@ -1178,6 +1376,7 @@ impl Ctx<'_> {
         let mut offset = 0;
         let mut paras = Vec::new();
         for p in &text.paragraphs {
+            let start = offset;
             let mut pieces = Vec::new();
             for run in &p.runs {
                 let shown = match run.kind.as_str() {
@@ -1235,6 +1434,7 @@ impl Ctx<'_> {
             let pp = &p.props;
             paras.push(Para {
                 pieces,
+                start,
                 end,
                 margin_left: to_px(pp.mar_l.unwrap_or(0)),
                 indent: to_px(pp.indent.unwrap_or(0)),

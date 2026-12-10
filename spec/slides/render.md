@@ -20,9 +20,11 @@ display list) and Phase 3 (the painter) build on.
 - `chart`: the sheets chart painter's drawing of a chart.
 
 Every item carries the id of its object, and text items the body's offsets, for hit testing,
-carets and animation. `options` are `step` and `time` (the animation state, SLIDES-MOTION-008),
-`prompts` (draw empty placeholders' prompts, for the editor), and `now` (the time for date
-fields). The background comes first. The master's and layout's objects follow, unless hidden
+carets and animation: each run its `from` and `to`, and each line the offsets of its first and
+last unit (a line break that ends it left out). `options` are `step` and `time` (the animation state, SLIDES-MOTION-008),
+`prompts` (draw empty placeholders' prompts, for the editor), `now` (the time for date
+fields), and `editing` (the object whose text is being edited: drawn without its prompt, and
+with a text item of empty lines when it has no text, where the caret goes). The background comes first. The master's and layout's objects follow, unless hidden
 (SLIDES-MODEL-008). `deck.layoutLayer(layout)` and `deck.masterLayer(master)` give those layers
 alone, so the editor and the show can keep them while slide objects change.
 
