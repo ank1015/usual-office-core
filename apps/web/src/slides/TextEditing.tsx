@@ -1,7 +1,7 @@
 // The caret, the selection and the hidden text field of text edited in place (SLIDES-EDIT-007).
 // The field takes the keyboard, IME, dictation and the clipboard; the engine's lines place the
 // caret and selection, drawn over the slide.
-import type { GlyphRun, Op, RunSet, TextItem } from '@usual-office/core/slides';
+import type { GlyphRun, Op, RunSet, TextField, TextItem } from '@usual-office/core/slides';
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -36,7 +36,57 @@ import { type SlidesView, useView } from './view.ts';
 /** This app's own clipboard type for text with its formatting. */
 const CLIP_TYPE = 'application/x-usual-slides-text';
 
-type ClipRun = { text: string; set: RunSet };
+/** A field, copied as itself (SLIDES-TEXT-009): its kind and a link field's reference. */
+type ClipField = { field: string; link?: TextField['link']; shown: string };
+type ClipRun = { text: string; set: RunSet; field?: ClipField };
+
+const FIELD = '\ufffc';
+/** The fields `insertField` puts in again; others are copied as the text they show. */
+const PASTED_FIELDS = /^(slidenum|datetime\d*|link)$/;
+
+function fieldsOf(book: SlidesBook, id: string): TextField[] {
+  try {
+    return book.deck.fields(id);
+  } catch {
+    return [];
+  }
+}
+
+/** The runs with each field on its own: the field itself, or the text it shows. */
+function withFields(runs: ClipRun[], from: number, fields: TextField[]): ClipRun[] {
+  const out: ClipRun[] = [];
+  let at = from;
+  for (const r of runs) {
+    const parts = r.text.split(FIELD);
+    parts.forEach((part, i) => {
+      if (i > 0) {
+        const f = fields.find((x) => x.at === at);
+        if (f && PASTED_FIELDS.test(f.field))
+          out.push({
+            text: FIELD,
+            set: r.set,
+            field: { field: f.field, ...(f.link && { link: f.link }), shown: f.text },
+          });
+        else if (f?.text) out.push({ text: f.text, set: r.set });
+        at += 1;
+      }
+      if (part) out.push({ text: part, set: r.set });
+      at += part.length;
+    });
+  }
+  return out;
+}
+
+/** Text for other apps: each field as the text it shows. */
+function shownText(text: string, from: number, fields: TextField[]): string {
+  let at = from;
+  let out = '';
+  for (const c of text) {
+    out += c === FIELD ? (fields.find((f) => f.at === at)?.text ?? '') : c;
+    at += c.length;
+  }
+  return out;
+}
 
 function runSet(g: GlyphRun): RunSet {
   const set: RunSet = {
@@ -340,9 +390,13 @@ export function TextEditing({
     if (from === to) return;
     e.preventDefault();
     const text = plainText(book, editing.id);
-    const runs = clipRuns(item, text, from, to);
-    e.clipboardData.setData('text/plain', selectedText(book, editing));
-    e.clipboardData.setData('text/html', clipHtml(runs));
+    const fields = fieldsOf(book, editing.id);
+    const runs = withFields(clipRuns(item, text, from, to), from, fields);
+    e.clipboardData.setData('text/plain', shownText(selectedText(book, editing), from, fields));
+    e.clipboardData.setData(
+      'text/html',
+      clipHtml(runs.map((r) => (r.field ? { text: r.field.shown, set: r.set } : r))),
+    );
     e.clipboardData.setData(CLIP_TYPE, JSON.stringify(runs));
     if (cut) deleteText(book, view, false);
   }
@@ -362,9 +416,24 @@ export function TextEditing({
       const ops: Op[] = from === to ? [] : [{ type: 'deleteText', target: editing.id, from, to }];
       let at = from;
       for (const r of runs) {
-        if (!r.text) continue;
-        ops.push({ type: 'insertText', target: editing.id, at, text: r.text, properties: r.set });
-        at += r.text.length;
+        if (r.field) {
+          // A copied field goes in as the same field (SLIDES-TEXT-009).
+          const { field: kind, link } = r.field;
+          ops.push({
+            type: 'insertField',
+            target: editing.id,
+            at,
+            field: kind,
+            ...(link && { link }),
+            properties: r.set,
+          });
+          at += 1;
+          continue;
+        }
+        const text = r.text.replaceAll(FIELD, '');
+        if (!text) continue;
+        ops.push({ type: 'insertText', target: editing.id, at, text, properties: r.set });
+        at += text.length;
       }
       book.seal();
       if (run(book, ops)) {
