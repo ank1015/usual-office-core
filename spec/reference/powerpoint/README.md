@@ -4,7 +4,8 @@ The slides editor looks and works like PowerPoint for the web (powerpoint.cloud.
 its simplified (single-line) ribbon. These screenshots were taken on 2026-12-09, in PowerPoint's
 dark mode, from a window 1512 × 862 CSS pixels. The full-window pictures are 1456 × 830, so they
 are 0.963 of CSS pixels. The ribbon strips (`02`–`11`) show the window's band from y 80 to 120,
-a little over 1:1. The account picture is blanked.
+a little over 1:1. The account picture is blanked. `26`–`66` were taken on 2026-12-10 from a
+window 1512 × 806 CSS pixels, each cut to the menu, pane or dialog it shows.
 
 | File                                                               | What                                                                                                               |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
@@ -22,6 +23,41 @@ a little over 1:1. The account picture is blanked.
 | `23-slide-layout-menu.jpg`                                         | Slide Layout: the web shows nine layouts, without the two vertical-text ones that the default master also has      |
 | `24-slide-menu.jpg`                                                | The thumbnail's right-click menu                                                                                   |
 | `25-file-menu.jpg`                                                 | The File menu                                                                                                      |
+| `26-alt-text-pane.png`                                             | The Alt Text pane                                                                                                  |
+| `27-arrange-menu.png`                                              | Arrange: Order Objects, Group Objects, Position Objects, Selection Pane                                            |
+| `28-arrange-rotate.png`                                            | Arrange › Rotate                                                                                                   |
+| `29-home-ribbon-1512.png`                                          | Home at 1512 px with a group selected                                                                              |
+| `30-paste-menu.png`                                                | Paste ⌄: Cut, Copy, Paste, Duplicate                                                                               |
+| `31-new-slide-menu.png`                                            | New Slide ⌄ and Layout ⌄: the master's layouts as pictures, under the master's name                                |
+| `32-font-list.png`                                                 | The font list: Most Recently Used, Free Fonts, Premium Fonts                                                       |
+| `33-highlight-menu.png`                                            | Highlight ⌄                                                                                                        |
+| `34-font-color-menu.png`                                           | Font Color ⌄                                                                                                       |
+| `35-more-font-options.png`                                         | More Font Options, with Change Case                                                                                |
+| `36-bullets-menu.png`                                              | Bullets ⌄: Bullets and Multi-Level List                                                                            |
+| `37-align-menu.png`                                                | Align ⌄: horizontal and vertical alignment                                                                         |
+| `38-more-paragraph-options.png`                                    | More Paragraph Options                                                                                             |
+| `39-paragraph-dialog.png`                                          | The Paragraph dialog                                                                                               |
+| `40-shapes-gallery-top.png`, `41-shapes-gallery-bottom.png`        | The Shapes gallery                                                                                                 |
+| `42-shape-fill-menu.png`                                           | Shape Fill ⌄                                                                                                       |
+| `43-shape-outline-menu.png`, `44-outline-dashes.png`               | Shape Outline ⌄, and its Dashes                                                                                    |
+| `45-shape-styles.png`                                              | The Shape Styles gallery                                                                                           |
+| `46-insert-ribbon.png`                                             | Insert at 1512 px                                                                                                  |
+| `47-shape-ribbon.png`                                              | The Shape tab at 1512 px                                                                                           |
+| `48-text-context-menu.png`                                         | Right-click in text                                                                                                |
+| `49-object-context-menu.png`, `50-object-menu-arrange.png`         | Right-click on an object, and its Arrange                                                                          |
+| `51-format-options-shape-text.png`                                 | The Format Options pane: Shape Options and Text Options                                                            |
+| `52-format-options-shadow.png`, `53-format-options-reflection.png` | The Format Options pane: Shadow and Reflection                                                                     |
+| `54-selection-pane.png`                                            | The Selection Pane                                                                                                 |
+| `55-slide-context-menu.png`                                        | Right-click on the slide, and its Background                                                                       |
+| `56-design-ribbon.png`                                             | Design at 1512 px                                                                                                  |
+| `57-slide-size-menu.png`                                           | Slide Size ⌄                                                                                                       |
+| `58-slide-size-dialog.png`, `59-slide-size-presets.png`            | The Slide Size dialog and its sizes                                                                                |
+| `60-thumbnail-context-menu.png`                                    | Right-click on a thumbnail                                                                                         |
+| `61-add-section-rename.png`                                        | Add Section: Default Section above, the new section's name being typed in place                                    |
+| `62-section-context-menu.png`                                      | Right-click on a section                                                                                           |
+| `63-find-replace-dialog.png`, `64-find-dialog.png`                 | Find & Replace, and Find                                                                                           |
+| `65-view-ribbon.png`                                               | View at 1512 px: no gridlines or guides                                                                            |
+| `66-ruler.png`                                                     | The ruler, with the indent markers at the text's left                                                              |
 
 Measurements from `01` (in CSS pixels, ×1.039 from the picture):
 
