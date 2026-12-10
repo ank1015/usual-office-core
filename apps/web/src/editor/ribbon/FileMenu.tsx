@@ -118,6 +118,15 @@ const CANVAS_FORMATS = [
   ['html', 'Download as Web Page (.html)', 'layout:export'],
 ] as const;
 
+/** A slides tab's File › Export › This Presentation (SLIDES-TAB-005). */
+const SLIDES_FORMATS = [
+  ['pptx', 'Download as PowerPoint (.pptx)', 'layout:download'],
+  ['potx', 'Download as Template (.potx)', 'layout:download'],
+  ['pdf', 'Download as PDF (.pdf)', 'layout:pdf'],
+  ['png', 'Download as PNG Image (.png)', 'layout:export'],
+  ['jpg', 'Download as JPEG Image (.jpg)', 'layout:export'],
+] as const;
+
 function downloadTab(file: FileInfo) {
   void downloadWorkbook(file.book, file.flush, { ids: new Set([file.id]), name: file.name }).catch(
     report,
@@ -348,11 +357,11 @@ export function fileMenu(
                 label: 'This Presentation',
                 icon: 'slides:slides',
                 submenu: () => [
-                  {
-                    label: 'Download as PowerPoint (.pptx)',
-                    icon: 'layout:download',
-                    run: () => file.slidesExport?.pptx(),
-                  },
+                  ...SLIDES_FORMATS.map(([format, label, icon]) => ({
+                    label,
+                    icon,
+                    run: () => file.slidesExport?.[format](),
+                  })),
                   {
                     label: 'Download as Usual Office Workbook (.uoffice)',
                     icon: 'layout:download',
@@ -460,14 +469,14 @@ export function fileMenu(
     {
       label: 'Print',
       icon: 'layout:print-blue',
-      // A slides tab prints from Phase 4 (SLIDES-TAB-005).
-      disabled: !!file?.slidesExport,
       run: () =>
-        file?.canvasExport
-          ? file.canvasExport.print()
-          : file?.sheetExport
-            ? file.sheetExport.print()
-            : openPrintPreview('print'),
+        file?.slidesExport
+          ? file.slidesExport.print()
+          : file?.canvasExport
+            ? file.canvasExport.print()
+            : file?.sheetExport
+              ? file.sheetExport.print()
+              : openPrintPreview('print'),
     },
     { type: 'divider' },
     { label: 'Rename', icon: 'layout:rename', run: () => file?.editName() },

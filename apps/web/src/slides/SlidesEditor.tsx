@@ -3,6 +3,7 @@
 import type { KeyboardEvent, RefObject } from 'react';
 import { useEffect } from 'react';
 
+import { useFileInfo } from '../editor/fileInfo.ts';
 import { travel } from './commands.ts';
 import { Notes } from './Notes.tsx';
 import { SlidesRibbon } from './SlidesRibbon.tsx';
@@ -25,6 +26,7 @@ export function SlidesEditor({
   const notes = useView(view, (s) => s.notes);
   const drawing = useView(view, (s) => s.drawing);
   const mode = useView(view, (s) => s.mode);
+  const fileInfo = useFileInfo();
 
   // The shown slide and selection follow the deck: a slide or object that went is let go.
   useEffect(() => {
@@ -67,6 +69,13 @@ export function SlidesEditor({
     const mod = e.metaKey || e.ctrlKey;
     if (!mod || e.altKey) return;
     const k = e.key.toLowerCase();
+    if (k === 'p' && !e.shiftKey) {
+      // ⌘P: the print preview (SLIDES-TAB-005).
+      e.preventDefault();
+      e.stopPropagation();
+      fileInfo?.slidesExport?.print();
+      return;
+    }
     if (k === 'z' || k === 'y') {
       e.preventDefault();
       travel(book, view, !(k === 'y' || e.shiftKey));
