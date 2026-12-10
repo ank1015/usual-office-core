@@ -129,7 +129,9 @@ test('[LINK-UI-001, LINK-UI-002, LINK-UI-004, LINK-UI-005, LINK-RESOLVE-002, LIN
   const imported = await context.newPage();
   await imported.goto('/');
   await imported.getByLabel('Import Word document').setInputFiles(path);
-  await expect(text(imported).locator('[data-doc-object="link"]')).toHaveText(
+  // The copy checks its link's source when it opens, and may mark it ⚠ before or after this
+  // looks: the text is what came through Word.
+  await expect(text(imported).locator('[data-doc-object="link"]')).toContainText(
     'Quarterly net sales',
   );
   await imported.close();
