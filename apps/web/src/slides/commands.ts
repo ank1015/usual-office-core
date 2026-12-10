@@ -9,6 +9,7 @@ import type {
   SlideView,
 } from '@usual-office/core/slides';
 
+import { setRibbonTab } from '../editor/ribbon/commands.ts';
 import { showToast } from '../editor/toast.tsx';
 import { lineEnds, lineTool, unglued } from './glue.ts';
 import type { SlidesBook } from './slidesBook.ts';
@@ -355,7 +356,10 @@ export function insertShape(
         set: { glue: { start: glue.start ?? null, end: glue.end ?? null } },
       });
   } else ops.push({ type: 'addShape', id, on: slide, kind: 'shape', geometry: tool, ...place });
-  if (run(book, ops)) view.set({ objects: [id], drawing: undefined });
+  if (!run(book, ops)) return;
+  view.set({ objects: [id], drawing: undefined });
+  // A drawn shape or line shows the Shape tab (SLIDES-RIBBON-001).
+  if (!textBox && !placeholder) setRibbonTab({ tab: 'Shape' });
 }
 
 /** What Cut and Copy keep: objects or slides, each with the ids of everything in it, and, for
