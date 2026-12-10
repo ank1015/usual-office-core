@@ -227,8 +227,9 @@ plays; Start, Duration and Delay change it; Move Earlier and Later reorder it.
   WordArt Styles, Text Fill, Text Outline or Text Effects: not on this tab, its overflow, Home,
   the Format Options pane (Shape Options, Text Options, Shadow, Reflection) or the right-click
   menus, for a drawn shape or its selected text, at 1512 px. A file's shape and text effects,
-  outlines and fills are kept and drawn (SLIDES-RENDER-003). Edit Points and Merge Shapes come
-  later.
+  outlines and fills are kept and drawn (SLIDES-RENDER-003). Nor has it Edit Points or Merge
+  Shapes, with one shape selected or two (`174-two-shapes-context-menu.png`,
+  `175-arrange-two-shapes.jpg`).
 - Picture, `131-picture-ribbon.png`: Edit Picture · Remove Background · Upscale · Erase | Change
   Picture ⌄ · Reset Picture ⌄ | Picture Styles gallery | Picture Border ⌄ · Format Picture | Alt
   Text | Arrange ⌄ | Crop ⌄ | ⋯ (Width, Height).
@@ -261,7 +262,6 @@ plays; Start, Duration and Delay change it; Move Earlier and Later reorder it.
   margins), Shadow and Reflection (a switch, Color, Transparency, Size, Blur, Angle, Distance).
 - Width and Height show the selection's size in inches to two places; typing 3" and Enter makes
   it 3 inches (288 px); the arrows step by 0.1".
-- Edit Points and Merge Shapes (later round).
 
 **Acceptance (Chromium, 1512 × 862), Picture:**
 

@@ -21,6 +21,7 @@ import {
   distribute,
   insertColumns,
   insertRows,
+  isCell,
   mergeCells,
   selectPart,
   splitCell,
@@ -164,7 +165,7 @@ function hasMargins(cell: ReturnType<typeof firstCell>, tb: number, lr: number):
 /** Align ⌄'s horizontal ones set the cells' paragraphs; the vertical ones their anchor. */
 function alignCells(book: SlidesBook, view: SlidesView, align: string): void {
   const editing = view.state.editing;
-  const names = editing?.id.includes(':') ? [editing.id] : targetCells(book, view);
+  const names = isCell(editing?.id) ? [editing.id] : targetCells(book, view);
   book.seal();
   run(
     book,

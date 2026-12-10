@@ -199,7 +199,12 @@ field type, which is kept and drawn with its stored text. A `link` field (SLIDES
 reference (LINK-REF-001) in `link` and shows its stored text, the reference's `shown` text until
 `refreshField` sets the value; in .pptx its type is `usual-office-link:` then the reference as
 JSON, which PowerPoint keeps, showing the stored text. `deck.linkFields()` lists the slides' link
-fields with their `target`, `at`, `link` and `text`. A slide number field shows the slide's
+fields with their `target`, `at`, `link` and `text`, and `deck.fields(target)` a body's fields
+with their `at`, `field`, `link` and `text`.
+
+Copying text in the editor carries its fields: pasting it puts the same fields in with
+`insertField`, as PowerPoint does for a slide number. A field of another type is pasted as the text
+it shows, and other apps get every field as the text it shows. A slide number field shows the slide's
 number (its index plus the first slide number, SLIDES-MODEL-013). A date field shows the time
 the caller gives the painter (SLIDES-RENDER-003) in the run's language and the field's format.
 The engine never reads a clock. The stored `text` is updated when the deck is saved as .pptx.
@@ -208,6 +213,9 @@ The engine never reads a clock. The stored `text` is updated when the deck is sa
 
 - A `slidenum` field on the third slide of a deck numbered from 1 is drawn as "3"; moving the
   slide to the front draws "1".
+- `deck.fields` of "Slide ‹#› of ‹link›" gives the `slidenum` field at 6 and the `link` field
+  with its reference; inserting them again elsewhere gives the same fields, the number drawn as
+  the slide's.
 
 ### SLIDES-TEXT-010: Links in text
 

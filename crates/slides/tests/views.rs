@@ -348,3 +348,56 @@ fn a_link_field_shows_its_value_and_is_kept_in_the_file() {
             .is_err()
     );
 }
+
+#[test]
+fn a_bodys_fields_are_listed_so_that_copied_text_pastes_them_again() {
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    let link = json!({ "file": "w1", "part": "t2", "at": { "range": "B2" }, "shown": "Sheet1!B2" });
+    run(
+        &mut deck,
+        json!([
+            { "type": "insertText", "target": "s1-2", "at": 0, "text": "Slide  of " },
+            { "type": "insertField", "target": "s1-2", "at": 6, "field": "slidenum", "properties": { "bold": true } },
+            { "type": "insertField", "target": "s1-2", "at": 11, "field": "link", "link": link },
+        ]),
+    );
+    let fields = deck.fields("s1-2").unwrap();
+    let kinds: Vec<_> = fields.iter().map(|f| (f.at, f.field.as_str())).collect();
+    assert_eq!(kinds, vec![(6, "slidenum"), (11, "link")]);
+    assert_eq!(fields[1].link.as_ref(), Some(&link));
+    // Pasted elsewhere: the same fields, put in with insertField.
+    let mut ops =
+        vec![json!({ "type": "insertText", "target": "s1-1", "at": 0, "text": "Slide  of " })];
+    for f in &fields {
+        let mut op =
+            json!({ "type": "insertField", "target": "s1-1", "at": f.at, "field": f.field });
+        if let Some(l) = &f.link {
+            op["link"] = l.clone();
+        }
+        ops.push(op);
+    }
+    run(&mut deck, serde_json::Value::Array(ops));
+    let again = deck.fields("s1-1").unwrap();
+    assert_eq!(
+        again
+            .iter()
+            .map(|f| (f.at, f.field.clone(), f.link.clone()))
+            .collect::<Vec<_>>(),
+        fields
+            .iter()
+            .map(|f| (f.at, f.field.clone(), f.link.clone()))
+            .collect::<Vec<_>>(),
+    );
+    let m = FixedMeasurer;
+    let list = deck
+        .display_list("s1", &DisplayOptions::default(), Some(&m))
+        .unwrap();
+    assert!(
+        texts(&list.items)
+            .iter()
+            .any(|t| t.starts_with("Slide 1 of ")),
+        "{:?}",
+        texts(&list.items)
+    );
+    assert!(deck.fields("nothing").is_err());
+}
