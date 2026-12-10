@@ -71,43 +71,43 @@ the slide being edited, without adding to the browser's history.
   after it. Upload From Device adds a slides tab to the workbook. The "Left out" notice lists
   SLIDES-PPTX-006's findings.
 - **Export** (File › Export, and the Export dialog's choices, CANVAS-IO-003): Download as
-  PowerPoint (.pptx), Download as Template (.potx), PDF (slides, notes pages or handouts,
-  SLIDES-RENDER-006), PNG or JPEG of the current slide or every slide, Video (SLIDES-SHOW-007),
-  and HTML show (SLIDES-SHOW-007). Choose Tabs (DOCS-BOOK-009) includes slides tabs.
-- **Print** prints slides, notes pages or handouts (1, 2, 3, 4, 6 or 9 to a page), as PDF does.
+  PowerPoint (.pptx), and PowerPoint for the web's Export: Download as PDF and Export to images
+  (`33-file-export.jpg`); Video and HTML show (SLIDES-SHOW-007) come with Phase 4. Its Export to
+  ODP is Not planned for now. Choose Tabs (DOCS-BOOK-009) includes slides tabs.
+- **Print** is PowerPoint for the web's (`34-file-print.jpg`): Print full page slides, Print
+  slides with notes, Print handouts.
 
-File › Export › This Presentation lists Download as PowerPoint (.pptx), Download as Template
-(.potx), Download as PDF (.pdf), Download as PNG Image (.png), Download as JPEG Image (.jpg)
-and Download as Usual Office Workbook (.uoffice). Video and HTML show come with Phase 4.
+File › Export › This Presentation lists Download as PowerPoint (.pptx), Download as PDF, Export
+to images and Download as Usual Office Workbook (.uoffice). PowerPoint for the web's Save a copy
+(Create a copy online, Download a copy, `32-file-save-a-copy.jpg`) is the workbook's File ›
+Create a Copy.
 
-- **Template** is `deck.toPptx({ format: 'potx' })`, named after the tab with `.potx`.
-- **PDF and Print** use the app's print path, as documents and canvases do (DOCS-PRINT-002,
-  CANVAS-IO-006): a print preview whose Print hands the pages to the browser, where Save as PDF
-  writes the file, suggested the tab's name. The preview's Layout chooses Full Page Slides
-  (one page per slide at the slide's size), Notes Pages (one page per slide at the notes size,
-  SLIDES-EDIT-011), or Handouts with 1, 2, 3, 4, 6 or 9 slides to a page (at the notes size,
-  the slides in rows, framed, in PowerPoint's places); hidden slides are left out unless Print
-  Hidden Slides is ticked. Each page sets the browser's page to its own size with no margin.
-  The pages are drawn as SLIDES-RENDER-006 says, so text stays text.
-- **PNG and JPEG** open Export Pictures: Current Slide or All Slides, and the width in px
-  (1,920 at first, 320 to 8,192), the height following the slide's shape. One slide downloads
-  as `<tab> - Slide 3.png`; all slides as `<tab>.zip` of `Slide1.png`, `Slide2.png`, … .
-- **File › Print** (and ⌘P on the slides tab) opens the same preview, its button Print.
+- **Print and Download as PDF** use the app's print path, as documents and canvases do
+  (DOCS-PRINT-002, CANVAS-IO-006), with no dialog of their own: the pages go straight to the
+  browser's print, where Save as PDF writes the file, suggested the tab's name. Print full page
+  slides (and Download as PDF, and ⌘P on the slides tab) gives one page per slide at the
+  slide's size; Print slides with notes one page per slide at the notes size, the slide above
+  its notes (`deck.notesPage`); Print handouts three slides to a page at the notes size, down
+  its left, framed. Hidden slides are printed too, as PowerPoint's Print Hidden Slides is on by
+  default. Each page sets the browser's page to its own size with no margin. The pages are
+  drawn as SLIDES-RENDER-006 says, so text stays text. The pages leave the document when the
+  browser's print closes.
+- **Export to images** downloads `<tab>.zip` of `Slide1.png`, `Slide2.png`, …, each slide
+  1,920 px wide, its height following the slide's shape.
 
 **Acceptance (Chromium):**
 
 - Opening a corpus `.pptx` gives a workbook with one slides tab showing its first slide.
 - Download as PowerPoint gives a file that opens again with the same slides.
-- Download as Template gives `<tab>.potx`, whose main content type is the template's, and
-  which opens as a deck with the same slides.
 - Opening a .pptx with pictures keeps them after a reload.
 - Upload From Device with a .pptx adds a slides tab named after the file to the open workbook.
 - Choose Tabs offers a slides tab and writes it into the `.uoffice` file.
-- Download as PDF on a deck of three slides, one hidden, shows a preview of two pages at the
-  slide's size whose text is the slides' text as text; Notes Pages gives portrait pages with
-  each slide's notes; Handouts with 6 to a page gives one page.
-- Download as PNG Image with Current Slide and 1,280 gives a 1,280 × 720 PNG of the shown slide
-  of a widescreen deck; All Slides gives a zip of one PNG per slide.
+- File › Print lists Print full page slides, Print slides with notes and Print handouts.
+- Print full page slides on a deck of three slides, one hidden, prints three pages at the
+  slide's size whose text is the slides' text as text; Print slides with notes gives portrait
+  pages with each slide's notes; Print handouts gives one page.
+- Export to images on a widescreen deck of three slides gives a zip of three 1,920 × 1,080
+  PNGs.
 - A .pptx with macros shows the notice "Left out: macros (kept, not run)." above the slides,
   and its × dismisses it for good.
 
@@ -127,9 +127,18 @@ A slides tab takes part in the workbook's data links (spec/links/links.md):
 ### SLIDES-TAB-007: The status bar
 
 The shared status bar has the workbook tabs at the left (DOCS-BOOK-004). On the right, for a
-slides tab: "Slide 3 of 12"; Notes (shows and hides the notes pane); the views Normal, Slide
-Sorter and Reading View; and zoom − slider + "78%" and Fit Slide to Current Window. PowerPoint's
+slides tab, as PowerPoint for the web's: "Slide 3 of 12"; Notes (shows and hides the notes pane,
+in Normal view only); the views Normal, Slide Sorter and Slide Show ("Start Slide Show from
+Current Slide"); and zoom − slider + "78%" and Fit Slide to Current Window. PowerPoint's
 language and Give Feedback are left out, as the user chose for Sheets' status bar.
+
+**Slide Show** plays the deck from the shown slide full screen, where the browser allows it, and
+in the editor's window otherwise, on black (SLIDES-SHOW-002's keys): a click, Space, Enter, N,
+→, ↓ and Page Down go to the next slide that is not hidden; P, ←, ↑, Page Up and Backspace to
+the one before; Home and End to the first and last. After the last comes a black page, "End of
+slide show, click to exit."; going on from it, Escape, or leaving full screen goes back to the
+view it was started from, at the slide shown. Its bar, at the bottom left on hover, has
+Previous, "3 of 8" and Next. The rest of SLIDES-SHOW comes with Phase 4.
 
 **Acceptance (Chromium):**
 
@@ -138,7 +147,9 @@ language and Give Feedback are left out, as the user chose for Sheets' status ba
 - Notes hides and shows the notes pane, and shows it is on.
 - The slider, − and + change the zoom from 10% to 400%, and the slide is drawn at that size;
   Fit Slide to Current Window fits it again and shows the fitted percent.
-- Normal, Slide Sorter and Reading View switch views, the view shown pressed
-  (SLIDES-EDIT-009, -011); in Slide Sorter the zoom sizes the thumbnails, in Reading view the
-  status bar has Previous and Next, and in Slide Master view it says "Slide Master" and Notes
-  and the views stay (Normal closes Master view).
+- Normal and Slide Sorter switch views, the view shown pressed (SLIDES-EDIT-009); in Slide
+  Sorter the zoom is off and there is no Notes; in Slide Master view the views are off, there is
+  no Notes, and it still says "Slide 1 of 3".
+- Slide Show on the first of three slides shows it alone on black; → and a click show slides 2
+  and 3, skipping a hidden one; the bar's Previous goes back one; after the last, → shows "End
+  of slide show, click to exit.", and → again goes back to Normal view at the last slide.

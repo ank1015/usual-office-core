@@ -152,19 +152,19 @@ plays; Start, Duration and Delay change it; Move Earlier and Later reorder it.
 - Review, `09-review-ribbon.png`: Proofing ⌄ (Spelling, Set Proofing Language) · Check
   Accessibility (SLIDES-AGENT-010) | New Comment · Delete ⌄ · Previous · Next · Show Comments ⌄.
   Review Presentation, Mark All as Read and Show Changes are left out here.
-- View, `10-view-ribbon.png`: Notes · Ruler · Gridlines · Guides | Normal · Outline · Slide
-  Sorter · Notes Page · Reading View · Slide Master | Zoom · Fit to Window. Immersive Reader is
-  left out. Dark Mode follows the app's theme.
+- View, `10-view-ribbon.png`, as PowerPoint for the web's: Notes · Ruler | Slide Master · Slide
+  Sorter · Normal | Zoom · Fit To Window. Immersive Reader is Not planned; Dark Mode is left out
+  for now.
 
 **Acceptance (Chromium, View; outline for the rest):**
 
-- View › Notes shows and hides the notes pane as the status bar's Notes does; Normal shows
-  Normal view; Zoom picks a percent and Fit to Window fits the slide.
-- The Presentation Views group is Normal · Outline · Slide Sorter · Notes Page · Reading View,
-  and the Master Views group Slide Master; each shows its view (SLIDES-EDIT-009 to -011, -013),
-  and the view shown is pressed. Zoom and Fit to Window set the Slide Sorter's thumbnails in
-  Slide Sorter.
-- Ruler, Gridlines and Guides open what SLIDES-EDIT-006 says.
+- View › Notes shows and hides the notes pane as the status bar's Notes does.
+- Slide Master, Slide Sorter and Normal each show their view (SLIDES-EDIT-009, -013), the view
+  shown pressed.
+- Zoom opens PowerPoint's Zoom dialog: Fit, 400%, 200%, 100%, 66%, 50%, 33% or a percent from
+  10 to 400; OK sets the slide's zoom. Fit To Window fits the slide to the window.
+- In Slide Sorter, Notes, Zoom and Fit To Window are off.
+- Ruler opens what SLIDES-EDIT-006 says.
 - From Beginning starts the show at slide 1 (Phase 4); Check Accessibility lists findings.
 
 ### SLIDES-RIBBON-009: Contextual tabs
