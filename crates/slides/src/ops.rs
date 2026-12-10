@@ -281,7 +281,7 @@ pub struct AdjustSet {
         skip_serializing_if = "Option::is_none"
     )]
     pub contrast: Set<f64>,
-    /// 0 to 2, 1 for none (`a:hsl` holds up to 200%).
+    /// 0 to 4, 1 for none: `a:hsl` up to 200%, Office's `a14:saturation` past it.
     #[serde(
         default,
         deserialize_with = "nullable",

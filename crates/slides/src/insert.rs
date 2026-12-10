@@ -93,7 +93,7 @@ pub struct PictureView {
     /// `stretch` or `tile`.
     pub fit: String,
     pub transparency: f64,
-    /// Picture Corrections: brightness and contrast -1 to 1, saturation 0 to 2 (1 for none).
+    /// Picture Corrections: brightness and contrast -1 to 1, saturation 0 to 4 (1 for none).
     pub brightness: f64,
     pub contrast: f64,
     pub saturation: f64,
@@ -251,14 +251,19 @@ impl Deck {
             })
         });
         let fixed = |v: Option<i64>| round2(v.unwrap_or(0) as f64 / 100_000.0);
-        let saturation = blip
-            .and_then(|b| {
-                b.effects.iter().find_map(|e| match e {
-                    BlipEffect::Hsl(h) => h.sat,
-                    _ => None,
+        let office = blip.and_then(crate::edit::pictures::office_saturation);
+        let saturation = office.map_or_else(
+            || {
+                blip.and_then(|b| {
+                    b.effects.iter().find_map(|e| match e {
+                        BlipEffect::Hsl(h) => h.sat,
+                        _ => None,
+                    })
                 })
-            })
-            .map_or(1.0, |s| round2(1.0 + s as f64 / 100_000.0));
+                .map_or(1.0, |s| round2(1.0 + s as f64 / 100_000.0))
+            },
+            |(s, _)| round2(s),
+        );
         let fit = match fill.and_then(|f| f.mode.as_deref()) {
             Some(FillMode::Tile(_)) => "tile",
             _ => "stretch",

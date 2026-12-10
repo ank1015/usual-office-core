@@ -231,8 +231,11 @@ A picture has an `asset`, and:
 - `original`: the asset of the picture before an editor changed it, for Reset Picture;
 - frame, shadow and 3D from SLIDES-SHAPE-008 and -009, which is how picture styles are made.
 
-Artistic effects and background removal from a file are kept and drawn from the processed
-picture the file holds. `changePicture { shape, asset }` swaps the picture and keeps the size,
+Saturation up to 200% is `a:hsl`'s, which every reader draws; past it, Office's
+`a14:saturation`, as PowerPoint writes it, its layer the picture itself. A file's
+`a14:saturation` whose layer is another picture is Office's, done in the picture the file holds,
+and is drawn from it. Artistic effects and background removal from a file are kept and drawn
+from the processed picture the file holds. `changePicture { shape, asset }` swaps the picture and keeps the size,
 crop and formatting. `updateShape` sets `crop` (`null` takes it off) and `adjust`
 (`{ transparency }` for now). `deck.picture(id)` reads a picture's `asset`, `crop`, `fit`,
 `adjust` and `altText`. An SVG picture is kept as SVG with a PNG fallback. A picture inserted

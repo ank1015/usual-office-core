@@ -404,7 +404,7 @@ fn bevel(props: Option<&usual_drawingml::props::ShapeProps>) -> Option<f64> {
     Some(round(to_px(b.w.unwrap_or(76_200))))
 }
 
-/// A picture's brightness and contrast (-1 to 1) and saturation (1 for none).
+/// A picture's brightness and contrast (-1 to 1) and saturation (0 to 4, 1 for none).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(rename_all = "camelCase")]
@@ -476,6 +476,10 @@ fn corrections(
             }
             _ => {}
         }
+    }
+    // Office's saturation, unless the picture is the one Office made with it done.
+    if let Some((s, true)) = crate::edit::pictures::office_saturation(blip) {
+        c.saturation = s.clamp(0.0, 4.0);
     }
     #[allow(clippy::float_cmp)]
     let changed = c.brightness != 0.0

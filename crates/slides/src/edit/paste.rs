@@ -14,7 +14,7 @@ use crate::pml::ShapeChoice;
 use std::collections::BTreeMap;
 
 /// The relationships of a place.
-fn rels_of(deck: &Deck, place: Place) -> Option<&Rels> {
+pub(crate) fn rels_of(deck: &Deck, place: Place) -> Option<&Rels> {
     Some(match place {
         Place::Slide(i) => &deck.slides[i].rels,
         Place::Notes(i) => &deck.slides[i].notes.as_ref()?.rels,

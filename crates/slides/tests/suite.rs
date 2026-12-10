@@ -1886,11 +1886,15 @@ fn picture_corrections() {
         json!([
             { "type": "addAsset", "id": "a1", "mime": "image/png", "bytes": [137, 80, 78, 71, 13, 10, 26, 10, 1] },
             { "type": "addShape", "id": "p1", "on": "s1", "kind": "picture", "asset": "a1", "width": 200, "height": 100 },
-            { "type": "updateShape", "shape": "p1", "set": { "adjust": { "brightness": 0.2, "contrast": -0.4, "saturation": 1.5, "transparency": 0.25 } } },
+            { "type": "updateShape", "shape": "p1", "set": { "adjust": { "brightness": 0.2, "contrast": -0.4, "saturation": 4, "transparency": 0.25 } } },
         ]),
     )
     .unwrap();
-    let saved = Deck::from_pptx(&deck.to_pptx(&PptxOptions::default())).unwrap();
+    // Past 200%, saturation is Office's `a14:saturation`, its layer the picture itself.
+    let bytes = deck.to_pptx(&PptxOptions::default());
+    let xml = String::from_utf8(parts(&bytes)["ppt/slides/slide1.xml"].clone()).unwrap();
+    assert!(xml.contains(r#"<a14:saturation sat="400000"/>"#) && !xml.contains("<a:hsl"));
+    let saved = Deck::from_pptx(&bytes).unwrap();
     let slide = saved.slides[0].id.clone();
     let id = saved
         .owners()
@@ -1901,7 +1905,7 @@ fn picture_corrections() {
     let p = saved.picture(&id).unwrap();
     assert_eq!(
         (p.brightness, p.contrast, p.saturation, p.transparency),
-        (0.2, -0.4, 1.5, 0.25)
+        (0.2, -0.4, 4.0, 0.25)
     );
     let list = saved
         .display_list(&slide, &DisplayOptions::default(), Some(&FixedMeasurer))
@@ -1910,7 +1914,15 @@ fn picture_corrections() {
         panic!("the picture's item")
     };
     let c = image.corrections.as_ref().unwrap();
-    assert_eq!((c.brightness, c.contrast, c.saturation), (0.2, -0.4, 1.5));
+    assert_eq!((c.brightness, c.contrast, c.saturation), (0.2, -0.4, 4.0));
+    run(
+        &mut deck,
+        json!({ "type": "updateShape", "shape": "p1", "set": { "adjust": { "saturation": 1.5 } } }),
+    )
+    .unwrap();
+    assert!((deck.picture("p1").unwrap().saturation - 1.5).abs() < 1e-9);
+    let xml = parts(&deck.to_pptx(&PptxOptions::default()))["ppt/slides/slide1.xml"].clone();
+    assert!(!String::from_utf8(xml).unwrap().contains("imgProps"));
 
     // Back to none, one at a time; out of range is refused.
     run(
@@ -1935,7 +1947,7 @@ fn picture_corrections() {
     assert!(
         run(
             &mut deck,
-            json!({ "type": "updateShape", "shape": "p1", "set": { "adjust": { "saturation": 3 } } }),
+            json!({ "type": "updateShape", "shape": "p1", "set": { "adjust": { "saturation": 4.5 } } }),
         )
         .is_err()
     );

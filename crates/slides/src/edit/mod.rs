@@ -21,7 +21,7 @@ mod motion;
 mod notes;
 pub(crate) mod paste;
 pub mod picture_styles;
-mod pictures;
+pub(crate) mod pictures;
 pub(crate) mod shapes;
 mod slides;
 mod styles;

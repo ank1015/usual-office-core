@@ -663,7 +663,18 @@ fn update_one(deck: &mut Deck, id: &str, set: &ShapeSet) -> Result<(), Error> {
             set_decorative(nv, on);
         }
     }
-    super::pictures::apply(&mut s, set, id)?;
+    let drawable = |rid: &str| {
+        super::paste::rels_of(deck, loc.place)
+            .and_then(|rels| crate::model::rel_target(rels, rid))
+            .and_then(|path| deck.assets.iter().find(|a| a.path == path))
+            .is_some_and(|a| {
+                matches!(
+                    a.content_type.as_str(),
+                    "image/png" | "image/jpeg" | "image/gif" | "image/bmp" | "image/webp"
+                )
+            })
+    };
+    super::pictures::apply(&mut s, set, id, &drawable)?;
     let box_fields = [set.x, set.y, set.width, set.height];
     if box_fields.iter().any(|f| matches!(f, Some(None))) {
         if s.placeholder().is_some() {
