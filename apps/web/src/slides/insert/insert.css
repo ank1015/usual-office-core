@@ -153,7 +153,7 @@
   width: 18px;
   height: 18px;
   padding: 0;
-  border: 1px solid var(--x-line);
+  border: 1px solid var(--x-stroke);
   background: var(--x-surface, #fff);
 }
 
@@ -202,7 +202,7 @@
 }
 
 .sl-chart-tiles button:hover {
-  border-color: var(--x-line);
+  border-color: var(--x-stroke);
   background: var(--x-hover);
 }
 
@@ -236,7 +236,7 @@
   width: 340px;
   height: 30px;
   padding: 0 8px;
-  border: 1px solid var(--x-line);
+  border: 1px solid var(--x-stroke);
   border-radius: 4px;
   font: inherit;
 }
@@ -310,7 +310,7 @@
   flex: 1;
   height: 28px;
   padding: 0 6px;
-  border: 1px solid var(--x-line);
+  border: 1px solid var(--x-stroke);
   border-radius: 4px;
   font: inherit;
 }
@@ -371,7 +371,7 @@
 
 .sl-symbol-menu button:hover,
 .sl-symbol-grid button:hover {
-  border-color: var(--x-line);
+  border-color: var(--x-stroke);
 }
 
 .sl-symbol-grid {
@@ -401,7 +401,7 @@
 .sl-pane-button {
   justify-self: start;
   padding: 5px 14px;
-  border: 1px solid var(--x-line);
+  border: 1px solid var(--x-stroke);
   border-radius: 4px;
   background: var(--x-surface, #fff);
   font: inherit;
@@ -476,7 +476,7 @@
   display: grid;
   gap: 6px;
   padding: 10px 12px;
-  border: 1px solid var(--x-line);
+  border: 1px solid var(--x-stroke);
   border-radius: 6px;
   background: var(--x-surface, #fff);
 }
@@ -547,7 +547,7 @@
   flex: 1;
   min-height: 32px;
   padding: 6px;
-  border: 1px solid var(--x-line);
+  border: 1px solid var(--x-stroke);
   border-radius: 4px;
   font: inherit;
   resize: vertical;
