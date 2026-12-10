@@ -169,6 +169,14 @@ impl Deck {
         })
     }
 
+    /// The Picture Styles gallery's names, in its order (`setPictureStyle`'s 0 to 27).
+    pub fn picture_styles(&self) -> Vec<String> {
+        crate::edit::picture_styles::NAMES
+            .iter()
+            .map(|n| (*n).to_owned())
+            .collect()
+    }
+
     /// A picture's asset, crop, fit, transparency, corrections and alt text.
     pub fn picture(&self, id: &str) -> Option<PictureView> {
         let (owner, shape) = self.shape(id)?;
