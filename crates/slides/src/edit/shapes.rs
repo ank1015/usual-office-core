@@ -275,7 +275,7 @@ fn placeholder_xml(deck: &Deck, place: Place, a: &AddShape, n: u32) -> Result<St
             .unwrap_or_else(|| format!("{label} {}", n - 1)),
     );
     let levels = [
-        "Edit Master text styles",
+        "Click to edit Master text styles",
         "Second level",
         "Third level",
         "Fourth level",
