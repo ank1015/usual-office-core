@@ -139,29 +139,8 @@
   background: var(--x-page);
 }
 
-.sl-stage-inner {
-  display: grid;
-  place-items: center;
-  min-width: 100%;
-  min-height: 100%;
-}
-
-.sl-slide {
-  position: relative;
-  background: white;
-  box-shadow: var(--x-shadow-card);
-}
-
-.sl-canvas {
-  position: absolute;
-  inset: 0;
-  display: block;
-}
-
 .sl-overlay {
-  position: absolute;
-  inset: 0;
-  overflow: visible;
+  position: relative;
   cursor: default;
   touch-action: none;
 }
@@ -170,8 +149,26 @@
   outline: none;
 }
 
-.sl-slide[data-drawing] .sl-overlay {
+.sl-overlay[data-drawing] {
   cursor: crosshair;
+}
+
+.sl-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+/* The slide's place: the overlay's origin, and its shadow under the drawing. */
+.sl-slide {
+  position: absolute;
+  pointer-events: none;
+}
+
+.sl-slide-shadow {
+  position: absolute;
+  background: white;
+  box-shadow: var(--x-shadow-card);
 }
 
 .sl-overlay-svg {

@@ -24,12 +24,16 @@ export type PaintOptions = {
   /** Objects drawn moved, resized or turned while a gesture goes on: a matrix in slide px put
    * before each one's own, by its id. */
   changed?: ReadonlyMap<string, Matrix> | undefined;
+  /** Where the slide's top left is on the canvas, in device pixels; nothing is clipped to the
+   * slide, so objects off it are drawn over what is around it (the editor's backdrop). */
+  offset?: { x: number; y: number } | undefined;
 };
 
-/** Paints a slide's display list, its top left at the canvas's origin. */
+/** Paints a slide's display list, its top left at the canvas's origin or at `offset`. */
 export function paintSlide(ctx: Ctx, list: DisplayList, options: PaintOptions): void {
   ctx.save();
-  ctx.setTransform(options.scale, 0, 0, options.scale, 0, 0);
+  const { x = 0, y = 0 } = options.offset ?? {};
+  ctx.setTransform(options.scale, 0, 0, options.scale, x, y);
   for (const item of list.items) {
     const m = options.changed?.get(item.id);
     if (m) withTransform(ctx, m, () => paintItem(ctx, item, options));

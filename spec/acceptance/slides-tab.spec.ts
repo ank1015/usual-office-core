@@ -10,6 +10,7 @@ const thumbnails = (page: Page) =>
   page.getByRole('listbox', { name: 'Slides' }).getByRole('option');
 const stage = (page: Page) => page.getByRole('application', { name: 'Slide editor' });
 const selection = (page: Page) => page.locator('.sl-selection');
+const slide = (page: Page) => page.getByRole('img', { name: 'Slide', exact: true });
 
 test('SLIDES-TAB-003, SLIDES-EDIT-001 to -005: a new presentation, its slides and objects, with undo', async ({
   page,
@@ -34,7 +35,7 @@ test('SLIDES-TAB-003, SLIDES-EDIT-001 to -005: a new presentation, its slides an
   await expect(thumbnails(page)).toHaveCount(2);
 
   // On the title slide, a click selects the title; the arrows nudge it as one undo step.
-  const box = await stage(page).boundingBox();
+  const box = await slide(page).boundingBox();
   if (!box) throw new Error('The slide is not shown.');
   await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.4);
   await expect(selection(page)).toHaveCount(1);

@@ -3,6 +3,7 @@
 import type { KeyboardEvent, RefObject } from 'react';
 import { useEffect } from 'react';
 
+import { travel } from './commands.ts';
 import { Notes } from './Notes.tsx';
 import { SlidesRibbon } from './SlidesRibbon.tsx';
 import { Stage } from './Stage.tsx';
@@ -63,8 +64,7 @@ export function SlidesEditor({
     const k = e.key.toLowerCase();
     if (k === 'z' || k === 'y') {
       e.preventDefault();
-      if (k === 'y' || e.shiftKey) book.redo();
-      else book.undo();
+      travel(book, view, !(k === 'y' || e.shiftKey));
     }
   }
 

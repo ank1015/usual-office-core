@@ -31,6 +31,7 @@ import {
   selectedSlides,
   setHidden,
   setLayout,
+  travel,
 } from './commands.ts';
 import { measure } from './measure.ts';
 import { shapeEntries } from './ShapesGallery.tsx';
@@ -143,7 +144,7 @@ function stepSize(size: number | undefined, by: 1 | -1): number {
 }
 
 function UndoGroup() {
-  const { book } = useEnv();
+  const { book, view } = useEnv();
   useDeckVersion(book);
   return (
     <Group name="Undo">
@@ -152,10 +153,20 @@ function UndoGroup() {
         icon="undo"
         disabled={!book.canUndo}
         arrowDisabled={!book.canUndo && !book.canRedo}
-        onClick={() => book.undo()}
+        onClick={() => travel(book, view, true)}
         menu={() => [
-          { label: 'Undo', icon: 'undo', disabled: !book.canUndo, run: () => book.undo() },
-          { label: 'Redo', icon: 'redo', disabled: !book.canRedo, run: () => book.redo() },
+          {
+            label: 'Undo',
+            icon: 'undo',
+            disabled: !book.canUndo,
+            run: () => travel(book, view, true),
+          },
+          {
+            label: 'Redo',
+            icon: 'redo',
+            disabled: !book.canRedo,
+            run: () => travel(book, view, false),
+          },
         ]}
       />
     </Group>

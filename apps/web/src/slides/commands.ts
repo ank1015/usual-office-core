@@ -418,3 +418,12 @@ function findIn(objects: readonly ObjectView[], id: string): ObjectView | undefi
   }
   return undefined;
 }
+
+/** Undo or redo, showing a slide that comes back, as PowerPoint does. */
+export function travel(book: SlidesBook, view: SlidesView, back: boolean): void {
+  const before = new Set(book.deck.summary().slides.map((s) => s.id));
+  if (back) book.undo();
+  else book.redo();
+  const returned = book.deck.summary().slides.find((s) => !before.has(s.id));
+  if (returned) view.show(returned.id);
+}

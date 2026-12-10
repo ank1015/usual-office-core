@@ -76,8 +76,10 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   const zoom = useView(view, (s) => s.zoom);
   const fitted = useView(view, (s) => s.fitted);
   const scroller = useRef<HTMLDivElement>(null);
+  const [area, setArea] = useState({ width: 0, height: 0 });
   const canvas = useRef<HTMLCanvasElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
+  const slideBox = useRef<HTMLDivElement>(null);
   const [gesture, setShown] = useState<Gesture>();
   // The gesture as the last pointer event left it, which may be ahead of what was drawn.
   const live = useRef<Gesture>(undefined);
@@ -93,6 +95,11 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
     const el = scroller.current;
     if (!el) return;
     const fit = () => {
+      setArea((a) =>
+        a.width === el.clientWidth && a.height === el.clientHeight
+          ? a
+          : { width: el.clientWidth, height: el.clientHeight },
+      );
       const w = el.clientWidth - PAD * 2;
       const h = el.clientHeight - PAD * 2;
       if (w <= 0 || h <= 0) return;
@@ -130,13 +137,20 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
     return out;
   }, [gesture]);
 
+  // The area drawn: the slide with room around it, or the window when that is larger. Objects
+  // partly off the slide are drawn over the backdrop, as PowerPoint's editor draws them.
+  const innerWidth = Math.max(area.width, slideWidth * z + PAD * 2);
+  const innerHeight = Math.max(area.height, slideHeight * z + PAD * 2);
+  const left = Math.round((innerWidth - slideWidth * z) / 2);
+  const top = Math.round((innerHeight - slideHeight * z) / 2);
+
   // Paint.
   useLayoutEffect(() => {
     const el = canvas.current;
     if (!el || !slide) return;
     const dpr = window.devicePixelRatio || 1;
-    const w = Math.round(slideWidth * z * dpr);
-    const h = Math.round(slideHeight * z * dpr);
+    const w = Math.round(innerWidth * dpr);
+    const h = Math.round(innerHeight * dpr);
     if (el.width !== w) el.width = w;
     if (el.height !== h) el.height = h;
     const ctx = el.getContext('2d');
@@ -153,13 +167,14 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
       scale: z * dpr,
       image: (asset) => imageOf(book.deck, asset),
       changed,
+      offset: { x: left * dpr, y: top * dpr },
     });
     // What it shows: drawn again with each change of the deck, a face or a picture.
     el.dataset['drawn'] = `${version}:${repaint}`;
-  }, [book, slide, version, repaint, z, slideWidth, slideHeight, changed]);
+  }, [book, slide, version, repaint, z, innerWidth, innerHeight, left, top, changed]);
 
   const point = (e: { clientX: number; clientY: number }): Point => {
-    const r = overlay.current?.getBoundingClientRect();
+    const r = slideBox.current?.getBoundingClientRect();
     return r ? { x: (e.clientX - r.left) / z, y: (e.clientY - r.top) / z } : { x: 0, y: 0 };
   };
 
@@ -527,37 +542,39 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   return (
     <div className="sl-stage" ref={scroller}>
       <div
-        className="sl-stage-inner"
-        style={{ width: s(slideWidth) + PAD * 2, height: s(slideHeight) + PAD * 2 }}
+        ref={overlay}
+        className="sl-overlay"
+        style={{ width: innerWidth, height: innerHeight }}
+        tabIndex={0}
+        role="application"
+        aria-label="Slide editor"
+        data-slide={slide}
+        data-drawing={drawing ? '' : undefined}
+        onPointerDown={down}
+        onPointerMove={move}
+        onPointerUp={up}
+        onPointerCancel={() => setGesture(undefined)}
+        onKeyDown={key}
+        onFocus={() => view.set({ focus: 'slide' })}
       >
         <div
+          className="sl-slide-shadow"
+          style={{ left, top, width: s(slideWidth), height: s(slideHeight) }}
+        />
+        <canvas
+          ref={canvas}
+          className="sl-canvas"
+          style={{ width: innerWidth, height: innerHeight }}
+          aria-hidden="true"
+        />
+        <div
+          ref={slideBox}
           className="sl-slide"
-          style={{ width: s(slideWidth), height: s(slideHeight) }}
-          data-drawing={drawing ? '' : undefined}
+          style={{ left, top, width: s(slideWidth), height: s(slideHeight) }}
+          role="img"
+          aria-label="Slide"
         >
-          <canvas
-            ref={canvas}
-            className="sl-canvas"
-            style={{ width: s(slideWidth), height: s(slideHeight) }}
-            role="img"
-            aria-label="Slide"
-          />
-          <div
-            ref={overlay}
-            className="sl-overlay"
-            tabIndex={0}
-            role="application"
-            aria-label="Slide editor"
-            data-slide={slide}
-            onPointerDown={down}
-            onPointerMove={move}
-            onPointerUp={up}
-            onPointerCancel={() => setGesture(undefined)}
-            onKeyDown={key}
-            onFocus={() => view.set({ focus: 'slide' })}
-          >
-            {overlayParts}
-          </div>
+          {overlayParts}
         </div>
       </div>
     </div>
