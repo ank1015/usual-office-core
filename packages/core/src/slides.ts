@@ -91,6 +91,7 @@ export type {
   SlidesLinkSpec as LinkSpec,
   SlidesFrameItem as FrameItem,
   SlidesImageItem as ImageItem,
+  SlidesCellBox as CellBox,
 } from '../wasm/usual_wasm.js';
 
 /** A run measured: each grapheme cluster's length in UTF-16 code units and its advance in px
