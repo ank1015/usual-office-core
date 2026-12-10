@@ -14,6 +14,19 @@ middle on the app's backdrop, fitted to the window until zoomed, and the notes p
 when Notes is on (resizable, "Click to add notes"). Task panes (Format, Comments, Animation,
 Selection, Accessibility) open at the right, 320 px wide.
 
+**Acceptance (Chromium, 1512 × 862):**
+
+- A new presentation shows the thumbnails pane at the left, 220 to 240 px wide, the slide in
+  the middle fitted to the space with at least 16 px around it, and the status bar's zoom at the
+  fitted percent.
+- Making the window narrower fits the slide again, and the zoom follows it until a zoom is
+  chosen; Fit Slide to Current Window fits it again.
+- Notes on shows the notes pane under the slide with "Click to add notes"; typing "Say hi"
+  there sets the slide's notes to "Say hi" as one undo step, kept after a reload. Dragging its
+  top edge makes it taller and the slide smaller. Notes off hides it.
+- The thumbnails pane's collapse button hides it and gives the slide the width; its expand
+  button shows it again.
+
 ### SLIDES-EDIT-002: The thumbnails pane
 
 Each slide's number (with a hidden slide's number struck through), its thumbnail, and its
@@ -24,6 +37,22 @@ slide). Delete and Backspace delete. The right-click menu is PowerPoint's
 (`24-slide-menu.jpg`): Cut, Copy, Paste, New Slide, Duplicate Slide, Delete Slide, Slide
 Layout ›, Hide Slide, Link to this Slide, Add Section, New Comment.
 
+**Acceptance (Chromium):**
+
+- A deck of three slides shows three thumbnails numbered 1 to 3, each painted from its slide;
+  a hidden slide's number is struck through.
+- Clicking the second shows it; Shift-clicking the third selects both; ⌘-clicking the second
+  leaves the third.
+- Dragging the third above the first moves it there, with a line where it will go; one undo
+  puts it back.
+- Enter on a title slide adds a Title and Content slide after it and shows it; Enter on a
+  Title and Content slide adds another.
+- Delete removes the selected slides and shows the next; deleting the only slide is refused
+  and the deck keeps it.
+- The right-click menu has PowerPoint's items in its order; Duplicate Slide adds a copy after
+  the slide and Slide Layout › Two Content changes its layout.
+- Section headers show, collapse, rename and move their slides (later round).
+
 ### SLIDES-EDIT-003: Selecting objects
 
 A click selects the frontmost object under the pointer (SLIDES-SHAPE-017), a second click on a
@@ -31,6 +60,17 @@ group selects the child, and a drag on the empty slide draws a selection rectang
 adds and removes. Tab and Shift-Tab go through the objects in stacking order. Escape selects the
 parent, then nothing. ⌘A selects every object on the slide, or all text while editing text.
 Hidden and locked objects are selected only from the Selection pane.
+
+**Acceptance (Chromium):**
+
+- A click on a shape selects it with its handles; a click on the empty slide selects nothing.
+- Where two shapes overlap, a click selects the front one.
+- A drag on the empty slide around two of three shapes selects those two.
+- Shift-click adds a shape and Shift-click again takes it out.
+- Tab goes through the slide's objects in stacking order and Shift-Tab back; Escape selects
+  nothing; ⌘A selects every object on the slide.
+- A click on a group selects the group, and a second click the child under the pointer; Escape
+  then selects the group (later round).
 
 ### SLIDES-EDIT-004: Handles
 
@@ -41,6 +81,21 @@ Shift while rotating snaps to 15°. Lines and connectors show their two ends. Gl
 connector's end shows the other shape's connection sites. A crop mode shows crop handles over
 the faded whole picture.
 
+**Acceptance (Chromium):**
+
+- A selected rectangle shows eight resize handles, a rotate handle above it, and no yellow
+  handle; a rounded rectangle shows one yellow handle.
+- Dragging the right handle 50 px makes it 50 px wider at 100% zoom, as one undo step, with the
+  shape following the pointer while dragging.
+- Shift while dragging a corner keeps the aspect ratio, as does a picture's corner without
+  Shift; Alt or Option keeps the centre where it was.
+- Dragging the rotate handle turns the shape about its centre; with Shift it turns by 15° steps.
+- Dragging the rounded rectangle's yellow handle changes its adjust value to the engine's value
+  for that point (`adjustAt`), and the corners follow while dragging.
+- A line shows two end handles; dragging one moves that end only.
+- A resized, rotated or flipped shape's handles sit on its turned box.
+- Connector glue and crop handles (later round).
+
 ### SLIDES-EDIT-005: Moving and nudging
 
 Dragging moves objects, with smart guides (edges, centres and equal spacing to other objects
@@ -49,11 +104,27 @@ off, or to the next grid line; Alt or Option with an arrow moves by 1 px always.
 while dragging turns snapping off. ⌘D duplicates in place offset as PowerPoint offsets;
 dragging with Alt or Option duplicates. Shift while dragging moves along one axis.
 
+**Acceptance (Chromium):**
+
+- Dragging a shape 100 px right and 20 px down moves it by that at 100% zoom as one undo step;
+  the shape follows the pointer while dragging.
+- Each arrow key moves the selection 1 px; holding it moves it on, as one undo step for the run
+  of key presses.
+- ⌘D duplicates the selection 10 px right and down of it and selects the copy.
+- Shift while dragging keeps the move to one axis.
+- While dragging, a smart guide shows when an edge or centre lines up with another object's or
+  the slide's, and the shape snaps to it; Alt or Option turns that off (later round).
+- With the grid on, arrows move to the next grid line (later round).
+
 ### SLIDES-EDIT-006: Rulers, gridlines and guides
 
 View › Ruler shows rulers, with the text's indents and tabs while editing text. Gridlines and
 drawing guides (View, and the right-click menu's Grid and Guides) are kept per deck in its view
 settings, which a .pptx keeps in `viewProps.xml`.
+
+**Acceptance (outline):** View › Ruler shows rulers at the slide's edges; Gridlines draws the
+grid and is kept in the deck's view settings after saving and reopening a .pptx; a guide dragged
+from a ruler stays where it is put.
 
 ### SLIDES-EDIT-007: Editing text
 
@@ -65,16 +136,28 @@ PowerPoint's: ⌘B, ⌘I, ⌘U, ⌘E/⌘L/⌘R/⌘J for alignment, Tab and Shift
 start of a paragraph, Shift-Enter for a line break, ⌘⇧> and ⌘⇧< to grow and shrink, and the
 formatting the Home tab shows.
 
+**Acceptance (outline):** a double-click in a placeholder puts the caret where it was clicked;
+typing "Hello" and undo takes the word away in one step; ⌘B over a selection makes it bold;
+Tab at a bullet's start indents it; Japanese typed through an IME lands as typed; the caret and
+selection sit on the engine's lines.
+
 ### SLIDES-EDIT-008: The Format pane
 
 Format Shape and Format Picture, as PowerPoint's pane: Fill and Line, Effects, Size and
 Properties, Picture, and the text's Fill, Outline, Effects and Text Box options. Each control is
 one batch, sliders joining a step.
 
+**Acceptance (outline):** Format Shape › Fill › Solid with a colour sets the fill as one undo
+step; dragging the transparency slider is one step; Size and Properties' width and height set
+the size.
+
 ### SLIDES-EDIT-009: Slide Sorter
 
 All slides as a grid of thumbnails by section, with zoom. Select, drag to move, cut, copy,
 paste, duplicate, hide and delete as in the thumbnails pane.
+
+**Acceptance (outline):** Slide Sorter shows every slide by section; dragging one moves it; zoom
+changes the thumbnails' size; the thumbnails pane's commands work there.
 
 ### SLIDES-EDIT-010: Outline view
 
@@ -82,10 +165,16 @@ Each slide's title and body text as an outline (SLIDES-TEXT-008), editable. Tab 
 change a line's level; a line at the top level is a slide title, so promoting a body line makes
 a new slide, as PowerPoint's outline does.
 
+**Acceptance (outline):** the outline shows each slide's title and body text; typing changes
+the slide; Shift-Tab on a body line makes a new slide titled with it.
+
 ### SLIDES-EDIT-011: Notes Page and Reading view
 
 Notes Page shows each slide's notes page (the slide picture and notes body) as it prints.
 Reading view plays the show in the editor's window, with the status bar's previous and next.
+
+**Acceptance (outline):** Notes Page shows a slide's notes page as its PDF prints it; Reading
+view shows the show in the window and its previous and next move through it.
 
 ### SLIDES-EDIT-012: The clipboard
 
@@ -95,6 +184,10 @@ choices: Use Destination Theme, Keep Source Formatting, Picture, and Keep Text O
 from other apps follows Keep Text Only by default, pictures become pictures, and a sheet range
 becomes a table (SLIDES-TABLE-005).
 
+**Acceptance (outline):** copying a shape and pasting it into another workbook's deck keeps its
+look, with Use Destination Theme and Keep Source Formatting giving the two looks; pasting text
+from a web page gives plain text in the deck's font; pasting a sheet range gives a table.
+
 ### SLIDES-EDIT-013: Slide Master view
 
 View › Slide Master shows the masters and their layouts in the thumbnails pane, a Slide Master
@@ -102,12 +195,21 @@ ribbon tab (Insert Slide Master, Insert Layout, Delete, Rename, Preserve, Master
 Placeholder ⌄, Title, Footers, Themes, Colors, Fonts, Effects, Background Styles, Hide
 Background Graphics, Slide Size, Close Master View), and edits them with the same tools.
 
+**Acceptance (outline):** Slide Master view shows the masters and layouts; a shape added to a
+layout shows on its slides; Insert Layout adds one; Close Master View goes back to Normal view.
+
 ### SLIDES-EDIT-014: Comments
 
 The Comments pane shows threads, newest first, by slide. A slide comment's marker sits where it
 was placed; an object's sits by the object. New Comment adds one on the selection.
 
+**Acceptance (outline):** a comment added on a shape shows its marker by the shape and its thread
+in the pane; a reply joins the thread.
+
 ### SLIDES-EDIT-015: Viewing mode
 
 In Viewing mode, nothing changes the deck: the editor shows the slides and notes, and the show
 and exports work.
+
+**Acceptance (outline):** in Viewing mode, typing, dragging, the ribbon's editing commands and
+the thumbnails' menu change nothing, and the show, Download as PowerPoint and PDF work.

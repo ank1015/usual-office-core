@@ -46,12 +46,22 @@ canvases (CHANGE-BACKEND-003). A `.uoffice` workbook file carries the deck and i
 **Acceptance (Chromium):**
 
 - File › New › New Presentation adds "Slides 1" showing one empty title slide.
+- The Add menu's New Presentation after "Slides 1" adds "Slides 2"; renaming it and undo work
+  as for a canvas tab.
+- One undo after New Presentation takes the tab away.
 
 ### SLIDES-TAB-004: Its address
 
 `#/book/<workbook>/<tab>` shows the tab at its first slide, `?slide=<id>` at that slide, and
 `?present` starts the show from the first slide (or `?present&slide=<id>`). The address follows
 the slide being edited, without adding to the browser's history.
+
+**Acceptance (Chromium):**
+
+- Clicking the second thumbnail changes the address to `?slide=<its id>` with no new history
+  entry; reloading shows that slide.
+- An address naming a slide the deck does not have shows the first slide.
+- `?present` starts the show at the first slide (Phase 4).
 
 ### SLIDES-TAB-005: Opening and exporting
 
@@ -69,6 +79,9 @@ the slide being edited, without adding to the browser's history.
 
 - Opening a corpus `.pptx` gives a workbook with one slides tab showing its first slide.
 - Download as PowerPoint gives a file that opens again with the same slides.
+- Opening a .pptx with pictures keeps them after a reload.
+- Upload From Device with a .pptx adds a slides tab named after the file to the open workbook.
+- Choose Tabs offers a slides tab and writes it into the `.uoffice` file.
 
 ### SLIDES-TAB-006: Data links
 
@@ -89,3 +102,12 @@ The shared status bar has the workbook tabs at the left (DOCS-BOOK-004). On the 
 slides tab: "Slide 3 of 12"; Notes (shows and hides the notes pane); the views Normal, Slide
 Sorter and Reading View; and zoom − slider + "78%" and Fit Slide to Current Window. PowerPoint's
 language and Give Feedback are left out, as the user chose for Sheets' status bar.
+
+**Acceptance (Chromium):**
+
+- A deck of three slides showing its second says "Slide 2 of 3", and "Slide 3 of 3" after
+  New Slide.
+- Notes hides and shows the notes pane, and shows it is on.
+- The slider, − and + change the zoom from 10% to 400%, and the slide is drawn at that size;
+  Fit Slide to Current Window fits it again and shows the fitted percent.
+- Slide Sorter and Reading View switch views (later rounds).

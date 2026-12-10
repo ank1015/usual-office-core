@@ -23,6 +23,16 @@ criteria before its phase starts.
 Menus, tooltips, dialogs, panes and motion are Fluent's, as SHEETS-RIBBON-001 describes, with
 PowerPoint's orange accent in place of Excel's green.
 
+**Acceptance (Chromium, 1512 × 862):**
+
+- The slides tab's top bar and tab row are at the heights and places of a Sheets tab's, with the
+  file name, saved status and File menu working as there.
+- The tab row has File, Home, Insert and View in PowerPoint's order with the rest added as
+  their phases come; the selected tab is underlined in PowerPoint's orange (#c43e1c).
+- The ribbon is one row in a rounded card; narrowing the window moves the last groups into ⋯,
+  and its ⌄ collapses and shows it again.
+- Selecting a shape adds the Shape tab after View, in orange (later round).
+
 ### SLIDES-RIBBON-002: Home
 
 `02-home-ribbon.png`: Undo ⌄ · Paste ⌄ · Format Painter | New Slide ⌄ (the layouts) · Layout ⌄ ·
@@ -33,15 +43,47 @@ Paragraph Options (Numbering ⌄, Decrease and Increase List Level, Line Spacing
 Direction ›, Align Text ›, Columns ›) | Shapes ⌄ · Shape Fill ⌄ · Shape Outline ⌄ · Arrange ⌄ ·
 Quick Styles ⌄ | Find ⌄ (Find, Replace). Dictate, Designer and Copilot are left out.
 
+**Acceptance (Chromium):**
+
+- The controls are in the order above, each group separated as in `02-home-ribbon.png`.
+- New Slide adds a slide with the layout PowerPoint picks; its ⌄ lists the deck's layouts by
+  name with their pictures and adds the one chosen.
+- Layout ⌄ changes the selected slides' layout; Hide Slide hides and shows them, and shows
+  whether they are hidden.
+- With a shape whose text is all Calibri 18 selected, Font and Font Size show "Calibri" and
+  "18"; with text of two sizes, Font Size is empty.
+- Bold, Italic and Underline on a selected shape set its whole text's formatting as one undo
+  step (`formatText`), and show pressed when all of its text has it; Grow Font goes from 18 to
+  20 and Shrink Font back, by PowerPoint's steps.
+- Font Color ⌄ picks a theme or standard colour and sets the text's colour.
+- Bullets ⌄ and Align ⌄ set the selected shapes' paragraphs (`formatParagraphs`).
+- Paste puts in what Cut or Copy took, objects on the shown slide and slides after it.
+- Shapes ⌄ is the gallery of SLIDES-RIBBON-003.
+
 ### SLIDES-RIBBON-003: Insert
 
 `03-insert-ribbon.png`: New Slide ⌄ | Text Box · Table ⌄ | Pictures ⌄ (This Device, the
 workbook's pictures) · Video ⌄ · Audio | Shapes ⌄ · Icons · SmartArt ⌄ (P5) · Chart ⌄ | Link |
 New Comment | Header & Footer · Symbols ⌄ · WordArt ⌄. Cameo and Stock Images are left out.
 
+**Acceptance (Chromium):**
+
+- New Slide works as on Home.
+- Text Box, then a drag on the slide, adds a text box of that size and selects it; a click
+  without a drag adds one of PowerPoint's default size there.
+- Shapes ⌄ shows PowerPoint's groups (Recently Used Shapes, Lines, Rectangles, Basic Shapes,
+  Block Arrows, Equation Shapes, Flowchart, Stars and Banners, Callouts, Action Buttons), each
+  tile drawn by the engine; choosing Oval then dragging adds an oval in the theme's fill.
+- Table, Pictures, Video, Audio, Icons, Chart, Link, New Comment, Header & Footer, Symbols and
+  WordArt (later rounds): each adds its object as SLIDES-TABLE, SLIDES-MEDIA and SLIDES-CHART
+  say.
+
 ### SLIDES-RIBBON-004: Draw
 
 `04-draw-ribbon.png`: Undo · Select · Lasso Select · Eraser · Pens ⌄ · Highlighter · Ruler (P5).
+
+**Acceptance (outline):** a pen stroke adds an ink object; the eraser removes strokes it
+crosses; Lasso Select selects the strokes inside it.
 
 ### SLIDES-RIBBON-005: Design
 
@@ -50,17 +92,26 @@ New Comment | Header & Footer · Symbols ⌄ · WordArt ⌄. Cameo and Stock Ima
 Slide and Design Suggestions are left out; asking an agent to restyle a slide is the hosted
 product's.
 
+**Acceptance (outline):** choosing a theme restyles every slide as one undo step; Slide Size ›
+Standard makes the deck 960 × 720; Format Background opens the Format pane at Fill.
+
 ### SLIDES-RIBBON-006: Transitions
 
 `06-transitions-ribbon.png`, `20-transitions-gallery.jpg`: Preview | the gallery (None, Morph,
 Cut, Fade, Push, Wipe, then ⌄ for all 44 by group, and the deck's transition plugins) | Effect
 Options ⌄ · Duration · Sound ⌄ · Advance (On Mouse Click, After) | Apply to All.
 
+**Acceptance (outline):** choosing Fade sets the slide's transition and Preview plays it;
+Duration and Advance After change it; Apply to All sets it on every slide.
+
 ### SLIDES-RIBBON-007: Animations
 
 `07-animations-ribbon.png`, `21-` and `22-animations-gallery.jpg`: Preview | the gallery (None,
 Appear, Fade, Fly In, then ⌄ for every preset by class) | Effect Options ⌄ | Start ⌄ · Duration
 · Delay | Move Earlier · Move Later | Animation Pane · Animation Painter · Trigger ⌄.
+
+**Acceptance (outline):** choosing Fly In on a shape adds an entrance effect that Preview
+plays; Start, Duration and Delay change it; Move Earlier and Later reorder it.
 
 ### SLIDES-RIBBON-008: Slide Show, Review and View
 
@@ -73,6 +124,14 @@ Appear, Fade, Fly In, then ⌄ for every preset by class) | Effect Options ⌄ |
 - View, `10-view-ribbon.png`: Notes · Ruler · Gridlines · Guides | Normal · Outline · Slide
   Sorter · Notes Page · Reading View · Slide Master | Zoom · Fit to Window. Immersive Reader is
   left out. Dark Mode follows the app's theme.
+
+**Acceptance (Chromium, View; outline for the rest):**
+
+- View › Notes shows and hides the notes pane as the status bar's Notes does; Normal shows
+  Normal view; Zoom picks a percent and Fit to Window fits the slide.
+- Outline, Slide Sorter, Notes Page, Reading View, Slide Master, Ruler, Gridlines and Guides
+  open what SLIDES-EDIT says (later rounds).
+- From Beginning starts the show at slide 1 (Phase 4); Check Accessibility lists findings.
 
 ### SLIDES-RIBBON-009: Contextual tabs
 
@@ -88,3 +147,6 @@ Appear, Fade, Fly In, then ⌄ for every preset by class) | Effect Options ⌄ |
 - Chart: Chart Styles · Chart Elements · Edit Data · Change Chart Type.
 - Video and Audio: Play · Poster Frame · Trim · Fade · Volume · Start ⌄ · Loop · Rewind · Full
   Screen · Hide While Not Playing · Bookmarks.
+
+**Acceptance (outline):** selecting a picture shows the Picture tab; Crop enters crop mode;
+selecting a table shows Table and Layout, and Insert Below adds a row.
