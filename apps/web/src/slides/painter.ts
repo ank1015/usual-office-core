@@ -1,9 +1,10 @@
 // Format Painter (SLIDES-RIBBON-002): copies the selection's formatting — an object's fill,
-// outline and text, or the text's — and puts it on what is selected next. A double-click keeps
-// it on until Escape or a click on the button.
+// outline, effects and text, or the text's — and puts it on what is selected next. A
+// double-click keeps it on until Escape or a click on the button.
 import type { Op, RunFormat, RunSet } from '@usual-office/core/slides';
 
 import { run, selectedObjects, textTargets } from './commands.ts';
+import { effectsOf } from './FormatPane.tsx';
 import { drawnLook } from './shapeCommands.ts';
 import type { SlidesBook } from './slidesBook.ts';
 import type { SlidesView } from './view.ts';
@@ -51,6 +52,7 @@ function copy(book: SlidesBook, view: SlidesView): Copied | undefined {
       width: Math.round(look.line.width * PT_PER_PX * 100) / 100,
     };
   else if (look && !look.line) shape.line = { fill: { type: 'none' } };
+  if (look) shape.effects = effectsOf(look.effects);
   return { shape: Object.keys(shape).length ? shape : undefined, text };
 }
 

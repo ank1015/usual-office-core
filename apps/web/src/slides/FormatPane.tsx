@@ -270,6 +270,12 @@ function effectsSet(shadow: Shadow, reflection: Reflection, kept: EffectsView | 
   };
 }
 
+/** An object's shadow, reflection, glow and soft edges as `updateShape` sets them, for Format
+ * Painter. */
+export function effectsOf(effects: EffectsView | undefined) {
+  return effectsSet(shadowOf(effects), reflectionOf(effects), effects).effects;
+}
+
 function FormatOptions({ book, view }: { book: SlidesBook; view: SlidesView }) {
   useDeckVersion(book);
   useView(view, (s) => s.objects);
