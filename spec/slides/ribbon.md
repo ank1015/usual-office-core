@@ -99,9 +99,38 @@ New Comment | Header & Footer · Symbols ⌄ · WordArt ⌄. Cameo and Stock Ima
 - Shapes ⌄ shows PowerPoint's groups (Recently Used Shapes, Lines, Rectangles, Basic Shapes,
   Block Arrows, Equation Shapes, Flowchart, Stars and Banners, Callouts, Action Buttons), each
   tile drawn by the engine; choosing Oval then dragging adds an oval in the theme's fill.
-- Table, Pictures, Video, Audio, Icons, Chart, Link, New Comment, Header & Footer, Symbols and
-  WordArt (later rounds): each adds its object as SLIDES-TABLE, SLIDES-MEDIA and SLIDES-CHART
-  say.
+- Table ⌄ shows a grid of 10 × 8 cells under "Insert Table"; pointing at a cell highlights
+  the cells above and left of it and shows "<columns> x <rows> Table"; clicking adds that table
+  (SLIDES-TABLE-002) in the middle of the slide and selects it. Its Insert Table… opens a dialog
+  with Number of columns (default 5) and Number of rows (default 2), 1 to 75 each.
+- Pictures ⌄ › This Device opens the file picker for PNG, JPEG, GIF, WebP, SVG and BMP; the
+  picture is added (`addAsset`, `addShape` with `kind: 'picture'`) at its own size in CSS px,
+  scaled to fit the slide when larger, in the slide's middle, selected, as one undo step.
+  Pictures ⌄ also lists the deck's own pictures to add again. Dropping picture files on the
+  slide adds each at the drop point.
+- Icons opens the Insert Icons dialog: a search box, the categories as chips, and a grid of the
+  icons, each a tile with its name as tooltip; clicking tiles selects them (a tick), and Insert
+  (n) adds each as an SVG picture 96 × 96 px in the theme's text colour, side by side in the
+  slide's middle, as one undo step. The icons are the app's own (`apps/web/src/slides/insert/
+icons.ts`), drawn for it and licensed as the app is.
+- Chart ⌄ shows Column, Line, Pie, Bar, Area and Scatter, each with its subtypes as tiles
+  (Clustered, Stacked and 100% Stacked for column, bar and area; Line, Stacked Line and Line with
+  Markers; Pie and Doughnut; Scatter); choosing one adds a chart of that kind with PowerPoint's
+  sample data (Categories 1–4, Series 1–3), 640 × 360 px in the middle of the slide, selected.
+- Link (with an object or text selected) opens the Insert Link dialog: Text to display (while
+  editing text), Address, and the deck's slides as Place in This Document; OK sets the text's
+  link (`setLink`) or the object's click action (`click`), as one undo step. On text with a
+  link the dialog shows it, with Remove Link.
+- Header & Footer opens PowerPoint's dialog: Date and time (Update automatically with the 13
+  formats, or Fixed text), Slide number, Footer (with its text), Don't show on title slide; Apply
+  sets the shown slide and Apply to All every slide (`setHeaderFooter`), as one undo step.
+- Symbols ⌄ shows PowerPoint's common symbols as a grid (© ® ™ § ¶ € £ ¥ ¢ ° ± × ÷ ≠ ≤ ≥ ∞ ≈
+  √ ∑ π Ω µ α β γ δ ← ↑ → ↓ ↔ • … – — and more); choosing one types it at the caret, or adds a
+  text box with it when no text is being edited; More Symbols… opens a dialog with the
+  Unicode blocks of the font.
+- WordArt ⌄ shows the 20 WordArt styles of SLIDES-THEME-006, each drawn as "A" in the theme's
+  colours; choosing one adds a text box "Your text here" in that style in the slide's middle
+  (`insertWordArt`), with all its text selected for typing.
 
 ### SLIDES-RIBBON-004: Draw
 
@@ -156,6 +185,12 @@ plays; Start, Duration and Delay change it; Move Earlier and Later reorder it.
   Sorter · Normal | Zoom · Fit To Window. Immersive Reader is Not planned; Dark Mode is left out
   for now.
 
+**Acceptance (Chromium, Review):**
+
+- Review shows Proofing ⌄ · Check Accessibility | New Comment · Delete ⌄ · Previous · Next ·
+  Show Comments ⌄ in that order; Delete, Previous and Next are greyed when the deck has no
+  comments. SLIDES-EDIT-014 says what each does.
+
 **Acceptance (Chromium, View; outline for the rest):**
 
 - View › Notes shows and hides the notes pane as the status bar's Notes does.
@@ -201,5 +236,57 @@ plays; Start, Duration and Delay change it; Move Earlier and Later reorder it.
   it 3 inches (288 px); the arrows step by 0.1".
 - Edit Points and Merge Shapes (later round).
 
-**Acceptance (outline), the other contextual tabs:** selecting a picture shows the Picture tab;
-Crop enters crop mode; selecting a table shows Table and Layout, and Insert Below adds a row.
+**Acceptance (Chromium, 1512 × 862), Picture:**
+
+- Selecting a picture adds the Picture tab after View, in orange: Picture Styles gallery (two
+  inline, ⌄ for all) · Crop ⌄ · Transparency ⌄ · Change Picture ⌄ · Reset Picture ⌄ | Alt Text |
+  Arrange ⌄ | Width · Height. Adjust ⌄ (Corrections, Color) follows in the overflow (later
+  round).
+- Picture Styles are PowerPoint's 28, in its order: Simple Frame White, Beveled Matte White,
+  Metal Frame, Drop Shadow Rectangle, Reflected Rounded Rectangle, Soft Edge Rectangle, Double
+  Frame Black, Thick Matte Black, Simple Frame Black, Beveled Oval Black, Compound Frame Black,
+  Moderate Frame Black, Center Shadow Rectangle, Rounded Diagonal Corner White, Snip Diagonal
+  Corner White, Moderate Frame White, Rotated White, Perspective Shadow White, Relaxed
+  Perspective White, Soft Edge Oval, Bevel Rectangle, Bevel Perspective, Reflected Perspective
+  Right, Bevel Perspective Left White, Reflected Bevel Black, Reflected Bevel White, Metal
+  Rounded Rectangle and Metal Oval. Each is a geometry, a line and effects (bevels and 3D
+  rotation are kept and drawn flat), drawn from the picture in the gallery; choosing one sets
+  them, as one undo step.
+- Crop ⌄: Crop (crop mode, SLIDES-EDIT-004), Crop to Shape › (the Shapes gallery: the
+  picture's geometry), Aspect Ratio › (1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 16:9, 16:10, 9:16, the
+  largest centred crop of that ratio), Fill and Fit (`fit`).
+- Transparency ⌄: 0%, 15%, 30%, 50%, 65%, 80%, 95% as pictures; one sets `adjust.transparency`.
+- Change Picture ⌄ › From a File… swaps the picture (`changePicture`) keeping size, crop and
+  formatting; Reset Picture ⌄ has Reset Picture (no crop, line, effects or adjustments) and
+  Reset Picture & Size (and the picture's own size).
+- Alt Text opens the Alt Text pane: a Description box whose text is saved as `altText` when it
+  loses focus or on Enter, one undo step.
+- Width and Height are in inches as on the Shape tab; with Lock aspect ratio on (the default for
+  pictures) setting one sets the other.
+
+**Acceptance (Chromium, 1512 × 862), Table Design and Layout:**
+
+- Selecting a table, or a cell in it, adds Table Design and Layout after View, in orange.
+- Table Design: Style Options ⌄ (Header Row, Total Row, Banded Rows, First Column, Last Column,
+  Banded Columns, as checkboxes) | the Table Styles gallery (three inline, ⌄ for all 74 by
+  Light, Medium and Dark, plus Clear Table, each drawn from its style in the deck's theme) |
+  Shading ⌄ · Borders ⌄ (Bottom, Top, Left, Right, No Border, All Borders, Outside Borders,
+  Inside Borders, Inside Horizontal, Inside Vertical, Diagonal Down, Diagonal Up) · Pen Color ⌄
+  · Pen Weight ⌄. Each sets the table, or the selected cells, as one undo step.
+- Layout: Select ⌄ (Select Cell, Select Column, Select Row, Select Table) · Delete ⌄ (Delete
+  Columns, Delete Rows, Delete Table) | Insert Above · Insert Below · Insert Left · Insert Right
+  | Merge Cells · Split Cells… | Height · Width · Distribute Rows · Distribute Columns | Align ⌄
+  (Align Left, Center, Align Right, Align Top, Center Vertically, Align Bottom) · Text Direction
+  ⌄ · Cell Margins ⌄ (Normal, None, Narrow, Wide). Height and Width are the selected cells' row
+  height and column width in inches.
+- Insert Below with a cell of the second row selected adds a row after it, formatted as it,
+  as one undo step; Delete Rows deletes the selected cells' rows; deleting every row deletes
+  the table.
+- Merge Cells is enabled with two or more cells selected and merges them (`mergeCells`); Split
+  Cells… asks Number of columns and Number of rows and splits the cell (`splitCell`).
+
+**Acceptance (Chromium, 1512 × 862), Chart:** selecting a chart adds the Chart tab after View, in
+orange: Change Chart Type ⌄ (the Insert tab's Chart gallery) · Chart Styles ⌄ (the chart's
+colour sets: Colorful, then Monochromatic in each accent) · Chart Elements ⌄ (Chart Title,
+Legend › None, Top, Bottom, Left, Right) | Edit Data · Link Data… · Switch Row/Column. Each is
+one undo step; SLIDES-CHART-004 says what Edit Data and Link Data do.

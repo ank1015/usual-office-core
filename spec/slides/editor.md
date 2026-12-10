@@ -111,7 +111,14 @@ the faded whole picture.
 - Dragging a connector's end over a shape shows the shape's connection sites; letting go on one
   glues the end there (the connector's `start` or `end`). Moving or resizing that shape moves
   the glued end with it, in the same undo step.
-- Crop handles (later round).
+- Picture › Crop (or a double-click on a picture) enters crop mode: the whole picture drawn
+  faded at 40% opacity behind the cropped part, eight black crop handles (corners as L-shapes,
+  sides as bars) on the cropped box, and the picture's own eight round handles on the whole
+  picture. Dragging a crop handle 40 px in crops that side by 40 px of the box, with the faded
+  picture staying where it is; dragging inside moves the picture under the crop; dragging a
+  round handle scales the whole picture about the crop.
+- Escape, Enter, a click outside the picture or Crop again leaves crop mode and applies the crop
+  (`crop`, `x`, `y`, `width`, `height`) as one undo step; nothing changed applies nothing.
 
 ### SLIDES-EDIT-005: Moving and nudging
 
@@ -295,9 +302,28 @@ choices: Use Destination Theme, Keep Source Formatting, Picture, and Keep Text O
 from other apps follows Keep Text Only by default, pictures become pictures, and a sheet range
 becomes a table (SLIDES-TABLE-005).
 
-**Acceptance (outline):** copying a shape and pasting it into another workbook's deck keeps its
-look, with Use Destination Theme and Keep Source Formatting giving the two looks; pasting text
-from a web page gives plain text in the deck's font; pasting a sheet range gives a table.
+After a paste, a Paste Options button (the clipboard icon with ⌄) sits at the bottom right of
+what was pasted until the next gesture; its menu has the choices that apply, and choosing one
+puts back the paste as that choice in the same undo step. ⌘⇧V pastes as Keep Text Only.
+
+**Acceptance (Chromium):**
+
+- Copying a shape and pasting it on another slide adds it at the same place, selected, with
+  the Paste Options button by it; its menu lists Use Destination Theme, Keep Source Formatting,
+  Picture and Keep Text Only, with Use Destination Theme checked.
+- Paste Options › Picture replaces the pasted shape with a picture of it (a PNG drawn by the
+  painter at twice the slide's scale), at its place and size, as one undo step with the paste.
+- Paste Options › Keep Text Only replaces it with a text box holding the shape's text.
+- Keep Source Formatting keeps the colours, fonts and effects the shape showed on its slide
+  (its resolved formatting) when the destination slide's theme differs; Use Destination Theme
+  keeps the theme colours as theme colours, so they follow the destination's theme.
+- Pasting a PNG or JPEG from another app (or a file) adds a picture in the middle of the slide,
+  at its own size fitted to the slide, selected.
+- Pasting text from another app adds a text box of the plain text in the deck's body font in
+  the middle of the slide; pasting HTML takes its text only. While editing text, it is typed at
+  the caret.
+- Pasting tab-separated text or an HTML table (a sheet range, SLIDES-TABLE-005) adds a table
+  with those cells.
 
 ### SLIDES-EDIT-013: Slide Master view
 
@@ -342,8 +368,30 @@ The Slide Master tab is Insert Placeholder ⌄ | Background ⌄ | Close Master V
 The Comments pane shows threads, newest first, by slide. A slide comment's marker sits where it
 was placed; an object's sits by the object. New Comment adds one on the selection.
 
-**Acceptance (outline):** a comment added on a shape shows its marker by the shape and its thread
-in the pane; a reply joins the thread.
+The pane is a task pane at the right, 320 px wide, titled Comments, opened by the tab row's
+Comments button, Review › Show Comments and New Comment. Each thread is a card: the author's
+initials in a circle, name, time, the text, its replies, and a "Reply" box; its ⋯ menu has Edit
+comment, Delete thread and Resolve thread (Reopen thread when resolved). A resolved thread is
+drawn greyed with "Resolved". A comment's marker on the slide is PowerPoint's speech bubble,
+24 px, at its point, or at the top right of its object; clicking it selects its card.
+
+**Acceptance (Chromium):**
+
+- New Comment with a shape selected opens the pane with a new card whose box has the focus;
+  typing "Check this" and ⌘Enter (or the send button) posts it (`addComment` with the shape),
+  as one undo step; its marker shows at the shape's top right.
+- New Comment with nothing selected posts a slide comment, its marker at the slide's top left.
+- Typing "Done" in a card's Reply box and Enter adds a reply (`replyComment`) under it.
+- ⋯ › Resolve thread greys the card and marks it Resolved; ⋯ › Reopen thread opens it again.
+- ⋯ › Delete thread removes the card and its marker; one undo puts both back.
+- Edit comment turns the text into a box; Enter saves it (`editComment`).
+- Clicking a marker selects its card and scrolls to it; clicking a card shows its slide and
+  selects its object.
+- Review › Previous and Next go through the deck's threads in slide order, showing each one's
+  slide and card; Delete ⌄ has Delete, Delete All Comments on Slide and Delete All Comments in
+  This Presentation; Show Comments ⌄ has Comments Pane and Show Markers.
+- The pane shows the shown slide's threads first, newest first, then the other slides' under
+  each slide's number.
 
 ### SLIDES-EDIT-015: Viewing mode
 

@@ -233,13 +233,17 @@ A picture has an `asset`, and:
 
 Artistic effects and background removal from a file are kept and drawn from the processed
 picture the file holds. `changePicture { shape, asset }` swaps the picture and keeps the size,
-crop and formatting. An SVG picture is kept as SVG with a PNG fallback. A picture inserted
+crop and formatting. `updateShape` sets `crop` (`null` takes it off) and `adjust`
+(`{ transparency }` for now). `deck.picture(id)` reads a picture's `asset`, `crop`, `fit`,
+`adjust` and `altText`. An SVG picture is kept as SVG with a PNG fallback. A picture inserted
 without one gets it from the painter when the deck is saved as .pptx (SLIDES-RENDER-006).
 
 **Acceptance:**
 
 - A picture cropped by `{ left: 0.25 }` shows its right three quarters across its whole box.
 - `changePicture` keeps `crop` and `line`.
+- `updateShape { set: { crop: { left: 0.1, top: 0, right: 0.2, bottom: 0 } } }` on a picture
+  gives `deck.picture(id).crop` back as set, and the display list's image item crops by it.
 - Saving a deck with an SVG picture as .pptx writes an `asvg:svgBlip` with a PNG fallback.
 
 ### SLIDES-SHAPE-012: Video and audio
