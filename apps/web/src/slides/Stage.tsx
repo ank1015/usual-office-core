@@ -1046,7 +1046,11 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
       aria-hidden="true"
     >
       {objects
-        .filter((o) => o.placeholder && o.empty && !selected.includes(o.id))
+        // In Slide Master view every placeholder shows its box (`70-slide-master.jpg`).
+        .filter(
+          (o) =>
+            o.placeholder && (o.empty || view.state.mode === 'master') && !selected.includes(o.id),
+        )
         .map((o) => (
           <BoxOutline key={'ph-' + o.id} box={boxOf(o)} z={z} className="sl-placeholder" />
         ))}
