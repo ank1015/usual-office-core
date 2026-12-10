@@ -71,6 +71,8 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
     line: number | undefined;
     /** Dropped under a section's header: the section the slides join. */
     section?: string | undefined;
+    /** A selected slide pressed without a modifier: it alone is selected if not dragged. */
+    alone?: string | undefined;
   }>();
 
   // The shown slide stays in view.
@@ -265,10 +267,12 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
                     return;
                   }
                   if (e.button !== 0) return;
-                  if (!chosen.includes(s.id) || e.shiftKey || e.metaKey || e.ctrlKey) pick(e, s.id);
+                  const modified = e.shiftKey || e.metaKey || e.ctrlKey;
+                  if (!chosen.includes(s.id) || modified) pick(e, s.id);
                   else view.set({ slide: s.id, objects: [], focus: 'thumbnails' });
                   e.currentTarget.setPointerCapture(e.pointerId);
-                  setDrag({ from: e.clientY, to: undefined, line: undefined });
+                  const alone = chosen.includes(s.id) && !modified ? s.id : undefined;
+                  setDrag({ from: e.clientY, to: undefined, line: undefined, alone });
                 }}
                 onPointerMove={(e: PointerEvent<HTMLDivElement>) => {
                   if (!drag) return;
@@ -283,6 +287,8 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
                 }}
                 onPointerUp={() => {
                   if (drag?.to !== undefined) moveSlides(book, view, drag.to, drag.section);
+                  // A click on one of several selected slides selects it alone, as PowerPoint.
+                  else if (drag?.alone) view.set({ slides: [drag.alone], slide: drag.alone });
                   setDrag(undefined);
                 }}
                 onContextMenu={(e) => {
