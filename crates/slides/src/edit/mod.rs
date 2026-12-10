@@ -14,6 +14,7 @@
 mod assets;
 mod comments;
 mod design;
+mod glue;
 mod masters;
 mod motion;
 mod notes;

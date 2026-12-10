@@ -13,11 +13,11 @@ use usual_drawingml::color::{Color, ColorHolder, ColorMod, ColorValue};
 use usual_drawingml::props::{
     Blip, BlipFill, Dash, EffectList, Effects, Fill, FillMode, Glow, GradientFill, GradientStop,
     GradientStops, Line, LineEnd, LineJoin, LinearShade, Miter, OuterShadow, PathShade,
-    PatternFill, PresetDash, RelativeRect, Shade, SoftEdge, Stretch,
+    PatternFill, PresetDash, Reflection, RelativeRect, Shade, SoftEdge, Stretch,
 };
 use usual_drawingml::text::{
     AutoNumber, Bullet, BulletChar, BulletFont, ParaProps, RunProps, Spacing, SpacingKind,
-    SpacingValue, TextFont,
+    SpacingValue, TabStop, TabStops, TextFont,
 };
 use usual_drawingml::xml::Empty;
 
@@ -755,6 +755,25 @@ pub struct EffectsSpec {
     pub glow: Option<GlowSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub soft_edges: Option<SoftEdgesSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reflection: Option<ReflectionSpec>,
+}
+
+/// A reflection under the object, as Format Options sets it: `transparency` at its top and
+/// `size` (the part of the object it shows) are 0 to 1; `blur` and `distance` px.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReflectionSpec {
+    #[serde(default)]
+    pub transparency: f64,
+    #[serde(default)]
+    pub size: f64,
+    #[serde(default)]
+    pub blur: f64,
+    #[serde(default)]
+    pub distance: f64,
 }
 
 impl EffectsSpec {
@@ -779,6 +798,23 @@ impl EffectsSpec {
                 rot_with_shape: Some(false),
                 color: Some(Box::new(s.color.to_model()?)),
                 ..OuterShadow::default()
+            }));
+        }
+        if let Some(r) = &self.reflection {
+            let transparency = in_range(r.transparency, 0.0, 1.0, "A reflection's transparency")?;
+            let size = in_range(r.size, 0.0, 1.0, "A reflection's size")?;
+            list.reflection = Some(Box::new(Reflection {
+                blur_rad: Some(self::size(r.blur, "A reflection's blur")?),
+                st_a: Some(((1.0 - transparency) * 100_000.0).round() as i64),
+                st_pos: Some(0),
+                end_a: Some(0),
+                end_pos: Some((size * 100_000.0).round() as i64),
+                dist: Some(self::size(r.distance, "A reflection's distance")?),
+                dir: Some(5_400_000),
+                sy: Some(-100_000),
+                algn: Some("bl".into()),
+                rot_with_shape: Some(false),
+                ..Reflection::default()
             }));
         }
         if let Some(s) = &self.soft_edges {
@@ -811,6 +847,12 @@ impl EffectsSpec {
             }),
             soft_edges: l.soft_edge.as_deref().map(|s| SoftEdgesSpec {
                 radius: to_px(s.rad.unwrap_or(0)),
+            }),
+            reflection: l.reflection.as_deref().map(|r| ReflectionSpec {
+                transparency: round2(1.0 - r.st_a.unwrap_or(100_000) as f64 / 100_000.0),
+                size: round2(r.end_pos.unwrap_or(100_000) as f64 / 100_000.0),
+                blur: to_px(r.blur_rad.unwrap_or(0)),
+                distance: to_px(r.dist.unwrap_or(0)),
             }),
         }
     }
@@ -1096,6 +1138,20 @@ pub struct ParaSet {
         skip_serializing_if = "Option::is_none"
     )]
     pub bullet: Set<BulletSpec>,
+    /// Right to left (Right To Left / Left To Right).
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub rtl: Set<bool>,
+    /// Left tab stops in px from the text's left, as the ruler sets them; `[]` clears them.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub tabs: Set<Vec<f64>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1245,6 +1301,29 @@ impl ParaSet {
         }
         if let Some(v) = &self.space_after {
             p.spc_aft = v.as_ref().map(spacing).transpose()?.map(Box::new);
+        }
+        if let Some(v) = self.rtl {
+            p.rtl = v;
+        }
+        if let Some(v) = &self.tabs {
+            p.tab_lst = match v {
+                Some(tabs) if !tabs.is_empty() => {
+                    let mut stops = Vec::with_capacity(tabs.len());
+                    for &pos in tabs {
+                        stops.push(TabStop {
+                            pos: Some(size(pos, "A tab stop")?),
+                            algn: Some("l".into()),
+                            ..TabStop::default()
+                        });
+                    }
+                    stops.sort_by_key(|s| s.pos);
+                    Some(Box::new(TabStops {
+                        tabs: stops,
+                        ..TabStops::default()
+                    }))
+                }
+                _ => None,
+            };
         }
         if let Some(v) = &self.bullet {
             p.bullet = None;

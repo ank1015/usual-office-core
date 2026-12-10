@@ -292,6 +292,11 @@ export class Deck implements Disposable {
   }
 
   /** An object's adjust handles, in its own px (its box from 0, 0, before rotation). */
+  /** An object's connection sites in its own px: what a connector's end glues to. */
+  connectionSites(shape: string): HandleView[] {
+    return read(() => this.#inner.connectionSites(shape));
+  }
+
   adjustHandles(shape: string): HandleView[] {
     return read(() => this.#inner.adjustHandles(shape));
   }

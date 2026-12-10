@@ -52,6 +52,9 @@ pub struct ObjectView {
     /// Its alt text's description.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// Marked as decorative.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub decorative: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub placeholder: Option<PlaceholderView>,
     /// A placeholder with no text, which shows its prompt in the editor.
@@ -263,6 +266,7 @@ impl Deck {
             flip_v: transform.and_then(|t| t.flip_v) == Some(true),
             hidden: nv.and_then(|n| n.hidden) == Some(true),
             description: nv.and_then(|n| n.descr.clone()),
+            decorative: nv.is_some_and(crate::edit::shapes::decorative),
             empty: placeholder.is_some()
                 && text.is_none_or(|b| b.plain_text().is_empty())
                 && !matches!(s, ShapeChoice::Picture(_) | ShapeChoice::Frame(_)),
@@ -426,6 +430,39 @@ impl Deck {
                 kind: kind.to_owned(),
             })
             .collect())
+    }
+
+    /// An object's connection sites (SLIDES-SHAPE-014), in its own px: what a connector's end
+    /// glues to (`glue` on `updateShape`). None for an object without a preset geometry.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for a missing object.
+    pub fn connection_sites(&self, id: &str) -> Result<Vec<HandleView>, Error> {
+        let (sites, _, _) = self.connection_sites_own(id)?;
+        Ok(sites
+            .into_iter()
+            .map(|(x, y)| HandleView {
+                x: round2(x),
+                y: round2(y),
+                kind: "site".to_owned(),
+            })
+            .collect())
+    }
+
+    /// An object's connection sites in its own px, with its own width and height.
+    pub(crate) fn connection_sites_own(
+        &self,
+        id: &str,
+    ) -> Result<(Vec<(f64, f64)>, f64, f64), Error> {
+        match self.handle_geometry(id) {
+            Ok((def, adjust, w, h)) => {
+                let e = def.evaluate(w, h, Some(&guide_list(&adjust)));
+                Ok((e.sites.iter().map(|&(x, y, _)| (x, y)).collect(), w, h))
+            }
+            Err(e) if e.code() == "not_found" => Err(e),
+            Err(_) => Ok((Vec::new(), 0.0, 0.0)),
+        }
     }
 
     /// The adjust values that bring handle `handle` nearest to a point in the object's own px,

@@ -417,6 +417,17 @@ impl Slides {
         out(&self.inner.asset_views())
     }
 
+    /// An object's connection sites, `SlidesHandleView[]` as JSON, in its own px: what a
+    /// connector's end glues to.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for a missing object.
+    #[wasm_bindgen(js_name = connectionSites)]
+    pub fn connection_sites(&self, shape: &str) -> Result<String, JsError> {
+        out(&self.inner.connection_sites(shape).map_err(refusal)?)
+    }
+
     /// An object's adjust handles, `SlidesHandleView[]` as JSON, in its own px.
     ///
     /// # Errors

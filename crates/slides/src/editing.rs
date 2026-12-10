@@ -86,6 +86,9 @@ pub struct ParaFormat {
     pub indent: Option<f64>,
     /// Tab stops in pixels from the text's left, of the first paragraph.
     pub tabs: Vec<f64>,
+    /// Right to left.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rtl: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -380,6 +383,7 @@ impl Deck {
                 .and_then(|p| p.props.tab_lst.as_deref())
                 .map(|t| t.tabs.iter().map(|t| to_px(t.pos.unwrap_or(0))).collect())
                 .unwrap_or_default(),
+            rtl: same(paras.iter().map(|p| Some(p.props.rtl.unwrap_or(false)))),
         };
         let b = &text.body;
         let ins = |v: Option<i64>, d: i64| to_px(v.unwrap_or(d));

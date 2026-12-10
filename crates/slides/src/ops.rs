@@ -179,6 +179,40 @@ pub struct ShapeSet {
     pub effects: Set<EffectsSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locks: Option<BTreeMap<String, bool>>,
+    /// A connector's ends glued to connection sites (`deck.connectionSites`), or `null` for
+    /// free; glued ends move with the objects (SLIDES-SHAPE-014).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glue: Option<GlueSet>,
+}
+
+/// A connector's glue to set: each end to a site, `null` to unglue it.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GlueSet {
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub start: Set<Glue>,
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub end: Set<Glue>,
+}
+
+/// An object's connection site, by its index.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Glue {
+    pub shape: String,
+    pub site: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -190,6 +224,9 @@ pub struct AltText {
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// Mark as decorative: a screen reader skips the object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decorative: Option<bool>,
 }
 
 /// A new object (SLIDES-SHAPE-001).

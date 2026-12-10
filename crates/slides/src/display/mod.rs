@@ -165,6 +165,17 @@ pub struct Shadow {
     pub direction: f64,
 }
 
+/// A reflection, worked out: its opacity at the top and the part of the object it shows (0 to
+/// 1), then its blur and its gap under the object in px.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+pub struct ReflectionView {
+    pub opacity: f64,
+    pub size: f64,
+    pub blur: f64,
+    pub distance: f64,
+}
+
 /// Effects, worked out.
 #[derive(Debug, Clone, PartialEq, Serialize, Default)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
@@ -179,7 +190,9 @@ pub struct EffectsView {
     pub glow: Option<(String, f64)>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub soft_edge: Option<f64>,
-    /// Effects the painter cannot draw (a reflection, an effect graph).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reflection: Option<ReflectionView>,
+    /// Effects the painter cannot draw (a preset shadow, a blur, an effect graph).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub approximated: bool,
 }
@@ -996,7 +1009,13 @@ fn effects_view(scope: &Scope<'_>, e: &Effects) -> Option<EffectsView> {
             .soft_edge
             .as_deref()
             .map(|s| round(to_px(s.rad.unwrap_or(0)))),
-        approximated: l.reflection.is_some() || l.preset_shadow.is_some() || l.blur.is_some(),
+        reflection: l.reflection.as_deref().map(|r| ReflectionView {
+            opacity: (r.st_a.unwrap_or(100_000) as f64 / 100_000.0).clamp(0.0, 1.0),
+            size: (r.end_pos.unwrap_or(100_000) as f64 / 100_000.0).clamp(0.0, 1.0),
+            blur: round(to_px(r.blur_rad.unwrap_or(0))),
+            distance: round(to_px(r.dist.unwrap_or(0))),
+        }),
+        approximated: l.preset_shadow.is_some() || l.blur.is_some(),
     };
     (v != EffectsView::default()).then_some(v)
 }

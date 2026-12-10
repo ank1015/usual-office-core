@@ -49,7 +49,7 @@ height: 100 }` gives a rectangle in front of the slide's objects, filled and out
 | `hidden`                    | Not drawn in any view; still listed in the Selection pane                                                                                                                                      |
 | `lockAspect`                | Resizing keeps the aspect ratio                                                                                                                                                                |
 | `locks`                     | SLIDES-SHAPE-004                                                                                                                                                                               |
-| `altText`                   | `{ title?, description? }`                                                                                                                                                                     |
+| `altText`                   | `{ title?, description?, decorative? }`                                                                                                                                                        |
 | `decorative`                | Marked decorative for screen readers (PowerPoint's "Mark as decorative")                                                                                                                       |
 | `click`, `hover`            | An action (SLIDES-SHAPE-018)                                                                                                                                                                   |
 | `placeholder`               | SLIDES-MODEL-007, or absent                                                                                                                                                                    |
@@ -183,7 +183,8 @@ A colour is SLIDES-THEME-002's, so a transparency is its `alpha` modifier.
 rotateWithShape? }`; `innerShadow` with color, blur, distance and angle; and `presetShadow`,
   one of DrawingML's 20 preset shadows;
 - `reflection`: `{ blur, startAlpha, endAlpha, startAt, endAt, distance, angle, fadeAngle,
-scaleX?, scaleY?, align? }`;
+scaleX?, scaleY?, align? }`, set as Format Options sets it with `{ transparency, size, blur,
+distance }`;
 - `glow`: `{ color, radius }`;
 - `softEdges`: `{ radius }`;
 - `scene3d` and `shape3d`: camera, light rig, bevels top and bottom, extrusion, contour and
@@ -277,7 +278,8 @@ browser. The show plays media (SLIDES-SHOW-006).
 
 A connector has `geometry` `straightConnector1`, `bentConnector2` to `5` or
 `curvedConnector2` to `5`, a line, and `start` and `end`, each `{ shape, site }` (a connection
-site index of that shape) or absent. When a batch moves, resizes, rotates or changes the
+site index of that shape) or absent, set with `updateShape`'s `glue: { start, end }` (`null`
+ungluing an end); `deck.connectionSites(shape)` gives a shape's sites. When a batch moves, resizes, rotates or changes the
 geometry of a glued shape, the same batch reroutes every connector glued to it: its box, flips
 and adjust values change so it meets the sites, as PowerPoint reroutes. Its reverse puts them
 back.

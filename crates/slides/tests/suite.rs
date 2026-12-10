@@ -1291,6 +1291,37 @@ fn the_editor_reads_a_slide_its_layouts_assets_and_adjust_handles() {
     // Past its range, it stops at the end.
     assert!((deck.adjust_at("r1", 0, (500.0, 0.0)).unwrap()["adj"] - 50_000.0).abs() < 0.5);
     assert!(deck.adjust_at("r1", 3, (0.0, 0.0)).is_err());
+
+    // Connector glue: a rectangle's four sites, top, left, bottom, right; a connector glued from
+    // one box's right to another's left follows the second box when it moves.
+    run(
+        &mut deck,
+        serde_json::json!([
+            { "type": "addShape", "id": "a1", "on": "s1", "kind": "shape", "geometry": "rect", "x": 0, "y": 0, "width": 100, "height": 50 },
+            { "type": "addShape", "id": "b1", "on": "s1", "kind": "shape", "geometry": "rect", "x": 300, "y": 200, "width": 100, "height": 50 },
+            { "type": "addShape", "id": "c1", "on": "s1", "kind": "connector", "geometry": "straightConnector1", "x": 0, "y": 0, "width": 10, "height": 10 },
+            { "type": "updateShape", "shape": "c1", "set": { "glue": {
+                "start": { "shape": "a1", "site": 3 }, "end": { "shape": "b1", "site": 1 } } } }
+        ]),
+    )
+    .unwrap();
+    let sites = deck.connection_sites("a1").unwrap();
+    assert_eq!(
+        sites.iter().map(|s| (s.x, s.y)).collect::<Vec<_>>(),
+        vec![(50.0, 0.0), (0.0, 25.0), (50.0, 50.0), (100.0, 25.0)]
+    );
+    let c1 = |deck: &Deck| {
+        let v = deck.slide_view("s1", false).unwrap();
+        let o = v.shapes.into_iter().find(|o| o.id == "c1").unwrap();
+        (o.x, o.y, o.width, o.height, o.flip_v)
+    };
+    assert_eq!(c1(&deck), (100.0, 25.0, 200.0, 200.0, false));
+    run(
+        &mut deck,
+        serde_json::json!({ "type": "updateShape", "shape": "b1", "set": { "y": -200 } }),
+    )
+    .unwrap();
+    assert_eq!(c1(&deck), (100.0, -175.0, 200.0, 200.0, true));
 }
 
 #[test]
@@ -1408,6 +1439,17 @@ fn text_edited_in_place_has_line_offsets_its_formatting_and_autofit() {
     assert_eq!(grow[0]["type"], "updateShape");
     assert!(grow[0]["set"]["height"].as_f64().unwrap() > 40.0);
     assert_eq!(deck.text_format("t1", 0, 0).unwrap().body.autofit, "resize");
+
+    // Right To Left, and tab stops as the ruler sets them.
+    run(
+        &mut deck,
+        json!({ "type": "formatParagraphs", "target": "t1", "from": 0, "to": 0,
+                "set": { "rtl": true, "tabs": [96, 48] } }),
+    )
+    .unwrap();
+    let para = deck.text_format("t1", 0, 0).unwrap().paragraph;
+    assert_eq!(para.rtl, Some(true));
+    assert_eq!(para.tabs, vec![48.0, 96.0]);
 }
 
 #[test]
@@ -1464,4 +1506,26 @@ fn shape_styles_come_from_the_theme_and_views_show_background_graphics_and_alt_t
     let view = deck.slide_view("s1", false).unwrap();
     let r1 = view.shapes.iter().find(|o| o.id == "r1").unwrap();
     assert_eq!(r1.description.as_deref(), Some("A red box"));
+    assert!(!r1.decorative);
+    // Mark as decorative, and a reflection, as Format Options sets them.
+    run(
+        &mut deck,
+        json!({ "type": "updateShape", "shape": "r1", "set": {
+            "altText": { "decorative": true },
+            "effects": { "reflection": { "transparency": 0.5, "size": 0.54, "blur": 0, "distance": 4 } } } }),
+    )
+    .unwrap();
+    let view = deck.slide_view("s1", false).unwrap();
+    assert!(
+        view.shapes
+            .iter()
+            .find(|o| o.id == "r1")
+            .unwrap()
+            .decorative
+    );
+    let p = paint(&deck);
+    assert_eq!(p["effects"]["reflection"]["opacity"], 0.5);
+    assert_eq!(p["effects"]["reflection"]["size"], 0.54);
+    assert_eq!(p["effects"]["reflection"]["distance"], 4.0);
+    assert!(p["effects"].get("approximated").is_none());
 }

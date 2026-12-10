@@ -2243,6 +2243,10 @@
     "AltText": {
       "type": "object",
       "properties": {
+        "decorative": {
+          "description": "Mark as decorative: a screen reader skips the object.",
+          "type": ["boolean", "null"]
+        },
         "description": {
           "type": ["string", "null"]
         },
@@ -2611,6 +2615,16 @@
             }
           ]
         },
+        "reflection": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReflectionSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "shadow": {
           "anyOf": [
             {
@@ -2798,6 +2812,49 @@
       },
       "additionalProperties": false,
       "required": ["color", "radius"]
+    },
+    "Glue": {
+      "description": "An object's connection site, by its index.",
+      "type": "object",
+      "properties": {
+        "shape": {
+          "type": "string"
+        },
+        "site": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["shape", "site"]
+    },
+    "GlueSet": {
+      "description": "A connector's glue to set: each end to a site, `null` to unglue it.",
+      "type": "object",
+      "properties": {
+        "end": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Glue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "start": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Glue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
     },
     "Insets": {
       "type": "object",
@@ -3000,6 +3057,10 @@
           "type": ["number", "null"],
           "format": "double"
         },
+        "rtl": {
+          "description": "Right to left (Right To Left / Left To Right).",
+          "type": ["boolean", "null"]
+        },
         "spaceAfter": {
           "anyOf": [
             {
@@ -3019,6 +3080,14 @@
               "type": "null"
             }
           ]
+        },
+        "tabs": {
+          "description": "Left tab stops in px from the text's left, as the ruler sets them; `[]` clears them.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
         }
       },
       "additionalProperties": false
@@ -3049,6 +3118,33 @@
       },
       "additionalProperties": false,
       "required": ["kind"]
+    },
+    "ReflectionSpec": {
+      "description": "A reflection under the object, as Format Options sets it: `transparency` at its top and\n`size` (the part of the object it shows) are 0 to 1; `blur` and `distance` px.",
+      "type": "object",
+      "properties": {
+        "blur": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "distance": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "size": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "transparency": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        }
+      },
+      "additionalProperties": false
     },
     "RestackTo": {
       "description": "Where `restack` moves objects.",
@@ -3215,6 +3311,17 @@
         },
         "flipV": {
           "type": ["boolean", "null"]
+        },
+        "glue": {
+          "description": "A connector's ends glued to connection sites (`deck.connectionSites`), or `null` for\nfree; glued ends move with the objects (SLIDES-SHAPE-011).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GlueSet"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "height": {
           "type": ["number", "null"],

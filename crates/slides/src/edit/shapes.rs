@@ -515,6 +515,17 @@ fn apply_style(
 
 #[allow(clippy::too_many_lines)]
 pub(crate) fn update(deck: &mut Deck, id: &str, set: &ShapeSet) -> Result<(), Error> {
+    update_plain(deck, id, set)?;
+    if let Some(glue) = &set.glue {
+        super::glue::set(deck, id, glue)?;
+    } else if let Ok(loc) = locate(deck, id) {
+        super::glue::reroute(deck, loc.place);
+    }
+    Ok(())
+}
+
+/// An update and its groups' refit, without moving glued connectors.
+pub(crate) fn update_plain(deck: &mut Deck, id: &str, set: &ShapeSet) -> Result<(), Error> {
     update_one(deck, id, set)?;
     if let Ok(loc) = locate(deck, id) {
         refit_groups(deck, &loc);
@@ -580,6 +591,9 @@ fn update_one(deck: &mut Deck, id: &str, set: &ShapeSet) -> Result<(), Error> {
         }
         if let Some(d) = &alt.description {
             nv.descr = (!d.is_empty()).then(|| d.clone());
+        }
+        if let Some(on) = alt.decorative {
+            set_decorative(nv, on);
         }
     }
     let box_fields = [set.x, set.y, set.width, set.height];
@@ -1217,5 +1231,69 @@ fn refit_groups(deck: &mut Deck, loc: &Loc) {
             cy: Some(y1 - y0),
             ..Size::default()
         }));
+    }
+}
+
+/// Office's extension that marks an object decorative.
+pub(crate) const DECORATIVE: &str = "{C183D7F6-B498-43B3-948B-1728B52AA6E4}";
+const ADEC: &str = "http://schemas.microsoft.com/office/drawing/2017/decorative";
+const A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
+
+/// Whether an object is marked decorative.
+pub(crate) fn decorative(nv: &usual_drawingml::props::NonVisual) -> bool {
+    nv.kept
+        .extension(DECORATIVE)
+        .and_then(|ext| {
+            ext.elements()
+                .find(|e| e.local == "decorative")
+                .map(|e| matches!(e.attr("val"), Some("1" | "true")))
+        })
+        .unwrap_or(false)
+}
+
+/// Marks an object decorative, or not, in its `a:extLst`.
+fn set_decorative(nv: &mut usual_drawingml::props::NonVisual, on: bool) {
+    use usual_drawingml::xml::{KeptChild, Raw};
+    let kept = &mut nv.kept;
+    let start = format!("<a:ext uri=\"{DECORATIVE}\">");
+    let k = kept
+        .children
+        .iter()
+        .position(|c| c.raw.xml.starts_with("<a:extLst"));
+    if let Some(k) = k {
+        let xml = &mut kept.children[k].raw.xml;
+        if let Some(a) = xml.find(&start)
+            && let Some(len) = xml[a..].find("</a:ext>")
+        {
+            xml.replace_range(a..a + len + "</a:ext>".len(), "");
+        }
+    }
+    let ext =
+        on.then(|| format!("{start}<adec:decorative xmlns:adec=\"{ADEC}\" val=\"1\"/></a:ext>"));
+    match (k, ext) {
+        (Some(k), Some(ext)) => {
+            let xml = &mut kept.children[k].raw.xml;
+            match xml.rfind("</a:extLst>") {
+                Some(at) => xml.insert_str(at, &ext),
+                None => *xml = format!("<a:extLst>{ext}</a:extLst>"),
+            }
+        }
+        (None, Some(ext)) => kept.children.push(KeptChild {
+            // After the links: the extension list is last.
+            slot: 2,
+            raw: Raw {
+                xml: format!("<a:extLst>{ext}</a:extLst>"),
+                ns: vec![("a".into(), A.into())],
+            },
+        }),
+        (Some(k), None) => {
+            if matches!(
+                kept.children[k].raw.xml.as_str(),
+                "<a:extLst></a:extLst>" | "<a:extLst/>"
+            ) {
+                kept.children.remove(k);
+            }
+        }
+        (None, None) => {}
     }
 }
