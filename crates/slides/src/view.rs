@@ -52,22 +52,17 @@ pub struct ObjectView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub placeholder: Option<PlaceholderView>,
     /// A placeholder with no text, which shows its prompt in the editor.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub empty: bool,
     /// A preset's name, or `custom`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub geometry: Option<String>,
     /// The preset's adjust values the object sets.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub adjust: BTreeMap<String, f64>,
     /// It has a text body.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub text: bool,
     /// The locks set (SLIDES-SHAPE-004), by the spec's names.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub locks: Vec<String>,
     /// A group's objects, back to front.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<ObjectView>,
 }
 
