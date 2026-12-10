@@ -17,6 +17,7 @@ import type {
   SlidesDesignTheme as DesignTheme,
   SlidesDisplayList as DisplayList,
   SlidesFont as Font,
+  SlidesFontFaceView as FontFaceView,
   SlidesIssue as Issue,
   SlidesOp as Op,
   SlidesOutlineSlide as OutlineSlide,
@@ -58,6 +59,7 @@ export type {
   SlidesDisplayList as DisplayList,
   SlidesFillSpec as FillSpec,
   SlidesFont as Font,
+  SlidesFontFaceView as FontFaceView,
   SlidesIssue as Issue,
   SlidesItem as Item,
   SlidesOp as Op,
@@ -428,6 +430,16 @@ export class Deck implements Disposable {
   /** An asset's bytes, when the deck has them. */
   assetBytes(asset: string): Uint8Array | undefined {
     return this.#inner.assetBytes(asset);
+  }
+
+  /** The embedded fonts' faces the deck can be drawn with (SLIDES-MODEL-016). */
+  fontFaces(): FontFaceView[] {
+    return read(() => this.#inner.fontFaces());
+  }
+
+  /** The TrueType or OpenType font an embedded font face's asset holds. */
+  fontData(asset: string): Uint8Array | undefined {
+    return this.#inner.fontData(asset);
   }
 
   /** The assets the deck names whose bytes it does not have. */

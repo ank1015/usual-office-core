@@ -660,6 +660,24 @@ impl Slides {
         out(&self.inner.clip(&ids).map_err(refusal)?)
     }
 
+    /// `SlidesFontFaceView[]` as JSON: the embedded fonts' faces that can be drawn with
+    /// (SLIDES-MODEL-016).
+    ///
+    /// # Errors
+    ///
+    /// Never in practice.
+    #[wasm_bindgen(js_name = fontFaces)]
+    pub fn font_faces(&self) -> Result<String, JsError> {
+        out(&self.inner.font_faces())
+    }
+
+    /// The font an embedded font's asset holds, as TrueType or OpenType for a `FontFace`.
+    #[wasm_bindgen(js_name = fontData)]
+    #[must_use]
+    pub fn font_data(&self, asset: &str) -> Option<Vec<u8>> {
+        self.inner.font_data(asset)
+    }
+
     /// An asset's bytes, if the deck has them.
     #[wasm_bindgen(js_name = assetBytes)]
     #[must_use]

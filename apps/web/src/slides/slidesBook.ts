@@ -9,6 +9,7 @@ import type { Deck, Op } from '@usual-office/core/slides';
 import { showToast } from '../editor/toast.tsx';
 import { canUndoAdded, undoAdded } from '../store/addedTab.ts';
 import { readStoredFile, type SheetVersion } from '../storage.ts';
+import { loadDeckFonts } from './deckFonts.ts';
 import { changeStarts } from './perf.ts';
 import { GONE, slidesContent, type OpenWorkbook, type OpenedTab } from '../store/workbook.ts';
 import { addedAssets, slidesEngine } from '../store/local.ts';
@@ -98,6 +99,7 @@ export class SlidesBook {
         return undefined;
       }
       book.#opened = opened;
+      if (book.#deck) loadDeckFonts(book.#deck);
       book.versions = (await readStoredFile(tab))?.versions ?? [];
       for (const { id, asset } of opened.assets) book.#known.set(id, asset);
       if (opened.applied) {

@@ -96,3 +96,35 @@ test('SLIDES-TAB-005: a .pptx opens as a slides tab and downloads as a .pptx tha
   await expect(page.locator('.doc-tabs')).toContainText('Again');
   await expect(thumbnails(page)).toHaveCount(count);
 });
+
+test('SLIDES-RENDER-004: the text of a deck with an embedded font is drawn in it', async ({
+  page,
+}) => {
+  // @ts-expect-error: the corpus maker is plain JavaScript.
+  const { buildAll } = await import('../slides/corpus/make.mjs');
+  const file = (buildAll() as Map<string, Buffer>).get('22-embedded-font.pptx');
+  await page.goto('/');
+  await page.getByLabel('Import Word document or Excel workbook').setInputFiles({
+    name: 'Font.pptx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    buffer: file ?? Buffer.alloc(0),
+  });
+  await expect(thumbnails(page)).toHaveCount(1);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        [...document.fonts].some((f) => f.family === 'Usual Embed Test' && f.status === 'loaded'),
+      ),
+    )
+    .toBe(true);
+  // Text in the family measures as the embedded face, not as the fallback.
+  const widths = await page.evaluate(() => {
+    const ctx = document.createElement('canvas').getContext('2d');
+    if (!ctx) return [0, 0];
+    return ['"Usual Embed Test", sans-serif', 'sans-serif'].map((family) => {
+      ctx.font = `40px ${family}`;
+      return ctx.measureText('Drawn in the embedded font').width;
+    });
+  });
+  expect(widths[0]).not.toBe(widths[1]);
+});
