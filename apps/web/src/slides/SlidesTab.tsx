@@ -161,7 +161,6 @@ export function SlidesTab({
       ...(book && {
         slidesExport: slidesExports(
           book,
-          view,
           () => file.name,
           () => downloadPowerPoint(book.deck, file.name),
         ),
@@ -180,7 +179,7 @@ export function SlidesTab({
         );
       },
     }),
-    [book, view, file, name, docs, stateText, titleRef],
+    [book, file, name, docs, stateText, titleRef],
   );
   const nameFailed = nameStatus === 'failed';
   useLayoutEffect(() => {

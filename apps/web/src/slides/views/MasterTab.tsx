@@ -1,90 +1,46 @@
-// The Slide Master ribbon tab (SLIDES-EDIT-013): Insert Slide Master · Insert Layout | Delete ·
-// Rename · Preserve | Hide Background Graphics | Close Master View.
-import { useState } from 'react';
-
-import {
-  Button,
-  Group,
-  RibbonDialog,
-  RibbonField,
-  RibbonTab,
-} from '../../editor/ribbon/controls.tsx';
-import { openDialog } from '../../editor/ribbon/hosts.tsx';
+// The Slide Master ribbon tab (SLIDES-EDIT-013), as PowerPoint for the web's: Insert Placeholder ⌄
+// (Content, Text) | Background ⌄ | Close Master View. Insert Placeholder is for a layout, so it
+// is off while the master is shown; Background is off, as the web has it there.
+import { Button, Group, MenuButton, RibbonTab } from '../../editor/ribbon/controls.tsx';
 import { useDeckVersion } from '../hooks.ts';
-import type { SlidesBook } from '../slidesBook.ts';
 import { useSlidesEnv } from '../SlidesRibbon.tsx';
 import { useView } from '../view.ts';
-import {
-  type Chosen,
-  chosenOf,
-  deleteChosen,
-  deleteRefusal,
-  insertLayout,
-  insertMaster,
-  rename,
-  setBackgroundGraphics,
-  setPreserve,
-} from './master.ts';
+import { chosenOf, insertPlaceholder } from './master.ts';
 import { showView } from './mode.ts';
 
 export function SlideMasterTab() {
   const { book, view } = useSlidesEnv();
   useDeckVersion(book);
   const shown = useView(view, (s) => s.slide);
-  const chosen = chosenOf(book, shown);
-  const refusal = chosen ? deleteRefusal(book, chosen) : 'Nothing is chosen.';
+  const layout = chosenOf(book, shown)?.layout?.id;
   return (
     <RibbonTab label="Slide Master">
-      <Group name="Edit Master">
-        <Button
-          label="Insert Slide Master"
-          icon="slideviews:insert-master"
+      <Group name="Master Layout">
+        <MenuButton
+          label="Insert Placeholder"
+          icon="slideviews:insert-placeholder"
           text
-          onClick={() => insertMaster(book, view)}
-        />
-        <Button
-          label="Insert Layout"
-          icon="slideviews:insert-layout"
-          text
-          disabled={!chosen}
-          onClick={() => chosen && insertLayout(book, view, chosen)}
-        />
-      </Group>
-      <Group name="Edit">
-        <Button
-          label="Delete"
-          icon="slides:delete-slide"
-          disabled={refusal !== undefined}
-          tooltip={refusal ? `Delete: ${refusal}` : undefined}
-          onClick={() => chosen && deleteChosen(book, view, chosen)}
-        />
-        <Button
-          label="Rename"
-          icon="slideviews:rename"
-          disabled={!chosen}
-          onClick={() =>
-            chosen && openDialog((close) => <Rename book={book} chosen={chosen} close={close} />)
+          disabled={!layout}
+          menu={() =>
+            layout
+              ? [
+                  {
+                    label: 'Content',
+                    icon: 'slideviews:content-placeholder',
+                    run: () => insertPlaceholder(book, view, layout, 'content'),
+                  },
+                  {
+                    label: 'Text',
+                    icon: 'doc:bullets',
+                    run: () => insertPlaceholder(book, view, layout, 'text'),
+                  },
+                ]
+              : []
           }
-        />
-        <Button
-          label="Preserve"
-          icon="slideviews:preserve"
-          disabled={!chosen}
-          pressed={!!chosen?.master.preserve}
-          onClick={() => chosen && setPreserve(book, chosen, !chosen.master.preserve)}
         />
       </Group>
       <Group name="Background">
-        <Button
-          label="Hide Background Graphics"
-          icon="slideviews:hide-graphics"
-          text
-          disabled={!chosen?.layout}
-          pressed={chosen?.layout ? !chosen.layout.showMasterShapes : false}
-          onClick={() =>
-            chosen?.layout && setBackgroundGraphics(book, chosen, chosen.layout.showMasterShapes)
-          }
-        />
+        <MenuButton label="Background" icon="fill-color" text disabled menu={() => []} />
       </Group>
       <Group name="Close">
         <Button
@@ -95,29 +51,5 @@ export function SlideMasterTab() {
         />
       </Group>
     </RibbonTab>
-  );
-}
-
-function Rename({ book, chosen, close }: { book: SlidesBook; chosen: Chosen; close: () => void }) {
-  const [name, setName] = useState(chosen.layout?.name ?? chosen.master.name);
-  return (
-    <RibbonDialog
-      title={chosen.layout ? 'Rename Layout' : 'Rename Master'}
-      close={close}
-      action="Rename"
-      disabled={!name.trim()}
-      submit={() => {
-        rename(book, chosen, name);
-        close();
-      }}
-    >
-      <RibbonField label={chosen.layout ? 'Layout name' : 'Master name'}>
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onFocus={(e) => e.currentTarget.select()}
-        />
-      </RibbonField>
-    </RibbonDialog>
   );
 }

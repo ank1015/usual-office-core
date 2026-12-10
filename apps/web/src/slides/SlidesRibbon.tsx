@@ -43,10 +43,11 @@ import { addSection, currentSection, sectionEntries } from './sections.ts';
 import { useDeckVersion } from './hooks.ts';
 import type { SlidesBook } from './slidesBook.ts';
 import { SIZES, stepSize } from './textEdit.ts';
-import { MAX_ZOOM, MIN_ZOOM, type SlidesView, useView } from './view.ts';
+import { type SlidesView, useView } from './view.ts';
 import { SlideMasterTab } from './views/MasterTab.tsx';
 import { mainView, zoomOf } from './views/mode.ts';
 import { ViewButtons } from './views/ViewButtons.tsx';
+import { openZoom } from './views/ZoomDialog.tsx';
 
 type Env = { book: SlidesBook; view: SlidesView };
 const EnvContext = createContext<Env | null>(null);
@@ -714,9 +715,8 @@ function InsertTab() {
 function ViewTab() {
   const { book, view } = useEnv();
   const notes = useView(view, (s) => s.notes);
-  const zoom = useView(view, (s) => s.zoom);
+  useView(view, (s) => s.zoom);
   const mode = useView(mainView(view), (s) => s.mode);
-  useView(mainView(view), (s) => s.sorterZoom);
   const target = zoomOf(view);
   return (
     <RibbonTab label="View">
@@ -725,29 +725,25 @@ function ViewTab() {
           label="Notes"
           icon="slides:notes"
           text
-          pressed={notes}
+          pressed={notes && mode !== 'sorter'}
+          disabled={mode === 'sorter'}
           onClick={() => view.set({ notes: !notes })}
         />
       </Group>
       <ViewButtons book={book} view={view} mode={mode} />
       <Group name="Zoom">
-        <MenuButton
+        <Button
           label="Zoom"
           icon="file:zoom"
           text
-          menu={() =>
-            [400, 200, 100, 66, 50, 33].map((percent) => ({
-              label: `${percent}%`,
-              checked: mode === 'sorter' ? target.percent === percent : zoom === percent,
-              run: () => target.set(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, percent))),
-            }))
-          }
+          disabled={target.disabled}
+          onClick={() => openZoom(view)}
         />
         <Button
-          label="Fit to Window"
+          label="Fit To Window"
           icon="slides:fit-slide"
           text
-          pressed={target.fit}
+          disabled={target.disabled}
           onClick={() => target.toFit()}
         />
       </Group>

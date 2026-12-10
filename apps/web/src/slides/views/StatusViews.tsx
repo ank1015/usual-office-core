@@ -1,33 +1,21 @@
-// The status bar's views (SLIDES-TAB-007): Normal, Slide Sorter and Reading View, the one
-// shown pressed; in Reading view, Previous and Next before them.
+// The status bar's views (SLIDES-TAB-007), as PowerPoint for the web's: Normal and Slide Sorter,
+// the one shown pressed, and Slide Show from the shown slide. Slide Master view turns them off.
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import type { SlidesBook } from '../slidesBook.ts';
 import type { SlidesView, ViewMode } from '../view.ts';
-import { readingStep, showView } from './mode.ts';
+import { showView } from './mode.ts';
 
 const keep = (e: { preventDefault: () => void }) => e.preventDefault();
 
-function button(label: string, icon: string, run: () => void, pressed?: boolean) {
-  return (
-    <button
-      key={label}
-      type="button"
-      className="x-bar-button"
-      aria-label={label}
-      data-tip={label}
-      aria-pressed={pressed}
-      onPointerDown={keep}
-      onClick={run}
-    >
-      <Icon icon={icon} size={16} />
-    </button>
-  );
-}
-
-const BUTTONS: readonly { mode: ViewMode; label: string; icon: string }[] = [
-  { mode: 'normal', label: 'Normal', icon: 'slides:normal' },
-  { mode: 'sorter', label: 'Slide Sorter', icon: 'slides:sorter' },
-  { mode: 'reading', label: 'Reading View', icon: 'slides:reading' },
+const BUTTONS: readonly { mode: ViewMode; label: string; tip: string; icon: string }[] = [
+  { mode: 'normal', label: 'Normal', tip: 'Normal', icon: 'slides:normal' },
+  { mode: 'sorter', label: 'Slide Sorter', tip: 'Slide Sorter', icon: 'slides:sorter' },
+  {
+    mode: 'show',
+    label: 'Slide Show',
+    tip: 'Start Slide Show from Current Slide',
+    icon: 'slides:reading',
+  },
 ];
 
 export function StatusViews({
@@ -41,15 +29,21 @@ export function StatusViews({
 }) {
   return (
     <>
-      {mode === 'reading' && (
-        <span className="sl-status-views" role="group" aria-label="Reading">
-          {button('Previous', 'slideviews:previous', () => readingStep(book, view, -1))}
-          {button('Next', 'slideviews:next', () => readingStep(book, view, 1))}
-        </span>
-      )}
-      {BUTTONS.map((b) =>
-        button(b.label, b.icon, () => showView(book, view, b.mode), mode === b.mode),
-      )}
+      {BUTTONS.map((b) => (
+        <button
+          key={b.mode}
+          type="button"
+          className="x-bar-button"
+          aria-label={b.label}
+          data-tip={b.tip}
+          aria-pressed={b.mode === 'show' ? undefined : mode === b.mode}
+          disabled={mode === 'master'}
+          onPointerDown={keep}
+          onClick={() => showView(book, view, b.mode)}
+        >
+          <Icon icon={b.icon} size={16} />
+        </button>
+      ))}
     </>
   );
 }

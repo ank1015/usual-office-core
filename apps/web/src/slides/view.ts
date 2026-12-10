@@ -32,16 +32,14 @@ export type ViewState = {
   pending: RunSet | undefined;
   /** The find bar, with Replace or without. */
   finding: 'find' | 'replace' | undefined;
-  /** The view shown (SLIDES-EDIT-009 to -011, -013), and the one Reading view goes back to. */
+  /** The view shown (SLIDES-EDIT-009, -011, -013), and the one the slide show goes back to. */
   mode: ViewMode;
   back: ViewMode;
-  /** Slide Sorter's zoom, in percent. */
-  sorterZoom: number;
-  /** Reading view is past the last slide, on its end page. */
+  /** The slide show is past the last slide, on its end page. */
   ended: boolean;
 };
 
-export type ViewMode = 'normal' | 'outline' | 'sorter' | 'notesPage' | 'reading' | 'master';
+export type ViewMode = 'normal' | 'sorter' | 'show' | 'master';
 
 export const MIN_ZOOM = 10;
 export const MAX_ZOOM = 400;
@@ -63,7 +61,6 @@ export class SlidesView {
     finding: undefined,
     mode: 'normal',
     back: 'normal',
-    sorterZoom: 100,
     ended: false,
   };
   #listeners = new Set<() => void>();

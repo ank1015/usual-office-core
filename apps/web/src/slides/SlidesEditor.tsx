@@ -80,7 +80,7 @@ export function SlidesEditor({
       return;
     }
     if (k === 'p' && !e.shiftKey) {
-      // ⌘P: the print preview (SLIDES-TAB-005).
+      // ⌘P: Print full page slides (SLIDES-TAB-005).
       e.preventDefault();
       e.stopPropagation();
       fileInfo?.slidesExport?.print();
