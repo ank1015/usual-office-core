@@ -135,14 +135,14 @@ fn frame_of(t: Option<&Transform>) -> Frame {
 
 /// How a group maps its children's space to its parent's: scale and offset on each axis.
 #[derive(Debug, Clone, Copy)]
-struct Space {
+pub(crate) struct Space {
     sx: f64,
     sy: f64,
     dx: f64,
     dy: f64,
 }
 
-const SAME: Space = Space {
+pub(crate) const SAME: Space = Space {
     sx: 1.0,
     sy: 1.0,
     dx: 0.0,
@@ -159,8 +159,18 @@ impl Space {
         ]
     }
 
+    /// A box in slide px back in this space: `x`, `y`, `width`, `height`, each when given.
+    pub(crate) fn unapply(self, [x, y, w, h]: [Option<f64>; 4]) -> [Option<f64>; 4] {
+        [
+            x.map(|x| (x - self.dx) / self.sx),
+            y.map(|y| (y - self.dy) / self.sy),
+            w.map(|w| w / self.sx),
+            h.map(|h| h / self.sy),
+        ]
+    }
+
     /// A group's children's space, inside this one.
-    fn inside(self, t: &Transform) -> Space {
+    pub(crate) fn inside(self, t: &Transform) -> Space {
         let [x, y, w, h] = frame_of(Some(t));
         let c = t.ch_off.as_deref();
         let e = t.ch_ext.as_deref();

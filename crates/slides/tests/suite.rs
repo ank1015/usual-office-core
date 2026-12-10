@@ -1258,6 +1258,21 @@ fn the_editor_reads_a_slide_its_layouts_assets_and_adjust_handles() {
         (110.0, 200.0)
     );
     assert_eq!(group.children[0].geometry.as_deref(), Some("roundRect"));
+    // In a group made twice as wide, a child is also written in slide px.
+    run(
+        &mut deck,
+        serde_json::json!([
+            { "type": "updateShape", "shape": "g1", "set": { "width": 800 } },
+            { "type": "updateShape", "shape": "r2", "set": { "x": 700, "width": 50 } }
+        ]),
+    )
+    .unwrap();
+    let view = deck.slide_view("s1", false).unwrap();
+    let group = view.shapes.iter().find(|s| s.id == "g1").unwrap();
+    assert_eq!(
+        (group.children[1].x, group.children[1].width),
+        (700.0, 50.0)
+    );
     assert!(deck.asset_views().iter().all(|a| a.sha256.len() == 64));
 
     // roundRect's one handle sits at the corner radius, on the top edge; dragged to 25 px it

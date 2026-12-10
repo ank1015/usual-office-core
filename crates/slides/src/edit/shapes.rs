@@ -516,6 +516,32 @@ fn apply_style(
 #[allow(clippy::too_many_lines)]
 pub(crate) fn update(deck: &mut Deck, id: &str, set: &ShapeSet) -> Result<(), Error> {
     let loc = locate(deck, id)?;
+    // A child's box comes in slide px and goes into its group's space (SLIDES-SHAPE-006).
+    let space = group_space(deck, &loc);
+    let mut owned;
+    let set = if let Some(space) = space {
+        owned = set.clone();
+        let given = |f: Option<Option<f64>>| f.flatten();
+        let [x, y, w, h] = space.unapply([
+            given(set.x),
+            given(set.y),
+            given(set.width),
+            given(set.height),
+        ]);
+        for (field, value) in [
+            (&mut owned.x, x),
+            (&mut owned.y, y),
+            (&mut owned.width, w),
+            (&mut owned.height, h),
+        ] {
+            if value.is_some() {
+                *field = Some(value);
+            }
+        }
+        &owned
+    } else {
+        set
+    };
     let current = at(deck, &loc).clone();
     kept_check(&current)?;
     let moves = [set.x, set.y].iter().any(Option::is_some);
@@ -1083,4 +1109,20 @@ pub(crate) fn restack(deck: &mut Deck, shapes: &[String], to: &RestackTo) -> Res
     let _ = len;
     list.splice(at..at, moving);
     Ok(())
+}
+
+/// The space of the group an object is in, when it is in one.
+fn group_space(deck: &Deck, loc: &Loc) -> Option<crate::view::Space> {
+    let (_, parents) = loc.path.split_last()?;
+    if parents.is_empty() {
+        return None;
+    }
+    let mut shapes: &[ShapeChoice] = &tree(deck, loc.place)?.shapes;
+    let mut space = crate::view::SAME;
+    for &i in parents {
+        let g = shapes.get(i)?;
+        space = space.inside(g.transform()?);
+        shapes = g.children();
+    }
+    Some(space)
 }
