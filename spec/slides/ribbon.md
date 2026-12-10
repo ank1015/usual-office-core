@@ -298,7 +298,9 @@ plays; Start, Duration and Delay change it; Move Earlier and Later reorder it.
 - ⋯ (`138-`) shows Width and Height in inches as on the Shape tab; setting one sets the other.
 - A picture's right-click menu (`142-`): Cut, Copy, Paste | Layers | Picture Border ›, Set as
   Background ›, Arrange ›, Add Animation | Alt Text, Format Picture | New Comment (Edit Picture
-  and Content credentials left out).
+  and Content credentials left out). Layers opens the Selection pane (⌘F10). Set as Background ›
+  (`184-`) has Apply to this slide and Apply to all slides: the picture, uncropped, becomes the
+  background and leaves the slide, as one undo step (`185-`).
 
 **Acceptance (Chromium, 1512 × 862), Table:**
 

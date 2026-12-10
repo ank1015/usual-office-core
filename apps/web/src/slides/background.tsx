@@ -43,6 +43,40 @@ function pictureBackground(book: SlidesBook, view: SlidesView): void {
   input.click();
 }
 
+/** A picture's right-click Set as Background › (`184-`): the picture, uncropped, becomes the
+ * background of its slide or of every slide, and leaves the slide (`185-`), as one undo step. */
+export function setAsBackgroundEntries(
+  book: SlidesBook,
+  view: SlidesView,
+  id: string,
+): MenuEntry[] {
+  const to = (targets: string[] | 'all') => {
+    let asset: string | undefined;
+    try {
+      asset = book.deck.picture(id)?.asset ?? undefined;
+    } catch {
+      return;
+    }
+    if (!asset) return;
+    if (
+      run(book, [
+        { type: 'setBackground', targets, fill: { type: 'picture', asset } } as Op,
+        { type: 'deleteShapes', shapes: [id] },
+      ])
+    )
+      view.set({ objects: [] });
+  };
+  const slide = view.state.slide;
+  return [
+    {
+      label: 'Apply to this slide',
+      icon: 'insert:pictures',
+      run: () => slide && to([slide]),
+    },
+    { label: 'Apply to all slides', icon: 'fill-color', run: () => to('all') },
+  ];
+}
+
 export function backgroundEntries(book: SlidesBook, view: SlidesView): MenuEntry[] {
   const slide = view.state.slide;
   const value = backgroundColor(book, slide);

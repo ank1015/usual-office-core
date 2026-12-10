@@ -11,8 +11,8 @@ import type { selectedObjects } from '../commands.ts';
 import { bulletMenu, numberingMenu } from '../menus.tsx';
 import { openParagraph } from '../ParagraphDialog.tsx';
 import { CommentMarker, newComment, ReviewTab } from '../comments/Comments.tsx';
-import { arrangeEntries, openAltText } from '../ShapeRibbon.tsx';
-import { restack } from '../shapeCommands.ts';
+import { setAsBackgroundEntries } from '../background.tsx';
+import { arrangeEntries, openAltText, openSelectionPane } from '../ShapeRibbon.tsx';
 import type { SlidesBook } from '../slidesBook.ts';
 import { TableOverlay } from '../tables/TableOverlay.tsx';
 import { clearCells, fitRows, tableSelected } from '../tables/tables.ts';
@@ -177,18 +177,20 @@ export function objectMenu(
       ...clipboard,
       {
         label: 'Layers',
-        submenu: () => [
-          { label: 'Bring to Front', run: () => restack(book, view, 'front') },
-          { label: 'Bring Forward', run: () => restack(book, view, 'forward') },
-          { label: 'Send Backward', run: () => restack(book, view, 'backward') },
-          { label: 'Send to Back', run: () => restack(book, view, 'back') },
-        ],
+        icon: 'doc:select',
+        shortcut: 'mod+F10',
+        run: () => openSelectionPane(book, view),
       },
       { type: 'divider' },
       {
         label: 'Picture Border',
         icon: 'border-color',
         submenu: () => pictureBorderEntries(book, view),
+      },
+      {
+        label: 'Set as Background',
+        icon: 'insert:pictures',
+        submenu: () => setAsBackgroundEntries(book, view, only.id),
       },
       { label: 'Arrange', submenu: () => arrangeEntries({ book, view }) },
       { type: 'divider' },
