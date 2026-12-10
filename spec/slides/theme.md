@@ -131,7 +131,8 @@ families written, where a metric-compatible substitute exists (SLIDES-MODEL-016)
 | `night`  | Night  | Calibri Light and Calibri on dark backgrounds; variants Plum, Forest, Steel, all dark                                                                                                     |
 
 The Usual theme's own variants are Slate (dark), Coast and Ember. A variant is a colour scheme
-and whether it is dark.
+and whether it is dark; a dark variant's dark 1 is its own dark colour, so its slides are not
+black.
 
 `Deck.themesAvailable()` lists them with a small preview colour set. The Usual theme's eleven
 layouts follow PowerPoint's default placements for 16:9 and 4:3, so a deck made here and one

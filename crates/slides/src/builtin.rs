@@ -306,11 +306,15 @@ pub fn themes_available() -> Vec<BuiltInTheme> {
                 .map(|(name, dark, colors)| ThemeVariant {
                     name: (*name).to_owned(),
                     dark: *dark,
-                    colors: [("dk1", "000000"), ("lt1", "FFFFFF")]
-                        .into_iter()
-                        .chain(NAMES.iter().copied().zip(colors.iter().copied()))
-                        .map(|(n, c)| (n.to_owned(), format!("#{}", c.to_ascii_lowercase())))
-                        .collect(),
+                    // A dark variant's background (dark 1) is its own dark colour, not black.
+                    colors: [
+                        ("dk1", if *dark { colors[0] } else { "000000" }),
+                        ("lt1", "FFFFFF"),
+                    ]
+                    .into_iter()
+                    .chain(NAMES.iter().copied().zip(colors.iter().copied()))
+                    .map(|(n, c)| (n.to_owned(), format!("#{}", c.to_ascii_lowercase())))
+                    .collect(),
                 })
                 .collect(),
         })
