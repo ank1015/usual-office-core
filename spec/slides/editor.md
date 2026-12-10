@@ -374,5 +374,14 @@ Link to comment need accounts and are left out.
 In Viewing mode, nothing changes the deck: the editor shows the slides and notes, and the show
 and exports work.
 
-**Acceptance (outline):** in Viewing mode, typing, dragging, the ribbon's editing commands and
-the thumbnails' menu change nothing, and the show, Download as PowerPoint and PDF work.
+The mode menu is at the tab row's end, as PowerPoint for the web's (`190-mode-menu.png`):
+Editing (Make any changes) and Viewing (View the file, but make no changes); Open in Desktop is
+left out. A tab opens in Editing. While Viewing, the ribbon's commands are off; a click on the
+slide selects nothing; the notes are read only; a click on a thumbnail or a Slide Sorter slide
+shows it, the arrow keys move between slides, and nothing is dragged; the thumbnails' menu has
+only Copy and Link to this Slide on (`191-viewing-thumbnail-menu.png`). Undo, Replace and Slide
+Master view are off; the status bar's views and zoom, the show and File work.
+
+**Acceptance (Chromium):** in Viewing mode, typing, dragging, Delete, Enter and ⌘Z on the slide
+and the thumbnails change nothing, the thumbnails' menu has only Copy and Link to this Slide on,
+the notes take no typing, and Slide Sorter and the show work; Editing again edits.

@@ -50,6 +50,7 @@ import { IconsAndChart, InsertTail, PicturesButton, TableButton } from './insert
 import { DrawingControls, ShapeTab } from './ShapeRibbon.tsx';
 import { shapeEntries } from './ShapesGallery.tsx';
 import { useDeckVersion } from './hooks.ts';
+import { ModeMenu, useViewing } from './viewing.tsx';
 import {
   alignMenu,
   bulletMenu,
@@ -879,6 +880,7 @@ export function SlidesRibbon({ book, view }: Env) {
   useDeckVersion(book);
   useView(view, (s) => s.objects);
   const master = useView(view, (s) => s.mode) === 'master';
+  const viewing = useViewing(book);
   // The Shape tab shows while shapes, text boxes or connectors are selected.
   const shapes = selectedObjects(book, view).some(
     (o) =>
@@ -896,6 +898,8 @@ export function SlidesRibbon({ book, view }: Env) {
           tabs={master ? MASTER_TABS : withContextual(shapes ? WITH_SHAPE : TABS, contextual)}
           tabListLabel="Presentation commands"
           {...(master ? {} : { contextualFrom: TABS.length })}
+          viewing={viewing}
+          end={<ModeMenu book={book} view={view} />}
           syncActiveTab
         />
       </div>

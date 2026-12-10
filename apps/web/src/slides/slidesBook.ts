@@ -44,6 +44,8 @@ export class SlidesBook {
   #listeners = new Set<() => void>();
   /** Bumped on every change to the deck, for what draws it. */
   version = 0;
+  /** Viewing mode (SLIDES-EDIT-015): nothing the editor does changes the deck. */
+  #viewing = false;
   #cancel: (() => void) | undefined;
   #folding: Promise<void> | undefined;
   #unfolded = false;
@@ -157,7 +159,7 @@ export class SlidesBook {
    * batch with the same `key` as the step on top, within 1,500 ms, joins it.
    */
   apply(ops: Op[], key?: string): Op[] {
-    if (!ops.length) return [];
+    if (!ops.length || this.#viewing) return [];
     const reverse = this.#commit(ops);
     const now = Date.now();
     const top = this.#undo.at(-1);
@@ -192,7 +194,19 @@ export class SlidesBook {
     this.#travel(this.#redo, this.#undo);
   }
 
+  get viewing(): boolean {
+    return this.#viewing;
+  }
+
+  /** Editing or Viewing, as the mode menu sets it. */
+  setViewing(viewing: boolean): void {
+    if (viewing === this.#viewing) return;
+    this.#viewing = viewing;
+    this.#notify();
+  }
+
   #travel(from: Step[], to: Step[]): void {
+    if (this.#viewing) return;
     const step = from.pop();
     if (!step) return;
     try {

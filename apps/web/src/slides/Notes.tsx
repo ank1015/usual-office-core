@@ -3,6 +3,7 @@
 import { type PointerEvent, useState } from 'react';
 
 import { run } from './commands.ts';
+import { useViewing } from './viewing.tsx';
 import { useDeckVersion } from './hooks.ts';
 import type { SlidesBook } from './slidesBook.ts';
 import { type SlidesView, useView } from './view.ts';
@@ -18,6 +19,7 @@ function notesOf(book: SlidesBook, slide: string): string {
 export function Notes({ book, view }: { book: SlidesBook; view: SlidesView }) {
   useDeckVersion(book);
   const slide = useView(view, (s) => s.slide);
+  const viewing = useViewing(book);
   const [height, setHeight] = useState(96);
   const saved = slide ? notesOf(book, slide) : '';
   const [text, setText] = useState(saved);
@@ -62,6 +64,7 @@ export function Notes({ book, view }: { book: SlidesBook; view: SlidesView }) {
         aria-label="Notes"
         placeholder="Click to add notes"
         value={text}
+        readOnly={viewing}
         onFocus={() => view.set({ focus: 'notes' })}
         onChange={(e) => {
           setText(e.target.value);

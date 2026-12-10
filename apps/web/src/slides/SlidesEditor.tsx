@@ -14,6 +14,7 @@ import type { SlidesBook } from './slidesBook.ts';
 import { Thumbnails } from './Thumbnails.tsx';
 import { type SlidesView, useView } from './view.ts';
 import { masterViewOf } from './views/mode.ts';
+import { ViewingGuard } from './viewing.tsx';
 import { ViewBody } from './views/ViewBody.tsx';
 
 export function SlidesEditor({
@@ -76,7 +77,7 @@ export function SlidesEditor({
     const k = e.key.toLowerCase();
     if (k === 'f' || k === 'h') {
       e.preventDefault();
-      view.set({ finding: k === 'f' && !e.shiftKey ? 'find' : 'replace' });
+      view.set({ finding: (k === 'f' && !e.shiftKey) || book.viewing ? 'find' : 'replace' });
       return;
     }
     if (k === 'p' && !e.shiftKey) {
@@ -88,7 +89,7 @@ export function SlidesEditor({
     }
     if (k === 'z' || k === 'y') {
       e.preventDefault();
-      travel(book, view, !(k === 'y' || e.shiftKey));
+      if (!book.viewing) travel(book, view, !(k === 'y' || e.shiftKey));
     }
   }
 
@@ -97,10 +98,14 @@ export function SlidesEditor({
       <SlidesRibbon book={book} view={mode === 'master' ? masterViewOf(view) : view} />
       {mode === 'normal' ? (
         <div className="sl-body" data-drawing={drawing ? '' : undefined}>
-          <Thumbnails book={book} view={view} />
+          <ViewingGuard book={book} view={view} part="slides">
+            <Thumbnails book={book} view={view} />
+          </ViewingGuard>
           <div className="sl-main">
             <FindBar book={book} view={view} />
-            <Stage book={book} view={view} />
+            <ViewingGuard book={book} view={view} part="slide">
+              <Stage book={book} view={view} />
+            </ViewingGuard>
             {notes && <Notes book={book} view={view} />}
           </div>
           <TaskPaneHost />
