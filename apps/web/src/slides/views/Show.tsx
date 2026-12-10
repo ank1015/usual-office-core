@@ -1,6 +1,7 @@
 // The status bar's Slide Show (SLIDES-TAB-007, SLIDES-SHOW-002): the deck shown full screen
 // from the shown slide; clicks and keys move through the slides that are not hidden, then the
-// end page. Its bar gives the previous and next slide and where the show is.
+// end page. Its bar gives the previous and next slide and where the show is, a grey pill 8 px in
+// from the slide's bottom left corner as PowerPoint for the web's (`216-slide-show-bar.png`).
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { Icon } from '../../editor/ribbon/Icon.tsx';
@@ -101,7 +102,15 @@ export function Show({ book, view }: { book: SlidesBook; view: SlidesView }) {
           />
         )
       )}
-      <div className="sl-show-bar" role="toolbar" aria-label="Slide Show">
+      <div
+        className="sl-show-bar"
+        role="toolbar"
+        aria-label="Slide Show"
+        style={{
+          left: Math.max(0, (room.width - width) / 2) + 8,
+          bottom: Math.max(0, (room.height - height) / 2) + 8,
+        }}
+      >
         <button
           type="button"
           className="sl-show-button"

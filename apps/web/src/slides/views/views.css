@@ -171,13 +171,14 @@
 
 .sl-show-bar {
   position: absolute;
-  bottom: 8px;
-  left: 16px;
   display: flex;
   align-items: center;
-  gap: 4px;
-  color: rgb(255 255 255 / 70%);
-  font-size: 13px;
+  height: 27px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #5c5c5c;
+  color: white;
+  font-size: 12px;
   opacity: 0;
   transition: opacity 0.2s;
 }
@@ -187,21 +188,28 @@
   opacity: 1;
 }
 
+.sl-show-place {
+  padding: 0 10px;
+}
+
 .sl-show-button {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 20px;
+  height: 20px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: 2px;
   background: none;
   color: inherit;
 }
 
+.sl-show-button .x-icon {
+  color: inherit;
+}
+
 .sl-show-button:hover {
-  background: rgb(255 255 255 / 15%);
-  color: white;
+  background: #333;
 }
 
 /* View › Zoom */
