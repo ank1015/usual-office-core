@@ -153,16 +153,16 @@ plays; Start, Duration and Delay change it; Move Earlier and Later reorder it.
   Accessibility (SLIDES-AGENT-010) | New Comment · Delete ⌄ · Previous · Next · Show Comments ⌄.
   Review Presentation, Mark All as Read and Show Changes are left out here.
 - View, `10-view-ribbon.png`, as PowerPoint for the web's: Notes · Ruler | Slide Master · Slide
-  Sorter · Normal | Zoom · Fit To Window. Immersive Reader is Not planned; Dark Mode is left out
-  for now.
+  Sorter · Normal | Zoom · Fit To Window. Immersive Reader is Not planned. Dark Mode is Not
+  planned: the app has no dark mode in its chrome.
 
 **Acceptance (Chromium, View; outline for the rest):**
 
 - View › Notes shows and hides the notes pane as the status bar's Notes does.
 - Slide Master, Slide Sorter and Normal each show their view (SLIDES-EDIT-009, -013), the view
   shown pressed.
-- Zoom opens PowerPoint's Zoom dialog: Fit, 400%, 200%, 100%, 66%, 50%, 33% or a percent from
-  10 to 400; OK sets the slide's zoom. Fit To Window fits the slide to the window.
+- Zoom opens PowerPoint for the web's Zoom to dialog (`77-zoom-dialog.jpg`): Fit, 400%, 200%,
+  150%, 100%, 66%, 50% or 33%, with OK and Cancel; OK sets the slide's zoom. Fit To Window fits the slide to the window.
 - In Slide Sorter, Notes, Zoom and Fit To Window are off.
 - Ruler opens what SLIDES-EDIT-006 says.
 - From Beginning starts the show at slide 1 (Phase 4); Check Accessibility lists findings.

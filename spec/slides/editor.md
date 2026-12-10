@@ -309,9 +309,11 @@ The pane lists each master, numbered and 176 px wide, then its layouts under it,
 indented, hanging from the master on a dotted tree line. Each is drawn as it shows (its
 background, the master's objects when it shows them, and its own objects with the placeholders'
 text). A layout's tooltip is its name and place, "Title and Content Layout, Layout 2 of 11"; a
-master's is "Office Theme Slide Master, Slide Master 1 of 1". The right-click menu is the
-slides' (SLIDES-EDIT-009), every item off (`72-master-pane-menu.jpg`; the web leaves Paste on,
-which has nothing to paste into a layout list here). The stage is Normal view's, with the same selecting,
+master's is its name, or "Slide N" for a master without one, and its place: "Slide 1 Slide
+Master, Slide Master 1 of 1" (`78-master-tooltip.jpg`). The right-click menu is the slides'
+(SLIDES-EDIT-009), every item off but Paste (`72-`, `81-master-pane-menu*.jpg`), which pastes
+objects cut or copied in the app on the chosen layout or master, as ⌘V on the stage does.
+The stage is Normal view's, with the same selecting,
 handles, moving, text editing and Insert tab, on the chosen layout or master: `deck.slide` and
 `deck.displayList` take a layout's or master's id. The tab row puts Slide Master before Home and
 shows it; the other tabs stay. The notes pane is hidden. The status bar keeps "Slide 3 of 8",
@@ -319,9 +321,11 @@ has no Notes, and its view buttons are off; its zoom works on the stage.
 
 The Slide Master tab is Insert Placeholder ⌄ | Background ⌄ | Close Master View:
 
-- **Insert Placeholder** ⌄ (Content, Text) adds a content or text placeholder to the chosen
-  layout, half the slide's width and height in its middle, and selects it
-  (`addShape { kind: 'placeholder' }`, SLIDES-SHAPE-001). It is off while the master is chosen.
+- **Insert Placeholder** ⌄ (Content, Text) makes the next drag on the chosen layout draw a
+  content or text placeholder; a click without a drag puts one 2 inches square with its corner
+  there (`79-insert-placeholder-drawn.jpg`, `80-insert-placeholder-click.jpg`). The new
+  placeholder is selected (`addShape { kind: 'placeholder' }`, SLIDES-SHAPE-001); Escape gives
+  up. It is off while the master is chosen.
 - **Background** ⌄ is off, as it is in PowerPoint for the web's Slide Master tab.
 - **Close Master View** goes back to Normal view at the slide shown before, with Home's tab.
 
@@ -333,8 +337,8 @@ The Slide Master tab is Insert Placeholder ⌄ | Background ⌄ | Close Master V
   Background is off; Insert Placeholder is off on the master.
 - A text box drawn on the Title and Content layout, after Close Master View, shows on every
   Title and Content slide; one undo takes it away.
-- Insert Placeholder › Text on the Title Only layout adds a text placeholder there, selected;
-  a new slide on that layout has it; one undo takes it away.
+- Insert Placeholder › Text and a drag on the Title Only layout draw a text placeholder there,
+  selected, the size dragged; a new slide on that layout has it; one undo takes it away.
 - Close Master View shows Normal view at the slide shown before, with Home's tab.
 
 ### SLIDES-EDIT-014: Comments
