@@ -3,6 +3,7 @@
 import { Deck } from '@usual-office/core/slides';
 
 import { addSlides, createSlidesWorkbook } from '../storage.ts';
+import { leftOutNote } from './export/leftOut.ts';
 
 /** The file name endings a PowerPoint file opens from (SLIDES-PPTX-001). */
 export const PPTX_EXTENSIONS = ['.pptx', '.pptm', '.potx', '.potm', '.ppsx', '.ppsm'];
@@ -30,9 +31,10 @@ export async function importPowerPoint(file: File, destination?: string) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   using deck = Deck.fromPptx(bytes);
   const name = file.name.replace(/\.[^.]+$/, '').trim() || 'Presentation';
+  const note = leftOutNote(deck.importReport());
   if (destination)
-    return addSlides(destination, deck.toJson({ assetData: false }), bytesOf(deck), name);
-  return createSlidesWorkbook(deck, name);
+    return addSlides(destination, deck.toJson({ assetData: false }), bytesOf(deck), name, note);
+  return createSlidesWorkbook(deck, name, note);
 }
 
 /** The tab's deck as a .pptx download. */

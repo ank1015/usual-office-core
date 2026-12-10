@@ -25,6 +25,12 @@ export function idMaker(book: SlidesBook) {
     taken.add(s.id);
     for (const id of treeIds(book.deck.slide(s.id).shapes)) taken.add(id);
   }
+  // Layouts and masters, and what is on them, for Slide Master view (SLIDES-EDIT-013).
+  for (const m of book.deck.masters())
+    for (const page of [m.id, ...m.layouts.map((l) => l.id)]) {
+      taken.add(page);
+      for (const id of treeIds(book.deck.slide(page).shapes)) taken.add(id);
+    }
   const next = (prefix: string) => {
     let n = 1;
     while (taken.has(prefix + n)) n++;

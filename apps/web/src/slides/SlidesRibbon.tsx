@@ -44,6 +44,9 @@ import { useDeckVersion } from './hooks.ts';
 import type { SlidesBook } from './slidesBook.ts';
 import { SIZES, stepSize } from './textEdit.ts';
 import { MAX_ZOOM, MIN_ZOOM, type SlidesView, useView } from './view.ts';
+import { SlideMasterTab } from './views/MasterTab.tsx';
+import { mainView, zoomOf } from './views/mode.ts';
+import { ViewButtons } from './views/ViewButtons.tsx';
 
 type Env = { book: SlidesBook; view: SlidesView };
 const EnvContext = createContext<Env | null>(null);
@@ -52,6 +55,8 @@ function useEnv(): Env {
   if (!env) throw new Error('The slides ribbon is outside its tab.');
   return env;
 }
+/** The tab's book and view, for ribbon tabs kept in files of their own. */
+export const useSlidesEnv = useEnv;
 
 /** What the selected objects' text has, or `undefined` where it differs or there is none. */
 type TextState = {
@@ -707,9 +712,12 @@ function InsertTab() {
 }
 
 function ViewTab() {
-  const { view } = useEnv();
+  const { book, view } = useEnv();
   const notes = useView(view, (s) => s.notes);
   const zoom = useView(view, (s) => s.zoom);
+  const mode = useView(mainView(view), (s) => s.mode);
+  useView(mainView(view), (s) => s.sorterZoom);
+  const target = zoomOf(view);
   return (
     <RibbonTab label="View">
       <Group name="Show">
@@ -721,9 +729,7 @@ function ViewTab() {
           onClick={() => view.set({ notes: !notes })}
         />
       </Group>
-      <Group name="Presentation Views">
-        <Button label="Normal" icon="slides:normal" text pressed onClick={() => undefined} />
-      </Group>
+      <ViewButtons book={book} view={view} mode={mode} />
       <Group name="Zoom">
         <MenuButton
           label="Zoom"
@@ -732,8 +738,8 @@ function ViewTab() {
           menu={() =>
             [400, 200, 100, 66, 50, 33].map((percent) => ({
               label: `${percent}%`,
-              checked: zoom === percent,
-              run: () => view.set({ zoom: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, percent)) }),
+              checked: mode === 'sorter' ? target.percent === percent : zoom === percent,
+              run: () => target.set(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, percent))),
             }))
           }
         />
@@ -741,8 +747,8 @@ function ViewTab() {
           label="Fit to Window"
           icon="slides:fit-slide"
           text
-          pressed={zoom === 'fit'}
-          onClick={() => view.set({ zoom: 'fit' })}
+          pressed={target.fit}
+          onClick={() => target.toFit()}
         />
       </Group>
     </RibbonTab>
@@ -767,10 +773,17 @@ const TABS: readonly RibbonTabSpec[] = [
 ];
 const WITH_SHAPE: readonly RibbonTabSpec[] = [...TABS, { name: 'Shape', Commands: ShapeCommands }];
 
+/** Slide Master view's tabs: Slide Master before the others (SLIDES-EDIT-013). */
+const MASTER_TABS: readonly RibbonTabSpec[] = [
+  { name: 'Slide Master', Commands: SlideMasterTab },
+  ...TABS,
+];
+
 export function SlidesRibbon({ book, view }: Env) {
   const env = useMemo(() => ({ book, view }), [book, view]);
   useDeckVersion(book);
   useView(view, (s) => s.objects);
+  const master = useView(view, (s) => s.mode) === 'master';
   // The Shape tab shows while shapes, text boxes or connectors are selected.
   const shapes = selectedObjects(book, view).some(
     (o) =>
@@ -780,9 +793,9 @@ export function SlidesRibbon({ book, view }: Env) {
     <EnvContext value={env}>
       <div className="x-ribbon-slot">
         <Ribbon
-          tabs={shapes ? WITH_SHAPE : TABS}
+          tabs={master ? MASTER_TABS : shapes ? WITH_SHAPE : TABS}
           tabListLabel="Presentation commands"
-          contextualFrom={TABS.length}
+          {...(master ? {} : { contextualFrom: TABS.length })}
           syncActiveTab
         />
       </div>

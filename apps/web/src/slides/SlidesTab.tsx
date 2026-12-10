@@ -22,6 +22,7 @@ import { SlidesEditor } from './SlidesEditor.tsx';
 import { SlidesBook, type SaveStatus } from './slidesBook.ts';
 
 const noSubscription = () => () => undefined;
+import { slidesExports } from './export/exports.tsx';
 import { SlidesView } from './view.ts';
 
 /** What the workbook screen shows of the slides tab. */
@@ -157,7 +158,14 @@ export function SlidesTab({
         );
       },
       editName: () => titleRef.current?.focus(),
-      ...(book && { slidesExport: { pptx: () => downloadPowerPoint(book.deck, file.name) } }),
+      ...(book && {
+        slidesExport: slidesExports(
+          book,
+          view,
+          () => file.name,
+          () => downloadPowerPoint(book.deck, file.name),
+        ),
+      }),
       current: () => book?.deck.toJson() ?? file.content,
       remove: async () => {
         await book?.flush().catch(() => undefined);
@@ -172,7 +180,7 @@ export function SlidesTab({
         );
       },
     }),
-    [book, file, name, docs, stateText, titleRef],
+    [book, view, file, name, docs, stateText, titleRef],
   );
   const nameFailed = nameStatus === 'failed';
   useLayoutEffect(() => {

@@ -712,7 +712,9 @@ impl Deck {
     /// A slide as it shows (`deck.slide(id, { resolved: true })`): what the display list
     /// draws from.
     pub fn resolved_slide(&self, id: &str) -> Option<ResolvedSlide> {
-        let slide = self.slide(id)?;
+        let Some(slide) = self.slide(id) else {
+            return self.resolved_layer(id);
+        };
         let owner = Owner::Slide(slide);
         let chain = self.chain(owner);
         let mut shapes = Vec::new();
@@ -740,6 +742,41 @@ impl Deck {
         }
         Some(ResolvedSlide {
             id: slide.id.clone(),
+            theme: chain.theme.map(|t| t.id.clone()),
+            color_map: chain.map.clone(),
+            background: self.background(owner),
+            shapes,
+        })
+    }
+
+    /// A layout or master as Slide Master view shows it (SLIDES-EDIT-013): a layout's master
+    /// objects when it shows them, then all its own objects, placeholders too; a master's own
+    /// objects.
+    fn resolved_layer(&self, id: &str) -> Option<ResolvedSlide> {
+        let mut shapes = Vec::new();
+        let owner = if let Some((m, l)) = self.layout(id) {
+            if l.xml.show_master_sp != Some(false) {
+                let mc = self.chain(Owner::Master(m));
+                for s in Owner::Master(m)
+                    .shapes()
+                    .iter()
+                    .filter(|s| s.placeholder().is_none())
+                {
+                    let mut r = self.resolve_shape(&mc, s);
+                    r.owner.clone_from(&m.id);
+                    shapes.push(r);
+                }
+            }
+            Owner::Layout(m, l)
+        } else {
+            Owner::Master(self.master(id)?)
+        };
+        let chain = self.chain(owner);
+        for s in owner.shapes() {
+            shapes.push(self.resolve_shape(&chain, s));
+        }
+        Some(ResolvedSlide {
+            id: id.to_owned(),
             theme: chain.theme.map(|t| t.id.clone()),
             color_map: chain.map.clone(),
             background: self.background(owner),

@@ -751,7 +751,7 @@ fn operations_apply_in_batches_with_records_revisions_and_reverses() {
     .unwrap();
     assert_eq!(order(&deck), "s4 s5 s6 s1 s2 s3");
     assert_eq!(
-        deck.sections_view()
+        deck.section_views()
             .iter()
             .map(|s| (s.name.as_str(), s.start))
             .collect::<Vec<_>>(),

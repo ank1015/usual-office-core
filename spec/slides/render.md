@@ -108,6 +108,25 @@ Every export draws through the painter:
 - the .pptx thumbnail;
 - agents' pictures (SLIDES-AGENT-011).
 
+A notes page is `deck.notesPage(slide, measurer)`: `{ width, height, slide, items }`, the page
+at the deck's notes size, `slide` the box of its slide image placeholder (from the notes page,
+else the notes master, else PowerPoint's default), and `items` the notes page's own drawing
+(its background, then its objects but the slide image, the notes body with the notes
+master's styles, and the page number as the slide's number). The painter draws the slide's
+display list into the `slide` box, framed by a 1 px black line, then the items.
+
+A PDF or printed page keeps text as text and uses the painter's fonts: each page is an SVG of
+the page's size; the items before a text item are painted by the painter into a picture under
+it, and each run of a text item with a solid fill is an SVG `<text>` at the engine's baseline
+and x, with the painter's CSS font (`cssFont`, so the same faces and stand-ins), fill, letter
+spacing, underline, strike and highlight. A run with another fill or an outline is painted in
+the picture and also written as transparent text, so it can be selected. Text that a later
+object covers goes into the picture under that object.
+
 **Acceptance (Chromium):**
 
 - A slide exported to PDF has selectable text equal to its plain text.
+- Its text is drawn in the family the painter draws it in (Carlito for Calibri), at the
+  engine's positions to within 1 px.
+- `deck.notesPage('s1')` on a new deck with notes "Say hi" gives a 720 × 960 page, a slide box
+  in its upper half, and a text item "Say hi" below it.

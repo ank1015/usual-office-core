@@ -4,6 +4,8 @@ import { Icon } from '../editor/ribbon/Icon.tsx';
 import { useDeckVersion } from './hooks.ts';
 import type { SlidesBook } from './slidesBook.ts';
 import { MAX_ZOOM, MIN_ZOOM, type SlidesView, useView } from './view.ts';
+import { StatusViews } from './views/StatusViews.tsx';
+import { activeView, zoomOf } from './views/mode.ts';
 
 const keep = (e: { preventDefault: () => void }) => e.preventDefault();
 
@@ -11,18 +13,20 @@ export function SlidesStatus({ book, view }: { book: SlidesBook; view: SlidesVie
   useDeckVersion(book);
   const slide = useView(view, (s) => s.slide);
   const notes = useView(view, (s) => s.notes);
-  const zoom = useView(view, (s) => s.zoom);
-  const fitted = useView(view, (s) => s.fitted);
+  const mode = useView(view, (s) => s.mode);
+  useView(view, (s) => s.sorterZoom);
+  useView(activeView(view), (s) => s.zoom);
+  useView(activeView(view), (s) => s.fitted);
   const summary = book.deck.summary();
   const index = summary.slides.findIndex((s) => s.id === slide);
-  const percent = zoom === 'fit' ? fitted : zoom;
-  const set = (value: number) =>
-    view.set({ zoom: Math.round(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value))) });
+  const zoomed = zoomOf(view);
+  const percent = zoomed.percent;
+  const set = zoomed.set;
   return (
     <>
       <span className="status-spacer" />
       <span className="x-status-text sl-slide-count">
-        Slide {index + 1} of {summary.slideCount}
+        {mode === 'master' ? 'Slide Master' : `Slide ${index + 1} of ${summary.slideCount}`}
       </span>
       <button
         type="button"
@@ -34,16 +38,7 @@ export function SlidesStatus({ book, view }: { book: SlidesBook; view: SlidesVie
         <Icon icon="slides:notes" size={16} />
         Notes
       </button>
-      <button
-        type="button"
-        className="x-bar-button"
-        aria-label="Normal"
-        data-tip="Normal"
-        aria-pressed
-        onPointerDown={keep}
-      >
-        <Icon icon="slides:normal" size={16} />
-      </button>
+      <StatusViews book={book} view={view} mode={mode} />
       <div className="x-zoom sl-zoom" role="group" aria-label="Zoom">
         <button
           type="button"
@@ -82,9 +77,9 @@ export function SlidesStatus({ book, view }: { book: SlidesBook; view: SlidesVie
           className="x-bar-button"
           aria-label="Fit Slide to Current Window"
           data-tip="Fit Slide to Current Window"
-          aria-pressed={zoom === 'fit'}
+          aria-pressed={zoomed.fit}
           onPointerDown={keep}
-          onClick={() => view.set({ zoom: 'fit' })}
+          onClick={zoomed.toFit}
         >
           <Icon icon="slides:fit-slide" size={16} />
         </button>

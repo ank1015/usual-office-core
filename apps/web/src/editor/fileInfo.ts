@@ -26,8 +26,15 @@ export type FileInfo = {
     open: (format: 'png' | 'jpg' | 'svg' | 'pdf' | 'html') => void;
     print: () => void;
   };
-  /** A slides tab's File › Export › This Presentation (SLIDES-TAB-005). */
-  slidesExport?: { pptx: () => void };
+  /** A slides tab's File › Export › This Presentation and Print (SLIDES-TAB-005). */
+  slidesExport?: {
+    pptx: () => void;
+    potx: () => void;
+    pdf: () => void;
+    png: () => void;
+    jpg: () => void;
+    print: () => void;
+  };
   saveNow: () => void;
   editName: () => void;
   remove: () => Promise<void>;

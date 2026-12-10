@@ -43,16 +43,6 @@ pub struct Summary {
     pub slides: Vec<SlideSummary>,
 }
 
-/// A section in [`Deck::sections_view`] (SLIDES-MODEL-011).
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
-pub struct SectionView {
-    pub id: String,
-    pub name: String,
-    /// The index of its first slide.
-    pub start: usize,
-}
-
 /// A paragraph of a slide's body text in [`Deck::outline`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
@@ -277,18 +267,6 @@ impl Deck {
             revision: self.revision,
             slides,
         }
-    }
-
-    /// The sections in order (SLIDES-MODEL-018).
-    pub fn sections_view(&self) -> Vec<SectionView> {
-        self.sections
-            .iter()
-            .map(|x| SectionView {
-                id: x.id.clone(),
-                name: x.name.clone(),
-                start: x.start,
-            })
-            .collect()
     }
 
     /// Each slide's title and the text of its body placeholders by paragraph, as `PowerPoint`'s
