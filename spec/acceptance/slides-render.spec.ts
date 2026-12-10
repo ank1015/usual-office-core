@@ -57,14 +57,15 @@ async function exportImages(page: Page, deck: string): Promise<Map<string, Buffe
 async function difference(page: Page, ours: Buffer, theirs: Buffer): Promise<number> {
   return page.evaluate(
     async ([a, b]: [string, string]) => {
-      const load = (src: string) =>
-        new Promise<HTMLImageElement>((done, fail) => {
+      const [mine, powerpoint] = await Promise.all(
+        [a, b].map(async (src) => {
           const image = new Image();
-          image.onload = () => done(image);
-          image.onerror = fail;
           image.src = src;
-        });
-      const [mine, powerpoint] = await Promise.all([load(a), load(b)]);
+          await image.decode();
+          return image;
+        }),
+      );
+      if (!mine || !powerpoint) throw new Error('no picture');
       const w = powerpoint.naturalWidth;
       const h = powerpoint.naturalHeight;
       const pixels = (image: HTMLImageElement) => {
@@ -122,12 +123,19 @@ for (const deck of decks) {
       writeFileSync(THRESHOLDS, `${JSON.stringify(sorted, null, 2)}\n`);
       return;
     }
+    // Every slide is checked, and each failure names its slide, its difference and its limit.
     for (const [key, value] of Object.entries(measured)) {
       const limit = recorded[key];
-      expect(limit, `${key} has a recorded threshold`).toBeDefined();
-      expect(value, `${key}: ${value.toFixed(2)}% of pixels differ`).toBeLessThanOrEqual(
-        limit ?? 0,
-      );
+      expect.soft(limit, `${key} has a recorded threshold`).toBeDefined();
+      expect
+        .soft(value, `${key}: ${value.toFixed(2)}% of pixels differ, threshold ${limit}%`)
+        .toBeLessThanOrEqual(limit ?? 0);
     }
+    test.info().annotations.push({
+      type: 'differences',
+      description: Object.entries(measured)
+        .map(([key, value]) => `${key} ${value.toFixed(2)}%`)
+        .join(', '),
+    });
   });
 }
