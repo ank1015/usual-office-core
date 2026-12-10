@@ -1,17 +1,21 @@
-// Slide Master view (SLIDES-EDIT-013): the masters and their layouts in the left pane, and the
-// chosen one on Normal view's stage, edited with the same tools.
+// Slide Master view (SLIDES-EDIT-013), as PowerPoint for the web's: each master with its layouts
+// under it on a dotted tree in the left pane, and the chosen one on Normal view's stage, edited
+// with the same tools. The pane's right-click menu is the slides' one, off.
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef } from 'react';
 
+import { TaskPaneHost } from '../../editor/ribbon/hosts.tsx';
+import { Dropdown, MenuEntries, useDropdown } from '../../editor/ribbon/menu.tsx';
 import { useDeckVersion, useRepaint } from '../hooks.ts';
 import type { SlidesBook } from '../slidesBook.ts';
 import { Stage } from '../Stage.tsx';
 import { type SlidesView, useView } from '../view.ts';
-import { chosenOf, deleteChosen, masterSlides, usedBy } from './master.ts';
+import { chosenOf, paneTip } from './master.ts';
 import { SlideCanvas } from './SlideCanvas.tsx';
+import { slideMenu } from './slideMenu.ts';
 import './views.css';
 
-const MASTER_WIDTH = 180;
-const LAYOUT_WIDTH = 148;
+const MASTER_WIDTH = 176;
+const LAYOUT_WIDTH = 124;
 
 export function MasterView({ book, view }: { book: SlidesBook; view: SlidesView }) {
   useDeckVersion(book);
@@ -36,6 +40,7 @@ export function MasterView({ book, view }: { book: SlidesBook; view: SlidesView 
       <div className="sl-main">
         <Stage book={book} view={view} />
       </div>
+      <TaskPaneHost />
     </div>
   );
 }
@@ -45,6 +50,7 @@ function MasterPane({ book, view }: { book: SlidesBook; view: SlidesView }) {
   const repaint = useRepaint();
   const shown = useView(view, (s) => s.slide);
   const list = useRef<HTMLDivElement>(null);
+  const menu = useDropdown();
   const masters = book.deck.masters();
   const { width, height } = book.deck.summary();
   const order = masters.flatMap((m) => [m.id, ...m.layouts.map((l) => l.id)]);
@@ -61,9 +67,6 @@ function MasterPane({ book, view }: { book: SlidesBook; view: SlidesView }) {
       const next =
         order[Math.min(order.length - 1, Math.max(0, at + (e.key === 'ArrowDown' ? 1 : -1)))];
       if (next) view.set({ slide: next, slides: [next], objects: [], focus: 'thumbnails' });
-    } else if (e.key === 'Delete' || e.key === 'Backspace') {
-      const chosen = chosenOf(book, shown);
-      if (chosen) deleteChosen(book, view, chosen);
     } else return;
     e.preventDefault();
     e.stopPropagation();
@@ -79,8 +82,13 @@ function MasterPane({ book, view }: { book: SlidesBook; view: SlidesView }) {
       data-tip={tip}
       data-page={id}
       onPointerDown={(e) => {
-        if (e.button !== 0) return;
+        if (e.button !== 0 && e.button !== 2) return;
         view.set({ slide: id, slides: [id], objects: [], focus: 'thumbnails' });
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        const at = new DOMRect(e.clientX, e.clientY, 0, 0);
+        menu.show({ getBoundingClientRect: () => at });
       }}
     >
       <SlideCanvas
@@ -113,17 +121,28 @@ function MasterPane({ book, view }: { book: SlidesBook; view: SlidesView }) {
               {item(
                 m.id,
                 m.name || 'Slide Master',
-                usedBy(m.name || 'Office Theme', 'Slide Master', masterSlides(m)),
+                paneTip(m.name || 'Office Theme', 'Slide Master', i + 1, masters.length),
                 MASTER_WIDTH,
                 false,
               )}
             </div>
-            {m.layouts.map((l) =>
-              item(l.id, l.name, usedBy(l.name, 'Layout', l.slides), LAYOUT_WIDTH, true),
-            )}
+            <div className="sl-master-tree">
+              {m.layouts.map((l, j) =>
+                item(
+                  l.id,
+                  l.name,
+                  paneTip(l.name, 'Layout', j + 1, m.layouts.length),
+                  LAYOUT_WIDTH,
+                  true,
+                ),
+              )}
+            </div>
           </div>
         ))}
       </div>
+      <Dropdown state={menu} label="Slide">
+        {() => <MenuEntries entries={slideMenu(book, view, true)} />}
+      </Dropdown>
     </div>
   );
 }

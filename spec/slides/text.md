@@ -183,7 +183,7 @@ paragraph keeps one empty paragraph.
   each left out where the runs differ. `paragraph` holds the properties of the paragraphs the
   range touches, the same way, and `body` the body's AutoFit, anchor, wrap, insets and columns.
 - `deck.outline()`: for each slide, its title's plain text and the plain text of its body
-  placeholders, by paragraph with levels. This is PowerPoint's Outline view (SLIDES-EDIT-010).
+  placeholders, by paragraph with levels, as PowerPoint desktop's Outline view lists them.
 
 **Acceptance:**
 

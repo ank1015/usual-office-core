@@ -221,6 +221,7 @@ pub(crate) fn add(deck: &mut Deck, a: &AddShape) -> Result<(), Error> {
                 geometry_xml(&geometry, a.adjust.as_ref())?
             )
         }
+        "placeholder" => placeholder_xml(deck, place, a, n)?,
         "group" => return Err(Error::invalid("A group is made with the group operation")),
         k => {
             return Err(Error::invalid(format!(
@@ -250,6 +251,51 @@ pub(crate) fn add(deck: &mut Deck, a: &AddShape) -> Result<(), Error> {
     }
     list.insert(at, shape);
     Ok(())
+}
+
+/// A layout's new content or text placeholder, with the master's five levels of prompt text,
+/// as Slide Master › Insert Placeholder adds it (SLIDES-EDIT-013).
+fn placeholder_xml(deck: &Deck, place: Place, a: &AddShape, n: u32) -> Result<String, Error> {
+    if !matches!(place, Place::Layout(..)) {
+        return Err(Error::invalid("A placeholder is added to a layout"));
+    }
+    let (ph, label) = match a.placeholder.as_deref() {
+        Some("content") => ("", "Content Placeholder"),
+        Some("text") => (" type=\"body\" sz=\"quarter\"", "Text Placeholder"),
+        _ => return Err(Error::invalid("A placeholder is content or text")),
+    };
+    let idx = tree(deck, place)
+        .and_then(|t| t.shapes.iter().filter_map(|s| s.placeholder()?.idx).max())
+        .unwrap_or(0)
+        .max(9)
+        + 1;
+    let name = escape(
+        &a.name
+            .clone()
+            .unwrap_or_else(|| format!("{label} {}", n - 1)),
+    );
+    let levels = [
+        "Edit Master text styles",
+        "Second level",
+        "Third level",
+        "Fourth level",
+        "Fifth level",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, t)| {
+        let lvl = if i == 0 {
+            String::new()
+        } else {
+            format!("<a:pPr lvl=\"{i}\"/>")
+        };
+        format!("<a:p>{lvl}<a:r><a:rPr lang=\"en-US\"/><a:t>{t}</a:t></a:r></a:p>")
+    })
+    .collect::<String>();
+    Ok(format!(
+        "<p:sp><p:nvSpPr><p:cNvPr id=\"{n}\" name=\"{name}\"/><p:cNvSpPr><a:spLocks noGrp=\"1\"/></p:cNvSpPr><p:nvPr><p:ph{ph} idx=\"{idx}\"/></p:nvPr></p:nvSpPr><p:spPr>{}</p:spPr><p:txBody><a:bodyPr/><a:lstStyle/>{levels}</p:txBody></p:sp>",
+        xfrm_xml(a, a.width.unwrap_or(480.0), a.height.unwrap_or(270.0))?
+    ))
 }
 
 /// An object's own locks.

@@ -39,6 +39,9 @@ pub struct Summary {
     pub width: f64,
     pub height: f64,
     pub slide_count: usize,
+    /// The first slide's number (`firstSlideNum`, 1 unless set): Slide Sorter numbers the
+    /// slides from it (SLIDES-EDIT-009).
+    pub first_slide_number: i32,
     pub revision: u64,
     pub slides: Vec<SlideSummary>,
 }
@@ -264,6 +267,7 @@ impl Deck {
             width: px(Some(self.size.width)),
             height: px(Some(self.size.height)),
             slide_count: self.slides.len(),
+            first_slide_number: self.first_slide_number(),
             revision: self.revision,
             slides,
         }

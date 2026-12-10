@@ -1,23 +1,41 @@
-// The slides' right-click menu in Slide Sorter: the thumbnails pane's (SLIDES-EDIT-002, -009),
-// acting on the selected slides.
+// Slide Sorter's right-click menus, as PowerPoint for the web's (SLIDES-EDIT-009): a slide's
+// Cut, Copy, Paste | New Slide, Duplicate Slide, Delete Slide | Hide Slide | Link to this Slide
+// | Add Section, on the selected slides; a section header's Rename Section, Remove Section, Move
+// Section Up and Move Section Down. Slide Master view's pane has the slide's items, off.
+import type { SectionView } from '@usual-office/core/slides';
+
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
+import { showToast } from '../../editor/toast.tsx';
+import { hrefOf, parseRoute } from '../../route.ts';
 import {
   copySelection,
   cutSelection,
   deleteSlides,
   duplicateSlides,
   hasClip,
-  layoutsFor,
   newSlide,
   paste,
+  run,
   selectedSlides,
   setHidden,
-  setLayout,
 } from '../commands.ts';
+import { addSection, renameSection } from '../sections.ts';
 import type { SlidesBook } from '../slidesBook.ts';
 import type { SlidesView } from '../view.ts';
 
-export function slideMenu(book: SlidesBook, view: SlidesView): MenuEntry[] {
+/** The address of the shown slide, put on the clipboard (SLIDES-TAB-004). */
+function copySlideLink(view: SlidesView): void {
+  const route = parseRoute(window.location.hash);
+  const slide = view.state.slide;
+  if (route.page !== 'doc' || !slide) return;
+  const url = new URL(hrefOf({ ...route, slide }), window.location.href).href;
+  void navigator.clipboard.writeText(url).then(
+    () => showToast('Link copied.'),
+    () => showToast('The link could not be copied.'),
+  );
+}
+
+export function slideMenu(book: SlidesBook, view: SlidesView, off = false): MenuEntry[] {
   const summary = book.deck.summary();
   const slides = selectedSlides(book, view);
   const allHidden = slides.every((id) => summary.slides.find((s) => s.id === id)?.hidden);
@@ -27,6 +45,7 @@ export function slideMenu(book: SlidesBook, view: SlidesView): MenuEntry[] {
       label: 'Cut',
       icon: 'cut',
       shortcut: 'mod+x',
+      disabled: off,
       run: () => {
         thumbs();
         cutSelection(book, view);
@@ -36,6 +55,7 @@ export function slideMenu(book: SlidesBook, view: SlidesView): MenuEntry[] {
       label: 'Copy',
       icon: 'copy',
       shortcut: 'mod+c',
+      disabled: off,
       run: () => {
         thumbs();
         copySelection(book, view);
@@ -45,39 +65,75 @@ export function slideMenu(book: SlidesBook, view: SlidesView): MenuEntry[] {
       label: 'Paste',
       icon: 'paste',
       shortcut: 'mod+v',
-      disabled: !hasClip(),
+      disabled: off || !hasClip(),
       run: () => paste(book, view),
     },
     { type: 'divider' },
-    { label: 'New Slide', icon: 'slides:new-slide', run: () => newSlide(book, view) },
+    {
+      label: 'New Slide',
+      icon: 'slides:new-slide',
+      disabled: off,
+      run: () => newSlide(book, view),
+    },
     {
       label: 'Duplicate Slide',
       icon: 'slides:duplicate-slide',
       shortcut: 'mod+d',
+      disabled: off,
       run: () => duplicateSlides(book, view),
     },
     {
       label: 'Delete Slide',
       icon: 'slides:delete-slide',
-      disabled: slides.length >= summary.slideCount,
+      disabled: off || slides.length >= summary.slideCount,
       run: () => deleteSlides(book, view),
     },
     { type: 'divider' },
     {
-      label: 'Slide Layout',
-      icon: 'slides:layout',
-      submenu: () =>
-        layoutsFor(book, view.state.slide).map((l) => ({
-          label: l.name,
-          checked: slides.every((id) => summary.slides.find((s) => s.id === id)?.layout === l.id),
-          run: () => setLayout(book, view, l.id),
-        })),
+      label: allHidden && !off ? 'Show Slide' : 'Hide Slide',
+      icon: 'slides:hide-slide',
+      disabled: off,
+      run: () => setHidden(book, view, !allHidden),
     },
     { type: 'divider' },
     {
-      label: allHidden ? 'Show Slide' : 'Hide Slide',
-      icon: 'slides:hide-slide',
-      run: () => setHidden(book, view, !allHidden),
+      label: 'Link to this Slide',
+      icon: 'insert:link',
+      disabled: off,
+      run: () => copySlideLink(view),
+    },
+    { type: 'divider' },
+    {
+      label: 'Add Section',
+      icon: 'slides:section',
+      disabled: off,
+      run: () => addSection(book, view),
+    },
+  ];
+}
+
+export function sectionMenu(book: SlidesBook, section: SectionView | undefined): MenuEntry[] {
+  const sections = book.deck.sections();
+  const index = section ? sections.findIndex((s) => s.id === section.id) : -1;
+  const move = (to: number) =>
+    section && run(book, [{ type: 'moveSection', section: section.id, to }]);
+  return [
+    {
+      label: 'Rename Section',
+      disabled: !section,
+      run: () => section && renameSection(book, section),
+    },
+    {
+      label: 'Remove Section',
+      disabled: !section,
+      run: () =>
+        section && run(book, [{ type: 'deleteSection', section: section.id, slides: 'keep' }]),
+    },
+    { label: 'Move Section Up', disabled: index <= 0, run: () => move(index - 1) },
+    {
+      label: 'Move Section Down',
+      disabled: index < 0 || index >= sections.length - 1,
+      run: () => move(index + 1),
     },
   ];
 }

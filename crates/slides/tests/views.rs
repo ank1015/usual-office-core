@@ -208,3 +208,67 @@ fn a_template_is_saved_with_its_content_type_and_the_report_lists_what_is_left_o
         String::from_utf8_lossy(&deck.to_pptx(&PptxOptions::default())).contains("vbaProject.bin")
     );
 }
+
+/// SLIDES-EDIT-013: Slide Master › Insert Placeholder adds a content or text placeholder to a
+/// layout, which a slide on that layout then has; a master or slide is refused.
+#[test]
+fn insert_placeholder_adds_a_content_or_text_placeholder_to_a_layout() {
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    run(
+        &mut deck,
+        json!([
+            { "type": "addShape", "id": "p1", "on": "l6", "kind": "placeholder", "placeholder": "content",
+              "x": 100, "y": 150, "width": 400, "height": 300 },
+            { "type": "addShape", "id": "p2", "on": "l6", "kind": "placeholder", "placeholder": "text" },
+            { "type": "addSlide", "id": "s2", "layout": "l6" }
+        ]),
+    );
+    let layout = deck.slide_view("l6", false).unwrap();
+    let added: Vec<_> = layout
+        .shapes
+        .iter()
+        .filter(|s| s.id == "p1" || s.id == "p2")
+        .map(|s| {
+            let p = s.placeholder.as_ref().unwrap();
+            (s.id.as_str(), p.kind.as_str(), s.x, s.y, s.width)
+        })
+        .collect();
+    assert_eq!(
+        added,
+        [
+            ("p1", "obj", 100.0, 150.0, 400.0),
+            ("p2", "body", 0.0, 0.0, 480.0)
+        ]
+    );
+    let slide = deck.slide_view("s2", false).unwrap();
+    let kinds: Vec<_> = slide
+        .shapes
+        .iter()
+        .filter_map(|s| s.placeholder.as_ref().map(|p| p.kind.as_str()))
+        .collect();
+    assert!(
+        kinds.contains(&"obj") && kinds.contains(&"body"),
+        "{kinds:?}"
+    );
+
+    let context = usual_slides::ops::Context::default();
+    for on in ["m1", "s2"] {
+        let op = serde_json::from_value(json!({ "type": "addShape", "id": "p3", "on": on,
+            "kind": "placeholder", "placeholder": "text" }))
+        .unwrap();
+        assert!(deck.clone().apply(&[op], &context).is_err());
+    }
+}
+
+/// SLIDES-EDIT-009: the summary gives the first slide's number, which Slide Sorter numbers the
+/// slides from.
+#[test]
+fn the_summary_gives_the_first_slide_number() {
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    assert_eq!(deck.summary().first_slide_number, 1);
+    run(
+        &mut deck,
+        json!({ "type": "setFirstSlideNumber", "number": 0 }),
+    );
+    assert_eq!(deck.summary().first_slide_number, 0);
+}

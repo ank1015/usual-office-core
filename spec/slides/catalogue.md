@@ -26,9 +26,9 @@ half of the corpus made in PowerPoint for the web.
 | .potx templates, .ppsx shows                                  | open as a deck; save as .pptx                                                             | P2    |
 | `mc:AlternateContent`                                         | read the choice we support, keep the rest                                                 | P2    |
 | Embedded fonts                                                | read and use; write back                                                                  | P2    |
-| PDF export                                                    | slides, notes pages, handouts (1, 2, 3, 4, 6, 9 per page), outline                        | P3    |
-| PNG / JPEG / SVG per slide                                    | at any resolution                                                                         | P3    |
-| Print                                                         | same layouts as PDF                                                                       | P3    |
+| PDF export                                                    | slides, notes pages, handouts (three to a page), as PowerPoint for the web prints them    | P3    |
+| PNG / JPEG / SVG per slide                                    | Export to images: every slide a PNG in a .zip, as PowerPoint for the web                  | P3    |
+| Print                                                         | PowerPoint for the web's three: full page slides, slides with notes, handouts             | P3    |
 | Video export (MP4/WebM)                                       | made frame by frame, so a frame is the same every time; transitions, animations, timings  | P4    |
 | One-file HTML show (Extra)                                    | a deck that plays offline with no server, like the artifact                               | P4    |
 | Copy a slide or object between decks, and from a canvas frame | keep the source formatting, or use the destination theme                                  | P3    |
@@ -49,7 +49,7 @@ half of the corpus made in PowerPoint for the web.
 | Speaker notes                       | rich text per slide; notes master                                                                                                                                                        | P2/P3             |
 | Hidden slides, custom shows         | kept, honoured in the show                                                                                                                                                               | P2/P4             |
 | Link to a slide                     | hyperlinks to slides and back                                                                                                                                                            | P3                |
-| Slide Master view                   | edit masters and layouts, insert/rename/delete a layout, insert placeholders, title and footer toggles, preserve                                                                         | P3                |
+| Slide Master view                   | PowerPoint for the web's: edit masters and layouts on the stage, Insert Placeholder (content, text)                                                                                      | P3                |
 
 ## 3. Objects (DrawingML)
 
@@ -178,7 +178,10 @@ half of the corpus made in PowerPoint for the web.
 | Version history       | the workbook's                                                                          | P3                 |
 | Accessibility checker | missing alt text, slide titles, reading order, contrast                                 | P5 (from the lint) |
 | Show changes          | the hosted product's                                                                    | P5                 |
-| Views                 | Normal, Outline, Slide Sorter, Notes Page, Reading view                                 | P3                 |
+| Views                 | Normal, Slide Sorter, Slide Master; the status bar's Slide Show from the current slide  | P3                 |
+| Outline view          | Not planned: PowerPoint for the web has no such view                                    | —                  |
+| Notes Page view       | Not planned: PowerPoint for the web has no such view                                    | —                  |
+| Reading view          | Not planned: PowerPoint for the web has no such view                                    | —                  |
 | Panes                 | slide thumbnails (collapsible), notes pane, ruler, gridlines, guides                    | P3                 |
 | Zoom                  | slider, fit to window                                                                   | P3                 |
 | Draw                  | pens, highlighter, eraser, lasso select, ruler; ink stored as `p:contentPart`           | P3 Keep, P5 tools  |
@@ -274,7 +277,7 @@ same content; files we change open in PowerPoint (checked by hand on a sample).
 - Text editing in place, with the docs engine's measuring.
 - Ribbon tabs Home, Insert, Design, Review, View, and the contextual Shape, Picture, Table and
   Chart tabs.
-- Slide Sorter, Outline, Notes Page, Reading view; Slide Master view.
+- Slide Sorter; Slide Master view.
 - Tables, charts (sheets engine, data links), pictures and crop, icons, comments, find and
   replace, format painter, paste options.
 - PDF, PNG and print.

@@ -14,7 +14,6 @@ export function SlidesStatus({ book, view }: { book: SlidesBook; view: SlidesVie
   const slide = useView(view, (s) => s.slide);
   const notes = useView(view, (s) => s.notes);
   const mode = useView(view, (s) => s.mode);
-  useView(view, (s) => s.sorterZoom);
   useView(activeView(view), (s) => s.zoom);
   useView(activeView(view), (s) => s.fitted);
   const summary = book.deck.summary();
@@ -26,18 +25,20 @@ export function SlidesStatus({ book, view }: { book: SlidesBook; view: SlidesVie
     <>
       <span className="status-spacer" />
       <span className="x-status-text sl-slide-count">
-        {mode === 'master' ? 'Slide Master' : `Slide ${index + 1} of ${summary.slideCount}`}
+        Slide {index + 1} of {summary.slideCount}
       </span>
-      <button
-        type="button"
-        className="x-bar-button x-status-label sl-status-notes"
-        aria-pressed={notes}
-        onPointerDown={keep}
-        onClick={() => view.set({ notes: !notes })}
-      >
-        <Icon icon="slides:notes" size={16} />
-        Notes
-      </button>
+      {mode === 'normal' && (
+        <button
+          type="button"
+          className="x-bar-button x-status-label sl-status-notes"
+          aria-pressed={notes}
+          onPointerDown={keep}
+          onClick={() => view.set({ notes: !notes })}
+        >
+          <Icon icon="slides:notes" size={16} />
+          Notes
+        </button>
+      )}
       <StatusViews book={book} view={view} mode={mode} />
       <div className="x-zoom sl-zoom" role="group" aria-label="Zoom">
         <button
@@ -45,7 +46,7 @@ export function SlidesStatus({ book, view }: { book: SlidesBook; view: SlidesVie
           className="x-bar-button"
           aria-label="Zoom Out"
           data-tip="Zoom Out"
-          disabled={percent <= MIN_ZOOM}
+          disabled={zoomed.disabled || percent <= MIN_ZOOM}
           onPointerDown={keep}
           onClick={() => set(percent - 10)}
         >
@@ -58,6 +59,7 @@ export function SlidesStatus({ book, view }: { book: SlidesBook; view: SlidesVie
           min={MIN_ZOOM}
           max={MAX_ZOOM}
           value={percent}
+          disabled={zoomed.disabled}
           onChange={(e) => set(Number(e.target.value))}
         />
         <button
@@ -65,7 +67,7 @@ export function SlidesStatus({ book, view }: { book: SlidesBook; view: SlidesVie
           className="x-bar-button"
           aria-label="Zoom In"
           data-tip="Zoom In"
-          disabled={percent >= MAX_ZOOM}
+          disabled={zoomed.disabled || percent >= MAX_ZOOM}
           onPointerDown={keep}
           onClick={() => set(percent + 10)}
         >
@@ -78,6 +80,7 @@ export function SlidesStatus({ book, view }: { book: SlidesBook; view: SlidesVie
           aria-label="Fit Slide to Current Window"
           data-tip="Fit Slide to Current Window"
           aria-pressed={zoomed.fit}
+          disabled={zoomed.disabled}
           onPointerDown={keep}
           onClick={zoomed.toFit}
         >

@@ -29,11 +29,9 @@ export type FileInfo = {
   /** A slides tab's File › Export › This Presentation and Print (SLIDES-TAB-005). */
   slidesExport?: {
     pptx: () => void;
-    potx: () => void;
     pdf: () => void;
-    png: () => void;
-    jpg: () => void;
-    print: () => void;
+    images: () => void;
+    print: (layout?: 'slides' | 'notes' | 'handouts') => void;
   };
   saveNow: () => void;
   editName: () => void;
