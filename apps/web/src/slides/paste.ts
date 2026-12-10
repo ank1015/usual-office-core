@@ -6,12 +6,14 @@ import type { Op, RunSet } from '@usual-office/core/slides';
 
 import { hasClip, idMaker, ownClip, paste, run } from './commands.ts';
 import { insertPictureFiles, PICTURE_TYPES } from './insert/pictures.ts';
+import { followLinkFields, pastedReference } from './links/linkFields.ts';
 import { measure } from './measure.ts';
 import type { SlidesBook } from './slidesBook.ts';
 import { ordered } from './textEdit.ts';
 import type { SlidesView } from './view.ts';
 
-export type PasteMode = 'keep' | 'merge' | 'text';
+/** `link`: cells of this workbook's sheets, as a link field (SLIDES-TAB-006). */
+export type PasteMode = 'keep' | 'merge' | 'text' | 'link';
 
 /** What was last pasted from another app, for Paste Options. */
 export type Pasted = {
@@ -193,6 +195,7 @@ function insertRuns(
 
 /** Pastes into the edited text, replacing its selection. */
 function intoText(book: SlidesBook, view: SlidesView, p: Pasted): boolean {
+  if (p.mode === 'link') return linkIntoText(book, view, p);
   const runs = runsFor(p.mode, p.html, p.text);
   if (!runs.length) return false;
   const first: Op[] =
@@ -226,6 +229,22 @@ function ontoSlide(book: SlidesBook, view: SlidesView, p: Pasted): boolean {
   book.seal();
   if (end === undefined) return false;
   view.set({ objects: [p.id], editing: undefined, focus: 'slide' });
+  return true;
+}
+
+/** Pastes copied cells into the edited text as a link field to them (SLIDES-TAB-006). */
+function linkIntoText(book: SlidesBook, view: SlidesView, p: Pasted): boolean {
+  const link = pastedReference(book, p.html);
+  if (!link) return false;
+  const ops: Op[] =
+    p.from === p.to ? [] : [{ type: 'deleteText', target: p.id, from: p.from, to: p.to }];
+  ops.push({ type: 'insertField', target: p.id, at: p.from, field: 'link', link });
+  book.seal();
+  const done = run(book, ops, `paste:${++batches}`);
+  book.seal();
+  if (!done) return false;
+  view.set({ editing: { id: p.id, anchor: p.from + 1, focus: p.from + 1 }, pending: undefined });
+  void followLinkFields(book);
   return true;
 }
 

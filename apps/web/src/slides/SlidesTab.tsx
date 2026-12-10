@@ -18,11 +18,11 @@ import { hrefOf, navigate, parseRoute } from '../route.ts';
 import { deleteWorkbook, renameWorkbook, type FileRecord } from '../storage.ts';
 import { acquire, release } from '../store/workbook.ts';
 import { downloadPowerPoint } from './newSlides.ts';
-import { SlidesEditor } from './SlidesEditor.tsx';
 import { SlidesBook, type SaveStatus } from './slidesBook.ts';
 
 const noSubscription = () => () => undefined;
 import { slidesExports } from './export/exports.tsx';
+import { SlidesBody } from './versions/VersionHistory.tsx';
 import { SlidesView } from './view.ts';
 
 /** What the workbook screen shows of the slides tab. */
@@ -159,6 +159,8 @@ export function SlidesTab({
       },
       editName: () => titleRef.current?.focus(),
       ...(book && {
+        // File › Version History (SLIDES-TAB-002): what is saved first, so the list is whole.
+        versionHistory: () => void book.flush().finally(() => book.setHistory(true)),
         slidesExport: slidesExports(
           book,
           () => file.name,
@@ -194,5 +196,5 @@ export function SlidesTab({
       </p>
     );
   if (!book) return <div className="sl-editor" aria-busy="true" />;
-  return <SlidesEditor book={book} view={view} focusRef={focusEditor} />;
+  return <SlidesBody book={book} view={view} file={file} focusRef={focusEditor} />;
 }

@@ -30,9 +30,21 @@ workbook's asset store by their SHA-256 (CHANGE-ASSET-003), fetched in the backg
 canvases (CHANGE-BACKEND-003). A `.uoffice` workbook file carries the deck and its assets
 (DOCS-BOOK-010).
 
+The record keeps earlier versions as a sheet's grids do: when the tab's changes are folded into
+it and its newest version is five minutes old or more (or it has none), what it held before
+becomes a version, with the assets it named. File › Version History shows them in place of the
+editor, as PowerPoint for the web's Version history (`193-version-history.png`): Back to
+document; the version shown and Save a Copy, above its thumbnails, its slide, and its notes
+behind a Notes button; and the Version History pane listing Current Version and the earlier
+ones, newest first, each with ⋯ › Download (a .pptx of it). A version is only looked at; Save a
+Copy adds it as a new slides tab named after this one, after the last tab, and shows it.
+
 **Acceptance (Chromium):**
 
 - A slides tab with a picture keeps it after a reload, with the bytes in the asset store once.
+- After typing on a new presentation's slide, File › Version History lists Current Version and
+  one earlier version; choosing the earlier one shows its slide, and Save a Copy adds "Slides 1
+  (2)" with it; Back to document shows the editor again.
 
 ### SLIDES-TAB-003: In the menus
 
@@ -117,7 +129,11 @@ A slides tab takes part in the workbook's data links (spec/links/links.md):
 
 - a chart can follow a sheet range (SLIDES-CHART-003);
 - a text field of kind `link` shows a linked value, a cell, a range's first value or a named
-  value, formatted as its source shows it, and updates with it (P3);
+  value, formatted as its source shows it, and updates with it (P3). Cells copied in a sheet of
+  the same workbook and pasted into text offer Paste Options' **Link** after PowerPoint's three
+  (LINK-UI-002), which puts the field in place of what was pasted. While the editor is open
+  each link field follows its sheet: a new value is set with `refreshField`, with no undo step
+  of its own; a source that cannot be read leaves the text it shows (LINK-ERROR-001);
 - a slide or object can be a link target, with an anchor, so another tab can link to it.
 
 **Acceptance (Chromium):**

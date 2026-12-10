@@ -7,6 +7,8 @@ import { parseJson } from './json.ts';
 export { CoreError } from './errors.ts';
 import { Slides as WasmSlides } from '../wasm/usual_wasm.js';
 import type {
+  SlidesLinkField as LinkField,
+  SlidesTextItem as TextItem,
   SlidesApplied as Applied,
   SlidesCommentThread as CommentThread,
   SlidesContext as Context,
@@ -35,6 +37,7 @@ import type {
 } from '../wasm/usual_wasm.js';
 
 export type {
+  SlidesLinkField as LinkField,
   SlidesNotesPage as NotesPage,
   SlidesPageBox as PageBox,
   SlidesMasterView as MasterView,
@@ -339,6 +342,11 @@ export class Deck implements Disposable {
     return read(() => this.#inner.fitText(shape, measureFn(measurer)));
   }
 
+  /** The slides' link fields: where each is, its reference and what it shows (SLIDES-TAB-006). */
+  linkFields(): LinkField[] {
+    return read(() => this.#inner.linkFields());
+  }
+
   /** The comment threads of a slide, or of the deck. */
   comments(slide?: string): CommentThread[] {
     return read(() => this.#inner.comments(slide));
@@ -368,6 +376,19 @@ export class Deck implements Disposable {
    * (SLIDES-RENDER-006). */
   notesPage(slide: string, measurer: Measurer, options: DisplayOptions = {}): NotesPage {
     return read(() => this.#inner.notesPage(slide, JSON.stringify(options), measureFn(measurer)));
+  }
+
+  /** A slide's notes as the notes pane shows them: laid out at `width` px, named
+   * `<slide>:notes`; `null` while the slide has no notes body (SLIDES-EDIT-001). */
+  notesText(
+    slide: string,
+    width: number,
+    measurer: Measurer,
+    options: DisplayOptions = {},
+  ): TextItem | null {
+    return read(() =>
+      this.#inner.notesText(slide, width, JSON.stringify(options), measureFn(measurer)),
+    );
   }
 
   /** The masters, each with its layouts and the slides on them (SLIDES-MODEL-018). */

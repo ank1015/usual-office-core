@@ -165,6 +165,42 @@ fn a_notes_page_has_the_slide_box_and_the_notes() {
 }
 
 #[test]
+fn the_notes_pane_text_runs_at_its_width_from_the_top_named_for_the_text_ops() {
+    let m = FixedMeasurer;
+    let o = DisplayOptions::default();
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    assert!(
+        deck.notes_text("s1", 300.0, &o, Some(&m))
+            .unwrap()
+            .is_none()
+    );
+    run(
+        &mut deck,
+        json!({ "type": "insertText", "target": "s1:notes", "at": 0, "text": "" }),
+    );
+    let empty = deck.notes_text("s1", 300.0, &o, Some(&m)).unwrap().unwrap();
+    assert_eq!((empty.id.as_str(), empty.lines.len()), ("s1:notes", 1));
+    let long = "word ".repeat(80);
+    run(
+        &mut deck,
+        json!([
+            { "type": "insertText", "target": "s1:notes", "at": 0, "text": long },
+            { "type": "formatText", "target": "s1:notes", "from": 0, "to": 4, "set": { "bold": true } },
+        ]),
+    );
+    let item = deck.notes_text("s1", 300.0, &o, Some(&m)).unwrap().unwrap();
+    assert!(item.lines.len() > 3, "{}", item.lines.len());
+    assert!(item.lines.iter().all(|l| l.x + l.width <= 300.0));
+    assert!(item.lines[0].y + item.transform[5] < 20.0);
+    assert!(item.lines[0].runs[0].font.bold);
+    assert_eq!(
+        deck.text_format("s1:notes", 0, 4).unwrap().run.bold,
+        Some(true)
+    );
+    assert!(deck.notes_text("s9", 300.0, &o, Some(&m)).is_err());
+}
+
+#[test]
 fn a_template_is_saved_with_its_content_type_and_the_report_lists_what_is_left_out() {
     let deck = Deck::create(NewSize::Widescreen).unwrap();
     assert!(deck.import_report().is_empty());
@@ -271,4 +307,44 @@ fn the_summary_gives_the_first_slide_number() {
         json!({ "type": "setFirstSlideNumber", "number": 0 }),
     );
     assert_eq!(deck.summary().first_slide_number, 0);
+}
+
+#[test]
+fn a_link_field_shows_its_value_and_is_kept_in_the_file() {
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    let link = json!({ "file": "w1", "part": "t2", "at": { "range": "B2" }, "shown": "Sheet1!B2" });
+    run(
+        &mut deck,
+        json!([
+            { "type": "insertText", "target": "s1-2", "at": 0, "text": "Sales: " },
+            { "type": "insertField", "target": "s1-2", "at": 7, "field": "link", "link": link },
+        ]),
+    );
+    assert_eq!(deck.plain_text("s1-2").unwrap(), "Sales: \u{fffc}");
+    let fields = deck.link_fields();
+    assert_eq!(fields.len(), 1);
+    assert_eq!((fields[0].at, fields[0].text.as_str()), (7, "Sheet1!B2"));
+    assert_eq!(fields[0].link, link);
+    run(
+        &mut deck,
+        json!({ "type": "refreshField", "target": "s1-2", "at": 7, "text": "42" }),
+    );
+    let m = FixedMeasurer;
+    let list = deck
+        .display_list("s1", &DisplayOptions::default(), Some(&m))
+        .unwrap();
+    assert!(
+        texts(&list.items).iter().any(|t| t == "Sales: 42"),
+        "{:?}",
+        texts(&list.items)
+    );
+    let again = Deck::from_pptx(&deck.to_pptx(&PptxOptions::default())).unwrap();
+    let kept = again.link_fields();
+    assert_eq!((kept[0].text.as_str(), &kept[0].link), ("42", &link));
+    let bad = json!({ "type": "refreshField", "target": "s1-2", "at": 0, "text": "x" });
+    let ops: Vec<usual_slides::ops::Op> = vec![serde_json::from_value(bad).unwrap()];
+    assert!(
+        deck.apply(&ops, &usual_slides::ops::Context::default())
+            .is_err()
+    );
 }

@@ -111,6 +111,14 @@ pub(crate) fn apply(
             let len = text::length(deck, target)?;
             text::replace(deck, target, 0, len, text, None)
         }
+        Op::InsertField {
+            target,
+            at,
+            field,
+            link,
+            properties,
+        } => text::insert_field(deck, target, *at, field, link.as_ref(), properties.as_ref()),
+        Op::RefreshField { target, at, text } => text::refresh_field(deck, target, *at, text),
         Op::ChangeCase {
             target,
             from,

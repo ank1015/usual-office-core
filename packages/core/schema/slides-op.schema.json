@@ -1010,6 +1010,87 @@
       "required": ["type", "target", "from", "to", "text"]
     },
     {
+      "description": "Inserts a field at an offset (SLIDES-TEXT-009): `slidenum`, `datetime` or `datetime1` to\n`datetime13`, or `link`, a data link's value (SLIDES-TAB-006) with its reference in `link`\n(LINK-REF-001), showing the reference's `shown` text until it is refreshed.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "field": {
+          "type": "string"
+        },
+        "link": true,
+        "properties": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunSet"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "insertField"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "at": 5,
+          "field": "link",
+          "link": {
+            "at": {
+              "range": "B2"
+            },
+            "file": "w1",
+            "part": "t2",
+            "shown": "Sheet1!B2"
+          },
+          "target": "box",
+          "type": "insertField"
+        }
+      ],
+      "required": ["type", "target", "at", "field"]
+    },
+    {
+      "description": "Sets the text the field at an offset shows: a link field's value as its source shows it\nnow (SLIDES-TAB-006).",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "target": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "refreshField"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "at": 0,
+          "target": "s2:notes",
+          "text": "42",
+          "type": "refreshField"
+        }
+      ],
+      "required": ["type", "target", "at", "text"]
+    },
+    {
       "description": "Changes the case of the text between two offsets, keeping every run's formatting\n(SLIDES-TEXT-002): `sentence`, `lower`, `upper`, `capitalize` (each word) or `toggle`.",
       "type": "object",
       "properties": {

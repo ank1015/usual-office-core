@@ -2,6 +2,7 @@
 // (SLIDES-TAB-007).
 import type { SlidesBook } from '../slidesBook.ts';
 import type { SlidesView, ViewMode } from '../view.ts';
+import { ViewingGuard } from '../viewing.tsx';
 import { masterViewOf } from './mode.ts';
 import { MasterView } from './MasterView.tsx';
 import { Show } from './Show.tsx';
@@ -20,7 +21,9 @@ export function ViewBody({
     case 'sorter':
       return (
         <div className="sl-body">
-          <Sorter book={book} view={view} />
+          <ViewingGuard book={book} view={view} part="slides">
+            <Sorter book={book} view={view} />
+          </ViewingGuard>
         </div>
       );
     case 'show':

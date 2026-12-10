@@ -1,13 +1,16 @@
 //! A slide's notes page laid out to draw (SLIDES-RENDER-006, SLIDES-EDIT-011): the page at the
 //! deck's notes size, the box its slide picture goes in, and the page's own drawing.
 
-use super::{Cache, Ctx, DisplayOptions, IDENTITY, Item, Paint, PathItem, SAME, no_measurer};
+use super::{
+    Cache, Ctx, DisplayOptions, IDENTITY, Item, Paint, PathItem, SAME, TextItem, no_measurer,
+};
 use super::{paint, rect_path, text::Measurer, tidy};
 use crate::Error;
 use crate::api::{round2, to_px};
 use crate::model::{Deck, Owner};
 use crate::pml::ShapeChoice;
 use serde::Serialize;
+use usual_drawingml::props::{Point, Size, Transform};
 
 /// `PowerPoint`'s slide image box on a 720 × 960 notes page, in EMU, when neither the notes page
 /// nor a notes master gives one.
@@ -174,5 +177,85 @@ impl Deck {
             slide_box,
             items,
         })
+    }
+}
+
+/// How tall the notes pane's text may run, in EMU: far past any notes.
+const NOTES_DEPTH: i64 = 9_525 * 1_000_000;
+
+impl Deck {
+    /// A slide's notes as the notes pane shows them (`deck.notesText(slide, width)`,
+    /// SLIDES-EDIT-001): its notes body's text laid out at `width` px from the top, as tall as
+    /// it runs, named `<slide>:notes` as the text operations name it. `None` while the slide has
+    /// no notes body.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for a missing slide; `invalid_value` without a measurer.
+    pub fn notes_text(
+        &self,
+        slide: &str,
+        width: f64,
+        options: &DisplayOptions,
+        measurer: Option<&dyn Measurer>,
+    ) -> Result<Option<TextItem>, Error> {
+        let measurer = measurer.ok_or_else(no_measurer)?;
+        let (index, s) = self
+            .slides
+            .iter()
+            .enumerate()
+            .find(|(_, s)| s.id == slide)
+            .ok_or_else(|| Error::not_found("slide", slide))?;
+        if s.notes.is_none() {
+            return Ok(None);
+        }
+        let owner = Owner::Notes(s);
+        let Some(mut r) = owner
+            .shapes()
+            .iter()
+            .find(|x| x.placeholder().is_some_and(|p| p.kind() == "body"))
+            .and_then(|x| self.resolved_shape(x.id()))
+        else {
+            return Ok(None);
+        };
+        r.transform = Some(Transform {
+            off: Some(Box::new(Point {
+                x: Some(0),
+                y: Some(0),
+                ..Point::default()
+            })),
+            ext: Some(Box::new(Size {
+                cx: Some((width.max(1.0) * 9_525.0).round() as i64),
+                cy: Some(NOTES_DEPTH),
+                ..Size::default()
+            })),
+            ..Transform::default()
+        });
+        if let Some(t) = r.text.as_mut() {
+            t.body.anchor = None;
+        }
+        // As if edited, so empty notes still give a line for the caret.
+        let options = DisplayOptions {
+            editing: Some(r.id.clone()),
+            ..options.clone()
+        };
+        let cx = Ctx {
+            deck: self,
+            scope: self.scope(owner),
+            cache: Cache::new(measurer),
+            options: &options,
+            number: Some(i64::from(self.first_slide_number()) + i64::try_from(index).unwrap_or(0)),
+        };
+        let mut items = Vec::new();
+        cx.shape(&r, IDENTITY, SAME, None, &mut items);
+        tidy(&mut items);
+        Ok(items.into_iter().find_map(|i| match i {
+            Item::Text(mut t) => {
+                t.id = format!("{slide}:notes");
+                t.overflow = false;
+                Some(t)
+            }
+            _ => None,
+        }))
     }
 }

@@ -78,7 +78,7 @@ differ); these are not:
 | Copy a slide or object between decks | missing     | Paste in another deck finds nothing ("What was copied is no longer there."). |
 | Sections                             | works       |                                                                              |
 | Header and footer                    | works       |                                                                              |
-| Speaker notes                        | partly      | Plain text only; no notes master.                                            |
+| Speaker notes                        | works       | Rich text in the notes pane; the notes master has no view, as in PowerPoint. |
 | Link to a slide                      | works       |                                                                              |
 | Slide Master view                    | works       |                                                                              |
 | Connectors                           | partly      | Elbow and curved draw; glue and rerouting not tried.                         |

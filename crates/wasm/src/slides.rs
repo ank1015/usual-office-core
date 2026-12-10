@@ -390,6 +390,16 @@ impl Slides {
         out(&self.inner.comments(slide.as_deref()).map_err(refusal)?)
     }
 
+    /// `SlidesLinkField[]` as JSON: the slides' link fields (SLIDES-TAB-006).
+    ///
+    /// # Errors
+    ///
+    /// Never in practice.
+    #[wasm_bindgen(js_name = linkFields)]
+    pub fn link_fields(&self) -> Result<String, JsError> {
+        out(&self.inner.link_fields())
+    }
+
     /// A slide's `SlidesSlideView` as JSON: its objects with their boxes; `resolved` gives a
     /// placeholder's inherited box and geometry.
     ///
@@ -556,6 +566,28 @@ impl Slides {
         out(&self
             .inner
             .notes_page(slide, &o, Some(&m))
+            .map_err(refusal)?)
+    }
+
+    /// A slide's notes as the notes pane shows them, `SlidesTextItem` or `null` as JSON, laid
+    /// out at `width` px with `measure` (SLIDES-EDIT-001).
+    ///
+    /// # Errors
+    ///
+    /// `not_found`.
+    #[wasm_bindgen(js_name = notesText)]
+    pub fn notes_text(
+        &self,
+        slide: &str,
+        width: f64,
+        options_json: Option<String>,
+        measure: &MeasureFn,
+    ) -> Result<String, JsError> {
+        let o = options(options_json)?;
+        let m = JsMeasurer(measure);
+        out(&self
+            .inner
+            .notes_text(slide, width, &o, Some(&m))
             .map_err(refusal)?)
     }
 
