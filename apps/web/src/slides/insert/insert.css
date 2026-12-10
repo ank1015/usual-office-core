@@ -343,6 +343,7 @@
 }
 
 .sl-crop-box {
+  pointer-events: all;
   fill: transparent;
   stroke: #fff;
   stroke-width: 1;
@@ -350,6 +351,7 @@
 }
 
 .sl-crop-handle {
+  pointer-events: all;
   fill: #000;
   stroke: #fff;
   stroke-width: 1;
@@ -486,6 +488,7 @@
 
 .sl-comment-marker {
   position: absolute;
+  pointer-events: auto;
   width: 28px;
   height: 28px;
   margin: -14px 0 0 -4px;

@@ -167,7 +167,9 @@ export function insertTable(
   const { width, height } = book.deck.summary();
   const tableWidth = Math.min(columns * 160, Math.round(width * 0.8));
   const column = Math.floor(tableWidth / columns);
-  const tableHeight = rows * 40;
+  // PowerPoint's new rows: 0.4", room for a line of 18 pt text and the cell's margins.
+  const row = 38.4;
+  const tableHeight = rows * row;
   const id = idMaker(book).object(slide);
   const ok = run(book, [
     {
@@ -177,7 +179,7 @@ export function insertTable(
       kind: 'table',
       x: Math.round((width - column * columns) / 2),
       y: Math.round((height - tableHeight) / 2),
-      rows: Array.from({ length: rows }, (_, i) => ({ id: `r${i + 1}` })),
+      rows: Array.from({ length: rows }, (_, i) => ({ id: `r${i + 1}`, height: row })),
       columns: Array.from({ length: columns }, (_, i) => ({ id: `c${i + 1}`, width: column })),
     },
   ]);
