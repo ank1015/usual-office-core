@@ -125,6 +125,35 @@ pub struct ChartView {
     /// The theme's body font and text colour.
     pub font: String,
     pub text_color: String,
+    /// Columns' and bars' gap between categories and overlap of series, in percent of a
+    /// column's width (`c:gapWidth`, 150 when absent; `c:overlap`, 0).
+    pub gap_width: f64,
+    pub overlap: f64,
+    /// The value axis' gridlines carry no line of their own: `PowerPoint` draws them, and both
+    /// axis lines, in the text colour.
+    pub plain_lines: bool,
+}
+
+/// What [`ChartView`] says of a chart's columns and lines: gap width, overlap and plain lines.
+pub fn look(xml: &str) -> (f64, f64, bool) {
+    let Ok(root) = usual_ooxml::tree::parse(xml) else {
+        return (150.0, 0.0, false);
+    };
+    let plot = child(&root, "c:chart").and_then(|c| child(c, "c:plotArea"));
+    let bars = plot.and_then(|p| {
+        p.elements()
+            .find(|e| e.is("c:barChart") || e.is("c:bar3DChart"))
+    });
+    let number = |name: &str, default: f64| {
+        bars.and_then(|b| val(b, name))
+            .and_then(|v| v.trim_end_matches('%').parse().ok())
+            .unwrap_or(default)
+    };
+    let plain = plot
+        .and_then(|p| p.elements().find(|e| e.is("c:valAx")))
+        .and_then(|a| child(a, "c:majorGridlines"))
+        .is_some_and(|g| child(g, "c:spPr").is_none());
+    (number("c:gapWidth", 150.0), number("c:overlap", 0.0), plain)
 }
 
 /// A chart's model, as read from its part: the spec with every field given, and the data.

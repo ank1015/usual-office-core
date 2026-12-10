@@ -2739,3 +2739,27 @@ fn kept_objects_carry_their_fallback_pictures() {
         assert!(deck.assets.iter().any(|a| a.id == asset));
     }
 }
+
+/// SLIDES-CHART-004: a chart says its columns' gap width and overlap, and whether its lines are
+/// plain (no line of their own), for the painter to draw them as `PowerPoint` does (15 slide 1).
+#[test]
+fn a_chart_says_its_gap_width_overlap_and_plain_lines() {
+    use usual_slides::display::text::FixedMeasurer;
+    use usual_slides::display::{DisplayOptions, Item};
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/slides/corpus/powerpoint");
+    let deck = Deck::from_pptx(&std::fs::read(root.join("15-charts.pptx")).unwrap()).unwrap();
+    let slide = deck.summary().slides[0].id.clone();
+    let list = deck
+        .display_list(&slide, &DisplayOptions::default(), Some(&FixedMeasurer))
+        .unwrap();
+    let column = list
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Item::Chart(f) => f.chart.as_deref().filter(|c| c.kind == "column"),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!((column.gap_width, column.overlap), (219.0, -27.0));
+    assert!(column.plain_lines);
+}
