@@ -210,7 +210,11 @@ function paintPath(ctx: Ctx, item: Extract<Item, { type: 'path' }>, options: Pai
         options.scale,
       );
     const body = (c: Ctx) => {
-      if (item.fill) {
+      if (item.fill && item.fillSlide) {
+        fillOverSlide(c, item, path, options);
+        litFace(c, fx, path);
+        overEffects(c, fx, path, box, options.scale);
+      } else if (item.fill) {
         const fill = style(c, item.fill, box, options);
         if (fill !== undefined) {
           c.fillStyle = fill;
@@ -238,6 +242,28 @@ function paintPath(ctx: Ctx, item: Extract<Item, { type: 'path' }>, options: Pai
     if (!withSoftEdge(ctx, fx?.softEdge, path, box, body)) body(ctx);
     if (fx?.reflection) paintReflection(ctx, fx.reflection, box, options, body);
   });
+}
+
+/** A shape filled with the slide's background (`useBgFill`): the background laid over the
+ * whole slide, showing inside the shape. */
+function fillOverSlide(
+  c: Ctx,
+  item: Extract<Item, { type: 'path' }>,
+  path: Path2D,
+  options: PaintOptions,
+) {
+  const [w, h] = item.fillSlide ?? [0, 0];
+  if (!item.fill) return;
+  c.save();
+  c.clip(path);
+  const back = new DOMMatrix(item.transform).inverse();
+  c.transform(back.a, back.b, back.c, back.d, back.e, back.f);
+  const fill = style(c, item.fill, { x: 0, y: 0, w, h }, options);
+  if (fill !== undefined) {
+    c.fillStyle = fill;
+    c.fillRect(0, 0, w, h);
+  }
+  c.restore();
 }
 
 /**
