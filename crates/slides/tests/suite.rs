@@ -1741,6 +1741,8 @@ fn tables_pictures_charts_links_and_wordart_for_the_insert_tab() {
             .iter()
             .any(|r| r.external && r.target == "https://example.com")
     );
+    let format = deck.text_format("tb", 0, 5).unwrap();
+    assert_eq!(format.run.link.as_deref(), Some("https://example.com"));
     let list = deck
         .display_list("s1", &DisplayOptions::default(), Some(&FixedMeasurer))
         .unwrap();

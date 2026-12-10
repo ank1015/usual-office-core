@@ -50,6 +50,9 @@ pub struct RunFormat {
     /// `#rrggbbaa`, or `none`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub highlight: Option<String>,
+    /// The link (SLIDES-TEXT-010): its address, `slide:<id>` for a slide of the deck, or `none`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 /// Paragraph formatting of the paragraphs a range touches, `None` where they differ.
@@ -323,6 +326,20 @@ impl Deck {
                         .and_then(|h| h.color.as_deref())
                         .map_or_else(|| "none".to_owned(), |c| scope.color(c)),
                 )
+            })),
+            link: same(chosen.iter().map(|r| {
+                let rels = crate::insert::owner_rels(&owner);
+                let rid = r.hlink_click.as_deref().and_then(|h| h.id.as_deref());
+                let rel = rid.and_then(|id| rels?.iter().find(|x| x.id == id));
+                Some(match rel {
+                    Some(x) if x.external => x.target.clone(),
+                    Some(x) => self
+                        .slides
+                        .iter()
+                        .find(|s| s.path == x.target)
+                        .map_or_else(|| "none".to_owned(), |s| format!("slide:{}", s.id)),
+                    None => "none".to_owned(),
+                })
             })),
         };
         let paras: Vec<_> = paragraphs_of(&text, from, to)
