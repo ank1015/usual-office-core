@@ -2503,3 +2503,48 @@ fn a_layouts_background_filled_shape_shows_the_slides_background() {
             .any(|i| matches!(i, Item::Path(p) if p.id == "bg1" && p.fill == solid("#996633ff")))
     );
 }
+
+/// A line's own width or arrowheads, with no colour of its own, keep its theme style's colour,
+/// as `PowerPoint` draws them.
+#[test]
+fn a_line_with_only_a_width_or_arrowheads_keeps_its_styles_colour() {
+    use serde_json::json;
+    use usual_slides::display::text::FixedMeasurer;
+    use usual_slides::display::{DisplayOptions, Item};
+    use usual_slides::template::NewSize;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    let slide = deck.slides[0].id.clone();
+    run(
+        &mut deck,
+        json!([
+            { "type": "addShape", "id": "r1", "on": slide, "kind": "shape", "geometry": "rect",
+              "x": 100, "y": 100, "width": 200, "height": 100 },
+            { "type": "addShape", "id": "c1", "on": slide, "kind": "connector",
+              "geometry": "bentConnector3", "x": 400, "y": 100, "width": 200, "height": 100,
+              "line": { "tail": { "type": "triangle" } } },
+            { "type": "updateShape", "shape": "r1", "set": { "line": { "width": 4.5 } } }
+        ]),
+    )
+    .unwrap();
+    let strokes: Vec<_> = deck
+        .display_list(&slide, &DisplayOptions::default(), Some(&FixedMeasurer))
+        .unwrap()
+        .items
+        .into_iter()
+        .filter_map(|i| match i {
+            Item::Path(p) if p.id == "r1" || p.id == "c1" => Some((p.id, p.line)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(strokes.len(), 2, "{strokes:?}");
+    for (id, line) in strokes {
+        let line = line.unwrap_or_else(|| panic!("{id} has no line"));
+        assert!(
+            matches!(&line.paint, usual_slides::display::Paint::Solid { color } if color != "#00000000"),
+            "{id}: {line:?}"
+        );
+        if id == "r1" {
+            assert!((line.width - 6.0).abs() < 1e-9, "{line:?}");
+        }
+    }
+}
