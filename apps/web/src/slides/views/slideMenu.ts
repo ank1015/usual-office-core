@@ -4,6 +4,7 @@
 // Section Up and Move Section Down. Slide Master view's pane has the slide's items, off but Paste.
 import type { SectionView } from '@usual-office/core/slides';
 
+import { newComment } from '../comments/Comments.tsx';
 import { layoutGallery } from '../menus.tsx';
 
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
@@ -39,12 +40,12 @@ function copySlideLink(view: SlidesView): void {
   );
 }
 
-/** A slide's menu; the thumbnails pane's has Slide Layout too. */
+/** A slide's menu; the thumbnails pane's has Slide Layout and New Comment too. */
 export function slideMenu(
   book: SlidesBook,
   view: SlidesView,
   off = false,
-  { layouts = false }: { layouts?: boolean } = {},
+  { thumbnails = false }: { thumbnails?: boolean } = {},
 ): MenuEntry[] {
   const summary = book.deck.summary();
   const slides = selectedSlides(book, view);
@@ -100,7 +101,7 @@ export function slideMenu(
       run: () => deleteSlides(book, view),
     },
     { type: 'divider' },
-    ...(layouts
+    ...(thumbnails
       ? ([
           {
             label: 'Slide Layout',
@@ -136,6 +137,17 @@ export function slideMenu(
       disabled: off,
       run: () => addSection(book, view),
     },
+    ...(thumbnails
+      ? ([
+          { type: 'divider' },
+          {
+            label: 'New Comment',
+            icon: 'insert:new-comment',
+            shortcut: 'mod+shift+m',
+            run: () => newComment(book, view),
+          },
+        ] as MenuEntry[])
+      : []),
   ];
 }
 

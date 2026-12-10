@@ -26,6 +26,8 @@ import {
   stepSize,
   typeText,
 } from './textEdit.ts';
+import { newComment } from './comments/Comments.tsx';
+import { openLink } from './insert/dialogs.tsx';
 import { cellKey } from './tables/tables.ts';
 import { apply, caretAt, lineOf, selectionRects } from './textGeometry.ts';
 import { type SlidesView, useView } from './view.ts';
@@ -223,6 +225,17 @@ export function TextEditing({
     if (mod && (k.toLowerCase() === 'z' || k.toLowerCase() === 'y')) return;
     e.stopPropagation();
     if (cellKey(book, view, e, item)) {
+      handled();
+      return;
+    }
+    // Insert Link ⌘K and New Comment ⌘⇧M, as the right-click menu shows them.
+    if (mod && !e.shiftKey && k.toLowerCase() === 'k') {
+      openLink(book, view);
+      handled();
+      return;
+    }
+    if (mod && e.shiftKey && e.code === 'KeyM') {
+      newComment(book, view);
       handled();
       return;
     }

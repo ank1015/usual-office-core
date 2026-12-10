@@ -5,7 +5,6 @@ import type { DisplayList, ObjectView } from '@usual-office/core/slides';
 import { type ComponentType, useEffect, useRef } from 'react';
 
 import type { RibbonTabSpec } from '../../editor/ribbon/DocumentRibbon.tsx';
-import { openDialog } from '../../editor/ribbon/controls.tsx';
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { useChartLinks } from '../charts/charts.ts';
 import { formatParagraphs, hasClip, type selectedObjects } from '../commands.ts';
@@ -18,7 +17,7 @@ import { clearCells, fitRows, tableSelected } from '../tables/tables.ts';
 import { openFormatTable, splitMerged, TableTab } from '../tables/TableTab.tsx';
 import type { SlidesView } from '../view.ts';
 import { CropOverlay, useCropping } from './crop.tsx';
-import { LinkDialog } from './dialogs.tsx';
+import { openLink } from './dialogs.tsx';
 import {
   openFormatPicture,
   pictureBorderEntries,
@@ -140,7 +139,7 @@ export function objectMenu(
   clipboard: MenuEntry[],
 ): MenuEntry[] | undefined {
   const only = picked.length === 1 ? picked[0] : undefined;
-  const link = () => openDialog((close) => <LinkDialog book={book} view={view} close={close} />);
+  const link = () => openLink(book, view);
   if (only?.kind === 'table')
     return [
       ...clipboard,
@@ -182,9 +181,14 @@ export function objectMenu(
           })),
       },
       { type: 'divider' },
-      { label: 'Insert Link', icon: 'insert:link', run: link },
+      { label: 'Insert Link', icon: 'insert:link', shortcut: 'mod+k', run: link },
       { type: 'divider' },
-      { label: 'New Comment', icon: 'insert:new-comment', run: () => newComment(book, view) },
+      {
+        label: 'New Comment',
+        icon: 'insert:new-comment',
+        shortcut: 'mod+shift+m',
+        run: () => newComment(book, view),
+      },
     ];
   if (only?.kind === 'picture')
     return [
@@ -213,7 +217,12 @@ export function objectMenu(
         run: () => openFormatPicture(book, view),
       },
       { type: 'divider' },
-      { label: 'New Comment', icon: 'insert:new-comment', run: () => newComment(book, view) },
+      {
+        label: 'New Comment',
+        icon: 'insert:new-comment',
+        shortcut: 'mod+shift+m',
+        run: () => newComment(book, view),
+      },
     ];
   return undefined;
 }

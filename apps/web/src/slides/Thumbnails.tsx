@@ -191,7 +191,7 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
     return { to, line, section: found.id };
   }
 
-  const contextEntries = (): MenuEntry[] => slideMenu(book, view, false, { layouts: true });
+  const contextEntries = (): MenuEntry[] => slideMenu(book, view, false, { thumbnails: true });
 
   return (
     <div className="sl-thumbs">

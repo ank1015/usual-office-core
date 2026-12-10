@@ -58,6 +58,8 @@ import { TextEditing } from './TextEditing.tsx';
 import { endEditing, plainText, startEditing, typeText } from './textEdit.ts';
 import { hitText, paragraphAt, textItemOf, toItem, wordAt } from './textGeometry.ts';
 import { imageOf } from './images.ts';
+import { newComment } from './comments/Comments.tsx';
+import { canLink, openLink } from './insert/dialogs.tsx';
 import { objectMenu, StageExtras } from './insert/extras.tsx';
 import { measure } from './measure.ts';
 import { gluable, lineTool, objectUnder, type Site, siteNear, sitesOf, unglued } from './glue.ts';
@@ -338,6 +340,12 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   /** The right-click menus PowerPoint for the web has: in text, on objects, on the slide. */
   function contextEntries(): MenuEntry[] {
     const picked = selectedObjects(book, view);
+    const commentEntry: MenuEntry = {
+      label: 'New Comment',
+      icon: 'insert:new-comment',
+      shortcut: 'mod+shift+m',
+      run: () => newComment(book, view),
+    };
     if (editing) {
       const field = () => overlay.current?.querySelector<HTMLTextAreaElement>('.sl-text-field');
       const command = (name: 'cut' | 'copy') => {
@@ -366,6 +374,16 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
           icon: 'doc:paragraph-options',
           run: () => openParagraph(book, view),
         },
+        { type: 'divider' },
+        {
+          label: 'Insert Link',
+          icon: 'insert:link',
+          shortcut: 'mod+k',
+          disabled: !canLink(book, view),
+          run: () => openLink(book, view),
+        },
+        { type: 'divider' },
+        commentEntry,
       ];
     }
     const clipboard: MenuEntry[] = [
@@ -504,6 +522,8 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         disabled: !only,
         run: () => openAltText(book, view),
       },
+      { type: 'divider' },
+      commentEntry,
     ];
   }
 
@@ -941,6 +961,12 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
       done();
     } else if (mod && e.shiftKey && selected.length && arrangeKey(e)) {
       restack(book, view, arrangeKey(e) ?? 'front');
+      done();
+    } else if (mod && e.shiftKey && e.code === 'KeyM') {
+      newComment(book, view);
+      done();
+    } else if (mod && !e.shiftKey && k.toLowerCase() === 'k') {
+      openLink(book, view);
       done();
     } else if (mod && k === 'F10') {
       openSelectionPane(book, view);

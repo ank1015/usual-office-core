@@ -3,7 +3,7 @@
 import type { Op } from '@usual-office/core/slides';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
 
-import { openPane, RibbonDialog } from '../../editor/ribbon/controls.tsx';
+import { openDialog, openPane, RibbonDialog } from '../../editor/ribbon/controls.tsx';
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { idMaker, run, selectedObjects } from '../commands.ts';
 import type { SlidesBook } from '../slidesBook.ts';
@@ -206,6 +206,12 @@ function linkTarget(book: SlidesBook, view: SlidesView) {
 /** Link is enabled while text is edited or a text object is selected. */
 export function canLink(book: SlidesBook, view: SlidesView): boolean {
   return !!linkTarget(book, view);
+}
+
+/** Insert › Link, the menus' Insert Link and ⌘K. */
+export function openLink(book: SlidesBook, view: SlidesView): void {
+  if (canLink(book, view))
+    openDialog((close) => <LinkDialog book={book} view={view} close={close} />);
 }
 
 type LinkTo = { url: string } | { slide: string } | { jump: string };

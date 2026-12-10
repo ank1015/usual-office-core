@@ -12,7 +12,7 @@ import { newComment } from '../comments/Comments.tsx';
 import type { SlidesBook } from '../slidesBook.ts';
 import { insertTable } from '../tables/tables.ts';
 import { type SlidesView, useView } from '../view.ts';
-import { canLink, IconsDialog, LinkDialog, openFooterPane, symbolEntries } from './dialogs.tsx';
+import { canLink, IconsDialog, openFooterPane, openLink, symbolEntries } from './dialogs.tsx';
 import { choosePictures, insertPictureFiles } from './pictures.ts';
 
 type Env = { book: SlidesBook; view: SlidesView };
@@ -146,9 +146,7 @@ export function InsertTail({ book, view }: Env) {
           icon="insert:link"
           text
           disabled={!canLink(book, view)}
-          onClick={() =>
-            openDialog((close) => <LinkDialog book={book} view={view} close={close} />)
-          }
+          onClick={() => openLink(book, view)}
         />
       </Group>
       <Group name="Comments">
