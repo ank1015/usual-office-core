@@ -2230,6 +2230,44 @@ fn a_picture_bullet_is_drawn_and_keeps_its_hanging_indent() {
     assert!((body.transform[4] + bullet.x - 57.6).abs() < 1.0);
 }
 
+/// SLIDES-TEXT-006: text `AutoFit` shrinks shows its drawn size, as `PowerPoint`'s Font Size box
+/// does (`217-autofit-shrunk-font-size.jpg`): 05-text slide 9 at 77.5%, levels 1, 2 and 9 of
+/// 28, 24 and 20 pt show 22, 19 and 16.
+#[test]
+fn shrunk_text_shows_its_drawn_size() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/slides/corpus/powerpoint");
+    let deck = Deck::from_pptx(&std::fs::read(root.join("05-text.pptx")).unwrap()).unwrap();
+    let slide = deck.summary().slides[8].id.clone();
+    let shapes = deck.slide_view(&slide, false).unwrap().shapes;
+    let body = shapes
+        .iter()
+        .find(|o| {
+            deck.plain_text(&o.id)
+                .is_ok_and(|t| t.starts_with("Level 1"))
+        })
+        .unwrap();
+    let title = shapes.iter().find(|o| o.id != body.id).unwrap();
+    let text = deck.plain_text(&body.id).unwrap();
+    let at = |line: &str| {
+        let i = text.split('\n').position(|l| l == line).unwrap();
+        let from: usize = text
+            .split('\n')
+            .take(i)
+            .map(|l| l.encode_utf16().count() + 1)
+            .sum();
+        deck.text_format(&body.id, from, from + 1).unwrap().run
+    };
+    let shown = |line: &str| (at(line).size, at(line).shown_size);
+    assert_eq!(shown("Level 1"), (Some(28.0), Some(22.0)));
+    assert_eq!(shown("Level 2"), (Some(24.0), Some(19.0)));
+    assert_eq!(shown("Level 9"), (Some(20.0), Some(16.0)));
+    // Text that is not shrunk has none.
+    assert_eq!(
+        deck.text_format(&title.id, 0, 1).unwrap().run.shown_size,
+        None
+    );
+}
+
 /// SLIDES-RENDER-001, SLIDES-SHAPE-009: what the painter needs to draw effects, text and table
 /// cells as `PowerPoint`'s pictures of the corpus show them (09-effects, 05-text, 06-tables).
 #[test]
