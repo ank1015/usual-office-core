@@ -114,7 +114,7 @@ function FormatPicturePane({ book, view }: Env) {
         <Slider
           label="Saturation"
           value={pct(picture.saturation)}
-          max={200}
+          max={400}
           unit="%"
           onChange={(v) => adjust('saturation', v / 100, 'saturation')}
           onDone={seal}
