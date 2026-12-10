@@ -69,7 +69,8 @@ Layout › | Hide Slide | Link to this Slide | Add Section (New Comment comes wi
 - Dragging a child moves only it; a resize of the group scales its children.
 - The right-click menu on objects is PowerPoint's: Cut, Copy, Paste | Layers (the Selection
   Pane), Group ›, Change Shape ›, Format Options, Arrange › (Bring to Front, Bring Forward, Send
-  Backward, Send to Back) | Alt Text | New Comment (⌘⇧M). While editing text: a misspelled
+  Backward, Send to Back) | Alt Text | Set Proofing Language | New Comment (⌘⇧M)
+  (`171-shape-with-text-context-menu.png`; Open in Immersive Reader is Not planned). While editing text: a misspelled
   word's Spelling › (`152-text-spelling-menu.png`), then Cut, Copy, Paste | Bullets ›,
   Numbering ›, Paragraph Options | Insert Link (⌘K) | Set Proofing Language | New Comment. On
   the empty slide: Paste | Slide Layout ›, Background › | Ruler. Add Animation comes with
@@ -283,9 +284,17 @@ under it (Ctrl on its own opens it): Keep Source Formatting, Merge Formatting (b
 underline only) and Paste Text Only, each replacing the paste as one undo step. A sheet range
 becomes a table (SLIDES-TABLE-005).
 
+Slides and objects copied in one slides tab paste into another as PowerPoint pastes into
+another presentation (`pasteFrom`): Copy keeps what they are, with their pictures and charts,
+so they paste even after the first tab changes or closes. A slide takes the other deck's
+layout of the same name, else of the same kind, else its first, keeping its content, notes,
+transition and animations; objects land where they were, a placeholder as a plain object.
+
 **Acceptance (Chromium):**
 
 - Copying a shape and pasting it on another slide adds it at the same place, selected.
+- Copying a slide with a picture in one slides tab and pasting it in another adds the slide
+  after the shown one, picture and all; objects pasted there land where they were.
 - Pasting a PNG or JPEG from another app (or a file) adds a picture in the middle of the slide,
   at its own size fitted to the slide, selected.
 - Pasting HTML with bold, a colour and a size from another app adds a text box keeping them,
