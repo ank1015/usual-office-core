@@ -151,9 +151,17 @@ export function Notes({ book, view }: { book: SlidesBook; view: SlidesView }) {
   };
 
   function entries(): MenuEntry[] {
+    const e = view.state.editing;
+    const none = !e || e.anchor === e.focus;
     return textMenu(book, view, [
-      { label: 'Cut', icon: 'cut', shortcut: 'mod+x', run: () => command('cut') },
-      { label: 'Copy', icon: 'copy', shortcut: 'mod+c', run: () => command('copy') },
+      { label: 'Cut', icon: 'cut', shortcut: 'mod+x', disabled: none, run: () => command('cut') },
+      {
+        label: 'Copy',
+        icon: 'copy',
+        shortcut: 'mod+c',
+        disabled: none,
+        run: () => command('copy'),
+      },
       {
         label: 'Paste',
         icon: 'paste',

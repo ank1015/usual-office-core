@@ -391,9 +391,17 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         field()?.focus({ preventScroll: true });
         document.execCommand(name);
       };
+      // With nothing selected, Cut and Copy are off (`48-text-context-menu.png`).
+      const none = editing.anchor === editing.focus;
       return textMenu(book, view, [
-        { label: 'Cut', icon: 'cut', shortcut: 'mod+x', run: () => command('cut') },
-        { label: 'Copy', icon: 'copy', shortcut: 'mod+c', run: () => command('copy') },
+        { label: 'Cut', icon: 'cut', shortcut: 'mod+x', disabled: none, run: () => command('cut') },
+        {
+          label: 'Copy',
+          icon: 'copy',
+          shortcut: 'mod+c',
+          disabled: none,
+          run: () => command('copy'),
+        },
         {
           label: 'Paste',
           icon: 'paste',
@@ -465,6 +473,8 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
           checked: view.state.ruler,
           run: () => view.set({ ruler: !view.state.ruler }),
         },
+        { type: 'divider' },
+        commentEntry,
       ];
     const only = picked.length === 1 ? picked[0] : undefined;
     const theirs = objectMenu(book, view, picked, clipboard);
@@ -1046,7 +1056,11 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
       aria-hidden="true"
     >
       {objects
-        .filter((o) => o.placeholder && o.empty && !selected.includes(o.id))
+        // In Slide Master view every placeholder shows its box (`70-slide-master.jpg`).
+        .filter(
+          (o) =>
+            o.placeholder && (o.empty || view.state.mode === 'master') && !selected.includes(o.id),
+        )
         .map((o) => (
           <BoxOutline key={'ph-' + o.id} box={boxOf(o)} z={z} className="sl-placeholder" />
         ))}

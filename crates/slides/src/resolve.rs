@@ -591,6 +591,61 @@ impl Deck {
         })
     }
 
+    /// The line, as `PowerPoint` draws it: the object's own `a:ln` over the placeholders' behind
+    /// it, then over the theme's line style, each giving what the one above leaves out. A width
+    /// or arrowheads alone keep the style's colour.
+    fn resolve_line(&self, chain: &Chain<'_>, shape: &ShapeChoice) -> Option<Styled<Line>> {
+        let own = |s: &ShapeChoice| s.shape_props()?.ln.as_deref().cloned();
+        let mut layers: Vec<(String, Line)> = own(shape)
+            .map(|l| ("own".to_owned(), l))
+            .into_iter()
+            .collect();
+        for (id, s) in self.behind(chain, shape) {
+            if let Some(l) = own(s) {
+                layers.push((id, l));
+            }
+        }
+        let reference = style_of(shape).and_then(|st| st.ln_ref.as_deref());
+        let theme = reference.and_then(|r| {
+            let idx = (r.idx.unwrap_or(0) as usize).checked_sub(1)?;
+            let format = chain.theme.and_then(|t| t.xml.format())?;
+            format.line_styles.as_deref()?.lines.get(idx).cloned()
+        });
+        if let Some(t) = theme {
+            layers.push(("theme".to_owned(), t));
+        }
+        let mut layers = layers.into_iter();
+        let (from, mut line) = layers.next()?;
+        // The style's colour stands for its placeholder colour when its fill is the one drawn.
+        let mut themed = from == "theme";
+        for (id, under) in layers {
+            if id == "theme" && line.fill.is_none() && under.fill.is_some() {
+                themed = true;
+            }
+            line = Line {
+                w: line.w.or(under.w),
+                cap: line.cap.or(under.cap),
+                cmpd: line.cmpd.or(under.cmpd),
+                algn: line.algn.or(under.algn),
+                fill: line.fill.or(under.fill),
+                dash: line.dash.or(under.dash),
+                join: line.join.or(under.join),
+                head_end: line.head_end.or(under.head_end),
+                tail_end: line.tail_end.or(under.tail_end),
+                ..line
+            };
+        }
+        Some(Styled {
+            value: line,
+            from,
+            placeholder_color: if themed {
+                reference.and_then(|r| r.color.as_deref().cloned())
+            } else {
+                None
+            },
+        })
+    }
+
     fn resolve_shape(&self, chain: &Chain<'_>, shape: &ShapeChoice) -> ResolvedShape {
         let transform = shape.transform().cloned().or_else(|| {
             self.behind(chain, shape)
@@ -619,19 +674,7 @@ impl Deck {
                 list.fills.get(i).cloned()
             },
         );
-        let line = self.styled(
-            chain,
-            shape,
-            |s| s.shape_props()?.ln.as_deref().cloned(),
-            |st| st.ln_ref.as_deref(),
-            |f, idx| {
-                f.line_styles
-                    .as_deref()?
-                    .lines
-                    .get(idx.checked_sub(1)?)
-                    .cloned()
-            },
-        );
+        let line = self.resolve_line(chain, shape);
         let effects = self.styled(
             chain,
             shape,

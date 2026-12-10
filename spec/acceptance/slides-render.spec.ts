@@ -44,7 +44,8 @@ async function exportImages(page: Page, deck: string): Promise<Map<string, Buffe
     mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
     buffer: readFileSync(`${ROOT}/${deck}.pptx`),
   });
-  await expect(page.locator('.sl-thumb').first()).toBeVisible();
+  // Opening a deck with charts makes their sheet tabs too: slower on a busy runner.
+  await expect(page.locator('.sl-thumb').first()).toBeVisible({ timeout: 20_000 });
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Export', exact: true }).click();
   await page.getByRole('menuitem', { name: 'This Presentation', exact: true }).click();

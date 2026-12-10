@@ -70,7 +70,12 @@ export function SlidesEditor({
             : view.state.focus === 'notes'
               ? '.sl-notes-text'
               : '.sl-overlay';
-      document.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
+      // While a slide's text is edited, its field has the keyboard back after a menu or dialog.
+      const field =
+        target === '.sl-overlay' && view.state.editing
+          ? document.querySelector<HTMLElement>('.sl-overlay .sl-text-field')
+          : null;
+      (field ?? document.querySelector<HTMLElement>(target))?.focus({ preventScroll: true });
     };
   }, [focusRef, view]);
 

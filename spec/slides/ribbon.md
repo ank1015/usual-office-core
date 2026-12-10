@@ -90,9 +90,12 @@ Add-ins, Designer and Copilot are left out.
   Selection Pane (⌘F10). Each is one undo step. With two or more objects PowerPoint for the web
   also has Auto Fix under Position Objects; it is not planned: it asks a Microsoft service, which
   moved nothing in nine tries (`177-` to `180-`), so no rule could be taken from it.
-- Find opens a find bar that finds text in every slide's objects and notes, in order, selecting
-  each match on its slide with Next and Previous; Replace replaces the match, and Replace All
-  every match, as one undo step, saying how many.
+- Find opens PowerPoint for the web's Find dialog (Find what, Match case, Find Next, Replace;
+  `64-find-dialog.png`), not modal, and Replace its Find & Replace (Replace with and Replace All
+  too; `63-find-replace-dialog.png`); Replace in Find turns it into Find & Replace. Find Next
+  finds text in every slide's objects and notes, in order, selecting each match on its slide
+  while the dialog keeps the keyboard; Replace replaces the match, and Replace All every match,
+  as one undo step, saying how many.
 - The Selection Pane lists the slide's objects front to back, groups with their children
   folded under a twist; each has an eye to hide and show it and a double-click renames it in
   place; Show All, Hide All, Bring Forward (▲) and Send Backward (▼) are at its top.

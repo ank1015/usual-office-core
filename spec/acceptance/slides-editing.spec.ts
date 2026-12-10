@@ -43,6 +43,16 @@ test('SLIDES-EDIT-007, SLIDES-RIBBON-009, SLIDES-RIBBON-005: text typed in place
   await expect(bold).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('ControlOrMeta+z');
   await expect(bold).toHaveAttribute('aria-pressed', 'false');
+
+  // ⌘J justifies the paragraphs, and Align shows it.
+  await page.keyboard.press('ControlOrMeta+j');
+  await page.getByRole('button', { name: 'Align', exact: true }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'Justify' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await page.keyboard.press('Escape');
+  await expect(field(page)).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(field(page)).toBeHidden();
 

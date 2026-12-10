@@ -286,14 +286,32 @@ export function formatText(book: SlidesBook, view: SlidesView, set: RunSet): voi
   book.seal();
 }
 
+/** `textFormat` gives an alignment as the file has it; `formatParagraphs` takes the API's name. */
+const ALIGN_NAMES: Record<string, string> = {
+  l: 'left',
+  ctr: 'center',
+  r: 'right',
+  just: 'justify',
+  justLow: 'justifyLow',
+  dist: 'distributed',
+  thaiDist: 'thaiDistributed',
+};
+
 /** Paragraph formatting over every paragraph the targets touch. */
 export function formatParagraphs(book: SlidesBook, view: SlidesView, set: ParaSet): void {
   const targets = textTargets(book, view);
   if (!targets.length) return;
+  const named = set.align ? { ...set, align: ALIGN_NAMES[set.align] ?? set.align } : set;
   book.seal();
   run(
     book,
-    targets.map((t) => ({ type: 'formatParagraphs', target: t.id, from: t.from, to: t.to, set })),
+    targets.map((t) => ({
+      type: 'formatParagraphs',
+      target: t.id,
+      from: t.from,
+      to: t.to,
+      set: named,
+    })),
   );
   book.seal();
 }

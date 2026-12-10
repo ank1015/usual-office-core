@@ -85,7 +85,8 @@ Layout › | Hide Slide | Link to this Slide | Add Section (New Comment comes wi
   (`171-shape-with-text-context-menu.png`; Open in Immersive Reader is Not planned). While editing text: a misspelled
   word's Spelling › (`152-text-spelling-menu.png`), then Cut, Copy, Paste | Bullets ›,
   Numbering ›, Paragraph Options | Insert Link (⌘K) | Set Proofing Language | New Comment. On
-  the empty slide: Paste | Slide Layout ›, Background › | Ruler. Add Animation comes with
+  the empty slide: Paste | Slide Layout ›, Background › | Ruler | New Comment
+  (`206-slide-context-menu-background.jpg`; Designer is P5). Add Animation comes with
   Phase 4.
 - The mini toolbar (`160-`, `161-`, `163-mini-toolbar-*.png`) shows over text selected with a
   drag (Font, Font Size, Grow Font Size, Shrink Font Size, Bold, Italic, Underline, Font Color ⌄
