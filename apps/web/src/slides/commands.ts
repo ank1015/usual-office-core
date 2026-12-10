@@ -245,18 +245,26 @@ export function insertShape(
   book: SlidesBook,
   view: SlidesView,
   geometry: string,
-  box?: { x: number; y: number; width: number; height: number },
+  box?: { x: number; y: number; width?: number; height?: number },
 ): void {
   const { slide } = view.state;
   if (!slide) return;
   const { width, height } = book.deck.summary();
   const textBox = geometry === 'textBox';
   const size = textBox ? { width: 240, height: 40 } : { width: 96, height: 96 };
-  const place = box ?? {
-    x: Math.round((width - size.width) / 2),
-    y: Math.round((height - size.height) / 2),
-    ...size,
-  };
+  // A box as drawn, a point clicked (the default size from there), or the slide's middle.
+  const place = box
+    ? {
+        x: Math.round(box.x),
+        y: Math.round(box.y),
+        width: box.width ?? size.width,
+        height: box.height ?? size.height,
+      }
+    : {
+        x: Math.round((width - size.width) / 2),
+        y: Math.round((height - size.height) / 2),
+        ...size,
+      };
   const id = idMaker(book).object(slide);
   const ops: Op[] = [
     textBox

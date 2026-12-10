@@ -399,7 +399,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
           view,
           g.geometry,
           tiny
-            ? undefined
+            ? g.from
             : line
               ? lineBox(g.from, g.at)
               : {

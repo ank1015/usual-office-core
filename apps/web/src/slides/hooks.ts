@@ -17,4 +17,3 @@ export function useRepaint(): number {
   useEffect(() => subscribeImages(() => setImages((n) => n + 1)), []);
   return measures * 100_000 + images;
 }
-
