@@ -1,6 +1,7 @@
 //! The canvas handle: batches, dry runs, units and the reads (README, CANVAS-AGENT-003 to -007).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use crate::apply::Tx;
 use crate::change::{Applied, Change, Checked};
@@ -22,6 +23,10 @@ struct Unit {
 pub struct Canvas {
     state: State,
     units: Vec<Unit>,
+    /// `None` before the first `checkpoint_dirty` (all frames dirty); `Some` tracks dirty frame IDs.
+    pub(crate) dirty_frames: Option<BTreeSet<String>>,
+    /// Frame IDs removed since the last `checkpoint_dirty`.
+    pub(crate) deleted_frames: BTreeSet<String>,
 }
 
 /// Checks `cx.if_revision` against `state`.
@@ -81,6 +86,8 @@ impl Canvas {
         Ok(Self {
             state: crate::file::from_json(json, asset_data)?,
             units: Vec::new(),
+            dirty_frames: None,
+            deleted_frames: BTreeSet::new(),
         })
     }
 
@@ -93,6 +100,8 @@ impl Canvas {
         Ok(Self {
             state: crate::file::from_json_loading(json, asset_data, true)?,
             units: Vec::new(),
+            dirty_frames: None,
+            deleted_frames: BTreeSet::new(),
         })
     }
 
@@ -160,7 +169,54 @@ impl Canvas {
         Self {
             state,
             units: Vec::new(),
+            dirty_frames: None,
+            deleted_frames: BTreeSet::new(),
         }
+    }
+
+    pub(crate) fn from_clean_state(state: State) -> Self {
+        Self {
+            state,
+            units: Vec::new(),
+            dirty_frames: Some(BTreeSet::new()),
+            deleted_frames: BTreeSet::new(),
+        }
+    }
+
+    fn mark_frame_dirty(&mut self, frame: &str) {
+        self.deleted_frames.remove(frame);
+        if let Some(dirty) = &mut self.dirty_frames {
+            dirty.insert(frame.to_owned());
+        }
+    }
+
+    fn replace_state(&mut self, next: State) {
+        if let Some(dirty) = &mut self.dirty_frames {
+            for (id, new_frame) in &next.frames {
+                if !self
+                    .state
+                    .frames
+                    .get(id)
+                    .is_some_and(|old| Arc::ptr_eq(old, new_frame))
+                {
+                    dirty.insert(id.clone());
+                    self.deleted_frames.remove(id);
+                }
+            }
+            for id in self.state.frames.keys() {
+                if !next.frames.contains_key(id) {
+                    dirty.remove(id);
+                    self.deleted_frames.insert(id.clone());
+                }
+            }
+        } else {
+            for id in self.state.frames.keys() {
+                if !next.frames.contains_key(id) {
+                    self.deleted_frames.insert(id.clone());
+                }
+            }
+        }
+        self.state = next;
     }
 
     pub fn revision(&self) -> u64 {
@@ -178,7 +234,7 @@ impl Canvas {
         let (state, applied) = run(&self.state, ops, cx)?;
         #[cfg(test)]
         crate::tests::assert_guarded(&applied);
-        self.state = state;
+        self.replace_state(state);
         if let Some(unit) = self.units.last_mut() {
             unit.batches.push((applied.clone(), cx.clone()));
         }
@@ -466,6 +522,7 @@ impl Canvas {
         }
 
         self.state.revision += 1;
+        self.mark_frame_dirty(frame);
 
         let out = Applied {
             reverse,
@@ -574,7 +631,7 @@ impl Canvas {
             streams.insert(frame, stream);
         }
         state.streams = streams;
-        self.state = state;
+        self.replace_state(state);
         Ok(changes)
     }
 

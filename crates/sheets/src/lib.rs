@@ -4,6 +4,7 @@
 pub mod border;
 pub mod cell;
 mod cell_store;
+mod checkpoint;
 pub mod data;
 mod data_links;
 mod error;

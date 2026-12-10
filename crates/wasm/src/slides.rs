@@ -254,6 +254,93 @@ impl Slides {
         Ok(Self::opened(inner))
     }
 
+    /// Encodes the full deck into a packed binary checkpoint blob (for zero-copy handoff to
+    /// `usual-wasm-io`).
+    #[wasm_bindgen(js_name = checkpointPacked)]
+    #[must_use]
+    pub fn checkpoint_packed(&self) -> Vec<u8> {
+        usual_base::encode_checkpoint(&self.inner)
+    }
+
+    /// Restores a deck from a packed binary checkpoint blob, hydrating asset bytes from
+    /// `(ids, data, lengths)` (keyed by asset ID or SHA-256) and the page asset store.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the checkpoint or asset payloads are invalid.
+    #[wasm_bindgen(js_name = fromCheckpointPacked)]
+    pub fn from_checkpoint_packed(
+        bytes: &[u8],
+        ids: Vec<String>,
+        data: &[u8],
+        lengths: Vec<u32>,
+    ) -> Result<Slides, JsError> {
+        let parts = usual_base::asset::split_packed(data, &lengths).map_err(refusal)?;
+        if parts.len() != ids.len() {
+            return Err(invalid("each asset id has its bytes"));
+        }
+        let mut asset_store = usual_base::Assets::default();
+        let mut by_id: std::collections::BTreeMap<String, Vec<u8>> =
+            std::collections::BTreeMap::new();
+        for (id, payload) in ids.into_iter().zip(parts) {
+            asset_store.add(&payload);
+            by_id.insert(id, payload);
+        }
+        crate::assets::share(&asset_store);
+        let mut deck: Deck = usual_base::decode_checkpoint(bytes).map_err(crate::wire_error)?;
+        for a in &mut deck.assets {
+            if a.bytes.is_empty() {
+                if let Some(b) = by_id.get(&a.id) {
+                    a.bytes = b.as_slice().into();
+                } else if let Some(b) = asset_store.get(&a.sha256) {
+                    a.bytes = b.into();
+                } else if let Some(b) = crate::assets::page_bytes(&a.sha256) {
+                    a.bytes = b.into();
+                }
+            }
+        }
+        Ok(Self::opened(deck))
+    }
+
+    /// Emits a full chunked binary checkpoint (manifest + all slide chunks).
+    #[wasm_bindgen(js_name = checkpointFull)]
+    #[must_use]
+    pub fn checkpoint_full(&self) -> crate::checkpoint::WasmCheckpointDelta {
+        use usual_base::ChunkedCheckpoint;
+        crate::checkpoint::WasmCheckpointDelta::from_delta(self.inner.checkpoint_full())
+    }
+
+    /// Emits an incremental dirty chunked binary checkpoint and clears dirty flags.
+    #[wasm_bindgen(js_name = checkpointDirty)]
+    pub fn checkpoint_dirty(&mut self) -> crate::checkpoint::WasmCheckpointDelta {
+        use usual_base::ChunkedCheckpoint;
+        crate::checkpoint::WasmCheckpointDelta::from_delta(self.inner.checkpoint_dirty())
+    }
+
+    /// Restores a deck from a binary manifest and packed slide chunks.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the manifest or any slide chunk is missing or corrupt.
+    #[wasm_bindgen(js_name = fromCheckpoint)]
+    pub fn from_checkpoint(
+        manifest: &[u8],
+        keys: Vec<String>,
+        data: &[u8],
+        lengths: Vec<u32>,
+    ) -> Result<Slides, JsError> {
+        use usual_base::ChunkedCheckpoint;
+        let map = crate::checkpoint::chunk_slice_map(&keys, data, &lengths)?;
+        let mut deck =
+            Deck::from_checkpoint(manifest, &|k| map.get(k).copied()).map_err(crate::wire_error)?;
+        for a in &mut deck.assets {
+            if a.bytes.is_empty()
+                && let Some(bytes) = crate::assets::page_bytes(&a.sha256)
+            {
+                a.bytes = bytes.into();
+            }
+        }
+        Ok(Self::opened(deck))
+    }
+
     /// The native file; with `assetData`, the assets' bytes in it.
     #[wasm_bindgen(js_name = toJson)]
     #[must_use]

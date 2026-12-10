@@ -1160,6 +1160,8 @@ fn build_deck(size: NewSize) -> Deck {
         package: Arc::new(package),
         unchanged: BTreeMap::new(),
         index: OnceLock::new(),
+        dirty_slides: None,
+        deleted_slides: std::collections::BTreeSet::new(),
     };
     crate::ids::assign_object_ids(&mut deck);
     let slide = deck.slide_mut(0);

@@ -6,7 +6,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use serde_json::value::RawValue;
-use usual_base::{ApplyCtx, Assets, Author, Engine, FxHashMap, FxHashSet, ImageFormat, Time};
+use usual_base::bin::{BinReader, BinWriter, kind};
+use usual_base::{
+    ApplyCtx, Assets, Author, CheckpointDelta, ChunkedCheckpoint, Engine, FxHashMap, FxHashSet,
+    ImageFormat, Time,
+};
 
 use crate::book::{Book, BookOp, GridSheet};
 use crate::change::{Change, RawChange, RawPart};
@@ -125,6 +129,28 @@ impl WorkbookRuntime {
         Ok(Self::new(Book::from_json(json)?))
     }
 
+    /// Encodes the [`Book`] metadata into a versioned binary checkpoint.
+    #[must_use]
+    pub fn book_checkpoint(&self) -> Vec<u8> {
+        let json = self.book.to_json();
+        let mut w = BinWriter::with_capacity(16 + json.len());
+        w.write_header(kind::BOOK_MANIFEST);
+        w.write_str(&json);
+        w.into_bytes()
+    }
+
+    /// Restores a runtime from a binary [`Book`] checkpoint produced by [`Self::book_checkpoint`].
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the binary header or book metadata is malformed.
+    pub fn from_book_checkpoint(bytes: &[u8]) -> Result<Self> {
+        let mut r = BinReader::new(bytes);
+        r.read_header(kind::BOOK_MANIFEST)?;
+        let json = r.read_str()?;
+        r.finish()?;
+        Self::from_book_json(json)
+    }
+
     #[must_use]
     pub fn book(&self) -> &Book {
         &self.book
@@ -154,6 +180,31 @@ impl WorkbookRuntime {
             }
         }
         self.docs.insert(tab.into(), doc);
+    }
+
+    /// Mounts a fresh empty document tab.
+    pub fn mount_new_doc(&mut self, tab: impl Into<String>) {
+        self.mount_doc(tab, usual_core::Document::default());
+    }
+
+    /// Parses and mounts a document tab from native JSON.
+    ///
+    /// # Errors
+    /// Returns an error if the JSON is invalid.
+    pub fn mount_doc_from_json(&mut self, tab: impl Into<String>, json: &str) -> Result<()> {
+        let doc = usual_core::Document::from_json(json).map_err(Error::from)?;
+        self.mount_doc(tab, doc);
+        Ok(())
+    }
+
+    /// Decodes and mounts a document tab from a packed binary checkpoint blob.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the binary checkpoint is corrupt.
+    pub fn mount_doc_packed(&mut self, tab: impl Into<String>, bytes: &[u8]) -> Result<()> {
+        let doc = usual_base::decode_checkpoint(bytes)?;
+        self.mount_doc(tab, doc);
+        Ok(())
     }
 
     pub fn unmount_doc(&mut self, tab: &str) -> Option<usual_core::Document> {
@@ -187,6 +238,31 @@ impl WorkbookRuntime {
         self.sheets = Some(wb);
     }
 
+    /// Mounts a fresh single-sheet workbook engine.
+    pub fn mount_new_sheets(&mut self) {
+        self.mount_sheets(usual_sheets::Workbook::new());
+    }
+
+    /// Parses and mounts the sheets engine from native JSON.
+    ///
+    /// # Errors
+    /// Returns an error if the JSON is invalid.
+    pub fn mount_sheets_from_json(&mut self, json: &str) -> Result<()> {
+        let wb = usual_sheets::file::from_json(json).map_err(Error::from)?;
+        self.mount_sheets(wb);
+        Ok(())
+    }
+
+    /// Decodes and mounts the sheets engine from a packed binary checkpoint blob.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the binary checkpoint is corrupt.
+    pub fn mount_sheets_packed(&mut self, bytes: &[u8]) -> Result<()> {
+        let wb = usual_base::decode_checkpoint(bytes)?;
+        self.mount_sheets(wb);
+        Ok(())
+    }
+
     pub fn unmount_sheets(&mut self) -> Option<usual_sheets::Workbook> {
         self.sheets.take()
     }
@@ -209,6 +285,31 @@ impl WorkbookRuntime {
         self.canvases.insert(tab.into(), canvas);
     }
 
+    /// Mounts a fresh empty canvas tab.
+    pub fn mount_new_canvas(&mut self, tab: impl Into<String>) {
+        self.mount_canvas(tab, usual_canvas::Canvas::new());
+    }
+
+    /// Parses and mounts a canvas tab from native JSON.
+    ///
+    /// # Errors
+    /// Returns an error if the JSON is invalid.
+    pub fn mount_canvas_from_json(&mut self, tab: impl Into<String>, json: &str) -> Result<()> {
+        let canvas = usual_canvas::Canvas::from_json(json, None)?;
+        self.mount_canvas(tab, canvas);
+        Ok(())
+    }
+
+    /// Decodes and mounts a canvas tab from a packed binary checkpoint blob.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the binary checkpoint is corrupt.
+    pub fn mount_canvas_packed(&mut self, tab: impl Into<String>, bytes: &[u8]) -> Result<()> {
+        let canvas = usual_base::decode_checkpoint(bytes)?;
+        self.mount_canvas(tab, canvas);
+        Ok(())
+    }
+
     pub fn unmount_canvas(&mut self, tab: &str) -> Option<usual_canvas::Canvas> {
         self.canvases.remove(tab)
     }
@@ -229,6 +330,26 @@ impl WorkbookRuntime {
             }
         }
         self.slides.insert(tab.into(), deck);
+    }
+
+    /// Parses and mounts a slides tab from native JSON.
+    ///
+    /// # Errors
+    /// Returns an error if the JSON is invalid.
+    pub fn mount_slides_from_json(&mut self, tab: impl Into<String>, json: &str) -> Result<()> {
+        let deck = usual_slides::Deck::from_json(json, None)?;
+        self.mount_slides(tab, deck);
+        Ok(())
+    }
+
+    /// Decodes and mounts a slides tab from a packed binary checkpoint blob.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the binary checkpoint is corrupt.
+    pub fn mount_slides_packed(&mut self, tab: impl Into<String>, bytes: &[u8]) -> Result<()> {
+        let deck = usual_base::decode_checkpoint(bytes)?;
+        self.mount_slides(tab, deck);
+        Ok(())
     }
 
     pub fn unmount_slides(&mut self, tab: &str) -> Option<usual_slides::Deck> {
@@ -292,6 +413,221 @@ impl WorkbookRuntime {
         self.canvases.retain(|id, _| live.contains(id.as_str()));
         self.slides.retain(|id, _| live.contains(id.as_str()));
         before - (self.docs.len() + self.canvases.len() + self.slides.len())
+    }
+
+    /// Unmounts any mounted tab engine (or `"sheets"`). Returns `true` if something was mounted.
+    pub fn unmount_tab(&mut self, target: &str) -> bool {
+        if target == "sheets" {
+            self.sheets.take().is_some()
+        } else {
+            self.docs.remove(target).is_some()
+                || self.canvases.remove(target).is_some()
+                || self.slides.remove(target).is_some()
+        }
+    }
+
+    /// Serializes a mounted tab engine (or `"book"` / `"sheets"`) as native JSON.
+    ///
+    /// # Errors
+    /// Returns `not_found` if `target` is not mounted.
+    pub fn tab_json(&self, target: &str) -> Result<String> {
+        if target == "book" {
+            return Ok(self.book.to_json());
+        }
+        if target == "sheets" {
+            let wb = self
+                .sheets
+                .as_ref()
+                .ok_or_else(|| Error::not_found("engine", "sheets"))?;
+            return Ok(usual_sheets::file::to_json(wb));
+        }
+        if let Some(doc) = self.docs.get(target) {
+            return Ok(doc.to_json());
+        }
+        if let Some(canvas) = self.canvases.get(target) {
+            return canvas.to_json(false);
+        }
+        if let Some(deck) = self.slides.get(target) {
+            return Ok(deck.to_json(false));
+        }
+        Err(Error::not_found("engine", target))
+    }
+
+    // -------------------------------------------------------------------------
+    // Chunked binary checkpoints (mount & incremental save)
+    // -------------------------------------------------------------------------
+
+    /// Restores and mounts a [`usual_core::Document`] tab from a chunked binary checkpoint.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the manifest or any referenced chunk is missing or corrupt.
+    pub fn mount_doc_from_checkpoint<'a>(
+        &mut self,
+        tab: impl Into<String>,
+        manifest: &[u8],
+        chunks: &(dyn Fn(&str) -> Option<&'a [u8]> + '_),
+    ) -> Result<()> {
+        let doc = usual_core::Document::from_checkpoint(manifest, chunks)?;
+        self.mount_doc(tab, doc);
+        Ok(())
+    }
+
+    /// Restores and mounts the [`usual_sheets::Workbook`] engine from a chunked binary checkpoint.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the manifest or any referenced chunk is missing or corrupt.
+    pub fn mount_sheets_from_checkpoint<'a>(
+        &mut self,
+        manifest: &[u8],
+        chunks: &(dyn Fn(&str) -> Option<&'a [u8]> + '_),
+    ) -> Result<()> {
+        let wb = usual_sheets::Workbook::from_checkpoint(manifest, chunks)?;
+        self.mount_sheets(wb);
+        Ok(())
+    }
+
+    /// Restores and mounts a [`usual_canvas::Canvas`] tab from a chunked binary checkpoint,
+    /// hydrating any assets already stored in the runtime's [`Assets`] store.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the manifest or any referenced chunk is missing or corrupt.
+    pub fn mount_canvas_from_checkpoint<'a>(
+        &mut self,
+        tab: impl Into<String>,
+        manifest: &[u8],
+        chunks: &(dyn Fn(&str) -> Option<&'a [u8]> + '_),
+    ) -> Result<()> {
+        let canvas = usual_canvas::Canvas::from_checkpoint_with_assets(
+            manifest,
+            chunks,
+            Some(&self.assets),
+        )?;
+        self.mount_canvas(tab, canvas);
+        Ok(())
+    }
+
+    /// Restores and mounts a [`usual_slides::Deck`] tab from a chunked binary checkpoint,
+    /// hydrating any assets already stored in the runtime's [`Assets`] store.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the manifest or any referenced chunk is missing or corrupt.
+    pub fn mount_slides_from_checkpoint<'a>(
+        &mut self,
+        tab: impl Into<String>,
+        manifest: &[u8],
+        chunks: &(dyn Fn(&str) -> Option<&'a [u8]> + '_),
+    ) -> Result<()> {
+        let deck =
+            usual_slides::Deck::from_checkpoint_with_assets(manifest, chunks, Some(&self.assets))?;
+        self.mount_slides(tab, deck);
+        Ok(())
+    }
+
+    /// Emits a full chunked binary checkpoint for `target` (`"book"`, `"sheets"`, or a mounted tab ID).
+    ///
+    /// # Errors
+    /// Returns `not_found` if `target` is not currently mounted.
+    pub fn checkpoint_tab_full(&self, target: &str) -> Result<CheckpointDelta> {
+        if target == "book" {
+            return Ok(CheckpointDelta {
+                manifest: self.book_checkpoint(),
+                dirty: Vec::new(),
+                deleted: Vec::new(),
+            });
+        }
+        if target == "sheets" {
+            let wb = self
+                .sheets
+                .as_ref()
+                .ok_or_else(|| Error::not_found("engine", "sheets"))?;
+            return Ok(wb.checkpoint_full());
+        }
+        if let Some(doc) = self.docs.get(target) {
+            return Ok(doc.checkpoint_full());
+        }
+        if let Some(canvas) = self.canvases.get(target) {
+            return Ok(canvas.checkpoint_full());
+        }
+        if let Some(deck) = self.slides.get(target) {
+            return Ok(deck.checkpoint_full());
+        }
+        Err(Error::not_found("engine", target))
+    }
+
+    /// Emits an incremental dirty chunked binary checkpoint for `target` (`"book"`, `"sheets"`,
+    /// or a mounted tab ID) and clears its dirty flags.
+    ///
+    /// # Errors
+    /// Returns `not_found` if `target` is not currently mounted.
+    pub fn checkpoint_tab_dirty(&mut self, target: &str) -> Result<CheckpointDelta> {
+        if target == "book" {
+            return Ok(CheckpointDelta {
+                manifest: self.book_checkpoint(),
+                dirty: Vec::new(),
+                deleted: Vec::new(),
+            });
+        }
+        if target == "sheets" {
+            let wb = self
+                .sheets
+                .as_mut()
+                .ok_or_else(|| Error::not_found("engine", "sheets"))?;
+            return Ok(wb.checkpoint_dirty());
+        }
+        if let Some(doc) = self.docs.get_mut(target) {
+            return Ok(doc.checkpoint_dirty());
+        }
+        if let Some(canvas) = self.canvases.get_mut(target) {
+            return Ok(canvas.checkpoint_dirty());
+        }
+        if let Some(deck) = self.slides.get_mut(target) {
+            return Ok(deck.checkpoint_dirty());
+        }
+        Err(Error::not_found("engine", target))
+    }
+
+    /// Emits incremental dirty checkpoints for `"book"` and every currently mounted engine,
+    /// clearing their dirty flags.
+    pub fn checkpoint_all_dirty(&mut self) -> Vec<(String, CheckpointDelta)> {
+        let mut out = Vec::with_capacity(
+            1 + usize::from(self.sheets.is_some())
+                + self.docs.len()
+                + self.canvases.len()
+                + self.slides.len(),
+        );
+        out.push((
+            "book".to_owned(),
+            CheckpointDelta {
+                manifest: self.book_checkpoint(),
+                dirty: Vec::new(),
+                deleted: Vec::new(),
+            },
+        ));
+        if let Some(wb) = &mut self.sheets {
+            out.push(("sheets".to_owned(), wb.checkpoint_dirty()));
+        }
+        let mut doc_ids: Vec<String> = self.docs.keys().cloned().collect();
+        doc_ids.sort();
+        for id in doc_ids {
+            if let Some(doc) = self.docs.get_mut(&id) {
+                out.push((id, doc.checkpoint_dirty()));
+            }
+        }
+        let mut canvas_ids: Vec<String> = self.canvases.keys().cloned().collect();
+        canvas_ids.sort();
+        for id in canvas_ids {
+            if let Some(canvas) = self.canvases.get_mut(&id) {
+                out.push((id, canvas.checkpoint_dirty()));
+            }
+        }
+        let mut slide_ids: Vec<String> = self.slides.keys().cloned().collect();
+        slide_ids.sort();
+        for id in slide_ids {
+            if let Some(deck) = self.slides.get_mut(&id) {
+                out.push((id, deck.checkpoint_dirty()));
+            }
+        }
+        out
     }
 
     // -------------------------------------------------------------------------

@@ -9,7 +9,7 @@
 //! and formulas are deduplicated in [`StringPool`] (`Arc<str>` + cached parsed [`Value`]).
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::sync::Arc;
 
@@ -83,6 +83,42 @@ impl CellVal {
     }
 
     #[inline]
+    pub(crate) const fn raw_bits(self) -> u64 {
+        self.0
+    }
+
+    pub(crate) fn from_raw_bits(bits: u64, pool_len: usize) -> usual_base::Result<Self> {
+        if (bits & QNAN) != QNAN {
+            let f = f64::from_bits(bits);
+            if !f.is_finite() {
+                return Err(usual_base::Error::invalid_file("non-finite CellVal number"));
+            }
+            return Ok(Self(bits));
+        }
+        match bits & TAG_MASK {
+            TAG_BOOL => {
+                if (bits & !TAG_MASK) > 1 {
+                    return Err(usual_base::Error::invalid_file(
+                        "invalid CellVal bool payload",
+                    ));
+                }
+                Ok(Self(bits))
+            }
+            TAG_SYM | TAG_FORMULA => {
+                let payload = bits & !TAG_MASK;
+                let id = (bits & PAYLOAD_MASK) as usize;
+                if payload != (id as u64) || id >= pool_len {
+                    return Err(usual_base::Error::invalid_file(
+                        "CellVal symbol id out of range",
+                    ));
+                }
+                Ok(Self(bits))
+            }
+            _ => Err(usual_base::Error::invalid_file("unknown CellVal tag")),
+        }
+    }
+
+    #[inline]
     pub(crate) fn decode(self) -> CellDecoded {
         if (self.0 & QNAN) != QNAN {
             return CellDecoded::Number(f64::from_bits(self.0));
@@ -113,9 +149,68 @@ struct PoolEntry {
 pub(crate) struct StringPool {
     entries: Vec<PoolEntry>,
     index: FxHashMap<Arc<str>, SymId>,
+    dirty: bool,
 }
 
 impl StringPool {
+    #[inline]
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    #[inline]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    #[inline]
+    pub(crate) fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    #[inline]
+    pub(crate) fn clear_dirty(&mut self) {
+        self.dirty = false;
+    }
+
+    #[inline]
+    pub(crate) fn mark_dirty(&mut self) {
+        if !self.entries.is_empty() {
+            self.dirty = true;
+        }
+    }
+
+    pub(crate) fn entries_raw(&self) -> impl Iterator<Item = (&str, bool)> + '_ {
+        self.entries
+            .iter()
+            .map(|e| (e.text.as_ref(), e.text.starts_with('=')))
+    }
+
+    pub(crate) fn from_entries(raw: Vec<(&str, bool)>) -> Self {
+        let len = raw.len();
+        let mut entries = Vec::with_capacity(len);
+        let mut index = FxHashMap::with_capacity_and_hasher(len, usual_base::FxBuildHasher);
+        for (i, (text, is_formula)) in raw.into_iter().enumerate() {
+            let arc: Arc<str> = Arc::from(text);
+            let parsed = if is_formula {
+                Value::Empty
+            } else {
+                Value::parse_arc(&arc).unwrap_or(Value::Empty)
+            };
+            let id = SymId(i as u32);
+            entries.push(PoolEntry {
+                text: Arc::clone(&arc),
+                parsed,
+            });
+            index.insert(arc, id);
+        }
+        Self {
+            entries,
+            index,
+            dirty: false,
+        }
+    }
+
     #[inline]
     pub(crate) fn intern(&mut self, s: &str, is_formula: bool) -> SymId {
         if let Some(&id) = self.index.get(s) {
@@ -133,6 +228,7 @@ impl StringPool {
             parsed,
         });
         self.index.insert(arc, id);
+        self.dirty = true;
         id
     }
 
@@ -532,6 +628,7 @@ pub(crate) struct CellStore {
     pool: StringPool,
     len: usize,
     formula_count: usize,
+    deleted_blocks: BTreeSet<u32>,
 }
 
 impl PartialEq for CellStore {
@@ -575,6 +672,49 @@ impl PartialEq for CellStore {
 impl CellStore {
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    pub(crate) fn from_parts(pool: StringPool, blocks: BTreeMap<u32, RowBlock>) -> Self {
+        let mut len = 0usize;
+        let mut formula_count = 0usize;
+        for block in blocks.values() {
+            len += block.pos.len();
+            formula_count += block.formula_count as usize;
+        }
+        Self {
+            blocks,
+            pool,
+            len,
+            formula_count,
+            deleted_blocks: BTreeSet::new(),
+        }
+    }
+
+    pub(crate) fn blocks(&self) -> &BTreeMap<u32, RowBlock> {
+        &self.blocks
+    }
+
+    pub(crate) fn blocks_mut(&mut self) -> &mut BTreeMap<u32, RowBlock> {
+        &mut self.blocks
+    }
+
+    pub(crate) fn pool(&self) -> &StringPool {
+        &self.pool
+    }
+
+    pub(crate) fn pool_mut(&mut self) -> &mut StringPool {
+        &mut self.pool
+    }
+
+    pub(crate) fn take_deleted_blocks(&mut self) -> BTreeSet<u32> {
+        std::mem::take(&mut self.deleted_blocks)
+    }
+
+    pub(crate) fn mark_all_dirty(&mut self) {
+        self.pool.mark_dirty();
+        for block in self.blocks.values_mut() {
+            block.dirty = true;
+        }
     }
 
     #[inline]
@@ -678,6 +818,7 @@ impl CellStore {
     pub(crate) fn insert_val(&mut self, at: CellRef, val: CellVal) -> Option<CellVal> {
         let bid = at.row / BLOCK_ROWS;
         let packed = pack_pos(at.row % BLOCK_ROWS, at.col);
+        self.deleted_blocks.remove(&bid);
         let block = self.blocks.entry(bid).or_default();
         let old = block.insert(packed, val);
         match old {
@@ -729,6 +870,7 @@ impl CellStore {
         };
         let mut block = RowBlock::with_capacity(prev_len);
         block.push_tail(packed, val);
+        self.deleted_blocks.remove(&bid);
         self.blocks.insert(bid, block);
         self.len += 1;
         if val.is_formula() {
@@ -755,6 +897,7 @@ impl CellStore {
         }
         if block.is_empty() {
             self.blocks.remove(&bid);
+            self.deleted_blocks.insert(bid);
         }
         Some(old)
     }
@@ -783,6 +926,7 @@ impl CellStore {
         }
         for bid in empty_bids {
             self.blocks.remove(&bid);
+            self.deleted_blocks.insert(bid);
         }
         self.len -= total_removed;
         self.formula_count -= total_formulas;
@@ -834,6 +978,7 @@ impl CellStore {
         }
         for bid in empty_bids {
             self.blocks.remove(&bid);
+            self.deleted_blocks.insert(bid);
         }
         self.len -= total_removed;
         self.formula_count -= total_formulas;
@@ -846,6 +991,7 @@ impl CellStore {
         mut map: impl FnMut(CellRef, CellVal, &mut StringPool) -> Option<(CellRef, CellVal)>,
     ) {
         let old_blocks = std::mem::take(&mut self.blocks);
+        self.deleted_blocks.extend(old_blocks.keys().copied());
         let mut items: Vec<(CellRef, CellVal)> = Vec::with_capacity(self.len);
         for (bid, block) in old_blocks {
             for (p, v) in block.pos.into_iter().zip(block.vals) {
@@ -957,6 +1103,7 @@ impl CellStore {
         }
         for bid in empty_bids {
             self.blocks.remove(&bid);
+            self.deleted_blocks.insert(bid);
         }
         self.len -= total_removed;
         self.formula_count -= total_formulas;
@@ -979,6 +1126,7 @@ impl CellStore {
                 j += 1;
             }
             let slice = &extracted[i..j];
+            self.deleted_blocks.remove(&bid);
             let block = self.blocks.entry(bid).or_default();
             if block.is_empty() {
                 block.pos.reserve_exact(slice.len());

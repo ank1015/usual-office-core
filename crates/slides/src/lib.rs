@@ -7,6 +7,7 @@
 pub mod api;
 mod apply;
 pub mod chart;
+mod checkpoint;
 pub mod display;
 mod edit;
 pub mod editing;

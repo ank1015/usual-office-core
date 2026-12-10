@@ -201,6 +201,65 @@ impl Canvas {
         Self::default()
     }
 
+    /// Encodes the full canvas into a packed binary checkpoint blob.
+    #[wasm_bindgen(js_name = checkpointPacked)]
+    #[must_use]
+    pub fn checkpoint_packed(&self) -> Vec<u8> {
+        usual_base::encode_checkpoint(&self.inner)
+    }
+
+    /// Restores a canvas from a packed binary checkpoint blob.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the checkpoint is corrupt or unsupported.
+    #[wasm_bindgen(js_name = fromCheckpointPacked)]
+    pub fn from_checkpoint_packed(bytes: &[u8]) -> Result<Canvas, JsError> {
+        let inner: usual_canvas::Canvas =
+            usual_base::decode_checkpoint(bytes).map_err(crate::wire_error)?;
+        Ok(Self {
+            inner,
+            delta_mask: None,
+            unit_depth: 0,
+        })
+    }
+
+    /// Emits a full chunked binary checkpoint (manifest + all frame chunks).
+    #[wasm_bindgen(js_name = checkpointFull)]
+    #[must_use]
+    pub fn checkpoint_full(&self) -> crate::checkpoint::WasmCheckpointDelta {
+        use usual_base::ChunkedCheckpoint;
+        crate::checkpoint::WasmCheckpointDelta::from_delta(self.inner.checkpoint_full())
+    }
+
+    /// Emits an incremental dirty chunked binary checkpoint and clears dirty flags.
+    #[wasm_bindgen(js_name = checkpointDirty)]
+    pub fn checkpoint_dirty(&mut self) -> crate::checkpoint::WasmCheckpointDelta {
+        use usual_base::ChunkedCheckpoint;
+        crate::checkpoint::WasmCheckpointDelta::from_delta(self.inner.checkpoint_dirty())
+    }
+
+    /// Restores a canvas from a binary manifest and packed chunk payloads.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the manifest or any chunk is missing or corrupt.
+    #[wasm_bindgen(js_name = fromCheckpoint)]
+    pub fn from_checkpoint(
+        manifest: &[u8],
+        keys: Vec<String>,
+        data: &[u8],
+        lengths: Vec<u32>,
+    ) -> Result<Canvas, JsError> {
+        use usual_base::ChunkedCheckpoint;
+        let map = crate::checkpoint::chunk_slice_map(&keys, data, &lengths)?;
+        let inner = usual_canvas::Canvas::from_checkpoint(manifest, &|k| map.get(k).copied())
+            .map_err(crate::wire_error)?;
+        Ok(Self {
+            inner,
+            delta_mask: None,
+            unit_depth: 0,
+        })
+    }
+
     /// The canvas a native file holds. Asset data the file keeps beside it comes as `ids`
     /// with their bytes one after another in `data`, cut at `lengths`.
     ///

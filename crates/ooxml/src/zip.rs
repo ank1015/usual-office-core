@@ -1,5 +1,6 @@
-//! Zip archives, as Office's files are (APPNOTE 6.3): written with their parts stored, as every
-//! reader takes them, and read whether a part is stored or deflated.
+//! Zip archives, as Office's files are (APPNOTE 6.3): written with XML/text parts DEFLATE-
+//! compressed (method 8, level 6) and already-compressed media parts stored (method 0), and read
+//! whether a part is stored or deflated.
 //!
 //! What is written is the same for the same parts: every part has one fixed time, as the engine
 //! has no clock (1980-01-01 00:00, the first a zip can say).
@@ -84,9 +85,20 @@ fn put32(out: &mut Vec<u8>, n: u32) {
     out.extend_from_slice(&n.to_le_bytes());
 }
 
+fn is_precompressed(name: &str) -> bool {
+    let Some((_, ext)) = name.rsplit_once('.') else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "mp4" | "mp3" | "woff2"
+    )
+}
+
 impl Writer {
-    /// Adds a part, stored. Its name and size are a document's, far below zip's limits
-    /// (65,535 parts, 4 GB).
+    /// Adds a part, DEFLATE-compressing XML/text parts (method 8, level 6) when that saves space
+    /// and keeping already-compressed media files stored (method 0). Its name and size are a
+    /// document's, far below zip's limits (65,535 parts, 4 GB).
     ///
     /// # Panics
     /// Panics if a part, name, or archive exceeds the classic ZIP limits.
@@ -95,15 +107,28 @@ impl Writer {
         let size = u32::try_from(bytes.len()).expect("a part below 4 GB");
         let name_len = u16::try_from(name.len()).expect("a part's name below 64 KB");
         let offset = u32::try_from(self.out.len()).expect("a zip below 4 GB");
+
+        let compressed = if !bytes.is_empty() && !is_precompressed(name) {
+            let deflated = miniz_oxide::deflate::compress_to_vec(bytes, 6);
+            (deflated.len() < bytes.len()).then_some(deflated)
+        } else {
+            None
+        };
+        let (method, payload): (u16, &[u8]) = match compressed.as_deref() {
+            Some(data) => (DEFLATED, data),
+            None => (STORED, bytes),
+        };
+        let packed = u32::try_from(payload.len()).expect("a part below 4 GB");
+
         // The local header and the central directory's say the same of the part.
         let common = |out: &mut Vec<u8>| {
             put16(out, VERSION);
             put16(out, 0); // flags
-            put16(out, STORED);
+            put16(out, method);
             put16(out, 0); // time: 00:00:00
             put16(out, DATE);
             put32(out, crc);
-            put32(out, size);
+            put32(out, packed);
             put32(out, size);
             put16(out, name_len);
             put16(out, 0); // extra field
@@ -111,7 +136,7 @@ impl Writer {
         put32(&mut self.out, LOCAL);
         common(&mut self.out);
         self.out.extend_from_slice(name.as_bytes());
-        self.out.extend_from_slice(bytes);
+        self.out.extend_from_slice(payload);
 
         put32(&mut self.central, CENTRAL);
         put16(&mut self.central, VERSION); // made by: MS-DOS, 2.0
@@ -424,5 +449,37 @@ mod tests {
         put16(&mut bytes, 0);
         let archive = Archive::new(&bytes).unwrap();
         assert_eq!(archive.read("x").unwrap().unwrap(), text);
+    }
+
+    #[test]
+    fn xml_parts_are_deflated_and_media_parts_stay_stored() {
+        let xml = "<w:p><w:r><w:t>Repeated XML content for compression testing.</w:t></w:r></w:p>"
+            .repeat(100);
+        let fake_png = vec![
+            0x89, b'P', b'N', b'G', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ]
+        .repeat(20);
+        let mut zip = Writer::default();
+        zip.add("word/document.xml", xml.as_bytes());
+        zip.add("word/media/image1.PNG", &fake_png);
+        let bytes = zip.finish();
+
+        let archive = Archive::new(&bytes).unwrap();
+        assert_eq!(archive.entries[0].method, DEFLATED);
+        assert!(
+            archive.entries[0].packed * 5 < archive.entries[0].size,
+            "XML should compress >5x (packed={}, size={})",
+            archive.entries[0].packed,
+            archive.entries[0].size
+        );
+        assert_eq!(archive.entries[1].method, STORED);
+        assert_eq!(
+            archive.read("word/document.xml").unwrap().unwrap(),
+            xml.as_bytes()
+        );
+        assert_eq!(
+            archive.read("word/media/image1.png").unwrap().unwrap(),
+            fake_png
+        );
     }
 }

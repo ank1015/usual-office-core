@@ -10,9 +10,9 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [features]
-default = ["files"]
-# Importing and exporting Word and Excel files. Off for a copy of the engine that only applies
-# changes and keeps the engines' own files (decision 0038).
+default = []
+# Importing and exporting Word, Excel and PowerPoint files lives in usual-wasm-io; kept optional
+# here only for callers that explicitly opt into a single combined build (decision 0038).
 files = ["usual-core/files", "usual-sheets/files", "usual-slides/files"]
 boundary-perf = []
 

@@ -406,3 +406,89 @@ fn check_json_validates_envelope_without_deserializing_engine_ops() {
         "invalid_value"
     );
 }
+
+#[test]
+fn chunked_binary_checkpoint_roundtrip_across_all_four_engines() {
+    use std::collections::BTreeMap;
+
+    let mut rt = full_runtime();
+
+    // Mutate all 4 engines + book in one atomic change.
+    let change = change_json(
+        "c-all-ck",
+        r#"
+        {"kind":"book","ops":[{"type":"renameBook","name":"Checkpointed Book"}]},
+        {"kind":"document","tab":"d1","ops":[{"type":"insertText","paragraph":"p1","at":0,"text":"Doc checkpoint!"}]},
+        {"kind":"sheets","ops":[{"type":"setCell","sheet":"sheet-1","row":0,"col":0,"input":"42"},{"type":"setCell","sheet":"sheet-1","row":0,"col":1,"input":"=A1*2"}]},
+        {"kind":"canvas","tab":"c1","ops":[{"type":"addFrame","id":"f1","page":"p1","name":"Card","x":10,"y":20,"width":300,"height":200,"html":"<div>Hi</div>"}]},
+        {"kind":"slides","tab":"sl1","ops":[{"type":"updateSlide","slide":"slide1","set":{"hidden":true}}]}
+        "#,
+    );
+    rt.apply_change_json(&change, &ApplyChangeOptions::default())
+        .expect("multi-engine change applied");
+
+    // Save initial dirty checkpoints into a simulated KV chunk store per target.
+    let mut manifests: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    let mut chunks: BTreeMap<String, BTreeMap<String, Vec<u8>>> = BTreeMap::new();
+    for (target, delta) in rt.checkpoint_all_dirty() {
+        manifests.insert(target.clone(), delta.manifest);
+        let entry = chunks.entry(target).or_default();
+        for k in delta.deleted {
+            entry.remove(&k);
+        }
+        for (k, v) in delta.dirty {
+            entry.insert(k, v);
+        }
+    }
+
+    // Apply a second edit touching only sheets & doc, then checkpoint incrementally.
+    let change2 = change_json(
+        "c-inc",
+        r#"
+        {"kind":"sheets","ops":[{"type":"setCell","sheet":"sheet-1","row":0,"col":0,"input":"100"}]},
+        {"kind":"document","tab":"d1","ops":[{"type":"insertText","paragraph":"p1","at":0,"text":"Updated: "}]}
+        "#,
+    );
+    rt.apply_change_json(&change2, &ApplyChangeOptions::default())
+        .expect("incremental change applied");
+
+    for target in ["sheets", "d1"] {
+        let delta = rt.checkpoint_tab_dirty(target).expect("dirty checkpoint");
+        assert_eq!(delta.dirty.len(), 1, "{target} must dirty exactly 1 chunk");
+        manifests.insert(target.to_owned(), delta.manifest);
+        let entry = chunks.entry(target.to_owned()).or_default();
+        for k in delta.deleted {
+            entry.remove(&k);
+        }
+        for (k, v) in delta.dirty {
+            entry.insert(k, v);
+        }
+    }
+
+    // Cold-restore a brand new WorkbookRuntime from the binary chunk store.
+    let mut restored =
+        WorkbookRuntime::from_book_checkpoint(&manifests["book"]).expect("book restored");
+    restored
+        .mount_sheets_from_checkpoint(&manifests["sheets"], &|k| {
+            chunks["sheets"].get(k).map(Vec::as_slice)
+        })
+        .expect("sheets restored");
+    restored
+        .mount_doc_from_checkpoint("d1", &manifests["d1"], &|k| {
+            chunks["d1"].get(k).map(Vec::as_slice)
+        })
+        .expect("doc restored");
+    restored
+        .mount_canvas_from_checkpoint("c1", &manifests["c1"], &|k| {
+            chunks["c1"].get(k).map(Vec::as_slice)
+        })
+        .expect("canvas restored");
+    restored
+        .mount_slides_from_checkpoint("sl1", &manifests["sl1"], &|k| {
+            chunks["sl1"].get(k).map(Vec::as_slice)
+        })
+        .expect("slides restored");
+
+    assert_eq!(snapshot(&rt), snapshot(&restored));
+    assert_eq!(restored.canvas("c1").unwrap().parse_count(), 0);
+}

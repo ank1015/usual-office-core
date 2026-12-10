@@ -1,4 +1,4 @@
-import { loadCore, pageAssets } from '@usual-office/core';
+import { loadCore, loadIo, pageAssets } from '@usual-office/core';
 import { Workbook } from '@usual-office/core/sheets';
 import { importDocx } from './docx.ts';
 
@@ -14,7 +14,7 @@ function withAssets(read: ReturnType<typeof importDocx>): ImportResult {
 const send = (message: ImportMessage) => self.postMessage(message, { transfer: [] });
 self.addEventListener('message', async ({ data: file }: MessageEvent<File>) => {
   try {
-    const [bytes] = await Promise.all([file.arrayBuffer(), loadCore()]);
+    const [bytes] = await Promise.all([file.arrayBuffer(), loadCore(), loadIo()]);
     if (file.name.toLowerCase().endsWith('.xlsx')) {
       send({ stage: 'Opening Excel workbook…' });
       const { content, leftOut } = Workbook.readXlsx(

@@ -1,0 +1,22 @@
+[package]
+name = "usual-wasm-io"
+description = "Lazy Office I/O WASM module (.docx, .xlsx, .pptx import and export)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+usual-base = { path = "../base" }
+usual-core = { path = "../core", features = ["files"] }
+usual-sheets = { path = "../sheets", features = ["files"] }
+usual-slides = { path = "../slides", features = ["files"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+wasm-bindgen = "=0.2.130"
+
+[lints]
+workspace = true

@@ -208,8 +208,10 @@ fn a_template_is_saved_with_its_content_type_and_the_report_lists_what_is_left_o
         format: Some(Format::Potx),
         ..PptxOptions::default()
     });
-    let text = String::from_utf8_lossy(&bytes);
-    assert!(text.contains("presentationml.template.main+xml"));
+    let archive = usual_ooxml::zip::Archive::new(&bytes).unwrap();
+    let content_types =
+        String::from_utf8(archive.read("[Content_Types].xml").unwrap().unwrap()).unwrap();
+    assert!(content_types.contains("presentationml.template.main+xml"));
     let again = Deck::from_pptx(&bytes).unwrap();
     assert_eq!(again.summary().slide_count, 1);
 

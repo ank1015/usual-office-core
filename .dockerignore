@@ -2,5 +2,7 @@ node_modules/
 target/
 dist/
 packages/core/wasm/
+packages/core/wasm-io/
+packages/core/wasm-worker/
 test-results/
 playwright-report/

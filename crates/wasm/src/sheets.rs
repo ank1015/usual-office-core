@@ -192,6 +192,77 @@ impl Workbook {
         }
     }
 
+    /// Encodes the full workbook into a packed binary checkpoint (for zero-copy handoff to
+    /// `usual-wasm-io` without JSON serialization).
+    #[wasm_bindgen(js_name = checkpointPacked)]
+    #[must_use]
+    pub fn checkpoint_packed(&self) -> Vec<u8> {
+        usual_base::encode_checkpoint(&self.inner)
+    }
+
+    /// Restores a workbook from a packed binary checkpoint blob.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the checkpoint is corrupt or unsupported.
+    #[wasm_bindgen(js_name = fromCheckpointPacked)]
+    pub fn from_checkpoint_packed(bytes: &[u8]) -> Result<Workbook, JsError> {
+        let mut inner: usual_sheets::Workbook =
+            usual_base::decode_checkpoint(bytes).map_err(crate::wire_error)?;
+        let mut page = usual_base::Assets::default();
+        for id in inner.asset_ids() {
+            if let Some(b) = crate::assets::page_bytes(&id) {
+                page.add(&b);
+            }
+        }
+        if !page.is_empty() {
+            inner.keep_assets(&page);
+        }
+        Ok(Self { inner, open: None })
+    }
+
+    /// Emits a full chunked binary checkpoint (manifest + pools + all row blocks).
+    #[wasm_bindgen(js_name = checkpointFull)]
+    #[must_use]
+    pub fn checkpoint_full(&self) -> crate::checkpoint::WasmCheckpointDelta {
+        use usual_base::ChunkedCheckpoint;
+        crate::checkpoint::WasmCheckpointDelta::from_delta(self.inner.checkpoint_full())
+    }
+
+    /// Emits an incremental dirty chunked binary checkpoint and clears dirty flags.
+    #[wasm_bindgen(js_name = checkpointDirty)]
+    pub fn checkpoint_dirty(&mut self) -> crate::checkpoint::WasmCheckpointDelta {
+        use usual_base::ChunkedCheckpoint;
+        crate::checkpoint::WasmCheckpointDelta::from_delta(self.inner.checkpoint_dirty())
+    }
+
+    /// Restores a workbook from a binary manifest and packed chunk payloads.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the manifest or any chunk is missing or corrupt.
+    #[wasm_bindgen(js_name = fromCheckpoint)]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn from_checkpoint(
+        manifest: &[u8],
+        keys: Vec<String>,
+        data: &[u8],
+        lengths: Vec<u32>,
+    ) -> Result<Workbook, JsError> {
+        use usual_base::ChunkedCheckpoint;
+        let map = crate::checkpoint::chunk_slice_map(&keys, data, &lengths)?;
+        let mut inner = usual_sheets::Workbook::from_checkpoint(manifest, &|k| map.get(k).copied())
+            .map_err(crate::wire_error)?;
+        let mut page = usual_base::Assets::default();
+        for id in inner.asset_ids() {
+            if let Some(b) = crate::assets::page_bytes(&id) {
+                page.add(&b);
+            }
+        }
+        if !page.is_empty() {
+            inner.keep_assets(&page);
+        }
+        Ok(Self { inner, open: None })
+    }
+
     #[wasm_bindgen(js_name = structureProtected)]
     pub fn structure_protected(&self) -> bool {
         self.inner.structure_protected()

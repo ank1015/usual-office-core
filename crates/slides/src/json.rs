@@ -187,6 +187,8 @@ impl Deck {
                     package,
                     unchanged: BTreeMap::new(),
                     index: std::sync::OnceLock::new(),
+                    dirty_slides: None,
+                    deleted_slides: std::collections::BTreeSet::new(),
                 },
                 asset_data,
             )

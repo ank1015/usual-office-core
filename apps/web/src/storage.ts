@@ -1,4 +1,4 @@
-import { addAsset, assetBytes, namedAssets } from '@usual-office/core';
+import { addAsset, assetBytes, loadIo, namedAssets } from '@usual-office/core';
 import { Canvas } from '@usual-office/core/canvas';
 import { Deck } from '@usual-office/core/slides';
 import { base64 } from './image.ts';
@@ -574,6 +574,7 @@ export async function importExcelWorkbook(
     return { tabs, active };
   };
   if (destination) {
+    await loadIo();
     return editWorkbook(destination, (docs, put, _remove, snapshot, grid) => {
       const wb = grid();
       const current = found(docs[0]);

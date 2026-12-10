@@ -514,6 +514,8 @@ pub fn read(bytes: &[u8]) -> Result<Deck, Error> {
         }),
         unchanged: r.unchanged,
         index: std::sync::OnceLock::new(),
+        dirty_slides: None,
+        deleted_slides: std::collections::BTreeSet::new(),
     };
     assign_object_ids(&mut deck);
     Ok(deck)

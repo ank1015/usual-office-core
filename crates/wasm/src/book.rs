@@ -281,6 +281,128 @@ impl WorkbookRuntime {
         self.inner.evict_unused_assets()
     }
 
+    #[wasm_bindgen(js_name = bookCheckpoint)]
+    #[must_use]
+    pub fn book_checkpoint(&self) -> Vec<u8> {
+        self.inner.book_checkpoint()
+    }
+
+    /// Creates a runtime from a binary book checkpoint produced by `bookCheckpoint()`.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the checkpoint is corrupt or invalid.
+    #[wasm_bindgen(js_name = fromBookCheckpoint)]
+    pub fn from_book_checkpoint(bytes: &[u8]) -> Result<WorkbookRuntime, JsError> {
+        Ok(Self {
+            inner: InnerRuntime::from_book_checkpoint(bytes).map_err(refusal)?,
+        })
+    }
+
+    /// Mounts a document tab from a binary checkpoint manifest + packed chunks.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the manifest or any chunk is missing or corrupt.
+    #[wasm_bindgen(js_name = mountDocCheckpoint)]
+    pub fn mount_doc_checkpoint(
+        &mut self,
+        tab: &str,
+        manifest: &[u8],
+        keys: Vec<String>,
+        data: &[u8],
+        lengths: Vec<u32>,
+    ) -> Result<(), JsError> {
+        let map = crate::checkpoint::chunk_slice_map(&keys, data, &lengths)?;
+        self.inner
+            .mount_doc_from_checkpoint(tab, manifest, &|k| map.get(k).copied())
+            .map_err(refusal)
+    }
+
+    /// Mounts the sheets engine from a binary checkpoint manifest + packed chunks.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the manifest or any chunk is missing or corrupt.
+    #[wasm_bindgen(js_name = mountSheetsCheckpoint)]
+    pub fn mount_sheets_checkpoint(
+        &mut self,
+        manifest: &[u8],
+        keys: Vec<String>,
+        data: &[u8],
+        lengths: Vec<u32>,
+    ) -> Result<(), JsError> {
+        let map = crate::checkpoint::chunk_slice_map(&keys, data, &lengths)?;
+        self.inner
+            .mount_sheets_from_checkpoint(manifest, &|k| map.get(k).copied())
+            .map_err(refusal)
+    }
+
+    /// Mounts a canvas tab from a binary checkpoint manifest + packed chunks.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the manifest or any chunk is missing or corrupt.
+    #[wasm_bindgen(js_name = mountCanvasCheckpoint)]
+    pub fn mount_canvas_checkpoint(
+        &mut self,
+        tab: &str,
+        manifest: &[u8],
+        keys: Vec<String>,
+        data: &[u8],
+        lengths: Vec<u32>,
+    ) -> Result<(), JsError> {
+        let map = crate::checkpoint::chunk_slice_map(&keys, data, &lengths)?;
+        self.inner
+            .mount_canvas_from_checkpoint(tab, manifest, &|k| map.get(k).copied())
+            .map_err(refusal)
+    }
+
+    /// Mounts a slides tab from a binary checkpoint manifest + packed chunks.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the manifest or any chunk is missing or corrupt.
+    #[wasm_bindgen(js_name = mountSlidesCheckpoint)]
+    pub fn mount_slides_checkpoint(
+        &mut self,
+        tab: &str,
+        manifest: &[u8],
+        keys: Vec<String>,
+        data: &[u8],
+        lengths: Vec<u32>,
+    ) -> Result<(), JsError> {
+        let map = crate::checkpoint::chunk_slice_map(&keys, data, &lengths)?;
+        self.inner
+            .mount_slides_from_checkpoint(tab, manifest, &|k| map.get(k).copied())
+            .map_err(refusal)
+    }
+
+    /// Emits a full chunked binary checkpoint for `target`.
+    ///
+    /// # Errors
+    /// Returns `not_found` if `target` is not mounted.
+    #[wasm_bindgen(js_name = checkpointFull)]
+    pub fn checkpoint_full(
+        &self,
+        target: &str,
+    ) -> Result<crate::checkpoint::WasmCheckpointDelta, JsError> {
+        self.inner
+            .checkpoint_tab_full(target)
+            .map(crate::checkpoint::WasmCheckpointDelta::from_delta)
+            .map_err(refusal)
+    }
+
+    /// Emits an incremental dirty chunked binary checkpoint for `target` and clears its dirty flags.
+    ///
+    /// # Errors
+    /// Returns `not_found` if `target` is not mounted.
+    #[wasm_bindgen(js_name = checkpointDirty)]
+    pub fn checkpoint_dirty(
+        &mut self,
+        target: &str,
+    ) -> Result<crate::checkpoint::WasmCheckpointDelta, JsError> {
+        self.inner
+            .checkpoint_tab_dirty(target)
+            .map(crate::checkpoint::WasmCheckpointDelta::from_delta)
+            .map_err(refusal)
+    }
+
     /// Applies a `Change` JSON envelope atomically across all targeted mounted engines.
     /// Optional `options_json`: `{ accepted?: boolean, only?: "mounted" | string[] }`.
     /// Returns JSON `{ reverse: Change, touched: string[] }`.

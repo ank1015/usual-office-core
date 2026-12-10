@@ -2,6 +2,7 @@ import {
   addAsset,
   Document as LocalDocument,
   loadCore,
+  loadIo,
   type WorkerSnapshot,
 } from '@usual-office/core';
 
@@ -11,7 +12,7 @@ self.addEventListener(
   'message',
   async ({ data }: MessageEvent<WorkerSnapshot & { title: string }>) => {
     try {
-      await loadCore();
+      await Promise.all([loadCore(), loadIo()]);
       // The bytes of its pictures, which the document names (CHANGE-ASSET-002).
       for (const [, bytes] of data.assets ?? []) addAsset(bytes);
       using model = LocalDocument.fromJson(data.content);

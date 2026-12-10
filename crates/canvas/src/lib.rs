@@ -27,6 +27,7 @@ mod apply;
 pub mod assets;
 pub mod canvas;
 pub mod change;
+mod checkpoint;
 pub mod comments;
 pub mod components;
 pub mod context;

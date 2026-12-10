@@ -226,6 +226,24 @@ impl StyleTable {
         &self.styles[id.0 as usize]
     }
 
+    #[inline]
+    pub(crate) fn as_slice(&self) -> &[Arc<CellFormat>] {
+        &self.styles
+    }
+
+    pub(crate) fn from_vec(raw: Vec<CellFormat>) -> Self {
+        let len = raw.len();
+        let mut styles = Vec::with_capacity(len);
+        let mut index = FxHashMap::with_capacity_and_hasher(len, usual_base::FxBuildHasher);
+        for (i, fmt) in raw.into_iter().enumerate() {
+            let arc = Arc::new(fmt);
+            let id = StyleId(i as u32);
+            styles.push(Arc::clone(&arc));
+            index.insert(StyleKey(arc), id);
+        }
+        Self { styles, index }
+    }
+
     /// Compares two sheets' format regions semantically regardless of `StyleId` assignment order.
     pub(crate) fn eq_regions(
         a: &Regions<StyleId>,

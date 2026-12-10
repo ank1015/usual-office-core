@@ -2,6 +2,7 @@
 //! Usual Office engines.
 
 pub mod asset;
+pub mod bin;
 pub mod color;
 pub mod ctx;
 pub mod date;
@@ -16,6 +17,10 @@ pub mod sort;
 pub mod validate;
 
 pub use asset::{Assets, Bytes};
+pub use bin::{
+    CheckpointDelta, ChunkedCheckpoint, decode_checkpoint, encode_checkpoint, pack_checkpoint,
+    unpack_checkpoint,
+};
 pub use ctx::ApplyCtx;
 pub use engine::Engine;
 pub use error::{Error, Result};
@@ -25,4 +30,4 @@ pub use protocol::{
     LinkCell, LinkColumn, LinkError, LinkParagraph, LinkReference, LinkScalar, LinkState,
     LinkValue, Time,
 };
-pub use rustc_hash::{FxHashMap, FxHashSet};
+pub use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};

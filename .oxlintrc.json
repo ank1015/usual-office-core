@@ -18,7 +18,12 @@
       }
     ]
   },
-  "ignorePatterns": ["packages/core/wasm/**", "dist/**"],
+  "ignorePatterns": [
+    "packages/core/wasm/**",
+    "packages/core/wasm-io/**",
+    "packages/core/wasm-worker/**",
+    "dist/**"
+  ],
   "overrides": [
     {
       "files": ["scripts/**"],

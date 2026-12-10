@@ -3,6 +3,13 @@
 // measurer.
 
 import { call } from './errors.ts';
+import {
+  consumeCheckpointDelta,
+  packChunks,
+  type CheckpointDelta,
+  type ChunkSource,
+} from './checkpoint.ts';
+import { fromPptxRaw as ioFromPptxRaw, slidesToPptx as ioSlidesToPptx } from './io.ts';
 import { opsToJsonWithBinaries, packBinaries, parseJson } from './json.ts';
 export { CoreError } from './errors.ts';
 import { Slides as WasmSlides } from '../wasm/usual_wasm.js';
@@ -182,7 +189,30 @@ export class Deck implements Disposable {
 
   /** The deck a .pptx, .potx or .ppsx file holds. Throws `CoreError` when it does not open. */
   static fromPptx(bytes: Uint8Array): Deck {
-    return new Deck(call(() => WasmSlides.fromPptx(bytes)));
+    const { checkpoint, assetIds, assetData, assetLengths } = ioFromPptxRaw(bytes);
+    return new Deck(
+      call(() => WasmSlides.fromCheckpointPacked(checkpoint, assetIds, assetData, assetLengths)),
+    );
+  }
+
+  static fromCheckpointPacked(
+    bytes: Uint8Array,
+    assetData?: Map<string, Uint8Array> | Record<string, Uint8Array>,
+  ): Deck {
+    const entries =
+      assetData === undefined
+        ? []
+        : assetData instanceof Map
+          ? [...assetData]
+          : Object.entries(assetData);
+    const { data, lengths } = packBinaries(entries.map(([, b]) => b));
+    const ids = entries.map(([id]) => id);
+    return new Deck(call(() => WasmSlides.fromCheckpointPacked(bytes, ids, data, lengths)));
+  }
+
+  static fromCheckpoint(manifest: Uint8Array, chunks: ChunkSource): Deck {
+    const { keys, data, lengths } = packChunks(chunks);
+    return new Deck(call(() => WasmSlides.fromCheckpoint(manifest, keys, data, lengths)));
   }
 
   /** The deck a native file holds. `assetData` gives assets' bytes by asset id; assets still
@@ -204,8 +234,26 @@ export class Deck implements Disposable {
 
   /** The deck as a .pptx file: the parts no batch changed as they were opened, byte for byte.
    * `format` `potx` or `ppsx` saves a template or a show (SLIDES-PPTX-005). */
-  toPptx(options: { format?: 'pptx' | 'potx' | 'ppsx' } = {}): Uint8Array {
-    return this.#inner.toPptx(options.format);
+  toPptx(options: { format?: 'pptx' | 'potx' | 'ppsx' } = {}): Uint8Array<ArrayBuffer> {
+    const packed = this.#inner.checkpointPacked();
+    const assets: [string, Uint8Array][] = [];
+    for (const { id } of this.assets()) {
+      const bytes = this.assetBytes(id);
+      if (bytes) assets.push([id, bytes]);
+    }
+    return ioSlidesToPptx(packed, assets, options.format);
+  }
+
+  checkpointPacked(): Uint8Array<ArrayBuffer> {
+    return this.#inner.checkpointPacked() as Uint8Array<ArrayBuffer>;
+  }
+
+  checkpointFull(): CheckpointDelta {
+    return consumeCheckpointDelta(this.#inner.checkpointFull());
+  }
+
+  checkpointDirty(): CheckpointDelta {
+    return consumeCheckpointDelta(this.#inner.checkpointDirty());
   }
 
   /** The native file. With `assetData: false`, assets leave out their bytes. */

@@ -769,7 +769,8 @@ impl Workbook {
         let mut values = structural;
         for id in &restore.drop {
             let index = self.sheet_index(id)?;
-            self.sheets.remove(index);
+            let removed = self.sheets.remove(index);
+            self.record_deleted_sheet_chunks(&removed);
         }
         let mut puts = restore.put;
         usual_base::sort::sort_by_key(&mut puts, |put| put.at);

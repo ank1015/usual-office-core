@@ -4,10 +4,13 @@ mod book;
 mod canvas;
 mod canvas_view;
 mod changes;
+mod checkpoint;
 mod sheet_cells;
 mod sheets;
 mod slides;
 use changes::EditorView;
+use checkpoint::{WasmCheckpointDelta, chunk_slice_map};
+use usual_base::{ChunkedCheckpoint, decode_checkpoint, encode_checkpoint};
 use usual_core::Op;
 use wasm_bindgen::prelude::*;
 
@@ -115,6 +118,79 @@ impl Document {
         } else {
             timed!(self.inner.to_json())
         }
+    }
+
+    /// Encodes the full document into a single self-contained binary checkpoint blob (for
+    /// zero-copy handoff to `usual-wasm-io` or snapshot storage).
+    #[wasm_bindgen(js_name = checkpointPacked)]
+    #[must_use]
+    pub fn checkpoint_packed(&self) -> Vec<u8> {
+        encode_checkpoint(&self.inner)
+    }
+
+    /// Restores a document from a packed binary checkpoint blob.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the checkpoint is corrupt or unsupported.
+    #[wasm_bindgen(js_name = fromCheckpointPacked)]
+    pub fn from_checkpoint_packed(bytes: &[u8]) -> Result<Document, JsError> {
+        let mut inner: usual_core::Document = decode_checkpoint(bytes).map_err(wire_error)?;
+        let mut page = usual_base::Assets::default();
+        for id in inner.asset_ids() {
+            if let Some(b) = assets::page_bytes(&id) {
+                page.add(&b);
+            }
+        }
+        if !page.is_empty() {
+            inner.keep_assets(&page);
+        }
+        Ok(Self {
+            inner,
+            editor: None,
+        })
+    }
+
+    /// Emits a full chunked binary checkpoint (manifest + all block groups).
+    #[wasm_bindgen(js_name = checkpointFull)]
+    #[must_use]
+    pub fn checkpoint_full(&self) -> WasmCheckpointDelta {
+        WasmCheckpointDelta::from_delta(self.inner.checkpoint_full())
+    }
+
+    /// Emits an incremental dirty chunked binary checkpoint and clears dirty flags.
+    #[wasm_bindgen(js_name = checkpointDirty)]
+    pub fn checkpoint_dirty(&mut self) -> WasmCheckpointDelta {
+        WasmCheckpointDelta::from_delta(self.inner.checkpoint_dirty())
+    }
+
+    /// Restores a document from a binary manifest and packed chunk payloads.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the manifest or any chunk is missing or corrupt.
+    #[wasm_bindgen(js_name = fromCheckpoint)]
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn from_checkpoint(
+        manifest: &[u8],
+        keys: Vec<String>,
+        data: &[u8],
+        lengths: Vec<u32>,
+    ) -> Result<Document, JsError> {
+        let map = chunk_slice_map(&keys, data, &lengths)?;
+        let mut inner = usual_core::Document::from_checkpoint(manifest, &|k| map.get(k).copied())
+            .map_err(wire_error)?;
+        let mut page = usual_base::Assets::default();
+        for id in inner.asset_ids() {
+            if let Some(b) = assets::page_bytes(&id) {
+                page.add(&b);
+            }
+        }
+        if !page.is_empty() {
+            inner.keep_assets(&page);
+        }
+        Ok(Self {
+            inner,
+            editor: None,
+        })
     }
 
     /// Keeps a picture's bytes for this document and the page, and returns their asset ID, as

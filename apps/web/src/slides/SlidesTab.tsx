@@ -164,7 +164,7 @@ export function SlidesTab({
         slidesExport: slidesExports(
           book,
           () => file.name,
-          () => downloadPowerPoint(book.deck, file.name),
+          () => void downloadPowerPoint(book.deck, file.name),
         ),
       }),
       current: () => book?.deck.toJson() ?? file.content,

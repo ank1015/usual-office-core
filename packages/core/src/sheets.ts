@@ -1,10 +1,22 @@
 import { call, CoreError } from './errors.ts';
 export { CoreError } from './errors.ts';
+import {
+  consumeCheckpointDelta,
+  packChunks,
+  type CheckpointDelta,
+  type ChunkSource,
+} from './checkpoint.ts';
+import {
+  appendXlsx as ioAppendXlsx,
+  readXlsx as ioReadXlsx,
+  workbookToXlsx as ioWorkbookToXlsx,
+} from './io.ts';
 import { decodeCompactCells, layoutParentOf, patchCells } from './sheetCells.ts';
 export { layoutParentOf };
 import { parseJson, toJson } from './json.ts';
 import { instrument, measure } from './boundaryPerf.ts';
 import {
+  assetBytes as wasmAssetBytes,
   cellStyleCatalog as rawCellStyleCatalog,
   changeDecimals as rawChangeDecimals,
   fileVersion,
@@ -456,26 +468,45 @@ export class Workbook implements Disposable {
     return new Workbook(call(() => WasmWorkbook.fromJson(json))).#clocked();
   }
 
+  static fromCheckpointPacked(bytes: Uint8Array): Workbook {
+    return new Workbook(call(() => WasmWorkbook.fromCheckpointPacked(bytes))).#clocked();
+  }
+
+  static fromCheckpoint(manifest: Uint8Array, chunks: ChunkSource): Workbook {
+    const { keys, data, lengths } = packChunks(chunks);
+    return new Workbook(
+      call(() => WasmWorkbook.fromCheckpoint(manifest, keys, data, lengths)),
+    ).#clocked();
+  }
+
   static readXlsx(bytes: Uint8Array, prefix = ''): { content: string; leftOut: string[] } {
-    const [content, leftOut] = readJson<[string, string[]]>(() =>
-      WasmWorkbook.readXlsx(bytes, prefix),
-    );
-    return { content, leftOut };
+    return ioReadXlsx(bytes, prefix);
   }
 
   static appendImported(existing: string, source: string, names: string[]): string {
-    return call(() => WasmWorkbook.appendImported(existing, source, names));
+    return ioAppendXlsx(existing, source, names);
   }
 
   toXlsx(): { bytes: Uint8Array<ArrayBuffer>; leftOut: string[] } {
-    const exported = call(() => this.#inner.toXlsx());
-    try {
-      const bytes = exported.takeBytes() as Uint8Array<ArrayBuffer>;
-      const leftOut = parseJson<string[]>(exported.omittedJson());
-      return { bytes, leftOut };
-    } finally {
-      exported.free();
+    const packed = this.#inner.checkpointPacked();
+    const assets: [string, Uint8Array][] = [];
+    for (const id of this.assetIds()) {
+      const bytes = wasmAssetBytes(id);
+      if (bytes) assets.push([id, bytes]);
     }
+    return ioWorkbookToXlsx(packed, assets);
+  }
+
+  checkpointPacked(): Uint8Array<ArrayBuffer> {
+    return this.#inner.checkpointPacked() as Uint8Array<ArrayBuffer>;
+  }
+
+  checkpointFull(): CheckpointDelta {
+    return consumeCheckpointDelta(this.#inner.checkpointFull());
+  }
+
+  checkpointDirty(): CheckpointDelta {
+    return consumeCheckpointDelta(this.#inner.checkpointDirty());
   }
 
   /**

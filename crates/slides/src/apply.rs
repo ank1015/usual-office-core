@@ -98,6 +98,7 @@ impl Deck {
             });
         };
         finish(self, &diff, before.revision + 1, context);
+        self.record_slide_dirty_diff(&before);
         let reverse = vec![Op::Restore(Box::new(diff.restore))];
         if verify {
             let mut undone = self.clone();

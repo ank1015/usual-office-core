@@ -18,8 +18,9 @@ fn mixed_document_keeps_native_view_and_word_bytes() {
         fingerprint(&serde_json::to_vec(&doc.view()).unwrap()),
         (173_924, 0xd513_335e_e78b_8d00)
     );
+    // DEFLATE-compressed Word ZIP (down from 471,980 B stored -> 16,124 B deflated, 29.3x smaller).
     assert_eq!(
         fingerprint(&doc.docx("Benchmark").unwrap()),
-        (471_980, 0xfd32_3b2c_31bd_d0ed)
+        (16_124, 0x80bd_9f4e_a411_49ed)
     );
 }

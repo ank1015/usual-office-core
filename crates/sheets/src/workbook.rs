@@ -33,6 +33,8 @@ pub struct Workbook {
     /// (CHANGE-ASSET-001). Not part of what it holds: two copies with the same content are
     /// equal whichever bytes each was given.
     pub(crate) assets: usual_base::Assets,
+    /// Chunk keys belonging to removed sheets, drained on the next `checkpoint_dirty`.
+    pub(crate) deleted_chunks: std::collections::BTreeSet<String>,
 }
 
 impl PartialEq for Workbook {
@@ -125,6 +127,7 @@ impl Workbook {
             structure_password: None,
             access: crate::Access::default(),
             assets: usual_base::Assets::default(),
+            deleted_chunks: std::collections::BTreeSet::new(),
         }
     }
 
@@ -139,6 +142,15 @@ impl Workbook {
             structure_password: None,
             access: crate::Access::default(),
             assets: usual_base::Assets::default(),
+            deleted_chunks: std::collections::BTreeSet::new(),
+        }
+    }
+
+    pub(crate) fn record_deleted_sheet_chunks(&mut self, sheet: &Sheet) {
+        self.deleted_chunks.insert(format!("s:{}:pool", sheet.id));
+        for &bid in sheet.cells.blocks().keys() {
+            self.deleted_chunks
+                .insert(format!("s:{}:b:{bid}", sheet.id));
         }
     }
 
@@ -668,6 +680,7 @@ impl Workbook {
         let validation = self.validations_after_removal(index)?;
         self.access.forget(id);
         let removed = self.sheets.remove(index);
+        self.record_deleted_sheet_chunks(&removed);
         self.update_names_for_removed_sheet(id, &removed.name);
         self.restore_moved_validations(validation);
         self.disconnect_pivots(
@@ -723,6 +736,7 @@ impl Workbook {
         copy.id = id;
         copy.name = name;
         copy.hidden = false;
+        copy.cells.mark_all_dirty();
         self.sheets.insert(index + 1, copy);
         let copies_names = !names.is_empty();
         self.add_duplicated_names(names);

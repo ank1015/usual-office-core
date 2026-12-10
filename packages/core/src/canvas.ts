@@ -2,6 +2,12 @@
 // in atomic batches with a context, and its reads.
 
 import { call } from './errors.ts';
+import {
+  consumeCheckpointDelta,
+  packChunks,
+  type CheckpointDelta,
+  type ChunkSource,
+} from './checkpoint.ts';
 import { opsToJsonWithBinaries, packBinaries, parseJson, toJson } from './json.ts';
 import { instrument } from './boundaryPerf.ts';
 export { CoreError } from './errors.ts';
@@ -301,6 +307,27 @@ export class Canvas implements Disposable {
   /** Registers a synchronous listener invoked whenever `apply`, `commitUnit`, or `setLibraries` emits a delta. */
   setDeltaListener(listener: ((delta: EditorDelta) => void) | undefined): void {
     this.#deltaListener = listener;
+  }
+
+  static fromCheckpointPacked(bytes: Uint8Array): Canvas {
+    return new Canvas(call(() => WasmCanvas.fromCheckpointPacked(bytes)));
+  }
+
+  static fromCheckpoint(manifest: Uint8Array, chunks: ChunkSource): Canvas {
+    const { keys, data, lengths } = packChunks(chunks);
+    return new Canvas(call(() => WasmCanvas.fromCheckpoint(manifest, keys, data, lengths)));
+  }
+
+  checkpointPacked(): Uint8Array<ArrayBuffer> {
+    return this.#inner.checkpointPacked() as Uint8Array<ArrayBuffer>;
+  }
+
+  checkpointFull(): CheckpointDelta {
+    return consumeCheckpointDelta(this.#inner.checkpointFull());
+  }
+
+  checkpointDirty(): CheckpointDelta {
+    return consumeCheckpointDelta(this.#inner.checkpointDirty());
   }
 
   #emitDelta(delta: EditorDelta | undefined): void {

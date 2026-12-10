@@ -536,6 +536,12 @@ pub struct Deck {
     /// Lazily-populated O(1) lookup index; invalidated on structural mutations.
     #[serde(skip)]
     pub(crate) index: OnceLock<Box<DeckIndex>>,
+    /// `None` before the first `checkpoint_dirty` (all slides dirty); `Some` tracks dirty slide IDs.
+    #[serde(skip)]
+    pub(crate) dirty_slides: Option<std::collections::BTreeSet<String>>,
+    /// Slide IDs removed since the last `checkpoint_dirty`.
+    #[serde(skip)]
+    pub(crate) deleted_slides: std::collections::BTreeSet<String>,
 }
 
 impl Clone for Deck {
@@ -564,6 +570,8 @@ impl Clone for Deck {
             package: self.package.clone(),
             unchanged: self.unchanged.clone(),
             index: OnceLock::new(),
+            dirty_slides: self.dirty_slides.clone(),
+            deleted_slides: self.deleted_slides.clone(),
         }
     }
 }

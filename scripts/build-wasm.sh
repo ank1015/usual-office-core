@@ -1,6 +1,9 @@
 #!/bin/sh
-# Builds the engine for the browser: crates/wasm compiled to WebAssembly, then wasm-bindgen's
-# JavaScript and TypeScript for it, into packages/core/wasm (which git ignores).
+# Builds the three WebAssembly targets and wasm-bindgen's JS/TS bindings into git-ignored
+# folders under packages/core/:
+#   - usual-wasm        -> packages/core/wasm        (Browser main editor, zero Office I/O)
+#   - usual-wasm-io     -> packages/core/wasm-io     (Lazy .docx/.xlsx/.pptx Office I/O)
+#   - usual-wasm-worker -> packages/core/wasm-worker (Headless Cloudflare DO / server runtime)
 #
 #   scripts/build-wasm.sh            a release build, as the app ships
 #   scripts/build-wasm.sh --dev      a debug build, faster to make, for checks and tests
@@ -26,8 +29,14 @@ if [ "$profile" = release ]; then
   export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="${CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:-} -C llvm-args=-inline-threshold=15"
 fi
 
+# Build each WASM crate in a separate Cargo invocation so Cargo does NOT unify
+# `usual-wasm-io`'s `files` features (DOCX/XLSX/PPTX + miniz_oxide) into
+# `usual-wasm` or `usual-wasm-worker`!
 cargo build --quiet -p usual-wasm --target wasm32-unknown-unknown --profile "$profile"
-rm -rf packages/core/wasm
+cargo build --quiet -p usual-wasm-io --target wasm32-unknown-unknown --profile "$profile"
+cargo build --quiet -p usual-wasm-worker --target wasm32-unknown-unknown --profile "$profile"
+
+rm -rf packages/core/wasm packages/core/wasm-io packages/core/wasm-worker
 
 set -- --target web --typescript
 if [ "$profile" = release ]; then
@@ -35,5 +44,10 @@ if [ "$profile" = release ]; then
   # linker metadata, and keep them in dev builds for stack traces.
   set -- "$@" --remove-name-section
 fi
+
 wasm-bindgen "target/wasm32-unknown-unknown/$dir/usual_wasm.wasm" \
   --out-dir packages/core/wasm "$@"
+wasm-bindgen "target/wasm32-unknown-unknown/$dir/usual_wasm_io.wasm" \
+  --out-dir packages/core/wasm-io "$@"
+wasm-bindgen "target/wasm32-unknown-unknown/$dir/usual_wasm_worker.wasm" \
+  --out-dir packages/core/wasm-worker "$@"

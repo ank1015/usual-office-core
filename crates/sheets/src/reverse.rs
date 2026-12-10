@@ -843,6 +843,7 @@ impl Workbook {
             assets: self.assets.clone(),
             structure_protected: self.structure_protected,
             structure_password: self.structure_password.clone(),
+            deleted_chunks: std::collections::BTreeSet::new(),
         }
     }
 
@@ -882,6 +883,7 @@ impl Workbook {
             assets: usual_base::Assets::default(),
             structure_protected: self.structure_protected,
             structure_password: self.structure_password.clone(),
+            deleted_chunks: std::collections::BTreeSet::new(),
         }
     }
 

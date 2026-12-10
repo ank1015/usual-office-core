@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
   type RefObject,
 } from 'react';
+import { loadIo } from '@usual-office/core';
 import type { Op } from '@usual-office/core/sheets';
 import {
   addSheet,
@@ -191,19 +192,19 @@ export const SheetSession = memo(function SheetSession({
       versionHistory: () => openVersionHistory(session),
       sheetExport: {
         excel: () => {
-          try {
-            const { bytes, leftOut } = editor.exportExcel();
-            saveBlob(
-              new Blob([bytes], {
-                type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-              }),
-              fileName(name, 'xlsx'),
-            );
-            if (docs.some((d) => !d.sheet)) leftOut.unshift('document tabs');
-            if (leftOut.length) showToast('Left out: ' + leftOut.join(', ') + '.');
-          } catch (error) {
-            report(error);
-          }
+          void loadIo()
+            .then(() => {
+              const { bytes, leftOut } = editor.exportExcel();
+              saveBlob(
+                new Blob([bytes], {
+                  type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                }),
+                fileName(name, 'xlsx'),
+              );
+              if (docs.some((d) => !d.sheet)) leftOut.unshift('document tabs');
+              if (leftOut.length) showToast('Left out: ' + leftOut.join(', ') + '.');
+            })
+            .catch(report);
         },
         csv: () =>
           saveBlob(

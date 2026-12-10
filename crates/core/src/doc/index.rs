@@ -128,6 +128,23 @@ pub(crate) struct ParaLoc {
     pub(crate) reading_order: usize,
 }
 
+impl ParaLoc {
+    /// Body block index in `doc.blocks` that contains this paragraph, or `None` if it lives
+    /// in a header, footer, note, or page-level section story.
+    pub(crate) fn body_block_idx(&self) -> Option<usize> {
+        match &self.container {
+            ContainerLoc::Body => Some(self.index),
+            ContainerLoc::TableCell { table, .. } => Some(table.block_idx),
+            ContainerLoc::BlockSectionStory { block_idx, .. } => Some(*block_idx),
+            ContainerLoc::TextBox { host, .. } => host.body_block_idx(),
+            ContainerLoc::Header
+            | ContainerLoc::Footer
+            | ContainerLoc::Note(_)
+            | ContainerLoc::PageSectionStory(_) => None,
+        }
+    }
+}
+
 /// What one globally-unique ID in a [`Doc`] refers to.
 #[derive(Debug, Clone)]
 pub(crate) enum IdEntry {

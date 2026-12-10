@@ -14,6 +14,17 @@ pub struct Document {
     /// (CHANGE-ASSET-001).
     #[serde(skip)]
     pub(crate) assets: Assets,
+    /// `None` before the first `checkpoint_dirty` (all block groups dirty); `Some` tracks
+    /// dirty 64-block group indices.
+    #[serde(skip)]
+    pub(crate) dirty_groups: Option<BTreeSet<usize>>,
+    /// Number of block groups emitted by the previous `checkpoint_dirty` (for `deleted` tracking).
+    #[serde(skip)]
+    pub(crate) saved_group_count: usize,
+    /// Append-only deduplicated `ListNumbering` table used by incremental checkpoints so
+    /// unchanged block groups keep stable indices.
+    #[serde(skip)]
+    pub(crate) checkpoint_numberings: Vec<std::sync::Arc<crate::ListNumbering>>,
 }
 
 impl PartialEq for Document {
@@ -71,6 +82,9 @@ impl Document {
             doc,
             comments: vec![],
             assets: Assets::default(),
+            dirty_groups: None,
+            saved_group_count: 0,
+            checkpoint_numberings: Vec::new(),
         };
         document.restore_comments(comments)?;
         for id in document.asset_ids() {
@@ -396,6 +410,9 @@ impl Document {
                     doc::shift_insert(from, to, paragraph, *at, len);
                 }
             }
+            if let Some(block_idx) = loc.body_block_idx() {
+                self.mark_body_block_dirty(block_idx);
+            }
             return Ok(vec![Op::DeleteText {
                 paragraph: std::mem::take(paragraph),
                 from: *at,
@@ -444,6 +461,9 @@ impl Document {
                 if has_box {
                     self.doc.invalidate_index();
                 }
+                if let Some(block_idx) = loc.body_block_idx() {
+                    self.mark_body_block_dirty(block_idx);
+                }
                 return Ok(reverse);
             }
         }
@@ -465,7 +485,7 @@ impl Document {
             // These edits check everything before they change anything, so a refused one
             // leaves the document as it was without a copy to throw away.
             let op = ops.pop().expect("one edit");
-            let changed = self.edit_doc(op)?;
+            let changed = self.edit_doc_tracked(op)?;
             return Ok(if changed { reverse } else { Vec::new() });
         }
 
@@ -510,7 +530,7 @@ impl Document {
             | Op::RestoreThread { .. } => self.comments.clone(),
             _ => {
                 let reverse = self.doc_inverse(&op);
-                if !self.edit_doc(op)? {
+                if !self.edit_doc_tracked(op)? {
                     return Ok(Vec::new());
                 }
                 return reverse.ok_or(Error::InvalidRestore("could not reverse the document edit"));

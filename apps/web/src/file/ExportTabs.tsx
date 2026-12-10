@@ -1,7 +1,7 @@
 // File › Export › Choose Tabs… (DOCS-BOOK-009): the workbook's tabs to tick, and the formats that
 // hold every ticked tab in one file.
 
-import { Document as LocalDocument, Workbook, pageAssets } from '@usual-office/core';
+import { Document as LocalDocument, Workbook, loadIo, pageAssets } from '@usual-office/core';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import {
@@ -104,7 +104,7 @@ export async function exportTabs(
       return;
     }
     case 'xlsx': {
-      const json = await grids(file);
+      const [json] = await Promise.all([grids(file), loadIo()]);
       using shown = Workbook.fromJson(json);
       const keep = new Set(tabs.flatMap((t) => (t.sheet ? [t.sheet] : [])));
       const { bytes, leftOut } = chosenSheetsXlsx(json, keep, sheetViewOps(shown, file.book));

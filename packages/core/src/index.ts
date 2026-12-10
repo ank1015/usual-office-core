@@ -3,13 +3,10 @@ import init, {
   Document as WasmDocument,
   addAsset as wasmAddAsset,
   assetBytes as wasmAssetBytes,
-  docFromDocx as wasmDocFromDocx,
-  snapshotFromDocx as wasmSnapshotFromDocx,
   type Doc,
   type DocRange,
   type DocStyle,
   type DocTableStyle,
-  type DocxLeftOut,
   type LinkValue,
   type Op,
   type DocBlock,
@@ -17,13 +14,30 @@ import init, {
   type ResolvedAnchor,
   type Suggestion,
   type CommentThread,
-  type DocxRead,
   type ImageFormat,
   type ViewChanges,
 } from '../wasm/usual_wasm.js';
+import {
+  consumeCheckpointDelta,
+  packChunks,
+  type CheckpointDelta,
+  type ChunkSource,
+} from './checkpoint.ts';
 import { call } from './errors.ts';
 import { updateView, type EditorView } from './editorView.ts';
+import {
+  docFromDocx as ioDocFromDocx,
+  docToDocx as ioDocToDocx,
+  isIoLoaded,
+  loadIo,
+  loadIoSync,
+  snapshotFromDocx as ioSnapshotFromDocx,
+  type DocxLeftOut,
+  type DocxRead,
+} from './io.ts';
 import { parseJson, toJson } from './json.ts';
+export { isIoLoaded, loadIo, loadIoSync };
+export type { CheckpointDelta, ChunkSource, DocxLeftOut, DocxRead };
 export type {
   LinkReference,
   LinkValue,
@@ -51,7 +65,6 @@ export type {
   MarginStory,
   MarginVariant,
   PageNumberFormat,
-  DocxRead,
   CommentThread,
   DocRange,
   Doc,
@@ -80,7 +93,6 @@ export type {
   Marks,
   BorderStyle,
   Change,
-  DocxLeftOut,
   LineRule,
   ListLevel,
   ListNumbering,
@@ -126,10 +138,8 @@ const perf = typeof UOC_BOUNDARY_PERF !== 'undefined' && UOC_BOUNDARY_PERF;
 import { instrument, measure } from './boundaryPerf.ts';
 if (perf) instrument(WasmDocument);
 const createDocument = perf ? measure('new', () => new WasmDocument(), true) : undefined;
-const importSnapshot = perf
-  ? measure('snapshotFromDocx', wasmSnapshotFromDocx)
-  : wasmSnapshotFromDocx;
-const importDocx = perf ? measure('docFromDocx', wasmDocFromDocx) : wasmDocFromDocx;
+const importSnapshot = perf ? measure('snapshotFromDocx', ioSnapshotFromDocx) : ioSnapshotFromDocx;
+const importDocx = perf ? measure('docFromDocx', ioDocFromDocx) : ioDocFromDocx;
 let loading: Promise<void> | undefined;
 
 /**
@@ -233,6 +243,13 @@ export class Document implements Disposable {
       ),
     );
   }
+  static fromCheckpointPacked(bytes: Uint8Array) {
+    return new Document(call(() => WasmDocument.fromCheckpointPacked(bytes)));
+  }
+  static fromCheckpoint(manifest: Uint8Array, chunks: ChunkSource) {
+    const { keys, data, lengths } = packChunks(chunks);
+    return new Document(call(() => WasmDocument.fromCheckpoint(manifest, keys, data, lengths)));
+  }
   apply(input: Op | Op[]): Op[] {
     const ops = Array.isArray(input) ? input : [input];
     const opsJson = toJson(ops);
@@ -270,7 +287,22 @@ export class Document implements Disposable {
     return parseJson<DocRange>(call(() => this.#inner.rangeAfter(toJson(range), toJson(ops))));
   }
   docx(title = 'Document'): Uint8Array<ArrayBuffer> {
-    return call(() => this.#inner.docx(title) as Uint8Array<ArrayBuffer>);
+    const packed = this.#inner.checkpointPacked();
+    const assets: [string, Uint8Array][] = [];
+    for (const id of this.assetIds()) {
+      const bytes = assetBytes(id);
+      if (bytes) assets.push([id, bytes]);
+    }
+    return ioDocToDocx(packed, assets, title);
+  }
+  checkpointPacked(): Uint8Array<ArrayBuffer> {
+    return this.#inner.checkpointPacked() as Uint8Array<ArrayBuffer>;
+  }
+  checkpointFull(): CheckpointDelta {
+    return consumeCheckpointDelta(this.#inner.checkpointFull());
+  }
+  checkpointDirty(): CheckpointDelta {
+    return consumeCheckpointDelta(this.#inner.checkpointDirty());
   }
   comments(): CommentThread[] {
     return parseJson<CommentThread[]>(call(() => this.#inner.comments()));
@@ -320,8 +352,8 @@ export class Document implements Disposable {
   }
 }
 export function snapshotFromDocx(bytes: Uint8Array): { content: string; leftOut: DocxLeftOut } {
-  return parseJson<{ content: string; leftOut: DocxLeftOut }>(call(() => importSnapshot(bytes)));
+  return importSnapshot(bytes);
 }
 export function docFromDocx(bytes: Uint8Array): DocxRead {
-  return parseJson<DocxRead>(call(() => importDocx(bytes)));
+  return importDocx(bytes);
 }
