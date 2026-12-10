@@ -85,6 +85,8 @@ export const useSlidesEnv = useEnv;
 type TextState = {
   font: string | undefined;
   size: number | undefined;
+  /** The size as drawn, when AutoFit shrinks the text: what Font Size shows. */
+  shown: number | undefined;
   bold: boolean;
   italic: boolean;
   underline: boolean;
@@ -114,6 +116,7 @@ function readTextState(book: SlidesBook, view: SlidesView): TextState {
   const none: TextState = {
     font: undefined,
     size: undefined,
+    shown: undefined,
     bold: false,
     italic: false,
     underline: false,
@@ -135,6 +138,9 @@ function readTextState(book: SlidesBook, view: SlidesView): TextState {
   return {
     font: (typeof pending?.font === 'string' ? pending.font : undefined) ?? pick('font'),
     size: (typeof pending?.size === 'number' ? pending.size : undefined) ?? pick('size'),
+    shown:
+      (typeof pending?.size === 'number' ? pending.size : undefined) ??
+      same(runs.map((r) => r.shownSize ?? r.size)),
     bold: pending?.bold ?? runs.every((r) => r.bold === true),
     italic: pending?.italic ?? runs.every((r) => r.italic === true),
     underline:
@@ -364,12 +370,12 @@ function FontControls({ mini = false }: { mini?: boolean }) {
         <ComboBox
           label="Font Size"
           disabled={notes}
-          value={state.size === undefined ? '' : String(state.size)}
+          value={state.shown === undefined ? '' : String(state.shown)}
           width={56}
           menu={() =>
             SIZES.map((size) => ({
               label: String(size),
-              checked: size === state.size,
+              checked: size === state.shown,
               run: () => formatText(book, view, { size }),
             }))
           }
