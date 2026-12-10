@@ -118,7 +118,8 @@ export function backgroundEntries(book: SlidesBook, view: SlidesView): MenuEntry
             targets: 'all',
             fill:
               fill?.type === 'solid'
-                ? { type: 'solid', color: fill.color }
+                ? // The drawn colour carries its alpha (#rrggbbaa); a background's is #rrggbb.
+                  { type: 'solid', color: fill.color.slice(0, 7) }
                 : fill?.type === 'image' && fill.asset
                   ? { type: 'picture', asset: fill.asset }
                   : null,

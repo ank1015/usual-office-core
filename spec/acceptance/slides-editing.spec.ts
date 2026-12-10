@@ -70,6 +70,30 @@ test('SLIDES-EDIT-007, SLIDES-RIBBON-009, SLIDES-RIBBON-005: text typed in place
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(async () => (await slide(page).boundingBox())?.width ?? 0).toBe(wide);
 
+  // Background › Solid Fill › Red, then Apply to All, each one undo step.
+  const corner = () =>
+    page.evaluate(() => {
+      const c = document.querySelector<HTMLCanvasElement>('.sl-thumb canvas');
+      const d = c?.getContext('2d')?.getImageData(4, (c?.height ?? 8) - 6, 1, 1).data;
+      return d ? `${d[0]},${d[1]},${d[2]}` : '';
+    });
+  await page.getByRole('button', { name: 'Background', exact: true }).click();
+  await page
+    .getByRole('menuitem', { name: /Solid Fill/ })
+    .first()
+    .hover();
+  await page.locator('button[aria-label="Red"]').filter({ visible: true }).click();
+  await expect.poll(corner).toBe('255,0,0');
+  await page.getByRole('button', { name: 'Background', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Apply to All' }).click();
+  await page.mouse.click(box.x + 5, box.y + 5);
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(corner).toBe('255,255,255');
+  await page.keyboard.press('ControlOrMeta+y');
+  await expect.poll(corner).toBe('255,0,0');
+  await page.keyboard.press('ControlOrMeta+z');
+
   // HTML from another app pasted on the slide is a text box; Paste Options › Paste Text Only
   // pastes it again as plain text. Its right-click menu comes with the mini toolbar.
   await page.evaluate(() =>
