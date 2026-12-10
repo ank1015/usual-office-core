@@ -256,6 +256,11 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
                   key={x.id}
                   className="sl-section"
                   data-section={x.id}
+                  onClick={(e) => {
+                    if ((e.target as Element).closest('button')) return;
+                    const ids = summary.slides.filter((y) => y.section === x.id).map((y) => y.id);
+                    if (ids[0]) view.set({ slides: ids, slide: ids[0], objects: [] });
+                  }}
                   onDoubleClick={() => {
                     setSection(x.id);
                     renameSection(book, x);

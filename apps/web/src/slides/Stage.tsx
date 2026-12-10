@@ -20,6 +20,7 @@ import {
   hasClip,
   insertShape,
   layoutsFor,
+  newSlide,
   nudge,
   paste,
   run,
@@ -320,6 +321,8 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
           label: 'Format Background…',
           run: () => openFormatBackground(book, view),
         },
+        { type: 'divider' },
+        { label: 'New Slide', icon: 'slides:new-slide', run: () => newSlide(book, view) },
       ];
     const only = picked.length === 1 ? picked[0] : undefined;
     return [
@@ -347,16 +350,25 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
       {
         label: 'Bring to Front',
         icon: 'insert:bring-to-front',
-        run: () => restack(book, view, 'front'),
+        submenu: () => [
+          { label: 'Bring to Front', run: () => restack(book, view, 'front') },
+          { label: 'Bring Forward', run: () => restack(book, view, 'forward') },
+        ],
       },
       {
         label: 'Send to Back',
         icon: 'insert:send-to-back',
-        run: () => restack(book, view, 'back'),
+        submenu: () => [
+          { label: 'Send to Back', run: () => restack(book, view, 'back') },
+          { label: 'Send Backward', run: () => restack(book, view, 'backward') },
+        ],
       },
       { type: 'divider' },
-      { label: 'Edit Alt Text…', disabled: !only, run: () => openAltText(book, view) },
+      { label: 'Size and Position…', run: () => openFormatShape(book, view) },
       { label: 'Format Shape…', run: () => openFormatShape(book, view) },
+      { label: 'Alt Text…', disabled: !only, run: () => openAltText(book, view) },
+      { type: 'divider' },
+      { label: 'Delete', icon: 'slides:delete-slide', run: () => deleteObjects(book, view) },
     ];
   }
 
