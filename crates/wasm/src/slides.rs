@@ -22,6 +22,8 @@ export type SlidesSet<T> = T | null;
 export type SlidesMatrix = [number, number, number, number, number, number];
 /** What a reverse puts back: made by the engine, applied as it is. */
 export type SlidesRestore = Record<string, unknown>;
+/** What Copy takes from a deck for `pasteFrom` (`deck.clip`): made by the engine, applied as it is. */
+export type SlidesClip = Record<string, unknown>;
 /** Measures a run for the display list: the font's ascent and descent in px, then each grapheme
  * cluster's length in UTF-16 code units and its advance in px, with the font's spacing. `font`
  * is a `SlidesFont` as JSON. */
@@ -597,6 +599,15 @@ impl Slides {
             .inner
             .issues(slide.as_deref(), Some(&m))
             .map_err(refusal)?)
+    }
+
+    /// What Copy takes for `pasteFrom` in another deck, `SlidesClip` as JSON.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an id that is neither a slide nor an object; `kept`.
+    pub fn clip(&self, ids: Vec<String>) -> Result<String, JsError> {
+        out(&self.inner.clip(&ids).map_err(refusal)?)
     }
 
     /// An asset's bytes, if the deck has them.

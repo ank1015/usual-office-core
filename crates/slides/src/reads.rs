@@ -362,6 +362,16 @@ impl Deck {
         }
     }
 
+    /// What Copy takes for `pasteFrom` in another deck (SLIDES-EDIT-012): slides, or objects
+    /// from one slide, layout or master, with the layouts, pictures and charts they use.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an id that is neither; `kept` for what is kept as the file has it.
+    pub fn clip(&self, ids: &[String]) -> Result<crate::ops::Clip, Error> {
+        crate::edit::paste::clip(self, ids)
+    }
+
     /// A text target's plain text (SLIDES-TEXT-001).
     ///
     /// # Errors

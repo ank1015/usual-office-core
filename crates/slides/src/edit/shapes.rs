@@ -418,7 +418,7 @@ pub(crate) fn locked(s: &ShapeChoice, name: &str) -> bool {
     *lock_flag(&mut l, name) == Some(true)
 }
 
-fn kept_check(s: &ShapeChoice) -> Result<(), Error> {
+pub(crate) fn kept_check(s: &ShapeChoice) -> Result<(), Error> {
     if matches!(s, ShapeChoice::Alternate(_) | ShapeChoice::Other(_)) {
         Err(Error::kept(s.id()))
     } else {
@@ -841,7 +841,7 @@ pub(crate) fn delete(deck: &mut Deck, ids: &[String]) -> Result<(), Error> {
     Ok(())
 }
 
-fn renumber(
+pub(crate) fn renumber(
     s: &mut ShapeChoice,
     ids: &BTreeMap<String, String>,
     next: &mut u32,
@@ -865,7 +865,7 @@ fn renumber(
 }
 
 /// The relationships an object names by id: its pictures.
-fn blips_mut(s: &mut ShapeChoice, f: &mut dyn FnMut(&mut Option<String>)) {
+pub(crate) fn blips_mut(s: &mut ShapeChoice, f: &mut dyn FnMut(&mut Option<String>)) {
     match s {
         ShapeChoice::Picture(p) => {
             if let Some(b) = p

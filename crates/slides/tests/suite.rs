@@ -2124,3 +2124,49 @@ fn proofing_language() {
         Some(false)
     );
 }
+
+#[test]
+fn copied_slides_and_objects_paste_into_another_deck() {
+    use serde_json::json;
+    use usual_slides::template::NewSize;
+    let png = json!([137, 80, 78, 71, 13, 10, 26, 10, 7]);
+    let mut from = Deck::create(NewSize::Widescreen).unwrap();
+    run(
+        &mut from,
+        json!([
+            { "type": "addAsset", "id": "a1", "mime": "image/png", "bytes": png },
+            { "type": "addShape", "id": "p1", "on": "s1", "kind": "picture", "asset": "a1", "width": 200, "height": 100 },
+            { "type": "addShape", "id": "box", "on": "s1", "kind": "shape", "geometry": "rect", "x": 10, "y": 10, "width": 100, "height": 50, "text": "Hello" },
+            { "type": "addSlide", "id": "s2", "layout": "l2" },
+            { "type": "setPlainText", "target": "s2-1", "text": "Second" },
+            { "type": "setPlainText", "target": "s2:notes", "text": "Say it" },
+        ]),
+    )
+    .unwrap();
+    let objects = serde_json::to_value(from.clip(&["p1".into(), "box".into()]).unwrap()).unwrap();
+    let slides = serde_json::to_value(from.clip(&["s2".into()]).unwrap()).unwrap();
+
+    let mut to = Deck::create(NewSize::Widescreen).unwrap();
+    // The picture's bytes are an asset first; without them the paste is refused.
+    let paste = json!({ "type": "pasteFrom", "clip": objects, "ids": { "p1": "q1", "box": "q2" }, "on": "s1" });
+    assert!(run(&mut to, paste.clone()).is_err());
+    run(
+        &mut to,
+        json!([{ "type": "addAsset", "id": "b1", "mime": "image/png", "bytes": png }, paste]),
+    )
+    .unwrap();
+    assert_eq!(to.picture("q1").unwrap().asset.as_deref(), Some("b1"));
+    assert_eq!(to.plain_text("q2").unwrap(), "Hello");
+
+    run(
+        &mut to,
+        json!({ "type": "pasteFrom", "clip": slides, "ids": { "s2": "t2", "s2-1": "t2-1", "s2-2": "t2-2" }, "at": 1 }),
+    )
+    .unwrap();
+    assert_eq!(to.slides[1].id, "t2");
+    assert_eq!(to.slides[1].layout, "l2");
+    assert_eq!(to.plain_text("t2-1").unwrap(), "Second");
+    assert_eq!(to.plain_text("t2:notes").unwrap(), "Say it");
+    let again = Deck::from_pptx(&to.to_pptx(&PptxOptions::default())).unwrap();
+    assert_eq!(again.slides.len(), 2);
+}

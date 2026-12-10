@@ -655,6 +655,79 @@
       "required": ["type", "shapes", "ids"]
     },
     {
+      "description": "Pastes what Copy took from another deck (`deck.clip`): its slides at index `at` (default\nthe end), each on this deck's layout of the same name, else of the same kind, else the\nfirst; or its objects on the slide `on`, where they were. `ids` maps every old slide and\nobject id to its new one. The clip's pictures are this deck's assets of the same SHA-256\n(SLIDES-EDIT-012).",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "clip": {
+          "$ref": "#/$defs/ClipSchema"
+        },
+        "ids": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "on": {
+          "type": ["string", "null"]
+        },
+        "type": {
+          "type": "string",
+          "const": "pasteFrom"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "clip": {
+            "shapes": [
+              {
+                "shape": {
+                  "id": "x",
+                  "nv": {
+                    "cNvPr": {
+                      "id": 2,
+                      "name": "Rectangle 1"
+                    },
+                    "cNvSpPr": {},
+                    "nvPr": {}
+                  },
+                  "spPr": {
+                    "geometry": {
+                      "preset": {
+                        "avLst": {},
+                        "prst": "rect"
+                      }
+                    },
+                    "xfrm": {
+                      "ext": {
+                        "cx": 952500,
+                        "cy": 952500
+                      },
+                      "off": {
+                        "x": 0,
+                        "y": 0
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "ids": {
+            "x": "x2"
+          },
+          "on": "s1",
+          "type": "pasteFrom"
+        }
+      ],
+      "required": ["type", "clip", "ids"]
+    },
+    {
       "description": "Gives a shape another preset geometry, with adjust values by guide name.",
       "type": "object",
       "properties": {
@@ -2832,6 +2905,49 @@
         "title": {
           "description": "The title; `null` (or empty) for none.",
           "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ClipSchema": {
+      "description": "How a `Clip` is described in the operation schema: made by `deck.clip`, applied as it is.",
+      "type": "object",
+      "properties": {
+        "assets": {
+          "description": "`{ path, sha256 }` of each asset used.",
+          "type": ["array", "null"],
+          "default": null,
+          "items": true
+        },
+        "charts": {
+          "description": "Chart parts.",
+          "type": ["array", "null"],
+          "default": null,
+          "items": true
+        },
+        "layouts": {
+          "description": "Each slide's layout by id: `{ name, kind }`.",
+          "type": ["object", "null"],
+          "additionalProperties": true,
+          "default": null
+        },
+        "rels": {
+          "description": "The relationships the objects name: `{ id, kind, target }`.",
+          "type": ["array", "null"],
+          "default": null,
+          "items": true
+        },
+        "shapes": {
+          "description": "Objects, in the engine's model.",
+          "type": ["array", "null"],
+          "default": null,
+          "items": true
+        },
+        "slides": {
+          "description": "Slides, in the engine's model.",
+          "type": ["array", "null"],
+          "default": null,
+          "items": true
         }
       },
       "additionalProperties": false

@@ -42,7 +42,7 @@ pub(crate) fn part_of(deck: &Deck, shape: &str) -> Result<usize, Error> {
 }
 
 /// A part name for a new chart.
-fn new_path(deck: &Deck) -> String {
+pub(crate) fn new_path(deck: &Deck) -> String {
     let taken = |p: &str| {
         deck.charts.iter().any(|c| c.path.eq_ignore_ascii_case(p))
             || deck.kept.iter().any(|k| k.path.eq_ignore_ascii_case(p))
