@@ -100,7 +100,7 @@ off:
 | Crop                                 | partly      | Crop mode handles being done.                                                |
 | Picture adjustments                  | partly      | Format Picture pane has corrections and transparency; no Picture Styles.     |
 | Change, reset, compress pictures     | works       | Change and Reset; no Compress, as PowerPoint for the web's Picture tab.      |
-| Icons                                | partly      | Insert works; no Convert to Shape.                                           |
+| Icons                                | works       | PowerPoint for the web has no Convert to Shape (reference 200, 201).         |
 | Insert table                         | works       |                                                                              |
 | Style options                        | works       |                                                                              |
 | Structure                            | works       |                                                                              |
