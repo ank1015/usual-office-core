@@ -233,7 +233,9 @@
   font-weight: 600;
 }
 
-.sl-icons-dialog {
+/* Wider than the editor's dialogs, as PowerPoint's Stock Images (`121-`). */
+.editor .x-dialog.sl-icons-dialog,
+.x-dialog.editor-dialog.sl-icons-dialog {
   width: min(760px, 92vw);
 }
 
