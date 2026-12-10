@@ -364,9 +364,9 @@ function TextOptions({ book, view }: { book: SlidesBook; view: SlidesView }) {
           value={body.anchor}
           onChange={(e) => set({ anchor: e.currentTarget.value })}
         >
-          <option value="t">Top</option>
-          <option value="ctr">Middle</option>
-          <option value="b">Bottom</option>
+          <option value="top">Top</option>
+          <option value="middle">Middle</option>
+          <option value="bottom">Bottom</option>
         </select>
       </Row>
       <Radio

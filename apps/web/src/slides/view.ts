@@ -28,6 +28,8 @@ export type ViewState = {
   editing: Editing | undefined;
   /** Character formatting the next typing at the caret takes (Bold with no selection). */
   pending: RunSet | undefined;
+  /** The find bar, with Replace or without. */
+  finding: 'find' | 'replace' | undefined;
 };
 
 export const MIN_ZOOM = 10;
@@ -46,6 +48,7 @@ export class SlidesView {
     drawing: undefined,
     editing: undefined,
     pending: undefined,
+    finding: undefined,
   };
   #listeners = new Set<() => void>();
 

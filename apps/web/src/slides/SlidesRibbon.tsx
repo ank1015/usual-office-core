@@ -1,6 +1,6 @@
 // The slides tab's ribbon (SLIDES-RIBBON-001, -002, -003, -008): the shared one-line ribbon
 // with Home, Insert and View. Font and paragraph controls act on the selected objects' text.
-import type { RunFormat } from '@usual-office/core/slides';
+import type { Op, RunFormat } from '@usual-office/core/slides';
 import { createContext, type CSSProperties, useContext, useMemo, useState } from 'react';
 
 import {
@@ -28,6 +28,7 @@ import {
   layoutsFor,
   newSlide,
   paste,
+  run as runOps,
   selectedObjects,
   selectedSlides,
   setHidden,
@@ -254,6 +255,7 @@ function FontGroup() {
   const { book, view } = useEnv();
   const state = useTextState();
   const [color, setColor] = useState('#c00000');
+  const [highlight, setHighlight] = useState('#ffff00');
   const off = !state.any;
   const fonts = (query = '') =>
     fontListEntries(
@@ -331,6 +333,25 @@ function FontGroup() {
         onClick={() => formatText(book, view, { underline: state.underline ? 'none' : 'sng' })}
       />
       <SplitButton
+        label="Highlight"
+        icon="doc:highlight"
+        disabled={off}
+        style={{ '--swatch': highlight } as CSSProperties}
+        onClick={() => formatText(book, view, { highlight })}
+        menuRole="dialog"
+        menuClassName="x-color-menu"
+        menu={() =>
+          colorEntries({
+            value: undefined,
+            none: 'No Color',
+            onPick: (picked) => {
+              if (picked !== null) setHighlight(picked);
+              formatText(book, view, { highlight: picked });
+            },
+          })
+        }
+      />
+      <SplitButton
         label="Font Color"
         icon="font-color"
         disabled={off}
@@ -349,8 +370,166 @@ function FontGroup() {
           })
         }
       />
+      <MenuButton
+        label="More Font Options"
+        icon="more"
+        disabled={off}
+        chevron={false}
+        menu={() => moreFontEntries(book, view)}
+      />
     </Group>
   );
+}
+
+/** Character formatting the font group has no room for (SLIDES-RIBBON-002). */
+function moreFontEntries(book: SlidesBook, view: SlidesView): MenuEntry[] {
+  const at = textTargets(book, view)[0];
+  let run: RunFormat | undefined;
+  try {
+    run = at ? book.deck.textFormat(at.id, at.from, at.to).run : undefined;
+  } catch {
+    run = undefined;
+  }
+  const spacing: [string, number][] = [
+    ['Very Tight', -3],
+    ['Tight', -1.5],
+    ['Normal', 0],
+    ['Loose', 3],
+    ['Very Loose', 6],
+  ];
+  return [
+    {
+      label: 'Strikethrough',
+      icon: 'strikethrough',
+      checked: run?.strike === 'single',
+      run: () => formatText(book, view, { strike: run?.strike === 'single' ? 'none' : 'single' }),
+    },
+    {
+      label: 'Subscript',
+      icon: 'subscript',
+      checked: (run?.baseline ?? 0) < 0,
+      run: () => formatText(book, view, { baseline: (run?.baseline ?? 0) < 0 ? 0 : -0.25 }),
+    },
+    {
+      label: 'Superscript',
+      icon: 'superscript',
+      checked: (run?.baseline ?? 0) > 0,
+      run: () => formatText(book, view, { baseline: (run?.baseline ?? 0) > 0 ? 0 : 0.3 }),
+    },
+    {
+      label: 'Character Spacing',
+      submenu: () =>
+        spacing.map(([label, pt]) => ({
+          label,
+          checked: run?.spacing === pt,
+          run: () => formatText(book, view, { spacing: pt }),
+        })),
+    },
+    { type: 'divider' },
+    {
+      label: 'Clear Formatting',
+      icon: 'clear-formats',
+      run: () =>
+        formatText(book, view, {
+          font: null,
+          size: null,
+          bold: null,
+          italic: null,
+          underline: null,
+          strike: null,
+          baseline: null,
+          caps: null,
+          spacing: null,
+          color: null,
+          highlight: null,
+        }),
+    },
+  ];
+}
+
+const NUMBERING: [string, string][] = [
+  ['1.', 'arabicPeriod'],
+  ['1)', 'arabicParenR'],
+  ['I.', 'romanUcPeriod'],
+  ['A.', 'alphaUcPeriod'],
+  ['a)', 'alphaLcParenR'],
+  ['a.', 'alphaLcPeriod'],
+  ['i.', 'romanLcPeriod'],
+];
+
+/** Paragraph formatting the paragraph group has no room for (SLIDES-RIBBON-002). */
+function moreParagraphEntries(book: SlidesBook, view: SlidesView): MenuEntry[] {
+  const at = textTargets(book, view)[0];
+  let level = 1;
+  try {
+    level = at ? (book.deck.textFormat(at.id, at.from, at.to).paragraph.level ?? 1) : 1;
+  } catch {
+    level = 1;
+  }
+  const body = (set: Record<string, unknown>) =>
+    runOps(
+      book,
+      textTargets(book, view).map((t) => ({ type: 'setBodyProperties', target: t.id, set }) as Op),
+    );
+  return [
+    {
+      label: 'Numbering',
+      icon: 'doc:numbering',
+      submenu: () => [
+        { label: 'None', run: () => formatParagraphs(book, view, { bullet: { type: 'none' } }) },
+        ...NUMBERING.map(([label, scheme]) => ({
+          label,
+          run: () => formatParagraphs(book, view, { bullet: { type: 'number', scheme } }),
+        })),
+      ],
+    },
+    {
+      label: 'Decrease List Level',
+      icon: 'indent-decrease',
+      disabled: level <= 1,
+      run: () => formatParagraphs(book, view, { level: Math.max(1, level - 1) }),
+    },
+    {
+      label: 'Increase List Level',
+      icon: 'indent-increase',
+      disabled: level >= 9,
+      run: () => formatParagraphs(book, view, { level: Math.min(9, level + 1) }),
+    },
+    {
+      label: 'Line Spacing',
+      icon: 'doc:line-spacing',
+      submenu: () =>
+        [1, 1.5, 2, 2.5, 3].map((lines) => ({
+          label: lines.toFixed(1),
+          run: () => formatParagraphs(book, view, { lineSpacing: { percent: lines } }),
+        })),
+    },
+    {
+      label: 'Text Direction',
+      icon: 'orient-vertical',
+      submenu: () =>
+        (
+          [
+            ['Horizontal', 'horz'],
+            ['Rotate all text 90°', 'vert'],
+            ['Rotate all text 270°', 'vert270'],
+            ['Stacked', 'wordArtVert'],
+          ] as const
+        ).map(([label, vertical]) => ({ label, run: () => body({ vertical }) })),
+    },
+    {
+      label: 'Align Text',
+      icon: 'align-middle',
+      submenu: () =>
+        (
+          [
+            ['Top', 'top'],
+            ['Middle', 'middle'],
+            ['Bottom', 'bottom'],
+          ] as const
+        ).map(([label, anchor]) => ({ label, run: () => body({ anchor }) })),
+    },
+  ];
 }
 
 const ALIGNMENTS = [
@@ -399,6 +578,13 @@ function ParagraphGroup() {
           }))
         }
       />
+      <MenuButton
+        label="More Paragraph Options"
+        icon="doc:paragraph-options"
+        disabled={off}
+        chevron={false}
+        menu={() => moreParagraphEntries(book, view)}
+      />
     </Group>
   );
 }
@@ -429,6 +615,15 @@ function EditingGroup() {
   const { book, view } = useEnv();
   return (
     <Group name="Editing">
+      <SplitButton
+        label="Find"
+        icon="find"
+        onClick={() => view.set({ finding: 'find' })}
+        menu={() => [
+          { label: 'Find', icon: 'find', run: () => view.set({ finding: 'find' }) },
+          { label: 'Replace', icon: 'replace', run: () => view.set({ finding: 'replace' }) },
+        ]}
+      />
       <MenuButton
         label="Select"
         icon="doc:select"

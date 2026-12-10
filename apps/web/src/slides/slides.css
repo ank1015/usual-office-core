@@ -605,3 +605,22 @@
   stroke-dasharray: 4 3;
   stroke-width: 1;
 }
+
+/* Find and Replace (SLIDES-RIBBON-002). */
+.sl-find {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--x-line);
+  background: var(--x-surface, #fff);
+}
+
+.sl-find-input {
+  width: 180px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--x-line);
+  border-radius: 4px;
+  font: inherit;
+}

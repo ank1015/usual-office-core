@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 
 import { closePane, TaskPaneHost } from '../editor/ribbon/hosts.tsx';
 import { travel } from './commands.ts';
+import { FindBar } from './FindBar.tsx';
 import { Notes } from './Notes.tsx';
 import { SlidesRibbon } from './SlidesRibbon.tsx';
 import { Stage } from './Stage.tsx';
@@ -66,6 +67,11 @@ export function SlidesEditor({
     const mod = e.metaKey || e.ctrlKey;
     if (!mod || e.altKey) return;
     const k = e.key.toLowerCase();
+    if (k === 'f' || k === 'h') {
+      e.preventDefault();
+      view.set({ finding: k === 'f' && !e.shiftKey ? 'find' : 'replace' });
+      return;
+    }
     if (k === 'z' || k === 'y') {
       e.preventDefault();
       travel(book, view, !(k === 'y' || e.shiftKey));
@@ -78,6 +84,7 @@ export function SlidesEditor({
       <div className="sl-body" data-drawing={drawing ? '' : undefined}>
         <Thumbnails book={book} view={view} />
         <div className="sl-main">
+          <FindBar book={book} view={view} />
           <Stage book={book} view={view} />
           {notes && <Notes book={book} view={view} />}
         </div>
