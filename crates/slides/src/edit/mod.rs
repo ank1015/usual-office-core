@@ -53,7 +53,13 @@ pub(crate) fn apply(
         }
         Op::SetAdvance { slides, advance } => motion::set_advance(deck, slides, advance),
         Op::AddShape(a) => shapes::add(deck, a),
-        Op::UpdateShape { shape, set } => shapes::update(deck, shape, set),
+        Op::UpdateShape { shape, set } => {
+            shapes::update(deck, shape, set)?;
+            if let Ok(loc) = locate(deck, shape) {
+                shapes::refit_groups(deck, &loc);
+            }
+            Ok(())
+        }
         Op::UpdateShapes { shapes, set } => {
             shapes.iter().try_for_each(|s| shapes::update(deck, s, set))
         }

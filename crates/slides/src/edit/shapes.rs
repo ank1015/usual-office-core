@@ -1126,3 +1126,88 @@ fn group_space(deck: &Deck, loc: &Loc) -> Option<crate::view::Space> {
     }
     Some(space)
 }
+
+/// After a child changes, each group around it takes the box of its children again, as
+/// `PowerPoint` keeps a group's box (SLIDES-SHAPE-006). A turned group keeps its box.
+pub(crate) fn refit_groups(deck: &mut Deck, loc: &Loc) {
+    for depth in (1..loc.path.len()).rev() {
+        let mut shapes: &mut [ShapeChoice] = &mut tree_mut(deck, loc.place).shapes;
+        for &i in &loc.path[..depth - 1] {
+            let Some(ShapeChoice::Group(g)) = shapes.get_mut(i) else {
+                return;
+            };
+            shapes = &mut g.shapes;
+        }
+        let Some(ShapeChoice::Group(g)) = shapes.get_mut(loc.path[depth - 1]) else {
+            return;
+        };
+        let mut union: Option<(i64, i64, i64, i64)> = None;
+        for c in &g.shapes {
+            let Some(t) = c.transform() else { continue };
+            let (x, y) = t
+                .off
+                .as_deref()
+                .map_or((0, 0), |p| (p.x.unwrap_or(0), p.y.unwrap_or(0)));
+            let (w, h) = t
+                .ext
+                .as_deref()
+                .map_or((0, 0), |e| (e.cx.unwrap_or(0), e.cy.unwrap_or(0)));
+            union = Some(match union {
+                None => (x, y, x + w, y + h),
+                Some((a, b, c, d)) => (a.min(x), b.min(y), c.max(x + w), d.max(y + h)),
+            });
+        }
+        let Some((x0, y0, x1, y1)) = union else {
+            return;
+        };
+        let Some(t) = g
+            .grp_sp_pr
+            .as_deref_mut()
+            .and_then(|p| p.xfrm.as_deref_mut())
+        else {
+            return;
+        };
+        if t.rot.unwrap_or(0) != 0 {
+            return;
+        }
+        let num = |v: Option<&Point>| v.map_or((0, 0), |p| (p.x.unwrap_or(0), p.y.unwrap_or(0)));
+        let ext = |v: Option<&Size>| v.map_or((0, 0), |p| (p.cx.unwrap_or(0), p.cy.unwrap_or(0)));
+        let (ox, oy) = num(t.off.as_deref());
+        let (ex, ey) = ext(t.ext.as_deref());
+        let (cx, cy) = num(t.ch_off.as_deref());
+        let (cex, cey) = ext(t.ch_ext.as_deref());
+        if (x0, y0, x1 - x0, y1 - y0) == (cx, cy, cex, cey) {
+            continue;
+        }
+        let sx = if cex == 0 {
+            1.0
+        } else {
+            ex as f64 / cex as f64
+        };
+        let sy = if cey == 0 {
+            1.0
+        } else {
+            ey as f64 / cey as f64
+        };
+        t.off = Some(Box::new(Point {
+            x: Some((ox as f64 + (x0 - cx) as f64 * sx).round() as i64),
+            y: Some((oy as f64 + (y0 - cy) as f64 * sy).round() as i64),
+            ..Point::default()
+        }));
+        t.ext = Some(Box::new(Size {
+            cx: Some(((x1 - x0) as f64 * sx).round() as i64),
+            cy: Some(((y1 - y0) as f64 * sy).round() as i64),
+            ..Size::default()
+        }));
+        t.ch_off = Some(Box::new(Point {
+            x: Some(x0),
+            y: Some(y0),
+            ..Point::default()
+        }));
+        t.ch_ext = Some(Box::new(Size {
+            cx: Some(x1 - x0),
+            cy: Some(y1 - y0),
+            ..Size::default()
+        }));
+    }
+}

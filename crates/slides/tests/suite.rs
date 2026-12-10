@@ -1273,6 +1273,12 @@ fn the_editor_reads_a_slide_its_layouts_assets_and_adjust_handles() {
         (group.children[1].x, group.children[1].width),
         (700.0, 50.0)
     );
+    // The group takes its children's box again, and the other child stays where it was.
+    assert_eq!((group.x, group.width), (110.0, 640.0));
+    assert_eq!(
+        (group.children[0].x, group.children[0].width),
+        (110.0, 400.0)
+    );
     assert!(deck.asset_views().iter().all(|a| a.sha256.len() == 64));
 
     // roundRect's one handle sits at the corner radius, on the top edge; dragged to 25 px it
