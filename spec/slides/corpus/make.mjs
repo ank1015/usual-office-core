@@ -11,7 +11,7 @@
 // master and layouts; each corpus file below only describes its slides.
 
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deflateRawSync, deflateSync } from 'node:zlib';
@@ -830,6 +830,7 @@ const RT = {
   customXmlProps: `${OD}customXmlProps`,
   hdphoto: 'http://schemas.microsoft.com/office/2007/relationships/hdphoto',
   model3d: 'http://schemas.microsoft.com/office/2017/06/relationships/model3d',
+  font: `${OD}font`,
 };
 
 const PCT = 'application/vnd.openxmlformats-officedocument.presentationml.';
@@ -861,6 +862,7 @@ const CT = {
   vml: 'application/vnd.openxmlformats-officedocument.vmlDrawing',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   glb: 'model/gltf-binary',
+  fntdata: 'application/x-fontdata',
 };
 
 function hash(seed) {
@@ -2708,6 +2710,55 @@ function appXml(stats) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Embedded fonts (SLIDES-MODEL-016)
+
+/** Where a TrueType font's table starts. */
+function fontTable(ttf, tag) {
+  for (let i = 0; i < ttf.readUInt16BE(4); i++) {
+    const at = 12 + 16 * i;
+    if (ttf.toString('latin1', at, at + 4) === tag) return ttf.readUInt32BE(at + 8);
+  }
+  throw new Error(`the font has no ${tag} table`);
+}
+
+/**
+ * A TrueType font as PowerPoint embeds it in `ppt/fonts/fontN.fntdata`: Embedded OpenType,
+ * version 0x00020001, not compressed, its font data XOR-ed with 0x50 (`TTEMBED_XORENCRYPTDATA`).
+ */
+function eot(ttf, family) {
+  const os2 = fontTable(ttf, 'OS/2');
+  const fixed = Buffer.alloc(82);
+  fixed.writeUInt32LE(0x00020001, 8);
+  fixed.writeUInt32LE(0x10000000, 12);
+  ttf.copy(fixed, 16, os2 + 32, os2 + 42);
+  fixed.writeUInt8(1, 26);
+  fixed.writeUInt8(ttf.readUInt16BE(os2 + 62) & 1, 27);
+  fixed.writeUInt32LE(ttf.readUInt16BE(os2 + 4), 28);
+  fixed.writeUInt16LE(ttf.readUInt16BE(os2 + 8), 32);
+  fixed.writeUInt16LE(0x504c, 34);
+  for (let i = 0; i < 4; i++) fixed.writeUInt32LE(ttf.readUInt32BE(os2 + 42 + 4 * i), 36 + 4 * i);
+  for (let i = 0; i < 2; i++) fixed.writeUInt32LE(ttf.readUInt32BE(os2 + 78 + 4 * i), 52 + 4 * i);
+  fixed.writeUInt32LE(ttf.readUInt32BE(fontTable(ttf, 'head') + 8), 60);
+  const names = [family, 'Regular', 'Version 4.001', `${family} Regular`, ''].map((name, i) => {
+    const text = Buffer.from(name, 'utf16le');
+    const head = Buffer.alloc(i ? 4 : 2);
+    head.writeUInt16LE(text.length, i ? 2 : 0);
+    return Buffer.concat([head, text]);
+  });
+  const data = Buffer.from(ttf.map((b) => b ^ 0x50));
+  const out = Buffer.concat([fixed, ...names, data]);
+  out.writeUInt32LE(out.length, 0);
+  out.writeUInt32LE(data.length, 4);
+  return out;
+}
+
+/** Inter's Regular renamed "Usual Embed Test" (SIL Open Font License, `fonts/OFL.txt`): a family
+ * no device has, so text drawn in it shows the embedded font was read. */
+const EMBED_TEST = readFileSync(
+  fileURLToPath(new URL('fonts/UsualEmbedTest-Regular.ttf', import.meta.url)),
+);
+
+// ---------------------------------------------------------------------------------------------
 // A deck
 
 /**
@@ -2851,6 +2902,7 @@ function buildDeck(file, spec) {
         ...PML,
         firstSlideNum: spec.firstSlideNum,
         showSpecialPlsOnTitleSld: spec.showSpecialPlsOnTitleSld,
+        embedTrueTypeFonts: spec.fonts ? 1 : undefined,
         saveSubsetFonts: 1,
       },
       el('p:sldMasterIdLst', null, el('p:sldMasterId', { id: 2147483648, 'r:id': masterRid })),
@@ -2864,6 +2916,30 @@ function buildDeck(file, spec) {
       ),
       el('p:sldSz', spec.size ?? { cx: SLIDE_W, cy: SLIDE_H }),
       el('p:notesSz', { cx: 6858000, cy: 9144000 }),
+      spec.fonts
+        ? el(
+            'p:embeddedFontLst',
+            null,
+            spec.fonts.map((f, i) => {
+              const name = `ppt/fonts/font${i + 1}.fntdata`;
+              pkg.add(name, eot(f.ttf, f.typeface));
+              return el(
+                'p:embeddedFont',
+                null,
+                el('p:font', {
+                  typeface: f.typeface,
+                  panose: f.ttf
+                    .subarray(fontTable(f.ttf, 'OS/2') + 32, fontTable(f.ttf, 'OS/2') + 42)
+                    .toString('hex')
+                    .toUpperCase(),
+                  pitchFamily: 34,
+                  charset: 0,
+                }),
+                el('p:regular', { 'r:id': pres.rels.add(RT.font, name) }),
+              );
+            }),
+          )
+        : null,
       spec.shows
         ? el(
             'p:custShowLst',
@@ -6389,6 +6465,23 @@ function file16() {
 }
 
 /** 01-minimal again, with another slide size, or another main content type. */
+function file22() {
+  return buildDeck('22-embedded-font.pptx', {
+    title: 'An embedded font',
+    fonts: [{ typeface: 'Usual Embed Test', ttf: EMBED_TEST }],
+    slides: [
+      (s) => ({
+        layout: 'blank',
+        shapes: [
+          textAt(s, 1, 1, 11, 1.5, [
+            para([{ t: 'Drawn in the embedded font', sz: 40, latin: 'Usual Embed Test' }]),
+          ]),
+        ],
+      }),
+    ],
+  });
+}
+
 function minimalVariant(file, title, extra) {
   return buildDeck(file, {
     title,
@@ -6425,6 +6518,7 @@ export function buildAll() {
     ['15-charts.pptx', file15()],
     ['16-table-styles.pptx', file16()],
     ...sizeVariants().map(([file, title, extra]) => [file, minimalVariant(file, title, extra)]),
+    ['22-embedded-font.pptx', file22()],
   ]);
 }
 

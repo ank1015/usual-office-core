@@ -11,6 +11,7 @@ pub mod display;
 mod edit;
 pub mod editing;
 mod error;
+pub mod fonts;
 mod ids;
 pub mod insert;
 mod json;

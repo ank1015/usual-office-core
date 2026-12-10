@@ -218,14 +218,25 @@ impl Deck {
                 message: "Macros: kept, not run".into(),
             });
         }
-        for k in &self.kept {
-            let t = k.content_type.to_ascii_lowercase();
-            if t.contains("font") || k.path.to_ascii_lowercase().ends_with(".fntdata") {
+        // Embedded fonts the deck cannot draw with (SLIDES-MODEL-016): compressed or unknown.
+        let parts = self
+            .kept
+            .iter()
+            .map(|k| (&k.path, &k.content_type, &k.asset))
+            .chain(
+                self.assets
+                    .iter()
+                    .map(|a| (&a.path, &a.content_type, &a.id)),
+            );
+        for (path, content_type, asset) in parts {
+            let t = content_type.to_ascii_lowercase();
+            let font = t.contains("font") || path.to_ascii_lowercase().ends_with(".fntdata");
+            if font && self.font_data(asset).is_none() {
                 out.push(Finding {
                     code: "font_not_read".into(),
                     slide: None,
                     shape: None,
-                    message: format!("{}: kept, and a substitute drawn", k.path),
+                    message: format!("{path}: kept, and a substitute drawn"),
                 });
             }
         }

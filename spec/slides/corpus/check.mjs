@@ -1318,6 +1318,7 @@ const EXPECTED_TYPE = {
   [`${OD}customXmlProps`]: 'application/vnd.openxmlformats-officedocument.customXmlProperties+xml',
   'http://schemas.microsoft.com/office/2007/relationships/hdphoto': /^image\//,
   'http://schemas.microsoft.com/office/2017/06/relationships/model3d': 'model/gltf-binary',
+  [`${OD}font`]: 'application/x-fontdata',
 };
 /** The main part's content type for each file extension. */
 const MAIN_TYPE = {

@@ -19,8 +19,8 @@ fn corpus() -> Vec<(String, Vec<u8>)> {
     files.extend(decks_in(&root.join("powerpoint"), "powerpoint/"));
     assert_eq!(
         files.len(),
-        21 + 23,
-        "the corpus has 21 generated files and 23 PowerPoint saved"
+        22 + 23,
+        "the corpus has 22 generated files and 23 PowerPoint saved"
     );
     files
 }
@@ -48,9 +48,9 @@ fn decks_in(dir: &Path, prefix: &str) -> Vec<(String, Vec<u8>)> {
 fn generated() -> Vec<(String, Vec<u8>)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/slides/corpus");
     let mut dir = root.join("generated");
-    if !dir.join("21-show.ppsx").exists() {
+    if !dir.join("22-embedded-font.pptx").exists() {
         dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("slides-corpus");
-        if !dir.join("21-show.ppsx").exists() {
+        if !dir.join("22-embedded-font.pptx").exists() {
             let status = std::process::Command::new("node")
                 .arg(root.join("make.mjs"))
                 .arg(&dir)
@@ -60,7 +60,7 @@ fn generated() -> Vec<(String, Vec<u8>)> {
         }
     }
     let files = decks_in(&dir, "");
-    assert_eq!(files.len(), 21, "the generated corpus has 21 files");
+    assert_eq!(files.len(), 22, "the generated corpus has 22 files");
     files
 }
 
@@ -2169,4 +2169,43 @@ fn copied_slides_and_objects_paste_into_another_deck() {
     assert_eq!(to.plain_text("t2:notes").unwrap(), "Say it");
     let again = Deck::from_pptx(&to.to_pptx(&PptxOptions::default())).unwrap();
     assert_eq!(again.slides.len(), 2);
+}
+
+/// SLIDES-MODEL-016, SLIDES-RENDER-004: an embedded font, Embedded OpenType with its data
+/// `XOR`-ed as `PowerPoint` writes it, is read as a face; after an edit it is saved again as it was.
+#[test]
+fn an_embedded_font_is_read_as_a_face_and_kept() {
+    use serde_json::json;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/slides/corpus");
+    let ttf = std::fs::read(root.join("fonts/UsualEmbedTest-Regular.ttf")).unwrap();
+    let mut deck = open("22-embedded-font.pptx");
+    let faces = deck.font_faces();
+    assert_eq!(faces.len(), 1);
+    assert_eq!(
+        (
+            faces[0].family.as_str(),
+            faces[0].weight.as_str(),
+            faces[0].style.as_str()
+        ),
+        ("Usual Embed Test", "400", "normal")
+    );
+    assert_eq!(deck.font_data(&faces[0].asset), Some(ttf));
+    assert!(
+        deck.import_report()
+            .iter()
+            .all(|f| f.code != "font_not_read")
+    );
+    let before = parts(&deck.to_pptx(&PptxOptions::default()));
+    run(
+        &mut deck,
+        json!({ "type": "setPlainText", "target": "s256-2", "text": "Edited" }),
+    )
+    .unwrap();
+    let after = parts(&deck.to_pptx(&PptxOptions::default()));
+    assert_eq!(
+        after.get("ppt/fonts/font1.fntdata"),
+        before.get("ppt/fonts/font1.fntdata")
+    );
+    let again = Deck::from_pptx(&deck.to_pptx(&PptxOptions::default())).unwrap();
+    assert_eq!(again.font_faces().len(), 1);
 }

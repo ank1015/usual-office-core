@@ -3,7 +3,7 @@
 The acceptance tests open, lay out and save these files (README, "Acceptance"). The corpus has
 two halves:
 
-- **Generated.** `make.mjs` writes 21 files from hand-written PresentationML: 19 decks, a
+- **Generated.** `make.mjs` writes 22 files from hand-written PresentationML: 20 decks, a
   template and a show. Each one covers one part of the catalogue and has the smallest XML that shows it. These files are not
   checked in. They are made again when needed, with the same bytes every time.
 - **Saved by PowerPoint**, in `powerpoint/`. These are real files from PowerPoint for the web,
@@ -103,6 +103,7 @@ properties. Notes have a notes master.
 | 19-size-portrait     | 01-minimal in portrait, 7.5 × 13.333 in.                                                                                                                                                                                                                                                                                                                                                                                                            | MODEL-003                                                       |
 | 20-template.potx     | 01-minimal with the template main content type.                                                                                                                                                                                                                                                                                                                                                                                                     | PPTX-001, PPTX-005                                              |
 | 21-show.ppsx         | 01-minimal with the show main content type.                                                                                                                                                                                                                                                                                                                                                                                                         | PPTX-001, PPTX-005                                              |
+| 22-embedded-font     | A text box in "Usual Embed Test", embedded in `p:embeddedFontLst` as PowerPoint embeds a TrueType font: Embedded OpenType, not compressed, its data XOR-ed (`ppt/fonts/font1.fntdata`). The font is Inter's Regular renamed, under the SIL Open Font License (`fonts/`); LibreOffice draws the slide with it.                                                                                                                                       | MODEL-016, RENDER-004                                           |
 
 LibreOffice opens every file. It draws three things differently from PowerPoint, which says
 nothing about the files. On slide 6 of 10-structure it keeps the master's background instead of
