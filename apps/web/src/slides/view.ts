@@ -20,7 +20,16 @@ export type ViewState = {
   focus: 'thumbnails' | 'slide' | 'notes';
   /** A shape to draw with the next drag on the slide (Insert › Shapes, Text Box). */
   drawing: string | undefined;
+  /** The view shown (SLIDES-EDIT-009 to -011, -013), and the one Reading view goes back to. */
+  mode: ViewMode;
+  back: ViewMode;
+  /** Slide Sorter's zoom, in percent. */
+  sorterZoom: number;
+  /** Reading view is past the last slide, on its end page. */
+  ended: boolean;
 };
+
+export type ViewMode = 'normal' | 'outline' | 'sorter' | 'notesPage' | 'reading' | 'master';
 
 export const MIN_ZOOM = 10;
 export const MAX_ZOOM = 400;
@@ -36,6 +45,10 @@ export class SlidesView {
     thumbnails: true,
     focus: 'slide',
     drawing: undefined,
+    mode: 'normal',
+    back: 'normal',
+    sorterZoom: 100,
+    ended: false,
   };
   #listeners = new Set<() => void>();
 

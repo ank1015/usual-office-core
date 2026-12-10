@@ -10,6 +10,8 @@ import { Stage } from './Stage.tsx';
 import type { SlidesBook } from './slidesBook.ts';
 import { Thumbnails } from './Thumbnails.tsx';
 import { type SlidesView, useView } from './view.ts';
+import { masterViewOf } from './views/mode.ts';
+import { ViewBody } from './views/ViewBody.tsx';
 
 export function SlidesEditor({
   book,
@@ -22,6 +24,7 @@ export function SlidesEditor({
 }) {
   const notes = useView(view, (s) => s.notes);
   const drawing = useView(view, (s) => s.drawing);
+  const mode = useView(view, (s) => s.mode);
 
   // The shown slide and selection follow the deck: a slide or object that went is let go.
   useEffect(() => {
@@ -49,11 +52,13 @@ export function SlidesEditor({
   useEffect(() => {
     focusRef.current = () => {
       const target =
-        view.state.focus === 'thumbnails'
-          ? '.sl-thumb-list'
-          : view.state.focus === 'notes'
-            ? '.sl-notes-text'
-            : '.sl-overlay';
+        view.state.mode !== 'normal'
+          ? '.sl-editor .sl-body [tabindex="0"], .sl-overlay'
+          : view.state.focus === 'thumbnails'
+            ? '.sl-thumb-list'
+            : view.state.focus === 'notes'
+              ? '.sl-notes-text'
+              : '.sl-overlay';
       document.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
     };
   }, [focusRef, view]);
@@ -70,14 +75,18 @@ export function SlidesEditor({
 
   return (
     <div className="sl-editor" onKeyDownCapture={key}>
-      <SlidesRibbon book={book} view={view} />
-      <div className="sl-body" data-drawing={drawing ? '' : undefined}>
-        <Thumbnails book={book} view={view} />
-        <div className="sl-main">
-          <Stage book={book} view={view} />
-          {notes && <Notes book={book} view={view} />}
+      <SlidesRibbon book={book} view={mode === 'master' ? masterViewOf(view) : view} />
+      {mode === 'normal' ? (
+        <div className="sl-body" data-drawing={drawing ? '' : undefined}>
+          <Thumbnails book={book} view={view} />
+          <div className="sl-main">
+            <Stage book={book} view={view} />
+            {notes && <Notes book={book} view={view} />}
+          </div>
         </div>
-      </div>
+      ) : (
+        <ViewBody book={book} view={view} mode={mode} />
+      )}
     </div>
   );
 }

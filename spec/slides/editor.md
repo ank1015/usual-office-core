@@ -295,8 +295,8 @@ Notes Page shows each slide's notes page (the slide picture and notes body) as i
 Reading view plays the show in the editor's window, with the status bar's previous and next.
 
 **Notes Page.** View › Notes Page shows every slide's notes page, at the deck's notes size
-(720 × 960 px unless the file says otherwise), one under another on the backdrop, fitted to
-the window's width at most 100%, scrolled to the shown slide. Each page is
+(720 × 960 px unless the file says otherwise), one under another on the backdrop, each fitted to
+the window at most 100%, scrolled to the shown slide. Each page is
 `deck.notesPage(slide)` drawn by the painter, the same drawing as PDF's notes pages
 (SLIDES-RENDER-006). A click on a page shows its slide; a double-click goes to Normal view with
 the notes pane. Page Up and Page Down go to the slide before and after.
