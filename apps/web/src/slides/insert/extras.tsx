@@ -21,12 +21,8 @@ import { openFormatTable, splitMerged, TableTab } from '../tables/TableTab.tsx';
 import type { SlidesView } from '../view.ts';
 import { CropOverlay, useCropping } from './crop.tsx';
 import { LinkDialog } from './dialogs.tsx';
-import {
-  openFormatPicture,
-  pictureBorderEntries,
-  PictureTab,
-  selectedPicture,
-} from './PictureTab.tsx';
+import { openFormatPicture } from './FormatPicture.tsx';
+import { pictureBorderEntries, PictureTab, selectedPicture } from './PictureTab.tsx';
 import { insertPictureFiles, PICTURE_TYPES } from './pictures.ts';
 import './insert.css';
 

@@ -1,16 +1,14 @@
 // The contextual Picture tab as PowerPoint for the web has it (SLIDES-RIBBON-009,
 // `131-picture-ribbon.png`), with the parts the deck can do: Change Picture, Reset Picture,
-// Picture Border, Format Picture, Alt Text, Arrange, Crop and the ⋯ size. Edit Picture, Remove
-// Background, Upscale, Erase and the Picture Styles gallery are left out.
+// the Picture Styles gallery, Picture Border, Format Picture, Alt Text, Arrange, Crop and the ⋯
+// size. Edit Picture, Remove Background, Upscale and Erase are left out.
 import type { PictureView } from '@usual-office/core/slides';
-import { useState } from 'react';
 
 import {
   Button,
   Group,
   MenuButton,
   openDialog,
-  openPane,
   RibbonTab,
   SplitButton,
 } from '../../editor/ribbon/controls.tsx';
@@ -25,6 +23,8 @@ import type { SlidesBook } from '../slidesBook.ts';
 import { type SlidesView, useView } from '../view.ts';
 import { toggleCrop, useCropping } from './crop.tsx';
 import { IconsDialog } from './dialogs.tsx';
+import { openFormatPicture } from './FormatPicture.tsx';
+import { PictureStylesGallery } from './pictureStyles.tsx';
 import { assetSize, changePictureFile, choosePictures } from './pictures.ts';
 
 type Env = { book: SlidesBook; view: SlidesView };
@@ -85,135 +85,24 @@ export function pictureBorderEntries(book: SlidesBook, view: SlidesView): MenuEn
   ];
 }
 
-/** Reset Picture (no crop, line, effects or adjustments), and with its own size. */
+/** Reset Picture (no crop, style, effects or corrections), and with its own size. */
 async function resetPicture(book: SlidesBook, id: string, size: boolean) {
   const picture = pictureOf(book, id);
   const own = size && picture?.asset ? await assetSize(book, picture.asset) : undefined;
   book.seal();
   run(book, [
+    { type: 'setPictureStyle', shape: id },
     {
       type: 'updateShape',
       shape: id,
       set: {
         crop: null,
-        line: null,
-        effects: null,
-        adjust: { transparency: null },
+        adjust: { transparency: null, brightness: null, contrast: null, saturation: null },
         ...(own ? { width: own.width, height: own.height } : {}),
       },
     },
   ]);
   book.seal();
-}
-
-const pct = (v: number) => Math.round(v * 100);
-
-const field = (label: string, px: number, commit: (px: number) => void) => {
-  const value = `${(px / PX_PER_INCH).toFixed(2)}"`;
-  return (
-    <label className="sl-pane-row">
-      <span>{label}</span>
-      <input
-        key={value}
-        defaultValue={value}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') e.currentTarget.blur();
-        }}
-        onBlur={(e) => {
-          const next = Number.parseFloat(e.currentTarget.value.replace(/["in\s]/g, ''));
-          if (Number.isFinite(next) && e.currentTarget.value !== value) commit(next * PX_PER_INCH);
-        }}
-      />
-    </label>
-  );
-};
-
-function FormatPicturePane({ book, view }: Env) {
-  useDeckVersion(book);
-  useView(view, (s) => s.objects);
-  const id = selectedPicture(book, view);
-  const picture = pictureOf(book, id);
-  const object = selectedObjects(book, view)[0];
-  const [draft, setDraft] = useState<number>();
-  if (!id || !picture || !object) return null;
-  const transparency = draft ?? pct(picture.transparency);
-  const setTransparency = (value: number, key?: string) =>
-    run(
-      book,
-      [{ type: 'updateShape', shape: id, set: { adjust: { transparency: value / 100 } } }],
-      key,
-    );
-  const crop = picture.crop ?? { left: 0, top: 0, right: 0, bottom: 0 };
-  const whole = {
-    width: object.width / Math.max(0.01, 1 - (crop.left ?? 0) - (crop.right ?? 0)),
-    height: object.height / Math.max(0.01, 1 - (crop.top ?? 0) - (crop.bottom ?? 0)),
-  };
-
-  // Crop position: the cropped box's place in the whole picture, keeping its size.
-  const setCrop = (left: number, top: number, width: number, height: number) => {
-    const l = left / whole.width;
-    const t = top / whole.height;
-    run(book, [
-      {
-        type: 'updateShape',
-        shape: id,
-        set: {
-          width,
-          height,
-          crop: {
-            left: l,
-            top: t,
-            right: 1 - l - width / whole.width,
-            bottom: 1 - t - height / whole.height,
-          },
-        },
-      },
-    ]);
-  };
-  const left = (crop.left ?? 0) * whole.width;
-  const top = (crop.top ?? 0) * whole.height;
-  return (
-    <div className="sl-format-picture">
-      <section className="sl-pane-section">
-        <h3 className="sl-pane-section-head">Picture Transparency</h3>
-        <label className="sl-pane-row">
-          <span>Transparency</span>
-          <input
-            type="range"
-            min="0"
-            max="100"
-            value={transparency}
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              setDraft(v);
-              setTransparency(v, `transparency:${id}`);
-            }}
-            onPointerUp={() => {
-              setDraft(undefined);
-              book.seal();
-            }}
-          />
-          <output>{`${transparency}%`}</output>
-        </label>
-      </section>
-      <section className="sl-pane-section" id="sl-format-picture-crop">
-        <h3 className="sl-pane-section-head">Crop</h3>
-        {field('Width', object.width, (px) => setCrop(left, top, px, object.height))}
-        {field('Height', object.height, (px) => setCrop(left, top, object.width, px))}
-        {field('Left', left, (px) => setCrop(px, top, object.width, object.height))}
-        {field('Top', top, (px) => setCrop(left, px, object.width, object.height))}
-      </section>
-    </div>
-  );
-}
-
-/** Format Picture (and Crop ⌄ › More Crop Options): the Format Picture pane. */
-export function openFormatPicture(book: SlidesBook, view: SlidesView): void {
-  openPane({
-    id: 'slides-format-picture',
-    title: 'Format Picture',
-    render: () => <FormatPicturePane book={book} view={view} />,
-  });
 }
 
 function changePictureEntries(book: SlidesBook, view: SlidesView, id: string): MenuEntry[] {
@@ -272,6 +161,7 @@ export function PictureTab({ book, view }: Env) {
         <MenuButton
           label="Change Picture"
           icon="sinsert:change-picture"
+          text
           menu={() => changePictureEntries(book, view, id)}
         />
         <SplitButton
@@ -286,6 +176,7 @@ export function PictureTab({ book, view }: Env) {
         />
       </Group>
       <Group name="Picture Styles">
+        <PictureStylesGallery book={book} id={id} />
         <MenuButton
           label="Picture Border"
           icon="border-color"
