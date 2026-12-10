@@ -306,3 +306,60 @@
   padding: 0;
   color: var(--x-text-2);
 }
+
+.sl-selection.sl-editing {
+  stroke-dasharray: 4 3;
+}
+
+/* Text edited in place: its selection and caret over the slide, and the field that takes the
+   keyboard at the caret, shown only while an IME composes. */
+.sl-text-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.sl-text-selection {
+  fill: rgb(0 120 212 / 28%);
+}
+
+.sl-caret {
+  stroke: #000;
+  stroke-width: 1.5;
+  animation: sl-blink 1.06s steps(1) 0.5s infinite;
+}
+
+@keyframes sl-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.sl-text-field {
+  position: absolute;
+  width: 1px;
+  height: 1.4em;
+  padding: 0;
+  border: 0;
+  margin: 0;
+  resize: none;
+  overflow: hidden;
+  opacity: 0;
+  background: transparent;
+  outline: none;
+  white-space: pre;
+  pointer-events: none;
+}
+
+.sl-text-field[data-composing] {
+  width: auto;
+  min-width: 1em;
+  field-sizing: content;
+  opacity: 1;
+  text-decoration: underline;
+  background: white;
+}

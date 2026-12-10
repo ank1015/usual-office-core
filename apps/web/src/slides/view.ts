@@ -1,7 +1,12 @@
 // What the slides editor shows, outside the deck (SLIDES-EDIT-001): the slide being edited, the
 // slides and objects selected, the zoom, and which panes are open. The browser owns it; the
 // engine owns the deck.
+import type { RunSet } from '@usual-office/core/slides';
 import { useSyncExternalStore } from 'react';
+
+/** Text being edited in place (SLIDES-EDIT-007): its object, and the selection's ends as
+ * UTF-16 offsets into its plain text (equal for a caret). */
+export type Editing = { id: string; anchor: number; focus: number };
 
 export type ViewState = {
   /** The slide shown in Normal view. */
@@ -20,6 +25,9 @@ export type ViewState = {
   focus: 'thumbnails' | 'slide' | 'notes';
   /** A shape to draw with the next drag on the slide (Insert › Shapes, Text Box). */
   drawing: string | undefined;
+  editing: Editing | undefined;
+  /** Character formatting the next typing at the caret takes (Bold with no selection). */
+  pending: RunSet | undefined;
 };
 
 export const MIN_ZOOM = 10;
@@ -36,6 +44,8 @@ export class SlidesView {
     thumbnails: true,
     focus: 'slide',
     drawing: undefined,
+    editing: undefined,
+    pending: undefined,
   };
   #listeners = new Set<() => void>();
 
@@ -45,10 +55,18 @@ export class SlidesView {
 
   set(next: Partial<ViewState>): void {
     const merged = { ...this.#state, ...next };
+    // Editing ends with its object's selection or slide.
     if (
-      Object.keys(next).every(
-        (k) => merged[k as keyof ViewState] === this.#state[k as keyof ViewState],
-      )
+      merged.editing &&
+      (merged.slide !== this.#state.slide || !merged.objects.includes(merged.editing.id))
+    ) {
+      merged.editing = undefined;
+      merged.pending = undefined;
+    }
+    if (merged.editing !== this.#state.editing && 'editing' in next && !('pending' in next))
+      merged.pending = undefined;
+    if (
+      (Object.keys(this.#state) as (keyof ViewState)[]).every((k) => merged[k] === this.#state[k])
     )
       return;
     this.#state = merged;
@@ -57,7 +75,7 @@ export class SlidesView {
 
   /** Shows a slide alone, selected, with nothing on it selected. */
   show(slide: string): void {
-    this.set({ slide, slides: [slide], objects: [] });
+    this.set({ slide, slides: [slide], objects: [], editing: undefined, pending: undefined });
   }
 
   /** The zoom in percent, as it is now. */

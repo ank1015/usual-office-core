@@ -205,8 +205,18 @@ export function nudge(book: SlidesBook, view: SlidesView, dx: number, dy: number
   );
 }
 
-/** The text bodies a text command changes: the selected objects that have text. */
-function textTargets(book: SlidesBook, view: SlidesView): { id: string; length: number }[] {
+/** The text a text command changes: the selection in the text being edited, or else the whole
+ * text of each selected object that has text. */
+export function textTargets(
+  book: SlidesBook,
+  view: SlidesView,
+): { id: string; from: number; to: number }[] {
+  const { editing } = view.state;
+  if (editing) {
+    const from = Math.min(editing.anchor, editing.focus);
+    const to = Math.max(editing.anchor, editing.focus);
+    return [{ id: editing.id, from, to }];
+  }
   return selectedObjects(book, view).flatMap((o) => {
     if (!o.text) return [];
     let length = 0;
@@ -215,28 +225,40 @@ function textTargets(book: SlidesBook, view: SlidesView): { id: string; length: 
     } catch {
       return [];
     }
-    return [{ id: o.id, length }];
+    return [{ id: o.id, from: 0, to: length }];
   });
 }
 
-/** Character formatting over the whole text of each selected object. */
+/** Character formatting over the targets; at a caret, for the next typing there. */
 export function formatText(book: SlidesBook, view: SlidesView, set: RunSet): void {
   const targets = textTargets(book, view);
   if (!targets.length) return;
+  const { editing, pending } = view.state;
+  if (editing && editing.anchor === editing.focus) {
+    const length = book.deck.plainText(editing.id).length;
+    // An empty body keeps it on its end mark; elsewhere it waits for the typing.
+    if (length === 0) run(book, [{ type: 'formatText', target: editing.id, from: 0, to: 0, set }]);
+    else view.set({ pending: { ...pending, ...set } });
+    return;
+  }
+  book.seal();
   run(
     book,
-    targets.map((t) => ({ type: 'formatText', target: t.id, from: 0, to: t.length, set })),
+    targets.map((t) => ({ type: 'formatText', target: t.id, from: t.from, to: t.to, set })),
   );
+  book.seal();
 }
 
-/** Paragraph formatting over every paragraph of each selected object. */
+/** Paragraph formatting over every paragraph the targets touch. */
 export function formatParagraphs(book: SlidesBook, view: SlidesView, set: ParaSet): void {
   const targets = textTargets(book, view);
   if (!targets.length) return;
+  book.seal();
   run(
     book,
-    targets.map((t) => ({ type: 'formatParagraphs', target: t.id, from: 0, to: t.length, set })),
+    targets.map((t) => ({ type: 'formatParagraphs', target: t.id, from: t.from, to: t.to, set })),
   );
+  book.seal();
 }
 
 /** Inserts a shape (or a text box) on the shown slide, at a box or PowerPoint's default size

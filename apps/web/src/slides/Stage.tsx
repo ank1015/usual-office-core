@@ -1,8 +1,9 @@
 // The slide in Normal view (SLIDES-EDIT-001, -003, -004, -005): drawn by the painter, fitted to
 // the window until zoomed, with the selection's handles over it. Each gesture is one batch.
-import type { ObjectView, Op } from '@usual-office/core/slides';
+import type { DisplayList, ObjectView, Op } from '@usual-office/core/slides';
 import {
   type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
   useLayoutEffect,
   useMemo,
@@ -39,6 +40,9 @@ import {
   toSlide,
 } from './geometry.ts';
 import { useDeckVersion, useRepaint } from './hooks.ts';
+import { TextEditing } from './TextEditing.tsx';
+import { endEditing, plainText, startEditing, typeText } from './textEdit.ts';
+import { hitText, paragraphAt, textItemOf, toItem, wordAt } from './textGeometry.ts';
 import { imageOf } from './images.ts';
 import { measure } from './measure.ts';
 import { type Matrix, paintSlide } from './paint.ts';
@@ -65,7 +69,39 @@ type Gesture =
   | { kind: 'adjust'; id: string; box: Box; handle: number; at: Point }
   | { kind: 'end'; id: string; box: Box; which: 0 | 1; next: Box }
   | { kind: 'marquee'; from: Point; at: Point; adding: boolean }
-  | { kind: 'draw'; geometry: string; from: Point; at: Point };
+  | { kind: 'draw'; geometry: string; from: Point; at: Point }
+  | { kind: 'text'; id: string; anchor: number };
+
+/** A slide laid out for the editor: prompts drawn, the text being edited without its prompt.
+ * Kept while the deck, the faces and pictures, and what is edited stay the same. */
+let laidOut: { book: SlidesBook; key: string; list: DisplayList | undefined } | undefined;
+function slideList(
+  book: SlidesBook,
+  slide: string | undefined,
+  editing: string | undefined,
+  revision: string,
+): DisplayList | undefined {
+  const key = `${slide}:${editing}:${revision}`;
+  if (laidOut?.book === book && laidOut.key === key) return laidOut.list;
+  let list: DisplayList | undefined;
+  if (slide) {
+    try {
+      list = book.deck.displayList(slide, measure, {
+        prompts: true,
+        now: Date.now(),
+        ...(editing ? { editing } : {}),
+      });
+    } catch {
+      list = undefined;
+    }
+  }
+  laidOut = { book, key, list };
+  return list;
+}
+
+/** Objects whose text can be edited in place. */
+const canEdit = (o: ObjectView | undefined): o is ObjectView =>
+  !!o && (o.kind === 'shape' || o.kind === 'textBox');
 
 export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   const version = useDeckVersion(book);
@@ -73,6 +109,8 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   const slide = useView(view, (s) => s.slide);
   const selected = useView(view, (s) => s.objects);
   const drawing = useView(view, (s) => s.drawing);
+  const editing = useView(view, (s) => s.editing);
+  const editingId = editing?.id;
   const zoom = useView(view, (s) => s.zoom);
   const fitted = useView(view, (s) => s.fitted);
   const scroller = useRef<HTMLDivElement>(null);
@@ -80,6 +118,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
   const slideBox = useRef<HTMLDivElement>(null);
+  const clicks = useRef({ at: 0, x: 0, y: 0, count: 0 });
   const [gesture, setShown] = useState<Gesture>();
   // The gesture as the last pointer event left it, which may be ahead of what was drawn.
   const live = useRef<Gesture>(undefined);
@@ -144,6 +183,10 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   const left = Math.round((innerWidth - slideWidth * z) / 2);
   const top = Math.round((innerHeight - slideHeight * z) / 2);
 
+  // The slide laid out, the text being edited without its prompt.
+  const list = slideList(book, slide, editingId, `${version}:${repaint}`);
+  const editedText = editingId ? textItemOf(list, editingId) : undefined;
+
   // Paint.
   useLayoutEffect(() => {
     const el = canvas.current;
@@ -157,12 +200,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
     if (!ctx) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    let list;
-    try {
-      list = book.deck.displayList(slide, measure, { prompts: true, now: Date.now() });
-    } catch {
-      return;
-    }
+    if (!list) return;
     paintSlide(ctx, list, {
       scale: z * dpr,
       image: (asset) => imageOf(book.deck, asset),
@@ -171,7 +209,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
     });
     // What it shows: drawn again with each change of the deck, a face or a picture.
     el.dataset['drawn'] = `${version}:${repaint}`;
-  }, [book, slide, version, repaint, z, innerWidth, innerHeight, left, top, changed]);
+  }, [canvas, book, slide, list, version, repaint, z, innerWidth, innerHeight, left, top, changed]);
 
   const point = (e: { clientX: number; clientY: number }): Point => {
     const r = slideBox.current?.getBoundingClientRect();
@@ -185,12 +223,35 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
     if (e.button !== 0) return;
     view.set({ focus: 'slide' });
     const p = point(e);
+    // Clicks in a row at one place: 2 selects a word, 3 a paragraph.
+    const last = clicks.current;
+    const count =
+      e.timeStamp - last.at < 500 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 5
+        ? last.count + 1
+        : 1;
+    clicks.current = { at: e.timeStamp, x: e.clientX, y: e.clientY, count };
     e.currentTarget.setPointerCapture(e.pointerId);
     if (drawing) {
       setGesture({ kind: 'draw', geometry: drawing, from: p, at: p });
       return;
     }
     const handle = (e.target as Element).closest<HTMLElement>('[data-handle]');
+    if (editing && !handle) {
+      const object = byId.get(editing.id);
+      if (object && hits(boxOf(object), p, 0)) {
+        const at = editedText ? hitText(editedText, toItem(editedText, p)) : 0;
+        const text = plainText(book, editing.id);
+        let [anchor, focus] = [at, at];
+        if (count === 2) [anchor, focus] = wordAt(text, at);
+        else if (count >= 3) [anchor, focus] = paragraphAt(text, at);
+        else if (e.shiftKey) anchor = editing.anchor;
+        book.seal();
+        view.set({ editing: { id: editing.id, anchor, focus } });
+        setGesture({ kind: 'text', id: editing.id, anchor });
+        return;
+      }
+      endEditing(book, view);
+    }
     if (handle) {
       const id = handle.dataset['object'] ?? '';
       const object = byId.get(id);
@@ -315,7 +376,25 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
       case 'draw':
         setGesture({ ...g, at: p });
         return;
+      case 'text': {
+        if (!editedText) return;
+        const at = hitText(editedText, toItem(editedText, p));
+        view.set({ editing: { id: g.id, anchor: g.anchor, focus: at } });
+        return;
+      }
     }
+  }
+
+  function doubleClick(e: MouseEvent<HTMLDivElement>) {
+    if (editing || drawing) return;
+    const p = point(e);
+    const hit = frontmost(p);
+    if (!canEdit(hit)) return;
+    const item = textItemOf(list, hit.id);
+    const text = plainText(book, hit.id);
+    const at = item ? hitText(item, toItem(item, p)) : text.length;
+    const [anchor, focus] = text ? wordAt(text, at) : [0, 0];
+    startEditing(view, hit.id, anchor, focus);
   }
 
   function up(e: PointerEvent<HTMLDivElement>) {
@@ -324,8 +403,16 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
     setGesture(undefined);
     if (!g || !slide) return;
     switch (g.kind) {
+      case 'text':
+        return;
       case 'move': {
-        if (!g.moved) return;
+        if (!g.moved) {
+          // A click on an empty placeholder's prompt starts editing it.
+          const only = g.ids.length === 1 ? byId.get(g.ids[0] ?? '') : undefined;
+          if (only?.placeholder && only.empty && canEdit(only) && clicks.current.count === 1)
+            startEditing(view, only.id, 0);
+          return;
+        }
         const dx = g.at.x - g.from.x;
         const dy = g.at.y - g.from.y;
         run(
@@ -430,12 +517,30 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   }
 
   function key(e: KeyboardEvent<HTMLDivElement>) {
+    if (view.state.editing) return;
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key;
     const done = () => {
       e.preventDefault();
       e.stopPropagation();
     };
+    const only = chosen.length === 1 ? chosen[0] : undefined;
+    // Typing on a selected shape edits its text: at the end with the key, or all of it with
+    // Enter or F2.
+    if (canEdit(only) && !mod && !e.altKey && !e.nativeEvent.isComposing) {
+      if ([...k].length === 1) {
+        const length = plainText(book, only.id).length;
+        startEditing(view, only.id, length);
+        typeText(book, view, k);
+        done();
+        return;
+      }
+      if (k === 'Enter' || k === 'F2') {
+        startEditing(view, only.id, 0, plainText(book, only.id).length);
+        done();
+        return;
+      }
+    }
     if (k === 'Delete' || k === 'Backspace') {
       if (selected.length) {
         deleteObjects(book, view);
@@ -507,7 +612,17 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
             ? { x: gesture.at.x - gesture.from.x, y: gesture.at.y - gesture.from.y }
             : undefined;
         const shown = moved ? { ...box, x: box.x + moved.x, y: box.y + moved.y } : box;
-        return <Handles key={o.id} object={o} box={shown} z={z} book={book} gesture={gesture} />;
+        return (
+          <Handles
+            key={o.id}
+            object={o}
+            box={shown}
+            z={z}
+            book={book}
+            gesture={gesture}
+            editing={editingId === o.id}
+          />
+        );
       })}
       {gesture?.kind === 'marquee' && (
         <rect
@@ -554,6 +669,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         onPointerMove={move}
         onPointerUp={up}
         onPointerCancel={() => setGesture(undefined)}
+        onDoubleClick={doubleClick}
         onKeyDown={key}
         onFocus={() => view.set({ focus: 'slide' })}
       >
@@ -574,6 +690,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
           role="img"
           aria-label="Slide"
         >
+          <TextEditing book={book} view={view} item={editedText} z={z} />
           {overlayParts}
         </div>
       </div>
@@ -603,12 +720,14 @@ function Handles({
   z,
   book,
   gesture,
+  editing,
 }: {
   object: ObjectView;
   box: Box;
   z: number;
   book: SlidesBook;
   gesture: Gesture | undefined;
+  editing: boolean;
 }) {
   const at = (p: Point) => ({ cx: p.x * z, cy: p.y * z });
   if (isLine(object)) {
@@ -649,7 +768,7 @@ function Handles({
   return (
     <g>
       <rect
-        className="sl-selection"
+        className={editing ? 'sl-selection sl-editing' : 'sl-selection'}
         x={-(box.width * z) / 2}
         y={-(box.height * z) / 2}
         width={box.width * z}

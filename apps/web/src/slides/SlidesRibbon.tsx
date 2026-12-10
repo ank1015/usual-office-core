@@ -1,6 +1,6 @@
 // The slides tab's ribbon (SLIDES-RIBBON-001, -002, -003, -008): the shared one-line ribbon
 // with Home, Insert and View. Font and paragraph controls act on the selected objects' text.
-import type { GlyphRun, Item } from '@usual-office/core/slides';
+import type { RunFormat } from '@usual-office/core/slides';
 import { createContext, type CSSProperties, useContext, useMemo, useState } from 'react';
 
 import {
@@ -31,12 +31,13 @@ import {
   selectedSlides,
   setHidden,
   setLayout,
+  textTargets,
   travel,
 } from './commands.ts';
-import { measure } from './measure.ts';
 import { shapeEntries } from './ShapesGallery.tsx';
 import { useDeckVersion } from './hooks.ts';
 import type { SlidesBook } from './slidesBook.ts';
+import { SIZES, stepSize } from './textEdit.ts';
 import { MAX_ZOOM, MIN_ZOOM, type SlidesView, useView } from './view.ts';
 
 type Env = { book: SlidesBook; view: SlidesView };
@@ -46,11 +47,6 @@ function useEnv(): Env {
   if (!env) throw new Error('The slides ribbon is outside its tab.');
   return env;
 }
-
-/** PowerPoint's font sizes. */
-const SIZES = [
-  8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 66, 72, 80, 88, 96,
-];
 
 /** What the selected objects' text has, or `undefined` where it differs or there is none. */
 type TextState = {
@@ -63,40 +59,25 @@ type TextState = {
   any: boolean;
 };
 
-function runsOf(items: readonly Item[], ids: ReadonlySet<string>): GlyphRun[] {
-  return items.flatMap((item) => {
-    if (item.type === 'group')
-      return ids.has(item.id) ? runsOf(item.items, new Set(item.items.map((i) => i.id))) : [];
-    if (item.type !== 'text' || !ids.has(item.id)) return [];
-    return item.lines.flatMap((l) => l.runs);
-  });
-}
-
 function same<T>(values: T[]): T | undefined {
   const [first] = values;
   return values.every((v) => v === first) ? first : undefined;
 }
 
-/** The selection's text formatting, from the runs the engine laid out: worked out once per
- * change of the deck or the selection. */
+/** The selection's text formatting, from the engine (`deck.textFormat`): the range being
+ * edited with what waits at the caret, or all the text of the selected objects. Worked out once
+ * per change of the deck, the selection or the caret. */
 let known: { book: SlidesBook; key: string; state: TextState } | undefined;
-function textStateOf(
-  book: SlidesBook,
-  slide: string | undefined,
-  objects: readonly string[],
-): TextState {
-  const key = `${book.version}:${slide}:${objects.join(',')}`;
+function textStateOf(book: SlidesBook, view: SlidesView): TextState {
+  const { slide, objects, editing, pending } = view.state;
+  const key = JSON.stringify([book.version, slide, objects, editing, pending]);
   if (known?.book === book && known.key === key) return known.state;
-  const state = readTextState(book, slide, objects);
+  const state = readTextState(book, view);
   known = { book, key, state };
   return state;
 }
 
-function readTextState(
-  book: SlidesBook,
-  slide: string | undefined,
-  objects: readonly string[],
-): TextState {
+function readTextState(book: SlidesBook, view: SlidesView): TextState {
   const none: TextState = {
     font: undefined,
     size: undefined,
@@ -106,25 +87,28 @@ function readTextState(
     color: undefined,
     any: false,
   };
-  if (!slide || !objects.length) return none;
-  let runs: GlyphRun[] = [];
-  let hasText = false;
+  const targets = textTargets(book, view);
+  if (!targets.length) return none;
+  let runs: RunFormat[];
   try {
-    const list = book.deck.displayList(slide, measure, { prompts: true });
-    const ids = new Set(objects);
-    runs = runsOf(list.items, ids);
-    hasText = book.deck.slide(slide).shapes.some((o) => ids.has(o.id) && o.text);
+    runs = targets.map((t) => book.deck.textFormat(t.id, t.from, t.to).run);
   } catch {
-    return none;
+    return { ...none, any: true };
   }
-  if (!runs.length) return { ...none, any: hasText };
+  const pending = view.state.pending;
+  const pick = <K extends keyof RunFormat>(k: K) => same(runs.map((r) => r[k]));
+  const pendingColor = typeof pending?.color === 'string' ? pending.color : undefined;
+  const color = pendingColor ?? pick('color')?.slice(0, 7);
   return {
-    font: same(runs.map((r) => r.font.family)),
-    size: same(runs.map((r) => Math.round(r.font.size * 0.75 * 2) / 2)),
-    bold: runs.every((r) => r.font.bold),
-    italic: runs.every((r) => r.font.italic),
-    underline: runs.every((r) => !!r.underline && r.underline !== 'none'),
-    color: same(runs.map((r) => (r.fill?.type === 'solid' ? r.fill.color.slice(0, 7) : undefined))),
+    font: (typeof pending?.font === 'string' ? pending.font : undefined) ?? pick('font'),
+    size: (typeof pending?.size === 'number' ? pending.size : undefined) ?? pick('size'),
+    bold: pending?.bold ?? runs.every((r) => r.bold === true),
+    italic: pending?.italic ?? runs.every((r) => r.italic === true),
+    underline:
+      pending?.underline !== undefined && pending.underline !== null
+        ? pending.underline !== 'none'
+        : runs.every((r) => r.underline !== undefined && r.underline !== 'none'),
+    color,
     any: true,
   };
 }
@@ -132,15 +116,10 @@ function readTextState(
 function useTextState(): TextState {
   const { book, view } = useEnv();
   useDeckVersion(book);
-  const slide = useView(view, (s) => s.slide);
-  const objects = useView(view, (s) => s.objects);
-  return textStateOf(book, slide, objects);
-}
-
-function stepSize(size: number | undefined, by: 1 | -1): number {
-  const now = size ?? 18;
-  if (by > 0) return SIZES.find((s) => s > now) ?? now + 10;
-  return SIZES.toReversed().find((s) => s < now) ?? Math.max(1, now - 1);
+  useView(view, (s) => s.objects);
+  useView(view, (s) => s.editing);
+  useView(view, (s) => s.pending);
+  return textStateOf(book, view);
 }
 
 function UndoGroup() {
