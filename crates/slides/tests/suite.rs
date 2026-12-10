@@ -2299,6 +2299,23 @@ fn the_display_list_carries_effects_text_looks_and_cell_directions() {
     assert!(fills.iter().any(|i| matches!(i, Item::Path(p) if matches!(&p.fill,
         Some(usual_slides::display::Paint::Image { tiling: Some(t), .. }) if t.flip == "xy" && (t.sx - 0.4).abs() < 1e-9))));
 
+    // Picture adjustments: grayscale, black and white, duotone and a colour made transparent.
+    let adjusted: Vec<_> = list("07-pictures-media.pptx", 2)
+        .into_iter()
+        .filter_map(|i| match i {
+            Item::Image(p) => p.corrections,
+            _ => None,
+        })
+        .collect();
+    assert!(adjusted.iter().any(|c| c.grayscale));
+    assert!(adjusted.iter().any(|c| c.bi_level == Some(0.5)));
+    assert!(adjusted.iter().any(|c| c.duotone.is_some()));
+    assert!(adjusted.iter().any(|c| {
+        c.color_change
+            .as_ref()
+            .is_some_and(|[_, to]| to.ends_with("00"))
+    }));
+
     // An SVG picture saved without its PNG is drawn from its SVG.
     let svg = list("07-pictures-media.pptx", 3);
     assert!(

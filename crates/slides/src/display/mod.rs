@@ -406,15 +406,38 @@ pub struct Corrections {
     pub brightness: f64,
     pub contrast: f64,
     pub saturation: f64,
+    /// `a:grayscl`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub grayscale: bool,
+    /// `a:biLevel`: black below this luminance (0 to 1), white above.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub bi_level: Option<f64>,
+    /// `a:duotone`: the luminance mapped from the first colour (dark) to the second (light).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub duotone: Option<[String; 2]>,
+    /// `a:clrChange`: pixels of the first colour made the second (`#rrggbbaa`, its alpha 0 for
+    /// transparent).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub color_change: Option<[String; 2]>,
 }
 
-fn corrections(blip: Option<&usual_drawingml::props::Blip>) -> Option<Corrections> {
+fn corrections(
+    scope: &Scope<'_>,
+    blip: Option<&usual_drawingml::props::Blip>,
+) -> Option<Corrections> {
     use usual_drawingml::props::BlipEffect;
     let blip = blip?;
     let mut c = Corrections {
         brightness: 0.0,
         contrast: 0.0,
         saturation: 1.0,
+        grayscale: false,
+        bi_level: None,
+        duotone: None,
+        color_change: None,
     };
     for e in &blip.effects {
         match e {
@@ -423,10 +446,40 @@ fn corrections(blip: Option<&usual_drawingml::props::Blip>) -> Option<Correction
                 c.contrast = fraction(l.contrast).clamp(-1.0, 1.0);
             }
             BlipEffect::Hsl(h) => c.saturation = (1.0 + fraction(h.sat)).clamp(0.0, 2.0),
+            BlipEffect::Grayscale(_) => c.grayscale = true,
+            BlipEffect::BiLevel(t) => {
+                c.bi_level = Some(t.thresh.map_or(0.5, |v| fraction(Some(v))));
+            }
+            BlipEffect::Duotone(d) => {
+                let colors: Vec<String> = d
+                    .colors
+                    .iter()
+                    .filter_map(|k| color(scope, Some(k)))
+                    .collect();
+                if let [a, b] = colors.as_slice() {
+                    c.duotone = Some([a.clone(), b.clone()]);
+                }
+            }
+            BlipEffect::ColorChange(k) => {
+                let pick = |h: Option<&usual_drawingml::color::ColorHolder>| {
+                    color(scope, h.and_then(|h| h.color.as_deref()))
+                };
+                if let (Some(from), Some(to)) = (pick(k.from.as_deref()), pick(k.to.as_deref())) {
+                    c.color_change = Some([from, to]);
+                }
+            }
             _ => {}
         }
     }
-    (c.brightness != 0.0 || c.contrast != 0.0 || c.saturation != 1.0).then_some(c)
+    #[allow(clippy::float_cmp)]
+    let changed = c.brightness != 0.0
+        || c.contrast != 0.0
+        || c.saturation != 1.0
+        || c.grayscale
+        || c.bi_level.is_some()
+        || c.duotone.is_some()
+        || c.color_change.is_some();
+    changed.then_some(c)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1381,7 +1434,7 @@ impl Ctx<'_> {
                             })
                         })
                         .map(|amt| round((amt as f64 / 100_000.0).clamp(0.0, 1.0))),
-                    corrections: corrections(blip.and_then(|b| b.blip.as_deref())),
+                    corrections: corrections(&self.scope, blip.and_then(|b| b.blip.as_deref())),
                     outline: line.as_ref().map(|l| l.width),
                 }));
                 if let Some(line) = line {
