@@ -23,6 +23,10 @@ at stacking index `at` (default in front of everything). `kind` is one of:
 | `connector` | A line that can be glued to other shapes (SLIDES-SHAPE-014)                              |
 | `scene`     | A live object drawn by a plugin (SLIDES-PLUGIN-004)                                      |
 
+`addShape { kind: 'placeholder', placeholder: 'content' | 'text' }` on a layout adds a content
+or text placeholder with the master's five levels of prompt text (Slide Master › Insert
+Placeholder, SLIDES-EDIT-013); on a master or a slide it is refused.
+
 `smartArt`, `ink`, `ole`, `model3d`, `equation`, `zoom` and `kept` objects come only from files
 (SLIDES-SHAPE-015).
 

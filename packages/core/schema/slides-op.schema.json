@@ -416,7 +416,7 @@
           "type": "string"
         },
         "kind": {
-          "description": "`shape`, `textBox`, `picture`, `table`, `connector`.",
+          "description": "`shape`, `textBox`, `picture`, `table`, `connector`, or `placeholder` on a layout.",
           "type": "string"
         },
         "line": {
@@ -434,6 +434,10 @@
         },
         "on": {
           "type": "string"
+        },
+        "placeholder": {
+          "description": "A placeholder's kind: `content` or `text` (Slide Master › Insert Placeholder,\nSLIDES-EDIT-013).",
+          "type": ["string", "null"]
         },
         "rotation": {
           "type": ["number", "null"],

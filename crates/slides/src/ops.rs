@@ -200,8 +200,12 @@ pub struct AltText {
 pub struct AddShape {
     pub id: String,
     pub on: String,
-    /// `shape`, `textBox`, `picture`, `table`, `connector`.
+    /// `shape`, `textBox`, `picture`, `table`, `connector`, or `placeholder` on a layout.
     pub kind: String,
+    /// A placeholder's kind: `content` or `text` (Slide Master › Insert Placeholder,
+    /// SLIDES-EDIT-013).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placeholder: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
