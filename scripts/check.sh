@@ -5,11 +5,19 @@
 #                       TypeScript tests. Run them while working.
 #   pnpm check:full     those, then the app built as it ships and tested in a browser.
 #                       What CI runs: run it before a pull request.
+#
+# CI runs the Rust half (--rust) and the rest (--web) side by side.
 set -eu
 cd "$(dirname "$0")/.."
 
 full=false
-[ "${1:-}" = --full ] && full=true
+rust=true
+web=true
+case "${1:-}" in
+--full) full=true ;;
+--rust) web=false ;;
+--web) rust=false ;;
+esac
 
 # Each step's output is kept, and shown only when it fails: what passed is one line.
 log=$(mktemp)
@@ -28,16 +36,22 @@ step() {
   fi
 }
 
-step "Formatting (pnpm fix formats)" pnpm --silent prettier --check --log-level warn .
-step "Rust formatting (pnpm fix formats)" cargo fmt --all --check
-step "Lint" pnpm --silent oxlint --deny-warnings
-step "Rust lint" cargo clippy --quiet --workspace --all-targets -- -D warnings
-step "Rust lint, for the browser" cargo clippy --quiet -p usual-wasm --target wasm32-unknown-unknown -- -D warnings
-step "Boundaries (boundaries.json)" node scripts/check-boundaries.ts
-step "Rust tests" cargo test --quiet --workspace
-step "The engine, built for the browser" scripts/build-wasm.sh --dev
-step "Types" pnpm --silent tsc -p .
-step "TypeScript tests" pnpm --silent vitest run
+if [ "$web" = true ]; then
+  step "Formatting (pnpm fix formats)" pnpm --silent prettier --check --log-level warn .
+  step "Lint" pnpm --silent oxlint --deny-warnings
+  step "Boundaries (boundaries.json)" node scripts/check-boundaries.ts
+fi
+if [ "$rust" = true ]; then
+  step "Rust formatting (pnpm fix formats)" cargo fmt --all --check
+  step "Rust lint" cargo clippy --quiet --workspace --all-targets -- -D warnings
+  step "Rust lint, for the browser" cargo clippy --quiet -p usual-wasm --target wasm32-unknown-unknown -- -D warnings
+  step "Rust tests" cargo test --quiet --workspace
+fi
+if [ "$web" = true ]; then
+  step "The engine, built for the browser" scripts/build-wasm.sh --dev
+  step "Types" pnpm --silent tsc -p .
+  step "TypeScript tests" pnpm --silent vitest run
+fi
 
 if [ "$full" = true ]; then
   step "The app, built as it ships" pnpm --silent build

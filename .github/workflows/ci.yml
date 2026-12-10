@@ -17,8 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: Check
+  check-rust:
+    name: Check (Rust)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -37,10 +37,32 @@ jobs:
         with:
           tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
       - run: scripts/setup.sh --no-browser --no-engine
-      - run: pnpm check
+      - run: scripts/check.sh --rust
       # The engine without Word and Excel files, for a copy that only applies changes.
       - name: Rust lint, for the browser, without files
         run: cargo clippy --quiet -p usual-wasm --target wasm32-unknown-unknown --no-default-features -- -D warnings
+
+  check-web:
+    name: Check (web)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: Swatinem/rust-cache@v2
+      # wasm-bindgen's command, prebuilt, at the crate's version: setup.sh would build it.
+      - name: wasm-bindgen
+        run: echo "version=$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)" >> "$GITHUB_OUTPUT"
+        id: bindgen
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
+      - run: scripts/setup.sh --no-browser --no-engine
+      - run: scripts/check.sh --web
 
   build:
     name: Build
