@@ -4,7 +4,7 @@
 
 use super::flow::{label, remap_targets};
 use super::model::{Interaction, parse_attributes};
-use super::ops::{AttributeWrite, Code, Error, ProtoOp, apply_to_element};
+use super::ops::{AttributeWrite, Error, ProtoOp, apply_to_element, code};
 use crate::components::{ElementTree, TreeChild, ancestors};
 
 /// The most text read for an element's label: far more than the 40 characters it keeps.
@@ -49,13 +49,13 @@ pub fn apply_interaction_op(
 ) -> Result<AttributeWrite, Error> {
     let Some(element) = op_element(op) else {
         return Err(Error::new(
-            Code::InvalidValue,
+            code::INVALID_VALUE,
             "setFlowStart is a page operation",
         ));
     };
     if tree.tag(element).is_none() {
         return Err(Error::new(
-            Code::NotFound,
+            code::NOT_FOUND,
             format!("no element {element} in this frame"),
         ));
     }
@@ -74,7 +74,7 @@ pub fn element_interactions(
 ) -> Result<Vec<Interaction>, Error> {
     if tree.tag(element).is_none() {
         return Err(Error::new(
-            Code::NotFound,
+            code::NOT_FOUND,
             format!("no element {element} in this frame"),
         ));
     }

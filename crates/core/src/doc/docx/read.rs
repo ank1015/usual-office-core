@@ -292,7 +292,7 @@ impl ParagraphProps {
                 .retain(|(position, _)| !same(*position, entry.0, TWIPS));
             self.tabs.push(entry.clone());
         }
-        usual_ooxml::sort::sort_by(&mut self.tabs, |a, b| a.0.total_cmp(&b.0));
+        usual_base::sort::sort_by(&mut self.tabs, |a, b| a.0.total_cmp(&b.0));
     }
 }
 
@@ -1328,6 +1328,7 @@ struct Reader {
     anchors: HashMap<String, u32>,
     next_paragraph: usize,
     next_block: usize,
+    assets: crate::Assets,
 }
 
 /// A run's text and marks, as it is read.

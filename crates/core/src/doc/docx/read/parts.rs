@@ -10,11 +10,6 @@ use crate::{
     DocBorder, DocBorderDisplay, DocBorderEffect, DocBorderSide, DocBorderStyle, DocMargins,
 };
 
-/// Keeps a part's bytes with what the Word file reads into, and names them.
-fn keep(bytes: &[u8]) -> String {
-    usual_ooxml::asset::inline(bytes).unwrap_or_else(|| usual_ooxml::asset::id(bytes))
-}
-
 fn part(archive: &Archive, name: &str) -> Result<Option<Element>, Error> {
     archive
         .read(name)
@@ -37,7 +32,7 @@ struct Relation {
     external: bool,
 }
 impl Links {
-    fn read(archive: &Archive, owner: &str) -> Result<Self, Error> {
+    fn read(archive: &Archive, owner: &str, assets: &mut crate::Assets) -> Result<Self, Error> {
         let (dir, file) = owner.rsplit_once('/').unwrap_or(("", owner));
         let path = format!("{dir}/_rels/{file}.rels");
         let mut links = Self::default();
@@ -65,7 +60,9 @@ impl Links {
                     && bytes.len() <= 4 * 1024 * 1024
                     && let Some((format, _, _)) = IMAGES.iter().find(|(f, _, _)| f.accepts(&bytes))
                 {
-                    links.images.insert(id.into(), (*format, keep(&bytes)));
+                    links
+                        .images
+                        .insert(id.into(), (*format, assets.add(&bytes)));
                 }
                 if !external
                     && kind == "chart"
@@ -75,7 +72,7 @@ impl Links {
                 {
                     links
                         .images
-                        .insert(id.into(), (crate::ImageFormat::Svg, keep(&svg)));
+                        .insert(id.into(), (crate::ImageFormat::Svg, assets.add(&svg)));
                 }
                 links.rels.push(Relation {
                     id: id.into(),
@@ -126,7 +123,7 @@ impl Links {
                         relation: rel.kind.clone(),
                         name: name.into(),
                         content_type: mime.into(),
-                        asset: keep(&bytes),
+                        asset: assets.add(&bytes),
                     },
                 );
             }
@@ -486,6 +483,7 @@ fn open_reader(
     archive: &Archive,
     links: Links,
     settings: Option<&Element>,
+    assets: crate::Assets,
 ) -> Result<Reader, Error> {
     let related = |kind| {
         links
@@ -541,11 +539,13 @@ fn open_reader(
         anchors: HashMap::new(),
         next_paragraph: 0,
         next_block: 0,
+        assets,
     })
 }
 
 pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
-    let root = Links::read(archive, "")?;
+    let mut assets = crate::Assets::default();
+    let root = Links::read(archive, "", &mut assets)?;
     let main = root
         .target("officeDocument", None)
         .unwrap_or("word/document.xml");
@@ -553,7 +553,7 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
     let body = xml
         .child(W, "body")
         .ok_or_else(|| invalid("its document part has no body"))?;
-    let links = Links::read(archive, main)?;
+    let links = Links::read(archive, main, &mut assets)?;
     let related = |kind| {
         links
             .target(kind, None)
@@ -568,7 +568,7 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
         .is_some_and(super::on);
     let comments = related("comments")?;
     let extended = related("commentsExtended")?;
-    let mut reader = open_reader(archive, links, settings.as_ref())?;
+    let mut reader = open_reader(archive, links, settings.as_ref(), assets)?;
     let mut note_parts = Vec::new();
     for (kind, rel) in [(NoteKind::Foot, "footnotes"), (NoteKind::End, "endnotes")] {
         if let Some(path) = reader.links.target(rel, None)
@@ -612,7 +612,7 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
         .and_then(hex);
     doc.page.default_tab_stop = reader.default_tab_stop;
     for (kind, path, xml) in note_parts {
-        reader.links = Links::read(archive, &path)?;
+        reader.links = Links::read(archive, &path, &mut reader.assets)?;
         for (id, e) in note_elements(&xml, kind) {
             let id = reader.note_ids[&(note_name(kind).into(), id)].clone();
             doc.notes.push(DocNote {
@@ -623,7 +623,7 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
             });
         }
     }
-    usual_ooxml::sort::sort_by_key(&mut doc.notes, |n| {
+    usual_base::sort::sort_by_key(&mut doc.notes, |n| {
         reader.note_order.get(&n.id).copied().unwrap_or(usize::MAX)
     });
     reader.finish_bookmarks(&mut doc);
@@ -640,7 +640,7 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
         comments,
         doc,
         left_out: reader.left_out,
-        assets: usual_ooxml::asset::Assets::default(),
+        assets: reader.assets,
     })
 }
 
@@ -812,7 +812,7 @@ fn read_section(
         let Some(story) = self::part(archive, path)? else {
             continue;
         };
-        let links = Links::read(archive, path)?;
+        let links = Links::read(archive, path, &mut reader.assets)?;
         let main = std::mem::replace(&mut reader.links, links);
         reader.in_margin = true;
         let paragraphs = reader.story(&story);

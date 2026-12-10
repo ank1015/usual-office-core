@@ -10,17 +10,18 @@ publish.workspace = true
 default = ["files"]
 # Excel files (.xlsx): reading, writing and appending them. Off in a build that only applies
 # changes.
-files = []
+files = ["dep:usual-ooxml"]
 # TypeScript types for the bindings, generated from these very types. Only the wasm crate turns it on.
-tsify = ["dep:tsify", "dep:wasm-bindgen"]
+tsify = ["dep:tsify", "dep:wasm-bindgen", "usual-base/tsify"]
 # Checks that every operation applied to a small workbook is reversed exactly. On in the
 # engine's own tests (below), never in a build that ships.
 verify-reverse = []
 # A JSON Schema of the spreadsheet operations, generated from these very types.
-schema = ["dep:schemars"]
+schema = ["dep:schemars", "usual-base/schema"]
 
 [dependencies]
-usual-ooxml = { path = "../ooxml" }
+usual-base = { path = "../base" }
+usual-ooxml = { path = "../ooxml", optional = true }
 serde = { version = "1", features = ["derive"] }
 # Fractional font sizes and rotations must reopen as the exact values the writer kept.
 serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }

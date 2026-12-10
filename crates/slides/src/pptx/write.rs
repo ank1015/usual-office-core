@@ -6,7 +6,7 @@ use crate::pml::{CustomShowList, CustomShowXml, IdEntry, IdList, SlideRef, Slide
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use usual_drawingml::xml::{Kept, Out, Raw, XmlElement, write_part};
-use usual_ooxml::opc::{self, ContentTypes, Relationship};
+use usual_ooxml::opc::{self, ContentTypes};
 use usual_ooxml::zip;
 
 /// How a deck is saved.
@@ -70,17 +70,7 @@ impl Writer<'_> {
             self.put(&path, None, b);
             return;
         }
-        let list: Vec<Relationship> = rels
-            .iter()
-            .map(|r| Relationship {
-                id: r.id.clone(),
-                kind: r.kind.clone(),
-                target: r.target.clone(),
-                external: r.external,
-                written: r.written.clone(),
-            })
-            .collect();
-        self.put(&path, None, opc::write_relationships(&list, source));
+        self.put(&path, None, opc::write_relationships(rels, source));
     }
 
     fn part<T: XmlElement>(&mut self, path: &str, kind: &str, xml: &T, root: &str, rels: &Rels) {

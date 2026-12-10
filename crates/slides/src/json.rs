@@ -43,7 +43,7 @@ impl Deck {
                 self.assets
                     .iter()
                     .filter(|a| !a.bytes.is_empty())
-                    .map(|a| (a.id.as_str(), usual_ooxml::asset::base64(&a.bytes)))
+                    .map(|a| (a.id.as_str(), usual_base::asset::base64(&a.bytes)))
                     .collect()
             }),
         };
@@ -81,7 +81,7 @@ impl Deck {
             let bytes = asset_data.and_then(|d| d.get(&a.id).cloned()).or_else(|| {
                 file.asset_data
                     .get(&a.id)
-                    .and_then(|b| usual_ooxml::asset::from_base64(b))
+                    .and_then(|b| usual_base::asset::from_base64(b))
             });
             if let Some(b) = bytes {
                 a.bytes = Arc::from(b);

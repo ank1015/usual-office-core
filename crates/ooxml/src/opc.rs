@@ -9,16 +9,32 @@ pub const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/package/2006/
 pub const CONTENT_TYPES: &str = "http://schemas.openxmlformats.org/package/2006/content-types";
 pub const RELATIONSHIPS_TYPE: &str = "application/vnd.openxmlformats-package.relationships+xml";
 
+#[cfg(feature = "serde")]
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 /// A relationship from a part.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(rename_all = "camelCase")
+)]
 pub struct Relationship {
     pub id: String,
     /// Its type, the whole URI.
     pub kind: String,
     /// The part it names, or the address outside the package.
     pub target: String,
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "is_false"))]
     pub external: bool,
     /// Its `Target` as the file wrote it, written again while it still names the same part.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "String::is_empty")
+    )]
     pub written: String,
 }
 

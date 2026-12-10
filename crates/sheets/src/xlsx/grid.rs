@@ -424,7 +424,7 @@ impl CellStyles {
                     (&mut borders.right, (false, at.row, at.col + 1)),
                 ] {
                     if let crate::Change::Set(line) = side {
-                        let weight = line.style.weight();
+                        let weight = line.style.excel_weight();
                         match self.edges.get(&key) {
                             Some(&drawn) if drawn > weight => *side = crate::Change::Keep,
                             _ => {
@@ -459,7 +459,7 @@ impl CellStyles {
                 .into_iter()
                 .map(|((_, _, index), run)| (run, index)),
         );
-        usual_ooxml::sort::sort_by_key(&mut self.finished, |&(run, _)| run);
+        usual_base::sort::sort_by_key(&mut self.finished, |&(run, _)| run);
         for (run, index) in self.finished {
             // An explicit XF replaces the format inherited from a row or column.
             sheet.clear_format(run, false)?;

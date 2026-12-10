@@ -49,7 +49,7 @@ impl Document {
             }
             let previous = ordinary.as_ref().unwrap_or(&self.doc);
             let mut next = previous.clone();
-            super::edit(&mut next, op.clone())?;
+            super::edit(&mut next, op.clone(), Some(self.assets()))?;
             state.convert(previous, op)?;
             ordinary = Some(next);
         }
@@ -59,7 +59,7 @@ impl Document {
 
 impl Suggesting<'_> {
     fn emit(&mut self, op: Op) -> Result<(), Error> {
-        super::edit(&mut self.doc, op.clone())?;
+        super::edit(&mut self.doc, op.clone(), None)?;
         self.edits.push(op);
         Ok(())
     }
@@ -295,7 +295,7 @@ impl Suggesting<'_> {
                     .expect("validated table edit")
                     .clone();
                 let mut proposed = self.doc.clone();
-                super::table::edit(&mut proposed, op.clone())?;
+                super::table::edit(&mut proposed, op.clone(), None)?;
                 let mut next = proposed
                     .table(&before.id)
                     .ok_or_else(|| Error::InvalidDoc("missing edited table".into()))?

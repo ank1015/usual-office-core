@@ -1,8 +1,8 @@
 // The canvas engine (spec/canvas): one `Canvas` handle per canvas tab, its operations applied
 // in atomic batches with a context, and its reads.
 
-import { CoreError } from './errors.ts';
-import { parseJson, toJson } from './json.ts';
+import { call } from './errors.ts';
+import { opsToJsonWithBinaries, packBinaries, parseJson, toJson } from './json.ts';
 import { instrument } from './boundaryPerf.ts';
 export { CoreError } from './errors.ts';
 import { Canvas as WasmCanvas } from '../wasm/usual_wasm.js';
@@ -231,30 +231,6 @@ export type EditorDelta = Omit<CanvasEditorDelta, 'assetHashes' | 'commentCounts
   commentCounts?: Record<string, CommentCount>;
 };
 
-/**
- * The canvas engine's refusals, thrown as Errors whose message is `{ code, message, details? }`
- * as JSON, as `CoreError`s.
- */
-function call<T>(fn: () => T): T {
-  try {
-    return fn();
-  } catch (error) {
-    const text = error instanceof Error ? error.message : String(error);
-    let refusal: { code?: unknown; message?: unknown; details?: unknown } | undefined;
-    try {
-      refusal = JSON.parse(text) as typeof refusal;
-    } catch {
-      refusal = undefined;
-    }
-    if (typeof refusal?.code === 'string' && typeof refusal.message === 'string') {
-      throw new CoreError(refusal.code, refusal.message, refusal.details);
-    }
-    const coded = /^\[([a-zA-Z_]+)\] (.*)$/s.exec(text);
-    if (coded?.[1] !== undefined && coded[2] !== undefined) throw new CoreError(coded[1], coded[2]);
-    throw new CoreError('unknown', text);
-  }
-}
-
 /** A read the engine returns as JSON. */
 function read<T>(fn: () => string): T {
   return parseJson<T>(call(fn));
@@ -308,35 +284,6 @@ function applied(
   withBytes(batch.reverse);
   if (batch.streamReverse !== undefined) withBytes(batch.streamReverse);
   return batch;
-}
-
-/** Byte strings one after another, with where each ends. */
-function packed(parts: Uint8Array[]): { data: Uint8Array; lengths: Uint32Array } {
-  const lengths = Uint32Array.from(parts, (part) => part.length);
-  const data = new Uint8Array(lengths.reduce((sum, length) => sum + length, 0));
-  let at = 0;
-  for (const part of parts) {
-    data.set(part, at);
-    at += part.length;
-  }
-  return { data, lengths };
-}
-
-// Operations cross as JSON, read by the reader the file needs. A property set to `undefined` is
-// left out (as if not given: it never clears a field), a lone surrogate reads as U+FFFD, and each
-// `Uint8Array` crosses beside the JSON, named in it as `{ "$bytes": index }`.
-const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
-function opsJson(input: Op | Op[]) {
-  const binaries: Uint8Array[] = [];
-  const json = JSON.stringify(input, (_key, value: unknown) => {
-    if (value instanceof Uint8Array) {
-      binaries.push(value);
-      return { $bytes: binaries.length - 1 };
-    }
-    if (typeof value === 'string') return value.replace(loneSurrogate, '�');
-    return value;
-  });
-  return { json, ...packed(binaries) };
 }
 
 /**
@@ -398,7 +345,7 @@ export class Canvas implements Disposable {
         : assetData instanceof Map
           ? [...assetData]
           : Object.entries(assetData);
-    const { data, lengths } = packed(entries.map(([, bytes]) => bytes));
+    const { data, lengths } = packBinaries(entries.map(([, bytes]) => bytes));
     const ids = entries.map(([id]) => id);
     const loading = options.loading === true;
     return new Canvas(call(() => WasmCanvas.fromJson(json, ids, data, lengths, loading)));
@@ -430,7 +377,7 @@ export class Canvas implements Disposable {
 
   /** Applies one operation, or an array as one atomic batch. Apply `reverse` to undo it. */
   apply(input: Op | Op[], context: Context): Applied {
-    const { json, data, lengths } = opsJson(input);
+    const { json, data, lengths } = opsToJsonWithBinaries(input);
     const cx = JSON.stringify(context);
     return applied(
       call(() => this.#inner.apply(json, data, lengths, cx)),
@@ -440,7 +387,7 @@ export class Canvas implements Disposable {
 
   /** Runs a batch as `apply` would and undoes it: what it would change, or why it is refused. */
   check(input: Op | Op[], context: Context): Checked {
-    const { json, data, lengths } = opsJson(input);
+    const { json, data, lengths } = opsToJsonWithBinaries(input);
     const cx = JSON.stringify(context);
     return read(() => this.#inner.check(json, data, lengths, cx));
   }
@@ -692,7 +639,7 @@ export class Canvas implements Disposable {
   setLibraries(libraries: Library[], assets: LibraryAsset[] = []): void {
     const json = toJson(libraries);
     const meta = toJson(assets.map(({ bytes: _bytes, ...asset }) => asset));
-    const { data, lengths } = packed(assets.map((asset) => asset.bytes));
+    const { data, lengths } = packBinaries(assets.map((asset) => asset.bytes));
     call(() => this.#inner.setLibraries(json, meta, data, lengths));
     if (this.#deltaListener) {
       const delta = this.consumeEditorDelta();

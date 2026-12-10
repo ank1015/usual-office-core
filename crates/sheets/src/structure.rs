@@ -220,7 +220,7 @@ impl Move {
                 });
             }
         }
-        usual_ooxml::sort::sort_by_key(&mut moved, |r| r.range);
+        usual_base::sort::sort_by_key(&mut moved, |r| r.range);
         regions.0 = moved;
     }
 }
@@ -306,7 +306,7 @@ impl Sheet {
             .filter_map(|(at, v)| change.cell(at).map(|at| (at, v)))
             .collect();
         self.merges = merges.into_iter().flatten().collect();
-        usual_ooxml::sort::sort(&mut self.merges);
+        usual_base::sort::sort(&mut self.merges);
         change.regions(&mut self.formats, false, 0);
         let (horizontal, vertical) = if change.columns {
             (&mut self.vertical, &mut self.horizontal)

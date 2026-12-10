@@ -338,8 +338,14 @@ pub(super) fn labels(doc: &mut Doc) {
     }
 }
 
-pub(super) fn insert(doc: &mut Doc, p: String, at: u32, note: DocNote) -> Result<bool, Error> {
-    super::structural(doc, |d| {
+pub(super) fn insert(
+    doc: &mut Doc,
+    p: String,
+    at: u32,
+    note: DocNote,
+    assets: Option<&crate::Assets>,
+) -> Result<bool, Error> {
+    super::structural(doc, assets, |d| {
         let id = note.id.clone();
         let mut marks = super::text::marks_at(super::paragraph_of(d, &p)?, at);
         d.notes.push(note);
@@ -352,6 +358,7 @@ pub(super) fn insert(doc: &mut Doc, p: String, at: u32, note: DocNote) -> Result
                 text: "\u{fffc}".into(),
                 marks: Some(marks),
             },
+            assets,
         )?;
         // Insert before the next referenced note so concurrent additions have a stable order.
         let next = references(d)
@@ -404,8 +411,9 @@ pub(super) fn set_note(
     id: &str,
     at: usize,
     note: Option<DocNote>,
+    assets: Option<&crate::Assets>,
 ) -> Result<bool, Error> {
-    super::structural(doc, |d| {
+    super::structural(doc, assets, |d| {
         d.notes.retain(|n| n.id != id);
         if let Some(note) = note {
             if note.id != id || at > d.notes.len() {

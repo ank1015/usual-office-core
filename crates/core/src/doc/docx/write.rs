@@ -1793,7 +1793,7 @@ mod tests {
             &[],
             &[],
             Anchors::default(),
-            &usual_ooxml::asset::Assets::default(),
+            &crate::Assets::default(),
         );
         let archive = Archive::new(&bytes).unwrap();
         archive

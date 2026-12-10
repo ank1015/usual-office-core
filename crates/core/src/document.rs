@@ -2,7 +2,7 @@
 use crate::{Comment, CommentThread, Doc, DocRange, Error, Op, doc};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use usual_ooxml::asset::{self, Assets};
+use usual_base::asset::{self, Assets, named_assets};
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -16,7 +16,7 @@ pub struct Document {
     /// The bytes it was given, by asset ID: beside the content, which names them
     /// (CHANGE-ASSET-001).
     #[serde(skip)]
-    assets: Assets,
+    pub(crate) assets: Assets,
 }
 
 impl PartialEq for Document {
@@ -59,33 +59,6 @@ fn written_assets(written: BTreeMap<String, String>, assets: &mut Assets) -> Res
     Ok(())
 }
 
-/// The asset IDs that JSON content names: every `"asset"` key's value, also in JSON written as
-/// a string within it (as an operation carries a whole file).
-#[must_use]
-pub fn named_assets(json: &str) -> BTreeSet<String> {
-    let bytes = json.as_bytes();
-    let mut ids = BTreeSet::new();
-    for (at, _) in json.match_indices("asset") {
-        let candidate_start =
-            if at >= 1 && bytes[at - 1] == b'"' && bytes.get(at + 5..at + 8) == Some(b"\":\"") {
-                at + 8
-            } else if at >= 2
-                && bytes.get(at - 2..at) == Some(b"\\\"")
-                && bytes.get(at + 5..at + 10) == Some(b"\\\":\\\"")
-            {
-                at + 10
-            } else {
-                continue;
-            };
-        if let Some(id) = json.get(candidate_start..candidate_start + 64)
-            && asset::is_id(id)
-        {
-            ids.insert(id.to_owned());
-        }
-    }
-    ids
-}
-
 impl Document {
     /// Opens document content and its anchored comments.
     ///
@@ -95,8 +68,7 @@ impl Document {
         if !doc::is_page(&doc.page) {
             return Err(Error::InvalidDoc("invalid page dimensions".into()));
         }
-        upgrade_cover_drawings(&mut doc);
-        doc::normalize_doc(&mut doc)?;
+        doc::normalize_doc(&mut doc, None)?;
         doc::check_bookmarks(&doc, &doc.bookmarks)?;
         let mut document = Self {
             doc,
@@ -105,30 +77,30 @@ impl Document {
             assets: Assets::default(),
         };
         document.restore_comments(comments)?;
+        for id in document.asset_ids() {
+            document.assets.name(&id);
+        }
         Ok(document)
     }
 
     /// Decode a current-version native file for validation with `from_doc`. Other
-    /// versions and malformed envelopes use the version-aware diagnostics in `from_json`. The
-    /// assets are those it was written with, and the bytes its pictures held as files did
-    /// before assets.
+    /// versions and malformed envelopes use the version-aware diagnostics in `from_json`.
     pub fn decode_v1(json: &str) -> Option<(Doc, Vec<CommentThread>, Assets)> {
-        let (file, mut met) = asset::reading(|| serde_json::from_str::<File>(json));
         let File {
             version: 1,
             doc,
             comments,
             assets,
-        } = file.ok()?
+        } = serde_json::from_str::<File>(json).ok()?
         else {
             return None;
         };
+        let mut met = Assets::default();
         written_assets(assets, &mut met).ok()?;
         Some((doc, comments, met))
     }
 
-    /// Opens a versioned JSON document. Pictures that hold their bytes, as files did before
-    /// assets, name them instead, and the document keeps the bytes (CHANGE-ASSET-001).
+    /// Opens a versioned JSON document.
     ///
     /// # Errors
     /// Malformed or unsupported files are refused.
@@ -148,13 +120,13 @@ impl Document {
         if version != 1 {
             return Err(Error::InvalidFile("unknown document version".into()));
         }
-        let (file, mut met) = asset::reading(|| serde_json::from_str::<File>(json));
         let File {
             doc,
             comments,
             assets,
             ..
-        } = file.map_err(invalid)?;
+        } = serde_json::from_str::<File>(json).map_err(invalid)?;
+        let mut met = Assets::default();
         written_assets(assets, &mut met)?;
         Ok(Self::from_doc(doc, comments)?.with_assets(&met))
     }
@@ -301,7 +273,7 @@ impl Document {
             }
             for message in &thread.messages {
                 crate::validate::check_id(&message.id)?;
-                message.check()?;
+                crate::comments::check_comment(message)?;
                 if message
                     .edited_at
                     .is_some_and(|t| !crate::validate::check_time(t))
@@ -327,7 +299,12 @@ impl Document {
     pub fn range_after(&self, mut range: DocRange, ops: &[Op]) -> Result<DocRange, Error> {
         let mut cursor = self.doc.clone();
         for op in ops {
-            doc::review::edit_anchored(&mut cursor, std::slice::from_mut(&mut range), op.clone())?;
+            doc::review::edit_anchored(
+                &mut cursor,
+                std::slice::from_mut(&mut range),
+                op.clone(),
+                Some(&self.assets),
+            )?;
         }
         Ok(range)
     }
@@ -342,9 +319,7 @@ impl Document {
     pub fn apply(&mut self, ops: Vec<Op>) -> Result<Vec<Op>, Error> {
         #[cfg(feature = "verify-reverse")]
         let before = self.clone();
-        // A picture an operation brings names bytes added first (CHANGE-ASSET-001).
-        let assets = self.assets.clone();
-        let reverse = asset::holding(&assets, || self.apply_batch(ops))?;
+        let reverse = self.apply_batch(ops)?;
         #[cfg(feature = "verify-reverse")]
         {
             let mut restored = self.clone();
@@ -379,7 +354,7 @@ impl Document {
                 // An insertion cannot reorder paragraphs or collapse a range. Its deletion
                 // restores both endpoints exactly, including a right-biased point at the cut.
                 let marks = marks.take().map(doc::checked_marks).transpose()?;
-                doc::text::insert(p, *at, std::mem::take(text), marks)?;
+                doc::text::insert(p, *at, std::mem::take(text), marks, Some(&self.assets))?;
                 for bookmark in &mut self.doc.bookmarks {
                     doc::shift_insert(
                         &mut bookmark.range.from,
@@ -550,51 +525,4 @@ fn edits_in_place(op: &Op) -> bool {
             | Op::InsertTableRows { .. }
             | Op::InsertTableColumns { .. }
     )
-}
-
-/// Earlier version-one picture imports stored cover paragraphs in the default margin.
-fn upgrade_cover_drawings(doc: &mut Doc) {
-    use crate::{DocPart, MarginStory, MarginVariant};
-    for (part, prefix) in [
-        (DocPart::Header, "cover-header"),
-        (DocPart::Footer, "cover-footer"),
-    ] {
-        if !part
-            .paragraphs(doc)
-            .iter()
-            .any(|p| p.first_page_only == Some(true))
-        {
-            continue;
-        }
-        let taken = doc.ids();
-        let mut id = prefix.to_owned();
-        let mut suffix = 1;
-        while taken.contains(&id.as_str()) {
-            id = format!("{prefix}-{suffix}");
-            suffix += 1;
-        }
-        let paragraphs = match part {
-            DocPart::Header => &mut doc.header,
-            DocPart::Footer => &mut doc.footer,
-        }
-        .extract_if(.., |p| p.first_page_only.take() == Some(true))
-        .collect();
-        let section = doc
-            .blocks
-            .iter_mut()
-            .find_map(|block| match block {
-                crate::DocBlock::Paragraph(p) => p.section_end.as_deref_mut(),
-                _ => None,
-            })
-            .unwrap_or(&mut doc.page)
-            .section
-            .get_or_insert_with(Default::default);
-        section.different_first = Some(true);
-        section.stories.push(MarginStory {
-            id,
-            part,
-            variant: MarginVariant::First,
-            paragraphs,
-        });
-    }
 }

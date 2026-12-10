@@ -12,15 +12,16 @@ default = ["files"]
 # applies changes.
 files = []
 # TypeScript types for the bindings, generated from these very types. Only the wasm crate turns it on.
-tsify = ["dep:tsify", "dep:wasm-bindgen"]
-# Checks that every operation applied to a small deck is reversed exactly. On in the engine's
-# own tests (below), never in a build that ships.
+tsify = ["dep:tsify", "dep:wasm-bindgen", "usual-base/tsify"]
+# Checks that every operation applied to a small deck is reversed exactly. On in the
+# engine's own tests (below), never in a build that ships.
 verify-reverse = []
 # A JSON Schema of the slides operations, generated from these very types.
-schema = ["dep:schemars"]
+schema = ["dep:schemars", "usual-base/schema"]
 
 [dependencies]
-usual-ooxml = { path = "../ooxml" }
+usual-base = { path = "../base" }
+usual-ooxml = { path = "../ooxml", features = ["serde"] }
 usual-drawingml = { path = "../drawingml" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }

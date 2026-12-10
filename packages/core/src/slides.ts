@@ -2,8 +2,8 @@
 // atomic batches with a context, its reads, and its display list laid out with the app's
 // measurer.
 
-import { CoreError } from './errors.ts';
-import { parseJson } from './json.ts';
+import { call } from './errors.ts';
+import { opsToJsonWithBinaries, packBinaries, parseJson } from './json.ts';
 export { CoreError } from './errors.ts';
 import { Slides as WasmSlides } from '../wasm/usual_wasm.js';
 import type {
@@ -128,58 +128,8 @@ export type DisplayOptions = {
 /** A new deck's size: 1280 × 720 (`widescreen`), 960 × 720 (`standard`), or any, in px. */
 export type NewSize = 'widescreen' | 'standard' | { width: number; height: number };
 
-/** The engine's refusals, thrown as Errors whose message is `{ code, message, details? }` as
- * JSON, as `CoreError`s. */
-function call<T>(fn: () => T): T {
-  try {
-    return fn();
-  } catch (error) {
-    if (error instanceof CoreError) throw error;
-    const text = error instanceof Error ? error.message : String(error);
-    let refusal: { code?: unknown; message?: unknown; details?: unknown } | undefined;
-    try {
-      refusal = JSON.parse(text) as typeof refusal;
-    } catch {
-      refusal = undefined;
-    }
-    if (typeof refusal?.code === 'string' && typeof refusal.message === 'string') {
-      throw new CoreError(refusal.code, refusal.message, refusal.details);
-    }
-    throw new CoreError('unknown', text);
-  }
-}
-
 function read<T>(fn: () => string): T {
   return parseJson<T>(call(fn));
-}
-
-// Operations cross as JSON. A property set to `undefined` is left out (as if not given: it never
-// clears a field, which `null` does), a lone surrogate reads as U+FFFD, and each `Uint8Array`
-// crosses beside the JSON, named in it as `{ "$bytes": index }`.
-const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
-function opsJson(input: Op | Op[]) {
-  const binaries: Uint8Array[] = [];
-  const json = JSON.stringify(input, (_key, value: unknown) => {
-    if (value instanceof Uint8Array) {
-      binaries.push(value);
-      return { $bytes: binaries.length - 1 };
-    }
-    if (typeof value === 'string') return value.replace(loneSurrogate, '�');
-    return value;
-  });
-  return { json, ...packed(binaries) };
-}
-
-/** Byte arrays as one, with each one's length. */
-function packed(binaries: Uint8Array[]) {
-  const lengths = Uint32Array.from(binaries, (b) => b.length);
-  const data = new Uint8Array(lengths.reduce((sum, n) => sum + n, 0));
-  let at = 0;
-  for (const b of binaries) {
-    data.set(b, at);
-    at += b.length;
-  }
-  return { data, lengths };
 }
 
 /** The engine's measure callback for an app's measurer: fonts come as JSON, read once each. */
@@ -235,7 +185,7 @@ export class Deck implements Disposable {
         : assetData instanceof Map
           ? [...assetData]
           : Object.entries(assetData);
-    const { data, lengths } = packed(entries.map(([, b]) => b));
+    const { data, lengths } = packBinaries(entries.map(([, b]) => b));
     const ids = entries.map(([id]) => id);
     return new Deck(call(() => WasmSlides.fromJson(json, ids, data, lengths)));
   }
@@ -262,13 +212,13 @@ export class Deck implements Disposable {
 
   /** Applies one operation, or an array as one atomic batch. Apply `reverse` to undo it. */
   apply(input: Op | Op[], context: Context): Applied {
-    const { json, data, lengths } = opsJson(input);
+    const { json, data, lengths } = opsToJsonWithBinaries(input);
     return read(() => this.#inner.apply(json, data, lengths, JSON.stringify(context)));
   }
 
   /** What `apply` would give, changing nothing; throws its refusal. */
   dryRun(input: Op | Op[], context: Context): Applied {
-    const { json, data, lengths } = opsJson(input);
+    const { json, data, lengths } = opsToJsonWithBinaries(input);
     return read(() => this.#inner.dryRun(json, data, lengths, JSON.stringify(context)));
   }
 

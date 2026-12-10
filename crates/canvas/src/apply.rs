@@ -957,7 +957,7 @@ impl<'c> Tx<'c> {
             .frame(&frame)
             .ok_or_else(|| Error::not_found("frame", &frame))?;
         if f.locked {
-            return Err(Error::locked(&frame));
+            return Err(crate::error::locked_frame(&frame));
         }
         if let ElementOp::SetDocument { html, ids, .. } = op {
             if ids.is_some() {

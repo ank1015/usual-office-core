@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
-use super::error::{Code, Error, Issue};
+use super::error::{Error, Issue, code};
 use super::library::Publication;
 use super::markup::{Fragment, uses_in};
 use crate::tokens::Stamp;
@@ -551,7 +551,7 @@ pub fn check_prop(prop: &Prop) -> Result<(), Error> {
 pub fn check_prop_value(def: &ComponentDef, name: &str, value: &str) -> Result<(), Error> {
     let Some(prop) = def.props.iter().find(|p| p.name == name) else {
         let names: Vec<&str> = def.props.iter().map(|p| p.name.as_str()).collect();
-        return Err(Error::not_found(format!(
+        return Err(Error::not_found_msg(format!(
             "{} has no prop {name}; it has {}",
             def.name,
             if names.is_empty() {
@@ -961,7 +961,7 @@ impl Components {
                     back.reverse();
                     let chain = back;
                     return Err(Error::new(
-                        Code::Nesting,
+                        code::NESTING,
                         format!("a component cannot contain itself: {}", chain.join(" > ")),
                     ));
                 }
@@ -974,7 +974,7 @@ impl Components {
         let depth = levels(&below, id) + levels(&above, id) + 1;
         if depth > MAX_NESTING {
             return Err(Error::new(
-                Code::Nesting,
+                code::NESTING,
                 format!(
                     "templates would nest {depth} deep through {}; at most {MAX_NESTING}",
                     name(id)
@@ -996,7 +996,7 @@ impl Components {
             }
             if ids.contains(&def.id.as_str()) {
                 return Err(Error::new(
-                    Code::DuplicateId,
+                    code::DUPLICATE_ID,
                     format!("two components have the id {}", def.id),
                 ));
             }
@@ -1032,7 +1032,7 @@ impl Components {
         }
         if self.active().count() > MAX_COMPONENTS {
             return Err(Error::new(
-                Code::TooLarge,
+                code::TOO_LARGE,
                 "more than 500 active components",
             ));
         }

@@ -440,6 +440,9 @@ fn image_type(format: ImageFormat) -> (&'static str, &'static str) {
         ImageFormat::Bmp => ("bmp", "image/bmp"),
         ImageFormat::Tiff => ("tiff", "image/tiff"),
         ImageFormat::Ico => ("ico", "image/x-icon"),
+        ImageFormat::Svg => ("svg", "image/svg+xml"),
+        ImageFormat::Emf => ("emf", "image/x-emf"),
+        ImageFormat::Wmf => ("wmf", "image/x-wmf"),
     }
 }
 

@@ -9,15 +9,16 @@ publish.workspace = true
 [features]
 default = ["files"]
 # Word files (.docx): reading and writing them. Off in a build that only applies changes.
-files = []
+files = ["dep:usual-ooxml"]
 # TypeScript types for the bindings, generated from these very types. Only the wasm crate turns it on.
-tsify = ["dep:tsify", "dep:wasm-bindgen"]
+tsify = ["dep:tsify", "dep:wasm-bindgen", "usual-base/tsify"]
 # Checks that every operation applied to a small document is reversed exactly. On in the
 # engine's own tests (below), never in a build that ships.
 verify-reverse = []
 
 [dependencies]
-usual-ooxml = { path = "../ooxml" }
+usual-base = { path = "../base" }
+usual-ooxml = { path = "../ooxml", optional = true }
 serde = { version = "1", features = ["derive"] }
 # Fractional font sizes and rotations must reopen as the exact values the writer kept.
 serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }

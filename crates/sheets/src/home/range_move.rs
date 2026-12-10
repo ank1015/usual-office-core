@@ -103,7 +103,7 @@ impl Workbook {
         self.sheets[to].clear_moved_cells(area, target_guarded)?;
         self.set_data_validation(&target, area, None)?;
         self.sheets[to].merges.extend(merges);
-        usual_ooxml::sort::sort(&mut self.sheets[to].merges);
+        usual_base::sort::sort(&mut self.sheets[to].merges);
         for (place, snapshot) in placements.iter().zip(snapshots) {
             self.paste_range_format(&target, &snapshot, place)?;
             for validation in snapshot.validations {

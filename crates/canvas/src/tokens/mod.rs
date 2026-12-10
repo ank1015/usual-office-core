@@ -17,7 +17,7 @@ mod tests;
 mod tree;
 
 pub use css::{MAX_ISSUES, names_used, text_uses};
-pub use error::{Code, Error};
+pub use error::{Error, code};
 pub use model::{
     DEFAULT_THEME, MAX_DESCRIPTION, MAX_NAME, MAX_THEMES, MAX_TOKENS, MAX_VALUE, Stamp, Theme,
     Token, TokenKind, TokenValue, Tokens, alias_of, glob_matches, is_id, is_theme_name,

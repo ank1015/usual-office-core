@@ -3,68 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
-/// A refusal: the spec's code and a message saying what was wrong.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct HtmlError {
-    pub code: &'static str,
-    pub message: String,
-    /// Structured details: `items` for `inline_data`, `count` for `text_ambiguous`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub details: Option<serde_json::Value>,
-}
-
-impl HtmlError {
-    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
-        HtmlError {
-            code,
-            message: message.into(),
-            details: None,
-        }
-    }
-
-    /// The spec's code string (`not_found`, `invalid_value`, …).
-    pub fn code(&self) -> &'static str {
-        self.code
-    }
-
-    pub fn message(&self) -> &str {
-        &self.message
-    }
-
-    #[must_use]
-    pub fn with_details(mut self, details: serde_json::Value) -> Self {
-        self.details = Some(details);
-        self
-    }
-
-    pub fn not_found(message: impl Into<String>) -> Self {
-        Self::new("not_found", message)
-    }
-
-    pub fn invalid_value(message: impl Into<String>) -> Self {
-        Self::new("invalid_value", message)
-    }
-
-    pub fn invalid_structure(message: impl Into<String>) -> Self {
-        Self::new("invalid_structure", message)
-    }
-
-    pub fn locked(message: impl Into<String>) -> Self {
-        Self::new("locked", message)
-    }
-
-    pub fn too_large(message: impl Into<String>) -> Self {
-        Self::new("too_large", message)
-    }
-}
-
-impl std::fmt::Display for HtmlError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}: {}", self.code, self.message)
-    }
-}
-
-impl std::error::Error for HtmlError {}
+/// A refusal: the unified engine error type (`not_found`, `invalid_value`, …).
+pub type HtmlError = usual_base::Error;
 
 /// A warning that did not refuse the write (CANVAS-AGENT-024).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

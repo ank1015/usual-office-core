@@ -16,22 +16,6 @@ use super::{Area, Binary, Expr, Formula, Node, Place, Unary};
 
 pub(super) type Result<T> = std::result::Result<T, Code>;
 
-thread_local! {
-    /// The clock's year while formulas are worked out: a text read as a date without a year
-    /// (`"1/2"+0`, `DATEVALUE("Jan 2")`) is in it. Kept here, not passed down, because text
-    /// becomes a number in a great many places; each evaluation sets it before it starts.
-    static THIS_YEAR: std::cell::Cell<i32> = const { std::cell::Cell::new(1899) };
-}
-
-/// Sets the year a date written without one is in, for the evaluations that follow.
-pub(super) fn set_this_year(year: i32) {
-    THIS_YEAR.with(|y| y.set(year));
-}
-
-pub(super) fn this_year() -> i32 {
-    THIS_YEAR.with(std::cell::Cell::get)
-}
-
 /// A rectangle of values, row by row: an array literal, or what a function gives.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Array {
@@ -407,10 +391,12 @@ impl Evaluation {
         }
         let operand = self.pop();
         let result = if let Some(array) = self.array(&operand, book) {
-            map(&[&array], |v| op.apply(&v[0]))
+            map(&[&array], |v| op.apply(&v[0], book.this_year))
         } else {
             let value = self.resolve(operand, book);
-            Ok(Operand::Value(lift_error(&value, |v| op.apply(v))))
+            Ok(Operand::Value(lift_error(&value, |v| {
+                op.apply(v, book.this_year)
+            })))
         };
         self.push_operand(result);
     }
@@ -425,13 +411,13 @@ impl Evaluation {
             (None, None) => {
                 let left = self.resolve(left, book);
                 let right = self.resolve(right, book);
-                Ok(Operand::Value(binary(op, left, right)))
+                Ok(Operand::Value(binary(op, left, right, book.this_year)))
             }
             (l, r) => {
                 let l = l.unwrap_or_else(|| single(self.resolve(left, book)));
                 let r = r.unwrap_or_else(|| single(self.resolve(right, book)));
                 map(&[&l, &r], |v| {
-                    binary(op, v[0].clone(), v[1].clone()).into_result()
+                    binary(op, v[0].clone(), v[1].clone(), book.this_year).into_result()
                 })
             }
         };
@@ -594,7 +580,7 @@ impl Evaluation {
             }
             return;
         }
-        match choose_index(&self.resolve(index, book), args.len()) {
+        match choose_index(&self.resolve(index, book), args.len(), book.this_year) {
             Ok(index) => {
                 self.tasks.push(Task::Branch);
                 self.tasks.push(Task::Enter(args[index]));
@@ -635,7 +621,11 @@ impl Evaluation {
         for row in 0..rows {
             for col in 0..cols {
                 values.push(
-                    match choose_index(&indices.stretched(row, col), choices.len() + 1) {
+                    match choose_index(
+                        &indices.stretched(row, col),
+                        choices.len() + 1,
+                        book.this_year,
+                    ) {
                         Ok(index) => choices[index - 1].stretched(row, col),
                         Err(code) => Value::Error(code),
                     },
@@ -1179,8 +1169,8 @@ fn written(formula: &Formula) -> bool {
 }
 
 /// The arguments of the call at `node`.
-fn choose_index(value: &Value, limit: usize) -> Result<usize> {
-    functions::whole(number(value)?)
+fn choose_index(value: &Value, limit: usize, year: i32) -> Result<usize> {
+    functions::whole(number(value, year)?)
         .filter(|&i| (1..limit).contains(&i))
         .ok_or(Code::Value)
 }
@@ -1271,10 +1261,10 @@ impl IntoResult for Value {
     }
 }
 
-fn binary(op: Binary, left: Value, right: Value) -> Value {
+fn binary(op: Binary, left: Value, right: Value, year: i32) -> Value {
     let result = left.into_result().and_then(|left| {
         let right = right.into_result()?;
-        op.apply(left, right)
+        op.apply(left, right, year)
     });
     result.unwrap_or_else(Value::Error)
 }
@@ -1293,26 +1283,26 @@ pub(super) fn finite(n: f64) -> Result<Value> {
     }
 }
 
-pub(super) fn number(value: &Value) -> Result<f64> {
+pub(super) fn number(value: &Value, year: i32) -> Result<f64> {
     match value {
         Value::Number(n) => Ok(*n),
         Value::Bool(b) => Ok(f64::from(*b)),
         // An empty text is 0, as an empty cell is: `=""+1` is 1 in Sheets (not Excel's #VALUE!).
         Value::Empty => Ok(0.0),
         Value::Text(text) if text.is_empty() => Ok(0.0),
-        Value::Text(text) => numeric_text(text),
+        Value::Text(text) => numeric_text(text, year),
         Value::Error(code) => Err(*code),
     }
 }
 
 /// A text used as a number: a decimal, or what Sheets reads as a number when typed: an amount
 /// (`$1,234.50`), a percentage, a date or a time (`"1/2/2020"+0` is 43832).
-pub(super) fn numeric_text(text: &str) -> Result<f64> {
+pub(super) fn numeric_text(text: &str, year: i32) -> Result<f64> {
     let text = text.trim();
     let n = if is_decimal(text) {
         text.parse().map_err(|_| Code::Value)?
     } else {
-        crate::numfmt::read_typed(text, this_year())
+        crate::numfmt::read_typed(text, year)
             .ok_or(Code::Value)?
             .number
     };
@@ -1433,8 +1423,8 @@ pub(super) fn compare(left: &Value, right: &Value) -> Result<Ordering> {
 }
 
 impl Unary {
-    fn apply(self, value: &Value) -> Result<Value> {
-        let n = number(value)?;
+    fn apply(self, value: &Value, year: i32) -> Result<Value> {
+        let n = number(value, year)?;
         finite(match self {
             Self::Negate => -n,
             Self::Positive => n,
@@ -1444,7 +1434,7 @@ impl Unary {
 }
 
 impl Binary {
-    fn apply(self, left: Value, right: Value) -> Result<Value> {
+    fn apply(self, left: Value, right: Value, year: i32) -> Result<Value> {
         match self {
             Self::Join => bounded_text(text(left)? + &text(right)?),
             Self::Equal
@@ -1465,7 +1455,7 @@ impl Binary {
                 }))
             }
             _ => {
-                let (a, b) = (number(&left)?, number(&right)?);
+                let (a, b) = (number(&left, year)?, number(&right, year)?);
                 finite(match self {
                     Self::Add => a + b,
                     Self::Subtract => a - b,

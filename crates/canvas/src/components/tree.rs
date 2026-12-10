@@ -651,7 +651,7 @@ pub fn detach(
     element: &str,
 ) -> Result<Detached, Error> {
     if tree.tag(element).is_none() {
-        return Err(Error::not_found(format!("no element {element}")));
+        return Err(Error::not_found_msg(format!("no element {element}")));
     }
     let Some(marker) = read_marker(&tree.attributes(element)) else {
         return Err(Error::invalid(format!("{element} is not an instance")));

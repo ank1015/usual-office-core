@@ -30,7 +30,7 @@ pub struct Workbook {
     /// The bytes it was given, by asset ID: beside the content, which names them
     /// (CHANGE-ASSET-001). Not part of what it holds: two copies with the same content are
     /// equal whichever bytes each was given.
-    pub(crate) assets: usual_ooxml::asset::Assets,
+    pub(crate) assets: usual_base::Assets,
 }
 
 /// A sheet, as it is listed.
@@ -103,7 +103,7 @@ impl Workbook {
             structure_protected: false,
             structure_password: None,
             access: crate::Access::default(),
-            assets: usual_ooxml::asset::Assets::default(),
+            assets: usual_base::Assets::default(),
         }
     }
 
@@ -116,7 +116,7 @@ impl Workbook {
             structure_protected: false,
             structure_password: None,
             access: crate::Access::default(),
-            assets: usual_ooxml::asset::Assets::default(),
+            assets: usual_base::Assets::default(),
         }
     }
 
@@ -736,7 +736,7 @@ impl Workbook {
                     .into_iter()
                     .map(|(at, value)| self.shown(Place { sheet, at }, "", value)),
             );
-            usual_ooxml::sort::sort_by_key(&mut cells, |cell| (cell.row, cell.col));
+            usual_base::sort::sort_by_key(&mut cells, |cell| (cell.row, cell.col));
         }
         Ok(cells)
     }

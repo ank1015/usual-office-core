@@ -55,7 +55,7 @@ pub(crate) fn range_checker(doc: &Doc) -> impl Fn(&DocRange) -> Result<(), Error
 
 /// Paragraphs with their places, sorted by their (unique) IDs for `find_id`.
 pub(crate) fn by_id(mut paragraphs: Vec<(usize, &Paragraph)>) -> Vec<(usize, &Paragraph)> {
-    usual_ooxml::sort::sort_by(&mut paragraphs, |a, b| a.1.id.cmp(&b.1.id));
+    usual_base::sort::sort_by(&mut paragraphs, |a, b| a.1.id.cmp(&b.1.id));
     paragraphs
 }
 
@@ -223,7 +223,7 @@ fn projected_tables(doc: &Doc, ops: &[Op]) -> Option<Doc> {
     }
     let mut next = doc.clone();
     for op in ops {
-        super::edit(&mut next, op.clone()).ok()?;
+        super::edit(&mut next, op.clone(), None).ok()?;
     }
     Some(next)
 }
@@ -243,7 +243,7 @@ fn surviving_note_edits(doc: &Doc, ops: Vec<Op>) -> Vec<Op> {
                 unreachable!("review changes text and breaks")
             };
             if cursor.paragraph(paragraph).is_some() {
-                if super::edit(&mut cursor, op.clone()).is_err() {
+                if super::edit(&mut cursor, op.clone(), None).is_err() {
                     return ops;
                 }
                 kept.push(op.clone());
@@ -260,7 +260,12 @@ fn cleared<T>(clear: bool) -> Change<T> {
 
 /// Move anchors through each constituent edit, so accepting several disjoint deletions
 /// preserves the places between them. The caller owns this working document.
-pub(crate) fn edit_anchored(doc: &mut Doc, ranges: &mut [DocRange], op: Op) -> Result<bool, Error> {
+pub(crate) fn edit_anchored(
+    doc: &mut Doc,
+    ranges: &mut [DocRange],
+    op: Op,
+    assets: Option<&crate::Assets>,
+) -> Result<bool, Error> {
     let edits = if let Op::BreakLink { target } = &op {
         target.break_ops(doc)?
     } else {
@@ -269,11 +274,11 @@ pub(crate) fn edit_anchored(doc: &mut Doc, ranges: &mut [DocRange], op: Op) -> R
     let mut changed = false;
     for edit in edits {
         if ranges.is_empty() {
-            changed |= super::edit(doc, edit)?;
+            changed |= super::edit(doc, edit, assets)?;
             continue;
         }
         let before = super::anchors::before_edit(doc, &edit);
-        if super::edit(doc, edit.clone())? {
+        if super::edit(doc, edit.clone(), assets)? {
             super::anchors::move_ranges(&before, doc, &edit, ranges);
             changed = true;
         }

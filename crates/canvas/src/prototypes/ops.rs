@@ -13,57 +13,15 @@ use super::model::{
     offset_of, parse_attributes,
 };
 
-/// The kind of refusal (README codes).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Code {
-    NotFound,
-    InvalidValue,
-    Locked,
-    TooLarge,
-}
-
 /// A refused prototype operation. A refused operation changes nothing.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Error {
-    pub code: Code,
-    pub message: String,
+pub type Error = usual_base::Error;
+
+pub mod code {
+    pub const NOT_FOUND: &str = "not_found";
+    pub const INVALID_VALUE: &str = "invalid_value";
+    pub const LOCKED: &str = "locked";
+    pub const TOO_LARGE: &str = "too_large";
 }
-
-impl Error {
-    pub(crate) fn new(code: Code, message: impl Into<String>) -> Self {
-        Self {
-            code,
-            message: message.into(),
-        }
-    }
-
-    fn invalid(message: impl Into<String>) -> Self {
-        Self::new(Code::InvalidValue, message)
-    }
-
-    /// `not_found`, `invalid_value`, `locked` or `too_large`.
-    pub fn code(&self) -> &'static str {
-        match self.code {
-            Code::NotFound => "not_found",
-            Code::InvalidValue => "invalid_value",
-            Code::Locked => "locked",
-            Code::TooLarge => "too_large",
-        }
-    }
-
-    /// What was wrong.
-    pub fn message(&self) -> &str {
-        &self.message
-    }
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {}", self.code(), self.message)
-    }
-}
-
-impl std::error::Error for Error {}
 
 /// An overlay's settings as an operation gives them; a field left out takes its default (or, in
 /// `changeInteraction`, stays as it was).
@@ -547,7 +505,7 @@ pub fn apply_to_element(
     };
     if locked {
         return Err(Error::new(
-            Code::Locked,
+            code::LOCKED,
             format!("element {element} is locked"),
         ));
     }
@@ -625,10 +583,10 @@ fn position_of(list: &[Interaction], at: &At) -> Result<usize, Error> {
         At::Id { id } => list
             .iter()
             .position(|i| i.id.as_deref() == Some(id))
-            .ok_or_else(|| Error::new(Code::NotFound, format!("no interaction {id}"))),
+            .ok_or_else(|| Error::new(code::NOT_FOUND, format!("no interaction {id}"))),
         At::Index { index } => (*index < list.len()).then_some(*index).ok_or_else(|| {
             Error::new(
-                Code::NotFound,
+                code::NOT_FOUND,
                 format!(
                     "no interaction at index {index}; the element has {}",
                     list.len()
@@ -698,7 +656,7 @@ fn new_list(op: &ProtoOp, old: &[Interaction], element: &str) -> Result<Vec<Inte
     };
     if list.len() > MAX_INTERACTIONS {
         return Err(Error::new(
-            Code::TooLarge,
+            code::TOO_LARGE,
             format!("element {element} would hold more than 20 interactions"),
         ));
     }

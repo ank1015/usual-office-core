@@ -5,11 +5,12 @@ use wasm_bindgen::prelude::*;
 
 #[allow(clippy::needless_pass_by_value, reason = "used as a map_err function")]
 fn refusal(e: usual_book::Error) -> JsError {
-    JsError::new(&e.to_string())
+    crate::wire_error(e)
 }
 
 fn read<T: serde::de::DeserializeOwned>(json: &str, what: &str) -> Result<T, JsError> {
-    serde_json::from_str(json).map_err(|e| JsError::new(&format!("[invalid_value] {what}: {e}")))
+    serde_json::from_str(json)
+        .map_err(|e| crate::wire_code("invalid_value", &format!("{what}: {e}")))
 }
 
 /// A workbook's name, timezone and tabs (CHANGE-BOOK-001).
@@ -45,7 +46,8 @@ impl BookModel {
     pub fn apply(&mut self, ops_json: &str) -> Result<String, JsError> {
         let ops: Vec<BookOp> = read(ops_json, "the operations")?;
         let reverse = self.inner.apply(ops).map_err(refusal)?;
-        serde_json::to_string(&reverse).map_err(|e| JsError::new(&e.to_string()))
+        serde_json::to_string(&reverse)
+            .map_err(|e| crate::wire_code("invalid_value", &e.to_string()))
     }
 
     /// Checks the sheet tabs against the grids' sheets, given as JSON (CHANGE-BOOK-004).

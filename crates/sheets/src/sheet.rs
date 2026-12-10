@@ -198,7 +198,7 @@ impl Sheet {
             }
             _ => return Ok(()),
         }
-        usual_ooxml::sort::sort(&mut self.merges);
+        usual_base::sort::sort(&mut self.merges);
         self.cells.retain(|&at, _| {
             !range.has(at)
                 || match how {

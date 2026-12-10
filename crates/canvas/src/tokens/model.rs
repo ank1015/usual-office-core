@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::error::{Code, Error};
+use super::error::{Error, code};
 
 /// The most tokens a canvas tab holds.
 pub const MAX_TOKENS: usize = 500;
@@ -410,10 +410,10 @@ impl Tokens {
 
     fn check(&self) -> Result<(), Error> {
         if self.themes.len() > MAX_THEMES {
-            return Err(Error::new(Code::TooLarge, "more than 8 themes"));
+            return Err(Error::new(code::TOO_LARGE, "more than 8 themes"));
         }
         if self.tokens.len() > MAX_TOKENS {
-            return Err(Error::new(Code::TooLarge, "more than 500 tokens"));
+            return Err(Error::new(code::TOO_LARGE, "more than 500 tokens"));
         }
         let mut ids: Vec<&str> = Vec::new();
         for theme in &self.themes {
@@ -465,7 +465,7 @@ impl Tokens {
             }
             for (theme, value) in &token.themes {
                 if self.theme(theme).is_none() {
-                    return Err(Error::not_found(format!(
+                    return Err(Error::not_found_msg(format!(
                         "token {}: no theme {theme}",
                         token.name
                     )));
@@ -504,7 +504,7 @@ impl Tokens {
         crate::de::sort(&mut sorted);
         if let Some([id, ..]) = sorted.windows(2).find(|pair| pair[0] == pair[1]) {
             return Err(Error::new(
-                Code::DuplicateId,
+                code::DUPLICATE_ID,
                 format!("the id {id} is used twice"),
             ));
         }
@@ -608,7 +608,7 @@ impl Tokens {
             Some(id) => self
                 .theme(id)
                 .map(|t| Some(t.name.clone()))
-                .ok_or_else(|| Error::not_found(format!("no theme {id}"))),
+                .ok_or_else(|| Error::not_found_msg(format!("no theme {id}"))),
         }
     }
 

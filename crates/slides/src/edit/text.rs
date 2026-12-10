@@ -59,7 +59,7 @@ fn target(deck: &mut Deck, name: &str) -> Result<Target, Error> {
         _ => return Err(Error::invalid(format!("{name:?} has no text"))),
     }
     if super::shapes::locked(s, "text") {
-        return Err(Error::locked(name, "editing its text"));
+        return Err(crate::error::locked_against(name, "editing its text"));
     }
     Ok(Target::Shape(loc))
 }
@@ -463,14 +463,9 @@ fn field_type(field: &str, link: Option<&serde_json::Value>) -> Result<(String, 
 
 /// A field's id, a GUID as `PowerPoint` writes one, from where it goes.
 fn field_id(name: &str, at: usize, count: usize) -> String {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in name
-        .bytes()
-        .chain(at.to_le_bytes())
-        .chain(count.to_le_bytes())
-    {
-        h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
-    }
+    let h = usual_base::hash::fnv1a64(name.as_bytes());
+    let h = usual_base::hash::fnv1a64_extend(h, &at.to_le_bytes());
+    let h = usual_base::hash::fnv1a64_extend(h, &count.to_le_bytes());
     format!(
         "{{{:08X}-{:04X}-4{:03X}-8{:03X}-{:012X}}}",
         h >> 32,

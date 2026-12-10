@@ -11,6 +11,38 @@ use changes::EditorView;
 use usual_core::Op;
 use wasm_bindgen::prelude::*;
 
+// `tsify(type_prefix = "...")` prefixes referenced shared `usual-base` types inside engine structs.
+// Alias those prefixed names once onto the single canonical `usual-base` definitions.
+#[wasm_bindgen(typescript_custom_section)]
+const SHARED_TYPE_ALIASES: &str = r#"
+export type SheetBorder = Border;
+export type SheetBorderStyle = BorderStyle;
+export type SheetBorderEdge = BorderEdge;
+export type SheetBorderLines = BorderLines;
+export type SheetChange<T> = Change<T>;
+export type SheetComment = Comment;
+export type SheetClock = Time;
+export type SheetImageFormat = ImageFormat;
+export type SheetDataLink = LinkState;
+export type SheetLinkReference = LinkReference;
+export type SheetLinkAddress = LinkAddress;
+export type SheetLinkScalar = LinkScalar;
+export type SheetLinkValue = LinkValue;
+export type SheetLinkParagraph = LinkParagraph;
+export type SheetLinkColumn = LinkColumn;
+export type SheetLinkCell = LinkCell;
+export type SheetLinkError = LinkError;
+export type CanvasAuthor = Author;
+export type CanvasAuthorKind = AuthorKind;
+export type CanvasLinkReference = LinkReference;
+export type CanvasLinkValue = LinkValue;
+export type CanvasLinkError = LinkError;
+export type SlidesAuthor = Author;
+export type SlidesAuthorKind = AuthorKind;
+export type BookAuthor = Author;
+export type BookTime = Time;
+"#;
+
 macro_rules! timed {
     ($expression:expr) => {{
         #[cfg(feature = "boundary-perf")]
@@ -61,16 +93,12 @@ impl Document {
     /// Why the tab or the document was refused, or that it is not a document's content.
     #[wasm_bindgen(js_name = fromDoc)]
     pub fn from_doc(json: &str, comments: Option<String>) -> Result<Document, JsError> {
-        // Content from before assets may hold its pictures' bytes, as a file may.
-        let (doc, met) = usual_core::asset::reading(|| from_json::<usual_core::Doc>(json));
+        let doc: usual_core::Doc = from_json(json)?;
         let comments = match comments {
             Some(c) => from_json(&c)?,
             None => Vec::new(),
         };
-        let mut inner = usual_core::Document::from_doc(doc?, comments)
-            .map_err(error)?
-            .with_assets(&met);
-        assets::share(&met);
+        let mut inner = usual_core::Document::from_doc(doc, comments).map_err(error)?;
         inner.keep_assets(&assets::named(json, inner.assets()));
         Ok(Self {
             editor: None,
@@ -154,7 +182,7 @@ impl Document {
         let editor = self
             .editor
             .as_mut()
-            .ok_or_else(|| JsError::new("Open the editor view first"))?;
+            .ok_or_else(|| wire_code("invalid_value", "Open the editor view first"))?;
         let ops = Op::vec_from_json_str(ops).map_err(json_error)?;
         editor
             .apply(&mut self.inner, ops, |changes| to_json_str(changes))
@@ -180,7 +208,7 @@ impl Document {
             &self
                 .inner
                 .link_value(id)
-                .map_err(|_| JsError::new("[missingAddress] Missing address"))?,
+                .map_err(|_| wire_code("missingAddress", "Missing address"))?,
         )
     }
 
@@ -293,17 +321,27 @@ pub fn snapshot_from_docx(bytes: &[u8]) -> Result<String, JsError> {
     })
 }
 
+/// Encodes a [`usual_base::Error`] in the canonical JSON wire format:
+/// `{"code": "...", "message": "...", "details"?: ...}`.
+#[allow(clippy::needless_pass_by_value)]
+pub(crate) fn wire_error(e: usual_base::Error) -> JsError {
+    JsError::new(&e.to_json_wire())
+}
+
+/// Encodes a `(code, message)` pair in the canonical JSON wire format.
+pub(crate) fn wire_code(code: &str, message: &str) -> JsError {
+    JsError::new(&usual_base::error::to_json_wire(code, message, None))
+}
+
 // By value, as `map_err` passes it.
 #[allow(clippy::needless_pass_by_value)]
 fn error(e: usual_core::Error) -> JsError {
-    JsError::new(&format!("[{}] {e}", e.code()))
+    wire_code(e.code(), &e.to_string())
 }
 
 #[allow(clippy::needless_pass_by_value)]
 pub(crate) fn json_error(e: serde_json::Error) -> JsError {
-    let message = e.to_string();
-    let place = format!(" at line {} column {}", e.line(), e.column());
-    JsError::new(message.strip_suffix(&place).unwrap_or(&message))
+    wire_code("invalid_value", &usual_base::validate::json_message(&e))
 }
 
 /// Deserializes a JSON string from JavaScript using the single `serde_json` path shared with files.
@@ -313,7 +351,7 @@ fn from_json<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, JsError> {
 
 /// Serializes a value to JSON using the single `serde_json` path shared with files.
 fn to_json_str<T: serde::Serialize>(value: &T) -> Result<String, JsError> {
-    timed!(serde_json::to_string(value)).map_err(|e| JsError::new(&e.to_string()))
+    timed!(serde_json::to_string(value)).map_err(|e| wire_code("invalid_value", &e.to_string()))
 }
 
 #[cfg(feature = "boundary-perf")]

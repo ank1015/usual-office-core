@@ -175,15 +175,7 @@ impl Kept {
     /// Text that an element of elements has, other than white space between them.
     pub fn text(&mut self, slot: u16, text: &str) {
         if !text.trim().is_empty() {
-            let mut xml = String::new();
-            for c in text.chars() {
-                match c {
-                    '&' => xml.push_str("&amp;"),
-                    '<' => xml.push_str("&lt;"),
-                    '>' => xml.push_str("&gt;"),
-                    c => xml.push(c),
-                }
-            }
+            let xml = usual_ooxml::xml::escape(text);
             self.children.push(KeptChild {
                 slot,
                 raw: Raw {

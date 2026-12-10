@@ -160,7 +160,7 @@ impl Document {
             return Ok(true);
         }
         if self.comments.is_empty() {
-            return edit(&mut self.doc, op);
+            return edit(&mut self.doc, op, Some(&self.assets));
         }
         let mut ranges: Vec<_> = self
             .comments
@@ -168,7 +168,7 @@ impl Document {
             .filter_map(crate::CommentThread::doc_range)
             .collect();
         // apply_one edits the batch's private copy, including when a review decision expands to several edits.
-        let changed = review::edit_anchored(&mut self.doc, &mut ranges, op)?;
+        let changed = review::edit_anchored(&mut self.doc, &mut ranges, op, Some(&self.assets))?;
         if changed {
             for (thread, range) in self.comments.iter_mut().zip(ranges) {
                 thread.set_range(range);
@@ -219,9 +219,9 @@ impl Document {
             };
             if always || !anchors::round_trip(doc, op, &back, &mut [&mut ranges, &mut marks]) {
                 let mut cursor = self.doc.clone();
-                review::edit_anchored(&mut cursor, &mut ranges, op.clone()).ok()?;
+                review::edit_anchored(&mut cursor, &mut ranges, op.clone(), None).ok()?;
                 for undo in &back {
-                    review::edit_anchored(&mut cursor, &mut ranges, undo.clone()).ok()?;
+                    review::edit_anchored(&mut cursor, &mut ranges, undo.clone(), None).ok()?;
                 }
                 marks = cursor.bookmarks.into_iter().map(|b| b.range).collect();
             }
@@ -255,12 +255,12 @@ impl Document {
 
 /// Makes an edit to a document: whether it changed it, or why it is refused (and then it
 /// changed nothing).
-pub(crate) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
+pub(crate) fn edit(doc: &mut Doc, op: Op, assets: Option<&crate::Assets>) -> Result<bool, Error> {
     if let Some(edits) = review::decision(doc, &op) {
         let mut next = doc.clone();
         let mut changed = false;
         for edit_op in edits {
-            changed |= edit(&mut next, edit_op)?;
+            changed |= edit(&mut next, edit_op, assets)?;
         }
         *doc = next;
         return Ok(changed);
@@ -268,7 +268,7 @@ pub(crate) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
     if !doc.bookmarks.is_empty() && !op.is_bookmark_edit() {
         let before = anchors::before_edit(doc, &op);
         let mut ranges: Vec<_> = doc.bookmarks.iter().map(|b| b.range.clone()).collect();
-        let changed = edit_unanchored(doc, op.clone())?;
+        let changed = edit_unanchored(doc, op.clone(), assets)?;
         if changed {
             anchors::move_ranges(&before, doc, &op, &mut ranges);
             for (bookmark, range) in doc.bookmarks.iter_mut().zip(ranges) {
@@ -277,15 +277,15 @@ pub(crate) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
         }
         return Ok(changed);
     }
-    edit_unanchored(doc, op)
+    edit_unanchored(doc, op, assets)
 }
 
-fn edit_unanchored(doc: &mut Doc, op: Op) -> Result<bool, Error> {
+fn edit_unanchored(doc: &mut Doc, op: Op, assets: Option<&crate::Assets>) -> Result<bool, Error> {
     if doc.notes.is_empty() || !deletes_note_text(doc, &op) {
-        return edit_inner(doc, op);
+        return edit_inner(doc, op, assets);
     }
     let previous = references::referenced(doc);
-    let changed = edit_inner(doc, op)?;
+    let changed = edit_inner(doc, op, assets)?;
     if changed {
         references::prune(doc, &previous);
     }
@@ -327,7 +327,7 @@ fn can_remove_reference(op: &Op) -> bool {
 }
 
 #[allow(clippy::too_many_lines)] // One arm for each operation.
-fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
+fn edit_inner(doc: &mut Doc, op: Op, assets: Option<&crate::Assets>) -> Result<bool, Error> {
     match op {
         Op::InsertText {
             paragraph,
@@ -337,14 +337,16 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             ..
         } => {
             let marks = marks.map(checked_marks).transpose()?;
-            one(doc, &paragraph, |p| text::insert(p, at, text, marks))
+            one(doc, &paragraph, assets, |p| {
+                text::insert(p, at, text, marks, assets)
+            })
         }
         Op::DeleteText {
             paragraph,
             from,
             to,
             ..
-        } => one(doc, &paragraph, |p| {
+        } => one(doc, &paragraph, assets, |p| {
             text::check_span(p, from, to)?;
             let first = text::cut(&mut p.runs, from);
             let last = text::cut(&mut p.runs, to);
@@ -366,7 +368,7 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                     "a picture needs positive dimensions".into(),
                 ));
             }
-            one(doc, &paragraph, |p| {
+            one(doc, &paragraph, assets, |p| {
                 text::check_span(p, from, to)?;
                 let first = text::cut(&mut p.runs, from);
                 let last = text::cut(&mut p.runs, to);
@@ -391,7 +393,7 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                     }
                     marks.apply(&mut run.marks);
                     if marks.drawing.is_some() {
-                        page::check_object(&run.text, &run.marks)?;
+                        page::check_object(&run.text, &run.marks, assets)?;
                     }
                 }
                 text::normalize(&mut p.runs);
@@ -469,7 +471,7 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             check_revision_styles(&given, &doc.styles)?;
             check_settings(&given)?;
             if !settings.section_end.is_keep() {
-                return structural(doc, |d| {
+                return structural(doc, assets, |d| {
                     let (list, index) = d.location(&paragraph)?;
                     if list.is_some() {
                         return Err(Error::InvalidDoc("a section must end in the body".into()));
@@ -484,7 +486,7 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                     Ok(())
                 });
             }
-            one(doc, &paragraph, |p| {
+            one(doc, &paragraph, assets, |p| {
                 if let Some(style) = &style {
                     p.style.clone_from(style);
                 }
@@ -507,14 +509,16 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                 (Some(DocAfter::Start { container }), None) => (Some(container), 0),
                 (None, container) => (container, 0),
             };
-            structural(doc, |d| d.splice(list.as_deref(), at, 0, paragraphs))
+            structural(doc, assets, |d| {
+                d.splice(list.as_deref(), at, 0, paragraphs)
+            })
         }
         Op::RemoveParagraphs { paragraphs, .. } => {
             let ids: BTreeSet<_> = paragraphs.iter().map(String::as_str).collect();
             for id in &ids {
                 doc.location(id)?;
             }
-            structural(doc, |d| {
+            structural(doc, assets, |d| {
                 d.blocks.retain(|b| !ids.contains(b.id()));
                 for b in &mut d.blocks {
                     if let DocBlock::Table(t) = b {
@@ -535,7 +539,7 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                 Ok(())
             })
         }
-        Op::SetStyle { key, definition } => structural(doc, |d| {
+        Op::SetStyle { key, definition } => structural(doc, assets, |d| {
             if let Some(style) = definition {
                 d.styles.insert(key, *style);
             } else {
@@ -543,18 +547,18 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             }
             Ok(())
         }),
-        Op::SetDocPage { settings } => set_page(doc, settings, false),
-        Op::RestoreDocPage { settings } => set_page(doc, settings, true),
+        Op::SetDocPage { settings } => set_page(doc, settings, false, assets),
+        Op::RestoreDocPage { settings } => set_page(doc, settings, true, assets),
         Op::SetDocPart {
             part, paragraphs, ..
-        } => structural(doc, |d| {
+        } => structural(doc, assets, |d| {
             match part {
                 DocPart::Header => d.header = paragraphs,
                 DocPart::Footer => d.footer = paragraphs,
             }
             Ok(())
         }),
-        Op::SetDoc { paragraphs, .. } => structural(doc, |d| {
+        Op::SetDoc { paragraphs, .. } => structural(doc, assets, |d| {
             d.blocks = paragraphs.into_blocks();
             Ok(())
         }),
@@ -576,7 +580,7 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             paragraph,
             at,
             value,
-        } => one(doc, &paragraph, |p| {
+        } => one(doc, &paragraph, assets, |p| {
             let i = references::reference_run(p, at)
                 .ok_or_else(|| Error::InvalidDoc("no cross-reference at this position".into()))?;
             if let Some(DocObject::Reference { value: old, .. }) = &mut p.runs[i].marks.object {
@@ -666,9 +670,9 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             paragraph,
             at,
             note,
-        } => references::insert(doc, paragraph, at, note),
-        Op::RestoreDocNote { id, at, note, .. } => references::set_note(doc, &id, at, note),
-        _ => table::edit(doc, op),
+        } => references::insert(doc, paragraph, at, note, assets),
+        Op::RestoreDocNote { id, at, note, .. } => references::set_note(doc, &id, at, note, assets),
+        _ => table::edit(doc, op, assets),
     }
 }
 
@@ -1065,7 +1069,7 @@ fn inverse_with_notes(doc: &Doc, op: &Op, always: bool) -> Option<Vec<Op>> {
         let mut back = Vec::new();
         for edit_op in edits {
             back.push(inverse_with_notes(&cursor, &edit_op, always)?);
-            edit(&mut cursor, edit_op).ok()?;
+            edit(&mut cursor, edit_op, None).ok()?;
         }
         return Some(back.into_iter().rev().flatten().collect());
     }
@@ -1105,7 +1109,7 @@ fn inverse_with_notes(doc: &Doc, op: &Op, always: bool) -> Option<Vec<Op>> {
         _ => {}
     }
     let mut after = doc.clone();
-    edit(&mut after, op.clone()).ok()?;
+    edit(&mut after, op.clone(), None).ok()?;
     if matches!(op, Op::RemoveParagraphs { .. }) {
         // A removed note is restored with all its paragraphs, including any named
         // explicitly in the same removal. Its paragraph list no longer exists here.
@@ -1129,7 +1133,7 @@ fn inverse_with_notes(doc: &Doc, op: &Op, always: bool) -> Option<Vec<Op>> {
         });
     }
     for undo in &back {
-        edit(&mut after, undo.clone()).ok()?;
+        edit(&mut after, undo.clone(), None).ok()?;
     }
     for (at, note) in doc.notes.iter().enumerate() {
         if !after.notes.iter().any(|n| n.id == note.id) {
@@ -1203,6 +1207,7 @@ fn removes_reference(doc: &Doc, ids: &[String]) -> bool {
 fn one(
     doc: &mut Doc,
     id: &str,
+    assets: Option<&crate::Assets>,
     change: impl FnOnce(&mut Paragraph) -> Result<(), Error>,
 ) -> Result<bool, Error> {
     let (list, index) = doc.location(id)?;
@@ -1214,7 +1219,7 @@ fn one(
     }
     // Adding or replacing a drawing story also changes the document-wide paragraph namespace.
     if stories_in(old).ne(stories_in(&p)) {
-        return structural(doc, |d| {
+        return structural(doc, assets, |d| {
             d.splice(list.as_deref(), index, 1, vec![DocBlock::Paragraph(p)])
         });
     }
@@ -1234,27 +1239,39 @@ fn paragraph_of<'a>(doc: &'a Doc, id: &str) -> Result<&'a Paragraph, Error> {
         .ok_or_else(|| Error::UnknownParagraph(id.to_owned()))
 }
 
-fn set_page(doc: &mut Doc, settings: DocPageChanges, restoring: bool) -> Result<bool, Error> {
+fn set_page(
+    doc: &mut Doc,
+    settings: DocPageChanges,
+    restoring: bool,
+    assets: Option<&crate::Assets>,
+) -> Result<bool, Error> {
     if settings.section.is_keep() {
         return settings.edit(&mut doc.page, restoring);
     }
-    structural(doc, |d| settings.edit(&mut d.page, restoring).map(|_| ()))
+    structural(doc, assets, |d| {
+        settings.edit(&mut d.page, restoring).map(|_| ())
+    })
 }
 
 fn structural(
     doc: &mut Doc,
+    assets: Option<&crate::Assets>,
     change: impl FnOnce(&mut Doc) -> Result<(), Error>,
 ) -> Result<bool, Error> {
     let mut next = doc.clone();
     change(&mut next)?;
-    commit_structural(doc, next)
+    commit_structural(doc, next, assets)
 }
 
-fn commit_structural(doc: &mut Doc, mut next: Doc) -> Result<bool, Error> {
+fn commit_structural(
+    doc: &mut Doc,
+    mut next: Doc,
+    assets: Option<&crate::Assets>,
+) -> Result<bool, Error> {
     if !doc.notes.is_empty() {
         references::prune(&mut next, &references::referenced(doc));
     }
-    normalize_doc(&mut next)?;
+    normalize_doc(&mut next, assets)?;
     if *doc == next {
         return Ok(false);
     }
@@ -1293,7 +1310,7 @@ fn check_style(
 /// Paragraphs given whole (pasted, or a document written whole), as they are kept: each
 /// checked, its runs joined where their marks are the same, its label dropped. Their IDs are
 /// unique among them, and (unless they replace the document's) not the document's.
-pub(crate) fn normalize_doc(doc: &mut Doc) -> Result<(), Error> {
+pub(crate) fn normalize_doc(doc: &mut Doc, assets: Option<&crate::Assets>) -> Result<(), Error> {
     for (kind, options) in [
         (NoteKind::Foot, doc.footnote_options),
         (NoteKind::End, doc.endnote_options),
@@ -1330,14 +1347,14 @@ pub(crate) fn normalize_doc(doc: &mut Doc) -> Result<(), Error> {
     }
     for b in &mut doc.blocks {
         match b {
-            DocBlock::Paragraph(p) => normalize_paragraph(p)?,
+            DocBlock::Paragraph(p) => normalize_paragraph(p, assets)?,
             DocBlock::Toc(t) if !(1..=9).contains(&t.levels) => {
                 return Err(Error::InvalidDoc(
                     "a table of contents has 1 to 9 levels".into(),
                 ));
             }
-            DocBlock::Table(t) => table::validate(t)?,
-            DocBlock::Linked(l) => l.state.validate()?,
+            DocBlock::Table(t) => table::validate(t, assets)?,
+            DocBlock::Linked(l) => links::validate_link_state(&l.state)?,
             DocBlock::Toc(t) => t.entries = None,
         }
     }
@@ -1365,21 +1382,21 @@ pub(crate) fn normalize_doc(doc: &mut Doc) -> Result<(), Error> {
                         "a text box cannot contain another text box".into(),
                     ));
                 }
-                normalize_paragraph(p)?;
+                normalize_paragraph(p, assets)?;
             }
         }
     }
     Ok(())
 }
 
-fn normalize_paragraph(p: &mut Paragraph) -> Result<(), Error> {
+fn normalize_paragraph(p: &mut Paragraph, assets: Option<&crate::Assets>) -> Result<(), Error> {
     check_settings(p)?;
     if let Some(mark) = &mut p.mark {
         **mark = checked_paragraph_mark(std::mem::take(mark.as_mut()))?;
     }
     for run in &mut p.runs {
         text::check_text(&run.text)?;
-        page::check_object(&run.text, &run.marks)?;
+        page::check_object(&run.text, &run.marks, assets)?;
         run.marks = checked_marks(std::mem::take(&mut run.marks))?;
     }
     text::normalize(&mut p.runs);

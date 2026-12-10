@@ -589,7 +589,7 @@ fn check_regions<T>(
     {
         return Err(invalid("a rectangle to put back is not on the sheet"));
     }
-    usual_ooxml::sort::sort(&mut added);
+    usual_base::sort::sort(&mut added);
     for (i, range) in added.iter().enumerate() {
         let upper = kept.partition_point(|r| r.start_row <= range.end_row);
         if kept[..upper]
@@ -610,7 +610,7 @@ pub(crate) fn put_regions<T>(regions: &mut Regions<T>, restore: Option<RegionsRe
     let removed: BTreeSet<Range> = restore.removed.into_iter().collect();
     regions.0.retain(|r| !removed.contains(&r.range));
     regions.0.extend(restore.added);
-    usual_ooxml::sort::sort_by_key(&mut regions.0, |r| r.range);
+    usual_base::sort::sort_by_key(&mut regions.0, |r| r.range);
 }
 
 fn put_texts(map: &mut BTreeMap<CellRef, String>, texts: Option<Vec<CellText>>) {
@@ -740,7 +740,7 @@ impl Workbook {
             self.sheets.remove(index);
         }
         let mut puts = restore.put;
-        usual_ooxml::sort::sort_by_key(&mut puts, |put| put.at);
+        usual_base::sort::sort_by_key(&mut puts, |put| put.at);
         for put in puts {
             let mut sheet = Sheet::new(put.id, String::new());
             put.parts.put_into(&mut sheet);
@@ -781,8 +781,7 @@ impl Workbook {
                 linked.push(key);
             }
             for link in restore.links {
-                let key = link
-                    .key()
+                let key = crate::data_links::link_key(&link)
                     .ok_or_else(|| invalid("a link without an anchor"))?;
                 links.insert(key.clone(), link);
                 linked.push(key);
@@ -899,7 +898,7 @@ impl Workbook {
             }
         }
         for link in &restore.links {
-            link.check()?;
+            crate::data_links::check_link(link)?;
         }
         if let Some(defined) = &restore.names {
             let mut keys = BTreeSet::new();

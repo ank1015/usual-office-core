@@ -257,7 +257,7 @@ fn read_names(
         .into_iter()
         .flat_map(|d| d.children_s("definedName"))
         .collect();
-    usual_ooxml::sort::sort_by(&mut names, |a, b| {
+    usual_base::sort::sort_by(&mut names, |a, b| {
         (a.a("localSheetId"), a.a("name")).cmp(&(b.a("localSheetId"), b.a("name")))
     });
     let mut count = 0;

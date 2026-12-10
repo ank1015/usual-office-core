@@ -185,7 +185,7 @@ impl Book {
         self.tabs
             .iter()
             .position(|t| t.id == id)
-            .ok_or_else(|| Error::missing(format!("There is no tab {id}.")))
+            .ok_or_else(|| crate::error::missing(format!("There is no tab {id}.")))
     }
 
     fn apply_one(&mut self, op: BookOp) -> Result<BookOp> {
@@ -204,7 +204,10 @@ impl Book {
                     )));
                 }
                 if self.tab(&tab.id).is_some() {
-                    return Err(Error::taken(format!("There is already a tab {}.", tab.id)));
+                    return Err(crate::error::taken(format!(
+                        "There is already a tab {}.",
+                        tab.id
+                    )));
                 }
                 self.free_name(&tab.id, &tab.name, tab.kind)?;
                 let id = tab.id.clone();
@@ -269,7 +272,7 @@ impl Book {
             BookOp::RenameGroup { id, name } => {
                 let old = self
                     .group(&id)
-                    .ok_or_else(|| Error::missing(format!("There is no group {id}.")))?
+                    .ok_or_else(|| crate::error::missing(format!("There is no group {id}.")))?
                     .name
                     .clone();
                 for tab in &mut self.tabs {
@@ -325,7 +328,10 @@ impl Book {
         for (at, tab) in self.tabs.iter().enumerate() {
             check_id(&tab.id, "A tab")?;
             if !ids.insert(tab.id.as_str()) {
-                return Err(Error::taken(format!("There is already a tab {}.", tab.id)));
+                return Err(crate::error::taken(format!(
+                    "There is already a tab {}.",
+                    tab.id
+                )));
             }
             check_name(&tab.name, "A tab")?;
             if names.iter().any(|n| same_name(n, &tab.name)) {
@@ -335,7 +341,9 @@ impl Book {
             match (&tab.kind, &tab.sheet) {
                 (TabKind::Sheet, Some(sheet)) => {
                     if !sheets.insert(sheet.as_str()) {
-                        return Err(Error::taken(format!("Two tabs show the sheet {sheet}.")));
+                        return Err(crate::error::taken(format!(
+                            "Two tabs show the sheet {sheet}."
+                        )));
                     }
                 }
                 (TabKind::Sheet, None) => {
@@ -383,7 +391,7 @@ impl Book {
                         .values()
                         .any(|(name, _)| same_name(name, &group.name))
                     {
-                        return Err(Error::taken(format!(
+                        return Err(crate::error::taken(format!(
                             "There is already a group named {}.",
                             group.name
                         )));
@@ -432,24 +440,13 @@ impl Book {
 }
 
 fn taken_name(kind: TabKind, name: &str) -> Error {
-    Error::taken(match kind {
+    crate::error::taken(match kind {
         TabKind::Sheet => "That name is already taken. Try a different one.".into(),
         _ => format!("There is already a document named {name}."),
     })
 }
 
-fn utf16_len(s: &str) -> usize {
-    s.encode_utf16().count()
-}
-
-/// Case-insensitive equality, as names are compared.
-fn same_name(a: &str, b: &str) -> bool {
-    if a.is_ascii() && b.is_ascii() {
-        a.eq_ignore_ascii_case(b)
-    } else {
-        a.to_lowercase() == b.to_lowercase()
-    }
-}
+use usual_base::validate::{same_name, utf16_len};
 
 fn check_name(name: &str, what: &str) -> Result<()> {
     if name.trim().is_empty() || utf16_len(name) > MAX_NAME {
@@ -470,8 +467,7 @@ fn check_id(id: &str, what: &str) -> Result<()> {
 }
 
 fn check_color(color: &str) -> Result<()> {
-    let hex = color.strip_prefix('#').unwrap_or("");
-    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !usual_base::color::valid_color(color) {
         return Err(Error::invalid(format!("{color} is not a colour: #RRGGBB.")));
     }
     Ok(())

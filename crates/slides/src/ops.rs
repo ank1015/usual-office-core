@@ -4,11 +4,11 @@
 use crate::api::{
     ColorSpec, EffectsSpec, FillSpec, LineSpec, ParaSet, RunSet, Set, StyleSpec, nullable,
 };
-pub use crate::model::Author;
 use crate::model::{
     Asset, CustomShow, KeptPart, Master, NotesMaster, NotesSize, Package, Part, Section, Slide,
     SlideSize, Theme,
 };
+pub use crate::model::{Author, AuthorKind};
 use crate::motion::Start;
 use crate::pml::{CommentAuthorListXml, CorePropsXml, PresentationPropsXml, PresentationXml};
 use serde::{Deserialize, Serialize};
@@ -820,126 +820,7 @@ pub struct LayoutSet {
     pub preserve: Option<bool>,
 }
 
-/// Bytes in an operation (`addAsset`), as on the canvas: from JavaScript they cross beside the
-/// operations' JSON and are named in it as `{ "$bytes": index }`; an array of numbers is read
-/// too. In a change kept in a workbook's log they are named by their SHA-256,
-/// `{ "asset": "<SHA-256>" }`, and whoever applies it gives them first (CHANGE-ASSET-003).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Bytes {
-    Data(std::sync::Arc<[u8]>),
-    Pending(usize),
-    Asset(String),
-}
-
-impl Bytes {
-    /// The bytes, or none while they are only named.
-    pub fn data(&self) -> Option<&std::sync::Arc<[u8]>> {
-        match self {
-            Self::Data(d) => Some(d),
-            Self::Pending(_) | Self::Asset(_) => None,
-        }
-    }
-}
-
-impl From<Vec<u8>> for Bytes {
-    fn from(v: Vec<u8>) -> Self {
-        Self::Data(v.into())
-    }
-}
-
-impl Serialize for Bytes {
-    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeMap;
-        match self {
-            Self::Data(d) => s.serialize_bytes(d),
-            Self::Pending(i) => {
-                let mut m = s.serialize_map(Some(1))?;
-                m.serialize_entry("$bytes", i)?;
-                m.end()
-            }
-            Self::Asset(id) => {
-                let mut m = s.serialize_map(Some(1))?;
-                m.serialize_entry("asset", id)?;
-                m.end()
-            }
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for Bytes {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct V;
-        impl<'de> serde::de::Visitor<'de> for V {
-            type Value = Bytes;
-            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("bytes, { \"$bytes\": index } or { \"asset\": sha256 }")
-            }
-            fn visit_bytes<E: serde::de::Error>(self, v: &[u8]) -> Result<Bytes, E> {
-                Ok(v.to_vec().into())
-            }
-            fn visit_byte_buf<E: serde::de::Error>(self, v: Vec<u8>) -> Result<Bytes, E> {
-                Ok(v.into())
-            }
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(
-                self,
-                mut seq: A,
-            ) -> Result<Bytes, A::Error> {
-                let mut out = Vec::with_capacity(seq.size_hint().unwrap_or(0));
-                while let Some(b) = seq.next_element::<u8>()? {
-                    out.push(b);
-                }
-                Ok(out.into())
-            }
-            fn visit_map<A: serde::de::MapAccess<'de>>(
-                self,
-                mut map: A,
-            ) -> Result<Bytes, A::Error> {
-                let (mut index, mut asset) = (None, None);
-                while let Some(k) = map.next_key::<String>()? {
-                    match k.as_str() {
-                        "$bytes" => index = Some(map.next_value::<usize>()?),
-                        "asset" => asset = Some(map.next_value::<String>()?),
-                        _ => {
-                            map.next_value::<serde::de::IgnoredAny>()?;
-                        }
-                    }
-                }
-                match (index, asset) {
-                    (Some(i), _) => Ok(Bytes::Pending(i)),
-                    (None, Some(a))
-                        if a.len() == 64
-                            && a.bytes()
-                                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) =>
-                    {
-                        Ok(Bytes::Asset(a))
-                    }
-                    (None, Some(_)) => Err(serde::de::Error::custom(
-                        "an asset is named by the lowercase hex SHA-256 of its bytes",
-                    )),
-                    (None, None) => Err(serde::de::Error::custom("bytes are a Uint8Array")),
-                }
-            }
-        }
-        d.deserialize_any(V)
-    }
-}
-
-/// How [`Bytes`] are described in the operation schema.
-#[cfg(feature = "schema")]
-#[derive(schemars::JsonSchema)]
-#[serde(untagged)]
-#[allow(dead_code)]
-enum BytesSchema {
-    /// The bytes, as numbers.
-    Data(Vec<u8>),
-    /// The index of the bytes that cross beside the JSON.
-    Pending {
-        #[serde(rename = "$bytes")]
-        index: usize,
-    },
-    /// The SHA-256 of bytes given before the operation.
-    Asset { asset: String },
-}
+pub use usual_base::Bytes;
 
 impl Op {
     /// The operation's bytes, when it has some.
@@ -1414,7 +1295,6 @@ pub enum Op {
     AddAsset {
         id: String,
         mime: String,
-        #[cfg_attr(feature = "schema", schemars(with = "BytesSchema"))]
         #[cfg_attr(
             feature = "tsify",
             tsify(type = "Uint8Array | { $bytes: number } | { asset: string }")

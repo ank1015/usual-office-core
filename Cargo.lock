@@ -112,6 +112,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustc-hash"
+version = "2.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca420ddf5554e546a707e0ecb8bd311d505ee00b40982a7064b8bdc48aa59336"
+
+[[package]]
 name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -225,6 +231,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
+name = "smallvec"
+version = "1.16.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "syn"
 version = "2.0.119"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -277,12 +292,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
+name = "usual-base"
+version = "0.6.0"
+dependencies = [
+ "rustc-hash",
+ "schemars",
+ "serde",
+ "serde_json",
+ "smallvec",
+ "tsify",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "usual-book"
 version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
  "tsify",
+ "usual-base",
  "usual-canvas",
  "usual-core",
  "usual-sheets",
@@ -297,6 +326,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tsify",
+ "usual-base",
  "wasm-bindgen",
 ]
 
@@ -307,6 +337,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tsify",
+ "usual-base",
  "usual-core",
  "usual-ooxml",
  "wasm-bindgen",
@@ -317,12 +348,17 @@ name = "usual-drawingml"
 version = "0.6.0"
 dependencies = [
  "serde",
+ "usual-base",
  "usual-ooxml",
 ]
 
 [[package]]
 name = "usual-ooxml"
 version = "0.6.0"
+dependencies = [
+ "serde",
+ "usual-base",
+]
 
 [[package]]
 name = "usual-sheets"
@@ -332,6 +368,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tsify",
+ "usual-base",
  "usual-ooxml",
  "usual-sheets",
  "wasm-bindgen",
@@ -345,6 +382,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tsify",
+ "usual-base",
  "usual-drawingml",
  "usual-ooxml",
  "usual-slides",
@@ -358,6 +396,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tsify",
+ "usual-base",
  "usual-book",
  "usual-canvas",
  "usual-core",

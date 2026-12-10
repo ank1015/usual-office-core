@@ -319,6 +319,7 @@ impl Edges {
     fn patch(self) -> BorderPatch {
         let line = |style, color: &str| {
             Change::Set(Border {
+                weight: None,
                 style,
                 color: color.to_owned(),
             })

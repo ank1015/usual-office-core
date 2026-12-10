@@ -2,12 +2,7 @@ use super::workloads;
 
 // FNV-1a over the exact serialized bytes on d971f79. The generated Word ZIP has fixed dates.
 fn fingerprint(bytes: &[u8]) -> (usize, u64) {
-    (
-        bytes.len(),
-        bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-        }),
-    )
+    (bytes.len(), usual_base::hash::fnv1a64(bytes))
 }
 
 #[test]

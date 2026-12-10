@@ -600,7 +600,7 @@ fn read(
             name: asset.name,
             mime: asset.mime,
             font: asset.font,
-            bytes: Arc::new(bytes),
+            bytes: Arc::from(bytes),
             width,
             height,
         }));

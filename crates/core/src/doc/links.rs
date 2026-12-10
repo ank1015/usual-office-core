@@ -1,134 +1,10 @@
 //! Values read from file-local anchors and the last resolved state of a data link.
 use super::{DocBlock, DocObject, Paragraph, text};
 use serde::{Deserialize, Serialize};
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-pub struct LinkReference {
-    pub file: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub part: Option<String>,
-    pub at: LinkAddress,
-    pub shown: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(untagged)]
-pub enum LinkAddress {
-    Anchor { anchor: String },
-    Range { range: String },
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(untagged)]
-pub enum LinkScalar {
-    Number(f64),
-    String(String),
-    Boolean(bool),
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum LinkValue {
-    Text {
-        paragraphs: Vec<LinkParagraph>,
-    },
-    Value {
-        value: LinkScalar,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "tsify", tsify(optional))]
-        format: Option<String>,
-        /// The value as its source shows it (`$1,200.00`), which text shows instead.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "tsify", tsify(optional))]
-        text: Option<String>,
-    },
-    Table {
-        /// Whether `columns` are the source's own header row (a Sheet Table's, or a document
-        /// table's repeated header row) rather than names made up for it (`Column 1`, …), which
-        /// are not shown. Values cached before it was kept have none: see `LinkValue::header`.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "tsify", tsify(optional))]
-        header: Option<bool>,
-        columns: Vec<LinkColumn>,
-        rows: Vec<Vec<LinkCell>>,
-    },
-}
-
-impl LinkValue {
-    /// Whether a table's column names are a header row to show (LINK-VALUE-001): its flag, or for
-    /// a value cached without one, unless the names are exactly `Column 1`, `Column 2`, ….
-    #[must_use]
-    pub fn header(&self) -> bool {
-        match self {
-            Self::Table {
-                header: Some(header),
-                ..
-            } => *header,
-            Self::Table { columns, .. } => !generated_columns(columns),
-            _ => false,
-        }
-    }
-}
-
-/// Whether column names are the ones made up for a table with no header row.
-fn generated_columns(columns: &[LinkColumn]) -> bool {
-    columns
-        .iter()
-        .enumerate()
-        .all(|(i, c)| c.name == format!("Column {}", i + 1))
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-pub struct LinkParagraph {
-    pub text: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub style: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-pub struct LinkColumn {
-    pub name: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-pub struct LinkCell {
-    pub text: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub value: Option<LinkScalar>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
-pub enum LinkError {
-    MissingFile,
-    MissingAddress,
-    NoAccess,
-    WrongKind,
-    Cycle,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-pub struct LinkState {
-    pub link: LinkReference,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub cached: Option<LinkValue>,
-    pub checked: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub error: Option<LinkError>,
-}
+use usual_base::{
+    LinkAddress, LinkCell, LinkColumn, LinkError, LinkParagraph, LinkReference, LinkState,
+    LinkValue,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
@@ -209,46 +85,23 @@ pub enum LinkTarget {
     Block { block: String },
 }
 
-impl LinkState {
-    pub(super) fn validate(&self) -> Result<(), Error> {
-        crate::validate::check_id(&self.link.file)?;
-        match &self.link.at {
-            LinkAddress::Anchor { anchor } => crate::validate::check_id(anchor)?,
-            LinkAddress::Range { range } => crate::validate::check_id(range)?,
-        }
-        if !crate::validate::check_time(self.checked) {
-            return Err(Error::InvalidDoc("invalid link check time".into()));
-        }
-        if let Some(LinkValue::Table { columns, rows, .. }) = &self.cached
-            && (columns.is_empty() || rows.iter().any(|r| r.len() != columns.len()))
-        {
-            return Err(Error::InvalidDoc(
-                "linked table needs a rectangular grid".into(),
-            ));
-        }
-        Ok(())
+pub(super) fn validate_link_state(state: &LinkState) -> Result<(), Error> {
+    crate::validate::check_id(&state.link.file)?;
+    match &state.link.at {
+        LinkAddress::Anchor { anchor } => crate::validate::check_id(anchor)?,
+        LinkAddress::Range { range } => crate::validate::check_id(range)?,
     }
-    pub(crate) fn display(&self) -> String {
-        if self.error == Some(LinkError::WrongKind) {
-            return self.link.shown.clone();
-        }
-        match &self.cached {
-            Some(LinkValue::Text { paragraphs }) => paragraphs
-                .iter()
-                .map(|p| p.text.as_str())
-                .collect::<Vec<_>>()
-                .join("\u{2028}"),
-            Some(LinkValue::Value {
-                text: Some(text), ..
-            }) => text.clone(),
-            Some(LinkValue::Value { value, .. }) => match value {
-                LinkScalar::String(v) => v.clone(),
-                LinkScalar::Boolean(v) => v.to_string(),
-                LinkScalar::Number(v) => v.to_string(),
-            },
-            _ => self.link.shown.clone(),
-        }
+    if !crate::validate::check_time(state.checked) {
+        return Err(Error::InvalidDoc("invalid link check time".into()));
     }
+    if let Some(LinkValue::Table { columns, rows, .. }) = &state.cached
+        && (columns.is_empty() || rows.iter().any(|r| r.len() != columns.len()))
+    {
+        return Err(Error::InvalidDoc(
+            "linked table needs a rectangular grid".into(),
+        ));
+    }
+    Ok(())
 }
 fn paragraph_text(p: &Paragraph, from: u32, to: u32) -> Option<String> {
     Some(
@@ -371,12 +224,12 @@ impl LinkTarget {
         }
     }
     pub(super) fn replace(&self, doc: &mut Doc, state: LinkState) -> Result<bool, Error> {
-        state.validate()?;
+        validate_link_state(&state)?;
         if self.state(doc) == Some(&state) {
             return Ok(false);
         }
         match self {
-            Self::Object { object } => super::one(doc, &object.paragraph, |p| {
+            Self::Object { object } => super::one(doc, &object.paragraph, None, |p| {
                 let (i, _) = inline(p, object.at).ok_or_else(missing)?;
                 p.runs[i].marks.object = Some(DocObject::Link(Box::new(state)));
                 Ok(())

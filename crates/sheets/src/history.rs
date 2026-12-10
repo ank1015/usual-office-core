@@ -1952,7 +1952,7 @@ fn part_changes(reverse: &[Op]) -> PartChanges {
         }
     }
     for cells in changes.cells.values_mut() {
-        usual_ooxml::sort::sort_by_key(cells, |(at, _)| *at);
+        usual_base::sort::sort_by_key(cells, |(at, _)| *at);
     }
     changes
 }
@@ -2049,7 +2049,7 @@ fn join_cells(first: &mut Said, next: Said) {
             None => places.push((at, change)),
         }
     }
-    usual_ooxml::sort::sort_by_key(&mut places, |(at, _)| *at);
+    usual_base::sort::sort_by_key(&mut places, |(at, _)| *at);
     places.truncate(MAX_CELLS);
     first.cells = places.iter().map(|(at, _)| *at).collect();
     *cells = places.into_iter().map(|(_, change)| change).collect();

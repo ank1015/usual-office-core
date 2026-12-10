@@ -228,7 +228,7 @@ impl Workbook {
                 url,
             })
             .collect();
-        usual_ooxml::sort::sort_by_key(&mut links, |link| (link.row, link.col));
+        usual_base::sort::sort_by_key(&mut links, |link| (link.row, link.col));
         Ok(links)
     }
 

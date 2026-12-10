@@ -29,8 +29,8 @@ pub use model::{
     parse_interactions,
 };
 pub use ops::{
-    At, AttributeWrite, Change, Code, Error, FlowStartWrite, InteractionInput, OverlayInput,
-    ProtoOp, apply_to_element, interaction_from_input, set_flow_start,
+    At, AttributeWrite, Change, Error, FlowStartWrite, InteractionInput, OverlayInput, ProtoOp,
+    apply_to_element, code, interaction_from_input, set_flow_start,
 };
 pub use source::{SourceWired, source_elements, wired_in_source};
 pub use tree::{

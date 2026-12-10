@@ -1,30 +1,49 @@
 {
   "$comment": "The local document, spreadsheet, slides and canvas engines, wasm bridge, typed wrapper and browser app. Each part may depend only on the workspace and external packages listed here.",
   "crates": {
-    "usual-ooxml": { "workspace": [], "external": [] },
-    "usual-drawingml": { "workspace": ["usual-ooxml"], "external": ["serde"] },
+    "usual-base": {
+      "workspace": [],
+      "external": [
+        "serde",
+        "serde_json",
+        "rustc-hash",
+        "smallvec",
+        "tsify",
+        "wasm-bindgen",
+        "schemars"
+      ]
+    },
+    "usual-ooxml": { "workspace": ["usual-base"], "external": ["serde"] },
+    "usual-drawingml": { "workspace": ["usual-base", "usual-ooxml"], "external": ["serde"] },
     "usual-slides": {
-      "workspace": ["usual-ooxml", "usual-drawingml"],
+      "workspace": ["usual-base", "usual-ooxml", "usual-drawingml"],
       "external": ["serde", "serde_json", "tsify", "wasm-bindgen", "schemars"]
     },
     "usual-core": {
-      "workspace": ["usual-ooxml"],
+      "workspace": ["usual-base", "usual-ooxml"],
       "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
     },
     "usual-wasm": {
-      "workspace": ["usual-core", "usual-sheets", "usual-canvas", "usual-book", "usual-slides"],
+      "workspace": [
+        "usual-base",
+        "usual-core",
+        "usual-sheets",
+        "usual-canvas",
+        "usual-book",
+        "usual-slides"
+      ],
       "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
     },
     "usual-canvas": {
-      "workspace": [],
+      "workspace": ["usual-base"],
       "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
     },
     "usual-book": {
-      "workspace": ["usual-core", "usual-sheets", "usual-canvas", "usual-slides"],
+      "workspace": ["usual-base", "usual-core", "usual-sheets", "usual-canvas", "usual-slides"],
       "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
     },
     "usual-sheets": {
-      "workspace": ["usual-ooxml"],
+      "workspace": ["usual-base", "usual-ooxml"],
       "external": ["serde", "serde_json", "tsify", "wasm-bindgen", "schemars"]
     }
   },

@@ -4,7 +4,7 @@
 //! What is written is the same for the same parts: every part has one fixed time, as the engine
 //! has no clock (1980-01-01 00:00, the first a zip can say).
 
-use super::inflate;
+use usual_base::inflate;
 
 const LOCAL: u32 = 0x0403_4b50;
 const CENTRAL: u32 = 0x0201_4b50;

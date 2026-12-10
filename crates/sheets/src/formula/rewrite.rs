@@ -704,7 +704,7 @@ fn outside_references(input: &str) -> Option<Vec<&str>> {
             _ => {}
         }
     }
-    usual_ooxml::sort::sort_by_key(&mut spans, |span| (span.start, span.end));
+    usual_base::sort::sort_by_key(&mut spans, |span| (span.start, span.end));
     // Overlapping spans, or spans apart by a colon alone (`A1:#REF!`), are one reference.
     let mut merged: Vec<Range<usize>> = Vec::new();
     for span in spans {

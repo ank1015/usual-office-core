@@ -28,7 +28,7 @@ mod tree;
 mod write;
 
 pub use after::{AfterWrite, reconcile_after_write};
-pub use error::{Code, Error, Issue};
+pub use error::{Error, Issue, code};
 pub use fold::{Folded, Reset, fold_main};
 pub use frame::{
     ChangedInstances, Inserted, InstanceChange, InstanceCollapse, InstancePlace, MainSync, Where,

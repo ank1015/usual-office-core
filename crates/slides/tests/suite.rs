@@ -588,7 +588,7 @@ fn run(
     let context = usual_slides::ops::Context {
         author: usual_slides::ops::Author {
             id: "a1".into(),
-            kind: "agent".into(),
+            kind: usual_slides::ops::AuthorKind::Agent,
             name: "Agent".into(),
         },
         at: 1_765_000_000_000,
@@ -680,7 +680,7 @@ fn operations_apply_in_batches_with_records_revisions_and_reverses() {
     assert_eq!(a.changes[1].fields["fields"], json!(["x", "y"]));
     assert_eq!(
         deck.slide("s1").unwrap().updated_by.as_ref().unwrap().kind,
-        "agent"
+        usual_slides::ops::AuthorKind::Agent
     );
     reverses.push(a.reverse);
     // A placeholder's x set to null takes its layout's place again.

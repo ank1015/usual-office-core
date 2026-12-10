@@ -384,7 +384,7 @@ pub(super) fn read(
             }
         }
     }
-    usual_ooxml::sort::sort_by_key(&mut rules, |(p, _)| *p);
+    usual_base::sort::sort_by_key(&mut rules, |(p, _)| *p);
     // The engine inserts new rules at the front.
     for (index, (_, mut rule)) in rules.into_iter().enumerate().rev() {
         rule.id = format!("{id}-rule-{}", index + 1);

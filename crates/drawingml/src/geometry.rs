@@ -554,7 +554,7 @@ mod packed {
 
 /// Definitions packed by the build (`build.rs`), unpacked and read.
 fn unpack(data: &[u8], size: usize) -> BTreeMap<String, CustomGeometry> {
-    usual_ooxml::inflate::inflate(data, size)
+    usual_base::inflate::inflate(data, size)
         .ok()
         .and_then(|b| String::from_utf8(b).ok())
         .and_then(|xml| parse_definitions(&xml).ok())

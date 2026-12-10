@@ -70,7 +70,11 @@ pub fn workload(long: bool) -> Document {
             notes.push(json!({"id":n,"kind":"foot","paragraphs":[paragraph(&format!("p-{n}"),"Footnote Text","Footnote text.")]}));
         }
         if long && page % 12 == 0 {
-            runs.push(object(&json!({"kind":"picture","format":"png","width":12,"height":12,"bytes":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="})));
+            let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+            let png_id = usual_core::asset::id(&usual_core::asset::from_base64(png).unwrap());
+            runs.push(object(
+                &json!({"kind":"picture","format":"png","width":12,"height":12,"asset":png_id}),
+            ));
         }
         if long && page % 6 == 0 {
             let c = format!("comment-{page}");
@@ -94,5 +98,10 @@ pub fn workload(long: bool) -> Document {
     doc["blocks"] = json!(blocks);
     doc["notes"] = json!(notes);
     file["comments"] = json!(comments);
+    if long {
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+        let png_id = usual_core::asset::id(&usual_core::asset::from_base64(png).unwrap());
+        file["assets"] = json!({ png_id: png });
+    }
     Document::from_json(&file.to_string()).unwrap()
 }

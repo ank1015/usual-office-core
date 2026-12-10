@@ -357,7 +357,7 @@ impl Workbook {
             .iter()
             .map(SplitDelimiter::separator)
             .collect::<Result<Vec<_>, _>>()?;
-        usual_ooxml::sort::sort_by_key(&mut separators, |s| std::cmp::Reverse(s.len()));
+        usual_base::sort::sort_by_key(&mut separators, |s| std::cmp::Reverse(s.len()));
         let this_year = self.formulas.this_year();
         let mut conflict = None;
         let mut writes = Vec::new();

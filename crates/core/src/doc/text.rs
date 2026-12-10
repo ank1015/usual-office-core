@@ -104,11 +104,12 @@ pub(crate) fn insert(
     at: u32,
     text: String,
     marks: Option<Marks>,
+    assets: Option<&crate::Assets>,
 ) -> Result<(), Error> {
     check_offset(p, at)?;
     check_text(&text)?;
     let marks = marks.unwrap_or_else(|| marks_at(p, at));
-    super::page::check_object(&text, &marks)?;
+    super::page::check_object(&text, &marks, assets)?;
     let index = cut(&mut p.runs, at);
     p.runs.insert(index, Run { text, marks });
     normalize(&mut p.runs);

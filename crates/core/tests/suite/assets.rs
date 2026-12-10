@@ -9,7 +9,7 @@ const GIF: &str = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 const GIF_ID: &str = "ef1955ae757c8b966c83248350331bd3a30f658ced11f387f8ebf05ab3368629";
 
 fn gif() -> Vec<u8> {
-    usual_ooxml::asset::from_base64(GIF).unwrap()
+    usual_core::asset::from_base64(GIF).unwrap()
 }
 
 fn op(value: Json) -> Op {
@@ -40,21 +40,22 @@ fn picture(json: &str) -> Json {
 }
 
 #[test]
-fn change_asset_001_an_old_file_s_picture_bytes_move_beside_the_content() {
-    let old = json!({
+fn change_asset_001_files_carry_picture_bytes_in_top_level_assets_map() {
+    let file = json!({
         "version": 1,
         "doc": { "page": usual_core::LETTER, "blocks": [{ "kind": "paragraph", "id": "p1",
             "style": "Normal", "runs": [{ "text": "\u{fffc}", "object": {
-                "kind": "picture", "format": "gif", "bytes": GIF, "width": 10, "height": 10,
-                "original": { "format": "gif", "bytes": GIF, "width": 20, "height": 20 }
-            } }] }] }
+                "kind": "picture", "format": "gif", "asset": GIF_ID, "width": 10, "height": 10,
+                "original": { "format": "gif", "asset": GIF_ID, "width": 20, "height": 20 }
+            } }] }] },
+        "assets": { (GIF_ID): GIF }
     });
-    let doc = Document::from_json(&old.to_string()).unwrap();
+    let doc = Document::from_json(&file.to_string()).unwrap();
     let id = GIF_ID.to_owned();
     assert_eq!(doc.assets().len(), 1, "the same bytes are kept once");
     assert_eq!(doc.assets().get(&id), Some(gif().as_slice()));
     let saved = doc.to_json();
-    assert!(!saved.contains(GIF), "the file no longer holds the bytes");
+    assert!(!saved.contains(GIF), "the file does not inline the bytes");
     let shown = picture(&saved);
     assert_eq!(shown["asset"], json!(id));
     assert_eq!(shown["original"]["asset"], json!(id));

@@ -100,7 +100,7 @@ fn restore(book: &mut Workbook, json: &str, sheets: &BTreeMap<usize, String>) ->
     let kept: Kept = serde_json::from_str(json).ok()?;
     let mut links = BTreeMap::new();
     for link in kept.links {
-        let key = link.check().ok()?;
+        let key = crate::data_links::check_link(&link).ok()?;
         links.insert(key, link);
     }
     let mut cells = Vec::new();

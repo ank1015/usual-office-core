@@ -9,153 +9,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::formula::{LinkKey, Place, shown_names, stored_input};
 use crate::{CellRef, Error, FormulaError, NumberFormatKind, Range, Value, Workbook, numfmt};
-
-/// Where a link points: `file` the workbook, `part` the document or sheet, and `at` the anchor
-/// or address in it. `shown` is the text form as last displayed (LINK-REF-001).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct LinkReference {
-    pub file: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub part: Option<String>,
-    pub at: LinkAddress,
-    pub shown: String,
-}
-
-/// An anchor's ID, or an address in the part's own form (`B4:D20`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(untagged)]
-pub enum LinkAddress {
-    Anchor { anchor: String },
-    Range { range: String },
-}
-
-/// One number, string or boolean.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(untagged)]
-pub enum LinkScalar {
-    Number(f64),
-    String(String),
-    Boolean(bool),
-}
-
-/// What resolving a reference gives (LINK-VALUE-001).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum LinkValue {
-    Text {
-        paragraphs: Vec<LinkParagraph>,
-    },
-    Value {
-        value: LinkScalar,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "tsify", tsify(optional))]
-        format: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "tsify", tsify(optional))]
-        text: Option<String>,
-    },
-    Table {
-        /// Whether `columns` are the source's own header row (a Sheet Table's, or a document
-        /// table's repeated header row) rather than names made up for it (`Column 1`, …), which
-        /// are not shown. Values cached before it was kept have none: see `LinkValue::header`.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "tsify", tsify(optional))]
-        header: Option<bool>,
-        columns: Vec<LinkColumn>,
-        rows: Vec<Vec<LinkCell>>,
-    },
-}
-
-impl LinkValue {
-    /// Whether a table's column names are a header row to show (LINK-VALUE-001): its flag, or for
-    /// a value cached without one, unless the names are exactly `Column 1`, `Column 2`, ….
-    #[must_use]
-    pub fn header(&self) -> bool {
-        match self {
-            Self::Table {
-                header: Some(header),
-                ..
-            } => *header,
-            Self::Table { columns, .. } => !generated_columns(columns),
-            _ => false,
-        }
-    }
-}
-
-/// Whether column names are the ones made up for a table with no header row.
-fn generated_columns(columns: &[LinkColumn]) -> bool {
-    columns
-        .iter()
-        .enumerate()
-        .all(|(i, c)| c.name == format!("Column {}", i + 1))
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct LinkParagraph {
-    pub text: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub style: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct LinkColumn {
-    pub name: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct LinkCell {
-    pub text: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub value: Option<LinkScalar>,
-}
-
-/// Why a link could not be resolved (LINK-ERROR-001).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum LinkError {
-    MissingFile,
-    MissingAddress,
-    NoAccess,
-    WrongKind,
-    Cycle,
-}
-
-/// A link the workbook's formulas name, with its last value: one for every place, however many
-/// formulas name it, as Excel keeps an external link's cache (LINK-SHEET-002).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct DataLink {
-    pub link: LinkReference,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub cached: Option<LinkValue>,
-    /// When it was last resolved, in milliseconds since 1970; 0 when never.
-    pub checked: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub error: Option<LinkError>,
-}
+pub use usual_base::{
+    LinkAddress, LinkCell, LinkColumn, LinkError, LinkParagraph, LinkReference, LinkScalar,
+    LinkState as DataLink, LinkValue,
+};
 
 /// A link's place: the document and the anchor, by ID.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -221,33 +78,29 @@ pub fn is_link_name(name: &str) -> bool {
         .is_some_and(|start| start.eq_ignore_ascii_case(LINK_NAME_PREFIX))
 }
 
-impl DataLink {
-    /// Its place, for a link into a document's anchor.
-    pub(crate) fn key(&self) -> Option<LinkKey> {
-        match (&self.link.part, &self.link.at) {
-            (Some(part), LinkAddress::Anchor { anchor }) => Some((part.clone(), anchor.clone())),
-            _ => None,
-        }
+/// Its place, for a link into a document's anchor.
+pub(crate) fn link_key(link: &DataLink) -> Option<LinkKey> {
+    match (&link.link.part, &link.link.at) {
+        (Some(part), LinkAddress::Anchor { anchor }) => Some((part.clone(), anchor.clone())),
+        _ => None,
     }
+}
 
-    pub(crate) fn check(&self) -> Result<LinkKey, Error> {
-        let invalid = |why: &str| Error::InvalidFile(format!("invalid data link: {why}"));
-        let key = self
-            .key()
-            .ok_or_else(|| invalid("it must name a part and an anchor"))?;
-        crate::objects::check_id(&key.0)?;
-        crate::objects::check_id(&key.1)?;
-        crate::objects::check_id(&self.link.file)?;
-        if !self.checked.is_finite() || self.checked < 0.0 {
-            return Err(invalid("its check time"));
-        }
-        if let Some(LinkValue::Table { columns, rows, .. }) = &self.cached
-            && (columns.is_empty() || rows.iter().any(|row| row.len() != columns.len()))
-        {
-            return Err(invalid("a linked table needs a rectangular grid"));
-        }
-        Ok(key)
+pub(crate) fn check_link(link: &DataLink) -> Result<LinkKey, Error> {
+    let invalid = |why: &str| Error::InvalidFile(format!("invalid data link: {why}"));
+    let key = link_key(link).ok_or_else(|| invalid("it must name a part and an anchor"))?;
+    crate::objects::check_id(&key.0)?;
+    crate::objects::check_id(&key.1)?;
+    crate::objects::check_id(&link.link.file)?;
+    if !link.checked.is_finite() || link.checked < 0.0 {
+        return Err(invalid("its check time"));
     }
+    if let Some(LinkValue::Table { columns, rows, .. }) = &link.cached
+        && (columns.is_empty() || rows.iter().any(|row| row.len() != columns.len()))
+    {
+        return Err(invalid("a linked table needs a rectangular grid"));
+    }
+    Ok(key)
 }
 
 fn scalar(value: &LinkScalar, format: Option<&str>) -> Value {
@@ -330,6 +183,7 @@ pub(crate) fn link_answer(entry: Option<&DataLink>) -> LinkAnswer {
                 values,
             )
         }
+        Some(LinkValue::Picture { .. }) => LinkAnswer::Value(Value::Error(FormulaError::Value)),
     }
 }
 
@@ -378,7 +232,7 @@ impl Workbook {
     }
 
     pub(crate) fn set_data_link(&mut self, link: DataLink) -> Result<(), Error> {
-        let key = link.check()?;
+        let key = check_link(&link)?;
         if self.formulas.links.get(&key) == Some(&link) {
             return Ok(());
         }

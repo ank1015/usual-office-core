@@ -16,7 +16,7 @@ fn run(deck: &mut Deck, ops: serde_json::Value) {
     let context = usual_slides::ops::Context {
         author: usual_slides::ops::Author {
             id: "a1".into(),
-            kind: "person".into(),
+            kind: usual_slides::ops::AuthorKind::Person,
             name: "Person".into(),
         },
         at: 1_765_000_000_000,

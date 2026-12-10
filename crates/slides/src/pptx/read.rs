@@ -40,22 +40,16 @@ impl Reader {
         let bytes = self.parts[&name].clone();
         self.used.insert(name.clone());
         self.unchanged.insert(name, bytes.clone());
-        let rels = opc::parse_relationships(&bytes, path)
+        let mut rels = opc::parse_relationships(&bytes, path)
             .map_err(|e| Error::invalid_file(format!("{rels_path}: {e}")))?;
-        Ok(rels
-            .into_iter()
-            .map(|r| Rel {
-                id: r.id,
-                kind: r.kind,
-                target: if r.external {
-                    r.target
-                } else {
-                    self.name(&r.target).unwrap_or(r.target)
-                },
-                external: r.external,
-                written: r.written,
-            })
-            .collect())
+        for r in &mut rels {
+            if !r.external
+                && let Some(actual) = self.name(&r.target)
+            {
+                r.target = actual;
+            }
+        }
+        Ok(rels)
     }
 
     /// Reads a modelled part and its relationships, and keeps its bytes while it is unchanged.

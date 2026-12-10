@@ -179,16 +179,12 @@ pub struct ChangeIds {
 
 /// FNV-1a over the parts, each ended by a byte no UTF-8 text has, then `SplitMix64`'s finalizer.
 pub(crate) fn hash_parts(parts: &[&[u8]]) -> u64 {
-    let mut hash: u64 = 0xCBF2_9CE4_8422_2325;
+    let mut hash = usual_base::hash::FNV1A_64_OFFSET;
     for part in parts {
-        for &byte in part.iter().chain(&[0xFF]) {
-            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3);
-        }
+        hash = usual_base::hash::fnv1a64_extend(hash, part);
+        hash = usual_base::hash::fnv1a64_extend(hash, &[0xFF]);
     }
-    let mut z = hash;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
+    usual_base::hash::splitmix64(hash)
 }
 
 /// The change id at `offset` past `start`, going round within the changes' ids.
@@ -420,7 +416,9 @@ impl FrameDoc {
     pub fn node(&self, id: &str) -> Result<NodeId, HtmlError> {
         parse_element_id(id)
             .and_then(|n| self.by_id.get(&n).copied())
-            .ok_or_else(|| HtmlError::not_found(format!("{id} is not an element of this frame")))
+            .ok_or_else(|| {
+                HtmlError::not_found_msg(format!("{id} is not an element of this frame"))
+            })
     }
 
     /// The node an element reference names.
@@ -433,7 +431,7 @@ impl FrameDoc {
             ElementRef::Id(id) => self.node(id),
             ElementRef::New { new } => match created.get(*new) {
                 Some(id) => self.node(id),
-                None => Err(HtmlError::not_found(format!(
+                None => Err(HtmlError::not_found_msg(format!(
                     "{{ new: {new} }} names no element this batch created"
                 ))),
             },

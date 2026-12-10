@@ -3,44 +3,10 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use usual_canvas::Author;
+pub use usual_base::{Author, Time};
 
 use crate::book::BookOp;
 use crate::error::{Error, Result};
-
-/// When a change was made, and the workbook timezone's offset from UTC then (CHANGE-SAME-001).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Book"))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Time {
-    pub unix_ms: f64,
-    pub utc_offset_minutes: f64,
-}
-
-impl Time {
-    /// The sheets' clock at this time.
-    pub fn clock(self) -> usual_sheets::Clock {
-        usual_sheets::Clock {
-            unix_ms: self.unix_ms,
-            utc_offset_minutes: self.utc_offset_minutes,
-        }
-    }
-
-    fn check(self) -> Result<()> {
-        let whole = |v: f64| v.is_finite() && v.fract() == 0.0;
-        if !whole(self.unix_ms) || self.unix_ms < 0.0 {
-            return Err(Error::invalid(
-                "A change's time is a whole number of milliseconds since 1970.",
-            ));
-        }
-        if !whole(self.utc_offset_minutes) || self.utc_offset_minutes.abs() > 840.0 {
-            return Err(Error::invalid(
-                "A change's UTC offset is a whole number of minutes from -840 to 840.",
-            ));
-        }
-        Ok(())
-    }
-}
 
 /// One engine's operations in a change.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -91,7 +57,6 @@ pub enum Part {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Change {
     pub id: String,
-    #[cfg_attr(feature = "tsify", tsify(type = "CanvasAuthor"))]
     pub author: Author,
     pub time: Time,
     pub parts: Vec<Part>,

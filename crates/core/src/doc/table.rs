@@ -331,7 +331,7 @@ impl DocCellChanges {
     }
 }
 
-pub(super) fn validate(t: &DocTable) -> Result<(), Error> {
+pub(super) fn validate(t: &DocTable, assets: Option<&crate::Assets>) -> Result<(), Error> {
     if let Some(revision) = &t.revision {
         super::review::check_suggestions([Some(&revision.mark), None])?;
         for step in &revision.bands {
@@ -345,7 +345,7 @@ pub(super) fn validate(t: &DocTable) -> Result<(), Error> {
             if original.revision.is_some() || original.id != t.id {
                 return Err(invalid("invalid original table in revision"));
             }
-            validate(original)?;
+            validate(original, assets)?;
             let ids: std::collections::HashSet<_> = original.content_ids().collect();
             if ids.len() != original.content_ids().count() {
                 return Err(invalid("duplicate ID in original grid"));
@@ -356,7 +356,7 @@ pub(super) fn validate(t: &DocTable) -> Result<(), Error> {
                 .flat_map(|r| &r.cells)
                 .flat_map(|c| &c.paragraphs)
             {
-                super::normalize_paragraph(&mut p.clone())?;
+                super::normalize_paragraph(&mut p.clone(), assets)?;
             }
         }
     }
@@ -399,7 +399,7 @@ pub(super) fn validate(t: &DocTable) -> Result<(), Error> {
                     ));
                 }
                 for table in nested {
-                    validate(table)?;
+                    validate(table, assets)?;
                 }
             }
             if cell
@@ -447,7 +447,7 @@ pub(crate) fn table_of<'a>(doc: &'a Doc, op: &Op) -> Option<&'a DocTable> {
     })
 }
 
-pub(super) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
+pub(super) fn edit(doc: &mut Doc, op: Op, assets: Option<&crate::Assets>) -> Result<bool, Error> {
     if let Op::InsertTable { after, table } = op {
         return super::edit(
             doc,
@@ -456,13 +456,14 @@ pub(super) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                 container: None,
                 paragraphs: vec![DocBlock::Table(table)],
             },
+            assets,
         );
     }
     let id = table_of(doc, &op)
         .ok_or_else(|| invalid("the table or cell does not exist"))?
         .id
         .clone();
-    super::structural(doc, |d| {
+    super::structural(doc, assets, |d| {
         let t = d
             .blocks
             .iter_mut()

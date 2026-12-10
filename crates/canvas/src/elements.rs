@@ -304,7 +304,7 @@ const MAX_RESULTS: usize = 1_000;
 const DEFAULT_RESULTS: usize = 100;
 
 fn html_error(e: html::HtmlError) -> Error {
-    e.into()
+    e
 }
 
 impl State {

@@ -641,7 +641,7 @@ impl Workbook {
             }
             found.extend(here);
         }
-        usual_ooxml::sort::sort_by_key(&mut found, |at| (at.row, at.col));
+        usual_base::sort::sort_by_key(&mut found, |at| (at.row, at.col));
         found.truncate(MAX_CIRCLES);
         Ok(found)
     }
@@ -700,7 +700,7 @@ impl Workbook {
         if let Some(value) = rule {
             result.push(Region { range, value });
         }
-        usual_ooxml::sort::sort_by_key(&mut result, |part| part.range);
+        usual_base::sort::sort_by_key(&mut result, |part| part.range);
         data.validation.0 = result;
         Ok(())
     }
@@ -747,7 +747,7 @@ impl Workbook {
                         regions.0.push(Region { range, value });
                     }
                 }
-                usual_ooxml::sort::sort_by_key(&mut regions.0, |part| part.range);
+                usual_base::sort::sort_by_key(&mut regions.0, |part| part.range);
                 Ok(regions)
             })
             .collect()

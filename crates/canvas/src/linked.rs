@@ -4,10 +4,11 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use usual_base::{LinkCell, LinkColumn, LinkError, LinkReference, LinkScalar, LinkValue};
 
 use crate::apply::{Edited, Tx};
 use crate::change::{Cause, ChangeKind, Issue};
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, locked_frame};
 use crate::html::{self, ElementOp, ElementRef, HtmlError, NodeId};
 use crate::links::{Link, LinkUse};
 use crate::model::{Rewrite, State};
@@ -99,65 +100,38 @@ fn escape(text: &str) -> String {
     out
 }
 
-fn str_field<'a>(value: &'a serde_json::Value, name: &str) -> Option<&'a str> {
-    value.get(name).and_then(serde_json::Value::as_str)
-}
-
-fn array_field<'a>(value: &'a serde_json::Value, name: &str) -> &'a [serde_json::Value] {
-    value
-        .get(name)
-        .and_then(serde_json::Value::as_array)
-        .map_or(&[], Vec::as_slice)
-}
-
-/// A `value`'s text: `text` when there is one, else the value.
-fn value_text(value: &serde_json::Value) -> String {
-    if let Some(text) = str_field(value, "text") {
+/// A `value`'s text: `text` when there is one, else the scalar value.
+fn value_text(text: Option<&str>, value: &LinkScalar) -> String {
+    if let Some(text) = text {
         return text.to_owned();
     }
-    match value.get("value") {
-        None | Some(serde_json::Value::Null) => String::new(),
-        Some(serde_json::Value::String(s)) => s.clone(),
-        // spec: a number or boolean with no `text` is written as JSON writes it.
-        Some(v) => v.to_string(),
+    match value {
+        LinkScalar::String(s) => s.clone(),
+        LinkScalar::Number(n) => n.to_string(),
+        LinkScalar::Boolean(b) => b.to_string(),
     }
 }
 
 /// A `table` value's rows as a table's children: `<thead>` (when it has a header row) and
 /// `<tbody>`.
-fn table_children(value: &serde_json::Value) -> String {
-    let columns: Vec<&str> = array_field(value, "columns")
-        .iter()
-        .map(|c| str_field(c, "name").unwrap_or(""))
-        .collect();
-    // LINK-VALUE-001: a value with no `header` has a header row unless its names are exactly
-    // `Column 1`, `Column 2`, ….
-    let header = value
-        .get("header")
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or_else(|| {
-            columns.is_empty()
-                || columns
-                    .iter()
-                    .enumerate()
-                    .any(|(i, name)| *name != format!("Column {}", i + 1))
-        });
+fn table_children(value: &LinkValue, columns: &[LinkColumn], rows: &[Vec<LinkCell>]) -> String {
+    let header = value.header();
     let mut out = String::new();
     if header && !columns.is_empty() {
         out.push_str("<thead><tr>");
-        for name in &columns {
+        for col in columns {
             out.push_str("<th scope=\"col\">");
-            out.push_str(&escape(name));
+            out.push_str(&escape(&col.name));
             out.push_str("</th>");
         }
         out.push_str("</tr></thead>");
     }
     out.push_str("<tbody>");
-    for row in array_field(value, "rows") {
+    for row in rows {
         out.push_str("<tr>");
-        for cell in row.as_array().map_or(&[][..], Vec::as_slice) {
+        for cell in row {
             out.push_str("<td>");
-            out.push_str(&escape(str_field(cell, "text").unwrap_or("")));
+            out.push_str(&escape(&cell.text));
             out.push_str("</td>");
         }
         out.push_str("</tr>");
@@ -179,25 +153,31 @@ fn write_for(link: &Link, name: &str, html: bool) -> Write {
         return Write::Children(escape(&link.shown));
     };
     let textual = !img && !table && !void;
-    match str_field(value, "type") {
-        Some("value") if textual => Write::Children(escape(&value_text(value))),
-        Some("text") if textual => Write::Children(
-            array_field(value, "paragraphs")
+    match value {
+        LinkValue::Value { value, text, .. } if textual => {
+            Write::Children(escape(&value_text(text.as_deref(), value)))
+        }
+        LinkValue::Text { paragraphs } if textual => Write::Children(
+            paragraphs
                 .iter()
-                .map(|p| escape(str_field(p, "text").unwrap_or("")))
+                .map(|p| escape(&p.text))
                 .collect::<Vec<_>>()
                 .join("<br>"),
         ),
-        Some("table") if table => Write::Children(table_children(value)),
-        Some("table") if html && TABLE_HOLDERS.contains(&name.as_str()) => {
-            Write::Children(format!("<table>{}</table>", table_children(value)))
+        LinkValue::Table { columns, rows, .. } if table => {
+            Write::Children(table_children(value, columns, rows))
         }
-        Some("picture") if img => match str_field(value, "asset") {
-            Some(asset) => Write::Picture {
-                src: format!("asset:{asset}"),
-                alt: str_field(value, "alt").unwrap_or("").to_owned(),
-            },
-            None => Write::Wrong,
+        LinkValue::Table { columns, rows, .. }
+            if html && TABLE_HOLDERS.contains(&name.as_str()) =>
+        {
+            Write::Children(format!(
+                "<table>{}</table>",
+                table_children(value, columns, rows)
+            ))
+        }
+        LinkValue::Picture { asset, alt, .. } if img => Write::Picture {
+            src: format!("asset:{asset}"),
+            alt: alt.clone().unwrap_or_default(),
         },
         _ => Write::Wrong,
     }
@@ -212,9 +192,7 @@ fn write_at(link: &Link, doc: &html::FrameDoc, node: NodeId) -> Write {
 /// Whether a link writes into elements: not while it has an error of its source; an element
 /// that cannot show it does not stop the others.
 fn writes(link: &Link) -> bool {
-    link.error
-        .as_ref()
-        .is_none_or(|e| e.as_str() == Some(WRONG_KIND))
+    link.error.is_none_or(|e| e == LinkError::WrongKind)
 }
 
 /// Whether some element of the document naming the link cannot show its value.
@@ -592,7 +570,7 @@ impl Tx<'_> {
         if old.error.is_some() {
             return Ok(());
         }
-        self.s.links[index].error = Some(serde_json::Value::from(WRONG_KIND));
+        self.s.links[index].error = Some(LinkError::WrongKind);
         let change = self.change(ChangeKind::LinkChanged).id(link);
         self.record(change);
         self.undo(CanvasOp::RestoreLink {
@@ -609,14 +587,14 @@ impl Tx<'_> {
         frame: &str,
         element: &str,
         link: &str,
-        reference: Option<serde_json::Value>,
+        reference: Option<LinkReference>,
     ) -> Result<()> {
         let f = self
             .s
             .frame(frame)
             .ok_or_else(|| Error::not_found("frame", frame))?;
         if f.locked {
-            return Err(Error::locked(frame));
+            return Err(locked_frame(frame));
         }
         {
             let mut meter = self.s.meter();
@@ -652,7 +630,7 @@ impl Tx<'_> {
                     return Err(Error::duplicate_id(link));
                 }
                 // spec: a new link's `shown` is its reference's text form, `reference.shown`.
-                let shown = str_field(&reference, "shown").unwrap_or("").to_owned();
+                let shown = reference.shown.clone();
                 self.restore_link(
                     link,
                     Some(Link {
@@ -693,7 +671,7 @@ impl Tx<'_> {
             .frame(frame)
             .ok_or_else(|| Error::not_found("frame", frame))?;
         if f.locked {
-            return Err(Error::locked(frame));
+            return Err(crate::error::locked_frame(frame));
         }
         self.s.element_node(frame, element, &mut self.s.meter())?;
         self.claim_source(frame, false)?;
@@ -722,7 +700,7 @@ impl Tx<'_> {
                     .is_some_and(|d| wrong_in(d, &link))
             });
             if wrong {
-                link.error = Some(serde_json::Value::from(WRONG_KIND));
+                link.error = Some(LinkError::WrongKind);
             }
         }
         link

@@ -122,7 +122,7 @@ impl Canvas {
             ));
         }
         let asset = std::sync::Arc::make_mut(&mut self.state.assets[at]);
-        asset.bytes = std::sync::Arc::new(bytes);
+        asset.bytes = std::sync::Arc::from(bytes);
         asset.width = width;
         asset.height = height;
         Ok(())
@@ -293,7 +293,7 @@ impl Canvas {
                 "asset {asset:?}: its bytes are still loading"
             )));
         }
-        Ok(found.bytes.as_slice())
+        Ok(&found.bytes)
     }
 
     pub fn asset_uses(&self, asset: &str) -> Result<crate::assets::AssetUses> {

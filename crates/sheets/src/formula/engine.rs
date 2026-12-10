@@ -17,8 +17,6 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use serde::{Deserialize, Serialize};
-
 use crate::sheet::Sheet;
 use crate::{
     CellRef, Error, FormulaError, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, NumberFormat, Range, Value,
@@ -32,28 +30,7 @@ use super::{Area, CalculationMode, Expr, Formula, Place, name_char};
 use crate::objects::column_names;
 
 /// The time volatile functions see, given by the app: the engine has no clock of its own.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct Clock {
-    /// Milliseconds since 1970-01-01 UTC, as JavaScript's `Date.now()`.
-    pub unix_ms: f64,
-    /// The local time's offset from UTC, in minutes (`-new Date().getTimezoneOffset()`).
-    pub utc_offset_minutes: f64,
-}
-
-impl Clock {
-    /// The time as a serial number (days since 1899-12-30), local time.
-    fn serial(self) -> f64 {
-        self.unix_ms / 86_400_000.0 + self.utc_offset_minutes / 1440.0 + 25_569.0
-    }
-
-    /// The local day.
-    fn day(self) -> f64 {
-        self.serial().floor()
-    }
-}
+pub type Clock = usual_base::Time;
 
 /// A spill feeding back into itself could otherwise move forever.
 const MAX_PASSES: usize = 16;
@@ -782,17 +759,12 @@ impl RandomStart {
     fn new(change: Option<String>, unnamed: u64) -> Self {
         // FNV-1a over the ID's bytes, then SplitMix64's finalizer, so that IDs alike in all but
         // one character start far apart.
-        let mut hash: u64 = 0xCBF2_9CE4_8422_2325;
-        for byte in change.as_deref().unwrap_or_default().bytes() {
-            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3);
-        }
-        let mut z = hash ^ unnamed.wrapping_mul(0xD1B5_4A32_D192_ED03);
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        let hash = usual_base::hash::fnv1a64(change.as_deref().unwrap_or_default().as_bytes());
+        let seed = usual_base::hash::splitmix64(hash ^ unnamed.wrapping_mul(0xD1B5_4A32_D192_ED03));
         Self {
             change,
             unnamed,
-            seed: z ^ (z >> 31),
+            seed,
         }
     }
 }
@@ -914,6 +886,8 @@ pub(super) struct Book<'a> {
     links: &'a BTreeMap<super::LinkKey, crate::data_links::DataLink>,
     /// The date and time as a serial number (days since 1899-12-30), local time.
     pub(super) now: f64,
+    /// The clock's local year, for text coerced to dates without a year.
+    pub(super) this_year: i32,
 }
 
 impl Book<'_> {
@@ -1507,7 +1481,7 @@ impl Book<'_> {
                 }
             }
             if spilled {
-                usual_ooxml::sort::sort_by_key(&mut cells, |(at, _)| *at);
+                usual_base::sort::sort_by_key(&mut cells, |(at, _)| *at);
             }
         }
         cells
@@ -1960,7 +1934,7 @@ impl Formulas {
                 }
             }
         }
-        usual_ooxml::sort::sort_by_key(&mut cells, |(at, _)| *at);
+        usual_base::sort::sort_by_key(&mut cells, |(at, _)| *at);
         cells
     }
 
@@ -2697,8 +2671,8 @@ impl Formulas {
             reads: &reads,
             links: &self.links,
             now: self.now(),
+            this_year: self.this_year(),
         };
-        super::eval::set_this_year(self.this_year());
         let mut evaluation = if values {
             Evaluation::of_values(formula, place, self.seed())
         } else {
@@ -2715,8 +2689,7 @@ impl Formulas {
     /// Works out the dirty formulas. Gives the regions whose spilled values changed.
     fn pass(&mut self, sheets: &[Sheet], mut dirty: BTreeSet<Place>) -> Vec<Area> {
         let mut changed = Vec::new();
-        let (now, seed) = (self.now(), self.seed());
-        super::eval::set_this_year(self.this_year());
+        let (now, this_year, seed) = (self.now(), self.this_year(), self.seed());
         if !self.volatile.is_empty() && dirty.iter().any(|place| self.volatile.contains(place)) {
             self.volatile_day = Some(now.floor());
         }
@@ -2740,6 +2713,7 @@ impl Formulas {
                     reads: &reads,
                     links: &self.links,
                     now,
+                    this_year,
                 };
                 match frame.eval.run(&self.cells[&frame.place].formula, &book) {
                     Step::Read(source) => {
@@ -2782,7 +2756,7 @@ impl Formulas {
 
     fn update_dynamic_deps(&mut self, place: Place, mut read: Vec<Area>) {
         let computed = &self.cells[&place];
-        usual_ooxml::sort::sort(&mut read);
+        usual_base::sort::sort(&mut read);
         read.dedup();
         // Exclude areas already covered identically by the formula's static references.
         let static_refs: Vec<Area> = computed.formula.references().collect();

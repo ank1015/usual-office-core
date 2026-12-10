@@ -399,7 +399,7 @@ impl Axis {
     }
 
     pub(crate) fn set_outline_hidden(&mut self, mut spans: Vec<(u32, u32)>) {
-        usual_ooxml::sort::sort(&mut spans);
+        usual_base::sort::sort(&mut spans);
         self.outline_hidden.clear();
         for (start, end) in spans {
             if let Some(last) = self.outline_hidden.last_mut()

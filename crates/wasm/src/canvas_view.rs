@@ -326,36 +326,11 @@ impl DeltaMask {
     }
 }
 
-/// Fast 128-bit non-cryptographic content hash (hex) over `u64` chunks + byte length.
-pub fn fast_asset_hash(bytes: &[u8]) -> String {
-    let mut h1: u64 = 0xcbf2_9ce4_8422_2325 ^ (bytes.len() as u64);
-    let mut h2: u64 = 0x9e37_79b9_7f4a_7c15 ^ ((bytes.len() as u64).rotate_left(32));
-    let mut chunks = bytes.chunks_exact(8);
-    for chunk in &mut chunks {
-        let word = u64::from_le_bytes([
-            chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
-        ]);
-        h1 = (h1 ^ word).wrapping_mul(0x100_0000_01b3);
-        h2 = (h2.rotate_left(13) ^ word).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    }
-    let rem = chunks.remainder();
-    if !rem.is_empty() {
-        let mut tail = [0u8; 8];
-        tail[..rem.len()].copy_from_slice(rem);
-        let word = u64::from_le_bytes(tail);
-        h1 = (h1 ^ word).wrapping_mul(0x100_0000_01b3);
-        h2 = (h2.rotate_left(13) ^ word).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    }
-    h1 ^= h1 >> 33;
-    h2 ^= h2 >> 33;
-    format!("{h1:016x}{h2:016x}")
-}
-
 fn asset_hashes(state: &State) -> BTreeMap<String, String> {
     state
         .assets
         .iter()
-        .map(|a| (a.id.clone(), fast_asset_hash(&a.bytes)))
+        .map(|a| (a.id.clone(), usual_base::hash::fnv1a128_hex(&a.bytes)))
         .collect()
 }
 

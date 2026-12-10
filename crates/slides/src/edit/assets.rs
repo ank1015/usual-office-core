@@ -28,36 +28,6 @@ const TYPES: &[(&str, &str)] = &[
     ("audio/ogg", "ogg"),
 ];
 
-/// Whether the bytes begin as a file of `mime` does.
-fn signature(mime: &str, b: &[u8]) -> bool {
-    let at = |i: usize, s: &[u8]| b.get(i..i + s.len()) == Some(s);
-    match mime {
-        "image/png" => at(0, b"\x89PNG\r\n\x1a\n"),
-        "image/jpeg" => at(0, b"\xff\xd8\xff"),
-        "image/gif" => at(0, b"GIF87a") || at(0, b"GIF89a"),
-        "image/webp" => at(0, b"RIFF") && at(8, b"WEBP"),
-        "image/bmp" => at(0, b"BM"),
-        "image/tiff" => at(0, b"II*\0") || at(0, b"MM\0*"),
-        "image/x-emf" => at(0, b"\x01\0\0\0") && at(40, b" EMF"),
-        "image/x-wmf" => {
-            at(0, b"\xd7\xcd\xc6\x9a") || at(0, b"\x01\0\x09\0") || at(0, b"\x02\0\x09\0")
-        }
-        "image/svg+xml" => {
-            let head = String::from_utf8_lossy(&b[..b.len().min(4096)]);
-            let t = head.trim_start_matches('\u{feff}').trim_start();
-            t.starts_with('<') && head.contains("<svg")
-        }
-        "video/mp4" | "video/quicktime" | "audio/mp4" => {
-            at(4, b"ftyp") || at(4, b"moov") || at(4, b"mdat") || at(4, b"wide") || at(4, b"free")
-        }
-        "video/webm" => at(0, b"\x1a\x45\xdf\xa3"),
-        "audio/mpeg" => at(0, b"ID3") || (b.len() > 1 && b[0] == 0xff && b[1] & 0xe0 == 0xe0),
-        "audio/wav" => at(0, b"RIFF") && at(8, b"WAVE"),
-        "audio/ogg" => at(0, b"OggS"),
-        _ => false,
-    }
-}
-
 /// `addAsset`.
 pub(crate) fn add(deck: &mut Deck, id: &str, mime: &str, bytes: &Bytes) -> Result<(), Error> {
     let mut taken = taken_ids(deck);
@@ -70,12 +40,12 @@ pub(crate) fn add(deck: &mut Deck, id: &str, mime: &str, bytes: &Bytes) -> Resul
         )));
     };
     let data = bytes
-        .data()
+        .as_arc()
         .ok_or_else(|| Error::invalid("an asset's bytes are missing"))?;
     if data.len() > MAX {
         return Err(Error::new("too_large", "An asset is at most 512 MiB"));
     }
-    if !signature(mime, data) {
+    if !usual_base::image::signature_matches(mime, data) {
         return Err(Error::invalid(format!("the bytes are not a {mime} file")));
     }
     let stem = if mime.starts_with("image/") {

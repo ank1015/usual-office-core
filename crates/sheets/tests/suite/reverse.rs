@@ -43,7 +43,7 @@ fn rich() -> Workbook {
     // A picture names bytes added first (CHANGE-ASSET-001).
     let gif = workbook
         .add_asset(
-            &usual_ooxml::asset::from_base64(
+            &usual_base::asset::from_base64(
                 "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
             )
             .unwrap(),

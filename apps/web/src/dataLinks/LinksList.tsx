@@ -21,7 +21,7 @@ export type LinkRow = {
 
 export type LinkCommand = { label: string; disabled: boolean; run: () => void };
 
-const KIND = { text: 'Text', value: 'Value', table: 'Table' } as const;
+const KIND = { text: 'Text', value: 'Value', table: 'Table', picture: 'Picture' } as const;
 
 /** The time today, otherwise a short date (the year only when it is not this year's). */
 function updated(time: number) {

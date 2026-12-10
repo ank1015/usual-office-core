@@ -172,7 +172,7 @@ pub fn to_json_with_assets(workbook: &Workbook) -> String {
             .asset_ids()
             .into_iter()
             .filter_map(|id| {
-                let bytes = usual_ooxml::asset::base64(workbook.assets.get(&id)?);
+                let bytes = usual_base::asset::base64(workbook.assets.get(&id)?);
                 Some((id, bytes))
             })
             .collect();
@@ -205,13 +205,7 @@ fn write(file: &snapshot::FileRef<'_>, workbook: &Workbook) -> String {
 /// [`Error::NewerFile`] when a newer app wrote it, [`Error::InvalidFile`] when it is not a
 /// workbook, or holds one that operations could not make.
 pub fn from_json(json: &str) -> Result<Workbook, Error> {
-    // Pictures that hold their bytes, as files did before assets, name them instead, and the
-    // workbook keeps the bytes (CHANGE-ASSET-001). Read so, a picture may name bytes that come
-    // after the file.
-    let (workbook, met) = usual_ooxml::asset::reading(|| read(json));
-    let mut workbook = workbook?;
-    workbook.assets.extend(&met);
-    Ok(workbook)
+    read(json)
 }
 
 fn read(json: &str) -> Result<Workbook, Error> {

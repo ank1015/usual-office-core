@@ -1,0 +1,25 @@
+//! Shared foundational primitives, codecs, errors, validation, and protocol types across all
+//! Usual Office engines.
+
+pub mod asset;
+pub mod color;
+pub mod ctx;
+pub mod date;
+pub mod de;
+pub mod error;
+pub mod hash;
+pub mod image;
+pub mod inflate;
+pub mod protocol;
+pub mod sort;
+pub mod validate;
+
+pub use asset::{Assets, Bytes};
+pub use ctx::ApplyCtx;
+pub use error::{Error, Result};
+pub use image::ImageFormat;
+pub use protocol::{
+    Author, AuthorKind, Border, BorderEdge, BorderLines, BorderStyle, Change, Comment, LinkAddress,
+    LinkCell, LinkColumn, LinkError, LinkParagraph, LinkReference, LinkScalar, LinkState,
+    LinkValue, Time,
+};

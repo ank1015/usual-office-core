@@ -70,11 +70,7 @@ impl Measurer for JsMeasurer<'_> {
 /// A refusal, thrown as an `Error` whose message is `{ code, message, details? }` as JSON.
 #[allow(clippy::needless_pass_by_value)]
 fn refusal(e: usual_slides::Error) -> JsError {
-    let mut json = serde_json::json!({ "code": e.code(), "message": e.message() });
-    if let Some(details) = e.details() {
-        json["details"] = details.clone();
-    }
-    JsError::new(&json.to_string())
+    crate::wire_error(e)
 }
 
 fn invalid(message: impl std::fmt::Display) -> JsError {
@@ -82,37 +78,26 @@ fn invalid(message: impl std::fmt::Display) -> JsError {
 }
 
 fn read<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, JsError> {
-    serde_json::from_str(json).map_err(invalid)
+    serde_json::from_str(json).map_err(|e| invalid(usual_base::validate::json_message(&e)))
 }
 
 fn out<T: serde::Serialize>(value: &T) -> Result<String, JsError> {
     serde_json::to_string(value).map_err(invalid)
 }
 
-/// `data` cut at `lengths`.
-fn split(data: &[u8], lengths: &[u32]) -> Result<Vec<Vec<u8>>, JsError> {
-    let mut parts = Vec::with_capacity(lengths.len());
-    let mut at = 0usize;
-    for &len in lengths {
-        let end = at.saturating_add(len as usize);
-        let part = data
-            .get(at..end)
-            .ok_or_else(|| invalid("the bytes are shorter than their lengths"))?;
-        parts.push(part.to_vec());
-        at = end;
-    }
-    Ok(parts)
-}
-
 /// Operations as JSON, each `Uint8Array` as `{ "$bytes": index }` into `data` cut at
 /// `lengths`; bytes named by their SHA-256 are the page's.
 fn ops(json: &str, data: &[u8], lengths: &[u32]) -> Result<Vec<Op>, JsError> {
     let mut ops = Op::list_from_json_str(json).map_err(invalid)?;
-    let mut side: Vec<Option<Vec<u8>>> = split(data, lengths)?.into_iter().map(Some).collect();
+    let mut side: Vec<Option<Vec<u8>>> = usual_base::asset::split_packed(data, lengths)
+        .map_err(refusal)?
+        .into_iter()
+        .map(Some)
+        .collect();
     for op in &mut ops {
         op.take_bytes(&mut side).map_err(refusal)?;
         op.take_assets(crate::assets::page_bytes).map_err(refusal)?;
-        if let Some(b) = op.bytes_mut().and_then(|b| b.data().cloned()) {
+        if let Some(b) = op.bytes_mut().and_then(|b| b.as_arc().cloned()) {
             crate::assets::keep(&b);
         }
     }
@@ -249,7 +234,7 @@ impl Slides {
         data: &[u8],
         lengths: Vec<u32>,
     ) -> Result<Slides, JsError> {
-        let parts = split(data, &lengths)?;
+        let parts = usual_base::asset::split_packed(data, &lengths).map_err(refusal)?;
         if parts.len() != ids.len() {
             return Err(invalid("each asset id has its bytes"));
         }

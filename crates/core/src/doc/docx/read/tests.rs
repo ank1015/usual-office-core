@@ -303,16 +303,20 @@ fn a_column_break_inside_a_word_run_preserves_the_text_and_marks_on_both_sides()
 // DOCS-PIC-108 and B31. Inspect Word's XML independently of the importer's unit conversions.
 #[test]
 fn inline_picture_extents_ids_and_surrounding_block_order() {
-    // A file written before assets: its pictures hold their bytes.
-    let object = serde_json::json!({"kind":"picture","format":"gif","bytes":"R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7","width":225,"height":135});
-    let (doc, assets) = usual_ooxml::asset::reading(|| {
-        serde_json::from_value::<Doc>(serde_json::json!({"page":LETTER,"blocks":[
-            {"kind":"paragraph","id":"p1","style":"Normal","runs":[{"text":"before"},{"text":"\u{fffc}","object":object}]},
-            {"kind":"table","id":"t","columns":[72],"rows":[{"id":"r","cells":[{"id":"c","paragraphs":[{"id":"cell","style":"Normal"}]}]}]},
-            {"kind":"paragraph","id":"p2","style":"Normal","runs":[{"text":"\u{fffc}","object":object},{"text":"after"}]}
-        ]}))
-    });
-    let bytes = crate::Document::from_doc(doc.unwrap(), vec![])
+    let mut assets = crate::Assets::default();
+    let id = assets.add(
+        &usual_base::asset::from_base64("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
+            .unwrap(),
+    );
+    let object =
+        serde_json::json!({"kind":"picture","format":"gif","asset":id,"width":225,"height":135});
+    let doc: Doc = serde_json::from_value(serde_json::json!({"page":LETTER,"blocks":[
+        {"kind":"paragraph","id":"p1","style":"Normal","runs":[{"text":"before"},{"text":"\u{fffc}","object":object}]},
+        {"kind":"table","id":"t","columns":[72],"rows":[{"id":"r","cells":[{"id":"c","paragraphs":[{"id":"cell","style":"Normal"}]}]}]},
+        {"kind":"paragraph","id":"p2","style":"Normal","runs":[{"text":"\u{fffc}","object":object},{"text":"after"}]}
+    ]}))
+    .unwrap();
+    let bytes = crate::Document::from_doc(doc, vec![])
         .unwrap()
         .with_assets(&assets)
         .docx("Ordered drawings")

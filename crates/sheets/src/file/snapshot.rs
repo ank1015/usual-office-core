@@ -355,8 +355,8 @@ pub(super) fn read(file: File) -> Result<Workbook, Error> {
     let mut workbook = empty_workbook(file.sheets.is_empty())?;
     // The bytes it was written with, each the asset its ID names.
     for (id, text) in &file.assets {
-        let bytes = usual_ooxml::asset::from_base64(text)
-            .filter(|bytes| usual_ooxml::asset::id(bytes) == *id)
+        let bytes = usual_base::asset::from_base64(text)
+            .filter(|bytes| usual_base::asset::id(bytes) == *id)
             .ok_or_else(|| invalid(format!("asset {id} is not its bytes")))?;
         workbook.assets.add(&bytes);
     }
@@ -391,6 +391,15 @@ pub(super) fn read(file: File) -> Result<Workbook, Error> {
     for (id, mut extra) in objects {
         insert.push((id.clone(), std::mem::take(&mut extra.insert)));
         read_objects(&mut workbook, &id, extra)?;
+    }
+    for (_, state) in &insert {
+        for drawing in &state.drawings {
+            if let crate::DrawingContent::Picture { asset, .. } = &drawing.content
+                && usual_base::asset::is_id(asset)
+            {
+                workbook.assets.name(asset);
+            }
+        }
     }
     read_insert(&mut workbook, insert)?;
     for (sheet, state) in data {
@@ -429,7 +438,7 @@ pub(super) fn read(file: File) -> Result<Workbook, Error> {
     }
     let mut links = std::collections::BTreeSet::new();
     for link in file.data_links {
-        if !links.insert(link.key()) {
+        if !links.insert(crate::data_links::link_key(&link)) {
             return Err(invalid("duplicate data link"));
         }
         workbook

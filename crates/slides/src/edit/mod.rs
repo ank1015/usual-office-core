@@ -525,7 +525,7 @@ pub(crate) fn take_id(taken: &mut BTreeSet<String>, id: &str) -> Result<(), Erro
         )));
     }
     if !taken.insert(id.to_owned()) {
-        return Err(Error::duplicate(id));
+        return Err(crate::error::duplicate(id));
     }
     Ok(())
 }
@@ -575,16 +575,4 @@ pub(crate) fn element<T: XmlElement>(xml: &str) -> T {
 }
 
 /// Text for XML.
-pub(crate) fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            c => out.push(c),
-        }
-    }
-    out
-}
+pub(crate) use usual_ooxml::xml::escape;

@@ -309,8 +309,8 @@ export function authorColor(id: string): string {
 }
 
 /** A name's initials: its first and last words' first letters. */
-export function initialsOf(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
+export function initialsOf(name: string | undefined): string {
+  const words = (name ?? '').trim().split(/\s+/).filter(Boolean);
   const letters = words.length > 1 ? [words[0], words.at(-1)] : [words[0]];
   return letters.map((w) => w?.charAt(0).toLocaleUpperCase() ?? '').join('') || '?';
 }

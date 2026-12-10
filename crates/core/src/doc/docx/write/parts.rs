@@ -69,7 +69,7 @@ pub(super) struct Stories<'a> {
     pub(super) embedded_types: Vec<(String, String)>,
     pub(super) media: Vec<(String, &'a [u8])>,
     /// The bytes pictures and embedded parts name (CHANGE-ASSET-002).
-    pub(super) assets: &'a usual_ooxml::asset::Assets,
+    pub(super) assets: &'a crate::Assets,
     pub(super) image_types: BTreeSet<(&'static str, &'static str)>,
 }
 fn toc_targets(doc: &Doc) -> impl Iterator<Item = &str> {
@@ -88,7 +88,7 @@ impl<'a> Stories<'a> {
         doc: &'a Doc,
         lists: BTreeMap<String, (usize, u8)>,
         anchors: super::Anchors,
-        assets: &'a usual_ooxml::asset::Assets,
+        assets: &'a crate::Assets,
     ) -> Self {
         let mut bookmarks = BTreeMap::new();
         let mut anchor_names: BTreeMap<_, _> = doc
@@ -260,7 +260,7 @@ pub(crate) fn write(
     styles: &[DocTableStyle],
     threads: &[crate::CommentThread],
     anchors: super::Anchors,
-    assets: &usual_ooxml::asset::Assets,
+    assets: &crate::Assets,
 ) -> Vec<u8> {
     let expanded = expand_line_number_sections(doc);
     let doc = expanded.as_ref().unwrap_or(doc);

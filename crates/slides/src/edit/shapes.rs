@@ -633,15 +633,15 @@ fn update_one(deck: &mut Deck, id: &str, set: &ShapeSet) -> Result<(), Error> {
     let moves = [set.x, set.y].iter().any(Option::is_some);
     let sizes = [set.width, set.height].iter().any(Option::is_some);
     if moves && locked(&current, "move") {
-        return Err(Error::locked(id, "moving"));
+        return Err(crate::error::locked_against(id, "moving"));
     }
     if sizes && locked(&current, "resize") {
-        return Err(Error::locked(id, "resizing"));
+        return Err(crate::error::locked_against(id, "resizing"));
     }
     if (set.rotation.is_some() || set.flip_h.is_some() || set.flip_v.is_some())
         && locked(&current, "rotate")
     {
-        return Err(Error::locked(id, "rotating"));
+        return Err(crate::error::locked_against(id, "rotating"));
     }
     let mut s = current.clone();
     let resolved = deck.resolved_shape(id).and_then(|r| r.transform);
@@ -841,7 +841,7 @@ pub(crate) fn delete(deck: &mut Deck, ids: &[String]) -> Result<(), Error> {
         let loc = locate(deck, id)?;
         let s = at(deck, &loc);
         if locked(s, "move") && locked(s, "resize") {
-            return Err(Error::locked(id, "deleting"));
+            return Err(crate::error::locked_against(id, "deleting"));
         }
         let mut gone = Vec::new();
         drawing_ids(s, &mut gone);
@@ -984,7 +984,7 @@ pub(crate) fn change(
     let s = at(deck, &loc);
     kept_check(s)?;
     if locked(s, "shapeType") {
-        return Err(Error::locked(id, "changing its shape"));
+        return Err(crate::error::locked_against(id, "changing its shape"));
     }
     let xml = geometry_xml(geometry, adjust)?;
     let g: usual_drawingml::geometry::Geometry =
@@ -1037,7 +1037,7 @@ pub(crate) fn group(deck: &mut Deck, id: &str, shapes: &[String]) -> Result<(), 
         let s = at(deck, l);
         kept_check(s)?;
         if locked(s, "group") {
-            return Err(Error::locked(id, "grouping"));
+            return Err(crate::error::locked_against(id, "grouping"));
         }
         boxes.push(
             bounds(s)
@@ -1140,7 +1140,7 @@ pub(crate) fn ungroup(deck: &mut Deck, id: &str) -> Result<(), Error> {
         return Err(Error::invalid(format!("{id:?} is not a group")));
     };
     if locked(&ShapeChoice::Group(g.clone()), "group") {
-        return Err(Error::locked(id, "ungrouping"));
+        return Err(crate::error::locked_against(id, "ungrouping"));
     }
     let t = g
         .grp_sp_pr

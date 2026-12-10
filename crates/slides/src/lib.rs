@@ -55,12 +55,4 @@ impl Deck {
 }
 
 /// The SHA-256 of bytes, in lowercase hex, as assets name it (SLIDES-MODEL-015).
-pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    usual_ooxml::asset::sha256(bytes)
-        .iter()
-        .fold(String::new(), |mut s, b| {
-            let _ = write!(s, "{b:02x}");
-            s
-        })
-}
+pub(crate) use usual_base::asset::id as sha256_hex;

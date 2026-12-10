@@ -407,7 +407,7 @@ fn resolve_custom(doc: &super::Doc, builtins: &[DocStyle]) -> Vec<DocStyle> {
                             .any(|pos| twips(*pos) == twips(t.position))
                 });
                 tabs.extend(own);
-                usual_ooxml::sort::sort_by(&mut tabs, |a, b| a.position.total_cmp(&b.position));
+                usual_base::sort::sort_by(&mut tabs, |a, b| a.position.total_cmp(&b.position));
                 p.tab_stops = Some(tabs);
             }
             s.run.apply(&mut run);

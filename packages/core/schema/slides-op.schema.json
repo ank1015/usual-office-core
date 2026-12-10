@@ -2143,7 +2143,7 @@
       "type": "object",
       "properties": {
         "bytes": {
-          "$ref": "#/$defs/BytesSchema"
+          "$ref": "#/$defs/Bytes"
         },
         "id": {
           "type": "string"
@@ -2823,11 +2823,9 @@
         }
       ]
     },
-    "BytesSchema": {
-      "description": "How [`Bytes`] are described in the operation schema.",
+    "Bytes": {
       "anyOf": [
         {
-          "description": "The bytes, as numbers.",
           "type": "array",
           "items": {
             "type": "integer",
@@ -2837,7 +2835,6 @@
           }
         },
         {
-          "description": "The index of the bytes that cross beside the JSON.",
           "type": "object",
           "properties": {
             "$bytes": {
@@ -2849,7 +2846,6 @@
           "required": ["$bytes"]
         },
         {
-          "description": "The SHA-256 of bytes given before the operation.",
           "type": "object",
           "properties": {
             "asset": {

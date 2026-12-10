@@ -14,7 +14,7 @@ pub(super) fn sum(c: &mut Call) -> Result<Operand> {
     for grid in c.grids(0) {
         if let Grid::Value(value) = grid {
             if !matches!(value, Value::Empty) {
-                acc += super::super::eval::number(&value)?;
+                acc += super::super::eval::number(&value, c.book.this_year)?;
             }
             continue;
         }
@@ -56,7 +56,7 @@ pub(super) fn criteria_pairs(c: &Call, from: usize) -> Result<Vec<(Grid, Criteri
     }
     Ok((from..c.len())
         .step_by(2)
-        .map(|i| (c.grid(i), Criterion::new(&c.value(i + 1))))
+        .map(|i| (c.grid(i), Criterion::new(&c.value(i + 1), c.book.this_year)))
         .collect())
 }
 
@@ -84,7 +84,7 @@ pub(super) fn sumif(c: &mut Call) -> Result<Operand> {
     } else {
         range.clone()
     };
-    let criterion = Criterion::new(&c.value(1));
+    let criterion = Criterion::new(&c.value(1), c.book.this_year);
     if let (Grid::Range(crit_area), Grid::Range(val_area)) = (&range, &values)
         && let Some((key, false)) = criterion.exact_key()
         && let Some(sum) = c.book.sum_exact(*crit_area, *val_area, &key)

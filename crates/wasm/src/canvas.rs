@@ -42,11 +42,7 @@ export type CanvasRefusal = { code: string; message: string; details?: unknown }
 // By value, as `map_err` passes it.
 #[allow(clippy::needless_pass_by_value)]
 fn refusal(e: usual_canvas::Error) -> JsError {
-    let mut json = serde_json::json!({ "code": e.code(), "message": e.message() });
-    if let Some(details) = e.details() {
-        json["details"] = details.clone();
-    }
-    JsError::new(&json.to_string())
+    crate::wire_error(e)
 }
 
 fn invalid(message: impl std::fmt::Display) -> JsError {
@@ -54,9 +50,7 @@ fn invalid(message: impl std::fmt::Display) -> JsError {
 }
 
 fn clean_json_error(e: &serde_json::Error) -> usual_canvas::Error {
-    let message = e.to_string();
-    let place = format!(" at line {} column {}", e.line(), e.column());
-    usual_canvas::Error::invalid(message.strip_suffix(&place).unwrap_or(&message))
+    usual_canvas::Error::invalid(usual_base::validate::json_message(e))
 }
 
 /// A value sent as JSON. The message is `serde_json`'s, without the place in the text.
@@ -81,21 +75,6 @@ fn parse<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, usual_canvas::
     serde_json::from_str(json).map_err(|e| clean_json_error(&e))
 }
 
-/// Byte strings sent one after another, cut at the given lengths.
-fn split(data: &[u8], lengths: &[u32]) -> Result<Vec<Vec<u8>>, usual_canvas::Error> {
-    let mut parts = Vec::with_capacity(lengths.len());
-    let mut at = 0usize;
-    for &len in lengths {
-        let end = at.saturating_add(len as usize);
-        let part = data.get(at..end).ok_or_else(|| {
-            usual_canvas::Error::invalid("the bytes are shorter than their lengths")
-        })?;
-        parts.push(part.to_vec());
-        at = end;
-    }
-    Ok(parts)
-}
-
 /// Operations sent as JSON, with each `Uint8Array` replaced by `{ "$bytes": index }`.
 /// Parses directly from raw JSON slices without building intermediate `serde_json::Value` ASTs.
 fn parse_ops(ops_json: &str, data: &[u8], lengths: &[u32]) -> Result<Vec<Op>, usual_canvas::Error> {
@@ -107,7 +86,10 @@ fn parse_ops(ops_json: &str, data: &[u8], lengths: &[u32]) -> Result<Vec<Op>, us
             serde_json::from_str(ops_json).map_err(|e| clean_json_error(&e))?;
         vec![one]
     };
-    let mut side: Vec<Option<Vec<u8>>> = split(data, lengths)?.into_iter().map(Some).collect();
+    let mut side: Vec<Option<Vec<u8>>> = usual_base::asset::split_packed(data, lengths)?
+        .into_iter()
+        .map(Some)
+        .collect();
     raw_items
         .into_iter()
         .map(|item| {
@@ -235,7 +217,7 @@ impl Canvas {
         lengths: Vec<u32>,
         loading: Option<bool>,
     ) -> Result<Canvas, JsError> {
-        let parts = split(data, &lengths)?;
+        let parts = usual_base::asset::split_packed(data, &lengths).map_err(refusal)?;
         if parts.len() != ids.len() {
             return Err(invalid("each asset id has its bytes"));
         }
@@ -1021,15 +1003,16 @@ impl Canvas {
     ) -> Result<(), JsError> {
         let libraries: Vec<Library> = read(libraries_json)?;
         let mut assets: Vec<LibraryAsset> = options(assets_json.as_deref())?;
-        let bytes = split(
+        let bytes = usual_base::asset::split_packed(
             data.as_deref().unwrap_or_default(),
             lengths.as_deref().unwrap_or_default(),
-        )?;
+        )
+        .map_err(refusal)?;
         if bytes.len() != assets.len() {
             return Err(invalid("each library asset comes with its bytes"));
         }
         for (asset, bytes) in assets.iter_mut().zip(bytes) {
-            asset.bytes = std::sync::Arc::new(bytes);
+            asset.bytes = std::sync::Arc::from(bytes);
         }
         self.inner.set_libraries(libraries);
         self.inner.set_library_assets(assets);

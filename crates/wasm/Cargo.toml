@@ -17,6 +17,7 @@ files = ["usual-core/files", "usual-sheets/files", "usual-slides/files"]
 boundary-perf = []
 
 [dependencies]
+usual-base = { path = "../base", features = ["tsify"] }
 usual-sheets = { path = "../sheets", default-features = false, features = ["tsify"] }
 usual-core = { path = "../core", default-features = false, features = ["tsify"] }
 usual-canvas = { path = "../canvas", features = ["tsify"] }

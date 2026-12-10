@@ -259,7 +259,7 @@
             "content": {
               "type": "picture",
               "format": "png",
-              "bytes": "iVBORw0KGgoAAAANSUhEUg==",
+              "asset": "02a3e298f1533f62558c58e4c70edcab9af5a50d62d925fd5390942020fb0fb8",
               "altText": "Logo"
             }
           }
@@ -386,5 +386,8 @@
       "refersTo": "=$B$2",
       "scope": "sheet-1"
     }
-  ]
+  ],
+  "assets": {
+    "02a3e298f1533f62558c58e4c70edcab9af5a50d62d925fd5390942020fb0fb8": "iVBORw0KGgoAAAANSUhEUg=="
+  }
 }

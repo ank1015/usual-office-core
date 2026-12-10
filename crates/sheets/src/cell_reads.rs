@@ -85,7 +85,7 @@ impl Workbook {
         let index = self.sheet_index(sheet)?;
         let inputs = &self.sheets[index].cells;
         let mut spilled = self.formulas.spilled_cells(index);
-        usual_ooxml::sort::sort_by_key(&mut spilled, |(at, _)| *at);
+        usual_base::sort::sort_by_key(&mut spilled, |(at, _)| *at);
         let est = (inputs.len() + spilled.len())
             .saturating_mul(30)
             .saturating_add(16);
@@ -307,7 +307,7 @@ impl Workbook {
                         cols.push(at.col);
                     }
                 }
-                usual_ooxml::sort::sort(&mut cols);
+                usual_base::sort::sort(&mut cols);
                 cols.dedup();
             }
             let target = jump_in_sorted(&cols, from.col, forward, edge);
@@ -525,7 +525,7 @@ impl Workbook {
                 .filter_map(|(at, _)| self.cell(id, at.row, at.col).ok().flatten()),
         );
         if cells.len() > before {
-            usual_ooxml::sort::sort_by_key(cells, |cell| (cell.row, cell.col));
+            usual_base::sort::sort_by_key(cells, |cell| (cell.row, cell.col));
         }
     }
 }

@@ -354,7 +354,7 @@ impl Workbook {
         }
         self.lend(changes);
         let changes: Vec<AcceptedSheetChange<'_>> =
-            serde_json::from_str(changes).map_err(|e| JsError::new(&e.to_string()))?;
+            serde_json::from_str(changes).map_err(json_error)?;
         if changes.is_empty() {
             return Ok(());
         }
@@ -1460,12 +1460,11 @@ impl Workbook {
     }
 }
 
-/// The core's error, as a JavaScript one whose message starts with its code in brackets, such
-/// as `[unknown_sheet] no sheet has the ID "x"`. The TypeScript side reads the code back.
+/// The core's error in the canonical JSON wire format.
 // By value, as `map_err` passes it.
 #[allow(clippy::needless_pass_by_value)]
 fn error(e: usual_sheets::Error) -> JsError {
-    JsError::new(&format!("[{}] {e}", e.code()))
+    crate::wire_code(e.code(), &e.to_string())
 }
 
 /// A workbook file, its assets shared with the page and those it names that the page holds

@@ -230,7 +230,7 @@ impl Function {
                 .enumerate()
                 .filter_map(|(i, spec)| Some((spec.name, u16::try_from(i).ok()?)))
                 .collect();
-            usual_ooxml::sort::sort_by(&mut entries, |a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+            usual_base::sort::sort_by(&mut entries, |a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
             entries.into_boxed_slice()
         });
         let target = name.as_bytes();
@@ -314,7 +314,7 @@ impl Call<'_, '_> {
     }
 
     pub(super) fn num(&self, i: usize) -> Result<f64> {
-        number(&self.value(i))
+        number(&self.value(i), self.book.this_year)
     }
 
     pub(super) fn num_or(&self, i: usize, default: f64) -> Result<f64> {
@@ -534,10 +534,7 @@ impl Random {
     /// A number in [0, 1), by `SplitMix64`.
     pub(super) fn next(&mut self) -> f64 {
         self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^= z >> 31;
+        let z = usual_base::hash::splitmix64(self.state);
         // The top 53 bits are exactly representable.
         #[allow(clippy::cast_precision_loss)]
         let fraction = (z >> 11) as f64 / (1u64 << 53) as f64;

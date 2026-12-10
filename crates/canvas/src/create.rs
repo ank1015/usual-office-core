@@ -231,7 +231,7 @@ impl Tx<'_> {
             .frame(&frame)
             .ok_or_else(|| Error::not_found("frame", &frame))?;
         if f.locked {
-            return Err(Error::locked(&frame));
+            return Err(crate::error::locked_frame(&frame));
         }
         let made = {
             let mut meter = self.s.meter();

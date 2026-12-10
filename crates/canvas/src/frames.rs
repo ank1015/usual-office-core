@@ -153,7 +153,7 @@ impl Tx<'_> {
     fn unlocked(&self, frame: &str) -> Result<&Frame> {
         let f = self.frame_or_err(frame)?;
         if f.locked {
-            return Err(Error::locked(frame));
+            return Err(crate::error::locked_frame(frame));
         }
         Ok(f)
     }
@@ -597,7 +597,7 @@ impl Tx<'_> {
             || turn.is_some()
             || standalone.is_some();
         if frame.locked && others_given {
-            return Err(Error::locked(&id));
+            return Err(crate::error::locked_frame(&id));
         }
         let name = name
             .map(|n| check_name(&n, 100, "frame name"))

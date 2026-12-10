@@ -1,7 +1,7 @@
 //! `canvas.linkValue(anchor)` (CANVAS-LINK-007): the value an anchor gives (LINK-VALUE-001), a
 //! pure function of the stored source and the canvas's assets and links.
 
-use serde_json::{Value, json};
+use usual_base::{LinkCell, LinkColumn, LinkParagraph, LinkScalar, LinkValue};
 
 use crate::error::{Error, Result};
 use crate::html::{self, NodeData, NodeId};
@@ -76,37 +76,23 @@ fn cached_text(state: &State, link: &str) -> Vec<String> {
     let Some(value) = &link.cached else {
         return vec![link.shown.clone()];
     };
-    let field = |v: &Value, name: &str| v.get(name).and_then(Value::as_str).map(str::to_owned);
-    match value.get("type").and_then(Value::as_str) {
-        Some("text") => value
-            .get("paragraphs")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|p| field(p, "text"))
-            .collect(),
-        Some("value") => vec![
-            field(value, "text").unwrap_or_else(|| match value.get("value") {
-                Some(Value::String(s)) => s.clone(),
-                None | Some(Value::Null) => String::new(),
-                Some(v) => v.to_string(),
-            }),
-        ],
-        Some("table") => value
-            .get("rows")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
+    match value {
+        LinkValue::Text { paragraphs } => paragraphs.iter().map(|p| p.text.clone()).collect(),
+        LinkValue::Value { text, value, .. } => vec![text.clone().unwrap_or_else(|| match value {
+            LinkScalar::String(s) => s.clone(),
+            LinkScalar::Number(n) => n.to_string(),
+            LinkScalar::Boolean(b) => b.to_string(),
+        })],
+        LinkValue::Table { rows, .. } => rows
+            .iter()
             .map(|row| {
-                row.as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(|c| field(c, "text").unwrap_or_default())
+                row.iter()
+                    .map(|c| c.text.as_str())
                     .collect::<Vec<_>>()
                     .join("\t")
             })
             .collect(),
-        _ => Vec::new(),
+        LinkValue::Picture { .. } => Vec::new(),
     }
 }
 
@@ -210,7 +196,7 @@ impl Walk<'_> {
         rows
     }
 
-    fn table(&self, table: NodeId) -> Value {
+    fn table(&self, table: NodeId) -> LinkValue {
         let tree = self.doc.tree();
         let mut header = false;
         let mut grid: Vec<Vec<String>> = Vec::new();
@@ -254,15 +240,24 @@ impl Walk<'_> {
                 &grid[..],
             )
         };
-        json!({
-            "type": "table",
-            "header": header,
-            "columns": columns.iter().map(|name| json!({ "name": name })).collect::<Vec<_>>(),
-            "rows": body
+        LinkValue::Table {
+            header: Some(header),
+            columns: columns
+                .into_iter()
+                .map(|name| LinkColumn { name })
+                .collect(),
+            rows: body
                 .iter()
-                .map(|row| row.iter().map(|text| json!({ "text": text })).collect::<Vec<_>>())
-                .collect::<Vec<_>>(),
-        })
+                .map(|row| {
+                    row.iter()
+                        .map(|text| LinkCell {
+                            text: text.clone(),
+                            value: None,
+                        })
+                        .collect()
+                })
+                .collect(),
+        }
     }
 }
 
@@ -280,7 +275,7 @@ impl State {
     /// # Errors
     ///
     /// `not_found` for an unknown anchor; `missingAddress`.
-    pub fn link_value(&self, anchor: &str) -> Result<Value> {
+    pub fn link_value(&self, anchor: &str) -> Result<LinkValue> {
         let a = self
             .anchors
             .iter()
@@ -300,17 +295,17 @@ impl State {
                 .and_then(|s| s.trim().strip_prefix("asset:"))
             && let Some(asset) = self.asset(id)
         {
-            let mut value = json!({
-                "type": "picture",
-                "format": format_of(&asset.mime),
-                "width": asset.width.unwrap_or(0),
-                "height": asset.height.unwrap_or(0),
-                "asset": asset.id,
+            return Ok(LinkValue::Picture {
+                format: format_of(&asset.mime),
+                width: asset.width.unwrap_or(0),
+                height: asset.height.unwrap_or(0),
+                asset: asset.id.clone(),
+                alt: tree
+                    .el(node)
+                    .attr("alt")
+                    .filter(|a| !a.is_empty())
+                    .map(str::to_owned),
             });
-            if let Some(alt) = tree.el(node).attr("alt").filter(|a| !a.is_empty()) {
-                value["alt"] = json!(alt);
-            }
-            return Ok(value);
         }
         if tree.is_html(node, "table") {
             return Ok(walk.table(node));
@@ -318,14 +313,11 @@ impl State {
         let mut out = Text::default();
         walk.text(node, &mut out, false);
         out.flush(false);
-        let paragraphs: Vec<Value> = out
+        let paragraphs = out
             .paragraphs
             .into_iter()
-            .map(|(text, style)| match style {
-                Some(style) => json!({ "text": text, "style": style }),
-                None => json!({ "text": text }),
-            })
+            .map(|(text, style)| LinkParagraph { text, style })
             .collect();
-        Ok(json!({ "type": "text", "paragraphs": paragraphs }))
+        Ok(LinkValue::Text { paragraphs })
     }
 }

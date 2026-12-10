@@ -16,23 +16,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use usual_drawingml::table::TableStyleList;
 use usual_drawingml::theme::ThemeXml;
-use usual_drawingml::xml::{Kept, is_default};
+use usual_drawingml::xml::Kept;
 
 /// A relationship of a part: its id in the part, its type, and the part it names (by part name)
 /// or the address outside the package.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Rel {
-    pub id: String,
-    /// The relationship type, the whole URI.
-    pub kind: String,
-    pub target: String,
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub external: bool,
-    /// The target as the file wrote it, written again while it names the same part.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub written: String,
-}
+pub type Rel = usual_ooxml::opc::Relationship;
 
 /// The relationships of a part, in their order.
 pub type Rels = Vec<Rel>;
@@ -139,17 +127,8 @@ pub struct NotesSize {
     pub height: i64,
 }
 
-/// Who made a batch (CANVAS README): `kind` is `person` or `agent`.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
-#[serde(rename_all = "camelCase")]
-pub struct Author {
-    pub id: String,
-    pub kind: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub name: String,
-}
+/// Who made a batch: `kind` is `person` or `agent`, shared across engines.
+pub use usual_base::{Author, AuthorKind};
 
 /// A theme (SLIDES-THEME-001).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

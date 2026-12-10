@@ -149,23 +149,16 @@ impl Shape {
 /// A hash of the frame: its source and its element ids in tree order (FNV-1a over 64-bit words;
 /// a change in one word always changes it).
 fn fingerprint_of(source: &str, ids: impl Iterator<Item = u32>) -> String {
-    const PRIME: u64 = 0x0100_0000_01b3;
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut eat = |w: u64| {
-        h ^= w;
-        h = h.wrapping_mul(PRIME);
-    };
-    eat(source.len() as u64);
+    let mut h =
+        usual_base::hash::fnv1a64_word(usual_base::hash::FNV1A_64_OFFSET, source.len() as u64);
     let bytes = source.as_bytes();
     let mut words = bytes.chunks_exact(8);
     for w in &mut words {
-        eat(u64::from_le_bytes(w.try_into().expect("8 bytes")));
+        h = usual_base::hash::fnv1a64_word(h, u64::from_le_bytes(w.try_into().expect("8 bytes")));
     }
-    for &b in words.remainder() {
-        eat(u64::from(b));
-    }
+    h = usual_base::hash::fnv1a64_extend(h, words.remainder());
     for id in ids {
-        eat(u64::from(id));
+        h = usual_base::hash::fnv1a64_word(h, u64::from(id));
     }
     format!("{h:016x}")
 }

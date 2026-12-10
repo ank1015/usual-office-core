@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::error::{Code, Error, Issue};
+use super::error::{Error, Issue, code};
 use super::library::{Library, Publication, Snapshot};
 use super::model::{
     CodeLink, ComponentDef, Components, MAX_COMPONENTS, MAX_DESCRIPTION, Prop, Revise, Source,
@@ -403,7 +403,7 @@ pub fn apply(
                 && *expected != def.rev
             {
                 return Err(Error::new(
-                    Code::Conflict,
+                    code::CONFLICT,
                     format!("{} is at revision {}, not {expected}", def.name, def.rev),
                 ));
             }
@@ -469,7 +469,7 @@ pub fn apply(
             let def = found(&next, component)?;
             if def.is_deleted() {
                 return Err(Error::new(
-                    Code::Deleted,
+                    code::DELETED,
                     format!("{} is already deleted", def.name),
                 ));
             }
@@ -521,7 +521,7 @@ pub fn apply(
         ComponentOp::RestoreComponentVersion { component, rev } => {
             let def = editable(&next, component)?;
             let Some(kept) = def.revisions.iter().find(|r| r.rev == *rev).cloned() else {
-                return Err(Error::not_found(format!(
+                return Err(Error::not_found_msg(format!(
                     "{} keeps no revision {rev}; it keeps {}",
                     def.name,
                     def.revisions
@@ -736,7 +736,7 @@ fn changed_record(id: &str) -> Change {
 
 fn too_many() -> Error {
     Error::new(
-        Code::TooLarge,
+        code::TOO_LARGE,
         "a canvas tab holds at most 500 active components",
     )
 }
@@ -744,7 +744,7 @@ fn too_many() -> Error {
 fn found<'a>(state: &'a Components, reference: &str) -> Result<&'a ComponentDef, Error> {
     state
         .find(reference)
-        .ok_or_else(|| Error::not_found(format!("no component {reference}")))
+        .ok_or_else(|| Error::not_found_msg(format!("no component {reference}")))
 }
 
 /// A component this tab may change: found, active, and its own.
@@ -752,13 +752,13 @@ fn editable<'a>(state: &'a Components, reference: &str) -> Result<&'a ComponentD
     let def = found(state, reference)?;
     if def.is_deleted() {
         return Err(Error::new(
-            Code::Deleted,
+            code::DELETED,
             format!("{} is deleted; restore it first", def.name),
         ));
     }
     if def.is_library() {
         return Err(Error::new(
-            Code::Linked,
+            code::LINKED,
             format!(
                 "{} comes from a library; change it on its library tab, or unlink it",
                 def.name
@@ -813,7 +813,7 @@ fn adopt(
     applied: &mut Applied,
 ) -> Result<(), Error> {
     let Some(lib) = ctx.libraries.iter().find(|l| l.tab == library) else {
-        return Err(Error::not_found(format!(
+        return Err(Error::not_found_msg(format!(
             "no library tab {library} is supplied"
         )));
     };
@@ -823,7 +823,7 @@ fn adopt(
         .iter()
         .find(|s| s.id == component || s.name.eq_ignore_ascii_case(component))
     else {
-        return Err(Error::not_found(format!(
+        return Err(Error::not_found_msg(format!(
             "library {} publishes no component {component}",
             lib.name
         )));
@@ -866,7 +866,7 @@ fn adopt(
             let same_link = matches!(&existing.source, Some(Source::Library { tab, component, .. }) if *tab == l.tab && *component == s.id);
             if !same_link {
                 return Err(Error::new(
-                    Code::IdClash,
+                    code::ID_CLASH,
                     format!(
                         "this tab's component {} has the id {} of library component {}",
                         existing.name, s.id, s.name
@@ -1033,7 +1033,7 @@ fn pull(
     applied: &mut Applied,
 ) -> Result<(), Error> {
     let Some(lib) = ctx.libraries.iter().find(|l| l.tab == library) else {
-        return Err(Error::not_found(format!(
+        return Err(Error::not_found_msg(format!(
             "no library tab {library} is supplied"
         )));
     };
@@ -1126,7 +1126,7 @@ fn import(
             && !same_source(existing)
         {
             return Err(Error::new(
-                Code::IdClash,
+                code::ID_CLASH,
                 format!(
                     "this tab's component {} has the id {} of the imported {}",
                     existing.name, snapshot.id, snapshot.name
@@ -1157,7 +1157,7 @@ fn import(
         next.check_nesting(&snapshot.id, &snapshot.template)
             .or_else(|e| {
                 // A cycle among copies whose ids are not here yet is still a cycle.
-                if e.code == Code::Nesting {
+                if e.code == code::NESTING {
                     Err(e)
                 } else {
                     Ok(())
@@ -1224,7 +1224,7 @@ impl Components {
         }
         if self.get(id).is_some() {
             return Err(Error::new(
-                Code::DuplicateId,
+                code::DUPLICATE_ID,
                 format!("the id {id} is already a component's"),
             ));
         }

@@ -63,7 +63,7 @@ fn check_ids<'a>(
             return Err(Error::invalid(format!("{id:?} is not an id")));
         }
         if !taken.insert(id.clone()) {
-            return Err(Error::duplicate(id));
+            return Err(crate::error::duplicate(id));
         }
     }
     Ok(())

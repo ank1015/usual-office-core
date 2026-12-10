@@ -9,122 +9,14 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+pub use usual_base::Bytes;
+use usual_base::{LinkError, LinkReference, LinkValue};
 
 use crate::comments::{CommentAnchor, Thread};
 use crate::context::Author;
 use crate::error::{Error, Result};
 use crate::links::{Anchor, Link};
 use crate::model::{Approval, Axis, FontFaceInput, FrameRecord};
-
-/// Bytes in an operation (`addAsset`). From JavaScript they cross beside the operations' JSON
-/// and are named in it as `{ "$bytes": index }`; an array of numbers is read too. In a change
-/// kept in a workbook's log they are named by their asset ID, `{ "asset": "<SHA-256>" }`, the
-/// bytes kept apart (CHANGE-ASSET-003); whoever applies it gives them first.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Bytes {
-    Data(Arc<Vec<u8>>),
-    Pending(usize),
-    Asset(String),
-}
-
-impl Bytes {
-    pub fn data(&self) -> &[u8] {
-        match self {
-            Self::Data(data) => data,
-            Self::Pending(_) | Self::Asset(_) => &[],
-        }
-    }
-}
-
-impl From<Vec<u8>> for Bytes {
-    fn from(data: Vec<u8>) -> Self {
-        Self::Data(Arc::new(data))
-    }
-}
-
-impl Serialize for Bytes {
-    fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
-        match self {
-            Self::Data(data) => s.serialize_bytes(data),
-            Self::Pending(index) => {
-                use serde::ser::SerializeMap;
-                let mut map = s.serialize_map(Some(1))?;
-                map.serialize_entry("$bytes", index)?;
-                map.end()
-            }
-            Self::Asset(id) => {
-                use serde::ser::SerializeMap;
-                let mut map = s.serialize_map(Some(1))?;
-                map.serialize_entry("asset", id)?;
-                map.end()
-            }
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for Bytes {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
-        struct Visitor;
-        impl<'de> serde::de::Visitor<'de> for Visitor {
-            type Value = Bytes;
-            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("bytes")
-            }
-            fn visit_bytes<E: serde::de::Error>(self, v: &[u8]) -> std::result::Result<Bytes, E> {
-                Ok(v.to_vec().into())
-            }
-            fn visit_byte_buf<E: serde::de::Error>(
-                self,
-                v: Vec<u8>,
-            ) -> std::result::Result<Bytes, E> {
-                Ok(v.into())
-            }
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(
-                self,
-                mut seq: A,
-            ) -> std::result::Result<Bytes, A::Error> {
-                let mut out = Vec::with_capacity(seq.size_hint().unwrap_or(0));
-                while let Some(b) = seq.next_element::<u8>()? {
-                    out.push(b);
-                }
-                Ok(out.into())
-            }
-            fn visit_map<A: serde::de::MapAccess<'de>>(
-                self,
-                mut map: A,
-            ) -> std::result::Result<Bytes, A::Error> {
-                let mut index = None;
-                let mut asset = None;
-                while let Some(key) = map.next_key::<String>()? {
-                    if key == "$bytes" {
-                        index = Some(map.next_value::<usize>()?);
-                    } else if key == "asset" {
-                        asset = Some(map.next_value::<String>()?);
-                    } else {
-                        map.next_value::<serde::de::IgnoredAny>()?;
-                    }
-                }
-                match (index, asset) {
-                    (Some(index), _) => Ok(Bytes::Pending(index)),
-                    (None, Some(asset)) if is_asset_id(&asset) => Ok(Bytes::Asset(asset)),
-                    (None, Some(_)) => Err(serde::de::Error::custom(
-                        "an asset ID is the lowercase hex SHA-256 of its bytes",
-                    )),
-                    (None, None) => Err(serde::de::Error::custom("bytes are a Uint8Array")),
-                }
-            }
-        }
-        d.deserialize_any(Visitor)
-    }
-}
-
-/// Whether `id` is an asset ID: 64 lowercase hex digits (CHANGE-ASSET-001).
-fn is_asset_id(id: &str) -> bool {
-    id.len() == 64
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
 
 /// A place in a page's stack to move frames to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -473,23 +365,22 @@ pub enum CanvasOp {
         element: String,
         link: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "tsify", tsify(optional, type = "unknown"))]
-        reference: Option<serde_json::Value>,
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        reference: Option<LinkReference>,
     },
     SetLink {
         link: String,
-        #[cfg_attr(feature = "tsify", tsify(type = "unknown"))]
-        reference: serde_json::Value,
+        reference: LinkReference,
     },
     RefreshLink {
         link: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "tsify", tsify(optional, type = "unknown"))]
-        cached: Option<serde_json::Value>,
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        cached: Option<LinkValue>,
         checked: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "tsify", tsify(optional, type = "unknown"))]
-        error: Option<serde_json::Value>,
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        error: Option<LinkError>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "tsify", tsify(optional))]
         shown: Option<String>,
@@ -839,17 +730,17 @@ impl CanvasOp {
                 req "frame" => frame: String,
                 req "element" => element: String,
                 req "link" => link: String,
-                opt "reference" => reference: serde_json::Value
+                opt "reference" => reference: LinkReference
             }, Self::LinkElement { frame, element, link, reference }),
             "setLink" => de_map!(raw, Self, allow, {
                 req "link" => link: String,
-                req "reference" => reference: serde_json::Value
+                req "reference" => reference: LinkReference
             }, Self::SetLink { link, reference }),
             "refreshLink" => de_map!(raw, Self, allow, {
                 req "link" => link: String,
-                opt "cached" => cached: serde_json::Value,
+                opt "cached" => cached: LinkValue,
                 req "checked" => checked: u64,
-                opt "error" => error: serde_json::Value,
+                opt "error" => error: LinkError,
                 opt "shown" => shown: String,
                 opt "bytes" => bytes: Bytes
             }, Self::RefreshLink { link, cached, checked, error, shown, bytes }),
@@ -1250,7 +1141,7 @@ impl Op {
 
     /// The opposite of [`Op::take_bytes`]: an asset's bytes moved out to `side`, the operation
     /// naming them as `{ "$bytes": index }`.
-    pub fn put_bytes(&mut self, side: &mut Vec<Arc<Vec<u8>>>) {
+    pub fn put_bytes(&mut self, side: &mut Vec<Arc<[u8]>>) {
         let bytes = match self {
             Self::Canvas(CanvasOp::AddAsset { bytes, .. }) => Some(bytes),
             Self::Canvas(CanvasOp::RefreshLink { bytes, .. }) => bytes.as_mut(),
@@ -1356,7 +1247,7 @@ mod tests {
         let Op::Canvas(CanvasOp::AddAsset { bytes, .. }) = op else {
             panic!()
         };
-        assert_eq!(bytes.data(), &[1, 2, 3]);
+        assert_eq!(bytes.as_slice(), &[1, 2, 3]);
     }
 
     #[test]
@@ -1374,7 +1265,7 @@ mod tests {
         let Op::Canvas(CanvasOp::AddAsset { bytes, .. }) = op else {
             panic!()
         };
-        assert_eq!(bytes.data(), &[1, 2, 3]);
+        assert_eq!(bytes.as_slice(), &[1, 2, 3]);
         let bad = serde_json::json!({
             "type": "addAsset", "id": "a", "name": "a.png", "mime": "image/png",
             "bytes": { "asset": "A1" }

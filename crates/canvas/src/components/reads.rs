@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
-use super::error::{Code, Error};
+use super::error::{Error, code};
 use super::infer::{is_utility, own_name};
 use super::markup::{Fragment, collapse, escape_attribute};
 use super::merge::{parts_of, template_value};
@@ -331,7 +331,7 @@ pub fn preview_cells(
         }
         if cells.len() * values.len() > MAX_PREVIEW_CELLS {
             return Err(Error::new(
-                Code::TooLarge,
+                code::TOO_LARGE,
                 format!(
                     "a preview holds at most {MAX_PREVIEW_CELLS} cells; these values make {}",
                     cells.len() * values.len()

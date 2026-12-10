@@ -31,7 +31,10 @@ pub mod comments;
 pub mod components;
 pub mod context;
 mod create;
-pub(crate) mod de;
+pub(crate) mod de {
+    pub(crate) use usual_base::de::*;
+    pub(crate) use usual_base::sort::*;
+}
 pub mod design;
 pub mod doc;
 pub mod elements;

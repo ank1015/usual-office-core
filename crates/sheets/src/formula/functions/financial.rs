@@ -399,17 +399,17 @@ fn schedule(c: &Call, i: usize) -> Result<Vec<(f64, f64)>> {
     if values.values.len() != dates.values.len() {
         return Err(Code::Number);
     }
-    let first = super::number(&dates.values[0])?.floor();
+    let first = super::number(&dates.values[0], c.book.this_year)?.floor();
     values
         .values
         .iter()
         .zip(&dates.values)
         .map(|(v, d)| {
-            let date = super::number(d)?.floor();
+            let date = super::number(d, c.book.this_year)?.floor();
             if date < first || !(0.0..=2_958_465.0).contains(&date) {
                 return Err(Code::Number);
             }
-            Ok((super::number(v)?, (date - first) / 365.0))
+            Ok((super::number(v, c.book.this_year)?, (date - first) / 365.0))
         })
         .collect()
 }
