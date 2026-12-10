@@ -8,10 +8,7 @@
       "type": "object",
       "properties": {
         "at": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint",
           "minimum": 0
         },
@@ -35,21 +32,14 @@
           "type": "addSlide"
         }
       ],
-      "required": [
-        "type",
-        "id",
-        "layout"
-      ]
+      "required": ["type", "id", "layout"]
     },
     {
       "description": "Copies slides with everything on them; `ids` maps every old slide and object id to its new one. The copies go after the last of the slides, or at `at`.",
       "type": "object",
       "properties": {
         "at": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint",
           "minimum": 0
         },
@@ -79,17 +69,11 @@
             "s2-2": "s3-2",
             "t1": "t3"
           },
-          "slides": [
-            "s2"
-          ],
+          "slides": ["s2"],
           "type": "duplicateSlides"
         }
       ],
-      "required": [
-        "type",
-        "slides",
-        "ids"
-      ]
+      "required": ["type", "slides", "ids"]
     },
     {
       "description": "Removes slides with their objects, notes, animations and comments.",
@@ -109,16 +93,11 @@
       "additionalProperties": false,
       "examples": [
         {
-          "slides": [
-            "s2"
-          ],
+          "slides": ["s2"],
           "type": "deleteSlides"
         }
       ],
-      "required": [
-        "type",
-        "slides"
-      ]
+      "required": ["type", "slides"]
     },
     {
       "description": "Moves slides, keeping their order, so that the first is at index `to` of the slides that remain.",
@@ -143,18 +122,12 @@
       "additionalProperties": false,
       "examples": [
         {
-          "slides": [
-            "s2"
-          ],
+          "slides": ["s2"],
           "to": 0,
           "type": "moveSlides"
         }
       ],
-      "required": [
-        "type",
-        "slides",
-        "to"
-      ]
+      "required": ["type", "slides", "to"]
     },
     {
       "description": "Sets a slide's `hidden` and `showMasterShapes`.",
@@ -181,11 +154,7 @@
           "type": "updateSlide"
         }
       ],
-      "required": [
-        "type",
-        "slide",
-        "set"
-      ]
+      "required": ["type", "slide", "set"]
     },
     {
       "description": "Moves slides to another layout, matching placeholders as `PowerPoint`'s Layout menu does (SLIDES-MODEL-009).",
@@ -209,17 +178,11 @@
       "examples": [
         {
           "layout": "l4",
-          "slides": [
-            "s2"
-          ],
+          "slides": ["s2"],
           "type": "setLayout"
         }
       ],
-      "required": [
-        "type",
-        "slides",
-        "layout"
-      ]
+      "required": ["type", "slides", "layout"]
     },
     {
       "description": "Starts a section at slide index `at` (SLIDES-MODEL-011).",
@@ -250,12 +213,7 @@
           "type": "addSection"
         }
       ],
-      "required": [
-        "type",
-        "id",
-        "name",
-        "at"
-      ]
+      "required": ["type", "id", "name", "at"]
     },
     {
       "description": "Renames a section.",
@@ -280,11 +238,7 @@
           "type": "renameSection"
         }
       ],
-      "required": [
-        "type",
-        "section",
-        "name"
-      ]
+      "required": ["type", "section", "name"]
     },
     {
       "description": "Moves a section with its slides to section index `to`.",
@@ -311,11 +265,7 @@
           "type": "moveSection"
         }
       ],
-      "required": [
-        "type",
-        "section",
-        "to"
-      ]
+      "required": ["type", "section", "to"]
     },
     {
       "description": "Deletes a section; `keep` joins its slides to the section before, `delete` deletes them.",
@@ -341,11 +291,7 @@
           "type": "deleteSection"
         }
       ],
-      "required": [
-        "type",
-        "section",
-        "slides"
-      ]
+      "required": ["type", "section", "slides"]
     },
     {
       "description": "Sets the transition of slides, or of `all`; `null` removes it (SLIDES-MOTION-001). Durations are ms.",
@@ -383,10 +329,7 @@
           "type": "setTransition"
         }
       ],
-      "required": [
-        "type",
-        "slides"
-      ]
+      "required": ["type", "slides"]
     },
     {
       "description": "Sets how slides advance: on a click, after `after` ms, or both.",
@@ -410,27 +353,18 @@
             "after": 5000,
             "onClick": true
           },
-          "slides": [
-            "s1"
-          ],
+          "slides": ["s1"],
           "type": "setAdvance"
         }
       ],
-      "required": [
-        "type",
-        "slides",
-        "advance"
-      ]
+      "required": ["type", "slides", "advance"]
     },
     {
       "description": "Adds an object (`shape`, `textBox`, `picture`, `table` or `connector`) to a slide, layout or master, at stacking index `at` (default in front). Lengths are px (SLIDES-SHAPE-001).",
       "type": "object",
       "properties": {
         "adjust": {
-          "type": [
-            "object",
-            "null"
-          ],
+          "type": ["object", "null"],
           "additionalProperties": {
             "type": "number",
             "format": "double"
@@ -438,16 +372,10 @@
         },
         "asset": {
           "description": "A picture's asset.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "at": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint",
           "minimum": 0
         },
@@ -478,16 +406,10 @@
           ]
         },
         "geometry": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "height": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "id": {
@@ -508,19 +430,13 @@
           ]
         },
         "name": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "on": {
           "type": "string"
         },
         "rotation": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "rows": {
@@ -532,34 +448,22 @@
         },
         "text": {
           "description": "Plain text, with `\\n` between paragraphs.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "type": {
           "type": "string",
           "const": "addShape"
         },
         "width": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "x": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "y": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         }
       },
@@ -584,12 +488,7 @@
           "y": 100
         }
       ],
-      "required": [
-        "type",
-        "id",
-        "on",
-        "kind"
-      ]
+      "required": ["type", "id", "on", "kind"]
     },
     {
       "description": "Sets an object's name, box, rotation, flips, fill, line, effects, alt text, hidden and locks; `null` goes back to what it inherits.",
@@ -621,11 +520,7 @@
           "type": "updateShape"
         }
       ],
-      "required": [
-        "type",
-        "shape",
-        "set"
-      ]
+      "required": ["type", "shape", "set"]
     },
     {
       "description": "`updateShape` for several objects at once.",
@@ -654,18 +549,11 @@
               "type": "solid"
             }
           },
-          "shapes": [
-            "box",
-            "dot"
-          ],
+          "shapes": ["box", "dot"],
           "type": "updateShapes"
         }
       ],
-      "required": [
-        "type",
-        "shapes",
-        "set"
-      ]
+      "required": ["type", "shapes", "set"]
     },
     {
       "description": "Removes objects with their animations.",
@@ -685,16 +573,11 @@
       "additionalProperties": false,
       "examples": [
         {
-          "shapes": [
-            "dot"
-          ],
+          "shapes": ["dot"],
           "type": "deleteShapes"
         }
       ],
-      "required": [
-        "type",
-        "shapes"
-      ]
+      "required": ["type", "shapes"]
     },
     {
       "description": "Copies objects; `ids` maps each old id to its new one. The copies are moved by `offset` (default 10, 10 px) or put on another slide `on`.",
@@ -717,10 +600,7 @@
           ]
         },
         "on": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "shapes": {
           "type": "array",
@@ -743,27 +623,18 @@
             "x": 20,
             "y": 20
           },
-          "shapes": [
-            "box"
-          ],
+          "shapes": ["box"],
           "type": "duplicateShapes"
         }
       ],
-      "required": [
-        "type",
-        "shapes",
-        "ids"
-      ]
+      "required": ["type", "shapes", "ids"]
     },
     {
       "description": "Gives a shape another preset geometry, with adjust values by guide name.",
       "type": "object",
       "properties": {
         "adjust": {
-          "type": [
-            "object",
-            "null"
-          ],
+          "type": ["object", "null"],
           "additionalProperties": {
             "type": "number",
             "format": "double"
@@ -791,11 +662,7 @@
           "type": "changeShape"
         }
       ],
-      "required": [
-        "type",
-        "shape",
-        "geometry"
-      ]
+      "required": ["type", "shape", "geometry"]
     },
     {
       "description": "Gives objects a style from the theme, clearing their own fill, line and effects\n(SLIDES-SHAPE-010).",
@@ -818,9 +685,7 @@
       "additionalProperties": false,
       "examples": [
         {
-          "shapes": [
-            "box"
-          ],
+          "shapes": ["box"],
           "style": {
             "fill": {
               "color": {
@@ -843,11 +708,7 @@
           "type": "setShapeStyle"
         }
       ],
-      "required": [
-        "type",
-        "shapes",
-        "style"
-      ]
+      "required": ["type", "shapes", "style"]
     },
     {
       "description": "Groups objects of one owner as `id`, where the frontmost of them was.",
@@ -871,18 +732,11 @@
       "examples": [
         {
           "id": "g2",
-          "shapes": [
-            "box",
-            "dot"
-          ],
+          "shapes": ["box", "dot"],
           "type": "group"
         }
       ],
-      "required": [
-        "type",
-        "id",
-        "shapes"
-      ]
+      "required": ["type", "id", "shapes"]
     },
     {
       "description": "Puts a group's objects back on its owner in its place, and removes it.",
@@ -903,10 +757,7 @@
           "type": "ungroup"
         }
       ],
-      "required": [
-        "type",
-        "group"
-      ]
+      "required": ["type", "group"]
     },
     {
       "description": "Moves objects to `front`, `back`, `forward`, `backward` or a stacking index.",
@@ -929,18 +780,12 @@
       "additionalProperties": false,
       "examples": [
         {
-          "shapes": [
-            "box"
-          ],
+          "shapes": ["box"],
           "to": "back",
           "type": "restack"
         }
       ],
-      "required": [
-        "type",
-        "shapes",
-        "to"
-      ]
+      "required": ["type", "shapes", "to"]
     },
     {
       "description": "Inserts text at a UTF-16 offset of a body's plain text; `\\n` starts a paragraph, `\\u000b` breaks a line (SLIDES-TEXT-001).",
@@ -984,12 +829,7 @@
           "type": "insertText"
         }
       ],
-      "required": [
-        "type",
-        "target",
-        "at",
-        "text"
-      ]
+      "required": ["type", "target", "at", "text"]
     },
     {
       "description": "Deletes the text between two offsets.",
@@ -1022,12 +862,7 @@
           "type": "deleteText"
         }
       ],
-      "required": [
-        "type",
-        "target",
-        "from",
-        "to"
-      ]
+      "required": ["type", "target", "from", "to"]
     },
     {
       "description": "Replaces the text between two offsets.",
@@ -1074,13 +909,7 @@
           "type": "replaceText"
         }
       ],
-      "required": [
-        "type",
-        "target",
-        "from",
-        "to",
-        "text"
-      ]
+      "required": ["type", "target", "from", "to", "text"]
     },
     {
       "description": "Sets character properties between two offsets; `null` goes back to what the run inherits (SLIDES-TEXT-002).",
@@ -1121,13 +950,7 @@
           "type": "formatText"
         }
       ],
-      "required": [
-        "type",
-        "target",
-        "from",
-        "to",
-        "set"
-      ]
+      "required": ["type", "target", "from", "to", "set"]
     },
     {
       "description": "Sets the properties of the paragraphs the offsets touch (SLIDES-TEXT-003).",
@@ -1170,13 +993,7 @@
           "type": "formatParagraphs"
         }
       ],
-      "required": [
-        "type",
-        "target",
-        "from",
-        "to",
-        "set"
-      ]
+      "required": ["type", "target", "from", "to", "set"]
     },
     {
       "description": "Replaces all of a body's text, keeping the first run's properties.",
@@ -1201,11 +1018,7 @@
           "type": "setPlainText"
         }
       ],
-      "required": [
-        "type",
-        "target",
-        "text"
-      ]
+      "required": ["type", "target", "text"]
     },
     {
       "description": "Sets a body's anchor, wrap, insets, `AutoFit`, vertical text, rotation and columns.",
@@ -1238,11 +1051,7 @@
           "type": "setBodyProperties"
         }
       ],
-      "required": [
-        "type",
-        "target",
-        "set"
-      ]
+      "required": ["type", "target", "set"]
     },
     {
       "description": "Inserts rows into a table at index `at`, like the row above (SLIDES-TABLE-002).",
@@ -1280,12 +1089,7 @@
           "type": "insertRows"
         }
       ],
-      "required": [
-        "type",
-        "table",
-        "at",
-        "rows"
-      ]
+      "required": ["type", "table", "at", "rows"]
     },
     {
       "description": "Deletes rows of a table; deleting them all deletes the table.",
@@ -1308,18 +1112,12 @@
       "additionalProperties": false,
       "examples": [
         {
-          "rows": [
-            "r2"
-          ],
+          "rows": ["r2"],
           "table": "t1",
           "type": "deleteRows"
         }
       ],
-      "required": [
-        "type",
-        "table",
-        "rows"
-      ]
+      "required": ["type", "table", "rows"]
     },
     {
       "description": "Inserts columns into a table at index `at`.",
@@ -1358,12 +1156,7 @@
           "type": "insertColumns"
         }
       ],
-      "required": [
-        "type",
-        "table",
-        "at",
-        "columns"
-      ]
+      "required": ["type", "table", "at", "columns"]
     },
     {
       "description": "Deletes columns of a table; deleting them all deletes the table.",
@@ -1386,18 +1179,12 @@
       "additionalProperties": false,
       "examples": [
         {
-          "columns": [
-            "c2"
-          ],
+          "columns": ["c2"],
           "table": "t1",
           "type": "deleteColumns"
         }
       ],
-      "required": [
-        "type",
-        "table",
-        "columns"
-      ]
+      "required": ["type", "table", "columns"]
     },
     {
       "description": "Sets a column's width in px.",
@@ -1427,12 +1214,7 @@
           "width": 200
         }
       ],
-      "required": [
-        "type",
-        "table",
-        "column",
-        "width"
-      ]
+      "required": ["type", "table", "column", "width"]
     },
     {
       "description": "Sets a row's height in px.",
@@ -1462,12 +1244,7 @@
           "type": "setRowHeight"
         }
       ],
-      "required": [
-        "type",
-        "table",
-        "row",
-        "height"
-      ]
+      "required": ["type", "table", "row", "height"]
     },
     {
       "description": "Merges the rectangle of cells between two `<row>:<column>` corners, joining their text.",
@@ -1496,12 +1273,7 @@
           "type": "mergeCells"
         }
       ],
-      "required": [
-        "type",
-        "table",
-        "from",
-        "to"
-      ]
+      "required": ["type", "table", "from", "to"]
     },
     {
       "description": "Splits a cell (`<table>:<row>:<column>`) into `rows` × `columns` cells, or undoes a merge:\nby default into the cells it covers. A cell that covers one row or column splits by adding\nrows or columns, whose ids `ids` gives.",
@@ -1511,10 +1283,7 @@
           "type": "string"
         },
         "columns": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint",
           "minimum": 0
         },
@@ -1529,10 +1298,7 @@
           ]
         },
         "rows": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint",
           "minimum": 0
         },
@@ -1547,17 +1313,12 @@
           "cell": "t1:r1:c1",
           "columns": 2,
           "ids": {
-            "columns": [
-              "c3"
-            ]
+            "columns": ["c3"]
           },
           "type": "splitCell"
         }
       ],
-      "required": [
-        "type",
-        "cell"
-      ]
+      "required": ["type", "cell"]
     },
     {
       "description": "Evens the heights of a table's rows (`axis: 'rows'`) or the widths of its columns\n(`axis: 'columns'`), of those named or all.",
@@ -1567,19 +1328,13 @@
           "type": "string"
         },
         "columns": {
-          "type": [
-            "array",
-            "null"
-          ],
+          "type": ["array", "null"],
           "items": {
             "type": "string"
           }
         },
         "rows": {
-          "type": [
-            "array",
-            "null"
-          ],
+          "type": ["array", "null"],
           "items": {
             "type": "string"
           }
@@ -1600,11 +1355,7 @@
           "type": "distribute"
         }
       ],
-      "required": [
-        "type",
-        "table",
-        "axis"
-      ]
+      "required": ["type", "table", "axis"]
     },
     {
       "description": "Sets cells' fill, borders, margins, anchor and text direction.",
@@ -1650,11 +1401,7 @@
           "type": "updateCells"
         }
       ],
-      "required": [
-        "type",
-        "cells",
-        "set"
-      ]
+      "required": ["type", "cells", "set"]
     },
     {
       "description": "Sets a table's style by its GUID (`null` for none) and its options (SLIDES-TABLE-004).",
@@ -1671,10 +1418,7 @@
           ]
         },
         "style": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "table": {
           "type": "string"
@@ -1696,20 +1440,14 @@
           "type": "setTableStyle"
         }
       ],
-      "required": [
-        "type",
-        "table"
-      ]
+      "required": ["type", "table"]
     },
     {
       "description": "Adds an animation effect to an object (SLIDES-MOTION-003). Durations and delays are ms.",
       "type": "object",
       "properties": {
         "at": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint",
           "minimum": 0
         },
@@ -1722,16 +1460,10 @@
           "default": 0
         },
         "direction": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "duration": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "int64"
         },
         "id": {
@@ -1764,13 +1496,7 @@
           "type": "addEffect"
         }
       ],
-      "required": [
-        "type",
-        "id",
-        "shape",
-        "class",
-        "preset"
-      ]
+      "required": ["type", "id", "shape", "class", "preset"]
     },
     {
       "description": "Removes animation effects.",
@@ -1790,16 +1516,11 @@
       "additionalProperties": false,
       "examples": [
         {
-          "effects": [
-            "e1"
-          ],
+          "effects": ["e1"],
           "type": "deleteEffects"
         }
       ],
-      "required": [
-        "type",
-        "effects"
-      ]
+      "required": ["type", "effects"]
     },
     {
       "description": "Moves an effect to index `to` of its slide's effects.",
@@ -1826,11 +1547,7 @@
           "type": "moveEffect"
         }
       ],
-      "required": [
-        "type",
-        "effect",
-        "to"
-      ]
+      "required": ["type", "effect", "to"]
     },
     {
       "description": "Sets an effect's start, delay and duration.",
@@ -1858,11 +1575,7 @@
           "type": "updateEffect"
         }
       ],
-      "required": [
-        "type",
-        "effect",
-        "set"
-      ]
+      "required": ["type", "effect", "set"]
     },
     {
       "description": "Starts a comment thread on a slide, at a point of it (px) or on one of its objects.",
@@ -1872,10 +1585,7 @@
           "type": "string"
         },
         "shape": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "slide": {
           "type": "string"
@@ -1888,17 +1598,11 @@
           "const": "addComment"
         },
         "x": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "y": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         }
       },
@@ -1912,12 +1616,7 @@
           "type": "addComment"
         }
       ],
-      "required": [
-        "type",
-        "id",
-        "slide",
-        "text"
-      ]
+      "required": ["type", "id", "slide", "text"]
     },
     {
       "description": "Adds a reply at the end of a thread.",
@@ -1946,12 +1645,7 @@
           "type": "replyComment"
         }
       ],
-      "required": [
-        "type",
-        "comment",
-        "id",
-        "text"
-      ]
+      "required": ["type", "comment", "id", "text"]
     },
     {
       "description": "Gives a thread, a reply or a legacy comment new text.",
@@ -1976,11 +1670,7 @@
           "type": "editComment"
         }
       ],
-      "required": [
-        "type",
-        "comment",
-        "text"
-      ]
+      "required": ["type", "comment", "text"]
     },
     {
       "description": "Marks a thread resolved, or open again.",
@@ -2005,11 +1695,7 @@
           "type": "resolveComment"
         }
       ],
-      "required": [
-        "type",
-        "comment",
-        "resolved"
-      ]
+      "required": ["type", "comment", "resolved"]
     },
     {
       "description": "Deletes a thread with its replies, one reply, or a legacy comment.",
@@ -2030,10 +1716,7 @@
           "type": "deleteComment"
         }
       ],
-      "required": [
-        "type",
-        "comment"
-      ]
+      "required": ["type", "comment"]
     },
     {
       "description": "Adds a picture, video or audio clip the deck holds once (SLIDES-MODEL-015). Its bytes are\nchecked against `mime`.",
@@ -2056,27 +1739,13 @@
       "additionalProperties": false,
       "examples": [
         {
-          "bytes": [
-            137,
-            80,
-            78,
-            71,
-            13,
-            10,
-            26,
-            10
-          ],
+          "bytes": [137, 80, 78, 71, 13, 10, 26, 10],
           "id": "logo",
           "mime": "image/png",
           "type": "addAsset"
         }
       ],
-      "required": [
-        "type",
-        "id",
-        "mime",
-        "bytes"
-      ]
+      "required": ["type", "id", "mime", "bytes"]
     },
     {
       "description": "Removes an asset no object, background, bullet or kept part names.",
@@ -2097,10 +1766,7 @@
           "type": "removeAsset"
         }
       ],
-      "required": [
-        "type",
-        "asset"
-      ]
+      "required": ["type", "asset"]
     },
     {
       "description": "Sets the background of slides, layouts or masters (`'all'`: every slide, Apply to All)\nto a fill, a theme background style, or `fill: null` to inherit (SLIDES-MODEL-010).",
@@ -2117,10 +1783,7 @@
           ]
         },
         "hideMasterShapes": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "style": {
           "anyOf": [
@@ -2149,16 +1812,11 @@
             },
             "type": "solid"
           },
-          "targets": [
-            "l2"
-          ],
+          "targets": ["l2"],
           "type": "setBackground"
         }
       ],
-      "required": [
-        "type",
-        "targets"
-      ]
+      "required": ["type", "targets"]
     },
     {
       "description": "Shows or hides slides' date, number and footer placeholders (SLIDES-MODEL-013).",
@@ -2185,10 +1843,7 @@
           ]
         },
         "hideOnTitle": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "slideNumber": {
           "anyOf": [
@@ -2223,10 +1878,7 @@
           "type": "setHeaderFooter"
         }
       ],
-      "required": [
-        "type",
-        "slides"
-      ]
+      "required": ["type", "slides"]
     },
     {
       "description": "Sets the number of the first slide, 0 to 9,999.",
@@ -2248,10 +1900,7 @@
           "type": "setFirstSlideNumber"
         }
       ],
-      "required": [
-        "type",
-        "number"
-      ]
+      "required": ["type", "number"]
     },
     {
       "description": "Fills an empty content placeholder with a picture or a table at its place and size; it\nstays a placeholder (SLIDES-MODEL-007).",
@@ -2279,11 +1928,7 @@
           }
         }
       ],
-      "required": [
-        "type",
-        "shape",
-        "with"
-      ]
+      "required": ["type", "shape", "with"]
     },
     {
       "description": "Sets the size of every slide, 96 to 5,376 px, scaling objects `none` (default), to `fit`\nor to `maximize` (SLIDES-MODEL-003). `kind` is `widescreen`, `standard`, `a4`, `letter`\nor `custom`, worked out from the size when left out.",
@@ -2294,16 +1939,10 @@
           "format": "double"
         },
         "kind": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "scale": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "type": {
           "type": "string",
@@ -2323,21 +1962,14 @@
           "width": 960
         }
       ],
-      "required": [
-        "type",
-        "width",
-        "height"
-      ]
+      "required": ["type", "width", "height"]
     },
     {
       "description": "Adds a master after the last, a copy of `from` with its layouts (ids in `layoutIds`) or a\nnew deck's, with a copy of the theme `theme` (SLIDES-MODEL-004).",
       "type": "object",
       "properties": {
         "from": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "id": {
           "type": "string"
@@ -2352,10 +1984,7 @@
           "type": "string"
         },
         "theme": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "type": {
           "type": "string",
@@ -2384,12 +2013,7 @@
           "type": "addMaster"
         }
       ],
-      "required": [
-        "type",
-        "id",
-        "name",
-        "layoutIds"
-      ]
+      "required": ["type", "id", "name", "layoutIds"]
     },
     {
       "description": "Sets a master's name, theme, colour map and `preserve`.",
@@ -2419,11 +2043,7 @@
           "type": "updateMaster"
         }
       ],
-      "required": [
-        "type",
-        "master",
-        "set"
-      ]
+      "required": ["type", "master", "set"]
     },
     {
       "description": "Changes a theme's name, scheme colours or fonts (SLIDES-THEME-001).",
@@ -2456,11 +2076,7 @@
           "type": "updateTheme"
         }
       ],
-      "required": [
-        "type",
-        "theme",
-        "set"
-      ]
+      "required": ["type", "theme", "set"]
     },
     {
       "description": "Puts a theme on masters (all when empty): one of the deck's by id, or a built-in one and\nits variant, which the masters' themes take (SLIDES-THEME-007).",
@@ -2480,10 +2096,7 @@
           "const": "applyTheme"
         },
         "variant": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint",
           "minimum": 0
         }
@@ -2491,19 +2104,13 @@
       "additionalProperties": false,
       "examples": [
         {
-          "masters": [
-            "m1"
-          ],
+          "masters": ["m1"],
           "theme": "press",
           "type": "applyTheme",
           "variant": 2
         }
       ],
-      "required": [
-        "type",
-        "masters",
-        "theme"
-      ]
+      "required": ["type", "masters", "theme"]
     },
     {
       "description": "Deletes a master no slide uses, with its layouts, unless it is the last.",
@@ -2524,37 +2131,25 @@
           "type": "deleteMaster"
         }
       ],
-      "required": [
-        "type",
-        "master"
-      ]
+      "required": ["type", "master"]
     },
     {
       "description": "Adds a layout to a master at index `at` (default the end), empty or a copy of `from`\n(SLIDES-MODEL-005).",
       "type": "object",
       "properties": {
         "at": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint",
           "minimum": 0
         },
         "from": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "id": {
           "type": "string"
         },
         "kind": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "master": {
           "type": "string"
@@ -2577,12 +2172,7 @@
           "type": "addLayout"
         }
       ],
-      "required": [
-        "type",
-        "id",
-        "master",
-        "name"
-      ]
+      "required": ["type", "id", "master", "name"]
     },
     {
       "description": "Sets a layout's name, kind, `showMasterShapes` and `preserve`.",
@@ -2610,11 +2200,7 @@
           "type": "updateLayout"
         }
       ],
-      "required": [
-        "type",
-        "layout",
-        "set"
-      ]
+      "required": ["type", "layout", "set"]
     },
     {
       "description": "Moves a layout to index `to` in its master.",
@@ -2641,11 +2227,7 @@
           "type": "moveLayout"
         }
       ],
-      "required": [
-        "type",
-        "layout",
-        "to"
-      ]
+      "required": ["type", "layout", "to"]
     },
     {
       "description": "Deletes a layout no slide uses, unless it is its master's last.",
@@ -2666,10 +2248,7 @@
           "type": "deleteLayout"
         }
       ],
-      "required": [
-        "type",
-        "layout"
-      ]
+      "required": ["type", "layout"]
     },
     {
       "description": "What a reverse puts back (made by the engine).",
@@ -2677,37 +2256,25 @@
       "properties": {
         "deck": {
           "description": "The deck's parts as they were: size, sections, shows, properties and the rest.",
-          "type": [
-            "object",
-            "null"
-          ],
+          "type": ["object", "null"],
           "additionalProperties": true,
           "default": null
         },
         "masters": {
           "description": "`{ order, put }` for masters with their layouts.",
-          "type": [
-            "object",
-            "null"
-          ],
+          "type": ["object", "null"],
           "additionalProperties": true,
           "default": null
         },
         "slides": {
           "description": "`{ order, put }`: the slide ids in order, and the slides to put back by id.",
-          "type": [
-            "object",
-            "null"
-          ],
+          "type": ["object", "null"],
           "additionalProperties": true,
           "default": null
         },
         "themes": {
           "description": "`{ order, put }` for themes.",
-          "type": [
-            "object",
-            "null"
-          ],
+          "type": ["object", "null"],
           "additionalProperties": true,
           "default": null
         },
@@ -2722,9 +2289,7 @@
           "type": "restore"
         }
       ],
-      "required": [
-        "type"
-      ]
+      "required": ["type"]
     }
   ],
   "$defs": {
@@ -2732,10 +2297,7 @@
       "type": "object",
       "properties": {
         "after": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "int64"
         },
         "onClick": {
@@ -2749,16 +2311,10 @@
       "type": "object",
       "properties": {
         "description": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "title": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       },
       "additionalProperties": false
@@ -2784,9 +2340,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "index"
-      ]
+      "required": ["index"]
     },
     "BodySet": {
       "description": "A text box's properties to set (SLIDES-TEXT-005); `null` clears one.",
@@ -2794,16 +2348,10 @@
       "properties": {
         "anchor": {
           "description": "`top`, `middle`, `bottom`, `justified` or `distributed`.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "anchorCenter": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "autofit": {
           "description": "`none`, `resize`, or `{ shrink: { fontScale, lineSpacingReduction } }`."
@@ -2829,23 +2377,14 @@
           ]
         },
         "rotation": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "vertical": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "wrap": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         }
       },
       "additionalProperties": false
@@ -2862,9 +2401,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -2873,10 +2410,7 @@
               "type": "string"
             },
             "font": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": ["string", "null"]
             },
             "type": {
               "type": "string",
@@ -2884,10 +2418,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "char"
-          ]
+          "required": ["type", "char"]
         },
         {
           "type": "object",
@@ -2896,10 +2427,7 @@
               "type": "string"
             },
             "startAt": {
-              "type": [
-                "integer",
-                "null"
-              ],
+              "type": ["integer", "null"],
               "format": "int32"
             },
             "type": {
@@ -2908,10 +2436,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "scheme"
-          ]
+          "required": ["type", "scheme"]
         }
       ]
     },
@@ -2938,9 +2463,7 @@
               "minimum": 0
             }
           },
-          "required": [
-            "$bytes"
-          ]
+          "required": ["$bytes"]
         },
         {
           "description": "The SHA-256 of bytes given before the operation.",
@@ -2950,9 +2473,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "asset"
-          ]
+          "required": ["asset"]
         }
       ]
     },
@@ -2961,10 +2482,7 @@
       "type": "object",
       "properties": {
         "anchor": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "borders": {
           "description": "Borders by side: `left`, `right`, `top`, `bottom`, `diagonalDown`, `diagonalUp`; `null`\ntakes one off, to the style's.",
@@ -3003,10 +2521,7 @@
         },
         "vertical": {
           "description": "`horizontal`, `vertical`, `vertical270` or `stacked`.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       },
       "additionalProperties": false
@@ -3030,10 +2545,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "from",
-            "to"
-          ]
+          "required": ["from", "to"]
         }
       ]
     },
@@ -3048,28 +2560,16 @@
           }
         },
         "preset": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "rgb": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "scheme": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "system": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       },
       "additionalProperties": false
@@ -3092,17 +2592,12 @@
           "type": "string"
         },
         "width": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         }
       },
       "additionalProperties": false,
-      "required": [
-        "id"
-      ]
+      "required": ["id"]
     },
     "Columns": {
       "type": "object",
@@ -3114,17 +2609,12 @@
           "minimum": 0
         },
         "spacing": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         }
       },
       "additionalProperties": false,
-      "required": [
-        "count"
-      ]
+      "required": ["count"]
     },
     "DateSpec": {
       "description": "The date of `setHeaderFooter`.",
@@ -3132,50 +2622,33 @@
       "properties": {
         "format": {
           "description": "`datetime1` (default) to `datetime13`, for an auto date.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "kind": {
           "description": "`auto` (default) or `fixed`.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "show": {
           "type": "boolean"
         },
         "text": {
           "description": "A fixed date's text.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       },
       "additionalProperties": false,
-      "required": [
-        "show"
-      ]
+      "required": ["show"]
     },
     "EffectSet": {
       "description": "An effect's fields to set.",
       "type": "object",
       "properties": {
         "delay": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "int64"
         },
         "duration": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "int64"
         },
         "start": {
@@ -3233,25 +2706,17 @@
       "type": "object",
       "properties": {
         "length": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "type": {
           "type": "string"
         },
         "width": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       },
       "additionalProperties": false,
-      "required": [
-        "type"
-      ]
+      "required": ["type"]
     },
     "FillSpec": {
       "description": "A fill (SLIDES-SHAPE-007).",
@@ -3265,9 +2730,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3281,32 +2744,20 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "color"
-          ]
+          "required": ["type", "color"]
         },
         {
           "type": "object",
           "properties": {
             "angle": {
-              "type": [
-                "number",
-                "null"
-              ],
+              "type": ["number", "null"],
               "format": "double"
             },
             "kind": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": ["string", "null"]
             },
             "rotateWithShape": {
-              "type": [
-                "boolean",
-                "null"
-              ]
+              "type": ["boolean", "null"]
             },
             "stops": {
               "type": "array",
@@ -3320,10 +2771,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "stops"
-          ]
+          "required": ["type", "stops"]
         },
         {
           "type": "object",
@@ -3337,10 +2785,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "asset"
-          ]
+          "required": ["type", "asset"]
         },
         {
           "type": "object",
@@ -3360,12 +2805,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "pattern",
-            "foreground",
-            "background"
-          ]
+          "required": ["type", "pattern", "foreground", "background"]
         },
         {
           "type": "object",
@@ -3376,9 +2816,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3389,9 +2827,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         }
       ]
     },
@@ -3414,9 +2850,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "index"
-      ]
+      "required": ["index"]
     },
     "GlowSpec": {
       "type": "object",
@@ -3430,40 +2864,25 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "color",
-        "radius"
-      ]
+      "required": ["color", "radius"]
     },
     "Insets": {
       "type": "object",
       "properties": {
         "bottom": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "left": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "right": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "top": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         }
       },
@@ -3474,28 +2893,16 @@
       "type": "object",
       "properties": {
         "kind": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "name": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "preserve": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "showMasterShapes": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         }
       },
       "additionalProperties": false
@@ -3506,28 +2913,16 @@
       "properties": {
         "align": {
           "description": "`center` or `inset`.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "cap": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "compound": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "dash": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "fill": {
           "anyOf": [
@@ -3550,10 +2945,7 @@
           ]
         },
         "join": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "tail": {
           "anyOf": [
@@ -3566,10 +2958,7 @@
           ]
         },
         "width": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         }
       },
@@ -3580,31 +2969,19 @@
       "type": "object",
       "properties": {
         "bottom": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "left": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "right": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "top": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         }
       },
@@ -3616,32 +2993,20 @@
       "properties": {
         "colorMap": {
           "description": "Which theme colour each mapped name takes: `bg1` to `folHlink` to `dk1` to `folHlink`.",
-          "type": [
-            "object",
-            "null"
-          ],
+          "type": ["object", "null"],
           "additionalProperties": {
             "type": "string"
           }
         },
         "name": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "preserve": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "theme": {
           "description": "A theme of the deck, by id.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       },
       "additionalProperties": false
@@ -3659,20 +3024,14 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "x",
-        "y"
-      ]
+      "required": ["x", "y"]
     },
     "ParaSet": {
       "description": "Paragraph properties to set (SLIDES-TEXT-003); `null` clears one.",
       "type": "object",
       "properties": {
         "align": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "bullet": {
           "anyOf": [
@@ -3685,17 +3044,11 @@
           ]
         },
         "indent": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "level": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint8",
           "maximum": 255,
           "minimum": 0
@@ -3711,10 +3064,7 @@
           ]
         },
         "marginLeft": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "spaceAfter": {
@@ -3745,10 +3095,7 @@
       "type": "object",
       "properties": {
         "asset": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "columns": {
           "type": "array",
@@ -3768,9 +3115,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "kind"
-      ]
+      "required": ["kind"]
     },
     "RestackTo": {
       "description": "Where `restack` moves objects.",
@@ -3789,10 +3134,7 @@
       "type": "object",
       "properties": {
         "height": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "id": {
@@ -3800,32 +3142,21 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "id"
-      ]
+      "required": ["id"]
     },
     "RunSet": {
       "description": "Character properties to set (SLIDES-TEXT-002); `null` clears one.",
       "type": "object",
       "properties": {
         "baseline": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "bold": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "caps": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "color": {
           "anyOf": [
@@ -3838,22 +3169,13 @@
           ]
         },
         "complexFont": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "eastAsianFont": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "font": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "highlight": {
           "anyOf": [
@@ -3866,55 +3188,31 @@
           ]
         },
         "italic": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "kern": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "language": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "size": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "spacing": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "strike": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "symbolFont": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "underline": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       },
       "additionalProperties": false
@@ -3943,9 +3241,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "color"
-      ]
+      "required": ["color"]
     },
     "ShapeSet": {
       "description": "An object's fields to set (SLIDES-SHAPE-002, -003); `null` goes back to inheriting or the\ndefault.",
@@ -3982,29 +3278,17 @@
           ]
         },
         "flipH": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "flipV": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "height": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "hidden": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "line": {
           "anyOf": [
@@ -4017,46 +3301,28 @@
           ]
         },
         "locks": {
-          "type": [
-            "object",
-            "null"
-          ],
+          "type": ["object", "null"],
           "additionalProperties": {
             "type": "boolean"
           }
         },
         "name": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "rotation": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "width": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "x": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "y": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         }
       },
@@ -4070,32 +3336,21 @@
           "type": "boolean"
         },
         "text": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       },
       "additionalProperties": false,
-      "required": [
-        "show"
-      ]
+      "required": ["show"]
     },
     "SlideSet": {
       "description": "A slide's own fields to set.",
       "type": "object",
       "properties": {
         "hidden": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "showMasterShapes": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         }
       },
       "additionalProperties": false
@@ -4109,25 +3364,17 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "radius"
-      ]
+      "required": ["radius"]
     },
     "SpacingSpec": {
       "type": "object",
       "properties": {
         "percent": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "points": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         }
       },
@@ -4155,11 +3402,7 @@
     "Start": {
       "description": "When an effect starts.",
       "type": "string",
-      "enum": [
-        "onClick",
-        "withPrevious",
-        "afterPrevious"
-      ]
+      "enum": ["onClick", "withPrevious", "afterPrevious"]
     },
     "StopSpec": {
       "description": "A gradient stop.",
@@ -4174,10 +3417,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "at",
-        "color"
-      ]
+      "required": ["at", "color"]
     },
     "StyleRefSpec": {
       "description": "A reference into the theme's style matrix (SLIDES-SHAPE-010): 0 for none, 1 to 3.",
@@ -4200,9 +3440,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "index"
-      ]
+      "required": ["index"]
     },
     "StyleSpec": {
       "description": "An object's style: `DrawingML`'s `p:style` (SLIDES-SHAPE-010).",
@@ -4256,40 +3494,22 @@
       "type": "object",
       "properties": {
         "bandCol": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "bandRow": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "firstCol": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "firstRow": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "lastCol": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "lastRow": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         }
       },
       "additionalProperties": false
@@ -4313,16 +3533,10 @@
       "type": "object",
       "properties": {
         "major": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "minor": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       },
       "additionalProperties": false
@@ -4333,10 +3547,7 @@
       "properties": {
         "colors": {
           "description": "Scheme colours by name, `dk1` to `folHlink`.",
-          "type": [
-            "object",
-            "null"
-          ],
+          "type": ["object", "null"],
           "additionalProperties": {
             "$ref": "#/$defs/ColorSpec"
           }
@@ -4352,10 +3563,7 @@
           ]
         },
         "name": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       },
       "additionalProperties": false
@@ -4375,10 +3583,7 @@
           ]
         },
         "duration": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "int64"
         },
         "effect": {
@@ -4392,9 +3597,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "effect"
-      ]
+      "required": ["effect"]
     }
   }
 }
