@@ -61,6 +61,7 @@ export type {
   SlidesParaFormat as ParaFormat,
   SlidesBodyFormat as BodyFormat,
   SlidesTextItem as TextItem,
+  SlidesPathItem as PathItem,
   SlidesBuiltInTheme as BuiltInTheme,
   SlidesThemeVariant as ThemeVariant,
   SlidesShapeStyleView as ShapeStyleView,

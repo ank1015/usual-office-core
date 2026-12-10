@@ -3,6 +3,7 @@
 import type { KeyboardEvent, RefObject } from 'react';
 import { useEffect } from 'react';
 
+import { closePane, TaskPaneHost } from '../editor/ribbon/hosts.tsx';
 import { travel } from './commands.ts';
 import { Notes } from './Notes.tsx';
 import { SlidesRibbon } from './SlidesRibbon.tsx';
@@ -46,6 +47,9 @@ export function SlidesEditor({
     return book.subscribe(follow);
   }, [book, view]);
 
+  // A pane belongs to this deck: it closes with the tab.
+  useEffect(() => closePane, []);
+
   useEffect(() => {
     focusRef.current = () => {
       const target =
@@ -77,6 +81,7 @@ export function SlidesEditor({
           <Stage book={book} view={view} />
           {notes && <Notes book={book} view={view} />}
         </div>
+        <TaskPaneHost />
       </div>
     </div>
   );

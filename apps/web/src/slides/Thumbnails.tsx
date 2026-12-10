@@ -33,6 +33,13 @@ import { useDeckVersion, useRepaint } from './hooks.ts';
 import type { SlidesBook } from './slidesBook.ts';
 import { type SlidesView, useView } from './view.ts';
 
+/** A short hash of a text. */
+function hash(text: string): string {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = (h * 33) ^ text.charCodeAt(i);
+  return (h >>> 0).toString(36);
+}
+
 /** The thumbnail's width, in CSS px. */
 const WIDTH = 172;
 
@@ -43,6 +50,8 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
   const chosen = useView(view, (s) => s.slides);
   const open = useView(view, (s) => s.thumbnails);
   const summary = book.deck.summary();
+  // The themes every slide draws with: a change of them draws every thumbnail again.
+  const design = hash(JSON.stringify(book.deck.designContext().themes));
   const list = useRef<HTMLDivElement>(null);
   const menu = useDropdown();
   const [drag, setDrag] = useState<{
@@ -238,6 +247,7 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
             width={WIDTH}
             height={(WIDTH * summary.height) / summary.width}
             repaint={repaint}
+            design={design}
             shown={s.id === shown}
             selected={chosen.includes(s.id)}
             onPointerDown={(e: PointerEvent<HTMLDivElement>) => {
@@ -283,6 +293,7 @@ function ThumbItem({
   width,
   height,
   repaint,
+  design,
   shown,
   selected,
   ...handlers
@@ -292,6 +303,7 @@ function ThumbItem({
   width: number;
   height: number;
   repaint: number;
+  design: string;
   shown: boolean;
   selected: boolean;
   onPointerDown: (e: PointerEvent<HTMLDivElement>) => void;
@@ -320,8 +332,8 @@ function ThumbItem({
       image: (asset) => imageOf(deck, asset),
     });
     // What it shows: drawn again when the slide, a face or a picture changed.
-    el.dataset['drawn'] = `${slide.revision}:${slide.layout}:${repaint}`;
-  }, [deck, slide.id, slide.revision, slide.layout, width, height, repaint]);
+    el.dataset['drawn'] = `${slide.revision}:${slide.layout}:${repaint}:${design}`;
+  }, [deck, slide.id, slide.revision, slide.layout, width, height, repaint, design]);
   return (
     <div
       className="sl-thumb"

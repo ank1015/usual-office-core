@@ -28,12 +28,15 @@ import {
   layoutsFor,
   newSlide,
   paste,
+  selectedObjects,
   selectedSlides,
   setHidden,
   setLayout,
   textTargets,
   travel,
 } from './commands.ts';
+import { DesignTab } from './DesignRibbon.tsx';
+import { DrawingControls, openSelectionPane, ShapeTab } from './ShapeRibbon.tsx';
 import { shapeEntries } from './ShapesGallery.tsx';
 import { useDeckVersion } from './hooks.ts';
 import type { SlidesBook } from './slidesBook.ts';
@@ -187,14 +190,28 @@ function layoutEntries(env: Env, pick: (layout: string) => void, checked?: strin
   }));
 }
 
-function SlidesGroup() {
+function LayoutButton({ text }: { text?: boolean }) {
   const env = useEnv();
   const { book, view } = env;
   useDeckVersion(book);
   const slide = useView(view, (s) => s.slide);
+  const current = book.deck.summary().slides.find((s) => s.id === slide);
+  return (
+    <MenuButton
+      label={text ? 'Slide Layout' : 'Layout'}
+      icon="slides:layout"
+      text={text}
+      menu={() => layoutEntries(env, (layout) => setLayout(book, view, layout), current?.layout)}
+    />
+  );
+}
+
+function SlidesGroup() {
+  const env = useEnv();
+  const { book, view } = env;
+  useDeckVersion(book);
   const slides = useView(view, (s) => s.slides);
   const summary = book.deck.summary();
-  const current = summary.slides.find((s) => s.id === slide);
   const hidden =
     slides.length > 0 && slides.every((id) => summary.slides.find((s) => s.id === id)?.hidden);
   return (
@@ -216,11 +233,7 @@ function SlidesGroup() {
           },
         ]}
       />
-      <MenuButton
-        label="Layout"
-        icon="slides:layout"
-        menu={() => layoutEntries(env, (layout) => setLayout(book, view, layout), current?.layout)}
-      />
+      <LayoutButton />
       <Button
         label="Delete Slide"
         icon="slides:delete-slide"
@@ -401,11 +414,36 @@ function DrawingGroup() {
         menuClassName="sl-shapes-menu"
         menu={() => shapeEntries((preset) => view.set({ drawing: preset, focus: 'slide' }))}
       />
+      <DrawingControls book={book} view={view} />
       <Button
         label="Delete"
         icon="insert:delete"
         disabled={!view.state.objects.length}
         onClick={() => deleteObjects(book, view)}
+      />
+    </Group>
+  );
+}
+
+function EditingGroup() {
+  const { book, view } = useEnv();
+  return (
+    <Group name="Editing">
+      <MenuButton
+        label="Select"
+        icon="doc:select"
+        menu={() => [
+          {
+            label: 'Select All',
+            run: () => {
+              const { slide } = view.state;
+              if (!slide) return;
+              const ids = book.deck.slide(slide).shapes.map((o) => o.id);
+              view.set({ objects: ids, editing: undefined, focus: 'slide' });
+            },
+          },
+          { label: 'Selection Pane…', run: () => openSelectionPane(book, view) },
+        ]}
       />
     </Group>
   );
@@ -420,6 +458,7 @@ function HomeTab() {
       <FontGroup />
       <ParagraphGroup />
       <DrawingGroup />
+      <EditingGroup />
     </RibbonTab>
   );
 }
@@ -506,18 +545,42 @@ function ViewTab() {
   );
 }
 
+function DesignCommands() {
+  const { book, view } = useEnv();
+  return <DesignTab book={book} view={view} layoutButton={<LayoutButton text />} />;
+}
+
+function ShapeCommands() {
+  const { book, view } = useEnv();
+  return <ShapeTab book={book} view={view} />;
+}
+
 const TABS: readonly RibbonTabSpec[] = [
   { name: 'Home', Commands: HomeTab },
   { name: 'Insert', Commands: InsertTab },
+  { name: 'Design', Commands: DesignCommands },
   { name: 'View', Commands: ViewTab },
 ];
+const WITH_SHAPE: readonly RibbonTabSpec[] = [...TABS, { name: 'Shape', Commands: ShapeCommands }];
 
 export function SlidesRibbon({ book, view }: Env) {
   const env = useMemo(() => ({ book, view }), [book, view]);
+  useDeckVersion(book);
+  useView(view, (s) => s.objects);
+  // The Shape tab shows while shapes, text boxes or connectors are selected.
+  const shapes = selectedObjects(book, view).some(
+    (o) =>
+      o.kind === 'shape' || o.kind === 'textBox' || o.kind === 'connector' || o.kind === 'group',
+  );
   return (
     <EnvContext value={env}>
       <div className="x-ribbon-slot">
-        <Ribbon tabs={TABS} tabListLabel="Presentation commands" />
+        <Ribbon
+          tabs={shapes ? WITH_SHAPE : TABS}
+          tabListLabel="Presentation commands"
+          contextualFrom={TABS.length}
+          syncActiveTab
+        />
       </div>
     </EnvContext>
   );
