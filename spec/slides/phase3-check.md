@@ -34,14 +34,14 @@ but wrong) or **not checked**.
 | RIBBON-002 Home menus                   | works  | New Slide's gallery is headed with the theme's name, as PowerPoint's.                                                                                                                                                                                    |
 | RIBBON-002 Format Painter               | works  | Theme colours and runs without a highlight paint: fixed.                                                                                                                                                                                                 |
 | RIBBON-002 bullets, Arrange             | works  | The spec said six bullets and Regroup; PowerPoint for the web has seven and no Regroup: spec fixed.                                                                                                                                                      |
-| RIBBON-003 Insert                       | works  | Text Box, Link (both tabs), Symbol at the caret, More Symbols, Footer pane, Icons dialog, Chart. Spec's "Recently Used Shapes" fixed.                                                                                                                    |
+| RIBBON-003 Insert                       | works  | Table ⌄'s grid had no lines (an undefined colour), its heading did not name the size, and what Insert added kept Insert chosen (`181-` to `183-`); the Symbol and Icons dialogs were narrower than PowerPoint's: fixed.                                  |
 | RIBBON-004 Draw (Keep)                  | works  | Ink (`p:contentPart`, `ppt/ink`) is kept through .pptx and the native file (corpus 14).                                                                                                                                                                  |
-| RIBBON-005 Design                       | works  | Slide Size dialog and Background menu as the spec.                                                                                                                                                                                                       |
+| RIBBON-005 Design                       | works  | Slide Size dialog and Background menu as the spec. Background › Apply to All failed on a solid colour: fixed.                                                                                                                                            |
 | RIBBON-008 Review                       | works  | Proofing ⌄, Mark All as Read and the comment commands; Check Accessibility is P5.                                                                                                                                                                        |
 | RIBBON-008 View                         | works  | Notes, views, Zoom dialog, Fit To Window, Ruler; markers as EDIT-006.                                                                                                                                                                                    |
 | RIBBON-009 Shape tab                    | works  | PowerPoint for the web has no Shape Effects, WordArt, text fill, outline or effects, Edit Points or Merge Shapes (`170-`, `174-`, `175-`): spec fixed. Auto Fix is Not planned: a Microsoft service that moved nothing in nine tries (`177-` to `180-`). |
-| RIBBON-009 Picture tab                  | works  | Picture Styles gallery and crop handles.                                                                                                                                                                                                                 |
-| RIBBON-009 Table tab                    | works  | Select, Delete, Insert, Distribute, Align, Cell Margins, Style Options, Shading, Borders menus as the spec.                                                                                                                                              |
+| RIBBON-009 Picture tab                  | works  | Picture Styles gallery and crop handles. Picture Border had no Eyedropper; the right-click Layers was a submenu and Set as Background › was missing (`184-`, `185-`): fixed.                                                                             |
+| RIBBON-009 Table tab                    | works  | Select, Delete, Insert, Distribute, Align, Cell Margins, Style Options, Shading, Borders menus as the spec. Shading had no Eyedropper: fixed.                                                                                                            |
 | TAB-001 one change, two parts           | works  | `applyChange` applies a book part adding the tab, then the slides part to its deck, and its reverse removes both; a test covers it.                                                                                                                      |
 | TAB-002 stored                          | works  |                                                                                                                                                                                                                                                          |
 | TAB-003 in the menus                    | works  | One undo did not take a new tab away, for any tab kind: fixed for all five, while nothing else has changed the workbook.                                                                                                                                 |
@@ -52,7 +52,7 @@ but wrong) or **not checked**.
 | TABLE-005 tables from sheets            | works  | A sheet range's HTML table pastes as a table.                                                                                                                                                                                                            |
 | TABLE-006 tables in the editor          | works  | The strips above and left select a column or row, while a cell is edited too; their circles insert one (`207-` to `214-`).                                                                                                                               |
 | CHART-004 charts in the editor          | works  | Corpus deck 15 draws both charts.                                                                                                                                                                                                                        |
-| RENDER-003 the painter                  | partly | `slides-render.spec.ts` compares all 95 pictures with recorded thresholds; what's left is below.                                                                                                                                                         |
+| RENDER-003 the painter                  | partly | `slides-render.spec.ts` compares all 95 pictures with recorded thresholds; what's left is below. Small caps, inner shadows and right indents were drawn wrong: fixed.                                                                                    |
 | RENDER-004 fonts                        | works  | No corpus deck embedded a font: 22-embedded-font does now, and its faces were not read; fixed, drawn with the font and kept through save.                                                                                                                |
 | RENDER-005 speed                        | works  | `app-performance.spec.ts` (PERFORMANCE=1 only). Medians on an M3 Pro, 11 runs: a slide 3.9 ms (3.7 to 4.3), an edit 3.7 ms (3.4 to 4.4); 24 of 64 thumbnails drawn.                                                                                      |
 | RENDER-006 pictures of slides           | works  |                                                                                                                                                                                                                                                          |
@@ -65,57 +65,64 @@ off:
 - 3D rotation and extrusion, and preset shadows, are approximations (09 slide 1).
 - Calibri Light is drawn as Calibri (Carlito has no light weight), so titles are heavier.
 - Text glow is a little stronger than PowerPoint's (05 slide 3).
-- Text warps (05 slide 13) and charts (15) are the furthest off: 13% and 9% of pixels.
+- Text warps (05 slide 13) are not drawn at all: the text is drawn flat (`TextWarp` is read in
+  `crates/drawingml` and kept, but the display list has no warp).
+- Charts (15) are the furthest off of what is drawn: axis steps, gridline colours and bar widths
+  differ from PowerPoint's.
+- Kept objects (OLE, ink, 3D models; 14 slide 1) are grey boxes; PowerPoint draws their
+  fallback pictures.
+- `anchor="just"` and `"dist"` are drawn as top, and `anchorCtr` is not followed (05 slide 10).
 
 ## Catalogue rows
 
-| Row                                  | Result | What's wrong                                                                                            |
-| ------------------------------------ | ------ | ------------------------------------------------------------------------------------------------------- |
-| PDF export                           | works  |                                                                                                         |
-| PNG per slide                        | works  |                                                                                                         |
-| Print                                | works  |                                                                                                         |
-| Copy a slide or object between decks | works  | Slides and objects, with their pictures, charts and notes (`pasteFrom`).                                |
-| Sections                             | works  |                                                                                                         |
-| Header and footer                    | works  |                                                                                                         |
-| Speaker notes                        | works  | Rich text in the notes pane; the notes master has no view, as in PowerPoint.                            |
-| Link to a slide                      | works  |                                                                                                         |
-| Slide Master view                    | works  |                                                                                                         |
-| Connectors                           | works  | Glue to shapes and to shapes in groups; moving a glued shape or its group reroutes the connector.       |
-| Shape styles and theme styles        | works  |                                                                                                         |
-| Arrange                              | works  |                                                                                                         |
-| Merge shapes                         | works  | Not planned: PowerPoint for the web has none (`174-`, `175-`); catalogue fixed.                         |
-| Selection pane                       | works  | Names, order, hide; PowerPoint for the web has no lock.                                                 |
-| Alt text, decorative                 | works  |                                                                                                         |
-| Smart guides, rulers                 | works  | As EDIT-006.                                                                                            |
-| Format painter                       | works  | As RIBBON-002.                                                                                          |
-| Character                            | works  | PowerPoint for the web has no text fill, outline or effects commands.                                   |
-| Paragraph                            | works  |                                                                                                         |
-| Lists                                | works  | Picture bullets not tried.                                                                              |
-| Text box properties                  | works  | No columns or direction commands, as PowerPoint for the web (`51-`, `176-`); a file's are kept.         |
-| Hyperlinks                           | works  |                                                                                                         |
-| Find and replace                     | works  | A match in the notes is selected in the notes pane: fixed.                                              |
-| Spelling and language                | works  | Proofing, spelling marks and Set Proofing Language.                                                     |
-| Symbols                              | works  |                                                                                                         |
-| Paste options                        | works  | None, as PowerPoint for the web (EDIT-012).                                                             |
-| Pictures                             | works  |                                                                                                         |
-| Crop                                 | works  | Crop mode with crop handles.                                                                            |
-| Picture adjustments                  | works  | Picture Styles, corrections and transparency.                                                           |
-| Change, reset, compress pictures     | works  | Change and Reset; no Compress, as PowerPoint for the web's Picture tab.                                 |
-| Icons                                | works  | PowerPoint for the web has no Convert to Shape (`200-`, `201-`).                                        |
-| Insert table                         | works  |                                                                                                         |
-| Style options                        | works  |                                                                                                         |
-| Structure                            | works  |                                                                                                         |
-| Cells                                | works  |                                                                                                         |
-| Charts                               | works  |                                                                                                         |
-| Theme parts                          | works  | Read and drawn; Themes on Design are Not planned.                                                       |
-| Format background                    | partly | Solid and picture; no gradient, pattern or Hide Background Graphics.                                    |
-| Slide size                           | works  |                                                                                                         |
-| Comments                             | works  | As EDIT-014.                                                                                            |
-| Version history                      | works  | File › Version History: earlier versions shown, Save a Copy and Download; no Restore, as in PowerPoint. |
-| Views                                | works  |                                                                                                         |
-| Panes                                | works  |                                                                                                         |
-| Zoom                                 | works  | 10% to 400%, Fit.                                                                                       |
-| Draw (Keep)                          | works  | As RIBBON-004.                                                                                          |
+| Row                                  | Result | What's wrong                                                                                                                                                                 |
+| ------------------------------------ | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PDF export                           | works  |                                                                                                                                                                              |
+| PNG per slide                        | works  |                                                                                                                                                                              |
+| Print                                | works  |                                                                                                                                                                              |
+| Copy a slide or object between decks | works  | Slides and objects, with their pictures, charts and notes (`pasteFrom`).                                                                                                     |
+| Sections                             | works  |                                                                                                                                                                              |
+| Header and footer                    | works  |                                                                                                                                                                              |
+| Speaker notes                        | works  | Rich text in the notes pane; the notes master has no view, as in PowerPoint.                                                                                                 |
+| Link to a slide                      | works  |                                                                                                                                                                              |
+| Slide Master view                    | works  |                                                                                                                                                                              |
+| Connectors                           | works  | Glue to shapes and to shapes in groups; moving a glued shape or its group reroutes the connector.                                                                            |
+| Shape styles and theme styles        | works  |                                                                                                                                                                              |
+| Arrange                              | works  |                                                                                                                                                                              |
+| Merge shapes                         | works  | Not planned: PowerPoint for the web has none (`174-`, `175-`); catalogue fixed.                                                                                              |
+| Selection pane                       | works  | Names, order, hide; PowerPoint for the web has no lock.                                                                                                                      |
+| Alt text, decorative                 | works  |                                                                                                                                                                              |
+| Smart guides, rulers                 | works  | As EDIT-006.                                                                                                                                                                 |
+| Format painter                       | works  | As RIBBON-002.                                                                                                                                                               |
+| Character                            | works  | PowerPoint for the web has no text fill, outline or effects commands.                                                                                                        |
+| WordArt                              | partly | Warps are read and kept but not drawn: 05 slide 13 shows all 41 as plain text. PowerPoint for the web has no WordArt on Insert.                                              |
+| Paragraph                            | works  |                                                                                                                                                                              |
+| Lists                                | works  | Picture bullets not tried.                                                                                                                                                   |
+| Text box properties                  | works  | No columns or direction commands, as PowerPoint for the web (`51-`, `176-`); a file's are kept.                                                                              |
+| Hyperlinks                           | works  |                                                                                                                                                                              |
+| Find and replace                     | works  | A match in the notes is selected in the notes pane: fixed.                                                                                                                   |
+| Spelling and language                | works  | Proofing, spelling marks and Set Proofing Language.                                                                                                                          |
+| Symbols                              | works  |                                                                                                                                                                              |
+| Paste options                        | works  | None, as PowerPoint for the web (EDIT-012).                                                                                                                                  |
+| Pictures                             | works  |                                                                                                                                                                              |
+| Crop                                 | works  | Crop mode with crop handles.                                                                                                                                                 |
+| Picture adjustments                  | partly | Picture Styles, corrections and transparency. Saturation stops at 200% (`a:hsl`); PowerPoint's goes to 400% (`144-`, `a14:saturation`).                                      |
+| Change, reset, compress pictures     | works  | Change and Reset; no Compress, as PowerPoint for the web's Picture tab.                                                                                                      |
+| Icons                                | partly | An icon gets the Picture tab; PowerPoint's Graphics tab (Styles, Change Graphic, Graphics Fill, Graphics Outline, `200-`, `183-`) and Change Graphic › (`201-`) are missing. |
+| Insert table                         | works  |                                                                                                                                                                              |
+| Style options                        | works  |                                                                                                                                                                              |
+| Structure                            | works  |                                                                                                                                                                              |
+| Cells                                | works  |                                                                                                                                                                              |
+| Charts                               | works  |                                                                                                                                                                              |
+| Theme parts                          | works  | Read and drawn; Themes on Design are Not planned.                                                                                                                            |
+| Format background                    | works  | Solid, picture, Apply to All, Reset; PowerPoint for the web has no gradient, pattern or Hide Background Graphics (`203-`); a file's are drawn (10-structure).                |
+| Slide size                           | works  |                                                                                                                                                                              |
+| Comments                             | works  | As EDIT-014.                                                                                                                                                                 |
+| Version history                      | works  | File › Version History: earlier versions shown, Save a Copy and Download; no Restore, as in PowerPoint.                                                                      |
+| Views                                | works  |                                                                                                                                                                              |
+| Panes                                | works  |                                                                                                                                                                              |
+| Zoom                                 | works  | 10% to 400%, Fit.                                                                                                                                                            |
+| Draw (Keep)                          | works  | As RIBBON-004.                                                                                                                                                               |
 
 ## Fixed in this check
 
@@ -133,6 +140,21 @@ off:
   PowerPoint for the web's screenshots show.
 - One undo in a tab just added (any kind) takes it away (TAB-003).
 - A .pptx's embedded fonts are read and drawn with (RENDER-004, MODEL-016).
+
+## The Insert work, checked again
+
+On 2026-12-10, at `slides` 737af17f, the Insert agent's rows were tried again as a user would on
+a release build, against the spec and PowerPoint's pictures (Playwright at 1512 × 862). Fixed:
+
+- Small caps shrink only lowercase letters; inner shadows fall on the side their direction points
+  to; a paragraph's right indent narrows its lines (RENDER-003).
+- The slides panes, menus and dialogs drew no borders (`--x-line` was never defined): Table ⌄'s
+  grid was blank, and pane boxes, the Find box and comment cards had no edges.
+- Table ⌄'s heading names the size; a table, picture or icon inserted is selected with its tab
+  chosen; the Symbol dialog has 15 columns and Close; the Icons dialog is as wide as PowerPoint's.
+- Picture Border and Shading have Eyedropper and PowerPoint's More … Colors names; a picture's
+  right-click Layers opens the Selection pane and Set as Background › is there.
+- Background › Apply to All put nothing on the slides with a solid colour.
 
 ## Since the check
 
