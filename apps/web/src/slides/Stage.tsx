@@ -16,11 +16,13 @@ import {
   cutSelection,
   deleteObjects,
   duplicateObjects,
+  idMaker,
   insertShape,
   nudge,
   paste,
   run,
   slideView,
+  treeIds,
 } from './commands.ts';
 import {
   type Box,
@@ -57,7 +59,16 @@ const SLOP = 3;
 const ROTATE_GAP = 22;
 
 type Gesture =
-  | { kind: 'move'; ids: string[]; boxes: Map<string, Box>; from: Point; at: Point; moved: boolean }
+  | {
+      kind: 'move';
+      ids: string[];
+      boxes: Map<string, Box>;
+      from: Point;
+      at: Point;
+      moved: boolean;
+      /** Smart guides the moved objects line up with, in slide px. */
+      guides?: { x: number[]; y: number[] };
+    }
   | {
       kind: 'resize';
       id: string;
@@ -97,6 +108,47 @@ function slideList(
   }
   laidOut = { book, key, list };
   return list;
+}
+
+/** How near, in screen px, an edge or centre comes before a smart guide takes it. */
+const GUIDE_SNAP = 5;
+
+/** The low edge, centre and high edge of boxes, across or down. */
+function span(list: Box[], across: boolean): number[] {
+  const lo = Math.min(...list.map((b) => (across ? b.x : b.y)));
+  const hi = Math.max(...list.map((b) => (across ? b.x + b.width : b.y + b.height)));
+  return [lo, (lo + hi) / 2, hi];
+}
+
+/** The move after smart guides: the moved boxes' left, centre and right (and top, middle and
+ * bottom) snap to the nearest of the other objects' and the slide's, within `reach`. */
+function smartGuides(
+  boxes: Box[],
+  by: Point,
+  others: Box[],
+  size: { width: number; height: number },
+  reach: number,
+): { dx: number; dy: number; guides: { x: number[]; y: number[] } } {
+  if (!boxes.length) return { dx: by.x, dy: by.y, guides: { x: [], y: [] } };
+  const axis = (across: boolean, move: number, length: number) => {
+    const mine = span(boxes, across).map((v) => v + move);
+    const lines = [0, length / 2, length, ...others.flatMap((o) => span([o], across))];
+    let best: number | undefined;
+    for (const m of mine)
+      for (const l of lines) {
+        const d = l - m;
+        if (Math.abs(d) <= reach && (best === undefined || Math.abs(d) < Math.abs(best))) best = d;
+      }
+    if (best === undefined) return { move, guides: [] };
+    const snapped = mine.map((m) => m + (best ?? 0));
+    return {
+      move: move + best,
+      guides: [...new Set(lines.filter((l) => snapped.some((m) => Math.abs(m - l) < 0.01)))],
+    };
+  };
+  const x = axis(true, by.x, size.width);
+  const y = axis(false, by.y, size.height);
+  return { dx: x.move, dy: y.move, guides: { x: x.guides, y: y.guides } };
 }
 
 /** Objects whose text can be edited in place. */
@@ -319,7 +371,21 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
           at = dx > dy ? { x: p.x, y: g.from.y } : { x: g.from.x, y: p.y };
         }
         const moved = g.moved || Math.hypot(p.x - g.from.x, p.y - g.from.y) * z > SLOP;
-        setGesture({ ...g, at, moved });
+        // Smart guides: edges and centres line up with other objects' and the slide's.
+        const others = objects.filter((o) => !g.ids.includes(o.id) && !o.hidden).map(boxOf);
+        const snapped = smartGuides(
+          [...g.boxes.values()],
+          { x: at.x - g.from.x, y: at.y - g.from.y },
+          others,
+          { width: slideWidth, height: slideHeight },
+          GUIDE_SNAP / z,
+        );
+        setGesture({
+          ...g,
+          at: { x: g.from.x + snapped.dx, y: g.from.y + snapped.dy },
+          moved,
+          guides: snapped.guides,
+        });
         return;
       }
       case 'resize': {
@@ -415,6 +481,25 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         }
         const dx = g.at.x - g.from.x;
         const dy = g.at.y - g.from.y;
+        // Option (Alt) held as the drag ends: copies go there, and the originals stay.
+        if (e.altKey && slide) {
+          const make = idMaker(book);
+          const tops = objects.filter((o) => g.ids.includes(o.id));
+          const pairs = treeIds(tops).map((id): [string, string] => [id, make.object(slide)]);
+          const copies = new Map(pairs);
+          if (
+            run(book, [
+              {
+                type: 'duplicateShapes',
+                shapes: tops.map((o) => o.id),
+                ids: Object.fromEntries(pairs) as unknown as Map<string, string>,
+                offset: { x: dx, y: dy },
+              },
+            ])
+          )
+            view.set({ objects: tops.map((o) => copies.get(o.id) ?? o.id) });
+          return;
+        }
         run(
           book,
           [...g.boxes].map(([id, b]) => ({
@@ -624,6 +709,23 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
           />
         );
       })}
+      {gesture?.kind === 'move' &&
+        gesture.moved &&
+        gesture.guides?.x.map((x) => (
+          <line
+            key={'gx' + x}
+            className="sl-guide"
+            x1={s(x)}
+            x2={s(x)}
+            y1={0}
+            y2={s(slideHeight)}
+          />
+        ))}
+      {gesture?.kind === 'move' &&
+        gesture.moved &&
+        gesture.guides?.y.map((y) => (
+          <line key={'gy' + y} className="sl-guide" x1={0} x2={s(slideWidth)} y1={s(y)} y2={s(y)} />
+        ))}
       {gesture?.kind === 'marquee' && (
         <rect
           className="sl-marquee"

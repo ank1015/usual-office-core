@@ -259,6 +259,8 @@ export function TextEditing({
       } else typeText(book, view, '\t');
       handled();
     } else if (k === 'Escape') {
+      // The keyboard goes back to the slide, with the object selected.
+      field.current?.closest<HTMLElement>('.sl-overlay')?.focus({ preventScroll: true });
       endEditing(book, view);
       handled();
     } else if (mod && !e.altKey) {

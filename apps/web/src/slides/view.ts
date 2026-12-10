@@ -28,8 +28,6 @@ export type ViewState = {
   editing: Editing | undefined;
   /** Character formatting the next typing at the caret takes (Bold with no selection). */
   pending: RunSet | undefined;
-  /** The pane open at the right: Format Shape, Format Background or the Selection pane. */
-  pane: 'format' | 'background' | 'selection' | undefined;
 };
 
 export const MIN_ZOOM = 10;
@@ -48,7 +46,6 @@ export class SlidesView {
     drawing: undefined,
     editing: undefined,
     pending: undefined,
-    pane: undefined,
   };
   #listeners = new Set<() => void>();
 

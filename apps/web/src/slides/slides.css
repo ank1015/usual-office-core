@@ -598,3 +598,10 @@
 .sl-dialog-row > span:first-child {
   min-width: 60px;
 }
+
+/* Smart guides while objects are dragged (SLIDES-EDIT-005). */
+.sl-guide {
+  stroke: #e81123;
+  stroke-dasharray: 4 3;
+  stroke-width: 1;
+}
