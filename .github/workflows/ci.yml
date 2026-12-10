@@ -96,7 +96,7 @@ jobs:
           retention-days: 7
 
   browser:
-    name: Browser tests (${{ matrix.shard }}/4)
+    name: Browser tests (${{ matrix.shard }}/5)
     needs: build
     runs-on: ubuntu-latest
     # Playwright's own image, the browser and what it needs installed: nothing comes from
@@ -106,7 +106,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -124,7 +124,7 @@ jobs:
           name: engine
           path: packages/core/wasm/
       # Each test as it runs, so that a slow one shows where.
-      - run: pnpm exec playwright test --shard ${{ matrix.shard }}/4
+      - run: pnpm exec playwright test --shard ${{ matrix.shard }}/5
       - uses: actions/upload-artifact@v5
         if: failure()
         with:
