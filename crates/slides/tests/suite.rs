@@ -2062,3 +2062,37 @@ fn a_cells_margins_anchor_and_alignment() {
         ("bottom", "center", 0.0, 0.0)
     );
 }
+
+/// SLIDES-TEXT-002: Set Proofing Language: a range's language and Don't check spelling.
+#[test]
+fn proofing_language() {
+    use serde_json::json;
+    use usual_slides::template::NewSize;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    run(
+        &mut deck,
+        json!([
+            { "type": "addShape", "id": "b1", "on": "s1", "kind": "textBox", "text": "colour colour" },
+            { "type": "formatText", "target": "b1", "from": 0, "to": 6, "set": { "language": "en-GB", "noProof": true } },
+        ]),
+    )
+    .unwrap();
+    let f = deck.text_format("b1", 0, 6).unwrap();
+    assert_eq!(
+        (f.run.language.as_deref(), f.run.no_proof),
+        (Some("en-GB"), Some(true))
+    );
+    assert_eq!(
+        deck.text_format("b1", 7, 13).unwrap().run.no_proof,
+        Some(false)
+    );
+    run(
+        &mut deck,
+        json!({ "type": "formatText", "target": "b1", "from": 0, "to": 6, "set": { "noProof": false } }),
+    )
+    .unwrap();
+    assert_eq!(
+        deck.text_format("b1", 0, 13).unwrap().run.no_proof,
+        Some(false)
+    );
+}

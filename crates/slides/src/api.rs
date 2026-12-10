@@ -960,6 +960,13 @@ pub struct RunSet {
         skip_serializing_if = "Option::is_none"
     )]
     pub language: Set<String>,
+    /// Don't check spelling (Set Proofing Language).
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub no_proof: Set<bool>,
 }
 
 const UNDERLINES: [&str; 18] = [
@@ -1079,6 +1086,9 @@ impl RunSet {
         }
         if let Some(v) = &self.language {
             r.lang.clone_from(v);
+        }
+        if let Some(v) = self.no_proof {
+            r.no_proof = v.filter(|on| *on);
         }
         Ok(())
     }
@@ -1407,6 +1417,9 @@ pub fn run_view(r: &RunProps) -> serde_json::Map<String, serde_json::Value> {
     }
     if let Some(l) = &r.lang {
         put("language", l.clone().into());
+    }
+    if r.no_proof == Some(true) {
+        put("noProof", true.into());
     }
     m
 }
