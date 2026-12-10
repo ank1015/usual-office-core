@@ -14,6 +14,7 @@ import type {
 import { paintChart } from './charts/paintChart.ts';
 import { bevelOutline, drawnApart, pictureLook, strokeCompound } from './insert/effects.ts';
 import { cssFont } from './measure.ts';
+import { linearLightStops } from './render/gradient.ts';
 import { pictureFill } from './render/pictureFill.ts';
 import { patternStyle } from './render/patterns.ts';
 import {
@@ -138,7 +139,7 @@ function style(
         cx + Math.cos(a) * half,
         cy + Math.sin(a) * half,
       );
-      for (const stop of paint.stops) g.addColorStop(Math.min(1, Math.max(0, stop.at)), stop.color);
+      for (const stop of linearLightStops(paint.stops)) g.addColorStop(stop.at, stop.color);
       return g;
     }
     case 'path': {
@@ -147,7 +148,7 @@ function style(
       const fy = box.y + box.h * ((t + (1 - b)) / 2);
       const radius = Math.hypot(box.w, box.h) / (paint.path === 'circle' ? 2 : 1.6);
       const g = ctx.createRadialGradient(fx, fy, 0, fx, fy, radius);
-      for (const stop of paint.stops) g.addColorStop(Math.min(1, Math.max(0, stop.at)), stop.color);
+      for (const stop of linearLightStops(paint.stops)) g.addColorStop(stop.at, stop.color);
       return g;
     }
     case 'pattern':
