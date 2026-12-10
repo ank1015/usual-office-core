@@ -34,6 +34,7 @@ fn default_name(kind: &str, geometry: &str) -> String {
         ("textBox", _) => "TextBox".into(),
         ("picture", _) => "Picture".into(),
         ("table", _) => "Table".into(),
+        ("chart", _) => "Chart".into(),
         ("connector", "line") => "Straight Connector".into(),
         ("connector", "straightConnector1") => "Straight Arrow Connector".into(),
         ("connector", g) if g.starts_with("bent") => "Connector: Elbow".into(),
@@ -197,6 +198,26 @@ pub(crate) fn add(deck: &mut Deck, a: &AddShape) -> Result<(), Error> {
             )
         }
         "table" => super::tables::new_table_xml(deck, a, n, &name)?,
+        "chart" => {
+            // 640 × 360 px in the middle of the slide, unless given.
+            let (w, h) = (a.width.unwrap_or(640.0), a.height.unwrap_or(360.0));
+            let placed = AddShape {
+                x: a.x.or(Some((crate::api::to_px(deck.size.width) - w) / 2.0)),
+                y: a.y
+                    .or(Some((crate::api::to_px(deck.size.height) - h) / 2.0)),
+                ..a.clone()
+            };
+            let xfrm = xfrm_xml(&placed, w, h)?;
+            super::charts::new_chart_xml(
+                deck,
+                place,
+                a.chart.as_ref(),
+                a.data.as_ref(),
+                &xfrm,
+                n,
+                &name,
+            )?
+        }
         "connector" => {
             if !matches!(
                 geometry.as_str(),
@@ -642,6 +663,7 @@ fn update_one(deck: &mut Deck, id: &str, set: &ShapeSet) -> Result<(), Error> {
             set_decorative(nv, on);
         }
     }
+    super::pictures::apply(&mut s, set, id)?;
     let box_fields = [set.x, set.y, set.width, set.height];
     if box_fields.iter().any(|f| matches!(f, Some(None))) {
         if s.placeholder().is_some() {
@@ -892,7 +914,10 @@ pub(crate) fn duplicate(
             None => loc.place,
         };
         if target != loc.place {
-            if matches!(copy, ShapeChoice::Frame(_)) && super::tables::table_of(&copy).is_none() {
+            if matches!(copy, ShapeChoice::Frame(_))
+                && super::tables::table_of(&copy).is_none()
+                && super::charts::chart_rel(&copy).is_none()
+            {
                 return Err(Error::kept(id));
             }
             if copy.placeholder().is_some() {
@@ -918,6 +943,7 @@ pub(crate) fn duplicate(
             });
             *rels_mut(deck, target) = rels;
         }
+        super::charts::copy_part(deck, &mut copy, loc.place, target)?;
         let mut next = next_drawing_id(tree(deck, target));
         renumber(&mut copy, ids, &mut next)?;
         if (dx, dy) != (0, 0)

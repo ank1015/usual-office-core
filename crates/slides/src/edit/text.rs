@@ -619,3 +619,93 @@ pub(crate) fn set_body(deck: &mut Deck, name: &str, set: &BodySet) -> Result<(),
     }
     Ok(())
 }
+
+/// `setLink` (SLIDES-TEXT-010): a range's runs get the link, or lose theirs. A URL is an external
+/// relationship of the place the text is in; a slide, a relationship to its part.
+pub(crate) fn set_link(
+    deck: &mut Deck,
+    name: &str,
+    from: usize,
+    to: usize,
+    link: Option<&crate::ops::LinkSpec>,
+) -> Result<(), Error> {
+    use usual_drawingml::props::Hyperlink;
+    let t = target(deck, name)?;
+    let place = match &t {
+        Target::Shape(l) | Target::Cell(l, _, _) => l.place,
+        Target::Notes(i) => super::Place::Notes(*i),
+    };
+    check_range(body(deck, &t), from, to)?;
+    let link = match link {
+        None => None,
+        Some(l) => {
+            let tooltip = l.tooltip.clone().filter(|t| !t.is_empty());
+            if let Some(url) = l.url.as_deref().filter(|u| !u.trim().is_empty()) {
+                let rels = super::rels_mut(deck, place);
+                let mut n = rels.len() + 1;
+                while rels.iter().any(|r| r.id == format!("rId{n}")) {
+                    n += 1;
+                }
+                let id = format!("rId{n}");
+                rels.push(crate::model::Rel {
+                    id: id.clone(),
+                    kind: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink".into(),
+                    target: url.trim().to_owned(),
+                    external: true,
+                    written: String::new(),
+                });
+                Some(Hyperlink {
+                    id: Some(id),
+                    tooltip,
+                    ..Hyperlink::default()
+                })
+            } else if let Some(slide) = &l.slide {
+                let path = deck
+                    .slides
+                    .iter()
+                    .find(|s| &s.id == slide)
+                    .ok_or_else(|| Error::not_found("slide", slide))?
+                    .path
+                    .clone();
+                let id = crate::model::rel_id(super::rels_mut(deck, place), "slide", &path);
+                Some(Hyperlink {
+                    id: Some(id),
+                    action: Some("ppaction://hlinksldjump".into()),
+                    tooltip,
+                    ..Hyperlink::default()
+                })
+            } else if let Some(jump) = &l.jump {
+                if !["first", "last", "next", "previous"].contains(&jump.as_str()) {
+                    return Err(Error::invalid(format!("{jump:?} is not a jump")));
+                }
+                Some(Hyperlink {
+                    id: Some(String::new()),
+                    action: Some(format!("ppaction://hlinkshowjump?jump={jump}slide")),
+                    tooltip,
+                    ..Hyperlink::default()
+                })
+            } else {
+                return Err(Error::invalid("A link gives a url, a slide or a jump"));
+            }
+        }
+    };
+    let b = body(deck, &t);
+    let mut start = 0;
+    for p in &mut b.paragraphs {
+        let len = para_len(p);
+        let end = start + len;
+        let (lo, hi) = (from.max(start), to.min(end));
+        if lo < hi {
+            let i = split_at(p, lo - start);
+            let j = split_at(p, hi - start);
+            for r in &mut p.runs[i..j] {
+                if let Some(props) = props_mut(r) {
+                    props.hlink_click = link.clone().map(Box::new);
+                }
+            }
+        }
+        tidy(p);
+        start = end + 1;
+    }
+    Ok(())
+}

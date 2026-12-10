@@ -57,7 +57,7 @@ test('SLIDES-EDIT-009, SLIDES-EDIT-013: Slide Sorter moves slides; Slide Master 
   await page.keyboard.press('Escape');
 
   // View: Notes | Slide Master, Slide Sorter, Normal | Zoom, Fit To Window.
-  await page.getByRole('tab', { name: 'View' }).click();
+  await page.getByRole('tab', { name: 'View', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Fit To Window' })).toBeDisabled();
   await page.getByRole('button', { name: 'Slide Master', exact: true }).click();
 
@@ -102,7 +102,7 @@ test('SLIDES-EDIT-009, SLIDES-EDIT-013: Slide Sorter moves slides; Slide Master 
   await expect(page.getByRole('listbox', { name: 'Slides' })).toBeVisible();
 
   // View › Zoom: the Zoom to dialog, Fit and seven percents.
-  await page.getByRole('tab', { name: 'View' }).click();
+  await page.getByRole('tab', { name: 'View', exact: true }).click();
   await page.getByRole('button', { name: 'Zoom', exact: true }).click();
   const zoom = page.getByRole('dialog', { name: 'Zoom to' });
   await expect(zoom.getByRole('radio')).toHaveCount(8);

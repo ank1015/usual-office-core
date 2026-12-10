@@ -6,11 +6,13 @@
 
 pub mod api;
 mod apply;
+pub mod chart;
 pub mod display;
 mod edit;
 pub mod editing;
 mod error;
 mod ids;
+pub mod insert;
 mod json;
 pub mod model;
 pub mod motion;

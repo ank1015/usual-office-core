@@ -6,6 +6,8 @@
     clippy::needless_pass_by_value,
     reason = "wasm-bindgen gives owned strings and vectors"
 )]
+mod insert;
+
 use usual_slides::Deck;
 use usual_slides::display::DisplayOptions;
 use usual_slides::display::text::{Font, Measure, Measurer};

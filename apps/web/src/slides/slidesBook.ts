@@ -172,6 +172,12 @@ export class SlidesBook {
     return reverse;
   }
 
+  /** A batch that is no undo step of its own: a linked chart following its data
+   * (SLIDES-CHART-004). */
+  follow(ops: Op[]): void {
+    if (ops.length) this.#commit(ops);
+  }
+
   /** Ends joining: the next batch starts a step of its own. */
   seal(): void {
     const top = this.#undo.at(-1);

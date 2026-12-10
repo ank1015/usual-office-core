@@ -77,10 +77,11 @@ export class SlidesView {
 
   set(next: Partial<ViewState>): void {
     const merged = { ...this.#state, ...next };
-    // Editing ends with its object's selection or slide.
+    // Editing ends with its object's selection or slide (a table cell's object is its table).
     if (
       merged.editing &&
-      (merged.slide !== this.#state.slide || !merged.objects.includes(merged.editing.id))
+      (merged.slide !== this.#state.slide ||
+        !merged.objects.includes(merged.editing.id.split(':')[0] ?? ''))
     ) {
       merged.editing = undefined;
       merged.pending = undefined;

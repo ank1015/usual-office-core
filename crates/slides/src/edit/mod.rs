@@ -12,18 +12,31 @@
 #![allow(clippy::cast_precision_loss)]
 
 mod assets;
+mod charts;
 mod comments;
 mod design;
 mod glue;
 mod masters;
 mod motion;
 mod notes;
+mod pictures;
 pub(crate) mod shapes;
 mod slides;
 mod styles;
+pub(crate) mod table_styles;
 mod tables;
+mod wordart;
+pub(crate) use charts::chart_rel;
 pub(crate) use tables::{cell_index, table_of};
 pub(crate) mod text;
+
+/// The built-in table styles' ids and names in the gallery's order (SLIDES-TABLE-004).
+pub(crate) fn table_style_list() -> Vec<(String, String, String)> {
+    table_styles::builtins()
+        .into_iter()
+        .map(|b| (b.id.to_owned(), b.name.clone(), b.group.to_owned()))
+        .collect()
+}
 
 use crate::Error;
 use crate::model::{Deck, Rels};
@@ -145,6 +158,29 @@ pub(crate) fn apply(
             style,
             options,
         } => tables::set_style(deck, table, style.as_ref(), options.as_ref()),
+        Op::ChangePicture { shape, asset } => pictures::change(deck, shape, asset),
+        Op::UpdateChart { shape, set } => charts::update(deck, shape, set),
+        Op::SetChartData { shape, data } => charts::set_data(deck, shape, data),
+        Op::SetLink {
+            target,
+            from,
+            to,
+            link,
+        } => text::set_link(
+            deck,
+            target,
+            *from,
+            *to,
+            link.as_ref().and_then(Option::as_ref),
+        ),
+        Op::InsertWordArt {
+            id,
+            on,
+            style,
+            text,
+            x,
+            y,
+        } => wordart::insert(deck, id, on, *style, text, *x, *y),
         Op::AddEffect {
             id,
             shape,
@@ -259,6 +295,7 @@ pub(crate) fn apply(
         Op::DeleteLayout { layout } => masters::delete_layout(deck, layout),
         Op::Restore(r) => crate::apply::restore(deck, r),
     }?;
+    charts::prune(deck);
     let _ = issues;
     Ok(())
 }
@@ -360,7 +397,7 @@ fn find_path(shapes: &[ShapeChoice], id: &str, path: &mut Vec<usize>) -> bool {
 }
 
 /// Every place that holds objects.
-fn places(deck: &Deck) -> Vec<Place> {
+pub(crate) fn places(deck: &Deck) -> Vec<Place> {
     let mut out = Vec::new();
     for (i, s) in deck.slides.iter().enumerate() {
         out.push(Place::Slide(i));

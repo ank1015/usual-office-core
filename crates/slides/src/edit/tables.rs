@@ -1021,12 +1021,7 @@ pub(crate) fn set_style(
     if let Some(Some(id)) = style {
         if id == DEFAULT_STYLE {
             ensure_default_style(deck);
-        } else if !deck.table_styles.as_ref().is_some_and(|p| {
-            p.xml
-                .styles
-                .iter()
-                .any(|s| s.style_id.as_deref() == Some(id.as_str()))
-        }) {
+        } else if !super::table_styles::ensure(deck, id) {
             return Err(Error::not_found("table style", id));
         }
     }

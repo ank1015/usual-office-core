@@ -51,6 +51,11 @@ fn examples() -> Vec<Value> {
         json!({ "type": "updateCells", "cells": { "from": "t1:r2:c1", "to": "t1:r2:c2" }, "set": { "fill": { "type": "solid", "color": "#ffeeaa" }, "anchor": "middle",
                 "borders": { "bottom": { "width": 2, "fill": { "type": "solid", "color": "#333333" } } }, "margins": { "left": 12 } } }),
         json!({ "type": "setTableStyle", "table": "t1", "style": "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}", "options": { "bandRow": false, "firstCol": true } }),
+        json!({ "type": "changePicture", "shape": "pic", "asset": "img" }),
+        json!({ "type": "updateChart", "shape": "ch1", "set": { "kind": "line", "legend": "right", "title": "Sales" } }),
+        json!({ "type": "setChartData", "shape": "ch1", "data": [["", "Sales"], ["North", 1200], ["South", 950]] }),
+        json!({ "type": "setLink", "target": "box", "from": 0, "to": 5, "link": { "url": "https://example.com" } }),
+        json!({ "type": "insertWordArt", "id": "w9", "on": "s1", "style": 2, "text": "Your text here" }),
         json!({ "type": "addEffect", "id": "e9", "shape": "dot", "class": "entrance", "preset": "flyIn", "direction": "fromLeft", "start": "afterPrevious" }),
         json!({ "type": "deleteEffects", "effects": ["e1"] }),
         json!({ "type": "moveEffect", "effect": "e1", "to": 0 }),
@@ -81,7 +86,8 @@ fn examples() -> Vec<Value> {
 
 /// The deck every example applies to: a new deck with a second slide holding a table, objects
 /// `box` (with text), `dot`, and the group `pair`, an effect `e1`, a section `intro`, a comment
-/// thread `c1`, an unused picture asset `img` and a second master `m2`.
+/// thread `c1`, an unused picture asset `img`, the picture `pic` of the asset `photo`, the chart `ch1` and a second master
+/// `m2`.
 ///
 /// # Panics
 ///
@@ -101,6 +107,9 @@ pub fn fixture() -> crate::Deck {
         { "type": "addSection", "id": "intro", "name": "Intro", "at": 1 },
         { "type": "addComment", "id": "c1", "slide": "s1", "text": "Looks good" },
         { "type": "addAsset", "id": "img", "mime": "image/png", "bytes": [137, 80, 78, 71, 13, 10, 26, 10] },
+        { "type": "addAsset", "id": "photo", "mime": "image/png", "bytes": [137, 80, 78, 71, 13, 10, 26, 10, 0] },
+        { "type": "addShape", "id": "pic", "on": "s1", "kind": "picture", "asset": "photo", "width": 100, "height": 100 },
+        { "type": "addShape", "id": "ch1", "on": "s1", "kind": "chart", "data": [["", "Sales"], ["North", 1200]] },
         { "type": "addMaster", "id": "m2", "name": "Spare", "from": "m1",
           "layoutIds": ["m2-l1", "m2-l2", "m2-l3", "m2-l4", "m2-l5", "m2-l6", "m2-l7", "m2-l8", "m2-l9", "m2-l10", "m2-l11"] },
     ]))

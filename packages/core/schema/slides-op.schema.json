@@ -382,10 +382,28 @@
           "format": "uint",
           "minimum": 0
         },
+        "chart": {
+          "description": "A chart's spec and data (SLIDES-CHART-001).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "columns": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/ColumnSpec"
+          }
+        },
+        "data": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "array",
+            "items": true
           }
         },
         "effects": {
@@ -1487,6 +1505,183 @@
       "required": ["type", "table"]
     },
     {
+      "description": "Swaps a picture's asset, keeping its size, crop and formatting (SLIDES-SHAPE-011).",
+      "type": "object",
+      "properties": {
+        "asset": {
+          "type": "string"
+        },
+        "shape": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "changePicture"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "asset": "img",
+          "shape": "pic",
+          "type": "changePicture"
+        }
+      ],
+      "required": ["type", "shape", "asset"]
+    },
+    {
+      "description": "Changes a chart's spec (SLIDES-CHART-001).",
+      "type": "object",
+      "properties": {
+        "set": {
+          "$ref": "#/$defs/ChartSpec"
+        },
+        "shape": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "updateChart"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "set": {
+            "kind": "line",
+            "legend": "right",
+            "title": "Sales"
+          },
+          "shape": "ch1",
+          "type": "updateChart"
+        }
+      ],
+      "required": ["type", "shape", "set"]
+    },
+    {
+      "description": "Sets a chart's data: rows, the first the series' names, the first column the categories.",
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": true
+          }
+        },
+        "shape": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "setChartData"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "data": [
+            ["", "Sales"],
+            ["North", 1200],
+            ["South", 950]
+          ],
+          "shape": "ch1",
+          "type": "setChartData"
+        }
+      ],
+      "required": ["type", "shape", "data"]
+    },
+    {
+      "description": "Sets or takes off the link of a range of text (SLIDES-TEXT-010).",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "link": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LinkSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "target": {
+          "type": "string"
+        },
+        "to": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "setLink"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "from": 0,
+          "link": {
+            "url": "https://example.com"
+          },
+          "target": "box",
+          "to": 5,
+          "type": "setLink"
+        }
+      ],
+      "required": ["type", "target", "from", "to"]
+    },
+    {
+      "description": "Adds a text box of `WordArt` in one of the 20 styles (SLIDES-TEXT-013).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "on": {
+          "type": "string"
+        },
+        "style": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "insertWordArt"
+        },
+        "x": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "y": {
+          "type": ["number", "null"],
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "id": "w9",
+          "on": "s1",
+          "style": 2,
+          "text": "Your text here",
+          "type": "insertWordArt"
+        }
+      ],
+      "required": ["type", "id", "on", "style", "text"]
+    },
+    {
       "description": "Adds an animation effect to an object (SLIDES-MOTION-003). Durations and delays are ms.",
       "type": "object",
       "properties": {
@@ -2270,6 +2465,32 @@
     }
   ],
   "$defs": {
+    "AdjustSet": {
+      "description": "A picture's adjustments to set.",
+      "type": "object",
+      "properties": {
+        "brightness": {
+          "description": "Picture Corrections: -1 to 1, 0 for none; `null` takes it off.",
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "contrast": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "saturation": {
+          "description": "0 to 2, 1 for none (`a:hsl` holds up to 200%).",
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "transparency": {
+          "description": "0 to 1; `null` takes it off.",
+          "type": ["number", "null"],
+          "format": "double"
+        }
+      },
+      "additionalProperties": false
+    },
     "AdvanceSpec": {
       "type": "object",
       "properties": {
@@ -2530,6 +2751,64 @@
         }
       ]
     },
+    "ChartLink": {
+      "description": "A range of a sheet tab in the same workbook that a chart's data follows.",
+      "type": "object",
+      "properties": {
+        "range": {
+          "description": "The range, as `Sheet1!A1:D5` or `A1:D5`.",
+          "type": "string"
+        },
+        "tab": {
+          "description": "The sheet tab's id in the workbook.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["tab", "range"]
+    },
+    "ChartSpec": {
+      "description": "A chart's spec, as `addShape` and `updateChart` give it. Every field may be left out.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "`column`, `bar`, `line`, `area`, `pie`, `doughnut` or `scatter`.",
+          "type": ["string", "null"]
+        },
+        "legend": {
+          "description": "`none`, `top`, `bottom`, `left` or `right`.",
+          "type": ["string", "null"]
+        },
+        "link": {
+          "description": "The data link; `null` takes it off, keeping the values.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartLink"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "markers": {
+          "description": "A line chart's markers.",
+          "type": ["boolean", "null"]
+        },
+        "stacking": {
+          "description": "`none`, `stacked` or `percent`.",
+          "type": ["string", "null"]
+        },
+        "style": {
+          "description": "`colorful`, or `accent1` … `accent6` for one accent's shades.",
+          "type": ["string", "null"]
+        },
+        "title": {
+          "description": "The title; `null` (or empty) for none.",
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false
+    },
     "ColorObject": {
       "type": "object",
       "properties": {
@@ -2596,6 +2875,33 @@
       },
       "additionalProperties": false,
       "required": ["count"]
+    },
+    "CropSpec": {
+      "description": "A picture's crop: fractions of the picture cut from each side, negative to add space.",
+      "type": "object",
+      "properties": {
+        "bottom": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "left": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "right": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "top": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        }
+      },
+      "additionalProperties": false
     },
     "DateSpec": {
       "description": "The date of `setHeaderFooter`.",
@@ -2998,6 +3304,26 @@
       },
       "additionalProperties": false
     },
+    "LinkSpec": {
+      "description": "A link of text (SLIDES-TEXT-010): an address, or a slide of the deck.",
+      "type": "object",
+      "properties": {
+        "jump": {
+          "description": "`first`, `last`, `next` or `previous`: a jump in the show (This Presentation's first four).",
+          "type": ["string", "null"]
+        },
+        "slide": {
+          "type": ["string", "null"]
+        },
+        "tooltip": {
+          "type": ["string", "null"]
+        },
+        "url": {
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false
+    },
     "MarginSet": {
       "description": "A cell's margins to set, in px.",
       "type": "object",
@@ -3320,10 +3646,32 @@
       "description": "An object's fields to set (SLIDES-SHAPE-002, -003); `null` goes back to inheriting or the\ndefault.",
       "type": "object",
       "properties": {
+        "adjust": {
+          "description": "A picture's adjustments.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AdjustSet"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "altText": {
           "anyOf": [
             {
               "$ref": "#/$defs/AltText"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "crop": {
+          "description": "A picture's crop (SLIDES-SHAPE-011); `null` takes it off.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CropSpec"
             },
             {
               "type": "null"

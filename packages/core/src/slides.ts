@@ -27,6 +27,10 @@ import type {
   SlidesNotesPage as NotesPage,
   SlidesMasterView as MasterView,
   SlidesFinding as Finding,
+  SlidesTableView as TableView,
+  SlidesTableStyleView as TableStyleView,
+  SlidesPictureView as PictureView,
+  SlidesChartView as ChartView,
 } from '../wasm/usual_wasm.js';
 
 export type {
@@ -75,6 +79,19 @@ export type {
   SlidesStyleSpec as StyleSpec,
   SlidesColorSpec as ColorSpec,
   SlidesLineSpec as LineSpec,
+  SlidesTableView as TableView,
+  SlidesTableCellView as TableCellView,
+  SlidesTableStyleView as TableStyleView,
+  SlidesPictureView as PictureView,
+  SlidesChartView as ChartView,
+  SlidesChartSeriesView as ChartSeriesView,
+  SlidesChartSpec as ChartSpec,
+  SlidesChartLink as ChartLink,
+  SlidesCropSpec as CropSpec,
+  SlidesLinkSpec as LinkSpec,
+  SlidesFrameItem as FrameItem,
+  SlidesImageItem as ImageItem,
+  SlidesCellBox as CellBox,
 } from '../wasm/usual_wasm.js';
 
 /** A run measured: each grapheme cluster's length in UTF-16 code units and its advance in px
@@ -378,6 +395,26 @@ export class Deck implements Disposable {
   /** The assets the deck names whose bytes it does not have. */
   missingAssets(): string[] {
     return read(() => this.#inner.missingAssets());
+  }
+
+  /** A table's style, options, rows, columns and cells. */
+  table(id: string): TableView | null {
+    return read(() => this.#inner.table(id));
+  }
+
+  /** The built-in table styles in the gallery's order, then the file's own. */
+  tableStyles(): TableStyleView[] {
+    return read(() => this.#inner.tableStyles());
+  }
+
+  /** A picture's asset, crop, fit, transparency and alt text. */
+  picture(id: string): PictureView | null {
+    return read(() => this.#inner.picture(id));
+  }
+
+  /** A chart's spec and data, its colours worked out. */
+  chart(id: string): ChartView | null {
+    return read(() => this.#inner.chart(id));
   }
 
   free(): void {

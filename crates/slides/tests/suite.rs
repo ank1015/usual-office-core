@@ -1617,3 +1617,313 @@ fn change_case_keeps_each_runs_formatting() {
         .is_err()
     );
 }
+
+/// SLIDES-TABLE-001, -004, SLIDES-SHAPE-011, SLIDES-CHART-001, -003, SLIDES-TEXT-010, -013:
+/// what the editor's Insert tab and contextual tabs read and change.
+#[allow(clippy::too_many_lines)]
+#[test]
+fn tables_pictures_charts_links_and_wordart_for_the_insert_tab() {
+    use serde_json::json;
+    use usual_slides::display::{DisplayOptions, Item, text::FixedMeasurer};
+    use usual_slides::template::NewSize;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+
+    // The 74 built-in table styles, and one written into the deck when a table takes it.
+    let styles = deck.table_styles();
+    assert_eq!(styles.len(), 74);
+    assert_eq!(styles[0].name, "No Style, No Grid");
+    assert_eq!(styles[73].name, "Dark Style 2 - Accent 5/Accent 6");
+    assert!(
+        styles
+            .iter()
+            .all(|s| ["light", "medium", "dark"].contains(&s.group.as_str()))
+    );
+    let light = "{3B4B98B0-60AC-42C2-AFA5-B58CD77FA1E5}";
+    assert_eq!(
+        styles.iter().find(|s| s.id == light).unwrap().name,
+        "Light Style 1 - Accent 1"
+    );
+    run(
+        &mut deck,
+        json!([
+            { "type": "addShape", "id": "t1", "on": "s1", "kind": "table", "rows": [{ "id": "r1" }, { "id": "r2" }], "columns": [{ "id": "c1" }, { "id": "c2" }] },
+            { "type": "setTableStyle", "table": "t1", "style": light },
+            { "type": "mergeCells", "table": "t1", "from": "r1:c1", "to": "r1:c2" },
+        ]),
+    )
+    .unwrap();
+    let t = deck.table("t1").unwrap();
+    assert_eq!(t.style.as_deref(), Some(light));
+    assert_eq!((t.rows.len(), t.columns.len(), t.cells.len()), (2, 2, 4));
+    assert_eq!(
+        (
+            t.cells[0].name.as_str(),
+            t.cells[0].column_span,
+            t.cells[1].merged
+        ),
+        ("t1:r1:c1", 2, true)
+    );
+    let saved = Deck::from_pptx(&deck.to_pptx(&PptxOptions::default())).unwrap();
+    let held = &saved.table_styles.as_ref().unwrap().xml.styles;
+    assert!(held.iter().any(|s| s.style_id.as_deref() == Some(light)));
+
+    // A picture's crop and transparency, and its asset swapped.
+    run(
+        &mut deck,
+        json!([
+            { "type": "addAsset", "id": "a1", "mime": "image/png", "bytes": [137, 80, 78, 71, 13, 10, 26, 10, 1] },
+            { "type": "addAsset", "id": "a2", "mime": "image/png", "bytes": [137, 80, 78, 71, 13, 10, 26, 10, 2] },
+            { "type": "addShape", "id": "p1", "on": "s1", "kind": "picture", "asset": "a1", "width": 200, "height": 100 },
+            { "type": "updateShape", "shape": "p1", "set": { "crop": { "left": 0.1, "right": 0.25 }, "adjust": { "transparency": 0.5 } } },
+            { "type": "changePicture", "shape": "p1", "asset": "a2" },
+        ]),
+    )
+    .unwrap();
+    let p = deck.picture("p1").unwrap();
+    let crop = p.crop.unwrap();
+    assert_eq!(
+        (
+            p.asset.as_deref(),
+            crop.left,
+            crop.right,
+            crop.top,
+            p.transparency
+        ),
+        (Some("a2"), 0.1, 0.25, 0.0, 0.5)
+    );
+    let undo = run(
+        &mut deck,
+        json!({ "type": "updateShape", "shape": "p1", "set": { "crop": null } }),
+    )
+    .unwrap();
+    assert!(deck.picture("p1").unwrap().crop.is_none());
+    deck.apply(&undo.reverse, &usual_slides::ops::Context::default())
+        .unwrap();
+    assert!(deck.picture("p1").unwrap().crop.is_some());
+
+    // The corpus's column chart: its spec and data, and a change that keeps the rest of its part.
+    let mut charts = open("powerpoint/15-charts.pptx");
+    let ids: Vec<String> = charts
+        .owners()
+        .iter()
+        .flat_map(|o| o.shapes().iter().map(|s| s.id().to_owned()))
+        .filter(|id| charts.chart(id).is_some())
+        .collect();
+    assert_eq!(ids.len(), 2);
+    let c = charts.chart(&ids[0]).unwrap();
+    assert_eq!((c.kind.as_str(), c.legend.as_str()), ("column", "bottom"));
+    assert_eq!(c.categories, ["North", "South", "East"]);
+    assert_eq!(c.series[0].name, "Sales");
+    assert_eq!(
+        c.series[0].values,
+        [Some(1200.0), Some(950.0), Some(1430.0)]
+    );
+    assert_eq!(charts.chart(&ids[1]).unwrap().kind, "pie");
+    run(
+        &mut charts,
+        json!({ "type": "updateChart", "shape": ids[0], "set": { "legend": "right" } }),
+    )
+    .unwrap();
+    let again = Deck::from_pptx(&charts.to_pptx(&PptxOptions::default())).unwrap();
+    assert_eq!(again.chart(&ids[0]).unwrap().legend, "right");
+    assert_eq!(
+        again.chart(&ids[0]).unwrap().series[0].values[2],
+        Some(1430.0)
+    );
+    let part = &again.charts[0];
+    assert!(part.xml.contains("c:externalData") && !part.rels.is_empty());
+
+    // A new chart: drawn from its data, linked, copied, and its part gone with it.
+    run(
+        &mut deck,
+        json!({ "type": "addShape", "id": "ch", "on": "s1", "kind": "chart", "chart": { "kind": "pie" },
+                "data": [["", "Sales"], ["North", 1200], ["South", 950], ["East", 1430]] }),
+    )
+    .unwrap();
+    let c = deck.chart("ch").unwrap();
+    assert_eq!(
+        (c.kind.as_str(), c.title.as_deref()),
+        ("pie", Some("Chart Title"))
+    );
+    assert_eq!(c.data[2], [json!("South"), json!(950.0)]);
+    let list = deck
+        .display_list("s1", &DisplayOptions::default(), Some(&FixedMeasurer))
+        .unwrap();
+    let Some(Item::Chart(item)) = list.items.iter().find(|i| i.id() == "ch") else {
+        panic!("the chart's item")
+    };
+    assert_eq!(
+        (item.width, item.chart.as_ref().unwrap().series.len()),
+        (640.0, 1)
+    );
+    run(
+        &mut deck,
+        json!([
+            { "type": "setChartData", "shape": "ch", "data": [["", "Sales", "Costs"], ["North", 1, 2], ["South", "=2*3", 6]] },
+            { "type": "updateChart", "shape": "ch", "set": { "kind": "column", "link": { "tab": "t9", "range": "A1:C3" } } },
+        ]),
+    )
+    .unwrap();
+    let c = deck.chart("ch").unwrap();
+    assert_eq!((c.kind.as_str(), c.series.len()), ("column", 2));
+    assert_eq!(c.series[1].values, [Some(2.0), Some(6.0)]);
+    assert_eq!(c.link.unwrap().range, "A1:C3");
+    let saved = Deck::from_pptx(&deck.to_pptx(&PptxOptions::default())).unwrap();
+    let model = usual_slides::chart::read(&saved.charts[0].xml).unwrap();
+    assert_eq!(
+        (model.kind.as_str(), model.series[0].0.as_str()),
+        ("column", "Sales")
+    );
+    run(
+        &mut deck,
+        json!({ "type": "duplicateShapes", "shapes": ["ch"], "ids": { "ch": "ch2" }, "offset": { "x": 20, "y": 20 } }),
+    )
+    .unwrap();
+    assert_eq!(deck.charts.len(), 2);
+    run(
+        &mut deck,
+        json!({ "type": "updateChart", "shape": "ch2", "set": { "legend": "none" } }),
+    )
+    .unwrap();
+    assert_eq!(deck.chart("ch").unwrap().legend, "bottom");
+    run(
+        &mut deck,
+        json!({ "type": "deleteShapes", "shapes": ["ch2"] }),
+    )
+    .unwrap();
+    assert_eq!(deck.charts.len(), 1);
+
+    // A link of text, drawn in the theme's link colour and underlined; and WordArt.
+    run(
+        &mut deck,
+        json!([
+            { "type": "addShape", "id": "tb", "on": "s1", "kind": "textBox", "x": 10, "y": 10, "width": 300, "height": 40, "text": "Visit us" },
+            { "type": "setLink", "target": "tb", "from": 0, "to": 5, "link": { "url": "https://example.com", "tooltip": "Home" } },
+            { "type": "insertWordArt", "id": "w1", "on": "s1", "style": 3, "text": "Your text here" },
+        ]),
+    )
+    .unwrap();
+    assert!(
+        deck.slides[0]
+            .rels
+            .iter()
+            .any(|r| r.external && r.target == "https://example.com")
+    );
+    let format = deck.text_format("tb", 0, 5).unwrap();
+    assert_eq!(format.run.link.as_deref(), Some("https://example.com"));
+    run(
+        &mut deck,
+        json!({ "type": "setLink", "target": "tb", "from": 6, "to": 8, "link": { "jump": "next" } }),
+    )
+    .unwrap();
+    assert_eq!(
+        deck.text_format("tb", 6, 8).unwrap().run.link.as_deref(),
+        Some("jump:next")
+    );
+
+    // A comment on an object names the object by its own id, whatever its cNvPr id.
+    run(
+        &mut deck,
+        json!({ "type": "addComment", "id": "cm", "slide": "s1", "shape": "tb", "text": "Check this" }),
+    )
+    .unwrap();
+    let thread = deck
+        .comments(Some("s1"))
+        .unwrap()
+        .into_iter()
+        .find(|t| t.id == "cm")
+        .unwrap();
+    assert_eq!(thread.shape.as_deref(), Some("tb"));
+    let list = deck
+        .display_list("s1", &DisplayOptions::default(), Some(&FixedMeasurer))
+        .unwrap();
+    let Some(Item::Text(t)) = list.items.iter().find(|i| i.id() == "tb") else {
+        panic!("the text box")
+    };
+    assert_eq!(t.lines[0].runs[0].underline.as_deref(), Some("sng"));
+    let Some(Item::Image(picture)) = list.items.iter().find(|i| i.id() == "p1") else {
+        panic!("the picture")
+    };
+    assert_eq!(picture.alpha, Some(0.5));
+    let Some(Item::Group(table)) = list.items.iter().find(|i| i.id() == "t1") else {
+        panic!("the table")
+    };
+    let cells = table.cells.as_ref().unwrap();
+    assert_eq!(
+        (cells.len(), cells[0].column_span, cells[0].name.as_str()),
+        (3, 2, "t1:r1:c1")
+    );
+    assert_eq!(plain_text(&deck, "w1"), "Your text here");
+    let body = deck.shape("w1").unwrap().1.text_body().unwrap();
+    assert_eq!(
+        body.paragraphs[0].end_para_rpr.as_ref().unwrap().sz,
+        Some(5400)
+    );
+}
+
+/// SLIDES-SHAPE-011: Format Picture's Picture Corrections, kept in the file and drawn.
+#[test]
+fn picture_corrections() {
+    use serde_json::json;
+    use usual_slides::display::{DisplayOptions, Item, text::FixedMeasurer};
+    use usual_slides::template::NewSize;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    run(
+        &mut deck,
+        json!([
+            { "type": "addAsset", "id": "a1", "mime": "image/png", "bytes": [137, 80, 78, 71, 13, 10, 26, 10, 1] },
+            { "type": "addShape", "id": "p1", "on": "s1", "kind": "picture", "asset": "a1", "width": 200, "height": 100 },
+            { "type": "updateShape", "shape": "p1", "set": { "adjust": { "brightness": 0.2, "contrast": -0.4, "saturation": 1.5, "transparency": 0.25 } } },
+        ]),
+    )
+    .unwrap();
+    let saved = Deck::from_pptx(&deck.to_pptx(&PptxOptions::default())).unwrap();
+    let slide = saved.slides[0].id.clone();
+    let id = saved
+        .owners()
+        .iter()
+        .flat_map(|o| o.shapes().iter().map(|s| s.id().to_owned()))
+        .find(|id| saved.picture(id).is_some())
+        .unwrap();
+    let p = saved.picture(&id).unwrap();
+    assert_eq!(
+        (p.brightness, p.contrast, p.saturation, p.transparency),
+        (0.2, -0.4, 1.5, 0.25)
+    );
+    let list = saved
+        .display_list(&slide, &DisplayOptions::default(), Some(&FixedMeasurer))
+        .unwrap();
+    let Some(Item::Image(image)) = list.items.iter().find(|i| i.id() == id) else {
+        panic!("the picture's item")
+    };
+    let c = image.corrections.as_ref().unwrap();
+    assert_eq!((c.brightness, c.contrast, c.saturation), (0.2, -0.4, 1.5));
+
+    // Back to none, one at a time; out of range is refused.
+    run(
+        &mut deck,
+        json!({ "type": "updateShape", "shape": "p1", "set": { "adjust": { "brightness": 0, "saturation": null } } }),
+    )
+    .unwrap();
+    let p = deck.picture("p1").unwrap();
+    assert_eq!((p.brightness, p.contrast, p.saturation), (0.0, -0.4, 1.0));
+    run(
+        &mut deck,
+        json!({ "type": "updateShape", "shape": "p1", "set": { "adjust": { "contrast": null } } }),
+    )
+    .unwrap();
+    let list = deck
+        .display_list("s1", &DisplayOptions::default(), Some(&FixedMeasurer))
+        .unwrap();
+    let Some(Item::Image(image)) = list.items.iter().find(|i| i.id() == "p1") else {
+        panic!("the picture's item")
+    };
+    assert!(image.corrections.is_none());
+    assert!(
+        run(
+            &mut deck,
+            json!({ "type": "updateShape", "shape": "p1", "set": { "adjust": { "saturation": 3 } } }),
+        )
+        .is_err()
+    );
+}

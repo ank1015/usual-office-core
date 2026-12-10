@@ -159,6 +159,16 @@ pub struct ShapeSet {
     pub hidden: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alt_text: Option<AltText>,
+    /// A picture's crop (SLIDES-SHAPE-011); `null` takes it off.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub crop: Set<CropSpec>,
+    /// A picture's adjustments.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adjust: Option<AdjustSet>,
     #[serde(
         default,
         deserialize_with = "nullable",
@@ -229,6 +239,74 @@ pub struct AltText {
     pub decorative: Option<bool>,
 }
 
+/// A picture's crop: fractions of the picture cut from each side, negative to add space.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CropSpec {
+    #[serde(default)]
+    pub left: f64,
+    #[serde(default)]
+    pub top: f64,
+    #[serde(default)]
+    pub right: f64,
+    #[serde(default)]
+    pub bottom: f64,
+}
+
+/// A picture's adjustments to set.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AdjustSet {
+    /// 0 to 1; `null` takes it off.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub transparency: Set<f64>,
+    /// Picture Corrections: -1 to 1, 0 for none; `null` takes it off.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub brightness: Set<f64>,
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub contrast: Set<f64>,
+    /// 0 to 2, 1 for none (`a:hsl` holds up to 200%).
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub saturation: Set<f64>,
+}
+
+/// A link of text (SLIDES-TEXT-010): an address, or a slide of the deck.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LinkSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slide: Option<String>,
+    /// `first`, `last`, `next` or `previous`: a jump in the show (This Presentation's first four).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jump: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tooltip: Option<String>,
+}
+
 /// A new object (SLIDES-SHAPE-001).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -278,6 +356,19 @@ pub struct AddShape {
     pub rows: Vec<RowSpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub columns: Vec<ColumnSpec>,
+    /// A chart's spec and data (SLIDES-CHART-001).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chart: Option<crate::chart::ChartSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(
+        feature = "tsify",
+        tsify(type = "(string | number | boolean | null)[][]", optional)
+    )]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "Option<Vec<Vec<serde_json::Value>>>")
+    )]
+    pub data: Option<Vec<Vec<serde_json::Value>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -582,6 +673,8 @@ pub struct DeckParts {
     pub table_styles: Option<Option<Part<TableStyleList>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kept: Option<Vec<KeptPart>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub charts: Option<Vec<crate::chart::ChartPart>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub package: Option<Package>,
 }
@@ -1151,6 +1244,39 @@ pub enum Op {
         style: Set<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         options: Option<TableOptions>,
+    },
+    /// Swaps a picture's asset, keeping its size, crop and formatting (SLIDES-SHAPE-011).
+    ChangePicture { shape: String, asset: String },
+    /// Changes a chart's spec (SLIDES-CHART-001).
+    UpdateChart {
+        shape: String,
+        set: crate::chart::ChartSpec,
+    },
+    /// Sets a chart's data: rows, the first the series' names, the first column the categories.
+    SetChartData {
+        shape: String,
+        #[cfg_attr(feature = "tsify", tsify(type = "(string | number | boolean | null)[][]"))]
+        #[cfg_attr(feature = "schema", schemars(with = "Vec<Vec<serde_json::Value>>"))]
+        data: Vec<Vec<serde_json::Value>>,
+    },
+    /// Sets or takes off the link of a range of text (SLIDES-TEXT-010).
+    SetLink {
+        target: String,
+        from: usize,
+        to: usize,
+        #[serde(default, deserialize_with = "nullable")]
+        link: Set<LinkSpec>,
+    },
+    /// Adds a text box of `WordArt` in one of the 20 styles (SLIDES-TEXT-013).
+    InsertWordArt {
+        id: String,
+        on: String,
+        style: usize,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        y: Option<f64>,
     },
     /// Adds an animation effect to an object (SLIDES-MOTION-003). Durations and delays are ms.
     AddEffect {

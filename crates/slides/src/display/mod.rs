@@ -283,6 +283,44 @@ pub struct ImageItem {
     pub clip: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effects: Option<EffectsView>,
+    /// Its opacity, 0 to 1, when the picture is made transparent (SLIDES-SHAPE-011).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub alpha: Option<f64>,
+    /// Picture Corrections, when it has some.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub corrections: Option<Corrections>,
+}
+
+/// A picture's brightness and contrast (-1 to 1) and saturation (1 for none).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+pub struct Corrections {
+    pub brightness: f64,
+    pub contrast: f64,
+    pub saturation: f64,
+}
+
+fn corrections(blip: Option<&usual_drawingml::props::Blip>) -> Option<Corrections> {
+    use usual_drawingml::props::BlipEffect;
+    let blip = blip?;
+    let mut c = Corrections {
+        brightness: 0.0,
+        contrast: 0.0,
+        saturation: 1.0,
+    };
+    for e in &blip.effects {
+        match e {
+            BlipEffect::Luminance(l) => {
+                c.brightness = fraction(l.bright).clamp(-1.0, 1.0);
+                c.contrast = fraction(l.contrast).clamp(-1.0, 1.0);
+            }
+            BlipEffect::Hsl(h) => c.saturation = (1.0 + fraction(h.sat)).clamp(0.0, 2.0),
+            _ => {}
+        }
+    }
+    (c.brightness != 0.0 || c.contrast != 0.0 || c.saturation != 1.0).then_some(c)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -306,6 +344,29 @@ pub struct TextItem {
 pub struct GroupItem {
     pub id: String,
     pub items: Vec<Item>,
+    /// A table's cells as laid out, rows grown to their text, for the editor to find them by
+    /// (SLIDES-TABLE-006).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub cells: Option<Vec<CellBox>>,
+}
+
+/// A table cell's box in the slide's px: its table's transform, then its place in the table.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+#[serde(rename_all = "camelCase")]
+pub struct CellBox {
+    /// `<table>:<row>:<column>`.
+    pub name: String,
+    pub row: usize,
+    pub column: usize,
+    pub row_span: usize,
+    pub column_span: usize,
+    pub transform: Matrix,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
 }
 
 /// An object the engine does not draw itself: a chart (drawn by the sheets chart painter), or
@@ -320,6 +381,10 @@ pub struct FrameItem {
     pub transform: Matrix,
     pub width: f64,
     pub height: f64,
+    /// A chart's spec and data, to draw it by (SLIDES-CHART-004).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub chart: Option<Box<crate::chart::ChartView>>,
 }
 
 /// One thing to draw. Every item carries its object's id.
@@ -1062,7 +1127,7 @@ impl Ctx<'_> {
         group_fill: Option<&Paint>,
         out: &mut Vec<Item>,
     ) {
-        let Some((_, shape)) = self.deck.shape(&r.id) else {
+        let Some((owner, shape)) = self.deck.shape(&r.id) else {
             return;
         };
         if shape.non_visual().and_then(|n| n.hidden) == Some(true) {
@@ -1092,6 +1157,7 @@ impl Ctx<'_> {
                 out.push(Item::Group(GroupItem {
                     id: r.id.clone(),
                     items,
+                    cells: None,
                 }));
             }
             ShapeChoice::Frame(_) if kind == "table" => self.table(r, shape, m, tm, out),
@@ -1105,6 +1171,9 @@ impl Ctx<'_> {
                     transform: m,
                     width: round(w),
                     height: round(h),
+                    chart: (kind == "chart")
+                        .then(|| self.deck.chart_view(owner, shape).map(Box::new))
+                        .flatten(),
                 };
                 out.push(if kind == "chart" {
                     Item::Chart(item)
@@ -1136,6 +1205,16 @@ impl Ctx<'_> {
                     crop: rect4(blip.and_then(|b| b.src_rect.as_deref())),
                     clip,
                     effects: self.effects(r),
+                    alpha: blip
+                        .and_then(|b| b.blip.as_deref())
+                        .and_then(|b| {
+                            b.effects.iter().find_map(|e| match e {
+                                usual_drawingml::props::BlipEffect::AlphaModFix(a) => a.amt,
+                                _ => None,
+                            })
+                        })
+                        .map(|amt| round((amt as f64 / 100_000.0).clamp(0.0, 1.0))),
+                    corrections: corrections(blip.and_then(|b| b.blip.as_deref())),
                 }));
                 if let Some(line) = self.line(r) {
                     let d = geometry.and_then(|g| g.evaluate(w, h)).map_or_else(
@@ -1353,15 +1432,28 @@ impl Ctx<'_> {
                 spacing: round(props.spc.unwrap_or(0) as f64 / 100.0 * 4.0 / 3.0),
                 language: props.lang.clone(),
             },
-            fill: props.fill.as_deref().map_or_else(
-                || default_fill.cloned(),
-                |f| paint(self.deck, &self.scope, rels, f),
-            ),
+            // A link is drawn in the theme's hyperlink colour (SLIDES-TEXT-010).
+            fill: if props.hlink_click.is_some() {
+                Some(Paint::Solid {
+                    color: self
+                        .scope
+                        .color(&usual_drawingml::color::Color::scheme("hlink")),
+                })
+            } else {
+                props.fill.as_deref().map_or_else(
+                    || default_fill.cloned(),
+                    |f| paint(self.deck, &self.scope, rels, f),
+                )
+            },
             outline: props
                 .ln
                 .as_deref()
                 .and_then(|l| stroke(self.deck, &self.scope, rels, l)),
-            underline: props.u.clone().filter(|u| u != "none"),
+            underline: props
+                .u
+                .clone()
+                .or_else(|| props.hlink_click.is_some().then(|| "sng".into()))
+                .filter(|u| u != "none"),
             strike: props.strike.clone().filter(|s| s != "noStrike"),
             highlight: color(
                 &self.scope,
@@ -1558,14 +1650,16 @@ impl Ctx<'_> {
         out: &mut Vec<Item>,
     ) {
         let mut items = Vec::new();
+        let mut boxes = Vec::new();
         if let Some(t) = crate::edit::table_of(shape) {
-            for item in self.cells(r, shape, t, m) {
+            for item in self.cells(r, shape, t, m, &mut boxes) {
                 items.push(item);
             }
         }
         out.push(Item::Group(GroupItem {
             id: r.id.clone(),
             items,
+            cells: Some(boxes),
         }));
     }
 }

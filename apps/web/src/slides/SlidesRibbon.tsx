@@ -37,6 +37,8 @@ import {
   travel,
 } from './commands.ts';
 import { DesignTab } from './DesignRibbon.tsx';
+import { insertTabs, withContextual } from './insert/extras.tsx';
+import { IconsAndChart, InsertTail, PicturesButton, TableButton } from './insert/InsertGroups.tsx';
 import { DrawingControls, ShapeTab } from './ShapeRibbon.tsx';
 import { shapeEntries } from './ShapesGallery.tsx';
 import { useDeckVersion } from './hooks.ts';
@@ -659,7 +661,7 @@ function HomeTab() {
 }
 
 function InsertTab() {
-  const { view } = useEnv();
+  const { book, view } = useEnv();
   return (
     <RibbonTab label="Insert">
       <Group name="Slides">
@@ -672,6 +674,10 @@ function InsertTab() {
           text
           onClick={() => view.set({ drawing: 'textBox', focus: 'slide' })}
         />
+        <TableButton book={book} view={view} />
+      </Group>
+      <Group name="Images">
+        <PicturesButton book={book} view={view} />
       </Group>
       <Group name="Illustrations">
         <MenuButton
@@ -681,7 +687,9 @@ function InsertTab() {
           menuClassName="sl-shapes-menu"
           menu={() => shapeEntries((preset) => view.set({ drawing: preset, focus: 'slide' }))}
         />
+        <IconsAndChart book={book} view={view} />
       </Group>
+      <InsertTail book={book} view={view} />
     </RibbonTab>
   );
 }
@@ -744,10 +752,12 @@ function ShapeCommands() {
   return <ShapeTab book={book} view={view} />;
 }
 
+const INSERT_TABS = insertTabs(useEnv);
 const TABS: readonly RibbonTabSpec[] = [
   { name: 'Home', Commands: HomeTab },
   { name: 'Insert', Commands: InsertTab },
   { name: 'Design', Commands: DesignCommands },
+  INSERT_TABS.review,
   { name: 'View', Commands: ViewTab },
 ];
 const WITH_SHAPE: readonly RibbonTabSpec[] = [...TABS, { name: 'Shape', Commands: ShapeCommands }];
@@ -768,11 +778,12 @@ export function SlidesRibbon({ book, view }: Env) {
     (o) =>
       o.kind === 'shape' || o.kind === 'textBox' || o.kind === 'connector' || o.kind === 'group',
   );
+  const contextual = INSERT_TABS.contextual(book, view);
   return (
     <EnvContext value={env}>
       <div className="x-ribbon-slot">
         <Ribbon
-          tabs={master ? MASTER_TABS : shapes ? WITH_SHAPE : TABS}
+          tabs={master ? MASTER_TABS : withContextual(shapes ? WITH_SHAPE : TABS, contextual)}
           tabListLabel="Presentation commands"
           {...(master ? {} : { contextualFrom: TABS.length })}
           syncActiveTab

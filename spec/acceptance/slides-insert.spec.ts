@@ -1,0 +1,74 @@
+// Tables, charts and comments in the slides editor, as PowerPoint for the web has them
+// (spec/slides/tables.md SLIDES-TABLE-006, charts.md SLIDES-CHART-004, editor.md SLIDES-EDIT-014).
+import { expect, test, type Page } from '@playwright/test';
+
+test.use({ viewport: { width: 1512, height: 862 } });
+
+const slide = (page: Page) => page.getByRole('img', { name: 'Slide', exact: true });
+const field = (page: Page) => page.getByRole('textbox', { name: 'Text', exact: true });
+
+async function newPresentation(page: Page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New workbook', exact: true }).click();
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New Presentation' }).click();
+  await expect(slide(page)).toBeVisible();
+}
+
+test('SLIDES-TABLE-006, SLIDES-RIBBON-003, SLIDES-RIBBON-009: Insert › Table, typing in cells, Tab and the Table tab', async ({
+  page,
+}) => {
+  await newPresentation(page);
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await page.getByRole('gridcell', { name: '3 x 2', exact: true }).click();
+
+  // The table is selected and the Table tab shows its commands.
+  const tab = page.getByRole('tab', { name: 'Table', exact: true });
+  await expect(tab).toBeVisible();
+  await tab.click();
+  for (const name of ['Delete', 'Insert', 'Merge', 'Split', 'Format Table', 'Borders'])
+    await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+
+  // A click in the first cell edits it; Tab goes on, and Tab in the last cell adds a row.
+  const box = await slide(page).boundingBox();
+  if (!box) throw new Error('The slide is not shown.');
+  const cells = page.locator('.sl-table-cells').first();
+  const area = await cells.boundingBox();
+  if (!area) throw new Error('The table is not shown.');
+  await page.mouse.click(area.x + area.width / 6, area.y + area.height / 4);
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.type('Name');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Tab');
+  await page.keyboard.type('Last');
+  const before = area.height;
+  await page.keyboard.press('Tab');
+  await expect
+    .poll(async () => (await cells.boundingBox())?.height ?? 0)
+    .toBeGreaterThan(before + 10);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => (await cells.boundingBox())?.height ?? 0).toBeLessThan(before + 10);
+});
+
+test('SLIDES-CHART-004, SLIDES-EDIT-014: a chart with its data in a sheet tab, and a comment', async ({
+  page,
+}) => {
+  await newPresentation(page);
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.getByRole('button', { name: 'Chart', exact: true }).click();
+  await page.getByRole('button', { name: 'Clustered Column', exact: true }).click();
+
+  // The data goes to a new sheet tab of the workbook.
+  await expect(page.getByRole('tab', { name: 'Chart Data', exact: true })).toBeVisible();
+
+  // New Comment on the chart opens the Comments pane with a new card; posting adds the thread.
+  await page.getByRole('tab', { name: 'Review', exact: true }).click();
+  await page.getByRole('button', { name: 'New Comment', exact: true }).click();
+  const pane = page.getByRole('complementary', { name: 'Comments' });
+  await expect(pane).toBeVisible();
+  await page.keyboard.type('Check this');
+  await page.keyboard.press('Enter');
+  await expect(pane.getByText('Check this', { exact: true })).toBeVisible();
+  await expect(page.locator('.sl-comment-marker')).toBeVisible();
+});

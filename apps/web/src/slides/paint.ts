@@ -11,6 +11,7 @@ import type {
   Stroke,
 } from '@usual-office/core/slides';
 
+import { paintChart } from './charts/paintChart.ts';
 import { cssFont } from './measure.ts';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -59,6 +60,13 @@ function paintItem(ctx: Ctx, item: Item, options: PaintOptions): void {
       for (const child of item.items) paintItem(ctx, child, options);
       return;
     case 'chart':
+      if (item.chart) {
+        const chart = item.chart;
+        return withTransform(ctx, item.transform, () =>
+          paintChart(ctx, chart, item.width, item.height),
+        );
+      }
+      return paintFrame(ctx, item);
     case 'frame':
       return paintFrame(ctx, item);
   }
@@ -329,6 +337,7 @@ function paintImage(ctx: Ctx, item: Extract<Item, { type: 'image' }>, options: P
     const sw = size.w * (1 - l - r);
     const sh = size.h * (1 - t - b);
     if (sw <= 0 || sh <= 0) return;
+    if (item.alpha !== undefined) ctx.globalAlpha *= item.alpha;
     const body = (c: Ctx) => {
       c.save();
       if (clip) c.clip(clip);

@@ -193,6 +193,7 @@ fn part_paths(deck: &Deck) -> BTreeSet<String> {
     out.extend(deck.assets.iter().map(|a| a.path.clone()));
     out.extend(deck.comment_authors.iter().map(|p| p.path.clone()));
     out.extend(deck.authors.iter().map(|p| p.path.clone()));
+    out.extend(deck.charts.iter().map(|c| c.path.clone()));
     out
 }
 
@@ -613,6 +614,7 @@ fn deck_parts(
     part!(authors, None::<&'static str>);
     part!(table_styles, None::<&'static str>);
     part!(kept, None::<&'static str>);
+    part!(charts, None::<&'static str>);
     part!(package, None::<&'static str>);
     if before.properties != after.properties
         && let Some(p) = &after.properties
@@ -643,6 +645,11 @@ fn deck_parts(
         && let Some(p) = &after.table_styles
     {
         forget_part(forget, &p.path);
+    }
+    for c in &after.charts {
+        if !before.charts.contains(c) {
+            forget_part(forget, &c.path);
+        }
     }
     (any.then(|| Box::new(p)), fields)
 }
@@ -1083,6 +1090,7 @@ pub(crate) fn restore(deck: &mut Deck, r: &Restore) -> Result<(), Error> {
             authors,
             table_styles,
             kept,
+            charts,
             package
         );
         for a in &mut deck.assets {

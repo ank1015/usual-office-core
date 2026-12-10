@@ -211,8 +211,16 @@ drawn with the theme's hyperlink colour and an underline, unless the run sets it
 underline. After it is followed in the show, it takes the followed-hyperlink colour until the
 show ends. `hoverLink` acts on hover.
 
+`setLink { target, from, to, link }` sets the link of a range of text, `link` being
+`{ url, tooltip? }`, `{ slide }` (a slide of the deck), `{ jump }` (`first`, `last`, `next` or
+`previous`, a jump in the show), or `null` to take it off. A URL is an external relationship of
+the slide. `textFormat` gives a range's `link`: the address, `slide:<id>`, `jump:<jump>` or
+`none`.
+
 **Acceptance:**
 
+- `setLink` with `{ url: 'https://example.com' }` on "Hello" of "Hello world" makes those five
+  characters a link that saves to .pptx as an `a:hlinkClick` with an external relationship.
 - A run with `link: { kind: 'url', url: 'https://example.com' }` and no colour is drawn in the
   theme's `hlink` colour.
 
