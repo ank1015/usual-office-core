@@ -448,6 +448,8 @@ export function paste(book: SlidesBook, view: SlidesView): void {
   // A cut's things come back with their ids: those are not free.
   for (const [, ids] of clip.restore ? trees : []) for (const id of ids) make.take(id);
   if (clip.kind === 'objects') {
+    const here = new Set(slideView(book, slide)?.shapes.map((o) => o.id));
+    const onShown = sources.some((id) => here.has(id));
     const pairs = trees.flatMap(([, ids]) =>
       ids.map((id): [string, string] => [id, make.object(slide)]),
     );
@@ -459,7 +461,9 @@ export function paste(book: SlidesBook, view: SlidesView): void {
         shapes: sources,
         ids: idMap(pairs),
         on: slide,
-        ...(cut ? {} : { offset: { x: 10, y: 10 } }),
+        // Copies land 10 px down and right on the slide they came from, and in the same place
+        // on another one, as PowerPoint's do (SLIDES-EDIT-012).
+        ...(cut || !onShown ? {} : { offset: { x: 10, y: 10 } }),
       },
       ...(cut ? [{ type: 'deleteShapes', shapes: sources } as const] : []),
     ];
