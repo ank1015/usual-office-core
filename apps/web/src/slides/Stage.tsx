@@ -56,6 +56,7 @@ import { TextEditing } from './TextEditing.tsx';
 import { endEditing, plainText, startEditing, typeText } from './textEdit.ts';
 import { hitText, paragraphAt, textItemOf, toItem, wordAt } from './textGeometry.ts';
 import { imageOf } from './images.ts';
+import { objectMenu, StageExtras } from './insert/extras.tsx';
 import { measure } from './measure.ts';
 import { type Matrix, paintSlide } from './paint.ts';
 import type { SlidesBook } from './slidesBook.ts';
@@ -336,6 +337,8 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         { label: 'New Slide', icon: 'slides:new-slide', run: () => newSlide(book, view) },
       ];
     const only = picked.length === 1 ? picked[0] : undefined;
+    const theirs = objectMenu(book, view, picked, clipboard);
+    if (theirs) return theirs;
     return [
       ...clipboard,
       ...(canEdit(only)
@@ -934,6 +937,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         >
           <TextEditing book={book} view={view} item={editedText} z={z} />
           {overlayParts}
+          <StageExtras book={book} view={view} list={list} objects={objects} z={z} />
         </div>
       </div>
       <Dropdown state={menu} label="Object">

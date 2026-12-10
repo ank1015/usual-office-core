@@ -26,6 +26,7 @@ import {
   stepSize,
   typeText,
 } from './textEdit.ts';
+import { cellKey } from './tables/tables.ts';
 import { apply, caretAt, lineOf, selectionRects } from './textGeometry.ts';
 import { type SlidesView, useView } from './view.ts';
 
@@ -221,6 +222,10 @@ export function TextEditing({
     // Undo and redo are the editor's, above.
     if (mod && (k.toLowerCase() === 'z' || k.toLowerCase() === 'y')) return;
     e.stopPropagation();
+    if (cellKey(book, view, e, item)) {
+      handled();
+      return;
+    }
     const word = mac ? e.altKey : e.ctrlKey;
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
       const left = k === 'ArrowLeft';

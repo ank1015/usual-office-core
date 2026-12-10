@@ -12,6 +12,7 @@ import type {
 import { showToast } from '../editor/toast.tsx';
 import type { SlidesBook } from './slidesBook.ts';
 import type { SlidesView } from './view.ts';
+import { cellTargets } from './tables/tables.ts';
 
 /** `ids` crosses as a JSON object (the engine's map). */
 const idMap = (pairs: [string, string][]) =>
@@ -228,6 +229,8 @@ export function textTargets(
     const to = Math.max(editing.anchor, editing.focus);
     return [{ id: editing.id, from, to }];
   }
+  const cells = cellTargets(book, view);
+  if (cells) return cells;
   return selectedObjects(book, view).flatMap((o) => {
     if (!o.text) return [];
     let length = 0;
