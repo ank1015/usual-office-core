@@ -267,8 +267,21 @@ fn lays_out(name: &str, deck: &Deck) -> Vec<String> {
             }
         };
         let items: Vec<&Item> = list.items.iter().flat_map(Item::flatten).collect();
-        // Groups size their children's boxes, not their lines and text: every matrix is rigid.
+        // Groups size their children's boxes, not their lines and text: every matrix is rigid,
+        // but a 3D camera's turn, drawn flat (SLIDES-SHAPE-009).
+        let turned: BTreeSet<&str> = items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Path(p) if p.effects.as_ref().is_some_and(|e| e.approximated) => {
+                    Some(p.id.as_str())
+                }
+                _ => None,
+            })
+            .collect();
         for i in &items {
+            if turned.contains(i.id()) {
+                continue;
+            }
             let t = match i {
                 Item::Path(p) => p.transform,
                 Item::Text(t) => t.transform,
@@ -2122,5 +2135,190 @@ fn proofing_language() {
     assert_eq!(
         deck.text_format("b1", 0, 13).unwrap().run.no_proof,
         Some(false)
+    );
+}
+
+/// SLIDES-RENDER-002: lines are spaced as `PowerPoint` spaces them: a single line 1.2 em, the
+/// baseline 0.9 em down, whatever the font's own ascent and descent (Carlito's here). Against
+/// `PowerPoint`'s picture of 05-text slide 2: 20 pt Calibri, the first baseline at 134.5 px of
+/// 1280, the next ones 32 px apart.
+#[test]
+fn lines_are_spaced_as_powerpoint_spaces_them() {
+    use usual_slides::display::DisplayOptions;
+    use usual_slides::display::Item;
+    use usual_slides::display::text::{FixedMeasurer, Font, Measure, Measurer};
+    struct Carlito;
+    impl Measurer for Carlito {
+        fn measure(&self, text: &str, font: &Font) -> Measure {
+            Measure {
+                ascent: font.size * 0.952,
+                descent: font.size * 0.269,
+                ..FixedMeasurer.measure(text, font)
+            }
+        }
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/slides/corpus/powerpoint");
+    let deck = Deck::from_pptx(&std::fs::read(root.join("05-text.pptx")).unwrap()).unwrap();
+    let slide = deck.summary().slides[1].id.clone();
+    let list = deck
+        .display_list(&slide, &DisplayOptions::default(), Some(&Carlito))
+        .unwrap();
+    let body = list
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Item::Text(t)
+                if t.lines
+                    .first()
+                    .is_some_and(|l| l.runs[0].text.starts_with("u=sng")) =>
+            {
+                Some(t)
+            }
+            _ => None,
+        })
+        .unwrap();
+    let y = |l: &usual_slides::display::TextLine| body.transform[5] + l.baseline;
+    assert!(
+        (y(&body.lines[0]) - 134.5).abs() < 1.0,
+        "{}",
+        y(&body.lines[0])
+    );
+    assert!(((y(&body.lines[1]) - y(&body.lines[0])) - 32.0).abs() < 0.5);
+}
+
+/// SLIDES-RENDER-001, SLIDES-SHAPE-009: what the painter needs to draw effects, text and table
+/// cells as `PowerPoint`'s pictures of the corpus show them (09-effects, 05-text, 06-tables).
+#[test]
+#[allow(clippy::too_many_lines, clippy::items_after_statements)]
+fn the_display_list_carries_effects_text_looks_and_cell_directions() {
+    use usual_slides::display::text::FixedMeasurer;
+    use usual_slides::display::{DisplayOptions, Item};
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/slides/corpus/powerpoint");
+    let list = |file: &str, n: usize| {
+        let deck = Deck::from_pptx(&std::fs::read(root.join(file)).unwrap()).unwrap();
+        let slide = deck.summary().slides[n - 1].id.clone();
+        let list = deck
+            .display_list(&slide, &DisplayOptions::default(), Some(&FixedMeasurer))
+            .unwrap();
+        fn flat(items: Vec<Item>, out: &mut Vec<Item>) {
+            for i in items {
+                match i {
+                    Item::Group(g) => flat(g.items, out),
+                    i => out.push(i),
+                }
+            }
+        }
+        let mut out = Vec::new();
+        flat(list.items, &mut out);
+        out
+    };
+    // Effects: a perspective shadow keeps its shape, a preset shadow is drawn as a plain one,
+    // and 3D has its bevel and its extrusion, turned by the camera.
+    let effects = list("09-effects.pptx", 1);
+    let paths: Vec<_> = effects
+        .iter()
+        .filter_map(|i| match i {
+            Item::Path(p) => p.effects.as_ref().map(|e| (p, e)),
+            _ => None,
+        })
+        .collect();
+    let shapes: Vec<_> = paths
+        .iter()
+        .filter_map(|(_, e)| e.shadow.as_ref()?.shape.as_ref())
+        .collect();
+    assert!(
+        shapes
+            .iter()
+            .any(|s| (s.sy + 0.23).abs() < 1e-9 && s.align == "br"),
+        "{shapes:?}"
+    );
+    assert!(
+        paths
+            .iter()
+            .any(|(_, e)| e.approximated && e.shadow.as_ref().is_some_and(|s| s.blur == 0.0))
+    );
+    assert!(
+        paths
+            .iter()
+            .any(|(_, e)| e.bevel == Some(16.0) && e.extrusion.is_none())
+    );
+    let (deep, e) = paths.iter().find(|(_, e)| e.extrusion.is_some()).unwrap();
+    assert!(e.extrusion.as_ref().unwrap().depth > 10.0 && deep.transform[1].abs() > 0.05);
+    let glowing = effects.iter().find_map(|i| match i {
+        Item::Text(t) => t
+            .lines
+            .iter()
+            .flat_map(|l| &l.runs)
+            .find(|r| r.effects.as_ref().is_some_and(|e| e.glow.is_some())),
+        _ => None,
+    });
+    assert!(glowing.is_some_and(|r| r.effects.as_ref().unwrap().shadow.is_some()));
+
+    // Text: outline only fills nothing, superscript is smaller, an underline has its own colour.
+    let runs = |items: &[Item]| -> Vec<usual_slides::display::GlyphRun> {
+        items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Text(t) => Some(
+                    t.lines
+                        .iter()
+                        .flat_map(|l| l.runs.clone())
+                        .collect::<Vec<_>>(),
+                ),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    };
+    let looks = runs(&list("05-text.pptx", 3));
+    let outline = looks
+        .iter()
+        .find(|r| r.text.starts_with("Outline"))
+        .unwrap();
+    assert!(
+        matches!(&outline.fill, Some(usual_slides::display::Paint::Solid { color }) if color == "#00000000")
+            && outline.outline.is_some()
+    );
+    let two = looks.iter().find(|r| r.shift > 0.0).unwrap();
+    let mc = looks.iter().find(|r| r.text.contains("mc")).unwrap();
+    assert!(
+        (two.font.size - mc.font.size * 2.0 / 3.0).abs() < 0.1,
+        "{} {}",
+        two.font.size,
+        mc.font.size
+    );
+    let underlines = runs(&list("05-text.pptx", 2));
+    assert!(
+        underlines
+            .iter()
+            .any(|r| r.text.starts_with("uLn") && r.underline_color.is_some())
+    );
+
+    // Tables: vert270 text turned, its row as tall as the others; a diagonal border.
+    let table = list("06-tables.pptx", 3);
+    let turned = table
+        .iter()
+        .find_map(|i| match i {
+            Item::Text(t)
+                if t.lines
+                    .iter()
+                    .any(|l| l.runs.iter().any(|r| r.text == "vert270")) =>
+            {
+                Some(t)
+            }
+            _ => None,
+        })
+        .unwrap();
+    assert!(
+        (turned.transform[1] + 1.0).abs() < 1e-9,
+        "{:?}",
+        turned.transform
+    );
+    assert!(
+        table
+            .iter()
+            .any(|i| matches!(i, Item::Path(p) if p.line.is_some()
+        && p.d.split(['M', 'L', ' ']).filter(|v| !v.is_empty()).filter(|v| *v != "0").count() == 2
+        && p.d.starts_with("M0 0L") && !p.d.ends_with(" 0") && !p.d.starts_with("M0 0L0 ")))
     );
 }

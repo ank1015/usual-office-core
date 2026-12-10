@@ -163,6 +163,36 @@ pub struct Shadow {
     pub blur: f64,
     pub distance: f64,
     pub direction: f64,
+    /// An outer shadow's own shape: the object scaled and skewed about a point of its box
+    /// (a perspective shadow), when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub shape: Option<ShadowShape>,
+}
+
+/// A shadow scaled by `sx`, `sy` and skewed by `kx`, `ky` degrees about `align` of the box
+/// (`tl`, `t`, `tr`, `l`, `ctr`, `r`, `bl`, `b`, `br`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+pub struct ShadowShape {
+    pub sx: f64,
+    pub sy: f64,
+    pub kx: f64,
+    pub ky: f64,
+    pub align: String,
+}
+
+/// A 3D extrusion drawn flat: its depth in px, towards the lower right as the camera turns
+/// it, and its colour (`None`: the object's own fill, darkened).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+pub struct Extrusion {
+    pub depth: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub color: Option<String>,
+    /// The turn's direction in degrees, clockwise from the right: where the sides show.
+    pub direction: f64,
 }
 
 /// A reflection, worked out: its opacity at the top and the part of the object it shows (0 to
@@ -196,6 +226,9 @@ pub struct EffectsView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub bevel: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub extrusion: Option<Extrusion>,
     /// Effects the painter cannot draw (a preset shadow, a blur, an effect graph).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub approximated: bool,
@@ -223,6 +256,14 @@ pub struct GlyphRun {
     pub strike: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub highlight: Option<String>,
+    /// The underline's own colour (`a:uFill`), else the text's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub underline_color: Option<String>,
+    /// The run's shadow, glow and the like (SLIDES-RENDER-003).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub effects: Option<EffectsView>,
     /// Up from the baseline, in px (superscript and subscript).
     #[serde(skip_serializing_if = "is_zero")]
     pub shift: f64,
@@ -1100,13 +1141,39 @@ fn effects_view(scope: &Scope<'_>, e: &Effects) -> Option<EffectsView> {
             blur: round(to_px(blur.unwrap_or(0))),
             distance: round(to_px(dist.unwrap_or(0))),
             direction: round(dir.unwrap_or(0) as f64 / 60_000.0),
+            shape: None,
         })
     };
+    let outer = l.outer_shadow.as_deref().and_then(|s| {
+        let mut v = shadow(s.blur_rad, s.dist, s.dir, s.color.as_deref())?;
+        let pct = |v: Option<i64>| v.map_or(1.0, |v| v as f64 / 100_000.0);
+        let deg = |v: Option<i64>| v.map_or(0.0, |v| round(v as f64 / 60_000.0));
+        let (sx, sy, kx, ky) = (pct(s.sx), pct(s.sy), deg(s.kx), deg(s.ky));
+        #[allow(clippy::float_cmp)]
+        if sx != 1.0 || sy != 1.0 || kx != 0.0 || ky != 0.0 {
+            v.shape = Some(ShadowShape {
+                sx,
+                sy,
+                kx,
+                ky,
+                align: s.algn.clone().unwrap_or_else(|| "b".into()),
+            });
+        }
+        Some(v)
+    });
+    // A preset shadow drawn as a plain one at its distance and direction.
+    let preset = l.preset_shadow.as_deref().and_then(|s| {
+        shadow(Some(0), s.dist, s.dir, s.color.as_deref()).or_else(|| {
+            shadow(
+                Some(0),
+                s.dist,
+                s.dir,
+                Some(&usual_drawingml::color::Color::rgb("000000")),
+            )
+        })
+    });
     let v = EffectsView {
-        shadow: l
-            .outer_shadow
-            .as_deref()
-            .and_then(|s| shadow(s.blur_rad, s.dist, s.dir, s.color.as_deref())),
+        shadow: outer.or(preset),
         inner_shadow: l
             .inner_shadow
             .as_deref()
@@ -1128,6 +1195,7 @@ fn effects_view(scope: &Scope<'_>, e: &Effects) -> Option<EffectsView> {
             distance: round(to_px(r.dist.unwrap_or(0))),
         }),
         bevel: None,
+        extrusion: None,
         approximated: l.preset_shadow.is_some() || l.blur.is_some(),
     };
     (v != EffectsView::default()).then_some(v)
@@ -1331,7 +1399,42 @@ impl Ctx<'_> {
                     None => None,
                 };
                 let line = self.line(r);
-                let effects = self.effects(r);
+                let mut effects = self.effects(r);
+                // 3D drawn flat (SLIDES-SHAPE-009): the camera's turn, a top bevel and the
+                // extrusion's sides.
+                let props = shape.shape_props();
+                let turned = camera_turn(props, w, h);
+                let (m, tm) = turned.map_or((m, tm), |t| (mul(m, t), mul(tm, t)));
+                let sp3d = props.and_then(|p| p.sp3d.as_deref());
+                let extrusion = sp3d
+                    .and_then(|d| d.extrusion_h)
+                    .filter(|h| *h > 0)
+                    .and_then(|h| {
+                        let rot = props?
+                            .scene3d
+                            .as_deref()?
+                            .camera
+                            .as_deref()?
+                            .rot
+                            .as_deref()?;
+                        let deg = |v: Option<i64>| (v.unwrap_or(0) as f64 / 60_000.0).to_radians();
+                        let (dx, dy) = (deg(rot.lon).sin(), deg(rot.lat).sin());
+                        let seen = to_px(h) * dx.hypot(dy);
+                        (seen > 0.5).then(|| Extrusion {
+                            depth: round(seen),
+                            color: sp3d
+                                .and_then(|d| d.extrusion_clr.as_deref())
+                                .and_then(|c| color(&self.scope, c.color.as_deref())),
+                            direction: round(dy.atan2(dx).to_degrees()),
+                        })
+                    });
+                let bevelled = bevel(props);
+                if bevelled.is_some() || extrusion.is_some() || turned.is_some() {
+                    let e = effects.get_or_insert_with(EffectsView::default);
+                    e.bevel = bevelled;
+                    e.approximated |= extrusion.is_some() || turned.is_some();
+                    e.extrusion = extrusion;
+                }
                 let paths = evaluated.as_ref().map_or_else(
                     || vec![(rect_path(w, h), true, true, None)],
                     |e| {
@@ -1482,6 +1585,10 @@ impl Ctx<'_> {
             _ => text,
         };
         let shift = props.baseline.map_or(0.0, |b| b as f64 / 100_000.0 * size);
+        // Superscript and subscript are drawn two thirds the size, as PowerPoint draws them.
+        if props.baseline.is_some_and(|b| b != 0) {
+            size *= 2.0 / 3.0;
+        }
         let rels = None;
         Piece {
             text,
@@ -1503,10 +1610,14 @@ impl Ctx<'_> {
                         .color(&usual_drawingml::color::Color::scheme("hlink")),
                 })
             } else {
-                props.fill.as_deref().map_or_else(
-                    || default_fill.cloned(),
-                    |f| paint(self.deck, &self.scope, rels, f),
-                )
+                match props.fill.as_deref() {
+                    // Outline only: nothing filled.
+                    Some(Fill::None(_)) => Some(Paint::Solid {
+                        color: "#00000000".into(),
+                    }),
+                    Some(f) => paint(self.deck, &self.scope, rels, f),
+                    None => default_fill.cloned(),
+                }
             },
             outline: props
                 .ln
@@ -1522,6 +1633,17 @@ impl Ctx<'_> {
                 &self.scope,
                 props.highlight.as_deref().and_then(|h| h.color.as_deref()),
             ),
+            underline_color: match props.u_fill.as_deref() {
+                Some(usual_drawingml::text::UnderlineFill::Fill(h)) => match h.fill.as_deref() {
+                    Some(Fill::Solid(s)) => color(&self.scope, s.color.as_deref()),
+                    _ => None,
+                },
+                _ => None,
+            },
+            effects: props
+                .effects
+                .as_deref()
+                .and_then(|e| effects_view(&self.scope, e)),
             shift: round(shift),
             line_break: false,
         }

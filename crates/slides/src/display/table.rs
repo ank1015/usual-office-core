@@ -241,10 +241,13 @@ impl Ctx<'_> {
                         .map(|l| l.y + l.height)
                         .fold(0.0, f64::max)
                         + mb;
-                    if span_r == 1 && used > heights[ri] {
+                    // Text turned on its side runs down the cell: it leaves the row as it is.
+                    let vert = pr.and_then(|p| p.vert.clone()).filter(|v| v != "horz");
+                    if span_r == 1 && used > heights[ri] && vert.is_none() {
                         heights[ri] = used;
                     }
                     text.body.anchor = pr.and_then(|p| p.anchor.clone());
+                    text.body.vert = vert;
                     texts[ri][ci] = Some((item, text, [ml, mt, mr, mb]));
                 }
             }
@@ -362,6 +365,18 @@ impl Ctx<'_> {
                             }
                         }),
                         (0.0, h, w, h),
+                    ),
+                    (
+                        border(pr.and_then(|p| p.ln_tl_to_br.as_deref()), &parts, |b| {
+                            b.tl2br.as_deref()
+                        }),
+                        (0.0, 0.0, w, h),
+                    ),
+                    (
+                        border(pr.and_then(|p| p.ln_bl_to_tr.as_deref()), &parts, |b| {
+                            b.tr2bl.as_deref()
+                        }),
+                        (0.0, h, w, 0.0),
                     ),
                 ];
                 for (line, (a, b, c, d)) in sides {
