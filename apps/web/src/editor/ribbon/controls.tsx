@@ -1106,12 +1106,12 @@ export function RibbonDialog({
             )}
             <button
               type="button"
-              className={closeLabel === undefined ? undefined : 'primary'}
+              className={closeLabel === undefined || submit !== undefined ? undefined : 'primary'}
               data-dialog-initial={focusCancel || undefined}
               disabled={busy}
               onClick={dismiss}
             >
-              {submit === undefined ? (closeLabel ?? 'Close') : 'Cancel'}
+              {closeLabel ?? (submit === undefined ? 'Close' : 'Cancel')}
             </button>
           </div>
         </div>

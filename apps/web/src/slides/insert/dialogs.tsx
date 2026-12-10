@@ -539,9 +539,8 @@ function SymbolDialog({ book, view, close }: Env & { close: () => void }) {
           </button>
         ))}
       </div>
-      <p className="sl-symbol-name">
-        Unicode name: <span>{unicodeName(picked)}</span>
-      </p>
+      <p className="sl-symbol-name">Unicode name:</p>
+      <p className="sl-symbol-name">{unicodeName(picked)}</p>
     </RibbonDialog>
   );
 }

@@ -237,6 +237,11 @@
   width: min(760px, 92vw);
 }
 
+.editor .x-dialog.sl-symbol-dialog,
+.x-dialog.editor-dialog.sl-symbol-dialog {
+  width: min(532px, calc(100vw - 32px));
+}
+
 .sl-icons-search {
   width: 340px;
   height: 30px;
@@ -368,30 +373,36 @@
 .sl-symbol-menu button,
 .sl-symbol-grid button {
   height: 32px;
-  border: 1px solid transparent;
-  border-radius: 3px;
+  margin: 0 -1px -1px 0;
+  border: 1px solid var(--x-stroke);
+  border-radius: 0;
   background: none;
   font-size: 16px;
 }
 
-.sl-symbol-menu button:hover,
-.sl-symbol-grid button:hover {
+.sl-symbol-menu button:hover {
   border-color: var(--x-stroke);
 }
 
+.sl-symbol-grid button:hover {
+  background: var(--sl-accent-soft);
+}
+
+/* 15 columns of cells sharing their lines, as PowerPoint's (`123-`). */
 .sl-symbol-grid {
   display: grid;
-  grid-template-columns: repeat(12, 34px);
-  gap: 2px;
+  grid-template-columns: repeat(15, 32px);
+  padding: 0 1px 1px 0;
 }
 
 .sl-symbol-grid [aria-selected='true'] {
+  position: relative;
   border-color: var(--sl-accent);
   background: var(--sl-accent-soft);
 }
 
-.sl-symbol-name span {
-  font-weight: 600;
+.sl-symbol-name {
+  margin: 8px 0 0;
 }
 
 /* Panes. */
