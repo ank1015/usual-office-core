@@ -35,7 +35,6 @@ import {
   duplicateSlides,
   formatParagraphs,
   formatText,
-  hasClip,
   newSlide,
   paste,
   run as runOps,
@@ -61,6 +60,7 @@ import {
 } from './menus.tsx';
 import { formatPainter } from './painter.ts';
 import { openParagraph } from './ParagraphDialog.tsx';
+import { pasteFromClipboard } from './paste.ts';
 import { themeSwatches } from './shapeCommands.ts';
 import type { SlidesBook } from './slidesBook.ts';
 import { SIZES, stepSize } from './textEdit.ts';
@@ -185,6 +185,12 @@ function UndoGroup() {
 }
 
 /** Paste ⌄: Cut, Copy, Paste and Duplicate, as PowerPoint for the web has them. */
+/** Paste: in the thumbnails, what was cut or copied here; on the slide, the clipboard. */
+function pasteHere(book: SlidesBook, view: SlidesView): void {
+  if (view.state.focus === 'thumbnails') paste(book, view);
+  else void pasteFromClipboard(book, view);
+}
+
 export function clipboardEntries(book: SlidesBook, view: SlidesView): MenuEntry[] {
   return [
     { label: 'Cut', icon: 'cut', shortcut: 'mod+x', run: () => cutSelection(book, view) },
@@ -193,8 +199,7 @@ export function clipboardEntries(book: SlidesBook, view: SlidesView): MenuEntry[
       label: 'Paste',
       icon: 'paste',
       shortcut: 'mod+v',
-      disabled: !hasClip(),
-      run: () => paste(book, view),
+      run: () => pasteHere(book, view),
     },
     {
       label: 'Duplicate',
@@ -206,9 +211,22 @@ export function clipboardEntries(book: SlidesBook, view: SlidesView): MenuEntry[
   ];
 }
 
-function ClipboardGroup() {
+function PainterButton() {
   const { book, view } = useEnv();
   const painting = useView(view, (s) => s.painting);
+  return (
+    <Button
+      label="Format Painter"
+      icon="format-painter"
+      pressed={painting !== undefined}
+      onClick={() => formatPainter(book, view)}
+      onDoubleClick={() => formatPainter(book, view, true)}
+    />
+  );
+}
+
+function ClipboardGroup() {
+  const { book, view } = useEnv();
   useView(view, (s) => s.objects);
   return (
     <Group
@@ -226,18 +244,11 @@ function ClipboardGroup() {
       <SplitButton
         label="Paste"
         icon="paste"
-        disabled={!hasClip()}
-        onClick={() => paste(book, view)}
+        onClick={() => pasteHere(book, view)}
         keywords={['Cut', 'Copy', 'Duplicate']}
         menu={() => clipboardEntries(book, view)}
       />
-      <Button
-        label="Format Painter"
-        icon="format-painter"
-        pressed={painting !== undefined}
-        onClick={() => formatPainter(book, view)}
-        onDoubleClick={() => formatPainter(book, view, true)}
-      />
+      <PainterButton />
     </Group>
   );
 }
@@ -296,6 +307,15 @@ function SlidesGroup() {
 }
 
 function FontGroup() {
+  return (
+    <Group name="Font">
+      <FontControls />
+    </Group>
+  );
+}
+
+/** The Font group's controls; the mini toolbar's have no Highlight and no More Font Options. */
+function FontControls({ mini = false }: { mini?: boolean }) {
   const { book, view } = useEnv();
   const state = useTextState();
   const [color, setColor] = useState('#c00000');
@@ -315,7 +335,7 @@ function FontGroup() {
       query,
     );
   return (
-    <Group name="Font">
+    <>
       <Joined>
         <ComboBox
           label="Font"
@@ -380,31 +400,33 @@ function FontGroup() {
         pressed={state.underline}
         onClick={() => formatText(book, view, { underline: state.underline ? 'none' : 'sng' })}
       />
-      <SplitButton
-        label="Highlight"
-        icon="doc:highlight"
-        disabled={off}
-        style={{ '--swatch': highlight } as CSSProperties}
-        onClick={() => formatText(book, view, { highlight })}
-        menuRole="dialog"
-        menuClassName="x-color-menu"
-        menu={() => {
-          const pick = pickHighlight;
-          return [
-            { type: 'heading', label: 'Highlight Color' },
-            {
-              type: 'custom',
-              label: 'Highlight Colors',
-              render: (close) => (
-                <Swatches rows={HIGHLIGHTS} value={undefined} onPick={pick} close={close} />
-              ),
-            },
-            { type: 'divider' },
-            eyedropperEntry(pick),
-            { label: 'No Color', icon: 'doc:no-color', run: () => pick(null) },
-          ];
-        }}
-      />
+      {!mini && (
+        <SplitButton
+          label="Highlight"
+          icon="doc:highlight"
+          disabled={off}
+          style={{ '--swatch': highlight } as CSSProperties}
+          onClick={() => formatText(book, view, { highlight })}
+          menuRole="dialog"
+          menuClassName="x-color-menu"
+          menu={() => {
+            const pick = pickHighlight;
+            return [
+              { type: 'heading', label: 'Highlight Color' },
+              {
+                type: 'custom',
+                label: 'Highlight Colors',
+                render: (close) => (
+                  <Swatches rows={HIGHLIGHTS} value={undefined} onPick={pick} close={close} />
+                ),
+              },
+              { type: 'divider' },
+              eyedropperEntry(pick),
+              { label: 'No Color', icon: 'doc:no-color', run: () => pick(null) },
+            ];
+          }}
+        />
+      )}
       <SplitButton
         label="Font Color"
         icon="font-color"
@@ -424,14 +446,16 @@ function FontGroup() {
           })
         }
       />
-      <MenuButton
-        label="More Font Options"
-        icon="more"
-        disabled={off}
-        chevron={false}
-        menu={() => moreFontEntries(book, view)}
-      />
-    </Group>
+      {!mini && (
+        <MenuButton
+          label="More Font Options"
+          icon="more"
+          disabled={off}
+          chevron={false}
+          menu={() => moreFontEntries(book, view)}
+        />
+      )}
+    </>
   );
 }
 
@@ -571,6 +595,54 @@ function moreParagraphEntries(book: SlidesBook, view: SlidesView): MenuEntry[] {
   ];
 }
 
+function AlignGallery({ off }: { off: boolean }) {
+  const { book, view } = useEnv();
+  return (
+    <Gallery
+      label="Align"
+      icon="align-left"
+      disabled={off}
+      keywords={['Align Left', 'Center', 'Align Right', 'Justify']}
+      menu={() => {
+        const at = textTargets(book, view)[0];
+        let format;
+        try {
+          format = at ? book.deck.textFormat(at.id, at.from, at.to) : undefined;
+        } catch {
+          format = undefined;
+        }
+        return alignMenu(book, view, format?.paragraph.align, format?.body.anchor);
+      }}
+    />
+  );
+}
+
+/** The mini toolbar's text controls, as PowerPoint for the web's (`150-mini-toolbar-text.png`):
+ * the font's, then Format Painter and Align. */
+export function MiniTextControls({ book, view }: Env) {
+  const env = useMemo(() => ({ book, view }), [book, view]);
+  return (
+    <EnvContext value={env}>
+      <MiniTextInner />
+    </EnvContext>
+  );
+}
+
+function MiniTextInner() {
+  const state = useTextState();
+  return (
+    <>
+      <div className="x-group" role="group" aria-label="Font">
+        <FontControls mini />
+      </div>
+      <div className="x-group" role="group" aria-label="Paragraph">
+        <PainterButton />
+        <AlignGallery off={!state.any} />
+      </div>
+    </>
+  );
+}
+
 function ParagraphGroup() {
   const { book, view } = useEnv();
   const state = useTextState();
@@ -585,22 +657,7 @@ function ParagraphGroup() {
         menuClassName="x-gallery"
         menu={() => bulletMenu(book, view)}
       />
-      <Gallery
-        label="Align"
-        icon="align-left"
-        disabled={off}
-        keywords={['Align Left', 'Center', 'Align Right', 'Justify']}
-        menu={() => {
-          const at = textTargets(book, view)[0];
-          let format;
-          try {
-            format = at ? book.deck.textFormat(at.id, at.from, at.to) : undefined;
-          } catch {
-            format = undefined;
-          }
-          return alignMenu(book, view, format?.paragraph.align, format?.body.anchor);
-        }}
-      />
+      <AlignGallery off={off} />
       <MenuButton
         label="More Paragraph Options"
         icon="doc:paragraph-options"
@@ -777,9 +834,15 @@ const MASTER_TABS: readonly RibbonTabSpec[] = [
   ...TABS,
 ];
 
+/** When the pointer last went down on the slide: selections it makes choose a tab. */
+let pointerAt = -Infinity;
+export function notePointer(): void {
+  pointerAt = performance.now();
+}
+
 /** As PowerPoint for the web: selecting objects chooses their contextual tab, from whichever
- * tab was chosen; a click that puts the caret in an object's text (selecting it on the way)
- * chooses Home. */
+ * tab was chosen, with a click on the slide; a click that puts the caret in an object's text
+ * (selecting it on the way) chooses Home. A paste or a menu's selection keeps the tab. */
 function useContextualSwitch(view: SlidesView, tab: string | undefined) {
   const objects = useView(view, (s) => s.objects);
   const editing = useView(view, (s) => s.editing?.id);
@@ -795,7 +858,7 @@ function useContextualSwitch(view: SlidesView, tab: string | undefined) {
     const changed =
       objects.length !== before.objects.length ||
       objects.some((id) => !before.objects.includes(id));
-    if (changed && objects.length && tab) {
+    if (changed && objects.length && tab && performance.now() - pointerAt < 1500) {
       setRibbonTab({ tab });
       last.current.switched = performance.now();
     }

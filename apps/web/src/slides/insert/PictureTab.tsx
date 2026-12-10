@@ -216,7 +216,7 @@ export function openFormatPicture(book: SlidesBook, view: SlidesView): void {
   });
 }
 
-function changePictureEntries(book: SlidesBook, view: SlidesView, id: string): MenuEntry[] {
+export function changePictureEntries(book: SlidesBook, view: SlidesView, id: string): MenuEntry[] {
   return [
     {
       label: 'This Device',

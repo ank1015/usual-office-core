@@ -5,6 +5,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
+  useCallback,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -17,11 +18,9 @@ import {
   deleteObjects,
   duplicateObjects,
   idMaker,
-  hasClip,
   flatObjects,
   insertShape,
   nudge,
-  paste,
   run,
   selectedObjects,
   setLayout,
@@ -64,7 +63,11 @@ import { objectMenu, StageExtras } from './insert/extras.tsx';
 import { measure } from './measure.ts';
 import { gluable, lineTool, objectUnder, type Site, siteNear, sitesOf, unglued } from './glue.ts';
 import { type Matrix, paintSlide } from './paint.ts';
+import { type MiniAt, miniKind, MiniToolbar } from './MiniToolbar.tsx';
+import { pasteData, pasteFromClipboard, pasteTextFromClipboard } from './paste.ts';
+import { PasteOptions } from './PasteOptions.tsx';
 import { Ruler } from './Ruler.tsx';
+import { notePointer } from './SlidesRibbon.tsx';
 import type { SlidesBook } from './slidesBook.ts';
 import { type SlidesView, useView } from './view.ts';
 
@@ -212,6 +215,9 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   const slideBox = useRef<HTMLDivElement>(null);
   const clicks = useRef({ at: 0, x: 0, y: 0, count: 0 });
   const menu = useDropdown();
+  const pasted = useView(view, (s) => s.pasted);
+  const [mini, setMini] = useState<MiniAt>();
+  const closeMini = useCallback(() => setMini(undefined), []);
   const [gesture, setShown] = useState<Gesture>();
   // The gesture as the last pointer event left it, which may be ahead of what was drawn.
   const live = useRef<Gesture>(undefined);
@@ -251,6 +257,8 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   // Read again with each render: the deck changes under it.
   const objects: ObjectView[] = slide ? (slideView(book, slide)?.shapes ?? []) : [];
   const byId = new Map(flatObjects(objects).map((o) => [o.id, o]));
+  const pastedObject = pasted ? byId.get(pasted.id) : undefined;
+  const pastedBox = pastedObject && boxOf(pastedObject);
   // A group's children by their group, for a second click that selects one.
   const parentOf = new Map(
     flatObjects(objects).flatMap((g) => g.children.map((c) => [c.id, g] as const)),
@@ -328,6 +336,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   // The right-click menu: an object's, or the slide's on empty space.
   function context(e: MouseEvent<HTMLDivElement>) {
     e.preventDefault();
+    notePointer();
     if (!editing) {
       const hit = frontmost(point(e));
       if (hit && !selected.includes(hit.id)) view.set({ objects: [hit.id] });
@@ -335,6 +344,27 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
     }
     const at = new DOMRect(e.clientX, e.clientY, 0, 0);
     menu.show({ getBoundingClientRect: () => at });
+    const kind = miniKind(book, view);
+    setMini(kind && { kind, x: e.clientX, top: e.clientY, bottom: e.clientY, menu: true });
+  }
+
+  /** The mini toolbar by the selected objects, after a click selects them. */
+  function miniBySelection() {
+    const kind = miniKind(book, view);
+    const el = overlay.current;
+    const picked = selectedObjects(book, view);
+    if (!kind || kind === 'text' || !el || !picked.length) return;
+    const r = el.getBoundingClientRect();
+    const xs = picked.map((o) => boxOf(o));
+    const x0 = Math.min(...xs.map((b) => b.x));
+    const y0 = Math.min(...xs.map((b) => b.y));
+    const y1 = Math.max(...xs.map((b) => b.y + b.height));
+    setMini({
+      kind,
+      x: r.left + left + x0 * z,
+      top: r.top + top + y0 * z - ROTATE_GAP,
+      bottom: r.top + top + y1 * z,
+    });
   }
 
   /** The right-click menus PowerPoint for the web has: in text, on objects, on the slide. */
@@ -359,12 +389,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
           label: 'Paste',
           icon: 'paste',
           shortcut: 'mod+v',
-          run: () => {
-            void navigator.clipboard
-              .readText()
-              .then((text) => typeText(book, view, text.replace(/\r\n?/g, '\n')))
-              .catch(() => undefined);
-          },
+          run: () => void pasteTextFromClipboard(book, view),
         },
         { type: 'divider' },
         { label: 'Bullet', icon: 'doc:bullets', submenu: () => bulletMenu(book, view) },
@@ -405,8 +430,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         label: 'Paste',
         icon: 'paste',
         shortcut: 'mod+v',
-        disabled: !hasClip(),
-        run: () => paste(book, view),
+        run: () => void pasteFromClipboard(book, view),
       },
       { type: 'divider' },
     ];
@@ -416,8 +440,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
           label: 'Paste',
           icon: 'paste',
           shortcut: 'mod+v',
-          disabled: !hasClip(),
-          run: () => paste(book, view),
+          run: () => void pasteFromClipboard(book, view),
         },
         { type: 'divider' },
         {
@@ -529,6 +552,8 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
 
   function down(e: PointerEvent<HTMLDivElement>) {
     if (e.button !== 0) return;
+    notePointer();
+    setMini(undefined);
     view.set({ focus: 'slide' });
     const p = point(e);
     // Clicks in a row at one place: 2 selects a word, 3 a paragraph.
@@ -763,14 +788,20 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
     setGesture(undefined);
     if (!g || !slide) return;
     switch (g.kind) {
-      case 'text':
+      case 'text': {
+        // Text selected with a drag brings the mini toolbar over the pointer.
+        const now = view.state.editing;
+        if (now && now.anchor !== now.focus && clicks.current.count === 1)
+          setMini({ kind: 'text', x: e.clientX, top: e.clientY - 18, bottom: e.clientY + 10 });
         return;
+      }
       case 'move': {
         if (!g.moved) {
           // A click on an empty placeholder's prompt starts editing it.
           const only = g.ids.length === 1 ? byId.get(g.ids[0] ?? '') : undefined;
           if (only?.placeholder && only.empty && canEdit(only) && clicks.current.count === 1)
             startEditing(view, only.id, 0);
+          else if (clicks.current.count === 1) miniBySelection();
           return;
         }
         const dx = g.at.x - g.from.x;
@@ -983,9 +1014,6 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
     } else if (mod && k.toLowerCase() === 'x') {
       cutSelection(book, view);
       done();
-    } else if (mod && k.toLowerCase() === 'v') {
-      paste(book, view);
-      done();
     }
   }
 
@@ -1120,6 +1148,12 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         onDoubleClick={doubleClick}
         onContextMenu={context}
         onKeyDown={key}
+        onPaste={(e) => {
+          // Edited text takes its own paste; on the slide, ⌘V's data goes as PowerPoint puts it.
+          if (view.state.editing) return;
+          e.preventDefault();
+          pasteData(book, view, e.clipboardData);
+        }}
         onFocus={() => view.set({ focus: 'slide' })}
       >
         <div
@@ -1155,10 +1189,28 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
           {overlayParts}
           <StageExtras book={book} view={view} list={list} objects={objects} z={z} />
         </div>
+        {pastedBox && (
+          <PasteOptions
+            book={book}
+            view={view}
+            at={{
+              x: left + (pastedBox.x + pastedBox.width) * z,
+              y: top + (pastedBox.y + pastedBox.height) * z + 4,
+            }}
+          />
+        )}
       </div>
-      <Dropdown state={menu} label="Object">
-        {() => <MenuEntries entries={contextEntries()} />}
+      <Dropdown state={menu} label="Object" onDismiss={closeMini}>
+        {() => (
+          <>
+            {mini?.menu && (
+              <MiniToolbar book={book} view={view} at={mini} close={() => menu.close()} />
+            )}
+            <MenuEntries entries={contextEntries()} />
+          </>
+        )}
       </Dropdown>
+      {mini && !mini.menu && <MiniToolbar book={book} view={view} at={mini} close={closeMini} />}
     </div>
   );
 }

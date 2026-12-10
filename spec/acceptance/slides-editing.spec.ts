@@ -1,5 +1,6 @@
-// Editing a slide's text in place, the Shape tab and the Design tab's Slide Size (spec/slides/editor.md
-// SLIDES-EDIT-007, ribbon.md SLIDES-RIBBON-005 and -009).
+// Editing a slide's text in place, the Shape tab, the Design tab's Slide Size, and pasting from
+// another app (spec/slides/editor.md SLIDES-EDIT-003, -007 and -012, ribbon.md SLIDES-RIBBON-005
+// and -009).
 import { expect, test, type Page } from '@playwright/test';
 
 test.use({ viewport: { width: 1512, height: 862 } });
@@ -68,4 +69,27 @@ test('SLIDES-EDIT-007, SLIDES-RIBBON-009, SLIDES-RIBBON-005: text typed in place
   await page.mouse.click(box.x + 5, box.y + 5);
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(async () => (await slide(page).boundingBox())?.width ?? 0).toBe(wide);
+
+  // HTML from another app pasted on the slide is a text box; Paste Options › Paste Text Only
+  // pastes it again as plain text. Its right-click menu comes with the mini toolbar.
+  await page.evaluate(() =>
+    navigator.clipboard.write([
+      new ClipboardItem({
+        'text/html': new Blob(['<b>Pasted</b> text'], { type: 'text/html' }),
+        'text/plain': new Blob(['Pasted text'], { type: 'text/plain' }),
+      }),
+    ]),
+  );
+  await page.keyboard.press('ControlOrMeta+v');
+  const options = page.getByRole('button', { name: 'Paste Options' });
+  await options.click();
+  await page.getByRole('menuitemradio', { name: 'Paste Text Only' }).click();
+  await expect(options).toBeVisible();
+  const pasted = await page.locator('.sl-selection').first().boundingBox();
+  if (!pasted) throw new Error('Nothing was pasted.');
+  await page.mouse.click(pasted.x + pasted.width / 2, pasted.y + pasted.height / 2, {
+    button: 'right',
+  });
+  await expect(page.getByRole('toolbar', { name: 'Mini toolbar' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'New Comment' })).toBeVisible();
 });

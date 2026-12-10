@@ -916,3 +916,42 @@
   stroke-width: 1.5;
   cursor: ew-resize;
 }
+
+/* The mini toolbar (SLIDES-EDIT-003): a card of ribbon controls by the selection or the menu. */
+.sl-mini {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 2px 4px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 6px;
+  background: var(--x-surface);
+  box-shadow: var(--x-shadow-menu);
+  overflow: visible;
+}
+
+.sl-mini:popover-open {
+  display: flex;
+  align-items: center;
+}
+
+/* Paste Options under what was pasted from another app. */
+.sl-paste-options {
+  position: absolute;
+  z-index: 1;
+  transform: translateX(-100%);
+}
+
+.sl-paste-options > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+  background: var(--x-surface);
+  box-shadow: var(--x-shadow-menu);
+  color: var(--x-text);
+  font: 13px var(--x-font);
+}

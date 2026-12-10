@@ -137,7 +137,8 @@ export function ShapeStylesGallery({
   view,
   inline,
   label = 'Shape Styles',
-}: Env & { inline: number; label?: string }) {
+  text = true,
+}: Env & { inline: number; label?: string; text?: boolean }) {
   useDeckVersion(book);
   useView(view, (s) => s.objects);
   let styles: ShapeStyleView[] = [];
@@ -152,7 +153,7 @@ export function ShapeStylesGallery({
       <Gallery
         label={label}
         icon="cell-styles"
-        text
+        text={text}
         disabled={off}
         menu={() => [
           {
