@@ -515,6 +515,14 @@ fn apply_style(
 
 #[allow(clippy::too_many_lines)]
 pub(crate) fn update(deck: &mut Deck, id: &str, set: &ShapeSet) -> Result<(), Error> {
+    update_one(deck, id, set)?;
+    if let Ok(loc) = locate(deck, id) {
+        refit_groups(deck, &loc);
+    }
+    Ok(())
+}
+
+fn update_one(deck: &mut Deck, id: &str, set: &ShapeSet) -> Result<(), Error> {
     let loc = locate(deck, id)?;
     // A child's box comes in slide px and goes into its group's space (SLIDES-SHAPE-006).
     let space = group_space(deck, &loc);
@@ -1129,7 +1137,7 @@ fn group_space(deck: &Deck, loc: &Loc) -> Option<crate::view::Space> {
 
 /// After a child changes, each group around it takes the box of its children again, as
 /// `PowerPoint` keeps a group's box (SLIDES-SHAPE-006). A turned group keeps its box.
-pub(crate) fn refit_groups(deck: &mut Deck, loc: &Loc) {
+fn refit_groups(deck: &mut Deck, loc: &Loc) {
     for depth in (1..loc.path.len()).rev() {
         let mut shapes: &mut [ShapeChoice] = &mut tree_mut(deck, loc.place).shapes;
         for &i in &loc.path[..depth - 1] {
