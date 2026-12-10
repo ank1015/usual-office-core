@@ -17,13 +17,21 @@ import {
   deleteObjects,
   duplicateObjects,
   idMaker,
+  hasClip,
   insertShape,
+  layoutsFor,
   nudge,
   paste,
   run,
+  selectedObjects,
+  setLayout,
   slideView,
   treeIds,
 } from './commands.ts';
+import { openFormatBackground, openFormatShape } from './FormatPane.tsx';
+import { openAltText } from './ShapeRibbon.tsx';
+import { group, restack, ungroup } from './shapeCommands.ts';
+import { Dropdown, MenuEntries, type MenuEntry, useDropdown } from '../editor/ribbon/menu.tsx';
 import {
   type Box,
   boxMatrix,
@@ -171,6 +179,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   const overlay = useRef<HTMLDivElement>(null);
   const slideBox = useRef<HTMLDivElement>(null);
   const clicks = useRef({ at: 0, x: 0, y: 0, count: 0 });
+  const menu = useDropdown();
   const [gesture, setShown] = useState<Gesture>();
   // The gesture as the last pointer event left it, which may be ahead of what was drawn.
   const live = useRef<Gesture>(undefined);
@@ -270,6 +279,86 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
 
   const frontmost = (p: Point) =>
     objects.toReversed().find((o) => !o.hidden && hits(boxOf(o), p, 4 / z));
+
+  // The right-click menu: an object's, or the slide's on empty space.
+  function context(e: MouseEvent<HTMLDivElement>) {
+    if (editing) return;
+    e.preventDefault();
+    const hit = frontmost(point(e));
+    if (hit && !selected.includes(hit.id)) view.set({ objects: [hit.id] });
+    if (!hit) view.set({ objects: [] });
+    const at = new DOMRect(e.clientX, e.clientY, 0, 0);
+    menu.show({ getBoundingClientRect: () => at });
+  }
+
+  function contextEntries(): MenuEntry[] {
+    const picked = selectedObjects(book, view);
+    const clipboard: MenuEntry[] = [
+      { label: 'Cut', icon: 'cut', disabled: !picked.length, run: () => cutSelection(book, view) },
+      {
+        label: 'Copy',
+        icon: 'copy',
+        disabled: !picked.length,
+        run: () => copySelection(book, view),
+      },
+      { label: 'Paste', icon: 'paste', disabled: !hasClip(), run: () => paste(book, view) },
+      { type: 'divider' },
+    ];
+    if (!picked.length)
+      return [
+        ...clipboard,
+        {
+          label: 'Layout',
+          icon: 'slides:layout',
+          submenu: () =>
+            layoutsFor(book, slide).map((l) => ({
+              label: l.name,
+              run: () => setLayout(book, view, l.id),
+            })),
+        },
+        {
+          label: 'Format Background…',
+          run: () => openFormatBackground(book, view),
+        },
+      ];
+    const only = picked.length === 1 ? picked[0] : undefined;
+    return [
+      ...clipboard,
+      ...(canEdit(only)
+        ? [
+            {
+              label: 'Edit Text',
+              run: () => startEditing(view, only.id, plainText(book, only.id).length),
+            },
+          ]
+        : []),
+      {
+        label: 'Group',
+        icon: 'tabs:group',
+        submenu: () => [
+          { label: 'Group', disabled: picked.length < 2, run: () => group(book, view) },
+          {
+            label: 'Ungroup',
+            disabled: !picked.some((o) => o.kind === 'group'),
+            run: () => ungroup(book, view),
+          },
+        ],
+      },
+      {
+        label: 'Bring to Front',
+        icon: 'insert:bring-to-front',
+        run: () => restack(book, view, 'front'),
+      },
+      {
+        label: 'Send to Back',
+        icon: 'insert:send-to-back',
+        run: () => restack(book, view, 'back'),
+      },
+      { type: 'divider' },
+      { label: 'Edit Alt Text…', disabled: !only, run: () => openAltText(book, view) },
+      { label: 'Format Shape…', run: () => openFormatShape(book, view) },
+    ];
+  }
 
   function down(e: PointerEvent<HTMLDivElement>) {
     if (e.button !== 0) return;
@@ -772,6 +861,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         onPointerUp={up}
         onPointerCancel={() => setGesture(undefined)}
         onDoubleClick={doubleClick}
+        onContextMenu={context}
         onKeyDown={key}
         onFocus={() => view.set({ focus: 'slide' })}
       >
@@ -796,6 +886,9 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
           {overlayParts}
         </div>
       </div>
+      <Dropdown state={menu} label="Object">
+        {() => <MenuEntries entries={contextEntries()} />}
+      </Dropdown>
     </div>
   );
 }
