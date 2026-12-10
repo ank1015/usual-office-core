@@ -1,6 +1,6 @@
 //! Assets (SLIDES-MODEL-015): bytes the deck holds once, added and removed as on the canvas.
 
-use super::{take_id, taken_ids};
+use super::check_new_id;
 use crate::Error;
 use crate::model::{Asset, Deck, Rels};
 use crate::ops::Bytes;
@@ -30,8 +30,7 @@ const TYPES: &[(&str, &str)] = &[
 
 /// `addAsset`.
 pub(crate) fn add(deck: &mut Deck, id: &str, mime: &str, bytes: &Bytes) -> Result<(), Error> {
-    let mut taken = taken_ids(deck);
-    take_id(&mut taken, id)?;
+    check_new_id(deck, id)?;
     let Some(&(_, ext)) = TYPES.iter().find(|(m, _)| *m == mime) else {
         let all: Vec<&str> = TYPES.iter().map(|(m, _)| *m).collect();
         return Err(Error::invalid(format!(

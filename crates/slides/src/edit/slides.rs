@@ -8,7 +8,7 @@
     clippy::too_many_lines
 )]
 
-use super::{Place, element, escape, fresh_id, next_drawing_id, take_id, taken_ids};
+use super::{Place, check_new_id, element, escape, fresh_id, next_drawing_id, take_id};
 use crate::Error;
 use crate::model::{Deck, RT, Rel, Section, Slide, rel_is};
 use crate::ops::SlideSet;
@@ -59,7 +59,8 @@ pub(crate) fn insert_slides(deck: &mut Deck, at: usize, new: Vec<Slide>) {
         member.insert(s.id.clone(), section.clone());
     }
     let at = at.min(deck.slides.len());
-    deck.slides.splice(at..at, new);
+    deck.slides
+        .splice(at..at, new.into_iter().map(std::sync::Arc::new));
     reflow(deck, &member);
 }
 
@@ -196,8 +197,8 @@ fn layout_placeholders(deck: &Deck, layout: &str) -> Result<Vec<ShapeChoice>, Er
 }
 
 pub(crate) fn add(deck: &mut Deck, id: &str, layout: &str, at: Option<usize>) -> Result<(), Error> {
-    let mut taken = taken_ids(deck);
-    take_id(&mut taken, id)?;
+    let mut added = usual_base::FxHashSet::default();
+    take_id(deck, &mut added, id)?;
     let (_, l) = deck
         .layout(layout)
         .ok_or_else(|| Error::not_found("layout", layout))?;
@@ -214,7 +215,7 @@ pub(crate) fn add(deck: &mut Deck, id: &str, layout: &str, at: Option<usize>) ->
         .expect("a new slide's tree");
     for (n, p) in phs.iter().enumerate() {
         if let Some(mut s) = empty_placeholder(p, n as u32 + 2) {
-            s.set_id(fresh_id(&mut taken, &format!("{id}-{}", n + 1)));
+            s.set_id(fresh_id(deck, &mut added, &format!("{id}-{}", n + 1)));
             tree.shapes.push(s);
         }
     }
@@ -267,16 +268,16 @@ pub(crate) fn duplicate(
     ids: &BTreeMap<String, String>,
     at: Option<usize>,
 ) -> Result<(), Error> {
-    let mut taken = taken_ids(deck);
+    let mut added = usual_base::FxHashSet::default();
     for new in ids.values() {
-        take_id(&mut taken, new)?;
+        take_id(deck, &mut added, new)?;
     }
     let mut last = 0;
     let mut copies = Vec::new();
     for sid in slides {
         let i = slide_index(deck, sid)?;
         last = last.max(i + 1);
-        let mut s = deck.slides[i].clone();
+        let mut s = (*deck.slides[i]).clone();
         let new_id = ids
             .get(sid)
             .ok_or_else(|| Error::invalid(format!("ids names no new id for the slide {sid:?}")))?;
@@ -349,7 +350,7 @@ pub(crate) fn duplicate(
                         "{prefix}-{}",
                         x.non_visual().and_then(|n| n.id).unwrap_or(0)
                     );
-                    x.set_id(fresh_id(&mut taken, &base));
+                    x.set_id(fresh_id(deck, &mut added, &base));
                     if let ShapeChoice::Group(g) = x {
                         stack.extend(g.shapes.iter_mut());
                     }
@@ -366,8 +367,11 @@ pub(crate) fn duplicate(
                     if let Some(c) = n.c_tn_mut()
                         && !c.effect.is_empty()
                     {
-                        c.effect =
-                            fresh_id(&mut taken, &format!("{new_id}-a{}", c.id.unwrap_or(0)));
+                        c.effect = fresh_id(
+                            deck,
+                            &mut added,
+                            &format!("{new_id}-a{}", c.id.unwrap_or(0)),
+                        );
                     }
                 },
             );
@@ -411,7 +415,7 @@ pub(crate) fn move_to(
         return Err(Error::not_found("section", id));
     }
     let mut member: BTreeMap<String, Option<String>> = membership(deck).into_iter().collect();
-    let mut moving: Vec<Slide> = Vec::new();
+    let mut moving: Vec<std::sync::Arc<Slide>> = Vec::new();
     for id in slides {
         let i = slide_index(deck, id)?;
         moving.push(deck.slides.remove(i));
@@ -450,7 +454,7 @@ pub(crate) fn move_to(
 
 pub(crate) fn update(deck: &mut Deck, slide: &str, set: &SlideSet) -> Result<(), Error> {
     let i = slide_index(deck, slide)?;
-    let x = &mut deck.slides[i].xml;
+    let x = &mut deck.slide_mut(i).xml;
     if let Some(h) = set.hidden {
         x.show = (h).then_some(false);
     }
@@ -490,7 +494,7 @@ pub(crate) fn set_layout(deck: &mut Deck, slides: &[String], layout: &str) -> Re
         .ok_or_else(|| Error::not_found("layout", layout))?;
     let layout_path = l.path.clone();
     let targets = layout_placeholders(deck, layout)?;
-    let mut taken = taken_ids(deck);
+    let mut added = usual_base::FxHashSet::default();
     for sid in slides {
         let i = slide_index(deck, sid)?;
         if deck.slides[i].layout == layout {
@@ -546,12 +550,13 @@ pub(crate) fn set_layout(deck: &mut Deck, slides: &[String], layout: &str) -> Re
             if !used[k] {
                 let next = next_drawing_id(super::tree(deck, Place::Slide(i)));
                 if let Some(mut s) = empty_placeholder(t, next) {
-                    s.set_id(fresh_id(&mut taken, &format!("{sid}-{}", k + 1)));
+                    let new_id = fresh_id(deck, &mut added, &format!("{sid}-{}", k + 1));
+                    s.set_id(new_id);
                     super::tree_mut(deck, Place::Slide(i)).shapes.push(s);
                 }
             }
         }
-        let s = &mut deck.slides[i];
+        let s = deck.slide_mut(i);
         s.layout = layout.into();
         for r in &mut s.rels {
             if rel_is(r, "slideLayout") {
@@ -577,8 +582,7 @@ pub(crate) fn guid(id: &str) -> String {
 }
 
 pub(crate) fn add_section(deck: &mut Deck, id: &str, name: &str, at: usize) -> Result<(), Error> {
-    let mut taken = taken_ids(deck);
-    take_id(&mut taken, id)?;
+    check_new_id(deck, id)?;
     if at > deck.slides.len() {
         return Err(Error::invalid(format!("at {at} is past the last slide")));
     }
@@ -619,7 +623,7 @@ pub(crate) fn move_section(deck: &mut Deck, section: &str, to: usize) -> Result<
     deck.sections.insert(to, sec);
     // Slides in no section stay first; then each section's slides in the sections' order.
     let mut slides = std::mem::take(&mut deck.slides);
-    let mut ordered: Vec<Slide> = slides
+    let mut ordered: Vec<std::sync::Arc<Slide>> = slides
         .iter()
         .filter(|s| member.get(&s.id).cloned().flatten().is_none())
         .cloned()

@@ -13,7 +13,9 @@ use crate::pml::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use usual_base::hash::FxBuildHasher;
+use usual_base::{FxHashMap, FxHashSet};
 use usual_drawingml::table::TableStyleList;
 use usual_drawingml::theme::ThemeXml;
 use usual_drawingml::xml::Kept;
@@ -159,7 +161,7 @@ pub struct Master {
     pub xml: MasterXml,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rels: Rels,
-    pub layouts: Vec<Layout>,
+    pub layouts: Vec<Arc<Layout>>,
 }
 
 /// A layout (SLIDES-MODEL-005).
@@ -288,16 +290,210 @@ pub struct Package {
     pub order: Vec<String>,
 }
 
+/// Where an indexed object lives inside a [`Deck`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OwnerLoc {
+    Slide(usize),
+    Notes(usize),
+    Layout(usize, usize),
+    Master(usize),
+    NotesMaster,
+    HandoutMaster,
+}
+
+/// Path of child indices from an owner's `spTree` root to a shape.
+/// Top-level shapes (99% of cases) avoid heap allocation completely.
+#[derive(Debug, Clone)]
+pub(crate) enum ShapePath {
+    Top(usize),
+    Nested(Box<[usize]>),
+}
+
+impl ShapePath {
+    pub(crate) fn as_slice(&self) -> &[usize] {
+        match self {
+            Self::Top(i) => std::slice::from_ref(i),
+            Self::Nested(p) => p,
+        }
+    }
+
+    pub(crate) fn to_vec(&self) -> Vec<usize> {
+        self.as_slice().to_vec()
+    }
+}
+
+/// O(1) location of a shape inside a [`Deck`].
+#[derive(Debug, Clone)]
+pub(crate) struct ShapeLoc {
+    pub owner: OwnerLoc,
+    pub path: ShapePath,
+}
+
+/// Lazily-built O(1) lookup index for a [`Deck`].
+#[derive(Debug, Clone)]
+pub(crate) struct DeckIndex {
+    pub slides: FxHashMap<String, usize>,
+    pub masters: FxHashMap<String, usize>,
+    pub layouts: FxHashMap<String, (usize, usize)>,
+    pub themes: FxHashMap<String, usize>,
+    pub assets: FxHashMap<String, usize>,
+    pub shapes: FxHashMap<String, ShapeLoc>,
+    pub taken: FxHashSet<String>,
+}
+
+impl DeckIndex {
+    fn index_shapes(
+        shapes: &[ShapeChoice],
+        owner: OwnerLoc,
+        prefix: &mut Vec<usize>,
+        out: &mut FxHashMap<String, ShapeLoc>,
+        taken: &mut FxHashSet<String>,
+    ) {
+        for (i, s) in shapes.iter().enumerate() {
+            let id = s.id();
+            if !id.is_empty() {
+                let path = if prefix.is_empty() {
+                    ShapePath::Top(i)
+                } else {
+                    let mut p = Vec::with_capacity(prefix.len() + 1);
+                    p.extend_from_slice(prefix);
+                    p.push(i);
+                    ShapePath::Nested(p.into_boxed_slice())
+                };
+                out.entry(id.to_owned()).or_insert(ShapeLoc { owner, path });
+                taken.insert(id.to_owned());
+            }
+            let children = s.children();
+            if !children.is_empty() {
+                prefix.push(i);
+                Self::index_shapes(children, owner, prefix, out, taken);
+                prefix.pop();
+            }
+        }
+    }
+
+    #[allow(clippy::unnecessary_box_returns, clippy::too_many_lines)]
+    fn build(deck: &Deck) -> Box<Self> {
+        let mut slides = FxHashMap::with_capacity_and_hasher(deck.slides.len(), FxBuildHasher);
+        let mut masters = FxHashMap::with_capacity_and_hasher(deck.masters.len(), FxBuildHasher);
+        let layout_count: usize = deck.masters.iter().map(|m| m.layouts.len()).sum();
+        let mut layouts = FxHashMap::with_capacity_and_hasher(layout_count, FxBuildHasher);
+        let mut themes = FxHashMap::with_capacity_and_hasher(deck.themes.len(), FxBuildHasher);
+        let mut assets = FxHashMap::with_capacity_and_hasher(deck.assets.len(), FxBuildHasher);
+        let mut shapes = FxHashMap::default();
+        let mut taken = FxHashSet::default();
+        let mut prefix = Vec::new();
+
+        for (i, t) in deck.themes.iter().enumerate() {
+            themes.entry(t.id.clone()).or_insert(i);
+        }
+        for (m_idx, m) in deck.masters.iter().enumerate() {
+            masters.entry(m.id.clone()).or_insert(m_idx);
+            taken.insert(m.id.clone());
+            Self::index_shapes(
+                Owner::Master(m).shapes(),
+                OwnerLoc::Master(m_idx),
+                &mut prefix,
+                &mut shapes,
+                &mut taken,
+            );
+            for (l_idx, l) in m.layouts.iter().enumerate() {
+                layouts.entry(l.id.clone()).or_insert((m_idx, l_idx));
+                taken.insert(l.id.clone());
+                Self::index_shapes(
+                    Owner::Layout(m, l).shapes(),
+                    OwnerLoc::Layout(m_idx, l_idx),
+                    &mut prefix,
+                    &mut shapes,
+                    &mut taken,
+                );
+            }
+        }
+        for (s_idx, s) in deck.slides.iter().enumerate() {
+            slides.entry(s.id.clone()).or_insert(s_idx);
+            taken.insert(s.id.clone());
+            if s.xml.timing.is_some() {
+                for e in crate::motion::effects(s) {
+                    taken.insert(e.id);
+                }
+            }
+            for c in s.comments.iter().flat_map(|c| c.xml.comments.iter()) {
+                taken.insert(c.id.clone());
+            }
+            for c in s.threads.iter().flat_map(|c| c.xml.comments.iter()) {
+                taken.insert(c.id.clone());
+                for r in c.reply_lst.iter().flat_map(|l| l.replies.iter()) {
+                    taken.insert(r.id.clone());
+                }
+            }
+            Self::index_shapes(
+                Owner::Slide(s).shapes(),
+                OwnerLoc::Slide(s_idx),
+                &mut prefix,
+                &mut shapes,
+                &mut taken,
+            );
+            if s.notes.is_some() {
+                Self::index_shapes(
+                    Owner::Notes(s).shapes(),
+                    OwnerLoc::Notes(s_idx),
+                    &mut prefix,
+                    &mut shapes,
+                    &mut taken,
+                );
+            }
+        }
+        if let Some(nm) = deck.notes_master.as_deref() {
+            Self::index_shapes(
+                Owner::NotesMaster(nm).shapes(),
+                OwnerLoc::NotesMaster,
+                &mut prefix,
+                &mut shapes,
+                &mut taken,
+            );
+        }
+        if let Some(hm) = deck.handout_master.as_deref() {
+            Self::index_shapes(
+                Owner::HandoutMaster(hm).shapes(),
+                OwnerLoc::HandoutMaster,
+                &mut prefix,
+                &mut shapes,
+                &mut taken,
+            );
+        }
+        for s in &deck.sections {
+            taken.insert(s.id.clone());
+        }
+        for s in &deck.shows {
+            taken.insert(s.id.clone());
+        }
+        for (i, a) in deck.assets.iter().enumerate() {
+            assets.entry(a.id.clone()).or_insert(i);
+            taken.insert(a.id.clone());
+        }
+
+        Box::new(Self {
+            slides,
+            masters,
+            layouts,
+            themes,
+            assets,
+            shapes,
+            taken,
+        })
+    }
+}
+
 /// A deck.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Deck {
     pub revision: u64,
     pub size: SlideSize,
     pub notes_size: NotesSize,
-    pub themes: Vec<Theme>,
-    pub masters: Vec<Master>,
-    pub slides: Vec<Slide>,
+    pub themes: Vec<Arc<Theme>>,
+    pub masters: Vec<Arc<Master>>,
+    pub slides: Vec<Arc<Slide>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sections: Vec<Section>,
     /// What the section list's extension keeps besides its sections.
@@ -306,37 +502,116 @@ pub struct Deck {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shows: Vec<CustomShow>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub notes_master: Option<NotesMaster>,
+    pub notes_master: Option<Arc<NotesMaster>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub handout_master: Option<NotesMaster>,
+    pub handout_master: Option<Arc<NotesMaster>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub assets: Vec<Asset>,
     /// Comment authors (`commentAuthors.xml`); each slide holds its own comments.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub comment_authors: Option<Part<CommentAuthorListXml>>,
+    pub comment_authors: Option<Arc<Part<CommentAuthorListXml>>>,
     /// Modern comments' authors (`authors.xml`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub authors: Option<Part<crate::pml::ModernAuthorListXml>>,
+    pub authors: Option<Arc<Part<crate::pml::ModernAuthorListXml>>>,
     /// `presProps.xml`, with the show settings (SLIDES-SHOW-001).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub show_settings: Option<Part<PresentationPropsXml>>,
+    pub show_settings: Option<Arc<Part<PresentationPropsXml>>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub table_styles: Option<Part<TableStyleList>>,
+    pub table_styles: Option<Arc<Part<TableStyleList>>>,
     /// `docProps/core.xml` (SLIDES-MODEL-017).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub properties: Option<Part<CorePropsXml>>,
-    pub presentation: Part<PresentationXml>,
+    pub properties: Option<Arc<Part<CorePropsXml>>>,
+    pub presentation: Arc<Part<PresentationXml>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept: Vec<KeptPart>,
     /// Chart parts, held as their XML (SLIDES-CHART-001).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub charts: Vec<crate::chart::ChartPart>,
+    pub charts: Vec<Arc<crate::chart::ChartPart>>,
     #[serde(default)]
-    pub package: Package,
+    pub package: Arc<Package>,
     /// The bytes of each part as opened, while no batch has changed it: written back as they
     /// are (SLIDES-PPTX-004).
     #[serde(skip)]
     pub(crate) unchanged: BTreeMap<String, Arc<[u8]>>,
+    /// Lazily-populated O(1) lookup index; invalidated on structural mutations.
+    #[serde(skip)]
+    pub(crate) index: OnceLock<Box<DeckIndex>>,
+}
+
+impl Clone for Deck {
+    fn clone(&self) -> Self {
+        Self {
+            revision: self.revision,
+            size: self.size.clone(),
+            notes_size: self.notes_size.clone(),
+            themes: self.themes.clone(),
+            masters: self.masters.clone(),
+            slides: self.slides.clone(),
+            sections: self.sections.clone(),
+            sections_kept: self.sections_kept.clone(),
+            shows: self.shows.clone(),
+            notes_master: self.notes_master.clone(),
+            handout_master: self.handout_master.clone(),
+            assets: self.assets.clone(),
+            comment_authors: self.comment_authors.clone(),
+            authors: self.authors.clone(),
+            show_settings: self.show_settings.clone(),
+            table_styles: self.table_styles.clone(),
+            properties: self.properties.clone(),
+            presentation: self.presentation.clone(),
+            kept: self.kept.clone(),
+            charts: self.charts.clone(),
+            package: self.package.clone(),
+            unchanged: self.unchanged.clone(),
+            index: OnceLock::new(),
+        }
+    }
+}
+
+fn arc_slice_eq<T: PartialEq>(a: &[Arc<T>], b: &[Arc<T>]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(x, y)| Arc::ptr_eq(x, y) || **x == **y)
+}
+
+fn arc_opt_eq<T: PartialEq>(a: Option<&Arc<T>>, b: Option<&Arc<T>>) -> bool {
+    match (a, b) {
+        (Some(x), Some(y)) => Arc::ptr_eq(x, y) || **x == **y,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+impl PartialEq for Deck {
+    fn eq(&self, other: &Self) -> bool {
+        self.revision == other.revision
+            && self.size == other.size
+            && self.notes_size == other.notes_size
+            && arc_slice_eq(&self.themes, &other.themes)
+            && arc_slice_eq(&self.masters, &other.masters)
+            && arc_slice_eq(&self.slides, &other.slides)
+            && self.sections == other.sections
+            && self.sections_kept == other.sections_kept
+            && self.shows == other.shows
+            && arc_opt_eq(self.notes_master.as_ref(), other.notes_master.as_ref())
+            && arc_opt_eq(self.handout_master.as_ref(), other.handout_master.as_ref())
+            && self.assets == other.assets
+            && arc_opt_eq(
+                self.comment_authors.as_ref(),
+                other.comment_authors.as_ref(),
+            )
+            && arc_opt_eq(self.authors.as_ref(), other.authors.as_ref())
+            && arc_opt_eq(self.show_settings.as_ref(), other.show_settings.as_ref())
+            && arc_opt_eq(self.table_styles.as_ref(), other.table_styles.as_ref())
+            && arc_opt_eq(self.properties.as_ref(), other.properties.as_ref())
+            && (Arc::ptr_eq(&self.presentation, &other.presentation)
+                || *self.presentation == *other.presentation)
+            && self.kept == other.kept
+            && arc_slice_eq(&self.charts, &other.charts)
+            && (Arc::ptr_eq(&self.package, &other.package) || *self.package == *other.package)
+            && self.unchanged == other.unchanged
+    }
 }
 
 /// Where an object is: on a slide, layout or master, or a notes page or master.
@@ -390,27 +665,75 @@ pub fn walk<'a>(shapes: &'a [ShapeChoice], f: &mut dyn FnMut(&'a ShapeChoice)) {
 }
 
 impl Deck {
+    #[inline]
+    pub(crate) fn index(&self) -> &DeckIndex {
+        self.index.get_or_init(|| DeckIndex::build(self))
+    }
+
+    #[inline]
+    pub(crate) fn invalidate_index(&mut self) {
+        if self.index.get().is_some() {
+            self.index = OnceLock::new();
+        }
+    }
+
+    #[inline]
+    pub(crate) fn is_id_taken(&self, id: &str) -> bool {
+        self.index().taken.contains(id)
+    }
+
+    #[inline]
+    pub(crate) fn slide_mut(&mut self, i: usize) -> &mut Slide {
+        Arc::make_mut(&mut self.slides[i])
+    }
+
+    #[inline]
+    pub(crate) fn master_mut(&mut self, i: usize) -> &mut Master {
+        Arc::make_mut(&mut self.masters[i])
+    }
+
+    #[inline]
+    pub(crate) fn layout_mut(&mut self, m: usize, l: usize) -> &mut Layout {
+        Arc::make_mut(&mut Arc::make_mut(&mut self.masters[m]).layouts[l])
+    }
+
     pub fn slide(&self, id: &str) -> Option<&Slide> {
-        self.slides.iter().find(|s| s.id == id)
+        self.index()
+            .slides
+            .get(id)
+            .and_then(|&i| self.slides.get(i))
+            .map(Arc::as_ref)
     }
 
     /// A layout and its master.
     pub fn layout(&self, id: &str) -> Option<(&Master, &Layout)> {
-        self.masters
-            .iter()
-            .find_map(|m| m.layouts.iter().find(|l| l.id == id).map(|l| (m, l)))
+        let &(m, l) = self.index().layouts.get(id)?;
+        let master = self.masters.get(m)?;
+        let layout = master.layouts.get(l)?;
+        Some((master.as_ref(), layout.as_ref()))
     }
 
     pub fn master(&self, id: &str) -> Option<&Master> {
-        self.masters.iter().find(|m| m.id == id)
+        self.index()
+            .masters
+            .get(id)
+            .and_then(|&i| self.masters.get(i))
+            .map(Arc::as_ref)
     }
 
     pub fn theme(&self, id: &str) -> Option<&Theme> {
-        self.themes.iter().find(|t| t.id == id)
+        self.index()
+            .themes
+            .get(id)
+            .and_then(|&i| self.themes.get(i))
+            .map(Arc::as_ref)
     }
 
     pub fn asset(&self, id: &str) -> Option<&Asset> {
-        self.assets.iter().find(|a| a.id == id)
+        self.index()
+            .assets
+            .get(id)
+            .and_then(|&i| self.assets.get(i))
     }
 
     /// Every slide, layout, master and notes page, with what is on it.
@@ -428,10 +751,10 @@ impl Deck {
                 out.push(Owner::Notes(s));
             }
         }
-        if let Some(m) = &self.notes_master {
+        if let Some(m) = self.notes_master.as_deref() {
             out.push(Owner::NotesMaster(m));
         }
-        if let Some(m) = &self.handout_master {
+        if let Some(m) = self.handout_master.as_deref() {
             out.push(Owner::HandoutMaster(m));
         }
         out
@@ -439,18 +762,25 @@ impl Deck {
 
     /// An object by its id, with where it is.
     pub fn shape(&self, id: &str) -> Option<(Owner<'_>, &ShapeChoice)> {
-        for owner in self.owners() {
-            let mut found = None;
-            walk(owner.shapes(), &mut |s| {
-                if found.is_none() && s.id() == id {
-                    found = Some(s);
-                }
-            });
-            if let Some(s) = found {
-                return Some((owner, s));
+        let loc = self.index().shapes.get(id)?;
+        let owner = match loc.owner {
+            OwnerLoc::Slide(i) => Owner::Slide(self.slides.get(i)?),
+            OwnerLoc::Notes(i) => Owner::Notes(self.slides.get(i)?),
+            OwnerLoc::Layout(m, l) => {
+                let master = self.masters.get(m)?;
+                Owner::Layout(master, master.layouts.get(l)?)
             }
+            OwnerLoc::Master(m) => Owner::Master(self.masters.get(m)?),
+            OwnerLoc::NotesMaster => Owner::NotesMaster(self.notes_master.as_deref()?),
+            OwnerLoc::HandoutMaster => Owner::HandoutMaster(self.handout_master.as_deref()?),
+        };
+        let mut shapes = owner.shapes();
+        let path = loc.path.as_slice();
+        let (&leaf, parents) = path.split_last()?;
+        for &idx in parents {
+            shapes = shapes.get(idx)?.children();
         }
-        None
+        Some((owner, shapes.get(leaf)?))
     }
 
     /// The deck's first slide number (`firstSlideNum`, default 1).
@@ -461,5 +791,36 @@ impl Deck {
     /// The section each slide index is in, by section id.
     pub fn section_of(&self, index: usize) -> Option<&Section> {
         self.sections.iter().rev().find(|s| s.start <= index)
+    }
+}
+
+#[cfg(test)]
+mod size_tests {
+    use std::mem::size_of;
+
+    #[test]
+    fn struct_size_ceilings() {
+        use crate::ops::Op;
+        use crate::pml::ShapeChoice;
+        use usual_drawingml::text::TextRun;
+        use usual_drawingml::xml::{Empty, Kept, Text};
+
+        #[cfg(target_pointer_width = "64")]
+        {
+            assert!(size_of::<Kept>() <= 8, "Kept = {}", size_of::<Kept>());
+            assert!(size_of::<Empty>() <= 8, "Empty = {}", size_of::<Empty>());
+            assert!(size_of::<Text>() <= 32, "Text = {}", size_of::<Text>());
+            assert!(
+                size_of::<TextRun>() <= 32,
+                "TextRun = {}",
+                size_of::<TextRun>()
+            );
+            assert!(
+                size_of::<ShapeChoice>() <= 32,
+                "ShapeChoice = {}",
+                size_of::<ShapeChoice>()
+            );
+            assert!(size_of::<Op>() <= 128, "Op = {}", size_of::<Op>());
+        }
     }
 }

@@ -1,9 +1,9 @@
 //! Ids worked out from a file (SLIDES-PPTX-003): the same every time the file is opened.
 
-#[cfg(feature = "files")]
 use crate::model::Deck;
 use crate::pml::{GrpSp, ShapeChoice};
 use std::collections::BTreeSet;
+use std::sync::Arc;
 use usual_drawingml::table::Table;
 use usual_drawingml::xml::Kept;
 
@@ -102,7 +102,7 @@ fn kept_val(kept: &Kept, local: &str) -> Option<String> {
         }
         node.elements().find_map(|e| find(e, local))
     }
-    kept.children
+    kept.children()
         .iter()
         .filter(|c| c.raw.xml.contains(local))
         .find_map(|c| find(&c.raw.parse()?, local))
@@ -134,9 +134,9 @@ pub(crate) fn tree_ids(tree: Option<&mut GrpSp>, prefix: &str) {
 
 /// Gives every object its id: `<slide, layout or master id>-<its DrawingML id>`. Notes pages'
 /// objects are `n<slide number>-…`, so a notes body keeps the name `<slide>:notes`.
-#[cfg(feature = "files")]
 pub(crate) fn assign_object_ids(deck: &mut Deck) {
     for m in &mut deck.masters {
+        let m = Arc::make_mut(m);
         tree_ids(
             m.xml
                 .c_sld
@@ -145,6 +145,7 @@ pub(crate) fn assign_object_ids(deck: &mut Deck) {
             &m.id,
         );
         for l in &mut m.layouts {
+            let l = Arc::make_mut(l);
             tree_ids(
                 l.xml
                     .c_sld
@@ -155,6 +156,7 @@ pub(crate) fn assign_object_ids(deck: &mut Deck) {
         }
     }
     for s in &mut deck.slides {
+        let s = Arc::make_mut(s);
         crate::motion::assign_ids(s);
         if let Some(c) = &mut s.comments {
             for (i, cm) in c.xml.comments.iter_mut().enumerate() {
@@ -208,6 +210,7 @@ pub(crate) fn assign_object_ids(deck: &mut Deck) {
         .iter_mut()
         .chain(deck.handout_master.iter_mut())
     {
+        let m = Arc::make_mut(m);
         tree_ids(
             m.xml
                 .c_sld

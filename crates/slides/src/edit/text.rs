@@ -510,7 +510,7 @@ pub(crate) fn insert_field(
     let i = split_at(p, off);
     p.runs.insert(
         i,
-        TextRun::Field(FieldElement {
+        TextRun::Field(Box::new(FieldElement {
             id: Some(field_id(name, at, fields)),
             kind: Some(kind),
             r_pr: Some(Box::new(props)),
@@ -519,7 +519,7 @@ pub(crate) fn insert_field(
                 kept: Kept::default(),
             })),
             ..FieldElement::default()
-        }),
+        })),
     );
     tidy(p);
     Ok(())

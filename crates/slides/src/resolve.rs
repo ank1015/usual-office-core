@@ -281,7 +281,7 @@ impl Deck {
                 let Some((m, l)) = self.layout(&s.layout) else {
                     return Chain {
                         owner_id: s.id.clone(),
-                        theme: self.themes.first(),
+                        theme: self.themes.first().map(std::sync::Arc::as_ref),
                         map: &DEFAULT_MAP,
                         behind: Vec::new(),
                         master_id: None,
@@ -311,7 +311,7 @@ impl Deck {
                 }
             }
             Owner::Notes(s) => {
-                let nm = self.notes_master.as_ref();
+                let nm = self.notes_master.as_deref();
                 let notes = s.notes.as_ref();
                 Chain {
                     owner_id: owner.id(),
@@ -759,6 +759,39 @@ impl Deck {
         let (owner, shape) = self.shape(id)?;
         let chain = self.chain(owner);
         Some(self.resolve_shape(&chain, shape))
+    }
+
+    /// Resolves only an object's transform directly from `(owner, shape)`, without scanning the
+    /// deck or resolving text, fill, line, or effects.
+    pub(crate) fn resolved_transform_in<'a>(
+        &'a self,
+        owner: Owner<'a>,
+        shape: &'a ShapeChoice,
+    ) -> Option<&'a Transform> {
+        if let Some(t) = shape.transform() {
+            return Some(t);
+        }
+        shape.placeholder()?;
+        let chain = self.chain(owner);
+        self.behind(&chain, shape)
+            .into_iter()
+            .find_map(|(_, s)| s.transform())
+    }
+
+    /// Resolves only an object's geometry directly from `(owner, shape)`.
+    pub(crate) fn resolved_geometry_in<'a>(
+        &'a self,
+        owner: Owner<'a>,
+        shape: &'a ShapeChoice,
+    ) -> Option<&'a Geometry> {
+        if let Some(g) = shape.shape_props().and_then(|p| p.geometry.as_deref()) {
+            return Some(g);
+        }
+        shape.placeholder()?;
+        let chain = self.chain(owner);
+        self.behind(&chain, shape)
+            .into_iter()
+            .find_map(|(_, s)| s.shape_props()?.geometry.as_deref())
     }
 
     /// A slide as it shows (`deck.slide(id, { resolved: true })`): what the display list

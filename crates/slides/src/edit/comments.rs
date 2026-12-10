@@ -2,7 +2,7 @@
 //! comments with their authors. Legacy comments are read, edited and deleted.
 
 use super::slides::guid;
-use super::{element, escape, take_id, taken_ids};
+use super::{check_new_id, element, escape};
 use crate::Error;
 use crate::model::{Deck, MODERN_AUTHORS, MODERN_COMMENTS, Part, Slide, rel_id_uri};
 use crate::ops::Context;
@@ -25,11 +25,11 @@ pub(crate) fn set_comment_rel(s: &mut Slide, rid: Option<&str>) {
     let kept = &mut s.xml.kept;
     let start = format!("<p:ext uri=\"{COMMENT_REL_EXT}\">");
     let k = kept
-        .children
+        .children()
         .iter()
         .position(|c| c.raw.xml.starts_with("<p:extLst"));
     if let Some(k) = k {
-        let xml = &mut kept.children[k].raw.xml;
+        let xml = &mut kept.children_mut()[k].raw.xml;
         if let Some(a) = xml.find(&start)
             && let Some(len) = xml[a..].find("</p:ext>")
         {
@@ -40,13 +40,13 @@ pub(crate) fn set_comment_rel(s: &mut Slide, rid: Option<&str>) {
         .map(|r| format!("{start}<p188:commentRel xmlns:p188=\"{P188}\" r:id=\"{r}\"/></p:ext>"));
     match (k, ext) {
         (Some(k), Some(ext)) => {
-            let xml = &mut kept.children[k].raw.xml;
+            let xml = &mut kept.children_mut()[k].raw.xml;
             match xml.rfind("</p:extLst>") {
                 Some(at) => xml.insert_str(at, &ext),
                 None => *xml = format!("<p:extLst>{ext}</p:extLst>"),
             }
         }
-        (None, Some(ext)) => kept.children.push(KeptChild {
+        (None, Some(ext)) => kept.children_mut().push(KeptChild {
             // After every child a slide has: the extension list is last.
             slot: 4,
             raw: Raw {
@@ -56,10 +56,10 @@ pub(crate) fn set_comment_rel(s: &mut Slide, rid: Option<&str>) {
         }),
         (Some(k), None) => {
             if matches!(
-                kept.children[k].raw.xml.as_str(),
+                kept.children()[k].raw.xml.as_str(),
                 "<p:extLst></p:extLst>" | "<p:extLst/>"
             ) {
-                kept.children.remove(k);
+                kept.children_mut().remove(k);
             }
         }
         (None, None) => {}
@@ -82,7 +82,7 @@ fn creation_id(s: &Slide) -> String {
         .as_deref()
         .and_then(|c| {
             c.kept
-                .children
+                .children()
                 .iter()
                 .find_map(|k| kept_value(&k.raw.xml, "p14:creationId", "val"))
         })
@@ -109,17 +109,21 @@ fn body(text: &str) -> Result<TextBody, Error> {
 fn author(deck: &mut Deck, context: &Context) -> String {
     if deck.authors.is_none() {
         let path = "ppt/authors.xml".to_owned();
-        rel_id_uri(&mut deck.presentation.rels, MODERN_AUTHORS, &path);
+        rel_id_uri(
+            &mut std::sync::Arc::make_mut(&mut deck.presentation).rels,
+            MODERN_AUTHORS,
+            &path,
+        );
         let xml = usual_drawingml::xml::read_part::<ModernAuthorListXml>(
             format!("<p188:authorLst xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"{R}\" xmlns:p188=\"{P188}\"/>").as_bytes(),
         )
         .expect("an author list")
         .0;
-        deck.authors = Some(Part {
+        deck.authors = Some(std::sync::Arc::new(Part {
             path,
             xml,
             rels: Vec::new(),
-        });
+        }));
     }
     let a = &context.author;
     let user = if a.id.is_empty() {
@@ -132,7 +136,9 @@ fn author(deck: &mut Deck, context: &Context) -> String {
     } else {
         a.name.clone()
     };
-    let list = &mut deck.authors.as_mut().expect("authors").xml.authors;
+    let list = &mut std::sync::Arc::make_mut(deck.authors.as_mut().expect("authors"))
+        .xml
+        .authors;
     if let Some(found) = list.iter().find(|x| x.user_id.as_deref() == Some(user)) {
         return found.id.clone().unwrap_or_default();
     }
@@ -171,8 +177,7 @@ pub(crate) fn add(
     text: &str,
     context: &Context,
 ) -> Result<(), Error> {
-    let mut taken = taken_ids(deck);
-    take_id(&mut taken, id)?;
+    check_new_id(deck, id)?;
     let i = slide_index(deck, slide)?;
     let tx = body(text)?;
     let s = &deck.slides[i];
@@ -191,7 +196,7 @@ pub(crate) fn add(
             let nv = o.non_visual().ok_or_else(|| Error::kept(shape))?;
             let creation = nv
                 .kept
-                .children
+                .children()
                 .iter()
                 .find_map(|k| kept_value(&k.raw.xml, "a16:creationId", "id"))
                 .unwrap_or_else(|| "{00000000-0000-0000-0000-000000000000}".into());
@@ -218,7 +223,7 @@ pub(crate) fn add(
             ..Default::default()
         }));
     }
-    let s = &mut deck.slides[i];
+    let s = deck.slide_mut(i);
     if s.threads.is_none() {
         let n: u32 = cid.parse().unwrap_or(0);
         let path = format!("ppt/comments/modernComment_{sld:X}_{n:X}.xml");
@@ -279,7 +284,13 @@ fn find(deck: &Deck, comment: &str) -> Result<Found, Error> {
 }
 
 fn thread(deck: &mut Deck, i: usize, k: usize) -> &mut ModernCommentXml {
-    &mut deck.slides[i].threads.as_mut().expect("found").xml.comments[k]
+    &mut deck
+        .slide_mut(i)
+        .threads
+        .as_mut()
+        .expect("found")
+        .xml
+        .comments[k]
 }
 
 /// `replyComment`: a reply at the end of a thread.
@@ -290,8 +301,7 @@ pub(crate) fn reply(
     text: &str,
     context: &Context,
 ) -> Result<(), Error> {
-    let mut taken = taken_ids(deck);
-    take_id(&mut taken, id)?;
+    check_new_id(deck, id)?;
     let (i, k) = match find(deck, comment)? {
         Found::Thread(i, k) => (i, k),
         Found::Reply(..) => {
@@ -328,7 +338,8 @@ pub(crate) fn edit(deck: &mut Deck, comment: &str, text: &str) -> Result<(), Err
     let tx = body(text)?;
     match find(deck, comment)? {
         Found::Legacy(i, k) => {
-            let c = &mut deck.slides[i]
+            let c = &mut deck
+                .slide_mut(i)
                 .comments
                 .as_mut()
                 .expect("found")
@@ -373,7 +384,7 @@ pub(crate) fn resolve(deck: &mut Deck, comment: &str, resolved: bool) -> Result<
 pub(crate) fn delete(deck: &mut Deck, comment: &str) -> Result<(), Error> {
     match find(deck, comment)? {
         Found::Legacy(i, k) => {
-            let s = &mut deck.slides[i];
+            let s = deck.slide_mut(i);
             let c = s.comments.as_mut().expect("found");
             c.xml.comments.remove(k);
             if c.xml.comments.is_empty() {
@@ -383,7 +394,7 @@ pub(crate) fn delete(deck: &mut Deck, comment: &str) -> Result<(), Error> {
             }
         }
         Found::Thread(i, k) => {
-            let s = &mut deck.slides[i];
+            let s = deck.slide_mut(i);
             let t = s.threads.as_mut().expect("found");
             t.xml.comments.remove(k);
             if t.xml.comments.is_empty() {

@@ -98,7 +98,6 @@ fn examples() -> Vec<Value> {
 /// # Panics
 ///
 /// Never: the batch is the engine's own.
-#[cfg(feature = "files")]
 pub fn fixture() -> crate::Deck {
     let mut deck = crate::Deck::create(crate::template::NewSize::Widescreen).expect("a new deck");
     let ops: Vec<Op> = serde_json::from_value(json!([

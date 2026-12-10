@@ -74,7 +74,11 @@ impl Reader {
 }
 
 /// The theme a part names, read once however many parts name it.
-fn theme_of(r: &mut Reader, rels: &Rels, themes: &mut Vec<Theme>) -> Result<Option<String>, Error> {
+fn theme_of(
+    r: &mut Reader,
+    rels: &Rels,
+    themes: &mut Vec<Arc<Theme>>,
+) -> Result<Option<String>, Error> {
     let Some(path) = first_rel(rels, "theme").map(|t| t.target.clone()) else {
         return Ok(None);
     };
@@ -83,12 +87,12 @@ fn theme_of(r: &mut Reader, rels: &Rels, themes: &mut Vec<Theme>) -> Result<Opti
     }
     let part = r.load(&path)?;
     let id = format!("t{}", part_number(&path).unwrap_or(themes.len() as u32 + 1));
-    themes.push(Theme {
+    themes.push(Arc::new(Theme {
         id: id.clone(),
         path: part.path,
         xml: part.xml,
         rels: part.rels,
-    });
+    }));
     Ok(Some(id))
 }
 
@@ -202,7 +206,7 @@ pub fn read(bytes: &[u8]) -> Result<Deck, Error> {
         },
     );
 
-    let mut themes: Vec<Theme> = Vec::new();
+    let mut themes: Vec<Arc<Theme>> = Vec::new();
     let mut masters = Vec::new();
     for entry in take_entries(&mut pres.sld_master_id_lst) {
         let Some(path) = entry
@@ -226,7 +230,7 @@ pub fn read(bytes: &[u8]) -> Result<Deck, Error> {
                 continue;
             };
             let lp = r.load::<crate::pml::LayoutXml>(&lpath)?;
-            layouts.push(Layout {
+            layouts.push(Arc::new(Layout {
                 id: format!("l{}", part_number(&lpath).unwrap_or(0)),
                 path: lp.path,
                 entry: entry_kept(le),
@@ -235,9 +239,9 @@ pub fn read(bytes: &[u8]) -> Result<Deck, Error> {
                 updated_at: None,
                 xml: lp.xml,
                 rels: lp.rels,
-            });
+            }));
         }
-        masters.push(Master {
+        masters.push(Arc::new(Master {
             id: format!(
                 "m{}",
                 part_number(&path).unwrap_or(masters.len() as u32 + 1)
@@ -251,7 +255,7 @@ pub fn read(bytes: &[u8]) -> Result<Deck, Error> {
             xml: part.xml,
             rels: part.rels,
             layouts,
-        });
+        }));
     }
     if masters.is_empty() {
         return Err(not("it has no slide master".into()));
@@ -273,14 +277,14 @@ pub fn read(bytes: &[u8]) -> Result<Deck, Error> {
     {
         let part = r.load::<crate::pml::NotesMasterXml>(&path)?;
         let theme = theme_of(&mut r, &part.rels, &mut themes)?;
-        notes_master = Some(NotesMaster {
+        notes_master = Some(Arc::new(NotesMaster {
             id: format!("nm{}", part_number(&path).unwrap_or(1)),
             path: part.path,
             entry: entry_kept(entry),
             theme,
             xml: part.xml,
             rels: part.rels,
-        });
+        }));
     }
     let mut handout_master = None;
     if let Some(entry) = take_entries(&mut pres.handout_master_id_lst)
@@ -294,14 +298,14 @@ pub fn read(bytes: &[u8]) -> Result<Deck, Error> {
     {
         let part = r.load::<crate::pml::NotesMasterXml>(&path)?;
         let theme = theme_of(&mut r, &part.rels, &mut themes)?;
-        handout_master = Some(NotesMaster {
+        handout_master = Some(Arc::new(NotesMaster {
             id: format!("hm{}", part_number(&path).unwrap_or(1)),
             path: part.path,
             entry: entry_kept(entry),
             theme,
             xml: part.xml,
             rels: part.rels,
-        });
+        }));
     }
 
     let mut slides = Vec::new();
@@ -342,7 +346,7 @@ pub fn read(bytes: &[u8]) -> Result<Deck, Error> {
         let id = format!("s{number}");
         slide_by_rel.insert(rel, id.clone());
         slide_by_number.insert(number, slides.len());
-        slides.push(Slide {
+        slides.push(Arc::new(Slide {
             id,
             path: part.path,
             entry: entry_kept(entry),
@@ -355,7 +359,7 @@ pub fn read(bytes: &[u8]) -> Result<Deck, Error> {
             notes,
             comments,
             threads,
-        });
+        }));
     }
 
     let mut shows = Vec::new();
@@ -431,12 +435,12 @@ pub fn read(bytes: &[u8]) -> Result<Deck, Error> {
         if content_type == crate::chart::CHART_TYPE
             && let Ok(xml) = std::str::from_utf8(&bytes)
         {
-            charts.push(crate::chart::ChartPart {
+            charts.push(Arc::new(crate::chart::ChartPart {
                 path: name,
                 xml: xml.to_owned(),
                 rels,
                 link: None,
-            });
+            }));
             continue;
         }
         let id = unique(stem(&name), &mut taken);
@@ -494,21 +498,22 @@ pub fn read(bytes: &[u8]) -> Result<Deck, Error> {
         notes_master,
         handout_master,
         assets,
-        comment_authors,
-        authors,
-        show_settings,
-        table_styles,
-        properties,
-        presentation,
+        comment_authors: comment_authors.map(Arc::new),
+        authors: authors.map(Arc::new),
+        show_settings: show_settings.map(Arc::new),
+        table_styles: table_styles.map(Arc::new),
+        properties: properties.map(Arc::new),
+        presentation: Arc::new(presentation),
         kept,
         charts,
-        package: Package {
+        package: Arc::new(Package {
             defaults: r.types.defaults.clone(),
             overrides: r.types.overrides.clone(),
             rels: package_rels,
             order: order.into_iter().filter(|n| !n.ends_with('/')).collect(),
-        },
+        }),
         unchanged: r.unchanged,
+        index: std::sync::OnceLock::new(),
     };
     assign_object_ids(&mut deck);
     Ok(deck)

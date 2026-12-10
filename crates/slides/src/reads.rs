@@ -536,7 +536,7 @@ impl Deck {
                 // An object moniker names the object by its cNvPr id.
                 let shape = c
                     .kept
-                    .children
+                    .children()
                     .iter()
                     .find_map(|k| moniker_object(s, &k.raw.xml));
                 let mut messages = vec![CommentMessage {
@@ -759,10 +759,9 @@ impl Deck {
                     .into_iter()
                     .filter_map(|s| {
                         let p = s.placeholder()?;
-                        let t = self.resolved_shape(s.id()).and_then(|r| r.transform);
-                        let (off, ext) = t
-                            .as_ref()
-                            .map_or((None, None), |t| (t.off.as_deref(), t.ext.as_deref()));
+                        let t = self.resolved_transform_in(Owner::Layout(m, l), s);
+                        let (off, ext) =
+                            t.map_or((None, None), |t| (t.off.as_deref(), t.ext.as_deref()));
                         Some(DesignPlaceholder {
                             id: s.id().to_owned(),
                             kind: p.kind().to_owned(),

@@ -412,15 +412,14 @@ impl<T> Alternate<T> {
 
 xml_choice! {
     /// An object in a shape tree. Anything else there is kept in its place (`Other`).
-    #[allow(clippy::large_enum_variant)]
     pub enum ShapeChoice {
-        Shape(Sp) = "p:sp",
-        Group(GrpSp) = "p:grpSp",
-        Frame(GraphicFrame) = "p:graphicFrame",
-        Connector(CxnSp) = "p:cxnSp",
-        Picture(Pic) = "p:pic",
-        ContentPart(ContentPart) = "p:contentPart",
-        Alternate(Alternate<ShapeChoice>) = "mc:AlternateContent",
+        Shape(Box<Sp>) = "p:sp",
+        Group(Box<GrpSp>) = "p:grpSp",
+        Frame(Box<GraphicFrame>) = "p:graphicFrame",
+        Connector(Box<CxnSp>) = "p:cxnSp",
+        Picture(Box<Pic>) = "p:pic",
+        ContentPart(Box<ContentPart>) = "p:contentPart",
+        Alternate(Box<Alternate<ShapeChoice>>) = "mc:AlternateContent",
     }
     other Other
 }

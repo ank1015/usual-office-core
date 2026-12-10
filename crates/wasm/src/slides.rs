@@ -170,7 +170,6 @@ impl Slides {
     /// # Errors
     ///
     /// A size out of a slide's limits.
-    #[cfg(feature = "files")]
     pub fn create(size_json: Option<String>) -> Result<Slides, JsError> {
         use usual_slides::template::NewSize;
         #[derive(serde::Deserialize)]

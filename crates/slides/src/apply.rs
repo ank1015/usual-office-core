@@ -2,9 +2,9 @@
 //! the revisions of what changed, change records, and the reverse.
 //!
 //! The reverse is worked out from what the batch changed, not from each operation: it puts back
-//! the slides, masters (with their layouts), themes and deck parts that changed, as they were.
-//! So every batch is reversed exactly, whichever operations it holds, and `verify-reverse`
-//! checks that it is.
+//! the slides, masters (or individual modified layouts), themes and deck parts that changed, as
+//! they were. So every batch is reversed exactly, whichever operations it holds, and
+//! `verify-reverse` checks that it is.
 
 #![allow(
     clippy::format_push_string,
@@ -16,10 +16,14 @@
 
 use crate::Error;
 use crate::model::{Deck, Layout, Master, Owner, Slide, Theme};
-use crate::ops::{Applied, Change, Context, DeckParts, Issue, Op, Put, Restore};
-use crate::pml::ShapeChoice;
+use crate::ops::{Applied, Change, Context, DeckParts, Issue, Op, Put, Restore, RestoreLayout};
+use crate::pml::{ShapeChoice, Transition};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use usual_base::hash::FxBuildHasher;
+use usual_base::{FxHashMap, FxHashSet};
+use usual_drawingml::table::{Table, TableCell, TableRow};
 
 /// Limits (SLIDES-MODEL-001).
 pub const MAX_SLIDES: usize = 5000;
@@ -56,12 +60,31 @@ impl Deck {
         check_revisions(self, context)?;
         let before = self.clone();
         let mut issues: Vec<Issue> = Vec::new();
+        let mut may_add = false;
+        let mut may_orphan_chart = false;
         let result = (|| {
             for op in ops {
-                crate::edit::apply(self, op, context, &mut issues)?;
+                if let Op::Restore(r) = op {
+                    let preserved = restore(self, r)?;
+                    if !preserved {
+                        self.invalidate_index();
+                        may_add = true;
+                        may_orphan_chart = true;
+                    }
+                } else {
+                    may_add |= crate::edit::op_may_add(op);
+                    may_orphan_chart |= crate::edit::op_may_orphan_chart(op);
+                    crate::edit::apply(self, op, context, &mut issues)?;
+                }
+            }
+            if may_orphan_chart && !self.charts.is_empty() {
+                crate::edit::prune_charts(self);
             }
             prune_rels(&before, self);
-            check_limits(self)
+            if may_add {
+                check_limits(self)?;
+            }
+            Ok(())
         })();
         if let Err(e) = result {
             *self = before;
@@ -74,7 +97,7 @@ impl Deck {
                 ..Applied::default()
             });
         };
-        finish(&before, self, &diff, context);
+        finish(self, &diff, before.revision + 1, context);
         let reverse = vec![Op::Restore(Box::new(diff.restore))];
         if verify {
             let mut undone = self.clone();
@@ -82,7 +105,7 @@ impl Deck {
                 .apply_batch(&reverse, context, false)
                 .expect("a reverse applies");
             assert!(
-                plain(&undone) == plain(&before),
+                decks_plain_eq(&undone, &before),
                 "the reverse of {ops:?} puts back exactly what was there"
             );
         }
@@ -139,27 +162,45 @@ impl usual_base::Engine for Deck {
     }
 }
 
-/// The deck without what batches move by themselves: revisions, authors, kept bytes.
-fn plain(deck: &Deck) -> Deck {
-    let mut d = deck.clone();
-    d.revision = 0;
-    d.unchanged.clear();
-    for s in &mut d.slides {
-        s.revision = 0;
-        s.updated_by = None;
-        s.updated_at = None;
-    }
-    for m in &mut d.masters {
-        m.revision = 0;
-        m.updated_by = None;
-        m.updated_at = None;
-        for l in &mut m.layouts {
-            l.revision = 0;
-            l.updated_by = None;
-            l.updated_at = None;
-        }
-    }
-    d
+/// Compares two decks ignoring revisions, authors/timestamps, and kept unchanged bytes,
+/// without cloning anything and short-circuiting unchanged parts via `Arc::ptr_eq`.
+fn decks_plain_eq(a: &Deck, b: &Deck) -> bool {
+    a.size == b.size
+        && a.notes_size == b.notes_size
+        && a.themes.len() == b.themes.len()
+        && a.themes
+            .iter()
+            .zip(&b.themes)
+            .all(|(x, y)| Arc::ptr_eq(x, y) || **x == **y)
+        && a.masters.len() == b.masters.len()
+        && a.masters
+            .iter()
+            .zip(&b.masters)
+            .all(|(x, y)| Arc::ptr_eq(x, y) || (x.id == y.id && same_master(x, y)))
+        && a.slides.len() == b.slides.len()
+        && a.slides
+            .iter()
+            .zip(&b.slides)
+            .all(|(x, y)| Arc::ptr_eq(x, y) || (x.id == y.id && same_slide(x, y)))
+        && a.sections == b.sections
+        && a.sections_kept == b.sections_kept
+        && a.shows == b.shows
+        && opt_arc_same(a.notes_master.as_ref(), b.notes_master.as_ref())
+        && opt_arc_same(a.handout_master.as_ref(), b.handout_master.as_ref())
+        && a.assets == b.assets
+        && opt_arc_same(a.comment_authors.as_ref(), b.comment_authors.as_ref())
+        && opt_arc_same(a.authors.as_ref(), b.authors.as_ref())
+        && opt_arc_same(a.show_settings.as_ref(), b.show_settings.as_ref())
+        && opt_arc_same(a.table_styles.as_ref(), b.table_styles.as_ref())
+        && opt_arc_same(a.properties.as_ref(), b.properties.as_ref())
+        && (Arc::ptr_eq(&a.presentation, &b.presentation) || *a.presentation == *b.presentation)
+        && a.kept == b.kept
+        && a.charts.len() == b.charts.len()
+        && a.charts
+            .iter()
+            .zip(&b.charts)
+            .all(|(x, y)| Arc::ptr_eq(x, y) || **x == **y)
+        && (Arc::ptr_eq(&a.package, &b.package) || *a.package == *b.package)
 }
 
 fn check_revisions(deck: &Deck, context: &Context) -> Result<(), Error> {
@@ -219,9 +260,81 @@ fn check_limits(deck: &Deck) -> Result<(), Error> {
     Ok(())
 }
 
+/// Fast O(S) pointer-eq pre-check: whether any part path present in `before` might be absent in
+/// `after`. Returns `false` in nanoseconds for text/shape/table edits so `prune_rels` allocates
+/// nothing.
+fn may_have_removed_part(before: &Deck, after: &Deck) -> bool {
+    if after.slides.len() < before.slides.len()
+        || after.masters.len() < before.masters.len()
+        || after.themes.len() < before.themes.len()
+        || after.assets.len() < before.assets.len()
+        || after.charts.len() < before.charts.len()
+        || (before.notes_master.is_some() && after.notes_master.is_none())
+        || (before.handout_master.is_some() && after.handout_master.is_none())
+        || (before.comment_authors.is_some() && after.comment_authors.is_none())
+        || (before.authors.is_some() && after.authors.is_none())
+    {
+        return true;
+    }
+    if before.slides.len() != after.slides.len() {
+        return true;
+    }
+    for (a, b) in before.slides.iter().zip(&after.slides) {
+        if Arc::ptr_eq(a, b) {
+            continue;
+        }
+        if a.path != b.path
+            || a.notes.as_ref().map(|p| p.path.as_str())
+                != b.notes.as_ref().map(|p| p.path.as_str())
+            || a.comments.as_ref().map(|p| p.path.as_str())
+                != b.comments.as_ref().map(|p| p.path.as_str())
+            || a.threads.as_ref().map(|p| p.path.as_str())
+                != b.threads.as_ref().map(|p| p.path.as_str())
+        {
+            return true;
+        }
+    }
+    if before.masters.len() != after.masters.len() {
+        return true;
+    }
+    for (a, b) in before.masters.iter().zip(&after.masters) {
+        if Arc::ptr_eq(a, b) {
+            continue;
+        }
+        if a.path != b.path || a.layouts.len() != b.layouts.len() {
+            return true;
+        }
+        for (la, lb) in a.layouts.iter().zip(&b.layouts) {
+            if !Arc::ptr_eq(la, lb) && la.path != lb.path {
+                return true;
+            }
+        }
+    }
+    for (a, b) in before.themes.iter().zip(&after.themes) {
+        if !Arc::ptr_eq(a, b) && a.path != b.path {
+            return true;
+        }
+    }
+    for (a, b) in before.charts.iter().zip(&after.charts) {
+        if !Arc::ptr_eq(a, b) && a.path != b.path {
+            return true;
+        }
+    }
+    if before.assets.len() == after.assets.len()
+        && before
+            .assets
+            .iter()
+            .zip(&after.assets)
+            .any(|(a, b)| a.path != b.path)
+    {
+        return true;
+    }
+    false
+}
+
 /// The parts a deck holds by path.
-fn part_paths(deck: &Deck) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
+fn part_paths(deck: &Deck) -> FxHashSet<String> {
+    let mut out = FxHashSet::default();
     for s in &deck.slides {
         out.insert(s.path.clone());
         out.extend(s.notes.iter().map(|n| n.path.clone()));
@@ -245,27 +358,39 @@ fn part_paths(deck: &Deck) -> BTreeSet<String> {
 /// Takes out relationships to parts the batch removed: a deleted slide's from the
 /// presentation, a deleted layout's from its master.
 fn prune_rels(before: &Deck, after: &mut Deck) {
+    if !may_have_removed_part(before, after) {
+        return;
+    }
     let now = part_paths(after);
-    let gone: BTreeSet<String> = part_paths(before).difference(&now).cloned().collect();
+    let gone: FxHashSet<String> = part_paths(before).difference(&now).cloned().collect();
     if gone.is_empty() {
         return;
     }
     let keep = |r: &crate::model::Rel| r.external || !gone.contains(&r.target);
-    after.presentation.rels.retain(keep);
+    if after.presentation.rels.iter().any(|r| !keep(r)) {
+        Arc::make_mut(&mut after.presentation).rels.retain(keep);
+    }
     for m in &mut after.masters {
-        m.rels.retain(keep);
+        if m.rels.iter().any(|r| !keep(r)) {
+            Arc::make_mut(m).rels.retain(keep);
+        }
     }
     for s in &mut after.slides {
-        s.rels.retain(keep);
+        if s.rels.iter().any(|r| !keep(r)) {
+            Arc::make_mut(s).rels.retain(keep);
+        }
     }
 }
 
 pub(crate) struct Diff {
     changes: Vec<Change>,
     restore: Restore,
-    slides: BTreeSet<String>,
-    layouts: BTreeSet<String>,
-    masters: BTreeSet<String>,
+    /// Changed or created slides mapped to their new revision.
+    slides: FxHashMap<String, u64>,
+    /// Changed or created layouts mapped to their new revision.
+    layouts: FxHashMap<String, u64>,
+    /// Changed or created masters mapped to their new revision.
+    masters: FxHashMap<String, u64>,
     forget: BTreeSet<String>,
 }
 
@@ -300,6 +425,7 @@ fn same_master_own(a: &Master, b: &Master) -> bool {
         && a.theme == b.theme
         && a.xml == b.xml
         && a.rels == b.rels
+        && a.layouts.len() == b.layouts.len()
         && a.layouts
             .iter()
             .map(|l| &l.id)
@@ -308,11 +434,10 @@ fn same_master_own(a: &Master, b: &Master) -> bool {
 
 fn same_master(a: &Master, b: &Master) -> bool {
     same_master_own(a, b)
-        && a.layouts.len() == b.layouts.len()
         && a.layouts
             .iter()
             .zip(&b.layouts)
-            .all(|(x, y)| same_layout(x, y))
+            .all(|(x, y)| Arc::ptr_eq(x, y) || same_layout(x, y))
 }
 
 fn forget_part(forget: &mut BTreeSet<String>, path: &str) {
@@ -321,7 +446,7 @@ fn forget_part(forget: &mut BTreeSet<String>, path: &str) {
 }
 
 /// The slides whose layouts are among `layouts`.
-fn slides_on(deck: &Deck, layouts: &BTreeSet<&str>) -> Vec<String> {
+fn slides_on(deck: &Deck, layouts: &FxHashSet<&str>) -> Vec<String> {
     deck.slides
         .iter()
         .filter(|s| layouts.contains(s.layout.as_str()))
@@ -329,41 +454,74 @@ fn slides_on(deck: &Deck, layouts: &BTreeSet<&str>) -> Vec<String> {
         .collect()
 }
 
-fn layouts_of(m: &Master) -> BTreeSet<&str> {
+fn layouts_of(m: &Master) -> FxHashSet<&str> {
     m.layouts.iter().map(|l| l.id.as_str()).collect()
 }
 
 /// The slides that are not in the longest run of slides kept in order: those that moved.
+///
+/// Both slices are permutations of the same unique slide ids, so their longest common
+/// subsequence is the longest increasing subsequence of `after` mapped to indices in `before`,
+/// computed in O(N log N) time and O(N) memory via patience sorting.
 fn moved(before: &[&str], after: &[&str]) -> Vec<String> {
-    let (n, m) = (before.len(), after.len());
-    let mut t = vec![vec![0u32; m + 1]; n + 1];
-    for i in (0..n).rev() {
-        for j in (0..m).rev() {
-            t[i][j] = if before[i] == after[j] {
-                t[i + 1][j + 1] + 1
-            } else {
-                t[i + 1][j].max(t[i][j + 1])
-            };
+    let m = after.len();
+    if m == 0 {
+        return Vec::new();
+    }
+    let mut pos_of: FxHashMap<&str, usize> =
+        FxHashMap::with_capacity_and_hasher(before.len(), FxBuildHasher);
+    for (i, &id) in before.iter().enumerate() {
+        pos_of.insert(id, i);
+    }
+    // Patience-sorting LIS over mapped indices.
+    let mut tails_val: Vec<usize> = Vec::with_capacity(m);
+    let mut tails_idx: Vec<usize> = Vec::with_capacity(m);
+    let mut prev: Vec<usize> = vec![usize::MAX; m];
+    for (j, &id) in after.iter().enumerate() {
+        let Some(&p) = pos_of.get(id) else {
+            continue;
+        };
+        let slot = tails_val.partition_point(|&v| v < p);
+        if slot > 0 {
+            prev[j] = tails_idx[slot - 1];
+        }
+        if slot == tails_val.len() {
+            tails_val.push(p);
+            tails_idx.push(j);
+        } else {
+            tails_val[slot] = p;
+            tails_idx[slot] = j;
         }
     }
-    let (mut i, mut j) = (0, 0);
-    let mut kept = BTreeSet::new();
-    while i < n && j < m {
-        if before[i] == after[j] {
-            kept.insert(before[i]);
-            i += 1;
-            j += 1;
-        } else if t[i + 1][j] >= t[i][j + 1] {
-            i += 1;
-        } else {
-            j += 1;
+    let mut kept = vec![false; m];
+    if let Some(&mut_last) = tails_idx.last() {
+        let mut cur = mut_last;
+        while cur != usize::MAX {
+            kept[cur] = true;
+            cur = prev[cur];
         }
     }
     after
         .iter()
-        .filter(|s| !kept.contains(*s))
-        .map(|s| (*s).to_owned())
+        .enumerate()
+        .filter(|&(j, _)| !kept[j])
+        .map(|(_, &s)| s.to_owned())
         .collect()
+}
+
+fn forget_slide_parts(forget: &mut BTreeSet<String>, s: &Slide, n: &Slide) {
+    for path in [&s.path, &n.path] {
+        forget_part(forget, path);
+    }
+    for p in s.notes.iter().chain(&n.notes) {
+        forget_part(forget, &p.path);
+    }
+    for p in s.comments.iter().chain(&n.comments) {
+        forget_part(forget, &p.path);
+    }
+    for p in s.threads.iter().chain(&n.threads) {
+        forget_part(forget, &p.path);
+    }
 }
 
 #[allow(clippy::too_many_lines)]
@@ -371,211 +529,224 @@ fn diff(before: &Deck, after: &Deck) -> Option<Diff> {
     let mut d = Diff {
         changes: Vec::new(),
         restore: Restore::default(),
-        slides: BTreeSet::new(),
-        layouts: BTreeSet::new(),
-        masters: BTreeSet::new(),
+        slides: FxHashMap::default(),
+        layouts: FxHashMap::default(),
+        masters: FxHashMap::default(),
         forget: BTreeSet::new(),
     };
 
     // Slides.
-    let old: BTreeMap<&str, (usize, &Slide)> = before
-        .slides
-        .iter()
-        .enumerate()
-        .map(|(i, s)| (s.id.as_str(), (i, s)))
-        .collect();
-    let new: BTreeMap<&str, &Slide> = after.slides.iter().map(|s| (s.id.as_str(), s)).collect();
-    let mut put = Vec::new();
-    for (i, s) in before.slides.iter().enumerate() {
-        match new.get(s.id.as_str()) {
-            None => {
-                d.changes.push(record(
-                    "slide.removed",
-                    json!({ "slide": s.id, "index": i }),
-                ));
-                put.push(s.clone());
+    let slides_same_list = before.slides.len() == after.slides.len()
+        && before
+            .slides
+            .iter()
+            .zip(&after.slides)
+            .all(|(a, b)| Arc::ptr_eq(a, b) || a.id == b.id);
+    let slide_set_changed;
+    let mut put_slides: Vec<Arc<Slide>> = Vec::new();
+    if slides_same_list {
+        slide_set_changed = false;
+        for (s, n) in before.slides.iter().zip(&after.slides) {
+            if Arc::ptr_eq(s, n) {
+                continue;
             }
-            Some(n) if !same_slide(s, n) => {
-                put.push(s.clone());
-                d.slides.insert(s.id.clone());
-                for path in [&s.path, &n.path] {
-                    forget_part(&mut d.forget, path);
-                }
-                for p in s.notes.iter().chain(&n.notes) {
-                    forget_part(&mut d.forget, &p.path);
-                }
-                for p in s.comments.iter().chain(&n.comments) {
-                    forget_part(&mut d.forget, &p.path);
-                }
-                for p in s.threads.iter().chain(&n.threads) {
-                    forget_part(&mut d.forget, &p.path);
-                }
+            if !same_slide(s, n) {
+                put_slides.push(Arc::clone(s));
+                d.slides.insert(s.id.clone(), s.revision + 1);
+                forget_slide_parts(&mut d.forget, s, n);
                 slide_records((before, after), s, n, &mut d.changes);
             }
-            Some(_) => {}
         }
-    }
-    for (i, s) in after.slides.iter().enumerate() {
-        if !old.contains_key(s.id.as_str()) {
-            d.slides.insert(s.id.clone());
-            d.changes.push(record(
-                "slide.created",
-                json!({ "slide": s.id, "index": i }),
-            ));
+    } else {
+        let old: FxHashMap<&str, (usize, &Arc<Slide>)> = before
+            .slides
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.id.as_str(), (i, s)))
+            .collect();
+        let new: FxHashMap<&str, &Arc<Slide>> =
+            after.slides.iter().map(|s| (s.id.as_str(), s)).collect();
+        for (i, s) in before.slides.iter().enumerate() {
+            match new.get(s.id.as_str()) {
+                None => {
+                    d.changes.push(record(
+                        "slide.removed",
+                        json!({ "slide": s.id, "index": i }),
+                    ));
+                    put_slides.push(Arc::clone(s));
+                }
+                Some(n) if Arc::ptr_eq(s, n) => {}
+                Some(n) if !same_slide(s, n) => {
+                    put_slides.push(Arc::clone(s));
+                    d.slides.insert(s.id.clone(), s.revision + 1);
+                    forget_slide_parts(&mut d.forget, s, n);
+                    slide_records((before, after), s, n, &mut d.changes);
+                }
+                Some(_) => {}
+            }
         }
+        for (i, s) in after.slides.iter().enumerate() {
+            if !old.contains_key(s.id.as_str()) {
+                d.slides.insert(s.id.clone(), 1);
+                d.changes.push(record(
+                    "slide.created",
+                    json!({ "slide": s.id, "index": i }),
+                ));
+            }
+        }
+        let common_before: Vec<&str> = before
+            .slides
+            .iter()
+            .map(|s| s.id.as_str())
+            .filter(|id| new.contains_key(id))
+            .collect();
+        let common_after: Vec<&str> = after
+            .slides
+            .iter()
+            .map(|s| s.id.as_str())
+            .filter(|id| old.contains_key(id))
+            .collect();
+        let mut order_changed = false;
+        if common_before != common_after {
+            order_changed = true;
+            let slides = moved(&common_before, &common_after);
+            let to = after
+                .slides
+                .iter()
+                .position(|s| slides.first() == Some(&s.id))
+                .unwrap_or(0);
+            d.changes
+                .push(record("slide.moved", json!({ "slides": slides, "to": to })));
+        }
+        slide_set_changed = before.slides.len() != after.slides.len()
+            || order_changed
+            || after
+                .slides
+                .iter()
+                .any(|s| !old.contains_key(s.id.as_str()))
+            || before
+                .slides
+                .iter()
+                .any(|s| !new.contains_key(s.id.as_str()));
     }
-    let common_before: Vec<&str> = before
-        .slides
-        .iter()
-        .map(|s| s.id.as_str())
-        .filter(|id| new.contains_key(id))
-        .collect();
-    let common_after: Vec<&str> = after
-        .slides
-        .iter()
-        .map(|s| s.id.as_str())
-        .filter(|id| old.contains_key(id))
-        .collect();
-    let mut order_changed = false;
-    if common_before != common_after {
-        order_changed = true;
-        let slides = moved(&common_before, &common_after);
-        let to = after
-            .slides
-            .iter()
-            .position(|s| slides.first() == Some(&s.id))
-            .unwrap_or(0);
-        d.changes
-            .push(record("slide.moved", json!({ "slides": slides, "to": to })));
-    }
-    // The list itself: what the presentation's slide list writes.
-    let slide_set_changed = before.slides.len() != after.slides.len()
-        || order_changed
-        || after
-            .slides
-            .iter()
-            .any(|s| !old.contains_key(s.id.as_str()))
-        || before
-            .slides
-            .iter()
-            .any(|s| !new.contains_key(s.id.as_str()));
-    if slide_set_changed || !put.is_empty() {
+    if slide_set_changed || !put_slides.is_empty() {
         d.restore.slides = Some(Put {
             order: before.slides.iter().map(|s| s.id.clone()).collect(),
-            put,
+            put: put_slides,
         });
     }
 
-    // Masters and layouts.
-    let old_m: BTreeMap<&str, &Master> =
-        before.masters.iter().map(|m| (m.id.as_str(), m)).collect();
-    let new_m: BTreeMap<&str, &Master> = after.masters.iter().map(|m| (m.id.as_str(), m)).collect();
-    let mut put = Vec::new();
-    for m in &before.masters {
-        match new_m.get(m.id.as_str()) {
-            None => {
-                d.changes
-                    .push(record("master.removed", json!({ "master": m.id })));
-                put.push(m.clone());
+    // Masters and layouts (with layout-only scoped undo).
+    let masters_same_list = before.masters.len() == after.masters.len()
+        && before
+            .masters
+            .iter()
+            .zip(&after.masters)
+            .all(|(a, b)| Arc::ptr_eq(a, b) || a.id == b.id);
+    let mut put_masters: Vec<Arc<Master>> = Vec::new();
+    let mut put_layouts: Vec<RestoreLayout> = Vec::new();
+    let masters_order_changed = !masters_same_list;
+    if masters_same_list {
+        for (m, n) in before.masters.iter().zip(&after.masters) {
+            if Arc::ptr_eq(m, n) {
+                continue;
             }
-            Some(n) if !same_master(m, n) => {
-                put.push(m.clone());
-                if !same_master_own(m, n) {
-                    d.masters.insert(m.id.clone());
-                    forget_part(&mut d.forget, &m.path);
-                    forget_part(&mut d.forget, &n.path);
-                    d.changes.push(record(
-                        "master.changed",
-                        json!({ "master": m.id, "affects": slides_on(after, &layouts_of(n)) }),
-                    ));
+            diff_master_pair(m, n, after, &mut d, &mut put_masters, &mut put_layouts);
+        }
+    } else {
+        let old_m: FxHashMap<&str, &Arc<Master>> =
+            before.masters.iter().map(|m| (m.id.as_str(), m)).collect();
+        let new_m: FxHashMap<&str, &Arc<Master>> =
+            after.masters.iter().map(|m| (m.id.as_str(), m)).collect();
+        for m in &before.masters {
+            match new_m.get(m.id.as_str()) {
+                None => {
+                    d.changes
+                        .push(record("master.removed", json!({ "master": m.id })));
+                    put_masters.push(Arc::clone(m));
                 }
-                let olds: BTreeMap<&str, &Layout> =
-                    m.layouts.iter().map(|l| (l.id.as_str(), l)).collect();
-                for l in &n.layouts {
-                    match olds.get(l.id.as_str()) {
-                        None => {
-                            d.layouts.insert(l.id.clone());
-                            d.changes.push(record(
-                                "layout.created",
-                                json!({ "layout": l.id, "master": n.id }),
-                            ));
-                        }
-                        Some(o) if !same_layout(o, l) => {
-                            d.layouts.insert(l.id.clone());
-                            forget_part(&mut d.forget, &o.path);
-                            forget_part(&mut d.forget, &l.path);
-                            let affects = slides_on(after, &BTreeSet::from([l.id.as_str()]));
-                            d.changes.push(record(
-                                "layout.changed",
-                                json!({ "layout": l.id, "affects": affects }),
-                            ));
-                        }
-                        Some(_) => {}
-                    }
+                Some(n) if Arc::ptr_eq(m, n) => {}
+                Some(n) => {
+                    diff_master_pair(m, n, after, &mut d, &mut put_masters, &mut put_layouts);
                 }
+            }
+        }
+        for m in &after.masters {
+            if !old_m.contains_key(m.id.as_str()) {
+                d.masters.insert(m.id.clone(), 1);
                 for l in &m.layouts {
-                    if !n.layouts.iter().any(|x| x.id == l.id) {
-                        d.changes
-                            .push(record("layout.removed", json!({ "layout": l.id })));
-                    }
+                    d.layouts.insert(l.id.clone(), 1);
                 }
+                d.changes
+                    .push(record("master.created", json!({ "master": m.id })));
             }
-            Some(_) => {}
         }
     }
-    for m in &after.masters {
-        if !old_m.contains_key(m.id.as_str()) {
-            d.masters.insert(m.id.clone());
-            d.layouts.extend(m.layouts.iter().map(|l| l.id.clone()));
-            d.changes
-                .push(record("master.created", json!({ "master": m.id })));
-        }
-    }
-    let masters_order_changed = before
-        .masters
-        .iter()
-        .map(|m| &m.id)
-        .ne(after.masters.iter().map(|m| &m.id));
-    if masters_order_changed || !put.is_empty() {
+    if masters_order_changed || !put_masters.is_empty() {
         d.restore.masters = Some(Put {
             order: before.masters.iter().map(|m| m.id.clone()).collect(),
-            put,
+            put: put_masters,
         });
+    }
+    if !put_layouts.is_empty() {
+        d.restore.layouts = Some(put_layouts);
     }
 
     // Themes.
-    let new_t: BTreeMap<&str, &Theme> = after.themes.iter().map(|t| (t.id.as_str(), t)).collect();
-    let mut put = Vec::new();
-    for t in &before.themes {
-        match new_t.get(t.id.as_str()) {
-            Some(n) if *n == t => {}
-            n => {
-                put.push(t.clone());
-                forget_part(&mut d.forget, &t.path);
-                if n.is_some() {
-                    let layouts: BTreeSet<&str> = after
-                        .masters
-                        .iter()
-                        .filter(|m| m.theme == t.id)
-                        .flat_map(|m| m.layouts.iter().map(|l| l.id.as_str()))
-                        .collect();
-                    d.changes.push(record(
-                        "theme.changed",
-                        json!({ "theme": t.id, "affects": slides_on(after, &layouts) }),
-                    ));
+    let themes_same_list = before.themes.len() == after.themes.len()
+        && before
+            .themes
+            .iter()
+            .zip(&after.themes)
+            .all(|(a, b)| Arc::ptr_eq(a, b) || a.id == b.id);
+    let mut put_themes: Vec<Arc<Theme>> = Vec::new();
+    if themes_same_list {
+        for (t, n) in before.themes.iter().zip(&after.themes) {
+            if Arc::ptr_eq(t, n) || **t == **n {
+                continue;
+            }
+            put_themes.push(Arc::clone(t));
+            forget_part(&mut d.forget, &t.path);
+            let layouts: FxHashSet<&str> = after
+                .masters
+                .iter()
+                .filter(|m| m.theme == t.id)
+                .flat_map(|m| m.layouts.iter().map(|l| l.id.as_str()))
+                .collect();
+            d.changes.push(record(
+                "theme.changed",
+                json!({ "theme": t.id, "affects": slides_on(after, &layouts) }),
+            ));
+        }
+    } else {
+        let new_t: FxHashMap<&str, &Arc<Theme>> =
+            after.themes.iter().map(|t| (t.id.as_str(), t)).collect();
+        for t in &before.themes {
+            match new_t.get(t.id.as_str()) {
+                Some(&n) if Arc::ptr_eq(t, n) || **n == **t => {}
+                n => {
+                    put_themes.push(Arc::clone(t));
+                    forget_part(&mut d.forget, &t.path);
+                    if n.is_some() {
+                        let layouts: FxHashSet<&str> = after
+                            .masters
+                            .iter()
+                            .filter(|m| m.theme == t.id)
+                            .flat_map(|m| m.layouts.iter().map(|l| l.id.as_str()))
+                            .collect();
+                        d.changes.push(record(
+                            "theme.changed",
+                            json!({ "theme": t.id, "affects": slides_on(after, &layouts) }),
+                        ));
+                    }
                 }
             }
         }
     }
-    let themes_order_changed = before
-        .themes
-        .iter()
-        .map(|t| &t.id)
-        .ne(after.themes.iter().map(|t| &t.id));
-    if themes_order_changed || !put.is_empty() {
+    if !themes_same_list || !put_themes.is_empty() {
         d.restore.themes = Some(Put {
             order: before.themes.iter().map(|t| t.id.clone()).collect(),
-            put,
+            put: put_themes,
         });
     }
 
@@ -585,22 +756,25 @@ fn diff(before: &Deck, after: &Deck) -> Option<Diff> {
         d.changes
             .push(record("deck.meta", json!({ "fields": fields })));
     }
-    for a in &after.assets {
-        if !before.assets.iter().any(|b| b.id == a.id) {
-            d.changes
-                .push(record("asset.added", json!({ "asset": a.id })));
+    if before.assets != after.assets {
+        for a in &after.assets {
+            if !before.assets.iter().any(|b| b.id == a.id) {
+                d.changes
+                    .push(record("asset.added", json!({ "asset": a.id })));
+            }
         }
-    }
-    for a in &before.assets {
-        if !after.assets.iter().any(|b| b.id == a.id) {
-            d.changes
-                .push(record("asset.removed", json!({ "asset": a.id })));
+        for a in &before.assets {
+            if !after.assets.iter().any(|b| b.id == a.id) {
+                d.changes
+                    .push(record("asset.removed", json!({ "asset": a.id })));
+            }
         }
     }
     // What presentation.xml and its relationships are written from.
     let presentation_changed = slide_set_changed
         || masters_order_changed
-        || before.presentation != after.presentation
+        || !(Arc::ptr_eq(&before.presentation, &after.presentation)
+            || *before.presentation == *after.presentation)
         || before.size != after.size
         || before.notes_size != after.notes_size
         || before.sections != after.sections
@@ -617,9 +791,98 @@ fn diff(before: &Deck, after: &Deck) -> Option<Diff> {
 
     let nothing = d.restore.slides.is_none()
         && d.restore.masters.is_none()
+        && d.restore.layouts.is_none()
         && d.restore.themes.is_none()
         && d.restore.deck.is_none();
     (!nothing).then_some(d)
+}
+
+fn diff_master_pair(
+    m: &Arc<Master>,
+    n: &Arc<Master>,
+    after: &Deck,
+    d: &mut Diff,
+    put_masters: &mut Vec<Arc<Master>>,
+    put_layouts: &mut Vec<RestoreLayout>,
+) {
+    let own_changed = !same_master_own(m, n);
+    if !own_changed {
+        // Layout-only edit: restore ONLY the modified layout(s), not the whole master!
+        for (o, l) in m.layouts.iter().zip(&n.layouts) {
+            if Arc::ptr_eq(o, l) || same_layout(o, l) {
+                continue;
+            }
+            d.layouts.insert(l.id.clone(), o.revision + 1);
+            forget_part(&mut d.forget, &o.path);
+            forget_part(&mut d.forget, &l.path);
+            let affects = slides_on(after, &FxHashSet::from_iter([l.id.as_str()]));
+            d.changes.push(record(
+                "layout.changed",
+                json!({ "layout": l.id, "affects": affects }),
+            ));
+            put_layouts.push(RestoreLayout {
+                master: m.id.clone(),
+                layout: Arc::clone(o),
+            });
+        }
+        return;
+    }
+
+    put_masters.push(Arc::clone(m));
+    d.masters.insert(m.id.clone(), m.revision + 1);
+    forget_part(&mut d.forget, &m.path);
+    forget_part(&mut d.forget, &n.path);
+    d.changes.push(record(
+        "master.changed",
+        json!({ "master": m.id, "affects": slides_on(after, &layouts_of(n)) }),
+    ));
+
+    let olds: FxHashMap<&str, &Arc<Layout>> =
+        m.layouts.iter().map(|l| (l.id.as_str(), l)).collect();
+    for l in &n.layouts {
+        match olds.get(l.id.as_str()) {
+            None => {
+                d.layouts.insert(l.id.clone(), 1);
+                d.changes.push(record(
+                    "layout.created",
+                    json!({ "layout": l.id, "master": n.id }),
+                ));
+            }
+            Some(o) if Arc::ptr_eq(o, l) => {}
+            Some(o) if !same_layout(o, l) => {
+                d.layouts.insert(l.id.clone(), o.revision + 1);
+                forget_part(&mut d.forget, &o.path);
+                forget_part(&mut d.forget, &l.path);
+                let affects = slides_on(after, &FxHashSet::from_iter([l.id.as_str()]));
+                d.changes.push(record(
+                    "layout.changed",
+                    json!({ "layout": l.id, "affects": affects }),
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    for l in &m.layouts {
+        if !n.layouts.iter().any(|x| x.id == l.id) {
+            d.changes
+                .push(record("layout.removed", json!({ "layout": l.id })));
+        }
+    }
+}
+
+fn opt_arc_same<T: PartialEq>(a: Option<&Arc<T>>, b: Option<&Arc<T>>) -> bool {
+    match (a, b) {
+        (Some(x), Some(y)) => Arc::ptr_eq(x, y) || **x == **y,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+fn vec_arc_same<T: PartialEq>(a: &[Arc<T>], b: &[Arc<T>]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(x, y)| Arc::ptr_eq(x, y) || **x == **y)
 }
 
 /// The deck-level parts that differ, as they were, and the `deck.meta` fields they are.
@@ -644,57 +907,92 @@ fn deck_parts(
             }
         };
     }
+    macro_rules! opt_arc_part {
+        ($field:ident, $name:expr) => {
+            if !opt_arc_same(before.$field.as_ref(), after.$field.as_ref()) {
+                p.$field = Some(before.$field.clone());
+                any = true;
+                if let Some(n) = $name
+                    && !fields.contains(&n)
+                {
+                    fields.push(n);
+                }
+            }
+        };
+    }
     part!(size, Some("size"));
     part!(notes_size, Some("size"));
     part!(sections, Some("sections"));
     part!(sections_kept, Some("sections"));
     part!(shows, Some("shows"));
-    part!(properties, Some("properties"));
-    part!(show_settings, Some("showSettings"));
-    part!(presentation, None::<&'static str>);
-    part!(notes_master, None::<&'static str>);
-    part!(handout_master, None::<&'static str>);
-    part!(assets, None::<&'static str>);
-    part!(comment_authors, None::<&'static str>);
-    part!(authors, None::<&'static str>);
-    part!(table_styles, None::<&'static str>);
-    part!(kept, None::<&'static str>);
-    part!(charts, None::<&'static str>);
-    part!(package, None::<&'static str>);
-    if before.properties != after.properties
-        && let Some(p) = &after.properties
+    opt_arc_part!(properties, Some("properties"));
+    opt_arc_part!(show_settings, Some("showSettings"));
+    if !(Arc::ptr_eq(&before.presentation, &after.presentation)
+        || *before.presentation == *after.presentation)
     {
-        forget_part(forget, &p.path);
+        p.presentation = Some(Arc::clone(&before.presentation));
+        any = true;
     }
-    if before.show_settings != after.show_settings
-        && let Some(p) = &after.show_settings
-    {
-        forget_part(forget, &p.path);
-    }
-    if before.comment_authors != after.comment_authors
-        && let Some(p) = &after.comment_authors
-    {
-        forget_part(forget, &p.path);
-    }
-    if before.authors != after.authors
-        && let Some(p) = &after.authors
-    {
-        forget_part(forget, &p.path);
-    }
-    if before.notes_master != after.notes_master
-        && let Some(p) = &after.notes_master
-    {
-        forget_part(forget, &p.path);
-    }
-    if before.table_styles != after.table_styles
-        && let Some(p) = &after.table_styles
-    {
-        forget_part(forget, &p.path);
-    }
-    for c in &after.charts {
-        if !before.charts.contains(c) {
-            forget_part(forget, &c.path);
+    if !opt_arc_same(before.notes_master.as_ref(), after.notes_master.as_ref()) {
+        p.notes_master = Some(before.notes_master.clone());
+        any = true;
+        if let Some(nm) = &after.notes_master {
+            forget_part(forget, &nm.path);
         }
+    }
+    if !opt_arc_same(
+        before.handout_master.as_ref(),
+        after.handout_master.as_ref(),
+    ) {
+        p.handout_master = Some(before.handout_master.clone());
+        any = true;
+    }
+    part!(assets, None::<&'static str>);
+    opt_arc_part!(comment_authors, None::<&'static str>);
+    opt_arc_part!(authors, None::<&'static str>);
+    opt_arc_part!(table_styles, None::<&'static str>);
+    part!(kept, None::<&'static str>);
+    if !vec_arc_same(&before.charts, &after.charts) {
+        p.charts = Some(before.charts.clone());
+        any = true;
+        for c in &after.charts {
+            if !before
+                .charts
+                .iter()
+                .any(|bc| Arc::ptr_eq(bc, c) || **bc == **c)
+            {
+                forget_part(forget, &c.path);
+            }
+        }
+    }
+    if !(Arc::ptr_eq(&before.package, &after.package) || *before.package == *after.package) {
+        p.package = Some(Arc::clone(&before.package));
+        any = true;
+    }
+    if p.properties.is_some()
+        && let Some(prop) = &after.properties
+    {
+        forget_part(forget, &prop.path);
+    }
+    if p.show_settings.is_some()
+        && let Some(ss) = &after.show_settings
+    {
+        forget_part(forget, &ss.path);
+    }
+    if p.comment_authors.is_some()
+        && let Some(ca) = &after.comment_authors
+    {
+        forget_part(forget, &ca.path);
+    }
+    if p.authors.is_some()
+        && let Some(au) = &after.authors
+    {
+        forget_part(forget, &au.path);
+    }
+    if p.table_styles.is_some()
+        && let Some(ts) = &after.table_styles
+    {
+        forget_part(forget, &ts.path);
     }
     (any.then(|| Box::new(p)), fields)
 }
@@ -702,167 +1000,286 @@ fn deck_parts(
 /// An object with its place: the group it is in and its index there.
 struct Placed<'a> {
     shape: &'a ShapeChoice,
-    parent: String,
+    parent: &'a str,
     index: usize,
 }
 
-fn flatten<'a>(shapes: &'a [ShapeChoice], parent: &str, out: &mut BTreeMap<String, Placed<'a>>) {
+fn flatten<'a>(
+    shapes: &'a [ShapeChoice],
+    parent: &'a str,
+    out: &mut BTreeMap<&'a str, Placed<'a>>,
+) {
     for (index, s) in shapes.iter().enumerate() {
-        if !s.id().is_empty() {
+        let id = s.id();
+        if !id.is_empty() {
             out.insert(
-                s.id().to_owned(),
+                id,
                 Placed {
                     shape: s,
-                    parent: parent.to_owned(),
+                    parent,
                     index,
                 },
             );
         }
-        flatten(s.children(), s.id(), out);
+        flatten(s.children(), id, out);
     }
 }
 
-/// The fields of an object a change record names, as values to compare.
-fn shape_fields(deck: &Deck, s: &ShapeChoice) -> Vec<(&'static str, Value)> {
-    let v = |x: Option<Value>| x.unwrap_or(Value::Null);
-    let nv = s.non_visual();
-    // Where it shows: its own box, or the one it inherits.
-    let resolved = deck.resolved_shape(s.id()).and_then(|r| r.transform);
-    let t = resolved.as_ref().or(s.transform());
-    let mut out = vec![
-        ("name", v(nv.and_then(|n| n.name.clone()).map(Value::from))),
-        ("hidden", v(nv.and_then(|n| n.hidden).map(Value::from))),
-        ("altText", v(nv.map(|n| json!([n.title, n.descr])))),
-        (
-            "x",
-            v(t.and_then(|t| t.off.as_deref())
-                .and_then(|o| o.x)
-                .map(Value::from)),
-        ),
-        (
-            "y",
-            v(t.and_then(|t| t.off.as_deref())
-                .and_then(|o| o.y)
-                .map(Value::from)),
-        ),
-        (
-            "width",
-            v(t.and_then(|t| t.ext.as_deref())
-                .and_then(|e| e.cx)
-                .map(Value::from)),
-        ),
-        (
-            "height",
-            v(t.and_then(|t| t.ext.as_deref())
-                .and_then(|e| e.cy)
-                .map(Value::from)),
-        ),
-        ("rotation", v(t.and_then(|t| t.rot).map(Value::from))),
-        ("flipH", v(t.and_then(|t| t.flip_h).map(Value::from))),
-        ("flipV", v(t.and_then(|t| t.flip_v).map(Value::from))),
-        (
-            "placeholder",
-            serde_json::to_value(s.placeholder()).unwrap_or_default(),
-        ),
-    ];
-    if let Some(p) = s.shape_props() {
-        out.push((
-            "geometry",
-            serde_json::to_value(&p.geometry).unwrap_or_default(),
-        ));
-        out.push(("fill", serde_json::to_value(&p.fill).unwrap_or_default()));
-        out.push(("line", serde_json::to_value(&p.ln).unwrap_or_default()));
-        out.push((
-            "effects",
-            serde_json::to_value(&p.effects).unwrap_or_default(),
-        ));
+fn table_of_frame(f: &crate::pml::GraphicFrame) -> Option<&Table> {
+    f.graphic
+        .as_deref()
+        .and_then(|g| g.data.as_deref())
+        .and_then(|d| d.table.as_deref())
+}
+
+fn cell_non_text_eq(a: &TableCell, b: &TableCell) -> bool {
+    a.row_span == b.row_span
+        && a.grid_span == b.grid_span
+        && a.h_merge == b.h_merge
+        && a.v_merge == b.v_merge
+        && a.id == b.id
+        && a.tc_pr == b.tc_pr
+        && a.kept == b.kept
+}
+
+fn row_non_text_eq(a: &TableRow, b: &TableRow) -> bool {
+    a.id == b.id
+        && a.h == b.h
+        && a.kept == b.kept
+        && a.cells.len() == b.cells.len()
+        && a.cells
+            .iter()
+            .zip(&b.cells)
+            .all(|(x, y)| cell_non_text_eq(x, y))
+}
+
+fn table_non_text_eq(a: Option<&Table>, b: Option<&Table>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => {
+            a.tbl_pr == b.tbl_pr
+                && a.tbl_grid == b.tbl_grid
+                && a.kept == b.kept
+                && a.rows.len() == b.rows.len()
+                && a.rows
+                    .iter()
+                    .zip(&b.rows)
+                    .all(|(x, y)| row_non_text_eq(x, y))
+        }
+        (None, None) => true,
+        _ => false,
     }
-    match s {
-        ShapeChoice::Shape(sp) => {
-            out.push(("style", serde_json::to_value(&sp.style).unwrap_or_default()));
-            out.push((
-                "locks",
-                serde_json::to_value(sp.nv.as_deref().and_then(|n| n.c_nv_sp_pr.as_deref()))
-                    .unwrap_or_default(),
-            ));
-            if sp.use_bg_fill.is_some() {
-                out.push(("fill", json!("background")));
+}
+
+fn nv_alt(nv: Option<&usual_drawingml::props::NonVisual>) -> Option<(Option<&str>, Option<&str>)> {
+    nv.map(|n| (n.title.as_deref(), n.descr.as_deref()))
+}
+
+/// Compares the fields of an object a change record names via direct Rust `PartialEq`
+/// (zero `serde_json::to_value` serialization and zero deck scanning).
+fn diff_shape_fields(
+    decks: (&Deck, &Deck),
+    owners: (Owner<'_>, Owner<'_>),
+    old: &ShapeChoice,
+    new: &ShapeChoice,
+    fields: &mut Vec<&'static str>,
+) {
+    let mut push = |name: &'static str| {
+        if !fields.contains(&name) {
+            fields.push(name);
+        }
+    };
+    let nv_a = old.non_visual();
+    let nv_b = new.non_visual();
+    if nv_a.and_then(|n| n.name.as_deref()) != nv_b.and_then(|n| n.name.as_deref()) {
+        push("name");
+    }
+    if nv_a.and_then(|n| n.hidden) != nv_b.and_then(|n| n.hidden) {
+        push("hidden");
+    }
+    if nv_alt(nv_a) != nv_alt(nv_b) {
+        push("altText");
+    }
+    let masters_same_ptrs = decks.0.masters.len() == decks.1.masters.len()
+        && decks
+            .0
+            .masters
+            .iter()
+            .zip(&decks.1.masters)
+            .all(|(a, b)| Arc::ptr_eq(a, b));
+    let same_layout_chain = masters_same_ptrs
+        && match (owners.0, owners.1) {
+            (Owner::Slide(a), Owner::Slide(b)) => a.layout == b.layout,
+            _ => false,
+        };
+    let (t_a, t_b) = if same_layout_chain
+        && old.transform() == new.transform()
+        && old.placeholder() == new.placeholder()
+    {
+        (None, None)
+    } else {
+        (
+            decks
+                .0
+                .resolved_transform_in(owners.0, old)
+                .or_else(|| old.transform()),
+            decks
+                .1
+                .resolved_transform_in(owners.1, new)
+                .or_else(|| new.transform()),
+        )
+    };
+    if t_a.and_then(|t| t.off.as_deref()).and_then(|o| o.x)
+        != t_b.and_then(|t| t.off.as_deref()).and_then(|o| o.x)
+    {
+        push("x");
+    }
+    if t_a.and_then(|t| t.off.as_deref()).and_then(|o| o.y)
+        != t_b.and_then(|t| t.off.as_deref()).and_then(|o| o.y)
+    {
+        push("y");
+    }
+    if t_a.and_then(|t| t.ext.as_deref()).and_then(|e| e.cx)
+        != t_b.and_then(|t| t.ext.as_deref()).and_then(|e| e.cx)
+    {
+        push("width");
+    }
+    if t_a.and_then(|t| t.ext.as_deref()).and_then(|e| e.cy)
+        != t_b.and_then(|t| t.ext.as_deref()).and_then(|e| e.cy)
+    {
+        push("height");
+    }
+    if t_a.and_then(|t| t.rot) != t_b.and_then(|t| t.rot) {
+        push("rotation");
+    }
+    if t_a.and_then(|t| t.flip_h) != t_b.and_then(|t| t.flip_h) {
+        push("flipH");
+    }
+    if t_a.and_then(|t| t.flip_v) != t_b.and_then(|t| t.flip_v) {
+        push("flipV");
+    }
+    if old.placeholder() != new.placeholder() {
+        push("placeholder");
+    }
+    match (old.shape_props(), new.shape_props()) {
+        (Some(pa), Some(pb)) => {
+            if pa.geometry != pb.geometry {
+                push("geometry");
+            }
+            if pa.fill != pb.fill {
+                push("fill");
+            }
+            if pa.ln != pb.ln {
+                push("line");
+            }
+            if pa.effects != pb.effects {
+                push("effects");
             }
         }
-        ShapeChoice::Picture(p) => {
-            out.push((
-                "picture",
-                serde_json::to_value(&p.blip_fill).unwrap_or_default(),
-            ));
-            out.push((
-                "locks",
-                serde_json::to_value(p.nv.as_deref().and_then(|n| n.c_nv_pic_pr.as_deref()))
-                    .unwrap_or_default(),
-            ));
+        (None, None) => {}
+        (Some(p), None) | (None, Some(p)) => {
+            if p.geometry.is_some() {
+                push("geometry");
+            }
+            if p.fill.is_some() {
+                push("fill");
+            }
+            if p.ln.is_some() {
+                push("line");
+            }
+            if p.effects.is_some() {
+                push("effects");
+            }
         }
-        ShapeChoice::Group(g) => {
-            out.push((
-                "fill",
-                serde_json::to_value(g.grp_sp_pr.as_deref().map(|p| &p.fill)).unwrap_or_default(),
-            ));
-            out.push((
-                "locks",
-                serde_json::to_value(g.nv.as_deref().and_then(|n| n.c_nv_grp_sp_pr.as_deref()))
-                    .unwrap_or_default(),
-            ));
+    }
+    match (old, new) {
+        (ShapeChoice::Shape(a), ShapeChoice::Shape(b)) => {
+            if a.style != b.style {
+                push("style");
+            }
+            if a.nv.as_deref().and_then(|n| n.c_nv_sp_pr.as_deref())
+                != b.nv.as_deref().and_then(|n| n.c_nv_sp_pr.as_deref())
+            {
+                push("locks");
+            }
+            if a.use_bg_fill.is_some() != b.use_bg_fill.is_some() {
+                push("fill");
+            }
         }
-        ShapeChoice::Frame(f) => {
-            let table = f
-                .graphic
-                .as_deref()
-                .and_then(|g| g.data.as_deref())
-                .and_then(|d| d.table.as_deref())
-                .map(|t| {
-                    let mut t = t.clone();
-                    for r in &mut t.rows {
-                        for c in &mut r.cells {
-                            c.tx_body = None;
-                        }
-                    }
-                    t
-                });
-            out.push(("table", serde_json::to_value(table).unwrap_or_default()));
+        (ShapeChoice::Picture(a), ShapeChoice::Picture(b)) => {
+            if a.blip_fill != b.blip_fill {
+                push("picture");
+            }
+            if a.nv.as_deref().and_then(|n| n.c_nv_pic_pr.as_deref())
+                != b.nv.as_deref().and_then(|n| n.c_nv_pic_pr.as_deref())
+            {
+                push("locks");
+            }
+        }
+        (ShapeChoice::Group(a), ShapeChoice::Group(b)) => {
+            if a.grp_sp_pr.as_deref().map(|p| &p.fill) != b.grp_sp_pr.as_deref().map(|p| &p.fill) {
+                push("fill");
+            }
+            if a.nv.as_deref().and_then(|n| n.c_nv_grp_sp_pr.as_deref())
+                != b.nv.as_deref().and_then(|n| n.c_nv_grp_sp_pr.as_deref())
+            {
+                push("locks");
+            }
+        }
+        (ShapeChoice::Frame(a), ShapeChoice::Frame(b)) => {
+            if !table_non_text_eq(table_of_frame(a), table_of_frame(b)) {
+                push("table");
+            }
+        }
+        (ShapeChoice::Shape(_), ShapeChoice::Picture(_))
+        | (ShapeChoice::Picture(_), ShapeChoice::Shape(_)) => {
+            push("picture");
+            push("style");
+            push("locks");
+        }
+        (ShapeChoice::Shape(_), ShapeChoice::Frame(_))
+        | (ShapeChoice::Frame(_), ShapeChoice::Shape(_)) => {
+            push("table");
+            push("style");
+            push("locks");
         }
         _ => {}
     }
-    out
 }
 
-/// The text of an object: its body, or its table's cells' bodies.
-fn shape_text(s: &ShapeChoice) -> Value {
-    match s {
-        ShapeChoice::Shape(sp) => serde_json::to_value(&sp.tx_body).unwrap_or_default(),
-        ShapeChoice::Frame(f) => {
-            let cells: Vec<Value> = f
-                .graphic
-                .as_deref()
-                .and_then(|g| g.data.as_deref())
-                .and_then(|d| d.table.as_deref())
-                .map(|t| {
-                    t.rows
-                        .iter()
-                        .flat_map(|r| {
-                            r.cells
-                                .iter()
-                                .map(|c| serde_json::to_value(&c.tx_body).unwrap_or_default())
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            Value::Array(cells)
+/// Whether two shapes have identical text (body or table cell bodies), compared directly
+/// without JSON serialization.
+fn shape_text_eq(a: &ShapeChoice, b: &ShapeChoice) -> bool {
+    match (a, b) {
+        (ShapeChoice::Shape(x), ShapeChoice::Shape(y)) => x.tx_body == y.tx_body,
+        (ShapeChoice::Frame(x), ShapeChoice::Frame(y)) => {
+            let mut ca = table_of_frame(x).into_iter().flat_map(|t| {
+                t.rows
+                    .iter()
+                    .flat_map(|r| r.cells.iter().map(|c| &c.tx_body))
+            });
+            let mut cb = table_of_frame(y).into_iter().flat_map(|t| {
+                t.rows
+                    .iter()
+                    .flat_map(|r| r.cells.iter().map(|c| &c.tx_body))
+            });
+            loop {
+                match (ca.next(), cb.next()) {
+                    (Some(x), Some(y)) if x == y => {}
+                    (None, None) => return true,
+                    _ => return false,
+                }
+            }
         }
-        _ => Value::Null,
+        (ShapeChoice::Shape(x), _) | (_, ShapeChoice::Shape(x)) => x.tx_body.is_none(),
+        (ShapeChoice::Frame(x), _) | (_, ShapeChoice::Frame(x)) => table_of_frame(x).is_none(),
+        _ => true,
     }
 }
 
 /// The records of an owner's objects: created, removed, changed (with fields) and text.
 fn object_records(
     decks: (&Deck, &Deck),
+    owners: (Owner<'_>, Owner<'_>),
     on: &str,
     old: &[ShapeChoice],
     new: &[ShapeChoice],
@@ -891,39 +1308,33 @@ fn object_records(
         if o.shape == p.shape && o.parent == p.parent && o.index == p.index {
             continue;
         }
-        let mut fields: Vec<&str> = Vec::new();
-        for ((name, x), (_, y)) in shape_fields(decks.0, o.shape)
-            .into_iter()
-            .zip(shape_fields(decks.1, p.shape))
-        {
-            if x != y && !fields.contains(&name) {
-                fields.push(name);
-            }
-        }
+        let mut fields: Vec<&'static str> = Vec::new();
+        diff_shape_fields(decks, owners, o.shape, p.shape, &mut fields);
         if o.parent != p.parent {
             fields.push("group");
         }
-        let text_changed = shape_text(o.shape) != shape_text(p.shape);
+        let text_changed = !shape_text_eq(o.shape, p.shape);
         if text_changed {
             out.push(record("text.changed", json!({ "target": id, "on": on })));
         }
         if o.index != p.index && o.parent == p.parent {
             // Moving in the stack moves others too: only the one whose neighbours changed.
-            let neighbours = |list: &BTreeMap<String, Placed<'_>>, pl: &Placed<'_>| {
-                let mut ids: Vec<(&usize, &String)> = list
+            fn neighbours<'a>(
+                list: &BTreeMap<&'a str, Placed<'a>>,
+                pl: &Placed<'a>,
+            ) -> (Option<&'a str>, Option<&'a str>) {
+                let mut ids: Vec<(usize, &'a str)> = list
                     .iter()
                     .filter(|(_, q)| q.parent == pl.parent)
-                    .map(|(i, q)| (&q.index, i))
+                    .map(|(&i, q)| (q.index, i))
                     .collect();
-                ids.sort();
-                let at = ids.iter().position(|(i, _)| **i == pl.index).unwrap_or(0);
+                ids.sort_unstable();
+                let at = ids.iter().position(|(i, _)| *i == pl.index).unwrap_or(0);
                 (
-                    at.checked_sub(1)
-                        .and_then(|i| ids.get(i))
-                        .map(|x| x.1.clone()),
-                    ids.get(at + 1).map(|x| x.1.clone()),
+                    at.checked_sub(1).and_then(|i| ids.get(i)).map(|x| x.1),
+                    ids.get(at + 1).map(|x| x.1),
                 )
-            };
+            }
             if neighbours(&a, o) != neighbours(&b, p) {
                 fields.push("order");
             }
@@ -940,6 +1351,24 @@ fn object_records(
     }
 }
 
+fn transition_effect_eq(a: Option<&Transition>, b: Option<&Transition>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => {
+            a.spd == b.spd && a.dur == b.dur && a.effect == b.effect && a.kept == b.kept
+        }
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+fn slide_bg(x: &Slide) -> Option<&crate::pml::Background> {
+    x.xml.c_sld.as_deref().and_then(|c| c.bg.as_deref())
+}
+
+fn slide_transition(x: &Slide) -> Option<&Transition> {
+    x.xml.transition.as_deref().and_then(|t| t.transition())
+}
+
 fn slide_records(decks: (&Deck, &Deck), s: &Slide, n: &Slide, out: &mut Vec<Change>) {
     let mut fields = Vec::new();
     if s.xml.show != n.xml.show {
@@ -951,34 +1380,17 @@ fn slide_records(decks: (&Deck, &Deck), s: &Slide, n: &Slide, out: &mut Vec<Chan
     if s.layout != n.layout {
         fields.push("layout");
     }
-    let bg = |x: &Slide| x.xml.c_sld.as_deref().and_then(|c| c.bg.clone());
-    if bg(s) != bg(n) {
+    if slide_bg(s) != slide_bg(n) {
         fields.push("background");
     }
-    let effect = |x: &Slide| {
-        x.xml
-            .transition
-            .as_deref()
-            .and_then(|t| t.transition())
-            .map(|t| {
-                let mut t = t.clone();
-                t.adv_click = None;
-                t.adv_tm = None;
-                t
-            })
-    };
-    let advance = |x: &Slide| {
-        x.xml
-            .transition
-            .as_deref()
-            .and_then(|t| t.transition())
-            .map(|t| (t.adv_click, t.adv_tm))
-    };
-    if effect(s) != effect(n) {
-        fields.push("transition");
-    }
-    if advance(s) != advance(n) {
-        fields.push("advance");
+    if s.xml.transition != n.xml.transition {
+        let (ta, tb) = (slide_transition(s), slide_transition(n));
+        if !transition_effect_eq(ta, tb) {
+            fields.push("transition");
+        }
+        if ta.map(|t| (t.adv_click, t.adv_tm)) != tb.map(|t| (t.adv_click, t.adv_tm)) {
+            fields.push("advance");
+        }
     }
     if s.xml.clr_map_ovr != n.xml.clr_map_ovr {
         fields.push("colorMap");
@@ -991,6 +1403,7 @@ fn slide_records(decks: (&Deck, &Deck), s: &Slide, n: &Slide, out: &mut Vec<Chan
     }
     object_records(
         decks,
+        (Owner::Slide(s), Owner::Slide(n)),
         &s.id,
         Owner::Slide(s).shapes(),
         Owner::Slide(n).shapes(),
@@ -1022,39 +1435,63 @@ fn slide_records(decks: (&Deck, &Deck), s: &Slide, n: &Slide, out: &mut Vec<Chan
         ));
     }
     if s.comments != n.comments || s.threads != n.threads {
-        // A thread changes with its replies.
-        let ids = |x: &Slide| -> Vec<(String, Value)> {
-            let legacy = x
-                .comments
-                .iter()
-                .flat_map(|c| c.xml.comments.iter())
-                .map(|c| (c.id.clone(), serde_json::to_value(c).unwrap_or_default()));
-            let modern = x
-                .threads
-                .iter()
-                .flat_map(|c| c.xml.comments.iter())
-                .map(|c| (c.id.clone(), serde_json::to_value(c).unwrap_or_default()));
-            legacy.chain(modern).collect()
-        };
-        let (a, b) = (ids(s), ids(n));
-        for (id, v) in &b {
-            match a.iter().find(|(i, _)| i == id) {
+        // Legacy comments compared directly via PartialEq.
+        let legacy_a: &[crate::pml::CommentXml] = s
+            .comments
+            .as_ref()
+            .map_or(&[], |c| c.xml.comments.as_slice());
+        let legacy_b: &[crate::pml::CommentXml] = n
+            .comments
+            .as_ref()
+            .map_or(&[], |c| c.xml.comments.as_slice());
+        for c in legacy_b {
+            match legacy_a.iter().find(|x| x.id == c.id) {
                 None => out.push(record(
                     "comment.created",
-                    json!({ "comment": id, "on": s.id }),
+                    json!({ "comment": c.id, "on": s.id }),
                 )),
-                Some((_, w)) if w != v => out.push(record(
+                Some(old_c) if old_c != c => out.push(record(
                     "comment.changed",
-                    json!({ "comment": id, "on": s.id }),
+                    json!({ "comment": c.id, "on": s.id }),
                 )),
                 Some(_) => {}
             }
         }
-        for (id, _) in &a {
-            if !b.iter().any(|(i, _)| i == id) {
+        for c in legacy_a {
+            if !legacy_b.iter().any(|x| x.id == c.id) {
                 out.push(record(
                     "comment.removed",
-                    json!({ "comment": id, "on": s.id }),
+                    json!({ "comment": c.id, "on": s.id }),
+                ));
+            }
+        }
+        // Modern comment threads compared directly via PartialEq.
+        let mod_a: &[crate::pml::ModernCommentXml] = s
+            .threads
+            .as_ref()
+            .map_or(&[], |c| c.xml.comments.as_slice());
+        let mod_b: &[crate::pml::ModernCommentXml] = n
+            .threads
+            .as_ref()
+            .map_or(&[], |c| c.xml.comments.as_slice());
+        for c in mod_b {
+            match mod_a.iter().find(|x| x.id == c.id) {
+                None => out.push(record(
+                    "comment.created",
+                    json!({ "comment": c.id, "on": s.id }),
+                )),
+                Some(old_c) if old_c != c => out.push(record(
+                    "comment.changed",
+                    json!({ "comment": c.id, "on": s.id }),
+                )),
+                Some(_) => {}
+            }
+        }
+        for c in mod_a {
+            if !mod_b.iter().any(|x| x.id == c.id) {
+                out.push(record(
+                    "comment.removed",
+                    json!({ "comment": c.id, "on": s.id }),
                 ));
             }
         }
@@ -1062,45 +1499,119 @@ fn slide_records(decks: (&Deck, &Deck), s: &Slide, n: &Slide, out: &mut Vec<Chan
 }
 
 /// Revisions, authors and the kept bytes of what changed.
-fn finish(before: &Deck, after: &mut Deck, d: &Diff, context: &Context) {
-    for s in &mut after.slides {
-        if d.slides.contains(&s.id) {
-            s.revision = before.slide(&s.id).map_or(1, |b| b.revision + 1);
-            s.updated_by = Some(context.author.clone());
-            s.updated_at = Some(context.at);
-        }
-    }
-    for m in &mut after.masters {
-        if d.masters.contains(&m.id) {
-            m.revision = before.master(&m.id).map_or(1, |b| b.revision + 1);
-            m.updated_by = Some(context.author.clone());
-            m.updated_at = Some(context.at);
-        }
-        for l in &mut m.layouts {
-            if d.layouts.contains(&l.id) {
-                l.revision = before.layout(&l.id).map_or(1, |(_, b)| b.revision + 1);
-                l.updated_by = Some(context.author.clone());
-                l.updated_at = Some(context.at);
+fn finish(after: &mut Deck, d: &Diff, next_revision: u64, context: &Context) {
+    if !d.slides.is_empty() {
+        for s in &mut after.slides {
+            if let Some(&rev) = d.slides.get(&s.id) {
+                let s = Arc::make_mut(s);
+                s.revision = rev;
+                s.updated_by = Some(context.author.clone());
+                s.updated_at = Some(context.at);
             }
         }
     }
-    after.revision = before.revision + 1;
-    for path in &d.forget {
-        after.unchanged.remove(path);
+    if !d.masters.is_empty() || !d.layouts.is_empty() {
+        for m in &mut after.masters {
+            let m_rev = d.masters.get(&m.id).copied();
+            let has_layout_change =
+                !d.layouts.is_empty() && m.layouts.iter().any(|l| d.layouts.contains_key(&l.id));
+            if m_rev.is_none() && !has_layout_change {
+                continue;
+            }
+            let m = Arc::make_mut(m);
+            if let Some(rev) = m_rev {
+                m.revision = rev;
+                m.updated_by = Some(context.author.clone());
+                m.updated_at = Some(context.at);
+            }
+            if has_layout_change {
+                for l in &mut m.layouts {
+                    if let Some(&rev) = d.layouts.get(&l.id) {
+                        let l = Arc::make_mut(l);
+                        l.revision = rev;
+                        l.updated_by = Some(context.author.clone());
+                        l.updated_at = Some(context.at);
+                    }
+                }
+            }
+        }
+    }
+    after.revision = next_revision;
+    if !after.unchanged.is_empty() {
+        for path in &d.forget {
+            after.unchanged.remove(path);
+        }
     }
 }
 
-/// Applies a reverse: puts back what it holds.
-pub(crate) fn restore(deck: &mut Deck, r: &Restore) -> Result<(), Error> {
+fn same_shape_ids(a: &[ShapeChoice], b: &[ShapeChoice]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(x, y)| x.id() == y.id() && same_shape_ids(x.children(), y.children()))
+}
+
+fn slide_keeps_index(old: &Slide, new: &Slide) -> bool {
+    old.id == new.id
+        && old.notes.is_some() == new.notes.is_some()
+        && old.comments.is_none()
+        && new.comments.is_none()
+        && old.threads.is_none()
+        && new.threads.is_none()
+        && old.xml.timing.is_none()
+        && new.xml.timing.is_none()
+        && same_shape_ids(Owner::Slide(old).shapes(), Owner::Slide(new).shapes())
+        && (old.notes.is_none()
+            || same_shape_ids(Owner::Notes(old).shapes(), Owner::Notes(new).shapes()))
+}
+
+/// Applies a reverse: puts back what it holds. Returns `true` when the deck's `DeckIndex`
+/// remains valid (in-place slide content restore without structural/id changes).
+pub(crate) fn restore(deck: &mut Deck, r: &Restore) -> Result<bool, Error> {
+    let mut index_preserved =
+        r.masters.is_none() && r.layouts.is_none() && r.themes.is_none() && r.deck.is_none();
     if let Some(p) = &r.slides {
-        deck.slides = put_back(&p.order, &p.put, std::mem::take(&mut deck.slides), |s| {
-            &s.id
-        })?;
+        let same_order = p.order.len() == deck.slides.len()
+            && p.order.iter().zip(&deck.slides).all(|(o, c)| &c.id == o);
+        if same_order && index_preserved {
+            for item in &p.put {
+                let idx = deck
+                    .slides
+                    .iter()
+                    .position(|c| c.id == item.id)
+                    .ok_or_else(|| Error::not_found("item to restore", &item.id))?;
+                if !slide_keeps_index(&deck.slides[idx], item) {
+                    index_preserved = false;
+                }
+                deck.slides[idx] = Arc::clone(item);
+            }
+        } else {
+            index_preserved = false;
+            deck.slides = put_back(&p.order, &p.put, std::mem::take(&mut deck.slides), |s| {
+                &s.id
+            })?;
+        }
     }
     if let Some(p) = &r.masters {
         deck.masters = put_back(&p.order, &p.put, std::mem::take(&mut deck.masters), |m| {
             &m.id
         })?;
+    }
+    if let Some(layouts) = &r.layouts {
+        for rl in layouts {
+            let m_idx = deck
+                .masters
+                .iter()
+                .position(|m| m.id == rl.master)
+                .ok_or_else(|| Error::not_found("master to restore layout", &rl.master))?;
+            let m = Arc::make_mut(&mut deck.masters[m_idx]);
+            let l_idx = m
+                .layouts
+                .iter()
+                .position(|l| l.id == rl.layout.id)
+                .ok_or_else(|| Error::not_found("layout to restore", &rl.layout.id))?;
+            m.layouts[l_idx] = Arc::clone(&rl.layout);
+        }
     }
     if let Some(p) = &r.themes {
         deck.themes = put_back(&p.order, &p.put, std::mem::take(&mut deck.themes), |t| {
@@ -1148,7 +1659,7 @@ pub(crate) fn restore(deck: &mut Deck, r: &Restore) -> Result<(), Error> {
             }
         }
     }
-    Ok(())
+    Ok(index_preserved)
 }
 
 fn put_back<T: Clone>(
@@ -1157,16 +1668,82 @@ fn put_back<T: Clone>(
     current: Vec<T>,
     id: impl Fn(&T) -> &String,
 ) -> Result<Vec<T>, Error> {
-    let mut current: BTreeMap<String, T> =
+    // Fast path: exact same order (99% of single-slide/master/theme undo).
+    if order.len() == current.len() && order.iter().zip(&current).all(|(o, c)| id(c) == o) {
+        let mut out = current;
+        if put.len() <= 4 {
+            for item in put {
+                let target_id = id(item);
+                let idx = out
+                    .iter()
+                    .position(|c| id(c) == target_id)
+                    .ok_or_else(|| Error::not_found("item to restore", target_id))?;
+                out[idx] = item.clone();
+            }
+        } else {
+            let put_map: FxHashMap<&str, &T> = put.iter().map(|t| (id(t).as_str(), t)).collect();
+            for slot in &mut out {
+                if let Some(&item) = put_map.get(id(slot).as_str()) {
+                    *slot = item.clone();
+                }
+            }
+        }
+        return Ok(out);
+    }
+    let mut current_map: FxHashMap<String, T> =
         current.into_iter().map(|t| (id(&t).clone(), t)).collect();
-    let put: BTreeMap<&String, &T> = put.iter().map(|t| (id(t), t)).collect();
+    let put_map: FxHashMap<&str, &T> = put.iter().map(|t| (id(t).as_str(), t)).collect();
     order
         .iter()
         .map(|i| {
-            put.get(i)
+            put_map
+                .get(i.as_str())
                 .map(|t| (*t).clone())
-                .or_else(|| current.remove(i))
+                .or_else(|| current_map.remove(i))
                 .ok_or_else(|| Error::not_found("item to restore", i))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::template::NewSize;
+
+    #[test]
+    fn layout_only_edit_uses_scoped_layout_restore() {
+        let mut deck = Deck::create(NewSize::Widescreen).expect("create");
+        let ops = Op::list_from_json_str(
+            r#"[{"type":"updateLayout","layout":"l2","set":{"name":"Renamed Layout"}}]"#,
+        )
+        .expect("ops");
+        let applied = deck.apply(&ops, &Context::default()).expect("apply");
+        let [Op::Restore(r)] = applied.reverse.as_slice() else {
+            panic!("expected single restore op");
+        };
+        assert!(
+            r.masters.is_none(),
+            "layout-only edit should not clone/restore the entire master"
+        );
+        let layouts = r.layouts.as_ref().expect("scoped layout restore");
+        assert_eq!(layouts.len(), 1);
+        assert_eq!(layouts[0].master, "m1");
+        assert_eq!(layouts[0].layout.id, "l2");
+    }
+
+    #[test]
+    fn moved_handles_5000_slides_in_linear_memory() {
+        let ids: Vec<String> = (0..5000).map(|i| format!("s{i}")).collect();
+        let before: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let mut after = before.clone();
+        // Move s4999 to front and s100 to end.
+        let last = after.pop().unwrap();
+        after.insert(0, last);
+        let moved_item = after.remove(101);
+        after.push(moved_item);
+        let result = moved(&before, &after);
+        assert_eq!(result.len(), 2);
+        assert!(result.contains(&"s4999".to_owned()));
+        assert!(result.contains(&"s100".to_owned()));
+    }
 }

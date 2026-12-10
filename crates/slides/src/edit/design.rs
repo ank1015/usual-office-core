@@ -16,25 +16,27 @@ use usual_drawingml::text::TextBody;
 
 fn c_sld_mut(deck: &mut Deck, p: Place) -> &mut Option<Box<CommonSlideData>> {
     match p {
-        Place::Slide(i) => &mut deck.slides[i].xml.c_sld,
+        Place::Slide(i) => &mut deck.slide_mut(i).xml.c_sld,
         Place::Notes(i) => {
-            &mut deck.slides[i]
+            &mut deck
+                .slide_mut(i)
                 .notes
                 .as_mut()
                 .expect("a notes page")
                 .xml
                 .c_sld
         }
-        Place::Layout(m, l) => &mut deck.masters[m].layouts[l].xml.c_sld,
-        Place::Master(m) => &mut deck.masters[m].xml.c_sld,
+        Place::Layout(m, l) => &mut deck.layout_mut(m, l).xml.c_sld,
+        Place::Master(m) => &mut deck.master_mut(m).xml.c_sld,
     }
 }
 
 /// `setBackground`.
+#[allow(clippy::option_option)]
 pub(crate) fn set_background(
     deck: &mut Deck,
     targets: &Targets,
-    fill: Option<&Option<FillSpec>>,
+    fill: Option<Option<&FillSpec>>,
     style: Option<&BackgroundStyle>,
     hide_master_shapes: Option<bool>,
 ) -> Result<(), Error> {
@@ -97,8 +99,8 @@ pub(crate) fn set_background(
         if let Some(hide) = hide_master_shapes {
             let v = hide.then_some(false);
             match p {
-                Place::Slide(i) => deck.slides[i].xml.show_master_sp = v,
-                Place::Layout(m, l) => deck.masters[m].layouts[l].xml.show_master_sp = v,
+                Place::Slide(i) => deck.slide_mut(i).xml.show_master_sp = v,
+                Place::Layout(m, l) => deck.layout_mut(m, l).xml.show_master_sp = v,
                 Place::Master(_) | Place::Notes(_) => {
                     return Err(Error::invalid(
                         "Only slides and layouts hide their master's objects",
@@ -187,7 +189,9 @@ pub(crate) fn set_header_footer(
         ),
     ];
     if let Some(h) = hide_on_title {
-        deck.presentation.xml.show_special_pls_on_title_sld = h.then_some(false);
+        std::sync::Arc::make_mut(&mut deck.presentation)
+            .xml
+            .show_special_pls_on_title_sld = h.then_some(false);
     }
     for i in super::motion::slides_of(deck, slides)? {
         let (m, l) = deck
@@ -222,12 +226,18 @@ pub(crate) fn set_header_footer(
                         let Some(mut s) = super::slides::empty_placeholder(from, n) else {
                             continue;
                         };
-                        let mut taken = super::taken_ids(deck);
-                        let id = super::fresh_id(&mut taken, &format!("{}-{n}", deck.slides[i].id));
+                        let mut added = usual_base::FxHashSet::default();
+                        let id = super::fresh_id(
+                            deck,
+                            &mut added,
+                            &format!("{}-{n}", deck.slides[i].id),
+                        );
                         s.set_id(id);
                         let list = &mut tree_mut(deck, place).shapes;
                         list.push(s);
-                        list.len() - 1
+                        let idx = list.len() - 1;
+                        deck.invalidate_index();
+                        idx
                     };
                     if let Some(t) = text
                         && let ShapeChoice::Shape(x) = &mut tree_mut(deck, place).shapes[k]
@@ -247,7 +257,9 @@ pub(crate) fn set_first_slide_number(deck: &mut Deck, number: i32) -> Result<(),
     if !(0..=9999).contains(&number) {
         return Err(Error::invalid("The first slide's number is 0 to 9,999"));
     }
-    deck.presentation.xml.first_slide_num = (number != 1).then_some(number);
+    std::sync::Arc::make_mut(&mut deck.presentation)
+        .xml
+        .first_slide_num = (number != 1).then_some(number);
     Ok(())
 }
 
@@ -301,8 +313,8 @@ pub(crate) fn fill_placeholder(
     let off = t.off.as_deref().cloned().unwrap_or_default();
     let ext = t.ext.as_deref().cloned().unwrap_or_default();
     let px = |v: Option<i64>| crate::api::to_px(v.unwrap_or(0));
-    let mut taken = super::taken_ids(deck);
-    let tmp = super::fresh_id(&mut taken, "fill");
+    let mut added = usual_base::FxHashSet::default();
+    let tmp = super::fresh_id(deck, &mut added, "fill");
     let index = loc.path[0];
     super::shapes::add(
         deck,

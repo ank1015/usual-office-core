@@ -71,7 +71,7 @@ impl Deck {
         let owner = if s.notes.is_some() {
             Some(Owner::Notes(s))
         } else {
-            self.notes_master.as_ref().map(Owner::NotesMaster)
+            self.notes_master.as_deref().map(Owner::NotesMaster)
         };
         let mut items = Vec::new();
         let background = owner.and_then(|o| {

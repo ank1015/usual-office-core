@@ -196,27 +196,83 @@ impl<'de> Deserialize<'de> for KeptChild {
 /// What an element has that its type does not model.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Kept {
+struct KeptInner {
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub attrs: Vec<KeptAttr>,
+    attrs: Vec<KeptAttr>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub children: Vec<KeptChild>,
+    children: Vec<KeptChild>,
+}
+
+/// What an element has that its type does not model.
+///
+/// Boxed behind an `Option<Box<_>>` so empty `Kept` costs a single pointer (8 bytes on 64-bit,
+/// 4 bytes on wasm32) with zero heap allocations on every XML leaf node.
+#[derive(Debug, Clone, Default)]
+pub struct Kept(Option<Box<KeptInner>>);
+
+impl PartialEq for Kept {
+    fn eq(&self, other: &Self) -> bool {
+        self.attrs() == other.attrs() && self.children() == other.children()
+    }
+}
+
+impl Eq for Kept {}
+
+impl Serialize for Kept {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match &self.0 {
+            Some(inner) => inner.serialize(serializer),
+            None => KeptInner::default().serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Kept {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let inner = KeptInner::deserialize(deserializer)?;
+        if inner.attrs.is_empty() && inner.children.is_empty() {
+            Ok(Self(None))
+        } else {
+            Ok(Self(Some(Box::new(inner))))
+        }
+    }
 }
 
 impl Kept {
+    #[inline]
     pub fn is_empty(&self) -> bool {
-        self.attrs.is_empty() && self.children.is_empty()
+        self.0
+            .as_ref()
+            .is_none_or(|k| k.attrs.is_empty() && k.children.is_empty())
+    }
+
+    #[inline]
+    pub fn attrs(&self) -> &[KeptAttr] {
+        self.0.as_deref().map_or(&[], |k| k.attrs.as_slice())
+    }
+
+    #[inline]
+    pub fn children(&self) -> &[KeptChild] {
+        self.0.as_deref().map_or(&[], |k| k.children.as_slice())
+    }
+
+    pub fn attrs_mut(&mut self) -> &mut Vec<KeptAttr> {
+        &mut self.0.get_or_insert_with(Box::default).attrs
+    }
+
+    pub fn children_mut(&mut self) -> &mut Vec<KeptChild> {
+        &mut self.0.get_or_insert_with(Box::default).children
     }
 
     pub fn attr(&mut self, a: &Attr) {
-        self.attrs.push(KeptAttr {
+        self.attrs_mut().push(KeptAttr {
             name: a.qname(),
             value: a.value.clone(),
         });
     }
 
     pub fn child(&mut self, slot: u16, node: &Node, cx: &Cx<'_>) {
-        self.children.push(KeptChild {
+        self.children_mut().push(KeptChild {
             slot,
             raw: Raw::of(node, cx),
         });
@@ -226,7 +282,7 @@ impl Kept {
     pub fn text(&mut self, slot: u16, text: &str) {
         if !text.trim().is_empty() {
             let xml = usual_ooxml::xml::escape(text);
-            self.children.push(KeptChild {
+            self.children_mut().push(KeptChild {
                 slot,
                 raw: Raw {
                     xml,
@@ -237,14 +293,14 @@ impl Kept {
     }
 
     pub fn write_slot(&self, slot: u16, out: &mut Out) {
-        for c in self.children.iter().filter(|c| c.slot == slot) {
+        for c in self.children().iter().filter(|c| c.slot == slot) {
             c.raw.write(out);
         }
     }
 
     /// The kept `extLst` child's extension of a URI, read again.
     pub fn extension(&self, uri: &str) -> Option<Node> {
-        for c in &self.children {
+        for c in self.children() {
             if !c.raw.xml.contains(uri) {
                 continue;
             }
@@ -262,6 +318,7 @@ impl Kept {
 }
 
 /// Whether a value is its type's default, so that the native file leaves it out.
+#[inline]
 pub fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
 }
@@ -290,7 +347,7 @@ impl<T: Clone> Inherit for Vec<T> {
 /// Attributes being written: those understood, then those kept.
 pub fn write_start(out: &mut Out, qname: &str, attrs: &[(&str, Cow<'_, str>)], kept: &Kept) {
     let mut all: Vec<(&str, &str)> = attrs.iter().map(|(k, v)| (*k, v.as_ref())).collect();
-    for a in &kept.attrs {
+    for a in kept.attrs() {
         all.push((&a.name, &a.value));
     }
     out.start(qname, &all);
@@ -537,7 +594,7 @@ macro_rules! xml_choice {
         #[serde(rename_all = "camelCase")]
         pub enum $Name {
             $( $(#[$vm])* $V($T), )*
-            $( $O($crate::xml::Raw), )?
+            $( $O(Box<$crate::xml::Raw>), )?
         }
 
         impl $crate::xml::XmlChoice for $Name {
@@ -555,12 +612,12 @@ macro_rules! xml_choice {
             fn write(&self, out: &mut $crate::xml::Out) {
                 match self {
                     $( Self::$V(v) => $crate::xml::XmlElement::write(v, out, $q), )*
-                    $( Self::$O(raw) => raw.write(out), )?
+                    $( Self::$O(raw) => $crate::xml::Raw::write(raw, out), )?
                 }
             }
             $(
                 fn other(node: &$crate::xml::Node, cx: &$crate::xml::Cx<'_>) -> Option<Self> {
-                    (node.local != "extLst").then(|| Self::$O($crate::xml::Raw::of(node, cx)))
+                    (node.local != "extLst").then(|| Self::$O(Box::new($crate::xml::Raw::of(node, cx))))
                 }
             )?
         }

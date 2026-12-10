@@ -32,15 +32,72 @@ fn main() {
         }
         let packed = deflate(xml.as_bytes());
         std::fs::write(out.join(format!("{name}.deflate")), packed).expect("OUT_DIR is writable");
+        let upper = name.to_uppercase();
+        let _ = writeln!(sizes, "pub const {upper}_SIZE: usize = {};", xml.len());
+        let mut entries = index_children(&xml);
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        let _ = writeln!(sizes, "pub const {upper}_COUNT: usize = {};", entries.len());
         let _ = writeln!(
             sizes,
-            "pub const {}_SIZE: usize = {};",
-            name.to_uppercase(),
-            xml.len()
+            "pub const {upper}_ENTRIES: [(&str, usize, usize); {}] = [",
+            entries.len()
         );
+        for (tag, start, end) in &entries {
+            let _ = writeln!(sizes, "    ({tag:?}, {start}, {end}),");
+        }
+        let _ = writeln!(sizes, "];");
     }
     println!("cargo:rerun-if-changed=build.rs");
     std::fs::write(out.join("sizes.rs"), sizes).expect("OUT_DIR is writable");
+}
+
+/// Finds the `(local_name, start, end)` byte range of every direct child element of the root
+/// element in a minified XML document (no comments, no CDATA, no processing instructions).
+fn index_children(xml: &str) -> Vec<(String, usize, usize)> {
+    let bytes = xml.as_bytes();
+    let mut i = xml.find('>').expect("root start tag") + 1;
+    let mut out = Vec::new();
+    while i < bytes.len() {
+        if bytes[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        if i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            // Closing tag of root element.
+            break;
+        }
+        let start = i;
+        let name_start = i + 1;
+        let mut j = name_start;
+        while j < bytes.len() && !matches!(bytes[j], b' ' | b'>' | b'/' | b'\t' | b'\n' | b'\r') {
+            j += 1;
+        }
+        let raw_name = &xml[name_start..j];
+        let local = raw_name.rsplit(':').next().unwrap_or(raw_name).to_owned();
+        // Walk to matching end tag (or self-closing `/>`).
+        let mut depth = 0usize;
+        let mut pos = start;
+        let end = loop {
+            let lt = xml[pos..].find('<').expect("xml tag") + pos;
+            let gt = xml[lt..].find('>').expect("xml tag end") + lt;
+            if bytes[lt + 1] == b'/' {
+                depth -= 1;
+                if depth == 0 {
+                    break gt + 1;
+                }
+            } else if bytes[gt - 1] == b'/' {
+                if depth == 0 {
+                    break gt + 1;
+                }
+            } else {
+                depth += 1;
+            }
+            pos = gt + 1;
+        };
+        out.push((local, start, end));
+        i = end;
+    }
+    out
 }
 
 fn strip_comments(text: &str) -> String {

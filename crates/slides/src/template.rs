@@ -9,8 +9,16 @@
 )]
 
 use crate::Error;
-use crate::model::Deck;
+use crate::model::{Deck, Layout, Master, NotesSize, Package, Part, Rel, Slide, SlideSize, Theme};
+use crate::pml::{
+    CorePropsXml, IdEntry, LayoutXml, MasterXml, PresentationPropsXml, PresentationXml, SlideXml,
+};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::sync::{Arc, OnceLock};
+use usual_drawingml::table::TableStyleList;
+use usual_drawingml::theme::ThemeXml;
+use usual_drawingml::xml::{Cx, Kept, XmlElement};
 
 /// The size of a new deck.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -676,6 +684,7 @@ fn slide() -> String {
     )
 }
 
+#[cfg(feature = "files")]
 fn rels(list: &[(&str, &str)]) -> String {
     let mut out = format!(
         "{DECL}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
@@ -697,6 +706,7 @@ fn rels(list: &[(&str, &str)]) -> String {
 }
 
 /// The parts of a new deck.
+#[cfg(feature = "files")]
 fn parts(size: NewSize) -> Vec<(String, String)> {
     let (cx, cy, kind) = match size {
         NewSize::Widescreen => (12_192_000, 6_858_000, None),
@@ -832,12 +842,341 @@ fn parts(size: NewSize) -> Vec<(String, String)> {
 }
 
 /// The bytes of a new deck's .pptx.
+#[cfg(feature = "files")]
 pub fn new_pptx(size: NewSize) -> Vec<u8> {
     let mut zip = usual_ooxml::zip::Writer::default();
     for (path, xml) in parts(size) {
         zip.add(&path, xml.as_bytes());
     }
     zip.finish()
+}
+
+fn parse_xml<T: XmlElement>(xml: &str) -> T {
+    let root = usual_ooxml::tree::parse(xml).expect("template XML is well-formed");
+    T::read(&root, &Cx::new(xml))
+}
+
+fn make_rel(id: &str, kind: &str, target: &str, written: &str) -> Rel {
+    let full = if kind.starts_with("http") {
+        kind.to_owned()
+    } else {
+        format!("{RT}{kind}")
+    };
+    Rel {
+        id: id.to_owned(),
+        kind: full,
+        target: target.to_owned(),
+        external: false,
+        written: written.to_owned(),
+    }
+}
+
+/// Builds a blank deck directly from the template XML without ZIP encoding or `pptx::read`.
+fn build_deck(size: NewSize) -> Deck {
+    let _ = (R, P);
+    let (cx, cy, kind) = match size {
+        NewSize::Widescreen => (12_192_000, 6_858_000, None),
+        NewSize::Standard => (9_144_000, 6_858_000, Some("screen4x3")),
+        NewSize::Custom { width, height } => (
+            (width * 9525.0).round() as i64,
+            (height * 9525.0).round() as i64,
+            Some("custom"),
+        ),
+    };
+    let frame = Frame { cx, cy };
+    let kind_attr = kind.map(|k| format!(" type=\"{k}\"")).unwrap_or_default();
+
+    let mut overrides: Vec<(String, String)> = Vec::with_capacity(18);
+    let mut order: Vec<String> = Vec::with_capacity(30);
+    order.push("[Content_Types].xml".into());
+    order.push("_rels/.rels".into());
+
+    let core_xml = format!(
+        "{DECL}<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\" xmlns:dcmitype=\"http://purl.org/dc/dcmitype/\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><dc:title>PowerPoint Presentation</dc:title><cp:revision>1</cp:revision></cp:coreProperties>"
+    );
+    overrides.push((
+        "docProps/core.xml".into(),
+        "application/vnd.openxmlformats-package.core-properties+xml".into(),
+    ));
+    order.push("docProps/core.xml".into());
+    let properties = Some(Part {
+        path: "docProps/core.xml".into(),
+        xml: parse_xml::<CorePropsXml>(&core_xml),
+        rels: Vec::new(),
+    });
+
+    let pres_xml_str = format!(
+        "{DECL}<p:presentation {PML} saveSubsetFonts=\"1\"><p:sldMasterIdLst><p:sldMasterId id=\"2147483648\" r:id=\"rId1\"/></p:sldMasterIdLst>\
+         <p:sldIdLst><p:sldId id=\"256\" r:id=\"rId2\"/></p:sldIdLst><p:sldSz cx=\"{cx}\" cy=\"{cy}\"{kind_attr}/><p:notesSz cx=\"6858000\" cy=\"9144000\"/>\
+         <p:defaultTextStyle>{}</p:defaultTextStyle></p:presentation>",
+        other_levels(
+            "<a:latin typeface=\"+mn-lt\"/><a:ea typeface=\"+mn-ea\"/><a:cs typeface=\"+mn-cs\"/>"
+        )
+    );
+    overrides.push((
+        "ppt/presentation.xml".into(),
+        format!("{CT}presentation.main+xml"),
+    ));
+    order.push("ppt/presentation.xml".into());
+    order.push("ppt/_rels/presentation.xml.rels".into());
+    let mut pres_xml = parse_xml::<PresentationXml>(&pres_xml_str);
+    // Match `pptx::read`: slide/master id lists and sizes are owned by `Deck` fields.
+    if let Some(l) = pres_xml.sld_master_id_lst.as_deref_mut() {
+        l.entries.clear();
+    }
+    if let Some(l) = pres_xml.sld_id_lst.as_deref_mut() {
+        l.entries.clear();
+    }
+    if let Some(s) = pres_xml.sld_sz.as_deref_mut() {
+        s.cx = None;
+        s.cy = None;
+        s.kind = None;
+    }
+    if let Some(s) = pres_xml.notes_sz.as_deref_mut() {
+        s.cx = None;
+        s.cy = None;
+    }
+    let presentation = Part {
+        path: "ppt/presentation.xml".into(),
+        xml: pres_xml,
+        rels: vec![
+            make_rel(
+                "rId1",
+                "slideMaster",
+                "ppt/slideMasters/slideMaster1.xml",
+                "slideMasters/slideMaster1.xml",
+            ),
+            make_rel(
+                "rId2",
+                "slide",
+                "ppt/slides/slide1.xml",
+                "slides/slide1.xml",
+            ),
+            make_rel("rId3", "presProps", "ppt/presProps.xml", "presProps.xml"),
+            make_rel("rId4", "theme", "ppt/theme/theme1.xml", "theme/theme1.xml"),
+            make_rel(
+                "rId5",
+                "tableStyles",
+                "ppt/tableStyles.xml",
+                "tableStyles.xml",
+            ),
+        ],
+    };
+
+    let pres_props_str = format!("{DECL}<p:presentationPr {PML}/>");
+    overrides.push(("ppt/presProps.xml".into(), format!("{CT}presProps+xml")));
+    order.push("ppt/presProps.xml".into());
+    let show_settings = Some(Part {
+        path: "ppt/presProps.xml".into(),
+        xml: parse_xml::<PresentationPropsXml>(&pres_props_str),
+        rels: Vec::new(),
+    });
+
+    let tbl_styles_str = format!(
+        "{DECL}<a:tblStyleLst xmlns:a=\"{A}\" def=\"{{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}}\"/>"
+    );
+    overrides.push((
+        "ppt/tableStyles.xml".into(),
+        "application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml".into(),
+    ));
+    order.push("ppt/tableStyles.xml".into());
+    let table_styles = Some(Part {
+        path: "ppt/tableStyles.xml".into(),
+        xml: parse_xml::<TableStyleList>(&tbl_styles_str),
+        rels: Vec::new(),
+    });
+
+    let theme_str = theme("Usual");
+    overrides.push((
+        "ppt/theme/theme1.xml".into(),
+        "application/vnd.openxmlformats-officedocument.theme+xml".into(),
+    ));
+    order.push("ppt/theme/theme1.xml".into());
+    let themes = vec![Arc::new(Theme {
+        id: "t1".into(),
+        path: "ppt/theme/theme1.xml".into(),
+        xml: parse_xml::<ThemeXml>(&theme_str),
+        rels: Vec::new(),
+    })];
+
+    let master_str = master(&frame);
+    overrides.push((
+        "ppt/slideMasters/slideMaster1.xml".into(),
+        format!("{CT}slideMaster+xml"),
+    ));
+    order.push("ppt/slideMasters/slideMaster1.xml".into());
+    order.push("ppt/slideMasters/_rels/slideMaster1.xml.rels".into());
+    let mut master_xml = parse_xml::<MasterXml>(&master_str);
+    if let Some(l) = master_xml.sld_layout_id_lst.as_deref_mut() {
+        l.entries.clear();
+    }
+    let mut master_rels = Vec::with_capacity(12);
+    for i in 1..=11 {
+        master_rels.push(make_rel(
+            &format!("rId{i}"),
+            "slideLayout",
+            &format!("ppt/slideLayouts/slideLayout{i}.xml"),
+            &format!("../slideLayouts/slideLayout{i}.xml"),
+        ));
+    }
+    master_rels.push(make_rel(
+        "rId12",
+        "theme",
+        "ppt/theme/theme1.xml",
+        "../theme/theme1.xml",
+    ));
+
+    let mut layouts = Vec::with_capacity(11);
+    for i in 0..11usize {
+        let num = i + 1;
+        let path = format!("ppt/slideLayouts/slideLayout{num}.xml");
+        overrides.push((path.clone(), format!("{CT}slideLayout+xml")));
+        order.push(path.clone());
+        order.push(format!("ppt/slideLayouts/_rels/slideLayout{num}.xml.rels"));
+        let l_xml = parse_xml::<LayoutXml>(&layout(i, &frame));
+        layouts.push(Arc::new(Layout {
+            id: format!("l{num}"),
+            path,
+            entry: IdEntry {
+                name: "sldLayoutId".into(),
+                id: Some(2_147_483_649 + i as u32),
+                rel: None,
+                kept: Kept::default(),
+            },
+            revision: 1,
+            updated_by: None,
+            updated_at: None,
+            xml: l_xml,
+            rels: vec![make_rel(
+                "rId1",
+                "slideMaster",
+                "ppt/slideMasters/slideMaster1.xml",
+                "../slideMasters/slideMaster1.xml",
+            )],
+        }));
+    }
+
+    let masters = vec![Arc::new(Master {
+        id: "m1".into(),
+        path: "ppt/slideMasters/slideMaster1.xml".into(),
+        entry: IdEntry {
+            name: "sldMasterId".into(),
+            id: Some(2_147_483_648),
+            rel: None,
+            kept: Kept::default(),
+        },
+        theme: "t1".into(),
+        revision: 1,
+        updated_by: None,
+        updated_at: None,
+        xml: master_xml,
+        rels: master_rels,
+        layouts,
+    })];
+
+    let slide_str = slide();
+    overrides.push(("ppt/slides/slide1.xml".into(), format!("{CT}slide+xml")));
+    order.push("ppt/slides/slide1.xml".into());
+    order.push("ppt/slides/_rels/slide1.xml.rels".into());
+    let slides = vec![Arc::new(Slide {
+        id: "s256".into(),
+        path: "ppt/slides/slide1.xml".into(),
+        entry: IdEntry {
+            name: "sldId".into(),
+            id: Some(256),
+            rel: None,
+            kept: Kept::default(),
+        },
+        layout: "l1".into(),
+        revision: 1,
+        updated_by: None,
+        updated_at: None,
+        xml: parse_xml::<SlideXml>(&slide_str),
+        rels: vec![make_rel(
+            "rId1",
+            "slideLayout",
+            "ppt/slideLayouts/slideLayout1.xml",
+            "../slideLayouts/slideLayout1.xml",
+        )],
+        notes: None,
+        comments: None,
+        threads: None,
+    })];
+
+    let package = Package {
+        defaults: vec![
+            (
+                "rels".into(),
+                "application/vnd.openxmlformats-package.relationships+xml".into(),
+            ),
+            ("xml".into(), "application/xml".into()),
+        ],
+        overrides,
+        rels: vec![
+            make_rel(
+                "rId1",
+                "officeDocument",
+                "ppt/presentation.xml",
+                "ppt/presentation.xml",
+            ),
+            make_rel(
+                "rId2",
+                "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties",
+                "docProps/core.xml",
+                "docProps/core.xml",
+            ),
+        ],
+        order,
+    };
+
+    let mut deck = Deck {
+        revision: 0,
+        size: SlideSize {
+            width: cx,
+            height: cy,
+            kind: kind.map(str::to_owned),
+        },
+        notes_size: NotesSize {
+            width: 6_858_000,
+            height: 9_144_000,
+        },
+        themes,
+        masters,
+        slides,
+        sections: Vec::new(),
+        sections_kept: Kept::default(),
+        shows: Vec::new(),
+        notes_master: None,
+        handout_master: None,
+        assets: Vec::new(),
+        comment_authors: None,
+        authors: None,
+        show_settings: show_settings.map(Arc::new),
+        table_styles: table_styles.map(Arc::new),
+        properties: properties.map(Arc::new),
+        presentation: Arc::new(presentation),
+        kept: Vec::new(),
+        charts: Vec::new(),
+        package: Arc::new(package),
+        unchanged: BTreeMap::new(),
+        index: OnceLock::new(),
+    };
+    crate::ids::assign_object_ids(&mut deck);
+    let slide = deck.slide_mut(0);
+    slide.id = "s1".into();
+    let mut n = 0;
+    if let Some(tree) = slide
+        .xml
+        .c_sld
+        .as_deref_mut()
+        .and_then(|c| c.sp_tree.as_deref_mut())
+    {
+        for s in &mut tree.shapes {
+            n += 1;
+            s.set_id(format!("s1-{n}"));
+        }
+    }
+    deck
 }
 
 impl Deck {
@@ -849,32 +1188,68 @@ impl Deck {
     ///
     /// `invalid_value` for a size outside a slide's limits (1 to 56 inches each way).
     pub fn create(size: NewSize) -> Result<Deck, Error> {
-        if let NewSize::Custom { width, height } = size
-            && !(width.is_finite()
-                && height.is_finite()
-                && (96.0..=5376.0).contains(&width)
-                && (96.0..=5376.0).contains(&height))
-        {
-            return Err(Error::invalid(
-                "A slide is 1 to 56 inches (96 to 5,376 px) each way",
-            ));
-        }
-        let mut deck = crate::pptx::read(&new_pptx(size))?;
-        let slide = &mut deck.slides[0];
-        slide.id = "s1".into();
-        let mut n = 0;
-        if let Some(tree) = slide
-            .xml
-            .c_sld
-            .as_deref_mut()
-            .and_then(|c| c.sp_tree.as_deref_mut())
-        {
-            for s in &mut tree.shapes {
-                n += 1;
-                s.set_id(format!("s1-{n}"));
+        match size {
+            NewSize::Widescreen => {
+                static WIDESCREEN: OnceLock<Deck> = OnceLock::new();
+                Ok(WIDESCREEN
+                    .get_or_init(|| build_deck(NewSize::Widescreen))
+                    .clone())
+            }
+            NewSize::Standard => {
+                static STANDARD: OnceLock<Deck> = OnceLock::new();
+                Ok(STANDARD
+                    .get_or_init(|| build_deck(NewSize::Standard))
+                    .clone())
+            }
+            NewSize::Custom { width, height } => {
+                if !(width.is_finite()
+                    && height.is_finite()
+                    && (96.0..=5376.0).contains(&width)
+                    && (96.0..=5376.0).contains(&height))
+                {
+                    return Err(Error::invalid(
+                        "A slide is 1 to 56 inches (96 to 5,376 px) each way",
+                    ));
+                }
+                Ok(build_deck(size))
             }
         }
-        deck.unchanged.clear();
-        Ok(deck)
+    }
+}
+
+#[cfg(all(test, feature = "files"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn direct_create_matches_pptx_roundtrip_exactly() {
+        for size in [
+            NewSize::Widescreen,
+            NewSize::Standard,
+            NewSize::Custom {
+                width: 800.0,
+                height: 600.0,
+            },
+        ] {
+            let direct = Deck::create(size).expect("direct create");
+            let mut via_zip = crate::pptx::read(&new_pptx(size)).expect("zip read");
+            let slide = via_zip.slide_mut(0);
+            slide.id = "s1".into();
+            if let Some(tree) = slide
+                .xml
+                .c_sld
+                .as_deref_mut()
+                .and_then(|c| c.sp_tree.as_deref_mut())
+            {
+                for (n, s) in tree.shapes.iter_mut().enumerate() {
+                    s.set_id(format!("s1-{}", n + 1));
+                }
+            }
+            via_zip.unchanged.clear();
+            assert_eq!(
+                direct, via_zip,
+                "direct Deck::create matches pptx::read for {size:?}"
+            );
+        }
     }
 }

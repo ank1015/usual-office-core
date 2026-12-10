@@ -2613,6 +2613,12 @@
           "additionalProperties": true,
           "default": null
         },
+        "layouts": {
+          "description": "Individual modified layouts to put back inside their masters.",
+          "type": ["array", "null"],
+          "default": null,
+          "items": true
+        },
         "masters": {
           "description": "`{ order, put }` for masters with their layouts.",
           "type": ["object", "null"],

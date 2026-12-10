@@ -553,6 +553,7 @@ pub fn assign_ids(slide: &mut Slide) {
     }
 }
 
+#[allow(clippy::unnecessary_box_returns)]
 fn behavior(dur: &str, spid: u32, attrs: &[&str]) -> Box<CommonBehavior> {
     Box::new(CommonBehavior {
         c_tn: Some(Box::new(CommonTimeNode {
@@ -584,6 +585,7 @@ fn behavior(dur: &str, spid: u32, attrs: &[&str]) -> Box<CommonBehavior> {
 }
 
 /// A filter's behaviour, which `PowerPoint` writes without `fill`.
+#[allow(clippy::unnecessary_box_returns)]
 fn filter_behavior(dur: i64, spid: u32) -> Box<CommonBehavior> {
     let mut b = behavior(&dur.to_string(), spid, &[]);
     if let Some(c) = b.c_tn.as_deref_mut() {

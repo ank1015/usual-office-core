@@ -27,7 +27,6 @@ pub mod resolve;
 #[cfg(feature = "schema")]
 pub mod schema;
 pub mod styles;
-#[cfg(feature = "files")]
 pub mod template;
 pub mod timing;
 pub mod view;

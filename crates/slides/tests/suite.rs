@@ -490,7 +490,7 @@ fn animations_are_read_as_effects_and_written_as_powerpoint_writes_them() {
     assert_eq!(effects[2].direction.as_deref(), Some("fromBottom"));
     // PowerPoint's own: every preset its Animation pane made is named, with its timing.
     let web = open("powerpoint/p04-animations.pptx");
-    let all: Vec<_> = web.slides.iter().flat_map(motion::effects).collect();
+    let all: Vec<_> = web.slides.iter().flat_map(|s| motion::effects(s)).collect();
     assert_eq!(all.len(), 17);
     assert!(all.iter().all(|e| e.preset != "custom"), "{all:#?}");
     let with = all.iter().find(|e| e.start == Start::WithPrevious).unwrap();

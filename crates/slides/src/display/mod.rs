@@ -949,10 +949,10 @@ impl Deck {
                 }
                 Ok(vec![Op::SetBodyProperties {
                     target: id.to_owned(),
-                    set: BodySet {
+                    set: Box::new(BodySet {
                         autofit: Some(Some(serde_json::json!({ "shrink": shrink }))),
                         ..BodySet::default()
-                    },
+                    }),
                 }])
             }
             Some(Autofit::Shape(_)) => {

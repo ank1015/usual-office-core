@@ -172,8 +172,8 @@ fn write_sections(deck: &Deck) -> String {
     let mut out = Out::new();
     let mut attrs: Vec<(&str, std::borrow::Cow<'_, str>)> = Vec::new();
     let mut kept = deck.sections_kept.clone();
-    if !kept.attrs.iter().any(|a| a.name == "xmlns:p14") {
-        kept.attrs.push(usual_drawingml::xml::KeptAttr {
+    if !kept.attrs().iter().any(|a| a.name == "xmlns:p14") {
+        kept.attrs_mut().push(usual_drawingml::xml::KeptAttr {
             name: "xmlns:p14".into(),
             value: "http://schemas.microsoft.com/office/powerpoint/2010/main".into(),
         });
@@ -219,7 +219,7 @@ pub fn write(deck: &Deck, options: &PptxOptions) -> Vec<u8> {
         parts: BTreeMap::new(),
         types: BTreeMap::new(),
     };
-    let mut pres = deck.presentation.clone();
+    let mut pres = (*deck.presentation).clone();
     let pres_path = pres.path.clone();
 
     // Masters, their layouts and themes.

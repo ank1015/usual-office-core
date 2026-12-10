@@ -9,7 +9,7 @@
 )]
 
 use super::slides::{new_path, rel};
-use super::{element, fresh_id, taken_ids};
+use super::{element, fresh_id};
 use crate::Error;
 use crate::model::{Deck, NotesMaster, Part, Theme, rel_id};
 use crate::pml::{IdEntry, NotesMasterXml, NotesXml, ShapeChoice};
@@ -104,26 +104,27 @@ pub(crate) fn ensure_notes_master(deck: &mut Deck) -> Result<String, Error> {
     if let Some(n) = &deck.notes_master {
         return Ok(n.path.clone());
     }
-    let mut taken = taken_ids(deck);
+    let mut added = usual_base::FxHashSet::default();
     // Its own theme, a copy of the first master's, as PowerPoint gives it.
     let theme = deck
         .masters
         .first()
         .and_then(|m| deck.theme(&m.theme))
-        .or_else(|| deck.themes.first())
+        .or_else(|| deck.themes.first().map(std::sync::Arc::as_ref))
         .cloned()
         .ok_or_else(|| Error::invalid("A deck without a theme has no notes"))?;
-    let theme_id = fresh_id(&mut taken, &format!("t{}", deck.themes.len() + 1));
+    let theme_id = fresh_id(deck, &mut added, &format!("t{}", deck.themes.len() + 1));
     let theme_path = new_path(deck, "ppt/theme/theme");
-    deck.themes.push(Theme {
+    let nm_id = fresh_id(deck, &mut added, "nm1");
+    deck.themes.push(std::sync::Arc::new(Theme {
         id: theme_id.clone(),
         path: theme_path,
         xml: theme.xml,
         rels: Vec::new(),
-    });
+    }));
     let path = new_path(deck, "ppt/notesMasters/notesMaster");
-    deck.notes_master = Some(NotesMaster {
-        id: fresh_id(&mut taken, "nm1"),
+    deck.notes_master = Some(std::sync::Arc::new(NotesMaster {
+        id: nm_id,
         path: path.clone(),
         entry: IdEntry {
             name: "notesMasterId".into(),
@@ -132,7 +133,8 @@ pub(crate) fn ensure_notes_master(deck: &mut Deck) -> Result<String, Error> {
         theme: Some(theme_id),
         xml: notes_master_xml(),
         rels: Vec::new(),
-    });
+    }));
+    deck.invalidate_index();
     Ok(path)
 }
 
@@ -142,7 +144,7 @@ pub(crate) fn ensure_notes(deck: &mut Deck, i: usize) -> Result<(), Error> {
         return Ok(());
     }
     let master = ensure_notes_master(deck)?;
-    let mut taken = taken_ids(deck);
+    let mut added = usual_base::FxHashSet::default();
     let path = new_path(deck, "ppt/notesSlides/notesSlide");
     let shapes = sp(
         2,
@@ -162,8 +164,7 @@ pub(crate) fn ensure_notes(deck: &mut Deck, i: usize) -> Result<(), Error> {
     let mut xml: NotesXml = element(&format!(
         "<p:notes><p:cSld>{TREE_START}{shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>"
     ));
-    let slide = &deck.slides[i];
-    let prefix = format!("n{}", slide.id.trim_start_matches('s'));
+    let prefix = format!("n{}", deck.slides[i].id.trim_start_matches('s'));
     if let Some(t) = xml
         .c_sld
         .as_deref_mut()
@@ -171,11 +172,11 @@ pub(crate) fn ensure_notes(deck: &mut Deck, i: usize) -> Result<(), Error> {
     {
         for s in &mut t.shapes {
             let n = s.non_visual().and_then(|n| n.id).unwrap_or(0);
-            s.set_id(fresh_id(&mut taken, &format!("{prefix}-{n}")));
+            s.set_id(fresh_id(deck, &mut added, &format!("{prefix}-{n}")));
         }
     }
-    let slide_path = slide.path.clone();
-    let s = &mut deck.slides[i];
+    let slide_path = deck.slides[i].path.clone();
+    let s = deck.slide_mut(i);
     rel_id(&mut s.rels, "notesSlide", &path);
     s.notes = Some(Part {
         path,
@@ -185,12 +186,13 @@ pub(crate) fn ensure_notes(deck: &mut Deck, i: usize) -> Result<(), Error> {
             rel("slide", &slide_path, "rId2"),
         ],
     });
+    deck.invalidate_index();
     Ok(())
 }
 
 /// The notes page's body: its body placeholder's text.
 pub(crate) fn notes_body(deck: &mut Deck, i: usize) -> &mut TextBody {
-    let n = deck.slides[i].notes.as_mut().expect("a notes page");
+    let n = deck.slide_mut(i).notes.as_mut().expect("a notes page");
     let tree = n
         .xml
         .c_sld

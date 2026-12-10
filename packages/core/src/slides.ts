@@ -132,14 +132,26 @@ function read<T>(fn: () => string): T {
   return parseJson<T>(call(fn));
 }
 
-/** The engine's measure callback for an app's measurer: fonts come as JSON, read once each. */
+const MAX_FONT_CACHE_SIZE = 512;
+const fontCache = new Map<string, Font>();
+
+/** The engine's measure callback for an app's measurer: fonts come as JSON, cached across calls. */
 function measureFn(measurer: Measurer): (text: string, font: string) => Float64Array {
-  const fonts = new Map<string, Font>();
   return (text, fontJson) => {
-    let font = fonts.get(fontJson);
-    if (!font) {
+    let font = fontCache.get(fontJson);
+    if (font) {
+      // Refresh LRU position.
+      fontCache.delete(fontJson);
+      fontCache.set(fontJson, font);
+    } else {
       font = parseJson<Font>(fontJson);
-      fonts.set(fontJson, font);
+      if (fontCache.size >= MAX_FONT_CACHE_SIZE) {
+        const oldest = fontCache.keys().next().value;
+        if (oldest !== undefined) {
+          fontCache.delete(oldest);
+        }
+      }
+      fontCache.set(fontJson, font);
     }
     const m = measurer(text, font);
     const out = new Float64Array(2 + m.clusters.length * 2);

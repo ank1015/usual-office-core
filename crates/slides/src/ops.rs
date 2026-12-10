@@ -5,14 +5,15 @@ use crate::api::{
     ColorSpec, EffectsSpec, FillSpec, LineSpec, ParaSet, RunSet, Set, StyleSpec, nullable,
 };
 use crate::model::{
-    Asset, CustomShow, KeptPart, Master, NotesMaster, NotesSize, Package, Part, Section, Slide,
-    SlideSize, Theme,
+    Asset, CustomShow, KeptPart, Layout, Master, NotesMaster, NotesSize, Package, Part, Section,
+    Slide, SlideSize, Theme,
 };
 pub use crate::model::{Author, AuthorKind};
 use crate::motion::Start;
 use crate::pml::{CommentAuthorListXml, CorePropsXml, PresentationPropsXml, PresentationXml};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use usual_drawingml::Kept;
 use usual_drawingml::table::TableStyleList;
 
@@ -760,18 +761,28 @@ pub struct ClipAsset {
     pub sha256: String,
 }
 
-/// What a reverse puts back: the slides, masters (with their layouts) and themes a batch
-/// changed, as they were, and the deck's other parts it changed. Any engine batch is reversed
-/// this way, exactly (the sheets engine's `restore`).
+/// A single modified layout put back inside its master without replacing the whole master.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreLayout {
+    pub master: String,
+    pub layout: Arc<Layout>,
+}
+
+/// What a reverse puts back: the slides, masters (with their layouts), individual layouts and
+/// themes a batch changed, as they were, and the deck's other parts it changed. Any engine batch
+/// is reversed this way, exactly (the sheets engine's `restore`).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Restore {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub slides: Option<Put<Slide>>,
+    pub slides: Option<Put<Arc<Slide>>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub masters: Option<Put<Master>>,
+    pub masters: Option<Put<Arc<Master>>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub themes: Option<Put<Theme>>,
+    pub layouts: Option<Vec<RestoreLayout>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub themes: Option<Put<Arc<Theme>>>,
     /// The deck's other parts that changed, as they were.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deck: Option<Box<DeckParts>>,
@@ -792,30 +803,30 @@ pub struct DeckParts {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shows: Option<Vec<CustomShow>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub properties: Option<Option<Part<CorePropsXml>>>,
+    pub properties: Option<Option<Arc<Part<CorePropsXml>>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub show_settings: Option<Option<Part<PresentationPropsXml>>>,
+    pub show_settings: Option<Option<Arc<Part<PresentationPropsXml>>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub presentation: Option<Part<PresentationXml>>,
+    pub presentation: Option<Arc<Part<PresentationXml>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub notes_master: Option<Option<NotesMaster>>,
+    pub notes_master: Option<Option<Arc<NotesMaster>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub handout_master: Option<Option<NotesMaster>>,
+    pub handout_master: Option<Option<Arc<NotesMaster>>>,
     /// Assets as they were; their bytes stay in memory only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assets: Option<Vec<Asset>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub comment_authors: Option<Option<Part<CommentAuthorListXml>>>,
+    pub comment_authors: Option<Option<Arc<Part<CommentAuthorListXml>>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub authors: Option<Option<Part<crate::pml::ModernAuthorListXml>>>,
+    pub authors: Option<Option<Arc<Part<crate::pml::ModernAuthorListXml>>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub table_styles: Option<Option<Part<TableStyleList>>>,
+    pub table_styles: Option<Option<Arc<Part<TableStyleList>>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kept: Option<Vec<KeptPart>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub charts: Option<Vec<crate::chart::ChartPart>>,
+    pub charts: Option<Vec<Arc<crate::chart::ChartPart>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub package: Option<Package>,
+    pub package: Option<Arc<Package>>,
 }
 
 /// A list put back: its order by id, and the items that changed, as they were.
@@ -983,6 +994,93 @@ impl Op {
     }
 }
 
+/// Payload for [`Op::AddEffect`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AddEffect {
+    pub id: String,
+    pub shape: String,
+    pub class: String,
+    pub preset: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direction: Option<String>,
+    #[serde(default)]
+    pub start: Start,
+    #[serde(default)]
+    pub delay: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<usize>,
+}
+
+/// Payload for [`Op::AddComment`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AddComment {
+    pub id: String,
+    pub slide: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<f64>,
+    pub text: String,
+}
+
+/// Payload for [`Op::AddMaster`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AddMaster {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    pub layout_ids: Vec<String>,
+}
+
+/// Payload for [`Op::AddLayout`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AddLayout {
+    pub id: String,
+    pub master: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+}
+
+/// Payload for [`Op::InsertWordArt`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InsertWordArt {
+    pub id: String,
+    pub on: String,
+    pub style: usize,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<f64>,
+}
+
 /// An operation (README). Each names its targets by id.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -1037,7 +1135,7 @@ pub enum Op {
     /// Sets the transition of slides, or of `all`; `null` removes it (SLIDES-MOTION-001). Durations are ms.
     SetTransition {
         slides: Targets,
-        transition: Option<TransitionSpec>,
+        transition: Option<Box<TransitionSpec>>,
     },
     /// Sets how slides advance: on a click, after `after` ms, or both.
     SetAdvance {
@@ -1090,7 +1188,7 @@ pub enum Op {
     /// (SLIDES-SHAPE-010).
     SetShapeStyle {
         shapes: Vec<String>,
-        style: StyleSpec,
+        style: Box<StyleSpec>,
     },
     /// Groups objects of one owner as `id`, where the frontmost of them was.
     Group { id: String, shapes: Vec<String> },
@@ -1104,7 +1202,7 @@ pub enum Op {
         at: usize,
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        properties: Option<RunSet>,
+        properties: Option<Box<RunSet>>,
     },
     /// Deletes the text between two offsets.
     DeleteText {
@@ -1119,7 +1217,7 @@ pub enum Op {
         to: usize,
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        properties: Option<RunSet>,
+        properties: Option<Box<RunSet>>,
     },
     /// Inserts a field at an offset (SLIDES-TEXT-009): `slidenum`, `datetime` or `datetime1` to
     /// `datetime13`, or `link`, a data link's value (SLIDES-TAB-006) with its reference in `link`
@@ -1130,9 +1228,9 @@ pub enum Op {
         field: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "tsify", tsify(type = "LinkReference", optional))]
-        link: Option<serde_json::Value>,
+        link: Option<Box<serde_json::Value>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        properties: Option<RunSet>,
+        properties: Option<Box<RunSet>>,
     },
     /// Sets the text the field at an offset shows: a link field's value as its source shows it
     /// now (SLIDES-TAB-006).
@@ -1154,19 +1252,19 @@ pub enum Op {
         target: String,
         from: usize,
         to: usize,
-        set: RunSet,
+        set: Box<RunSet>,
     },
     /// Sets the properties of the paragraphs the offsets touch (SLIDES-TEXT-003).
     FormatParagraphs {
         target: String,
         from: usize,
         to: usize,
-        set: ParaSet,
+        set: Box<ParaSet>,
     },
     /// Replaces all of a body's text, keeping the first run's properties.
     SetPlainText { target: String, text: String },
     /// Sets a body's anchor, wrap, insets, `AutoFit`, vertical text, rotation and columns.
-    SetBodyProperties { target: String, set: BodySet },
+    SetBodyProperties { target: String, set: Box<BodySet> },
     /// Inserts rows into a table at index `at`, like the row above (SLIDES-TABLE-002).
     InsertRows {
         table: String,
@@ -1224,7 +1322,7 @@ pub enum Op {
         columns: Option<Vec<String>>,
     },
     /// Sets cells' fill, borders, margins, anchor and text direction.
-    UpdateCells { cells: Cells, set: CellSet },
+    UpdateCells { cells: Cells, set: Box<CellSet> },
     /// Sets a table's style by its GUID (`null` for none) and its options (SLIDES-TABLE-004).
     SetTableStyle {
         table: String,
@@ -1249,7 +1347,7 @@ pub enum Op {
     /// Changes a chart's spec (SLIDES-CHART-001).
     UpdateChart {
         shape: String,
-        set: crate::chart::ChartSpec,
+        set: Box<crate::chart::ChartSpec>,
     },
     /// Sets a chart's data: rows, the first the series' names, the first column the categories.
     SetChartData {
@@ -1267,36 +1365,12 @@ pub enum Op {
         from: usize,
         to: usize,
         #[serde(default, deserialize_with = "nullable")]
-        link: Set<LinkSpec>,
+        link: Set<Box<LinkSpec>>,
     },
     /// Adds a text box of `WordArt` in one of the 20 styles (SLIDES-TEXT-013).
-    InsertWordArt {
-        id: String,
-        on: String,
-        style: usize,
-        text: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        x: Option<f64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        y: Option<f64>,
-    },
+    InsertWordArt(Box<InsertWordArt>),
     /// Adds an animation effect to an object (SLIDES-MOTION-003). Durations and delays are ms.
-    AddEffect {
-        id: String,
-        shape: String,
-        class: String,
-        preset: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        direction: Option<String>,
-        #[serde(default)]
-        start: Start,
-        #[serde(default)]
-        delay: i64,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        duration: Option<i64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        at: Option<usize>,
-    },
+    AddEffect(Box<AddEffect>),
     /// Removes animation effects.
     DeleteEffects { effects: Vec<String> },
     /// Moves an effect to index `to` of its slide's effects.
@@ -1304,17 +1378,7 @@ pub enum Op {
     /// Sets an effect's start, delay and duration.
     UpdateEffect { effect: String, set: EffectSet },
     /// Starts a comment thread on a slide, at a point of it (px) or on one of its objects.
-    AddComment {
-        id: String,
-        slide: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        shape: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        x: Option<f64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        y: Option<f64>,
-        text: String,
-    },
+    AddComment(Box<AddComment>),
     /// Adds a reply at the end of a thread.
     ReplyComment {
         comment: String,
@@ -1349,9 +1413,9 @@ pub enum Op {
             deserialize_with = "nullable",
             skip_serializing_if = "Option::is_none"
         )]
-        fill: Set<FillSpec>,
+        fill: Set<Box<FillSpec>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        style: Option<BackgroundStyle>,
+        style: Option<Box<BackgroundStyle>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hide_master_shapes: Option<bool>,
     },
@@ -1359,11 +1423,11 @@ pub enum Op {
     SetHeaderFooter {
         slides: Targets,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        date: Option<DateSpec>,
+        date: Option<Box<DateSpec>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        slide_number: Option<ShowSpec>,
+        slide_number: Option<Box<ShowSpec>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        footer: Option<ShowSpec>,
+        footer: Option<Box<ShowSpec>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hide_on_title: Option<bool>,
     },
@@ -1373,7 +1437,7 @@ pub enum Op {
     /// stays a placeholder (SLIDES-MODEL-007).
     FillPlaceholder {
         shape: String,
-        with: PlaceholderFill,
+        with: Box<PlaceholderFill>,
     },
     /// Sets the size of every slide, 96 to 5,376 px, scaling objects `none` (default), to `fit`
     /// or to `maximize` (SLIDES-MODEL-003). `kind` is `widescreen`, `standard`, `a4`, `letter`
@@ -1388,32 +1452,14 @@ pub enum Op {
     },
     /// Adds a master after the last, a copy of `from` with its layouts (ids in `layoutIds`) or a
     /// new deck's, with a copy of the theme `theme` (SLIDES-MODEL-004).
-    AddMaster {
-        id: String,
-        name: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        theme: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        from: Option<String>,
-        layout_ids: Vec<String>,
-    },
+    AddMaster(Box<AddMaster>),
     /// Sets a master's name, theme, colour map and `preserve`.
-    UpdateMaster { master: String, set: MasterSet },
+    UpdateMaster { master: String, set: Box<MasterSet> },
     /// Deletes a master no slide uses, with its layouts, unless it is the last.
     DeleteMaster { master: String },
     /// Adds a layout to a master at index `at` (default the end), empty or a copy of `from`
     /// (SLIDES-MODEL-005).
-    AddLayout {
-        id: String,
-        master: String,
-        name: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        kind: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        at: Option<usize>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        from: Option<String>,
-    },
+    AddLayout(Box<AddLayout>),
     /// Sets a layout's name, kind, `showMasterShapes` and `preserve`.
     UpdateLayout { layout: String, set: LayoutSet },
     /// Moves a layout to index `to` in its master.
@@ -1571,7 +1617,7 @@ impl Op {
             }, Self::DeleteSection { section, slides }),
             "setTransition" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "slides" => slides: Targets,
-                opt "transition" => transition: TransitionSpec
+                opt "transition" => transition: Box<TransitionSpec>
             }, Self::SetTransition { slides, transition }),
             "setAdvance" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "slides" => slides: Targets,
@@ -1611,7 +1657,7 @@ impl Op {
             }, Self::ChangeShape { shape, geometry, adjust }),
             "setShapeStyle" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "shapes" => shapes: Vec<String>,
-                req "style" => style: StyleSpec
+                req "style" => style: Box<StyleSpec>
             }, Self::SetShapeStyle { shapes, style }),
             "group" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "id" => id: String,
@@ -1628,7 +1674,7 @@ impl Op {
                 req "target" => target: String,
                 req "at" => at: usize,
                 req "text" => text: String,
-                opt "properties" => properties: RunSet
+                opt "properties" => properties: Box<RunSet>
             }, Self::InsertText { target, at, text, properties }),
             "deleteText" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "target" => target: String,
@@ -1640,14 +1686,14 @@ impl Op {
                 req "from" => from: usize,
                 req "to" => to: usize,
                 req "text" => text: String,
-                opt "properties" => properties: RunSet
+                opt "properties" => properties: Box<RunSet>
             }, Self::ReplaceText { target, from, to, text, properties }),
             "insertField" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "target" => target: String,
                 req "at" => at: usize,
                 req "field" => field: String,
-                opt "link" => link: serde_json::Value,
-                opt "properties" => properties: RunSet
+                opt "link" => link: Box<serde_json::Value>,
+                opt "properties" => properties: Box<RunSet>
             }, Self::InsertField { target, at, field, link, properties }),
             "refreshField" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "target" => target: String,
@@ -1664,13 +1710,13 @@ impl Op {
                 req "target" => target: String,
                 req "from" => from: usize,
                 req "to" => to: usize,
-                req "set" => set: RunSet
+                req "set" => set: Box<RunSet>
             }, Self::FormatText { target, from, to, set }),
             "formatParagraphs" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "target" => target: String,
                 req "from" => from: usize,
                 req "to" => to: usize,
-                req "set" => set: ParaSet
+                req "set" => set: Box<ParaSet>
             }, Self::FormatParagraphs { target, from, to, set }),
             "setPlainText" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "target" => target: String,
@@ -1678,7 +1724,7 @@ impl Op {
             }, Self::SetPlainText { target, text }),
             "setBodyProperties" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "target" => target: String,
-                req "set" => set: BodySet
+                req "set" => set: Box<BodySet>
             }, Self::SetBodyProperties { target, set }),
             "insertRows" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "table" => table: String,
@@ -1727,7 +1773,7 @@ impl Op {
             }, Self::Distribute { table, axis, rows, columns }),
             "updateCells" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "cells" => cells: Cells,
-                req "set" => set: CellSet
+                req "set" => set: Box<CellSet>
             }, Self::UpdateCells { cells, set }),
             "setTableStyle" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "table" => table: String,
@@ -1744,7 +1790,7 @@ impl Op {
             }, Self::SetPictureStyle { shape, style }),
             "updateChart" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "shape" => shape: String,
-                req "set" => set: crate::chart::ChartSpec
+                req "set" => set: Box<crate::chart::ChartSpec>
             }, Self::UpdateChart { shape, set }),
             "setChartData" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "shape" => shape: String,
@@ -1754,27 +1800,17 @@ impl Op {
                 req "target" => target: String,
                 req "from" => from: usize,
                 req "to" => to: usize,
-                opt_null "link" => link: LinkSpec
+                opt_null "link" => link: Box<LinkSpec>
             }, Self::SetLink { target, from, to, link }),
-            "insertWordArt" => usual_base::de_map!(obj, Self, deny("type"), {
-                req "id" => id: String,
-                req "on" => on: String,
-                req "style" => style: usize,
-                req "text" => text: String,
-                opt "x" => x: f64,
-                opt "y" => y: f64
-            }, Self::InsertWordArt { id, on, style, text, x, y }),
-            "addEffect" => usual_base::de_map!(obj, Self, deny("type"), {
-                req "id" => id: String,
-                req "shape" => shape: String,
-                req "class" => class: String,
-                req "preset" => preset: String,
-                opt "direction" => direction: String,
-                def "start" => start: Start,
-                def "delay" => delay: i64,
-                opt "duration" => duration: i64,
-                opt "at" => at: usize
-            }, Self::AddEffect { id, shape, class, preset, direction, start, delay, duration, at }),
+            "insertWordArt" => {
+                let stripped = obj.without_key("type")?;
+                serde_json::from_str::<InsertWordArt>(&stripped)
+                    .map(|w| Self::InsertWordArt(Box::new(w)))
+            }
+            "addEffect" => {
+                let stripped = obj.without_key("type")?;
+                serde_json::from_str::<AddEffect>(&stripped).map(|e| Self::AddEffect(Box::new(e)))
+            }
             "deleteEffects" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "effects" => effects: Vec<String>
             }, Self::DeleteEffects { effects }),
@@ -1786,14 +1822,10 @@ impl Op {
                 req "effect" => effect: String,
                 req "set" => set: EffectSet
             }, Self::UpdateEffect { effect, set }),
-            "addComment" => usual_base::de_map!(obj, Self, deny("type"), {
-                req "id" => id: String,
-                req "slide" => slide: String,
-                opt "shape" => shape: String,
-                opt "x" => x: f64,
-                opt "y" => y: f64,
-                req "text" => text: String
-            }, Self::AddComment { id, slide, shape, x, y, text }),
+            "addComment" => {
+                let stripped = obj.without_key("type")?;
+                serde_json::from_str::<AddComment>(&stripped).map(|c| Self::AddComment(Box::new(c)))
+            }
             "replyComment" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "comment" => comment: String,
                 req "id" => id: String,
@@ -1820,15 +1852,15 @@ impl Op {
             }, Self::RemoveAsset { asset }),
             "setBackground" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "targets" => targets: Targets,
-                opt_null "fill" => fill: FillSpec,
-                opt "style" => style: BackgroundStyle,
+                opt_null "fill" => fill: Box<FillSpec>,
+                opt "style" => style: Box<BackgroundStyle>,
                 opt "hideMasterShapes" => hide_master_shapes: bool
             }, Self::SetBackground { targets, fill, style, hide_master_shapes }),
             "setHeaderFooter" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "slides" => slides: Targets,
-                opt "date" => date: DateSpec,
-                opt "slideNumber" => slide_number: ShowSpec,
-                opt "footer" => footer: ShowSpec,
+                opt "date" => date: Box<DateSpec>,
+                opt "slideNumber" => slide_number: Box<ShowSpec>,
+                opt "footer" => footer: Box<ShowSpec>,
                 opt "hideOnTitle" => hide_on_title: bool
             }, Self::SetHeaderFooter { slides, date, slide_number, footer, hide_on_title }),
             "setFirstSlideNumber" => usual_base::de_map!(obj, Self, deny("type"), {
@@ -1836,7 +1868,7 @@ impl Op {
             }, Self::SetFirstSlideNumber { number }),
             "fillPlaceholder" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "shape" => shape: String,
-                req "with" => with: PlaceholderFill
+                req "with" => with: Box<PlaceholderFill>
             }, Self::FillPlaceholder { shape, with }),
             "setSlideSize" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "width" => width: f64,
@@ -1844,28 +1876,21 @@ impl Op {
                 opt "kind" => kind: String,
                 opt "scale" => scale: String
             }, Self::SetSlideSize { width, height, kind, scale }),
-            "addMaster" => usual_base::de_map!(obj, Self, deny("type"), {
-                req "id" => id: String,
-                req "name" => name: String,
-                opt "theme" => theme: String,
-                opt "from" => from: String,
-                req "layoutIds" => layout_ids: Vec<String>
-            }, Self::AddMaster { id, name, theme, from, layout_ids }),
+            "addMaster" => {
+                let stripped = obj.without_key("type")?;
+                serde_json::from_str::<AddMaster>(&stripped).map(|m| Self::AddMaster(Box::new(m)))
+            }
             "updateMaster" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "master" => master: String,
-                req "set" => set: MasterSet
+                req "set" => set: Box<MasterSet>
             }, Self::UpdateMaster { master, set }),
             "deleteMaster" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "master" => master: String
             }, Self::DeleteMaster { master }),
-            "addLayout" => usual_base::de_map!(obj, Self, deny("type"), {
-                req "id" => id: String,
-                req "master" => master: String,
-                req "name" => name: String,
-                opt "kind" => kind: String,
-                opt "at" => at: usize,
-                opt "from" => from: String
-            }, Self::AddLayout { id, master, name, kind, at, from }),
+            "addLayout" => {
+                let stripped = obj.without_key("type")?;
+                serde_json::from_str::<AddLayout>(&stripped).map(|l| Self::AddLayout(Box::new(l)))
+            }
             "updateLayout" => usual_base::de_map!(obj, Self, deny("type"), {
                 req "layout" => layout: String,
                 req "set" => set: LayoutSet
@@ -1945,6 +1970,9 @@ struct RestoreSchema {
     /// `{ order, put }` for masters with their layouts.
     #[serde(default)]
     masters: Option<serde_json::Map<String, serde_json::Value>>,
+    /// Individual modified layouts to put back inside their masters.
+    #[serde(default)]
+    layouts: Option<Vec<serde_json::Value>>,
     /// `{ order, put }` for themes.
     #[serde(default)]
     themes: Option<serde_json::Map<String, serde_json::Value>>,
