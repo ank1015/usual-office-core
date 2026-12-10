@@ -205,7 +205,7 @@ fn headers(book: &mut Workbook, id: &str, root: &Element, omitted: &mut Omission
         if book
             .apply_op(Op::SetHeaderFooter {
                 sheet: id.into(),
-                header_footer: hf,
+                header_footer: Box::new(hf),
             })
             .is_err()
         {

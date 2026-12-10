@@ -343,9 +343,8 @@ impl Workbook {
     fn unlocked<'a>(&'a self, sheet: &'a Sheet) -> impl Iterator<Item = Range> + 'a {
         let formats = sheet
             .formats
-            .0
             .iter()
-            .filter(|f| f.value.locked == Some(false))
+            .filter(|f| self.styles.get(f.value).locked == Some(false))
             .map(|f| f.range);
         let ranges = sheet
             .protection

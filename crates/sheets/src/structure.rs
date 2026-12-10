@@ -125,7 +125,7 @@ impl Move {
     }
 
     /// Where a merge goes: `Ok(None)` when it goes (wholly deleted, or down to one cell).
-    fn merge(self, merge: Range) -> Result<Option<Range>, Error> {
+    pub(crate) fn merge(self, merge: Range) -> Result<Option<Range>, Error> {
         let r = self.orient(merge);
         if !self.in_band(r.start_col, r.end_col) {
             // A merge partly in the cells that move would be split.
@@ -166,7 +166,6 @@ impl Move {
                 })
             };
             let above: Vec<_> = regions
-                .0
                 .iter()
                 .filter_map(|r| {
                     r.range
@@ -181,8 +180,9 @@ impl Move {
                 regions.patch(self.orient(below), |v| Some(v.clone()), Some(value));
             }
         }
-        let mut moved = Vec::with_capacity(regions.0.len());
-        for region in std::mem::take(&mut regions.0) {
+        let old = std::mem::take(regions).into_vec();
+        let mut moved = Vec::with_capacity(old.len());
+        for region in old {
             let r = self.orient(region.range);
             let mut inside = Some(r);
             if let Some((start, end)) = band {
@@ -221,7 +221,7 @@ impl Move {
             }
         }
         usual_base::sort::sort_by_key(&mut moved, |r| r.range);
-        regions.0 = moved;
+        regions.replace_sorted(moved);
     }
 }
 
@@ -273,7 +273,7 @@ impl Sheet {
         let pushed_off =
             |at: CellRef| matches!(change.shift, Shift::Insert { .. }) && change.cell(at).is_none();
         let objects = &self.objects;
-        if self.cells.keys().copied().any(pushed_off)
+        if self.cells.iter().any(|(at, _)| pushed_off(at))
             || objects.links.keys().copied().any(pushed_off)
             || objects.notes.keys().copied().any(pushed_off)
             || objects.comments.iter().any(|thread| {
@@ -296,10 +296,8 @@ impl Sheet {
                 Shift::Delete { start, end } => axis.delete(start, end),
             }
         }
-        self.cells = std::mem::take(&mut self.cells)
-            .into_iter()
-            .filter_map(|(at, input)| change.cell(at).map(|at| (at, input)))
-            .collect();
+        self.cells
+            .remap_all(|at, val, _| change.cell(at).map(|dest| (dest, val)));
         self.protection.ranges = ranges;
         self.cached = std::mem::take(&mut self.cached)
             .into_iter()

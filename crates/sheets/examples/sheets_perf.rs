@@ -79,8 +79,8 @@ fn bulk(input: &str, large: bool) {
                 "paste" => Some(Op::PasteRange {
                     sheet: SHEET.into(),
                     at: CellRef { row: rows, col: 0 },
-                    source: book
-                        .copy_range(
+                    source: Box::new(
+                        book.copy_range(
                             SHEET,
                             Range {
                                 end_row: rows.min(1000) - 1,
@@ -88,6 +88,7 @@ fn bulk(input: &str, large: bool) {
                             },
                         )
                         .unwrap(),
+                    ),
                     mode: PasteMode::All,
                 }),
                 "sort" => Some(Op::SortRange {

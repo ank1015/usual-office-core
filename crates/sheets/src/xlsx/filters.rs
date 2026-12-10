@@ -7,14 +7,18 @@ pub(super) fn values(book: &Workbook, id: &str, range: Range, col: u32) -> BTree
     let mut values = BTreeSet::new();
     if let Ok(s) = book.sheet(id) {
         let mut count = 0;
-        for at in s
-            .cells
-            .keys()
-            .filter(|at| at.col == col && at.row > range.start_row && at.row <= range.end_row)
-        {
-            if let Ok(Some(c)) = book.cell(id, at.row, at.col) {
-                values.insert(c.display);
-                count += 1;
+        if range.start_row < range.end_row {
+            let area = Range {
+                start_row: range.start_row + 1,
+                end_row: range.end_row,
+                start_col: col,
+                end_col: col,
+            };
+            for (at, _) in s.cells.range(area) {
+                if let Ok(Some(c)) = book.cell(id, at.row, at.col) {
+                    values.insert(c.display);
+                    count += 1;
+                }
             }
         }
         if count < range.end_row - range.start_row {

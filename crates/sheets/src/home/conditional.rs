@@ -1283,20 +1283,7 @@ fn rule_values(workbook: &Workbook, sheet: usize, ranges: &[Range]) -> Vec<Value
     let data = &workbook.sheets[sheet];
     let mut cells = BTreeSet::new();
     for range in ranges {
-        let from = CellRef {
-            row: range.start_row,
-            col: range.start_col,
-        };
-        let to = CellRef {
-            row: range.end_row,
-            col: range.end_col,
-        };
-        cells.extend(
-            data.cells
-                .range(from..=to)
-                .map(|(&at, _)| at)
-                .filter(|&at| range.has(at)),
-        );
+        cells.extend(data.cells.range(*range).map(|(at, _)| at));
     }
     let spilled = workbook.formulas.spilled_cells(sheet);
     cells.extend(

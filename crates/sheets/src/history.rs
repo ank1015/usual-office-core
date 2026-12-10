@@ -464,31 +464,21 @@ impl Workbook {
             let cells = &self.sheets[index].cells;
             let mut found: BTreeSet<CellRef> = BTreeSet::new();
             let full = |found: &BTreeSet<CellRef>| found.len() >= KEPT_CELLS;
-            for range in ranges {
+            for &range in ranges {
                 if range.is_single_cell() {
                     let at = CellRef {
                         row: range.start_row,
                         col: range.start_col,
                     };
-                    if cells.contains_key(&at) && !(full(&found) && found.last() < Some(&at)) {
+                    if cells.contains_key(at) && !(full(&found) && found.last() < Some(&at)) {
                         found.insert(at);
                     }
                 } else {
-                    let first = CellRef {
-                        row: range.start_row,
-                        col: 0,
-                    };
-                    let last = CellRef {
-                        row: range.end_row,
-                        col: u32::MAX,
-                    };
-                    for (at, _) in cells.range(first..=last) {
-                        if full(&found) && found.last() < Some(at) {
+                    for (at, _) in cells.range(range) {
+                        if full(&found) && found.last() < Some(&at) {
                             break;
                         }
-                        if range.has(*at) {
-                            found.insert(*at);
-                        }
+                        found.insert(at);
                         if found.len() > KEPT_CELLS {
                             found.pop_last();
                         }
@@ -501,12 +491,12 @@ impl Workbook {
             let shown = found
                 .into_iter()
                 .filter_map(|at| {
-                    let input = cells.get(&at)?;
-                    let view = self.view(Place { sheet: index, at }, input);
+                    let input = cells.get_input_string(at)?;
+                    let view = self.view(Place { sheet: index, at }, &input);
                     Some((
                         at,
                         (
-                            input.to_string_owned(),
+                            input,
                             CellShown {
                                 input: clip(&view.input),
                                 display: clip(&view.display),

@@ -55,7 +55,7 @@ pub enum Op {
         sheet: String,
         range: Range,
         #[serde(deserialize_with = "format_value")]
-        format: FormatPatch,
+        format: Box<FormatPatch>,
     },
     /// Unsets every format attribute in the range.
     ClearFormat { sheet: String, range: Range },
@@ -64,7 +64,7 @@ pub enum Op {
         sheet: String,
         range: Range,
         #[serde(deserialize_with = "format_value")]
-        borders: BorderPatch,
+        borders: Box<BorderPatch>,
     },
     /// Makes merged cells, keeping only their top-left inputs.
     Merge {
@@ -108,7 +108,7 @@ pub enum Op {
     /// Adds a rule at highest priority or replaces it in place.
     SetConditionalRule {
         sheet: String,
-        rule: ConditionalRule,
+        rule: Box<ConditionalRule>,
     },
     /// Removes a sheet's conditional rule.
     RemoveConditionalRule { sheet: String, id: String },
@@ -165,7 +165,7 @@ pub enum Op {
     PasteRange {
         sheet: String,
         at: CellRef,
-        source: ClipboardRange,
+        source: Box<ClipboardRange>,
         mode: PasteMode,
     },
     /// Packs ordered source row bands at the destination, with references following the cells.
@@ -182,7 +182,7 @@ pub enum Op {
     InsertCopiedCells {
         sheet: String,
         at: CellRef,
-        source: ClipboardRange,
+        source: Box<ClipboardRange>,
         shift: InsertShift,
     },
     /// Pastes copied cells' validation (`ClipboardRange.validations`, copied from `source`)
@@ -204,7 +204,10 @@ pub enum Op {
     /// Toggles the explicit boolean values of standalone checkboxes in the selection.
     ToggleCheckboxes { sheet: String, ranges: Vec<Range> },
     /// Adds or updates a picture, shape or text box in the sheet.
-    SetDrawing { sheet: String, drawing: Drawing },
+    SetDrawing {
+        sheet: String,
+        drawing: Box<Drawing>,
+    },
     /// Moves or resizes a drawing, or puts a picture in a cell or over cells, keeping its
     /// content.
     MoveDrawing {
@@ -232,11 +235,14 @@ pub enum Op {
     /// Removes a drawing from the sheet.
     RemoveDrawing { sheet: String, id: String },
     /// Adds or updates a pivot table definition.
-    SetPivotTable { sheet: String, pivot: PivotTable },
+    SetPivotTable {
+        sheet: String,
+        pivot: Box<PivotTable>,
+    },
     /// Removes a pivot table and disconnects its slicers.
     RemovePivotTable { sheet: String, id: String },
     /// Adds or updates a slicer.
-    SetSlicer { sheet: String, slicer: Slicer },
+    SetSlicer { sheet: String, slicer: Box<Slicer> },
     /// Removes a slicer and its filtering effect.
     RemoveSlicer { sheet: String, id: String },
     /// Saves page setup for a worksheet.
@@ -274,16 +280,16 @@ pub enum Op {
     /// Sets the sheet's printed header and footer.
     SetHeaderFooter {
         sheet: String,
-        header_footer: HeaderFooter,
+        header_footer: Box<HeaderFooter>,
     },
     /// Creates or updates a workbook name identified by a stable ID.
-    SetDefinedName { definition: DefinedName },
+    SetDefinedName { definition: Box<DefinedName> },
     /// Removes a defined name.
     RemoveDefinedName { id: String },
     /// Keeps a document's anchor that formulas name, with its last value: a new one, or a new
     /// value of one kept (LINK-SHEET-002, LINK-SHEET-003). The formulas that name it are worked
     /// out again.
-    SetDataLink { link: crate::DataLink },
+    SetDataLink { link: Box<crate::DataLink> },
     /// Forgets a kept link: formulas that still name it give `#N/A`.
     RemoveDataLink { part: String, anchor: String },
     /// Changes when the workbook recalculates formulas.
@@ -311,7 +317,7 @@ pub enum Op {
         range: Range,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "tsify", tsify(optional))]
-        rule: Option<crate::DataValidation>,
+        rule: Option<Box<crate::DataValidation>>,
     },
     /// Splits values in one column at delimiters.
     SplitTextToColumns {
@@ -652,7 +658,7 @@ pub enum Op {
     AddChart {
         sheet: String,
         id: String,
-        spec: ChartSpec,
+        spec: Box<ChartSpec>,
         anchor: ChartAnchor,
         #[serde(deserialize_with = "whole_number")]
         width: u32,
@@ -660,7 +666,7 @@ pub enum Op {
         height: u32,
     },
     /// Replaces a chart's spec.
-    UpdateChart { chart: String, spec: ChartSpec },
+    UpdateChart { chart: String, spec: Box<ChartSpec> },
     /// Moves and resizes a chart on its sheet.
     MoveChart {
         chart: String,
@@ -681,7 +687,7 @@ pub enum Op {
     /// Replaces the protection settings of one sheet.
     SetSheetProtection {
         sheet: String,
-        protection: crate::Protection,
+        protection: Box<crate::Protection>,
     },
     /// Locks or unlocks the workbook's sheet structure.
     ProtectWorkbook { enabled: bool },
@@ -862,7 +868,7 @@ impl Op {
             "setFormat" => usual_base::de_map!(obj, Self, allow, {
                 req "sheet" => sheet: String,
                 req "range" => range: Range,
-                raw "format" => format: FormatPatch, format_value_str::<FormatPatch>
+                raw "format" => format: Box<FormatPatch>, format_value_str::<Box<FormatPatch>>
             }, Self::SetFormat { sheet, range, format }),
             "clearFormat" => usual_base::de_map!(obj, Self, allow, {
                 req "sheet" => sheet: String,
@@ -871,7 +877,7 @@ impl Op {
             "setBorders" => usual_base::de_map!(obj, Self, allow, {
                 req "sheet" => sheet: String,
                 req "range" => range: Range,
-                raw "borders" => borders: BorderPatch, format_value_str::<BorderPatch>
+                raw "borders" => borders: Box<BorderPatch>, format_value_str::<Box<BorderPatch>>
             }, Self::SetBorders { sheet, range, borders }),
             "merge" => usual_base::de_map!(obj, Self, allow, {
                 req "sheet" => sheet: String,
@@ -910,7 +916,7 @@ impl Op {
             }, Self::ApplyCellStyle { sheet, range, style }),
             "setConditionalRule" => usual_base::de_map!(obj, Self, allow, {
                 req "sheet" => sheet: String,
-                req "rule" => rule: ConditionalRule
+                req "rule" => rule: Box<ConditionalRule>
             }, Self::SetConditionalRule { sheet, rule }),
             "removeConditionalRule" => usual_base::de_map!(obj, Self, allow, {
                 req "sheet" => sheet: String,
@@ -956,7 +962,7 @@ impl Op {
             "pasteRange" => usual_base::de_map!(obj, Self, allow, {
                 req "sheet" => sheet: String,
                 req "at" => at: CellRef,
-                req "source" => source: ClipboardRange,
+                req "source" => source: Box<ClipboardRange>,
                 req "mode" => mode: PasteMode
             }, Self::PasteRange { sheet, at, source, mode }),
             "moveRange" => usual_base::de_map!(obj, Self, allow, {
@@ -969,7 +975,7 @@ impl Op {
             "insertCopiedCells" => usual_base::de_map!(obj, Self, allow, {
                 req "sheet" => sheet: String,
                 req "at" => at: CellRef,
-                req "source" => source: ClipboardRange,
+                req "source" => source: Box<ClipboardRange>,
                 req "shift" => shift: InsertShift
             }, Self::InsertCopiedCells { sheet, at, source, shift }),
             "pasteValidations" => usual_base::de_map!(obj, Self, allow, {
@@ -993,7 +999,7 @@ impl Op {
             }, Self::ToggleCheckboxes { sheet, ranges }),
             "setDrawing" => usual_base::de_map!(obj, Self, allow, {
                 req "sheet" => sheet: String,
-                req "drawing" => drawing: Drawing
+                req "drawing" => drawing: Box<Drawing>
             }, Self::SetDrawing { sheet, drawing }),
             "moveDrawing" => usual_base::de_map!(obj, Self, allow, {
                 req "sheet" => sheet: String,
@@ -1016,7 +1022,7 @@ impl Op {
             }, Self::RemoveDrawing { sheet, id }),
             "setPivotTable" => usual_base::de_map!(obj, Self, allow, {
                 req "sheet" => sheet: String,
-                req "pivot" => pivot: PivotTable
+                req "pivot" => pivot: Box<PivotTable>
             }, Self::SetPivotTable { sheet, pivot }),
             "removePivotTable" => usual_base::de_map!(obj, Self, allow, {
                 req "sheet" => sheet: String,
@@ -1024,7 +1030,7 @@ impl Op {
             }, Self::RemovePivotTable { sheet, id }),
             "setSlicer" => usual_base::de_map!(obj, Self, allow, {
                 req "sheet" => sheet: String,
-                req "slicer" => slicer: Slicer
+                req "slicer" => slicer: Box<Slicer>
             }, Self::SetSlicer { sheet, slicer }),
             "removeSlicer" => usual_base::de_map!(obj, Self, allow, {
                 req "sheet" => sheet: String,
@@ -1062,16 +1068,16 @@ impl Op {
             }, Self::SetPrintTitles { sheet, rows, columns }),
             "setHeaderFooter" => usual_base::de_map!(obj, Self, allow, {
                 req "sheet" => sheet: String,
-                req "headerFooter" => header_footer: HeaderFooter
+                req "headerFooter" => header_footer: Box<HeaderFooter>
             }, Self::SetHeaderFooter { sheet, header_footer }),
             "setDefinedName" => usual_base::de_map!(obj, Self, allow, {
-                req "definition" => definition: DefinedName
+                req "definition" => definition: Box<DefinedName>
             }, Self::SetDefinedName { definition }),
             "removeDefinedName" => usual_base::de_map!(obj, Self, allow, {
                 req "id" => id: String
             }, Self::RemoveDefinedName { id }),
             "setDataLink" => usual_base::de_map!(obj, Self, allow, {
-                req "link" => link: crate::DataLink
+                req "link" => link: Box<crate::DataLink>
             }, Self::SetDataLink { link }),
             "removeDataLink" => usual_base::de_map!(obj, Self, allow, {
                 req "part" => part: String,
@@ -1098,7 +1104,7 @@ impl Op {
             "setDataValidation" => usual_base::de_map!(obj, Self, allow, {
                 req "sheet" => sheet: String,
                 req "range" => range: Range,
-                opt "rule" => rule: crate::DataValidation
+                opt "rule" => rule: Box<crate::DataValidation>
             }, Self::SetDataValidation { sheet, range, rule }),
             "splitTextToColumns" => usual_base::de_map!(obj, Self, allow, {
                 req "sheet" => sheet: String,
@@ -1339,14 +1345,14 @@ impl Op {
             "addChart" => usual_base::de_map!(obj, Self, allow, {
                 req "sheet" => sheet: String,
                 req "id" => id: String,
-                req "spec" => spec: ChartSpec,
+                req "spec" => spec: Box<ChartSpec>,
                 req "anchor" => anchor: ChartAnchor,
                 raw "width" => width: u32, whole_number_str,
                 raw "height" => height: u32, whole_number_str
             }, Self::AddChart { sheet, id, spec, anchor, width, height }),
             "updateChart" => usual_base::de_map!(obj, Self, allow, {
                 req "chart" => chart: String,
-                req "spec" => spec: ChartSpec
+                req "spec" => spec: Box<ChartSpec>
             }, Self::UpdateChart { chart, spec }),
             "moveChart" => usual_base::de_map!(obj, Self, allow, {
                 req "chart" => chart: String,
@@ -1367,7 +1373,7 @@ impl Op {
             }, Self::ReplaceWorkbook { file }),
             "setSheetProtection" => usual_base::de_map!(obj, Self, allow, {
                 req "sheet" => sheet: String,
-                req "protection" => protection: crate::Protection
+                req "protection" => protection: Box<crate::Protection>
             }, Self::SetSheetProtection { sheet, protection }),
             "protectWorkbook" => usual_base::de_map!(obj, Self, allow, {
                 req "enabled" => enabled: bool
@@ -1420,4 +1426,20 @@ pub(crate) fn whole_number<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Er
             Error::Bounds("").code()
         ))
     })
+}
+
+#[cfg(test)]
+mod size_tests {
+    use super::*;
+    use std::mem::size_of;
+
+    #[test]
+    fn op_and_value_sizes_stay_compact() {
+        assert!(size_of::<Op>() <= 208, "Op grew to {}", size_of::<Op>());
+        assert!(
+            size_of::<crate::Value>() <= 24,
+            "Value grew to {}",
+            size_of::<crate::Value>()
+        );
+    }
 }

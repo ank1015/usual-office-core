@@ -82,7 +82,7 @@ impl Workbook {
                 enabled,
             } => self.set_checkboxes(&sheet, &ranges, enabled),
             Op::ToggleCheckboxes { sheet, ranges } => self.toggle_checkboxes(&sheet, &ranges),
-            Op::SetDrawing { sheet, drawing } => self.set_drawing(&sheet, drawing),
+            Op::SetDrawing { sheet, drawing } => self.set_drawing(&sheet, *drawing),
             Op::RemoveDrawing { sheet, id } => self.remove_drawing(&sheet, &id),
             Op::MoveDrawing {
                 sheet,
@@ -91,9 +91,9 @@ impl Workbook {
             } => self.move_drawing(&sheet, &id, placement),
             Op::ReorderDrawing { sheet, id, to } => self.reorder_drawing(&sheet, &id, to),
             Op::ReorderObject { sheet, object, to } => self.reorder_object(&sheet, &object, to),
-            Op::SetPivotTable { sheet, pivot } => self.set_pivot(&sheet, pivot),
+            Op::SetPivotTable { sheet, pivot } => self.set_pivot(&sheet, *pivot),
             Op::RemovePivotTable { sheet, id } => self.remove_pivot(&sheet, &id),
-            Op::SetSlicer { sheet, slicer } => self.set_slicer(&sheet, slicer),
+            Op::SetSlicer { sheet, slicer } => self.set_slicer(&sheet, *slicer),
             Op::RemoveSlicer { sheet, id } => self.remove_slicer(&sheet, &id),
             op => self.apply_page_layout(op),
         }
@@ -109,7 +109,7 @@ impl Workbook {
             cells
                 .into_iter()
                 .filter(|at| {
-                    !data.cells.contains_key(at)
+                    !data.cells.contains_key(*at)
                         && self
                             .formulas
                             .spilled(Place {
@@ -136,10 +136,10 @@ impl Workbook {
         };
         let data = &mut self.sheets[index];
         for &range in ranges {
-            data.set_format(range, patch.clone())?;
+            data.set_format(&mut self.styles, range, patch.clone())?;
         }
         for at in empty {
-            data.set_cell(at, "FALSE".into())?;
+            data.set_cell(at, "FALSE")?;
         }
         self.formulas.values_set(&self.sheets, index, ranges);
         Ok(())
@@ -154,12 +154,12 @@ impl Workbook {
             if data
                 .formats
                 .get(at)
-                .is_none_or(|format| format.checkbox != Some(true))
+                .is_none_or(|&id| self.styles.get(id).checkbox != Some(true))
             {
                 continue;
             }
-            let is_checked = match data.cells.get(&at).map(crate::cell::CellStr::as_str) {
-                Some(input) if !input.starts_with('=') => match self.value_at(sheet, at) {
+            let is_checked = match data.cells.get_val(at) {
+                Some(val) if !val.is_formula() => match self.value_at(sheet, at) {
                     Value::Bool(checked) => checked,
                     _ => {
                         return Err(Error::InvalidFormat(
@@ -183,7 +183,7 @@ impl Workbook {
         // Every cell is an explicit boolean on the sheet, so writing cannot be refused.
         let data = &mut self.sheets[sheet];
         for (at, _) in cells {
-            data.set_cell(at, input.into())?;
+            data.set_cell(at, input)?;
         }
         self.formulas.values_set(&self.sheets, sheet, ranges);
         Ok(())

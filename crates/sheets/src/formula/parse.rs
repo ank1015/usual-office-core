@@ -5,7 +5,8 @@ use std::ops::Range;
 use crate::{CellRef, FormulaError, MAX_COLS, MAX_ROWS, Value};
 
 use super::{
-    Area, Binary, CallArgs, Expr, Formula, Function, LocalVar, Node, TableRef, Unary, name_char,
+    Binary, CallArgs, Expr, Formula, Function, LocalVar, Node, RelArea, RelCoord, TableRef, Unary,
+    name_char,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -372,66 +373,159 @@ impl Level {
 /// even an address too large for an integer a reference error, not a syntax error.
 #[derive(Clone, Copy)]
 enum End {
-    Cell(u32, u32),
-    Row(u32),
-    Column(u32),
+    Cell {
+        row: u32,
+        col: u32,
+        row_rel: bool,
+        col_rel: bool,
+    },
+    Row {
+        row: u32,
+        row_rel: bool,
+    },
+    Column {
+        col: u32,
+        col_rel: bool,
+    },
 }
 
 impl End {
     fn parse(text: &str) -> Option<Self> {
-        let text = text.strip_prefix('$').unwrap_or(text);
-        let split = text.bytes().take_while(u8::is_ascii_alphabetic).count();
-        let (letters, tail) = text.split_at(split);
-        let row = if letters.is_empty() {
-            tail
+        let (first_abs, rest) = match text.strip_prefix('$') {
+            Some(s) => (true, s),
+            None => (false, text),
+        };
+        let split = rest.bytes().take_while(u8::is_ascii_alphabetic).count();
+        let (letters, tail) = rest.split_at(split);
+        let (row_abs, row) = if letters.is_empty() {
+            (first_abs, tail)
         } else {
-            tail.strip_prefix('$').unwrap_or(tail)
+            match tail.strip_prefix('$') {
+                Some(s) => (true, s),
+                None => (false, tail),
+            }
         };
         if !row.is_empty() && digits(row) == row.len() {
             let row = row.parse().unwrap_or(u32::MAX);
             if letters.is_empty() {
-                return Some(Self::Row(row));
+                return Some(Self::Row {
+                    row,
+                    row_rel: !row_abs,
+                });
             }
-            return Some(Self::Cell(row, col_number(letters)));
+            return Some(Self::Cell {
+                row,
+                col: col_number(letters),
+                row_rel: !row_abs,
+                col_rel: !first_abs,
+            });
         }
         if !letters.is_empty() && tail.is_empty() {
-            return Some(Self::Column(col_number(letters)));
+            return Some(Self::Column {
+                col: col_number(letters),
+                col_rel: !first_abs,
+            });
         }
         None
     }
 
-    fn position(self, edge_row: u32, edge_col: u32) -> (u32, u32) {
+    fn position(self, edge_row: u32, edge_col: u32) -> (u32, u32, bool, bool) {
         match self {
-            Self::Cell(row, col) => (row, col),
-            Self::Row(row) => (row, edge_col),
-            Self::Column(col) => (edge_row, col),
+            Self::Cell {
+                row,
+                col,
+                row_rel,
+                col_rel,
+            } => (row, col, row_rel, col_rel),
+            Self::Row { row, row_rel } => (row, edge_col, row_rel, false),
+            Self::Column { col, col_rel } => (edge_row, col, false, col_rel),
         }
     }
 
-    fn reference_to(self, other: Self, sheet: Option<usize>) -> Option<Expr> {
+    fn reference_to(
+        self,
+        other: Self,
+        sheet: Option<usize>,
+        local_sheet: usize,
+        origin: Option<CellRef>,
+    ) -> Option<Expr> {
         if matches!(
             (self, other),
-            (Self::Row(_), Self::Column(_)) | (Self::Column(_), Self::Row(_))
+            (Self::Row { .. }, Self::Column { .. }) | (Self::Column { .. }, Self::Row { .. })
         ) {
             return None;
         }
         // An omitted coordinate reaches that edge of the sheet (e.g. A2:A ends at the last row).
-        let (row1, col1) = self.position(1, 1);
-        let (row2, col2) = other.position(MAX_ROWS, MAX_COLS);
-        let (top, bottom) = (row1.min(row2), row1.max(row2));
-        let (left, right) = (col1.min(col2), col1.max(col2));
+        let (row1, col1, r1_rel, c1_rel) = self.position(1, 1);
+        let (row2, col2, r2_rel, c2_rel) = other.position(MAX_ROWS, MAX_COLS);
+        let swapped_rows = row1 > row2;
+        let swapped_cols = col1 > col2;
+        let (top, bottom) = if swapped_rows {
+            (row2, row1)
+        } else {
+            (row1, row2)
+        };
+        let (left, right) = if swapped_cols {
+            (col2, col1)
+        } else {
+            (col1, col2)
+        };
         let area = sheet
             .filter(|_| top != 0 && bottom <= MAX_ROWS && left != 0 && right <= MAX_COLS)
-            .map(|sheet| Area {
-                sheet,
-                first: CellRef {
-                    row: top - 1,
-                    col: left - 1,
-                },
-                last: CellRef {
-                    row: bottom - 1,
-                    col: right - 1,
-                },
+            .map(|sheet| {
+                let (top_idx, bottom_idx, left_idx, right_idx) =
+                    (top - 1, bottom - 1, left - 1, right - 1);
+                match origin {
+                    Some(orig) => {
+                        let rel_sheet = (sheet != local_sheet).then_some(sheet);
+                        let (first_row, last_row) = if swapped_rows {
+                            (RelCoord::abs(top_idx), RelCoord::abs(bottom_idx))
+                        } else {
+                            (
+                                if r1_rel {
+                                    RelCoord::rel(top_idx, orig.row)
+                                } else {
+                                    RelCoord::abs(top_idx)
+                                },
+                                if r2_rel {
+                                    RelCoord::rel(bottom_idx, orig.row)
+                                } else {
+                                    RelCoord::abs(bottom_idx)
+                                },
+                            )
+                        };
+                        let (first_col, last_col) = if swapped_cols {
+                            (RelCoord::abs(left_idx), RelCoord::abs(right_idx))
+                        } else {
+                            (
+                                if c1_rel {
+                                    RelCoord::rel(left_idx, orig.col)
+                                } else {
+                                    RelCoord::abs(left_idx)
+                                },
+                                if c2_rel {
+                                    RelCoord::rel(right_idx, orig.col)
+                                } else {
+                                    RelCoord::abs(right_idx)
+                                },
+                            )
+                        };
+                        RelArea {
+                            sheet: rel_sheet,
+                            first_row,
+                            first_col,
+                            last_row,
+                            last_col,
+                        }
+                    }
+                    None => RelArea {
+                        sheet: Some(sheet),
+                        first_row: RelCoord::abs(top_idx),
+                        first_col: RelCoord::abs(left_idx),
+                        last_row: RelCoord::abs(bottom_idx),
+                        last_col: RelCoord::abs(right_idx),
+                    },
+                }
             });
         Some(match area {
             Some(area) => Expr::Reference(area),
@@ -453,7 +547,7 @@ fn col_number(letters: &str) -> u32 {
 pub(super) struct ParseScratch {
     tokens: Vec<Token>,
     levels: Vec<Level>,
-    nodes: Vec<Expr>,
+    pub(super) nodes: Vec<Expr>,
     names: Vec<(Range<usize>, String)>,
 }
 
@@ -462,6 +556,7 @@ struct Parser<'a, 's, F> {
     tokens: &'s [Token],
     pos: usize,
     local_sheet: usize,
+    origin: Option<CellRef>,
     resolve: F,
     nodes: &'s mut Vec<Expr>,
     names: &'s mut Vec<(Range<usize>, String)>,
@@ -520,7 +615,7 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, '_, F> {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn parse(mut self) -> Option<Formula> {
+    fn parse_root(mut self) -> Option<(Node, bool)> {
         self.levels.clear();
         self.nodes.clear();
         self.names.clear();
@@ -624,13 +719,8 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, '_, F> {
             return None;
         }
         let root = self.levels.pop()?.expression(self.nodes)?;
-        let nodes = self.nodes.drain(..).collect::<Vec<_>>().into_boxed_slice();
-        let names = if self.names.is_empty() {
-            None
-        } else {
-            Some(self.names.drain(..).collect::<Vec<_>>().into_boxed_slice())
-        };
-        Some(Formula { nodes, root, names })
+        let has_sheet_qual = !self.names.is_empty();
+        Some((root, has_sheet_qual))
     }
 
     fn term(&mut self, token: Token) -> Option<Expr> {
@@ -657,7 +747,7 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, '_, F> {
                 } else {
                     name.starts_with(|c: char| c.is_alphabetic() || c == '_')
                         && name.chars().all(name_char)
-                        && !matches!(End::parse(name), Some(End::Cell(..)))
+                        && !matches!(End::parse(name), Some(End::Cell { .. }))
                         && !name.eq_ignore_ascii_case("true")
                         && !name.eq_ignore_ascii_case("false")
                 };
@@ -672,9 +762,9 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, '_, F> {
             }
             Kind::Error => error_literal(text).map(|(code, _)| Expr::Literal(Value::Error(code))),
             Kind::Link => super::links::link_parts(text).map(|key| Expr::Link(Box::new(key))),
-            Kind::Text => Some(Expr::Literal(Value::Text(
+            Kind::Text => Some(Expr::Literal(Value::Text(std::sync::Arc::from(
                 text[1..text.len() - 1].replace("\"\"", "\""),
-            ))),
+            )))),
             Kind::Word if text.eq_ignore_ascii_case("true") => {
                 Some(Expr::Literal(Value::Bool(true)))
             }
@@ -682,8 +772,8 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, '_, F> {
                 Some(Expr::Literal(Value::Bool(false)))
             }
             Kind::Word => {
-                if let Some(end @ End::Cell(..)) = End::parse(text) {
-                    end.reference_to(end, Some(self.local_sheet))
+                if let Some(end @ End::Cell { .. }) = End::parse(text) {
+                    end.reference_to(end, Some(self.local_sheet), self.local_sheet, self.origin)
                 } else if text.contains('$') {
                     None
                 } else {
@@ -717,8 +807,8 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, '_, F> {
         let first = self.endpoint()?;
         if self.next_is(Kind::Colon) {
             self.range(first, sheet)
-        } else if matches!(first, End::Cell(..)) {
-            first.reference_to(first, sheet)
+        } else if matches!(first, End::Cell { .. }) {
+            first.reference_to(first, sheet, self.local_sheet, self.origin)
         } else {
             None
         }
@@ -732,7 +822,7 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, '_, F> {
         let text = &self.input[token.span.clone()];
         if token.kind != Kind::Word
             || rest.first().is_some_and(|next| next.kind == Kind::Colon)
-            || matches!(End::parse(text), Some(End::Cell(..)))
+            || matches!(End::parse(text), Some(End::Cell { .. }))
             || text.contains('$')
         {
             return None;
@@ -750,7 +840,7 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, '_, F> {
 
     fn range(&mut self, first: End, sheet: Option<usize>) -> Option<Expr> {
         self.next_token(); // ':'
-        first.reference_to(self.endpoint()?, sheet)
+        first.reference_to(self.endpoint()?, sheet, self.local_sheet, self.origin)
     }
 }
 
@@ -770,11 +860,8 @@ impl Formula {
         resolve: impl Fn(&str) -> Option<usize>,
         scratch: &mut ParseScratch,
     ) -> Self {
-        Self::try_parse_with(input, local_sheet, resolve, scratch).unwrap_or_else(|| Self {
-            nodes: Box::new([Expr::Invalid]),
-            root: 0,
-            names: None,
-        })
+        Self::try_parse_with(input, local_sheet, resolve, scratch)
+            .unwrap_or_else(|| Self::from_parts(Box::new([Expr::Invalid]), 0, false))
     }
 
     pub(super) fn try_parse(
@@ -792,18 +879,52 @@ impl Formula {
         resolve: impl Fn(&str) -> Option<usize>,
         scratch: &mut ParseScratch,
     ) -> Option<Self> {
+        let (root, has_sheet_qual) =
+            Self::parse_into_scratch(input, local_sheet, None, resolve, scratch)?;
+        let nodes = scratch
+            .nodes
+            .drain(..)
+            .collect::<Vec<_>>()
+            .into_boxed_slice();
+        Some(Self::from_parts(nodes, root, has_sheet_qual))
+    }
+
+    /// Parses into `scratch.nodes` without allocating a `Box<[Expr]>`, normalizing relative
+    /// references around `origin` when provided.
+    pub(super) fn parse_into_scratch(
+        input: &str,
+        local_sheet: usize,
+        origin: Option<CellRef>,
+        resolve: impl Fn(&str) -> Option<usize>,
+        scratch: &mut ParseScratch,
+    ) -> Option<(Node, bool)> {
         tokenize_into(input, &mut scratch.tokens)?;
         Parser {
             input,
             tokens: &scratch.tokens,
             pos: 0,
             local_sheet,
+            origin,
             resolve,
             nodes: &mut scratch.nodes,
             names: &mut scratch.names,
             levels: &mut scratch.levels,
         }
-        .parse()
+        .parse_root()
+    }
+
+    /// Parses only the byte spans and lowercased sheet names of sheet qualifiers in `input`
+    /// (called only on `RenameSheet` for formulas whose template has `FLAG_HAS_SHEET_QUAL`).
+    pub(super) fn parse_sheet_qualifiers(
+        input: &str,
+        resolve: impl Fn(&str) -> Option<usize>,
+    ) -> Vec<(Range<usize>, String)> {
+        let mut scratch = ParseScratch::default();
+        if Self::parse_into_scratch(input, 0, None, resolve, &mut scratch).is_some() {
+            scratch.names
+        } else {
+            Vec::new()
+        }
     }
 }
 

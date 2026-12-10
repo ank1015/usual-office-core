@@ -99,7 +99,7 @@ fn copy_borders(
         &sheet.horizontal
     };
     let area = edge_range(range, vertical);
-    edges.0.iter().filter_map(move |edge| {
+    edges.iter().filter_map(move |edge| {
         edge.range.intersection(area).map(|range| ClipboardBorder {
             range,
             vertical,
@@ -122,18 +122,16 @@ impl Workbook {
         }
         let cells = sheet
             .cells
-            .iter()
-            .filter(|&(&at, _)| range.has(at))
-            .map(|(&at, input)| ClipboardCell {
+            .range(range)
+            .map(|(at, val)| ClipboardCell {
                 row: at.row,
                 col: at.col,
-                input: input.to_string_owned(),
+                input: sheet.cells.input_string(val),
                 link: sheet.objects.links.get(&at).cloned(),
             })
             .collect();
         let formats = sheet
             .formats
-            .0
             .iter()
             .filter_map(|region| {
                 region
@@ -141,7 +139,7 @@ impl Workbook {
                     .intersection(range)
                     .map(|range| ClipboardFormat {
                         range,
-                        format: region.value.clone(),
+                        format: self.styles.get(region.value).clone(),
                     })
             })
             .collect();
@@ -155,7 +153,6 @@ impl Workbook {
         }
         let validations = sheet
             .validation
-            .0
             .iter()
             .filter_map(|region| {
                 let part = region.range.intersection(range)?;
@@ -189,108 +186,287 @@ impl Workbook {
         insert: Option<InsertShift>,
     ) -> Result<(), Error> {
         let target = destination(source.range, at)?;
-        // Inserting can rewrite references on several sheets before a target cell or append
-        // is refused. Keep that work local until the complete paste has succeeded.
-        let mut changed = self.clone();
-        if let Some(shift) = insert {
-            changed.shift_cells(id, target, shift == InsertShift::Right, true)?;
-        }
         if mode == Some(PasteMode::LinkToSource) {
-            changed.paste_range_links(id, target, source)?;
-        } else {
-            changed.paste_range_cells(id, target, source, mode)?;
+            return self.paste_range_links(id, target, source, insert);
         }
-        *self = changed;
-        Ok(())
+        self.paste_range_cells(id, target, source, mode, insert)
     }
 
+    #[allow(clippy::too_many_lines)]
     fn paste_range_cells(
         &mut self,
         id: &str,
         target: Range,
         source: &ClipboardRange,
         mode: Option<PasteMode>,
+        insert: Option<InsertShift>,
     ) -> Result<(), Error> {
+        let index = self.sheet_index(id)?;
         let translate = Placement {
             source: source.range,
             target,
         };
         let formulas = mode == Some(PasteMode::Formulas);
-        if !formulas {
-            self.apply_checked(Op::ClearSelection {
-                sheet: id.to_owned(),
-                ranges: vec![target],
-                mode: super::ClearMode::Contents,
-            })?;
-            let sheet = self.sheet(id)?;
-            if !self.guarded(sheet)
-                || sheet
-                    .protection
-                    .allowed
-                    .contains(&crate::AllowedAction::FormatCells)
-            {
-                self.paste_range_format(id, source, &translate)?;
-            }
-            // The target's rules go first: as in Excel, a paste is never refused by them.
-            self.set_data_validation(id, target, None)?;
+        let protected = self.guarded(&self.sheets[index]);
+        let can_format = !protected
+            || self.sheets[index]
+                .protection
+                .allowed
+                .contains(&crate::AllowedAction::FormatCells);
+
+        // --- Phase 1: Validate everything upfront (zero Workbook::clone!) ---
+        if !self.sheets[index].bounds().contains(target) {
+            return Err(Error::Bounds("the pasted range must be on the sheet"));
         }
+        if !formulas {
+            if can_format {
+                for item in &source.formats {
+                    if !source.range.contains(item.range) {
+                        return Err(Error::Bounds("copied formatting is outside the source"));
+                    }
+                    let mut patch = FormatPatch::from(item.format.clone());
+                    patch.normalize()?;
+                }
+                for edge in &source.borders {
+                    let from = edge.range;
+                    if from.start_row > from.end_row
+                        || from.start_col > from.end_col
+                        || !edge_range(source.range, edge.vertical).contains(from)
+                    {
+                        return Err(Error::Bounds("a copied border is outside the source"));
+                    }
+                    let mut color = edge.border.color.clone();
+                    normalize_color(&mut color)?;
+                }
+            }
+            for item in &source.validations {
+                if !source.range.contains(item.range) {
+                    return Err(Error::Bounds(
+                        "a copied validation rule is outside the source",
+                    ));
+                }
+                let dest = translate.range(item.range);
+                let rule = item.rule.translated(item.range, dest)?;
+                rule.check()?;
+            }
+            if mode == Some(PasteMode::WithSourceWidths) {
+                let columns = (target.end_col - target.start_col + 1) as usize;
+                if source.widths.len() != columns {
+                    return Err(Error::InvalidFormat(
+                        "the snapshot must provide every source column width",
+                    ));
+                }
+                if source.widths.iter().any(|&w| !(2..=2000).contains(&w)) {
+                    return Err(Error::Bounds(
+                        "a row height or column width must be from 2 to 2000 pixels",
+                    ));
+                }
+            }
+        }
+
+        // Compute effective merges (simulating `insert` shift if any) for uncovered-merge checks.
+        let post_merges: Option<Vec<Range>> = if let Some(shift) = insert {
+            let columns = shift == InsertShift::Right;
+            let (start, end, band) = if columns {
+                (
+                    target.start_col,
+                    target.end_col,
+                    (target.start_row, target.end_row),
+                )
+            } else {
+                (
+                    target.start_row,
+                    target.end_row,
+                    (target.start_col, target.end_col),
+                )
+            };
+            let change = crate::structure::Move {
+                columns,
+                shift: crate::structure::Shift::Insert {
+                    at: start,
+                    count: end - start + 1,
+                },
+                band: Some(band),
+            };
+            let mut m = Vec::with_capacity(self.sheets[index].merges.len());
+            for &merge in &self.sheets[index].merges {
+                if let Some(moved) = change.merge(merge)? {
+                    m.push(moved);
+                }
+            }
+            Some(m)
+        } else {
+            None
+        };
+        let merges_to_check: &[Range] =
+            post_merges.as_deref().unwrap_or(&self.sheets[index].merges);
+
+        let row_delta = i64::from(target.start_row) - i64::from(source.range.start_row);
+        let col_delta = i64::from(target.start_col) - i64::from(source.range.start_col);
+        let this_year = self.formulas.this_year();
+
+        // Check cell bounds, links, uncovered merges, and pre-translate formula inputs.
+        let mut translated_cells: Vec<(CellRef, String, Option<String>)> =
+            Vec::with_capacity(source.cells.len());
         for cell in &source.cells {
-            let at = CellRef {
+            let src_at = CellRef {
                 row: cell.row,
                 col: cell.col,
             };
-            if !source.range.has(at) {
+            if !source.range.has(src_at) {
                 return Err(Error::Bounds("a copied cell is outside the source"));
             }
             if formulas && !cell.input.starts_with('=') {
                 continue;
             }
-            let destination = translate.cell(at);
-            let input = translate_formula(
-                &cell.input,
-                i64::from(target.start_row) - i64::from(source.range.start_row),
-                i64::from(target.start_col) - i64::from(source.range.start_col),
-            );
-            self.apply_checked(Op::SetCell {
-                sheet: id.to_owned(),
-                row: destination.row,
-                col: destination.col,
-                input,
-            })?;
-            if !formulas && cell.link.is_some() {
-                self.apply_checked(Op::SetLink {
-                    sheet: id.to_owned(),
-                    row: destination.row,
-                    col: destination.col,
-                    url: cell.link.clone(),
-                    text: None,
-                })?;
+            let dest = translate.cell(src_at);
+            CellRef::new(dest.row, dest.col)?;
+            if merges_to_check
+                .iter()
+                .any(|m| m.has(dest) && (dest.row, dest.col) != (m.start_row, m.start_col))
+            {
+                return Err(Error::InvalidMerge);
             }
-        }
-        if !formulas {
-            let at = CellRef {
-                row: target.start_row,
-                col: target.start_col,
+            if !formulas && let Some(url) = &cell.link {
+                crate::objects::check_url(url)?;
+            }
+            let raw = if cell.input.starts_with('=') {
+                translate_formula(&cell.input, row_delta, col_delta)
+            } else {
+                cell.input.clone()
             };
-            self.paste_validations(id, at, source.range, &source.validations)?;
-        }
-        if mode == Some(PasteMode::WithSourceWidths) {
-            let columns = (target.end_col - target.start_col + 1) as usize;
-            if source.widths.len() != columns {
-                return Err(Error::InvalidFormat(
-                    "the snapshot must provide every source column width",
-                ));
+            let len = raw.chars().count();
+            if len > MAX_INPUT_LEN {
+                return Err(Error::InputTooLong { len });
             }
+            // If PasteMode::Formulas leaves existing blocking validations intact, verify upfront.
+            if formulas
+                && !raw.trim().is_empty()
+                && self.sheets[index]
+                    .validation
+                    .get(dest)
+                    .and_then(|rule| rule.error_alert.as_ref())
+                    .is_some_and(|alert| alert.style == crate::ValidationAlertStyle::Blocking)
+                && !self.validate_cell_input(id, dest, &raw)?.valid
+            {
+                return Err(Error::DataValidationFailed);
+            }
+            translated_cells.push((dest, raw, if formulas { None } else { cell.link.clone() }));
+        }
+
+        // Check `stored_formula` length upfront for formulas before mutating anything.
+        for (_, raw, _) in &mut translated_cells {
+            if raw.starts_with('=') {
+                let stored = self.stored_formula(std::mem::take(raw));
+                let len = stored.chars().count();
+                if len > MAX_INPUT_LEN {
+                    return Err(Error::InputTooLong { len });
+                }
+                *raw = stored;
+            }
+        }
+
+        // --- Phase 2: Mutate in place with ONE batched formula recalculation ---
+        if let Some(shift) = insert {
+            self.shift_cells(id, target, shift == InsertShift::Right, true)?;
+        }
+
+        let mut formula_places: Vec<crate::formula::Place> = Vec::new();
+        if !formulas {
+            for (at, _) in self.sheets[index].cells.formulas_in_range(target) {
+                formula_places.push(crate::formula::Place { sheet: index, at });
+            }
+            self.sheets[index].clear_cells(&[target])?;
+            if can_format {
+                self.paste_range_format(id, source, &translate)?;
+            }
+            self.paste_validations(
+                id,
+                CellRef {
+                    row: target.start_row,
+                    col: target.start_col,
+                },
+                source.range,
+                &source.validations,
+            )?;
+        }
+
+        let mut header_renames = Vec::new();
+        let has_tables = !self.sheets[index].objects.tables.is_empty();
+        for (dest, raw, link) in translated_cells {
+            let (entry, number_format) = if raw.starts_with('=') {
+                (raw, None)
+            } else {
+                let current = self.sheets[index]
+                    .formats
+                    .get(dest)
+                    .and_then(|&sid| self.styles.get(sid).number_format.as_ref());
+                crate::numfmt::entry(raw, current, this_year)
+            };
+            let (entry, headers) = if has_tables {
+                let headers = self.header_names_at(index, dest);
+                let entry = self.unique_header_input(index, dest, entry);
+                (entry, headers)
+            } else {
+                (entry, Vec::new())
+            };
+            let is_formula = entry.starts_with('=');
+            if is_formula || formulas {
+                formula_places.push(crate::formula::Place {
+                    sheet: index,
+                    at: dest,
+                });
+            }
+            self.sheets[index].set_cell(dest, &entry)?;
+            if let Some(nf) = number_format {
+                let patch = FormatPatch {
+                    number_format: crate::Change::Set(nf),
+                    ..FormatPatch::default()
+                };
+                let cell_range = Range {
+                    start_row: dest.row,
+                    start_col: dest.col,
+                    end_row: dest.row,
+                    end_col: dest.col,
+                };
+                self.sheets[index].set_format(&mut self.styles, cell_range, patch)?;
+                self.formulas.note_format_change(index, cell_range);
+            }
+            if let Some(url) = link {
+                self.sheets[index].objects.links.insert(dest, url);
+            }
+            if !headers.is_empty() {
+                header_renames.push(headers);
+            }
+        }
+
+        if mode == Some(PasteMode::WithSourceWidths) {
             for (offset, &width) in source.widths.iter().enumerate() {
                 let col = target.start_col + offset as u32;
-                self.apply_checked(Op::SetColumnWidth {
-                    sheet: id.to_owned(),
-                    start: col,
-                    end: col,
-                    width,
-                    automatic: None,
-                })?;
+                self.sheets[index].columns.edit(
+                    col,
+                    col,
+                    crate::MAX_COLS,
+                    crate::layout::AxisEdit::Resize(width),
+                )?;
             }
+        }
+
+        let target_area = crate::formula::Area {
+            sheet: index,
+            first: CellRef {
+                row: target.start_row,
+                col: target.start_col,
+            },
+            last: CellRef {
+                row: target.end_row,
+                col: target.end_col,
+            },
+        };
+        self.formulas
+            .batch_edit(&self.sheets, &formula_places, &[target_area]);
+        for headers in header_renames {
+            self.follow_header_names(index, headers);
         }
         Ok(())
     }
@@ -308,12 +484,29 @@ impl Workbook {
         let target = Range {
             start_row: at.row,
             start_col: at.col,
-            end_row: at.row + source.end_row - source.start_row,
-            end_col: at.col + source.end_col - source.start_col,
+            end_row: at
+                .row
+                .checked_add(source.end_row - source.start_row)
+                .ok_or(Error::Bounds(
+                    "the pasted range is outside the engine limits",
+                ))?,
+            end_col: at
+                .col
+                .checked_add(source.end_col - source.start_col)
+                .ok_or(Error::Bounds(
+                    "the pasted range is outside the engine limits",
+                ))?,
         };
         target.check()?;
+        let sheet = self.sheet(id)?;
+        if !sheet.bounds().contains(target) {
+            return Err(Error::Bounds(
+                "the validation range must be inside the sheet",
+            ));
+        }
         let place = Placement { source, target };
-        self.set_data_validation(id, target, None)?;
+        // Validate and translate all rules upfront before mutating (zero Workbook::clone!).
+        let mut prepared = Vec::with_capacity(validations.len());
         for item in validations {
             if !source.contains(item.range) {
                 return Err(Error::Bounds(
@@ -322,6 +515,11 @@ impl Workbook {
             }
             let range = place.range(item.range);
             let rule = item.rule.translated(item.range, range)?;
+            rule.check()?;
+            prepared.push((range, rule));
+        }
+        self.set_data_validation(id, target, None)?;
+        for (range, rule) in prepared {
             self.set_data_validation(id, range, Some(rule))?;
         }
         Ok(())
@@ -338,7 +536,7 @@ impl Workbook {
         let sheet = &mut self.sheets[index];
         let target = placement.target;
 
-        sheet.clear_format(target, protected)?;
+        sheet.clear_format(&mut self.styles, target, protected)?;
         sheet.set_borders(target, super::no_borders())?;
         for item in &source.formats {
             if !source.range.contains(item.range) {
@@ -349,7 +547,7 @@ impl Workbook {
                 format.hidden = crate::Change::Keep;
                 format.locked = crate::Change::Keep;
             }
-            sheet.set_format(placement.range(item.range), format)?;
+            sheet.set_format(&mut self.styles, placement.range(item.range), format)?;
         }
         self.formulas.note_format_change(index, target);
         let sheet = &mut self.sheets[index];
@@ -373,19 +571,24 @@ impl Workbook {
         Ok(())
     }
 
+    #[allow(clippy::too_many_lines)]
     fn paste_range_links(
         &mut self,
         id: &str,
         target: Range,
         source: &ClipboardRange,
+        insert: Option<InsertShift>,
     ) -> Result<(), Error> {
-        let sheet = self.sheet(&source.sheet)?;
-        if !sheet.bounds().contains(source.range) {
+        let src_sheet = self.sheet(&source.sheet)?;
+        if !src_sheet.bounds().contains(source.range) {
             return Err(Error::Bounds(
                 "the linked range must be on the source sheet",
             ));
         }
-        self.sheet(id)?;
+        let index = self.sheet_index(id)?;
+        if !self.sheets[index].bounds().contains(target) {
+            return Err(Error::Bounds("the pasted range must be on the sheet"));
+        }
         let area = u64::from(target.end_row - target.start_row + 1)
             * u64::from(target.end_col - target.start_col + 1);
         if area > 1_000_000 {
@@ -395,7 +598,7 @@ impl Workbook {
         }
         // As Excel's Paste Link writes them (LINK-SHEET-004): one cell as an absolute reference,
         // a range as a relative one in each cell; the sheet's name quoted only when it must be.
-        let name = &sheet.name;
+        let name = &src_sheet.name;
         let prefix = if !name.is_empty()
             && name.chars().all(|c| c.is_alphanumeric() || c == '_')
             && !name.starts_with(|c: char| c.is_ascii_digit())
@@ -410,9 +613,16 @@ impl Workbook {
             target: source.range,
             source: target,
         };
+
+        let mut cells = Vec::with_capacity(area as usize);
+        let check_validation = self.sheets[index].validation.has_overlap(target);
         for row in target.start_row..=target.end_row {
             for col in target.start_col..=target.end_col {
-                let reference = place.cell(CellRef { row, col }).to_a1();
+                let dest = CellRef { row, col };
+                if insert.is_none() {
+                    self.sheets[index].check_uncovered(dest)?;
+                }
+                let reference = place.cell(dest).to_a1();
                 let input = if absolute {
                     let split = reference
                         .find(|c: char| c.is_ascii_digit())
@@ -421,13 +631,63 @@ impl Workbook {
                 } else {
                     format!("={prefix}{reference}")
                 };
-                self.apply_checked(Op::SetCell {
-                    sheet: id.to_owned(),
-                    row,
-                    col,
-                    input,
-                })?;
+                let len = input.chars().count();
+                if len > MAX_INPUT_LEN {
+                    return Err(Error::InputTooLong { len });
+                }
+                if check_validation
+                    && self.sheets[index]
+                        .validation
+                        .get(dest)
+                        .and_then(|rule| rule.error_alert.as_ref())
+                        .is_some_and(|alert| alert.style == crate::ValidationAlertStyle::Blocking)
+                    && !self.validate_cell_input(id, dest, &input)?.valid
+                {
+                    return Err(Error::DataValidationFailed);
+                }
+                cells.push((dest, input));
             }
+        }
+
+        if let Some(shift) = insert {
+            self.shift_cells(id, target, shift == InsertShift::Right, true)?;
+        }
+
+        let mut places = Vec::with_capacity(cells.len());
+        let mut header_renames = Vec::new();
+        let has_tables = !self.sheets[index].objects.tables.is_empty();
+        for (dest, input) in cells {
+            let (entry, headers) = if has_tables {
+                let headers = self.header_names_at(index, dest);
+                let entry = self.unique_header_input(index, dest, input);
+                (entry, headers)
+            } else {
+                (input, Vec::new())
+            };
+            self.sheets[index].set_cell(dest, &entry)?;
+            places.push(crate::formula::Place {
+                sheet: index,
+                at: dest,
+            });
+            if !headers.is_empty() {
+                header_renames.push(headers);
+            }
+        }
+        let target_area = crate::formula::Area {
+            sheet: index,
+            first: CellRef {
+                row: target.start_row,
+                col: target.start_col,
+            },
+            last: CellRef {
+                row: target.end_row,
+                col: target.end_col,
+            },
+        };
+        self.formulas
+            .batch_edit(&self.sheets, &places, &[target_area]);
+        for headers in header_renames {
+            self.follow_header_names(index, headers);
         }
         Ok(())
     }
@@ -477,6 +737,7 @@ impl Workbook {
     /// When the sheet does not exist.
     pub fn copy_sheet(&self, id: &str) -> Result<String, Error> {
         let mut source = Self::without_sheets();
+        source.styles = self.styles.clone();
         let mut sheet = self.sheet(id)?.clone();
         sheet.hidden = false;
         source.sheets.push(sheet);
@@ -540,6 +801,8 @@ impl Workbook {
         copy.rebind_validation_source(&from, &id);
         copy.id = id;
         copy.objects = objects;
+        self.styles
+            .import_regions(&mut copy.formats, &source.styles);
         self.sheets.push(copy);
         self.formulas.rebuild(&self.sheets);
         // Only the pasted sheet should follow names changed by the paste.
@@ -547,7 +810,7 @@ impl Workbook {
         for rename in table_renames {
             for (place, input) in self.formulas.renamed_table_inputs(&self.sheets, &rename) {
                 if place.sheet == index && input.chars().count() <= MAX_INPUT_LEN {
-                    self.sheets[index].cells.insert(place.at, input.into());
+                    self.sheets[index].cells.insert(place.at, &input);
                 }
             }
         }

@@ -179,6 +179,8 @@ pub(super) struct Evaluation {
     /// Cells found to be in a loop with this one: they read as zero.
     cyclic: Vec<Place>,
     bindings: Vec<(Node, Operand)>,
+    /// Reusable argument scratch buffer for `finish_call` (zero alloc per call).
+    call_args: Vec<Operand>,
     call_depth: usize,
     /// Every reference whose cells were worked out, for formulas whose references are computed.
     read: Option<Vec<Area>>,
@@ -190,18 +192,19 @@ pub(super) struct Evaluation {
 
 impl Evaluation {
     pub(super) fn new(formula: &Formula, place: Place, seed: u64) -> Self {
-        Self::with_written(formula, place, seed, written(formula))
+        Self::with_written(formula, place, seed, formula.is_written())
     }
 
     /// Reuses this evaluation's heap buffers for another formula cell.
     pub(super) fn reset(&mut self, formula: &Formula, place: Place, seed: u64) {
         self.place = place;
         self.tasks.clear();
-        self.tasks.push(Task::Root(written(formula)));
+        self.tasks.push(Task::Root(formula.is_written()));
         self.tasks.push(Task::Enter(formula.root));
         self.operands.clear();
         self.cyclic.clear();
         self.bindings.clear();
+        self.call_args.clear();
         self.call_depth = 0;
         if formula.computes_references() {
             if let Some(read) = &mut self.read {
@@ -229,6 +232,7 @@ impl Evaluation {
             operands: Vec::new(),
             cyclic: Vec::new(),
             bindings: Vec::new(),
+            call_args: Vec::new(),
             call_depth: 0,
             read: formula.computes_references().then(Vec::new),
             array_mode: false,
@@ -454,8 +458,12 @@ impl Evaluation {
     }
 
     fn finish_call(&mut self, function: Function, base: usize, book: &Book) {
-        let args: Vec<Operand> = self.operands.drain(base..).collect();
-        let result = self.call(function, args, book);
+        let mut args = std::mem::take(&mut self.call_args);
+        args.clear();
+        args.extend(self.operands.drain(base..));
+        let (result, mut recycled) = self.call(function, args, book);
+        recycled.clear();
+        self.call_args = recycled;
         self.push_operand(result);
     }
 
@@ -711,7 +719,7 @@ impl Evaluation {
                     Array::new(rows, cols, values).map(|array| Operand::Array(Rc::new(array))),
                 ),
             },
-            Expr::Reference(area) => self.operands.push(Operand::Ref(*area)),
+            Expr::Reference(rel) => self.operands.push(Operand::Ref(rel.resolve(self.place))),
             Expr::Table(reference) => match book.table_area(reference, self.place) {
                 Ok((area, table)) => {
                     // The whole table counts as read: its header names the columns.
@@ -972,7 +980,12 @@ impl Evaluation {
             .unwrap_or_else(|| single(self.resolve(operand, book)))
     }
 
-    fn call(&mut self, function: Function, mut args: Vec<Operand>, book: &Book) -> Result<Operand> {
+    fn call(
+        &mut self,
+        function: Function,
+        mut args: Vec<Operand>,
+        book: &Book,
+    ) -> (Result<Operand>, Vec<Operand>) {
         let mut lifted = Vec::new();
         for (i, arg) in args.iter_mut().enumerate() {
             if !matches!(function.param(i), Param::Scalar | Param::Errors) {
@@ -1006,23 +1019,27 @@ impl Evaluation {
         let rows = arrays.iter().map(|a| a.rows).max().unwrap_or(1);
         let cols = arrays.iter().map(|a| a.cols).max().unwrap_or(1);
         if rows.saturating_mul(cols) > MAX_ARRAY {
-            return Err(Code::Number);
+            return (Err(Code::Number), args);
         }
         let mut values = Vec::with_capacity(rows * cols);
+        let mut each = Vec::with_capacity(args.len());
         for r in 0..rows {
             for c in 0..cols {
-                let mut each = args.clone();
+                each.clear();
+                each.extend(args.iter().cloned());
                 for (&i, array) in lifted.iter().zip(&arrays) {
                     each[i] = Operand::Value(array.stretched(r, c));
                 }
-                let result = self.invoke(function, each, book);
+                let (result, recycled) = self.invoke(function, each, book);
+                each = recycled;
                 values.push(match result {
                     Ok(operand) => self.resolve_answer(operand, book),
                     Err(code) => Value::Error(code),
                 });
             }
         }
-        Ok(Operand::Array(Rc::new(Array::new(rows, cols, values)?)))
+        let res = Array::new(rows, cols, values).map(|a| Operand::Array(Rc::new(a)));
+        (res, args)
     }
 
     /// One element of a lifted call: a reference it gives is read now.
@@ -1039,27 +1056,34 @@ impl Evaluation {
         }
     }
 
-    fn invoke(&mut self, function: Function, args: Vec<Operand>, book: &Book) -> Result<Operand> {
+    fn invoke(
+        &mut self,
+        function: Function,
+        args: Vec<Operand>,
+        book: &Book,
+    ) -> (Result<Operand>, Vec<Operand>) {
         for (i, arg) in args.iter().enumerate() {
             if function.param(i) == Param::Scalar
                 && let Operand::Value(Value::Error(code)) | Operand::Cell(Value::Error(code)) = arg
             {
-                return Err(*code);
+                return (Err(*code), args);
             }
         }
         let Some(spec) = function.spec() else {
-            return Err(Code::Name);
+            return (Err(Code::Name), args);
         };
         let Imp::Eager(imp) = spec.imp else {
             unreachable!("lazy functions are evaluated by tasks")
         };
-        imp(&mut Call {
+        let mut call = Call {
             args,
             book,
             place: self.place,
             random: &mut self.random,
             link: &mut self.link,
-        })
+        };
+        let result = imp(&mut call);
+        (result, call.args)
     }
 
     fn literal(&self, rows: &[Vec<Node>], items: Vec<Operand>, book: &Book) -> Result<Operand> {
@@ -1134,10 +1158,10 @@ impl Evaluation {
 
 /// Whether a formula's answer can be a range as written: a reference, or one that `IF` or
 /// another function choosing among its arguments gives.
-fn written(formula: &Formula) -> bool {
-    match &formula.nodes[formula.root] {
-        Expr::Reference(_) | Expr::InvalidRef => true,
-        Expr::Call(function, args) => {
+pub(super) fn is_written_ast(nodes: &[Expr], root: Node) -> bool {
+    match nodes.get(root) {
+        Some(Expr::Reference(_) | Expr::InvalidRef) => true,
+        Some(Expr::Call(function, args)) => {
             let mut pending: Vec<Node> = match function.spec().map(|spec| spec.imp) {
                 Some(Imp::Lazy(Lazy::IfError | Lazy::IfNa)) => args.as_slice().to_vec(),
                 Some(Imp::Lazy(Lazy::Let | Lazy::Lambda | Lazy::Helper(_) | Lazy::Group(_))) => {
@@ -1147,7 +1171,7 @@ fn written(formula: &Formula) -> bool {
                 _ => return false,
             };
             while let Some(node) = pending.pop() {
-                match &formula.nodes[node] {
+                match &nodes[node] {
                     Expr::Reference(_) | Expr::InvalidRef => return true,
                     Expr::Call(function, args) => match function.spec().map(|spec| spec.imp) {
                         Some(Imp::Lazy(Lazy::IfError | Lazy::IfNa)) => {
@@ -1315,7 +1339,7 @@ pub(super) fn numeric_text(text: &str, year: i32) -> Result<f64> {
 
 pub(super) fn text(value: Value) -> Result<String> {
     match value {
-        Value::Text(s) => Ok(s),
+        Value::Text(s) => Ok(s.to_string()),
         Value::Number(n) => Ok(number_text(n)),
         Value::Bool(b) => Ok(if b { "TRUE" } else { "FALSE" }.into()),
         Value::Empty => Ok(String::new()),
@@ -1388,7 +1412,7 @@ pub(super) fn bounded_text(value: String) -> Result<Value> {
     if value.chars().count() > MAX_TEXT_RESULT {
         Err(Code::Value)
     } else {
-        Ok(Value::Text(value))
+        Ok(Value::Text(std::sync::Arc::from(value)))
     }
 }
 
@@ -1410,7 +1434,7 @@ pub(super) fn compare(left: &Value, right: &Value) -> Result<Ordering> {
     match (left, right) {
         (V::Error(code), _) | (_, V::Error(code)) => Err(*code),
         (V::Number(a), V::Number(b)) => a.partial_cmp(b).ok_or(Code::Number),
-        (V::Text(a), V::Text(b)) => Ok(a.to_lowercase().cmp(&b.to_lowercase())),
+        (V::Text(a), V::Text(b)) => Ok(crate::cell::cmp_lower(a, b)),
         (V::Bool(a), V::Bool(b)) => Ok(a.cmp(b)),
         (V::Empty, V::Number(_)) => compare(&V::Number(0.0), right),
         (V::Empty, V::Bool(_)) => compare(&V::Bool(false), right),

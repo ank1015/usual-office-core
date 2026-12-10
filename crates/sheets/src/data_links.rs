@@ -109,10 +109,11 @@ fn scalar(value: &LinkScalar, format: Option<&str>) -> Value {
         LinkScalar::Number(n) if n.is_finite() => Value::Number(*n),
         LinkScalar::Number(_) => Value::Error(FormulaError::Number),
         LinkScalar::Boolean(b) => Value::Bool(*b),
-        LinkScalar::String(text) if format == Some("date") => {
-            iso_date(text).map_or_else(|| Value::Text(text.clone()), Value::Number)
-        }
-        LinkScalar::String(text) => Value::Text(text.clone()),
+        LinkScalar::String(text) if format == Some("date") => iso_date(text).map_or_else(
+            || Value::Text(std::sync::Arc::from(text.as_str())),
+            Value::Number,
+        ),
+        LinkScalar::String(text) => Value::Text(std::sync::Arc::from(text.as_str())),
     }
 }
 
@@ -150,13 +151,15 @@ pub(crate) fn link_answer(entry: Option<&DataLink>) -> LinkAnswer {
     match &entry.cached {
         None if entry.error.is_some() => LinkAnswer::Value(Value::Error(FormulaError::Reference)),
         None => LinkAnswer::Value(Value::Error(FormulaError::NotAvailable)),
-        Some(LinkValue::Text { paragraphs }) => LinkAnswer::Value(Value::Text(
-            paragraphs
-                .iter()
-                .map(|p| p.text.as_str())
-                .collect::<Vec<_>>()
-                .join("\n"),
-        )),
+        Some(LinkValue::Text { paragraphs }) => {
+            LinkAnswer::Value(Value::Text(std::sync::Arc::from(
+                paragraphs
+                    .iter()
+                    .map(|p| p.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )))
+        }
         Some(LinkValue::Value { value, format, .. }) => {
             LinkAnswer::Value(scalar(value, format.as_deref()))
         }
@@ -169,13 +172,17 @@ pub(crate) fn link_answer(entry: Option<&DataLink>) -> LinkAnswer {
             }
             let mut values = Vec::with_capacity((rows.len() + 1) * columns.len());
             if header {
-                values.extend(columns.iter().map(|c| Value::Text(c.name.clone())));
+                values.extend(
+                    columns
+                        .iter()
+                        .map(|c| Value::Text(std::sync::Arc::from(c.name.as_str()))),
+                );
             }
             for row in rows {
                 values.extend(row.iter().map(|cell| match &cell.value {
                     Some(value) => scalar(value, None),
                     None if cell.text.is_empty() => Value::Empty,
-                    None => Value::Text(cell.text.clone()),
+                    None => Value::Text(std::sync::Arc::from(cell.text.as_str())),
                 }));
             }
             LinkAnswer::Array(
@@ -493,8 +500,18 @@ impl Workbook {
     /// A cell's value, number format and text as it shows them; no value when it is empty.
     fn link_cell(&self, sheet: usize, at: CellRef) -> (Option<LinkScalar>, Option<String>, String) {
         let place = Place { sheet, at };
-        let view = match self.sheets[sheet].cells.get(&at) {
-            Some(input) => Some(self.view(place, input)),
+        let data = &self.sheets[sheet];
+        let view = match data.cells.get_val(at) {
+            Some(val) => {
+                let value = if val.is_formula() {
+                    self.formulas.formula_value(place)
+                } else {
+                    data.cells.value_of(val)
+                };
+                let mut buf = [0u8; 32];
+                let input = data.cells.format_val(val, &mut buf);
+                Some(self.shown(place, input, value))
+            }
             None => self
                 .formulas
                 .spilled(place)
@@ -505,7 +522,7 @@ impl Workbook {
         };
         let value = match &view.value {
             Value::Number(n) => Some(LinkScalar::Number(*n)),
-            Value::Text(t) => Some(LinkScalar::String(t.clone())),
+            Value::Text(t) => Some(LinkScalar::String(t.to_string())),
             Value::Bool(b) => Some(LinkScalar::Boolean(*b)),
             Value::Empty => None,
             Value::Error(e) => Some(LinkScalar::String(numfmt::error_code(*e).to_owned())),
@@ -525,14 +542,16 @@ impl Workbook {
         let own = self.sheets[place.sheet]
             .formats
             .get(place.at)
-            .and_then(|f| f.number_format.clone())
+            .and_then(|&id| self.styles.get(id).number_format.clone())
             .filter(|f| f.kind != NumberFormatKind::Automatic);
         own.or_else(|| {
             self.sheets[place.sheet]
                 .cells
-                .get(&place.at)
-                .filter(|input| input.starts_with('='))
-                .and_then(|_| self.formulas.inherited_format(&self.sheets, place))
+                .get_formula(place.at)
+                .and_then(|_| {
+                    self.formulas
+                        .inherited_format(&self.sheets, &self.styles, place)
+                })
         })
     }
 

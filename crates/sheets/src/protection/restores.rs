@@ -68,11 +68,11 @@ impl Workbook {
                 row: cell.row,
                 col: cell.col,
             };
-            let now = data.cells.get(&at).map(crate::cell::CellStr::as_str);
-            if now == cell.input.as_deref() {
+            let now = data.cells.get_input_cow(at);
+            if now.as_deref() == cell.input.as_deref() {
                 continue;
             }
-            if let (Some(now), Some(was)) = (now, cell.input.as_deref())
+            if let (Some(now), Some(was)) = (now.as_deref(), cell.input.as_deref())
                 && crate::formula::same_but_references(now, was)
             {
                 rewritten.insert(at);
@@ -119,7 +119,7 @@ impl Workbook {
             }
         }
         if let Some(formats) = formats
-            && !(allowed(Action::FormatCells) && keeps_locks(&data.formats, formats))
+            && !(allowed(Action::FormatCells) && keeps_locks(&data.formats, &self.styles, formats))
         {
             return Ok(false);
         }
@@ -129,7 +129,7 @@ impl Workbook {
         if let Some(validation) = validation {
             let mut after = data.validation.clone();
             put_regions(&mut after, Some(validation.clone()));
-            if !same_but_references(&data.validation.0, &after.0) {
+            if !same_but_references(data.validation.as_slice(), after.as_slice()) {
                 return Ok(false);
             }
         }
@@ -223,14 +223,21 @@ fn list_allowed<T: Identified + Clone + Serialize>(
 
 /// Whether formats put back leave every cell locked or unlocked, hidden or shown, as it is:
 /// Format cells never changes those.
-fn keeps_locks(current: &Regions<CellFormat>, restore: &RegionsRestore<CellFormat>) -> bool {
+fn keeps_locks(
+    current: &Regions<crate::style_table::StyleId>,
+    styles: &crate::style_table::StyleTable,
+    restore: &RegionsRestore<CellFormat>,
+) -> bool {
+    let mut after_styles = styles.clone();
     let mut after = current.clone();
-    put_regions(&mut after, Some(restore.clone()));
-    let flagged = |regions: &Regions<CellFormat>, flag: fn(&CellFormat) -> bool| -> Vec<Range> {
+    crate::restore::put_format_regions(&mut after, &mut after_styles, Some(restore.clone()));
+    let flagged = |regions: &Regions<crate::style_table::StyleId>,
+                   table: &crate::style_table::StyleTable,
+                   flag: fn(&CellFormat) -> bool|
+     -> Vec<Range> {
         regions
-            .0
             .iter()
-            .filter(|r| flag(&r.value))
+            .filter(|r| flag(table.get(r.value)))
             .map(|r| r.range)
             .collect()
     };
@@ -239,7 +246,10 @@ fn keeps_locks(current: &Regions<CellFormat>, restore: &RegionsRestore<CellForma
     [unlocked as fn(&CellFormat) -> bool, hidden]
         .into_iter()
         .all(|flag| {
-            let (before, after) = (flagged(current, flag), flagged(&after, flag));
+            let (before, after) = (
+                flagged(current, styles, flag),
+                flagged(&after, &after_styles, flag),
+            );
             covers(&before, &after) && covers(&after, &before)
         })
 }

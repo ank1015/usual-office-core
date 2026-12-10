@@ -5,9 +5,6 @@
 use crate::formula::Place;
 use crate::{CellRef, CellView, Error, MAX_COLS, MAX_ROWS, Range, Value, Workbook};
 
-/// Up to this many rows, an area is read row by row; a taller one in one pass over its rows.
-const ROW_BY_ROW: u32 = 4096;
-
 /// Formula and spill changes on one sheet since the last drain.
 #[derive(Debug, Default)]
 pub struct RecalcChanges {
@@ -94,18 +91,23 @@ impl Workbook {
         let mut first = true;
         let mut in_iter = inputs.iter().peekable();
         let mut sp_iter = spilled.into_iter().peekable();
+        let mut text_buf = [0u8; 32];
         loop {
             match (in_iter.peek(), sp_iter.peek()) {
-                (Some(&(&at_in, input)), Some(&(at_sp, _))) => {
+                (Some(&(at_in, val)), Some(&(at_sp, _))) => {
                     if at_in <= at_sp {
                         in_iter.next();
-                        let view = self.view(
-                            Place {
-                                sheet: index,
-                                at: at_in,
-                            },
-                            input,
-                        );
+                        let place = Place {
+                            sheet: index,
+                            at: at_in,
+                        };
+                        let value = if val.is_formula() {
+                            self.formulas.formula_value(place)
+                        } else {
+                            inputs.value_of(val)
+                        };
+                        let input = inputs.format_val(val, &mut text_buf);
+                        let view = self.shown(place, input, value);
                         write_cell_compact(&mut buf, &view, &mut first);
                     } else {
                         let (at_sp, val) = sp_iter.next().expect("peeked");
@@ -120,15 +122,19 @@ impl Workbook {
                         write_cell_compact(&mut buf, &view, &mut first);
                     }
                 }
-                (Some(&(&at_in, input)), None) => {
+                (Some(&(at_in, val)), None) => {
                     in_iter.next();
-                    let view = self.view(
-                        Place {
-                            sheet: index,
-                            at: at_in,
-                        },
-                        input,
-                    );
+                    let place = Place {
+                        sheet: index,
+                        at: at_in,
+                    };
+                    let value = if val.is_formula() {
+                        self.formulas.formula_value(place)
+                    } else {
+                        inputs.value_of(val)
+                    };
+                    let input = inputs.format_val(val, &mut text_buf);
+                    let view = self.shown(place, input, value);
                     write_cell_compact(&mut buf, &view, &mut first);
                 }
                 (None, Some(_)) => {
@@ -175,33 +181,16 @@ impl Workbook {
         let index = self.sheet_index(sheet)?;
         let inputs = &self.sheets[index].cells;
         let mut cells = Vec::new();
-        let mut take = |(&at, input): (&CellRef, &crate::cell::CellStr)| {
-            if at.col >= area.start_col && at.col <= area.end_col {
-                cells.push(self.view(Place { sheet: index, at }, input));
-            }
-        };
-        if area.end_row.saturating_sub(area.start_row) < ROW_BY_ROW {
-            for row in area.start_row..=area.end_row {
-                let first = CellRef {
-                    row,
-                    col: area.start_col,
-                };
-                let last = CellRef {
-                    row,
-                    col: area.end_col,
-                };
-                inputs.range(first..=last).for_each(&mut take);
-            }
-        } else {
-            let first = CellRef {
-                row: area.start_row,
-                col: 0,
+        let mut text_buf = [0u8; 32];
+        for (at, val) in inputs.range(area) {
+            let place = Place { sheet: index, at };
+            let value = if val.is_formula() {
+                self.formulas.formula_value(place)
+            } else {
+                inputs.value_of(val)
             };
-            let last = CellRef {
-                row: area.end_row,
-                col: u32::MAX,
-            };
-            inputs.range(first..=last).for_each(&mut take);
+            let input = inputs.format_val(val, &mut text_buf);
+            cells.push(self.shown(place, input, value));
         }
         self.add_spilled(index, Some(area), &mut cells);
         Ok(cells)
@@ -250,14 +239,15 @@ impl Workbook {
         if next_col >= MAX_COLS {
             return Ok(None);
         }
-        let first = CellRef { row, col: next_col };
-        let last = CellRef {
-            row,
-            col: MAX_COLS - 1,
+        let span = Range {
+            start_row: row,
+            end_row: row,
+            start_col: next_col,
+            end_col: MAX_COLS - 1,
         };
         let mut found = self.sheets[index]
             .cells
-            .range(first..=last)
+            .range(span)
             .next()
             .map(|(at, _)| at.col);
         for (at, _) in self.formulas.spilled_cells(index) {
@@ -289,15 +279,12 @@ impl Workbook {
         if !by_row {
             let mut cols: Vec<u32> = self.sheets[index]
                 .cells
-                .range(
-                    CellRef {
-                        row: from.row,
-                        col: 0,
-                    }..=CellRef {
-                        row: from.row,
-                        col: MAX_COLS - 1,
-                    },
-                )
+                .range(Range {
+                    start_row: from.row,
+                    end_row: from.row,
+                    start_col: 0,
+                    end_col: MAX_COLS - 1,
+                })
                 .map(|(at, _)| at.col)
                 .collect();
             let spilled = self.formulas.spilled_cells(index);
@@ -350,21 +337,27 @@ impl Workbook {
                 .filter(|&r| r < count)
                 .and_then(|start| {
                     inputs
-                        .range(CellRef { row: start, col: 0 }..)
-                        .find(|(at, _)| at.col == from.col && at.row < count)
+                        .range(Range {
+                            start_row: start,
+                            end_row: count - 1,
+                            start_col: from.col,
+                            end_col: from.col,
+                        })
+                        .next()
                         .map(|(at, _)| at.row)
                 })
-        } else {
+        } else if from.row > 0 {
             inputs
-                .range(
-                    ..CellRef {
-                        row: from.row,
-                        col: 0,
-                    },
-                )
-                .rev()
-                .find(|(at, _)| at.col == from.col)
+                .range(Range {
+                    start_row: 0,
+                    end_row: from.row - 1,
+                    start_col: from.col,
+                    end_col: from.col,
+                })
+                .next_back()
                 .map(|(at, _)| at.row)
+        } else {
+            None
         };
         for (at, _) in self.formulas.spilled_cells(index) {
             if at.col != from.col {
@@ -452,7 +445,7 @@ impl Workbook {
 
     fn has_occupied_at(&self, index: usize, row: u32, col: u32) -> bool {
         let at = CellRef { row, col };
-        self.sheets[index].cells.contains_key(&at)
+        self.sheets[index].cells.contains_key(at)
             || self.formulas.spilled(Place { sheet: index, at }).is_some()
     }
 
@@ -464,14 +457,14 @@ impl Workbook {
         start_col: u32,
         end_col: u32,
     ) -> bool {
-        let first = CellRef {
-            row,
-            col: start_col,
-        };
-        let last = CellRef { row, col: end_col };
         if self.sheets[index]
             .cells
-            .range(first..=last)
+            .range(Range {
+                start_row: row,
+                end_row: row,
+                start_col,
+                end_col,
+            })
             .next()
             .is_some()
         {
@@ -493,18 +486,19 @@ impl Workbook {
         let cells = &self.sheets[index].cells;
         if end_row.saturating_sub(start_row) < 64 {
             for row in start_row..=end_row {
-                if cells.contains_key(&CellRef { row, col }) {
+                if cells.contains_key(CellRef { row, col }) {
                     return true;
                 }
             }
         } else if cells
-            .range(
-                CellRef {
-                    row: start_row,
-                    col,
-                }..=CellRef { row: end_row, col },
-            )
-            .any(|(at, _)| at.col == col)
+            .range(Range {
+                start_row,
+                end_row,
+                start_col: col,
+                end_col: col,
+            })
+            .next()
+            .is_some()
         {
             return true;
         }
@@ -644,7 +638,7 @@ fn write_cell_compact(buf: &mut Vec<u8>, cell: &CellView, first: &mut bool) {
     ) = match &cell.value {
         Value::Empty => (0, cell.input.is_empty(), None, None, None),
         Value::Number(n) => (1, safe_int_matches(*n, &cell.input), Some(*n), None, None),
-        Value::Text(s) => (2, s == &cell.input, None, Some(s.as_str()), None),
+        Value::Text(s) => (2, &**s == cell.input.as_str(), None, Some(&**s), None),
         Value::Bool(true) => (3, cell.input == "TRUE", None, None, None),
         Value::Bool(false) => (4, cell.input == "FALSE", None, None, None),
         Value::Error(e) => (5, false, None, None, Some(*e)),

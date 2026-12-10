@@ -46,7 +46,7 @@ const fn one() -> u32 {
 pub(super) fn write(book: &Workbook) -> Option<Vec<u8>> {
     let mut cells = Vec::new();
     for (place, _) in book.formulas.link_uses() {
-        let Some(formula) = book.sheets[place.sheet].cells.get(&place.at) else {
+        let Some(formula) = book.sheets[place.sheet].cells.get_formula(place.at) else {
             continue;
         };
         let (rows, cols) = book.formulas.spill_last(place).map_or((1, 1), |end| {
@@ -55,7 +55,7 @@ pub(super) fn write(book: &Workbook) -> Option<Vec<u8>> {
         cells.push(KeptCell {
             sheet: place.sheet,
             cell: place.at.to_a1(),
-            formula: formula.to_string_owned(),
+            formula: formula.to_owned(),
             rows,
             cols,
         });
@@ -124,12 +124,12 @@ fn restore(book: &mut Workbook, json: &str, sheets: &BTreeMap<usize, String>) ->
             for col in place.at.col..place.at.col.saturating_add(cell.cols) {
                 if (row, col) != (place.at.row, place.at.col) {
                     let at = CellRef { row, col };
-                    data.cells.remove(&at);
+                    data.cells.remove(at);
                     data.cached.remove(&at);
                 }
             }
         }
-        data.set_cell(place.at, cell.formula).ok()?;
+        data.set_cell(place.at, &cell.formula).ok()?;
     }
     std::rc::Rc::make_mut(&mut book.formulas.links).extend(links);
     Some(())

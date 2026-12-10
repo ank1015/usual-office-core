@@ -37,7 +37,7 @@ fn criteria(a: &Array, headers: &[Value], year: i32) -> Result<Vec<Vec<(usize, C
                         && !s.starts_with(['=', '<', '>'])
                         && s.parse::<f64>().is_err() =>
                 {
-                    Value::Text(format!("{s}*"))
+                    Value::Text(format!("{s}*").into())
                 }
                 other => other.clone(),
             };

@@ -87,7 +87,7 @@ impl Complex {
             }
             output.push(unit.unwrap_or('i'));
         }
-        Ok(Operand::Value(Value::Text(output)))
+        Ok(Operand::Value(Value::Text(output.into())))
     }
 
     fn with(self, real: f64, imaginary: f64) -> Self {

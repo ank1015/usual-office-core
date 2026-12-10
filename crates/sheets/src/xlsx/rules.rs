@@ -334,7 +334,7 @@ pub(super) fn read(
                     .apply_op(Op::SetDataValidation {
                         sheet: id.into(),
                         range,
-                        rule: Some(rule),
+                        rule: Some(Box::new(rule)),
                     })
                     .is_ok()
             {
@@ -391,7 +391,7 @@ pub(super) fn read(
         if book
             .apply_op(Op::SetConditionalRule {
                 sheet: id.into(),
-                rule,
+                rule: Box::new(rule),
             })
             .is_err()
         {

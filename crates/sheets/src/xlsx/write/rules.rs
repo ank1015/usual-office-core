@@ -183,14 +183,14 @@ pub(super) fn bar_extensions(w: &mut Writer, sheet: &Sheet, sheet_index: usize) 
 }
 
 fn validations(w: &mut Writer, book: &Workbook, s: &Sheet) {
-    if s.validation.0.is_empty() {
+    if s.validation.is_empty() {
         return;
     }
     w.open(
         "dataValidations",
-        &[("count", &s.validation.0.len().to_string())],
+        &[("count", &s.validation.len().to_string())],
     );
-    for r in &s.validation.0 {
+    for r in s.validation.iter() {
         let v = &r.value;
         let mut a = vec![
             ("sqref", range_a1(r.range)),

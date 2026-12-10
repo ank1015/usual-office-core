@@ -124,7 +124,7 @@ fn sort_order(a: &Value, b: &Value, ascending: bool) -> Ordering {
     }
     let order = match (a, b) {
         (Value::Number(x), Value::Number(y)) => x.total_cmp(y),
-        (Value::Text(x), Value::Text(y)) => x.to_lowercase().cmp(&y.to_lowercase()),
+        (Value::Text(x), Value::Text(y)) => crate::cell::cmp_lower(x, y),
         (Value::Bool(x), Value::Bool(y)) => x.cmp(y),
         _ => rank(a).cmp(&rank(b)),
     };

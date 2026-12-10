@@ -400,7 +400,7 @@ impl Workbook {
         Ok((block.start_row..=block.end_row)
             .map(|line| {
                 let at = axis.cell(line, key.index);
-                let direct = data.formats.get(at);
+                let direct = data.formats.get(at).map(|&id| self.styles.get(id));
                 let conditional = effective.get(&at);
                 let (matched, first) = match &key.order {
                     DataSortOrder::CellColor { color, first } => {
@@ -602,18 +602,7 @@ impl Workbook {
         let data = &self.sheets[index];
         let mut rewritten = BTreeMap::new();
         let mut inherited_formats = Vec::new();
-        for (&at, input) in data.cells.range(
-            CellRef {
-                row: area.start_row,
-                col: 0,
-            }..,
-        ) {
-            if at.row > area.end_row {
-                break;
-            }
-            if !input.starts_with('=') || !area.has(at) {
-                continue;
-            }
+        for (at, input) in data.cells.formulas_in_range(area) {
             if let Some(dest) = relocate_cell(area, axis, &to, at) {
                 let place = Place { sheet: index, at };
                 if sorting
@@ -621,10 +610,12 @@ impl Workbook {
                     && data
                         .formats
                         .get(at)
-                        .and_then(|f| f.number_format.as_ref())
+                        .and_then(|&id| self.styles.get(id).number_format.as_ref())
                         .is_none_or(|f| f.kind == NumberFormatKind::Automatic)
-                    && matches!(self.formulas.value(place, input), Value::Number(_))
-                    && let Some(format) = self.formulas.inherited_format(&self.sheets, place)
+                    && matches!(self.formulas.formula_value(place), Value::Number(_))
+                    && let Some(format) =
+                        self.formulas
+                            .inherited_format(&self.sheets, &self.styles, place)
                 {
                     inherited_formats.push((dest, format));
                 }
@@ -640,23 +631,56 @@ impl Workbook {
                 if len > MAX_INPUT_LEN {
                     return Err(Error::InputTooLong { len });
                 }
-                if moved != input.as_str() {
+                if moved != input {
                     rewritten.insert(at, moved);
                 }
             }
         }
+        let mut formula_places: Vec<Place> = self.sheets[index]
+            .cells
+            .formulas_in_range(block)
+            .map(|(at, _)| Place { sheet: index, at })
+            .collect();
         self.sheets[index].relocate_lines(block, axis, &to, rewritten);
-        self.formulas.sheets_changed(&self.sheets);
+        formula_places.extend(
+            self.sheets[index]
+                .cells
+                .formulas_in_range(block)
+                .map(|(at, _)| Place { sheet: index, at }),
+        );
+        usual_base::sort::sort(&mut formula_places);
+        formula_places.dedup();
+        let block_area = crate::formula::Area {
+            sheet: index,
+            first: CellRef {
+                row: block.start_row,
+                col: block.start_col,
+            },
+            last: CellRef {
+                row: block.end_row,
+                col: block.end_col,
+            },
+        };
+        self.formulas
+            .batch_edit(&self.sheets, &formula_places, &[block_area]);
         // A moved formula keeps its number format when its rewritten references would change it.
         for (at, number_format) in inherited_formats {
             let place = Place { sheet: index, at };
-            if self.formulas.inherited_format(&self.sheets, place).as_ref() == Some(&number_format)
+            if self
+                .formulas
+                .inherited_format(&self.sheets, &self.styles, place)
+                .as_ref()
+                == Some(&number_format)
             {
                 continue;
             }
             let formats = &mut self.sheets[index].formats;
-            let mut format = formats.get(at).cloned().unwrap_or_default();
+            let mut format = formats
+                .get(at)
+                .map(|&id| self.styles.get(id).clone())
+                .unwrap_or_default();
             format.number_format = Some(number_format);
+            let style_id = self.styles.intern(format);
             formats.set(
                 Range {
                     start_row: at.row,
@@ -664,7 +688,7 @@ impl Workbook {
                     start_col: at.col,
                     end_col: at.col,
                 },
-                Some(format),
+                Some(style_id),
             );
         }
         Ok(())
@@ -761,31 +785,13 @@ impl Sheet {
         block: Range,
         axis: DataAxis,
         to: &dyn Fn(u32) -> Option<u32>,
-        mut rewritten: BTreeMap<CellRef, String>,
+        rewritten: BTreeMap<CellRef, String>,
     ) {
         let area = axis.orient(block);
         let moved = |at: CellRef| relocate_cell(area, axis, to, at);
-        // Translation has succeeded for every formula. Move the existing strings rather
-        // than cloning the selected cells and then deleting their originals.
-        let mut relocated: BTreeMap<_, _> = self
-            .cells
-            .extract_if(area.cell_bounds(), |at, _| area.has(*at))
-            .filter_map(|(at, input)| {
-                moved(at).map(|dest| {
-                    let value = if input.starts_with('=') {
-                        rewritten.remove(&at).map_or(input, Into::into)
-                    } else {
-                        input
-                    };
-                    (dest, value)
-                })
-            })
-            .collect();
-        if relocated.len() > self.cells.len() {
-            self.cells.append(&mut relocated);
-        } else {
-            self.cells.extend(relocated);
-        }
+        // Translation has succeeded for every formula. Move the existing entries in-place
+        // without re-interning unchanged strings.
+        self.cells.relocate_in_range(area, moved, rewritten);
         self.objects.links = std::mem::take(&mut self.objects.links)
             .into_iter()
             .filter_map(|(at, url)| moved(at).map(|at| (at, url)))
@@ -846,7 +852,7 @@ fn permute_lines<T: Clone + PartialEq>(
     let permutation = (block.start_row..=block.end_row).all(|line| to(line).is_some());
     let mut pieces: Vec<Region<T>> = Vec::new();
     let mut kept = Vec::new();
-    for region in &regions.0 {
+    for region in regions.iter() {
         if let Some(inside) = axis.orient(region.range).intersection(block) {
             if permutation && (inside.start_row, inside.end_row) == (block.start_row, block.end_row)
             {
@@ -891,9 +897,11 @@ fn permute_lines<T: Clone + PartialEq>(
         }
     }
     regions.set(axis.orient(block), None);
-    regions.0.extend(pieces);
-    regions.0.extend(kept);
-    usual_base::sort::sort_by_key(&mut regions.0, |r| r.range);
+    regions.mutate_sorted(|items| {
+        items.extend(pieces);
+        items.extend(kept);
+        usual_base::sort::sort_by_key(items, |r| r.range);
+    });
 }
 
 #[cfg(test)]
@@ -911,7 +919,7 @@ mod tests {
             Value::Number(10.0),
             Value::Text("A".into()),
             Value::Bool(false),
-            Value::Text(String::new()),
+            Value::Text("".into()),
             Value::Number(-1.0),
         ];
         usual_base::sort::sort_by(&mut values, |a, b| compare(a, b, true, false));
@@ -926,7 +934,7 @@ mod tests {
                 Value::Bool(true),
                 Value::Error(FormulaError::Value),
                 Value::Empty,
-                Value::Text(String::new()),
+                Value::Text("".into()),
             ]
         );
         usual_base::sort::sort_by(&mut values, |a, b| compare(a, b, false, false));

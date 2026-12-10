@@ -336,7 +336,7 @@ impl Groups {
             if has_header {
                 values.get(0, col).clone()
             } else {
-                Value::Text(format!("Field{}", index + 1))
+                Value::Text(format!("Field{}", index + 1).into())
             }
         };
         if show {

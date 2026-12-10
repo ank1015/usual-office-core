@@ -14,7 +14,7 @@ use super::{
 };
 
 /// Which rows of a table a reference takes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "Structured references may combine row specifiers such as [#Headers],[#Data]"
@@ -28,7 +28,7 @@ pub(crate) struct Rows {
 }
 
 /// A table reference as written.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct TableRef {
     pub(crate) table: String,
     pub(super) implicit: bool,

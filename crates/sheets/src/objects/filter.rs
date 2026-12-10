@@ -571,7 +571,10 @@ impl Workbook {
             col: filter.column,
         };
         let value = self.value_at(sheet, at);
-        let format = self.sheets[sheet].formats.get(at);
+        let format = self.sheets[sheet]
+            .formats
+            .get(at)
+            .map(|&id| self.styles.get(id));
         let text = display(&value, format.and_then(|f| f.number_format.as_ref())).text;
         let criteria = &filter.criteria;
         if !criteria.hidden_values.is_empty() && criteria.hidden_values.binary_search(&text).is_ok()
@@ -612,12 +615,12 @@ impl Workbook {
 
     /// A cell's current value: empty when it has no input.
     pub(crate) fn value_at(&self, sheet: usize, at: CellRef) -> Value {
-        self.sheets[sheet]
-            .cells
-            .get(&at)
-            .map_or(Value::Empty, |input| {
-                self.formulas.value(Place { sheet, at }, input)
-            })
+        let data = &self.sheets[sheet];
+        match data.cells.get_val(at) {
+            Some(val) if val.is_formula() => self.formulas.formula_value(Place { sheet, at }),
+            Some(val) => data.cells.value_of(val),
+            None => Value::Empty,
+        }
     }
 }
 

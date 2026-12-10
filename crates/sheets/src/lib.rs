@@ -3,6 +3,7 @@
 
 pub mod border;
 pub mod cell;
+mod cell_store;
 pub mod data;
 mod data_links;
 mod error;
@@ -29,6 +30,7 @@ mod reverse;
 pub mod schema;
 mod sheet;
 mod structure;
+mod style_table;
 #[cfg(feature = "verify-reverse")]
 mod verify;
 pub mod workbook;

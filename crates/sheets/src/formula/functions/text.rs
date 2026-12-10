@@ -19,7 +19,7 @@ pub(super) fn concatenate(c: &mut Call) -> Result<Operand> {
             output.append(&to_text(value)?)?;
         }
     }
-    val(Ok(Value::Text(output.value)))
+    val(Ok(Value::Text(output.value.into())))
 }
 
 pub(super) fn concat(c: &mut Call) -> Result<Operand> {
@@ -49,7 +49,7 @@ pub(super) fn textjoin(c: &mut Call) -> Result<Operand> {
         }
         output.append(part)?;
     }
-    val(Ok(Value::Text(output.value)))
+    val(Ok(Value::Text(output.value.into())))
 }
 
 /// A count of characters argument: negative is `#VALUE!`.
@@ -518,7 +518,7 @@ pub(super) fn arraytotext(c: &mut Call) -> Result<Operand> {
     if strict {
         out.append("}")?;
     }
-    Ok(Operand::Value(Value::Text(out.value)))
+    Ok(Operand::Value(Value::Text(out.value.into())))
 }
 
 // The engine's English editing language uses single-byte text semantics.

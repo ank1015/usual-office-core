@@ -141,6 +141,125 @@ pub(super) enum Rounding {
     Down,
 }
 
+/// Exact powers of ten representable in `f64` (10^0 ..= 10^22).
+const POW10_F64: [f64; 23] = [
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
+    1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
+];
+
+/// Exact powers of ten in `u64` (10^0 ..= 10^15).
+const POW10_U64: [u64; 16] = [
+    1,
+    10,
+    100,
+    1_000,
+    10_000,
+    100_000,
+    1_000_000,
+    10_000_000,
+    100_000_000,
+    1_000_000_000,
+    10_000_000_000,
+    100_000_000_000,
+    1_000_000_000_000,
+    10_000_000_000_000,
+    100_000_000_000_000,
+    1_000_000_000_000_000,
+];
+
+/// Scales `abs > 0` into its exact 15-significant-digit integer `m` (`10^14 <= m < 10^15`) and
+/// decimal exponent `exp` (such that `abs ≈ m * 10^(exp - 14)`) using exact `f64` powers of 10
+/// when in the common range (`-8 <= exp <= 22`). Returns `None` outside the exact fast range.
+#[inline]
+#[allow(clippy::cast_sign_loss)]
+fn sig15_fast(abs: f64) -> Option<(u64, i32)> {
+    // Only use exact POW10_F64 scaling when |14 - exp| <= 22 => -8 <= exp <= 36.
+    // Restrict slightly further so `abs * 10^shift` or `abs / 10^(-shift)` never loses precision
+    // before rounding to the 15-digit integer.
+    if !(1e-8..1e22).contains(&abs) {
+        return None;
+    }
+    let mut exp = abs.log10().floor() as i32;
+    // Correct any off-by-one from `log10()` rounding near exact powers of 10
+    // (e.g. `9.99999999999999e15.log10()` rounds up to `16.0`).
+    if exp >= 0 {
+        let e = exp as usize;
+        if e < POW10_F64.len() && abs < POW10_F64[e] {
+            exp -= 1;
+        } else if e + 1 < POW10_F64.len() && abs >= POW10_F64[e + 1] {
+            exp += 1;
+        }
+    } else {
+        let e = (-exp) as usize;
+        if e < POW10_F64.len() && abs * POW10_F64[e] < 1.0 {
+            exp -= 1;
+        } else if e >= 1 && e - 1 < POW10_F64.len() && abs * POW10_F64[e - 1] >= 1.0 {
+            exp += 1;
+        }
+    }
+    let shift = 14 - exp;
+    let scaled = if shift >= 0 {
+        let s = usize::try_from(shift).ok()?;
+        if s >= POW10_F64.len() {
+            return None;
+        }
+        abs * POW10_F64[s]
+    } else {
+        let s = usize::try_from(-shift).ok()?;
+        if s >= POW10_F64.len() {
+            return None;
+        }
+        abs / POW10_F64[s]
+    };
+    let mut m = scaled.round() as u64;
+    if m >= 1_000_000_000_000_000 {
+        // Rounding carried to 10^15 (e.g. 9.999999999999999 -> 10.0) or log10 underestimated exp.
+        exp += 1;
+        let shift2 = 14 - exp;
+        let scaled2 = if shift2 >= 0 {
+            let s = usize::try_from(shift2).ok()?;
+            if s >= POW10_F64.len() {
+                return None;
+            }
+            abs * POW10_F64[s]
+        } else {
+            let s = usize::try_from(-shift2).ok()?;
+            if s >= POW10_F64.len() {
+                return None;
+            }
+            abs / POW10_F64[s]
+        };
+        m = scaled2.round() as u64;
+    } else if m < 100_000_000_000_000 {
+        exp -= 1;
+        let shift2 = 14 - exp;
+        let s = usize::try_from(shift2).ok()?;
+        if s >= POW10_F64.len() {
+            return None;
+        }
+        m = (abs * POW10_F64[s]).round() as u64;
+    }
+    if !(100_000_000_000_000..1_000_000_000_000_000).contains(&m) {
+        return None;
+    }
+    Some((m, exp))
+}
+
+#[inline]
+#[allow(clippy::cast_precision_loss)]
+fn scale_u64_pow10(rounded: u64, exp10: i32) -> Option<f64> {
+    if exp10 == 0 {
+        return Some(rounded as f64);
+    }
+    if exp10 > 0 {
+        let s = usize::try_from(exp10).ok()?;
+        POW10_F64.get(s).map(|&p| (rounded as f64) * p)
+    } else {
+        let s = usize::try_from(-exp10).ok()?;
+        POW10_F64.get(s).map(|&p| (rounded as f64) / p)
+    }
+}
+
 /// Rounds to `places` decimals by shifting the decimal digits, not multiplying by a binary
 /// approximation: 1.005 rounds to 1.01 at two places. Numbers are first taken to the 15
 /// significant digits Sheets keeps, so that `ROUNDUP(0.1+0.2, 1)` is 0.3.
@@ -155,7 +274,43 @@ pub(super) fn round_decimal(n: f64, places: f64, mode: Rounding) -> Result<f64> 
         return Ok(0.0);
     }
     let places = places.trunc() as i32;
-    let scientific = format!("{:.14e}", n.abs());
+    let abs = n.abs();
+
+    // Zero-alloc numeric fast path for normal-range numbers and exact f64 powers of 10.
+    if let Some((m, exp)) = sig15_fast(abs) {
+        let drop = 14 - exp - places;
+        if drop <= 0 {
+            if let Some(sig) = scale_u64_pow10(m, exp - 14) {
+                return Ok(sig.copysign(n));
+            }
+        } else if drop > 15 {
+            return Ok(if mode == Rounding::Up {
+                10f64.powi(-places).copysign(n)
+            } else {
+                0.0
+            });
+        } else if let Ok(d) = usize::try_from(drop)
+            && d < POW10_U64.len()
+        {
+            let div = POW10_U64[d];
+            let q = m / div;
+            let r = m % div;
+            let carry = match mode {
+                Rounding::Half => r >= div / 2,
+                Rounding::Up => r > 0,
+                Rounding::Down => false,
+            };
+            let rounded = q + u64::from(carry);
+            if let Some(res) = scale_u64_pow10(rounded, -places)
+                && res.is_finite()
+            {
+                return Ok(res.copysign(n));
+            }
+        }
+    }
+
+    // Fallback for extreme exponents (|exp| outside [-8, 22) or |places| > 22).
+    let scientific = format!("{abs:.14e}");
     let (mantissa, exponent) = scientific.split_once('e').expect("scientific notation");
     let exponent: i32 = exponent.parse().expect("scientific exponent");
     let digits = mantissa.replace('.', "");
@@ -198,6 +353,11 @@ pub(super) fn round_decimal(n: f64, places: f64, mode: Rounding) -> Result<f64> 
 pub(super) fn significant(n: f64) -> f64 {
     if n == 0.0 || !n.is_finite() {
         return n;
+    }
+    if let Some((m, exp)) = sig15_fast(n.abs())
+        && let Some(res) = scale_u64_pow10(m, exp - 14)
+    {
+        return res.copysign(n);
     }
     format!("{n:.14e}").parse().unwrap_or(n)
 }
@@ -690,9 +850,8 @@ pub(super) fn base(c: &mut Call) -> Result<Operand> {
         }
     }
     digits.resize(digits.len().max(super::whole(min).unwrap_or(0)), '0');
-    Ok(Operand::Value(Value::Text(
-        digits.into_iter().rev().collect(),
-    )))
+    let s: String = digits.into_iter().rev().collect();
+    Ok(Operand::Value(Value::Text(s.into())))
 }
 pub(super) fn decimal(c: &mut Call) -> Result<Operand> {
     let text = c.text(0)?;
@@ -755,7 +914,7 @@ pub(super) fn roman(c: &mut Call) -> Result<Operand> {
             }
         }
     }
-    Ok(Operand::Value(Value::Text(out)))
+    Ok(Operand::Value(Value::Text(out.into())))
 }
 pub(super) fn arabic(c: &mut Call) -> Result<Operand> {
     let text = c.text(0)?;
@@ -779,4 +938,99 @@ pub(super) fn percentof(c: &mut Call) -> Result<Operand> {
         return Err(Code::DivideByZero);
     }
     num(super::stats::total(&super::stats::data(c, 0)?) / total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ref_round_decimal(n: f64, places: f64, mode: Rounding) -> f64 {
+        if n == 0.0 || places >= 340.0 {
+            return n;
+        }
+        if places <= -340.0 {
+            return 0.0;
+        }
+        let places = places.trunc() as i32;
+        let scientific = format!("{:.14e}", n.abs());
+        let (mantissa, exponent) = scientific.split_once('e').unwrap();
+        let exponent: i32 = exponent.parse().unwrap();
+        let digits = mantissa.replace('.', "");
+        let digits = digits.trim_end_matches('0');
+        let kept = exponent + places + 1;
+        let kept = match usize::try_from(kept) {
+            Ok(kept) if kept >= digits.len() => return format!("{n:.14e}").parse().unwrap_or(n),
+            Ok(kept) => kept,
+            Err(_) => {
+                return if mode == Rounding::Up {
+                    10f64.powi(-places).copysign(n)
+                } else {
+                    0.0
+                };
+            }
+        };
+        let units: u64 = if kept == 0 {
+            0
+        } else {
+            digits[..kept].parse().unwrap()
+        };
+        let rest = &digits[kept..];
+        let carry = match mode {
+            Rounding::Half => rest.as_bytes()[0] >= b'5',
+            Rounding::Up => rest.bytes().any(|b| b != b'0'),
+            Rounding::Down => false,
+        };
+        let rounded = units + u64::from(carry);
+        format!("{rounded}e{}", -places)
+            .parse::<f64>()
+            .unwrap()
+            .copysign(n)
+    }
+
+    #[test]
+    fn fast_round_decimal_and_significant_match_reference() {
+        let numbers = [
+            0.0,
+            1.0,
+            -1.0,
+            1.005,
+            -1.005,
+            0.1 + 0.2,
+            0.1 + 0.2 + 0.3,
+            2.675,
+            35.855,
+            9.999_999_999_999_99,
+            123_456.789_123_456,
+            -987_654_321.123_456,
+            1e-7,
+            1.234_567_89e-6,
+            9.999_999_999_999_99e15,
+            1e20,
+            1e-20,
+            1e100,
+        ];
+        for n in numbers {
+            let expected_sig: f64 = if n == 0.0 {
+                n
+            } else {
+                format!("{n:.14e}").parse().unwrap_or(n)
+            };
+            assert_eq!(
+                significant(n).to_bits(),
+                expected_sig.to_bits(),
+                "significant({n})"
+            );
+            for places in [-10, -3, -1, 0, 1, 2, 3, 5, 10, 15] {
+                for mode in [Rounding::Half, Rounding::Up, Rounding::Down] {
+                    let got = round_decimal(n, f64::from(places), mode).unwrap();
+                    let want = ref_round_decimal(n, f64::from(places), mode);
+                    assert_eq!(
+                        got.to_bits(),
+                        want.to_bits(),
+                        "round_decimal({n}, {places}, {mode:?}): got {got}, want {want}"
+                    );
+                }
+            }
+        }
+    }
 }

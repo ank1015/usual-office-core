@@ -337,7 +337,7 @@ fn check_formula(formula: &str) -> Result<(), Error> {
 }
 
 impl ValidationComparison {
-    fn check(&self) -> Result<(), Error> {
+    pub(crate) fn check(&self) -> Result<(), Error> {
         if matches!(
             self.operator,
             ValidationOperator::Between | ValidationOperator::Outside
@@ -401,7 +401,7 @@ impl ValidationComparison {
 }
 
 impl ValidationMessage {
-    fn check(&self) -> Result<(), Error> {
+    pub(crate) fn check(&self) -> Result<(), Error> {
         if self
             .title
             .as_ref()
@@ -420,7 +420,7 @@ impl ValidationMessage {
 }
 
 impl DataValidation {
-    fn check(&self) -> Result<(), Error> {
+    pub(crate) fn check(&self) -> Result<(), Error> {
         if let Some(message) = &self.input_message {
             message.check()?;
         }
@@ -545,7 +545,6 @@ impl Workbook {
         CellRef::new(at.row, at.col)?;
         let data = self.sheet(sheet)?;
         data.validation
-            .0
             .iter()
             .find(|part| part.range.has(at))
             .map(|part| {
@@ -594,7 +593,7 @@ impl Workbook {
             let current = self.sheets[index]
                 .formats
                 .get(at)
-                .and_then(|f| f.number_format.as_ref());
+                .and_then(|&id| self.styles.get(id).number_format.as_ref());
             let (entry, _) =
                 crate::numfmt::entry(input.to_owned(), current, self.formulas.this_year());
             let value = if entry.trim().is_empty() {
@@ -609,15 +608,40 @@ impl Workbook {
                 alert: if valid { None } else { rule.error_alert },
             });
         }
-        let mut candidate = self.clone();
-        candidate.set_cell(sheet, at.row, at.col, input.to_owned())?;
-        if input.starts_with('=') && candidate.calculation_mode() == crate::CalculationMode::Manual
-        {
-            candidate.formulas.calculate(&candidate.sheets, Some(index));
+        CellRef::new(at.row, at.col)?;
+        let len = input.chars().count();
+        if len > MAX_INPUT_LEN {
+            return Err(Error::InputTooLong { len });
         }
-        let value = candidate.value_at(index, at);
+        self.sheets[index].check_uncovered(at)?;
+        let current = self.sheets[index]
+            .formats
+            .get(at)
+            .and_then(|&id| self.styles.get(id).number_format.as_ref());
+        let (entry, _) = crate::numfmt::entry(input.to_owned(), current, self.formulas.this_year());
+        let entry = self.stored_formula(entry);
+        let stored_len = entry.chars().count();
+        if stored_len > MAX_INPUT_LEN {
+            return Err(Error::InputTooLong { len: stored_len });
+        }
+        let place = crate::formula::Place { sheet: index, at };
+        let (value, overrides) = self
+            .formulas
+            .preview_cell_overrides(&self.sheets, place, &entry);
+        let ov_formula = if entry.starts_with('=') {
+            Some((place, Some(entry.as_str())))
+        } else {
+            Some((place, None))
+        };
         let valid = (rule.ignore_blank && blank(&value))
-            || candidate.meets_validation(index, at, &rule.criteria, &value);
+            || self.meets_validation_with_overrides(
+                index,
+                at,
+                &rule.criteria,
+                &value,
+                &overrides,
+                ov_formula,
+            );
         Ok(ValidationResult {
             valid,
             alert: if valid { None } else { rule.error_alert },
@@ -632,7 +656,52 @@ impl Workbook {
         value: &Value,
     ) -> bool {
         let calculate = |input: &str| evaluate(&self.formulas, &self.sheets, sheet, at, input);
-        let compare = |comparison: &ValidationComparison, accept: fn(f64) -> bool| matches!(value, Value::Number(n) if accept(*n) && comparison.matches(*n, calculate));
+        self.meets_validation_with(sheet, at, criteria, value, calculate, None, None)
+    }
+
+    fn meets_validation_with_overrides(
+        &self,
+        sheet: usize,
+        at: CellRef,
+        criteria: &ValidationCriteria,
+        value: &Value,
+        overrides: &usual_base::FxHashMap<crate::formula::Place, Value>,
+        override_formula: Option<(crate::formula::Place, Option<&str>)>,
+    ) -> bool {
+        let calculate = |input: &str| {
+            crate::formula::evaluate_with_overrides(
+                &self.formulas,
+                &self.sheets,
+                sheet,
+                at,
+                input,
+                overrides,
+                override_formula,
+            )
+        };
+        self.meets_validation_with(
+            sheet,
+            at,
+            criteria,
+            value,
+            calculate,
+            Some(overrides),
+            override_formula,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn meets_validation_with(
+        &self,
+        sheet: usize,
+        at: CellRef,
+        criteria: &ValidationCriteria,
+        value: &Value,
+        calculate: impl Fn(&str) -> Value,
+        overrides: Option<&usual_base::FxHashMap<crate::formula::Place, Value>>,
+        override_formula: Option<(crate::formula::Place, Option<&str>)>,
+    ) -> bool {
+        let compare = |comparison: &ValidationComparison, accept: fn(f64) -> bool| matches!(value, Value::Number(n) if accept(*n) && comparison.matches(*n, &calculate));
         match criteria {
             ValidationCriteria::WholeNumber { comparison } => {
                 compare(comparison, |n| n.fract() == 0.0)
@@ -646,7 +715,7 @@ impl Workbook {
             }
             ValidationCriteria::TextLength { comparison } => {
                 let len = crate::objects::value_text(value).chars().count() as u32;
-                comparison.matches(f64::from(len), calculate)
+                comparison.matches(f64::from(len), &calculate)
             }
             ValidationCriteria::Custom { formula } => match calculate(formula) {
                 Value::Bool(test) => test,
@@ -654,7 +723,7 @@ impl Workbook {
                 _ => false,
             },
             ValidationCriteria::List { source } => {
-                self.validation_list_contains(sheet, at, source, value)
+                self.validation_list_contains(sheet, at, source, value, overrides, override_formula)
             }
             ValidationCriteria::Any => true,
         }
@@ -666,18 +735,31 @@ impl Workbook {
         at: CellRef,
         list: &ValidationList,
         value: &Value,
+        overrides: Option<&usual_base::FxHashMap<crate::formula::Place, Value>>,
+        override_formula: Option<(crate::formula::Place, Option<&str>)>,
     ) -> bool {
         if matches!(value, Value::Error(_)) {
             return false;
         }
         let proposed = crate::objects::value_text(value).to_lowercase();
-        self.list_choices(sheet, at, list)
+        self.list_choices_with_overrides(sheet, at, list, overrides, override_formula)
             .iter()
             .any(|choice| choice.to_lowercase() == proposed)
     }
 
     /// A list's choices for a cell, in order, errors and empty cells left out.
     fn list_choices(&self, sheet: usize, at: CellRef, list: &ValidationList) -> Vec<String> {
+        self.list_choices_with_overrides(sheet, at, list, None, None)
+    }
+
+    fn list_choices_with_overrides(
+        &self,
+        sheet: usize,
+        at: CellRef,
+        list: &ValidationList,
+        overrides: Option<&usual_base::FxHashMap<crate::formula::Place, Value>>,
+        override_formula: Option<(crate::formula::Place, Option<&str>)>,
+    ) -> Vec<String> {
         let texts = |values: Vec<Value>| {
             values
                 .into_iter()
@@ -701,12 +783,33 @@ impl Workbook {
                         .flat_map(|row| {
                             (range.start_col..=range.end_col).map(move |col| CellRef { row, col })
                         })
-                        .map(|at| self.data_value(index, at))
+                        .map(|cell| {
+                            if let Some(ov) = overrides
+                                && let Some(v) = ov.get(&crate::formula::Place {
+                                    sheet: index,
+                                    at: cell,
+                                })
+                            {
+                                return v.clone();
+                            }
+                            self.data_value(index, cell)
+                        })
                         .collect(),
                 )
             }
             ValidationList::Formula { formula } => {
-                texts(crate::formula::evaluate_values(self, sheet, at, formula))
+                let values = match overrides {
+                    Some(ov) => crate::formula::evaluate_values_with_overrides(
+                        self,
+                        sheet,
+                        at,
+                        formula,
+                        ov,
+                        override_formula,
+                    ),
+                    None => crate::formula::evaluate_values(self, sheet, at, formula),
+                };
+                texts(values)
             }
             ValidationList::Unavailable => Vec::new(),
         }
@@ -742,7 +845,7 @@ impl Workbook {
         let index = self.sheet_index(sheet)?;
         let data = &self.sheets[index];
         let mut found = Vec::new();
-        for part in &data.validation.0 {
+        for part in data.validation.iter() {
             let Some(area) = part.range.intersection(range) else {
                 continue;
             };
@@ -771,16 +874,11 @@ impl Workbook {
             let mut here = Vec::new();
             if part.value.ignore_blank {
                 // Only cells with something in them can fail.
-                for (&at, _) in data.cells.range(
-                    CellRef {
-                        row: area.start_row,
-                        col: 0,
-                    }..,
-                ) {
-                    if at.row > area.end_row || here.len() >= MAX_CIRCLES {
+                for (at, _) in data.cells.range(area) {
+                    if here.len() >= MAX_CIRCLES {
                         break;
                     }
-                    if area.has(at) && check(at)? {
+                    if check(at)? {
                         here.push(at);
                     }
                 }
@@ -843,7 +941,7 @@ impl Workbook {
             ));
         }
         let mut result = Vec::new();
-        for entry in &data.validation.0 {
+        for entry in data.validation.iter() {
             if let Some(overlap) = entry.range.intersection(range) {
                 for piece in entry.range.around(overlap) {
                     result.push(Region {
@@ -859,7 +957,7 @@ impl Workbook {
             result.push(Region { range, value });
         }
         usual_base::sort::sort_by_key(&mut result, |part| part.range);
-        data.validation.0 = result;
+        data.validation.replace_sorted(result);
         Ok(())
     }
 
@@ -874,8 +972,8 @@ impl Workbook {
             .iter()
             .enumerate()
             .map(|(owner, data)| {
-                let mut regions = Regions::default();
-                for entry in &data.validation.0 {
+                let mut regions = Vec::new();
+                for entry in data.validation.iter() {
                     let local = owner == sheet;
                     let parts = if local {
                         moving_parts(entry.range, change)
@@ -902,11 +1000,11 @@ impl Workbook {
                                 };
                             }
                         }
-                        regions.0.push(Region { range, value });
+                        regions.push(Region { range, value });
                     }
                 }
-                usual_base::sort::sort_by_key(&mut regions.0, |part| part.range);
-                Ok(regions)
+                usual_base::sort::sort_by_key(&mut regions, |part| part.range);
+                Ok(Regions::from_sorted(regions))
             })
             .collect()
     }
@@ -929,11 +1027,11 @@ impl Workbook {
             .iter()
             .enumerate()
             .map(|(index, sheet)| {
-                let mut rules = sheet.validation.clone();
-                for entry in &mut rules.0 {
+                let mut items = sheet.validation.as_slice().to_vec();
+                for entry in &mut items {
                     entry.value.rewrite(|input| edit(index, input))?;
                 }
-                Ok(rules)
+                Ok(Regions::from_sorted(items))
             })
             .collect()
     }
@@ -948,8 +1046,8 @@ impl Workbook {
             .enumerate()
             .filter(|(i, _)| *i != removed)
             .map(|(_, sheet)| {
-                let mut rules = sheet.validation.clone();
-                for entry in &mut rules.0 {
+                let mut items = sheet.validation.as_slice().to_vec();
+                for entry in &mut items {
                     let value = &mut entry.value;
                     if let ValidationCriteria::List {
                         source: ValidationList::Range { source },
@@ -962,7 +1060,7 @@ impl Workbook {
                     }
                     value.rewrite(|input| removed_sheet(input, &source_sheet.name, false))?;
                 }
-                Ok(rules)
+                Ok(Regions::from_sorted(items))
             })
             .collect()
     }
@@ -977,15 +1075,17 @@ impl Workbook {
 
 impl crate::sheet::Sheet {
     pub(crate) fn rebind_validation_source(&mut self, old: &str, new: &str) {
-        for entry in &mut self.validation.0 {
-            if let ValidationCriteria::List {
-                source: ValidationList::Range { source },
-            } = &mut entry.value.criteria
-                && source.sheet == old
-            {
-                new.clone_into(&mut source.sheet);
+        self.validation.mutate_sorted(|items| {
+            for entry in items {
+                if let ValidationCriteria::List {
+                    source: ValidationList::Range { source },
+                } = &mut entry.value.criteria
+                    && source.sheet == old
+                {
+                    new.clone_into(&mut source.sheet);
+                }
             }
-        }
+        });
     }
 }
 

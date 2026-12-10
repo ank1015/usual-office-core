@@ -65,7 +65,7 @@ fn order(value: &Value, key: &Value) -> Option<Ordering> {
     match (value, key) {
         (Value::Number(a), Value::Number(b)) => a.partial_cmp(b),
         (Value::Bool(a), Value::Bool(b)) => Some(a.cmp(b)),
-        (Value::Text(a), Value::Text(b)) => Some(a.to_lowercase().cmp(&b.to_lowercase())),
+        (Value::Text(a), Value::Text(b)) => Some(crate::cell::cmp_lower(a, b)),
         _ => None,
     }
 }
@@ -648,7 +648,7 @@ pub(super) fn address(c: &mut Call) -> Result<Operand> {
         out.push_str(&part('R', row, absolute_row));
         out.push_str(&part('C', col, absolute_col));
     }
-    val(Ok(Value::Text(out)))
+    val(Ok(Value::Text(out.into())))
 }
 
 /// A reference in R1C1 notation (`R2C3`, `R[1]C[-1]`, `R1C1:R2C2`), relative to the formula.
@@ -710,7 +710,7 @@ pub(super) fn indirect(c: &mut Call) -> Result<Operand> {
             c.book.sheet_named(name)
         });
         match &formula.nodes[formula.root] {
-            Expr::Reference(area) => Some(*area),
+            Expr::Reference(rel) => Some(rel.resolve(c.place)),
             _ => None,
         }
     } else {

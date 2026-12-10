@@ -51,7 +51,7 @@ impl Workbook {
                 has_header,
             } => self.remove_duplicates(&sheet, range, &columns, has_header),
             Op::SetDataValidation { sheet, range, rule } => {
-                self.set_data_validation(&sheet, range, rule)
+                self.set_data_validation(&sheet, range, rule.map(|r| *r))
             }
             Op::SplitTextToColumns {
                 sheet,
@@ -116,7 +116,9 @@ impl Workbook {
         sheet: &str,
         writes: Vec<(DataWrite, WriteKind)>,
     ) -> Result<(), Error> {
-        let mut next = self.clone();
+        let index = self.sheet_index(sheet)?;
+        let this_year = self.formulas.this_year();
+        let mut prepared = Vec::with_capacity(writes.len());
         for (
             DataWrite {
                 at: CellRef { row, col },
@@ -125,14 +127,71 @@ impl Workbook {
             kind,
         ) in writes
         {
+            let at = CellRef::new(row, col)?;
             // Flash Fill and Text columns write text; other pieces are entered as typed, but a
             // piece beginning with = or ' stays literal.
             if !text.is_empty() && (kind == WriteKind::Literal || text.starts_with(['=', '\''])) {
                 text.insert(0, '\'');
             }
-            next.set_cell(sheet, row, col, text)?;
+            let len = text.chars().count();
+            if len > crate::MAX_INPUT_LEN {
+                return Err(Error::InputTooLong { len });
+            }
+            self.sheets[index].check_uncovered(at)?;
+            let current = self.sheets[index]
+                .formats
+                .get(at)
+                .and_then(|&id| self.styles.get(id).number_format.as_ref());
+            let (entry, number_format) = crate::numfmt::entry(text, current, this_year);
+            let entry = self.stored_formula(entry);
+            let len = entry.chars().count();
+            if len > crate::MAX_INPUT_LEN {
+                return Err(Error::InputTooLong { len });
+            }
+            let headers = self.header_names_at(index, at);
+            let entry = self.unique_header_input(index, at, entry);
+            let len = entry.chars().count();
+            if len > crate::MAX_INPUT_LEN {
+                return Err(Error::InputTooLong { len });
+            }
+            prepared.push((at, entry, number_format, headers));
         }
-        *self = next;
+
+        let mut places = Vec::with_capacity(prepared.len());
+        let mut areas = Vec::with_capacity(prepared.len());
+        let mut header_renames = Vec::new();
+        for (at, input, number_format, headers) in prepared {
+            self.sheets[index].set_cell(at, &input)?;
+            if let Some(nf) = number_format {
+                let patch = crate::FormatPatch {
+                    number_format: crate::Change::Set(nf),
+                    ..crate::FormatPatch::default()
+                };
+                let cell = Range {
+                    start_row: at.row,
+                    start_col: at.col,
+                    end_row: at.row,
+                    end_col: at.col,
+                };
+                self.sheets[index].set_format(&mut self.styles, cell, patch)?;
+                self.formulas.note_format_change(index, cell);
+            }
+            places.push(crate::formula::Place { sheet: index, at });
+            areas.push(crate::formula::Area {
+                sheet: index,
+                first: at,
+                last: at,
+            });
+            if !headers.is_empty() {
+                header_renames.push(headers);
+            }
+        }
+        if !places.is_empty() {
+            self.formulas.batch_edit(&self.sheets, &places, &areas);
+        }
+        for headers in header_renames {
+            self.follow_header_names(index, headers);
+        }
         Ok(())
     }
 }

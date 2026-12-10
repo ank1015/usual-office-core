@@ -160,7 +160,7 @@ impl Workbook {
         let changes_number_format = !matches!(format.number_format, Change::Keep);
         let index = self.sheet_index(sheet)?;
         let data = &mut self.sheets[index];
-        data.set_format(range, format)?;
+        data.set_format(&mut self.styles, range, format)?;
         data.set_borders(range, borders)?;
         if changes_number_format {
             self.formulas.note_format_change(index, range);
@@ -197,7 +197,7 @@ impl Workbook {
                 range,
                 style,
             } => self.apply_cell_style(&sheet, range, style),
-            Op::SetConditionalRule { sheet, rule } => self.set_conditional_rule(&sheet, rule),
+            Op::SetConditionalRule { sheet, rule } => self.set_conditional_rule(&sheet, *rule),
             Op::RemoveConditionalRule { sheet, id } => self.edit_rule_order(&sheet, &id, None),
             Op::MoveConditionalRule { sheet, id, to } => {
                 self.edit_rule_order(&sheet, &id, Some(to as usize))
@@ -281,12 +281,7 @@ impl Workbook {
                 at,
                 source,
                 validations,
-            } => {
-                let mut changed = self.clone();
-                changed.paste_validations(&sheet, at, source, &validations)?;
-                *self = changed;
-                Ok(())
-            }
+            } => self.paste_validations(&sheet, at, source, &validations),
             op => self.apply_insert(op),
         }
     }
@@ -308,13 +303,13 @@ impl Workbook {
         }
         let index = self.sheet_index(id)?;
         let protected = self.guarded(&self.sheets[index]);
-        self.prune_cells(id, |sheet| {
+        self.prune_cells(id, ranges, |sheet, styles| {
             if matches!(mode, ClearMode::All | ClearMode::Contents) {
                 sheet.clear_cells(ranges)?;
             }
             if matches!(mode, ClearMode::All | ClearMode::Formats) {
                 for &range in ranges {
-                    sheet.clear_format(range, protected)?;
+                    sheet.clear_format(styles, range, protected)?;
                     sheet.set_borders(range, no_borders())?;
                 }
             }
@@ -411,7 +406,8 @@ impl Workbook {
 
     fn merge_and_center(&mut self, id: &str, range: Range) -> Result<(), Error> {
         self.merge_cells(id, range, MergeHow::All)?;
-        let sheet = self.sheet_mut(id)?;
+        let index = self.sheet_index(id)?;
+        let sheet = &mut self.sheets[index];
         let anchor = sheet
             .merges
             .iter()
@@ -419,6 +415,7 @@ impl Workbook {
             .copied()
             .unwrap_or(range);
         sheet.set_format(
+            &mut self.styles,
             Range {
                 end_row: anchor.start_row,
                 end_col: anchor.start_col,

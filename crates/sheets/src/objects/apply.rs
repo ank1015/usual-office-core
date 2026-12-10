@@ -134,14 +134,14 @@ impl Workbook {
                 &sheet,
                 Chart {
                     id,
-                    spec,
+                    spec: *spec,
                     anchor,
                     width,
                     height,
                     z: 0,
                 },
             ),
-            Op::UpdateChart { chart, spec } => self.update_chart(&chart, spec),
+            Op::UpdateChart { chart, spec } => self.update_chart(&chart, *spec),
             Op::MoveChart {
                 chart,
                 anchor,
@@ -248,7 +248,7 @@ impl Workbook {
         {
             return Err(Error::InvalidTable("cells in a table cannot be merged"));
         }
-        self.prune_cells(id, |s| s.merge(range, how))?;
+        self.prune_cells(id, &[range], |s, _| s.merge(range, how))?;
         let index = self.sheet_index(id)?;
         let sheet = &mut self.sheets[index];
         let merges = &sheet.merges;

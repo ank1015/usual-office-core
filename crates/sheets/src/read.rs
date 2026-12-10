@@ -243,7 +243,7 @@ impl Workbook {
                 };
                 self.sheets[sheet]
                     .cells
-                    .get(&anchor)
+                    .get_formula(anchor)
                     .map(|input| SpillRange {
                         range,
                         blocked,
@@ -277,10 +277,9 @@ impl Workbook {
         if let Some(found) = self.sheets.iter().find(|s| s.id == sheet) {
             return Ok(found.id.clone());
         }
-        let folded = sheet.to_lowercase();
         self.sheets
             .iter()
-            .find(|s| s.name.to_lowercase() == folded)
+            .find(|s| crate::cell::eq_lower(&s.name, sheet))
             .map(|s| s.id.clone())
             .ok_or_else(|| Error::UnknownSheet(sheet.to_owned()))
     }
@@ -304,33 +303,73 @@ impl Workbook {
             ));
         }
         let data = &self.sheets[index];
-        let mut rows = Vec::new();
+        let row_count = (range.end_row - range.start_row + 1) as usize;
+        let col_count = (range.end_col - range.start_col + 1) as usize;
+        let has_spills = self.formulas.has_anchors();
+        let mut cell_iter = data.cells.range(range).peekable();
+        let mut buf = [0u8; 32];
+        let mut rows = Vec::with_capacity(row_count);
         for row in range.start_row..=range.end_row {
-            let mut line = Vec::new();
+            let mut line = Vec::with_capacity(col_count);
             for col in range.start_col..=range.end_col {
-                let view = self.cell(&id, row, col)?;
-                let format = data
-                    .formats
-                    .get(CellRef { row, col })
-                    .filter(|f| **f != CellFormat::default())
-                    .cloned();
-                line.push(match view {
-                    Some(view) => CellRead {
-                        value: view.value,
-                        display: view.display,
-                        input: data
-                            .cells
-                            .get(&CellRef { row, col })
-                            .map(|input| self.shown_formula(input).into_owned()),
+                let at = CellRef { row, col };
+                let fmt_ref = data.formats.get(at).map(|&id| self.styles.get(id));
+                let number_format = fmt_ref.and_then(|f| f.number_format.as_ref());
+                let format = fmt_ref.filter(|f| !f.is_empty()).cloned();
+                let next_val = cell_iter.next_if(|&(cell_at, _)| cell_at == at);
+                if let Some((_, val)) = next_val {
+                    let place = Place { sheet: index, at };
+                    let (value, input_str, is_formula) = if val.is_formula() {
+                        let raw = data.cells.formula_str(val).unwrap_or_default();
+                        (
+                            self.formulas.formula_value(place),
+                            self.shown_formula(raw).into_owned(),
+                            true,
+                        )
+                    } else {
+                        let raw = data.cells.format_val(val, &mut buf);
+                        (data.cells.value_of(val), raw.to_owned(), false)
+                    };
+                    let inherited = match (&value, number_format) {
+                        (
+                            Value::Number(_),
+                            None
+                            | Some(crate::NumberFormat {
+                                kind: crate::NumberFormatKind::Automatic,
+                                ..
+                            }),
+                        ) if is_formula => {
+                            self.formulas
+                                .inherited_format(&self.sheets, &self.styles, place)
+                        }
+                        _ => None,
+                    };
+                    let effective = inherited.as_ref().or(number_format);
+                    let display = crate::numfmt::display(&value, effective).text;
+                    line.push(CellRead {
+                        value,
+                        display,
+                        input: Some(input_str),
                         format,
-                    },
-                    None => CellRead {
+                    });
+                } else if has_spills
+                    && let Some(value) = self.formulas.spilled(Place { sheet: index, at })
+                {
+                    let display = crate::numfmt::display(&value, number_format).text;
+                    line.push(CellRead {
+                        value,
+                        display,
+                        input: None,
+                        format,
+                    });
+                } else {
+                    line.push(CellRead {
                         value: Value::Empty,
                         display: String::new(),
                         input: None,
                         format,
-                    },
-                });
+                    });
+                }
             }
             rows.push(line);
         }
@@ -387,7 +426,7 @@ impl Workbook {
             hidden: data.hidden,
             used,
             cells: data.cells.len(),
-            formulas: data.cells.values().filter(|i| i.starts_with('=')).count(),
+            formulas: data.cells.formula_count(),
             frozen_rows: data.rows.frozen,
             frozen_columns: data.columns.frozen,
             merges: data.merges.iter().copied().map(range_a1).collect(),
@@ -399,7 +438,7 @@ impl Workbook {
             names,
             filter: objects.filter.as_ref().map(|f| range_a1(f.range)),
             conditional_rules: objects.conditional_rules.len(),
-            validation_ranges: data.validation.0.len(),
+            validation_ranges: data.validation.len(),
             comments: objects.comments.len(),
             notes: objects.notes.len(),
             links: objects.links.len(),

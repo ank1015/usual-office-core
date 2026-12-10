@@ -11,12 +11,13 @@ use usual_ooxml::xml::Element;
 
 pub(super) fn read(
     sheet: &mut Sheet,
+    style_table: &mut crate::style_table::StyleTable,
     root: &Element,
     strings: &[String],
     styles: &super::styles::Styles,
     omitted: &mut Omissions,
 ) -> Result<(), Error> {
-    read_layout(sheet, root, styles, omitted)?;
+    read_layout(sheet, style_table, root, styles, omitted)?;
     let mut caches = BTreeMap::new();
     let mut masters = BTreeMap::new();
     let mut followers = Vec::new();
@@ -42,6 +43,7 @@ pub(super) fn read(
             .and_then(|i| styles.cells.get(i))
         {
             sheet.set_format(
+                style_table,
                 Range {
                     start_row: index,
                     end_row: index,
@@ -93,10 +95,10 @@ pub(super) fn read(
                 omitted.insert("overlong cell input".into());
                 continue;
             }
-            sheet.set_cell(at, input)?;
+            sheet.set_cell(at, &input)?;
         }
     }
-    cell_styles.apply(sheet, styles)?;
+    cell_styles.apply(sheet, style_table, styles)?;
     shared_formulas(sheet, followers, &masters, omitted)?;
     sheet.cached = caches;
     for merge in root
@@ -283,6 +285,7 @@ fn dimension(
 
 fn read_layout(
     sheet: &mut Sheet,
+    style_table: &mut crate::style_table::StyleTable,
     root: &Element,
     styles: &super::styles::Styles,
     omitted: &mut Omissions,
@@ -361,6 +364,7 @@ fn read_layout(
                 .and_then(|i| styles.cells.get(i))
             {
                 sheet.set_format(
+                    style_table,
                     Range {
                         start_row: 0,
                         end_row: crate::MAX_ROWS - 1,
@@ -452,7 +456,12 @@ impl CellStyles {
         }
     }
 
-    fn apply(mut self, sheet: &mut Sheet, styles: &super::styles::Styles) -> Result<(), Error> {
+    fn apply(
+        mut self,
+        sheet: &mut Sheet,
+        style_table: &mut crate::style_table::StyleTable,
+        styles: &super::styles::Styles,
+    ) -> Result<(), Error> {
         self.finish_run();
         self.finished.extend(
             self.vertical
@@ -462,12 +471,12 @@ impl CellStyles {
         usual_base::sort::sort_by_key(&mut self.finished, |&(run, _)| run);
         for (run, index) in self.finished {
             // An explicit XF replaces the format inherited from a row or column.
-            sheet.clear_format(run, false)?;
+            sheet.clear_format(style_table, run, false)?;
             let mut format: crate::FormatPatch = styles.cells[index].format.clone().into();
             if styles.using_default_font.contains(&index) {
                 format.fill_missing(&styles.default_font.clone().into());
             }
-            sheet.set_format(run, format)?;
+            sheet.set_format(style_table, run, format)?;
         }
         Ok(())
     }
@@ -507,7 +516,7 @@ fn cache(c: &Element, value: &str, at: CellRef, caches: &mut BTreeMap<CellRef, V
     if c.child_s("v").is_some() {
         let cache = match c.a("t") {
             Some("b") => Some(Value::Bool(matches!(value, "1" | "true"))),
-            Some("str") => Some(Value::Text(value.to_owned())),
+            Some("str") => Some(Value::Text(std::sync::Arc::from(value))),
             Some("e") => match value {
                 "#NULL!" => Some(crate::FormulaError::Null),
                 "#DIV/0!" => Some(crate::FormulaError::DivideByZero),
@@ -543,7 +552,7 @@ fn shared_formulas(
         if let Some((master, formula)) = masters.get(&si) {
             sheet.set_cell(
                 at,
-                translate_formula(
+                &translate_formula(
                     formula,
                     i64::from(at.row) - i64::from(master.row),
                     i64::from(at.col) - i64::from(master.col),

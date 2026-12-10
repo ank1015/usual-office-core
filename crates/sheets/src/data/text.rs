@@ -464,7 +464,7 @@ impl Workbook {
                 col += 1;
                 if target != at
                     && conflict.is_none()
-                    && (data.cells.contains_key(&target)
+                    && (data.cells.contains_key(target)
                         || self
                             .formulas
                             .spilled(crate::formula::Place {

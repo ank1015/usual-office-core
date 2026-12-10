@@ -65,7 +65,9 @@ pub fn append(
                         .iter()
                         .any(|d| d.name.eq_ignore_ascii_case(n))
             });
-            source.apply_op(Op::SetDefinedName { definition: d })?;
+            source.apply_op(Op::SetDefinedName {
+                definition: Box::new(d),
+            })?;
         }
     }
     let names = source.defined_names();
@@ -74,13 +76,17 @@ pub fn append(
     for (key, link) in source.formulas.links.iter() {
         into.entry(key.clone()).or_insert_with(|| link.clone());
     }
-    for sheet in source.sheets {
+    for mut sheet in source.sheets {
         dest.check_new_id(&sheet.id)?;
+        dest.styles
+            .import_regions(&mut sheet.formats, &source.styles);
         dest.sheets.push(sheet);
     }
     dest.formulas.rebuild(&dest.sheets);
     for definition in names {
-        dest.apply_op(Op::SetDefinedName { definition })?;
+        dest.apply_op(Op::SetDefinedName {
+            definition: Box::new(definition),
+        })?;
     }
     Ok(dest)
 }

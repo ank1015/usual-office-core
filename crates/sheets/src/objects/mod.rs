@@ -88,7 +88,7 @@ pub(crate) fn value_text(value: &Value) -> String {
                 n.to_string()
             }
         }
-        Value::Text(text) => text.clone(),
+        Value::Text(text) => text.to_string(),
         Value::Bool(b) => if *b { "TRUE" } else { "FALSE" }.into(),
         Value::Empty => String::new(),
         Value::Error(code) => match code {

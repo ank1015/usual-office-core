@@ -32,7 +32,7 @@ use super::eval::{Array, Operand, Result, number, text as to_text, truth};
 use super::{Area, Place};
 
 /// A function a formula calls: an entry of the table, or one there is no such.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct Function(u16);
 
 /// How a function takes one argument.

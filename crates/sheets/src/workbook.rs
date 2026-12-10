@@ -9,6 +9,7 @@ use crate::layout::AxisEdit;
 use crate::numfmt::Filled;
 use crate::sheet::Sheet;
 use crate::structure::{Move, Shift};
+use crate::style_table::StyleTable;
 use crate::{
     BorderLines, BorderRegion, BorderRegions, CellFormat, CellRef, Change, DeleteShift, Error,
     FormatPatch, FormatRegion, FormattedCell, InsertShift, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS,
@@ -16,9 +17,10 @@ use crate::{
 };
 
 /// A workbook. It always has at least one visible sheet.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct Workbook {
     pub(crate) sheets: Vec<Sheet>,
+    pub(crate) styles: StyleTable,
     pub(crate) formulas: Formulas,
     pub(crate) xlsx_default_font: Option<crate::CellFormat>,
     /// The twelve colours of an imported Excel workbook's theme, when it has one.
@@ -31,6 +33,24 @@ pub struct Workbook {
     /// (CHANGE-ASSET-001). Not part of what it holds: two copies with the same content are
     /// equal whichever bytes each was given.
     pub(crate) assets: usual_base::Assets,
+}
+
+impl PartialEq for Workbook {
+    fn eq(&self, other: &Self) -> bool {
+        self.sheets.len() == other.sheets.len()
+            && self
+                .sheets
+                .iter()
+                .zip(&other.sheets)
+                .all(|(a, b)| a.eq_with_styles(b, &self.styles, &other.styles))
+            && self.formulas == other.formulas
+            && self.xlsx_default_font == other.xlsx_default_font
+            && self.theme == other.theme
+            && self.structure_protected == other.structure_protected
+            && self.structure_password == other.structure_password
+            && self.access == other.access
+            && self.assets == other.assets
+    }
 }
 
 /// A sheet, as it is listed.
@@ -97,6 +117,7 @@ impl Workbook {
     pub fn new() -> Self {
         Self {
             sheets: vec![Sheet::new(FIRST_SHEET_ID.into(), FIRST_SHEET_NAME.into())],
+            styles: StyleTable::default(),
             formulas: Formulas::default(),
             xlsx_default_font: None,
             theme: None,
@@ -110,6 +131,7 @@ impl Workbook {
     pub(crate) fn without_sheets() -> Self {
         Self {
             sheets: Vec::new(),
+            styles: StyleTable::default(),
             formulas: Formulas::default(),
             xlsx_default_font: None,
             theme: None,
@@ -202,7 +224,7 @@ impl Workbook {
     ) -> Result<(), Error> {
         let index = self.sheet_index(sheet)?;
         let changes_number_format = !matches!(format.number_format, Change::Keep);
-        self.sheets[index].set_format(range, format)?;
+        self.sheets[index].set_format(&mut self.styles, range, format)?;
         if changes_number_format {
             self.formulas.note_format_change(index, range);
         }
@@ -212,7 +234,7 @@ impl Workbook {
     fn clear_format_tracked(&mut self, sheet: &str, range: Range) -> Result<(), Error> {
         let index = self.sheet_index(sheet)?;
         let protected = self.guarded(&self.sheets[index]);
-        self.sheets[index].clear_format(range, protected)?;
+        self.sheets[index].clear_format(&mut self.styles, range, protected)?;
         self.formulas.note_format_change(index, range);
         Ok(())
     }
@@ -226,19 +248,19 @@ impl Workbook {
                 input,
             } => self.edit_with_validation(&sheet, row, col, input),
             Op::ClearCells { sheet, ranges } => {
-                self.prune_cells(&sheet, |s| s.clear_cells(&ranges))
+                self.prune_cells(&sheet, &ranges, |s, _| s.clear_cells(&ranges))
             }
             Op::SetFormat {
                 sheet,
                 range,
                 format,
-            } => self.set_format_tracked(&sheet, range, format),
+            } => self.set_format_tracked(&sheet, range, *format),
             Op::ClearFormat { sheet, range } => self.clear_format_tracked(&sheet, range),
             Op::SetBorders {
                 sheet,
                 range,
                 borders,
-            } => self.sheet_mut(&sheet)?.set_borders(range, borders),
+            } => self.sheet_mut(&sheet)?.set_borders(range, *borders),
             Op::Merge { sheet, range, how } => self.merge_cells(&sheet, range, how),
             Op::Unmerge { sheet, range } => {
                 let index = self.sheet_index(&sheet)?;
@@ -318,7 +340,7 @@ impl Workbook {
     fn apply_tab(&mut self, op: Op) -> Result<(), Error> {
         match op {
             Op::SetSheetProtection { sheet, protection } => {
-                self.set_sheet_protection(&sheet, protection)
+                self.set_sheet_protection(&sheet, *protection)
             }
             Op::ProtectWorkbook { enabled } => {
                 self.set_structure_protection(enabled);
@@ -470,7 +492,7 @@ impl Workbook {
         let name = self.sheets[index].name.to_lowercase();
         let mut changes = Vec::new();
         for (sheet, data) in self.sheets.iter().enumerate() {
-            for (&at, input) in data.cells.iter().filter(|(_, s)| s.starts_with('=')) {
+            for (at, input) in data.cells.formulas_iter() {
                 let refers = |named: Option<&str>| named.map_or(sheet == index, |n| n == name);
                 if let Some(rewritten) = moved_input(input, change, refers) {
                     let len = rewritten.chars().count();
@@ -507,7 +529,7 @@ impl Workbook {
             } else {
                 at
             };
-            self.sheets[sheet].cells.insert(at, input.into());
+            self.sheets[sheet].cells.insert(at, &input);
         }
         self.formulas.sheets_changed(&self.sheets);
         Ok(())
@@ -524,7 +546,10 @@ impl Workbook {
         check_input_length(&input)?;
         let sheet = self.sheet_index(id)?;
         // Typed as a person types it: `$5` is the number 5, and the cell becomes currency.
-        let current = self.sheets[sheet].formats.get(at);
+        let current = self.sheets[sheet]
+            .formats
+            .get(at)
+            .map(|&id| self.styles.get(id));
         let (input, number_format) = numfmt::entry(
             input,
             current.and_then(|f| f.number_format.as_ref()),
@@ -535,7 +560,7 @@ impl Workbook {
         let headers = self.header_names_at(sheet, at);
         let input = self.unique_header_input(sheet, at, input);
         check_input_length(&input)?;
-        self.sheets[sheet].set_cell(at, input)?;
+        self.sheets[sheet].set_cell(at, &input)?;
         if let Some(number_format) = number_format {
             let patch = FormatPatch {
                 number_format: Change::Set(number_format),
@@ -547,7 +572,7 @@ impl Workbook {
                 end_row: row,
                 end_col: col,
             };
-            self.sheets[sheet].set_format(cell, patch)?;
+            self.sheets[sheet].set_format(&mut self.styles, cell, patch)?;
             self.formulas.note_format_change(sheet, cell);
         }
         self.formulas.edit(&self.sheets, Place { sheet, at });
@@ -558,17 +583,45 @@ impl Workbook {
         Ok(())
     }
 
-    /// Removing a batch of inputs invalidates cross-sheet references too.
+    /// Removing a batch of inputs invalidates only formulas inside `ranges` and their dependents
+    /// (instead of rebuilding every formula in the workbook).
     pub(crate) fn prune_cells(
         &mut self,
         id: &str,
-        edit: impl FnOnce(&mut Sheet) -> Result<(), Error>,
+        ranges: &[Range],
+        edit: impl FnOnce(&mut Sheet, &mut StyleTable) -> Result<(), Error>,
     ) -> Result<(), Error> {
-        let sheet = self.sheet_mut(id)?;
-        let before = sheet.cells.len();
-        edit(sheet)?;
-        if before != sheet.cells.len() {
-            self.formulas.inputs_pruned(&self.sheets);
+        let index = self.sheet_index(id)?;
+        let before = self.sheets[index].cells.len();
+        let mut formula_places = Vec::new();
+        for &range in ranges {
+            if range.start_row <= range.end_row && range.start_col <= range.end_col {
+                for (at, _) in self.sheets[index].cells.formulas_in_range(range) {
+                    formula_places.push(Place { sheet: index, at });
+                }
+            }
+        }
+        edit(&mut self.sheets[index], &mut self.styles)?;
+        if before != self.sheets[index].cells.len() || !formula_places.is_empty() {
+            usual_base::sort::sort(&mut formula_places);
+            formula_places.dedup();
+            let areas: Vec<crate::formula::Area> = ranges
+                .iter()
+                .filter(|r| r.start_row <= r.end_row && r.start_col <= r.end_col)
+                .map(|r| crate::formula::Area {
+                    sheet: index,
+                    first: CellRef {
+                        row: r.start_row,
+                        col: r.start_col,
+                    },
+                    last: CellRef {
+                        row: r.end_row,
+                        col: r.end_col,
+                    },
+                })
+                .collect();
+            self.formulas
+                .batch_edit(&self.sheets, &formula_places, &areas);
         }
         Ok(())
     }
@@ -597,9 +650,7 @@ impl Workbook {
             let rules = self.rule_formulas_rewritten(|_, formula| rename(formula))?;
             let filters = self.filter_formulas_rewritten(|_, formula| rename(formula))?;
             for (place, input) in changes {
-                self.sheets[place.sheet]
-                    .cells
-                    .insert(place.at, input.into());
+                self.sheets[place.sheet].cells.insert(place.at, &input);
             }
             self.set_rule_formulas(rules);
             self.set_filter_formulas(filters);
@@ -724,10 +775,21 @@ impl Workbook {
     /// [`Error::UnknownSheet`] when no sheet has the ID.
     pub fn cells(&self, sheet: &str) -> Result<Vec<CellView>, Error> {
         let sheet = self.sheet_index(sheet)?;
-        let mut cells: Vec<CellView> = self.sheets[sheet]
+        let data = &self.sheets[sheet];
+        let mut buf = [0u8; 32];
+        let mut cells: Vec<CellView> = data
             .cells
             .iter()
-            .map(|(&at, input)| self.view(Place { sheet, at }, input))
+            .map(|(at, val)| {
+                let place = Place { sheet, at };
+                let value = if val.is_formula() {
+                    self.formulas.formula_value(place)
+                } else {
+                    data.cells.value_of(val)
+                };
+                let input = data.cells.format_val(val, &mut buf);
+                self.shown(place, input, value)
+            })
             .collect();
         let spilled = self.formulas.spilled_cells(sheet);
         if !spilled.is_empty() {
@@ -751,8 +813,18 @@ impl Workbook {
         let at = CellRef::new(row, col)?;
         let sheet = self.sheet_index(sheet)?;
         let place = Place { sheet, at };
-        Ok(match self.sheets[sheet].cells.get(&at) {
-            Some(input) => Some(self.view(place, input)),
+        let data = &self.sheets[sheet];
+        Ok(match data.cells.get_val(at) {
+            Some(val) => {
+                let value = if val.is_formula() {
+                    self.formulas.formula_value(place)
+                } else {
+                    data.cells.value_of(val)
+                };
+                let mut buf = [0u8; 32];
+                let input = data.cells.format_val(val, &mut buf);
+                Some(self.shown(place, input, value))
+            }
             None => self
                 .formulas
                 .spilled(place)
@@ -856,9 +928,9 @@ impl Workbook {
             ));
         }
         // Starting the change works the volatile formulas out again, and the subtotals a filter
-        // by date hides rows from: put them back if it is refused.
+        // by date hides rows from: put them back if it is refused (without cloning all ASTs/deps).
         let before = if self.formulas.has_volatile() || self.formulas.has_subtotals() {
-            Ok(self.formulas.clone())
+            Ok(self.formulas.snapshot_cache(false))
         } else {
             Err((self.formulas.clock(), self.formulas.random_start()))
         };
@@ -868,7 +940,7 @@ impl Workbook {
         let result = apply(self);
         if result.is_err() {
             match before {
-                Ok(formulas) => self.formulas = formulas,
+                Ok(snapshot) => self.formulas.restore_cache(snapshot),
                 Err((clock, random)) => {
                     self.formulas.keep_clock(clock);
                     self.formulas.set_random_start(random);
@@ -958,10 +1030,11 @@ impl Workbook {
 
     /// A cell's input and value as the cell and the formula bar show them.
     pub(crate) fn shown(&self, place: Place, input: &str, value: Value) -> CellView {
-        let number_format = self.sheets[place.sheet]
+        let cell_format = self.sheets[place.sheet]
             .formats
             .get(place.at)
-            .and_then(|f| f.number_format.as_ref());
+            .map(|&id| self.styles.get(id));
+        let number_format = cell_format.and_then(|f| f.number_format.as_ref());
         // A formula's number takes a format from what it uses when its cell has none, as in
         // Sheets.
         let inherited = match (&value, number_format) {
@@ -972,7 +1045,10 @@ impl Workbook {
                     kind: NumberFormatKind::Automatic,
                     ..
                 }),
-            ) if input.starts_with('=') => self.formulas.inherited_format(&self.sheets, place),
+            ) if input.starts_with('=') => {
+                self.formulas
+                    .inherited_format(&self.sheets, &self.styles, place)
+            }
             _ => None,
         };
         let effective = inherited.as_ref().or(number_format);
@@ -984,10 +1060,7 @@ impl Workbook {
             col: place.at.col,
             input: if input.starts_with('=')
                 && self.guarded(&self.sheets[place.sheet])
-                && self.sheets[place.sheet]
-                    .formats
-                    .get(place.at)
-                    .is_some_and(|f| f.hidden == Some(true))
+                && cell_format.is_some_and(|f| f.hidden == Some(true))
             {
                 String::new()
             } else if input.starts_with('=') {
@@ -1015,7 +1088,7 @@ impl Workbook {
             .sheet(sheet)?
             .formats
             .get(at)
-            .cloned()
+            .map(|&id| self.styles.get(id).clone())
             .unwrap_or_default())
     }
 
@@ -1025,7 +1098,7 @@ impl Workbook {
     ///
     /// [`Error::UnknownSheet`] when no sheet has the ID.
     pub fn formats(&self, sheet: &str) -> Result<Vec<FormattedCell>, Error> {
-        Ok(self.sheet(sheet)?.formats())
+        Ok(self.sheet(sheet)?.formats(&self.styles))
     }
 
     /// The formatted cells, as rectangles with the same format: formatting a whole column is
@@ -1038,11 +1111,10 @@ impl Workbook {
         Ok(self
             .sheet(sheet)?
             .formats
-            .0
             .iter()
             .map(|region| FormatRegion {
                 range: region.range,
-                format: region.value.clone(),
+                format: self.styles.get(region.value).clone(),
             })
             .collect())
     }
@@ -1057,7 +1129,6 @@ impl Workbook {
         let sheet = self.sheet(sheet)?;
         let regions = |lines: &crate::range::Regions<crate::Border>| {
             lines
-                .0
                 .iter()
                 .map(|region| BorderRegion {
                     range: region.range,
@@ -1131,11 +1202,8 @@ impl Workbook {
             at.row = at.row.max(row);
             at.col = at.col.max(col);
         };
-        if let Some((at, _)) = sheet.cells.last_key_value() {
-            include(at.row, 0);
-        }
-        if let Some(col) = sheet.cells.keys().map(|at| at.col).max() {
-            include(0, col);
+        if let Some(at) = sheet.cells.used_end() {
+            include(at.row, at.col);
         }
         if let Some((row, col)) = self.formulas.spill_end(index) {
             include(row, col);
@@ -1143,7 +1211,7 @@ impl Workbook {
         for merge in &sheet.merges {
             include(merge.end_row, merge.end_col);
         }
-        for region in &sheet.formats.0 {
+        for region in sheet.formats.iter() {
             let range = region.range;
             if range.end_row < MAX_ROWS - 1 {
                 include(range.end_row, 0);
@@ -1204,11 +1272,10 @@ impl Workbook {
     }
 
     pub(crate) fn name_taken(&self, name: &str, except: Option<usize>) -> bool {
-        let folded = name.to_lowercase();
         self.sheets
             .iter()
             .enumerate()
-            .any(|(i, s)| Some(i) != except && s.name.to_lowercase() == folded)
+            .any(|(i, s)| Some(i) != except && crate::cell::eq_lower(&s.name, name))
     }
 }
 

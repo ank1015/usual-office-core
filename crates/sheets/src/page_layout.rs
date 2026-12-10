@@ -532,7 +532,7 @@ impl Workbook {
             {
                 sheet.page_layout.print_areas.clone()
             } else {
-                used_range(sheet, self.formulas.spill_end(index))
+                used_range(sheet, &self.styles, self.formulas.spill_end(index))
                     .into_iter()
                     .collect()
             };
@@ -652,7 +652,7 @@ impl Workbook {
                         "a header or footer can have up to 255 characters",
                     ));
                 }
-                data.page_layout.header_footer = header_footer;
+                data.page_layout.header_footer = *header_footer;
             }
             op => return self.apply_formula_options(op),
         }
@@ -796,7 +796,11 @@ fn coalesce(areas: &mut Vec<Range>, transpose: bool) {
     areas.extend(output.into_iter().map(orient));
 }
 
-fn used_range(sheet: &Sheet, spill_end: Option<(u32, u32)>) -> Option<Range> {
+fn used_range(
+    sheet: &Sheet,
+    styles: &crate::style_table::StyleTable,
+    spill_end: Option<(u32, u32)>,
+) -> Option<Range> {
     let mut end = spill_end;
     // A fill or a border on whole rows or columns is on all of them: it does not make every
     // row or column part of what prints.
@@ -806,18 +810,18 @@ fn used_range(sheet: &Sheet, spill_end: Option<(u32, u32)>) -> Option<Range> {
         let col = if col >= crate::MAX_COLS - 1 { 0 } else { col };
         end = Some((r.max(row), c.max(col)));
     };
-    for cell in sheet.cells.keys() {
+    for (cell, _) in sheet.cells.iter() {
         include(cell.row, cell.col);
     }
-    for r in &sheet.formats.0 {
-        if r.value.fill_color.is_some() {
+    for r in sheet.formats.iter() {
+        if styles.get(r.value).fill_color.is_some() {
             include(r.range.end_row, r.range.end_col);
         }
     }
-    for r in &sheet.horizontal.0 {
+    for r in sheet.horizontal.iter() {
         include(r.range.end_row.saturating_sub(1), r.range.end_col);
     }
-    for r in &sheet.vertical.0 {
+    for r in sheet.vertical.iter() {
         include(r.range.end_row, r.range.end_col.saturating_sub(1));
     }
     for m in &sheet.merges {

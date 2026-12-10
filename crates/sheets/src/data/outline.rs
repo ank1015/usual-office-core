@@ -283,10 +283,7 @@ impl Workbook {
         let data = &self.sheets[index];
         let area = range.unwrap_or_else(|| data.bounds());
         let mut found: [Vec<(u32, u32)>; 2] = [Vec::new(), Vec::new()];
-        for (&at, input) in &data.cells {
-            if !input.starts_with('=') || !area.has(at) {
-                continue;
-            }
+        for (at, _) in data.cells.formulas_in_range(area) {
             let place = crate::formula::Place { sheet: index, at };
             for read in self.formulas.written_references(place) {
                 // A summary right below the rows it reads, or right of the columns.
