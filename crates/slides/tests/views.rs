@@ -259,3 +259,16 @@ fn insert_placeholder_adds_a_content_or_text_placeholder_to_a_layout() {
         assert!(deck.clone().apply(&[op], &context).is_err());
     }
 }
+
+/// SLIDES-EDIT-009: the summary gives the first slide's number, which Slide Sorter numbers the
+/// slides from.
+#[test]
+fn the_summary_gives_the_first_slide_number() {
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    assert_eq!(deck.summary().first_slide_number, 1);
+    run(
+        &mut deck,
+        json!({ "type": "setFirstSlideNumber", "number": 0 }),
+    );
+    assert_eq!(deck.summary().first_slide_number, 0);
+}
