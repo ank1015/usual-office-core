@@ -203,28 +203,67 @@ function paintPath(ctx: Ctx, item: Extract<Item, { type: 'path' }>, options: Pai
       if (item.fill) ctx.fill(path, 'evenodd');
       else if (item.line && strokeWith(ctx, item.line, box)) ctx.stroke(path);
     });
-    if (item.fill) {
-      const fill = style(ctx, item.fill, box, options);
-      if (fill !== undefined) {
-        ctx.fillStyle = fill;
-        // oxlint-disable-next-line unicorn/no-array-fill-with-reference-type -- a canvas's fill
-        ctx.fill(path);
-        const mode = item.fillMode;
-        if (mode && mode !== 'norm') {
-          ctx.fillStyle = mode.startsWith('lighten')
-            ? `rgb(255 255 255 / ${mode === 'lighten' ? 40 : 20}%)`
-            : `rgb(0 0 0 / ${mode === 'darken' ? 40 : 20}%)`;
+    const body = (c: Ctx) => {
+      if (item.fill) {
+        const fill = style(c, item.fill, box, options);
+        if (fill !== undefined) {
+          c.fillStyle = fill;
           // oxlint-disable-next-line unicorn/no-array-fill-with-reference-type -- a canvas's fill
-          ctx.fill(path);
+          c.fill(path);
+          const mode = item.fillMode;
+          if (mode && mode !== 'norm') {
+            c.fillStyle = mode.startsWith('lighten')
+              ? `rgb(255 255 255 / ${mode === 'lighten' ? 40 : 20}%)`
+              : `rgb(0 0 0 / ${mode === 'darken' ? 40 : 20}%)`;
+            // oxlint-disable-next-line unicorn/no-array-fill-with-reference-type -- a canvas's fill
+            c.fill(path);
+          }
         }
       }
-    }
-    if (item.line && strokeWith(ctx, item.line, box)) {
-      ctx.stroke(path);
-      ctx.setLineDash([]);
-      paintEnds(ctx, item.d, item.line);
-    }
+      if (item.line && strokeWith(c, item.line, box)) {
+        c.stroke(path);
+        c.setLineDash([]);
+        paintEnds(c, item.d, item.line);
+      }
+    };
+    body(ctx);
+    if (item.effects?.reflection) paintReflection(ctx, item.effects.reflection, box, options, body);
   });
+}
+
+/**
+ * A reflection (SLIDES-SHAPE-009): the object mirrored under its box, `distance` below it,
+ * showing `size` of it, fading from `opacity` to nothing, blurred by `blur`.
+ */
+function paintReflection(
+  ctx: Ctx,
+  r: NonNullable<EffectsView['reflection']>,
+  box: { x: number; y: number; w: number; h: number },
+  options: PaintOptions,
+  body: (c: Ctx) => void,
+) {
+  const shown = box.h * r.size;
+  const scale = options.scale;
+  const w = Math.ceil(box.w * scale) + 2;
+  const h = Math.ceil(shown * scale) + 2;
+  if (w <= 2 || h <= 2 || typeof OffscreenCanvas === 'undefined') return;
+  const layer = new OffscreenCanvas(w, h);
+  const c = layer.getContext('2d');
+  if (!c) return;
+  // The object upside down: its bottom edge at the layer's top.
+  c.setTransform(scale, 0, 0, -scale, -box.x * scale, (box.y + box.h) * scale);
+  body(c);
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.globalCompositeOperation = 'destination-in';
+  const fade = c.createLinearGradient(0, 0, 0, h);
+  fade.addColorStop(0, `rgb(0 0 0 / ${r.opacity})`);
+  fade.addColorStop(1, 'rgb(0 0 0 / 0)');
+  c.fillStyle = fade;
+  c.fillRect(0, 0, w, h);
+  ctx.save();
+  if (r.blur > 0) ctx.filter = `blur(${(r.blur * scale) / 2}px)`;
+  ctx.drawImage(layer, box.x, box.y + box.h + r.distance, w / scale, h / scale);
+  ctx.restore();
 }
 
 /** A line's head (at its start) and tail (at its end). */
@@ -279,9 +318,9 @@ function paintImage(ctx: Ctx, item: Extract<Item, { type: 'image' }>, options: P
       if (clip) ctx.fill(clip);
       else ctx.fillRect(0, 0, item.width, item.height);
     });
-    if (clip) ctx.clip(clip);
     const size = source && imageSize(source);
     if (!source || !size) {
+      if (clip) ctx.clip(clip);
       ctx.fillStyle = '#e8e8e8';
       ctx.fillRect(0, 0, item.width, item.height);
       return;
@@ -290,7 +329,22 @@ function paintImage(ctx: Ctx, item: Extract<Item, { type: 'image' }>, options: P
     const sw = size.w * (1 - l - r);
     const sh = size.h * (1 - t - b);
     if (sw <= 0 || sh <= 0) return;
-    ctx.drawImage(source, size.w * l, size.h * t, sw, sh, 0, 0, item.width, item.height);
+    const body = (c: Ctx) => {
+      c.save();
+      if (clip) c.clip(clip);
+      c.drawImage(source, size.w * l, size.h * t, sw, sh, 0, 0, item.width, item.height);
+      c.restore();
+    };
+    body(ctx);
+    const reflection = item.effects?.reflection;
+    if (reflection)
+      paintReflection(
+        ctx,
+        reflection,
+        { x: 0, y: 0, w: item.width, h: item.height },
+        options,
+        body,
+      );
   });
 }
 
