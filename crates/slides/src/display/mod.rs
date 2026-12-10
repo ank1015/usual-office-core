@@ -555,6 +555,12 @@ pub struct FrameItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub chart: Option<Box<crate::chart::ChartView>>,
+    /// A kept object's picture, as the file carries it for readers that cannot draw the
+    /// object (an OLE object's or an `mc:Fallback`'s `a:blip`, a 3D model's raster): drawn in
+    /// its box, as `PowerPoint` draws it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub picture: Option<String>,
 }
 
 /// One thing to draw. Every item carries its object's id.
@@ -1351,6 +1357,21 @@ fn is_empty_text(t: Option<&ResolvedText>) -> bool {
 }
 
 impl Ctx<'_> {
+    /// A kept object's own picture: the first `blip` its XML names, which is its fallback's.
+    fn fallback_picture(&self, r: &ResolvedShape, shape: &ShapeChoice) -> Option<String> {
+        let mut out = usual_ooxml::tree::Out::bare();
+        usual_drawingml::xml::XmlChoice::write(shape, &mut out);
+        let xml = String::from_utf8(out.finish()).ok()?;
+        let at = xml.find("blip r:embed=\"")? + "blip r:embed=\"".len();
+        let rid = &xml[at..at + xml[at..].find('"')?];
+        let path = rel_target(self.rels_of(r)?, rid)?;
+        self.deck
+            .assets
+            .iter()
+            .find(|a| a.path == path)
+            .map(|a| a.id.clone())
+    }
+
     fn rels_of(&self, r: &ResolvedShape) -> Option<&Rels> {
         self.deck
             .owner_rels(&r.id)
@@ -1420,6 +1441,9 @@ impl Ctx<'_> {
                     height: round(h),
                     chart: (kind == "chart")
                         .then(|| self.deck.chart_view(owner, shape).map(Box::new))
+                        .flatten(),
+                    picture: (kind != "chart")
+                        .then(|| self.fallback_picture(r, shape))
                         .flatten(),
                 };
                 out.push(if kind == "chart" {

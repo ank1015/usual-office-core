@@ -2709,3 +2709,33 @@ fn a_masters_picture_bullet_is_found_in_the_masters_relationships() {
         .unwrap();
     assert!(deck.assets.iter().any(|a| a.id == asset), "{asset:?}");
 }
+
+/// SLIDES-RENDER-001: kept objects (an OLE workbook, ink, a 3D model) carry the pictures their
+/// files keep for them, drawn in their boxes as `PowerPoint` draws them (14 slide 1).
+#[test]
+fn kept_objects_carry_their_fallback_pictures() {
+    use usual_slides::display::text::FixedMeasurer;
+    use usual_slides::display::{DisplayOptions, Item};
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/slides/corpus/powerpoint");
+    let deck = Deck::from_pptx(&std::fs::read(root.join("14-kept-objects.pptx")).unwrap()).unwrap();
+    let slide = deck.summary().slides[0].id.clone();
+    let list = deck
+        .display_list(&slide, &DisplayOptions::default(), Some(&FixedMeasurer))
+        .unwrap();
+    let frames: Vec<_> = list
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Frame(f) => Some(f),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(frames.len(), 3, "{frames:?}");
+    for f in frames {
+        let asset = f
+            .picture
+            .as_deref()
+            .unwrap_or_else(|| panic!("{} has no picture", f.kind));
+        assert!(deck.assets.iter().any(|a| a.id == asset));
+    }
+}
