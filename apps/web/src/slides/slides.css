@@ -664,3 +664,12 @@
   font-weight: 400;
   color: var(--x-muted, #616161);
 }
+
+/* The group of a selected child (SLIDES-EDIT-003). */
+.sl-group-box {
+  fill: none;
+  stroke: #8a8886;
+  stroke-dasharray: 4 3;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}

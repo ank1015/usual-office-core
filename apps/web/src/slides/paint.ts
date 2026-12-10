@@ -34,12 +34,17 @@ export function paintSlide(ctx: Ctx, list: DisplayList, options: PaintOptions): 
   ctx.save();
   const { x = 0, y = 0 } = options.offset ?? {};
   ctx.setTransform(options.scale, 0, 0, options.scale, x, y);
-  for (const item of list.items) {
-    const m = options.changed?.get(item.id);
-    if (m) withTransform(ctx, m, () => paintItem(ctx, item, options));
-    else paintItem(ctx, item, options);
-  }
+  for (const item of list.items) paintChanged(ctx, item, options);
   ctx.restore();
+}
+
+/** An item drawn where a gesture takes it, its own or a group child's. */
+function paintChanged(ctx: Ctx, item: Item, options: PaintOptions): void {
+  const m = options.changed?.get(item.id);
+  if (m) withTransform(ctx, m, () => paintItem(ctx, item, options));
+  else if (item.type === 'group' && options.changed?.size)
+    for (const child of item.items) paintChanged(ctx, child, options);
+  else paintItem(ctx, item, options);
 }
 
 function paintItem(ctx: Ctx, item: Item, options: PaintOptions): void {

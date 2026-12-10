@@ -18,6 +18,7 @@ import {
   duplicateObjects,
   idMaker,
   hasClip,
+  flatObjects,
   insertShape,
   layoutsFor,
   newSlide,
@@ -216,7 +217,11 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
 
   // Read again with each render: the deck changes under it.
   const objects: ObjectView[] = slide ? (slideView(book, slide)?.shapes ?? []) : [];
-  const byId = new Map(objects.map((o) => [o.id, o]));
+  const byId = new Map(flatObjects(objects).map((o) => [o.id, o]));
+  // A group's children by their group, for a second click that selects one.
+  const parentOf = new Map(
+    flatObjects(objects).flatMap((g) => g.children.map((c) => [c.id, g] as const)),
+  );
   const chosen = selected.map((id) => byId.get(id)).filter((o): o is ObjectView => !!o);
 
   // What a gesture shows before it is applied: the objects drawn where it takes them.
@@ -278,6 +283,12 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
     return r ? { x: (e.clientX - r.left) / z, y: (e.clientY - r.top) / z } : { x: 0, y: 0 };
   };
 
+  const isInside = (id: string, outer: string) => {
+    for (let o = parentOf.get(id); o; o = parentOf.get(o.id)) if (o.id === outer) return true;
+    return false;
+  };
+  const childAt = (outer: ObjectView, p: Point) =>
+    outer.children.toReversed().find((c) => !c.hidden && hits(boxOf(c), p, 4 / z));
   const frontmost = (p: Point) =>
     objects.toReversed().find((o) => !o.hidden && hits(boxOf(o), p, 4 / z));
 
@@ -435,7 +446,21 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
       }
       return;
     }
-    const hit = frontmost(p);
+    let hit = frontmost(p);
+    // A click on a selected group, or in the group of a selected child, selects the child under
+    // the pointer (SLIDES-EDIT-003).
+    const current = selected.length === 1 ? selected[0] : undefined;
+    if (
+      hit?.kind === 'group' &&
+      current &&
+      (current === hit.id || isInside(current, hit.id)) &&
+      !e.shiftKey &&
+      !e.metaKey &&
+      !e.ctrlKey
+    ) {
+      const scope = current === hit.id ? hit : (parentOf.get(current) ?? hit);
+      hit = childAt(scope, p) ?? childAt(hit, p) ?? hit;
+    }
     if (!hit) {
       if (!e.shiftKey) view.set({ objects: [] });
       setGesture({ kind: 'marquee', from: p, at: p, adding: e.shiftKey });
@@ -473,7 +498,11 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         }
         const moved = g.moved || Math.hypot(p.x - g.from.x, p.y - g.from.y) * z > SLOP;
         // Smart guides: edges and centres line up with other objects' and the slide's.
-        const others = objects.filter((o) => !g.ids.includes(o.id) && !o.hidden).map(boxOf);
+        const others = objects
+          .filter(
+            (o) => !g.ids.includes(o.id) && !g.ids.some((id) => isInside(id, o.id)) && !o.hidden,
+          )
+          .map(boxOf);
         const snapped = smartGuides(
           [...g.boxes.values()],
           { x: at.x - g.from.x, y: at.y - g.from.y },
@@ -585,7 +614,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         // Option (Alt) held as the drag ends: copies go there, and the originals stay.
         if (e.altKey && slide) {
           const make = idMaker(book);
-          const tops = objects.filter((o) => g.ids.includes(o.id));
+          const tops = flatObjects(objects).filter((o) => g.ids.includes(o.id));
           const pairs = treeIds(tops).map((id): [string, string] => [id, make.object(slide)]);
           const copies = new Map(pairs);
           if (
@@ -743,8 +772,10 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
       );
       done();
     } else if (k === 'Escape') {
+      // A group's child selects its group, then nothing.
+      const parent = selected.length === 1 ? parentOf.get(selected[0] ?? '') : undefined;
       if (drawing) view.set({ drawing: undefined });
-      else view.set({ objects: [] });
+      else view.set({ objects: parent ? [parent.id] : [] });
       done();
     } else if (k === 'Tab') {
       const visible = objects.filter((o) => !o.hidden);
@@ -786,6 +817,13 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         .map((o) => (
           <BoxOutline key={'ph-' + o.id} box={boxOf(o)} z={z} className="sl-placeholder" />
         ))}
+      {chosen.length === 1 && chosen[0] && parentOf.get(chosen[0].id) && (
+        <BoxOutline
+          box={boxOf(parentOf.get(chosen[0].id) as ObjectView)}
+          z={z}
+          className="sl-group-box"
+        />
+      )}
       {chosen.map((o) => {
         const box =
           (gesture?.kind === 'resize' || gesture?.kind === 'rotate'

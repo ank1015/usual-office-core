@@ -4,7 +4,7 @@ import type { KeyboardEvent, RefObject } from 'react';
 import { useEffect } from 'react';
 
 import { closePane, TaskPaneHost } from '../editor/ribbon/hosts.tsx';
-import { travel } from './commands.ts';
+import { flatObjects, travel } from './commands.ts';
 import { FindBar } from './FindBar.tsx';
 import { Notes } from './Notes.tsx';
 import { SlidesRibbon } from './SlidesRibbon.tsx';
@@ -37,7 +37,7 @@ export function SlidesEditor({
         view.set({ slide: shown, slides: kept.length ? kept : shown ? [shown] : [] });
       if (!shown) return;
       try {
-        const objects = new Set(book.deck.slide(shown).shapes.map((o) => o.id));
+        const objects = new Set(flatObjects(book.deck.slide(shown).shapes).map((o) => o.id));
         const chosen = view.state.objects.filter((id) => objects.has(id));
         if (chosen.length !== view.state.objects.length) view.set({ objects: chosen });
       } catch {

@@ -160,7 +160,12 @@ export function selectedObjects(book: SlidesBook, view: SlidesView): ObjectView[
   if (!slide || !objects.length) return [];
   const shapes = slideView(book, slide)?.shapes ?? [];
   const chosen = new Set(objects);
-  return shapes.filter((o) => chosen.has(o.id));
+  return flatObjects(shapes).filter((o) => chosen.has(o.id));
+}
+
+/** Objects and, after each group, its children, at every depth. */
+export function flatObjects(objects: readonly ObjectView[]): ObjectView[] {
+  return objects.flatMap((o) => [o, ...flatObjects(o.children)]);
 }
 
 export function deleteObjects(book: SlidesBook, view: SlidesView): void {
