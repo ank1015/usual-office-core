@@ -369,6 +369,33 @@ type Clip = {
 let clip: Clip | undefined;
 
 export const hasClip = () => clip !== undefined;
+
+/** The text Cut and Copy put on the system clipboard, to tell their paste from another app's:
+ * the objects' or slides' text. */
+let stamp: string | undefined;
+
+function stampClipboard(book: SlidesBook, trees: [string, string[]][]): void {
+  const texts: string[] = [];
+  for (const [, ids] of trees)
+    for (const id of ids) {
+      try {
+        const text = book.deck.plainText(id);
+        if (text) texts.push(text);
+      } catch {
+        // No text.
+      }
+    }
+  const text = texts.join('\n') || ' ';
+  stamp = text;
+  void navigator.clipboard?.writeText(text).catch(() => {
+    stamp = undefined;
+  });
+}
+
+/** Whether a paste whose plain text is `text` is of what was cut or copied here. */
+export function ownClip(text: string): boolean {
+  return clip !== undefined && (stamp === undefined || text === stamp);
+}
 export const clipKind = () => clip?.kind;
 
 function objectTrees(book: SlidesBook, ids: readonly string[]): [string, string[]][] | undefined {
@@ -395,8 +422,10 @@ export function copySelection(book: SlidesBook, view: SlidesView): void {
     focus === 'slide' && objects.length
       ? objectTrees(book, objects)
       : slideTrees(book, selectedSlides(book, view));
-  if (trees?.length)
+  if (trees?.length) {
     clip = { kind: focus === 'slide' && objects.length ? 'objects' : 'slides', trees };
+    stampClipboard(book, trees);
+  }
 }
 
 export function cutSelection(book: SlidesBook, view: SlidesView): void {
@@ -405,6 +434,7 @@ export function cutSelection(book: SlidesBook, view: SlidesView): void {
     if (focus === 'slide' && objects.length) {
       const trees = objectTrees(book, objects);
       if (!trees) return;
+      stampClipboard(book, trees);
       const restore = book.apply([{ type: 'deleteShapes', shapes: [...objects] }]);
       clip = { kind: 'objects', trees, restore };
       view.set({ objects: [] });
@@ -419,6 +449,7 @@ export function cutSelection(book: SlidesBook, view: SlidesView): void {
     const trees = slideTrees(book, slides);
     if (!trees) return;
     const left = summary.slides.filter((s) => !slides.includes(s.id));
+    stampClipboard(book, trees);
     const restore = book.apply([{ type: 'deleteSlides', slides }]);
     clip = { kind: 'slides', trees, restore };
     if (left[0]) view.show(left[0].id);

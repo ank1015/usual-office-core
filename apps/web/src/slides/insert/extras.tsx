@@ -7,7 +7,7 @@ import { type ComponentType, useEffect, useRef } from 'react';
 import type { RibbonTabSpec } from '../../editor/ribbon/DocumentRibbon.tsx';
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { useChartLinks } from '../charts/charts.ts';
-import { formatParagraphs, hasClip, type selectedObjects } from '../commands.ts';
+import { formatParagraphs, type selectedObjects } from '../commands.ts';
 import { CommentMarker, newComment, ReviewTab } from '../comments/Comments.tsx';
 import { arrangeEntries, openAltText } from '../ShapeRibbon.tsx';
 import { restack } from '../shapeCommands.ts';
@@ -24,7 +24,7 @@ import {
   PictureTab,
   selectedPicture,
 } from './PictureTab.tsx';
-import { insertPictureFiles, PICTURE_TYPES } from './pictures.ts';
+import { insertPictureFiles } from './pictures.ts';
 import './insert.css';
 
 type Env = { book: SlidesBook; view: SlidesView };
@@ -51,20 +51,6 @@ export function insertTabs(useEnv: () => Env) {
       return none;
     },
   };
-}
-
-/** The clipboard's pictures, added to the slide. */
-async function pastePictures(book: SlidesBook, view: SlidesView): Promise<void> {
-  try {
-    const files: File[] = [];
-    for (const item of await navigator.clipboard.read()) {
-      const type = item.types.find((t) => PICTURE_TYPES.includes(t));
-      if (type) files.push(new File([await item.getType(type)], 'Picture', { type }));
-    }
-    await insertPictureFiles(book, view, files);
-  } catch {
-    // The clipboard could not be read: nothing pasted.
-  }
 }
 
 /** Over the slide: the tables' cells, crop mode and the selected comment's mark. Pictures
@@ -101,12 +87,6 @@ export function StageExtras({
       if ((e.key === 'Delete' || e.key === 'Backspace') && clearCells(book, view)) {
         e.preventDefault();
         e.stopPropagation();
-      }
-      // ⌘V with nothing copied in the app: a picture from another app (SLIDES-EDIT-012).
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v' && !hasClip()) {
-        e.preventDefault();
-        e.stopPropagation();
-        void pastePictures(book, view);
       }
     };
     overlay.addEventListener('dragover', over);

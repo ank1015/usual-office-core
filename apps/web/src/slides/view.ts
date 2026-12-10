@@ -2,6 +2,8 @@
 // slides and objects selected, the zoom, and which panes are open. The browser owns it; the
 // engine owns the deck.
 import type { RunSet } from '@usual-office/core/slides';
+
+import type { Pasted } from './paste.ts';
 import { useSyncExternalStore } from 'react';
 
 /** Text being edited in place (SLIDES-EDIT-007): its object, and the selection's ends as
@@ -30,6 +32,8 @@ export type ViewState = {
   editing: Editing | undefined;
   /** Character formatting the next typing at the caret takes (Bold with no selection). */
   pending: RunSet | undefined;
+  /** What was just pasted from another app, while Paste Options shows. */
+  pasted: Pasted | undefined;
   /** The find bar, with Replace or without. */
   finding: 'find' | 'replace' | undefined;
   /** The view shown (SLIDES-EDIT-009, -011, -013), and the one the slide show goes back to. */
@@ -62,6 +66,7 @@ export class SlidesView {
     drawing: undefined,
     editing: undefined,
     pending: undefined,
+    pasted: undefined,
     finding: undefined,
     mode: 'normal',
     back: 'normal',

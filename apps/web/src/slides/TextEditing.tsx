@@ -28,6 +28,7 @@ import {
 } from './textEdit.ts';
 import { newComment } from './comments/Comments.tsx';
 import { openLink } from './insert/dialogs.tsx';
+import { pasteIntoText } from './paste.ts';
 import { cellKey } from './tables/tables.ts';
 import { apply, caretAt, lineOf, selectionRects } from './textGeometry.ts';
 import { type SlidesView, useView } from './view.ts';
@@ -369,8 +370,11 @@ export function TextEditing({
       }
       return;
     }
+    // From another app: in the text's formatting, with Paste Options for HTML.
+    const html = e.clipboardData.getData('text/html');
     const text = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
-    if (text) {
+    if (html) pasteIntoText(book, view, html, text);
+    else if (text) {
       book.seal();
       typeText(book, view, text, { key: undefined });
     }
