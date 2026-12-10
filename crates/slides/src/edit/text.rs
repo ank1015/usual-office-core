@@ -332,6 +332,10 @@ pub(crate) fn replace(
         current.runs.extend(line_runs(line, &props));
     }
     current.runs.extend(tail);
+    // A paragraph begun by the text and still empty types on as the text before it did.
+    if lines.len() > 1 && current.runs.is_empty() {
+        current.end_para_rpr = Some(Box::new(props.clone()));
+    }
     made.push(current);
     for p in &mut made {
         tidy(p);

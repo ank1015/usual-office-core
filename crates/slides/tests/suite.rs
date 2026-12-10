@@ -1270,6 +1270,7 @@ fn the_editor_reads_a_slide_its_layouts_assets_and_adjust_handles() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn text_edited_in_place_has_line_offsets_its_formatting_and_autofit() {
     use serde_json::json;
     use usual_slides::display::{DisplayOptions, Item, text::FixedMeasurer};
@@ -1324,6 +1325,18 @@ fn text_edited_in_place_has_line_offsets_its_formatting_and_autofit() {
     assert_eq!(deck.text_format("s1-1", 6, 6).unwrap().run.size, Some(60.0));
     assert_eq!(deck.text_format("s1-1", 0, 11).unwrap().run.bold, None);
     assert!(deck.text_format("s1-1", 0, 99).is_err());
+    // Enter after bold text: the new, empty paragraph types on in bold.
+    run(
+        &mut deck,
+        json!({ "type": "insertText", "target": "s1-1", "at": 5, "text": "\n" }),
+    )
+    .unwrap();
+    assert_eq!(deck.text_format("s1-1", 6, 6).unwrap().run.bold, Some(true));
+    run(
+        &mut deck,
+        json!({ "type": "deleteText", "target": "s1-1", "from": 5, "to": 6 }),
+    )
+    .unwrap();
 
     // Shrink on overflow: many lines in the title shrink it, and fewer give it back.
     assert!(deck.fit_text("s1-1", None).is_err());
