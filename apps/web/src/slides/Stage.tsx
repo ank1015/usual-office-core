@@ -20,8 +20,6 @@ import {
   hasClip,
   flatObjects,
   insertShape,
-  layoutsFor,
-  newSlide,
   nudge,
   paste,
   run,
@@ -30,8 +28,12 @@ import {
   slideView,
   treeIds,
 } from './commands.ts';
-import { openFormatBackground, openFormatShape } from './FormatPane.tsx';
-import { openAltText } from './ShapeRibbon.tsx';
+import { backgroundEntries } from './background.tsx';
+import { openFormatShape } from './FormatPane.tsx';
+import { bulletMenu, layoutGallery, numberingMenu } from './menus.tsx';
+import { openParagraph } from './ParagraphDialog.tsx';
+import { shapeEntries } from './ShapesGallery.tsx';
+import { openAltText, openSelectionPane } from './ShapeRibbon.tsx';
 import { group, restack, ungroup } from './shapeCommands.ts';
 import { Dropdown, MenuEntries, type MenuEntry, useDropdown } from '../editor/ribbon/menu.tsx';
 import {
@@ -57,12 +59,28 @@ import { endEditing, plainText, startEditing, typeText } from './textEdit.ts';
 import { hitText, paragraphAt, textItemOf, toItem, wordAt } from './textGeometry.ts';
 import { imageOf } from './images.ts';
 import { measure } from './measure.ts';
+import { gluable, lineTool, objectUnder, type Site, siteNear, sitesOf, unglued } from './glue.ts';
 import { type Matrix, paintSlide } from './paint.ts';
+import { Ruler } from './Ruler.tsx';
 import type { SlidesBook } from './slidesBook.ts';
 import { type SlidesView, useView } from './view.ts';
 
 /** Room around the fitted slide, in CSS px. */
 const PAD = 32;
+/** Arrange's keys: ⌘⇧F Bring to Front, ⌘⇧⌥F Bring Forward, ⌘⇧⌥B Send Backward, ⌘⇧⌥[ Send to
+ * Back. By key code, as Option changes the key's character on a Mac. */
+function arrangeKey(e: KeyboardEvent): 'front' | 'forward' | 'backward' | 'back' | undefined {
+  if (!e.altKey) return e.code === 'KeyF' ? 'front' : undefined;
+  if (e.code === 'KeyF') return 'forward';
+  if (e.code === 'KeyB') return 'backward';
+  if (e.code === 'BracketLeft') return 'back';
+  return undefined;
+}
+
+const glueOf = (s: Site | undefined) => s && { shape: s.shape, site: s.site };
+
+/** How near a connection site, in CSS px, a line's end glues to it. */
+const REACH = 10;
 /** How far the pointer goes before a press is a drag. */
 const SLOP = 3;
 /** The rotate handle's distance above the box, in CSS px. */
@@ -88,9 +106,16 @@ type Gesture =
     }
   | { kind: 'rotate'; boxes: Map<string, Box>; next: Map<string, Box> }
   | { kind: 'adjust'; id: string; box: Box; handle: number; at: Point }
-  | { kind: 'end'; id: string; box: Box; which: 0 | 1; next: Box }
+  | { kind: 'end'; id: string; box: Box; which: 0 | 1; next: Box; site?: Site | undefined }
   | { kind: 'marquee'; from: Point; at: Point; adding: boolean }
-  | { kind: 'draw'; geometry: string; from: Point; at: Point }
+  | {
+      kind: 'draw';
+      geometry: string;
+      from: Point;
+      at: Point;
+      start?: Site | undefined;
+      end?: Site | undefined;
+    }
   | { kind: 'text'; id: string; anchor: number };
 
 /** A slide laid out for the editor: prompts drawn, the text being edited without its prompt.
@@ -171,6 +196,8 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   const slide = useView(view, (s) => s.slide);
   const selected = useView(view, (s) => s.objects);
   const drawing = useView(view, (s) => s.drawing);
+  const painting = useView(view, (s) => s.painting);
+  const ruler = useView(view, (s) => s.ruler);
   const editing = useView(view, (s) => s.editing);
   const editingId = editing?.id;
   const zoom = useView(view, (s) => s.zoom);
@@ -189,6 +216,9 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
     live.current = next;
     setShown(next);
   };
+  // Where the pointer is while a line is drawn or its end dragged: the object under it shows
+  // its connection sites.
+  const [hover, setHover] = useState<Point>();
   const { width: slideWidth, height: slideHeight } = book.deck.summary();
   const z = (zoom === 'fit' ? fitted : zoom) / 100;
 
@@ -294,92 +324,183 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
 
   // The right-click menu: an object's, or the slide's on empty space.
   function context(e: MouseEvent<HTMLDivElement>) {
-    if (editing) return;
     e.preventDefault();
-    const hit = frontmost(point(e));
-    if (hit && !selected.includes(hit.id)) view.set({ objects: [hit.id] });
-    if (!hit) view.set({ objects: [] });
+    if (!editing) {
+      const hit = frontmost(point(e));
+      if (hit && !selected.includes(hit.id)) view.set({ objects: [hit.id] });
+      if (!hit) view.set({ objects: [] });
+    }
     const at = new DOMRect(e.clientX, e.clientY, 0, 0);
     menu.show({ getBoundingClientRect: () => at });
   }
 
+  /** The right-click menus PowerPoint for the web has: in text, on objects, on the slide. */
   function contextEntries(): MenuEntry[] {
     const picked = selectedObjects(book, view);
+    if (editing) {
+      const field = () => overlay.current?.querySelector<HTMLTextAreaElement>('.sl-text-field');
+      const command = (name: 'cut' | 'copy') => {
+        field()?.focus({ preventScroll: true });
+        document.execCommand(name);
+      };
+      return [
+        { label: 'Cut', icon: 'cut', shortcut: 'mod+x', run: () => command('cut') },
+        { label: 'Copy', icon: 'copy', shortcut: 'mod+c', run: () => command('copy') },
+        {
+          label: 'Paste',
+          icon: 'paste',
+          shortcut: 'mod+v',
+          run: () => {
+            void navigator.clipboard
+              .readText()
+              .then((text) => typeText(book, view, text.replace(/\r\n?/g, '\n')))
+              .catch(() => undefined);
+          },
+        },
+        { type: 'divider' },
+        { label: 'Bullet', icon: 'doc:bullets', submenu: () => bulletMenu(book, view) },
+        { label: 'Numbering', icon: 'doc:numbering', submenu: () => numberingMenu(book, view) },
+        {
+          label: 'Paragraph Options',
+          icon: 'doc:paragraph-options',
+          run: () => openParagraph(book, view),
+        },
+      ];
+    }
     const clipboard: MenuEntry[] = [
-      { label: 'Cut', icon: 'cut', disabled: !picked.length, run: () => cutSelection(book, view) },
+      {
+        label: 'Cut',
+        icon: 'cut',
+        shortcut: 'mod+x',
+        disabled: !picked.length,
+        run: () => cutSelection(book, view),
+      },
       {
         label: 'Copy',
         icon: 'copy',
+        shortcut: 'mod+c',
         disabled: !picked.length,
         run: () => copySelection(book, view),
       },
-      { label: 'Paste', icon: 'paste', disabled: !hasClip(), run: () => paste(book, view) },
+      {
+        label: 'Paste',
+        icon: 'paste',
+        shortcut: 'mod+v',
+        disabled: !hasClip(),
+        run: () => paste(book, view),
+      },
       { type: 'divider' },
     ];
     if (!picked.length)
       return [
-        ...clipboard,
         {
-          label: 'Layout',
-          icon: 'slides:layout',
-          submenu: () =>
-            layoutsFor(book, slide).map((l) => ({
-              label: l.name,
-              run: () => setLayout(book, view, l.id),
-            })),
-        },
-        {
-          label: 'Format Background…',
-          run: () => openFormatBackground(book, view),
+          label: 'Paste',
+          icon: 'paste',
+          shortcut: 'mod+v',
+          disabled: !hasClip(),
+          run: () => paste(book, view),
         },
         { type: 'divider' },
-        { label: 'New Slide', icon: 'slides:new-slide', run: () => newSlide(book, view) },
+        {
+          label: 'Slide Layout',
+          icon: 'slides:layout',
+          submenu: () =>
+            layoutGallery(
+              book,
+              slide,
+              (layout) => setLayout(book, view, layout),
+              slide ? slideView(book, slide)?.layout : undefined,
+            ),
+        },
+        {
+          label: 'Background',
+          icon: 'fill-color',
+          submenu: () => backgroundEntries(book, view),
+        },
+        { type: 'divider' },
+        {
+          label: 'Ruler',
+          icon: 'doc:ruler',
+          checked: view.state.ruler,
+          run: () => view.set({ ruler: !view.state.ruler }),
+        },
       ];
     const only = picked.length === 1 ? picked[0] : undefined;
     return [
       ...clipboard,
-      ...(canEdit(only)
-        ? [
-            {
-              label: 'Edit Text',
-              run: () => startEditing(view, only.id, plainText(book, only.id).length),
-            },
-          ]
-        : []),
+      {
+        label: 'Layers',
+        icon: 'doc:select',
+        shortcut: 'mod+F10',
+        run: () => openSelectionPane(book, view),
+      },
       {
         label: 'Group',
         icon: 'tabs:group',
         submenu: () => [
-          { label: 'Group', disabled: picked.length < 2, run: () => group(book, view) },
+          {
+            label: 'Group',
+            icon: 'tabs:group',
+            disabled: picked.length < 2,
+            run: () => group(book, view),
+          },
           {
             label: 'Ungroup',
+            icon: 'tabs:ungroup',
             disabled: !picked.some((o) => o.kind === 'group'),
             run: () => ungroup(book, view),
           },
         ],
       },
       {
-        label: 'Bring to Front',
+        label: 'Change Shape',
+        icon: 'insert:shapes',
+        disabled: !picked.some((o) => o.kind === 'shape' || o.kind === 'textBox'),
+        submenu: () =>
+          shapeEntries(
+            (preset) =>
+              run(
+                book,
+                picked.map((o) => ({ type: 'changeShape', shape: o.id, geometry: preset })),
+              ),
+            { change: true },
+          ),
+      },
+      { label: 'Format Options', run: () => openFormatShape(book, view) },
+      {
+        label: 'Arrange',
         icon: 'insert:bring-to-front',
         submenu: () => [
-          { label: 'Bring to Front', run: () => restack(book, view, 'front') },
-          { label: 'Bring Forward', run: () => restack(book, view, 'forward') },
+          { type: 'heading', label: 'Order Objects' },
+          {
+            label: 'Bring to Front',
+            icon: 'insert:bring-to-front',
+            run: () => restack(book, view, 'front'),
+          },
+          {
+            label: 'Bring Forward',
+            icon: 'insert:bring-forward',
+            run: () => restack(book, view, 'forward'),
+          },
+          {
+            label: 'Send to Back',
+            icon: 'insert:send-to-back',
+            run: () => restack(book, view, 'back'),
+          },
+          {
+            label: 'Send Backward',
+            icon: 'insert:send-backward',
+            run: () => restack(book, view, 'backward'),
+          },
         ],
       },
+      { type: 'divider' },
       {
-        label: 'Send to Back',
-        icon: 'insert:send-to-back',
-        submenu: () => [
-          { label: 'Send to Back', run: () => restack(book, view, 'back') },
-          { label: 'Send Backward', run: () => restack(book, view, 'backward') },
-        ],
+        label: 'Alt Text',
+        icon: 'picture:alt-text',
+        disabled: !only,
+        run: () => openAltText(book, view),
       },
-      { type: 'divider' },
-      { label: 'Size and Position…', run: () => openFormatShape(book, view) },
-      { label: 'Format Shape…', run: () => openFormatShape(book, view) },
-      { label: 'Alt Text…', disabled: !only, run: () => openAltText(book, view) },
-      { type: 'divider' },
-      { label: 'Delete', icon: 'slides:delete-slide', run: () => deleteObjects(book, view) },
     ];
   }
 
@@ -396,7 +517,9 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
     clicks.current = { at: e.timeStamp, x: e.clientX, y: e.clientY, count };
     e.currentTarget.setPointerCapture(e.pointerId);
     if (drawing) {
-      setGesture({ kind: 'draw', geometry: drawing, from: p, at: p });
+      const start = lineTool(drawing) ? siteNear(book, gluable(objects), p, REACH / z) : undefined;
+      const from = start ?? p;
+      setGesture({ kind: 'draw', geometry: drawing, from, at: from, start });
       return;
     }
     const handle = (e.target as Element).closest<HTMLElement>('[data-handle]');
@@ -485,8 +608,11 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
 
   function move(e: PointerEvent<HTMLDivElement>) {
     const g = live.current;
-    if (!g) return;
     const p = point(e);
+    if (!g) {
+      setHover(lineTool(drawing) ? p : undefined);
+      return;
+    }
     switch (g.kind) {
       case 'move': {
         let at = p;
@@ -562,16 +688,31 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         return;
       case 'end': {
         const [start, end] = lineEnds(g.box);
+        const object = byId.get(g.id);
+        const site =
+          object?.kind === 'connector'
+            ? siteNear(book, gluable(objects, g.id), p, REACH / z)
+            : undefined;
+        const at = site ?? p;
+        setHover(p);
         setGesture({
           ...g,
-          next: g.which === 0 ? lineBox(p, end) : lineBox(start, p),
+          site,
+          next: g.which === 0 ? lineBox(at, end) : lineBox(start, at),
         });
         return;
       }
       case 'marquee':
-      case 'draw':
         setGesture({ ...g, at: p });
         return;
+      case 'draw': {
+        const near = lineTool(g.geometry)
+          ? siteNear(book, gluable(objects), p, REACH / z)
+          : undefined;
+        setHover(p);
+        setGesture({ ...g, at: near ?? p, end: near });
+        return;
+      }
       case 'text': {
         if (!editedText) return;
         const at = hitText(editedText, toItem(editedText, p));
@@ -630,14 +771,14 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
             view.set({ objects: tops.map((o) => copies.get(o.id) ?? o.id) });
           return;
         }
-        run(
-          book,
-          [...g.boxes].map(([id, b]) => ({
+        run(book, [
+          ...unglued(flatObjects(objects), g.boxes.keys()),
+          ...[...g.boxes].map(([id, b]): Op => ({
             type: 'updateShape',
             shape: id,
             set: { x: b.x + dx, y: b.y + dy },
           })),
-        );
+        ]);
         return;
       }
       case 'resize':
@@ -685,6 +826,13 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
               rotation: 0,
               flipH: b.flipH,
               flipV: b.flipV,
+              ...(byId.get(g.id)?.kind === 'connector' && {
+                glue: {
+                  [g.which === 0 ? 'start' : 'end']: g.site
+                    ? { shape: g.site.shape, site: g.site.site }
+                    : null,
+                },
+              }),
             },
           },
         ]);
@@ -710,7 +858,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         const w = Math.abs(g.at.x - g.from.x);
         const h = Math.abs(g.at.y - g.from.y);
         const tiny = w * z < SLOP && h * z < SLOP;
-        const line = g.geometry === 'line' || g.geometry === 'straightConnector1';
+        const line = lineTool(g.geometry) !== undefined;
         insertShape(
           book,
           view,
@@ -725,7 +873,9 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
                   width: w,
                   height: h,
                 },
+          tiny ? undefined : { start: glueOf(g.start), end: glueOf(g.end) },
         );
+        setHover(undefined);
         return;
       }
     }
@@ -786,6 +936,12 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         : visible[(at + 1) % visible.length];
       if (next) view.set({ objects: [next.id] });
       done();
+    } else if (mod && e.shiftKey && selected.length && arrangeKey(e)) {
+      restack(book, view, arrangeKey(e) ?? 'front');
+      done();
+    } else if (mod && k === 'F10') {
+      openSelectionPane(book, view);
+      done();
     } else if (mod && k.toLowerCase() === 'a') {
       view.set({ objects: objects.filter((o) => !o.hidden).map((o) => o.id) });
       done();
@@ -805,6 +961,18 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   }
 
   const s = (v: number) => v * z;
+  const lining =
+    lineTool(drawing) !== undefined ||
+    (gesture?.kind === 'end' && byId.get(gesture.id)?.kind === 'connector');
+  const under =
+    lining && hover
+      ? objectUnder(
+          gluable(objects, gesture?.kind === 'end' ? gesture.id : undefined),
+          hover,
+          REACH / z,
+        )
+      : undefined;
+  const sitesShown = under ? sitesOf(book, under) : [];
   const overlayParts = (
     <svg
       className="sl-overlay-svg"
@@ -874,8 +1042,17 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
           height={s(Math.abs(gesture.at.y - gesture.from.y))}
         />
       )}
+      {sitesShown.map((site) => (
+        <circle
+          key={`${site.shape}:${site.site}`}
+          className="sl-site"
+          cx={s(site.x)}
+          cy={s(site.y)}
+          r={3.5}
+        />
+      ))}
       {gesture?.kind === 'draw' &&
-        (gesture.geometry === 'line' || gesture.geometry === 'straightConnector1' ? (
+        (lineTool(gesture.geometry) ? (
           <line
             className="sl-drawing"
             x1={s(gesture.from.x)}
@@ -906,6 +1083,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         aria-label="Slide editor"
         data-slide={slide}
         data-drawing={drawing ? '' : undefined}
+        data-painting={painting ? '' : undefined}
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
@@ -919,6 +1097,18 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
           className="sl-slide-shadow"
           style={{ left, top, width: s(slideWidth), height: s(slideHeight) }}
         />
+        {ruler && (
+          <Ruler
+            book={book}
+            view={view}
+            object={editingId ? byId.get(editingId) : undefined}
+            left={left}
+            top={top}
+            width={s(slideWidth)}
+            height={s(slideHeight)}
+            z={z}
+          />
+        )}
         <canvas
           ref={canvas}
           className="sl-canvas"
