@@ -9,6 +9,7 @@ import type {
   Item,
   Paint,
   Stroke,
+  TextLine,
 } from '@usual-office/core/slides';
 
 import { paintChart } from './charts/paintChart.ts';
@@ -17,6 +18,7 @@ import { cssFont } from './measure.ts';
 import { linearLightStops } from './render/gradient.ts';
 import { pictureFill } from './render/pictureFill.ts';
 import { patternStyle } from './render/patterns.ts';
+import { paintWarped } from './render/warp.ts';
 import {
   extrusion,
   litFace,
@@ -446,13 +448,15 @@ function paintRun(
 }
 
 function paintText(ctx: Ctx, item: Extract<Item, { type: 'text' }>, scale: number) {
+  const paintLine = (c: Ctx, line: TextLine) => {
+    if (line.bullet) paintRun(c, line.bullet, line, scale);
+    for (const run of line.runs) paintRun(c, run, line, scale);
+  };
   withTransform(ctx, item.transform, () => {
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'left';
-    for (const line of item.lines) {
-      if (line.bullet) paintRun(ctx, line.bullet, line, scale);
-      for (const run of line.runs) paintRun(ctx, run, line, scale);
-    }
+    if (item.warp && paintWarped(ctx, item.warp, item.lines, paintLine)) return;
+    for (const line of item.lines) paintLine(ctx, line);
   });
 }
 

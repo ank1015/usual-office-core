@@ -75,6 +75,7 @@ export type {
   SlidesStroke as Stroke,
   SlidesGlyphRun as GlyphRun,
   SlidesTextLine as TextLine,
+  SlidesWarpView as WarpView,
   SlidesEffectsView as EffectsView,
   SlidesRunSet as RunSet,
   SlidesParaSet as ParaSet,

@@ -275,8 +275,11 @@ paragraph's end mark gives its height.
 
 WordArt is text with a text fill, outline and effects (SLIDES-TEXT-002) and often a warp
 (SLIDES-TEXT-005). `insertWordArt { id, on, style, text, x?, y? }` adds a text box with one of
-the WordArt styles of SLIDES-THEME-006. Warps are drawn by bending each line's glyph outlines
-along the warp's paths (SLIDES-RENDER-002).
+the WordArt styles of SLIDES-THEME-006. Warps are drawn by bending the lines' glyphs along the
+warp's paths (SLIDES-RENDER-002): two paths make a band, the ink stretched between its top and
+bottom; a warp of one path a band at a time (the arches, the circle, the button) carries the
+lines at their own size, the middle of their em box on it. Lines go to the bands in order.
+Drawn as PowerPoint draws 05-text slide 13.
 
 **Acceptance:**
 
