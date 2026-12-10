@@ -1453,4 +1453,21 @@ fn shape_styles_and_built_in_themes_come_from_the_theme() {
         deck.design_context().themes[0].name.as_deref(),
         Some("Usual")
     );
+    // Hide Background Graphics shows in the slide's view.
+    assert!(deck.slide_view("s1", false).unwrap().show_master_shapes);
+    run(
+        &mut deck,
+        json!({ "type": "updateSlide", "slide": "s1", "set": { "showMasterShapes": false } }),
+    )
+    .unwrap();
+    assert!(!deck.slide_view("s1", false).unwrap().show_master_shapes);
+    // Alt text shows in the object's view.
+    run(
+        &mut deck,
+        json!({ "type": "updateShape", "shape": "r1", "set": { "altText": { "description": "A red box" } } }),
+    )
+    .unwrap();
+    let view = deck.slide_view("s1", false).unwrap();
+    let r1 = view.shapes.iter().find(|o| o.id == "r1").unwrap();
+    assert_eq!(r1.description.as_deref(), Some("A red box"));
 }

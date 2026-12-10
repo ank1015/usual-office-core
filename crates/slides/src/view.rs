@@ -49,6 +49,9 @@ pub struct ObjectView {
     pub flip_h: bool,
     pub flip_v: bool,
     pub hidden: bool,
+    /// Its alt text's description.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub placeholder: Option<PlaceholderView>,
     /// A placeholder with no text, which shows its prompt in the editor.
@@ -75,6 +78,8 @@ pub struct SlideView {
     pub index: usize,
     pub layout: String,
     pub hidden: bool,
+    /// Whether the layout's and master's objects show behind it (Hide Background Graphics).
+    pub show_master_shapes: bool,
     pub revision: u64,
     /// The slide's own objects, back to front (not the layout's and master's).
     pub shapes: Vec<ObjectView>,
@@ -247,6 +252,7 @@ impl Deck {
             flip_h: transform.and_then(|t| t.flip_h) == Some(true),
             flip_v: transform.and_then(|t| t.flip_v) == Some(true),
             hidden: nv.and_then(|n| n.hidden) == Some(true),
+            description: nv.and_then(|n| n.descr.clone()),
             empty: placeholder.is_some()
                 && text.is_none_or(|b| b.plain_text().is_empty())
                 && !matches!(s, ShapeChoice::Picture(_) | ShapeChoice::Frame(_)),
@@ -282,6 +288,7 @@ impl Deck {
             index,
             layout: s.layout.clone(),
             hidden: s.xml.show == Some(false),
+            show_master_shapes: s.xml.show_master_sp != Some(false),
             revision: s.revision,
             shapes: Owner::Slide(s)
                 .shapes()
