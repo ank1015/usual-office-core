@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
+import { applyChange, Book, type Change, type ChangeHolder } from '../../packages/core/src/book.ts';
 import { type Context, Deck } from '../../packages/core/src/slides.ts';
 
 const context: Context = {
@@ -57,4 +58,45 @@ test('slides WASM boundary: a PowerPoint file opens, takes a batch, undoes it, s
   // The native file keeps the same deck.
   using native = Deck.fromJson(deck.toJson());
   expect(native.outline()).toEqual(deck.outline());
+});
+
+test('SLIDES-TAB-001: a change that adds a slides tab and a slide to it applies as one, and its reverse removes both', () => {
+  using book = Book.from({
+    id: 'w1',
+    name: 'Talk',
+    timezone: 'UTC',
+    tabs: [{ id: 'd1', kind: 'document', name: 'Notes' }],
+  });
+  using deck = Deck.create();
+  const layout = deck.summary().slides[0]?.layout ?? '';
+  const tabs = () => book.value.tabs.map((t) => t.id);
+  // The tab's deck is there once the book has the tab, as a workbook copy opens it.
+  const holder: ChangeHolder = {
+    book,
+    document: () => undefined,
+    sheets: () => undefined,
+    canvas: () => undefined,
+    slides: (tab) =>
+      tab === 't1' && tabs().includes(tab)
+        ? { apply: (ops) => deck.apply(ops, context) }
+        : undefined,
+  };
+  const change: Change = {
+    id: 'c1',
+    author: { id: 'u1', kind: 'person', name: 'Ann' },
+    time: { unixMs: context.at, utcOffsetMinutes: 0 },
+    parts: [
+      {
+        kind: 'book',
+        ops: [{ type: 'addTab', tab: { id: 't1', kind: 'slides', name: 'Slides 1' }, at: 0 }],
+      },
+      { kind: 'slides', tab: 't1', ops: [{ type: 'addSlide', id: 'added', layout }] },
+    ],
+  };
+  const reverse = applyChange(change, holder);
+  expect(tabs()).toEqual(['t1', 'd1']);
+  expect(deck.summary().slideCount).toBe(2);
+  applyChange(reverse, holder);
+  expect(tabs()).toEqual(['d1']);
+  expect(deck.summary().slideCount).toBe(1);
 });
