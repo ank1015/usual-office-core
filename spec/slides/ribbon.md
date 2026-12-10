@@ -169,8 +169,11 @@ plays; Start, Duration and Delay change it; Move Earlier and Later reorder it.
 
 - View › Notes shows and hides the notes pane as the status bar's Notes does; Normal shows
   Normal view; Zoom picks a percent and Fit to Window fits the slide.
-- Outline, Slide Sorter, Notes Page, Reading View, Slide Master, Ruler, Gridlines and Guides
-  open what SLIDES-EDIT says (later rounds).
+- The Presentation Views group is Normal · Outline · Slide Sorter · Notes Page · Reading View,
+  and the Master Views group Slide Master; each shows its view (SLIDES-EDIT-009 to -011, -013),
+  and the view shown is pressed. Zoom and Fit to Window set the Slide Sorter's thumbnails in
+  Slide Sorter.
+- Ruler, Gridlines and Guides open what SLIDES-EDIT-006 says.
 - From Beginning starts the show at slide 1 (Phase 4); Check Accessibility lists findings.
 
 ### SLIDES-RIBBON-009: Contextual tabs

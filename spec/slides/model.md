@@ -404,8 +404,16 @@ These reads need no measurer and give own values unless the call asks for resolv
 - `deck.layouts(master?)`, `deck.masters()`, `deck.sections()`, `deck.shows()`,
   `deck.assets()`, `deck.fonts()`, `deck.themes()`, `deck.properties()`.
 - `deck.shape(id, options?)`: one object, with its slide, layout or master.
+- `deck.slide(id)` takes a layout's or master's id too, for Slide Master view
+  (SLIDES-EDIT-013): its own objects, its `index` in its master (or among the masters), and its
+  master as `layout`.
+- `deck.masters()` gives each master's `id`, `name`, `theme`, `preserve` and layouts, each with
+  `id`, `name`, `type`, `preserve`, `showMasterShapes` and `slides`, the indexes of the slides
+  on it. `deck.sections()` gives each section's `id`, `name`, `start` and `count`.
 
 **Acceptance:**
 
 - `deck.summary()` on a new deck gives one slide with `title: null`. After typing "Hello" into
   its title, `title: 'Hello'`.
+- `deck.masters()` on a new deck gives `m1` with its eleven layouts, `l1`'s `slides` `[0]`.
+- `deck.slide('l2')` gives Title and Content's title and content placeholders, `layout: 'm1'`.

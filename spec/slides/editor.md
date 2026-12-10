@@ -239,8 +239,26 @@ background (Format Background).
 All slides as a grid of thumbnails by section, with zoom. Select, drag to move, cut, copy,
 paste, duplicate, hide and delete as in the thumbnails pane.
 
-**Acceptance (outline):** Slide Sorter shows every slide by section; dragging one moves it; zoom
-changes the thumbnails' size; the thumbnails pane's commands work there.
+View › Slide Sorter and the status bar's Slide Sorter show it in place of the thumbnails pane,
+the slide and the notes pane. The thumbnails wrap in rows across the window, each with its
+number under its bottom left corner (struck through when hidden). The status bar's zoom sets
+their size: at 100% a thumbnail is 240 px wide, from 10% (60 px at the least) to 400%, and Fit
+Slide to Current Window goes back to 100%.
+
+**Acceptance (Chromium, 1512 × 862):**
+
+- A deck of six slides shows six thumbnails in order, numbered 1 to 6, with the shown slide
+  selected; at 100% they are 240 px wide, and at 50% 120 px wide and more to a row.
+- Click, Shift-click and ⌘-click select as in the thumbnails pane; the arrow keys move the
+  selection, Up and Down by a row; ⌘A selects every slide.
+- Dragging the fifth before the second moves it there, with a vertical line where it will go;
+  one undo puts it back.
+- Delete removes the selected slides (never the last one); ⌘D duplicates them; ⌘C then ⌘V puts
+  copies after the selection; each is one undo step.
+- The right-click menu is the thumbnails pane's, and its commands act on the selected slides.
+- A deck with sections shows each section's name and slide count above its first slide, on a
+  row of its own; a click on it selects its slides, and its arrow collapses and expands them.
+- A double-click on a thumbnail, or Enter, shows that slide in Normal view.
 
 ### SLIDES-EDIT-010: Outline view
 
@@ -248,16 +266,58 @@ Each slide's title and body text as an outline (SLIDES-TEXT-008), editable. Tab 
 change a line's level; a line at the top level is a slide title, so promoting a body line makes
 a new slide, as PowerPoint's outline does.
 
-**Acceptance (outline):** the outline shows each slide's title and body text; typing changes
-the slide; Shift-Tab on a body line makes a new slide titled with it.
+View › Outline shows the outline pane, 320 px wide, in place of the thumbnails pane, with the
+slide and the notes pane at the right. Each slide is its number, a slide icon and its title,
+then the paragraphs of its first body, content or subtitle placeholder, indented by level. Each
+edit is engine operations on those placeholders, one undo step per typing burst or command.
+
+**Acceptance (Chromium):**
+
+- A deck of a title slide "Plan" and a Title and Content slide "Steps" with the lines "One"
+  and "Two" (the second one level deeper) shows "Plan", "Steps", "One" and "Two", "Two"
+  indented one step more than "One".
+- Clicking in a line shows its slide at the right; typing there changes that title or
+  paragraph on the slide, and one undo takes the burst back.
+- Enter at the end of a title adds a slide after it with New Slide's layout and puts the caret
+  in its title; Enter in a body line starts a paragraph after it at its level.
+- Tab on a body line makes it one level deeper (to level 9) and Shift-Tab one shallower.
+- Shift-Tab on a first-level body line makes it the title of a new slide after its slide, with
+  the lines after it one level shallower in the new slide's body; one undo puts it back.
+- Tab on the title of any slide but the first makes it a first-level line at the end of the
+  slide before, its own lines one level deeper after it, and deletes its slide; one undo puts
+  it back.
+- Backspace at the start of an empty body line removes it, and the caret goes to the end of
+  the line before.
 
 ### SLIDES-EDIT-011: Notes Page and Reading view
 
 Notes Page shows each slide's notes page (the slide picture and notes body) as it prints.
 Reading view plays the show in the editor's window, with the status bar's previous and next.
 
-**Acceptance (outline):** Notes Page shows a slide's notes page as its PDF prints it; Reading
-view shows the show in the window and its previous and next move through it.
+**Notes Page.** View › Notes Page shows every slide's notes page, at the deck's notes size
+(720 × 960 px unless the file says otherwise), one under another on the backdrop, fitted to
+the window's width at most 100%, scrolled to the shown slide. Each page is
+`deck.notesPage(slide)` drawn by the painter, the same drawing as PDF's notes pages
+(SLIDES-RENDER-006). A click on a page shows its slide; a double-click goes to Normal view with
+the notes pane. Page Up and Page Down go to the slide before and after.
+
+**Reading view.** View › Reading View and the status bar's Reading View show the shown slide
+fitted to the space under the ribbon (the header, tab row, ribbon and status bar stay), on a
+dark backdrop, without handles. A click, Space, Enter, →, ↓ and Page Down go to the next slide
+that is not hidden; ←, ↑, Page Up and Backspace to the one before; Home and End to the first
+and last. After the last comes a black page, "End of slide show, click to exit."; going on
+from it, or Escape, goes back to the view Reading view was opened from, at the slide shown.
+The status bar shows "Slide 2 of 3", Previous and Next.
+
+**Acceptance (Chromium):**
+
+- Notes Page on a deck of two slides, the first with the notes "Say hi", shows two portrait
+  pages; the first has the slide's picture in its upper half and "Say hi" under it.
+- Page Down shows the second slide's page and the status bar says "Slide 2 of 2".
+- Reading View on the first of three slides shows it without the thumbnails pane or handles;
+  → and a click show slides 2 and 3, skipping a hidden one; Previous goes back one.
+- After the last slide, → shows "End of slide show, click to exit.", and → again goes back to
+  Normal view at the last slide; Escape at any slide goes back to Normal view at that slide.
 
 ### SLIDES-EDIT-012: The clipboard
 
@@ -278,8 +338,46 @@ ribbon tab (Insert Slide Master, Insert Layout, Delete, Rename, Preserve, Master
 Placeholder ⌄, Title, Footers, Themes, Colors, Fonts, Effects, Background Styles, Hide
 Background Graphics, Slide Size, Close Master View), and edits them with the same tools.
 
-**Acceptance (outline):** Slide Master view shows the masters and layouts; a shape added to a
-layout shows on its slides; Insert Layout adds one; Close Master View goes back to Normal view.
+The pane lists each master, numbered, then its layouts below it, smaller and indented; each is
+drawn as it shows (its background, the master's objects when it shows them, and its own
+objects with the placeholders' text). A layout's tooltip says its name and which slides use it
+("Title Slide Layout: used by slide 1"). The stage is Normal view's, with the same selecting,
+handles, moving, text editing and Insert tab, on the chosen layout or master: `deck.slide` and
+`deck.displayList` take a layout's or master's id. The tab row puts Slide Master before Home
+and shows it. The notes pane is hidden, and the status bar says "Slide Master".
+
+The Slide Master tab: Insert Slide Master · Insert Layout | Delete · Rename · Preserve |
+Hide Background Graphics | Close Master View. Master Layout, Insert Placeholder, Title, Footers,
+Themes, Colors, Fonts, Effects, Background Styles and Slide Size are later rounds (Design's
+themes and slide size work on the deck meanwhile).
+
+- **Insert Slide Master** adds a master with a new deck's eleven layouts after the last
+  (`addMaster`), named "Custom Design", and shows it.
+- **Insert Layout** adds "Custom Layout" after the chosen layout in its master, a copy of the
+  master's Title Only layout (`addLayout`), and shows it.
+- **Delete** deletes the chosen layout (`deleteLayout`), or the chosen master with its layouts
+  (`deleteMaster`). It is off while a slide uses it, or for a master's last layout or the last
+  master, with the reason as its tooltip.
+- **Rename** opens Rename Layout (or Rename Master) with the name selected; Rename sets it
+  (`updateLayout`, `updateMaster`).
+- **Preserve** keeps the chosen master when no slide uses it (`updateMaster { preserve }`),
+  shown pressed when set.
+- **Hide Background Graphics** hides the master's objects on the chosen layout
+  (`updateLayout { showMasterShapes }`), shown pressed when hidden.
+- **Close Master View** goes back to Normal view at the slide shown before.
+
+**Acceptance (Chromium):**
+
+- Slide Master on a new presentation shows "Slide Master" selected before Home, and the pane
+  lists one master and its eleven layouts, the Title Slide layout chosen.
+- A text box drawn on the Title and Content layout, after Close Master View, shows on every
+  Title and Content slide; one undo takes it away.
+- Insert Layout adds "Custom Layout" after the chosen layout with a title placeholder, and
+  shows it; Rename to "Agenda" renames it; Delete deletes it; each is one undo step.
+- Delete is off on the Title Slide layout while slide 1 uses it.
+- Preserve shows pressed after a click, and the master keeps `preserve` after a reload.
+- Hide Background Graphics on a layout hides the master's own objects there.
+- Close Master View shows Normal view at the slide shown before, with Home's tab.
 
 ### SLIDES-EDIT-014: Comments
 

@@ -140,9 +140,17 @@ code and where it was. The editor shows it as a "Left out" notice, as SHEETS-XLS
 | `font_not_read`  | An embedded font in a form the engine does not read: kept, and a substitute drawn     |
 | `approximated`   | Something drawn approximately (3D, a chart, vertical East Asian text)                 |
 
+Each finding is `{ code, slide?, shape?, message }`. The notice reads "Left out: " and the
+codes found, in the table's order, joined by ", ", with the number in brackets when more than
+one: "linked media (kept as links)", "linked objects (drawn from their pictures)", "macros
+(kept, not run)", "embedded fonts (kept, others drawn)", "drawing approximated (3D, effects)".
+It is a workbook import notice: shown above the tab until dismissed.
+
 **Acceptance:**
 
 - A corpus file with a linked video lists `external_media` with the slide and object id.
+- A file with `ppt/vbaProject.bin` lists `macros`, once.
+- A new deck's report is empty.
 
 ### SLIDES-PPTX-007: Copying between decks and from other files
 

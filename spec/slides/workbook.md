@@ -76,13 +76,40 @@ the slide being edited, without adding to the browser's history.
   and HTML show (SLIDES-SHOW-007). Choose Tabs (DOCS-BOOK-009) includes slides tabs.
 - **Print** prints slides, notes pages or handouts (1, 2, 3, 4, 6 or 9 to a page), as PDF does.
 
+File › Export › This Presentation lists Download as PowerPoint (.pptx), Download as Template
+(.potx), Download as PDF (.pdf), Download as PNG Image (.png), Download as JPEG Image (.jpg)
+and Download as Usual Office Workbook (.uoffice). Video and HTML show come with Phase 4.
+
+- **Template** is `deck.toPptx({ format: 'potx' })`, named after the tab with `.potx`.
+- **PDF and Print** use the app's print path, as documents and canvases do (DOCS-PRINT-002,
+  CANVAS-IO-006): a print preview whose Print hands the pages to the browser, where Save as PDF
+  writes the file, suggested the tab's name. The preview's Layout chooses Full Page Slides
+  (one page per slide at the slide's size), Notes Pages (one page per slide at the notes size,
+  SLIDES-EDIT-011), or Handouts with 1, 2, 3, 4, 6 or 9 slides to a page (at the notes size,
+  the slides in rows, framed, in PowerPoint's places); hidden slides are left out unless Print
+  Hidden Slides is ticked. Each page sets the browser's page to its own size with no margin.
+  The pages are drawn as SLIDES-RENDER-006 says, so text stays text.
+- **PNG and JPEG** open Export Pictures: Current Slide or All Slides, and the width in px
+  (1,920 at first, 320 to 8,192), the height following the slide's shape. One slide downloads
+  as `<tab> - Slide 3.png`; all slides as `<tab>.zip` of `Slide1.png`, `Slide2.png`, … .
+- **File › Print** (and ⌘P on the slides tab) opens the same preview, its button Print.
+
 **Acceptance (Chromium):**
 
 - Opening a corpus `.pptx` gives a workbook with one slides tab showing its first slide.
 - Download as PowerPoint gives a file that opens again with the same slides.
+- Download as Template gives `<tab>.potx`, whose main content type is the template's, and
+  which opens as a deck with the same slides.
 - Opening a .pptx with pictures keeps them after a reload.
 - Upload From Device with a .pptx adds a slides tab named after the file to the open workbook.
 - Choose Tabs offers a slides tab and writes it into the `.uoffice` file.
+- Download as PDF on a deck of three slides, one hidden, shows a preview of two pages at the
+  slide's size whose text is the slides' text as text; Notes Pages gives portrait pages with
+  each slide's notes; Handouts with 6 to a page gives one page.
+- Download as PNG Image with Current Slide and 1,280 gives a 1,280 × 720 PNG of the shown slide
+  of a widescreen deck; All Slides gives a zip of one PNG per slide.
+- A .pptx with macros shows the notice "Left out: macros (kept, not run)." above the slides,
+  and its × dismisses it for good.
 
 ### SLIDES-TAB-006: Data links
 
@@ -111,4 +138,7 @@ language and Give Feedback are left out, as the user chose for Sheets' status ba
 - Notes hides and shows the notes pane, and shows it is on.
 - The slider, − and + change the zoom from 10% to 400%, and the slide is drawn at that size;
   Fit Slide to Current Window fits it again and shows the fitted percent.
-- Slide Sorter and Reading View switch views (later rounds).
+- Normal, Slide Sorter and Reading View switch views, the view shown pressed
+  (SLIDES-EDIT-009, -011); in Slide Sorter the zoom sizes the thumbnails, in Reading view the
+  status bar has Previous and Next, and in Slide Master view it says "Slide Master" and Notes
+  and the views stay (Normal closes Master view).
