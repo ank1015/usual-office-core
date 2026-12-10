@@ -69,11 +69,12 @@ Layout › | Hide Slide | Link to this Slide | Add Section (New Comment comes wi
 - Dragging a child moves only it; a resize of the group scales its children.
 - The right-click menu on objects is PowerPoint's: Cut, Copy, Paste | Layers (the Selection
   Pane), Group ›, Change Shape ›, Format Options, Arrange › (Bring to Front, Bring Forward, Send
-  Backward, Send to Back) | Alt Text | New Comment (⌘⇧M). While editing text: Cut, Copy, Paste
-  | Bullets ›, Numbering ›, Paragraph Options | Insert Link (⌘K) | New Comment. On the empty
-  slide: Paste | Slide Layout ›, Background › | Ruler. Add Animation comes with Phase 4; Set
-  Proofing Language is Not planned.
-- The mini toolbar (`150-`, `151-`, `153-mini-toolbar-*.png`) shows over text selected with a
+  Backward, Send to Back) | Alt Text | New Comment (⌘⇧M). While editing text: a misspelled
+  word's Spelling › (`152-text-spelling-menu.png`), then Cut, Copy, Paste | Bullets ›,
+  Numbering ›, Paragraph Options | Insert Link (⌘K) | Set Proofing Language | New Comment. On
+  the empty slide: Paste | Slide Layout ›, Background › | Ruler. Add Animation comes with
+  Phase 4.
+- The mini toolbar (`160-`, `161-`, `163-mini-toolbar-*.png`) shows over text selected with a
   drag (Font, Font Size, Grow Font Size, Shrink Font Size, Bold, Italic, Underline, Font Color ⌄
   | Format Painter, Align ⌄ | New Comment), by an object selected with a click (a shape's Quick
   Styles ⌄, Shape Fill ⌄, Shape Outline ⌄, Arrange ⌄; a picture's Crop, Change Picture ⌄,

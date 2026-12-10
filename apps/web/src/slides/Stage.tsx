@@ -58,8 +58,9 @@ import { endEditing, plainText, startEditing, typeText } from './textEdit.ts';
 import { hitText, paragraphAt, textItemOf, toItem, wordAt } from './textGeometry.ts';
 import { imageOf } from './images.ts';
 import { newComment } from './comments/Comments.tsx';
-import { canLink, openLink } from './insert/dialogs.tsx';
-import { objectMenu, StageExtras } from './insert/extras.tsx';
+import { useCropping } from './insert/crop.tsx';
+import { openLink } from './insert/dialogs.tsx';
+import { objectMenu, StageExtras, textMenu } from './insert/extras.tsx';
 import { measure } from './measure.ts';
 import { gluable, lineTool, objectUnder, type Site, siteNear, sitesOf, unglued } from './glue.ts';
 import { type Matrix, paintSlide } from './paint.ts';
@@ -206,6 +207,8 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   const ruler = useView(view, (s) => s.ruler);
   const editing = useView(view, (s) => s.editing);
   const editingId = editing?.id;
+  // Crop mode shows its own handles (SLIDES-EDIT-004).
+  const cropping = useCropping(view);
   const zoom = useView(view, (s) => s.zoom);
   const fitted = useView(view, (s) => s.fitted);
   const scroller = useRef<HTMLDivElement>(null);
@@ -382,7 +385,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         field()?.focus({ preventScroll: true });
         document.execCommand(name);
       };
-      return [
+      return textMenu(book, view, [
         { label: 'Cut', icon: 'cut', shortcut: 'mod+x', run: () => command('cut') },
         { label: 'Copy', icon: 'copy', shortcut: 'mod+c', run: () => command('copy') },
         {
@@ -399,17 +402,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
           icon: 'doc:paragraph-options',
           run: () => openParagraph(book, view),
         },
-        { type: 'divider' },
-        {
-          label: 'Insert Link',
-          icon: 'insert:link',
-          shortcut: 'mod+k',
-          disabled: !canLink(book, view),
-          run: () => openLink(book, view),
-        },
-        { type: 'divider' },
-        commentEntry,
-      ];
+      ]);
     }
     const clipboard: MenuEntry[] = [
       {
@@ -1050,6 +1043,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         />
       )}
       {chosen.map((o) => {
+        if (o.id === cropping) return null;
         const box =
           (gesture?.kind === 'resize' || gesture?.kind === 'rotate'
             ? gesture.next.get(o.id)

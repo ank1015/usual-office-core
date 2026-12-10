@@ -54,6 +54,12 @@ pub struct RunFormat {
     /// (`first`, `last`, `previous`) for a jump in the show, or `none`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
+    /// Its proofing language tag (`en-US`, …), when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// Spelling isn't checked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_proof: Option<bool>,
 }
 
 /// Paragraph formatting of the paragraphs a range touches, `None` where they differ.
@@ -351,6 +357,8 @@ impl Deck {
                     None => "none".to_owned(),
                 })
             })),
+            language: same(chosen.iter().map(|r| r.lang.clone())),
+            no_proof: same(chosen.iter().map(|r| Some(r.no_proof.unwrap_or(false)))),
         };
         let paras: Vec<_> = paragraphs_of(&text, from, to)
             .into_iter()

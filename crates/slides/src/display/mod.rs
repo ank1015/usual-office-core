@@ -192,6 +192,10 @@ pub struct EffectsView {
     pub soft_edge: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reflection: Option<ReflectionView>,
+    /// A top bevel's width in px, drawn as light on its upper left and shade on its lower right.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub bevel: Option<f64>,
     /// Effects the painter cannot draw (a preset shadow, a blur, an effect graph).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub approximated: bool,
@@ -291,6 +295,49 @@ pub struct ImageItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub corrections: Option<Corrections>,
+    /// Its outline's width in px, when it has one: its shadow and glow take it in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub outline: Option<f64>,
+}
+
+/// A picture's 3D camera turn drawn flat: the plane turned by `lat` and `lon` and seen square
+/// on (no perspective), then turned by `rev`, about its centre.
+fn camera_turn(
+    props: Option<&usual_drawingml::props::ShapeProps>,
+    w: f64,
+    h: f64,
+) -> Option<Matrix> {
+    let rot = props?
+        .scene3d
+        .as_deref()?
+        .camera
+        .as_deref()?
+        .rot
+        .as_deref()?;
+    let deg = |v: Option<i64>| (v.unwrap_or(0) as f64 / 60_000.0).to_radians();
+    let (lat, lon, rev) = (deg(rot.lat), deg(rot.lon), -deg(rot.rev));
+    if lat == 0.0 && lon == 0.0 && rev == 0.0 {
+        return None;
+    }
+    let (s, c) = rev.sin_cos();
+    let a = [
+        c * lon.cos() - s * lon.sin() * lat.sin(),
+        s * lon.cos() + c * lon.sin() * lat.sin(),
+        -s * lat.cos(),
+        c * lat.cos(),
+        0.0,
+        0.0,
+    ];
+    Some(mul(
+        translate(w / 2.0, h / 2.0),
+        mul(a, translate(-w / 2.0, -h / 2.0)),
+    ))
+}
+
+fn bevel(props: Option<&usual_drawingml::props::ShapeProps>) -> Option<f64> {
+    let b = props?.sp3d.as_deref()?.bevel_t.as_deref()?;
+    Some(round(to_px(b.w.unwrap_or(76_200))))
 }
 
 /// A picture's brightness and contrast (-1 to 1) and saturation (1 for none).
@@ -1080,6 +1127,7 @@ fn effects_view(scope: &Scope<'_>, e: &Effects) -> Option<EffectsView> {
             blur: round(to_px(r.blur_rad.unwrap_or(0))),
             distance: round(to_px(r.dist.unwrap_or(0))),
         }),
+        bevel: None,
         approximated: l.preset_shadow.is_some() || l.blur.is_some(),
     };
     (v != EffectsView::default()).then_some(v)
@@ -1196,6 +1244,17 @@ impl Ctx<'_> {
                             .collect::<Vec<_>>())
                     });
                 let blip = p.blip_fill.as_deref();
+                let props = p.sp_pr.as_deref();
+                let turned = camera_turn(props, w, h);
+                let m = turned.map_or(m, |t| mul(m, t));
+                let bevel = bevel(props);
+                let line = self.line(r);
+                let mut effects = self.effects(r);
+                if bevel.is_some() || turned.is_some() {
+                    let e = effects.get_or_insert_with(EffectsView::default);
+                    e.bevel = bevel;
+                    e.approximated = true;
+                }
                 out.push(Item::Image(ImageItem {
                     id: r.id.clone(),
                     transform: m,
@@ -1204,7 +1263,7 @@ impl Ctx<'_> {
                     asset: blip.and_then(|b| picture_asset(self.deck, self.rels_of(r), b)),
                     crop: rect4(blip.and_then(|b| b.src_rect.as_deref())),
                     clip,
-                    effects: self.effects(r),
+                    effects,
                     alpha: blip
                         .and_then(|b| b.blip.as_deref())
                         .and_then(|b| {
@@ -1215,8 +1274,9 @@ impl Ctx<'_> {
                         })
                         .map(|amt| round((amt as f64 / 100_000.0).clamp(0.0, 1.0))),
                     corrections: corrections(blip.and_then(|b| b.blip.as_deref())),
+                    outline: line.as_ref().map(|l| l.width),
                 }));
-                if let Some(line) = self.line(r) {
+                if let Some(line) = line {
                     let d = geometry.and_then(|g| g.evaluate(w, h)).map_or_else(
                         || rect_path(w, h),
                         |e| {
@@ -1234,7 +1294,10 @@ impl Ctx<'_> {
                         fill: None,
                         fill_mode: None,
                         line: Some(line),
-                        effects: None,
+                        effects: bevel.map(|b| EffectsView {
+                            bevel: Some(b),
+                            ..EffectsView::default()
+                        }),
                     }));
                 }
             }

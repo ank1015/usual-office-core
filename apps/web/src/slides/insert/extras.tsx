@@ -7,7 +7,9 @@ import { type ComponentType, useEffect, useRef } from 'react';
 import type { RibbonTabSpec } from '../../editor/ribbon/DocumentRibbon.tsx';
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { useChartLinks } from '../charts/charts.ts';
-import { formatParagraphs, type selectedObjects } from '../commands.ts';
+import type { selectedObjects } from '../commands.ts';
+import { bulletMenu, numberingMenu } from '../menus.tsx';
+import { openParagraph } from '../ParagraphDialog.tsx';
 import { CommentMarker, newComment, ReviewTab } from '../comments/Comments.tsx';
 import { arrangeEntries, openAltText } from '../ShapeRibbon.tsx';
 import { restack } from '../shapeCommands.ts';
@@ -17,13 +19,11 @@ import { clearCells, fitRows, tableSelected } from '../tables/tables.ts';
 import { openFormatTable, splitMerged, TableTab } from '../tables/TableTab.tsx';
 import type { SlidesView } from '../view.ts';
 import { CropOverlay, useCropping } from './crop.tsx';
-import { openLink } from './dialogs.tsx';
-import {
-  openFormatPicture,
-  pictureBorderEntries,
-  PictureTab,
-  selectedPicture,
-} from './PictureTab.tsx';
+import { proofingLanguageEntry, spellingEntries } from '../review/Review.tsx';
+import { Squiggles } from '../review/Squiggles.tsx';
+import { canLink, openLink } from './dialogs.tsx';
+import { openFormatPicture } from './FormatPicture.tsx';
+import { pictureBorderEntries, PictureTab, selectedPicture } from './PictureTab.tsx';
 import { insertPictureFiles } from './pictures.ts';
 import './insert.css';
 
@@ -106,8 +106,35 @@ export function StageExtras({
       <TableOverlay book={book} view={view} list={list} objects={objects} z={z} />
       {cropped && <CropOverlay key={cropped.id} book={book} view={view} object={cropped} z={z} />}
       <CommentMarker book={book} view={view} objects={objects} z={z} />
+      {list && <Squiggles book={book} list={list} z={z} />}
     </>
   );
+}
+
+/** Text's right-click menu: a marked word's Spelling › first, and after Paragraph Options,
+ * Insert Link, Set Proofing Language and New Comment (`152-`). */
+export function textMenu(book: SlidesBook, view: SlidesView, entries: MenuEntry[]): MenuEntry[] {
+  return [
+    ...spellingEntries(book, view),
+    ...entries,
+    { type: 'divider' },
+    {
+      label: 'Insert Link',
+      icon: 'insert:link',
+      shortcut: 'mod+k',
+      disabled: !canLink(book, view),
+      run: () => openLink(book, view),
+    },
+    { type: 'divider' },
+    proofingLanguageEntry(book, view),
+    { type: 'divider' },
+    {
+      label: 'New Comment',
+      icon: 'insert:new-comment',
+      shortcut: 'mod+shift+m',
+      run: () => newComment(book, view),
+    },
+  ];
 }
 
 /** A table cell's or a picture's right-click menu, after the clipboard's items; `undefined`
@@ -126,42 +153,17 @@ export function objectMenu(
       { label: 'Split', run: () => splitMerged(book, view) },
       { label: 'Format Table', run: () => openFormatTable(book, view) },
       { type: 'divider' },
+      { label: 'Bullet', icon: 'doc:bullets', submenu: () => bulletMenu(book, view) },
+      { label: 'Numbering', icon: 'doc:numbering', submenu: () => numberingMenu(book, view) },
       {
-        label: 'Bullet',
-        icon: 'doc:bullets',
-        submenu: () => [
-          { label: 'None', run: () => formatParagraphs(book, view, { bullet: { type: 'none' } }) },
-          ...['•', '○', '■', '◆', '➢', '✓'].map((char) => ({
-            label: char,
-            run: () => formatParagraphs(book, view, { bullet: { type: 'char', char } }),
-          })),
-        ],
-      },
-      {
-        label: 'Numbering',
-        icon: 'doc:numbering',
-        submenu: () =>
-          (
-            [
-              ['None', null],
-              ['1. 2. 3.', 'arabicPeriod'],
-              ['1) 2) 3)', 'arabicParenR'],
-              ['I. II. III.', 'romanUcPeriod'],
-              ['A. B. C.', 'alphaUcPeriod'],
-              ['a) b) c)', 'alphaLcParenR'],
-              ['a. b. c.', 'alphaLcPeriod'],
-              ['i. ii. iii.', 'romanLcPeriod'],
-            ] as const
-          ).map(([label, scheme]) => ({
-            label,
-            run: () =>
-              formatParagraphs(book, view, {
-                bullet: scheme ? { type: 'number', scheme } : { type: 'none' },
-              }),
-          })),
+        label: 'Paragraph Options',
+        icon: 'doc:paragraph-options',
+        run: () => openParagraph(book, view),
       },
       { type: 'divider' },
       { label: 'Insert Link', icon: 'insert:link', shortcut: 'mod+k', run: link },
+      { type: 'divider' },
+      proofingLanguageEntry(book, view),
       { type: 'divider' },
       {
         label: 'New Comment',

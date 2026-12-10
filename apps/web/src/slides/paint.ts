@@ -12,6 +12,7 @@ import type {
 } from '@usual-office/core/slides';
 
 import { paintChart } from './charts/paintChart.ts';
+import { bevelOutline, drawnApart, pictureLook, strokeCompound } from './insert/effects.ts';
 import { cssFont } from './measure.ts';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -229,7 +230,8 @@ function paintPath(ctx: Ctx, item: Extract<Item, { type: 'path' }>, options: Pai
         }
       }
       if (item.line && strokeWith(c, item.line, box)) {
-        c.stroke(path);
+        if (!strokeCompound(c, path, item.d, item.line)) c.stroke(path);
+        if (item.effects?.bevel) bevelOutline(c, path, item.line.width, box);
         c.setLineDash([]);
         paintEnds(c, item.d, item.line);
       }
@@ -325,6 +327,12 @@ function paintImage(ctx: Ctx, item: Extract<Item, { type: 'image' }>, options: P
       ctx.fillStyle = color;
       if (clip) ctx.fill(clip);
       else ctx.fillRect(0, 0, item.width, item.height);
+      if (item.outline) {
+        ctx.lineWidth = item.outline;
+        ctx.strokeStyle = color;
+        if (clip) ctx.stroke(clip);
+        else ctx.strokeRect(0, 0, item.width, item.height);
+      }
     });
     const size = source && imageSize(source);
     if (!source || !size) {
@@ -338,7 +346,12 @@ function paintImage(ctx: Ctx, item: Extract<Item, { type: 'image' }>, options: P
     const sh = size.h * (1 - t - b);
     if (sw <= 0 || sh <= 0) return;
     if (item.alpha !== undefined) ctx.globalAlpha *= item.alpha;
+    // Corrections, bevel and soft edges drawn apart, clipped.
+    const look =
+      drawnApart(item) &&
+      pictureLook(ctx, item, source, [size.w * l, size.h * t, sw, sh], clip, options.scale);
     const body = (c: Ctx) => {
+      if (look) return c.drawImage(look, 0, 0, item.width, item.height);
       c.save();
       if (clip) c.clip(clip);
       c.drawImage(source, size.w * l, size.h * t, sw, sh, 0, 0, item.width, item.height);

@@ -19,6 +19,7 @@ mod glue;
 mod masters;
 mod motion;
 mod notes;
+pub mod picture_styles;
 mod pictures;
 pub(crate) mod shapes;
 mod slides;
@@ -159,6 +160,7 @@ pub(crate) fn apply(
             options,
         } => tables::set_style(deck, table, style.as_ref(), options.as_ref()),
         Op::ChangePicture { shape, asset } => pictures::change(deck, shape, asset),
+        Op::SetPictureStyle { shape, style } => picture_styles::apply(deck, shape, *style),
         Op::UpdateChart { shape, set } => charts::update(deck, shape, set),
         Op::SetChartData { shape, data } => charts::set_data(deck, shape, data),
         Op::SetLink {

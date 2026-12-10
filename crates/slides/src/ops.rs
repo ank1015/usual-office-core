@@ -1247,6 +1247,13 @@ pub enum Op {
     },
     /// Swaps a picture's asset, keeping its size, crop and formatting (SLIDES-SHAPE-011).
     ChangePicture { shape: String, asset: String },
+    /// Gives a picture one of the 28 Picture Styles, 0 to 27 in the gallery's order, or with
+    /// none takes its style off (SLIDES-SHAPE-011).
+    SetPictureStyle {
+        shape: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        style: Option<usize>,
+    },
     /// Changes a chart's spec (SLIDES-CHART-001).
     UpdateChart {
         shape: String,

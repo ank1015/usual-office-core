@@ -2,7 +2,7 @@
 // `130-`): the Review tab's comment commands, the Comments pane with its thread cards, and the
 // selected thread's outline and speech bubble on the slide. Mentions, likes and Link to comment
 // need accounts and are left out.
-import type { CommentThread, ObjectView } from '@usual-office/core/slides';
+import type { CommentThread, Deck, ObjectView } from '@usual-office/core/slides';
 import { useState, useSyncExternalStore } from 'react';
 
 import { currentAuthor } from '../../editor/comments/author.ts';
@@ -10,6 +10,7 @@ import { Button, Group, MenuButton, openPane, RibbonTab } from '../../editor/rib
 import { Dropdown, MenuEntries, useDropdown } from '../../editor/ribbon/menu.tsx';
 import { run, selectedObjects } from '../commands.ts';
 import { useDeckVersion } from '../hooks.ts';
+import { MarkAllAsRead, ProofingButton } from '../review/Review.tsx';
 import type { SlidesBook } from '../slidesBook.ts';
 import { type SlidesView, useView } from '../view.ts';
 
@@ -422,7 +423,8 @@ export function CommentMarker({
   );
 }
 
-/** The Review tab: Proofing and Check Accessibility are others'; the comment commands here. */
+/** The Review tab (`148-`): Proofing ⌄, Mark All as Read and the comment commands; Check
+ * Accessibility (Phase 5) and Show Changes (the hosted product's) are left out. */
 export function CommentsGroup({ book, view }: Env) {
   useDeckVersion(book);
   const state = usePaneState(view);
@@ -508,7 +510,35 @@ export function CommentsGroup({ book, view }: Env) {
 export function ReviewTab({ book, view }: Env) {
   return (
     <RibbonTab label="Review">
+      <Group name="Proofing">
+        <ProofingButton />
+      </Group>
+      <Group name="Activity">
+        <MarkAllAsRead />
+      </Group>
       <CommentsGroup book={book} view={view} />
     </RibbonTab>
+  );
+}
+
+/** A thumbnail's marker under its number: a bubble with the slide's open threads (`147-`). */
+export function ThumbComments({ deck, slide }: { deck: Deck; slide: string }) {
+  let open = 0;
+  try {
+    open = deck.comments(slide).filter((t) => !t.resolved).length;
+  } catch {
+    open = 0;
+  }
+  if (!open) return null;
+  return (
+    <span
+      className="sl-thumb-comments"
+      aria-label={`${open} ${open === 1 ? 'comment' : 'comments'}`}
+    >
+      <svg viewBox="0 0 16 14" width="16" height="14" aria-hidden="true">
+        <path d="M1 1h14v9H6l-4 3v-3H1z" />
+      </svg>
+      <span>{open}</span>
+    </span>
   );
 }

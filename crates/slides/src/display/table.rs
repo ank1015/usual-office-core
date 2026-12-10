@@ -214,7 +214,9 @@ impl Ctx<'_> {
                 let Some(mut text) = self.deck.resolved_body(&r.id, &body) else {
                     continue;
                 };
-                text.body.anchor = pr.and_then(|p| p.anchor.clone());
+                // Measured from the top: in the measuring box a centred or bottom anchor
+                // would put the text a long way down.
+                text.body.anchor = None;
                 text.body.autofit = None;
                 let name = format!(
                     "{}:{}:{}",
@@ -242,6 +244,7 @@ impl Ctx<'_> {
                     if span_r == 1 && used > heights[ri] {
                         heights[ri] = used;
                     }
+                    text.body.anchor = pr.and_then(|p| p.anchor.clone());
                     texts[ri][ci] = Some((item, text, [ml, mt, mr, mb]));
                 }
             }

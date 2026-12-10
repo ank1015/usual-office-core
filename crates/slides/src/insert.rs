@@ -46,6 +46,22 @@ pub struct TableCellView {
     pub column_span: usize,
     /// Covered by another cell's span.
     pub merged: bool,
+    /// Its margins in px, `PowerPoint`'s defaults (0.1" and 0.05") when it has none.
+    pub margins: CellMargins,
+    /// `top`, `middle` or `bottom`.
+    pub anchor: String,
+    /// Its first paragraph's alignment: `left`, `center`, `right`, `justify` or `distributed`.
+    pub align: String,
+}
+
+/// A cell's margins in px.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+pub struct CellMargins {
+    pub left: f64,
+    pub right: f64,
+    pub top: f64,
+    pub bottom: f64,
 }
 
 /// A table's structure (`deck.table`).
@@ -156,6 +172,27 @@ impl Deck {
                     row_span: span(cell.row_span),
                     column_span: span(cell.grid_span),
                     merged: cell.h_merge == Some(true) || cell.v_merge == Some(true),
+                    margins: cell_margins(cell.tc_pr.as_deref()),
+                    anchor: match cell.tc_pr.as_deref().and_then(|p| p.anchor.as_deref()) {
+                        Some("ctr") => "middle",
+                        Some("b") => "bottom",
+                        _ => "top",
+                    }
+                    .into(),
+                    align: match cell
+                        .tx_body
+                        .as_deref()
+                        .and_then(|b| b.paragraphs.first())
+                        .and_then(|p| p.p_pr.as_deref())
+                        .and_then(|p| p.algn.as_deref())
+                    {
+                        Some("ctr") => "center",
+                        Some("r") => "right",
+                        Some("just") => "justify",
+                        Some("dist") => "distributed",
+                        _ => "left",
+                    }
+                    .into(),
                 });
             }
         }
@@ -167,6 +204,14 @@ impl Deck {
             rows,
             cells,
         })
+    }
+
+    /// The Picture Styles gallery's names, in its order (`setPictureStyle`'s 0 to 27).
+    pub fn picture_styles(&self) -> Vec<String> {
+        crate::edit::picture_styles::NAMES
+            .iter()
+            .map(|n| (*n).to_owned())
+            .collect()
     }
 
     /// A picture's asset, crop, fit, transparency, corrections and alt text.
@@ -279,5 +324,15 @@ impl Deck {
             font,
             text_color: scheme("tx1"),
         })
+    }
+}
+
+fn cell_margins(pr: Option<&usual_drawingml::table::CellProps>) -> CellMargins {
+    let px = |v: Option<i64>, default: i64| round2(to_px(v.unwrap_or(default)));
+    CellMargins {
+        left: px(pr.and_then(|p| p.mar_l), 91_440),
+        right: px(pr.and_then(|p| p.mar_r), 91_440),
+        top: px(pr.and_then(|p| p.mar_t), 45_720),
+        bottom: px(pr.and_then(|p| p.mar_b), 45_720),
     }
 }

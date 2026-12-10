@@ -1530,6 +1530,33 @@
       "required": ["type", "shape", "asset"]
     },
     {
+      "description": "Gives a picture one of the 28 Picture Styles, 0 to 27 in the gallery's order, or with\nnone takes its style off (SLIDES-SHAPE-011).",
+      "type": "object",
+      "properties": {
+        "shape": {
+          "type": "string"
+        },
+        "style": {
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "setPictureStyle"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "shape": "pic",
+          "style": 4,
+          "type": "setPictureStyle"
+        }
+      ],
+      "required": ["type", "shape"]
+    },
+    {
       "description": "Changes a chart's spec (SLIDES-CHART-001).",
       "type": "object",
       "properties": {
@@ -3595,6 +3622,10 @@
         },
         "language": {
           "type": ["string", "null"]
+        },
+        "noProof": {
+          "description": "Don't check spelling (Set Proofing Language).",
+          "type": ["boolean", "null"]
         },
         "size": {
           "type": ["number", "null"],

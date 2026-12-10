@@ -52,6 +52,7 @@ fn examples() -> Vec<Value> {
                 "borders": { "bottom": { "width": 2, "fill": { "type": "solid", "color": "#333333" } } }, "margins": { "left": 12 } } }),
         json!({ "type": "setTableStyle", "table": "t1", "style": "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}", "options": { "bandRow": false, "firstCol": true } }),
         json!({ "type": "changePicture", "shape": "pic", "asset": "img" }),
+        json!({ "type": "setPictureStyle", "shape": "pic", "style": 4 }),
         json!({ "type": "updateChart", "shape": "ch1", "set": { "kind": "line", "legend": "right", "title": "Sales" } }),
         json!({ "type": "setChartData", "shape": "ch1", "data": [["", "Sales"], ["North", 1200], ["South", 950]] }),
         json!({ "type": "setLink", "target": "box", "from": 0, "to": 5, "link": { "url": "https://example.com" } }),

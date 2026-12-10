@@ -72,3 +72,32 @@ test('SLIDES-CHART-004, SLIDES-EDIT-014: a chart with its data in a sheet tab, a
   await expect(pane.getByText('Check this', { exact: true })).toBeVisible();
   await expect(page.locator('.sl-comment-marker')).toBeVisible();
 });
+
+test('SLIDES-TEXT-002: spelling marks, Spelling › in the right-click menu and Hide Proofing Errors', async ({
+  page,
+}) => {
+  await newPresentation(page);
+  const box = await slide(page).boundingBox();
+  if (!box) throw new Error('The slide is not shown.');
+  const title = { x: box.x + box.width / 2, y: box.y + box.height * 0.38 };
+  await page.mouse.dblclick(title.x, title.y);
+  await page.keyboard.type('Quartrly results');
+  const marks = page.locator('.sl-spelling path');
+  await expect(marks).toHaveCount(1);
+
+  // At a caret in the marked word, Spelling › offers the fix.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  await page.mouse.click(title.x - box.width * 0.1, title.y, { button: 'right' });
+  await page.getByRole('menuitem', { name: 'Spelling' }).hover();
+  await page.getByRole('menuitem', { name: 'Quarterly', exact: true }).click();
+  await expect(marks).toHaveCount(0);
+
+  await page.keyboard.type(' resullts');
+  await expect(marks).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: 'Review', exact: true }).click();
+  await page.getByRole('button', { name: 'Proofing', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Hide Proofing Errors' }).click();
+  await expect(marks).toHaveCount(0);
+});

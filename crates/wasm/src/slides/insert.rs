@@ -26,6 +26,16 @@ impl Slides {
         out(&self.inner.table_styles())
     }
 
+    /// `string[]` as JSON: the Picture Styles gallery's names, in its order.
+    ///
+    /// # Errors
+    ///
+    /// Never in practice.
+    #[wasm_bindgen(js_name = pictureStyles)]
+    pub fn picture_styles(&self) -> Result<String, JsError> {
+        out(&self.inner.picture_styles())
+    }
+
     /// `SlidesPictureView | null` as JSON.
     ///
     /// # Errors

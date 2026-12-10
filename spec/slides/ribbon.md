@@ -189,17 +189,18 @@ plays; Start, Duration and Delay change it; Move Earlier and Later reorder it.
 - Slide Show, `08-slideshow-ribbon.png`: From Beginning · From Current Slide · Presenter View ·
   Custom Slide Show ⌄ | Set Up Slide Show · Rehearse Timings · Hide Slide. Rehearse with Coach
   is left out.
-- Review, `09-review-ribbon.png`: Proofing ⌄ (Spelling, Set Proofing Language) · Check
-  Accessibility (SLIDES-AGENT-010) | New Comment · Delete ⌄ · Previous · Next · Show Comments ⌄.
-  Review Presentation, Mark All as Read and Show Changes are left out here.
+- Review, `148-review-ribbon.png`: Proofing ⌄ (Hide Proofing Errors, Editor Settings;
+  `149-review-proofing-menu.png`, `150-editor-settings-dialog.png`) · Check Accessibility
+  (SLIDES-AGENT-010) | Mark All as Read, greyed | New Comment · Delete ⌄ · Previous · Next ·
+  Show Comments ⌄. Show Changes is left out here.
 - View, `10-view-ribbon.png`, as PowerPoint for the web's: Notes · Ruler | Slide Master · Slide
   Sorter · Normal | Zoom · Fit To Window. Immersive Reader is Not planned. Dark Mode is Not
   planned: the app has no dark mode in its chrome.
 
 **Acceptance (Chromium, Review):**
 
-- Review shows Proofing ⌄ · Check Accessibility | New Comment · Delete ⌄ · Previous · Next ·
-  Show Comments ⌄ in that order; Delete is greyed with no thread selected, and Previous and Next
+- Review shows Proofing ⌄ · Check Accessibility | Mark All as Read (greyed) | New Comment ·
+  Delete ⌄ · Previous · Next · Show Comments ⌄ in that order; Delete is greyed with no thread selected, and Previous and Next
   when the deck has no comments. SLIDES-EDIT-014 says what each does.
 
 **Acceptance (Chromium, View; outline for the rest):**

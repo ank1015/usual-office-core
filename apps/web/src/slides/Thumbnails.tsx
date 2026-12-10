@@ -29,6 +29,7 @@ import { renameSection } from './sections.ts';
 import { sectionMenu as sectionEntries, slideMenu } from './views/slideMenu.ts';
 import { measure } from './measure.ts';
 import { paintSlide } from './paint.ts';
+import { ThumbComments } from './comments/Comments.tsx';
 import { useDeckVersion, useRepaint } from './hooks.ts';
 import type { SlidesBook } from './slidesBook.ts';
 import { type SlidesView, useView } from './view.ts';
@@ -364,6 +365,7 @@ function ThumbItem({
     >
       <span className="sl-thumb-number" data-hidden={slide.hidden || undefined}>
         {slide.index + 1}
+        <ThumbComments deck={deck} slide={slide.id} />
       </span>
       <canvas
         ref={canvas}

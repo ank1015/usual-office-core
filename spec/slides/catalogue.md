@@ -173,20 +173,20 @@ half of the corpus made in PowerPoint for the web.
 
 ## 12. Review, view and draw
 
-| Feature                                           | Scope                                                                                       | Phase              |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------ |
-| Comments                                          | threaded, resolve, on a slide or an object; read and written in .pptx (modern comments)     | P3                 |
-| Version history                                   | the workbook's                                                                              | P3                 |
-| Accessibility checker                             | missing alt text, slide titles, reading order, contrast                                     | P5 (from the lint) |
-| Show changes                                      | the hosted product's                                                                        | P5                 |
-| Views                                             | Normal, Slide Sorter, Slide Master; the status bar's Slide Show from the current slide      | P3                 |
-| Outline view                                      | Not planned: PowerPoint for the web has no such view                                        | —                  |
-| Notes Page view                                   | Not planned: PowerPoint for the web has no such view                                        | —                  |
-| Reading view                                      | Not planned: PowerPoint for the web has no such view                                        | —                  |
-| Panes                                             | slide thumbnails (collapsible), notes pane, ruler, Selection Pane, Format Options, Alt Text | P3                 |
-| Add-ins, Sketched outlines, Set Proofing Language | Not planned                                                                                 | —                  |
-| Zoom                                              | slider, fit to window                                                                       | P3                 |
-| Draw                                              | pens, highlighter, eraser, lasso select, ruler; ink stored as `p:contentPart`               | P3 Keep, P5 tools  |
+| Feature                    | Scope                                                                                       | Phase              |
+| -------------------------- | ------------------------------------------------------------------------------------------- | ------------------ |
+| Comments                   | threaded, resolve, on a slide or an object; read and written in .pptx (modern comments)     | P3                 |
+| Version history            | the workbook's                                                                              | P3                 |
+| Accessibility checker      | missing alt text, slide titles, reading order, contrast                                     | P5 (from the lint) |
+| Show changes               | the hosted product's                                                                        | P5                 |
+| Views                      | Normal, Slide Sorter, Slide Master; the status bar's Slide Show from the current slide      | P3                 |
+| Outline view               | Not planned: PowerPoint for the web has no such view                                        | —                  |
+| Notes Page view            | Not planned: PowerPoint for the web has no such view                                        | —                  |
+| Reading view               | Not planned: PowerPoint for the web has no such view                                        | —                  |
+| Panes                      | slide thumbnails (collapsible), notes pane, ruler, Selection Pane, Format Options, Alt Text | P3                 |
+| Add-ins, Sketched outlines | Not planned                                                                                 | —                  |
+| Zoom                       | slider, fit to window                                                                       | P3                 |
+| Draw                       | pens, highlighter, eraser, lasso select, ruler; ink stored as `p:contentPart`               | P3 Keep, P5 tools  |
 
 ## 13. Extra: agent-built decks
 

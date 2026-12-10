@@ -1927,3 +1927,200 @@ fn picture_corrections() {
         .is_err()
     );
 }
+
+/// SLIDES-SHAPE-011: the 28 Picture Styles: shape, outline, effects and 3D, drawn and kept.
+#[test]
+fn picture_styles() {
+    use serde_json::json;
+    use usual_slides::display::{DisplayList, DisplayOptions, Item, text::FixedMeasurer};
+    use usual_slides::template::NewSize;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    let names = deck.picture_styles();
+    assert_eq!(names.len(), 28);
+    assert_eq!(
+        (names[0].as_str(), names[27].as_str()),
+        ("Simple Frame, White", "Metal Oval")
+    );
+    run(
+        &mut deck,
+        json!([
+            { "type": "addAsset", "id": "a1", "mime": "image/png", "bytes": [137, 80, 78, 71, 13, 10, 26, 10, 1] },
+            { "type": "addShape", "id": "p1", "on": "s1", "kind": "picture", "asset": "a1", "width": 200, "height": 100 },
+            { "type": "setPictureStyle", "shape": "p1", "style": 4 },
+        ]),
+    )
+    .unwrap();
+    let list = |deck: &Deck, slide: &str| {
+        deck.display_list(slide, &DisplayOptions::default(), Some(&FixedMeasurer))
+            .unwrap()
+    };
+    let parts = |l: &DisplayList, id: &str| {
+        let items: Vec<Item> = l.items.iter().filter(|i| i.id() == id).cloned().collect();
+        let Some(Item::Image(image)) = items.first().cloned() else {
+            panic!("the picture's item")
+        };
+        let line = items.get(1).and_then(|i| match i {
+            Item::Path(p) => Some(p.clone()),
+            _ => None,
+        });
+        (image, line)
+    };
+    // Reflected Rounded Rectangle: clipped round, reflected, no outline.
+    let (image, line) = parts(&list(&deck, "s1"), "p1");
+    assert!(image.clip.is_some() && line.is_none());
+    assert!(image.effects.as_ref().unwrap().reflection.is_some());
+
+    // Rotated, White: a white outline, turned with the picture.
+    run(
+        &mut deck,
+        json!({ "type": "setPictureStyle", "shape": "p1", "style": 16 }),
+    )
+    .unwrap();
+    let (image, line) = parts(&list(&deck, "s1"), "p1");
+    let line = line.unwrap();
+    assert!(image.clip.is_none() && image.transform[1].abs() > 0.05);
+    assert!(
+        line.transform
+            .iter()
+            .zip(image.transform)
+            .all(|(a, b)| (a - b).abs() < 1e-9)
+    );
+    assert_eq!(image.outline, Some(8.0));
+
+    // Beveled Matte, White: kept in the file, its bevel drawn on picture and outline.
+    run(
+        &mut deck,
+        json!({ "type": "setPictureStyle", "shape": "p1", "style": 1 }),
+    )
+    .unwrap();
+    let saved = Deck::from_pptx(&deck.to_pptx(&PptxOptions::default())).unwrap();
+    let slide = saved.slides[0].id.clone();
+    let l = list(&saved, &slide);
+    let id = l
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Item::Image(i) => Some(i.id.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let (image, line) = parts(&l, &id);
+    assert_eq!(image.effects.as_ref().unwrap().bevel, Some(8.67));
+    assert!(line.unwrap().effects.unwrap().bevel.is_some());
+
+    // None takes it all off; there are 28.
+    run(
+        &mut deck,
+        json!([{ "type": "setPictureStyle", "shape": "p1", "style": 27 }, { "type": "setPictureStyle", "shape": "p1" }]),
+    )
+    .unwrap();
+    let (image, line) = parts(&list(&deck, "s1"), "p1");
+    assert!(image.clip.is_none() && image.effects.is_none() && line.is_none());
+    assert!(
+        run(
+            &mut deck,
+            json!({ "type": "setPictureStyle", "shape": "p1", "style": 28 }),
+        )
+        .is_err()
+    );
+}
+
+/// SLIDES-TABLE-003: a cell's margins, anchor and alignment as the Table tab's Align and Cell
+/// Margins show them.
+#[test]
+fn a_cells_margins_anchor_and_alignment() {
+    use serde_json::json;
+    use usual_slides::display::{DisplayOptions, Item, text::FixedMeasurer};
+    use usual_slides::template::NewSize;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    run(
+        &mut deck,
+        json!([
+            { "type": "addShape", "id": "t1", "on": "s1", "kind": "table", "rows": [{ "id": "r1" }], "columns": [{ "id": "c1" }, { "id": "c2" }] },
+            { "type": "updateCells", "cells": ["t1:r1:c2"], "set": { "anchor": "bottom", "margins": { "left": 0, "right": 0, "top": 0, "bottom": 0 } } },
+            { "type": "formatParagraphs", "target": "t1:r1:c2", "from": 0, "to": 0, "set": { "align": "center" } },
+        ]),
+    )
+    .unwrap();
+    let t = deck.table("t1").unwrap();
+    let (a, b) = (&t.cells[0], &t.cells[1]);
+    assert_eq!(
+        (
+            a.anchor.as_str(),
+            a.align.as_str(),
+            a.margins.left,
+            a.margins.top
+        ),
+        ("top", "left", 9.6, 4.8)
+    );
+    assert_eq!(
+        (
+            b.anchor.as_str(),
+            b.align.as_str(),
+            b.margins.left,
+            b.margins.bottom
+        ),
+        ("bottom", "center", 0.0, 0.0)
+    );
+    // A bottom-anchored cell's row keeps its height; its text sits at the bottom.
+    let list = deck
+        .display_list("s1", &DisplayOptions::default(), Some(&FixedMeasurer))
+        .unwrap();
+    let group = list
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Item::Group(g) if g.id == "t1" => Some(g),
+            _ => None,
+        })
+        .unwrap();
+    let cells = group.cells.as_ref().unwrap();
+    let row = t.rows[0].1;
+    assert!(
+        cells.iter().all(|c| (c.height - row).abs() < 0.5),
+        "{cells:?}"
+    );
+    let low = group
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Item::Text(x) if x.id == "t1:r1:c2" => x.lines.first().map(|l| l.y + l.height),
+            _ => None,
+        })
+        .unwrap();
+    assert!((low - row).abs() < 1.0, "{low} {row}");
+}
+
+/// SLIDES-TEXT-002: Set Proofing Language: a range's language and Don't check spelling.
+#[test]
+fn proofing_language() {
+    use serde_json::json;
+    use usual_slides::template::NewSize;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    run(
+        &mut deck,
+        json!([
+            { "type": "addShape", "id": "b1", "on": "s1", "kind": "textBox", "text": "colour colour" },
+            { "type": "formatText", "target": "b1", "from": 0, "to": 6, "set": { "language": "en-GB", "noProof": true } },
+        ]),
+    )
+    .unwrap();
+    let f = deck.text_format("b1", 0, 6).unwrap();
+    assert_eq!(
+        (f.run.language.as_deref(), f.run.no_proof),
+        (Some("en-GB"), Some(true))
+    );
+    assert_eq!(
+        deck.text_format("b1", 7, 13).unwrap().run.no_proof,
+        Some(false)
+    );
+    run(
+        &mut deck,
+        json!({ "type": "formatText", "target": "b1", "from": 0, "to": 6, "set": { "noProof": false } }),
+    )
+    .unwrap();
+    assert_eq!(
+        deck.text_format("b1", 0, 13).unwrap().run.no_proof,
+        Some(false)
+    );
+}

@@ -17,7 +17,7 @@ const PT_PER_PX = 0.75;
 const inches = (px: number) => `${Math.round((px / PX_PER_INCH) * 1000) / 1000}"`;
 const fromInches = (text: string) => Number.parseFloat(text.replace(/["in\s]/g, '')) * PX_PER_INCH;
 
-function Section({
+export function Section({
   title,
   open: initial = false,
   children,
@@ -119,9 +119,10 @@ function SpinInput({
 }
 
 /** A slider with its value at the right; a drag is one undo step. */
-function Slider({
+export function Slider({
   label,
   value,
+  min = 0,
   max,
   unit,
   onChange,
@@ -129,6 +130,7 @@ function Slider({
 }: {
   label: string;
   value: number;
+  min?: number;
   max: number;
   unit: string;
   onChange: (value: number) => void;
@@ -141,7 +143,7 @@ function Slider({
         type="range"
         className="sl-pane-slider"
         aria-label={label}
-        min={0}
+        min={min}
         max={max}
         value={Math.round(value)}
         onChange={(e) => onChange(Number(e.currentTarget.value))}
@@ -156,7 +158,7 @@ function Slider({
   );
 }
 
-function Switch({
+export function Switch({
   label,
   checked,
   onChange,
@@ -199,7 +201,7 @@ function Radio({
 }
 
 /** Shadow and Reflection as the pane shows them, in its units; PowerPoint's values when off. */
-type Shadow = {
+export type Shadow = {
   on: boolean;
   color: string;
   transparency: number;
@@ -207,7 +209,7 @@ type Shadow = {
   angle: number;
   distance: number;
 };
-type Reflection = {
+export type Reflection = {
   on: boolean;
   transparency: number;
   size: number;
@@ -215,7 +217,7 @@ type Reflection = {
   distance: number;
 };
 
-function shadowOf(effects: EffectsView | undefined): Shadow {
+export function shadowOf(effects: EffectsView | undefined): Shadow {
   const s = effects?.shadow;
   if (!s) return { on: false, color: '#000000', transparency: 60, blur: 5, angle: 45, distance: 3 };
   const alpha = Number.parseInt(s.color.slice(7, 9) || 'ff', 16) / 255;
@@ -229,7 +231,7 @@ function shadowOf(effects: EffectsView | undefined): Shadow {
   };
 }
 
-function reflectionOf(effects: EffectsView | undefined): Reflection {
+export function reflectionOf(effects: EffectsView | undefined): Reflection {
   const r = effects?.reflection;
   if (!r) return { on: false, transparency: 50, size: 54, blur: 0, distance: 4 };
   return {
@@ -243,7 +245,7 @@ function reflectionOf(effects: EffectsView | undefined): Reflection {
 
 /** Both effects as `updateShape` sets them: a change to one keeps the other, and the glow and
  * soft edges the object has. */
-function effectsSet(shadow: Shadow, reflection: Reflection, kept: EffectsView | undefined) {
+export function effectsSet(shadow: Shadow, reflection: Reflection, kept: EffectsView | undefined) {
   const alpha = Math.round((1 - shadow.transparency / 100) * 1000) / 1000;
   const glow = kept?.glow;
   return {
