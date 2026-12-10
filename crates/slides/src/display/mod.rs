@@ -111,7 +111,25 @@ pub enum Paint {
         #[serde(skip_serializing_if = "Option::is_none")]
         stretch: Option<[f64; 4]>,
         tile: bool,
+        /// A tiled picture's tiles: their scale, offset in px, flip and where they start.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        tiling: Option<Tiling>,
     },
+}
+
+/// `a:tile`: the picture at `sx`, `sy` of its size, moved by `tx`, `ty` px from the `align`
+/// point of the box (`tl`, `ctr`, ...), every other tile mirrored by `flip` (`none`, `x`, `y`,
+/// `xy`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+pub struct Tiling {
+    pub sx: f64,
+    pub sy: f64,
+    pub tx: f64,
+    pub ty: f64,
+    pub flip: String,
+    pub align: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1047,17 +1065,39 @@ fn paint(deck: &Deck, scope: &Scope<'_>, rels: Option<&Rels>, fill: &Fill) -> Op
                 None => Some([0.0; 4]),
             },
             tile: matches!(b.mode.as_deref(), Some(FillMode::Tile(_))),
+            tiling: match b.mode.as_deref() {
+                Some(FillMode::Tile(t)) => Some(Tiling {
+                    sx: t.sx.map_or(1.0, |v| v as f64 / 100_000.0),
+                    sy: t.sy.map_or(1.0, |v| v as f64 / 100_000.0),
+                    tx: round(to_px(t.tx.unwrap_or(0))),
+                    ty: round(to_px(t.ty.unwrap_or(0))),
+                    flip: t.flip.clone().unwrap_or_else(|| "none".into()),
+                    align: t.algn.clone().unwrap_or_else(|| "tl".into()),
+                }),
+                _ => None,
+            },
         },
     })
 }
+
+/// `a:blip`'s extension for an SVG picture.
+const SVG_BLIP: &str = "{96DAC541-7B7A-43D3-8B79-37D633B846F1}";
 
 fn picture_asset(
     deck: &Deck,
     rels: Option<&Rels>,
     b: &usual_drawingml::props::BlipFill,
 ) -> Option<String> {
-    let rid = b.blip.as_deref()?.embed.as_deref()?;
-    let path = rel_target(rels?, rid)?;
+    let blip = b.blip.as_deref()?;
+    // An SVG picture is drawn from its SVG, as PowerPoint draws it; its PNG, if it has one,
+    // is only for readers without SVG.
+    let svg = blip.kept.extension(SVG_BLIP).and_then(|ext| {
+        ext.elements()
+            .find(|e| e.local == "svgBlip")
+            .and_then(|e| e.attr("r:embed").map(str::to_owned))
+    });
+    let rid = svg.or_else(|| blip.embed.clone())?;
+    let path = rel_target(rels?, &rid)?;
     deck.assets
         .iter()
         .find(|a| a.path == path)

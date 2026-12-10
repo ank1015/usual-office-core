@@ -2294,6 +2294,18 @@ fn the_display_list_carries_effects_text_looks_and_cell_directions() {
             .any(|r| r.text.starts_with("uLn") && r.underline_color.is_some())
     );
 
+    // A tiled picture fill keeps its tiles' scale and flip.
+    let fills = list("04-fills-lines.pptx", 5);
+    assert!(fills.iter().any(|i| matches!(i, Item::Path(p) if matches!(&p.fill,
+        Some(usual_slides::display::Paint::Image { tiling: Some(t), .. }) if t.flip == "xy" && (t.sx - 0.4).abs() < 1e-9))));
+
+    // An SVG picture saved without its PNG is drawn from its SVG.
+    let svg = list("07-pictures-media.pptx", 3);
+    assert!(
+        svg.iter()
+            .any(|i| matches!(i, Item::Image(p) if p.asset.is_some()))
+    );
+
     // Tables: vert270 text turned, its row as tall as the others; a diagonal border.
     let table = list("06-tables.pptx", 3);
     let turned = table
