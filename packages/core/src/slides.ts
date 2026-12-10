@@ -16,6 +16,7 @@ import type {
   SlidesIssue as Issue,
   SlidesOp as Op,
   SlidesOutlineSlide as OutlineSlide,
+  SlidesSectionView as SectionView,
   SlidesSummary as Summary,
   SlidesSlideView as SlideView,
   SlidesLayoutView as LayoutView,
@@ -41,6 +42,7 @@ export type {
   SlidesItem as Item,
   SlidesOp as Op,
   SlidesOutlineSlide as OutlineSlide,
+  SlidesSectionView as SectionView,
   SlidesSummary as Summary,
   SlidesSlideView as SlideView,
   SlidesObjectView as ObjectView,
@@ -246,6 +248,11 @@ export class Deck implements Disposable {
 
   outline(): OutlineSlide[] {
     return read(() => this.#inner.outline());
+  }
+
+  /** The sections in order, each with its first slide's index (SLIDES-MODEL-011). */
+  sections(): SectionView[] {
+    return read(() => this.#inner.sections());
   }
 
   /** An object's, a cell's (`<table>:<row>:<column>`) or a notes page's (`<slide>:notes`) text. */

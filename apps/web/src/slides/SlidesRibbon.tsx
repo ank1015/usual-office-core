@@ -39,6 +39,7 @@ import {
 import { DesignTab } from './DesignRibbon.tsx';
 import { DrawingControls, openSelectionPane, ShapeTab } from './ShapeRibbon.tsx';
 import { shapeEntries } from './ShapesGallery.tsx';
+import { addSection, currentSection, sectionEntries } from './sections.ts';
 import { useDeckVersion } from './hooks.ts';
 import type { SlidesBook } from './slidesBook.ts';
 import { SIZES, stepSize } from './textEdit.ts';
@@ -246,6 +247,14 @@ function SlidesGroup() {
         icon="slides:hide-slide"
         pressed={hidden}
         onClick={() => setHidden(book, view, !hidden)}
+      />
+      <MenuButton
+        label="Section"
+        icon="slides:section"
+        menu={() => [
+          { label: 'Add Section', run: () => addSection(book, view) },
+          ...sectionEntries(book, view, currentSection(book, view)),
+        ]}
       />
     </Group>
   );

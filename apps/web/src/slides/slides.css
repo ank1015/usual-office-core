@@ -624,3 +624,43 @@
   border-radius: 4px;
   font: inherit;
 }
+
+/* Section headers in the thumbnails pane (SLIDES-MODEL-011). */
+.sl-section {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 4px 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--x-text, #242424);
+  user-select: none;
+}
+
+.sl-section-toggle {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.sl-section-toggle:hover {
+  background: var(--x-hover, rgb(0 0 0 / 6%));
+}
+
+.sl-section-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sl-section-count {
+  font-weight: 400;
+  color: var(--x-muted, #616161);
+}

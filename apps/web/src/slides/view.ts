@@ -21,6 +21,8 @@ export type ViewState = {
   fitted: number;
   notes: boolean;
   thumbnails: boolean;
+  /** Sections collapsed in the thumbnails pane. */
+  collapsed: string[];
   /** Where the keyboard is: the thumbnails pane or the slide. */
   focus: 'thumbnails' | 'slide' | 'notes';
   /** A shape to draw with the next drag on the slide (Insert › Shapes, Text Box). */
@@ -44,6 +46,7 @@ export class SlidesView {
     fitted: 100,
     notes: true,
     thumbnails: true,
+    collapsed: [],
     focus: 'slide',
     drawing: undefined,
     editing: undefined,

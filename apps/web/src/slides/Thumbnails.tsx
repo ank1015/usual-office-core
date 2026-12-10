@@ -2,6 +2,7 @@
 // Shift-click and ⌘-click, moved by dragging, with PowerPoint's keys and right-click menu.
 import type { Deck, Summary } from '@usual-office/core/slides';
 import {
+  Fragment,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
@@ -27,6 +28,7 @@ import {
   setLayout,
 } from './commands.ts';
 import { imageOf } from './images.ts';
+import { addSection, renameSection, sectionEntries } from './sections.ts';
 import { measure } from './measure.ts';
 import { paintSlide } from './paint.ts';
 import { useDeckVersion, useRepaint } from './hooks.ts';
@@ -54,6 +56,11 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
   const design = hash(JSON.stringify(book.deck.designContext().themes));
   const list = useRef<HTMLDivElement>(null);
   const menu = useDropdown();
+  const sectionMenu = useDropdown();
+  const sections = book.deck.sections();
+  const collapsed = useView(view, (s) => s.collapsed);
+  const [section, setSection] = useState<string>();
+  const sizeOf = (id: string) => summary.slides.filter((x) => x.section === id).length;
   const [drag, setDrag] = useState<{
     from: number;
     to: number | undefined;
@@ -209,6 +216,7 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
             run: () => setLayout(book, view, l.id),
           })),
       },
+      { label: 'Add Section', run: () => addSection(book, view) },
       { type: 'divider' },
       {
         label: allHidden ? 'Show Slide' : 'Hide Slide',
@@ -240,48 +248,105 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
         onFocus={() => view.set({ focus: 'thumbnails' })}
       >
         {summary.slides.map((s) => (
-          <ThumbItem
-            key={s.id}
-            deck={book.deck}
-            slide={s}
-            width={WIDTH}
-            height={(WIDTH * summary.height) / summary.width}
-            repaint={repaint}
-            design={design}
-            shown={s.id === shown}
-            selected={chosen.includes(s.id)}
-            onPointerDown={(e: PointerEvent<HTMLDivElement>) => {
-              if (e.button === 2) {
-                if (!chosen.includes(s.id)) pick(e, s.id);
-                return;
-              }
-              if (e.button !== 0) return;
-              if (!chosen.includes(s.id) || e.shiftKey || e.metaKey || e.ctrlKey) pick(e, s.id);
-              else view.set({ slide: s.id, objects: [], focus: 'thumbnails' });
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setDrag({ from: e.clientY, to: undefined, line: undefined });
-            }}
-            onPointerMove={(e: PointerEvent<HTMLDivElement>) => {
-              if (!drag) return;
-              if (drag.to === undefined && Math.abs(e.clientY - drag.from) < 6) return;
-              const to = dropIndex(e.clientY);
-              setDrag({ ...drag, to, line: lineAt(to) });
-            }}
-            onPointerUp={() => {
-              if (drag?.to !== undefined) moveSlides(book, view, drag.to);
-              setDrag(undefined);
-            }}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              const at = new DOMRect(e.clientX, e.clientY, 0, 0);
-              menu.show({ getBoundingClientRect: () => at });
-            }}
-          />
+          <Fragment key={s.id}>
+            {sections
+              .filter((x) => x.start === s.index)
+              .map((x) => (
+                <div
+                  key={x.id}
+                  className="sl-section"
+                  data-section={x.id}
+                  onDoubleClick={() => {
+                    setSection(x.id);
+                    renameSection(book, x);
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setSection(x.id);
+                    const at = new DOMRect(e.clientX, e.clientY, 0, 0);
+                    sectionMenu.show({ getBoundingClientRect: () => at });
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="sl-section-toggle"
+                    aria-expanded={!collapsed.includes(x.id)}
+                    aria-label={`${collapsed.includes(x.id) ? 'Expand' : 'Collapse'} ${x.name}`}
+                    onClick={() =>
+                      view.set({
+                        collapsed: collapsed.includes(x.id)
+                          ? collapsed.filter((c) => c !== x.id)
+                          : [...collapsed, x.id],
+                      })
+                    }
+                  >
+                    <Icon
+                      icon={collapsed.includes(x.id) ? 'chevron-right' : 'chevron-down'}
+                      size={12}
+                    />
+                  </button>
+                  <span className="sl-section-name">{x.name}</span>
+                  {collapsed.includes(x.id) && (
+                    <span className="sl-section-count">({sizeOf(x.id)})</span>
+                  )}
+                </div>
+              ))}
+            {!collapsed.includes(s.section ?? '') && (
+              <ThumbItem
+                key={s.id}
+                deck={book.deck}
+                slide={s}
+                width={WIDTH}
+                height={(WIDTH * summary.height) / summary.width}
+                repaint={repaint}
+                design={design}
+                shown={s.id === shown}
+                selected={chosen.includes(s.id)}
+                onPointerDown={(e: PointerEvent<HTMLDivElement>) => {
+                  if (e.button === 2) {
+                    if (!chosen.includes(s.id)) pick(e, s.id);
+                    return;
+                  }
+                  if (e.button !== 0) return;
+                  if (!chosen.includes(s.id) || e.shiftKey || e.metaKey || e.ctrlKey) pick(e, s.id);
+                  else view.set({ slide: s.id, objects: [], focus: 'thumbnails' });
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setDrag({ from: e.clientY, to: undefined, line: undefined });
+                }}
+                onPointerMove={(e: PointerEvent<HTMLDivElement>) => {
+                  if (!drag) return;
+                  if (drag.to === undefined && Math.abs(e.clientY - drag.from) < 6) return;
+                  const to = dropIndex(e.clientY);
+                  setDrag({ ...drag, to, line: lineAt(to) });
+                }}
+                onPointerUp={() => {
+                  if (drag?.to !== undefined) moveSlides(book, view, drag.to);
+                  setDrag(undefined);
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  const at = new DOMRect(e.clientX, e.clientY, 0, 0);
+                  menu.show({ getBoundingClientRect: () => at });
+                }}
+              />
+            )}
+          </Fragment>
         ))}
         {drag?.to !== undefined && <div className="sl-drop-line" style={{ top: drag.line ?? 0 }} />}
       </div>
       <Dropdown state={menu} label="Slide">
         {() => <MenuEntries entries={contextEntries()} />}
+      </Dropdown>
+      <Dropdown state={sectionMenu} label="Section">
+        {() => (
+          <MenuEntries
+            entries={sectionEntries(
+              book,
+              view,
+              sections.find((x) => x.id === section),
+            )}
+          />
+        )}
       </Dropdown>
     </div>
   );
