@@ -174,19 +174,22 @@ impl Slides {
     pub fn create(size_json: Option<String>) -> Result<Slides, JsError> {
         use usual_slides::template::NewSize;
         #[derive(serde::Deserialize)]
-        #[serde(untagged)]
-        enum Size {
-            Named(String),
-            Custom { width: f64, height: f64 },
+        #[serde(deny_unknown_fields)]
+        struct CustomSize {
+            width: f64,
+            height: f64,
         }
         let size = match size_json.as_deref().map(str::trim) {
             None | Some("" | "null" | "undefined") => NewSize::Widescreen,
-            Some(j) => match read::<Size>(j)? {
-                Size::Named(n) if n == "widescreen" => NewSize::Widescreen,
-                Size::Named(n) if n == "standard" => NewSize::Standard,
-                Size::Named(n) => return Err(invalid(format!("{n:?} is not a size"))),
-                Size::Custom { width, height } => NewSize::Custom { width, height },
+            Some(j) if j.starts_with('"') => match read::<String>(j)?.as_str() {
+                "widescreen" => NewSize::Widescreen,
+                "standard" => NewSize::Standard,
+                n => return Err(invalid(format!("{n:?} is not a size"))),
             },
+            Some(j) => {
+                let CustomSize { width, height } = read(j)?;
+                NewSize::Custom { width, height }
+            }
         };
         Ok(Self::opened(Deck::create(size).map_err(refusal)?))
     }

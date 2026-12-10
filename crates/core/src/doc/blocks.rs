@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use super::{Doc, Paragraph};
 use crate::Error;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum DocBlock {
@@ -14,8 +14,62 @@ pub enum DocBlock {
     Linked(crate::LinkedBlock),
 }
 
+const DOC_BLOCK_VARIANTS: &[&str] = &["paragraph", "table", "toc", "linked"];
+
+impl DocBlock {
+    fn from_obj(obj: &usual_base::de::RawObj<'_>) -> Result<Self, serde_json::Error> {
+        let kind = obj
+            .tag("kind")
+            .ok_or_else(|| usual_base::de::missing_field("kind"))?;
+        match kind.as_str() {
+            "paragraph" => {
+                let stripped = obj.without_key("kind")?;
+                serde_json::from_str(&stripped).map(Self::Paragraph)
+            }
+            "table" => {
+                let stripped = obj.without_key("kind")?;
+                serde_json::from_str(&stripped).map(Self::Table)
+            }
+            "toc" => {
+                let stripped = obj.without_key("kind")?;
+                serde_json::from_str(&stripped).map(Self::Toc)
+            }
+            "linked" => {
+                let stripped = obj.without_key("kind")?;
+                serde_json::from_str(&stripped).map(Self::Linked)
+            }
+            other => Err(serde::de::Error::unknown_variant(other, DOC_BLOCK_VARIANTS)),
+        }
+    }
+
+    pub(crate) fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        // Fast path for canonical `to_json` output where `"kind"` is the first key.
+        let trimmed = raw.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("{\"kind\":\"paragraph\",") {
+            let mut stripped = String::with_capacity(rest.len() + 1);
+            stripped.push('{');
+            stripped.push_str(rest);
+            return serde_json::from_str(&stripped).map(Self::Paragraph);
+        }
+        if let Some(rest) = trimmed.strip_prefix("{\"kind\":\"table\",") {
+            let mut stripped = String::with_capacity(rest.len() + 1);
+            stripped.push('{');
+            stripped.push_str(rest);
+            return serde_json::from_str(&stripped).map(Self::Table);
+        }
+        let obj = usual_base::de::scan_object(raw)?;
+        Self::from_obj(&obj)
+    }
+}
+
+impl<'de> Deserialize<'de> for DocBlock {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
+}
+
 /// A position between blocks or at the beginning of a nested paragraph list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(untagged, deny_unknown_fields)]
 pub enum DocAfter {
@@ -24,6 +78,43 @@ pub enum DocAfter {
         #[serde(rename = "in")]
         container: String,
     },
+}
+
+impl<'de> Deserialize<'de> for DocAfter {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = DocAfter;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a block ID string or { \"in\": container }")
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(DocAfter::Id(v.to_owned()))
+            }
+            fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+                Ok(DocAfter::Id(v))
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut container: Option<String> = None;
+                while let Some(k) = map.next_key::<std::borrow::Cow<'de, str>>()? {
+                    if k == "in" {
+                        if container.is_some() {
+                            return Err(serde::de::Error::duplicate_field("in"));
+                        }
+                        container = Some(map.next_value()?);
+                    } else {
+                        return Err(serde::de::Error::unknown_field(&k, &["in"]));
+                    }
+                }
+                let container = container.ok_or_else(|| serde::de::Error::missing_field("in"))?;
+                Ok(DocAfter::Start { container })
+            }
+        }
+        d.deserialize_any(V)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,7 +135,7 @@ impl DocPart {
 }
 
 /// The body of a setDoc change. Histories written by version 20 use paragraphs.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(untagged, deny_unknown_fields)]
 pub enum DocBody {
@@ -52,10 +143,46 @@ pub enum DocBody {
         blocks: Vec<DocBlock>,
     },
     Paragraphs {
-        #[serde(deserialize_with = "read_blocks")]
         #[cfg_attr(feature = "tsify", tsify(type = "(DocBlock | Paragraph)[]"))]
         paragraphs: Vec<DocBlock>,
     },
+}
+
+impl DocBody {
+    pub(crate) fn from_obj(obj: &usual_base::de::RawObj<'_>) -> Result<Self, serde_json::Error> {
+        if obj.has("blocks") {
+            usual_base::de_map!(
+                obj,
+                Self,
+                deny(""),
+                { req "blocks" => blocks: Vec<DocBlock> },
+                Self::Blocks { blocks }
+            )
+        } else if obj.has("paragraphs") {
+            usual_base::de_map!(
+                obj,
+                Self,
+                deny(""),
+                { raw "paragraphs" => paragraphs: Vec<DocBlock>, read_blocks_str },
+                Self::Paragraphs { paragraphs }
+            )
+        } else {
+            Err(usual_base::de::custom_err(
+                "data did not match any variant of untagged enum DocBody",
+            ))
+        }
+    }
+
+    pub(crate) fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        Self::from_obj(&obj)
+    }
+}
+
+impl<'de> Deserialize<'de> for DocBody {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 impl DocBody {
     pub(crate) fn into_blocks(self) -> Vec<DocBlock> {
@@ -73,26 +200,47 @@ impl std::ops::Deref for DocBody {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
-pub(crate) enum BlockInput {
-    Block(DocBlock),
-    Paragraph(Paragraph),
+fn read_block_input_str(raw: &str) -> Result<DocBlock, serde_json::Error> {
+    let trimmed = raw.trim_start();
+    if let Some(rest) = trimmed.strip_prefix("{\"kind\":\"paragraph\",") {
+        let mut stripped = String::with_capacity(rest.len() + 1);
+        stripped.push('{');
+        stripped.push_str(rest);
+        return serde_json::from_str(&stripped).map(DocBlock::Paragraph);
+    }
+    if let Some(rest) = trimmed.strip_prefix("{\"kind\":\"table\",") {
+        let mut stripped = String::with_capacity(rest.len() + 1);
+        stripped.push('{');
+        stripped.push_str(rest);
+        return serde_json::from_str(&stripped).map(DocBlock::Table);
+    }
+    let obj = usual_base::de::scan_object(raw)?;
+    if obj.has("kind") {
+        DocBlock::from_obj(&obj)
+    } else {
+        let mut p: Paragraph = serde_json::from_str(raw)?;
+        upgrade_literal_runs(&mut p);
+        Ok(DocBlock::Paragraph(p))
+    }
+}
+
+pub(crate) fn read_blocks_str(raw: &str) -> Result<Vec<DocBlock>, serde_json::Error> {
+    usual_base::de::parse_array(raw, read_block_input_str)
 }
 
 /// Version 20 and its envelopes have untagged paragraphs.
 pub(crate) fn read_blocks<'de, D: serde::Deserializer<'de>>(
     reader: D,
 ) -> Result<Vec<DocBlock>, D::Error> {
-    Ok(Vec::<BlockInput>::deserialize(reader)?
+    struct BlockItem(DocBlock);
+    impl<'de> Deserialize<'de> for BlockItem {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            usual_base::de::from_raw(d, read_block_input_str).map(Self)
+        }
+    }
+    Ok(Vec::<BlockItem>::deserialize(reader)?
         .into_iter()
-        .map(|item| match item {
-            BlockInput::Block(block) => block,
-            BlockInput::Paragraph(mut p) => {
-                upgrade_literal_runs(&mut p);
-                DocBlock::Paragraph(p)
-            }
-        })
+        .map(|b| b.0)
         .collect())
 }
 

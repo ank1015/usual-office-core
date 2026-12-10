@@ -97,12 +97,38 @@ pub fn fold_main(
 }
 
 /// Which parts a reset clears: all of the instance's state, or the named parts.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
 #[serde(untagged)]
 pub enum Reset {
     All(bool),
     Parts(Vec<String>),
+}
+
+impl<'de> Deserialize<'de> for Reset {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = Reset;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a boolean or array of part keys")
+            }
+            fn visit_bool<E: serde::de::Error>(self, v: bool) -> std::result::Result<Reset, E> {
+                Ok(Reset::All(v))
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> std::result::Result<Reset, A::Error> {
+                let mut out = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+                while let Some(item) = seq.next_element()? {
+                    out.push(item);
+                }
+                Ok(Reset::Parts(out))
+            }
+        }
+        d.deserialize_any(V)
+    }
 }
 
 impl InstanceState {

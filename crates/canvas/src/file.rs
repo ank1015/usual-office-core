@@ -18,7 +18,7 @@ pub const FORMAT: &str = "usual-office/canvas";
 pub const VERSION: u64 = 1;
 
 #[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct FileAsset {
     id: String,
     name: String,
@@ -30,13 +30,14 @@ struct FileAsset {
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Storybook {
     #[serde(default)]
     sources: Vec<serde_json::Value>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CanvasFile {
     format: String,
     version: u64,
@@ -346,122 +347,73 @@ pub fn from_json_loading(
     asset_data: Option<&BTreeMap<String, Vec<u8>>>,
     loading: bool,
 ) -> Result<State> {
-    let value: serde_json::Value =
-        serde_json::from_str(json).map_err(|e| bad(format!("this is not JSON: {e}")))?;
-    let format = value.get("format").and_then(|f| f.as_str());
-    let version = value.get("version").and_then(serde_json::Value::as_u64);
-    if format != Some(FORMAT) || version != Some(VERSION) {
+    let obj =
+        usual_base::de::scan_object(json).map_err(|e| bad(format!("this is not JSON: {e}")))?;
+    let format = obj.tag("format");
+    let version = obj
+        .get("version")
+        .and_then(|v| usual_base::de::field::<u64>(v).ok());
+    if format.as_deref() != Some(FORMAT) || version != Some(VERSION) {
         return Err(bad(format!(
             "this is not a {FORMAT} file of version {VERSION}"
         )));
     }
-    let file: CanvasFile = serde_json::from_str(json).map_err(|e| {
+    let file = usual_base::de_map!(
+        obj,
+        CanvasFile,
+        deny(""),
+        {
+            req "format" => format: String,
+            req "version" => version: u64,
+            def "kind" => kind: Kind,
+            req "revision" => revision: u64,
+            req "pages" => pages: Vec<Page>,
+            def "frames" => frames: Vec<FrameRecord>,
+            def "guides" => guides: Vec<Guide>,
+            def "assets" => assets: Vec<FileAsset>,
+            def "components" => components: Vec<crate::components::ComponentDef>,
+            opt "publication" => publication: crate::components::Publication,
+            def "tokens" => tokens: Vec<crate::tokens::Token>,
+            def "themes" => themes: Vec<crate::tokens::Theme>,
+            def "comments" => comments: Vec<Thread>,
+            def "links" => links: Vec<Link>,
+            def "anchors" => anchors: Vec<Anchor>,
+            def "removedAnchors" => removed_anchors: BTreeSet<String>,
+            opt "storybook" => storybook: Storybook
+        },
+        CanvasFile {
+            format,
+            version,
+            kind,
+            revision,
+            pages,
+            frames,
+            guides,
+            assets,
+            components,
+            publication,
+            tokens,
+            themes,
+            comments,
+            links,
+            anchors,
+            removed_anchors,
+            storybook,
+        }
+    )
+    .map_err(|e| {
         bad(format!(
             "the file is not a canvas: {}",
             crate::util::json_message(&e)
         ))
     })?;
-    let state = read(file, asset_data, loading).map_err(|e| {
+    read(file, asset_data, loading).map_err(|e| {
         if e.code() == "invalid_file" {
             e
         } else {
             e.in_file()
         }
-    })?;
-    // A file is taken as it is or not at all: one that would not be written back the same is
-    // refused, never fixed on the way in. Asset bytes are omitted because `comparable` strips
-    // `data` anyway (avoiding base64-encoding up to 500 MiB on every open).
-    let back: serde_json::Value =
-        serde_json::from_str(&to_json(&state, false)).expect("a canvas serializes");
-    if let Some(path) = first_difference(&comparable(value), &comparable(back), "") {
-        return Err(bad(format!(
-            "{path} is not as this engine writes it; the file is not taken"
-        )));
-    }
-    Ok(state)
-}
-
-/// A file's JSON for comparing with how the engine writes it: asset bytes left out (they may
-/// come beside the file), every number as a float, and fields at their defaults (absent, `null`,
-/// `false`, `0`, empty) left out, as CANVAS-MODEL-002 reads them.
-fn comparable(mut value: serde_json::Value) -> serde_json::Value {
-    fn is_default(v: &serde_json::Value) -> bool {
-        match v {
-            serde_json::Value::Null | serde_json::Value::Bool(false) => true,
-            serde_json::Value::Number(n) => n.as_f64() == Some(0.0),
-            serde_json::Value::String(s) => s.is_empty(),
-            serde_json::Value::Array(a) => a.is_empty(),
-            serde_json::Value::Object(o) => o.is_empty(),
-            serde_json::Value::Bool(true) => false,
-        }
-    }
-    fn numbers(v: &mut serde_json::Value) {
-        match v {
-            serde_json::Value::Number(n) => {
-                if let Some(f) = n.as_f64().and_then(serde_json::Number::from_f64) {
-                    *n = f;
-                }
-            }
-            serde_json::Value::Array(items) => items.iter_mut().for_each(numbers),
-            serde_json::Value::Object(map) => {
-                map.values_mut().for_each(numbers);
-                map.retain(|_, v| !is_default(v));
-            }
-            _ => {}
-        }
-    }
-    if let Some(assets) = value
-        .get_mut("assets")
-        .and_then(serde_json::Value::as_array_mut)
-    {
-        for asset in assets {
-            if let Some(asset) = asset.as_object_mut() {
-                asset.remove("data");
-            }
-        }
-    }
-    numbers(&mut value);
-    value
-}
-
-/// The path of the first place two JSON values differ.
-fn first_difference(
-    given: &serde_json::Value,
-    written: &serde_json::Value,
-    at: &str,
-) -> Option<String> {
-    use serde_json::Value;
-    match (given, written) {
-        (Value::Object(left), Value::Object(right)) => {
-            for (key, value) in left {
-                let here = format!("{at}.{key}");
-                match right.get(key) {
-                    Some(other) => {
-                        if let Some(path) = first_difference(value, other, &here) {
-                            return Some(path);
-                        }
-                    }
-                    None => return Some(here),
-                }
-            }
-            right
-                .keys()
-                .find(|key| !left.contains_key(*key))
-                .map(|key| format!("{at}.{key}"))
-        }
-        (Value::Array(left), Value::Array(right)) => {
-            if left.len() != right.len() {
-                return Some(at.to_owned());
-            }
-            left.iter()
-                .zip(right)
-                .enumerate()
-                .find_map(|(i, (value, other))| {
-                    first_difference(value, other, &format!("{at}[{i}]"))
-                })
-        }
-        _ => (given != written).then(|| at.to_owned()),
-    }
+    })
 }
 
 fn read(

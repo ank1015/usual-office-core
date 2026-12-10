@@ -13,7 +13,7 @@ pub mod links;
 pub use format_review::{FormatProperty, FormatRevision};
 mod blocks;
 
-pub(crate) use blocks::read_blocks;
+pub(crate) use blocks::read_blocks_str;
 pub use blocks::{
     BandRevision, DocAfter, DocBlock, DocBody, DocCell, DocNote, DocPart, DocRow, DocTable,
     NoteKind, TableRevision, Toc, TocEntry, TocOptions,

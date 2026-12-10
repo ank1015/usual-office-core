@@ -66,13 +66,12 @@ pub struct GridSheet {
 }
 
 /// One change to the workbook's structure (CHANGE-BOOK-002).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
+    rename_all_fields = "camelCase"
 )]
 pub enum BookOp {
     RenameBook {
@@ -119,6 +118,119 @@ pub enum BookOp {
         id: String,
         name: String,
     },
+}
+
+const BOOK_OP_VARIANTS: &[&str] = &[
+    "renameBook",
+    "setTimezone",
+    "addTab",
+    "removeTab",
+    "renameTab",
+    "moveTab",
+    "setTabColor",
+    "setTabHidden",
+    "setTabGroup",
+    "renameGroup",
+];
+
+impl BookOp {
+    /// Parses a single `BookOp` JSON object without `serde::__private::de::Content` buffering.
+    ///
+    /// # Errors
+    /// Returns any JSON or field validation error.
+    pub fn from_json_str(raw: &str) -> std::result::Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "renameBook" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "name" => name: String },
+                Self::RenameBook { name }
+            ),
+            "setTimezone" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "timezone" => timezone: String },
+                Self::SetTimezone { timezone }
+            ),
+            "addTab" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "tab" => tab: Tab, req "at" => at: usize },
+                Self::AddTab { tab, at }
+            ),
+            "removeTab" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "id" => id: String },
+                Self::RemoveTab { id }
+            ),
+            "renameTab" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "id" => id: String, req "name" => name: String },
+                Self::RenameTab { id, name }
+            ),
+            "moveTab" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "id" => id: String, req "to" => to: usize },
+                Self::MoveTab { id, to }
+            ),
+            "setTabColor" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "id" => id: String, opt "color" => color: String },
+                Self::SetTabColor { id, color }
+            ),
+            "setTabHidden" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "id" => id: String, req "hidden" => hidden: bool },
+                Self::SetTabHidden { id, hidden }
+            ),
+            "setTabGroup" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "id" => id: String, opt "group" => group: Group },
+                Self::SetTabGroup { id, group }
+            ),
+            "renameGroup" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "id" => id: String, req "name" => name: String },
+                Self::RenameGroup { id, name }
+            ),
+            other => Err(serde::de::Error::unknown_variant(other, BOOK_OP_VARIANTS)),
+        }
+    }
+
+    /// Parses a JSON array of `BookOp`s in a single pass.
+    ///
+    /// # Errors
+    /// Returns any JSON or field validation error.
+    pub fn list_from_json_str(raw: &str) -> std::result::Result<Vec<Self>, serde_json::Error> {
+        usual_base::de::parse_array(raw, Self::from_json_str)
+    }
+}
+
+impl<'de> Deserialize<'de> for BookOp {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 /// A workbook's name, timezone and tabs in order.

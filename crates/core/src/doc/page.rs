@@ -56,7 +56,7 @@ pub struct EmbeddedPart {
     pub asset: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum DocObject {
@@ -111,6 +111,131 @@ pub enum DocObject {
     Note {
         note: String,
     },
+}
+
+const DOC_OBJECT_VARIANTS: &[&str] = &[
+    "link",
+    "attachment",
+    "equation",
+    "sequence",
+    "reference",
+    "picture",
+    "shape",
+    "page",
+    "pages",
+    "sectionPages",
+    "tab",
+    "note",
+];
+
+impl DocObject {
+    #[allow(clippy::too_many_lines)]
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .tag("kind")
+            .ok_or_else(|| usual_base::de::missing_field("kind"))?;
+        match kind.as_str() {
+            "link" => {
+                let stripped = obj.without_key("kind")?;
+                serde_json::from_str(&stripped).map(|l| Self::Link(Box::new(l)))
+            }
+            "attachment" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("kind"),
+                {
+                    req "name" => name: String,
+                    req "markup" => markup: String,
+                    def "parts" => parts: Vec<EmbeddedPart>
+                },
+                Self::Attachment { name, markup, parts }
+            ),
+            "equation" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("kind"),
+                {
+                    req "omml" => omml: String,
+                    def "namespaces" => namespaces: std::collections::BTreeMap<String, String>,
+                    opt "linear" => linear: String
+                },
+                Self::Equation { omml, namespaces, linear }
+            ),
+            "sequence" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("kind"),
+                { req "label" => label: CaptionLabel, req "value" => value: String },
+                Self::Sequence { label, value }
+            ),
+            "reference" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("kind"),
+                {
+                    req "anchor" => anchor: String,
+                    req "display" => display: ReferenceDisplay,
+                    req "value" => value: String
+                },
+                Self::Reference { anchor, display, value }
+            ),
+            "picture" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("kind"),
+                {
+                    req "format" => format: ImageFormat,
+                    req "asset" => asset: String,
+                    req "width" => width: f64,
+                    req "height" => height: f64,
+                    opt "alt" => alt: String,
+                    opt "anchor" => anchor: Box<super::DrawingAnchor>,
+                    opt "border" => border: Box<super::PictureBorder>,
+                    opt "decorative" => decorative: bool,
+                    opt "appearance" => appearance: Box<super::drawing::PictureAppearance>,
+                    opt "original" => original: Box<super::drawing::OriginalPicture>
+                },
+                Self::Picture {
+                    format,
+                    asset,
+                    width,
+                    height,
+                    alt,
+                    anchor,
+                    border,
+                    decorative,
+                    appearance,
+                    original,
+                }
+            ),
+            "shape" => {
+                let stripped = obj.without_key("kind")?;
+                serde_json::from_str(&stripped).map(Self::Shape)
+            }
+            "page" => usual_base::de_map!(obj, Self, deny("kind"), {}, Self::Page),
+            "pages" => usual_base::de_map!(obj, Self, deny("kind"), {}, Self::Pages),
+            "sectionPages" => usual_base::de_map!(obj, Self, deny("kind"), {}, Self::SectionPages),
+            "tab" => usual_base::de_map!(obj, Self, deny("kind"), {}, Self::Tab),
+            "note" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("kind"),
+                { req "note" => note: String },
+                Self::Note { note }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                DOC_OBJECT_VARIANTS,
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for DocObject {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Ord, PartialOrd, Eq, PartialEq, Serialize, Deserialize)]

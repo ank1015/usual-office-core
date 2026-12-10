@@ -86,7 +86,7 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
@@ -106,7 +106,42 @@ pub enum DrawingPlacement {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+impl DrawingPlacement {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "inCell" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "cell" => cell: CellRef },
+                Self::InCell { cell }
+            ),
+            "overCells" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "anchor" => anchor: ChartAnchor, req "width" => width: u32, req "height" => height: u32 },
+                Self::OverCells { anchor, width, height }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["inCell", "overCells"],
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for DrawingPlacement {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
@@ -147,6 +182,71 @@ pub enum DrawingContent {
         #[cfg_attr(feature = "tsify", tsify(optional))]
         style: DrawingStyle,
     },
+}
+
+impl DrawingContent {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "ink" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                {
+                    req "tool" => tool: InkTool,
+                    req "color" => color: String,
+                    req "width" => width: f64,
+                    req "points" => points: Vec<[f64; 2]>
+                },
+                Self::Ink { tool, color, width, points }
+            ),
+            "picture" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                {
+                    req "format" => format: ImageFormat,
+                    req "asset" => asset: String,
+                    def "altText" => alt_text: String
+                },
+                Self::Picture { format, asset, alt_text }
+            ),
+            "shape" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                {
+                    req "shape" => shape: String,
+                    def "text" => text: String,
+                    def "style" => style: DrawingStyle
+                },
+                Self::Shape { shape, text, style }
+            ),
+            "textBox" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                {
+                    req "text" => text: String,
+                    def "style" => style: DrawingStyle
+                },
+                Self::TextBox { text, style }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["ink", "picture", "shape", "textBox"],
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for DrawingContent {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 pub use usual_base::ImageFormat;

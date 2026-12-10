@@ -135,12 +135,62 @@ impl Raw {
 
 /// A kept child element and its place: after the understood children before index `slot` of
 /// its parent's list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeptChild {
-    #[serde(default, skip_serializing_if = "is_default")]
     pub slot: u16,
-    #[serde(flatten)]
     pub raw: Raw,
+}
+
+impl Serialize for KeptChild {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let count = 1 + usize::from(self.slot != 0) + usize::from(!self.raw.ns.is_empty());
+        let mut map = s.serialize_map(Some(count))?;
+        if self.slot != 0 {
+            map.serialize_entry("slot", &self.slot)?;
+        }
+        map.serialize_entry("xml", &self.raw.xml)?;
+        if !self.raw.ns.is_empty() {
+            map.serialize_entry("ns", &self.raw.ns)?;
+        }
+        map.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for KeptChild {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = KeptChild;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a kept child element")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut slot: u16 = 0;
+                let mut xml: Option<String> = None;
+                let mut ns: Vec<(String, String)> = Vec::new();
+                while let Some(k) = map.next_key::<std::borrow::Cow<'de, str>>()? {
+                    match k.as_ref() {
+                        "slot" => slot = map.next_value()?,
+                        "xml" => xml = Some(map.next_value()?),
+                        "ns" => ns = map.next_value()?,
+                        _ => {
+                            let _ = map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                let xml = xml.ok_or_else(|| serde::de::Error::missing_field("xml"))?;
+                Ok(KeptChild {
+                    slot,
+                    raw: Raw { xml, ns },
+                })
+            }
+        }
+        d.deserialize_map(V)
+    }
 }
 
 /// What an element has that its type does not model.

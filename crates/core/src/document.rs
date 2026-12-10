@@ -86,18 +86,40 @@ impl Document {
     /// Decode a current-version native file for validation with `from_doc`. Other
     /// versions and malformed envelopes use the version-aware diagnostics in `from_json`.
     pub fn decode_v1(json: &str) -> Option<(Doc, Vec<CommentThread>, Assets)> {
-        let File {
-            version: 1,
-            doc,
-            comments,
-            assets,
-        } = serde_json::from_str::<File>(json).ok()?
-        else {
-            return None;
-        };
-        let mut met = Assets::default();
-        written_assets(assets, &mut met).ok()?;
-        Some((doc, comments, met))
+        Self::parse_file(json).ok()
+    }
+
+    fn parse_file(json: &str) -> Result<(Doc, Vec<CommentThread>, Assets), Error> {
+        let invalid = |e: serde_json::Error| Error::InvalidFile(e.to_string());
+        match serde_json::from_str::<File>(json) {
+            Ok(File {
+                version: 1,
+                doc,
+                comments,
+                assets,
+            }) => {
+                let mut met = Assets::default();
+                written_assets(assets, &mut met)?;
+                Ok((doc, comments, met))
+            }
+            Ok(File { version, .. }) if version > 1 => Err(Error::NewerFile { version }),
+            Ok(_) => Err(Error::InvalidFile("unknown document version".into())),
+            Err(first_err) => {
+                // Only inspect the version header on error (e.g. a newer version with new fields).
+                if let Ok(obj) = usual_base::de::scan_object(json)
+                    && let Some(raw_v) = obj.get("version")
+                    && let Ok(version) = usual_base::de::field::<u32>(raw_v)
+                {
+                    if version > 1 {
+                        return Err(Error::NewerFile { version });
+                    }
+                    if version != 1 {
+                        return Err(Error::InvalidFile("unknown document version".into()));
+                    }
+                }
+                Err(invalid(first_err))
+            }
+        }
     }
 
     /// Opens a versioned JSON document.
@@ -105,30 +127,8 @@ impl Document {
     /// # Errors
     /// Malformed or unsupported files are refused.
     pub fn from_json(json: &str) -> Result<Self, Error> {
-        #[derive(Deserialize)]
-        struct Version {
-            version: u32,
-        }
-        if let Some((doc, comments, assets)) = Self::decode_v1(json) {
-            return Ok(Self::from_doc(doc, comments)?.with_assets(&assets));
-        }
-        let invalid = |e: serde_json::Error| Error::InvalidFile(e.to_string());
-        let Version { version } = serde_json::from_str(json).map_err(invalid)?;
-        if version > 1 {
-            return Err(Error::NewerFile { version });
-        }
-        if version != 1 {
-            return Err(Error::InvalidFile("unknown document version".into()));
-        }
-        let File {
-            doc,
-            comments,
-            assets,
-            ..
-        } = serde_json::from_str::<File>(json).map_err(invalid)?;
-        let mut met = Assets::default();
-        written_assets(assets, &mut met)?;
-        Ok(Self::from_doc(doc, comments)?.with_assets(&met))
+        let (doc, comments, assets) = Self::parse_file(json)?;
+        Ok(Self::from_doc(doc, comments)?.with_assets(&assets))
     }
 
     /// The document, keeping these bytes too.
@@ -525,4 +525,25 @@ fn edits_in_place(op: &Op) -> bool {
             | Op::InsertTableRows { .. }
             | Op::InsertTableColumns { .. }
     )
+}
+
+impl usual_base::Engine for Document {
+    fn apply_raw_json(
+        &mut self,
+        ops_json: &str,
+        ctx: &usual_base::ApplyCtx<'_>,
+    ) -> usual_base::Result<String> {
+        let ops = Op::vec_from_json_str(ops_json)
+            .map_err(|e| usual_base::Error::invalid(usual_base::validate::json_message(&e)))?;
+        let lent = ctx.assets.lend_named(ops_json, &self.assets);
+        if !lent.is_empty() {
+            self.keep_assets(&lent);
+        }
+        let reverse = self.apply(ops).map_err(usual_base::Error::from)?;
+        serde_json::to_string(&reverse).map_err(|e| usual_base::Error::invalid(e.to_string()))
+    }
+
+    fn asset_ids(&self) -> BTreeSet<String> {
+        Document::asset_ids(self)
+    }
 }

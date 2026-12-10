@@ -59,13 +59,48 @@ pub enum ValidationOperator {
     GreaterOrEqual,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ValidationBound {
     Value { value: f64 },
     Formula { formula: String },
+}
+
+impl ValidationBound {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "value" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "value" => value: f64 },
+                Self::Value { value }
+            ),
+            "formula" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "formula" => formula: String },
+                Self::Formula { formula }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["value", "formula"],
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ValidationBound {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -79,7 +114,7 @@ pub struct ValidationComparison {
     pub second: Option<ValidationBound>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
@@ -99,7 +134,50 @@ pub enum ValidationList {
     Unavailable,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+impl ValidationList {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "values" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "values" => values: Vec<String> },
+                Self::Values { values }
+            ),
+            "range" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "source" => source: ValidationRangeSource },
+                Self::Range { source }
+            ),
+            "formula" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "formula" => formula: String },
+                Self::Formula { formula }
+            ),
+            "unavailable" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::Unavailable),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["values", "range", "formula", "unavailable"],
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ValidationList {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
@@ -127,6 +205,86 @@ pub enum ValidationCriteria {
     Custom {
         formula: String,
     },
+}
+
+impl ValidationCriteria {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "any" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::Any),
+            "wholeNumber" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "comparison" => comparison: ValidationComparison },
+                Self::WholeNumber { comparison }
+            ),
+            "decimal" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "comparison" => comparison: ValidationComparison },
+                Self::Decimal { comparison }
+            ),
+            "date" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "comparison" => comparison: ValidationComparison },
+                Self::Date { comparison }
+            ),
+            "time" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "comparison" => comparison: ValidationComparison },
+                Self::Time { comparison }
+            ),
+            "textLength" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "comparison" => comparison: ValidationComparison },
+                Self::TextLength { comparison }
+            ),
+            "list" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "source" => source: ValidationList },
+                Self::List { source }
+            ),
+            "custom" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "formula" => formula: String },
+                Self::Custom { formula }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &[
+                    "any",
+                    "wholeNumber",
+                    "decimal",
+                    "date",
+                    "time",
+                    "textLength",
+                    "list",
+                    "custom",
+                ],
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ValidationCriteria {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

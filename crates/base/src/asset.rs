@@ -82,6 +82,63 @@ impl Assets {
     pub fn len(&self) -> usize {
         self.0.len()
     }
+
+    /// Removes a stored asset by ID (and any named record of it). Returns `true` if bytes were removed.
+    pub fn remove(&mut self, asset_id: &str) -> bool {
+        let removed = if self.0.contains_key(asset_id) {
+            Arc::make_mut(&mut self.0).remove(asset_id).is_some()
+        } else {
+            false
+        };
+        if self.1.contains(asset_id) {
+            Arc::make_mut(&mut self.1).remove(asset_id);
+        }
+        removed
+    }
+
+    /// Keeps only assets whose IDs satisfy `keep` (evicting unreferenced bytes and named IDs).
+    /// Returns the number of stored byte entries removed.
+    pub fn retain(&mut self, mut keep: impl FnMut(&str) -> bool) -> usize {
+        let mut removed = 0;
+        if self.0.keys().any(|k| !keep(k)) {
+            let map = Arc::make_mut(&mut self.0);
+            let before = map.len();
+            map.retain(|k, _| keep(k));
+            removed = before - map.len();
+        }
+        if self.1.iter().any(|k| !keep(k)) {
+            Arc::make_mut(&mut self.1).retain(|k| keep(k));
+        }
+        removed
+    }
+
+    /// Iterates over all stored asset IDs.
+    pub fn ids(&self) -> impl Iterator<Item = &str> {
+        self.0.keys().map(String::as_str)
+    }
+
+    /// Total byte length of all stored asset payloads.
+    #[must_use]
+    pub fn total_bytes(&self) -> usize {
+        self.0.values().map(|b| b.len()).sum()
+    }
+
+    /// Returns a subset containing every asset named in `json` that `self` holds and `already` does not.
+    #[must_use]
+    pub fn lend_named(&self, json: &str, already: &Self) -> Self {
+        let mut lent = Self::default();
+        if self.is_empty() {
+            return lent;
+        }
+        for asset_id in named_assets(json) {
+            if !already.contains(&asset_id)
+                && let Some(bytes) = self.get(&asset_id)
+            {
+                lent.add(bytes);
+            }
+        }
+        lent
+    }
 }
 
 impl std::fmt::Debug for Assets {

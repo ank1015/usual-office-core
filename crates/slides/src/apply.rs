@@ -92,6 +92,51 @@ impl Deck {
             issues,
         })
     }
+
+    /// Returns the SHA-256 asset IDs of all assets held by this deck.
+    pub fn asset_ids(&self) -> BTreeSet<String> {
+        self.assets.iter().map(|a| a.sha256.clone()).collect()
+    }
+}
+
+impl usual_base::Engine for Deck {
+    fn apply_raw_json(
+        &mut self,
+        ops_json: &str,
+        ctx: &usual_base::ApplyCtx<'_>,
+    ) -> usual_base::Result<String> {
+        let mut ops = Op::list_from_json_str(ops_json)
+            .map_err(|e| Error::invalid(usual_base::validate::json_message(&e)))?;
+        for op in &mut ops {
+            op.take_assets(|id| ctx.assets.get(id).map(<[u8]>::to_vec))?;
+        }
+        let author = ctx
+            .author
+            .cloned()
+            .ok_or_else(|| Error::invalid("slides apply requires an author"))?;
+        author.check()?;
+        let time = ctx
+            .time
+            .ok_or_else(|| Error::invalid("slides apply requires a time"))?;
+        time.check()?;
+        #[allow(clippy::cast_possible_truncation)]
+        let at = time.unix_ms as i64;
+        let context = Context {
+            author,
+            at,
+            if_revision: if ctx.accepted {
+                None
+            } else {
+                ctx.if_revision.cloned()
+            },
+        };
+        let applied = self.apply(&ops, &context)?;
+        serde_json::to_string(&applied.reverse).map_err(|e| Error::invalid(e.to_string()))
+    }
+
+    fn asset_ids(&self) -> BTreeSet<String> {
+        Deck::asset_ids(self)
+    }
 }
 
 /// The deck without what batches move by themselves: revisions, authors, kept bytes.

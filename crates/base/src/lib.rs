@@ -6,6 +6,7 @@ pub mod color;
 pub mod ctx;
 pub mod date;
 pub mod de;
+pub mod engine;
 pub mod error;
 pub mod hash;
 pub mod image;
@@ -16,6 +17,7 @@ pub mod validate;
 
 pub use asset::{Assets, Bytes};
 pub use ctx::ApplyCtx;
+pub use engine::Engine;
 pub use error::{Error, Result};
 pub use image::ImageFormat;
 pub use protocol::{
@@ -23,3 +25,4 @@ pub use protocol::{
     LinkCell, LinkColumn, LinkError, LinkParagraph, LinkReference, LinkScalar, LinkState,
     LinkValue, Time,
 };
+pub use rustc_hash::{FxHashMap, FxHashSet};

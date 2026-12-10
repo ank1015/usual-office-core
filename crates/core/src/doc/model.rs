@@ -135,7 +135,7 @@ pub enum ParagraphAlign {
 }
 
 /// The list a paragraph is in, at its level (0 to 8).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ParagraphList {
@@ -153,6 +153,41 @@ pub enum ParagraphList {
         #[cfg_attr(feature = "tsify", tsify(optional))]
         format: Option<NumberingFormat>,
     },
+}
+
+impl ParagraphList {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .tag("kind")
+            .ok_or_else(|| usual_base::de::missing_field("kind"))?;
+        match kind.as_str() {
+            "bullet" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("kind"),
+                { req "level" => level: u8, opt "bullet" => bullet: String },
+                Self::Bullet { level, bullet }
+            ),
+            "number" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("kind"),
+                { req "level" => level: u8, opt "format" => format: NumberingFormat },
+                Self::Number { level, format }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["bullet", "number"],
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ParagraphList {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 impl ParagraphList {

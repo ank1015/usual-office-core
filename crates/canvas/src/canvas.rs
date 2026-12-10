@@ -325,4 +325,58 @@ impl Canvas {
     pub fn set_library_assets(&mut self, assets: Vec<crate::model::LibraryAsset>) {
         self.state.library_assets = std::sync::Arc::new(assets);
     }
+
+    /// Returns the SHA-256 asset IDs of all loaded assets held by this canvas.
+    pub fn asset_ids(&self) -> std::collections::BTreeSet<String> {
+        self.state
+            .assets
+            .iter()
+            .filter(|a| !a.bytes.is_empty())
+            .map(|a| usual_base::asset::id(&a.bytes))
+            .collect()
+    }
+}
+
+impl usual_base::Engine for Canvas {
+    fn apply_raw_json(
+        &mut self,
+        ops_json: &str,
+        ctx: &usual_base::ApplyCtx<'_>,
+    ) -> usual_base::Result<String> {
+        let raw_items: Vec<&serde_json::value::RawValue> = serde_json::from_str(ops_json)
+            .map_err(|e| Error::invalid(usual_base::validate::json_message(&e)))?;
+        let mut ops = Vec::with_capacity(raw_items.len());
+        for item in raw_items {
+            let mut op = Op::from_json_str(item.get())?;
+            op.take_assets(|id| ctx.assets.get(id).map(<[u8]>::to_vec))?;
+            ops.push(op);
+        }
+        let author = ctx
+            .author
+            .cloned()
+            .ok_or_else(|| Error::invalid("canvas apply requires an author"))?;
+        author.check()?;
+        let time = ctx
+            .time
+            .ok_or_else(|| Error::invalid("canvas apply requires a time"))?;
+        let at = crate::util::check_time(time.unix_ms)?;
+        let mut context = Context::new(author, at);
+        if !ctx.accepted
+            && let Some(rev) = ctx.if_revision
+        {
+            context.if_revision = rev.clone();
+        }
+        if let Some(change) = ctx.change_id {
+            if !(1..=64).contains(&change.chars().count()) {
+                return Err(Error::invalid("a change's id is 1 to 64 characters"));
+            }
+            context.change = Some(change.to_owned());
+        }
+        let applied = self.apply(ops, &context)?;
+        serde_json::to_string(&applied.reverse).map_err(|e| Error::invalid(e.to_string()))
+    }
+
+    fn asset_ids(&self) -> std::collections::BTreeSet<String> {
+        Canvas::asset_ids(self)
+    }
 }

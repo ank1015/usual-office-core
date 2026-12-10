@@ -1,74 +1,6 @@
 use crate::Error;
 use serde::{Deserialize, Deserializer, Serialize, de};
 
-/// Defines `pub enum Op` (internally tagged for `Serialize` and `Tsify`) alongside a private
-/// externally-tagged `enum OpDe` (`Deserialize` only) and `From<OpDe> for Op`.
-///
-/// Avoiding `#[serde(tag = "type")]` on `Deserialize` eliminates `ContentDeserializer`
-/// monomorphizations for every transitive document type, shrinking the WebAssembly binary.
-macro_rules! define_op {
-    (
-        $(#[$enum_meta:meta])*
-        pub enum Op {
-            $($body:tt)*
-        }
-    ) => {
-        $(#[$enum_meta])*
-        pub enum Op {
-            $($body)*
-        }
-
-        define_op!(@emit_de [] $($body)*);
-        define_op!(@emit_from [] $($body)*);
-    };
-
-    (@emit_de [$($acc:tt)*]) => {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
-        enum OpDe {
-            $($acc)*
-        }
-    };
-    // Single-flatten struct variants become tuple variants in `OpDe` to avoid `FlatMapDeserializer`.
-    (@emit_de [$($acc:tt)*] $(#[$_vm:meta])* $v:ident { #[serde(flatten)] $f:ident : $ty:ty $(,)? }, $($rest:tt)*) => {
-        define_op!(@emit_de [$($acc)* $v($ty),] $($rest)*);
-    };
-    (@emit_de [$($acc:tt)*] $(#[$_vm:meta])* $v:ident { $($fields:tt)* }, $($rest:tt)*) => {
-        define_op!(@filter_fields [$($acc)*] $v [] [$($fields)*] $($rest)*);
-    };
-
-    (@filter_fields [$($acc:tt)*] $v:ident [$($facc:tt)*] [] $($rest:tt)*) => {
-        define_op!(@emit_de [$($acc)* $v { $($facc)* },] $($rest)*);
-    };
-    (@filter_fields [$($acc:tt)*] $v:ident [$($facc:tt)*] [#[serde($($s:tt)*)] $($frest:tt)*] $($rest:tt)*) => {
-        define_op!(@filter_fields [$($acc)*] $v [$($facc)* #[serde($($s)*)]] [$($frest)*] $($rest)*);
-    };
-    (@filter_fields [$($acc:tt)*] $v:ident [$($facc:tt)*] [#[$_other:meta] $($frest:tt)*] $($rest:tt)*) => {
-        define_op!(@filter_fields [$($acc)*] $v [$($facc)*] [$($frest)*] $($rest)*);
-    };
-    (@filter_fields [$($acc:tt)*] $v:ident [$($facc:tt)*] [$f:ident : $ty:ty $(, $($frest:tt)*)?] $($rest:tt)*) => {
-        define_op!(@filter_fields [$($acc)*] $v [$($facc)* $f : $ty,] [$($($frest)*)?] $($rest)*);
-    };
-
-    (@emit_from [$($arms:tt)*]) => {
-        impl From<OpDe> for Op {
-            #[allow(clippy::too_many_lines)]
-            fn from(op: OpDe) -> Self {
-                match op {
-                    $($arms)*
-                }
-            }
-        }
-    };
-    (@emit_from [$($arms:tt)*] $(#[$_vm:meta])* $v:ident { #[serde(flatten)] $f:ident : $_ty:ty $(,)? }, $($rest:tt)*) => {
-        define_op!(@emit_from [$($arms)* OpDe::$v($f) => Self::$v { $f },] $($rest)*);
-    };
-    (@emit_from [$($arms:tt)*] $(#[$_vm:meta])* $v:ident { $($(#[$_fm:meta])* $f:ident : $_ty:ty),* $(,)? }, $($rest:tt)*) => {
-        define_op!(@emit_from [$($arms)* OpDe::$v { $($f),* } => Self::$v { $($f),* },] $($rest)*);
-    };
-}
-
-define_op! {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(
@@ -88,7 +20,6 @@ pub enum Op {
     /// of the text before `at`, or after it at the paragraph's start, or none in an empty one.
     InsertText {
         paragraph: String,
-        #[serde(deserialize_with = "whole_number")]
         at: u32,
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -98,18 +29,14 @@ pub enum Op {
     /// Takes out the text of a document's paragraph from `from` to `to`.
     DeleteText {
         paragraph: String,
-        #[serde(deserialize_with = "whole_number")]
         from: u32,
-        #[serde(deserialize_with = "whole_number")]
         to: u32,
     },
     /// Sets marks on the text of a document's paragraph from `from` to `to`: each a value, or
     /// `null` to take it out (back to the style's).
     FormatText {
         paragraph: String,
-        #[serde(deserialize_with = "whole_number")]
         from: u32,
-        #[serde(deserialize_with = "whole_number")]
         to: u32,
         marks: crate::MarkChanges,
     },
@@ -118,7 +45,6 @@ pub enum Op {
     /// paragraph whose style has a next style gives the new one that style.
     SplitParagraph {
         paragraph: String,
-        #[serde(deserialize_with = "whole_number")]
         at: u32,
         id: String,
     },
@@ -149,7 +75,6 @@ pub enum Op {
         after: Option<crate::DocAfter>,
         #[serde(rename = "in", default, skip_serializing_if = "Option::is_none")]
         container: Option<String>,
-        #[serde(alias = "blocks", deserialize_with = "crate::doc::read_blocks")]
         #[cfg_attr(feature = "tsify", tsify(type = "(DocBlock | Paragraph)[]"))]
         paragraphs: Vec<crate::DocBlock>,
     },
@@ -172,7 +97,6 @@ pub enum Op {
         #[serde(default)]
         #[cfg_attr(feature = "tsify", tsify(optional, type = "string | null"))]
         after: Option<String>,
-        #[serde(deserialize_with = "crate::doc::table::read_table")]
         #[cfg_attr(
             feature = "tsify",
             tsify(type = "DocTable | Extract<DocBlock, { kind: 'table' }>")
@@ -393,73 +317,637 @@ pub enum Op {
         value: Option<crate::CommentThread>,
     },
 }
+
+const OP_VARIANTS: &[&str] = &[
+    "setStyle",
+    "insertText",
+    "deleteText",
+    "formatText",
+    "splitParagraph",
+    "joinParagraphs",
+    "setParagraph",
+    "insertParagraphs",
+    "removeParagraphs",
+    "setDoc",
+    "setDocPage",
+    "insertTable",
+    "insertTableRows",
+    "removeTableRows",
+    "insertTableColumns",
+    "removeTableColumns",
+    "mergeTableCells",
+    "splitTableCell",
+    "setTable",
+    "setTableCell",
+    "restoreDocTable",
+    "setLinkedTableStyle",
+    "setLink",
+    "refreshLink",
+    "restoreLink",
+    "breakLink",
+    "updateField",
+    "setNoteOptions",
+    "setBookmarkRange",
+    "setBookmarks",
+    "addBookmark",
+    "removeBookmark",
+    "renameBookmark",
+    "setToc",
+    "insertNote",
+    "restoreDocNote",
+    "restoreDocPage",
+    "setDocPart",
+    "acceptSuggestions",
+    "rejectSuggestions",
+    "setCommentRange",
+    "addComment",
+    "replyComment",
+    "editComment",
+    "deleteComment",
+    "resolveThread",
+    "restoreComments",
+    "restoreThread",
+];
+
+fn whole_number_str(raw: &str) -> Result<u32, serde_json::Error> {
+    serde_json::from_str::<u32>(raw).map_err(|e| {
+        de::Error::custom(format!(
+            "[{}] expected a nonnegative whole number: {e}",
+            Error::Bounds("").code()
+        ))
+    })
 }
 
-fn rewrite_tagged_raw(raw: &str) -> Result<String, serde_json::Error> {
-    use serde::de::{MapAccess, Visitor};
-    use serde_json::value::RawValue;
-    use std::borrow::Cow;
+fn check_no_dup_keys(obj: &usual_base::de::RawObj<'_>) -> Result<(), serde_json::Error> {
+    for (i, (k, _)) in obj.fields.iter().enumerate() {
+        if obj.fields[i + 1..].iter().any(|(other, _)| other == k) {
+            return Err(usual_base::de::custom_err(format!("duplicate field `{k}`")));
+        }
+    }
+    Ok(())
+}
 
-    struct ScanVisitor;
-    impl<'de> Visitor<'de> for ScanVisitor {
-        type Value = (Option<&'de RawValue>, Vec<(Cow<'de, str>, &'de RawValue)>);
-        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("a JSON object")
-        }
-        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-            let mut tag = None;
-            let mut fields = Vec::with_capacity(map.size_hint().unwrap_or(4));
-            while let Some((k, v)) = map.next_entry::<Cow<'de, str>, &'de RawValue>()? {
-                if k == "type" {
-                    if tag.is_some() {
-                        return Err(de::Error::duplicate_field("type"));
-                    }
-                    tag = Some(v);
-                } else {
-                    fields.push((k, v));
-                }
-            }
-            Ok((tag, fields))
-        }
+fn target_from(
+    object: Option<crate::DocPlace>,
+    block: Option<String>,
+) -> Result<crate::LinkTarget, serde_json::Error> {
+    if let Some(object) = object {
+        Ok(crate::LinkTarget::Object { object })
+    } else if let Some(block) = block {
+        Ok(crate::LinkTarget::Block { block })
+    } else {
+        Err(usual_base::de::custom_err(
+            "data did not match any variant of untagged enum LinkTarget",
+        ))
     }
-
-    let mut d = serde_json::Deserializer::from_str(raw);
-    let (tag, fields) = d.deserialize_map(ScanVisitor)?;
-    d.end()?;
-    let tag_raw = tag.ok_or_else(|| de::Error::missing_field("type"))?;
-    if !tag_raw.get().starts_with('"') {
-        return Err(de::Error::custom("expected string for `type`"));
-    }
-    let mut out = String::with_capacity(raw.len() + 4);
-    out.push('{');
-    out.push_str(tag_raw.get());
-    out.push_str(":{");
-    for (i, (k, v)) in fields.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        if k.bytes().any(|b| b < 0x20 || b == b'"' || b == b'\\') {
-            out.push_str(&serde_json::to_string(k.as_ref())?);
-        } else {
-            out.push('"');
-            out.push_str(k.as_ref());
-            out.push('"');
-        }
-        out.push(':');
-        out.push_str(v.get());
-    }
-    out.push_str("}}");
-    Ok(out)
 }
 
 impl Op {
-    /// Deserializes one operation directly from a JSON string without intermediate DOM trees.
+    /// Deserializes one operation directly from a JSON string in a single pass without
+    /// intermediate `serde_json::Value` DOM trees or `serde::__private::de::Content` buffering.
     ///
     /// # Errors
     /// Returns any JSON syntax or operation schema error.
+    #[allow(clippy::too_many_lines)]
     pub fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
-        let wrapped = rewrite_tagged_raw(raw)?;
-        serde_json::from_str::<OpDe>(&wrapped).map(Self::from)
+        let obj = usual_base::de::scan_object(raw)?;
+        check_no_dup_keys(&obj)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "setStyle" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "key" => key: String,
+                    opt "definition" => definition: Box<crate::NamedStyle>
+                },
+                Self::SetStyle { key, definition }
+            ),
+            "insertText" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "paragraph" => paragraph: String,
+                    raw "at" => at: u32, whole_number_str,
+                    req "text" => text: String,
+                    opt "marks" => marks: crate::Marks
+                },
+                Self::InsertText { paragraph, at, text, marks }
+            ),
+            "deleteText" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "paragraph" => paragraph: String,
+                    raw "from" => from: u32, whole_number_str,
+                    raw "to" => to: u32, whole_number_str
+                },
+                Self::DeleteText { paragraph, from, to }
+            ),
+            "formatText" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "paragraph" => paragraph: String,
+                    raw "from" => from: u32, whole_number_str,
+                    raw "to" => to: u32, whole_number_str,
+                    req "marks" => marks: crate::MarkChanges
+                },
+                Self::FormatText { paragraph, from, to, marks }
+            ),
+            "splitParagraph" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "paragraph" => paragraph: String,
+                    raw "at" => at: u32, whole_number_str,
+                    req "id" => id: String
+                },
+                Self::SplitParagraph { paragraph, at, id }
+            ),
+            "joinParagraphs" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                { req "paragraph" => paragraph: String },
+                Self::JoinParagraphs { paragraph }
+            ),
+            "setParagraph" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "paragraph" => paragraph: String,
+                    opt "style" => style: String,
+                    opt "settings" => settings: crate::ParagraphChanges
+                },
+                Self::SetParagraph { paragraph, style, settings }
+            ),
+            "insertParagraphs" => {
+                if obj.has("paragraphs") && obj.has("blocks") {
+                    return Err(usual_base::de::duplicate_field("paragraphs"));
+                }
+                let mut after: Option<crate::DocAfter> = None;
+                let mut container: Option<String> = None;
+                let mut paragraphs: Option<Vec<crate::DocBlock>> = None;
+                for (k, v) in &obj.fields {
+                    match k.as_ref() {
+                        "after" => after = usual_base::de::opt_field(v)?,
+                        "in" => container = usual_base::de::opt_field(v)?,
+                        "paragraphs" | "blocks" => {
+                            paragraphs = Some(crate::doc::read_blocks_str(v.get())?);
+                        }
+                        _ => {}
+                    }
+                }
+                let paragraphs =
+                    paragraphs.ok_or_else(|| usual_base::de::missing_field("paragraphs"))?;
+                Ok(Self::InsertParagraphs {
+                    after,
+                    container,
+                    paragraphs,
+                })
+            }
+            "removeParagraphs" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                { req "paragraphs" => paragraphs: Vec<String> },
+                Self::RemoveParagraphs { paragraphs }
+            ),
+            "setDoc" => {
+                let stripped = obj.without_key("type")?;
+                let paragraphs = crate::DocBody::from_json_str(&stripped)?;
+                Ok(Self::SetDoc { paragraphs })
+            }
+            "setDocPage" => {
+                let stripped = obj.without_key("type")?;
+                let settings: crate::DocPageChanges = serde_json::from_str(&stripped)?;
+                Ok(Self::SetDocPage { settings })
+            }
+            "insertTable" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    opt "after" => after: String,
+                    raw "table" => table: crate::DocTable, crate::doc::table::read_table_str
+                },
+                Self::InsertTable { after, table }
+            ),
+            "insertTableRows" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "table" => table: String,
+                    req "at" => at: usize,
+                    req "rows" => rows: Vec<crate::DocRow>
+                },
+                Self::InsertTableRows { table, at, rows }
+            ),
+            "removeTableRows" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "table" => table: String,
+                    req "rows" => rows: Vec<String>
+                },
+                Self::RemoveTableRows { table, rows }
+            ),
+            "insertTableColumns" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "table" => table: String,
+                    req "at" => at: usize,
+                    req "widths" => widths: Vec<f64>,
+                    req "cells" => cells: Vec<Vec<crate::DocCell>>
+                },
+                Self::InsertTableColumns { table, at, widths, cells }
+            ),
+            "removeTableColumns" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "table" => table: String,
+                    req "at" => at: usize,
+                    req "count" => count: usize
+                },
+                Self::RemoveTableColumns { table, at, count }
+            ),
+            "mergeTableCells" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "table" => table: String,
+                    req "from" => from: String,
+                    req "to" => to: String
+                },
+                Self::MergeTableCells { table, from, to }
+            ),
+            "splitTableCell" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "cell" => cell: String,
+                    req "ids" => ids: Vec<crate::SplitCellIds>
+                },
+                Self::SplitTableCell { cell, ids }
+            ),
+            "setTable" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "table" => table: String,
+                    req "settings" => settings: crate::DocTableChanges
+                },
+                Self::SetTable { table, settings }
+            ),
+            "setTableCell" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "cell" => cell: String,
+                    req "settings" => settings: crate::DocCellChanges
+                },
+                Self::SetTableCell { cell, settings }
+            ),
+            "restoreDocTable" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                { req "table" => table: crate::DocTable },
+                Self::RestoreDocTable { table }
+            ),
+            "setLinkedTableStyle" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "block" => block: String,
+                    opt "style" => style: String,
+                    opt "look" => look: u16
+                },
+                Self::SetLinkedTableStyle { block, style, look }
+            ),
+            "setLink" => {
+                let (object, block, link) = usual_base::de_map!(
+                    obj,
+                    (Option<crate::DocPlace>, Option<String>, crate::LinkReference),
+                    allow,
+                    {
+                        opt "object" => object: crate::DocPlace,
+                        opt "block" => block: String,
+                        req "link" => link: crate::LinkReference
+                    },
+                    (object, block, link)
+                )?;
+                Ok(Self::SetLink {
+                    target: target_from(object, block)?,
+                    link,
+                })
+            }
+            "refreshLink" => {
+                let (object, block, cached, checked, error, shown) = usual_base::de_map!(
+                    obj,
+                    (
+                        Option<crate::DocPlace>,
+                        Option<String>,
+                        Option<crate::LinkValue>,
+                        f64,
+                        Option<crate::LinkError>,
+                        Option<String>,
+                    ),
+                    allow,
+                    {
+                        opt "object" => object: crate::DocPlace,
+                        opt "block" => block: String,
+                        opt "cached" => cached: crate::LinkValue,
+                        req "checked" => checked: f64,
+                        opt "error" => error: crate::LinkError,
+                        opt "shown" => shown: String
+                    },
+                    (object, block, cached, checked, error, shown)
+                )?;
+                Ok(Self::RefreshLink {
+                    target: target_from(object, block)?,
+                    cached,
+                    checked,
+                    error,
+                    shown,
+                })
+            }
+            "restoreLink" => {
+                let (object, block, state) = usual_base::de_map!(
+                    obj,
+                    (Option<crate::DocPlace>, Option<String>, crate::LinkState),
+                    allow,
+                    {
+                        opt "object" => object: crate::DocPlace,
+                        opt "block" => block: String,
+                        req "state" => state: crate::LinkState
+                    },
+                    (object, block, state)
+                )?;
+                Ok(Self::RestoreLink {
+                    target: target_from(object, block)?,
+                    state,
+                })
+            }
+            "breakLink" => {
+                let (object, block) = usual_base::de_map!(
+                    obj,
+                    (Option<crate::DocPlace>, Option<String>),
+                    allow,
+                    {
+                        opt "object" => object: crate::DocPlace,
+                        opt "block" => block: String
+                    },
+                    (object, block)
+                )?;
+                Ok(Self::BreakLink {
+                    target: target_from(object, block)?,
+                })
+            }
+            "updateField" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "paragraph" => paragraph: String,
+                    req "at" => at: u32,
+                    req "value" => value: String
+                },
+                Self::UpdateField { paragraph, at, value }
+            ),
+            "setNoteOptions" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "kind" => kind: crate::NoteKind,
+                    opt "options" => options: crate::NoteOptions
+                },
+                Self::SetNoteOptions { kind, options }
+            ),
+            "setBookmarkRange" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "id" => id: String,
+                    req "range" => range: crate::DocRange
+                },
+                Self::SetBookmarkRange { id, range }
+            ),
+            "setBookmarks" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                { req "bookmarks" => bookmarks: Vec<crate::Bookmark> },
+                Self::SetBookmarks { bookmarks }
+            ),
+            "addBookmark" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "bookmark" => bookmark: crate::Bookmark,
+                    opt "at" => at: usize
+                },
+                Self::AddBookmark { bookmark, at }
+            ),
+            "removeBookmark" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                { req "id" => id: String },
+                Self::RemoveBookmark { id }
+            ),
+            "renameBookmark" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                { req "id" => id: String, req "name" => name: String },
+                Self::RenameBookmark { id, name }
+            ),
+            "setToc" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    def "options" => options: crate::Change<crate::TocOptions>,
+                    req "toc" => toc: String,
+                    req "levels" => levels: u8
+                },
+                Self::SetToc { options, toc, levels }
+            ),
+            "insertNote" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "paragraph" => paragraph: String,
+                    req "at" => at: u32,
+                    req "note" => note: crate::DocNote
+                },
+                Self::InsertNote { paragraph, at, note }
+            ),
+            "restoreDocNote" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "id" => id: String,
+                    req "at" => at: usize,
+                    opt "note" => note: crate::DocNote
+                },
+                Self::RestoreDocNote { id, at, note }
+            ),
+            "restoreDocPage" => {
+                let stripped = obj.without_key("type")?;
+                let settings: crate::DocPageChanges = serde_json::from_str(&stripped)?;
+                Ok(Self::RestoreDocPage { settings })
+            }
+            "setDocPart" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "part" => part: crate::DocPart,
+                    req "paragraphs" => paragraphs: Vec<crate::Paragraph>
+                },
+                Self::SetDocPart { part, paragraphs }
+            ),
+            "acceptSuggestions" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    opt "ids" => ids: Vec<String>,
+                    opt "category" => category: crate::RevisionCategory
+                },
+                Self::AcceptSuggestions { ids, category }
+            ),
+            "rejectSuggestions" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    opt "ids" => ids: Vec<String>,
+                    opt "category" => category: crate::RevisionCategory
+                },
+                Self::RejectSuggestions { ids, category }
+            ),
+            "setCommentRange" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "thread" => thread: String,
+                    req "from" => from: crate::DocPlace,
+                    req "to" => to: crate::DocPlace,
+                    def "deleted" => deleted: bool
+                },
+                Self::SetCommentRange {
+                    thread,
+                    range: crate::DocRange { from, to, deleted }
+                }
+            ),
+            "addComment" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "from" => from: crate::DocPlace,
+                    req "to" => to: crate::DocPlace,
+                    def "deleted" => deleted: bool,
+                    req "id" => id: String,
+                    req "author" => author: String,
+                    req "text" => text: String,
+                    req "at" => at: f64
+                },
+                Self::AddComment {
+                    anchor: crate::DocRange { from, to, deleted },
+                    id,
+                    author,
+                    text,
+                    at
+                }
+            ),
+            "replyComment" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "thread" => thread: String,
+                    req "id" => id: String,
+                    req "author" => author: String,
+                    req "text" => text: String,
+                    req "at" => at: f64
+                },
+                Self::ReplyComment { thread, id, author, text, at }
+            ),
+            "editComment" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "id" => id: String,
+                    req "text" => text: String,
+                    req "at" => at: f64
+                },
+                Self::EditComment { id, text, at }
+            ),
+            "deleteComment" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                { req "id" => id: String },
+                Self::DeleteComment { id }
+            ),
+            "resolveThread" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                { req "thread" => thread: String, req "resolved" => resolved: bool },
+                Self::ResolveThread { thread, resolved }
+            ),
+            "restoreComments" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                { req "comments" => comments: Vec<crate::CommentThread> },
+                Self::RestoreComments { comments }
+            ),
+            "restoreThread" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "thread" => thread: String,
+                    req "at" => at: usize,
+                    opt "value" => value: crate::CommentThread
+                },
+                Self::RestoreThread { thread, at, value }
+            ),
+            other => Err(de::Error::unknown_variant(other, OP_VARIANTS)),
+        }
     }
 
     /// Deserializes a JSON array of operations directly from a JSON string.
@@ -467,60 +955,16 @@ impl Op {
     /// # Errors
     /// Returns any JSON syntax or operation schema error.
     pub fn vec_from_json_str(raw: &str) -> Result<Vec<Self>, serde_json::Error> {
-        let items: Vec<&serde_json::value::RawValue> = serde_json::from_str(raw)?;
-        let mut ops = Vec::with_capacity(items.len());
-        for item in items {
-            ops.push(Self::from_json_str(item.get())?);
-        }
-        Ok(ops)
+        usual_base::de::parse_array(raw, Self::from_json_str)
     }
 }
 
 impl<'de> Deserialize<'de> for Op {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        // The keys as given, repeats kept, so that a repeated field is refused as before.
-        struct Fields;
-        impl<'de> de::Visitor<'de> for Fields {
-            type Value = (Option<String>, Vec<(String, serde_json::Value)>);
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("an operation")
-            }
-            fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                let mut tag = None;
-                let mut fields = Vec::with_capacity(map.size_hint().unwrap_or(4));
-                while let Some(key) = map.next_key::<String>()? {
-                    if key == "type" {
-                        if tag.is_some() {
-                            return Err(de::Error::duplicate_field("type"));
-                        }
-                        tag = Some(map.next_value::<String>()?);
-                    } else {
-                        fields.push((key, map.next_value::<serde_json::Value>()?));
-                    }
-                }
-                Ok((tag, fields))
-            }
-        }
-        let (tag, fields) = d.deserialize_map(Fields)?;
-        let tag = tag.ok_or_else(|| de::Error::missing_field("type"))?;
-        let mut wrapped = String::with_capacity(16 + fields.len() * 16);
-        wrapped.push('{');
-        wrapped.push_str(&serde_json::to_string(&tag).map_err(de::Error::custom)?);
-        wrapped.push_str(":{");
-        for (i, (key, value)) in fields.iter().enumerate() {
-            if i > 0 {
-                wrapped.push(',');
-            }
-            wrapped.push_str(&serde_json::to_string(key).map_err(de::Error::custom)?);
-            wrapped.push(':');
-            wrapped.push_str(&serde_json::to_string(value).map_err(de::Error::custom)?);
-        }
-        wrapped.push_str("}}");
-        serde_json::from_str::<OpDe>(&wrapped)
-            .map(Self::from)
-            .map_err(de::Error::custom)
+        usual_base::de::from_raw(d, Self::from_json_str)
     }
 }
+
 pub(crate) fn whole_number<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
     u32::deserialize(d).map_err(|e| {
         de::Error::custom(format!(

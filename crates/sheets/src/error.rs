@@ -214,3 +214,9 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+impl From<Error> for usual_base::Error {
+    fn from(err: Error) -> Self {
+        Self::new(err.code(), err.to_string())
+    }
+}

@@ -1246,3 +1246,36 @@ pub(crate) fn check_sheet_id(id: &str) -> Result<(), Error> {
     }
     Ok(())
 }
+
+impl usual_base::Engine for Workbook {
+    fn apply_raw_json(
+        &mut self,
+        ops_json: &str,
+        ctx: &usual_base::ApplyCtx<'_>,
+    ) -> usual_base::Result<String> {
+        let ops = Op::vec_from_json_str(ops_json)
+            .map_err(|e| usual_base::Error::invalid(usual_base::validate::json_message(&e)))?;
+        let lent = ctx.assets.lend_named(ops_json, &self.assets);
+        if !lent.is_empty() {
+            self.keep_assets(&lent);
+        }
+        let saved_access = ctx
+            .accepted
+            .then(|| self.swap_access(crate::Access::accepted()));
+        let applied = match (ctx.time, ctx.change_id) {
+            (Some(clock), Some(change_id)) => self.apply_change(ops, clock, change_id),
+            (Some(clock), None) => self.apply_ops_at(ops, clock),
+            (None, _) => self.apply_ops_with_reverse(ops),
+        };
+        if let Some(prev) = saved_access {
+            self.swap_access(prev);
+        }
+        let applied = applied.map_err(usual_base::Error::from)?;
+        serde_json::to_string(&applied.reverse)
+            .map_err(|e| usual_base::Error::invalid(e.to_string()))
+    }
+
+    fn asset_ids(&self) -> std::collections::BTreeSet<String> {
+        Workbook::asset_ids(self)
+    }
+}

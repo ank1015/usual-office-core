@@ -26,7 +26,7 @@ pub struct SortKey {
     pub ascending: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
@@ -53,6 +53,62 @@ pub enum DataSortOrder {
         list: Vec<String>,
         ascending: bool,
     },
+}
+
+impl DataSortOrder {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "values" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "ascending" => ascending: bool },
+                Self::Values { ascending }
+            ),
+            "cellColor" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { opt "color" => color: String, req "first" => first: bool },
+                Self::CellColor { color, first }
+            ),
+            "fontColor" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { opt "color" => color: String, req "first" => first: bool },
+                Self::FontColor { color, first }
+            ),
+            "icon" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { opt "icon" => icon: RuleIcon, req "first" => first: bool },
+                Self::Icon { icon, first }
+            ),
+            "customList" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "list" => list: Vec<String>, req "ascending" => ascending: bool },
+                Self::CustomList { list, ascending }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["values", "cellColor", "fontColor", "icon", "customList"],
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for DataSortOrder {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 /// Excel's limits for a custom list, kept here for a sort's: entries and their length.

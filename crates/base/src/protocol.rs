@@ -2,6 +2,8 @@
 //! `Author`/`AuthorKind`, `Time`, `Change<T>`, `Border`/`BorderStyle`/`BorderEdge`/`BorderLines`,
 //! `Comment`, and unified typed Data Links (`LinkReference`, `LinkValue`, `LinkError`, etc.).
 
+use std::fmt;
+
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::validate::utf16_len;
@@ -285,7 +287,7 @@ impl LinkReference {
 }
 
 /// An anchor's ID, or an address in the part's own form (`B4:D20`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(untagged)]
@@ -294,8 +296,46 @@ pub enum LinkAddress {
     Range { range: String },
 }
 
+impl<'de> Deserialize<'de> for LinkAddress {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = LinkAddress;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("{ anchor } or { range }")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                let mut anchor: Option<String> = None;
+                let mut range: Option<String> = None;
+                while let Some(k) = map.next_key::<std::borrow::Cow<'de, str>>()? {
+                    match k.as_ref() {
+                        "anchor" => anchor = Some(map.next_value()?),
+                        "range" => range = Some(map.next_value()?),
+                        _ => {
+                            let _ = map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                if let Some(anchor) = anchor {
+                    Ok(LinkAddress::Anchor { anchor })
+                } else if let Some(range) = range {
+                    Ok(LinkAddress::Range { range })
+                } else {
+                    Err(serde::de::Error::custom(
+                        "data did not match any variant of untagged enum LinkAddress",
+                    ))
+                }
+            }
+        }
+        d.deserialize_map(V)
+    }
+}
+
 /// One scalar value carried by a data link.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(untagged)]
@@ -305,8 +345,50 @@ pub enum LinkScalar {
     Boolean(bool),
 }
 
+impl<'de> Deserialize<'de> for LinkScalar {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        struct V;
+        impl serde::de::Visitor<'_> for V {
+            type Value = LinkScalar;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("a number, string, or boolean")
+            }
+            fn visit_bool<E: serde::de::Error>(
+                self,
+                v: bool,
+            ) -> std::result::Result<Self::Value, E> {
+                Ok(LinkScalar::Boolean(v))
+            }
+            #[allow(clippy::cast_precision_loss)]
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> std::result::Result<Self::Value, E> {
+                Ok(LinkScalar::Number(v as f64))
+            }
+            #[allow(clippy::cast_precision_loss)]
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> std::result::Result<Self::Value, E> {
+                Ok(LinkScalar::Number(v as f64))
+            }
+            fn visit_f64<E: serde::de::Error>(self, v: f64) -> std::result::Result<Self::Value, E> {
+                Ok(LinkScalar::Number(v))
+            }
+            fn visit_str<E: serde::de::Error>(
+                self,
+                v: &str,
+            ) -> std::result::Result<Self::Value, E> {
+                Ok(LinkScalar::String(v.to_owned()))
+            }
+            fn visit_string<E: serde::de::Error>(
+                self,
+                v: String,
+            ) -> std::result::Result<Self::Value, E> {
+                Ok(LinkScalar::String(v))
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
 /// What resolving a data link yields (`LINK-VALUE-001`, plus canvas `picture`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -343,6 +425,83 @@ pub enum LinkValue {
         #[cfg_attr(feature = "tsify", tsify(optional))]
         alt: Option<String>,
     },
+}
+
+const LINK_VALUE_VARIANTS: &[&str] = &["text", "value", "table", "picture"];
+
+impl LinkValue {
+    fn from_json_str(raw: &str) -> std::result::Result<Self, serde_json::Error> {
+        let obj = crate::de::scan_object(raw)?;
+        let kind = obj.kind().ok_or_else(|| crate::de::missing_field("type"))?;
+        match kind.as_str() {
+            "text" => crate::de_map!(
+                obj,
+                Self,
+                allow,
+                { req "paragraphs" => paragraphs: Vec<LinkParagraph> },
+                Self::Text { paragraphs }
+            ),
+            "value" => crate::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "value" => value: LinkScalar,
+                    opt "format" => format: String,
+                    opt "text" => text: String
+                },
+                Self::Value {
+                    value,
+                    format,
+                    text
+                }
+            ),
+            "table" => crate::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    opt "header" => header: bool,
+                    req "columns" => columns: Vec<LinkColumn>,
+                    req "rows" => rows: Vec<Vec<LinkCell>>
+                },
+                Self::Table {
+                    header,
+                    columns,
+                    rows
+                }
+            ),
+            "picture" => crate::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "format" => format: String,
+                    def "width" => width: u32,
+                    def "height" => height: u32,
+                    req "asset" => asset: String,
+                    opt "alt" => alt: String
+                },
+                Self::Picture {
+                    format,
+                    width,
+                    height,
+                    asset,
+                    alt
+                }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                LINK_VALUE_VARIANTS,
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for LinkValue {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        crate::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 impl LinkValue {

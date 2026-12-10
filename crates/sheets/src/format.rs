@@ -207,13 +207,46 @@ fn is_zero(value: &f64) -> bool {
 }
 
 /// Either a rotation in degrees or stacked letters.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(untagged)]
 pub enum Rotation {
     Degrees(f64),
     Stacked(StackedRotation),
+}
+
+impl<'de> Deserialize<'de> for Rotation {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl serde::de::Visitor<'_> for V {
+            type Value = Rotation;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a rotation angle in degrees or \"vertical\"")
+            }
+            #[allow(clippy::cast_precision_loss)]
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Rotation, E> {
+                Ok(Rotation::Degrees(v as f64))
+            }
+            #[allow(clippy::cast_precision_loss)]
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Rotation, E> {
+                Ok(Rotation::Degrees(v as f64))
+            }
+            fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Rotation, E> {
+                Ok(Rotation::Degrees(v))
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Rotation, E> {
+                if v == "vertical" {
+                    Ok(Rotation::Stacked(StackedRotation::Vertical))
+                } else {
+                    Err(E::custom(
+                        "data did not match any variant of untagged enum Rotation",
+                    ))
+                }
+            }
+        }
+        d.deserialize_any(V)
+    }
 }
 
 /// The stacked rotation, called `vertical` on the wire.

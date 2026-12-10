@@ -3,25 +3,14 @@ use super::{Doc, DocAfter, DocBlock, DocCell, DocTable, ParagraphAlign, grid};
 use crate::{BorderLines, Change, Document, Error, Op, VerticalAlign};
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub(crate) enum TableBlock {
-    Table(DocTable),
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-pub(crate) enum TableInput {
-    Block(TableBlock),
-    Table(DocTable),
-}
-
-pub(crate) fn read_table<'de, D: serde::Deserializer<'de>>(
-    reader: D,
-) -> Result<DocTable, D::Error> {
-    Ok(match TableInput::deserialize(reader)? {
-        TableInput::Block(TableBlock::Table(t)) | TableInput::Table(t) => t,
-    })
+pub(crate) fn read_table_str(raw: &str) -> Result<DocTable, serde_json::Error> {
+    let obj = usual_base::de::scan_object(raw)?;
+    if obj.tag("kind").as_deref() == Some("table") {
+        let stripped = obj.without_key("kind")?;
+        serde_json::from_str(&stripped)
+    } else {
+        serde_json::from_str(raw)
+    }
 }
 
 pub(super) fn invalid(reason: &str) -> Error {

@@ -135,7 +135,8 @@ pub struct AttributeEntry {
 }
 
 /// `element` (CANVAS-EL-033).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
 #[serde(rename_all = "camelCase")]
 pub struct ElementEntry {
@@ -149,7 +150,8 @@ pub struct ElementEntry {
 }
 
 /// One child node (`childNodes`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ChildNode {
@@ -219,7 +221,8 @@ pub struct ReadMatch {
 }
 
 /// `readHtml`'s result, without the caller's `revision`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
 #[serde(untagged)]
 pub enum ReadHtml {

@@ -5,7 +5,7 @@ use crate::{CellRef, Error, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Range, Value, Wor
 
 const MAX_WRITES: usize = 100_000;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
@@ -15,6 +15,38 @@ pub enum SplitDelimiter {
     Comma,
     Space,
     Custom { text: String },
+}
+
+impl SplitDelimiter {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "tab" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::Tab),
+            "semicolon" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::Semicolon),
+            "comma" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::Comma),
+            "space" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::Space),
+            "custom" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "text" => text: String },
+                Self::Custom { text }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["tab", "semicolon", "comma", "space", "custom"],
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for SplitDelimiter {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 impl SplitDelimiter {
@@ -74,7 +106,7 @@ pub enum DateOrder {
 }
 
 /// Excel's Column data format, for a column of the result.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
@@ -88,6 +120,37 @@ pub enum SplitColumnFormat {
     Date { order: DateOrder },
     /// Do not import column: not written, and the next columns move left.
     Skip,
+}
+
+impl SplitColumnFormat {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "general" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::General),
+            "text" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::Text),
+            "date" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "order" => order: DateOrder },
+                Self::Date { order }
+            ),
+            "skip" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::Skip),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["general", "text", "date", "skip"],
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for SplitColumnFormat {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 /// Excel's Convert Text to Columns choices besides the delimiters.

@@ -65,13 +65,42 @@ pub struct Issue {
 }
 
 /// Slides an operation names: a list, or `all`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(untagged)]
 pub enum Targets {
     All(String),
     List(Vec<String>),
+}
+
+impl<'de> Deserialize<'de> for Targets {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = Targets;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a string or array of slide IDs")
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Targets, E> {
+                Ok(Targets::All(v.to_owned()))
+            }
+            fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Targets, E> {
+                Ok(Targets::All(v))
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Targets, A::Error> {
+                let mut out = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+                while let Some(item) = seq.next_element()? {
+                    out.push(item);
+                }
+                Ok(Targets::List(out))
+            }
+        }
+        d.deserialize_any(V)
+    }
 }
 
 /// A slide's own fields to set.
@@ -401,13 +430,37 @@ pub struct Offset {
 }
 
 /// Where `restack` moves objects.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(untagged)]
 pub enum RestackTo {
     Index(usize),
     Named(String),
+}
+
+impl<'de> Deserialize<'de> for RestackTo {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl serde::de::Visitor<'_> for V {
+            type Value = RestackTo;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a stacking index or position name")
+            }
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<RestackTo, E> {
+                usize::try_from(v)
+                    .map(RestackTo::Index)
+                    .map_err(|_| E::custom("stacking index out of range"))
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<RestackTo, E> {
+                Ok(RestackTo::Named(v.to_owned()))
+            }
+            fn visit_string<E: serde::de::Error>(self, v: String) -> Result<RestackTo, E> {
+                Ok(RestackTo::Named(v))
+            }
+        }
+        d.deserialize_any(V)
+    }
 }
 
 /// A text box's properties to set (SLIDES-TEXT-005); `null` clears one.
@@ -566,13 +619,57 @@ pub struct MarginSet {
 }
 
 /// Cells: a list of `<table>:<row>:<column>`, or the rectangle between two.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(untagged)]
 pub enum Cells {
     List(Vec<String>),
     Rectangle { from: String, to: String },
+}
+
+impl<'de> Deserialize<'de> for Cells {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = Cells;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a list of cells or { from, to }")
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Cells, A::Error> {
+                let mut out = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+                while let Some(item) = seq.next_element()? {
+                    out.push(item);
+                }
+                Ok(Cells::List(out))
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Cells, A::Error> {
+                let (mut from, mut to) = (None, None);
+                while let Some(k) = map.next_key::<std::borrow::Cow<'de, str>>()? {
+                    match k.as_ref() {
+                        "from" => from = Some(map.next_value()?),
+                        "to" => to = Some(map.next_value()?),
+                        _ => {
+                            let _ = map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                match (from, to) {
+                    (Some(from), Some(to)) => Ok(Cells::Rectangle { from, to }),
+                    _ => Err(serde::de::Error::custom(
+                        "data did not match any variant of untagged enum Cells",
+                    )),
+                }
+            }
+        }
+        d.deserialize_any(V)
+    }
 }
 
 /// The ids of the rows and columns a split adds.
@@ -886,72 +983,6 @@ impl Op {
     }
 }
 
-/// Defines `Op` (internally tagged for `Serialize`, `Tsify` and `JsonSchema`) with an externally
-/// tagged `OpDe` that only deserializes, and `From<OpDe> for Op`. Reading `{ "type": … }`
-/// through serde's internally tagged path buffers every operation, and so the whole model in a
-/// reverse, through its content type: a second copy of every deserializer in the wasm. Reading
-/// `{ "<type>": { … } }` from the text instead keeps one, as the sheets' operations do.
-macro_rules! define_op {
-    (
-        $(#[$enum_meta:meta])*
-        pub enum Op {
-            $($body:tt)*
-        }
-    ) => {
-        $(#[$enum_meta])*
-        pub enum Op {
-            $($body)*
-        }
-        define_op!(@de [] $($body)*);
-        define_op!(@from [] $($body)*);
-    };
-
-    (@de [$($acc:tt)*]) => {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
-        enum OpDe {
-            $($acc)*
-        }
-    };
-    (@de [$($acc:tt)*] $(#[$_vm:meta])* $v:ident { $($fields:tt)* }, $($rest:tt)*) => {
-        define_op!(@fields [$($acc)*] $v [] [$($fields)*] $($rest)*);
-    };
-    (@de [$($acc:tt)*] $(#[$_vm:meta])* $v:ident ( $(#[$_fm:meta])* $ty:ty $(,)? ), $($rest:tt)*) => {
-        define_op!(@de [$($acc)* $v($ty),] $($rest)*);
-    };
-
-    (@fields [$($acc:tt)*] $v:ident [$($f_acc:tt)*] [] $($rest:tt)*) => {
-        define_op!(@de [$($acc)* $v { $($f_acc)* },] $($rest)*);
-    };
-    (@fields [$($acc:tt)*] $v:ident [$($f_acc:tt)*] [#[serde($($s:tt)*)] $($f_rest:tt)*] $($rest:tt)*) => {
-        define_op!(@fields [$($acc)*] $v [$($f_acc)* #[serde($($s)*)]] [$($f_rest)*] $($rest)*);
-    };
-    (@fields [$($acc:tt)*] $v:ident [$($f_acc:tt)*] [#[$_other:meta] $($f_rest:tt)*] $($rest:tt)*) => {
-        define_op!(@fields [$($acc)*] $v [$($f_acc)*] [$($f_rest)*] $($rest)*);
-    };
-    (@fields [$($acc:tt)*] $v:ident [$($f_acc:tt)*] [$f:ident : $ty:ty $(, $($f_rest:tt)*)?] $($rest:tt)*) => {
-        define_op!(@fields [$($acc)*] $v [$($f_acc)* $f : $ty,] [$($($f_rest)*)?] $($rest)*);
-    };
-
-    (@from [$($arms:tt)*]) => {
-        impl From<OpDe> for Op {
-            #[allow(clippy::too_many_lines)]
-            fn from(op: OpDe) -> Self {
-                match op {
-                    $($arms)*
-                }
-            }
-        }
-    };
-    (@from [$($arms:tt)*] $(#[$_vm:meta])* $v:ident { $($(#[$_fm:meta])* $f:ident : $_ty:ty),* $(,)? }, $($rest:tt)*) => {
-        define_op!(@from [$($arms)* OpDe::$v { $($f),* } => Self::$v { $($f),* },] $($rest)*);
-    };
-    (@from [$($arms:tt)*] $(#[$_vm:meta])* $v:ident ( $(#[$_fm:meta])* $_ty:ty $(,)? ), $($rest:tt)*) => {
-        define_op!(@from [$($arms)* OpDe::$v(inner) => Self::$v(inner),] $($rest)*);
-    };
-}
-
-define_op! {
 /// An operation (README). Each names its targets by id.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -1057,7 +1088,10 @@ pub enum Op {
     },
     /// Gives objects a style from the theme, clearing their own fill, line and effects
     /// (SLIDES-SHAPE-010).
-    SetShapeStyle { shapes: Vec<String>, style: StyleSpec },
+    SetShapeStyle {
+        shapes: Vec<String>,
+        style: StyleSpec,
+    },
     /// Groups objects of one owner as `id`, where the frontmost of them was.
     Group { id: String, shapes: Vec<String> },
     /// Puts a group's objects back on its owner in its place, and removes it.
@@ -1220,7 +1254,10 @@ pub enum Op {
     /// Sets a chart's data: rows, the first the series' names, the first column the categories.
     SetChartData {
         shape: String,
-        #[cfg_attr(feature = "tsify", tsify(type = "(string | number | boolean | null)[][]"))]
+        #[cfg_attr(
+            feature = "tsify",
+            tsify(type = "(string | number | boolean | null)[][]")
+        )]
         #[cfg_attr(feature = "schema", schemars(with = "Vec<Vec<serde_json::Value>>"))]
         data: Vec<Vec<serde_json::Value>>,
     },
@@ -1390,66 +1427,462 @@ pub enum Op {
         Box<Restore>,
     ),
 }
-}
 
-/// `{ "type": "<t>", …fields }` as `{ "<t>": { …fields } }`, from the text.
-fn retagged(raw: &str) -> Result<String, serde_json::Error> {
-    use serde::de::{Error as _, MapAccess, Visitor};
-    use serde_json::value::RawValue;
-    use std::borrow::Cow;
-    struct Scan;
-    impl<'de> Visitor<'de> for Scan {
-        type Value = (Option<&'de RawValue>, Vec<(Cow<'de, str>, &'de RawValue)>);
-        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("an operation")
-        }
-        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-            let mut tag = None;
-            let mut fields = Vec::new();
-            while let Some((k, v)) = map.next_entry::<Cow<'de, str>, &'de RawValue>()? {
-                if k == "type" {
-                    if tag.is_some() {
-                        return Err(A::Error::duplicate_field("type"));
-                    }
-                    tag = Some(v);
-                } else {
-                    fields.push((k, v));
-                }
-            }
-            Ok((tag, fields))
-        }
-    }
-    let mut d = serde_json::Deserializer::from_str(raw);
-    let (tag, fields) = serde::Deserializer::deserialize_map(&mut d, Scan)?;
-    d.end()?;
-    let tag = tag.ok_or_else(|| serde_json::Error::missing_field("type"))?;
-    if !tag.get().starts_with('"') {
-        return Err(serde_json::Error::custom("an operation's type is a string"));
-    }
-    let mut out = String::with_capacity(raw.len() + 4);
-    out.push('{');
-    out.push_str(tag.get());
-    out.push_str(":{");
-    for (i, (k, v)) in fields.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        out.push_str(&serde_json::to_string(k.as_ref())?);
-        out.push(':');
-        out.push_str(v.get());
-    }
-    out.push_str("}}");
-    Ok(out)
-}
+const SLIDES_OP_VARIANTS: &[&str] = &[
+    "addSlide",
+    "duplicateSlides",
+    "deleteSlides",
+    "moveSlides",
+    "updateSlide",
+    "setLayout",
+    "addSection",
+    "renameSection",
+    "moveSection",
+    "deleteSection",
+    "setTransition",
+    "setAdvance",
+    "addShape",
+    "updateShape",
+    "updateShapes",
+    "deleteShapes",
+    "duplicateShapes",
+    "pasteFrom",
+    "changeShape",
+    "setShapeStyle",
+    "group",
+    "ungroup",
+    "restack",
+    "insertText",
+    "deleteText",
+    "replaceText",
+    "insertField",
+    "refreshField",
+    "changeCase",
+    "formatText",
+    "formatParagraphs",
+    "setPlainText",
+    "setBodyProperties",
+    "insertRows",
+    "deleteRows",
+    "insertColumns",
+    "deleteColumns",
+    "setColumnWidth",
+    "setRowHeight",
+    "mergeCells",
+    "splitCell",
+    "distribute",
+    "updateCells",
+    "setTableStyle",
+    "changePicture",
+    "setPictureStyle",
+    "updateChart",
+    "setChartData",
+    "setLink",
+    "insertWordArt",
+    "addEffect",
+    "deleteEffects",
+    "moveEffect",
+    "updateEffect",
+    "addComment",
+    "replyComment",
+    "editComment",
+    "resolveComment",
+    "deleteComment",
+    "addAsset",
+    "removeAsset",
+    "setBackground",
+    "setHeaderFooter",
+    "setFirstSlideNumber",
+    "fillPlaceholder",
+    "setSlideSize",
+    "addMaster",
+    "updateMaster",
+    "deleteMaster",
+    "addLayout",
+    "updateLayout",
+    "moveLayout",
+    "deleteLayout",
+    "restore",
+];
 
 impl Op {
-    /// An operation from its JSON text.
+    /// An operation from its JSON text in a single pass without intermediate `Value` or
+    /// `serde::__private::de::Content` buffering.
     ///
     /// # Errors
     ///
     /// When it is not an operation.
+    #[allow(clippy::too_many_lines)]
     pub fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
-        serde_json::from_str::<OpDe>(&retagged(raw)?).map(Self::from)
+        let obj = usual_base::de::scan_object(raw)?;
+        for (i, (k, _)) in obj.fields.iter().enumerate() {
+            if obj.fields[i + 1..].iter().any(|(other, _)| other == k) {
+                return Err(usual_base::de::custom_err(format!("duplicate field `{k}`")));
+            }
+        }
+        let kind = match obj.get("type") {
+            None => return Err(usual_base::de::missing_field("type")),
+            Some(v) => serde_json::from_str::<String>(v.get())
+                .map_err(|_| usual_base::de::custom_err("an operation's type is a string"))?,
+        };
+        match kind.as_str() {
+            "addSlide" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "id" => id: String,
+                req "layout" => layout: String,
+                opt "at" => at: usize
+            }, Self::AddSlide { id, layout, at }),
+            "duplicateSlides" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "slides" => slides: Vec<String>,
+                req "ids" => ids: BTreeMap<String, String>,
+                opt "at" => at: usize
+            }, Self::DuplicateSlides { slides, ids, at }),
+            "deleteSlides" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "slides" => slides: Vec<String>
+            }, Self::DeleteSlides { slides }),
+            "moveSlides" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "slides" => slides: Vec<String>,
+                req "to" => to: usize,
+                opt "section" => section: String
+            }, Self::MoveSlides { slides, to, section }),
+            "updateSlide" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "slide" => slide: String,
+                req "set" => set: SlideSet
+            }, Self::UpdateSlide { slide, set }),
+            "setLayout" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "slides" => slides: Vec<String>,
+                req "layout" => layout: String
+            }, Self::SetLayout { slides, layout }),
+            "addSection" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "id" => id: String,
+                req "name" => name: String,
+                req "at" => at: usize
+            }, Self::AddSection { id, name, at }),
+            "renameSection" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "section" => section: String,
+                req "name" => name: String
+            }, Self::RenameSection { section, name }),
+            "moveSection" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "section" => section: String,
+                req "to" => to: usize
+            }, Self::MoveSection { section, to }),
+            "deleteSection" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "section" => section: String,
+                req "slides" => slides: String
+            }, Self::DeleteSection { section, slides }),
+            "setTransition" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "slides" => slides: Targets,
+                opt "transition" => transition: TransitionSpec
+            }, Self::SetTransition { slides, transition }),
+            "setAdvance" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "slides" => slides: Targets,
+                req "advance" => advance: AdvanceSpec
+            }, Self::SetAdvance { slides, advance }),
+            "addShape" => {
+                let stripped = obj.without_key("type")?;
+                serde_json::from_str::<AddShape>(&stripped).map(|s| Self::AddShape(Box::new(s)))
+            }
+            "updateShape" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "shape" => shape: String,
+                req "set" => set: Box<ShapeSet>
+            }, Self::UpdateShape { shape, set }),
+            "updateShapes" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "shapes" => shapes: Vec<String>,
+                req "set" => set: Box<ShapeSet>
+            }, Self::UpdateShapes { shapes, set }),
+            "deleteShapes" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "shapes" => shapes: Vec<String>
+            }, Self::DeleteShapes { shapes }),
+            "duplicateShapes" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "shapes" => shapes: Vec<String>,
+                req "ids" => ids: BTreeMap<String, String>,
+                opt "offset" => offset: Offset,
+                opt "on" => on: String
+            }, Self::DuplicateShapes { shapes, ids, offset, on }),
+            "pasteFrom" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "clip" => clip: Box<Clip>,
+                req "ids" => ids: BTreeMap<String, String>,
+                opt "on" => on: String,
+                opt "at" => at: usize
+            }, Self::PasteFrom { clip, ids, on, at }),
+            "changeShape" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "shape" => shape: String,
+                req "geometry" => geometry: String,
+                opt "adjust" => adjust: BTreeMap<String, f64>
+            }, Self::ChangeShape { shape, geometry, adjust }),
+            "setShapeStyle" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "shapes" => shapes: Vec<String>,
+                req "style" => style: StyleSpec
+            }, Self::SetShapeStyle { shapes, style }),
+            "group" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "id" => id: String,
+                req "shapes" => shapes: Vec<String>
+            }, Self::Group { id, shapes }),
+            "ungroup" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "group" => group: String
+            }, Self::Ungroup { group }),
+            "restack" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "shapes" => shapes: Vec<String>,
+                req "to" => to: RestackTo
+            }, Self::Restack { shapes, to }),
+            "insertText" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "target" => target: String,
+                req "at" => at: usize,
+                req "text" => text: String,
+                opt "properties" => properties: RunSet
+            }, Self::InsertText { target, at, text, properties }),
+            "deleteText" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "target" => target: String,
+                req "from" => from: usize,
+                req "to" => to: usize
+            }, Self::DeleteText { target, from, to }),
+            "replaceText" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "target" => target: String,
+                req "from" => from: usize,
+                req "to" => to: usize,
+                req "text" => text: String,
+                opt "properties" => properties: RunSet
+            }, Self::ReplaceText { target, from, to, text, properties }),
+            "insertField" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "target" => target: String,
+                req "at" => at: usize,
+                req "field" => field: String,
+                opt "link" => link: serde_json::Value,
+                opt "properties" => properties: RunSet
+            }, Self::InsertField { target, at, field, link, properties }),
+            "refreshField" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "target" => target: String,
+                req "at" => at: usize,
+                req "text" => text: String
+            }, Self::RefreshField { target, at, text }),
+            "changeCase" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "target" => target: String,
+                req "from" => from: usize,
+                req "to" => to: usize,
+                req "case" => case: String
+            }, Self::ChangeCase { target, from, to, case }),
+            "formatText" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "target" => target: String,
+                req "from" => from: usize,
+                req "to" => to: usize,
+                req "set" => set: RunSet
+            }, Self::FormatText { target, from, to, set }),
+            "formatParagraphs" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "target" => target: String,
+                req "from" => from: usize,
+                req "to" => to: usize,
+                req "set" => set: ParaSet
+            }, Self::FormatParagraphs { target, from, to, set }),
+            "setPlainText" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "target" => target: String,
+                req "text" => text: String
+            }, Self::SetPlainText { target, text }),
+            "setBodyProperties" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "target" => target: String,
+                req "set" => set: BodySet
+            }, Self::SetBodyProperties { target, set }),
+            "insertRows" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "table" => table: String,
+                req "at" => at: usize,
+                req "rows" => rows: Vec<RowSpec>
+            }, Self::InsertRows { table, at, rows }),
+            "deleteRows" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "table" => table: String,
+                req "rows" => rows: Vec<String>
+            }, Self::DeleteRows { table, rows }),
+            "insertColumns" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "table" => table: String,
+                req "at" => at: usize,
+                req "columns" => columns: Vec<ColumnSpec>
+            }, Self::InsertColumns { table, at, columns }),
+            "deleteColumns" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "table" => table: String,
+                req "columns" => columns: Vec<String>
+            }, Self::DeleteColumns { table, columns }),
+            "setColumnWidth" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "table" => table: String,
+                req "column" => column: String,
+                req "width" => width: f64
+            }, Self::SetColumnWidth { table, column, width }),
+            "setRowHeight" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "table" => table: String,
+                req "row" => row: String,
+                req "height" => height: f64
+            }, Self::SetRowHeight { table, row, height }),
+            "mergeCells" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "table" => table: String,
+                req "from" => from: String,
+                req "to" => to: String
+            }, Self::MergeCells { table, from, to }),
+            "splitCell" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "cell" => cell: String,
+                opt "rows" => rows: usize,
+                opt "columns" => columns: usize,
+                opt "ids" => ids: SplitIds
+            }, Self::SplitCell { cell, rows, columns, ids }),
+            "distribute" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "table" => table: String,
+                req "axis" => axis: String,
+                opt "rows" => rows: Vec<String>,
+                opt "columns" => columns: Vec<String>
+            }, Self::Distribute { table, axis, rows, columns }),
+            "updateCells" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "cells" => cells: Cells,
+                req "set" => set: CellSet
+            }, Self::UpdateCells { cells, set }),
+            "setTableStyle" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "table" => table: String,
+                opt_null "style" => style: String,
+                opt "options" => options: TableOptions
+            }, Self::SetTableStyle { table, style, options }),
+            "changePicture" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "shape" => shape: String,
+                req "asset" => asset: String
+            }, Self::ChangePicture { shape, asset }),
+            "setPictureStyle" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "shape" => shape: String,
+                opt "style" => style: usize
+            }, Self::SetPictureStyle { shape, style }),
+            "updateChart" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "shape" => shape: String,
+                req "set" => set: crate::chart::ChartSpec
+            }, Self::UpdateChart { shape, set }),
+            "setChartData" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "shape" => shape: String,
+                req "data" => data: Vec<Vec<serde_json::Value>>
+            }, Self::SetChartData { shape, data }),
+            "setLink" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "target" => target: String,
+                req "from" => from: usize,
+                req "to" => to: usize,
+                opt_null "link" => link: LinkSpec
+            }, Self::SetLink { target, from, to, link }),
+            "insertWordArt" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "id" => id: String,
+                req "on" => on: String,
+                req "style" => style: usize,
+                req "text" => text: String,
+                opt "x" => x: f64,
+                opt "y" => y: f64
+            }, Self::InsertWordArt { id, on, style, text, x, y }),
+            "addEffect" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "id" => id: String,
+                req "shape" => shape: String,
+                req "class" => class: String,
+                req "preset" => preset: String,
+                opt "direction" => direction: String,
+                def "start" => start: Start,
+                def "delay" => delay: i64,
+                opt "duration" => duration: i64,
+                opt "at" => at: usize
+            }, Self::AddEffect { id, shape, class, preset, direction, start, delay, duration, at }),
+            "deleteEffects" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "effects" => effects: Vec<String>
+            }, Self::DeleteEffects { effects }),
+            "moveEffect" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "effect" => effect: String,
+                req "to" => to: usize
+            }, Self::MoveEffect { effect, to }),
+            "updateEffect" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "effect" => effect: String,
+                req "set" => set: EffectSet
+            }, Self::UpdateEffect { effect, set }),
+            "addComment" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "id" => id: String,
+                req "slide" => slide: String,
+                opt "shape" => shape: String,
+                opt "x" => x: f64,
+                opt "y" => y: f64,
+                req "text" => text: String
+            }, Self::AddComment { id, slide, shape, x, y, text }),
+            "replyComment" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "comment" => comment: String,
+                req "id" => id: String,
+                req "text" => text: String
+            }, Self::ReplyComment { comment, id, text }),
+            "editComment" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "comment" => comment: String,
+                req "text" => text: String
+            }, Self::EditComment { comment, text }),
+            "resolveComment" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "comment" => comment: String,
+                req "resolved" => resolved: bool
+            }, Self::ResolveComment { comment, resolved }),
+            "deleteComment" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "comment" => comment: String
+            }, Self::DeleteComment { comment }),
+            "addAsset" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "id" => id: String,
+                req "mime" => mime: String,
+                req "bytes" => bytes: Bytes
+            }, Self::AddAsset { id, mime, bytes }),
+            "removeAsset" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "asset" => asset: String
+            }, Self::RemoveAsset { asset }),
+            "setBackground" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "targets" => targets: Targets,
+                opt_null "fill" => fill: FillSpec,
+                opt "style" => style: BackgroundStyle,
+                opt "hideMasterShapes" => hide_master_shapes: bool
+            }, Self::SetBackground { targets, fill, style, hide_master_shapes }),
+            "setHeaderFooter" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "slides" => slides: Targets,
+                opt "date" => date: DateSpec,
+                opt "slideNumber" => slide_number: ShowSpec,
+                opt "footer" => footer: ShowSpec,
+                opt "hideOnTitle" => hide_on_title: bool
+            }, Self::SetHeaderFooter { slides, date, slide_number, footer, hide_on_title }),
+            "setFirstSlideNumber" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "number" => number: i32
+            }, Self::SetFirstSlideNumber { number }),
+            "fillPlaceholder" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "shape" => shape: String,
+                req "with" => with: PlaceholderFill
+            }, Self::FillPlaceholder { shape, with }),
+            "setSlideSize" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "width" => width: f64,
+                req "height" => height: f64,
+                opt "kind" => kind: String,
+                opt "scale" => scale: String
+            }, Self::SetSlideSize { width, height, kind, scale }),
+            "addMaster" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "id" => id: String,
+                req "name" => name: String,
+                opt "theme" => theme: String,
+                opt "from" => from: String,
+                req "layoutIds" => layout_ids: Vec<String>
+            }, Self::AddMaster { id, name, theme, from, layout_ids }),
+            "updateMaster" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "master" => master: String,
+                req "set" => set: MasterSet
+            }, Self::UpdateMaster { master, set }),
+            "deleteMaster" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "master" => master: String
+            }, Self::DeleteMaster { master }),
+            "addLayout" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "id" => id: String,
+                req "master" => master: String,
+                req "name" => name: String,
+                opt "kind" => kind: String,
+                opt "at" => at: usize,
+                opt "from" => from: String
+            }, Self::AddLayout { id, master, name, kind, at, from }),
+            "updateLayout" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "layout" => layout: String,
+                req "set" => set: LayoutSet
+            }, Self::UpdateLayout { layout, set }),
+            "moveLayout" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "layout" => layout: String,
+                req "to" => to: usize
+            }, Self::MoveLayout { layout, to }),
+            "deleteLayout" => usual_base::de_map!(obj, Self, deny("type"), {
+                req "layout" => layout: String
+            }, Self::DeleteLayout { layout }),
+            "restore" => {
+                let stripped = obj.without_key("type")?;
+                serde_json::from_str::<Restore>(&stripped).map(|r| Self::Restore(Box::new(r)))
+            }
+            other => Err(serde::de::Error::unknown_variant(other, SLIDES_OP_VARIANTS)),
+        }
     }
 
     /// One operation or an array of them, from JSON text.
@@ -1459,11 +1892,7 @@ impl Op {
     /// When they are not operations.
     pub fn list_from_json_str(raw: &str) -> Result<Vec<Self>, serde_json::Error> {
         if raw.trim_start().starts_with('[') {
-            let items: Vec<&serde_json::value::RawValue> = serde_json::from_str(raw)?;
-            items
-                .into_iter()
-                .map(|i| Self::from_json_str(i.get()))
-                .collect()
+            usual_base::de::parse_array(raw, Self::from_json_str)
         } else {
             Ok(vec![Self::from_json_str(raw)?])
         }
@@ -1472,8 +1901,7 @@ impl Op {
 
 impl<'de> Deserialize<'de> for Op {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let value = serde_json::Value::deserialize(d)?;
-        Self::from_json_str(&value.to_string()).map_err(serde::de::Error::custom)
+        usual_base::de::from_raw(d, Self::from_json_str)
     }
 }
 

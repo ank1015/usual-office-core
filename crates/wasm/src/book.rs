@@ -1,6 +1,10 @@
-//! A workbook's structure and the change envelope (spec/changes) behind wasm-bindgen.
+//! A workbook's structure, runtime, and the change envelope (spec/changes) behind wasm-bindgen.
 
-use usual_book::{BookOp, Change, GridSheet};
+use serde::Serialize;
+use serde_json::value::RawValue;
+use usual_book::{
+    ApplyChangeOptions, BookOp, Change, GridSheet, PartFilter, WorkbookRuntime as InnerRuntime,
+};
 use wasm_bindgen::prelude::*;
 
 #[allow(clippy::needless_pass_by_value, reason = "used as a map_err function")]
@@ -44,7 +48,8 @@ impl BookModel {
     /// # Errors
     /// Why the batch was refused.
     pub fn apply(&mut self, ops_json: &str) -> Result<String, JsError> {
-        let ops: Vec<BookOp> = read(ops_json, "the operations")?;
+        let ops = BookOp::list_from_json_str(ops_json)
+            .map_err(|e| crate::wire_code("invalid_value", &format!("the operations: {e}")))?;
         let reverse = self.inner.apply(ops).map_err(refusal)?;
         serde_json::to_string(&reverse)
             .map_err(|e| crate::wire_code("invalid_value", &e.to_string()))
@@ -61,12 +66,301 @@ impl BookModel {
     }
 }
 
-/// Checks a change's envelope (CHANGE-ENV-001); each part's operations are checked by their
-/// engine when applied.
+/// Workbook runtime owning [`usual_book::Book`], lazily mounted tab engines, and an explicit
+/// workbook-scoped asset store. Executes cross-engine changes atomically inside WASM.
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct WorkbookRuntime {
+    inner: InnerRuntime,
+}
+
+#[wasm_bindgen]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen passes optional JS strings by value"
+)]
+impl WorkbookRuntime {
+    /// Creates a runtime from a workbook structure JSON payload.
+    ///
+    /// # Errors
+    /// Why the book JSON was refused.
+    #[wasm_bindgen(js_name = fromBookJson)]
+    pub fn from_book_json(json: &str) -> Result<WorkbookRuntime, JsError> {
+        Ok(Self {
+            inner: InnerRuntime::from_book_json(json).map_err(refusal)?,
+        })
+    }
+
+    /// Serializes the workbook structure (`Book`) as JSON.
+    #[wasm_bindgen(js_name = bookJson)]
+    #[must_use]
+    pub fn book_json(&self) -> String {
+        self.inner.book().to_json()
+    }
+
+    /// Mounts a document tab from native JSON.
+    ///
+    /// # Errors
+    /// Why the document JSON was refused.
+    #[wasm_bindgen(js_name = mountDocumentJson)]
+    pub fn mount_document_json(&mut self, tab: &str, json: &str) -> Result<(), JsError> {
+        let doc = usual_core::Document::from_json(json)
+            .map_err(|e| refusal(usual_base::Error::from(e)))?;
+        self.inner.mount_doc(tab, doc);
+        Ok(())
+    }
+
+    /// Mounts an empty document tab.
+    #[wasm_bindgen(js_name = mountNewDocument)]
+    pub fn mount_new_document(&mut self, tab: &str) {
+        self.inner.mount_doc(tab, usual_core::Document::default());
+    }
+
+    #[wasm_bindgen(js_name = unmountDocument)]
+    pub fn unmount_document(&mut self, tab: &str) -> bool {
+        self.inner.unmount_doc(tab).is_some()
+    }
+
+    /// Serializes a mounted document tab as JSON.
+    ///
+    /// # Errors
+    /// Returns `not_found` if the document tab is not mounted.
+    #[wasm_bindgen(js_name = documentJson)]
+    pub fn document_json(&self, tab: &str, with_assets: Option<bool>) -> Result<String, JsError> {
+        let doc = self
+            .inner
+            .doc(tab)
+            .ok_or_else(|| refusal(usual_base::Error::not_found("document", tab)))?;
+        Ok(if with_assets == Some(true) {
+            doc.to_json_with_assets()
+        } else {
+            doc.to_json()
+        })
+    }
+
+    /// Mounts the sheets engine from native JSON.
+    ///
+    /// # Errors
+    /// Why the sheets JSON was refused.
+    #[wasm_bindgen(js_name = mountSheetsJson)]
+    pub fn mount_sheets_json(&mut self, json: &str) -> Result<(), JsError> {
+        let wb =
+            usual_sheets::file::from_json(json).map_err(|e| refusal(usual_base::Error::from(e)))?;
+        self.inner.mount_sheets(wb);
+        Ok(())
+    }
+
+    /// Mounts a fresh single-sheet workbook engine.
+    #[wasm_bindgen(js_name = mountNewSheets)]
+    pub fn mount_new_sheets(&mut self) {
+        self.inner.mount_sheets(usual_sheets::Workbook::new());
+    }
+
+    #[wasm_bindgen(js_name = unmountSheets)]
+    pub fn unmount_sheets(&mut self) -> bool {
+        self.inner.unmount_sheets().is_some()
+    }
+
+    /// Serializes the mounted sheets engine as JSON.
+    ///
+    /// # Errors
+    /// Returns `not_found` if sheets is not mounted.
+    #[wasm_bindgen(js_name = sheetsJson)]
+    pub fn sheets_json(&self, with_assets: Option<bool>) -> Result<String, JsError> {
+        let wb = self
+            .inner
+            .sheets()
+            .ok_or_else(|| refusal(usual_base::Error::not_found_msg("sheets is not mounted")))?;
+        Ok(if with_assets == Some(true) {
+            usual_sheets::file::to_json_with_assets(wb)
+        } else {
+            usual_sheets::file::to_json(wb)
+        })
+    }
+
+    /// Mounts a canvas tab from native JSON.
+    ///
+    /// # Errors
+    /// Why the canvas JSON was refused.
+    #[wasm_bindgen(js_name = mountCanvasJson)]
+    pub fn mount_canvas_json(&mut self, tab: &str, json: &str) -> Result<(), JsError> {
+        let canvas = usual_canvas::Canvas::from_json(json, None).map_err(refusal)?;
+        self.inner.mount_canvas(tab, canvas);
+        Ok(())
+    }
+
+    /// Mounts an empty canvas tab.
+    #[wasm_bindgen(js_name = mountNewCanvas)]
+    pub fn mount_new_canvas(&mut self, tab: &str) {
+        self.inner.mount_canvas(tab, usual_canvas::Canvas::new());
+    }
+
+    #[wasm_bindgen(js_name = unmountCanvas)]
+    pub fn unmount_canvas(&mut self, tab: &str) -> bool {
+        self.inner.unmount_canvas(tab).is_some()
+    }
+
+    /// Serializes a mounted canvas tab as JSON.
+    ///
+    /// # Errors
+    /// Returns `not_found` if not mounted or `conflict` if a unit/loading asset prevents export.
+    #[wasm_bindgen(js_name = canvasJson)]
+    pub fn canvas_json(&self, tab: &str, with_assets: Option<bool>) -> Result<String, JsError> {
+        let canvas = self
+            .inner
+            .canvas(tab)
+            .ok_or_else(|| refusal(usual_base::Error::not_found("canvas", tab)))?;
+        canvas.to_json(with_assets == Some(true)).map_err(refusal)
+    }
+
+    /// Mounts a slides tab from native JSON.
+    ///
+    /// # Errors
+    /// Why the slides JSON was refused.
+    #[wasm_bindgen(js_name = mountSlidesJson)]
+    pub fn mount_slides_json(&mut self, tab: &str, json: &str) -> Result<(), JsError> {
+        let deck = usual_slides::Deck::from_json(json, None).map_err(refusal)?;
+        self.inner.mount_slides(tab, deck);
+        Ok(())
+    }
+
+    #[wasm_bindgen(js_name = unmountSlides)]
+    pub fn unmount_slides(&mut self, tab: &str) -> bool {
+        self.inner.unmount_slides(tab).is_some()
+    }
+
+    /// Serializes a mounted slides tab as JSON.
+    ///
+    /// # Errors
+    /// Returns `not_found` if the slides tab is not mounted.
+    #[wasm_bindgen(js_name = slidesJson)]
+    pub fn slides_json(&self, tab: &str, with_assets: Option<bool>) -> Result<String, JsError> {
+        let deck = self
+            .inner
+            .slides(tab)
+            .ok_or_else(|| refusal(usual_base::Error::not_found("slides", tab)))?;
+        Ok(deck.to_json(with_assets == Some(true)))
+    }
+
+    #[wasm_bindgen(js_name = isMounted)]
+    #[must_use]
+    pub fn is_mounted(&self, engine: &str) -> bool {
+        self.inner.is_mounted(engine)
+    }
+
+    #[wasm_bindgen(js_name = mountedEngines)]
+    #[must_use]
+    pub fn mounted_engines(&self) -> Vec<String> {
+        self.inner.mounted_engines()
+    }
+
+    #[wasm_bindgen(js_name = evictUnlistedTabs)]
+    pub fn evict_unlisted_tabs(&mut self) -> usize {
+        self.inner.evict_unlisted_tabs()
+    }
+
+    /// Stores asset bytes in this workbook's explicit asset store, returning their SHA-256 ID.
+    ///
+    /// # Errors
+    /// Returns `invalid_value` if `format` is provided and does not match the bytes.
+    #[wasm_bindgen(js_name = addAsset)]
+    pub fn add_asset(&mut self, bytes: &[u8], format: Option<String>) -> Result<String, JsError> {
+        self.inner
+            .add_validated_asset(bytes, format.as_deref())
+            .map_err(refusal)
+    }
+
+    #[wasm_bindgen(js_name = assetBytes)]
+    #[must_use]
+    pub fn asset_bytes(&self, id: &str) -> Option<Vec<u8>> {
+        self.inner.asset_bytes(id).map(<[u8]>::to_vec)
+    }
+
+    #[wasm_bindgen(js_name = evictUnusedAssets)]
+    pub fn evict_unused_assets(&mut self) -> usize {
+        self.inner.evict_unused_assets()
+    }
+
+    /// Applies a `Change` JSON envelope atomically across all targeted mounted engines.
+    /// Optional `options_json`: `{ accepted?: boolean, only?: "mounted" | string[] }`.
+    /// Returns JSON `{ reverse: Change, touched: string[] }`.
+    ///
+    /// # Errors
+    /// Why the change or options were refused; on error, every engine is restored.
+    #[wasm_bindgen(js_name = applyChangeJson)]
+    pub fn apply_change_json(
+        &mut self,
+        change_json: &str,
+        options_json: Option<String>,
+    ) -> Result<String, JsError> {
+        #[derive(Serialize)]
+        struct WireApplied {
+            reverse: Box<RawValue>,
+            touched: Vec<String>,
+        }
+
+        let mut opts = ApplyChangeOptions::default();
+        if let Some(raw) = options_json.as_deref().map(str::trim)
+            && !matches!(raw, "" | "null" | "undefined")
+        {
+            let obj = usual_base::de::scan_object(raw)
+                .map_err(|e| crate::wire_code("invalid_value", &format!("options: {e}")))?;
+            for (k, v) in &obj.fields {
+                match k.as_ref() {
+                    "accepted" => {
+                        opts.accepted = usual_base::de::field::<bool>(v).map_err(|e| {
+                            crate::wire_code("invalid_value", &format!("options.accepted: {e}"))
+                        })?;
+                    }
+                    "only" => {
+                        let s = v.get().trim();
+                        if s == "null" {
+                            opts.only = None;
+                        } else if s == "\"mounted\"" {
+                            opts.only = Some(PartFilter::Mounted);
+                        } else if s.starts_with('[') {
+                            let list: Vec<String> = usual_base::de::field(v).map_err(|e| {
+                                crate::wire_code("invalid_value", &format!("options.only: {e}"))
+                            })?;
+                            opts.only = Some(PartFilter::set(list));
+                        } else {
+                            return Err(crate::wire_code(
+                                "invalid_value",
+                                "options.only must be \"mounted\" or an array of engine IDs",
+                            ));
+                        }
+                    }
+                    other => {
+                        return Err(crate::wire_code(
+                            "invalid_value",
+                            &format!("unknown option field {other:?}"),
+                        ));
+                    }
+                }
+            }
+        }
+
+        let applied = self
+            .inner
+            .apply_change_json(change_json, &opts)
+            .map_err(refusal)?;
+        let reverse_raw = RawValue::from_string(applied.reverse_json)
+            .map_err(|e| crate::wire_code("invalid_value", &e.to_string()))?;
+
+        serde_json::to_string(&WireApplied {
+            reverse: reverse_raw,
+            touched: applied.touched,
+        })
+        .map_err(|e| crate::wire_code("invalid_value", &e.to_string()))
+    }
+}
+
+/// Checks a change's envelope (CHANGE-ENV-001) and part shapes without deserializing individual
+/// engine operations; each part's operations are checked by their engine when applied.
 ///
 /// # Errors
 /// Why it is not a change.
 #[wasm_bindgen(js_name = checkChange)]
 pub fn check_change(json: &str) -> Result<(), JsError> {
-    Change::from_json(json).map(|_| ()).map_err(refusal)
+    Change::check_json(json).map_err(refusal)
 }

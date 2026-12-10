@@ -84,7 +84,7 @@ pub struct TableColumnView {
 
 /// What a table's column holds, as Sheets' column types: what the app shows, formats and
 /// offers for its cells. `auto` is Sheets' "None": no type.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
@@ -112,6 +112,55 @@ pub enum ColumnType {
     },
     /// A number of stars, 0 to 5.
     Rating,
+}
+
+const COLUMN_TYPE_VARIANTS: &[&str] = &[
+    "auto", "text", "number", "percent", "currency", "date", "time", "dateTime", "duration",
+    "checkbox", "dropdown", "rating",
+];
+
+impl ColumnType {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        if kind == "dropdown" {
+            return usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "options" => options: Vec<DropdownOption> },
+                Self::Dropdown { options }
+            );
+        }
+        let unit = match kind.as_str() {
+            "auto" => Self::Auto,
+            "text" => Self::Text,
+            "number" => Self::Number,
+            "percent" => Self::Percent,
+            "currency" => Self::Currency,
+            "date" => Self::Date,
+            "time" => Self::Time,
+            "dateTime" => Self::DateTime,
+            "duration" => Self::Duration,
+            "checkbox" => Self::Checkbox,
+            "rating" => Self::Rating,
+            other => {
+                return Err(serde::de::Error::unknown_variant(
+                    other,
+                    COLUMN_TYPE_VARIANTS,
+                ));
+            }
+        };
+        usual_base::de_map!(obj, Self, deny("type"), {}, unit)
+    }
+}
+
+impl<'de> Deserialize<'de> for ColumnType {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 /// One choice of a dropdown column.

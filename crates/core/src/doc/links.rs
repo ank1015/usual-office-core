@@ -77,12 +77,50 @@ impl<'de> Deserialize<'de> for LinkedBlock {
         })
     }
 }
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(untagged)]
 pub enum LinkTarget {
     Object { object: crate::DocPlace },
     Block { block: String },
+}
+
+impl<'de> Deserialize<'de> for LinkTarget {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = LinkTarget;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("{ object } or { block }")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut object: Option<crate::DocPlace> = None;
+                let mut block: Option<String> = None;
+                while let Some(k) = map.next_key::<std::borrow::Cow<'de, str>>()? {
+                    match k.as_ref() {
+                        "object" => object = Some(map.next_value()?),
+                        "block" => block = Some(map.next_value()?),
+                        _ => {
+                            let _ = map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                if let Some(object) = object {
+                    Ok(LinkTarget::Object { object })
+                } else if let Some(block) = block {
+                    Ok(LinkTarget::Block { block })
+                } else {
+                    Err(serde::de::Error::custom(
+                        "data did not match any variant of untagged enum LinkTarget",
+                    ))
+                }
+            }
+        }
+        d.deserialize_map(V)
+    }
 }
 
 pub(super) fn validate_link_state(state: &LinkState) -> Result<(), Error> {

@@ -108,7 +108,7 @@ impl PageMargins {
 }
 
 /// Excel's scaling. A fitted scale is never below Excel's 10 percent.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
@@ -126,6 +126,52 @@ pub enum PageScale {
         width: u32,
         height: u32,
     },
+}
+
+impl PageScale {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "actual" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::Actual),
+            "fitPage" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::FitPage),
+            "fitColumns" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::FitColumns),
+            "fitRows" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::FitRows),
+            "custom" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "percent" => percent: u32 },
+                Self::Custom { percent }
+            ),
+            "fitTo" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "width" => width: u32, req "height" => height: u32 },
+                Self::FitTo { width, height }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &[
+                    "actual",
+                    "fitPage",
+                    "fitColumns",
+                    "fitRows",
+                    "custom",
+                    "fitTo",
+                ],
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for PageScale {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 /// Whether pages use the workbook's colors.

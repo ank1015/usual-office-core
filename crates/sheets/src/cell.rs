@@ -244,7 +244,7 @@ pub fn column_name(col: u32) -> String {
 }
 
 /// What a cell's input stands for.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
@@ -254,6 +254,56 @@ pub enum Value {
     Bool(bool),
     Empty,
     Error(FormulaError),
+}
+
+impl Value {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "number" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "value" => value: f64 },
+                Self::Number(value)
+            ),
+            "text" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "value" => value: String },
+                Self::Text(value)
+            ),
+            "bool" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "value" => value: bool },
+                Self::Bool(value)
+            ),
+            "empty" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::Empty),
+            "error" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "value" => value: FormulaError },
+                Self::Error(value)
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["number", "text", "bool", "empty", "error"],
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Value {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 /// The error a formula evaluates to (not a refusal to apply an operation).

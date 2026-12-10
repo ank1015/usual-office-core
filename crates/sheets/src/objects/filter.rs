@@ -95,7 +95,7 @@ pub enum ColorTarget {
 /// 1899, as in Sheets): `dateIs` compares the day, ignoring the time. The relative date
 /// conditions (`dateIsRelative`…) compare with a day counted from today, by the clock the app
 /// gives the engine. `between` includes both ends, in either order.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
@@ -176,6 +176,111 @@ pub enum Condition {
     CustomFormula {
         formula: String,
     },
+}
+
+const CONDITION_VARIANTS: &[&str] = &[
+    "isEmpty",
+    "isNotEmpty",
+    "textContains",
+    "textDoesNotContain",
+    "textStartsWith",
+    "textEndsWith",
+    "textIsExactly",
+    "dateIs",
+    "dateIsBefore",
+    "dateIsAfter",
+    "dateIsRelative",
+    "dateIsBeforeRelative",
+    "dateIsAfterRelative",
+    "greaterThan",
+    "greaterThanOrEqualTo",
+    "lessThan",
+    "lessThanOrEqualTo",
+    "equalTo",
+    "notEqualTo",
+    "between",
+    "notBetween",
+    "customFormula",
+];
+
+impl Condition {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "isEmpty" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::IsEmpty),
+            "isNotEmpty" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::IsNotEmpty),
+            "textContains" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "value" => value: String }, Self::TextContains { value })
+            }
+            "textDoesNotContain" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "value" => value: String }, Self::TextDoesNotContain { value })
+            }
+            "textStartsWith" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "value" => value: String }, Self::TextStartsWith { value })
+            }
+            "textEndsWith" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "value" => value: String }, Self::TextEndsWith { value })
+            }
+            "textIsExactly" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "value" => value: String }, Self::TextIsExactly { value })
+            }
+            "dateIs" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "date" => date: f64 }, Self::DateIs { date })
+            }
+            "dateIsBefore" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "date" => date: f64 }, Self::DateIsBefore { date })
+            }
+            "dateIsAfter" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "date" => date: f64 }, Self::DateIsAfter { date })
+            }
+            "dateIsRelative" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "date" => date: RelativeDate }, Self::DateIsRelative { date })
+            }
+            "dateIsBeforeRelative" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "date" => date: RelativeDate }, Self::DateIsBeforeRelative { date })
+            }
+            "dateIsAfterRelative" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "date" => date: RelativeDate }, Self::DateIsAfterRelative { date })
+            }
+            "greaterThan" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "value" => value: f64 }, Self::GreaterThan { value })
+            }
+            "greaterThanOrEqualTo" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "value" => value: f64 }, Self::GreaterThanOrEqualTo { value })
+            }
+            "lessThan" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "value" => value: f64 }, Self::LessThan { value })
+            }
+            "lessThanOrEqualTo" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "value" => value: f64 }, Self::LessThanOrEqualTo { value })
+            }
+            "equalTo" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "value" => value: f64 }, Self::EqualTo { value })
+            }
+            "notEqualTo" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "value" => value: f64 }, Self::NotEqualTo { value })
+            }
+            "between" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "low" => low: f64, req "high" => high: f64 }, Self::Between { low, high })
+            }
+            "notBetween" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "low" => low: f64, req "high" => high: f64 }, Self::NotBetween { low, high })
+            }
+            "customFormula" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "formula" => formula: String }, Self::CustomFormula { formula })
+            }
+            other => Err(serde::de::Error::unknown_variant(other, CONDITION_VARIANTS)),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Condition {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 /// A day counted from today, as Sheets' date conditions offer them.

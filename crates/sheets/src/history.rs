@@ -52,7 +52,7 @@ pub struct CellChange {
 }
 
 /// What a change did, in parts: most changes have one.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[serde(
     tag = "kind",
@@ -83,6 +83,51 @@ pub enum SummaryItem {
         sheet_name: Option<String>,
         text: String,
     },
+}
+
+impl SummaryItem {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .tag("kind")
+            .ok_or_else(|| usual_base::de::missing_field("kind"))?;
+        match kind.as_str() {
+            "cells" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "sheet" => sheet: String,
+                    req "sheetName" => sheet_name: String,
+                    req "range" => range: String,
+                    req "count" => count: u64,
+                    req "cells" => cells: Vec<CellChange>
+                },
+                Self::Cells { sheet, sheet_name, range, count, cells }
+            ),
+            "other" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    opt "sheet" => sheet: String,
+                    opt "sheetName" => sheet_name: String,
+                    req "text" => text: String
+                },
+                Self::Other { sheet, sheet_name, text }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["cells", "other"],
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for SummaryItem {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 /// Where a change was made, for finding the changes to a sheet or a range: a range of a sheet's
