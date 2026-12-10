@@ -724,13 +724,21 @@ impl Deck {
         options: &DisplayOptions,
         measurer: &dyn Measurer,
     ) -> Result<Vec<Item>, Error> {
+        // Shapes filled with the background show the layout's (or master's) own.
+        let scope = self.scope(owner);
+        let background = self.background(owner).and_then(|b| {
+            let scope = scope.with_placeholder(b.placeholder_color.as_ref());
+            let rels = self.owner_rels(&b.from);
+            b.fill.as_ref().and_then(|f| paint(self, &scope, rels, f))
+        });
+        let size = [to_px(self.size.width), to_px(self.size.height)];
         let cx = Ctx {
             deck: self,
-            scope: self.scope(owner),
+            scope,
             cache: Cache::new(measurer),
             options,
             number: None,
-            background: None,
+            background: background.map(|p| (p, size)),
         };
         let mut items = Vec::new();
         for s in owner.shapes().iter().filter(|s| s.placeholder().is_none()) {

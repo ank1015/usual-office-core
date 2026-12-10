@@ -2415,3 +2415,52 @@ fn copied_slides_and_objects_paste_into_another_deck() {
     let again = Deck::from_pptx(&to.to_pptx(&PptxOptions::default())).unwrap();
     assert_eq!(again.slides.len(), 2);
 }
+
+/// SLIDES-RENDER-001: a layout's shape filled with the background (`useBgFill`) shows the
+/// background of the slide it is drawn on, laid over the whole slide; in Slide Master view, the
+/// layout's own.
+#[test]
+fn a_layouts_background_filled_shape_shows_the_slides_background() {
+    use serde_json::json;
+    use usual_slides::display::text::FixedMeasurer;
+    use usual_slides::display::{DisplayOptions, Item, Paint};
+    use usual_slides::template::NewSize;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    let slide = deck.slides[0].id.clone();
+    let layout = deck.slides[0].layout.clone();
+    run(
+        &mut deck,
+        json!([
+            { "type": "addShape", "id": "bg1", "on": layout, "kind": "shape", "geometry": "rect",
+              "x": 100, "y": 100, "width": 200, "height": 100, "fill": { "type": "background" } },
+            { "type": "setBackground", "targets": [slide], "fill": { "type": "solid", "color": "#336699" } },
+            { "type": "setBackground", "targets": [layout], "fill": { "type": "solid", "color": "#996633" } }
+        ]),
+    )
+    .unwrap();
+    let fill_of = |page: &str| {
+        deck.display_list(page, &DisplayOptions::default(), Some(&FixedMeasurer))
+            .unwrap()
+            .items
+            .into_iter()
+            .find_map(|i| match i {
+                Item::Path(p) if p.id == "bg1" => Some((p.fill, p.fill_slide)),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let solid = |c: &str| Some(Paint::Solid { color: c.into() });
+    assert_eq!(fill_of(&slide), (solid("#336699ff"), Some([1280.0, 720.0])));
+    assert_eq!(
+        fill_of(&layout),
+        (solid("#996633ff"), Some([1280.0, 720.0]))
+    );
+    let layer = deck
+        .layout_layer(&layout, &DisplayOptions::default(), Some(&FixedMeasurer))
+        .unwrap();
+    assert!(
+        layer
+            .iter()
+            .any(|i| matches!(i, Item::Path(p) if p.id == "bg1" && p.fill == solid("#996633ff")))
+    );
+}
