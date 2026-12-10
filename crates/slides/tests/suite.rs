@@ -2723,3 +2723,112 @@ fn a_slide_says_whether_its_background_is_its_own() {
     .unwrap();
     assert!(!own(&deck));
 }
+
+/// SLIDES-TEXT-005: a picture bullet set on the master is found in the master's relationships,
+/// not the slide's.
+#[test]
+fn a_masters_picture_bullet_is_found_in_the_masters_relationships() {
+    use usual_ooxml::zip::Writer;
+    use usual_slides::display::text::FixedMeasurer;
+    use usual_slides::display::{DisplayOptions, Item};
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/slides/corpus/powerpoint");
+    let mut files = parts(&std::fs::read(root.join("05-text.pptx")).unwrap());
+    let edit = |files: &mut BTreeMap<String, Vec<u8>>, name: &str, from: &str, to: &str| {
+        let text = String::from_utf8(files[name].clone()).unwrap();
+        assert!(text.contains(from), "{name}");
+        files.insert(name.into(), text.replacen(from, to, 1).into_bytes());
+    };
+    // The master's first body level: the picture in place of its "•".
+    edit(
+        &mut files,
+        "ppt/slideMasters/slideMaster1.xml",
+        "<a:buChar char=\"•\"/>",
+        "<a:buBlip><a:blip r:embed=\"rIdBullet\"/></a:buBlip>",
+    );
+    edit(
+        &mut files,
+        "ppt/slideMasters/_rels/slideMaster1.xml.rels",
+        "</Relationships>",
+        "<Relationship Id=\"rIdBullet\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"../media/image1.png\"/></Relationships>",
+    );
+    let mut zip = Writer::default();
+    for (name, bytes) in &files {
+        zip.add(name, bytes);
+    }
+    let deck = Deck::from_pptx(&zip.finish()).unwrap();
+    let slide = deck.summary().slides[8].id.clone();
+    let list = deck
+        .display_list(&slide, &DisplayOptions::default(), Some(&FixedMeasurer))
+        .unwrap();
+    let level1 = list
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Item::Text(t) => t
+                .lines
+                .iter()
+                .find(|l| l.runs.first().is_some_and(|r| r.text == "Level 1")),
+            _ => None,
+        })
+        .unwrap();
+    let asset = level1
+        .bullet
+        .as_ref()
+        .and_then(|b| b.picture.clone())
+        .unwrap();
+    assert!(deck.assets.iter().any(|a| a.id == asset), "{asset:?}");
+}
+
+/// SLIDES-RENDER-001: kept objects (an OLE workbook, ink, a 3D model) carry the pictures their
+/// files keep for them, drawn in their boxes as `PowerPoint` draws them (14 slide 1).
+#[test]
+fn kept_objects_carry_their_fallback_pictures() {
+    use usual_slides::display::text::FixedMeasurer;
+    use usual_slides::display::{DisplayOptions, Item};
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/slides/corpus/powerpoint");
+    let deck = Deck::from_pptx(&std::fs::read(root.join("14-kept-objects.pptx")).unwrap()).unwrap();
+    let slide = deck.summary().slides[0].id.clone();
+    let list = deck
+        .display_list(&slide, &DisplayOptions::default(), Some(&FixedMeasurer))
+        .unwrap();
+    let frames: Vec<_> = list
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Frame(f) => Some(f),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(frames.len(), 3, "{frames:?}");
+    for f in frames {
+        let asset = f
+            .picture
+            .as_deref()
+            .unwrap_or_else(|| panic!("{} has no picture", f.kind));
+        assert!(deck.assets.iter().any(|a| a.id == asset));
+    }
+}
+
+/// SLIDES-CHART-004: a chart says its columns' gap width and overlap, and whether its lines are
+/// plain (no line of their own), for the painter to draw them as `PowerPoint` does (15 slide 1).
+#[test]
+fn a_chart_says_its_gap_width_overlap_and_plain_lines() {
+    use usual_slides::display::text::FixedMeasurer;
+    use usual_slides::display::{DisplayOptions, Item};
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/slides/corpus/powerpoint");
+    let deck = Deck::from_pptx(&std::fs::read(root.join("15-charts.pptx")).unwrap()).unwrap();
+    let slide = deck.summary().slides[0].id.clone();
+    let list = deck
+        .display_list(&slide, &DisplayOptions::default(), Some(&FixedMeasurer))
+        .unwrap();
+    let column = list
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Item::Chart(f) => f.chart.as_deref().filter(|c| c.kind == "column"),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!((column.gap_width, column.overlap), (219.0, -27.0));
+    assert!(column.plain_lines);
+}

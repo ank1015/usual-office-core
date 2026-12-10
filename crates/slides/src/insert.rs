@@ -293,6 +293,7 @@ impl Deck {
         let path = rel_target(owner_rels(&owner)?, &rid)?;
         let part = self.charts.iter().find(|c| c.path == path)?;
         let m = crate::chart::read(&part.xml)?;
+        let (gap_width, overlap, plain_lines) = crate::chart::look(&part.xml);
         let scope = self.scope(owner);
         let hex = |c: &usual_drawingml::color::Color| scope.color(c)[..7].to_owned();
         let scheme = |name: &str| hex(&usual_drawingml::color::Color::scheme(name));
@@ -328,6 +329,9 @@ impl Deck {
             accents,
             font,
             text_color: scheme("tx1"),
+            gap_width,
+            overlap,
+            plain_lines,
         })
     }
 }

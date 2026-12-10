@@ -53,7 +53,17 @@ function niceStep(range: number, ticks: number): number {
   return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
 }
 
-function scale(min: number, max: number, ticks = 6) {
+/** PowerPoint's automatic major unit: the range widened by 5% past its ends away from zero,
+ * then 0.2, 0.5, 1 or 2 of its power of ten by the range's leading digits. */
+function autoStep(min: number, max: number): number {
+  const spread = max - min;
+  const range = spread + (max > 0 ? spread * 0.05 : 0) + (min < 0 ? spread * 0.05 : 0);
+  const power = Math.floor(Math.log10(range));
+  const lead = range / 10 ** power;
+  return (lead < 2.5 ? 0.2 : lead < 5 ? 0.5 : lead < 7.5 ? 1 : 2) * 10 ** power;
+}
+
+function scale(min: number, max: number, ticks = 6, auto = false) {
   if (min === max) {
     if (max === 0) max = 1;
     else if (max > 0) min = 0;
@@ -61,7 +71,13 @@ function scale(min: number, max: number, ticks = 6) {
   }
   if (min > 0) min = 0;
   if (max < 0) max = 0;
-  const step = niceStep(max - min, ticks);
+  const step = auto ? autoStep(min, max) : niceStep(max - min, ticks);
+  if (auto) {
+    // The ends: past the 5%-widened range, to the next whole step.
+    const spread = max - min;
+    max = max > 0 ? max + spread * 0.05 : max;
+    min = min < 0 ? min - spread * 0.05 : min;
+  }
   const lo = Math.floor(min / step) * step;
   const hi = Math.ceil(max / step) * step;
   const values: number[] = [];
@@ -82,7 +98,10 @@ export function paintChart(ctx: Ctx, chart: ChartView, width: number, height: nu
   if (width <= 0 || height <= 0) return;
   const font = `"${chart.font}", Calibri, sans-serif`;
   const textColor = tint(chart.textColor.slice(0, 7), 0.65);
-  const gridColor = tint(chart.textColor.slice(0, 7), 0.15);
+  // Plain lines (no line of their own) are drawn in the text colour, as PowerPoint draws them.
+  const gridColor = chart.plainLines
+    ? chart.textColor.slice(0, 7)
+    : tint(chart.textColor.slice(0, 7), 0.15);
   const small = Math.max(9, Math.min(16, height / 22));
   ctx.save();
   ctx.beginPath();
@@ -232,7 +251,12 @@ function paintAxes(ctx: Ctx, chart: ChartView, area: Rect, look: Look) {
       max = Math.max(max, v);
     }
   if (percent) max = Math.min(1, max);
-  const axis = scale(min, max, Math.max(3, Math.round((horizontal ? area.w : area.h) / 60)));
+  const axis = scale(
+    min,
+    max,
+    Math.max(3, Math.round((horizontal ? area.w : area.h) / 60)),
+    !percent,
+  );
 
   ctx.font = `${small}px ${font}`;
   const labelWidth = Math.max(...axis.values.map((v) => ctx.measureText(label(v, percent)).width));
@@ -277,6 +301,20 @@ function paintAxes(ctx: Ctx, chart: ChartView, area: Rect, look: Look) {
       ctx.fillText(label(v, percent), plot.x - 6, p);
     }
   }
+  // The value axis' own line, when the lines are plain.
+  if (chart.plainLines) {
+    ctx.beginPath();
+    if (horizontal) {
+      const y = Math.round(plot.y + plot.h) + 0.5;
+      ctx.moveTo(plot.x, y);
+      ctx.lineTo(plot.x + plot.w, y);
+    } else {
+      const x = Math.round(plot.x) + 0.5;
+      ctx.moveTo(x, plot.y);
+      ctx.lineTo(x, plot.y + plot.h);
+    }
+    ctx.stroke();
+  }
   // Category labels.
   const band = (horizontal ? plot.h : plot.w) / count;
   const at = (c: number) =>
@@ -296,22 +334,26 @@ function paintAxes(ctx: Ctx, chart: ChartView, area: Rect, look: Look) {
   const colors = series.map((s, i) => seriesColor(chart, i, series.length, s.color));
 
   if (bars) {
-    const inner = band * (stacked ? 0.6 : 0.68);
-    const each = stacked ? inner : inner / series.length;
+    // Each column's width from the gap between categories and the series' overlap, both in
+    // percent of a column's width.
+    const overlap = stacked ? 1 : chart.overlap / 100;
+    const across = stacked ? 1 : series.length - (series.length - 1) * overlap;
+    const each = band / (across + chart.gapWidth / 100);
+    const inner = each * across;
     for (let s = 0; s < series.length; s++)
       for (let c = 0; c < count; c++) {
         const raw = series[s]?.values[c];
         if (raw === undefined || raw === null) continue;
         const end = toV(top(s, c));
         const start = stacked ? toV(top(s, c) - value(s, c)) : zero;
-        const offset = stacked ? -inner / 2 : -inner / 2 + each * s;
+        const offset = stacked ? -inner / 2 : -inner / 2 + each * (1 - overlap) * s;
         ctx.fillStyle = colors[s] ?? '#888';
         if (horizontal) {
           const y = at(c) + offset;
-          ctx.fillRect(Math.min(start, end), y, Math.abs(end - start), each * 0.95);
+          ctx.fillRect(Math.min(start, end), y, Math.abs(end - start), each);
         } else {
           const x = at(c) + offset;
-          ctx.fillRect(x, Math.min(start, end), each * 0.95, Math.abs(end - start));
+          ctx.fillRect(x, Math.min(start, end), each, Math.abs(end - start));
         }
       }
   } else {
