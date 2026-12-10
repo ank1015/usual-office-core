@@ -172,3 +172,46 @@ test('SLIDES-TAB-005, SLIDES-RENDER-006: File › Print prints slides, notes and
   expect(pngs).toHaveLength(8);
   expect(pngs[0]).toEqual([1920, 1080]);
 });
+
+test('SLIDES-TAB-007: the slide show bar draws ink, shows all slides and ends the show', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByLabel('Import Word document or Excel workbook').setInputFiles({
+    name: 'Pictures.pptx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    buffer: readFileSync('spec/slides/corpus/powerpoint/07-pictures-media.pptx'),
+  });
+  await expect(page.getByRole('img', { name: 'Slide', exact: true })).toBeVisible();
+  await statusBar(page).getByRole('button', { name: 'Slide Show', exact: true }).click();
+  const show = page.getByRole('application', { name: 'Slide Show' });
+  const place = page.getByRole('toolbar', { name: 'Slide Show' });
+  await expect(place).toContainText('1 of 4');
+
+  // A pen stroke is drawn and does not move the show on.
+  await page.getByRole('button', { name: 'Drawing Tools' }).click();
+  await page.getByRole('menuitemradio', { name: 'Pen' }).click();
+  await page.mouse.move(900, 500);
+  await page.mouse.down();
+  await page.mouse.move(1000, 560, { steps: 5 });
+  await page.mouse.up();
+  await expect(place).toContainText('1 of 4');
+  const inked = await page.getByRole('img', { name: 'Ink' }).evaluate((c: HTMLCanvasElement) =>
+    c
+      .getContext('2d')
+      ?.getImageData(0, 0, c.width, c.height)
+      .data.some((v, i) => i % 4 === 3 && v > 0),
+  );
+  expect(inked).toBe(true);
+
+  // See All Slides: a slide picked is shown.
+  await page.getByRole('button', { name: 'See All Slides' }).click();
+  await page
+    .getByRole('dialog', { name: 'All Slides' })
+    .getByRole('button', { name: 'Slide 3' })
+    .click();
+  await expect(place).toContainText('3 of 4');
+
+  await page.getByRole('button', { name: 'End Show' }).click();
+  await expect(show).toHaveCount(0);
+});

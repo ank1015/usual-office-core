@@ -1,7 +1,8 @@
 // The status bar's Slide Show (SLIDES-TAB-007, SLIDES-SHOW-002): the deck shown full screen
 // from the shown slide; clicks and keys move through the slides that are not hidden, then the
 // end page. Its bar gives the previous and next slide and where the show is, a grey pill 8 px in
-// from the slide's bottom left corner as PowerPoint for the web's (`216-slide-show-bar.png`).
+// from the slide's bottom left corner as PowerPoint for the web's (`216-slide-show-bar.png`),
+// with its tools (ShowTools.tsx).
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { Icon } from '../../editor/ribbon/Icon.tsx';
@@ -9,6 +10,7 @@ import { useDeckVersion, useRepaint } from '../hooks.ts';
 import type { SlidesBook } from '../slidesBook.ts';
 import { type SlidesView, useView } from '../view.ts';
 import { endShow, showEdge, showStep } from './mode.ts';
+import { AllSlides, InkLayer, ShowButtons, useShowTools } from './ShowTools.tsx';
 import { SlideCanvas } from './SlideCanvas.tsx';
 import './views.css';
 
@@ -25,6 +27,7 @@ export function Show({ book, view }: { book: SlidesBook; view: SlidesView }) {
   const summary = book.deck.summary();
   const { width: sw, height: sh } = summary;
   const index = summary.slides.findIndex((s) => s.id === slide);
+  const tools = useShowTools();
 
   useLayoutEffect(() => {
     const el = area.current;
@@ -59,7 +62,7 @@ export function Show({ book, view }: { book: SlidesBook; view: SlidesView }) {
   const height = Math.floor(sh * scale);
 
   function key(e: KeyboardEvent<HTMLDivElement>) {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || tools.all) return;
     if (NEXT.has(e.key)) showStep(book, view, 1);
     else if (BACK.has(e.key)) showStep(book, view, -1);
     else if (e.key === 'Home' || e.key === 'End') showEdge(book, view, e.key === 'End');
@@ -82,7 +85,7 @@ export function Show({ book, view }: { book: SlidesBook; view: SlidesView }) {
       aria-label="Slide Show"
       tabIndex={0}
       onKeyDown={key}
-      onClick={() => showStep(book, view, 1)}
+      onClick={() => (tools.menu ? tools.setMenu(false) : showStep(book, view, 1))}
     >
       {ended ? (
         <p className="sl-show-end">End of slide show, click to exit.</p>
@@ -101,6 +104,17 @@ export function Show({ book, view }: { book: SlidesBook; view: SlidesView }) {
             label="Slide"
           />
         )
+      )}
+      {!ended && slide && width > 0 && (
+        <InkLayer
+          slide={slide}
+          tools={tools}
+          left={(room.width - width) / 2}
+          top={(room.height - height) / 2}
+          width={width}
+          height={height}
+          slideWidth={sw}
+        />
       )}
       <div
         className="sl-show-bar"
@@ -132,7 +146,11 @@ export function Show({ book, view }: { book: SlidesBook; view: SlidesView }) {
         >
           <Icon icon="chevron-right" size={16} />
         </button>
+        <ShowButtons book={book} view={view} tools={tools} />
       </div>
+      {tools.all && (
+        <AllSlides book={book} view={view} tools={tools} version={version} repaint={repaint} />
+      )}
     </div>
   );
 }
