@@ -12,11 +12,11 @@ import {
   RibbonTab,
   SplitButton,
 } from '../../editor/ribbon/controls.tsx';
-import { colorEntries } from '../../editor/ribbon/home/colors.tsx';
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { run, selectedObjects } from '../commands.ts';
 import { useDeckVersion } from '../hooks.ts';
 import { ArrangeButton, openAltText } from '../ShapeRibbon.tsx';
+import { colorMenu } from '../menus.tsx';
 import { PX_PER_INCH, resize, setLine, setLineColor, themeSwatches } from '../shapeCommands.ts';
 import { shapeEntries } from '../ShapesGallery.tsx';
 import type { SlidesBook } from '../slidesBook.ts';
@@ -59,18 +59,13 @@ const DASHES: [string, string][] = [
 /** Picture Border ⌄, also the picture's right-click Picture Border ›. */
 export function pictureBorderEntries(book: SlidesBook, view: SlidesView): MenuEntry[] {
   return [
-    ...colorEntries({
+    ...colorMenu({
       value: undefined,
-      none: 'No Fill',
+      none: 'No Outline',
+      more: 'More Picture Outline Colors...',
       theme: themeSwatches(book),
       onPick: (color) => setLineColor(book, view, color),
-    }).map((e) =>
-      e.type === undefined && e.label === 'No Fill'
-        ? { ...e, label: 'No Outline' }
-        : e.type === undefined && e.label === 'More Colors…'
-          ? { ...e, label: 'More Picture Outline Colors…' }
-          : e,
-    ),
+    }),
     { type: 'divider' },
     {
       label: 'Weight',
