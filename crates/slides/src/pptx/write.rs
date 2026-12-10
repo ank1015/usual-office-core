@@ -416,6 +416,11 @@ pub fn write(deck: &Deck, options: &PptxOptions) -> Vec<u8> {
         w.types.insert(k.path.clone(), k.content_type.clone());
         w.put_rels(&k.path, &k.rels);
     }
+    for c in &deck.charts {
+        let t = w.type_of(&c.path, crate::chart::CHART_TYPE);
+        w.put(&c.path, Some(&t), c.xml.clone().into_bytes());
+        w.put_rels(&c.path, &c.rels);
+    }
     w.put_rels("", &deck.package.rels);
 
     // Content types.

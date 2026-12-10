@@ -422,6 +422,7 @@ pub fn read(bytes: &[u8]) -> Result<Deck, Error> {
     // Every other part: media as assets, the rest kept with their relationships.
     let mut assets = Vec::new();
     let mut kept = Vec::new();
+    let mut charts = Vec::new();
     let mut taken: BTreeSet<String> = BTreeSet::new();
     let others: Vec<String> = order
         .iter()
@@ -431,8 +432,20 @@ pub fn read(bytes: &[u8]) -> Result<Deck, Error> {
     for name in others {
         let bytes = r.parts[&name].clone();
         let content_type = r.types.type_of(&name).unwrap_or_default().to_owned();
-        let id = unique(stem(&name), &mut taken);
         let rels = r.rels(&name)?;
+        // Charts are held as their XML (SLIDES-CHART-001).
+        if content_type == crate::chart::CHART_TYPE
+            && let Ok(xml) = std::str::from_utf8(&bytes)
+        {
+            charts.push(crate::chart::ChartPart {
+                path: name,
+                xml: xml.to_owned(),
+                rels,
+                link: None,
+            });
+            continue;
+        }
+        let id = unique(stem(&name), &mut taken);
         let media = name.starts_with("ppt/media/") || name.starts_with("ppt/fonts/");
         assets.push(Asset {
             id: id.clone(),
@@ -494,6 +507,7 @@ pub fn read(bytes: &[u8]) -> Result<Deck, Error> {
         properties,
         presentation,
         kept,
+        charts,
         package: Package {
             defaults: r.types.defaults.clone(),
             overrides: r.types.overrides.clone(),

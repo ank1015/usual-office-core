@@ -349,6 +349,9 @@ pub struct Deck {
     pub presentation: Part<PresentationXml>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept: Vec<KeptPart>,
+    /// Chart parts, held as their XML (SLIDES-CHART-001).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub charts: Vec<crate::chart::ChartPart>,
     #[serde(default)]
     pub package: Package,
     /// The bytes of each part as opened, while no batch has changed it: written back as they

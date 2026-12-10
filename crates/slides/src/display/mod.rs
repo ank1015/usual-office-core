@@ -320,6 +320,10 @@ pub struct FrameItem {
     pub transform: Matrix,
     pub width: f64,
     pub height: f64,
+    /// A chart's spec and data, to draw it by (SLIDES-CHART-004).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub chart: Option<Box<crate::chart::ChartView>>,
 }
 
 /// One thing to draw. Every item carries its object's id.
@@ -1062,7 +1066,7 @@ impl Ctx<'_> {
         group_fill: Option<&Paint>,
         out: &mut Vec<Item>,
     ) {
-        let Some((_, shape)) = self.deck.shape(&r.id) else {
+        let Some((owner, shape)) = self.deck.shape(&r.id) else {
             return;
         };
         if shape.non_visual().and_then(|n| n.hidden) == Some(true) {
@@ -1105,6 +1109,9 @@ impl Ctx<'_> {
                     transform: m,
                     width: round(w),
                     height: round(h),
+                    chart: (kind == "chart")
+                        .then(|| self.deck.chart_view(owner, shape).map(Box::new))
+                        .flatten(),
                 };
                 out.push(if kind == "chart" {
                     Item::Chart(item)
@@ -1353,15 +1360,28 @@ impl Ctx<'_> {
                 spacing: round(props.spc.unwrap_or(0) as f64 / 100.0 * 4.0 / 3.0),
                 language: props.lang.clone(),
             },
-            fill: props.fill.as_deref().map_or_else(
-                || default_fill.cloned(),
-                |f| paint(self.deck, &self.scope, rels, f),
-            ),
+            // A link is drawn in the theme's hyperlink colour (SLIDES-TEXT-010).
+            fill: if props.hlink_click.is_some() {
+                Some(Paint::Solid {
+                    color: self
+                        .scope
+                        .color(&usual_drawingml::color::Color::scheme("hlink")),
+                })
+            } else {
+                props.fill.as_deref().map_or_else(
+                    || default_fill.cloned(),
+                    |f| paint(self.deck, &self.scope, rels, f),
+                )
+            },
             outline: props
                 .ln
                 .as_deref()
                 .and_then(|l| stroke(self.deck, &self.scope, rels, l)),
-            underline: props.u.clone().filter(|u| u != "none"),
+            underline: props
+                .u
+                .clone()
+                .or_else(|| props.hlink_click.is_some().then(|| "sng".into()))
+                .filter(|u| u != "none"),
             strike: props.strike.clone().filter(|s| s != "noStrike"),
             highlight: color(
                 &self.scope,
