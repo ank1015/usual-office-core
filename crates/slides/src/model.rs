@@ -11,6 +11,7 @@ use crate::pml::{
     CommentAuthorListXml, CommentListXml, CorePropsXml, IdEntry, LayoutXml, MasterXml,
     NotesMasterXml, NotesXml, PresentationPropsXml, PresentationXml, ShapeChoice, SlideXml,
 };
+use crate::xml_serde::XmlRoot;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
@@ -102,11 +103,64 @@ pub fn rel_target<'a>(rels: &'a Rels, id: &str) -> Option<&'a str> {
         .map(|r| r.target.as_str())
 }
 
+/// The relationships of the part an object is on.
+pub(crate) fn owner_rels<'a>(owner: &Owner<'a>) -> Option<&'a Rels> {
+    Some(match owner {
+        Owner::Slide(s) => &s.rels,
+        Owner::Layout(_, l) => &l.rels,
+        Owner::Master(m) => &m.rels,
+        Owner::Notes(s) => &s.notes.as_ref()?.rels,
+        Owner::NotesMaster(m) | Owner::HandoutMaster(m) => &m.rels,
+    })
+}
+
+/// The kind an object is, as `addShape` and the change records name it (SLIDES-SHAPE-001):
+/// `shape`, `textBox`, `picture`, `table`, `chart`, `group`, `connector`, `smartArt`, `ole`,
+/// `ink` or `kept`.
+pub fn object_kind(shape: &ShapeChoice) -> &'static str {
+    match shape {
+        ShapeChoice::Shape(s) => {
+            let text_box =
+                s.nv.as_deref()
+                    .and_then(|n| n.c_nv_sp_pr.as_deref())
+                    .and_then(|p| p.tx_box)
+                    == Some(true);
+            if text_box { "textBox" } else { "shape" }
+        }
+        ShapeChoice::Group(_) => "group",
+        ShapeChoice::Connector(_) => "connector",
+        ShapeChoice::Picture(_) => "picture",
+        ShapeChoice::ContentPart(_) => "ink",
+        ShapeChoice::Frame(f) => {
+            let data = f.graphic.as_deref().and_then(|g| g.data.as_deref());
+            if data.is_some_and(|d| d.table.is_some()) {
+                return "table";
+            }
+            match data
+                .and_then(|d| d.uri.as_deref())
+                .and_then(|u| u.rsplit('/').next())
+            {
+                Some("chart") => "chart",
+                Some("diagram") => "smartArt",
+                Some("ole") => "ole",
+                _ => "kept",
+            }
+        }
+        ShapeChoice::Alternate(a) => a.chosen().first().map_or("kept", object_kind),
+        ShapeChoice::Other(_) => "kept",
+    }
+}
+
 /// A part the deck models: its name, its element and its relationships.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(
+    rename_all = "camelCase",
+    default,
+    bound(serialize = "T: XmlRoot", deserialize = "T: XmlRoot + Default")
+)]
 pub struct Part<T> {
     pub path: String,
+    #[serde(with = "crate::xml_serde::root")]
     pub xml: T,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rels: Rels,
@@ -138,6 +192,7 @@ pub use usual_base::{Author, AuthorKind};
 pub struct Theme {
     pub id: String,
     pub path: String,
+    #[serde(with = "crate::xml_serde::root")]
     pub xml: ThemeXml,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rels: Rels,
@@ -150,6 +205,7 @@ pub struct Master {
     pub id: String,
     pub path: String,
     /// Its entry in the presentation's list: `PowerPoint`'s number for it.
+    #[serde(with = "crate::xml_serde::root")]
     pub entry: IdEntry,
     pub theme: String,
     pub revision: u64,
@@ -158,6 +214,7 @@ pub struct Master {
     pub updated_by: Option<Author>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<i64>,
+    #[serde(with = "crate::xml_serde::root")]
     pub xml: MasterXml,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rels: Rels,
@@ -170,6 +227,7 @@ pub struct Master {
 pub struct Layout {
     pub id: String,
     pub path: String,
+    #[serde(with = "crate::xml_serde::root")]
     pub entry: IdEntry,
     pub revision: u64,
     /// Who last changed it, and when (SLIDES-AGENT-001).
@@ -177,6 +235,7 @@ pub struct Layout {
     pub updated_by: Option<Author>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<i64>,
+    #[serde(with = "crate::xml_serde::root")]
     pub xml: LayoutXml,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rels: Rels,
@@ -189,6 +248,7 @@ pub struct Slide {
     pub id: String,
     pub path: String,
     /// Its entry in the presentation's list: `PowerPoint`'s slide id (256 or more).
+    #[serde(with = "crate::xml_serde::root")]
     pub entry: IdEntry,
     pub layout: String,
     pub revision: u64,
@@ -197,6 +257,7 @@ pub struct Slide {
     pub updated_by: Option<Author>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<i64>,
+    #[serde(with = "crate::xml_serde::root")]
     pub xml: SlideXml,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rels: Rels,
@@ -216,9 +277,11 @@ pub struct Slide {
 pub struct NotesMaster {
     pub id: String,
     pub path: String,
+    #[serde(with = "crate::xml_serde::root")]
     pub entry: IdEntry,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
+    #[serde(with = "crate::xml_serde::root")]
     pub xml: NotesMasterXml,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rels: Rels,
@@ -234,7 +297,11 @@ pub struct Section {
     /// `PowerPoint`'s GUID for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guid: Option<String>,
-    #[serde(default, skip_serializing_if = "Kept::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Kept::is_empty",
+        with = "crate::xml_serde::kept"
+    )]
     pub kept: Kept,
 }
 
@@ -247,7 +314,11 @@ pub struct CustomShow {
     /// `PowerPoint`'s number for it.
     pub number: u32,
     pub slides: Vec<String>,
-    #[serde(default, skip_serializing_if = "Kept::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Kept::is_empty",
+        with = "crate::xml_serde::kept"
+    )]
     pub kept: Kept,
 }
 
@@ -485,8 +556,7 @@ impl DeckIndex {
 }
 
 /// A deck.
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub struct Deck {
     pub revision: u64,
     pub size: SlideSize,
@@ -494,53 +564,35 @@ pub struct Deck {
     pub themes: Vec<Arc<Theme>>,
     pub masters: Vec<Arc<Master>>,
     pub slides: Vec<Arc<Slide>>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sections: Vec<Section>,
     /// What the section list's extension keeps besides its sections.
-    #[serde(default, skip_serializing_if = "Kept::is_empty")]
     pub sections_kept: Kept,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shows: Vec<CustomShow>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes_master: Option<Arc<NotesMaster>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handout_master: Option<Arc<NotesMaster>>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub assets: Vec<Asset>,
     /// Comment authors (`commentAuthors.xml`); each slide holds its own comments.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comment_authors: Option<Arc<Part<CommentAuthorListXml>>>,
     /// Modern comments' authors (`authors.xml`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authors: Option<Arc<Part<crate::pml::ModernAuthorListXml>>>,
     /// `presProps.xml`, with the show settings (SLIDES-SHOW-001).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_settings: Option<Arc<Part<PresentationPropsXml>>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table_styles: Option<Arc<Part<TableStyleList>>>,
     /// `docProps/core.xml` (SLIDES-MODEL-017).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub properties: Option<Arc<Part<CorePropsXml>>>,
     pub presentation: Arc<Part<PresentationXml>>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept: Vec<KeptPart>,
     /// Chart parts, held as their XML (SLIDES-CHART-001).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub charts: Vec<Arc<crate::chart::ChartPart>>,
-    #[serde(default)]
     pub package: Arc<Package>,
     /// The bytes of each part as opened, while no batch has changed it: written back as they
     /// are (SLIDES-PPTX-004).
-    #[serde(skip)]
     pub(crate) unchanged: BTreeMap<String, Arc<[u8]>>,
     /// Lazily-populated O(1) lookup index; invalidated on structural mutations.
-    #[serde(skip)]
     pub(crate) index: OnceLock<Box<DeckIndex>>,
     /// `None` before the first `checkpoint_dirty` (all slides dirty); `Some` tracks dirty slide IDs.
-    #[serde(skip)]
     pub(crate) dirty_slides: Option<std::collections::BTreeSet<String>>,
     /// Slide IDs removed since the last `checkpoint_dirty`.
-    #[serde(skip)]
     pub(crate) deleted_slides: std::collections::BTreeSet<String>,
 }
 

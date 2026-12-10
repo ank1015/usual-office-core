@@ -24,10 +24,12 @@ pub use doc::{
     ParagraphChanges, ParagraphList, PictureBorder, PictureWrap, ReferenceDisplay, ResolvedAnchor,
     RevisionCategory, Run, SectionOptions, SectionStart, SplitCellIds, Suggestion, TabAlignment,
     TabLeader, TabStop, TableRevision, TextBoxStory, TextScript, Toc, TocEntry, TocOptions,
-    UnderlineStyle, ViewEntry, ViewPart, ViewPatchPlan, doc_styles,
+    UnderlineStyle,
 };
 #[cfg(feature = "files")]
 pub use doc::{DocxLeftOut, DocxRead, doc_from_docx};
+#[cfg(feature = "views")]
+pub use doc::{ViewEntry, ViewPart, ViewPatchPlan, doc_styles};
 pub use document::Document;
 pub use error::Error;
 pub use format::VerticalAlign;

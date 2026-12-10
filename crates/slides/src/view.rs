@@ -154,67 +154,7 @@ fn frame_of(t: Option<&Transform>) -> Frame {
     ]
 }
 
-/// How a group maps its children's space to its parent's: scale and offset on each axis.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Space {
-    sx: f64,
-    sy: f64,
-    dx: f64,
-    dy: f64,
-}
-
-pub(crate) const SAME: Space = Space {
-    sx: 1.0,
-    sy: 1.0,
-    dx: 0.0,
-    dy: 0.0,
-};
-
-impl Space {
-    fn apply(self, [x, y, w, h]: Frame) -> Frame {
-        [
-            x * self.sx + self.dx,
-            y * self.sy + self.dy,
-            w * self.sx,
-            h * self.sy,
-        ]
-    }
-
-    /// A box in slide px back in this space: `x`, `y`, `width`, `height`, each when given.
-    pub(crate) fn unapply(self, [x, y, w, h]: [Option<f64>; 4]) -> [Option<f64>; 4] {
-        [
-            x.map(|x| (x - self.dx) / self.sx),
-            y.map(|y| (y - self.dy) / self.sy),
-            w.map(|w| w / self.sx),
-            h.map(|h| h / self.sy),
-        ]
-    }
-
-    /// A group's children's space, inside this one.
-    pub(crate) fn inside(self, t: &Transform) -> Space {
-        let [x, y, w, h] = frame_of(Some(t));
-        let c = t.ch_off.as_deref();
-        let e = t.ch_ext.as_deref();
-        let cx = to_px(c.and_then(|c| c.x).unwrap_or(0));
-        let cy = to_px(c.and_then(|c| c.y).unwrap_or(0));
-        let cw = e.and_then(|e| e.cx).map_or(w, to_px);
-        let ch = e.and_then(|e| e.cy).map_or(h, to_px);
-        let sx = if cw > 0.0 { w / cw } else { 1.0 };
-        let sy = if ch > 0.0 { h / ch } else { 1.0 };
-        let local = Space {
-            sx,
-            sy,
-            dx: x - cx * sx,
-            dy: y - cy * sy,
-        };
-        Space {
-            sx: self.sx * local.sx,
-            sy: self.sy * local.sy,
-            dx: self.dx + local.dx * self.sx,
-            dy: self.dy + local.dy * self.sy,
-        }
-    }
-}
+pub(crate) use crate::edit::shapes::{SAME, Space};
 
 fn geometry_name(g: &Geometry) -> String {
     match g {

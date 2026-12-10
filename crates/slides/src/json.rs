@@ -30,7 +30,10 @@ struct Out<'a> {
     slides: &'a [Arc<Slide>],
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     sections: &'a [Section],
-    #[serde(skip_serializing_if = "Kept::is_empty")]
+    #[serde(
+        skip_serializing_if = "Kept::is_empty",
+        with = "crate::xml_serde::kept"
+    )]
     sections_kept: &'a Kept,
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     shows: &'a [CustomShow],
@@ -146,7 +149,7 @@ impl Deck {
                 req "masters" => masters: Vec<Arc<Master>>,
                 req "slides" => slides: Vec<Arc<Slide>>,
                 def "sections" => sections: Vec<Section>,
-                def "sectionsKept" => sections_kept: Kept,
+                def "sectionsKept" => sections_kept: crate::xml_serde::KeptField,
                 def "shows" => shows: Vec<CustomShow>,
                 opt "notesMaster" => notes_master: Arc<NotesMaster>,
                 opt "handoutMaster" => handout_master: Arc<NotesMaster>,
@@ -171,7 +174,7 @@ impl Deck {
                     masters,
                     slides,
                     sections,
-                    sections_kept,
+                    sections_kept: sections_kept.0,
                     shows,
                     notes_master,
                     handout_master,

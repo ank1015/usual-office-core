@@ -2,14 +2,20 @@
 //! with what they use, and `pasteFrom` puts them into another, as `PowerPoint` pastes into
 //! another presentation with its theme.
 
-use super::shapes::{blips_mut, kept_check, renumber, set_transform};
+use super::shapes::{blips_mut, renumber};
+#[cfg(feature = "views")]
+use super::shapes::{kept_check, set_transform};
 use super::slides::{insert_slides, new_entry, new_path_besides, rename_tree};
 use super::{Place, chart_rel, tree, tree_mut};
-use super::{at, fresh_id, locate, next_drawing_id, place_of, rels_mut, take_id};
+#[cfg(feature = "views")]
+use super::{at, locate};
+use super::{fresh_id, next_drawing_id, place_of, rels_mut, take_id};
 use crate::Error;
 use crate::chart::ChartPart;
 use crate::model::{Deck, Rels, rel_id, rel_is, rel_target};
-use crate::ops::{Clip, ClipAsset, ClipLayout};
+use crate::ops::Clip;
+#[cfg(feature = "views")]
+use crate::ops::{ClipAsset, ClipLayout};
 use crate::pml::ShapeChoice;
 use std::collections::BTreeMap;
 
@@ -24,6 +30,7 @@ pub(crate) fn rels_of(deck: &Deck, place: Place) -> Option<&Rels> {
 }
 
 /// Adds to the clip the asset or chart part at `target`; `false` for neither.
+#[cfg(feature = "views")]
 fn take_part(deck: &Deck, clip: &mut Clip, target: &str) -> bool {
     if let Some(a) = deck.assets.iter().find(|a| a.path == target) {
         if !clip.assets.iter().any(|c| c.path == a.path) {
@@ -44,6 +51,7 @@ fn take_part(deck: &Deck, clip: &mut Clip, target: &str) -> bool {
 }
 
 /// Slides, or objects (all from one slide, layout or master), with what they use.
+#[cfg(feature = "views")]
 pub(crate) fn clip(deck: &Deck, ids: &[String]) -> Result<Clip, Error> {
     let mut out = Clip::default();
     if !ids.is_empty() && ids.iter().all(|id| deck.slide(id).is_some()) {

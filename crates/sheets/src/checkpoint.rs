@@ -23,14 +23,14 @@ use crate::formula::{CalculationMode, DefinedName, Place, name_key};
 use crate::home::NoteContent;
 use crate::insert::InsertObjects;
 use crate::layout::{Axis, AxisRun, AxisSpan, AxisState, WorksheetView};
-use crate::objects::{Chart, CommentThread, Filter, Objects, Table};
+use crate::objects::Objects;
 use crate::range::{Region, Regions};
 use crate::sheet::Sheet;
 use crate::style_table::{StyleId, StyleTable};
 use crate::{
-    Baseline, Border, BorderStyle, CellFormat, CellRef, ConditionalRule, DataLink, DataValidation,
-    FillPattern, FormulaError, GradientFill, GradientKind, GradientStop, HorizontalAlign, MAX_COLS,
-    MAX_ROWS, NumberFormat, NumberFormatKind, OutlineGroup, PageLayout, PasswordHash, PatternStyle,
+    Baseline, Border, BorderStyle, CellFormat, CellRef, DataLink, DataValidation, FillPattern,
+    FormulaError, GradientFill, GradientKind, GradientStop, HorizontalAlign, MAX_COLS, MAX_ROWS,
+    NumberFormat, NumberFormatKind, OutlineGroup, PageLayout, PasswordHash, PatternStyle,
     Protection, Range, Rotation, StackedRotation, Value, VerticalAlign, Workbook, Wrap,
 };
 
@@ -930,28 +930,8 @@ fn read_cell_format(r: &mut BinReader<'_>) -> BaseResult<CellFormat> {
 }
 
 // -----------------------------------------------------------------------------
-// Sheet Objects (binary for links/notes; compact JSON sidecar for rare cold objects)
+// Sheet Objects (binary for links/notes; per-field sidecars for rare cold objects)
 // -----------------------------------------------------------------------------
-
-#[derive(Serialize)]
-struct ColdObjectsRef<'a> {
-    comments: &'a [CommentThread],
-    conditional_rules: &'a [ConditionalRule],
-    filter: &'a Option<Filter>,
-    tables: &'a [Table],
-    charts: &'a [Chart],
-    insert: &'a InsertObjects,
-}
-
-#[derive(Deserialize)]
-struct ColdObjects {
-    comments: Vec<CommentThread>,
-    conditional_rules: Vec<ConditionalRule>,
-    filter: Option<Filter>,
-    tables: Vec<Table>,
-    charts: Vec<Chart>,
-    insert: InsertObjects,
-}
 
 fn write_objects(w: &mut BinWriter, obj: &Objects) {
     w.write_btree_map(
@@ -973,26 +953,33 @@ fn write_objects(w: &mut BinWriter, obj: &Objects) {
             w.write_opt(note.author.as_ref(), |w, a| w.write_str(a));
         },
     );
-    let has_cold = !obj.comments.is_empty()
-        || !obj.conditional_rules.is_empty()
-        || obj.filter.is_some()
-        || !obj.tables.is_empty()
-        || !obj.charts.is_empty()
-        || !obj.insert.is_empty();
-    if has_cold {
-        w.write_u8(1);
-        let cold = ColdObjectsRef {
-            comments: &obj.comments,
-            conditional_rules: &obj.conditional_rules,
-            filter: &obj.filter,
-            tables: &obj.tables,
-            charts: &obj.charts,
-            insert: &obj.insert,
-        };
-        let json = serde_json::to_string(&cold).expect("sheet objects always serialize");
-        w.write_str(&json);
-    } else {
-        w.write_u8(0);
+    let mask = u8::from(!obj.comments.is_empty())
+        | (u8::from(!obj.conditional_rules.is_empty()) << 1)
+        | (u8::from(obj.filter.is_some()) << 2)
+        | (u8::from(!obj.tables.is_empty()) << 3)
+        | (u8::from(!obj.charts.is_empty()) << 4)
+        | (u8::from(!obj.insert.is_empty()) << 5);
+    w.write_u8(mask);
+    if mask == 0 {
+        return;
+    }
+    if (mask & 1) != 0 {
+        write_vec_json(w, &obj.comments);
+    }
+    if (mask & 2) != 0 {
+        write_vec_json(w, &obj.conditional_rules);
+    }
+    if (mask & 4) != 0 {
+        write_opt_json(w, obj.filter.as_ref());
+    }
+    if (mask & 8) != 0 {
+        write_vec_json(w, &obj.tables);
+    }
+    if (mask & 16) != 0 {
+        write_vec_json(w, &obj.charts);
+    }
+    if (mask & 32) != 0 {
+        write_opt_json(w, Some(&obj.insert));
     }
 }
 
@@ -1020,37 +1007,46 @@ fn read_objects(r: &mut BinReader<'_>) -> BaseResult<Objects> {
             })
         },
     )?;
-    let cold = match r.read_u8()? {
-        0 => None,
-        1 => {
-            let s = r.read_str()?;
-            Some(
-                serde_json::from_str::<ColdObjects>(s)
-                    .map_err(|e| BaseError::invalid_file(e.to_string()))?,
-            )
-        }
-        other => {
-            return Err(BaseError::invalid_file(format!(
-                "invalid objects tag {other}"
-            )));
-        }
+    let mask = r.read_u8()?;
+    let comments = if (mask & 1) != 0 {
+        read_vec_json(r)?
+    } else {
+        Vec::new()
     };
-    Ok(match cold {
-        None => Objects {
-            links,
-            notes,
-            ..Objects::default()
-        },
-        Some(c) => Objects {
-            links,
-            notes,
-            comments: c.comments,
-            conditional_rules: c.conditional_rules,
-            filter: c.filter,
-            tables: c.tables,
-            charts: c.charts,
-            insert: c.insert,
-        },
+    let conditional_rules = if (mask & 2) != 0 {
+        read_vec_json(r)?
+    } else {
+        Vec::new()
+    };
+    let filter = if (mask & 4) != 0 {
+        read_opt_json(r)?
+    } else {
+        None
+    };
+    let tables = if (mask & 8) != 0 {
+        read_vec_json(r)?
+    } else {
+        Vec::new()
+    };
+    let charts = if (mask & 16) != 0 {
+        read_vec_json(r)?
+    } else {
+        Vec::new()
+    };
+    let insert = if (mask & 32) != 0 {
+        read_opt_json(r)?.unwrap_or_default()
+    } else {
+        InsertObjects::default()
+    };
+    Ok(Objects {
+        links,
+        comments,
+        notes,
+        conditional_rules,
+        filter,
+        tables,
+        charts,
+        insert,
     })
 }
 

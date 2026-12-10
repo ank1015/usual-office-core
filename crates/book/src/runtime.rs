@@ -191,6 +191,7 @@ impl WorkbookRuntime {
     ///
     /// # Errors
     /// Returns an error if the JSON is invalid.
+    #[cfg(feature = "json-snapshots")]
     pub fn mount_doc_from_json(&mut self, tab: impl Into<String>, json: &str) -> Result<()> {
         let doc = usual_core::Document::from_json(json).map_err(Error::from)?;
         self.mount_doc(tab, doc);
@@ -247,6 +248,7 @@ impl WorkbookRuntime {
     ///
     /// # Errors
     /// Returns an error if the JSON is invalid.
+    #[cfg(feature = "json-snapshots")]
     pub fn mount_sheets_from_json(&mut self, json: &str) -> Result<()> {
         let wb = usual_sheets::file::from_json(json).map_err(Error::from)?;
         self.mount_sheets(wb);
@@ -294,6 +296,7 @@ impl WorkbookRuntime {
     ///
     /// # Errors
     /// Returns an error if the JSON is invalid.
+    #[cfg(feature = "json-snapshots")]
     pub fn mount_canvas_from_json(&mut self, tab: impl Into<String>, json: &str) -> Result<()> {
         let canvas = usual_canvas::Canvas::from_json(json, None)?;
         self.mount_canvas(tab, canvas);
@@ -332,10 +335,21 @@ impl WorkbookRuntime {
         self.slides.insert(tab.into(), deck);
     }
 
+    /// Mounts a fresh blank widescreen slides deck tab directly without JSON or ZIP.
+    ///
+    /// # Errors
+    /// Returns an error if the built-in blank template fails to construct.
+    pub fn mount_new_slides(&mut self, tab: impl Into<String>) -> Result<()> {
+        let deck = usual_slides::Deck::create(usual_slides::template::NewSize::Widescreen)?;
+        self.mount_slides(tab, deck);
+        Ok(())
+    }
+
     /// Parses and mounts a slides tab from native JSON.
     ///
     /// # Errors
     /// Returns an error if the JSON is invalid.
+    #[cfg(feature = "json-snapshots")]
     pub fn mount_slides_from_json(&mut self, tab: impl Into<String>, json: &str) -> Result<()> {
         let deck = usual_slides::Deck::from_json(json, None)?;
         self.mount_slides(tab, deck);
@@ -430,6 +444,7 @@ impl WorkbookRuntime {
     ///
     /// # Errors
     /// Returns `not_found` if `target` is not mounted.
+    #[cfg(feature = "json-snapshots")]
     pub fn tab_json(&self, target: &str) -> Result<String> {
         if target == "book" {
             return Ok(self.book.to_json());

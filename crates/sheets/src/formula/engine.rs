@@ -732,6 +732,10 @@ impl RecalcTracker {
         }
     }
 
+    #[cfg_attr(
+        not(any(feature = "views", feature = "json-snapshots")),
+        allow(dead_code)
+    )]
     fn is_enabled(&self) -> bool {
         self.0.is_some()
     }
@@ -1771,11 +1775,19 @@ impl Formulas {
         }
     }
 
+    #[cfg_attr(
+        not(any(feature = "views", feature = "json-snapshots")),
+        allow(dead_code)
+    )]
     pub(crate) fn is_tracking_recalc(&self) -> bool {
         self.recalc.is_enabled()
     }
 
     /// Anything may show something new: what follows the log reads everything again.
+    #[cfg_attr(
+        not(any(feature = "views", feature = "json-snapshots")),
+        allow(dead_code)
+    )]
     pub(crate) fn note_all_recalculated(&mut self) {
         self.recalc.mark_all();
     }

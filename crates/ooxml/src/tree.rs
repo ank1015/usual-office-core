@@ -17,12 +17,100 @@ use std::ops::Range;
 
 /// The namespace of the `xmlns` attributes themselves.
 pub const XMLNS: &str = "http://www.w3.org/2000/xmlns/";
+/// Internal namespace used only for round-tripping Rust `plain` fields through XML strings.
+pub const UO_PLAIN_NS: &str = "urn:usual-office:plain";
 const XML: &str = "http://www.w3.org/XML/1998/namespace";
 const MAX_DEPTH: usize = 400;
 const STRICT_PML: (&str, &str) = (
     "http://purl.oclc.org/ooxml/presentationml/main",
     "http://schemas.openxmlformats.org/presentationml/2006/main",
 );
+
+const ALL_STANDARD_PREFIXES: &[(&str, &str)] = &[
+    ("a", "http://schemas.openxmlformats.org/drawingml/2006/main"),
+    (
+        "p",
+        "http://schemas.openxmlformats.org/presentationml/2006/main",
+    ),
+    (
+        "r",
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+    ),
+    (
+        "c",
+        "http://schemas.openxmlformats.org/drawingml/2006/chart",
+    ),
+    (
+        "dgm",
+        "http://schemas.openxmlformats.org/drawingml/2006/diagram",
+    ),
+    (
+        "pic",
+        "http://schemas.openxmlformats.org/drawingml/2006/picture",
+    ),
+    (
+        "m",
+        "http://schemas.openxmlformats.org/officeDocument/2006/math",
+    ),
+    (
+        "mc",
+        "http://schemas.openxmlformats.org/markup-compatibility/2006",
+    ),
+    (
+        "p14",
+        "http://schemas.microsoft.com/office/powerpoint/2010/main",
+    ),
+    (
+        "p15",
+        "http://schemas.microsoft.com/office/powerpoint/2012/main",
+    ),
+    (
+        "p159",
+        "http://schemas.microsoft.com/office/powerpoint/2015/09/main",
+    ),
+    (
+        "p16",
+        "http://schemas.microsoft.com/office/powerpoint/2015/main",
+    ),
+    (
+        "p188",
+        "http://schemas.microsoft.com/office/powerpoint/2018/8/main",
+    ),
+    (
+        "a14",
+        "http://schemas.microsoft.com/office/drawing/2010/main",
+    ),
+    (
+        "a15",
+        "http://schemas.microsoft.com/office/drawing/2012/main",
+    ),
+    (
+        "a16",
+        "http://schemas.microsoft.com/office/drawing/2014/main",
+    ),
+    (
+        "asvg",
+        "http://schemas.microsoft.com/office/drawing/2016/SVG/main",
+    ),
+    (
+        "am3d",
+        "http://schemas.microsoft.com/office/drawing/2017/model3d",
+    ),
+    (
+        "adec",
+        "http://schemas.microsoft.com/office/drawing/2017/decorative",
+    ),
+    ("v", "urn:schemas-microsoft-com:vml"),
+    ("o", "urn:schemas-microsoft-com:office:office"),
+    (
+        "cp",
+        "http://schemas.openxmlformats.org/package/2006/metadata/core-properties",
+    ),
+    ("dc", "http://purl.org/dc/elements/1.1/"),
+    ("dcterms", "http://purl.org/dc/terms/"),
+    ("dcmitype", "http://purl.org/dc/dcmitype/"),
+    ("xsi", "http://www.w3.org/2001/XMLSchema-instance"),
+];
 
 /// The prefixes Office writes for its namespaces: what a writer declares when it needs one.
 pub fn standard_namespace(prefix: &str) -> Option<&'static str> {
@@ -209,6 +297,28 @@ pub fn parse(text: &str) -> Result<Node, String> {
             ("xml".to_owned(), Cow::Borrowed(XML)),
             (String::new(), Cow::Borrowed("")),
         ],
+    }
+    .document()
+}
+
+/// Reads an internal XML fragment produced by [`Out::internal`], with all standard Office
+/// prefixes and the internal `uo` prefix pre-populated in scope.
+///
+/// # Errors
+///
+/// Why it is not XML this reads.
+pub fn parse_internal(text: &str) -> Result<Node, String> {
+    let mut scopes = Vec::with_capacity(ALL_STANDARD_PREFIXES.len() + 3);
+    scopes.push(("xml".to_owned(), Cow::Borrowed(XML)));
+    scopes.push((String::new(), Cow::Borrowed("")));
+    for &(p, uri) in ALL_STANDARD_PREFIXES {
+        scopes.push((p.to_owned(), Cow::Borrowed(uri)));
+    }
+    scopes.push(("uo".to_owned(), Cow::Borrowed(UO_PLAIN_NS)));
+    Parser {
+        text,
+        at: 0,
+        scopes,
     }
     .document()
 }
@@ -469,6 +579,7 @@ pub struct Out {
     scopes: Vec<(String, String)>,
     frames: Vec<usize>,
     open_tag: bool,
+    with_plain: bool,
 }
 
 impl Default for Out {
@@ -485,6 +596,7 @@ impl Out {
             scopes: vec![("xml".into(), XML.into())],
             frames: Vec::new(),
             open_tag: false,
+            with_plain: false,
         }
     }
 
@@ -495,7 +607,38 @@ impl Out {
             scopes: vec![("xml".into(), XML.into())],
             frames: Vec::new(),
             open_tag: false,
+            with_plain: false,
         }
+    }
+
+    /// Internal round-trip writer: no XML declaration, all standard Office prefixes and `uo`
+    /// already in scope so no synthetic `xmlns:*` declarations are injected, and Rust `plain`
+    /// fields are serialized as `uo:*` attributes.
+    pub fn internal() -> Self {
+        let mut scopes = Vec::with_capacity(ALL_STANDARD_PREFIXES.len() + 2);
+        scopes.push(("xml".into(), XML.into()));
+        for &(p, uri) in ALL_STANDARD_PREFIXES {
+            scopes.push((p.to_owned(), uri.to_owned()));
+        }
+        scopes.push(("uo".into(), UO_PLAIN_NS.into()));
+        Self {
+            buf: String::new(),
+            scopes,
+            frames: Vec::new(),
+            open_tag: false,
+            with_plain: true,
+        }
+    }
+
+    /// Whether this writer serializes internal `plain` fields (`uo:*` attributes).
+    #[inline]
+    pub fn with_plain(&self) -> bool {
+        self.with_plain
+    }
+
+    /// Returns the written XML as a UTF-8 `String`.
+    pub fn finish_string(self) -> String {
+        self.buf
     }
 
     fn in_scope(&self, prefix: &str) -> Option<&str> {

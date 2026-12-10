@@ -151,6 +151,7 @@ const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relations
 /// A picture's `a14:saturation` (1 for 100%), and whether its layer is the picture the blip
 /// names: Office writes the picture with its effects done and names the original in the layer,
 /// so only then are they still to be done.
+#[cfg(feature = "views")]
 pub(crate) fn office_saturation(blip: &usual_drawingml::props::Blip) -> Option<(f64, bool)> {
     let ext = blip.kept.extension(IMG_PROPS)?;
     let props = ext.elements().find(|e| e.local == "imgProps")?;

@@ -906,6 +906,7 @@ impl Workbook {
     /// # Errors
     ///
     /// Why the change was refused: an operation, the clock or the ID.
+    #[cfg(feature = "views")]
     pub fn apply_change_summarized(
         &mut self,
         ops: Vec<Op>,
@@ -991,6 +992,7 @@ impl Workbook {
     ///
     /// # Errors
     /// Returns the reason the batch was refused.
+    #[cfg(feature = "views")]
     pub fn apply_ops_summarized_at(
         &mut self,
         ops: Vec<Op>,

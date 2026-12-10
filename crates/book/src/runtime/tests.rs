@@ -30,23 +30,23 @@ fn minimal_deck() -> usual_slides::Deck {
           "size": { "width": 12192000, "height": 6858000 },
           "notesSize": { "width": 6858000, "height": 9144000 },
           "themes": [
-            { "id": "th1", "path": "ppt/theme/theme1.xml", "xml": {} }
+            { "id": "th1", "path": "ppt/theme/theme1.xml", "xml": "<a:theme/>" }
           ],
           "masters": [
             {
               "id": "m1",
               "path": "ppt/slideMasters/slideMaster1.xml",
-              "entry": { "id": 2147483648, "rId": "rId1" },
+              "entry": "<p:id id=\"2147483648\" r:id=\"rId1\"/>",
               "theme": "th1",
               "revision": 1,
-              "xml": {},
+              "xml": "<p:sldMaster/>",
               "layouts": [
                 {
                   "id": "l1",
                   "path": "ppt/slideLayouts/slideLayout1.xml",
-                  "entry": { "id": 2147483649, "rId": "rId1" },
+                  "entry": "<p:id id=\"2147483649\" r:id=\"rId1\"/>",
                   "revision": 1,
-                  "xml": {}
+                  "xml": "<p:sldLayout/>"
                 }
               ]
             }
@@ -55,13 +55,13 @@ fn minimal_deck() -> usual_slides::Deck {
             {
               "id": "slide1",
               "path": "ppt/slides/slide1.xml",
-              "entry": { "id": 256, "rId": "rId2" },
+              "entry": "<p:id id=\"256\" r:id=\"rId2\"/>",
               "layout": "l1",
               "revision": 1,
-              "xml": {}
+              "xml": "<p:sld/>"
             }
           ],
-          "presentation": { "path": "ppt/presentation.xml", "xml": {} }
+          "presentation": { "path": "ppt/presentation.xml", "xml": "<p:presentation/>" }
         }"#,
         None,
     )

@@ -24,17 +24,26 @@ if [ "$have" != "$want" ]; then
 fi
 
 # With fat LTO, LLVM's default inlining duplicates large Serde visitors throughout the
-# linked module. Limit that growth in the shipping wasm while retaining opt-level "s".
+# linked module. Limit that growth in shipping release WASM builds while retaining full
+# interactive performance (`inlinehint-threshold=100` for browser/IO, `50` for headless DO).
+base_rustflags="${CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:-}"
 if [ "$profile" = release ]; then
-  export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="${CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:-} -C llvm-args=-inline-threshold=15"
+  app_rustflags="$base_rustflags -C llvm-args=-inline-threshold=15 -C llvm-args=-inlinehint-threshold=100"
+  worker_rustflags="$base_rustflags -C llvm-args=-inline-threshold=15 -C llvm-args=-inlinehint-threshold=50"
+else
+  app_rustflags="$base_rustflags"
+  worker_rustflags="$base_rustflags"
 fi
 
 # Build each WASM crate in a separate Cargo invocation so Cargo does NOT unify
-# `usual-wasm-io`'s `files` features (DOCX/XLSX/PPTX + miniz_oxide) into
-# `usual-wasm` or `usual-wasm-worker`!
-cargo build --quiet -p usual-wasm --target wasm32-unknown-unknown --profile "$profile"
-cargo build --quiet -p usual-wasm-io --target wasm32-unknown-unknown --profile "$profile"
-cargo build --quiet -p usual-wasm-worker --target wasm32-unknown-unknown --profile "$profile"
+# `usual-wasm-io`'s `files` features (DOCX/XLSX/PPTX + miniz_oxide) or `usual-wasm`'s
+# `views`/`json-snapshots` features into `usual-wasm-worker`!
+CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="$app_rustflags" \
+  cargo build --quiet -p usual-wasm --target wasm32-unknown-unknown --profile "$profile"
+CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="$app_rustflags" \
+  cargo build --quiet -p usual-wasm-io --target wasm32-unknown-unknown --profile "$profile"
+CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="$worker_rustflags" \
+  cargo build --quiet -p usual-wasm-worker --target wasm32-unknown-unknown --profile "$profile"
 
 rm -rf packages/core/wasm packages/core/wasm-io packages/core/wasm-worker
 
@@ -51,3 +60,13 @@ wasm-bindgen "target/wasm32-unknown-unknown/$dir/usual_wasm_io.wasm" \
   --out-dir packages/core/wasm-io "$@"
 wasm-bindgen "target/wasm32-unknown-unknown/$dir/usual_wasm_worker.wasm" \
   --out-dir packages/core/wasm-worker "$@"
+
+# Optional binaryen size pass when `wasm-opt` is available in PATH.
+if [ "$profile" = release ] && command -v wasm-opt >/dev/null 2>&1; then
+  for bg in \
+    packages/core/wasm/usual_wasm_bg.wasm \
+    packages/core/wasm-io/usual_wasm_io_bg.wasm \
+    packages/core/wasm-worker/usual_wasm_worker_bg.wasm; do
+    wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int "$bg" -o "$bg"
+  done
+fi

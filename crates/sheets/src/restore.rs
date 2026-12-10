@@ -708,6 +708,7 @@ pub(crate) fn put_list<T: Identified + Clone>(
 
 impl Workbook {
     /// Makes a file the workbook, keeping the time its formulas see.
+    #[cfg(feature = "json-snapshots")]
     pub(crate) fn replace_with(&mut self, file: &str) -> Result<(), Error> {
         let mut next = crate::file::from_json(file)?;
         // The bytes this copy was given stay with it, whatever the file names.
@@ -722,11 +723,19 @@ impl Workbook {
         }
         if self.formulas.is_tracking_recalc() {
             // Every formula was worked out again, before the new workbook was followed.
-            next.track_recalc(true);
+            next.formulas.track_recalc(true);
             next.formulas.note_all_recalculated();
         }
         *self = next;
         Ok(())
+    }
+
+    #[cfg(not(feature = "json-snapshots"))]
+    #[allow(clippy::unused_self)]
+    pub(crate) fn replace_with(&mut self, _file: &str) -> Result<(), Error> {
+        Err(Error::InvalidFile(
+            "JSON workbook snapshots are disabled in this build".into(),
+        ))
     }
 
     fn note_restored_formats(

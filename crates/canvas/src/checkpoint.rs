@@ -24,8 +24,8 @@ use crate::context::{Author, AuthorKind};
 use crate::doc::FrameDoc;
 use crate::links::{Anchor, Link};
 use crate::model::{
-    Approval, ApprovalStatus, Asset, FontFace, Frame, Guide, Kind, Page, PageSlot, State, Version,
-    VersionReason,
+    Approval, ApprovalStatus, Asset, Axis, FontFace, FontStyle, Frame, Guide, Kind, Page, PageSlot,
+    State, Version, VersionReason,
 };
 use crate::tokens::Tokens;
 
@@ -112,13 +112,13 @@ impl Canvas {
             Ok(PageSlot { page, stack })
         })?;
 
-        let guides: Vec<Guide> = read_vec_json(&mut r)?;
+        let guides = r.read_vec(read_guide)?;
 
         let assets = r.read_vec(|r| {
             let id = r.read_string()?;
             let name = r.read_string()?;
             let mime = r.read_string()?;
-            let font: Option<FontFace> = read_opt_json(r)?;
+            let font = r.read_opt(read_font_face)?;
             let width = r.read_opt(BinReader::read_u32_var)?;
             let height = r.read_opt(BinReader::read_u32_var)?;
             let sha256 = r.read_opt(BinReader::read_string)?;
@@ -137,14 +137,20 @@ impl Canvas {
             }))
         })?;
 
-        let components: Components = read_opt_json(&mut r)?.unwrap_or_default();
-        let tokens: Tokens = read_opt_json(&mut r)?.unwrap_or_default();
+        let components = Components {
+            components: read_vec_json(&mut r)?,
+            publication: read_opt_json(&mut r)?,
+        };
+        let tokens = Tokens {
+            tokens: read_vec_json(&mut r)?,
+            themes: read_vec_json(&mut r)?,
+        };
         let comments: Vec<Arc<Thread>> = read_vec_json::<Thread>(&mut r)?
             .into_iter()
             .map(Arc::new)
             .collect();
         let links: Vec<Link> = read_vec_json(&mut r)?;
-        let anchors: Vec<Anchor> = read_vec_json(&mut r)?;
+        let anchors = r.read_vec(read_anchor)?;
         let removed_anchors: BTreeSet<String> =
             r.read_vec(BinReader::read_string)?.into_iter().collect();
         let storybook: Vec<serde_json::Value> = read_vec_json(&mut r)?;
@@ -247,28 +253,27 @@ fn encode_manifest(state: &State) -> Vec<u8> {
         w.write_slice(&slot.stack, |w, id| w.write_str(id));
     });
 
-    write_vec_json(&mut w, &state.guides);
+    w.write_slice(&state.guides, write_guide);
 
     w.write_slice(&state.assets, |w, a| {
         w.write_str(&a.id);
         w.write_str(&a.name);
         w.write_str(&a.mime);
-        write_opt_json(w, a.font.as_ref());
+        w.write_opt(a.font.as_ref(), write_font_face);
         w.write_opt(a.width.as_ref(), |w, &v| w.write_u32_var(v));
         w.write_opt(a.height.as_ref(), |w, &v| w.write_u32_var(v));
         let sha = (!a.bytes.is_empty()).then(|| usual_base::asset::id(&a.bytes));
         w.write_opt(sha.as_ref(), |w, s| w.write_str(s));
     });
 
-    let has_components =
-        !state.components.components.is_empty() || state.components.publication.is_some();
-    write_opt_json(&mut w, has_components.then_some(&*state.components));
-    let has_tokens = !state.tokens.tokens.is_empty() || !state.tokens.themes.is_empty();
-    write_opt_json(&mut w, has_tokens.then_some(&*state.tokens));
+    write_vec_json(&mut w, &state.components.components);
+    write_opt_json(&mut w, state.components.publication.as_ref());
+    write_vec_json(&mut w, &state.tokens.tokens);
+    write_vec_json(&mut w, &state.tokens.themes);
     let comments_ref: Vec<&Thread> = state.comments.iter().map(AsRef::as_ref).collect();
     write_vec_json(&mut w, &comments_ref);
     write_vec_json(&mut w, &state.links);
-    write_vec_json(&mut w, &state.anchors);
+    w.write_slice(&state.anchors, write_anchor);
     w.write_usize(state.removed_anchors.len());
     for id in &state.removed_anchors {
         w.write_str(id);
@@ -441,6 +446,75 @@ fn read_approval(r: &mut BinReader<'_>) -> BaseResult<Approval> {
         via,
         at,
         revision,
+    })
+}
+
+fn write_guide(w: &mut BinWriter, g: &Guide) {
+    w.write_str(&g.id);
+    w.write_str(&g.page);
+    w.write_u8(match g.axis {
+        Axis::Vertical => 0,
+        Axis::Horizontal => 1,
+    });
+    w.write_f64(g.at);
+}
+
+fn read_guide(r: &mut BinReader<'_>) -> BaseResult<Guide> {
+    let id = r.read_string()?;
+    let page = r.read_string()?;
+    let axis = match r.read_u8()? {
+        0 => Axis::Vertical,
+        1 => Axis::Horizontal,
+        other => return Err(BaseError::invalid_file(format!("invalid Axis {other}"))),
+    };
+    let at = r.read_f64()?;
+    Ok(Guide { id, page, axis, at })
+}
+
+fn write_font_face(w: &mut BinWriter, f: &FontFace) {
+    w.write_str(&f.family);
+    w.write_str(&f.weight);
+    w.write_u8(match f.style {
+        FontStyle::Normal => 0,
+        FontStyle::Italic => 1,
+    });
+    w.write_opt(f.variation_settings.as_ref(), |w, s| w.write_str(s));
+}
+
+fn read_font_face(r: &mut BinReader<'_>) -> BaseResult<FontFace> {
+    let family = r.read_string()?;
+    let weight = r.read_string()?;
+    let style = match r.read_u8()? {
+        0 => FontStyle::Normal,
+        1 => FontStyle::Italic,
+        other => {
+            return Err(BaseError::invalid_file(format!(
+                "invalid FontStyle {other}"
+            )));
+        }
+    };
+    let variation_settings = r.read_opt(BinReader::read_string)?;
+    Ok(FontFace {
+        family,
+        weight,
+        style,
+        variation_settings,
+    })
+}
+
+fn write_anchor(w: &mut BinWriter, a: &Anchor) {
+    w.write_str(&a.id);
+    w.write_str(&a.name);
+    w.write_str(&a.frame);
+    w.write_str(&a.element);
+}
+
+fn read_anchor(r: &mut BinReader<'_>) -> BaseResult<Anchor> {
+    Ok(Anchor {
+        id: r.read_string()?,
+        name: r.read_string()?,
+        frame: r.read_string()?,
+        element: r.read_string()?,
     })
 }
 

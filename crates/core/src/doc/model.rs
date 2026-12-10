@@ -1763,6 +1763,7 @@ macro_rules! paragraph {
 
             /// Whether `self` and `other` agree on everything except `runs`, `label`, and
             /// `numbering` (the derived list fields).
+            #[cfg_attr(not(feature = "views"), allow(dead_code))]
             pub(crate) fn same_non_runs(&self, other: &Self) -> bool {
                 if self.id != other.id || self.style != other.style {
                     return false;

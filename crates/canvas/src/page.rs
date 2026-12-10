@@ -114,6 +114,7 @@ pub(crate) fn check_op(state: &State, op: &Op) -> Result<()> {
 }
 
 /// What makes a file's page canvas invalid (HTML-MODEL-002), for `invalid_file`'s message.
+#[cfg(feature = "json-snapshots")]
 pub(crate) fn check_file(state: &State) -> std::result::Result<(), String> {
     if state.kind.is_canvas() {
         return Ok(());

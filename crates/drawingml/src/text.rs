@@ -15,6 +15,7 @@ xml_element! {
     }
 }
 
+#[cfg(feature = "geometry-data")]
 impl TextWarp {
     /// Its preset's definition (`textArchUp`, `textWave1`, …), when the engine has it.
     pub fn definition(&self) -> Option<&'static crate::geometry::CustomGeometry> {

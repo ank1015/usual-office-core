@@ -8,21 +8,28 @@ pub mod api;
 mod apply;
 pub mod chart;
 mod checkpoint;
+#[cfg(feature = "views")]
 pub mod display;
 mod edit;
+#[cfg(feature = "views")]
 pub mod editing;
 mod error;
+#[cfg(feature = "views")]
 pub mod fonts;
 mod ids;
+#[cfg(feature = "views")]
 pub mod insert;
+#[cfg(feature = "json-snapshots")]
 mod json;
 pub mod model;
 pub mod motion;
 pub mod ops;
+#[cfg(feature = "views")]
 pub mod pages;
 pub mod pml;
 #[cfg(feature = "files")]
 pub mod pptx;
+#[cfg(feature = "views")]
 pub mod reads;
 pub mod resolve;
 #[cfg(feature = "schema")]
@@ -30,9 +37,12 @@ pub mod schema;
 pub mod styles;
 pub mod template;
 pub mod timing;
+#[cfg(feature = "views")]
 pub mod view;
+pub(crate) mod xml_serde;
 
 pub use error::Error;
+#[cfg(feature = "json-snapshots")]
 pub use json::{FORMAT, VERSION};
 pub use model::Deck;
 pub use usual_drawingml as drawingml;

@@ -82,6 +82,7 @@ impl Canvas {
 
     /// Opens a native file (CANVAS-MODEL-002). `asset_data` gives the bytes of assets written
     /// without them.
+    #[cfg(feature = "json-snapshots")]
     pub fn from_json(json: &str, asset_data: Option<&BTreeMap<String, Vec<u8>>>) -> Result<Self> {
         Ok(Self {
             state: crate::file::from_json(json, asset_data)?,
@@ -93,6 +94,7 @@ impl Canvas {
 
     /// As `from_json`, taking a video whose bytes are not given as loading (CANVAS-MODEL-002):
     /// its bytes are filled in later with `fill_asset`.
+    #[cfg(feature = "json-snapshots")]
     pub fn from_json_loading(
         json: &str,
         asset_data: Option<&BTreeMap<String, Vec<u8>>>,
@@ -145,6 +147,7 @@ impl Canvas {
 
     /// Writes the native file. Refused with `conflict` while a unit is open, and with the
     /// assets' bytes while one is loading.
+    #[cfg(feature = "json-snapshots")]
     pub fn to_json(&self, asset_data: bool) -> Result<String> {
         if !self.units.is_empty() {
             return Err(Error::conflict(

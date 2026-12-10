@@ -7,7 +7,9 @@
 
 use usual_base::FxHashMap;
 
-use super::{Doc, DocBlock, DocCell, DocObject, DocTable, Paragraph, ViewPart};
+#[cfg(feature = "views")]
+use super::ViewPart;
+use super::{Doc, DocBlock, DocCell, DocObject, DocTable, Paragraph};
 
 /// Nested table traversal path: `(row_idx, cell_idx, para_idx, nested_table_idx)` per level.
 pub(crate) type NestedTableSteps = Vec<(usize, usize, usize, usize)>;
@@ -676,6 +678,7 @@ impl ContainerLoc {
             .get_mut(*cell_idx)
     }
 
+    #[cfg(feature = "views")]
     pub(crate) fn view_part(&self) -> Option<(ViewPart, usize)> {
         match self {
             Self::Note(i) => Some((ViewPart::Notes, *i)),
@@ -705,6 +708,7 @@ impl ParaLoc {
         }
     }
 
+    #[cfg(feature = "views")]
     pub(crate) fn view_part(&self) -> Option<(ViewPart, usize)> {
         match &self.container {
             ContainerLoc::Body => Some((ViewPart::Blocks, self.index)),

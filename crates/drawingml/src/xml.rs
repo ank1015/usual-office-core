@@ -11,19 +11,30 @@
 //! is kept as written, not read as 7). Booleans are the exception: `true` and `false` are read
 //! and written as `1` and `0`, which XML Schema defines as the same values.
 
-use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-pub use usual_ooxml::tree::{Attr, Child, Node, Out, names};
+pub use usual_ooxml::tree::{Attr, Child, Node, Out, UO_PLAIN_NS, names};
 
 /// What reading needs besides the element: the text of the part, for kept fragments.
 #[derive(Debug, Clone, Copy)]
 pub struct Cx<'a> {
     pub src: &'a str,
+    pub read_plain: bool,
 }
 
 impl<'a> Cx<'a> {
     pub fn new(src: &'a str) -> Self {
-        Self { src }
+        Self {
+            src,
+            read_plain: false,
+        }
+    }
+
+    /// Context for reading internal round-trip XML produced by [`Out::internal`].
+    pub fn internal(src: &'a str) -> Self {
+        Self {
+            src,
+            read_plain: true,
+        }
     }
 
     /// An element's original text.
@@ -93,7 +104,7 @@ macro_rules! int_attr {
 int_attr!(i32, i64, u32, u64);
 
 /// An attribute kept as the file wrote it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeptAttr {
     /// Its name as written, with its prefix.
     pub name: String,
@@ -101,10 +112,9 @@ pub struct KeptAttr {
 }
 
 /// An element kept as the file wrote it, with the namespaces it uses that it does not declare.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Raw {
     pub xml: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ns: Vec<(String, String)>,
 }
 
@@ -141,65 +151,10 @@ pub struct KeptChild {
     pub raw: Raw,
 }
 
-impl Serialize for KeptChild {
-    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeMap;
-        let count = 1 + usize::from(self.slot != 0) + usize::from(!self.raw.ns.is_empty());
-        let mut map = s.serialize_map(Some(count))?;
-        if self.slot != 0 {
-            map.serialize_entry("slot", &self.slot)?;
-        }
-        map.serialize_entry("xml", &self.raw.xml)?;
-        if !self.raw.ns.is_empty() {
-            map.serialize_entry("ns", &self.raw.ns)?;
-        }
-        map.end()
-    }
-}
-
-impl<'de> Deserialize<'de> for KeptChild {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct V;
-        impl<'de> serde::de::Visitor<'de> for V {
-            type Value = KeptChild;
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("a kept child element")
-            }
-            fn visit_map<A: serde::de::MapAccess<'de>>(
-                self,
-                mut map: A,
-            ) -> Result<Self::Value, A::Error> {
-                let mut slot: u16 = 0;
-                let mut xml: Option<String> = None;
-                let mut ns: Vec<(String, String)> = Vec::new();
-                while let Some(k) = map.next_key::<std::borrow::Cow<'de, str>>()? {
-                    match k.as_ref() {
-                        "slot" => slot = map.next_value()?,
-                        "xml" => xml = Some(map.next_value()?),
-                        "ns" => ns = map.next_value()?,
-                        _ => {
-                            let _ = map.next_value::<serde::de::IgnoredAny>()?;
-                        }
-                    }
-                }
-                let xml = xml.ok_or_else(|| serde::de::Error::missing_field("xml"))?;
-                Ok(KeptChild {
-                    slot,
-                    raw: Raw { xml, ns },
-                })
-            }
-        }
-        d.deserialize_map(V)
-    }
-}
-
 /// What an element has that its type does not model.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 struct KeptInner {
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     attrs: Vec<KeptAttr>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     children: Vec<KeptChild>,
 }
 
@@ -217,26 +172,6 @@ impl PartialEq for Kept {
 }
 
 impl Eq for Kept {}
-
-impl Serialize for Kept {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match &self.0 {
-            Some(inner) => inner.serialize(serializer),
-            None => KeptInner::default().serialize(serializer),
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for Kept {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let inner = KeptInner::deserialize(deserializer)?;
-        if inner.attrs.is_empty() && inner.children.is_empty() {
-            Ok(Self(None))
-        } else {
-            Ok(Self(Some(Box::new(inner))))
-        }
-    }
-}
 
 impl Kept {
     #[inline]
@@ -471,25 +406,20 @@ macro_rules! xml_element {
         }
     ) => {
         $(#[$m])*
-        #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-        #[serde(rename_all = "camelCase", default)]
+        #[derive(Debug, Clone, Default, PartialEq)]
         pub struct $Name {
             $($(
                 $(#[$pm])*
-                #[serde(skip_serializing_if = "::usual_drawingml::xml::is_default")]
                 pub $pf: $pt,
             )*)?
             $(
                 $(#[$am])*
-                #[serde(skip_serializing_if = "Option::is_none")]
                 pub $af: Option<$at>,
             )*
             $(
                 $(#[$cm])*
-                #[serde(skip_serializing_if = "::usual_drawingml::xml::is_default")]
                 pub $cf: $ct,
             )*
-            #[serde(skip_serializing_if = "::usual_drawingml::xml::Kept::is_empty")]
             pub kept: $crate::xml::Kept,
         }
 
@@ -507,6 +437,18 @@ macro_rules! xml_element {
             fn read(node: &$crate::xml::Node, cx: &$crate::xml::Cx<'_>) -> Self {
                 let mut v = Self::default();
                 for a in &node.attrs {
+                    $($(
+                        if cx.read_plain
+                            && !a.is_declaration()
+                            && a.ns == $crate::xml::UO_PLAIN_NS
+                            && a.local == stringify!($pf)
+                        {
+                            if let Some(x) = <$pt as $crate::xml::AttrValue>::parse(&a.value) {
+                                v.$pf = x;
+                                continue;
+                            }
+                        }
+                    )*)?
                     $(
                         if !a.is_declaration() && $crate::xml::names(&a.ns, &a.local, $aq) {
                             if let Some(x) = <$at as $crate::xml::AttrValue>::parse(&a.value) {
@@ -559,6 +501,14 @@ macro_rules! xml_element {
             #[allow(unused_variables, unused_mut, unused_assignments)]
             fn write(&self, out: &mut $crate::xml::Out, qname: &str) {
                 let mut attrs: Vec<(&str, std::borrow::Cow<'_, str>)> = Vec::new();
+                $($(
+                    if out.with_plain() && !$crate::xml::is_default(&self.$pf) {
+                        attrs.push((
+                            concat!("uo:", stringify!($pf)),
+                            $crate::xml::AttrValue::format(&self.$pf),
+                        ));
+                    }
+                )*)?
                 $(
                     if let Some(x) = &self.$af {
                         attrs.push(($aq, $crate::xml::AttrValue::format(x)));
@@ -590,8 +540,7 @@ macro_rules! xml_choice {
         $(other $O:ident)?
     ) => {
         $(#[$m])*
-        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-        #[serde(rename_all = "camelCase")]
+        #[derive(Debug, Clone, PartialEq)]
         pub enum $Name {
             $( $(#[$vm])* $V($T), )*
             $( $O(Box<$crate::xml::Raw>), )?
@@ -633,11 +582,9 @@ xml_element! {
 }
 
 /// An element holding only text, such as `a:t`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Text {
     pub text: String,
-    #[serde(skip_serializing_if = "Kept::is_empty")]
     pub kept: Kept,
 }
 
@@ -691,6 +638,80 @@ pub fn write_part<T: XmlElement>(value: &T, qname: &str) -> Vec<u8> {
     let mut out = Out::new();
     value.write(&mut out, qname);
     out.finish()
+}
+
+/// Writes an element as a compact internal XML string (preserving `plain` fields via `uo:*`
+/// attributes and injecting zero synthetic `xmlns:*` declarations).
+pub fn write_internal<T: XmlElement>(value: &T, qname: &str) -> String {
+    let mut out = Out::internal();
+    value.write(&mut out, qname);
+    out.finish_string()
+}
+
+/// Reads an element back from a compact internal XML string produced by [`write_internal`].
+///
+/// # Errors
+///
+/// When the text is not valid XML.
+pub fn read_internal<T: XmlElement>(text: &str) -> Result<T, String> {
+    let root = usual_ooxml::tree::parse_internal(text)?;
+    Ok(T::read(&root, &Cx::internal(text)))
+}
+
+/// Binary encodes a [`Kept`] into a [`usual_base::bin::BinWriter`].
+pub fn write_kept_bin(w: &mut usual_base::bin::BinWriter, kept: &Kept) {
+    if kept.is_empty() {
+        w.write_u8(0);
+        return;
+    }
+    w.write_u8(1);
+    w.write_slice(kept.attrs(), |w, a| {
+        w.write_str(&a.name);
+        w.write_str(&a.value);
+    });
+    w.write_slice(kept.children(), |w, c| {
+        w.write_u16(c.slot);
+        w.write_str(&c.raw.xml);
+        w.write_slice(&c.raw.ns, |w, (p, uri)| {
+            w.write_str(p);
+            w.write_str(uri);
+        });
+    });
+}
+
+/// Binary decodes a [`Kept`] from a [`usual_base::bin::BinReader`].
+///
+/// # Errors
+/// Returns `invalid_file` if the binary stream is truncated or has an invalid tag.
+pub fn read_kept_bin(r: &mut usual_base::bin::BinReader<'_>) -> usual_base::Result<Kept> {
+    match r.read_u8()? {
+        0 => Ok(Kept::default()),
+        1 => {
+            let attrs = r.read_vec(|r| {
+                Ok(KeptAttr {
+                    name: r.read_string()?,
+                    value: r.read_string()?,
+                })
+            })?;
+            let children = r.read_vec(|r| {
+                let slot = r.read_u16()?;
+                let xml = r.read_string()?;
+                let ns = r.read_vec(|r| Ok((r.read_string()?, r.read_string()?)))?;
+                Ok(KeptChild {
+                    slot,
+                    raw: Raw { xml, ns },
+                })
+            })?;
+            if attrs.is_empty() && children.is_empty() {
+                Ok(Kept::default())
+            } else {
+                Ok(Kept(Some(Box::new(KeptInner { attrs, children }))))
+            }
+        }
+        other => Err(usual_base::Error::invalid_file(format!(
+            "invalid Kept tag {other}"
+        ))),
+    }
 }
 
 impl<T: XmlElement> XmlElement for Box<T> {

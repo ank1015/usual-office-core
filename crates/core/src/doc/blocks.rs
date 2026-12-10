@@ -646,6 +646,7 @@ impl DocTable {
             Some(table)
         })
     }
+    #[cfg_attr(not(feature = "views"), allow(dead_code))]
     pub(crate) fn find_mut(&mut self, id: &str) -> Option<&mut Self> {
         if self.id == id {
             return Some(self);
@@ -826,6 +827,7 @@ impl Doc {
         }
     }
 
+    #[cfg_attr(not(feature = "views"), allow(dead_code))]
     pub(crate) fn cell(&self, key: &str) -> Option<&DocCell> {
         match self.index().entries.get(key)? {
             super::index::IdEntry::Container(c @ super::index::ContainerLoc::TableCell { .. }) => {
@@ -970,6 +972,7 @@ impl Doc {
         out.into_iter()
     }
 
+    #[cfg_attr(not(any(feature = "views", feature = "files")), allow(dead_code))]
     pub(crate) fn box_paragraphs(&self) -> impl DoubleEndedIterator<Item = &Paragraph> {
         let mut out = Vec::new();
         self.for_each_box_list(|_, ps| out.extend(ps.iter()));
@@ -1199,6 +1202,7 @@ impl Doc {
         }
     }
 
+    #[cfg(feature = "views")]
     pub(crate) fn view_part_of(&self, id: &str) -> Option<(super::ViewPart, usize)> {
         match self.index().entries.get(id)? {
             super::index::IdEntry::Paragraph(loc) => loc.view_part(),

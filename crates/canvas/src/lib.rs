@@ -40,6 +40,7 @@ pub mod design;
 pub mod doc;
 pub mod elements;
 pub mod error;
+#[cfg(feature = "json-snapshots")]
 pub mod file;
 pub mod fontfile;
 mod frames;

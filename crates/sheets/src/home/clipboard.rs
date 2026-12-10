@@ -4,8 +4,10 @@ use crate::format::normalize_color;
 use crate::sheet::Sheet;
 use crate::{
     Border, CellFormat, CellRef, DataValidation, Error, FormatPatch, InsertShift, MAX_INPUT_LEN,
-    Op, Range, Value, Workbook, file, translate_formula,
+    Range, Value, Workbook, translate_formula,
 };
+#[cfg(feature = "json-snapshots")]
+use crate::{Op, file};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
@@ -735,6 +737,7 @@ impl Workbook {
     /// # Errors
     ///
     /// When the sheet does not exist.
+    #[cfg(feature = "json-snapshots")]
     pub fn copy_sheet(&self, id: &str) -> Result<String, Error> {
         let mut source = Self::without_sheets();
         source.styles = self.styles.clone();
@@ -766,6 +769,7 @@ impl Workbook {
         Ok(file::to_json(&source))
     }
 
+    #[cfg(feature = "json-snapshots")]
     pub(super) fn paste_sheet(&mut self, id: String, snapshot: &str) -> Result<(), Error> {
         self.check_new_id(&id)?;
         let mut source = file::from_json(snapshot)?;
@@ -816,6 +820,14 @@ impl Workbook {
         }
         self.formulas.sheets_changed(&self.sheets);
         Ok(())
+    }
+
+    #[cfg(not(feature = "json-snapshots"))]
+    #[allow(clippy::unused_self)]
+    pub(super) fn paste_sheet(&mut self, _id: String, _snapshot: &str) -> Result<(), Error> {
+        Err(Error::InvalidFile(
+            "JSON sheet snapshots are disabled in this build".into(),
+        ))
     }
 }
 

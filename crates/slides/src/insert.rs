@@ -6,21 +6,12 @@
 
 use crate::api::{round2, to_px};
 use crate::chart::{ChartLink, ChartSeriesView, ChartView};
-use crate::model::{Deck, Owner, Rels, rel_target};
+use crate::model::{Deck, Owner, rel_target};
 use crate::pml::ShapeChoice;
 use serde::Serialize;
 use usual_drawingml::props::{BlipEffect, FillMode};
 
-/// The relationships of the part an object is on.
-pub(crate) fn owner_rels<'a>(owner: &Owner<'a>) -> Option<&'a Rels> {
-    Some(match owner {
-        Owner::Slide(s) => &s.rels,
-        Owner::Layout(_, l) => &l.rels,
-        Owner::Master(m) => &m.rels,
-        Owner::Notes(s) => &s.notes.as_ref()?.rels,
-        Owner::NotesMaster(m) | Owner::HandoutMaster(m) => &m.rels,
-    })
-}
+pub(crate) use crate::model::owner_rels;
 
 /// A table style as the gallery lists it.
 #[derive(Debug, Clone, PartialEq, Serialize)]

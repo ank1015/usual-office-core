@@ -28,6 +28,7 @@ pub(crate) mod table;
 pub use table::{DocCellChanges, DocTableChanges, DocTableStyle, SplitCellIds};
 pub mod drawing;
 pub(crate) mod page;
+#[cfg_attr(not(feature = "views"), allow(dead_code))]
 mod references;
 pub(crate) use references::check_bookmarks;
 pub(crate) mod review;
@@ -45,10 +46,14 @@ mod paragraph;
 pub use paragraph::{
     LineRule, ListLevel, ListNumbering, ParagraphBorders, TabAlignment, TabLeader, TabStop,
 };
+#[cfg_attr(not(feature = "views"), allow(dead_code))]
 mod label;
 mod model;
+#[cfg(feature = "views")]
 mod view_patch;
+#[cfg(feature = "views")]
 pub use view_patch::{ViewEntry, ViewPart, ViewPatchPlan};
+#[cfg_attr(not(feature = "views"), allow(dead_code))]
 pub(crate) mod styles;
 pub(crate) mod text;
 
@@ -95,12 +100,14 @@ impl Default for Doc {
 }
 
 /// Every style a document has, as Word's built-in ones.
+#[cfg(feature = "views")]
 pub fn doc_styles() -> Vec<DocStyle> {
     styles::all()
 }
 
 impl Document {
     /// A document's content: its page, and its paragraphs, each list paragraph with its label.
+    #[cfg(feature = "views")]
     pub fn view(&self) -> Doc {
         let mut doc = self.doc.clone();
         let styles = styles::list_styles(&doc);
@@ -145,6 +152,7 @@ impl Document {
     }
 
     /// Every style a document has (DOCS-MODEL-003).
+    #[cfg(feature = "views")]
     pub fn doc_styles(&self) -> Vec<DocStyle> {
         styles::resolved(&self.doc)
     }

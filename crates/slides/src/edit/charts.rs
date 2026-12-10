@@ -33,7 +33,7 @@ pub(crate) fn part_of(deck: &Deck, shape: &str) -> Result<usize, Error> {
     let (owner, _) = deck
         .shape(shape)
         .ok_or_else(|| Error::not_found("chart", shape))?;
-    let rels = crate::insert::owner_rels(&owner).ok_or_else(|| Error::kept(shape))?;
+    let rels = crate::model::owner_rels(&owner).ok_or_else(|| Error::kept(shape))?;
     let path = rel_target(rels, &rid).ok_or_else(|| Error::kept(shape))?;
     deck.charts
         .iter()

@@ -48,21 +48,20 @@ describe('WorkerRuntime (usual-wasm-worker) + chunked binary checkpoints', () =>
     const manifests = new Map<string, Uint8Array>();
     const chunks = new Map<string, Map<string, Uint8Array>>();
 
-    let initialSlidesJson: string;
     let firstSlideId: string;
     {
       using deck = Deck.create('widescreen');
-      initialSlidesJson = deck.toJson({ assetData: false });
       firstSlideId = must(deck.summary().slides[0]?.id, 'first slide id');
     }
 
-    let expectedSnapshot: Record<string, string>;
+    let expectedBookJson: string;
+    let expectedFull: Record<string, CheckpointDelta>;
     {
       using rt = WorkerRuntime.create(BOOK_JSON);
       rt.mountNewDoc('d1');
       rt.mountNewSheets();
       rt.mountNewCanvas('c1');
-      rt.mountSlidesJson('sl1', initialSlidesJson);
+      rt.mountNewSlides('sl1');
       expect(rt.mountedTabs().toSorted()).toEqual(['book', 'c1', 'd1', 'sheets', 'sl1']);
 
       // Explicit evictable asset store.
@@ -153,12 +152,12 @@ describe('WorkerRuntime (usual-wasm-worker) + chunked binary checkpoints', () =>
       expect(rt.evictUnlistedTabs()).toBe(1);
       expect(rt.isMounted('orphan-tab')).toBe(false);
 
-      expectedSnapshot = {
-        book: rt.bookJson(),
-        d1: rt.tabJson('d1'),
-        sheets: rt.tabJson('sheets'),
-        c1: rt.tabJson('c1'),
-        sl1: rt.tabJson('sl1'),
+      expectedBookJson = rt.bookJson();
+      expectedFull = {
+        d1: rt.checkpointFull('d1'),
+        sheets: rt.checkpointFull('sheets'),
+        c1: rt.checkpointFull('c1'),
+        sl1: rt.checkpointFull('sl1'),
       };
 
       expect(rt.unmountTab('d1')).toBe(true);
@@ -187,11 +186,39 @@ describe('WorkerRuntime (usual-wasm-worker) + chunked binary checkpoints', () =>
       must(chunks.get('sl1'), 'sl1 chunks'),
     );
 
-    expect(cold.bookJson()).toBe(expectedSnapshot.book);
-    expect(cold.tabJson('d1')).toBe(expectedSnapshot.d1);
-    expect(cold.tabJson('sheets')).toBe(expectedSnapshot.sheets);
-    expect(cold.tabJson('c1')).toBe(expectedSnapshot.c1);
-    expect(cold.tabJson('sl1')).toBe(expectedSnapshot.sl1);
+    expect(cold.bookJson()).toBe(expectedBookJson);
+    expect(cold.checkpointFull('d1')).toEqual(expectedFull.d1);
+    expect(cold.checkpointFull('sheets')).toEqual(expectedFull.sheets);
+    expect(cold.checkpointFull('c1')).toEqual(expectedFull.c1);
+    expect(cold.checkpointFull('sl1')).toEqual(expectedFull.sl1);
+
+    // Cross-WASM binary checkpoint interop: open WorkerRuntime's chunks in browser WASM!
+    {
+      using doc = Document.fromCheckpoint(
+        must(manifests.get('d1'), 'd1 manifest'),
+        must(chunks.get('d1'), 'd1 chunks'),
+      );
+      expect(doc.toJson()).toContain('Hello DO');
+
+      using wb = Workbook.fromCheckpoint(
+        must(manifests.get('sheets'), 'sheets manifest'),
+        must(chunks.get('sheets'), 'sheets chunks'),
+      );
+      expect(wb.cell('sheet-1', 0, 1)?.display).toBe('246');
+      expect(wb.cell('sheet-1', 200, 0)?.display).toBe('999');
+
+      using canvas = Canvas.fromCheckpoint(
+        must(manifests.get('c1'), 'c1 manifest'),
+        must(chunks.get('c1'), 'c1 chunks'),
+      );
+      expect(canvas.toJson({ assetData: false })).toContain('Hero');
+
+      using deck = Deck.fromCheckpoint(
+        must(manifests.get('sl1'), 'sl1 manifest'),
+        must(chunks.get('sl1'), 'sl1 chunks'),
+      );
+      expect(deck.summary().slides[0]?.hidden).toBe(true);
+    }
   });
 
   test('browser engines (usual-wasm) binary checkpoints + lazy Office I/O (usual-wasm-io) handoff', () => {

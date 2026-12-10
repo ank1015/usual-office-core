@@ -556,6 +556,7 @@ pub(crate) fn refresh_field(
 }
 
 /// A body's fields: the offset of each, its `DrawingML` type, and the text it shows.
+#[cfg(feature = "views")]
 pub(crate) fn fields(b: &TextBody) -> Vec<(usize, String, String)> {
     let mut out = Vec::new();
     let mut start = 0;
@@ -573,6 +574,7 @@ pub(crate) fn fields(b: &TextBody) -> Vec<(usize, String, String)> {
 }
 
 /// A field's kind as `insertField` names it, and a link field's reference.
+#[cfg(feature = "views")]
 pub(crate) fn field_kind(kind: &str) -> (String, Option<serde_json::Value>) {
     match kind
         .strip_prefix(LINK_FIELD)

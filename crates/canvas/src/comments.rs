@@ -249,6 +249,7 @@ fn check_point(p: Point) -> Result<()> {
 
 /// A stored anchor's limits, as the file needs them: finite points, an element id, a snippet
 /// of at most 400 characters.
+#[cfg(feature = "json-snapshots")]
 pub(crate) fn check_stored_anchor(anchor: &CommentAnchor) -> Result<()> {
     match anchor {
         CommentAnchor::Element {

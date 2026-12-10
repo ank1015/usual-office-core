@@ -362,7 +362,6 @@ dependencies = [
 name = "usual-drawingml"
 version = "0.6.0"
 dependencies = [
- "serde",
  "usual-base",
  "usual-ooxml",
 ]

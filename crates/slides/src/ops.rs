@@ -732,7 +732,10 @@ pub struct Clip {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub layouts: BTreeMap<String, ClipLayout>,
     /// Objects, as they show: a placeholder becomes a plain object in its place.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        skip_serializing_if = "Vec::is_empty",
+        with = "crate::xml_serde::shapes"
+    )]
     pub shapes: Vec<crate::pml::ShapeChoice>,
     /// The relationships the objects name.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -798,7 +801,10 @@ pub struct DeckParts {
     pub notes_size: Option<NotesSize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sections: Option<Vec<Section>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "crate::xml_serde::opt_kept"
+    )]
     pub sections_kept: Option<Kept>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shows: Option<Vec<CustomShow>>,

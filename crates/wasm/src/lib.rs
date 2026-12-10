@@ -1,16 +1,37 @@
-//! Browser bindings for the local document and spreadsheet engines.
+//! Browser bindings for the local document, spreadsheet, canvas, slides and book engines.
+#![cfg_attr(
+    not(all(
+        feature = "docs",
+        feature = "sheets",
+        feature = "canvas",
+        feature = "slides",
+        feature = "book"
+    )),
+    allow(dead_code)
+)]
 mod assets;
+#[cfg(feature = "book")]
 mod book;
+#[cfg(feature = "canvas")]
 mod canvas;
+#[cfg(feature = "canvas")]
 mod canvas_view;
+#[cfg(feature = "docs")]
 mod changes;
 mod checkpoint;
+#[cfg(feature = "sheets")]
 mod sheet_cells;
+#[cfg(feature = "sheets")]
 mod sheets;
+#[cfg(feature = "slides")]
 mod slides;
+#[cfg(feature = "docs")]
 use changes::EditorView;
+#[cfg(feature = "docs")]
 use checkpoint::{WasmCheckpointDelta, chunk_slice_map};
+#[cfg(feature = "docs")]
 use usual_base::{ChunkedCheckpoint, decode_checkpoint, encode_checkpoint};
+#[cfg(feature = "docs")]
 use usual_core::Op;
 use wasm_bindgen::prelude::*;
 
@@ -58,12 +79,14 @@ macro_rules! timed {
         }
     }};
 }
+#[cfg(feature = "docs")]
 #[wasm_bindgen]
 #[derive(Default, Debug)]
 pub struct Document {
     inner: usual_core::Document,
     editor: Option<EditorView>,
 }
+#[cfg(feature = "docs")]
 #[wasm_bindgen]
 impl Document {
     #[wasm_bindgen(constructor)]
@@ -362,7 +385,7 @@ impl Document {
 ///
 /// # Errors
 /// When it is not a Word file this reads.
-#[cfg(feature = "files")]
+#[cfg(all(feature = "docs", feature = "files"))]
 #[wasm_bindgen(js_name = docFromDocx)]
 pub fn doc_from_docx(bytes: &[u8]) -> Result<String, JsError> {
     let read = usual_core::doc_from_docx(bytes).map_err(error)?;
@@ -371,7 +394,7 @@ pub fn doc_from_docx(bytes: &[u8]) -> Result<String, JsError> {
     to_json_str(&read)
 }
 
-#[cfg(feature = "files")]
+#[cfg(all(feature = "docs", feature = "files"))]
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Snapshot {
@@ -384,7 +407,7 @@ struct Snapshot {
 ///
 /// # Errors
 /// When the Word file cannot be read or the document cannot be validated.
-#[cfg(feature = "files")]
+#[cfg(all(feature = "docs", feature = "files"))]
 #[wasm_bindgen(js_name = snapshotFromDocx)]
 pub fn snapshot_from_docx(bytes: &[u8]) -> Result<String, JsError> {
     let read = usual_core::doc_from_docx(bytes).map_err(error)?;
@@ -410,6 +433,7 @@ pub(crate) fn wire_code(code: &str, message: &str) -> JsError {
 }
 
 // By value, as `map_err` passes it.
+#[cfg(feature = "docs")]
 #[allow(clippy::needless_pass_by_value)]
 fn error(e: usual_core::Error) -> JsError {
     wire_code(e.code(), &e.to_string())

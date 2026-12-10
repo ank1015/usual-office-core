@@ -7,15 +7,31 @@ license.workspace = true
 publish.workspace = true
 
 [features]
+default = ["json-snapshots"]
+# Full-tab JSON snapshot mount/export (`mount_*_from_json` / `tab_json`). Off in headless
+# binary-checkpoint-only worker builds.
+json-snapshots = [
+    "usual-core/json-snapshots",
+    "usual-sheets/json-snapshots",
+    "usual-canvas/json-snapshots",
+    "usual-slides/json-snapshots",
+]
+# UI views across all engines.
+views = [
+    "usual-core/views",
+    "usual-sheets/views",
+    "usual-canvas/views",
+    "usual-slides/views",
+]
 # TypeScript types for the bindings, generated from these very types. Only the wasm crate turns it on.
 tsify = ["dep:tsify", "dep:wasm-bindgen", "usual-base/tsify", "usual-core/tsify", "usual-sheets/tsify", "usual-canvas/tsify", "usual-slides/tsify"]
 
 [dependencies]
 usual-base = { path = "../base" }
-# Without Word and Excel files: the crate that builds the engine chooses whether it has them.
+# Without files, views or JSON snapshots by default: the caller chooses which features to turn on.
 usual-core = { path = "../core", default-features = false }
 usual-sheets = { path = "../sheets", default-features = false }
-usual-canvas = { path = "../canvas" }
+usual-canvas = { path = "../canvas", default-features = false }
 usual-slides = { path = "../slides", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }

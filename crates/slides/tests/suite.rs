@@ -909,11 +909,14 @@ fn operations_apply_in_batches_with_records_revisions_and_reverses() {
     reverses.push(a.reverse);
     // Merged, then split: four cells again (SLIDES-TABLE-003).
     let spans = |deck: &Deck| -> String {
+        use usual_slides::drawingml::xml::{Out, XmlChoice as _};
         let (_, s) = deck.shape("t1").unwrap();
-        let json = serde_json::to_value(s).unwrap().to_string();
+        let mut out = Out::internal();
+        s.write(&mut out);
+        let xml = out.finish_string();
         ["gridSpan", "rowSpan", "hMerge", "vMerge"]
             .iter()
-            .filter(|k| json.contains(*k))
+            .filter(|k| xml.contains(*k))
             .copied()
             .collect::<Vec<_>>()
             .join(" ")

@@ -29,10 +29,12 @@ pub(crate) mod table_styles;
 mod tables;
 mod wordart;
 pub(crate) use charts::chart_rel;
+#[cfg(feature = "views")]
 pub(crate) use tables::{cell_index, table_of};
 pub(crate) mod text;
 
 /// The built-in table styles' ids and names in the gallery's order (SLIDES-TABLE-004).
+#[cfg(feature = "views")]
 pub(crate) fn table_style_list() -> Vec<(String, String, String)> {
     table_styles::builtins()
         .into_iter()

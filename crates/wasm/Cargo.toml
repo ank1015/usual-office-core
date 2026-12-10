@@ -10,19 +10,24 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [features]
-default = []
+default = ["docs", "sheets", "canvas", "slides", "book"]
+docs = ["dep:usual-core"]
+sheets = ["dep:usual-sheets"]
+canvas = ["dep:usual-canvas"]
+slides = ["dep:usual-slides"]
+book = ["dep:usual-book", "docs", "sheets", "canvas", "slides"]
 # Importing and exporting Word, Excel and PowerPoint files lives in usual-wasm-io; kept optional
 # here only for callers that explicitly opt into a single combined build (decision 0038).
-files = ["usual-core/files", "usual-sheets/files", "usual-slides/files"]
+files = ["usual-core?/files", "usual-sheets?/files", "usual-slides?/files"]
 boundary-perf = []
 
 [dependencies]
 usual-base = { path = "../base", features = ["tsify"] }
-usual-sheets = { path = "../sheets", default-features = false, features = ["tsify"] }
-usual-core = { path = "../core", default-features = false, features = ["tsify"] }
-usual-canvas = { path = "../canvas", features = ["tsify"] }
-usual-book = { path = "../book", features = ["tsify"] }
-usual-slides = { path = "../slides", default-features = false, features = ["tsify"] }
+usual-sheets = { path = "../sheets", optional = true, default-features = false, features = ["views", "json-snapshots", "tsify"] }
+usual-core = { path = "../core", optional = true, default-features = false, features = ["views", "json-snapshots", "tsify"] }
+usual-canvas = { path = "../canvas", optional = true, default-features = false, features = ["views", "json-snapshots", "tsify"] }
+usual-book = { path = "../book", optional = true, default-features = false, features = ["views", "json-snapshots", "tsify"] }
+usual-slides = { path = "../slides", optional = true, default-features = false, features = ["views", "json-snapshots", "tsify"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 tsify = { version = "0.5", default-features = false, features = ["js"] }

@@ -8,6 +8,7 @@ use crate::pml::ShapeChoice;
 use usual_drawingml::props::ShapeProps;
 
 /// The gallery's names, in its order.
+#[cfg_attr(not(feature = "views"), allow(dead_code))]
 pub const NAMES: [&str; 28] = [
     "Simple Frame, White",
     "Beveled Matte, White",

@@ -9,9 +9,15 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = []
+# Optional JSON snapshot mount/export (`mount*Json` / `tabJson`). OFF by default so the
+# headless Durable Object runtime ships strictly binary checkpoints + Change JSON.
+json-snapshots = ["usual-book/json-snapshots"]
+
 [dependencies]
 usual-base = { path = "../base" }
-usual-book = { path = "../book" }
+usual-book = { path = "../book", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 wasm-bindgen = "=0.2.130"

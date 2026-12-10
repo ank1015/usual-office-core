@@ -9,10 +9,11 @@ use serde::{Deserialize, Serialize};
 use crate::components::InstanceCollapse;
 use crate::doc::{self, Meter};
 use crate::error::{Error, Result};
+use crate::html::{self, AssetRef, Form, FormContext, HtmlParser, NodeId, SearchHit, SearchIn};
+#[cfg(feature = "views")]
 use crate::html::{
-    self, Ancestor, AssetRef, ChildNode, ElementEntry, Form, FormContext, HtmlParser, Hyperlink,
-    LayerEntry, NodeId, Outline, OutlineOptions, ReadHtml, ReadHtmlOptions, Rendered, SearchHit,
-    SearchIn, Selected, TreeEntry,
+    Ancestor, ChildNode, ElementEntry, Hyperlink, LayerEntry, Outline, OutlineOptions, ReadHtml,
+    ReadHtmlOptions, Rendered, Selected, TreeEntry,
 };
 use crate::model::{Frame, State};
 
@@ -299,14 +300,19 @@ pub struct FrameAssets {
     pub refs: Vec<AssetRef>,
 }
 
+#[cfg(feature = "views")]
 const MAX_SEARCH_FRAMES: usize = 10_000;
+#[cfg(feature = "views")]
 const MAX_RESULTS: usize = 1_000;
+#[cfg(feature = "views")]
 const DEFAULT_RESULTS: usize = 100;
 
+#[cfg(feature = "views")]
 fn html_error(e: html::HtmlError) -> Error {
     e
 }
 
+#[cfg(feature = "views")]
 impl State {
     /// `frameHtml(frame, { form?, ids? })` (CANVAS-EL-008, -010): the source form (default) or
     /// the agent form; `render` is `renderFrame`'s.

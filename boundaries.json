@@ -14,7 +14,7 @@
       ]
     },
     "usual-ooxml": { "workspace": ["usual-base"], "external": ["miniz_oxide", "serde"] },
-    "usual-drawingml": { "workspace": ["usual-base", "usual-ooxml"], "external": ["serde"] },
+    "usual-drawingml": { "workspace": ["usual-base", "usual-ooxml"], "external": [] },
     "usual-slides": {
       "workspace": ["usual-base", "usual-ooxml", "usual-drawingml"],
       "external": ["serde", "serde_json", "tsify", "wasm-bindgen", "schemars"]

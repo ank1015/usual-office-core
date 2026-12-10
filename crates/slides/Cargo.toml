@@ -7,10 +7,16 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = ["files"]
+default = ["files", "views", "json-snapshots"]
 # PowerPoint files (.pptx, .potx, .ppsx): reading and writing them. Off in a build that only
 # applies changes.
 files = []
+# Rendering, display lists, UI reads, layout views, and embedded DrawingML preset geometry data.
+# Off in headless server/worker builds.
+views = ["usual-drawingml/geometry-data"]
+# Full-deck JSON snapshot serialization (`Deck::to_json` / `Deck::from_json`).
+# Off in headless binary-checkpoint-only worker builds.
+json-snapshots = []
 # TypeScript types for the bindings, generated from these very types. Only the wasm crate turns it on.
 tsify = ["dep:tsify", "dep:wasm-bindgen", "usual-base/tsify"]
 # Checks that every operation applied to a small deck is reversed exactly. On in the
@@ -22,7 +28,7 @@ schema = ["dep:schemars", "usual-base/schema"]
 [dependencies]
 usual-base = { path = "../base" }
 usual-ooxml = { path = "../ooxml", features = ["serde"] }
-usual-drawingml = { path = "../drawingml" }
+usual-drawingml = { path = "../drawingml", default-features = false }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 schemars = { version = "1.2", optional = true }

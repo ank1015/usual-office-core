@@ -19,8 +19,9 @@ use usual_base::{
 };
 
 use crate::{
-    Bookmark, CommentThread, Doc, DocBlock, DocNote, DocObject, DocPage, DocTable, Document, Error,
-    ListNumbering, NamedStyle, NoteOptions, Op, Paragraph,
+    Bookmark, CommentThread, Doc, DocBlock, DocNote, DocObject, DocPage, DocPlace, DocRange,
+    DocTable, Document, Error, ListNumbering, NamedStyle, NoteFormat, NoteOptions, NotePlacement,
+    NoteRestart, Op, Paragraph,
 };
 
 /// Number of consecutive body blocks grouped into one checkpoint chunk.
@@ -144,26 +145,31 @@ impl ChunkedCheckpoint for Document {
         let mut r = BinReader::new(manifest);
         r.read_header(kind::DOC_MANIFEST)?;
 
-        let meta_str = r.read_str()?;
-        let meta: ManifestMeta =
-            serde_json::from_str(meta_str).map_err(|e| BaseError::invalid_file(e.to_string()))?;
-
-        let numberings: Vec<Arc<ListNumbering>> = match r.read_u8()? {
-            0 => Vec::new(),
-            1 => {
+        let styles: BTreeMap<String, NamedStyle> =
+            r.read_btree_map(BinReader::read_string, |r| {
                 let s = r.read_str()?;
-                serde_json::from_str::<Vec<ListNumbering>>(s)
-                    .map_err(|e| BaseError::invalid_file(e.to_string()))?
-                    .into_iter()
-                    .map(Arc::new)
-                    .collect()
-            }
-            other => {
-                return Err(BaseError::invalid_file(format!(
-                    "invalid numbering table tag {other}"
-                )));
-            }
+                serde_json::from_str(s).map_err(|e| BaseError::invalid_file(e.to_string()))
+            })?;
+        let style_defaults: Option<NamedStyle> = r.read_opt(|r| {
+            let s = r.read_str()?;
+            serde_json::from_str(s).map_err(|e| BaseError::invalid_file(e.to_string()))
+        })?;
+        let footnote_options = r.read_opt(read_note_options)?;
+        let endnote_options = r.read_opt(read_note_options)?;
+        let bookmarks = r.read_vec(read_bookmark)?;
+        let page: DocPage = {
+            let s = r.read_str()?;
+            serde_json::from_str(s).map_err(|e| BaseError::invalid_file(e.to_string()))?
         };
+        let header: Vec<Paragraph> = read_vec_json(&mut r)?;
+        let footer: Vec<Paragraph> = read_vec_json(&mut r)?;
+        let notes: Vec<DocNote> = read_vec_json(&mut r)?;
+        let comments: Vec<CommentThread> = read_vec_json(&mut r)?;
+
+        let numberings: Vec<Arc<ListNumbering>> = read_vec_json::<ListNumbering>(&mut r)?
+            .into_iter()
+            .map(Arc::new)
+            .collect();
 
         let group_count = r.read_usize()?;
         r.finish()?;
@@ -179,22 +185,22 @@ impl ChunkedCheckpoint for Document {
         }
 
         let doc = Doc {
-            styles: meta.styles,
-            style_defaults: meta.style_defaults,
-            footnote_options: meta.footnote_options,
-            endnote_options: meta.endnote_options,
-            bookmarks: meta.bookmarks,
-            page: meta.page,
+            styles,
+            style_defaults,
+            footnote_options,
+            endnote_options,
+            bookmarks,
+            page,
             blocks,
-            header: meta.header,
-            footer: meta.footer,
-            notes: meta.notes,
+            header,
+            footer,
+            notes,
             index: OnceLock::new(),
         };
 
         let mut document = Self {
             doc,
-            comments: meta.comments,
+            comments,
             assets: Assets::default(),
             dirty_groups: Some(BTreeSet::new()),
             saved_group_count: group_count,
@@ -207,32 +213,119 @@ impl ChunkedCheckpoint for Document {
     }
 }
 
-#[derive(Serialize)]
-struct ManifestMetaRef<'a> {
-    styles: &'a BTreeMap<String, NamedStyle>,
-    style_defaults: &'a Option<NamedStyle>,
-    footnote_options: &'a Option<NoteOptions>,
-    endnote_options: &'a Option<NoteOptions>,
-    bookmarks: &'a [Bookmark],
-    page: &'a DocPage,
-    header: &'a [Paragraph],
-    footer: &'a [Paragraph],
-    notes: &'a [DocNote],
-    comments: &'a [CommentThread],
+fn write_note_options(w: &mut BinWriter, opts: NoteOptions) {
+    w.write_u8(match opts.format {
+        NoteFormat::Decimal => 0,
+        NoteFormat::LowerLetter => 1,
+        NoteFormat::LowerRoman => 2,
+        NoteFormat::Symbol => 3,
+    });
+    w.write_u16(opts.start);
+    w.write_u8(match opts.restart {
+        NoteRestart::Continuous => 0,
+        NoteRestart::EachSect => 1,
+        NoteRestart::EachPage => 2,
+    });
+    w.write_u8(match opts.placement {
+        NotePlacement::PageBottom => 0,
+        NotePlacement::BeneathText => 1,
+        NotePlacement::DocEnd => 2,
+        NotePlacement::SectEnd => 3,
+    });
 }
 
-#[derive(Deserialize)]
-struct ManifestMeta {
-    styles: BTreeMap<String, NamedStyle>,
-    style_defaults: Option<NamedStyle>,
-    footnote_options: Option<NoteOptions>,
-    endnote_options: Option<NoteOptions>,
-    bookmarks: Vec<Bookmark>,
-    page: DocPage,
-    header: Vec<Paragraph>,
-    footer: Vec<Paragraph>,
-    notes: Vec<DocNote>,
-    comments: Vec<CommentThread>,
+fn read_note_options(r: &mut BinReader<'_>) -> BaseResult<NoteOptions> {
+    let format = match r.read_u8()? {
+        0 => NoteFormat::Decimal,
+        1 => NoteFormat::LowerLetter,
+        2 => NoteFormat::LowerRoman,
+        3 => NoteFormat::Symbol,
+        other => {
+            return Err(BaseError::invalid_file(format!(
+                "invalid NoteFormat {other}"
+            )));
+        }
+    };
+    let start = r.read_u16()?;
+    let restart = match r.read_u8()? {
+        0 => NoteRestart::Continuous,
+        1 => NoteRestart::EachSect,
+        2 => NoteRestart::EachPage,
+        other => {
+            return Err(BaseError::invalid_file(format!(
+                "invalid NoteRestart {other}"
+            )));
+        }
+    };
+    let placement = match r.read_u8()? {
+        0 => NotePlacement::PageBottom,
+        1 => NotePlacement::BeneathText,
+        2 => NotePlacement::DocEnd,
+        3 => NotePlacement::SectEnd,
+        other => {
+            return Err(BaseError::invalid_file(format!(
+                "invalid NotePlacement {other}"
+            )));
+        }
+    };
+    Ok(NoteOptions {
+        format,
+        start,
+        restart,
+        placement,
+    })
+}
+
+fn write_bookmark(w: &mut BinWriter, b: &Bookmark) {
+    w.write_str(&b.id);
+    w.write_str(&b.name);
+    w.write_str(&b.range.from.paragraph);
+    w.write_u32_var(b.range.from.at);
+    w.write_str(&b.range.to.paragraph);
+    w.write_u32_var(b.range.to.at);
+    w.write_bool(b.range.deleted);
+}
+
+fn read_bookmark(r: &mut BinReader<'_>) -> BaseResult<Bookmark> {
+    let id = r.read_string()?;
+    let name = r.read_string()?;
+    let from = DocPlace {
+        paragraph: r.read_string()?,
+        at: r.read_u32_var()?,
+    };
+    let to = DocPlace {
+        paragraph: r.read_string()?,
+        at: r.read_u32_var()?,
+    };
+    let deleted = r.read_bool()?;
+    Ok(Bookmark {
+        id,
+        name,
+        range: DocRange { from, to, deleted },
+    })
+}
+
+fn write_vec_json<T: Serialize>(w: &mut BinWriter, items: &[T]) {
+    if items.is_empty() {
+        w.write_u8(0);
+    } else {
+        w.write_u8(1);
+        let json = serde_json::to_string(items).expect("doc manifest list always serializes");
+        w.write_str(&json);
+    }
+}
+
+fn read_vec_json<T: for<'de> Deserialize<'de>>(r: &mut BinReader<'_>) -> BaseResult<Vec<T>> {
+    match r.read_u8()? {
+        0 => Ok(Vec::new()),
+        1 => {
+            let s = r.read_str()?;
+            serde_json::from_str(s).map_err(|e| BaseError::invalid_file(e.to_string()))
+        }
+        other => Err(BaseError::invalid_file(format!(
+            "invalid doc list tag {other}"
+        ))),
+    }
 }
 
 fn encode_manifest(
@@ -243,29 +336,34 @@ fn encode_manifest(
     let mut w = BinWriter::with_capacity(512);
     w.write_header(kind::DOC_MANIFEST);
 
-    let meta = ManifestMetaRef {
-        styles: &document.doc.styles,
-        style_defaults: &document.doc.style_defaults,
-        footnote_options: &document.doc.footnote_options,
-        endnote_options: &document.doc.endnote_options,
-        bookmarks: &document.doc.bookmarks,
-        page: &document.doc.page,
-        header: &document.doc.header,
-        footer: &document.doc.footer,
-        notes: &document.doc.notes,
-        comments: &document.comments,
-    };
-    let meta_json = serde_json::to_string(&meta).expect("doc manifest always serializes");
-    w.write_str(&meta_json);
+    w.write_btree_map(
+        &document.doc.styles,
+        |w, k| w.write_str(k),
+        |w, v| {
+            let s = serde_json::to_string(v).expect("named style always serializes");
+            w.write_str(&s);
+        },
+    );
+    w.write_opt(document.doc.style_defaults.as_ref(), |w, v| {
+        let s = serde_json::to_string(v).expect("style defaults always serialize");
+        w.write_str(&s);
+    });
+    w.write_opt(document.doc.footnote_options.as_ref(), |w, &o| {
+        write_note_options(w, o);
+    });
+    w.write_opt(document.doc.endnote_options.as_ref(), |w, &o| {
+        write_note_options(w, o);
+    });
+    w.write_slice(&document.doc.bookmarks, write_bookmark);
+    let page_json = serde_json::to_string(&document.doc.page).expect("doc page always serializes");
+    w.write_str(&page_json);
+    write_vec_json(&mut w, &document.doc.header);
+    write_vec_json(&mut w, &document.doc.footer);
+    write_vec_json(&mut w, &document.doc.notes);
+    write_vec_json(&mut w, &document.comments);
 
-    if numberings.is_empty() {
-        w.write_u8(0);
-    } else {
-        w.write_u8(1);
-        let refs: Vec<&ListNumbering> = numberings.iter().map(AsRef::as_ref).collect();
-        let json = serde_json::to_string(&refs).expect("numbering table always serializes");
-        w.write_str(&json);
-    }
+    let refs: Vec<&ListNumbering> = numberings.iter().map(AsRef::as_ref).collect();
+    write_vec_json(&mut w, &refs);
 
     w.write_usize(group_count);
     w.into_bytes()

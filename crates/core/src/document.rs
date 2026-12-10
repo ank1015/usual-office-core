@@ -1,29 +1,39 @@
 //! A local file holds one document and the threads anchored in its text.
 use crate::{Comment, CommentThread, Doc, DocBlock, DocObject, DocRange, Error, Op, doc};
+#[cfg(feature = "json-snapshots")]
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+#[cfg(feature = "json-snapshots")]
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use usual_base::asset::{self, Assets};
 
-#[derive(Clone, Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Default)]
+#[cfg_attr(
+    feature = "json-snapshots",
+    derive(Serialize, Deserialize),
+    serde(deny_unknown_fields)
+)]
 pub struct Document {
     pub(crate) doc: Doc,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(
+        feature = "json-snapshots",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
     pub(crate) comments: Vec<CommentThread>,
     /// The bytes it was given, by asset ID: beside the content, which names them
     /// (CHANGE-ASSET-001).
-    #[serde(skip)]
+    #[cfg_attr(feature = "json-snapshots", serde(skip))]
     pub(crate) assets: Assets,
     /// `None` before the first `checkpoint_dirty` (all block groups dirty); `Some` tracks
     /// dirty 64-block group indices.
-    #[serde(skip)]
+    #[cfg_attr(feature = "json-snapshots", serde(skip))]
     pub(crate) dirty_groups: Option<BTreeSet<usize>>,
     /// Number of block groups emitted by the previous `checkpoint_dirty` (for `deleted` tracking).
-    #[serde(skip)]
+    #[cfg_attr(feature = "json-snapshots", serde(skip))]
     pub(crate) saved_group_count: usize,
     /// Append-only deduplicated `ListNumbering` table used by incremental checkpoints so
     /// unchanged block groups keep stable indices.
-    #[serde(skip)]
+    #[cfg_attr(feature = "json-snapshots", serde(skip))]
     pub(crate) checkpoint_numberings: Vec<std::sync::Arc<crate::ListNumbering>>,
 }
 
@@ -44,6 +54,7 @@ impl std::fmt::Debug for Document {
     }
 }
 
+#[cfg(feature = "json-snapshots")]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
@@ -57,6 +68,7 @@ struct File {
 }
 
 /// The assets a file was written with, each checked to be the bytes its ID names.
+#[cfg(feature = "json-snapshots")]
 fn written_assets(written: BTreeMap<String, String>, assets: &mut Assets) -> Result<(), Error> {
     for (id, text) in written {
         let bytes = asset::from_base64(&text)
@@ -95,10 +107,12 @@ impl Document {
 
     /// Decode a current-version native file for validation with `from_doc`. Other
     /// versions and malformed envelopes use the version-aware diagnostics in `from_json`.
+    #[cfg(feature = "json-snapshots")]
     pub fn decode_v1(json: &str) -> Option<(Doc, Vec<CommentThread>, Assets)> {
         Self::parse_file(json).ok()
     }
 
+    #[cfg(feature = "json-snapshots")]
     fn parse_file(json: &str) -> Result<(Doc, Vec<CommentThread>, Assets), Error> {
         let invalid = |e: serde_json::Error| Error::InvalidFile(e.to_string());
         match serde_json::from_str::<File>(json) {
@@ -136,6 +150,7 @@ impl Document {
     ///
     /// # Errors
     /// Malformed or unsupported files are refused.
+    #[cfg(feature = "json-snapshots")]
     pub fn from_json(json: &str) -> Result<Self, Error> {
         let (doc, comments, assets) = Self::parse_file(json)?;
         Ok(Self::from_doc(doc, comments)?.with_assets(&assets))
@@ -192,6 +207,7 @@ impl Document {
     ///
     /// # Panics
     /// If a future model type cannot be represented in JSON.
+    #[cfg(feature = "json-snapshots")]
     #[must_use]
     pub fn to_json(&self) -> String {
         self.write(false)
@@ -202,11 +218,13 @@ impl Document {
     ///
     /// # Panics
     /// If a future model type cannot be represented in JSON.
+    #[cfg(feature = "json-snapshots")]
     #[must_use]
     pub fn to_json_with_assets(&self) -> String {
         self.write(true)
     }
 
+    #[cfg(feature = "json-snapshots")]
     fn write(&self, with_assets: bool) -> String {
         #[derive(Serialize)]
         struct Saved<'a> {

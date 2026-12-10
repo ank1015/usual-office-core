@@ -3,11 +3,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::cell::column_name;
 use crate::formula::Place;
 use crate::{
-    CellFormat, CellRef, ChartKind, DrawingContent, DrawingPlacement, Error, MAX_COLS, MAX_ROWS,
-    Range, Value, Workbook,
+    CellFormat, CellRef, ChartKind, DrawingContent, DrawingPlacement, Error, Range, Value, Workbook,
 };
 
 /// The most cells one read gives: a larger range is refused (read it in parts).
@@ -145,84 +143,7 @@ pub struct CircularReference {
     pub cell: CellRef,
 }
 
-/// A range's address: `B3` for one cell, `A1:D20`, `A:C` for whole columns, `2:4` for rows.
-pub fn range_a1(range: Range) -> String {
-    let whole_columns = range.start_row == 0 && range.end_row == MAX_ROWS - 1;
-    let whole_rows = range.start_col == 0 && range.end_col == MAX_COLS - 1;
-    if whole_columns && !whole_rows {
-        return format!(
-            "{}:{}",
-            column_name(range.start_col),
-            column_name(range.end_col)
-        );
-    }
-    if whole_rows && !whole_columns {
-        return format!("{}:{}", range.start_row + 1, range.end_row + 1);
-    }
-    let start = CellRef {
-        row: range.start_row,
-        col: range.start_col,
-    }
-    .to_a1();
-    if range.is_single_cell() {
-        return start;
-    }
-    let end = CellRef {
-        row: range.end_row,
-        col: range.end_col,
-    }
-    .to_a1();
-    format!("{start}:{end}")
-}
-
-/// The range an address names: `B3`, `A1:D20` (either corner first), `A:C`, `2:4`, with or
-/// without `$`.
-///
-/// # Errors
-///
-/// [`Error::InvalidAddress`] when it is not one, [`Error::OutOfBounds`] past the sheet's end.
-pub fn parse_range(address: &str) -> Result<Range, Error> {
-    let invalid = || Error::InvalidAddress(address.to_owned());
-    let plain: String = address.trim().chars().filter(|&c| c != '$').collect();
-    let (first, last) = plain.split_once(':').unwrap_or((&plain, &plain));
-    let letters = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphabetic());
-    let digits = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit());
-    let (a, b) = if letters(first) && letters(last) && plain.contains(':') {
-        let column = |part: &str| CellRef::from_a1(&format!("{part}1")).map(|at| at.col);
-        let (a, b) = (
-            column(first).map_err(|_| invalid())?,
-            column(last).map_err(|_| invalid())?,
-        );
-        (
-            CellRef { row: 0, col: a },
-            CellRef {
-                row: MAX_ROWS - 1,
-                col: b,
-            },
-        )
-    } else if digits(first) && digits(last) && plain.contains(':') {
-        let row = |part: &str| CellRef::from_a1(&format!("A{part}")).map(|at| at.row);
-        let (a, b) = (
-            row(first).map_err(|_| invalid())?,
-            row(last).map_err(|_| invalid())?,
-        );
-        (
-            CellRef { row: a, col: 0 },
-            CellRef {
-                row: b,
-                col: MAX_COLS - 1,
-            },
-        )
-    } else {
-        (CellRef::from_a1(first)?, CellRef::from_a1(last)?)
-    };
-    Ok(Range {
-        start_row: a.row.min(b.row),
-        start_col: a.col.min(b.col),
-        end_row: a.row.max(b.row),
-        end_col: a.col.max(b.col),
-    })
-}
+pub use crate::range::{parse_range, range_a1};
 
 impl Workbook {
     /// A spill result's anchor formula and outline, including blocked arrays at their anchor.

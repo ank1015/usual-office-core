@@ -79,10 +79,6 @@ export class WorkerRuntime implements Disposable {
     return this.#inner.bookCheckpoint() as Uint8Array<ArrayBuffer>;
   }
 
-  tabJson(target: string): string {
-    return call(() => this.#inner.tabJson(target));
-  }
-
   mountDocCheckpoint(tab: string, manifest: Uint8Array, chunks: ChunkSource): void {
     const { keys, data, lengths } = packChunks(chunks);
     call(() => this.#inner.mountDocCheckpoint(tab, manifest, keys, data, lengths));
@@ -90,10 +86,6 @@ export class WorkerRuntime implements Disposable {
 
   mountDocPacked(tab: string, bytes: Uint8Array): void {
     call(() => this.#inner.mountDocPacked(tab, bytes));
-  }
-
-  mountDocJson(tab: string, json: string): void {
-    call(() => this.#inner.mountDocJson(tab, json));
   }
 
   mountNewDoc(tab: string): void {
@@ -109,10 +101,6 @@ export class WorkerRuntime implements Disposable {
     call(() => this.#inner.mountSheetsPacked(bytes));
   }
 
-  mountSheetsJson(json: string): void {
-    call(() => this.#inner.mountSheetsJson(json));
-  }
-
   mountNewSheets(): void {
     this.#inner.mountNewSheets();
   }
@@ -124,10 +112,6 @@ export class WorkerRuntime implements Disposable {
 
   mountCanvasPacked(tab: string, bytes: Uint8Array): void {
     call(() => this.#inner.mountCanvasPacked(tab, bytes));
-  }
-
-  mountCanvasJson(tab: string, json: string): void {
-    call(() => this.#inner.mountCanvasJson(tab, json));
   }
 
   mountNewCanvas(tab: string): void {
@@ -143,8 +127,8 @@ export class WorkerRuntime implements Disposable {
     call(() => this.#inner.mountSlidesPacked(tab, bytes));
   }
 
-  mountSlidesJson(tab: string, json: string): void {
-    call(() => this.#inner.mountSlidesJson(tab, json));
+  mountNewSlides(tab: string): void {
+    call(() => this.#inner.mountNewSlides(tab));
   }
 
   unmountTab(target: string): boolean {

@@ -197,8 +197,7 @@ impl fmt::Display for Error {
             Self::InvalidFile(why) => write!(f, "not a workbook file: {why}"),
             Self::NewerFile { version } => write!(
                 f,
-                "the file is of version {version}, written by a newer app: this one reads up to {}",
-                crate::file::VERSION
+                "the file is of version {version}, written by a newer app: this one reads up to 1",
             ),
             Self::InvalidId(id) => write!(f, "{id:?} is not an ID: one is 1 to 256 characters"),
             Self::DuplicateId { kind, id } => write!(f, "a {kind} has the ID {id:?} already"),

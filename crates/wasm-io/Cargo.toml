@@ -11,9 +11,9 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 usual-base = { path = "../base" }
-usual-core = { path = "../core", features = ["files"] }
-usual-sheets = { path = "../sheets", features = ["files"] }
-usual-slides = { path = "../slides", features = ["files"] }
+usual-core = { path = "../core", default-features = false, features = ["files", "json-snapshots"] }
+usual-sheets = { path = "../sheets", default-features = false, features = ["files", "json-snapshots"] }
+usual-slides = { path = "../slides", default-features = false, features = ["files", "json-snapshots"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 wasm-bindgen = "=0.2.130"

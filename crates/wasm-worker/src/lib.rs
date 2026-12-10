@@ -215,6 +215,7 @@ impl WorkerRuntime {
     ///
     /// # Errors
     /// Returns `not_found` if `target` is not mounted.
+    #[cfg(feature = "json-snapshots")]
     #[wasm_bindgen(js_name = tabJson)]
     pub fn tab_json(&self, target: &str) -> Result<String, JsError> {
         self.inner.tab_json(target).map_err(wire_err)
@@ -250,6 +251,7 @@ impl WorkerRuntime {
 
     /// # Errors
     /// Returns an error if the JSON is invalid.
+    #[cfg(feature = "json-snapshots")]
     #[wasm_bindgen(js_name = mountDocJson)]
     pub fn mount_doc_json(&mut self, tab: &str, json: &str) -> Result<(), JsError> {
         self.inner.mount_doc_from_json(tab, json).map_err(wire_err)
@@ -285,6 +287,7 @@ impl WorkerRuntime {
 
     /// # Errors
     /// Returns an error if the JSON is invalid.
+    #[cfg(feature = "json-snapshots")]
     #[wasm_bindgen(js_name = mountSheetsJson)]
     pub fn mount_sheets_json(&mut self, json: &str) -> Result<(), JsError> {
         self.inner.mount_sheets_from_json(json).map_err(wire_err)
@@ -321,6 +324,7 @@ impl WorkerRuntime {
 
     /// # Errors
     /// Returns an error if the JSON is invalid.
+    #[cfg(feature = "json-snapshots")]
     #[wasm_bindgen(js_name = mountCanvasJson)]
     pub fn mount_canvas_json(&mut self, tab: &str, json: &str) -> Result<(), JsError> {
         self.inner
@@ -359,11 +363,21 @@ impl WorkerRuntime {
 
     /// # Errors
     /// Returns an error if the JSON is invalid.
+    #[cfg(feature = "json-snapshots")]
     #[wasm_bindgen(js_name = mountSlidesJson)]
     pub fn mount_slides_json(&mut self, tab: &str, json: &str) -> Result<(), JsError> {
         self.inner
             .mount_slides_from_json(tab, json)
             .map_err(wire_err)
+    }
+
+    /// Mounts a fresh blank widescreen slides deck tab without JSON.
+    ///
+    /// # Errors
+    /// Returns an error if the built-in blank template fails to construct.
+    #[wasm_bindgen(js_name = mountNewSlides)]
+    pub fn mount_new_slides(&mut self, tab: &str) -> Result<(), JsError> {
+        self.inner.mount_new_slides(tab).map_err(wire_err)
     }
 
     #[wasm_bindgen(js_name = unmountTab)]

@@ -10,6 +10,7 @@ use crate::model::Deck;
 pub(crate) struct Builtin {
     pub id: &'static str,
     pub name: String,
+    #[cfg_attr(not(feature = "views"), allow(dead_code))]
     pub group: &'static str,
     family: Family,
     /// The scheme colour it is drawn in (`accent1`…, or the family's own for the plain one),

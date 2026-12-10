@@ -7,9 +7,14 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = ["files"]
+default = ["files", "views", "json-snapshots"]
 # Word files (.docx): reading and writing them. Off in a build that only applies changes.
 files = ["dep:usual-ooxml"]
+# Editor views, view patching, and resolved document styles. Off in headless worker builds.
+views = []
+# Full-document JSON snapshot serialization (`Document::to_json` / `Document::from_json`).
+# Off in headless binary-checkpoint-only worker builds.
+json-snapshots = []
 # TypeScript types for the bindings, generated from these very types. Only the wasm crate turns it on.
 tsify = ["dep:tsify", "dep:wasm-bindgen", "usual-base/tsify"]
 # Checks that every operation applied to a small document is reversed exactly. On in the

@@ -684,39 +684,7 @@
       "examples": [
         {
           "clip": {
-            "shapes": [
-              {
-                "shape": {
-                  "id": "x",
-                  "nv": {
-                    "cNvPr": {
-                      "id": 2,
-                      "name": "Rectangle 1"
-                    },
-                    "cNvSpPr": {},
-                    "nvPr": {}
-                  },
-                  "spPr": {
-                    "geometry": {
-                      "preset": {
-                        "avLst": {},
-                        "prst": "rect"
-                      }
-                    },
-                    "xfrm": {
-                      "ext": {
-                        "cx": 952500,
-                        "cy": 952500
-                      },
-                      "off": {
-                        "x": 0,
-                        "y": 0
-                      }
-                    }
-                  }
-                }
-              }
-            ]
+            "shapes": "<uo:shapes><p:sp uo:id=\"x\"><p:nvSpPr><p:cNvPr id=\"2\" name=\"Rectangle 1\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"952500\" cy=\"952500\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:sp></uo:shapes>"
           },
           "ids": {
             "x": "x2"

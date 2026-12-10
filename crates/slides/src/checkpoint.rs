@@ -1,5 +1,8 @@
 //! Versioned chunked binary checkpointing for [`Deck`].
 //!
+//! Pure binary (`usual_base::bin`) + compact internal XML (`XmlElement::write` / `read`) with
+//! ZERO `serde_json` calls.
+//!
 //! Layout:
 //! - **Manifest** (`kind::SLIDES_MANIFEST`): revision, slide/notes sizes, themes, masters/layouts,
 //!   sections, custom shows, notes/handout masters, assets metadata (ID, path, content-type,
@@ -12,23 +15,26 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
-use serde::{Deserialize, Serialize};
 use usual_base::bin::{BinReader, BinWriter, kind};
 use usual_base::{
-    Assets, CheckpointDelta, ChunkedCheckpoint, Error as BaseError, FxBuildHasher, FxHashMap,
-    FxHashSet, Result as BaseResult,
+    Assets, Author, AuthorKind, CheckpointDelta, ChunkedCheckpoint, Error as BaseError,
+    FxBuildHasher, FxHashMap, FxHashSet, Result as BaseResult,
 };
 use usual_drawingml::table::TableStyleList;
-use usual_drawingml::xml::Kept;
+use usual_drawingml::theme::ThemeXml;
+use usual_drawingml::xml::{read_internal, read_kept_bin, write_internal, write_kept_bin};
 
-use crate::chart::ChartPart;
+use crate::chart::{ChartLink, ChartPart};
 use crate::model::{
-    Asset, CustomShow, Deck, KeptPart, Master, NotesMaster, NotesSize, Package, Part, Section,
-    Slide, SlideSize, Theme,
+    Asset, CustomShow, Deck, KeptPart, Layout, Master, NotesMaster, NotesSize, Package, Part, Rel,
+    Rels, Section, Slide, SlideSize, Theme,
 };
 use crate::pml::{
-    CommentAuthorListXml, CorePropsXml, ModernAuthorListXml, PresentationPropsXml, PresentationXml,
+    CommentAuthorListXml, CommentListXml, CorePropsXml, IdEntry, LayoutXml, MasterXml,
+    ModernAuthorListXml, ModernCommentListXml, NotesMasterXml, NotesXml, PresentationPropsXml,
+    PresentationXml, SlideXml,
 };
+use crate::xml_serde::XmlRoot;
 
 fn slide_key(id: &str) -> String {
     format!("p:s:{id}")
@@ -89,9 +95,23 @@ impl Deck {
             height: r.read_i64_var()?,
         };
 
-        let meta_str = r.read_str()?;
-        let meta: ManifestMeta =
-            serde_json::from_str(meta_str).map_err(|e| BaseError::invalid_file(e.to_string()))?;
+        let themes = r.read_vec(|r| Ok(Arc::new(read_theme(r)?)))?;
+        let masters = r.read_vec(|r| Ok(Arc::new(read_master(r)?)))?;
+        let sections = r.read_vec(read_section)?;
+        let sections_kept = read_kept_bin(&mut r)?;
+        let shows = r.read_vec(read_custom_show)?;
+        let notes_master = r.read_opt(|r| Ok(Arc::new(read_notes_master(r)?)))?;
+        let handout_master = r.read_opt(|r| Ok(Arc::new(read_notes_master(r)?)))?;
+        let comment_authors =
+            r.read_opt(|r| Ok(Arc::new(read_part::<CommentAuthorListXml>(r)?)))?;
+        let authors = r.read_opt(|r| Ok(Arc::new(read_part::<ModernAuthorListXml>(r)?)))?;
+        let show_settings = r.read_opt(|r| Ok(Arc::new(read_part::<PresentationPropsXml>(r)?)))?;
+        let table_styles = r.read_opt(|r| Ok(Arc::new(read_part::<TableStyleList>(r)?)))?;
+        let properties = r.read_opt(|r| Ok(Arc::new(read_part::<CorePropsXml>(r)?)))?;
+        let presentation = Arc::new(read_part::<PresentationXml>(&mut r)?);
+        let kept = r.read_vec(read_kept_part)?;
+        let charts = r.read_vec(|r| Ok(Arc::new(read_chart_part(r)?)))?;
+        let package = Arc::new(read_package(&mut r)?);
 
         let mut assets = r.read_vec(|r| {
             let id = r.read_string()?;
@@ -126,24 +146,24 @@ impl Deck {
             revision,
             size,
             notes_size,
-            themes: meta.themes,
-            masters: meta.masters,
+            themes,
+            masters,
             slides,
-            sections: meta.sections,
-            sections_kept: meta.sections_kept,
-            shows: meta.shows,
-            notes_master: meta.notes_master,
-            handout_master: meta.handout_master,
+            sections,
+            sections_kept,
+            shows,
+            notes_master,
+            handout_master,
             assets,
-            comment_authors: meta.comment_authors,
-            authors: meta.authors,
-            show_settings: meta.show_settings,
-            table_styles: meta.table_styles,
-            properties: meta.properties,
-            presentation: meta.presentation,
-            kept: meta.kept,
-            charts: meta.charts,
-            package: meta.package,
+            comment_authors,
+            authors,
+            show_settings,
+            table_styles,
+            properties,
+            presentation,
+            kept,
+            charts,
+            package,
             unchanged: BTreeMap::new(),
             index: OnceLock::new(),
             dirty_slides: Some(BTreeSet::new()),
@@ -208,46 +228,6 @@ impl ChunkedCheckpoint for Deck {
     }
 }
 
-#[derive(Serialize)]
-struct ManifestMetaRef<'a> {
-    themes: &'a [Arc<Theme>],
-    masters: &'a [Arc<Master>],
-    sections: &'a [Section],
-    sections_kept: &'a Kept,
-    shows: &'a [CustomShow],
-    notes_master: Option<&'a Arc<NotesMaster>>,
-    handout_master: Option<&'a Arc<NotesMaster>>,
-    comment_authors: Option<&'a Arc<Part<CommentAuthorListXml>>>,
-    authors: Option<&'a Arc<Part<ModernAuthorListXml>>>,
-    show_settings: Option<&'a Arc<Part<PresentationPropsXml>>>,
-    table_styles: Option<&'a Arc<Part<TableStyleList>>>,
-    properties: Option<&'a Arc<Part<CorePropsXml>>>,
-    presentation: &'a Arc<Part<PresentationXml>>,
-    kept: &'a [KeptPart],
-    charts: &'a [Arc<ChartPart>],
-    package: &'a Arc<Package>,
-}
-
-#[derive(Deserialize)]
-struct ManifestMeta {
-    themes: Vec<Arc<Theme>>,
-    masters: Vec<Arc<Master>>,
-    sections: Vec<Section>,
-    sections_kept: Kept,
-    shows: Vec<CustomShow>,
-    notes_master: Option<Arc<NotesMaster>>,
-    handout_master: Option<Arc<NotesMaster>>,
-    comment_authors: Option<Arc<Part<CommentAuthorListXml>>>,
-    authors: Option<Arc<Part<ModernAuthorListXml>>>,
-    show_settings: Option<Arc<Part<PresentationPropsXml>>>,
-    table_styles: Option<Arc<Part<TableStyleList>>>,
-    properties: Option<Arc<Part<CorePropsXml>>>,
-    presentation: Arc<Part<PresentationXml>>,
-    kept: Vec<KeptPart>,
-    charts: Vec<Arc<ChartPart>>,
-    package: Arc<Package>,
-}
-
 fn encode_manifest(deck: &Deck) -> Vec<u8> {
     let mut w = BinWriter::with_capacity(2048);
     w.write_header(kind::SLIDES_MANIFEST);
@@ -258,26 +238,22 @@ fn encode_manifest(deck: &Deck) -> Vec<u8> {
     w.write_i64_var(deck.notes_size.width);
     w.write_i64_var(deck.notes_size.height);
 
-    let meta = ManifestMetaRef {
-        themes: &deck.themes,
-        masters: &deck.masters,
-        sections: &deck.sections,
-        sections_kept: &deck.sections_kept,
-        shows: &deck.shows,
-        notes_master: deck.notes_master.as_ref(),
-        handout_master: deck.handout_master.as_ref(),
-        comment_authors: deck.comment_authors.as_ref(),
-        authors: deck.authors.as_ref(),
-        show_settings: deck.show_settings.as_ref(),
-        table_styles: deck.table_styles.as_ref(),
-        properties: deck.properties.as_ref(),
-        presentation: &deck.presentation,
-        kept: &deck.kept,
-        charts: &deck.charts,
-        package: &deck.package,
-    };
-    let meta_json = serde_json::to_string(&meta).expect("slides manifest always serializes");
-    w.write_str(&meta_json);
+    w.write_slice(&deck.themes, |w, t| write_theme(w, t));
+    w.write_slice(&deck.masters, |w, m| write_master(w, m));
+    w.write_slice(&deck.sections, write_section);
+    write_kept_bin(&mut w, &deck.sections_kept);
+    w.write_slice(&deck.shows, write_custom_show);
+    w.write_opt(deck.notes_master.as_deref(), write_notes_master);
+    w.write_opt(deck.handout_master.as_deref(), write_notes_master);
+    w.write_opt(deck.comment_authors.as_deref(), write_part);
+    w.write_opt(deck.authors.as_deref(), write_part);
+    w.write_opt(deck.show_settings.as_deref(), write_part);
+    w.write_opt(deck.table_styles.as_deref(), write_part);
+    w.write_opt(deck.properties.as_deref(), write_part);
+    write_part(&mut w, &deck.presentation);
+    w.write_slice(&deck.kept, write_kept_part);
+    w.write_slice(&deck.charts, |w, c| write_chart_part(w, c));
+    write_package(&mut w, &deck.package);
 
     w.write_slice(&deck.assets, |w, a| {
         w.write_str(&a.id);
@@ -295,21 +271,313 @@ fn encode_manifest(deck: &Deck) -> Vec<u8> {
 }
 
 fn encode_slide_chunk(slide: &Slide) -> Vec<u8> {
-    let payload = serde_json::to_string(slide).expect("slide always serializes");
-    let mut w = BinWriter::with_capacity(24 + payload.len());
+    let mut w = BinWriter::with_capacity(512);
     w.write_header(kind::SLIDES_SLIDE);
     w.write_u64_var(slide.revision);
-    w.write_str(&payload);
+    w.write_str(&slide.id);
+    w.write_str(&slide.path);
+    write_xml(&mut w, &slide.entry);
+    w.write_str(&slide.layout);
+    w.write_opt(slide.updated_by.as_ref(), write_author);
+    w.write_opt(slide.updated_at.as_ref(), |w, &t| w.write_i64_var(t));
+    write_xml(&mut w, &slide.xml);
+    write_rels(&mut w, &slide.rels);
+    w.write_opt(slide.notes.as_ref(), write_part);
+    w.write_opt(slide.comments.as_ref(), write_part);
+    w.write_opt(slide.threads.as_ref(), write_part);
     w.into_bytes()
 }
 
 fn decode_slide_chunk(bytes: &[u8]) -> BaseResult<Slide> {
     let mut r = BinReader::new(bytes);
     r.read_header(kind::SLIDES_SLIDE)?;
-    let _rev = r.read_u64_var()?;
-    let payload = r.read_str()?;
+    let revision = r.read_u64_var()?;
+    let id = r.read_string()?;
+    let path = r.read_string()?;
+    let entry: IdEntry = read_xml(&mut r)?;
+    let layout = r.read_string()?;
+    let updated_by = r.read_opt(read_author)?;
+    let updated_at = r.read_opt(BinReader::read_i64_var)?;
+    let xml: SlideXml = read_xml(&mut r)?;
+    let rels = read_rels(&mut r)?;
+    let notes = r.read_opt(read_part::<NotesXml>)?;
+    let comments = r.read_opt(read_part::<CommentListXml>)?;
+    let threads = r.read_opt(read_part::<ModernCommentListXml>)?;
     r.finish()?;
-    serde_json::from_str(payload).map_err(|e| BaseError::invalid_file(e.to_string()))
+    Ok(Slide {
+        id,
+        path,
+        entry,
+        layout,
+        revision,
+        updated_by,
+        updated_at,
+        xml,
+        rels,
+        notes,
+        comments,
+        threads,
+    })
+}
+
+fn write_xml<T: XmlRoot>(w: &mut BinWriter, value: &T) {
+    let xml = write_internal(value, T::ROOT);
+    w.write_str(&xml);
+}
+
+fn read_xml<T: XmlRoot>(r: &mut BinReader<'_>) -> BaseResult<T> {
+    let xml = r.read_str()?;
+    read_internal::<T>(xml).map_err(BaseError::invalid_file)
+}
+
+fn write_rels(w: &mut BinWriter, rels: &Rels) {
+    w.write_slice(rels, |w, rel| {
+        w.write_str(&rel.id);
+        w.write_str(&rel.kind);
+        w.write_str(&rel.target);
+        w.write_bool(rel.external);
+        w.write_str(&rel.written);
+    });
+}
+
+fn read_rels(r: &mut BinReader<'_>) -> BaseResult<Rels> {
+    r.read_vec(|r| {
+        Ok(Rel {
+            id: r.read_string()?,
+            kind: r.read_string()?,
+            target: r.read_string()?,
+            external: r.read_bool()?,
+            written: r.read_string()?,
+        })
+    })
+}
+
+fn write_part<T: XmlRoot>(w: &mut BinWriter, part: &Part<T>) {
+    w.write_str(&part.path);
+    write_xml(w, &part.xml);
+    write_rels(w, &part.rels);
+}
+
+fn read_part<T: XmlRoot>(r: &mut BinReader<'_>) -> BaseResult<Part<T>> {
+    Ok(Part {
+        path: r.read_string()?,
+        xml: read_xml(r)?,
+        rels: read_rels(r)?,
+    })
+}
+
+fn write_author(w: &mut BinWriter, a: &Author) {
+    w.write_str(&a.id);
+    w.write_u8(match a.kind {
+        AuthorKind::Person => 0,
+        AuthorKind::Agent => 1,
+    });
+    w.write_str(&a.name);
+}
+
+fn read_author(r: &mut BinReader<'_>) -> BaseResult<Author> {
+    let id = r.read_string()?;
+    let kind = match r.read_u8()? {
+        0 => AuthorKind::Person,
+        1 => AuthorKind::Agent,
+        other => {
+            return Err(BaseError::invalid_file(format!(
+                "invalid AuthorKind {other}"
+            )));
+        }
+    };
+    let name = r.read_string()?;
+    Ok(Author { id, kind, name })
+}
+
+fn write_theme(w: &mut BinWriter, t: &Theme) {
+    w.write_str(&t.id);
+    w.write_str(&t.path);
+    write_xml(w, &t.xml);
+    write_rels(w, &t.rels);
+}
+
+fn read_theme(r: &mut BinReader<'_>) -> BaseResult<Theme> {
+    Ok(Theme {
+        id: r.read_string()?,
+        path: r.read_string()?,
+        xml: read_xml::<ThemeXml>(r)?,
+        rels: read_rels(r)?,
+    })
+}
+
+fn write_layout(w: &mut BinWriter, l: &Layout) {
+    w.write_str(&l.id);
+    w.write_str(&l.path);
+    write_xml(w, &l.entry);
+    w.write_u64_var(l.revision);
+    w.write_opt(l.updated_by.as_ref(), write_author);
+    w.write_opt(l.updated_at.as_ref(), |w, &t| w.write_i64_var(t));
+    write_xml(w, &l.xml);
+    write_rels(w, &l.rels);
+}
+
+fn read_layout(r: &mut BinReader<'_>) -> BaseResult<Layout> {
+    Ok(Layout {
+        id: r.read_string()?,
+        path: r.read_string()?,
+        entry: read_xml::<IdEntry>(r)?,
+        revision: r.read_u64_var()?,
+        updated_by: r.read_opt(read_author)?,
+        updated_at: r.read_opt(BinReader::read_i64_var)?,
+        xml: read_xml::<LayoutXml>(r)?,
+        rels: read_rels(r)?,
+    })
+}
+
+fn write_master(w: &mut BinWriter, m: &Master) {
+    w.write_str(&m.id);
+    w.write_str(&m.path);
+    write_xml(w, &m.entry);
+    w.write_str(&m.theme);
+    w.write_u64_var(m.revision);
+    w.write_opt(m.updated_by.as_ref(), write_author);
+    w.write_opt(m.updated_at.as_ref(), |w, &t| w.write_i64_var(t));
+    write_xml(w, &m.xml);
+    write_rels(w, &m.rels);
+    w.write_slice(&m.layouts, |w, l| write_layout(w, l));
+}
+
+fn read_master(r: &mut BinReader<'_>) -> BaseResult<Master> {
+    Ok(Master {
+        id: r.read_string()?,
+        path: r.read_string()?,
+        entry: read_xml::<IdEntry>(r)?,
+        theme: r.read_string()?,
+        revision: r.read_u64_var()?,
+        updated_by: r.read_opt(read_author)?,
+        updated_at: r.read_opt(BinReader::read_i64_var)?,
+        xml: read_xml::<MasterXml>(r)?,
+        rels: read_rels(r)?,
+        layouts: r.read_vec(|r| Ok(Arc::new(read_layout(r)?)))?,
+    })
+}
+
+fn write_notes_master(w: &mut BinWriter, m: &NotesMaster) {
+    w.write_str(&m.id);
+    w.write_str(&m.path);
+    write_xml(w, &m.entry);
+    w.write_opt(m.theme.as_ref(), |w, s| w.write_str(s));
+    write_xml(w, &m.xml);
+    write_rels(w, &m.rels);
+}
+
+fn read_notes_master(r: &mut BinReader<'_>) -> BaseResult<NotesMaster> {
+    Ok(NotesMaster {
+        id: r.read_string()?,
+        path: r.read_string()?,
+        entry: read_xml::<IdEntry>(r)?,
+        theme: r.read_opt(BinReader::read_string)?,
+        xml: read_xml::<NotesMasterXml>(r)?,
+        rels: read_rels(r)?,
+    })
+}
+
+fn write_section(w: &mut BinWriter, s: &Section) {
+    w.write_str(&s.id);
+    w.write_str(&s.name);
+    w.write_usize(s.start);
+    w.write_opt(s.guid.as_ref(), |w, g| w.write_str(g));
+    write_kept_bin(w, &s.kept);
+}
+
+fn read_section(r: &mut BinReader<'_>) -> BaseResult<Section> {
+    Ok(Section {
+        id: r.read_string()?,
+        name: r.read_string()?,
+        start: r.read_usize()?,
+        guid: r.read_opt(BinReader::read_string)?,
+        kept: read_kept_bin(r)?,
+    })
+}
+
+fn write_custom_show(w: &mut BinWriter, s: &CustomShow) {
+    w.write_str(&s.id);
+    w.write_str(&s.name);
+    w.write_u32_var(s.number);
+    w.write_slice(&s.slides, |w, id| w.write_str(id));
+    write_kept_bin(w, &s.kept);
+}
+
+fn read_custom_show(r: &mut BinReader<'_>) -> BaseResult<CustomShow> {
+    Ok(CustomShow {
+        id: r.read_string()?,
+        name: r.read_string()?,
+        number: r.read_u32_var()?,
+        slides: r.read_vec(BinReader::read_string)?,
+        kept: read_kept_bin(r)?,
+    })
+}
+
+fn write_kept_part(w: &mut BinWriter, k: &KeptPart) {
+    w.write_str(&k.path);
+    w.write_str(&k.content_type);
+    w.write_str(&k.asset);
+    write_rels(w, &k.rels);
+}
+
+fn read_kept_part(r: &mut BinReader<'_>) -> BaseResult<KeptPart> {
+    Ok(KeptPart {
+        path: r.read_string()?,
+        content_type: r.read_string()?,
+        asset: r.read_string()?,
+        rels: read_rels(r)?,
+    })
+}
+
+fn write_chart_part(w: &mut BinWriter, c: &ChartPart) {
+    w.write_str(&c.path);
+    w.write_str(&c.xml);
+    write_rels(w, &c.rels);
+    w.write_opt(c.link.as_ref(), |w, l| {
+        w.write_str(&l.tab);
+        w.write_str(&l.range);
+    });
+}
+
+fn read_chart_part(r: &mut BinReader<'_>) -> BaseResult<ChartPart> {
+    Ok(ChartPart {
+        path: r.read_string()?,
+        xml: r.read_string()?,
+        rels: read_rels(r)?,
+        link: r.read_opt(|r| {
+            Ok(ChartLink {
+                tab: r.read_string()?,
+                range: r.read_string()?,
+            })
+        })?,
+    })
+}
+
+fn write_package(w: &mut BinWriter, p: &Package) {
+    w.write_slice(&p.defaults, |w, (a, b)| {
+        w.write_str(a);
+        w.write_str(b);
+    });
+    w.write_slice(&p.overrides, |w, (a, b)| {
+        w.write_str(a);
+        w.write_str(b);
+    });
+    write_rels(w, &p.rels);
+    w.write_slice(&p.order, |w, s| w.write_str(s));
+}
+
+fn read_package(r: &mut BinReader<'_>) -> BaseResult<Package> {
+    let defaults = r.read_vec(|r| Ok((r.read_string()?, r.read_string()?)))?;
+    let overrides = r.read_vec(|r| Ok((r.read_string()?, r.read_string()?)))?;
+    let rels = read_rels(r)?;
+    let order = r.read_vec(BinReader::read_string)?;
+    Ok(Package {
+        defaults,
+        overrides,
+        rels,
+        order,
+    })
 }
 
 #[cfg(test)]

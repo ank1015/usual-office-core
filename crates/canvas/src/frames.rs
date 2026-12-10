@@ -757,7 +757,7 @@ impl Tx<'_> {
             return Err(Error::invalid(format!("there is no stack place {index}")));
         }
         self.frames_limit(1)?;
-        crate::file::check_frame_record(&record)?;
+        check_frame_record(&record)?;
         self.written(&record.html)?;
         // A reverse is a write like any other: the inline-data rule (CANVAS-AGENT-021), the
         // applying author as the last editor, and an approval dropped as a source write drops
@@ -1426,6 +1426,103 @@ fn face_of(mime: &str, bytes: &[u8], given: Option<FontFaceInput>) -> Result<Opt
         style: given.style.or(read.style).ok_or_else(|| missing("style"))?,
         variation_settings: given.variation_settings,
     }))
+}
+
+/// Checks a frame record's fields (CANVAS-MODEL-007), as `restoreFrame` and the file need.
+pub fn check_frame_record(r: &FrameRecord) -> Result<()> {
+    use crate::model::{MAX_SOURCE_BYTES, MAX_VERSIONS};
+    let at = |what: &str, e: Error| {
+        Error::new(
+            e.code(),
+            format!("frame {:?}: {what}: {}", r.id, e.message()),
+        )
+    };
+    check_id(&r.id).map_err(|e| at("id", e))?;
+    if check_name(&r.name, 100, "frame name").map_err(|e| at("name", e))? != r.name {
+        return Err(Error::invalid(format!(
+            "frame {:?}: its name has white space around it",
+            r.id
+        )));
+    }
+    let range = |value: f64, min: f64, max: f64, what: &str| {
+        if value.is_finite() && value >= min && value <= max {
+            Ok(())
+        } else {
+            Err(Error::invalid(format!(
+                "frame {:?}: {what} is out of its range",
+                r.id
+            )))
+        }
+    };
+    range(r.x, -1e6, 1e6, "x")?;
+    range(r.y, -1e6, 1e6, "y")?;
+    range(r.width, 1.0, 30_000.0, "width")?;
+    range(r.height, 1.0, 100_000.0, "height")?;
+    if !(r.rotation.is_finite() && r.rotation > -180.0 && r.rotation <= 180.0) {
+        return Err(Error::invalid(format!(
+            "frame {:?}: rotation is out of its range",
+            r.id
+        )));
+    }
+    if r.html.len() > MAX_SOURCE_BYTES {
+        return Err(Error::too_large(format!(
+            "frame {:?}: its source is over {MAX_SOURCE_BYTES} bytes",
+            r.id
+        )));
+    }
+    if r.next_element_id == 0 || r.revision == 0 || r.next_version == 0 {
+        return Err(Error::invalid(format!("frame {:?}: a counter is 0", r.id)));
+    }
+    r.created_by.check().map_err(|e| at("createdBy", e))?;
+    r.updated_by.check().map_err(|e| at("updatedBy", e))?;
+    if let Some(approval) = &r.approval {
+        approval.by.check().map_err(|e| at("approval", e))?;
+        if let Some(via) = &approval.via {
+            via.check().map_err(|e| at("approval", e))?;
+        }
+    }
+    if r.versions.len() > MAX_VERSIONS {
+        return Err(Error::invalid(format!(
+            "frame {:?} keeps more than {MAX_VERSIONS} versions",
+            r.id
+        )));
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    let mut total = 0usize;
+    for v in &r.versions {
+        total = total.saturating_add(v.html.len());
+        if v.html.len() > MAX_SOURCE_BYTES || total > crate::model::MAX_VERSION_BYTES {
+            return Err(Error::too_large(format!(
+                "frame {:?}: its versions are over {} bytes of source together",
+                r.id,
+                crate::model::MAX_VERSION_BYTES
+            )));
+        }
+        let fits = (1.0..=30_000.0).contains(&v.width) && (1.0..=100_000.0).contains(&v.height);
+        if !fits {
+            return Err(Error::invalid(format!(
+                "frame {:?}: version {:?}'s size is out of its range",
+                r.id, v.id
+            )));
+        }
+        let n =
+            v.id.strip_prefix('v')
+                .filter(|d| !d.starts_with('0'))
+                .and_then(|d| d.parse::<u64>().ok())
+                .filter(|&n| n >= 1 && n < r.next_version);
+        if n.is_none() || !ids.insert(v.id.clone()) {
+            return Err(Error::invalid(format!(
+                "frame {:?}: {:?} is not a version id it issued",
+                r.id, v.id
+            )));
+        }
+        v.saved_by.check().map_err(|e| at("version", e))?;
+        if let Some(label) = &v.label {
+            crate::util::check_text_len(label, 100, "version label")
+                .map_err(|e| at("version", e))?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
