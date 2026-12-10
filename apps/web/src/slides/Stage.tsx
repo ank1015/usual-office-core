@@ -465,6 +465,8 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
           checked: view.state.ruler,
           run: () => view.set({ ruler: !view.state.ruler }),
         },
+        { type: 'divider' },
+        commentEntry,
       ];
     const only = picked.length === 1 ? picked[0] : undefined;
     const theirs = objectMenu(book, view, picked, clipboard);
