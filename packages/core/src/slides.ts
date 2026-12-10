@@ -92,6 +92,7 @@ export type {
   SlidesFrameItem as FrameItem,
   SlidesImageItem as ImageItem,
   SlidesCellBox as CellBox,
+  SlidesCorrections as Corrections,
 } from '../wasm/usual_wasm.js';
 
 /** A run measured: each grapheme cluster's length in UTF-16 code units and its advance in px
@@ -407,7 +408,12 @@ export class Deck implements Disposable {
     return read(() => this.#inner.tableStyles());
   }
 
-  /** A picture's asset, crop, fit, transparency and alt text. */
+  /** The Picture Styles gallery's names, in its order (`setPictureStyle`'s 0 to 27). */
+  pictureStyles(): string[] {
+    return read(() => this.#inner.pictureStyles());
+  }
+
+  /** A picture's asset, crop, fit, transparency, corrections and alt text. */
   picture(id: string): PictureView | null {
     return read(() => this.#inner.picture(id));
   }
