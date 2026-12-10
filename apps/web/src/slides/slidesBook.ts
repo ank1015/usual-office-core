@@ -1,0 +1,283 @@
+// A slides tab kept by the workbook's log (SLIDES-TAB-001, spec/changes "The log"): each gesture
+// is one batch, committed as a change of the tab's slides part, undo and redo too; others'
+// changes are applied as they are accepted; the deck is folded into the tab's record after
+// accepted changes paint and when the page is hidden or closed (CHANGE-LOG-006).
+import { addAsset } from '@usual-office/core';
+import type { Change, Part } from '@usual-office/core/book';
+import type { Deck, Op } from '@usual-office/core/slides';
+
+import { showToast } from '../editor/toast.tsx';
+import { GONE, slidesContent, type OpenWorkbook, type OpenedTab } from '../store/workbook.ts';
+import { addedAssets, slidesEngine } from '../store/local.ts';
+
+export type SaveStatus = 'saved' | 'saving' | 'failed';
+
+/** How long after a step's last batch a batch with the same key still joins it (README). */
+const JOIN_MS = 1500;
+/** The most undo steps kept (README). */
+const MAX_STEPS = 100;
+
+type Step = { ops: Op[]; key: string | undefined; last: number };
+
+const touches = (change: Change, tab: string) =>
+  change.parts.some((p) => p.kind === 'slides' && p.tab === tab);
+
+/** Slides operations as a change carries them: an asset's bytes named by their asset ID, the
+ * page given them first (CHANGE-ASSET-003). `known` learns which asset each one's bytes are. */
+function logged(ops: readonly Op[], known: Map<string, string>): Op[] {
+  return ops.map((op) => {
+    if (op.type !== 'addAsset' || !(op.bytes instanceof Uint8Array)) return op;
+    const asset = addAsset(op.bytes);
+    known.set(op.id, asset);
+    return { ...op, bytes: { asset } };
+  });
+}
+
+export class SlidesBook {
+  readonly workbook: OpenWorkbook;
+  readonly tab: string;
+  #deck: Deck | undefined;
+  #opened: OpenedTab<Deck> | undefined;
+  #known = new Map<string, string>();
+  #undo: Step[] = [];
+  #redo: Step[] = [];
+  #listeners = new Set<() => void>();
+  /** Bumped on every change to the deck, for what draws it. */
+  version = 0;
+  #cancel: (() => void) | undefined;
+  #folding: Promise<void> | undefined;
+  #unfolded = false;
+  #closed: Promise<void> | undefined;
+  #stop: () => void;
+
+  private constructor(workbook: OpenWorkbook, tab: string) {
+    this.workbook = workbook;
+    this.tab = tab;
+    this.#stop = workbook.subscribe({
+      changed: (applied) => {
+        if (!applied.some((a) => touches(a.change, tab))) return;
+        this.#unfolded = true;
+        this.#changed();
+      },
+      dropped: (change, error) => {
+        if (!touches(change, tab)) return;
+        this.#forget();
+        if (error !== GONE) showToast('A workbook change conflicted with this edit.');
+        this.#changed();
+      },
+      reversed: (change) => {
+        if (touches(change, tab)) this.#forget();
+      },
+      saved: (saved) => {
+        if (saved) this.#schedule();
+        this.#notify();
+      },
+      failed: () => this.#notify(),
+    });
+  }
+
+  /** The tab's deck at the copy's revision. Undefined when the tab has no content. */
+  static async open(workbook: OpenWorkbook, tab: string): Promise<SlidesBook | undefined> {
+    const book = new SlidesBook(workbook, tab);
+    try {
+      const opened = await workbook.openSlides(tab, (deck) => {
+        book.#deck = deck;
+        return slidesEngine(deck);
+      });
+      if (!opened) {
+        book.#stop();
+        return undefined;
+      }
+      book.#opened = opened;
+      for (const { id, asset } of opened.assets) book.#known.set(id, asset);
+      if (opened.applied) {
+        book.#unfolded = true;
+        book.#schedule();
+      }
+      return book;
+    } catch (error) {
+      book.#stop();
+      throw error;
+    }
+  }
+
+  get deck(): Deck {
+    if (!this.#deck) throw new Error('This presentation was closed.');
+    return this.#deck;
+  }
+
+  get canUndo(): boolean {
+    return this.#undo.length > 0;
+  }
+
+  get canRedo(): boolean {
+    return this.#redo.length > 0;
+  }
+
+  /** "Saved to this device" once every change this page made is accepted (CHANGE-LOG-007). */
+  get status(): SaveStatus {
+    if (this.workbook.failed) return 'failed';
+    return this.workbook.copy.saved ? 'saved' : 'saving';
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  };
+
+  #notify(): void {
+    for (const listener of this.#listeners) listener();
+  }
+
+  #changed(): void {
+    this.version++;
+    this.#notify();
+  }
+
+  #forget(): void {
+    this.#undo = [];
+    this.#redo = [];
+  }
+
+  /** Applies one batch as one change of the log; answers its reverse. Refused, throws and
+   * nothing changes. */
+  #commit(ops: Op[]): Op[] {
+    const parts: Part[] = [{ kind: 'slides', tab: this.tab, ops: logged(ops, this.#known) }];
+    const reverse = this.workbook.edit(parts);
+    for (const part of parts)
+      if (part.kind === 'slides')
+        for (const { id, asset } of addedAssets(part.ops)) this.#known.set(id, asset);
+    this.#unfolded = true;
+    this.#changed();
+    return reverse.parts.flatMap((p) => (p.kind === 'slides' && p.tab === this.tab ? p.ops : []));
+  }
+
+  /**
+   * One gesture's batch (README "Undo"): applied and committed, its reverse an undo step. A
+   * batch with the same `key` as the step on top, within 1,500 ms, joins it.
+   */
+  apply(ops: Op[], key?: string): Op[] {
+    if (!ops.length) return [];
+    const reverse = this.#commit(ops);
+    const now = Date.now();
+    const top = this.#undo.at(-1);
+    if (top && key !== undefined && top.key === key && now - top.last < JOIN_MS) {
+      top.ops = [...reverse, ...top.ops];
+      top.last = now;
+    } else {
+      this.#undo.push({ ops: reverse, key, last: now });
+      if (this.#undo.length > MAX_STEPS) this.#undo.shift();
+    }
+    this.#redo = [];
+    return reverse;
+  }
+
+  /** Ends joining: the next batch starts a step of its own. */
+  seal(): void {
+    const top = this.#undo.at(-1);
+    if (top) top.key = undefined;
+  }
+
+  undo(): void {
+    this.#travel(this.#undo, this.#redo);
+  }
+
+  redo(): void {
+    this.#travel(this.#redo, this.#undo);
+  }
+
+  #travel(from: Step[], to: Step[]): void {
+    const step = from.pop();
+    if (!step) return;
+    try {
+      to.push({ ops: this.#commit(step.ops), key: undefined, last: 0 });
+    } catch {
+      // What it would put back no longer fits the deck: the history is of no more use.
+      this.#forget();
+      showToast("This can't be undone.");
+      this.#notify();
+    }
+  }
+
+  /** Folds the accepted changes into the tab's record once this paints (CHANGE-LOG-006). */
+  #schedule(): void {
+    if (this.#cancel || this.#folding || this.#closed) return;
+    const fold = () => {
+      this.#cancel = undefined;
+      void this.fold().catch(() => undefined);
+    };
+    let after: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => {
+      after = setTimeout(fold);
+    });
+    const late = setTimeout(fold, 100);
+    this.#cancel = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(after);
+      clearTimeout(late);
+    };
+  }
+
+  /** Writes the deck, as every accepted change leaves it, into the tab's record. */
+  fold = async (): Promise<void> => {
+    this.#cancel?.();
+    this.#cancel = undefined;
+    if (this.#folding) await this.#folding;
+    const deck = this.#deck;
+    if (!deck || !this.#unfolded || !this.workbook.copy.saved) return;
+    this.#unfolded = false;
+    const revision = this.workbook.copy.revision;
+    this.#folding = slidesContent(this.workbook.session, deck, this.#known)
+      .then(({ json, assets }) =>
+        this.workbook.session.foldTab(revision, this.tab, json, { assets }),
+      )
+      .then(
+        () => undefined,
+        (error: unknown) => {
+          this.#unfolded = true;
+          throw error;
+        },
+      )
+      .finally(() => {
+        this.#folding = undefined;
+        this.#notify();
+      });
+    await this.#folding;
+  };
+
+  /** Commits every own change and folds them into the tab's record. */
+  flush = async (): Promise<void> => {
+    await this.workbook.flush();
+    await this.fold();
+  };
+
+  /** The page is hidden or closing: what is accepted is folded at once. */
+  checkpoint = (): void => {
+    void this.flush().catch(() => undefined);
+  };
+
+  /** Commits and folds what is left, then lets the deck go. */
+  close(): Promise<void> {
+    this.#closed ??= (async () => {
+      this.#cancel?.();
+      this.#cancel = undefined;
+      await this.workbook.flush().catch(() => undefined);
+      if (!this.workbook.copy.saved)
+        await new Promise<void>((resolve) => {
+          const stop = this.workbook.subscribe({
+            saved: (saved) => {
+              if (!saved) return;
+              stop();
+              resolve();
+            },
+          });
+        });
+      await this.fold().catch(() => undefined);
+      this.#stop();
+      this.#opened?.close();
+      this.#deck?.free();
+      this.#deck = undefined;
+    })();
+    return this.#closed;
+  }
+}

@@ -84,7 +84,8 @@ function valid(file: unknown): file is WorkbookFile {
           (t.kind === 'sheet' && typeof t.sheet === 'string' && typeof f.sheets === 'string') ||
           ((t.kind === 'canvas' || t.kind === 'html') &&
             typeof t.canvas === 'string' &&
-            validCanvas(t.canvas))),
+            validCanvas(t.canvas)) ||
+          (t.kind === 'slides' && typeof t.slides === 'string')),
     )
   );
 }

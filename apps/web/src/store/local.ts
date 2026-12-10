@@ -20,13 +20,21 @@ import {
   partOf,
   type BookValue,
   type Change,
+  type SlidesEngine,
   type Tab,
 } from '@usual-office/core/book';
 import { Canvas, type Op as CanvasOp } from '@usual-office/core/canvas';
 import { Access, type Op as SheetOp, Workbook } from '@usual-office/core/sheets';
+import {
+  type Context as SlidesContext,
+  Deck,
+  type Op as SlidesOp,
+} from '@usual-office/core/slides';
 
 import {
   announce,
+  assetTabKind,
+  bookKind,
   canvasAssetRange,
   canvasKind,
   fetchMissingAssets,
@@ -247,9 +255,7 @@ function listen(): BroadcastChannel {
 }
 
 function kindOf(record: FileRecord): Tab['kind'] {
-  if (record.sheet) return 'sheet';
-  if (canvasKind(record.kind)) return record.kind;
-  return 'document';
+  return bookKind(record);
 }
 
 /** The book of a workbook saved before the log, from its tab records (CHANGE-LOG-009). */
@@ -342,7 +348,7 @@ function syncRecords(
         id: t.id,
         createdAt,
         ...(t.kind === 'sheet' && { kind: 'sheet' as const, sheet: t.sheet }),
-        ...((t.kind === 'canvas' || t.kind === 'html') && { kind: t.kind }),
+        ...(assetTabKind(t.kind) && { kind: t.kind }),
         ...(t.hidden && { hidden: true }),
         ...(content?.assets && { assets: content.assets }),
       };
@@ -719,7 +725,7 @@ export class LocalSession implements WorkbookSession {
       });
     });
     if (!read.file) return undefined;
-    if (!canvasKind(read.file.kind)) await loadPictureAssets(read.file.book, read.file.content);
+    if (!assetTabKind(read.file.kind)) await loadPictureAssets(read.file.book, read.file.content);
     if (read.file.kind === 'sheets' && (read.queued || backedUp || sheetBackupIds(key).length)) {
       await saveSheetEdits(key);
       read = await run('readonly', (tx) => {
@@ -1329,8 +1335,8 @@ export class LocalSession implements WorkbookSession {
 }
 
 /** Keeps an asset's bytes on the device. */
-/** The canvas assets operations add, by their bytes' asset (CHANGE-ASSET-003). */
-export function addedAssets(ops: readonly CanvasOp[]): CanvasAsset[] {
+/** The canvas or slides assets operations add, by their bytes' asset (CHANGE-ASSET-003). */
+export function addedAssets(ops: readonly (CanvasOp | SlidesOp)[]): CanvasAsset[] {
   const added: CanvasAsset[] = [];
   for (const op of ops) {
     const named = (op as { bytes?: { asset?: unknown } }).bytes?.asset;
@@ -1345,6 +1351,20 @@ export function addedAssets(ops: readonly CanvasOp[]): CanvasAsset[] {
   }
   return added;
 }
+
+/** A deck as a change applies to it. */
+export function slidesEngine(deck: Deck): SlidesEngine {
+  return {
+    apply: (ops, context) => deck.apply(ops, context as unknown as SlidesContext),
+    toJsonWithAssets: () => deck.toJson(),
+  };
+}
+
+/** The slides operations of changes for one tab. */
+const slidesOps = (changes: readonly Change[], tab: string) =>
+  changes.flatMap((c) =>
+    c.parts.flatMap((p) => (p.kind === 'slides' && p.tab === tab ? p.ops : [])),
+  );
 
 /** The canvas operations of changes for one tab. */
 const canvasOps = (changes: readonly Change[], tab: string) =>
@@ -1391,6 +1411,23 @@ export async function latestTab(file: StoredDocument): Promise<StoredDocument> {
     ...collectChangeAssets(changes),
   ]);
   const only = { only: (engine: string) => engine === id, accepted: true };
+  if (current.kind === 'slides') {
+    using deck = Deck.fromJson(current.content, await readCanvasAssets(current));
+    const holder = {
+      book: scratchBook(book, id),
+      document: none,
+      sheets: none,
+      canvas: none,
+      slides: (tab: string) => (tab === id ? slidesEngine(deck) : undefined),
+    };
+    try {
+      for (const change of changes) applyChange(change, holder, only);
+    } finally {
+      holder.book.free();
+    }
+    const assets = [...(current.assets ?? []), ...addedAssets(slidesOps(changes, id))];
+    return { ...current, content: deck.toJson({ assetData: false }), assets };
+  }
   if (canvasKind(current.kind)) {
     using canvas = Canvas.fromJson(current.content, await readCanvasAssets(current));
     const holder = {

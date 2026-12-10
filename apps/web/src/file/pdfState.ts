@@ -47,7 +47,9 @@ export function startPdf(
   tabs: readonly FileRecord[],
   canvases: ReadonlyMap<string, readonly CanvasPage[]> = new Map(),
 ) {
-  const docs = tabs.filter((t) => !t.sheet && !canvasKind(t.kind)).map((t) => t.id);
+  const docs = tabs
+    .filter((t) => !t.sheet && !canvasKind(t.kind) && t.kind !== 'slides')
+    .map((t) => t.id);
   // The document showing is laid out first: it is already drawn.
   const ordered = docs.includes(back) ? [back, ...docs.filter((d) => d !== back)] : docs;
   setPdfJob({
