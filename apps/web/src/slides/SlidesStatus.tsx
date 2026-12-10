@@ -6,10 +6,13 @@ import type { SlidesBook } from './slidesBook.ts';
 import { MAX_ZOOM, MIN_ZOOM, type SlidesView, useView } from './view.ts';
 import { StatusViews } from './views/StatusViews.tsx';
 import { activeView, zoomOf } from './views/mode.ts';
+import { useHistoryShown } from './versions/history.ts';
 
 const keep = (e: { preventDefault: () => void }) => e.preventDefault();
 
 export function SlidesStatus({ book, view }: { book: SlidesBook; view: SlidesView }) {
+  // Version history has its own (SLIDES-TAB-002).
+  const history = useHistoryShown(book);
   useDeckVersion(book);
   const slide = useView(view, (s) => s.slide);
   const notes = useView(view, (s) => s.notes);
@@ -21,6 +24,7 @@ export function SlidesStatus({ book, view }: { book: SlidesBook; view: SlidesVie
   const zoomed = zoomOf(view);
   const percent = zoomed.percent;
   const set = zoomed.set;
+  if (history) return <span className="status-spacer" />;
   return (
     <>
       <span className="status-spacer" />

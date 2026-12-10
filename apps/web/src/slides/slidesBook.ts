@@ -7,6 +7,7 @@ import type { Change, Part } from '@usual-office/core/book';
 import type { Deck, Op } from '@usual-office/core/slides';
 
 import { showToast } from '../editor/toast.tsx';
+import { readStoredFile, type SheetVersion } from '../storage.ts';
 import { GONE, slidesContent, type OpenWorkbook, type OpenedTab } from '../store/workbook.ts';
 import { addedAssets, slidesEngine } from '../store/local.ts';
 
@@ -46,6 +47,10 @@ export class SlidesBook {
   version = 0;
   /** Viewing mode (SLIDES-EDIT-015): nothing the editor does changes the deck. */
   #viewing = false;
+  /** What the tab was, newest first, as its record keeps them (SLIDES-TAB-002). */
+  versions: SheetVersion[] = [];
+  /** Version history is shown in place of the editor. */
+  #history = false;
   #cancel: (() => void) | undefined;
   #folding: Promise<void> | undefined;
   #unfolded = false;
@@ -91,6 +96,7 @@ export class SlidesBook {
         return undefined;
       }
       book.#opened = opened;
+      book.versions = (await readStoredFile(tab))?.versions ?? [];
       for (const { id, asset } of opened.assets) book.#known.set(id, asset);
       if (opened.applied) {
         book.#unfolded = true;
@@ -198,6 +204,17 @@ export class SlidesBook {
     return this.#viewing;
   }
 
+  get history(): boolean {
+    return this.#history;
+  }
+
+  /** Shows version history in place of the editor, or the editor again. */
+  setHistory(shown: boolean): void {
+    if (shown === this.#history) return;
+    this.#history = shown;
+    this.#notify();
+  }
+
   /** Editing or Viewing, as the mode menu sets it. */
   setViewing(viewing: boolean): void {
     if (viewing === this.#viewing) return;
@@ -249,10 +266,12 @@ export class SlidesBook {
     const revision = this.workbook.copy.revision;
     this.#folding = slidesContent(this.workbook.session, deck, this.#known)
       .then(({ json, assets }) =>
-        this.workbook.session.foldTab(revision, this.tab, json, { assets }),
+        this.workbook.session.foldTab(revision, this.tab, json, { assets, versions: true }),
       )
       .then(
-        () => undefined,
+        (folded) => {
+          if (folded) this.versions = folded.versions;
+        },
         (error: unknown) => {
           this.#unfolded = true;
           throw error;

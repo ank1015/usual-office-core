@@ -49,7 +49,13 @@ export type HistoryEntry = {
   count?: number;
   sheetCells?: Pick<Extract<SummaryItem, { kind: 'cells' }>, 'cells' | 'count' | 'sheetName'>;
 };
-export type SheetVersion = { id: string; at: number; content: string };
+export type SheetVersion = {
+  id: string;
+  at: number;
+  content: string;
+  /** A slides tab's version: the assets its content names (SLIDES-TAB-002). */
+  assets?: CanvasAsset[];
+};
 export type StoredDocument = FileRecord & { history?: HistoryEntry[]; versions?: SheetVersion[] };
 export function lastOpened(file: FileRecord): number {
   return file.lastOpenedAt ?? file.updatedAt;
@@ -1724,9 +1730,12 @@ export function keepSheetVersion(
   content: string,
   at: number,
   current: string,
+  assets?: CanvasAsset[],
 ) {
   if (file.versions?.[0]?.content === content) return false;
-  const versions: SheetVersion[] = [{ id: crypto.randomUUID(), at, content }];
+  const versions: SheetVersion[] = [
+    { id: crypto.randomUUID(), at, content, ...(assets?.length && { assets }) },
+  ];
   const reserved = new Blob([current]).size;
   let bytes = new Blob([content]).size;
   if (reserved + bytes > RECORD_BUDGET) return false;
