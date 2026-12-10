@@ -1,0 +1,688 @@
+// The slide in Normal view (SLIDES-EDIT-001, -003, -004, -005): drawn by the painter, fitted to
+// the window until zoomed, with the selection's handles over it. Each gesture is one batch.
+import type { ObjectView, Op } from '@usual-office/core/slides';
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+
+import {
+  copySelection,
+  cutSelection,
+  deleteObjects,
+  duplicateObjects,
+  insertShape,
+  nudge,
+  paste,
+  run,
+  slideView,
+} from './commands.ts';
+import {
+  type Box,
+  boxMatrix,
+  boxOf,
+  bounds,
+  HANDLES,
+  hits,
+  isLine,
+  lineBox,
+  lineEnds,
+  ownToSlide,
+  type Point,
+  resized,
+  rotation,
+  slideToOwn,
+  toSlide,
+} from './geometry.ts';
+import { useDeckVersion, useRepaint } from './hooks.ts';
+import { imageOf } from './images.ts';
+import { measure } from './measure.ts';
+import { type Matrix, paintSlide } from './paint.ts';
+import type { SlidesBook } from './slidesBook.ts';
+import { type SlidesView, useView } from './view.ts';
+
+/** Room around the fitted slide, in CSS px. */
+const PAD = 32;
+/** How far the pointer goes before a press is a drag. */
+const SLOP = 3;
+/** The rotate handle's distance above the box, in CSS px. */
+const ROTATE_GAP = 22;
+
+type Gesture =
+  | { kind: 'move'; ids: string[]; boxes: Map<string, Box>; from: Point; at: Point; moved: boolean }
+  | {
+      kind: 'resize';
+      id: string;
+      handle: readonly [number, number];
+      boxes: Map<string, Box>;
+      next: Map<string, Box>;
+    }
+  | { kind: 'rotate'; boxes: Map<string, Box>; next: Map<string, Box> }
+  | { kind: 'adjust'; id: string; box: Box; handle: number; at: Point }
+  | { kind: 'end'; id: string; box: Box; which: 0 | 1; next: Box }
+  | { kind: 'marquee'; from: Point; at: Point; adding: boolean }
+  | { kind: 'draw'; geometry: string; from: Point; at: Point };
+
+export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
+  const version = useDeckVersion(book);
+  const repaint = useRepaint();
+  const slide = useView(view, (s) => s.slide);
+  const selected = useView(view, (s) => s.objects);
+  const drawing = useView(view, (s) => s.drawing);
+  const zoom = useView(view, (s) => s.zoom);
+  const fitted = useView(view, (s) => s.fitted);
+  const scroller = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const overlay = useRef<HTMLDivElement>(null);
+  const [gesture, setShown] = useState<Gesture>();
+  // The gesture as the last pointer event left it, which may be ahead of what was drawn.
+  const live = useRef<Gesture>(undefined);
+  const setGesture = (next: Gesture | undefined) => {
+    live.current = next;
+    setShown(next);
+  };
+  const { width: slideWidth, height: slideHeight } = book.deck.summary();
+  const z = (zoom === 'fit' ? fitted : zoom) / 100;
+
+  // Fit to the window (SLIDES-EDIT-001).
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const fit = () => {
+      const w = el.clientWidth - PAD * 2;
+      const h = el.clientHeight - PAD * 2;
+      if (w <= 0 || h <= 0) return;
+      view.set({
+        fitted: Math.max(10, Math.floor(Math.min(w / slideWidth, h / slideHeight) * 100)),
+      });
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [view, slideWidth, slideHeight]);
+
+  // Read again with each render: the deck changes under it.
+  const objects: ObjectView[] = slide ? (slideView(book, slide)?.shapes ?? []) : [];
+  const byId = new Map(objects.map((o) => [o.id, o]));
+  const chosen = selected.map((id) => byId.get(id)).filter((o): o is ObjectView => !!o);
+
+  // What a gesture shows before it is applied: the objects drawn where it takes them.
+  const changed = useMemo(() => {
+    const out = new Map<string, Matrix>();
+    if (!gesture) return out;
+    if (gesture.kind === 'move' && gesture.moved) {
+      const dx = gesture.at.x - gesture.from.x;
+      const dy = gesture.at.y - gesture.from.y;
+      for (const id of gesture.ids) out.set(id, [1, 0, 0, 1, dx, dy]);
+    } else if (gesture.kind === 'resize' || gesture.kind === 'rotate') {
+      for (const [id, box] of gesture.next) {
+        const was = gesture.boxes.get(id);
+        if (was) out.set(id, boxMatrix(was, box));
+      }
+    } else if (gesture.kind === 'end') {
+      out.set(gesture.id, boxMatrix(gesture.box, gesture.next));
+    }
+    return out;
+  }, [gesture]);
+
+  // Paint.
+  useLayoutEffect(() => {
+    const el = canvas.current;
+    if (!el || !slide) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.round(slideWidth * z * dpr);
+    const h = Math.round(slideHeight * z * dpr);
+    if (el.width !== w) el.width = w;
+    if (el.height !== h) el.height = h;
+    const ctx = el.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    let list;
+    try {
+      list = book.deck.displayList(slide, measure, { prompts: true, now: Date.now() });
+    } catch {
+      return;
+    }
+    paintSlide(ctx, list, {
+      scale: z * dpr,
+      image: (asset) => imageOf(book.deck, asset),
+      changed,
+    });
+    // What it shows: drawn again with each change of the deck, a face or a picture.
+    el.dataset['drawn'] = `${version}:${repaint}`;
+  }, [book, slide, version, repaint, z, slideWidth, slideHeight, changed]);
+
+  const point = (e: { clientX: number; clientY: number }): Point => {
+    const r = overlay.current?.getBoundingClientRect();
+    return r ? { x: (e.clientX - r.left) / z, y: (e.clientY - r.top) / z } : { x: 0, y: 0 };
+  };
+
+  const frontmost = (p: Point) =>
+    objects.toReversed().find((o) => !o.hidden && hits(boxOf(o), p, 4 / z));
+
+  function down(e: PointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return;
+    view.set({ focus: 'slide' });
+    const p = point(e);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    if (drawing) {
+      setGesture({ kind: 'draw', geometry: drawing, from: p, at: p });
+      return;
+    }
+    const handle = (e.target as Element).closest<HTMLElement>('[data-handle]');
+    if (handle) {
+      const id = handle.dataset['object'] ?? '';
+      const object = byId.get(id);
+      if (!object) return;
+      const kind = handle.dataset['handle'];
+      const boxes = new Map(chosen.map((o) => [o.id, boxOf(o)]));
+      if (kind === 'rotate') setGesture({ kind: 'rotate', boxes, next: new Map(boxes) });
+      else if (kind === 'adjust')
+        setGesture({
+          kind: 'adjust',
+          id,
+          box: boxOf(object),
+          handle: Number(handle.dataset['index']),
+          at: p,
+        });
+      else if (kind === 'end') {
+        const box = boxOf(object);
+        setGesture({
+          kind: 'end',
+          id,
+          box,
+          which: handle.dataset['index'] === '1' ? 1 : 0,
+          next: box,
+        });
+      } else {
+        const [hx, hy] = (kind ?? '0,0').split(',').map(Number);
+        setGesture({ kind: 'resize', id, handle: [hx ?? 0, hy ?? 0], boxes, next: new Map(boxes) });
+      }
+      return;
+    }
+    const hit = frontmost(p);
+    if (!hit) {
+      if (!e.shiftKey) view.set({ objects: [] });
+      setGesture({ kind: 'marquee', from: p, at: p, adding: e.shiftKey });
+      return;
+    }
+    let ids = selected.includes(hit.id) ? [...selected] : [hit.id];
+    if (e.shiftKey || e.metaKey || e.ctrlKey) {
+      ids = selected.includes(hit.id)
+        ? selected.filter((id) => id !== hit.id)
+        : [...selected, hit.id];
+      view.set({ objects: ids });
+      if (!ids.includes(hit.id)) return;
+    } else view.set({ objects: ids });
+    const boxes = new Map(
+      ids.flatMap((id) => {
+        const o = byId.get(id);
+        return o ? [[id, boxOf(o)] as const] : [];
+      }),
+    );
+    setGesture({ kind: 'move', ids, boxes, from: p, at: p, moved: false });
+  }
+
+  function move(e: PointerEvent<HTMLDivElement>) {
+    const g = live.current;
+    if (!g) return;
+    const p = point(e);
+    switch (g.kind) {
+      case 'move': {
+        let at = p;
+        // Shift moves along one axis.
+        if (e.shiftKey) {
+          const dx = Math.abs(p.x - g.from.x);
+          const dy = Math.abs(p.y - g.from.y);
+          at = dx > dy ? { x: p.x, y: g.from.y } : { x: g.from.x, y: p.y };
+        }
+        const moved = g.moved || Math.hypot(p.x - g.from.x, p.y - g.from.y) * z > SLOP;
+        setGesture({ ...g, at, moved });
+        return;
+      }
+      case 'resize': {
+        const grabbed = g.boxes.get(g.id);
+        if (!grabbed) return;
+        const object = byId.get(g.id);
+        const aspect =
+          e.shiftKey || object?.kind === 'picture' || !!object?.locks.includes('aspect');
+        const options = { aspect, fromCentre: e.altKey };
+        const done = resized(grabbed, g.handle, p, options);
+        const sx = grabbed.width > 0 ? done.width / grabbed.width : 1;
+        const sy = grabbed.height > 0 ? done.height / grabbed.height : 1;
+        const next = new Map<string, Box>();
+        for (const [id, box] of g.boxes) {
+          if (id === g.id) next.set(id, done);
+          else {
+            // The others change by as much, each from its own opposite side.
+            const [hx, hy] = e.altKey ? [0, 0] : g.handle;
+            const nw = box.width * sx;
+            const nh = box.height * sy;
+            const c = toSlide(box, {
+              x: (hx * (nw - box.width)) / 2,
+              y: (hy * (nh - box.height)) / 2,
+            });
+            next.set(id, { ...box, x: c.x - nw / 2, y: c.y - nh / 2, width: nw, height: nh });
+          }
+        }
+        setGesture({ ...g, next });
+        return;
+      }
+      case 'rotate': {
+        const first = g.boxes.values().next().value;
+        if (!first) return;
+        const turned = rotation(first, p, e.shiftKey);
+        const delta = turned - first.rotation;
+        const next = new Map<string, Box>();
+        for (const [id, box] of g.boxes)
+          next.set(id, { ...box, rotation: (((box.rotation + delta) % 360) + 360) % 360 });
+        setGesture({ ...g, next });
+        return;
+      }
+      case 'adjust':
+        setGesture({ ...g, at: p });
+        return;
+      case 'end': {
+        const [start, end] = lineEnds(g.box);
+        setGesture({
+          ...g,
+          next: g.which === 0 ? lineBox(p, end) : lineBox(start, p),
+        });
+        return;
+      }
+      case 'marquee':
+      case 'draw':
+        setGesture({ ...g, at: p });
+        return;
+    }
+  }
+
+  function up(e: PointerEvent<HTMLDivElement>) {
+    move(e);
+    const g = live.current;
+    setGesture(undefined);
+    if (!g || !slide) return;
+    switch (g.kind) {
+      case 'move': {
+        if (!g.moved) return;
+        const dx = g.at.x - g.from.x;
+        const dy = g.at.y - g.from.y;
+        run(
+          book,
+          [...g.boxes].map(([id, b]) => ({
+            type: 'updateShape',
+            shape: id,
+            set: { x: b.x + dx, y: b.y + dy },
+          })),
+        );
+        return;
+      }
+      case 'resize':
+      case 'rotate':
+        run(
+          book,
+          [...g.next].map(([id, b]) => ({
+            type: 'updateShape',
+            shape: id,
+            set:
+              g.kind === 'rotate'
+                ? { rotation: b.rotation }
+                : { x: b.x, y: b.y, width: b.width, height: b.height },
+          })),
+        );
+        return;
+      case 'adjust': {
+        const object = byId.get(g.id);
+        if (!object?.geometry) return;
+        try {
+          const adjust = book.deck.adjustAt(g.id, g.handle, slideToOwn(g.box, g.at));
+          const op: Op = {
+            type: 'changeShape',
+            shape: g.id,
+            geometry: object.geometry,
+            adjust: adjust as unknown as Map<string, number>,
+          };
+          run(book, [op]);
+        } catch {
+          // A handle the shape no longer has.
+        }
+        return;
+      }
+      case 'end': {
+        const b = g.next;
+        run(book, [
+          {
+            type: 'updateShape',
+            shape: g.id,
+            set: {
+              x: b.x,
+              y: b.y,
+              width: b.width,
+              height: b.height,
+              rotation: 0,
+              flipH: b.flipH,
+              flipV: b.flipV,
+            },
+          },
+        ]);
+        return;
+      }
+      case 'marquee': {
+        const x0 = Math.min(g.from.x, g.at.x);
+        const y0 = Math.min(g.from.y, g.at.y);
+        const x1 = Math.max(g.from.x, g.at.x);
+        const y1 = Math.max(g.from.y, g.at.y);
+        if ((x1 - x0) * z < SLOP && (y1 - y0) * z < SLOP) return;
+        const inside = objects
+          .filter((o) => {
+            if (o.hidden) return false;
+            const r = bounds(boxOf(o));
+            return r.x >= x0 && r.y >= y0 && r.x + r.width <= x1 && r.y + r.height <= y1;
+          })
+          .map((o) => o.id);
+        view.set({ objects: g.adding ? [...new Set([...selected, ...inside])] : inside });
+        return;
+      }
+      case 'draw': {
+        const w = Math.abs(g.at.x - g.from.x);
+        const h = Math.abs(g.at.y - g.from.y);
+        const tiny = w * z < SLOP && h * z < SLOP;
+        const line = g.geometry === 'line' || g.geometry === 'straightConnector1';
+        insertShape(
+          book,
+          view,
+          g.geometry,
+          tiny
+            ? undefined
+            : line
+              ? lineBox(g.from, g.at)
+              : {
+                  x: Math.min(g.from.x, g.at.x),
+                  y: Math.min(g.from.y, g.at.y),
+                  width: w,
+                  height: h,
+                },
+        );
+        return;
+      }
+    }
+  }
+
+  function key(e: KeyboardEvent<HTMLDivElement>) {
+    const mod = e.metaKey || e.ctrlKey;
+    const k = e.key;
+    const done = () => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    if (k === 'Delete' || k === 'Backspace') {
+      if (selected.length) {
+        deleteObjects(book, view);
+        done();
+      }
+    } else if (k.startsWith('Arrow') && !mod) {
+      if (!selected.length) return;
+      const step = 1;
+      nudge(
+        book,
+        view,
+        k === 'ArrowLeft' ? -step : k === 'ArrowRight' ? step : 0,
+        k === 'ArrowUp' ? -step : k === 'ArrowDown' ? step : 0,
+      );
+      done();
+    } else if (k === 'Escape') {
+      if (drawing) view.set({ drawing: undefined });
+      else view.set({ objects: [] });
+      done();
+    } else if (k === 'Tab') {
+      const visible = objects.filter((o) => !o.hidden);
+      if (!visible.length) return;
+      const at = visible.findIndex((o) => o.id === selected.at(-1));
+      const next = e.shiftKey
+        ? visible[(at <= 0 ? visible.length : at) - 1]
+        : visible[(at + 1) % visible.length];
+      if (next) view.set({ objects: [next.id] });
+      done();
+    } else if (mod && k.toLowerCase() === 'a') {
+      view.set({ objects: objects.filter((o) => !o.hidden).map((o) => o.id) });
+      done();
+    } else if (mod && k.toLowerCase() === 'd') {
+      duplicateObjects(book, view);
+      done();
+    } else if (mod && k.toLowerCase() === 'c') {
+      copySelection(book, view);
+      done();
+    } else if (mod && k.toLowerCase() === 'x') {
+      cutSelection(book, view);
+      done();
+    } else if (mod && k.toLowerCase() === 'v') {
+      paste(book, view);
+      done();
+    }
+  }
+
+  const s = (v: number) => v * z;
+  const overlayParts = (
+    <svg
+      className="sl-overlay-svg"
+      width={s(slideWidth)}
+      height={s(slideHeight)}
+      aria-hidden="true"
+    >
+      {objects
+        .filter((o) => o.placeholder && o.empty && !selected.includes(o.id))
+        .map((o) => (
+          <BoxOutline key={'ph-' + o.id} box={boxOf(o)} z={z} className="sl-placeholder" />
+        ))}
+      {chosen.map((o) => {
+        const box =
+          (gesture?.kind === 'resize' || gesture?.kind === 'rotate'
+            ? gesture.next.get(o.id)
+            : gesture?.kind === 'end' && gesture.id === o.id
+              ? gesture.next
+              : undefined) ?? boxOf(o);
+        const moved =
+          gesture?.kind === 'move' && gesture.moved && gesture.ids.includes(o.id)
+            ? { x: gesture.at.x - gesture.from.x, y: gesture.at.y - gesture.from.y }
+            : undefined;
+        const shown = moved ? { ...box, x: box.x + moved.x, y: box.y + moved.y } : box;
+        return <Handles key={o.id} object={o} box={shown} z={z} book={book} gesture={gesture} />;
+      })}
+      {gesture?.kind === 'marquee' && (
+        <rect
+          className="sl-marquee"
+          x={s(Math.min(gesture.from.x, gesture.at.x))}
+          y={s(Math.min(gesture.from.y, gesture.at.y))}
+          width={s(Math.abs(gesture.at.x - gesture.from.x))}
+          height={s(Math.abs(gesture.at.y - gesture.from.y))}
+        />
+      )}
+      {gesture?.kind === 'draw' &&
+        (gesture.geometry === 'line' || gesture.geometry === 'straightConnector1' ? (
+          <line
+            className="sl-drawing"
+            x1={s(gesture.from.x)}
+            y1={s(gesture.from.y)}
+            x2={s(gesture.at.x)}
+            y2={s(gesture.at.y)}
+          />
+        ) : (
+          <rect
+            className="sl-drawing"
+            x={s(Math.min(gesture.from.x, gesture.at.x))}
+            y={s(Math.min(gesture.from.y, gesture.at.y))}
+            width={s(Math.abs(gesture.at.x - gesture.from.x))}
+            height={s(Math.abs(gesture.at.y - gesture.from.y))}
+          />
+        ))}
+    </svg>
+  );
+
+  return (
+    <div className="sl-stage" ref={scroller}>
+      <div
+        className="sl-stage-inner"
+        style={{ width: s(slideWidth) + PAD * 2, height: s(slideHeight) + PAD * 2 }}
+      >
+        <div
+          className="sl-slide"
+          style={{ width: s(slideWidth), height: s(slideHeight) }}
+          data-drawing={drawing ? '' : undefined}
+        >
+          <canvas
+            ref={canvas}
+            className="sl-canvas"
+            style={{ width: s(slideWidth), height: s(slideHeight) }}
+            role="img"
+            aria-label="Slide"
+          />
+          <div
+            ref={overlay}
+            className="sl-overlay"
+            tabIndex={0}
+            role="application"
+            aria-label="Slide editor"
+            data-slide={slide}
+            onPointerDown={down}
+            onPointerMove={move}
+            onPointerUp={up}
+            onPointerCancel={() => setGesture(undefined)}
+            onKeyDown={key}
+            onFocus={() => view.set({ focus: 'slide' })}
+          >
+            {overlayParts}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BoxOutline({ box, z, className }: { box: Box; z: number; className: string }) {
+  const c = toSlide(box, { x: 0, y: 0 });
+  return (
+    <rect
+      className={className}
+      x={-(box.width * z) / 2}
+      y={-(box.height * z) / 2}
+      width={box.width * z}
+      height={box.height * z}
+      transform={`translate(${c.x * z} ${c.y * z}) rotate(${box.rotation})`}
+    />
+  );
+}
+
+/** A selected object's outline and handles: PowerPoint's eight round ones, the rotate handle,
+ * the yellow adjust handles, or a line's two ends. */
+function Handles({
+  object,
+  box,
+  z,
+  book,
+  gesture,
+}: {
+  object: ObjectView;
+  box: Box;
+  z: number;
+  book: SlidesBook;
+  gesture: Gesture | undefined;
+}) {
+  const at = (p: Point) => ({ cx: p.x * z, cy: p.y * z });
+  if (isLine(object)) {
+    const ends = lineEnds(box);
+    return (
+      <g>
+        <line
+          className="sl-line-outline"
+          x1={ends[0].x * z}
+          y1={ends[0].y * z}
+          x2={ends[1].x * z}
+          y2={ends[1].y * z}
+        />
+        {ends.map((p, i) => (
+          <circle
+            key={i}
+            className="sl-handle"
+            r={5}
+            {...at(p)}
+            data-handle="end"
+            data-object={object.id}
+            data-index={i}
+          />
+        ))}
+      </g>
+    );
+  }
+  let adjust: Point[] = [];
+  if (object.geometry && object.kind === 'shape') {
+    try {
+      adjust = book.deck.adjustHandles(object.id).map((h) => ownToSlide(box, h));
+    } catch {
+      adjust = [];
+    }
+  }
+  const c = toSlide(box, { x: 0, y: 0 });
+  const top = toSlide(box, { x: 0, y: -box.height / 2 - ROTATE_GAP / z });
+  return (
+    <g>
+      <rect
+        className="sl-selection"
+        x={-(box.width * z) / 2}
+        y={-(box.height * z) / 2}
+        width={box.width * z}
+        height={box.height * z}
+        transform={`translate(${c.x * z} ${c.y * z}) rotate(${box.rotation})`}
+      />
+      {!gesture || gesture.kind !== 'move' ? (
+        <>
+          <circle
+            className="sl-handle sl-rotate"
+            r={6}
+            {...at(top)}
+            data-handle="rotate"
+            data-object={object.id}
+          />
+          {HANDLES.map(([hx, hy]) => (
+            <circle
+              key={`${hx},${hy}`}
+              className="sl-handle"
+              r={5}
+              {...at(toSlide(box, { x: (hx * box.width) / 2, y: (hy * box.height) / 2 }))}
+              data-handle={`${hx},${hy}`}
+              data-object={object.id}
+              style={{ cursor: cursorFor(hx, hy, box.rotation) }}
+            />
+          ))}
+          {adjust.map((p, i) => {
+            const dragged =
+              gesture?.kind === 'adjust' && gesture.id === object.id && gesture.handle === i;
+            return (
+              <circle
+                key={'a' + i}
+                className="sl-handle sl-adjust"
+                r={5}
+                {...at(dragged ? gesture.at : p)}
+                data-handle="adjust"
+                data-object={object.id}
+                data-index={i}
+              />
+            );
+          })}
+        </>
+      ) : null}
+    </g>
+  );
+}
+
+const CURSORS = ['ns-resize', 'nesw-resize', 'ew-resize', 'nwse-resize'];
+function cursorFor(hx: number, hy: number, turned: number): string {
+  const angle = (Math.atan2(hy, hx) * 180) / Math.PI + turned;
+  const step = Math.round(((((angle + 90) % 180) + 180) % 180) / 45) % 4;
+  return CURSORS[step] ?? 'move';
+}

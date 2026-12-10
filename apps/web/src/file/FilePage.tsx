@@ -3,7 +3,12 @@ import { flushSync } from 'react-dom';
 
 import type { DocumentBook } from '../doc/DocumentBook.ts';
 import { setFocusView } from '../doc/focusView.ts';
-import { loadCanvasChunk, loadDocChunk, loadSheetChunk } from '../editor/chunks.ts';
+import {
+  loadCanvasChunk,
+  loadDocChunk,
+  loadSheetChunk,
+  loadSlidesChunk,
+} from '../editor/chunks.ts';
 import type { DocumentScreen as DocumentScreenComponent } from '../editor/DocumentScreen.tsx';
 import type { WorkbookUndo } from '../editor/editor.tsx';
 import { navigate } from '../route.ts';
@@ -120,11 +125,12 @@ export function FilePage({ book, id }: Address) {
       }
       const hasSheets = files.some((d) => d.sheet);
       const isCanvas = canvasKind(file.kind);
-      const isDoc = !file.sheet && !isCanvas;
+      const isSlides = file.kind === 'slides';
+      const isDoc = !file.sheet && !isCanvas && !isSlides;
       const screenReady = loadDocumentScreen();
       // Load the needed editor chunk in parallel with opening grids/doc models.
       const sheetReady = hasSheets ? loadSheetChunk() : undefined;
-      const canvasReady = isCanvas ? loadCanvasChunk() : undefined;
+      const canvasReady = isCanvas ? loadCanvasChunk() : isSlides ? loadSlidesChunk() : undefined;
       const docReady = isDoc ? loadDocChunk() : undefined;
       // The grids follow the log by themselves; they are opened once, when there are sheets.
       if (hasSheets && !grids.current) {

@@ -1,0 +1,311 @@
+/* The slides tab (spec/slides/editor.md, ribbon.md): the app's chrome with PowerPoint's
+   orange accent, the thumbnails pane, the slide on the backdrop, and the notes pane. */
+
+.editor.slides-active {
+  --sl-accent: #c43e1c;
+  --sl-accent-soft: rgb(196 62 28 / 12%);
+  --accent: var(--sl-accent);
+  --accent-soft: var(--sl-accent-soft);
+}
+
+.slides-active .doc-tabs > button[aria-selected='true'] {
+  box-shadow: inset 0 -3px var(--sl-accent);
+}
+
+.slides-active .doc-tabs > button[aria-selected='true']:not([data-tab-colour]) {
+  color: var(--sl-accent);
+}
+
+.sl-editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sl-editor[aria-busy] {
+  background: var(--x-page);
+}
+
+.sl-error {
+  padding: 16px;
+}
+
+.sl-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* The thumbnails pane (SLIDES-EDIT-002). */
+.sl-thumbs {
+  position: relative;
+  display: flex;
+  flex: 0 0 232px;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--x-stroke-soft);
+}
+
+.sl-thumbs-closed {
+  flex-basis: 40px;
+}
+
+.sl-pane-toggle {
+  position: absolute;
+  z-index: 1;
+  top: 6px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+}
+
+.sl-thumb-list {
+  position: relative;
+  flex: 1;
+  overflow: auto;
+  padding: 12px 28px 12px 0;
+  user-select: none;
+}
+
+.sl-thumb {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.sl-thumb-number {
+  flex: 0 0 24px;
+  padding-top: 2px;
+  color: var(--x-text-2);
+  font-size: 12px;
+  text-align: right;
+}
+
+.sl-thumb-number[data-hidden] {
+  text-decoration: line-through;
+}
+
+.sl-thumb-canvas {
+  display: block;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+  background: white;
+}
+
+.sl-thumb-canvas[data-hidden] {
+  opacity: 0.5;
+}
+
+.sl-thumb[aria-selected='true'] .sl-thumb-canvas {
+  outline: 2px solid var(--sl-accent);
+  outline-offset: 1px;
+}
+
+.sl-thumb[aria-current='true'] .sl-thumb-canvas {
+  outline-width: 3px;
+}
+
+.sl-thumb-list:focus-visible {
+  outline: none;
+}
+
+.sl-thumb-list:focus-visible .sl-thumb[aria-current='true'] .sl-thumb-canvas {
+  outline-color: var(--x-text);
+}
+
+.sl-drop-line {
+  position: absolute;
+  right: 28px;
+  left: 26px;
+  height: 2px;
+  background: var(--sl-accent);
+  pointer-events: none;
+}
+
+/* The slide (SLIDES-EDIT-001). */
+.sl-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.sl-stage {
+  flex: 1;
+  overflow: auto;
+  background: var(--x-page);
+}
+
+.sl-stage-inner {
+  display: grid;
+  place-items: center;
+  min-width: 100%;
+  min-height: 100%;
+}
+
+.sl-slide {
+  position: relative;
+  background: white;
+  box-shadow: var(--x-shadow-card);
+}
+
+.sl-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+.sl-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  cursor: default;
+  touch-action: none;
+}
+
+.sl-overlay:focus-visible {
+  outline: none;
+}
+
+.sl-slide[data-drawing] .sl-overlay {
+  cursor: crosshair;
+}
+
+.sl-overlay-svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.sl-overlay-svg [data-handle] {
+  pointer-events: all;
+}
+
+.sl-placeholder {
+  fill: none;
+  stroke: #8a8886;
+  stroke-dasharray: 1 2;
+  stroke-width: 1;
+}
+
+.sl-selection,
+.sl-line-outline {
+  fill: none;
+  stroke: #605e5c;
+  stroke-width: 1;
+}
+
+.sl-handle {
+  cursor: pointer;
+  fill: white;
+  stroke: #605e5c;
+  stroke-width: 1;
+}
+
+.sl-rotate {
+  cursor: grab;
+}
+
+.sl-adjust {
+  cursor: default;
+  fill: #ffd400;
+}
+
+.sl-marquee {
+  fill: rgb(196 62 28 / 8%);
+  stroke: var(--sl-accent);
+  stroke-width: 1;
+}
+
+.sl-drawing {
+  fill: none;
+  stroke: #605e5c;
+  stroke-dasharray: 4 3;
+  stroke-width: 1;
+}
+
+/* The notes pane. */
+.sl-notes {
+  position: relative;
+  flex: none;
+  border-top: 1px solid var(--x-stroke-soft);
+  background: var(--x-surface);
+}
+
+.sl-notes-grip {
+  position: absolute;
+  z-index: 1;
+  top: -3px;
+  right: 0;
+  left: 0;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.sl-notes-text {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 10px 16px;
+  border: 0;
+  resize: none;
+  background: transparent;
+  color: var(--x-text);
+  font: inherit;
+  font-size: 14px;
+}
+
+/* The status bar (SLIDES-TAB-007). */
+.slides-active .doc-status {
+  user-select: none;
+}
+
+.sl-status-notes {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sl-status-notes[aria-pressed='true'],
+.sl-zoom [aria-pressed='true'] {
+  background: var(--x-checked);
+}
+
+.sl-zoom {
+  display: inline-flex;
+  align-items: center;
+}
+
+.sl-zoom-slider {
+  width: 100px;
+  accent-color: var(--x-text-3);
+}
+
+.sl-zoom-value {
+  min-width: 38px;
+  text-align: right;
+}
+
+/* Shapes. */
+.sl-shapes-menu {
+  max-width: 360px;
+}
+
+.sl-shape-tiles {
+  gap: 0;
+  padding: 2px 4px 6px;
+}
+
+.sl-shape-tiles .x-tile {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  color: var(--x-text-2);
+}

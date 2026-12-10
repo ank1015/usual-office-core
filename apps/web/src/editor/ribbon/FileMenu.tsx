@@ -278,6 +278,15 @@ export function fileMenu(
                     .then((tab) => navigate({ page: 'doc', book: tab.book, id: tab.id }))
                     .catch(report),
               },
+              {
+                label: 'New Presentation',
+                icon: 'slides:slides',
+                run: () =>
+                  void import('../../slides/newSlides.ts')
+                    .then(({ addBlankSlides }) => addBlankSlides(file.book))
+                    .then((tab) => navigate({ page: 'doc', book: tab.book, id: tab.id }))
+                    .catch(report),
+              },
             ] as MenuEntry[])),
       ],
     },
@@ -333,17 +342,17 @@ export function fileMenu(
       label: 'Export',
       icon: 'layout:export',
       submenu: () => [
-        ...(file?.canvasExport
+        ...(file?.slidesExport
           ? [
               {
-                label: 'This Canvas',
-                icon: 'canvas:canvas',
+                label: 'This Presentation',
+                icon: 'slides:slides',
                 submenu: () => [
-                  ...CANVAS_FORMATS.map(([format, label, icon]) => ({
-                    label,
-                    icon,
-                    run: () => file.canvasExport?.open(format),
-                  })),
+                  {
+                    label: 'Download as PowerPoint (.pptx)',
+                    icon: 'layout:download',
+                    run: () => file.slidesExport?.pptx(),
+                  },
                   {
                     label: 'Download as Usual Office Workbook (.uoffice)',
                     icon: 'layout:download',
@@ -352,63 +361,82 @@ export function fileMenu(
                 ],
               },
             ]
-          : [
-              {
-                label: file?.sheetExport ? 'This Sheet' : 'This Document',
-                icon: file?.sheetExport ? 'layout:active-sheet' : 'layout:docx',
-                submenu: () =>
-                  file?.sheetExport
-                    ? [
-                        {
-                          label: 'Download as Excel Workbook (.xlsx)',
-                          icon: 'layout:workbook',
-                          run: file.sheetExport.excel,
-                        },
-                        {
-                          label: 'Download as CSV UTF-8 (.csv)',
-                          icon: 'layout:csv',
-                          run: file.sheetExport.csv,
-                        },
-                        {
-                          label: 'Download as PDF (.pdf)',
-                          icon: 'layout:pdf',
-                          run: file.sheetExport.print,
-                        },
-                        {
-                          label: 'Download as Usual Office Workbook (.uoffice)',
-                          icon: 'layout:download',
-                          run: () => file && downloadTab(file),
-                        },
-                      ]
-                    : [
-                        {
-                          label: 'Download as Word Document (.docx)',
-                          icon: 'layout:docx',
-                          run: () => editor && downloadWord(editor, name),
-                        },
-                        {
-                          label: 'Download as PDF (.pdf)',
-                          icon: 'layout:pdf',
-                          run: () => openPrintPreview('pdf'),
-                        },
-                        {
-                          label: 'Download as Markdown (.md)',
-                          icon: 'layout:markdown',
-                          run: () => downloadText(name, true),
-                        },
-                        {
-                          label: 'Download as Plain Text (.txt)',
-                          icon: 'layout:text-file',
-                          run: () => downloadText(name, false),
-                        },
-                        {
-                          label: 'Download as Usual Office Workbook (.uoffice)',
-                          icon: 'layout:download',
-                          run: () => file && downloadTab(file),
-                        },
-                      ],
-              },
-            ]),
+          : file?.canvasExport
+            ? [
+                {
+                  label: 'This Canvas',
+                  icon: 'canvas:canvas',
+                  submenu: () => [
+                    ...CANVAS_FORMATS.map(([format, label, icon]) => ({
+                      label,
+                      icon,
+                      run: () => file.canvasExport?.open(format),
+                    })),
+                    {
+                      label: 'Download as Usual Office Workbook (.uoffice)',
+                      icon: 'layout:download',
+                      run: () => downloadTab(file),
+                    },
+                  ],
+                },
+              ]
+            : [
+                {
+                  label: file?.sheetExport ? 'This Sheet' : 'This Document',
+                  icon: file?.sheetExport ? 'layout:active-sheet' : 'layout:docx',
+                  submenu: () =>
+                    file?.sheetExport
+                      ? [
+                          {
+                            label: 'Download as Excel Workbook (.xlsx)',
+                            icon: 'layout:workbook',
+                            run: file.sheetExport.excel,
+                          },
+                          {
+                            label: 'Download as CSV UTF-8 (.csv)',
+                            icon: 'layout:csv',
+                            run: file.sheetExport.csv,
+                          },
+                          {
+                            label: 'Download as PDF (.pdf)',
+                            icon: 'layout:pdf',
+                            run: file.sheetExport.print,
+                          },
+                          {
+                            label: 'Download as Usual Office Workbook (.uoffice)',
+                            icon: 'layout:download',
+                            run: () => file && downloadTab(file),
+                          },
+                        ]
+                      : [
+                          {
+                            label: 'Download as Word Document (.docx)',
+                            icon: 'layout:docx',
+                            run: () => editor && downloadWord(editor, name),
+                          },
+                          {
+                            label: 'Download as PDF (.pdf)',
+                            icon: 'layout:pdf',
+                            run: () => openPrintPreview('pdf'),
+                          },
+                          {
+                            label: 'Download as Markdown (.md)',
+                            icon: 'layout:markdown',
+                            run: () => downloadText(name, true),
+                          },
+                          {
+                            label: 'Download as Plain Text (.txt)',
+                            icon: 'layout:text-file',
+                            run: () => downloadText(name, false),
+                          },
+                          {
+                            label: 'Download as Usual Office Workbook (.uoffice)',
+                            icon: 'layout:download',
+                            run: () => file && downloadTab(file),
+                          },
+                        ],
+                },
+              ]),
         {
           label: 'Choose Tabs…',
           icon: 'layout:export',
@@ -432,6 +460,8 @@ export function fileMenu(
     {
       label: 'Print',
       icon: 'layout:print-blue',
+      // A slides tab prints from Phase 4 (SLIDES-TAB-005).
+      disabled: !!file?.slidesExport,
       run: () =>
         file?.canvasExport
           ? file.canvasExport.print()

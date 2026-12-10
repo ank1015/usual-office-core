@@ -57,7 +57,9 @@ const tabIcon = (d: FileRecord) =>
       ? 'canvas:canvas'
       : d.kind === 'html'
         ? 'canvas:html'
-        : 'layout:docx';
+        : d.kind === 'slides'
+          ? 'slides:slides'
+          : 'layout:docx';
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Whether the document tabs are folded away, for every workbook in this browser tab. */
@@ -231,6 +233,15 @@ export function DocumentTabs({
       run: () =>
         void import('../canvas/shell/newCanvas.ts')
           .then(({ addBlankHtml }) => addBlankHtml(book))
+          .then((d) => open(d.id))
+          .catch(report),
+    },
+    {
+      label: 'New Presentation',
+      icon: 'slides:slides',
+      run: () =>
+        void import('../slides/newSlides.ts')
+          .then(({ addBlankSlides }) => addBlankSlides(book))
           .then((d) => open(d.id))
           .catch(report),
     },

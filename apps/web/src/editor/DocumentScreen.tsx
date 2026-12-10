@@ -20,10 +20,11 @@ import { useFocusView } from '../doc/focusView.ts';
 import { usePdfOpen } from '../file/pdfState.ts';
 import { hrefOf } from '../route.ts';
 import type { SheetFrame } from '../sheet/SheetChunk.tsx';
+import type { SlidesFrame } from '../slides/SlidesChunk.tsx';
 import type { SheetBook } from '../sheet/SheetBook.ts';
 import { EditorContext as SheetContext } from '../sheet/editorContext.ts';
 import { canvasKind, dismissImportNote, type FileRecord, type StoredDocument } from '../storage.ts';
-import { getCanvasChunk, getDocChunk, getSheetChunk } from './chunks.ts';
+import { getCanvasChunk, getDocChunk, getSheetChunk, getSlidesChunk } from './chunks.ts';
 import type { WorkbookUndo } from './editor.tsx';
 import { EditorFocus } from './editorFocus.ts';
 import { type FileInfo, FileInfoContext } from './fileInfo.ts';
@@ -99,6 +100,7 @@ export function DocumentScreen(props: {
   const sheetChunk = getSheetChunk();
   const canvasChunk = getCanvasChunk();
   const docChunk = getDocChunk();
+  const slidesChunk = getSlidesChunk();
   // A tab command can remove a grid before its replacement view is published.
   // Keep the chrome mounted during that handoff; only draw views of live sheets.
   const ids = useSyncExternalStore(
@@ -120,12 +122,25 @@ export function DocumentScreen(props: {
   const keptCanvases = useKeptCanvases(props.file, props.docs);
   const canvasFrame =
     canvas && publishedCanvas?.info.id === props.file.id ? publishedCanvas : undefined;
-  const frame = canvas
-    ? (canvasFrame ?? docFrame ?? publishedSheet)
-    : sheet
-      ? (publishedSheet ?? docFrame)
-      : (docFrame ?? publishedSheet);
-  const info = canvas ? (canvasFrame?.info ?? frame?.info) : frame?.info;
+  // A slides tab (SLIDES-TAB-001) publishes its own too.
+  const slides = props.file.kind === 'slides';
+  const [publishedSlides, publishSlides] = useState<SlidesFrame>();
+  const slidesFrame =
+    slides && publishedSlides?.info.id === props.file.id ? publishedSlides : undefined;
+  const frame = slides
+    ? (slidesFrame ?? docFrame ?? publishedSheet)
+    : canvas
+      ? (canvasFrame ?? docFrame ?? publishedSheet)
+      : sheet
+        ? (publishedSheet ?? docFrame)
+        : (docFrame ?? publishedSheet);
+  const info = canvas
+    ? (canvasFrame?.info ?? frame?.info)
+    : slides
+      ? (slidesFrame?.info ?? frame?.info)
+      : frame?.info;
+  // What the top bar and the editor's focus use for a tab that publishes its own frame.
+  const ownFrame = canvas ? canvasFrame : slides ? slidesFrame : undefined;
   useEffect(() => {
     if (
       manageSheet.current &&
@@ -161,8 +176,8 @@ export function DocumentScreen(props: {
     <RibbonEnvContext value={ribbonEnv}>
       <EditorFocus
         value={
-          canvas
-            ? (canvasFrame?.focus ?? noFocus)
+          canvas || slides
+            ? (ownFrame?.focus ?? noFocus)
             : sheet
               ? sheetFrame
                 ? focusSheet
@@ -173,15 +188,24 @@ export function DocumentScreen(props: {
         <SheetContext value={sheet ? (sheetFrame?.editor ?? null) : null}>
           <FileInfoContext value={info}>
             <div
-              className={'editor' + (sheet ? ' sheet-active' : canvas ? ' canvas-active' : '')}
+              className={
+                'editor' +
+                (sheet
+                  ? ' sheet-active'
+                  : canvas
+                    ? ' canvas-active'
+                    : slides
+                      ? ' slides-active'
+                      : '')
+              }
               data-focus={focus || undefined}
             >
               {frame && (
                 <WorkbookHeader
                   info={info ?? frame.info}
-                  requestedName={canvasFrame?.requestedName ?? frame.requestedName}
+                  requestedName={ownFrame?.requestedName ?? frame.requestedName}
                   state={
-                    canvas || sheet
+                    canvas || sheet || slides
                       ? (info ?? frame.info).status === 'Saving…'
                         ? 'saving'
                         : (info ?? frame.info).status === 'Not saved'
@@ -189,26 +213,28 @@ export function DocumentScreen(props: {
                           : 'saved'
                       : (docFrame?.state ?? 'saved')
                   }
-                  nameFailed={!!(canvasFrame ?? frame).nameFailed}
+                  nameFailed={!!(ownFrame ?? frame).nameFailed}
                   focus={
-                    canvas
-                      ? (canvasFrame?.focus ?? noFocus)
+                    canvas || slides
+                      ? (ownFrame?.focus ?? noFocus)
                       : sheet
                         ? (sheetFrame?.editor.focusGrid ?? noFocus)
                         : (docFrame?.editor.focusEditor ?? noFocus)
                   }
                   search={
-                    canvas
-                      ? canvasFrame?.session &&
-                        canvasChunk && (
-                          <canvasChunk.CanvasSearchBox
-                            session={canvasFrame.session}
-                            focus={canvasFrame.focus}
-                          />
-                        )
-                      : sheet
-                        ? sheetFrame && sheetChunk && <sheetChunk.SheetSearch />
-                        : docFrame && docChunk && <docChunk.SearchBox />
+                    slides
+                      ? undefined
+                      : canvas
+                        ? canvasFrame?.session &&
+                          canvasChunk && (
+                            <canvasChunk.CanvasSearchBox
+                              session={canvasFrame.session}
+                              focus={canvasFrame.focus}
+                            />
+                          )
+                        : sheet
+                          ? sheetFrame && sheetChunk && <sheetChunk.SheetSearch />
+                          : docFrame && docChunk && <docChunk.SearchBox />
                   }
                   titleRef={titleRef}
                 />
@@ -240,7 +266,16 @@ export function DocumentScreen(props: {
                     active={canvas && kept.id === props.file.id}
                   />
                 ))}
-              {!sheet && !canvas && docFrame && docChunk && (
+              {slides && slidesChunk && (
+                <slidesChunk.SlidesTab
+                  key={props.file.id}
+                  file={props.file}
+                  docs={props.docs}
+                  publish={publishSlides}
+                  titleRef={titleRef}
+                />
+              )}
+              {!sheet && !canvas && !slides && docFrame && docChunk && (
                 <div
                   className="x-ribbon-slot"
                   inert={!props.contentReady || docFrame.info.id !== props.file.id}
@@ -254,7 +289,7 @@ export function DocumentScreen(props: {
                   />
                 </div>
               )}
-              {!sheet && !canvas && props.document && docChunk && (
+              {!sheet && !canvas && !slides && props.document && docChunk && (
                 <docChunk.DocumentSession
                   key={props.document.file.id}
                   {...props}
@@ -268,7 +303,7 @@ export function DocumentScreen(props: {
                   <div
                     className="model-status x-status-bar doc-status"
                     role="group"
-                    aria-label={sheet || canvas ? 'Workbook status' : 'Document status'}
+                    aria-label={sheet || canvas || slides ? 'Workbook status' : 'Document status'}
                   >
                     <DocumentTabs
                       structureProtected={props.grids?.model.structureProtected() ?? false}
@@ -282,21 +317,29 @@ export function DocumentScreen(props: {
                         else manageSheet.current = id;
                       }}
                     />
-                    {canvas
-                      ? canvasFrame?.session &&
-                        canvasChunk && (
-                          <canvasChunk.CanvasStatus
-                            session={canvasFrame.session}
-                            focus={canvasFrame.focus}
+                    {slides
+                      ? slidesFrame?.book &&
+                        slidesChunk && (
+                          <slidesChunk.SlidesStatus
+                            book={slidesFrame.book}
+                            view={slidesFrame.view}
                           />
                         )
-                      : sheet
-                        ? sheetFrame && sheetChunk && <sheetChunk.SheetStatus />
-                        : docFrame && docChunk && <docChunk.DocTabStatus />}
+                      : canvas
+                        ? canvasFrame?.session &&
+                          canvasChunk && (
+                            <canvasChunk.CanvasStatus
+                              session={canvasFrame.session}
+                              focus={canvasFrame.focus}
+                            />
+                          )
+                        : sheet
+                          ? sheetFrame && sheetChunk && <sheetChunk.SheetStatus />
+                          : docFrame && docChunk && <docChunk.DocTabStatus />}
                   </div>
                 </div>
               )}
-              {!sheet && !canvas && docFrame?.editor.error && (
+              {!sheet && !canvas && !slides && docFrame?.editor.error && (
                 <p role="alert">{docFrame.editor.error.message}</p>
               )}
               {canvas && canvasChunk ? (
@@ -322,7 +365,9 @@ export function DocumentScreen(props: {
 
   if (docChunk) {
     return (
-      <docChunk.SessionContexts session={(sheet && sheetFrame) || canvas ? undefined : docFrame}>
+      <docChunk.SessionContexts
+        session={(sheet && sheetFrame) || canvas || slides ? undefined : docFrame}
+      >
         {inner}
       </docChunk.SessionContexts>
     );

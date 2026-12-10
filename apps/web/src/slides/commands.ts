@@ -1,0 +1,412 @@
+// The editor's commands as engine batches (SLIDES-EDIT): each is one gesture, applied through
+// the tab's book so that it is one change of the workbook's log and one undo step.
+import type {
+  LayoutView,
+  ObjectView,
+  Op,
+  ParaSet,
+  RunSet,
+  SlideView,
+} from '@usual-office/core/slides';
+
+import { showToast } from '../editor/toast.tsx';
+import type { SlidesBook } from './slidesBook.ts';
+import type { SlidesView } from './view.ts';
+
+/** `ids` crosses as a JSON object (the engine's map). */
+const idMap = (pairs: [string, string][]) =>
+  Object.fromEntries(pairs) as unknown as Map<string, string>;
+
+/** New ids for a batch, as the engine names things: `s<n>` for a slide, `<slide>-<n>` for an
+ * object on it, the smallest free n. */
+export function idMaker(book: SlidesBook) {
+  const taken = new Set<string>();
+  for (const s of book.deck.summary().slides) {
+    taken.add(s.id);
+    for (const id of treeIds(book.deck.slide(s.id).shapes)) taken.add(id);
+  }
+  const next = (prefix: string) => {
+    let n = 1;
+    while (taken.has(prefix + n)) n++;
+    taken.add(prefix + n);
+    return prefix + n;
+  };
+  return {
+    slide: () => next('s'),
+    object: (slide: string) => next(`${slide}-`),
+    take: (id: string) => void taken.add(id),
+  };
+}
+
+/** Every object id in a tree of objects. */
+export function treeIds(objects: readonly ObjectView[]): string[] {
+  return objects.flatMap((o) => [o.id, ...treeIds(o.children)]);
+}
+
+export function slideView(book: SlidesBook, slide: string): SlideView | undefined {
+  try {
+    return book.deck.slide(slide, { resolved: true });
+  } catch {
+    return undefined;
+  }
+}
+
+/** Runs a batch; a refusal is shown, not thrown. Answers whether it applied. */
+export function run(book: SlidesBook, ops: Op[], key?: string): boolean {
+  try {
+    book.apply(ops, key);
+    return true;
+  } catch (error) {
+    showToast(error instanceof Error ? refusalText(error) : "This can't be done here.");
+    return false;
+  }
+}
+
+function refusalText(error: Error): string {
+  return error.message || "This can't be done here.";
+}
+
+/** The layouts of the master a slide's layout belongs to. */
+export function layoutsFor(book: SlidesBook, slide: string | undefined): LayoutView[] {
+  const all = book.deck.layouts();
+  const layout = slide ? slideView(book, slide)?.layout : undefined;
+  const master = all.find((l) => l.id === layout)?.master ?? all[0]?.master;
+  return all.filter((l) => l.master === master);
+}
+
+/** The layout PowerPoint gives a new slide after `slide`: its own, or Title and Content after
+ * a title slide (SLIDES-EDIT-002). */
+export function nextLayout(book: SlidesBook, slide: string | undefined): string | undefined {
+  const layouts = layoutsFor(book, slide);
+  const current = slide ? slideView(book, slide)?.layout : undefined;
+  const kind = layouts.find((l) => l.id === current)?.type;
+  if (!current || kind === 'title')
+    return (layouts.find((l) => l.type === 'obj') ?? layouts[0])?.id;
+  return current;
+}
+
+/** Adds a slide after the shown one (or at the end) and shows it. */
+export function newSlide(book: SlidesBook, view: SlidesView, layout?: string): void {
+  const { slide } = view.state;
+  const chosen = layout ?? nextLayout(book, slide);
+  if (!chosen) return;
+  const at = slide ? (slideView(book, slide)?.index ?? -1) + 1 : book.deck.summary().slideCount;
+  const id = idMaker(book).slide();
+  if (run(book, [{ type: 'addSlide', id, layout: chosen, at }])) view.show(id);
+}
+
+/** The selected slides in deck order. */
+export function selectedSlides(book: SlidesBook, view: SlidesView): string[] {
+  const chosen = new Set(view.state.slides);
+  return book.deck
+    .summary()
+    .slides.filter((s) => chosen.has(s.id))
+    .map((s) => s.id);
+}
+
+export function duplicateSlides(book: SlidesBook, view: SlidesView): void {
+  const slides = selectedSlides(book, view);
+  if (!slides.length) return;
+  const make = idMaker(book);
+  const pairs: [string, string][] = [];
+  const copies: string[] = [];
+  for (const slide of slides) {
+    const copy = make.slide();
+    copies.push(copy);
+    pairs.push([slide, copy]);
+    for (const id of treeIds(book.deck.slide(slide).shapes)) pairs.push([id, make.object(copy)]);
+  }
+  if (run(book, [{ type: 'duplicateSlides', slides, ids: idMap(pairs) }]))
+    view.set({ slide: copies[0], slides: copies, objects: [] });
+}
+
+export function deleteSlides(book: SlidesBook, view: SlidesView): void {
+  const slides = selectedSlides(book, view);
+  const summary = book.deck.summary();
+  if (!slides.length || slides.length >= summary.slideCount) {
+    if (slides.length) showToast('A presentation keeps at least one slide.');
+    return;
+  }
+  const first = summary.slides.findIndex((s) => s.id === slides[0]);
+  const left = summary.slides.filter((s) => !slides.includes(s.id));
+  if (!run(book, [{ type: 'deleteSlides', slides }])) return;
+  const next = left[Math.min(Math.max(first, 0), left.length - 1)];
+  if (next) view.show(next.id);
+}
+
+/** Moves the selected slides so the first is at `to` of the others. */
+export function moveSlides(book: SlidesBook, view: SlidesView, to: number): void {
+  const slides = selectedSlides(book, view);
+  if (!slides.length) return;
+  run(book, [{ type: 'moveSlides', slides, to: Math.max(0, to) }]);
+}
+
+export function setHidden(book: SlidesBook, view: SlidesView, hidden: boolean): void {
+  const slides = selectedSlides(book, view);
+  run(
+    book,
+    slides.map((slide) => ({ type: 'updateSlide', slide, set: { hidden } })),
+  );
+}
+
+export function setLayout(book: SlidesBook, view: SlidesView, layout: string): void {
+  const slides = selectedSlides(book, view);
+  if (slides.length) run(book, [{ type: 'setLayout', slides, layout }]);
+}
+
+/** The selected objects on the shown slide, as the engine has them. */
+export function selectedObjects(book: SlidesBook, view: SlidesView): ObjectView[] {
+  const { slide, objects } = view.state;
+  if (!slide || !objects.length) return [];
+  const shapes = slideView(book, slide)?.shapes ?? [];
+  const chosen = new Set(objects);
+  return shapes.filter((o) => chosen.has(o.id));
+}
+
+export function deleteObjects(book: SlidesBook, view: SlidesView): void {
+  const shapes = view.state.objects;
+  if (shapes.length && run(book, [{ type: 'deleteShapes', shapes: [...shapes] }]))
+    view.set({ objects: [] });
+}
+
+/** ⌘D: copies of the selected objects, offset as PowerPoint offsets them (SLIDES-EDIT-005). */
+export function duplicateObjects(book: SlidesBook, view: SlidesView): void {
+  const objects = selectedObjects(book, view);
+  const { slide } = view.state;
+  if (!objects.length || !slide) return;
+  const make = idMaker(book);
+  const pairs = treeIds(objects).map((id): [string, string] => [id, make.object(slide)]);
+  const ids = new Map(pairs);
+  if (
+    run(book, [
+      {
+        type: 'duplicateShapes',
+        shapes: objects.map((o) => o.id),
+        ids: idMap(pairs),
+        offset: { x: 10, y: 10 },
+      },
+    ])
+  )
+    view.set({ objects: objects.map((o) => ids.get(o.id) ?? o.id) });
+}
+
+/** Moves the selected objects by `dx`, `dy` px: one batch, joined while the keys repeat. */
+export function nudge(book: SlidesBook, view: SlidesView, dx: number, dy: number): void {
+  const objects = selectedObjects(book, view);
+  if (!objects.length) return;
+  run(
+    book,
+    objects.map((o) => ({
+      type: 'updateShape',
+      shape: o.id,
+      set: { x: o.x + dx, y: o.y + dy },
+    })),
+    'nudge',
+  );
+}
+
+/** The text bodies a text command changes: the selected objects that have text. */
+function textTargets(book: SlidesBook, view: SlidesView): { id: string; length: number }[] {
+  return selectedObjects(book, view).flatMap((o) => {
+    if (!o.text) return [];
+    let length = 0;
+    try {
+      length = book.deck.plainText(o.id).length;
+    } catch {
+      return [];
+    }
+    return [{ id: o.id, length }];
+  });
+}
+
+/** Character formatting over the whole text of each selected object. */
+export function formatText(book: SlidesBook, view: SlidesView, set: RunSet): void {
+  const targets = textTargets(book, view);
+  if (!targets.length) return;
+  run(
+    book,
+    targets.map((t) => ({ type: 'formatText', target: t.id, from: 0, to: t.length, set })),
+  );
+}
+
+/** Paragraph formatting over every paragraph of each selected object. */
+export function formatParagraphs(book: SlidesBook, view: SlidesView, set: ParaSet): void {
+  const targets = textTargets(book, view);
+  if (!targets.length) return;
+  run(
+    book,
+    targets.map((t) => ({ type: 'formatParagraphs', target: t.id, from: 0, to: t.length, set })),
+  );
+}
+
+/** Inserts a shape (or a text box) on the shown slide, at a box or PowerPoint's default size
+ * in the slide's middle, and selects it. */
+export function insertShape(
+  book: SlidesBook,
+  view: SlidesView,
+  geometry: string,
+  box?: { x: number; y: number; width: number; height: number },
+): void {
+  const { slide } = view.state;
+  if (!slide) return;
+  const { width, height } = book.deck.summary();
+  const textBox = geometry === 'textBox';
+  const size = textBox ? { width: 240, height: 40 } : { width: 96, height: 96 };
+  const place = box ?? {
+    x: Math.round((width - size.width) / 2),
+    y: Math.round((height - size.height) / 2),
+    ...size,
+  };
+  const id = idMaker(book).object(slide);
+  const ops: Op[] = [
+    textBox
+      ? { type: 'addShape', id, on: slide, kind: 'textBox', ...place }
+      : { type: 'addShape', id, on: slide, kind: 'shape', geometry, ...place },
+  ];
+  if (run(book, ops)) view.set({ objects: [id], drawing: undefined });
+}
+
+/** What Cut and Copy keep: objects or slides, each with the ids of everything in it, and, for
+ * a cut, the ops that put them back as the deck had them. */
+type Clip = {
+  kind: 'objects' | 'slides';
+  trees: [string, string[]][];
+  restore?: Op[] | undefined;
+};
+
+let clip: Clip | undefined;
+
+export const hasClip = () => clip !== undefined;
+
+function objectTrees(book: SlidesBook, ids: readonly string[]): [string, string[]][] | undefined {
+  const out: [string, string[]][] = [];
+  for (const id of ids) {
+    const tree = findTree(book, id);
+    if (!tree) return undefined;
+    out.push([id, treeIds([tree])]);
+  }
+  return out;
+}
+
+function slideTrees(book: SlidesBook, ids: readonly string[]): [string, string[]][] | undefined {
+  try {
+    return ids.map((s) => [s, treeIds(book.deck.slide(s).shapes)]);
+  } catch {
+    return undefined;
+  }
+}
+
+export function copySelection(book: SlidesBook, view: SlidesView): void {
+  const { focus, objects } = view.state;
+  const trees =
+    focus === 'slide' && objects.length
+      ? objectTrees(book, objects)
+      : slideTrees(book, selectedSlides(book, view));
+  if (trees?.length)
+    clip = { kind: focus === 'slide' && objects.length ? 'objects' : 'slides', trees };
+}
+
+export function cutSelection(book: SlidesBook, view: SlidesView): void {
+  const { focus, objects } = view.state;
+  try {
+    if (focus === 'slide' && objects.length) {
+      const trees = objectTrees(book, objects);
+      if (!trees) return;
+      const restore = book.apply([{ type: 'deleteShapes', shapes: [...objects] }]);
+      clip = { kind: 'objects', trees, restore };
+      view.set({ objects: [] });
+      return;
+    }
+    const slides = selectedSlides(book, view);
+    const summary = book.deck.summary();
+    if (slides.length >= summary.slideCount) {
+      showToast('A presentation keeps at least one slide.');
+      return;
+    }
+    const trees = slideTrees(book, slides);
+    if (!trees) return;
+    const left = summary.slides.filter((s) => !slides.includes(s.id));
+    const restore = book.apply([{ type: 'deleteSlides', slides }]);
+    clip = { kind: 'slides', trees, restore };
+    if (left[0]) view.show(left[0].id);
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : "This can't be cut.");
+  }
+}
+
+/** Pastes what was cut or copied: objects on the shown slide, slides after the shown one. A
+ * cut's things are put back, copied and taken away again, in one batch. */
+export function paste(book: SlidesBook, view: SlidesView): void {
+  const { slide } = view.state;
+  if (!clip || !slide) return;
+  const cut = clip.restore !== undefined;
+  const sources = clip.trees.map(([id]) => id);
+  const trees = cut
+    ? clip.trees
+    : clip.kind === 'objects'
+      ? objectTrees(book, sources)
+      : slideTrees(book, sources);
+  if (!trees) {
+    showToast('What was copied is no longer there.');
+    return;
+  }
+  const restore = clip.restore ?? [];
+  const make = idMaker(book);
+  // A cut's things come back with their ids: those are not free.
+  for (const [, ids] of clip.restore ? trees : []) for (const id of ids) make.take(id);
+  if (clip.kind === 'objects') {
+    const pairs = trees.flatMap(([, ids]) =>
+      ids.map((id): [string, string] => [id, make.object(slide)]),
+    );
+    const ids = new Map(pairs);
+    const ops: Op[] = [
+      ...restore,
+      {
+        type: 'duplicateShapes',
+        shapes: sources,
+        ids: idMap(pairs),
+        on: slide,
+        ...(cut ? {} : { offset: { x: 10, y: 10 } }),
+      },
+      ...(cut ? [{ type: 'deleteShapes', shapes: sources } as const] : []),
+    ];
+    if (run(book, ops)) view.set({ objects: sources.map((s) => ids.get(s) ?? s) });
+    return;
+  }
+  const pairs: [string, string][] = [];
+  const copies: string[] = [];
+  for (const [source] of trees) make.take(source);
+  for (const [source, objects] of trees) {
+    const copy = make.slide();
+    copies.push(copy);
+    pairs.push([source, copy]);
+    for (const id of objects) pairs.push([id, make.object(copy)]);
+  }
+  // The copies go after the shown slide: once a cut's slides are gone again, the others are
+  // as they are now.
+  const shown = slideView(book, slide)?.index ?? book.deck.summary().slideCount - 1;
+  const ops: Op[] = [
+    ...restore,
+    { type: 'duplicateSlides', slides: sources, ids: idMap(pairs) },
+    ...(cut ? [{ type: 'deleteSlides', slides: sources } as const] : []),
+    { type: 'moveSlides', slides: copies, to: shown + 1 },
+  ];
+  if (run(book, ops)) view.set({ slide: copies[0], slides: copies, objects: [] });
+}
+
+function findTree(book: SlidesBook, id: string): ObjectView | undefined {
+  for (const s of book.deck.summary().slides) {
+    const found = findIn(book.deck.slide(s.id).shapes, id);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function findIn(objects: readonly ObjectView[], id: string): ObjectView | undefined {
+  for (const o of objects) {
+    if (o.id === id) return o;
+    const inner = findIn(o.children, id);
+    if (inner) return inner;
+  }
+  return undefined;
+}
