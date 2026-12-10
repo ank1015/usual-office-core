@@ -244,6 +244,7 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
                 key={s.id}
                 deck={book.deck}
                 slide={s}
+                number={summary.firstSlideNumber + s.index}
                 width={WIDTH}
                 height={(WIDTH * summary.height) / summary.width}
                 repaint={repaint}
@@ -308,6 +309,7 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
 function ThumbItem({
   deck,
   slide,
+  number,
   width,
   height,
   repaint,
@@ -318,6 +320,8 @@ function ThumbItem({
 }: {
   deck: Deck;
   slide: Summary['slides'][number];
+  /** The slide's number, from the deck's first slide number. */
+  number: number;
   width: number;
   height: number;
   repaint: number;
@@ -363,7 +367,7 @@ function ThumbItem({
       {...handlers}
     >
       <span className="sl-thumb-number" data-hidden={slide.hidden || undefined}>
-        {slide.index + 1}
+        {number}
       </span>
       <canvas
         ref={canvas}
