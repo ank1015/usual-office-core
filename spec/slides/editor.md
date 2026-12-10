@@ -51,7 +51,15 @@ Layout ›, Hide Slide, Link to this Slide, Add Section, New Comment.
   and the deck keeps it.
 - The right-click menu has PowerPoint's items in its order; Duplicate Slide adds a copy after
   the slide and Slide Layout › Two Content changes its layout.
-- Section headers show, collapse, rename and move their slides (later round).
+- A deck with sections shows each section's header above its first slide, with its name and
+  slide count; clicking the header selects its slides, and its arrow collapses and expands
+  them.
+- Add Section on the second slide adds a section "Untitled Section" starting there and starts
+  renaming it; typing "Middle" and Enter renames it. Before it, the slides above are in
+  "Default Section".
+- The header's right-click menu has Rename Section, Remove Section, Remove Section & Slides,
+  Move Section Up and Move Section Down, each one undo step.
+- Dragging a slide into another section moves it there.
 
 ### SLIDES-EDIT-003: Selecting objects
 
@@ -69,8 +77,14 @@ Hidden and locked objects are selected only from the Selection pane.
 - Shift-click adds a shape and Shift-click again takes it out.
 - Tab goes through the slide's objects in stacking order and Shift-Tab back; Escape selects
   nothing; ⌘A selects every object on the slide.
-- A click on a group selects the group, and a second click the child under the pointer; Escape
-  then selects the group (later round).
+- A click on a group selects the group, and a second click the child under the pointer, with
+  the group's box shown dashed; Escape then selects the group, and again nothing.
+- Dragging a child moves only it; a resize of the group scales its children.
+- The right-click menu on objects is PowerPoint's: Cut, Copy, Paste, Edit Text (shapes with
+  text), Group › (Group, Ungroup, Regroup), Bring to Front › (Bring to Front, Bring Forward),
+  Send to Back › (Send to Back, Send Backward), Size and Position…, Format Shape…, Alt Text…,
+  and Delete; a right-click on the empty slide has Paste, Layout ›, Format Background…, Grid
+  and Guides › and New Slide.
 
 ### SLIDES-EDIT-004: Handles
 
@@ -94,7 +108,10 @@ the faded whole picture.
   for that point (`adjustAt`), and the corners follow while dragging.
 - A line shows two end handles; dragging one moves that end only.
 - A resized, rotated or flipped shape's handles sit on its turned box.
-- Connector glue and crop handles (later round).
+- Dragging a connector's end over a shape shows the shape's connection sites; letting go on one
+  glues the end there (the connector's `start` or `end`). Moving or resizing that shape moves
+  the glued end with it, in the same undo step.
+- Crop handles (later round).
 
 ### SLIDES-EDIT-005: Moving and nudging
 
@@ -112,9 +129,13 @@ dragging with Alt or Option duplicates. Shift while dragging moves along one axi
   of key presses.
 - ⌘D duplicates the selection 10 px right and down of it and selects the copy.
 - Shift while dragging keeps the move to one axis.
-- While dragging, a smart guide shows when an edge or centre lines up with another object's or
-  the slide's, and the shape snaps to it; Alt or Option turns that off (later round).
-- With the grid on, arrows move to the next grid line (later round).
+- While dragging, a red dashed smart guide shows when an edge or centre comes within 5 screen
+  px of another object's or the slide's, and the shape snaps to it; equal gaps between three
+  objects show arrows. Alt or Option turns that off.
+- With Snap to Grid on, a drag lands on the grid (or a guide, or a smart guide) and arrows move
+  to the next grid line; Alt or Option with an arrow moves 1 px.
+- Alt or Option while dragging leaves the objects where they were and drops copies, one undo
+  step; the copies are selected.
 
 ### SLIDES-EDIT-006: Rulers, gridlines and guides
 
@@ -122,9 +143,22 @@ View › Ruler shows rulers, with the text's indents and tabs while editing text
 drawing guides (View, and the right-click menu's Grid and Guides) are kept per deck in its view
 settings, which a .pptx keeps in `viewProps.xml`.
 
-**Acceptance (outline):** View › Ruler shows rulers at the slide's edges; Gridlines draws the
-grid and is kept in the deck's view settings after saving and reopening a .pptx; a guide dragged
-from a ruler stays where it is put.
+**Acceptance (Chromium):**
+
+- View › Ruler shows a horizontal and a vertical ruler along the slide, in inches (centimetres
+  in metric locales) with 0 at the slide's centre, as PowerPoint's; Ruler again hides them.
+- While editing text, the horizontal ruler shows the paragraph's first-line indent, hanging
+  indent and left indent markers and its tab stops, over the text's box; dragging a marker sets
+  `marginLeft` and `indent` for the paragraphs the caret's range touches, as one undo step.
+- View › Gridlines draws the grid every 1/12 inch's multiple the deck's spacing gives (default
+  0.083 in), under the selection's handles; View › Guides shows the deck's guides, a horizontal
+  and a vertical through the centre in a new deck.
+- Dragging a guide moves it and shows its distance from the centre; dragging it off the slide
+  removes it. Grid and Guides › Add Vertical Guide and Add Horizontal Guide add one at the
+  centre.
+- Grid and Guides › Snap to Grid, Display Grid, Display Guides, Smart Guides and the grid's
+  spacing are kept in the deck's view settings, and after Download as PowerPoint and opening the
+  file again they are the same.
 
 ### SLIDES-EDIT-007: Editing text
 
@@ -136,10 +170,40 @@ PowerPoint's: ⌘B, ⌘I, ⌘U, ⌘E/⌘L/⌘R/⌘J for alignment, Tab and Shift
 start of a paragraph, Shift-Enter for a line break, ⌘⇧> and ⌘⇧< to grow and shrink, and the
 formatting the Home tab shows.
 
-**Acceptance (outline):** a double-click in a placeholder puts the caret where it was clicked;
-typing "Hello" and undo takes the word away in one step; ⌘B over a selection makes it bold;
-Tab at a bullet's start indents it; Japanese typed through an IME lands as typed; the caret and
-selection sit on the engine's lines.
+While editing, the object keeps its handles with a dashed outline, an empty placeholder shows
+no prompt, and AutoFit follows the text as it changes (SLIDES-TEXT-006, measured as the slide
+is drawn). A click outside, or Escape, ends editing and selects the object.
+
+**Acceptance (Chromium):**
+
+- A double-click in "Hello world" between "Hello" and " world" puts the caret there, on the
+  engine's line, at the click's x; a click on a placeholder's prompt starts editing it with the
+  prompt gone and the caret at the body's alignment.
+- Typing on a selected shape starts editing it at the end of its text with the typed letter.
+- Typing "Hello", a space and "there" then ⌘Z takes "there" away, and ⌘Z again "Hello ";
+  ⌘⇧Z puts them back; each typing burst is one undo step, ended by a pause, a move of the
+  caret, or formatting.
+- Shift with the arrows, Home, End, ⌘ with the arrows (words, and the text's start and end),
+  a drag, a double-click (a word) and a triple-click (a paragraph) select text, drawn as
+  PowerPoint's selection over the engine's lines; typing replaces the selection.
+- Enter starts a paragraph and Shift-Enter a line break; Backspace and Delete remove a
+  character, a whole grapheme cluster, or the selection, and join paragraphs at their ends.
+- Tab at the start of a bulleted paragraph makes it one level deeper, and Shift-Tab one level
+  shallower; elsewhere Tab types a tab.
+- Text typed through an IME (Japanese) lands as typed, with the composition underlined while
+  it goes on.
+- ⌘B, ⌘I and ⌘U toggle bold, italic and underline over the selection, or for the next typing at
+  a caret; ⌘E, ⌘L, ⌘R and ⌘J align the paragraphs; ⌘⇧> and ⌘⇧< grow and shrink the font.
+- Font, Font Size, Bold and the rest on Home show the formatting at the caret or over the
+  selection (`deck.textFormat`), with the font box empty and the size box empty where it
+  differs; choosing one sets it on the selection only.
+- ⌘C and ⌘X copy the selected text as plain text and as HTML with its formatting; ⌘V pastes
+  this app's copied text with its formatting, and other text as plain text taking the
+  formatting at the caret; ⌘A selects all of the body's text.
+- Typing past a shrink-on-overflow placeholder's bottom shrinks the text so it fits, as one undo
+  step with the typing; a text box with Resize shape to fit text grows a line taller with each
+  new line.
+- Escape ends editing and selects the shape; clicking another shape ends editing and selects it.
 
 ### SLIDES-EDIT-008: The Format pane
 
@@ -147,9 +211,28 @@ Format Shape and Format Picture, as PowerPoint's pane: Fill and Line, Effects, S
 Properties, Picture, and the text's Fill, Outline, Effects and Text Box options. Each control is
 one batch, sliders joining a step.
 
-**Acceptance (outline):** Format Shape › Fill › Solid with a colour sets the fill as one undo
-step; dragging the transparency slider is one step; Size and Properties' width and height set
-the size.
+It opens at the right, 320 px wide, from the Shape tab's Format Pane, the right-click menu's
+Format Shape…, or Size and Position…, with Shape Options (Fill and Line, Effects, Size and
+Properties) and Text Options (Text Fill and Outline, Text Effects, Text Box) as icon tabs, each
+section collapsible. It follows the selection; with nothing selected it formats the slide's
+background (Format Background).
+
+**Acceptance (Chromium):**
+
+- Fill › No fill, Solid fill, Gradient fill, Picture or texture fill (a picture from the
+  device), Pattern fill and Slide background fill set the selection's fill as one undo step;
+  Solid shows Color and Transparency.
+- Line › No line, Solid line and Gradient line, with Color, Transparency, Width, Compound type,
+  Dash type, Cap type, Join type and the arrows' Begin and End type and size.
+- Effects: Shadow, Reflection, Glow and Soft Edges with their presets and values.
+- Size and Properties: Height, Width, Rotation, Scale, Lock aspect ratio, Position (Horizontal,
+  Vertical, from the top left corner), and Alt Text.
+- Text Box: Vertical alignment, Text direction, Do not Autofit / Shrink text on overflow /
+  Resize shape to fit text, the four margins, Wrap text in shape, and Columns.
+- Dragging the transparency slider updates the shape as it moves and is one undo step; typing
+  a width and pressing Enter sets it.
+- With nothing selected, Format Background's Solid fill sets the slide's background, and Apply
+  to All sets every slide's.
 
 ### SLIDES-EDIT-009: Slide Sorter
 
