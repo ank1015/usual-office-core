@@ -7,6 +7,7 @@ import { parseJson } from './json.ts';
 export { CoreError } from './errors.ts';
 import { Slides as WasmSlides } from '../wasm/usual_wasm.js';
 import type {
+  SlidesLinkField as LinkField,
   SlidesTextItem as TextItem,
   SlidesApplied as Applied,
   SlidesCommentThread as CommentThread,
@@ -35,6 +36,7 @@ import type {
 } from '../wasm/usual_wasm.js';
 
 export type {
+  SlidesLinkField as LinkField,
   SlidesNotesPage as NotesPage,
   SlidesPageBox as PageBox,
   SlidesMasterView as MasterView,
@@ -336,6 +338,11 @@ export class Deck implements Disposable {
    * them with the edit, in its batch's undo step. */
   fitText(shape: string, measurer: Measurer): Op[] {
     return read(() => this.#inner.fitText(shape, measureFn(measurer)));
+  }
+
+  /** The slides' link fields: where each is, its reference and what it shows (SLIDES-TAB-006). */
+  linkFields(): LinkField[] {
+    return read(() => this.#inner.linkFields());
   }
 
   /** The comment threads of a slide, or of the deck. */

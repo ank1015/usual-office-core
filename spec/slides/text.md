@@ -152,18 +152,19 @@ the same ones without measuring.
 
 ### SLIDES-TEXT-007: Editing text
 
-| Operation                                             | What it does                                                                                                                                                                                             |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `insertText { target, at, text, properties? }`        | Inserts text, where `\n` starts a paragraph and `\u000b` is a line break. New runs take the formatting at `at`, or `properties`; a paragraph it starts that is still empty ends with that formatting too |
-| `deleteText { target, from, to }`                     | Deletes a range. Deleting across a paragraph end joins the paragraphs, keeping the first's properties                                                                                                    |
-| `replaceText { target, from, to, text, properties? }` | Both, as one operation                                                                                                                                                                                   |
-| `formatText { target, from, to, set }`                | Sets character properties on a range; `null` clears one. With `from` equal to `to` it sets the formatting the next typing takes                                                                          |
-| `changeCase { target, from, to, case }`               | Change Case: `sentence`, `lower`, `upper`, `capitalize` or `toggle`, each character keeping its run's formatting                                                                                         |
-| `formatParagraphs { target, from, to, set }`          | Sets paragraph properties on every paragraph the range touches                                                                                                                                           |
-| `setBodyProperties { target, set }`                   | SLIDES-TEXT-005                                                                                                                                                                                          |
-| `setText { target, paragraphs }`                      | Replaces the whole body with structured paragraphs                                                                                                                                                       |
-| `setPlainText { target, text }`                       | Replaces the whole body's text, keeping the first paragraph's and first run's formatting for every new one                                                                                               |
-| `insertField { target, at, field }`                   | SLIDES-TEXT-009                                                                                                                                                                                          |
+| Operation                                               | What it does                                                                                                                                                                                             |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `insertText { target, at, text, properties? }`          | Inserts text, where `\n` starts a paragraph and `\u000b` is a line break. New runs take the formatting at `at`, or `properties`; a paragraph it starts that is still empty ends with that formatting too |
+| `deleteText { target, from, to }`                       | Deletes a range. Deleting across a paragraph end joins the paragraphs, keeping the first's properties                                                                                                    |
+| `replaceText { target, from, to, text, properties? }`   | Both, as one operation                                                                                                                                                                                   |
+| `formatText { target, from, to, set }`                  | Sets character properties on a range; `null` clears one. With `from` equal to `to` it sets the formatting the next typing takes                                                                          |
+| `changeCase { target, from, to, case }`                 | Change Case: `sentence`, `lower`, `upper`, `capitalize` or `toggle`, each character keeping its run's formatting                                                                                         |
+| `formatParagraphs { target, from, to, set }`            | Sets paragraph properties on every paragraph the range touches                                                                                                                                           |
+| `setBodyProperties { target, set }`                     | SLIDES-TEXT-005                                                                                                                                                                                          |
+| `setText { target, paragraphs }`                        | Replaces the whole body with structured paragraphs                                                                                                                                                       |
+| `setPlainText { target, text }`                         | Replaces the whole body's text, keeping the first paragraph's and first run's formatting for every new one                                                                                               |
+| `insertField { target, at, field, link?, properties? }` | SLIDES-TEXT-009                                                                                                                                                                                          |
+| `refreshField { target, at, text }`                     | Sets the text the field at `at` shows (a link field's value, SLIDES-TAB-006)                                                                                                                             |
 
 A field is one code unit, so no offset falls inside it. A range that cuts through a surrogate
 pair is refused with `invalid_value`. A body that ends up with no
@@ -193,8 +194,12 @@ paragraph keeps one empty paragraph.
 
 ### SLIDES-TEXT-009: Fields
 
-`field` is `slidenum`, `datetime` or `datetime1` to `datetime13`, or another DrawingML field
-type, which is kept and drawn with its stored text. A slide number field shows the slide's
+`field` is `slidenum`, `datetime` or `datetime1` to `datetime13`, `link`, or another DrawingML
+field type, which is kept and drawn with its stored text. A `link` field (SLIDES-TAB-006) has its
+reference (LINK-REF-001) in `link` and shows its stored text, the reference's `shown` text until
+`refreshField` sets the value; in .pptx its type is `usual-office-link:` then the reference as
+JSON, which PowerPoint keeps, showing the stored text. `deck.linkFields()` lists the slides' link
+fields with their `target`, `at`, `link` and `text`. A slide number field shows the slide's
 number (its index plus the first slide number, SLIDES-MODEL-013). A date field shows the time
 the caller gives the painter (SLIDES-RENDER-003) in the run's language and the field's format.
 The engine never reads a clock. The stored `text` is updated when the deck is saved as .pptx.

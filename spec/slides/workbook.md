@@ -129,7 +129,11 @@ A slides tab takes part in the workbook's data links (spec/links/links.md):
 
 - a chart can follow a sheet range (SLIDES-CHART-003);
 - a text field of kind `link` shows a linked value, a cell, a range's first value or a named
-  value, formatted as its source shows it, and updates with it (P3);
+  value, formatted as its source shows it, and updates with it (P3). Cells copied in a sheet of
+  the same workbook and pasted into text offer Paste Options' **Link** after PowerPoint's three
+  (LINK-UI-002), which puts the field in place of what was pasted. While the editor is open
+  each link field follows its sheet: a new value is set with `refreshField`, with no undo step
+  of its own; a source that cannot be read leaves the text it shows (LINK-ERROR-001);
 - a slide or object can be a link target, with an anchor, so another tab can link to it.
 
 **Acceptance (Chromium):**

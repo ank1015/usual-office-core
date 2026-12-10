@@ -388,6 +388,16 @@ impl Slides {
         out(&self.inner.comments(slide.as_deref()).map_err(refusal)?)
     }
 
+    /// `SlidesLinkField[]` as JSON: the slides' link fields (SLIDES-TAB-006).
+    ///
+    /// # Errors
+    ///
+    /// Never in practice.
+    #[wasm_bindgen(js_name = linkFields)]
+    pub fn link_fields(&self) -> Result<String, JsError> {
+        out(&self.inner.link_fields())
+    }
+
     /// A slide's `SlidesSlideView` as JSON: its objects with their boxes; `resolved` gives a
     /// placeholder's inherited box and geometry.
     ///

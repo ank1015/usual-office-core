@@ -38,6 +38,8 @@ fn examples() -> Vec<Value> {
         json!({ "type": "changeCase", "target": "box", "from": 0, "to": 5, "case": "upper" }),
         json!({ "type": "formatParagraphs", "target": "box", "from": 0, "to": 11, "set": { "align": "center", "bullet": { "type": "char", "char": "•" } } }),
         json!({ "type": "setPlainText", "target": "s1:notes", "text": "Say hello\nThen go on" }),
+        json!({ "type": "insertField", "target": "box", "at": 5, "field": "link", "link": { "file": "w1", "part": "t2", "at": { "range": "B2" }, "shown": "Sheet1!B2" } }),
+        json!({ "type": "refreshField", "target": "s2:notes", "at": 0, "text": "42" }),
         json!({ "type": "setBodyProperties", "target": "box", "set": { "anchor": "middle", "autofit": { "shrink": { "fontScale": 0.9, "lineSpacingReduction": 0.1 } } } }),
         json!({ "type": "insertRows", "table": "t1", "at": 1, "rows": [{ "id": "r9" }] }),
         json!({ "type": "deleteRows", "table": "t1", "rows": ["r2"] }),
@@ -113,6 +115,7 @@ pub fn fixture() -> crate::Deck {
         { "type": "addShape", "id": "ch1", "on": "s1", "kind": "chart", "data": [["", "Sales"], ["North", 1200]] },
         { "type": "addMaster", "id": "m2", "name": "Spare", "from": "m1",
           "layoutIds": ["m2-l1", "m2-l2", "m2-l3", "m2-l4", "m2-l5", "m2-l6", "m2-l7", "m2-l8", "m2-l9", "m2-l10", "m2-l11"] },
+        { "type": "insertField", "target": "s2:notes", "at": 0, "field": "link", "link": { "file": "w1", "part": "t2", "at": { "range": "B2" }, "shown": "Sheet1!B2" } },
     ]))
     .expect("the fixture's operations");
     deck.apply(&ops, &crate::ops::Context::default())

@@ -17,8 +17,8 @@ use crate::ops::BodySet;
 use crate::pml::ShapeChoice;
 use usual_drawingml::Kept;
 use usual_drawingml::text::{
-    Autofit, BodyProps, FIELD, LINE_BREAK, NormalAutofit, Paragraph, RunElement, RunProps,
-    TextBody, TextRun,
+    Autofit, BodyProps, FIELD, FieldElement, LINE_BREAK, NormalAutofit, Paragraph, RunElement,
+    RunProps, TextBody, TextRun,
 };
 use usual_drawingml::xml::{Empty, Text};
 
@@ -432,6 +432,152 @@ pub(crate) fn change_case(
         }
     }
     Ok(())
+}
+
+/// A link field's `DrawingML` type: this prefix, then its reference as JSON (SLIDES-TAB-006).
+/// `PowerPoint` keeps a field type it does not know and shows its stored text.
+pub const LINK_FIELD: &str = "usual-office-link:";
+
+/// A field's `DrawingML` type for `insertField`'s `field`, and the text it starts with.
+fn field_type(field: &str, link: Option<&serde_json::Value>) -> Result<(String, String), Error> {
+    let date = field == "datetime"
+        || field
+            .strip_prefix("datetime")
+            .and_then(|n| n.parse::<u8>().ok())
+            .is_some_and(|n| (1..=13).contains(&n));
+    match (field, link) {
+        ("link", Some(link)) if link.is_object() => Ok((
+            format!("{LINK_FIELD}{link}"),
+            link.get("shown")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+        )),
+        ("link", _) => Err(Error::invalid("A link field needs its link")),
+        (_, Some(_)) => Err(Error::invalid("Only a link field has a link")),
+        ("slidenum", None) => Ok(("slidenum".into(), "\u{2039}#\u{203a}".into())),
+        (_, None) if date => Ok((field.to_owned(), String::new())),
+        _ => Err(Error::invalid(format!("{field:?} is not a field"))),
+    }
+}
+
+/// A field's id, a GUID as `PowerPoint` writes one, from where it goes.
+fn field_id(name: &str, at: usize, count: usize) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in name
+        .bytes()
+        .chain(at.to_le_bytes())
+        .chain(count.to_le_bytes())
+    {
+        h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+    }
+    format!(
+        "{{{:08X}-{:04X}-4{:03X}-8{:03X}-{:012X}}}",
+        h >> 32,
+        (h >> 16) & 0xffff,
+        h & 0xfff,
+        (h >> 4) & 0xfff,
+        h & 0xffff_ffff_ffff
+    )
+}
+
+/// `insertField`: a field at an offset, in the formatting typing there takes (SLIDES-TEXT-009).
+pub(crate) fn insert_field(
+    deck: &mut Deck,
+    name: &str,
+    at: usize,
+    field: &str,
+    link: Option<&serde_json::Value>,
+    properties: Option<&RunSet>,
+) -> Result<(), Error> {
+    let (kind, text) = field_type(field, link)?;
+    let t = target(deck, name)?;
+    let b = body(deck, &t);
+    if b.paragraphs.is_empty() {
+        b.paragraphs.push(Paragraph::default());
+    }
+    check_range(b, at, at)?;
+    if body_len(b) + 1 > MAX_UNITS {
+        return Err(Error::invalid("The text is too long"));
+    }
+    let fields = b
+        .paragraphs
+        .iter()
+        .flat_map(|p| &p.runs)
+        .filter(|r| matches!(r, TextRun::Field(_)))
+        .count();
+    let (pi, off) = position(b, at);
+    let mut props = typing_props(&b.paragraphs[pi], off);
+    if let Some(set) = properties {
+        set.apply(&mut props)?;
+    }
+    let p = &mut b.paragraphs[pi];
+    let i = split_at(p, off);
+    p.runs.insert(
+        i,
+        TextRun::Field(FieldElement {
+            id: Some(field_id(name, at, fields)),
+            kind: Some(kind),
+            r_pr: Some(Box::new(props)),
+            t: Some(Box::new(Text {
+                text,
+                kept: Kept::default(),
+            })),
+            ..FieldElement::default()
+        }),
+    );
+    tidy(p);
+    Ok(())
+}
+
+/// `refreshField`: the text a field shows, as its source gives it now (SLIDES-TAB-006).
+pub(crate) fn refresh_field(
+    deck: &mut Deck,
+    name: &str,
+    at: usize,
+    text: &str,
+) -> Result<(), Error> {
+    let t = target(deck, name)?;
+    let b = body(deck, &t);
+    check_range(b, at, at)?;
+    let (pi, off) = position(b, at);
+    let mut start = 0;
+    for r in &mut b.paragraphs[pi].runs {
+        if start == off
+            && let TextRun::Field(f) = r
+        {
+            f.t = Some(Box::new(Text {
+                text: text.to_owned(),
+                kept: Kept::default(),
+            }));
+            return Ok(());
+        }
+        start += run_len(r);
+        if start > off {
+            break;
+        }
+    }
+    Err(Error::invalid(format!("{name:?} has no field at {at}")))
+}
+
+/// A body's link fields: the offset of each, its reference, and the text it shows.
+pub(crate) fn link_fields(b: &TextBody) -> Vec<(usize, serde_json::Value, String)> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    for p in &b.paragraphs {
+        for r in &p.runs {
+            if let TextRun::Field(f) = r
+                && let Some(json) = f.kind.as_deref().and_then(|k| k.strip_prefix(LINK_FIELD))
+                && let Ok(link) = serde_json::from_str::<serde_json::Value>(json)
+            {
+                let text = f.t.as_deref().map(|t| t.text.clone()).unwrap_or_default();
+                out.push((start, link, text));
+            }
+            start += run_len(r);
+        }
+        start += 1;
+    }
+    out
 }
 
 pub(crate) fn format(

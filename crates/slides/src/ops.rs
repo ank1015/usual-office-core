@@ -1149,6 +1149,26 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         properties: Option<RunSet>,
     },
+    /// Inserts a field at an offset (SLIDES-TEXT-009): `slidenum`, `datetime` or `datetime1` to
+    /// `datetime13`, or `link`, a data link's value (SLIDES-TAB-006) with its reference in `link`
+    /// (LINK-REF-001), showing the reference's `shown` text until it is refreshed.
+    InsertField {
+        target: String,
+        at: usize,
+        field: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(type = "LinkReference", optional))]
+        link: Option<serde_json::Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        properties: Option<RunSet>,
+    },
+    /// Sets the text the field at an offset shows: a link field's value as its source shows it
+    /// now (SLIDES-TAB-006).
+    RefreshField {
+        target: String,
+        at: usize,
+        text: String,
+    },
     /// Changes the case of the text between two offsets, keeping every run's formatting
     /// (SLIDES-TEXT-002): `sentence`, `lower`, `upper`, `capitalize` (each word) or `toggle`.
     ChangeCase {

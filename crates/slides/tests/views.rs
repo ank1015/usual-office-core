@@ -308,3 +308,43 @@ fn the_summary_gives_the_first_slide_number() {
     );
     assert_eq!(deck.summary().first_slide_number, 0);
 }
+
+#[test]
+fn a_link_field_shows_its_value_and_is_kept_in_the_file() {
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    let link = json!({ "file": "w1", "part": "t2", "at": { "range": "B2" }, "shown": "Sheet1!B2" });
+    run(
+        &mut deck,
+        json!([
+            { "type": "insertText", "target": "s1-2", "at": 0, "text": "Sales: " },
+            { "type": "insertField", "target": "s1-2", "at": 7, "field": "link", "link": link },
+        ]),
+    );
+    assert_eq!(deck.plain_text("s1-2").unwrap(), "Sales: \u{fffc}");
+    let fields = deck.link_fields();
+    assert_eq!(fields.len(), 1);
+    assert_eq!((fields[0].at, fields[0].text.as_str()), (7, "Sheet1!B2"));
+    assert_eq!(fields[0].link, link);
+    run(
+        &mut deck,
+        json!({ "type": "refreshField", "target": "s1-2", "at": 7, "text": "42" }),
+    );
+    let m = FixedMeasurer;
+    let list = deck
+        .display_list("s1", &DisplayOptions::default(), Some(&m))
+        .unwrap();
+    assert!(
+        texts(&list.items).iter().any(|t| t == "Sales: 42"),
+        "{:?}",
+        texts(&list.items)
+    );
+    let again = Deck::from_pptx(&deck.to_pptx(&PptxOptions::default())).unwrap();
+    let kept = again.link_fields();
+    assert_eq!((kept[0].text.as_str(), &kept[0].link), ("42", &link));
+    let bad = json!({ "type": "refreshField", "target": "s1-2", "at": 0, "text": "x" });
+    let ops: Vec<usual_slides::ops::Op> = vec![serde_json::from_value(bad).unwrap()];
+    assert!(
+        deck.apply(&ops, &usual_slides::ops::Context::default())
+            .is_err()
+    );
+}

@@ -16,6 +16,7 @@ import { type SlidesView, useView } from './view.ts';
 import { masterViewOf } from './views/mode.ts';
 import { ViewingGuard } from './viewing.tsx';
 import { ViewBody } from './views/ViewBody.tsx';
+import { useLinkFields } from './links/linkFields.ts';
 
 export function SlidesEditor({
   book,
@@ -56,6 +57,8 @@ export function SlidesEditor({
 
   // A pane belongs to this deck: it closes with the tab.
   useEffect(() => closePane, []);
+  // Link fields follow their sheets (SLIDES-TAB-006).
+  useLinkFields(book);
 
   useEffect(() => {
     focusRef.current = () => {

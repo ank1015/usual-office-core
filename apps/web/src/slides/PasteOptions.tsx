@@ -5,7 +5,8 @@ import { useEffect, useRef } from 'react';
 
 import { Icon } from '../editor/ribbon/Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from '../editor/ribbon/menu.tsx';
-import { type PasteMode, repaste } from './paste.ts';
+import { pastedReference } from './links/linkFields.ts';
+import { type Pasted, type PasteMode, repaste } from './paste.ts';
 import type { SlidesBook } from './slidesBook.ts';
 import { type SlidesView, useView } from './view.ts';
 
@@ -14,6 +15,13 @@ const MODES: [PasteMode, string, string][] = [
   ['merge', 'Merge Formatting', 'paste'],
   ['text', 'Paste Text Only', 'paste'],
 ];
+
+/** Cells of this workbook's sheets pasted into text can also be a link to them (LINK-UI-002). */
+function modes(book: SlidesBook, pasted: Pasted): [PasteMode, string, string][] {
+  return pasted.where === 'text' && pastedReference(book, pasted.html)
+    ? [...MODES, ['link', 'Link', 'paste-link']]
+    : MODES;
+}
 
 let repasting = false;
 
@@ -93,7 +101,7 @@ export function PasteOptions({
       <Dropdown state={menu} label="Paste Options">
         {() => (
           <MenuEntries
-            entries={MODES.map(([mode, label, icon]) => ({
+            entries={modes(book, pasted).map(([mode, label, icon]) => ({
               label,
               icon,
               checked: pasted.mode === mode,
