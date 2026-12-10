@@ -243,6 +243,25 @@ impl FrameDoc {
         Ok(Arc::make_mut(self.tree.get_mut().expect("parsed above")))
     }
 
+    /// Whether the parsed document is uniquely owned (so `get_mut` mutates in place without cloning).
+    pub fn is_unique(&mut self) -> bool {
+        self.stream.is_none()
+            && self
+                .tree
+                .get_mut()
+                .is_some_and(|arc| Arc::strong_count(arc) == 1)
+    }
+
+    /// Fast conservative check for `var(` in the document source (O(1) when parsed).
+    pub fn may_have_var(&self) -> bool {
+        if self.stream.is_none()
+            && let Some(doc) = self.tree.get()
+        {
+            return doc.source_flags().may_have_var();
+        }
+        true
+    }
+
     /// The parsed document as shared, for keeping a copy (the state before a batch).
     pub fn shared(&self, budget: &mut Budget) -> Result<Arc<html::FrameDoc>> {
         self.get(budget)?;
@@ -461,11 +480,7 @@ pub fn css_texts(source: &str) -> Vec<String> {
 }
 
 fn decode_basic(text: &str) -> String {
-    if text.contains('&') {
-        crate::html::decode_escaped(text)
-    } else {
-        text.to_owned()
-    }
+    crate::html::decode_entities(text)
 }
 
 /// Whether an element lies inside the `<body>` (comments and anchors go on such elements).
@@ -486,7 +501,7 @@ pub fn text_of(doc: &html::FrameDoc, node: html::NodeId) -> String {
     let tree = doc.tree();
     let mut out = String::new();
     for n in tree.descendants(node) {
-        if let html::NodeData::Text { text, .. } = &tree.node(n).data {
+        if let Some(td) = tree.text(n) {
             let skipped = {
                 let mut p = tree.parent_element(n);
                 let mut skip = false;
@@ -506,7 +521,7 @@ pub fn text_of(doc: &html::FrameDoc, node: html::NodeId) -> String {
                 skip
             };
             if !skipped {
-                out.push_str(text);
+                out.push_str(&td.text);
             }
         }
     }
@@ -516,15 +531,20 @@ pub fn text_of(doc: &html::FrameDoc, node: html::NodeId) -> String {
 /// An element's label (CANVAS-PROTO-011): `#<html id>`, else its first 40 characters of text in
 /// quotes, else `.<first class>`, else its tag.
 pub fn label(doc: &html::FrameDoc, node: html::NodeId) -> String {
-    let e = doc.tree().el(node);
-    crate::prototypes::label(&e.name, e.attr("id"), &text_of(doc, node), e.attr("class"))
+    let tree = doc.tree();
+    let e = tree.el(node);
+    crate::prototypes::label(
+        &e.name,
+        tree.attr(node, "id"),
+        &text_of(doc, node),
+        tree.attr(node, "class"),
+    )
 }
 
 /// An element's attributes as name and value pairs.
 pub fn attrs(doc: &html::FrameDoc, node: html::NodeId) -> Vec<(String, String)> {
     doc.tree()
-        .el(node)
-        .attrs
+        .attrs(node)
         .iter()
         .map(|a| (a.name.clone(), a.value.clone()))
         .collect()

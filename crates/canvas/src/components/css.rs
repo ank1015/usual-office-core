@@ -60,25 +60,41 @@ pub struct Token {
 
 struct Reader<'a> {
     text: &'a str,
-    chars: Vec<(usize, char)>,
     at: usize,
 }
 
 impl Reader<'_> {
+    #[inline]
     fn peek(&self, ahead: usize) -> Option<char> {
-        self.chars.get(self.at + ahead).map(|&(_, c)| c)
-    }
-
-    fn offset(&self) -> usize {
-        self.chars.get(self.at).map_or(self.text.len(), |&(o, _)| o)
-    }
-
-    fn next(&mut self) -> Option<char> {
-        let c = self.peek(0);
-        if c.is_some() {
-            self.at += 1;
+        let rest = &self.text.as_bytes()[self.at..];
+        if ahead == 0 {
+            let &b = rest.first()?;
+            return if b < 0x80 {
+                Some(b as char)
+            } else {
+                self.text[self.at..].chars().next()
+            };
         }
-        c
+        self.text[self.at..].chars().nth(ahead)
+    }
+
+    #[inline]
+    fn offset(&self) -> usize {
+        self.at
+    }
+
+    #[inline]
+    fn next(&mut self) -> Option<char> {
+        let rest = &self.text.as_bytes()[self.at..];
+        let &b = rest.first()?;
+        if b < 0x80 {
+            self.at += 1;
+            Some(b as char)
+        } else {
+            let c = self.text[self.at..].chars().next()?;
+            self.at += c.len_utf8();
+            Some(c)
+        }
     }
 
     fn starts_ident(&self, from: usize) -> bool {
@@ -392,11 +408,7 @@ fn starts_ident(a: Option<char>, b: Option<char>, c: Option<char>) -> bool {
 
 /// The tokens of a text, comments and whitespace included, in order.
 pub fn tokenize(text: &str) -> Vec<Token> {
-    let mut reader = Reader {
-        text,
-        chars: text.char_indices().collect(),
-        at: 0,
-    };
+    let mut reader = Reader { text, at: 0 };
     let mut tokens = Vec::new();
     while let Some(token) = reader.token() {
         tokens.push(token);

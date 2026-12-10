@@ -825,9 +825,10 @@ impl Matcher<'_> {
             let id = e.id;
             return (id != 0).then(|| self.doc.id_of(n));
         }
-        e.attrs
+        self.tree
+            .el_attrs(e)
             .iter()
-            .find(|a| a.prefix.is_none() && eq(&a.name))
+            .find(|a| a.prefix.as_str().is_none() && eq(&a.name))
             .map(|a| a.value.clone())
     }
 
@@ -846,8 +847,8 @@ impl Matcher<'_> {
             }
         };
         match s {
-            Simple::Id(id) => e.attr("id").is_some_and(|v| same(v, id)),
-            Simple::Class(c) => e.attr("class").is_some_and(|v| {
+            Simple::Id(id) => tree.attr(n, "id").is_some_and(|v| same(v, id)),
+            Simple::Class(c) => tree.attr(n, "class").is_some_and(|v| {
                 v.split(|ch: char| ch.is_ascii_whitespace())
                     .any(|w| same(w, c))
             }),
@@ -886,7 +887,7 @@ impl Matcher<'_> {
                 .iter()
                 .all(|&c| match &tree.node(c).data {
                     NodeData::Element(_) => false,
-                    NodeData::Text { text, .. } => text.is_empty(),
+                    NodeData::Text(ti) => tree.texts[*ti as usize].text.is_empty(),
                     _ => true,
                 }),
             Simple::Nth { kind, a, b } => {

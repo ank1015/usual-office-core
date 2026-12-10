@@ -687,9 +687,10 @@ fn doc_fragment(doc: &crate::html::FrameDoc, node: crate::html::NodeId) -> Fragm
     let mut stack: Vec<(crate::html::NodeId, Option<usize>)> = vec![(node, None)];
     while let Some((n, parent)) = stack.pop() {
         match &tree.node(n).data {
-            Html::Element(e) => {
-                let mut attrs: Vec<(String, String)> = e
-                    .attrs
+            Html::Element(ei) => {
+                let e = &tree.elements[*ei as usize];
+                let mut attrs: Vec<(String, String)> = tree
+                    .el_attrs(e)
                     .iter()
                     .filter(|a| a.name != attr::ID)
                     .map(|a| (a.name.clone(), a.value.clone()))
@@ -700,11 +701,11 @@ fn doc_fragment(doc: &crate::html::FrameDoc, node: crate::html::NodeId) -> Fragm
                     stack.push((c, Some(made)));
                 }
             }
-            Html::Text { text, .. } => {
-                out.text(parent, text);
+            Html::Text(ti) => {
+                out.text(parent, &tree.texts[*ti as usize].text);
             }
-            Html::Comment { text, .. } => {
-                out.push(parent, NodeData::Comment(text.clone()));
+            Html::Comment(cm) => {
+                out.push(parent, NodeData::Comment(cm.text.clone()));
             }
             _ => {}
         }
@@ -743,8 +744,10 @@ impl crate::html::AgentHook for InstanceCollapse<'_> {
         element: crate::html::NodeId,
         ids: bool,
     ) -> Option<String> {
-        let el = doc.tree().element(element)?;
-        let component = el.attr(attr::INSTANCE)?;
+        if !doc.tree().is_element(element) {
+            return None;
+        }
+        let component = doc.tree().attr(element, attr::INSTANCE)?;
         let mut renderer = self.renderer.borrow_mut();
         if renderer
             .components

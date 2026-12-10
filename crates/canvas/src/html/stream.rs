@@ -15,12 +15,13 @@ use super::tree::{Namespace, NodeId, Tree};
 /// sits at the same place in both, and for implied elements made by the same token there; the
 /// implied `html`, `head` and `body` keep theirs while they stay implied. Others get 0.
 fn carry_by_place(old: &Tree, new: &mut Tree, limit: usize) {
-    let mut tags: BTreeMap<(usize, usize), u32> = BTreeMap::new();
-    let mut implied: BTreeMap<(usize, u32, &str, String), u32> = BTreeMap::new();
+    let limit = limit as u32;
+    let mut tags: BTreeMap<(u32, u32), u32> = BTreeMap::new();
+    let mut implied: BTreeMap<(u32, u32, &str, String), u32> = BTreeMap::new();
     let mut roots: BTreeMap<String, u32> = BTreeMap::new();
     for n in old.elements() {
         let e = old.el(n);
-        match &e.start {
+        match e.start {
             Some(t) if t.span.end <= limit => {
                 tags.insert((t.span.start, t.span.end), e.id);
             }
@@ -38,7 +39,7 @@ fn carry_by_place(old: &Tree, new: &mut Tree, limit: usize) {
     let elements: Vec<NodeId> = new.elements().collect();
     for n in elements {
         let e = new.el(n);
-        let id = match &e.start {
+        let id = match e.start {
             Some(t) => tags.remove(&(t.span.start, t.span.end)),
             None => implied
                 .remove(&(e.anchor, e.seq, e.ns.as_str(), e.name.clone()))
@@ -137,11 +138,15 @@ impl FrameDoc {
             .map(|n| (tree.el(n).id, n))
             .filter(|&(id, _)| id != 0)
             .collect();
+        let flags = super::doc::SourceFlags::scan(&text);
+        let id_runs = super::doc::runs_of(tree.elements().map(|n| tree.el(n).id));
         FrameDoc {
             source: text,
+            flags,
             tree,
             next_id: self.next_id,
             by_id,
+            id_runs,
         }
     }
 }
@@ -347,11 +352,15 @@ impl StreamDoc {
                     .unwrap_or(self.doc.next_id),
             };
             let by_id = super::doc::index_ids(&tree);
+            let flags = super::doc::SourceFlags::scan(&self.text);
+            let id_runs = super::doc::runs_of(tree.elements().map(|n| tree.el(n).id));
             self.doc = FrameDoc {
                 source: self.text.clone(),
+                flags,
                 tree,
                 next_id: next,
                 by_id,
+                id_runs,
             };
         }
         &self.doc
@@ -387,11 +396,15 @@ impl StreamDoc {
             .map(|n| (tree.el(n).id, n))
             .filter(|&(id, _)| id != 0)
             .collect();
+        let flags = super::doc::SourceFlags::scan(&text);
+        let id_runs = super::doc::runs_of(tree.elements().map(|n| tree.el(n).id));
         FrameDoc {
             source: text,
+            flags,
             tree,
             next_id: doc.next_id,
             by_id,
+            id_runs,
         }
     }
 

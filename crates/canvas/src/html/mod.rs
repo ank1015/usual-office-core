@@ -89,11 +89,14 @@ mod undo;
 
 pub use builder::{FragmentContext, parse_document, parse_fragment};
 pub use comp::{ComponentTree, HtmlParser};
+pub(crate) use doc::common_ends;
 pub use doc::{
     CHANGE_IDS, ChangeIds, Env, FrameDoc, InlineCheck, WriteOptions, element_changes, element_id,
 };
+pub(crate) use entities::decode_entities;
 pub use error::{Budget, HtmlError, Issue, limits};
 pub use forms::{AgentHook, AssetRef, FormContext, Rendered, Unmarked};
+pub(crate) use guard::may_have_inline_data;
 pub use guard::{
     EditKind, EditSize, InlineItem, added_inline_data, check_inline_data, decode_escaped,
     display_text, edit_size, looks_escaped, repair_escaped, retired_data,

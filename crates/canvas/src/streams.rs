@@ -269,7 +269,7 @@ impl Tx<'_> {
         // Guarded: refused unless the frame is still as the stream left it.
         let mut meter = self.s.meter();
         let guard = html::state_guard(frame, self.s.read_doc(frame, &mut meter)?.1);
-        self.push_stream_reverse(Op::Html(guard));
+        self.push_stream_reverse(Op::from(guard));
         self.push_stream_reverse(Op::set_document(frame, &stream.base_html, Some(base_ids)));
         Ok(())
     }

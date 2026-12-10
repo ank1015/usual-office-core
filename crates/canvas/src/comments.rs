@@ -440,7 +440,7 @@ impl Tx<'_> {
 
     /// The reverse of a change to a thread's resolution: it put back as it was.
     fn resolution_back(thread: &Thread) -> Op {
-        Op::Canvas(CanvasOp::RestoreResolution {
+        Op::from(CanvasOp::RestoreResolution {
             comment: thread.id.clone(),
             resolved: thread.resolved,
             resolved_by: thread.resolved_by.clone(),
@@ -481,7 +481,7 @@ impl Tx<'_> {
         self.new_message_id(id)?;
         check_text(text)?;
         // The reverse takes off this reply only, and puts back a resolution it reopened.
-        let mut undo = vec![Op::Canvas(CanvasOp::DeleteComment {
+        let mut undo = vec![Op::from(CanvasOp::DeleteComment {
             comment: id.to_owned(),
         })];
         if self.s.comments[index].resolved {
@@ -532,7 +532,7 @@ impl Tx<'_> {
         if message.text == text {
             return Ok(());
         }
-        let undo = Op::Canvas(CanvasOp::EditComment {
+        let undo = Op::from(CanvasOp::EditComment {
             comment: comment.to_owned(),
             text: message.text.clone(),
             expect: Some(text.to_owned()),
@@ -551,7 +551,7 @@ impl Tx<'_> {
         let undo;
         if self.s.comments[index].id == comment {
             let thread = self.s.comments.remove(index);
-            undo = Op::Canvas(CanvasOp::RestoreComments {
+            undo = Op::from(CanvasOp::RestoreComments {
                 threads: vec![(*thread).clone()],
                 indexes: Some(vec![index]),
             });
@@ -565,7 +565,7 @@ impl Tx<'_> {
                 .position(|m| m.id == comment)
                 .ok_or_else(|| Error::not_found("comment", comment))?;
             let message = thread.messages.remove(at);
-            undo = Op::Canvas(CanvasOp::PutMessage {
+            undo = Op::from(CanvasOp::PutMessage {
                 comment: thread.id.clone(),
                 index: at,
                 message,
@@ -622,7 +622,7 @@ impl Tx<'_> {
             return Ok(());
         }
         let anchor = self.anchor(anchor)?;
-        let undo = Op::Canvas(CanvasOp::MoveComment {
+        let undo = Op::from(CanvasOp::MoveComment {
             comment: comment.to_owned(),
             anchor: self.s.comments[index].anchor.clone(),
             expect: Some(anchor.clone()),
@@ -687,7 +687,7 @@ impl Tx<'_> {
             self.record(change);
         }
         for id in added.into_iter().rev() {
-            undo.push(Op::Canvas(CanvasOp::DeleteComment { comment: id }));
+            undo.push(Op::from(CanvasOp::DeleteComment { comment: id }));
         }
         self.undo_all(undo);
         Ok(())
@@ -717,7 +717,7 @@ impl Tx<'_> {
         let thread = self.s.comments[i].clone();
         let change = self.comment_change(ChangeKind::CommentChanged, &thread);
         self.record(change);
-        self.undo(Op::Canvas(CanvasOp::DeleteComment { comment: id }));
+        self.undo(Op::from(CanvasOp::DeleteComment { comment: id }));
         Ok(())
     }
 
@@ -783,7 +783,7 @@ impl Tx<'_> {
         if threads.is_empty() {
             return None;
         }
-        Some(Op::Canvas(CanvasOp::RestoreComments {
+        Some(Op::from(CanvasOp::RestoreComments {
             threads,
             indexes: Some(indexes),
         }))

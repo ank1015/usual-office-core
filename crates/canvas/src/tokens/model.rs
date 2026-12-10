@@ -341,20 +341,25 @@ pub fn referenced_names(value: &str) -> Vec<&str> {
 pub(crate) fn var_calls(text: &str) -> Vec<(usize, usize)> {
     let bytes = text.as_bytes();
     let mut calls = Vec::new();
-    let mut at = 0;
-    while at + 4 <= bytes.len() {
-        if bytes[at..at + 4].eq_ignore_ascii_case(b"var(")
+    let mut from = 3;
+    while from < bytes.len() {
+        let Some(pos) = bytes[from..].iter().position(|&b| b == b'(') else {
+            break;
+        };
+        let lparen = from + pos;
+        let at = lparen - 3;
+        if bytes[at..lparen].eq_ignore_ascii_case(b"var")
             && (at == 0 || !is_ident_byte(bytes[at - 1]))
         {
-            let open = at + 4;
+            let open = lparen + 1;
             let mut start = open;
             while start < bytes.len() && bytes[start].is_ascii_whitespace() {
                 start += 1;
             }
             calls.push((start, open));
-            at = open;
+            from = open + 3;
         } else {
-            at += 1;
+            from = lparen + 1;
         }
     }
     calls

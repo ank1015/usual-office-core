@@ -895,20 +895,44 @@ const COMPONENTS: &[&str] = &[
 #[derive(Debug, Clone)]
 #[cfg_attr(test, derive(PartialEq))]
 pub enum Op {
-    Canvas(CanvasOp),
+    Canvas(Box<CanvasOp>),
     /// CANVAS-EL's operations, `replaceText` and the guarded restores.
-    Html(crate::html::ElementOp),
+    Html(Box<crate::html::ElementOp>),
     /// CANVAS-TOKEN's.
-    Tokens(crate::tokens::TokenOp),
+    Tokens(Box<crate::tokens::TokenOp>),
     /// CANVAS-PROTO's interaction operations (`setFlowStart` is a page's, in `CanvasOp`).
-    Prototypes(crate::prototypes::ProtoOp),
+    Prototypes(Box<crate::prototypes::ProtoOp>),
     /// CANVAS-COMP's.
-    Components(crate::components::ComponentOp),
+    Components(Box<crate::components::ComponentOp>),
 }
 
 impl From<CanvasOp> for Op {
     fn from(op: CanvasOp) -> Self {
-        Self::Canvas(op)
+        Self::Canvas(Box::new(op))
+    }
+}
+
+impl From<crate::html::ElementOp> for Op {
+    fn from(op: crate::html::ElementOp) -> Self {
+        Self::Html(Box::new(op))
+    }
+}
+
+impl From<crate::tokens::TokenOp> for Op {
+    fn from(op: crate::tokens::TokenOp) -> Self {
+        Self::Tokens(Box::new(op))
+    }
+}
+
+impl From<crate::prototypes::ProtoOp> for Op {
+    fn from(op: crate::prototypes::ProtoOp) -> Self {
+        Self::Prototypes(Box::new(op))
+    }
+}
+
+impl From<crate::components::ComponentOp> for Op {
+    fn from(op: crate::components::ComponentOp) -> Self {
+        Self::Components(Box::new(op))
     }
 }
 
@@ -1046,26 +1070,26 @@ impl Op {
         }
         if HTML.contains(&kind.as_str()) {
             return crate::html::ElementOp::from_json_kind(&kind, &obj)
-                .map(Self::Html)
+                .map(|o| Self::Html(Box::new(o)))
                 .map_err(read);
         }
         if TOKENS.contains(&kind.as_str()) {
             return crate::tokens::TokenOp::from_json_kind(&kind, &obj)
-                .map(Self::Tokens)
+                .map(|o| Self::Tokens(Box::new(o)))
                 .map_err(read);
         }
         if PROTOTYPES.contains(&kind.as_str()) {
             return crate::prototypes::ProtoOp::from_json_kind(&kind, &obj)
-                .map(Self::Prototypes)
+                .map(|o| Self::Prototypes(Box::new(o)))
                 .map_err(read);
         }
         if COMPONENTS.contains(&kind.as_str()) {
             return crate::components::ComponentOp::from_json_kind(&kind, &obj)
-                .map(Self::Components)
+                .map(|o| Self::Components(Box::new(o)))
                 .map_err(read);
         }
         CanvasOp::from_json_kind(&kind, &obj)
-            .map(Self::Canvas)
+            .map(|o| Self::Canvas(Box::new(o)))
             .map_err(|e| {
                 let msg = e.to_string();
                 let place = format!(" at line {} column {}", e.line(), e.column());
@@ -1099,8 +1123,11 @@ impl Op {
     /// Takes the bytes that crossed beside the JSON for each `{ "$bytes": index }`.
     pub fn take_bytes(&mut self, side: &mut [Option<Vec<u8>>]) -> Result<()> {
         let bytes = match self {
-            Self::Canvas(CanvasOp::AddAsset { bytes, .. }) => Some(bytes),
-            Self::Canvas(CanvasOp::RefreshLink { bytes, .. }) => bytes.as_mut(),
+            Self::Canvas(op) => match op.as_mut() {
+                CanvasOp::AddAsset { bytes, .. } => Some(bytes),
+                CanvasOp::RefreshLink { bytes, .. } => bytes.as_mut(),
+                _ => None,
+            },
             _ => None,
         };
         if let Some(bytes) = bytes
@@ -1121,8 +1148,11 @@ impl Op {
     /// `not_found` when `bytes_of` has none for an asset named (CHANGE-ASSET-003).
     pub fn take_assets(&mut self, bytes_of: impl Fn(&str) -> Option<Vec<u8>>) -> Result<()> {
         let bytes = match self {
-            Self::Canvas(CanvasOp::AddAsset { bytes, .. }) => Some(bytes),
-            Self::Canvas(CanvasOp::RefreshLink { bytes, .. }) => bytes.as_mut(),
+            Self::Canvas(op) => match op.as_mut() {
+                CanvasOp::AddAsset { bytes, .. } => Some(bytes),
+                CanvasOp::RefreshLink { bytes, .. } => bytes.as_mut(),
+                _ => None,
+            },
             _ => None,
         };
         if let Some(bytes) = bytes
@@ -1143,8 +1173,11 @@ impl Op {
     /// naming them as `{ "$bytes": index }`.
     pub fn put_bytes(&mut self, side: &mut Vec<Arc<[u8]>>) {
         let bytes = match self {
-            Self::Canvas(CanvasOp::AddAsset { bytes, .. }) => Some(bytes),
-            Self::Canvas(CanvasOp::RefreshLink { bytes, .. }) => bytes.as_mut(),
+            Self::Canvas(op) => match op.as_mut() {
+                CanvasOp::AddAsset { bytes, .. } => Some(bytes),
+                CanvasOp::RefreshLink { bytes, .. } => bytes.as_mut(),
+                _ => None,
+            },
             _ => None,
         };
         if let Some(bytes) = bytes
@@ -1158,8 +1191,8 @@ impl Op {
     /// Whether the operation is one of a stream's (each its own batch).
     pub fn is_stream(&self) -> bool {
         matches!(
-            self,
-            Self::Canvas(
+            self.canvas_ref(),
+            Some(
                 CanvasOp::BeginStream { .. }
                     | CanvasOp::AppendStream { .. }
                     | CanvasOp::EndStream { .. }
@@ -1167,13 +1200,20 @@ impl Op {
         )
     }
 
+    fn canvas_ref(&self) -> Option<&CanvasOp> {
+        match self {
+            Self::Canvas(op) => Some(op),
+            _ => None,
+        }
+    }
+
     /// `setDocument { frame, html, ids? }`.
     pub fn set_document(frame: &str, html: &str, ids: Option<Vec<String>>) -> Self {
-        Self::Html(crate::html::ElementOp::SetDocument {
+        Self::Html(Box::new(crate::html::ElementOp::SetDocument {
             frame: frame.to_owned(),
             html: html.to_owned(),
             ids,
-        })
+        }))
     }
 }
 
@@ -1203,7 +1243,7 @@ mod tests {
     #[test]
     fn operations_route_by_type() {
         let op = Op::route(serde_json::json!({ "type": "addPage", "id": "p2" })).unwrap();
-        assert!(matches!(op, Op::Canvas(CanvasOp::AddPage { .. })));
+        assert!(matches!(op, Op::Canvas(c) if matches!(*c, CanvasOp::AddPage { .. })));
         let op = Op::route(serde_json::json!({
             "type": "createToken", "id": "t", "name": "--a", "kind": "color", "value": "#fff"
         }))
@@ -1244,7 +1284,8 @@ mod tests {
         }))
         .unwrap();
         op.take_bytes(&mut [Some(vec![1, 2, 3])]).unwrap();
-        let Op::Canvas(CanvasOp::AddAsset { bytes, .. }) = op else {
+        let Op::Canvas(op) = op else { panic!() };
+        let CanvasOp::AddAsset { bytes, .. } = *op else {
             panic!()
         };
         assert_eq!(bytes.as_slice(), &[1, 2, 3]);
@@ -1262,7 +1303,8 @@ mod tests {
         assert_eq!(op.take_assets(|_| None).unwrap_err().code(), "not_found");
         op.take_assets(|asked| (asked == id).then(|| vec![1, 2, 3]))
             .unwrap();
-        let Op::Canvas(CanvasOp::AddAsset { bytes, .. }) = op else {
+        let Op::Canvas(op) = op else { panic!() };
+        let CanvasOp::AddAsset { bytes, .. } = *op else {
             panic!()
         };
         assert_eq!(bytes.as_slice(), &[1, 2, 3]);

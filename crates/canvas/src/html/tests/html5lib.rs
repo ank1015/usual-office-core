@@ -338,14 +338,14 @@ fn dump_nodes(tree: &Tree, roots: &[NodeId]) -> String {
         }
     };
     while let Some((n, depth, content)) = stack.pop() {
-        if let NodeData::Text { text, .. } = &tree.node(n).data
+        if let Some(td) = tree.text(n)
             && !content
         {
             match &mut pending {
-                Some((t, d)) if *d == depth => t.push_str(text),
+                Some((t, d)) if *d == depth => t.push_str(&td.text),
                 _ => {
                     flush(&mut out, &mut pending);
-                    pending = Some((text.clone(), depth));
+                    pending = Some((td.text.clone(), depth));
                 }
             }
             continue;
@@ -357,33 +357,30 @@ fn dump_nodes(tree: &Tree, roots: &[NodeId]) -> String {
             continue;
         }
         match &tree.node(n).data {
-            NodeData::Comment { text, .. } => {
-                let _ = writeln!(out, "| {indent}<!-- {text} -->");
+            NodeData::Comment(c) => {
+                let _ = writeln!(out, "| {indent}<!-- {} -->", c.text);
             }
-            NodeData::Doctype {
-                name,
-                public_id,
-                system_id,
-                ..
-            } => {
-                if public_id.is_empty() && system_id.is_empty() {
-                    let _ = writeln!(out, "| {indent}<!DOCTYPE {name}>");
+            NodeData::Doctype(d) => {
+                if d.public_id.is_empty() && d.system_id.is_empty() {
+                    let _ = writeln!(out, "| {indent}<!DOCTYPE {}>", d.name);
                 } else {
                     let _ = writeln!(
                         out,
-                        "| {indent}<!DOCTYPE {name} \"{public_id}\" \"{system_id}\">"
+                        "| {indent}<!DOCTYPE {} \"{}\" \"{}\">",
+                        d.name, d.public_id, d.system_id
                     );
                 }
             }
-            NodeData::Element(e) => {
+            NodeData::Element(ei) => {
+                let e = &tree.elements[*ei as usize];
                 let prefix = match e.ns {
                     Namespace::Html => "",
                     Namespace::Svg => "svg ",
                     Namespace::Mathml => "math ",
                 };
                 let _ = writeln!(out, "| {indent}<{prefix}{}>", e.name);
-                let mut attrs: Vec<(String, &str)> = e
-                    .attrs
+                let mut attrs: Vec<(String, &str)> = tree
+                    .el_attrs(e)
                     .iter()
                     .map(|a| {
                         let foreign =
@@ -412,7 +409,7 @@ fn dump_nodes(tree: &Tree, roots: &[NodeId]) -> String {
                     }
                 }
             }
-            NodeData::Text { .. } | NodeData::Document => {}
+            NodeData::Text(_) | NodeData::Document => {}
         }
     }
     flush(&mut out, &mut pending);

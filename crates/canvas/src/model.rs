@@ -497,7 +497,7 @@ impl Retired {
             }
             let was = old.doc.source();
             let now = new.map_or("", |n| n.doc.source());
-            if was != now {
+            if !(was.len() == now.len() && std::ptr::eq(was.as_ptr(), now.as_ptr())) {
                 add(&mut retired.frames, id, crate::html::retired_data(was, now));
             }
         }

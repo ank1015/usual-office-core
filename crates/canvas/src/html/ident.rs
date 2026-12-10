@@ -87,7 +87,7 @@ pub(crate) fn too_many() -> HtmlError {
 /// The top-level nodes of a fragment parse.
 pub(crate) fn fragment_nodes(tree: &Tree) -> Vec<NodeId> {
     tree.root()
-        .map(|r| tree.node(r).children.clone())
+        .map(|r| tree.node(r).children.to_vec())
         .unwrap_or_default()
 }
 
@@ -120,15 +120,15 @@ pub(crate) fn strip(
                 skip_under = None;
             }
             let e = tree.el(n);
+            let attrs = tree.el_attrs(e);
             let whole = e.start.is_some()
-                && e.attrs.iter().any(|a| {
+                && attrs.iter().any(|a| {
                     a.name == "data-uo-runtime" || COMPOSED_BLOCKS.contains(&a.name.as_str())
                 });
             if whole {
                 let r = tree.start_of(n)..tree.end_of(n).max(tree.start_of(n));
                 if pass == 0
-                    && let Some(a) = e
-                        .attrs
+                    && let Some(a) = attrs
                         .iter()
                         .find(|a| COMPOSED_BLOCKS.contains(&a.name.as_str()))
                 {
@@ -144,22 +144,23 @@ pub(crate) fn strip(
                 skip_under = Some(n);
                 continue;
             }
-            for a in &e.attrs {
+            for a in attrs {
                 if a.name != "data-uo-id" && !a.name.starts_with("data-uo-rt-") {
                     continue;
                 }
-                let Some(s) = &a.src else { continue };
-                let mut from = s.span.start;
-                while from > s.tag && is_html_space(src[from - 1]) {
+                let Some(s) = a.src else { continue };
+                let mut from = s.span.start_usize();
+                let tag_start = s.tag as usize;
+                while from > tag_start && is_html_space(src[from - 1]) {
                     from -= 1;
                 }
-                removals.push(from..s.span.end);
+                removals.push(from..s.span.end_usize());
                 if pass == 0
                     && a.name == "data-uo-id"
-                    && let Some(t) = &e.start
+                    && let Some(t) = e.start
                     && t.span.start == s.tag
                 {
-                    claims.push((t.span.start, a.value.clone()));
+                    claims.push((t.span.start_usize(), a.value.clone()));
                 }
             }
         }
@@ -290,28 +291,23 @@ impl Region {
         for &el in elements {
             let e = old.el(el);
             region.ids.insert(e.id);
-            match &e.start {
-                Some(t) => {
-                    if t.span.end <= range.start + p {
-                        region
-                            .prefix
-                            .insert(Key::Tag(rel(t.span.start, range.start)), e.id);
-                    } else if t.span.start >= suffix_start && t.span.end <= range.end {
-                        region
-                            .suffix
-                            .insert(Key::Tag(rel(t.span.start, range.end)), e.id);
-                    }
+            if let Some(t) = e.start {
+                let (ts, te) = (t.span.start_usize(), t.span.end_usize());
+                if te <= range.start + p {
+                    region.prefix.insert(Key::Tag(rel(ts, range.start)), e.id);
+                } else if ts >= suffix_start && te <= range.end {
+                    region.suffix.insert(Key::Tag(rel(ts, range.end)), e.id);
                 }
-                None => {
-                    if e.anchor >= range.start && e.anchor < range.start + p {
-                        region
-                            .prefix
-                            .insert(Key::Implied(rel(e.anchor, range.start), e.seq), e.id);
-                    } else if e.anchor >= suffix_start && e.anchor <= range.end {
-                        region
-                            .suffix
-                            .insert(Key::Implied(rel(e.anchor, range.end), e.seq), e.id);
-                    }
+            } else {
+                let anchor = e.anchor as usize;
+                if anchor >= range.start && anchor < range.start + p {
+                    region
+                        .prefix
+                        .insert(Key::Implied(rel(anchor, range.start), e.seq), e.id);
+                } else if anchor >= suffix_start && anchor <= range.end {
+                    region
+                        .suffix
+                        .insert(Key::Implied(rel(anchor, range.end), e.seq), e.id);
                 }
             }
         }
@@ -335,10 +331,10 @@ pub(crate) fn identify(
     let mut issues = Vec::new();
     // 1. Id attributes.
     for (i, &el) in elements.iter().enumerate() {
-        let Some(t) = &tree.el(el).start else {
+        let Some(t) = tree.el(el).start else {
             continue;
         };
-        let Some(claim) = claims.get(&t.span.start) else {
+        let Some(claim) = claims.get(&t.span.start_usize()) else {
             continue;
         };
         match parse_element_id(claim) {
@@ -357,24 +353,29 @@ pub(crate) fn identify(
             }
             let e = tree.el(el);
             let key = if pass == 0 {
-                match &e.start {
-                    Some(t) if t.span.end <= region.prefix_len => {
-                        Some(Key::Tag(rel(t.span.start, 0)))
+                match e.start {
+                    Some(t) if t.span.end_usize() <= region.prefix_len => {
+                        Some(Key::Tag(rel(t.span.start_usize(), 0)))
                     }
-                    None if e.anchor < region.prefix_len => {
-                        Some(Key::Implied(rel(e.anchor, 0), e.seq))
+                    None if (e.anchor as usize) < region.prefix_len => {
+                        Some(Key::Implied(rel(e.anchor as usize, 0), e.seq))
                     }
                     _ => None,
                 }
                 .and_then(|k| region.prefix.get(&k))
             } else {
                 let suffix_start = new_len - region.suffix_len;
-                match &e.start {
-                    Some(t) if t.span.start >= suffix_start && t.span.end <= new_len => {
-                        Some(Key::Tag(rel(t.span.start, new_len)))
+                match e.start {
+                    Some(t)
+                        if t.span.start_usize() >= suffix_start
+                            && t.span.end_usize() <= new_len =>
+                    {
+                        Some(Key::Tag(rel(t.span.start_usize(), new_len)))
                     }
-                    None if e.anchor >= suffix_start && e.anchor <= new_len => {
-                        Some(Key::Implied(rel(e.anchor, new_len), e.seq))
+                    None if (e.anchor as usize) >= suffix_start
+                        && (e.anchor as usize) <= new_len =>
+                    {
+                        Some(Key::Implied(rel(e.anchor as usize, new_len), e.seq))
                     }
                     _ => None,
                 }
@@ -505,8 +506,8 @@ fn prints(tree: &Tree) -> Vec<Print> {
         let Some(e) = tree.element(n) else {
             continue;
         };
-        let mut attrs: Vec<(&str, &str)> = e
-            .attrs
+        let mut attrs: Vec<(&str, &str)> = tree
+            .el_attrs(e)
             .iter()
             .filter(|a| !a.name.starts_with("data-uo-"))
             .map(|a| (a.name.as_str(), a.value.as_str()))
@@ -516,7 +517,8 @@ fn prints(tree: &Tree) -> Vec<Print> {
         let mut text: Vec<u64> = Vec::new();
         for &c in &tree.node(n).children {
             match &tree.node(c).data {
-                NodeData::Text { text: t, .. } => {
+                NodeData::Text(ti) => {
+                    let t = &tree.texts[*ti as usize].text;
                     let words: Vec<&str> = t.split_ascii_whitespace().collect();
                     if !words.is_empty() {
                         let h = hash_of(&words);

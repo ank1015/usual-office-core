@@ -50,6 +50,36 @@ pub trait ElementTree {
     /// Replaces an element and everything below it with `html`, parsed in the element's
     /// place. Returns the ids of the top-level elements put there, in order.
     fn replace(&mut self, element: &str, html: &str) -> Vec<String>;
+    /// Whether an element carries attribute `name`.
+    fn has_attr(&self, element: &str, name: &str) -> bool {
+        self.attributes(element).iter().any(|(n, _)| n == name)
+    }
+    /// Value of attribute `name` on `element`, if present.
+    fn attr(&self, element: &str, name: &str) -> Option<String> {
+        self.attributes(element)
+            .into_iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v)
+    }
+    /// Whether `element`'s lowercase tag equals `tag`.
+    fn tag_eq(&self, element: &str, tag: &str) -> bool {
+        self.tag(element).as_deref() == Some(tag)
+    }
+    /// Whether `element` is a raw-text tag (`style`, `script`, etc.).
+    fn is_raw_text(&self, element: &str) -> bool {
+        self.tag(element)
+            .is_some_and(|t| super::markup::is_raw_text(&t))
+    }
+    /// The element children of `parent` (or of the document when `None`), in order.
+    fn element_children(&self, parent: Option<&str>) -> Vec<String> {
+        self.children(parent)
+            .into_iter()
+            .filter_map(|c| match c {
+                TreeChild::Element(id) => Some(id),
+                _ => None,
+            })
+            .collect()
+    }
 }
 
 /// Reads an element and everything below it into a fragment, each element carrying its id as
@@ -87,38 +117,39 @@ pub fn read_fragment(tree: &dyn ElementTree, element: &str) -> Fragment {
     fragment
 }
 
+/// Walks every element id of the tree in document order without cloning attributes on non-matching
+/// nodes. `visit(id, is_instance, inside_instance)` returns whether to descend into children.
+pub(crate) fn walk_ids(tree: &dyn ElementTree, visit: &mut dyn FnMut(&str, bool, bool) -> bool) {
+    let mut stack: Vec<(String, bool)> = tree
+        .element_children(None)
+        .into_iter()
+        .rev()
+        .map(|id| (id, false))
+        .collect();
+    while let Some((id, inside)) = stack.pop() {
+        let is_instance = tree.has_attr(&id, attr::INSTANCE);
+        if !visit(&id, is_instance, inside) {
+            continue;
+        }
+        if tree.is_raw_text(&id) {
+            continue;
+        }
+        for child in tree.element_children(Some(&id)).into_iter().rev() {
+            stack.push((child, inside || is_instance));
+        }
+    }
+}
+
 /// Every element of the tree in document order, with whether it lies inside an instance.
 #[allow(clippy::type_complexity)]
 pub(crate) fn walk(
     tree: &dyn ElementTree,
     visit: &mut dyn FnMut(&str, &[(String, String)], bool) -> bool,
 ) {
-    // (element, inside an instance)
-    let mut stack: Vec<(String, bool)> = tree
-        .children(None)
-        .into_iter()
-        .rev()
-        .filter_map(|c| match c {
-            TreeChild::Element(id) => Some((id, false)),
-            _ => None,
-        })
-        .collect();
-    while let Some((id, inside)) = stack.pop() {
-        let attrs = tree.attributes(&id);
-        let is_instance = attrs.iter().any(|(n, _)| n == attr::INSTANCE);
-        if !visit(&id, &attrs, inside) {
-            continue;
-        }
-        let tag = tree.tag(&id).unwrap_or_default();
-        if super::markup::is_raw_text(&tag) {
-            continue;
-        }
-        for child in tree.children(Some(&id)).into_iter().rev() {
-            if let TreeChild::Element(child) = child {
-                stack.push((child, inside || is_instance));
-            }
-        }
-    }
+    walk_ids(tree, &mut |id, _, inside| {
+        let attrs = tree.attributes(id);
+        visit(id, &attrs, inside)
+    });
 }
 
 /// An instance in a frame.
@@ -136,8 +167,8 @@ pub struct InstanceAt {
 /// Every instance in the tree, in document order (CANVAS-COMP-027's `instances(frame)`).
 pub fn instances(tree: &dyn ElementTree) -> Vec<InstanceAt> {
     let mut out = Vec::new();
-    walk(tree, &mut |id, attrs, inside| {
-        if let Some(marker) = read_marker(attrs) {
+    walk_ids(tree, &mut |id, is_instance, inside| {
+        if is_instance && let Some(marker) = read_marker(&tree.attributes(id)) {
             out.push(InstanceAt {
                 element: id.to_owned(),
                 component: marker.component,
@@ -155,8 +186,11 @@ pub fn instances(tree: &dyn ElementTree) -> Vec<InstanceAt> {
 /// component is looked into, since instances inside it still follow.
 pub fn following(tree: &dyn ElementTree, components: &Components) -> Vec<String> {
     let mut out = Vec::new();
-    walk(tree, &mut |id, attrs, _| {
-        let Some(marker) = read_marker(attrs) else {
+    walk_ids(tree, &mut |id, is_instance, _| {
+        if !is_instance {
+            return true;
+        }
+        let Some(marker) = read_marker(&tree.attributes(id)) else {
             return true;
         };
         if components
@@ -442,13 +476,7 @@ pub fn remember_instances(tree: &dyn ElementTree, memory: &mut FrameMemory) {
 
 /// Drops the memory of instances the tree no longer holds.
 pub fn prune_memory(tree: &dyn ElementTree, memory: &mut FrameMemory) {
-    memory.retain(|root, _| {
-        tree.tag(root).is_some()
-            && tree
-                .attributes(root)
-                .iter()
-                .any(|(n, _)| n == attr::INSTANCE)
-    });
+    memory.retain(|root, _| tree.has_attr(root, attr::INSTANCE));
 }
 
 #[allow(clippy::similar_names)]
@@ -460,8 +488,8 @@ fn expand_inner(
     let mut uses: Vec<String> = Vec::new();
     {
         let tree: &dyn ElementTree = tree;
-        walk(tree, &mut |id, _, _| {
-            if tree.tag(id).as_deref() == Some(USE_TAG) {
+        walk_ids(tree, &mut |id, _, _| {
+            if tree.tag_eq(id, USE_TAG) {
                 uses.push(id.to_owned());
                 return false;
             }
@@ -591,11 +619,10 @@ pub(crate) fn strip_instance(tree: &mut dyn ElementTree, element: &str, mark: Op
     }
     let mut stack: Vec<String> = element_children(tree, element);
     while let Some(id) = stack.pop() {
-        let attrs = tree.attributes(&id);
-        if attrs.iter().any(|(n, _)| n == attr::PART) {
+        if tree.has_attr(&id, attr::PART) {
             tree.set_attribute(&id, attr::PART, None);
         }
-        if attrs.iter().any(|(n, _)| n == attr::INSTANCE) {
+        if tree.has_attr(&id, attr::INSTANCE) {
             continue;
         }
         stack.extend(element_children(tree, &id));
@@ -603,13 +630,7 @@ pub(crate) fn strip_instance(tree: &mut dyn ElementTree, element: &str, mark: Op
 }
 
 pub(crate) fn element_children(tree: &dyn ElementTree, parent: &str) -> Vec<String> {
-    tree.children(Some(parent))
-        .into_iter()
-        .filter_map(|c| match c {
-            TreeChild::Element(id) => Some(id),
-            _ => None,
-        })
-        .collect()
+    tree.element_children(Some(parent))
 }
 
 /// The first element child with this tag.
@@ -618,10 +639,9 @@ pub(crate) fn child_tagged(
     parent: Option<&str>,
     tag: &str,
 ) -> Option<String> {
-    tree.children(parent).into_iter().find_map(|c| match c {
-        TreeChild::Element(id) if tree.tag(&id).as_deref() == Some(tag) => Some(id),
-        _ => None,
-    })
+    tree.element_children(parent)
+        .into_iter()
+        .find(|id| tree.tag_eq(id, tag))
 }
 
 /// The frame's `<head>`.
@@ -715,14 +735,14 @@ pub struct SweptSheet {
 pub fn sweep_detached_css(tree: &mut dyn ElementTree) -> Vec<SweptSheet> {
     let mut marks: Vec<String> = Vec::new();
     let mut sheets: Vec<(String, String)> = Vec::new();
-    walk(&*tree, &mut |id, attrs, _| {
-        for (name, value) in attrs {
-            if name == attr::DETACHED_FROM && !marks.contains(value) {
-                marks.push(value.clone());
-            }
-            if name == attr::DETACHED_CSS {
-                sheets.push((id.to_owned(), value.clone()));
-            }
+    walk_ids(&*tree, &mut |id, _, _| {
+        if let Some(value) = tree.attr(id, attr::DETACHED_FROM)
+            && !marks.contains(&value)
+        {
+            marks.push(value);
+        }
+        if let Some(value) = tree.attr(id, attr::DETACHED_CSS) {
+            sheets.push((id.to_owned(), value));
         }
         true
     });
@@ -753,10 +773,8 @@ pub fn ancestors(tree: &dyn ElementTree, element: &str) -> Vec<super::Ancestor> 
     // Depth-first from the document, each entry with the path of ids above it.
     let mut stack: Vec<(String, usize)> = Vec::new();
     let mut path: Vec<String> = Vec::new();
-    for child in tree.children(None).into_iter().rev() {
-        if let TreeChild::Element(id) = child {
-            stack.push((id, 0));
-        }
+    for child in tree.element_children(None).into_iter().rev() {
+        stack.push((child, 0));
     }
     while let Some((id, depth)) = stack.pop() {
         path.truncate(depth);
@@ -768,10 +786,8 @@ pub fn ancestors(tree: &dyn ElementTree, element: &str) -> Vec<super::Ancestor> 
                 .collect();
         }
         path.push(id.clone());
-        for child in tree.children(Some(&id)).into_iter().rev() {
-            if let TreeChild::Element(c) = child {
-                stack.push((c, depth + 1));
-            }
+        for child in tree.element_children(Some(&id)).into_iter().rev() {
+            stack.push((child, depth + 1));
         }
     }
     Vec::new()

@@ -75,7 +75,7 @@ pub fn copy_name(name: &str, names: &[&str]) -> String {
 fn delete_reverse(frame: &str, locked: bool) -> Vec<Op> {
     let mut ops = Vec::new();
     if locked {
-        ops.push(Op::Canvas(CanvasOp::UpdateFrame {
+        ops.push(Op::from(CanvasOp::UpdateFrame {
             frame: frame.to_owned(),
             name: None,
             x: None,
@@ -88,7 +88,7 @@ fn delete_reverse(frame: &str, locked: bool) -> Vec<Op> {
             standalone: None,
         }));
     }
-    ops.push(Op::Canvas(CanvasOp::DeleteFrame {
+    ops.push(Op::from(CanvasOp::DeleteFrame {
         frame: frame.to_owned(),
     }));
     ops
@@ -262,13 +262,13 @@ impl Tx<'_> {
             ));
         }
         let removed = self.s.pages.remove(index).page;
-        let mut undo = vec![Op::Canvas(CanvasOp::AddPage {
+        let mut undo = vec![Op::from(CanvasOp::AddPage {
             id: removed.id.clone(),
             name: Some(removed.name.clone()),
             index: Some(index),
         })];
         if removed.background.is_some() {
-            undo.push(Op::Canvas(CanvasOp::SetPageBackground {
+            undo.push(Op::from(CanvasOp::SetPageBackground {
                 page: page.into(),
                 color: removed.background.clone(),
             }));
@@ -286,7 +286,7 @@ impl Tx<'_> {
                     .page(page)
                     .id(&guide.id);
                 self.record(change);
-                undo.push(Op::Canvas(CanvasOp::AddGuide {
+                undo.push(Op::from(CanvasOp::AddGuide {
                     id: guide.id,
                     page: guide.page,
                     axis: guide.axis,
@@ -407,7 +407,7 @@ impl Tx<'_> {
             let change = self.change(ChangeKind::GuideCreated).page(id).id(&new);
             self.record(change);
         }
-        undo.push(Op::Canvas(CanvasOp::DeletePage { page: id.into() }));
+        undo.push(Op::from(CanvasOp::DeletePage { page: id.into() }));
         self.undo_all(undo);
         // Interactions between the copies point at the copies (CANVAS-PROTO-010).
         let map: std::collections::BTreeMap<String, String> =
@@ -464,7 +464,7 @@ impl Tx<'_> {
         slot.page.flow_start = None;
         let change = self.change(ChangeKind::FlowChanged).page(page);
         self.record(change);
-        Some(Op::Canvas(CanvasOp::SetFlowStart {
+        Some(Op::from(CanvasOp::SetFlowStart {
             page: page.into(),
             frame: Some(frame.into()),
         }))
@@ -709,11 +709,11 @@ impl Tx<'_> {
         self.meta(&id, &page, &fields);
         let mut undo = Vec::new();
         if new_locked && has_others {
-            undo.extend(has_lock.then_some(Op::Canvas(lock_back)));
-            undo.push(Op::Canvas(back));
+            undo.extend(has_lock.then_some(Op::from(lock_back)));
+            undo.push(Op::from(back));
         } else {
-            undo.extend(has_others.then_some(Op::Canvas(back)));
-            undo.extend(has_lock.then_some(Op::Canvas(lock_back)));
+            undo.extend(has_others.then_some(Op::from(back)));
+            undo.extend(has_lock.then_some(Op::from(lock_back)));
         }
         self.undo_all(undo);
         Ok(())
@@ -731,7 +731,7 @@ impl Tx<'_> {
         if let Some(slot) = self.s.page_mut(&page) {
             slot.stack.retain(|f| f != id);
         }
-        let mut undo = vec![Op::Canvas(CanvasOp::RestoreFrame {
+        let mut undo = vec![Op::from(CanvasOp::RestoreFrame {
             frame: Box::new(frame.record()),
             index,
         })];
@@ -1033,7 +1033,7 @@ impl Tx<'_> {
                 }
             }
             if pos_changed {
-                positions.push(Op::Canvas(back));
+                positions.push(Op::from(back));
             }
             self.touch(id, true);
             self.meta(id, page, &fields);
@@ -1049,7 +1049,7 @@ impl Tx<'_> {
                 .filter(|f| named.contains(*f))
                 .cloned()
                 .collect();
-            undo.push(Op::Canvas(CanvasOp::MoveFramesToPage {
+            undo.push(Op::from(CanvasOp::MoveFramesToPage {
                 frames: group,
                 page: old_page.clone(),
                 x: None,
@@ -1339,7 +1339,7 @@ impl Tx<'_> {
             self.size_changed(frame_id);
             self.touch(frame_id, true);
             self.meta(frame_id, &page, &fields);
-            undo.push(Op::Canvas(back));
+            undo.push(Op::from(back));
         }
         self.undo_all(undo);
         Ok(())
@@ -1353,7 +1353,7 @@ fn y_or(value: f64) -> Result<f64> {
 /// The reverse of a restack: the named frames to the front, then each put back at its old
 /// place, lowest first. The other frames keep their order throughout, so this is exact.
 fn restack_reverse(old: &[String], moving: &[String]) -> Vec<Op> {
-    let mut ops = vec![Op::Canvas(CanvasOp::RestackFrames {
+    let mut ops = vec![Op::from(CanvasOp::RestackFrames {
         frames: moving.to_vec(),
         r#move: StackMove::Front,
     })];
@@ -1372,7 +1372,7 @@ fn place_back(old: &[String], moving: &[String]) -> Vec<Op> {
     places
         .into_iter()
         .map(|(index, frame)| {
-            Op::Canvas(CanvasOp::PlaceFrames {
+            Op::from(CanvasOp::PlaceFrames {
                 frames: vec![frame.clone()],
                 index,
             })

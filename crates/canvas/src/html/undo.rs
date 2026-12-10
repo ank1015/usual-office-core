@@ -57,8 +57,8 @@ struct Shape {
 
 impl Shape {
     fn of(tree: &Tree) -> Shape {
-        let mut els = Vec::new();
-        let mut texts = Vec::new();
+        let mut els = Vec::with_capacity(tree.elements.len());
+        let mut texts = Vec::with_capacity(tree.texts.len());
         for n in tree.descendants(DOCUMENT) {
             let node = tree.node(n);
             let parent = node
@@ -66,19 +66,31 @@ impl Shape {
                 .and_then(|p| tree.element(p))
                 .map_or(0, |e| e.id);
             match &node.data {
-                NodeData::Element(e) => els.push(El {
-                    node: n,
-                    anchor: e.anchor,
-                    seq: e.seq,
-                    id: e.id,
-                    parent,
-                    start: e.start.as_ref().map(|t| (t.span.start, t.span.end)),
-                    end: e.end.as_ref().map(|t| (t.start, t.end)),
-                }),
-                NodeData::Text { spans, .. } => {
-                    texts.extend(spans.iter().map(|s| (0, s.start, s.end, parent)));
+                NodeData::Element(ei) => {
+                    let e = &tree.elements[*ei as usize];
+                    els.push(El {
+                        node: n,
+                        anchor: e.anchor as usize,
+                        seq: e.seq,
+                        id: e.id,
+                        parent,
+                        start: e.start.map(|t| (t.span.start_usize(), t.span.end_usize())),
+                        end: e.end().map(|s| (s.start_usize(), s.end_usize())),
+                    });
                 }
-                NodeData::Comment { span: Some(s), .. } => texts.push((1, s.start, s.end, parent)),
+                NodeData::Text(ti) => {
+                    texts.extend(
+                        tree.texts[*ti as usize]
+                            .spans
+                            .iter()
+                            .map(|s| (0, s.start_usize(), s.end_usize(), parent)),
+                    );
+                }
+                NodeData::Comment(c) => {
+                    if let Some(s) = c.span {
+                        texts.push((1, s.start_usize(), s.end_usize(), parent));
+                    }
+                }
                 _ => {}
             }
         }
@@ -163,9 +175,13 @@ fn fingerprint_of(source: &str, ids: impl Iterator<Item = u32>) -> String {
     format!("{h:016x}")
 }
 
-/// [`fingerprint_of`] a document.
-pub(crate) fn fingerprint(source: &str, tree: &Tree) -> String {
-    fingerprint_of(source, tree.elements().map(|n| tree.el(n).id))
+/// [`fingerprint_of`] a document from its cached `id_runs` without walking the tree.
+pub(crate) fn fingerprint_runs(source: &str, runs: &[[u32; 2]]) -> String {
+    fingerprint_of(
+        source,
+        runs.iter()
+            .flat_map(|&[start, count]| start..start.saturating_add(count)),
+    )
 }
 
 /// Is `parsed` `current` but for the attributes of the `loose` elements (nodes of `current`)?
@@ -193,36 +209,33 @@ pub(crate) fn same_but_attributes(
                 return None;
             }
             let same = match (&p.data, &q.data) {
-                (NodeData::Element(e), NodeData::Element(f)) => {
+                (NodeData::Element(ei), NodeData::Element(fi)) => {
+                    let e = &current.elements[*ei as usize];
+                    let f = &parsed.elements[*fi as usize];
                     assign.push((y, e.id));
                     if loose.contains(&x) {
                         pairs.push((x, y));
                     }
+                    let ea = current.el_attrs(e);
+                    let fa = parsed.el_attrs(f);
                     e.ns == f.ns
                         && e.name == f.name
                         && (loose.contains(&x)
-                            || e.attrs.len() == f.attrs.len()
-                                && e.attrs
+                            || ea.len() == fa.len()
+                                && ea
                                     .iter()
-                                    .zip(&f.attrs)
+                                    .zip(fa)
                                     .all(|(s, t)| s.name == t.name && s.value == t.value))
                 }
-                (NodeData::Text { text: s, .. }, NodeData::Text { text: t, .. })
-                | (NodeData::Comment { text: s, .. }, NodeData::Comment { text: t, .. }) => s == t,
-                (
-                    NodeData::Doctype {
-                        name,
-                        public_id,
-                        system_id,
-                        ..
-                    },
-                    NodeData::Doctype {
-                        name: n2,
-                        public_id: p2,
-                        system_id: s2,
-                        ..
-                    },
-                ) => name == n2 && public_id == p2 && system_id == s2,
+                (NodeData::Text(ti), NodeData::Text(ui)) => {
+                    current.texts[*ti as usize].text == parsed.texts[*ui as usize].text
+                }
+                (NodeData::Comment(s), NodeData::Comment(t)) => s.text == t.text,
+                (NodeData::Doctype(d1), NodeData::Doctype(d2)) => {
+                    d1.name == d2.name
+                        && d1.public_id == d2.public_id
+                        && d1.system_id == d2.system_id
+                }
                 (NodeData::Document, NodeData::Document) => true,
                 _ => false,
             };
@@ -245,10 +258,10 @@ fn conflict(message: impl Into<String>) -> HtmlError {
 fn edge_at(tree: &Tree, node: NodeId, edge: Edge) -> Option<usize> {
     let e = tree.el(node);
     match edge {
-        Edge::Open => e.start.as_ref().map(|t| t.span.start),
-        Edge::AfterOpen => e.start.as_ref().map(|t| t.span.end),
-        Edge::Close => e.end.as_ref().map(|s| s.start),
-        Edge::AfterClose => e.end.as_ref().map(|s| s.end),
+        Edge::Open => e.start.map(|t| t.span.start_usize()),
+        Edge::AfterOpen => e.start.map(|t| t.span.end_usize()),
+        Edge::Close => e.end().map(super::tree::Span::start_usize),
+        Edge::AfterClose => e.end().map(super::tree::Span::end_usize),
     }
 }
 
@@ -354,14 +367,14 @@ pub fn state_guard(frame: &str, doc: &FrameDoc) -> ElementOp {
         },
         ids: runs_of(shape.ids()),
         state: fingerprint_of(&doc.source, shape.ids()),
-        region: Some(RegionGuard {
+        region: Some(Box::new(RegionGuard {
             at: 0,
             from: None,
             to: None,
             text: doc.source.clone(),
             now: None,
             ids,
-        }),
+        })),
     }
 }
 
@@ -392,7 +405,7 @@ fn region_reverse(
         edit,
         ids: runs_of(bs.ids()),
         state: fingerprint_of(&after.source, af.ids()),
-        region: region_guard(before, after, bs, af, prefix, alen - suffix),
+        region: region_guard(before, after, bs, af, prefix, alen - suffix).map(Box::new),
     }
 }
 
@@ -519,26 +532,26 @@ fn attributes_reverse(
         return None;
     }
     crate::de::sort_by_key(&mut tags, |&(_, m)| {
-        at.el(m).start.as_ref().map_or(0, |t| t.span.start)
+        at.el(m).start.map_or(0, |t| t.span.start_usize())
     });
     // The tags alone must make the difference, and only through their own attributes.
     let mut a_from = 0usize;
     let mut b_from = 0usize;
     for &(n, m) in &tags {
         let (e, f) = (bt.el(n), at.el(m));
-        let own = |el: &super::tree::Element| {
-            let t = el.start.as_ref().expect("explicit");
-            el.strays.is_empty()
-                && el
-                    .attrs
+        let own = |tree: &Tree, el: &super::tree::Element| {
+            let t = el.start.expect("explicit");
+            !el.has_strays()
+                && tree
+                    .el_attrs(el)
                     .iter()
-                    .all(|x| x.src.as_ref().is_none_or(|s| s.tag == t.span.start))
+                    .all(|x| x.src.is_none_or(|s| s.tag == t.span.start))
         };
-        if !own(e) || !own(f) {
+        if !own(bt, e) || !own(at, f) {
             return None;
         }
-        let a_span = f.start.as_ref().expect("explicit").span.clone();
-        let b_span = e.start.as_ref().expect("explicit").span.clone();
+        let a_span = f.start.expect("explicit").span.range();
+        let b_span = e.start.expect("explicit").span.range();
         if after.source[a_from..a_span.start] != before.source[b_from..b_span.start] {
             return None;
         }
@@ -552,13 +565,13 @@ fn attributes_reverse(
         .into_iter()
         .map(|(n, m)| {
             let (e, f) = (bt.el(n), at.el(m));
-            let old: BTreeMap<&str, &str> = e
-                .attrs
+            let old: BTreeMap<&str, &str> = bt
+                .el_attrs(e)
                 .iter()
                 .map(|x| (x.name.as_str(), x.value.as_str()))
                 .collect();
-            let new: BTreeMap<&str, &str> = f
-                .attrs
+            let new: BTreeMap<&str, &str> = at
+                .el_attrs(f)
                 .iter()
                 .map(|x| (x.name.as_str(), x.value.as_str()))
                 .collect();
@@ -574,8 +587,8 @@ fn attributes_reverse(
                 .collect();
             TagRestore {
                 element: element_id(e.id),
-                now: after.source[f.start.as_ref().expect("explicit").span.clone()].to_string(),
-                tag: before.source[e.start.as_ref().expect("explicit").span.clone()].to_string(),
+                now: after.source[f.start.expect("explicit").span.range()].to_string(),
+                tag: before.source[e.start.expect("explicit").span.range()].to_string(),
                 attributes,
             }
         })
@@ -587,6 +600,98 @@ fn attributes_reverse(
 }
 
 impl FrameDoc {
+    /// Fast in-place path for `restoreRegion` when the region is the sole text child of an
+    /// explicit normal HTML element (`from: AfterOpen(el)`, `to: Close(el)`, `now: Some([])`,
+    /// `ids: []`) and the restored text is pure decoded characters.
+    fn try_fast_restore_text_region(
+        &mut self,
+        frame: &str,
+        edit: &SourceEdit,
+        runs: &[[u32; 2]],
+        state_matched: bool,
+        g: &RegionGuard,
+        env: &mut Env,
+    ) -> Result<Option<Applied>, HtmlError> {
+        if g.now.as_deref() != Some(&[]) || !g.ids.is_empty() {
+            return Ok(None);
+        }
+        let (Some(from), Some(to)) = (&g.from, &g.to) else {
+            return Ok(None);
+        };
+        if from.edge != Edge::AfterOpen
+            || to.edge != Edge::Close
+            || from.element != to.element
+            || from.parent.as_deref() != Some(from.element.as_str())
+            || to.parent.as_deref() != Some(from.element.as_str())
+        {
+            return Ok(None);
+        }
+        let Some(id) = parse_element_id(&from.element) else {
+            return Ok(None);
+        };
+        let Some(&node) = self.by_id.get(&id) else {
+            return Ok(None);
+        };
+        let e = self.tree.el(node);
+        let (Some(start_tag), Some(end_tag)) = (e.start, e.end()) else {
+            return Ok(None);
+        };
+        let children = &self.tree.node(node).children;
+        if children.len() != 1 {
+            return Ok(None);
+        }
+        let child = children[0];
+        let Some(td) = self.tree.text(child) else {
+            return Ok(None);
+        };
+        if td.spans.len() != 1 {
+            return Ok(None);
+        }
+        let span = td.spans[0];
+        if start_tag.span.end != span.start || end_tag.start != span.end {
+            return Ok(None);
+        }
+        let Some(rel) = edit.offset.checked_sub(g.at) else {
+            return Ok(None);
+        };
+        let Some(rel_end) = rel.checked_add(edit.length) else {
+            return Ok(None);
+        };
+        if rel_end > g.text.len()
+            || !g.text.is_char_boundary(rel)
+            || !g.text.is_char_boundary(rel_end)
+        {
+            return Ok(None);
+        }
+        if self.source.get(span.range()) != Some(g.text.as_str()) {
+            return Ok(None);
+        }
+        if state_matched && runs != self.id_runs_slice() {
+            return Ok(None);
+        }
+        let mut new_raw = String::with_capacity(g.text.len() - edit.length + edit.text.len());
+        new_raw.push_str(&g.text[..rel]);
+        new_raw.push_str(&edit.text);
+        new_raw.push_str(&g.text[rel_end..]);
+        if new_raw == g.text {
+            return Ok(Some(Applied::default()));
+        }
+        let Some(new_decoded) = super::edit::decode_pure_text(&new_raw) else {
+            return Ok(None);
+        };
+        self.try_fast_text_edit_opts(
+            frame,
+            node,
+            child,
+            super::serialize::TextMode::Normal,
+            span,
+            &new_decoded,
+            &new_raw,
+            true,
+            env,
+        )
+    }
+
     /// Applies `restoreRegion`.
     pub(crate) fn restore_region(
         &mut self,
@@ -597,9 +702,15 @@ impl FrameDoc {
         region: Option<&RegionGuard>,
         env: &mut Env,
     ) -> Result<Applied, HtmlError> {
-        if fingerprint(&self.source, &self.tree) == state {
-            if edit.length == 0 && edit.text.is_empty() && runs == self.element_id_runs() {
+        if fingerprint_runs(&self.source, self.id_runs_slice()) == state {
+            if edit.length == 0 && edit.text.is_empty() && runs == self.id_runs_slice() {
                 return Ok(Applied::default());
+            }
+            if let Some(g) = region
+                && let Some(applied) =
+                    self.try_fast_restore_text_region(frame, edit, runs, true, g, env)?
+            {
+                return Ok(applied);
             }
             return self.restore(frame, std::slice::from_ref(edit), runs, true, env);
         }
@@ -611,6 +722,11 @@ impl FrameDoc {
         let Some(g) = region else {
             return Err(changed());
         };
+        if let Some(applied) =
+            self.try_fast_restore_text_region(frame, edit, runs, false, g, env)?
+        {
+            return Ok(applied);
+        }
         let rel = edit.offset.checked_sub(g.at);
         let fits = rel
             .and_then(|rel| rel.checked_add(edit.length))

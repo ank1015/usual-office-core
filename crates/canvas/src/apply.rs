@@ -51,6 +51,8 @@ struct HtmlSlot {
     renamed: Vec<HtmlIdRename>,
     /// Cached `element_changes` when the frame was edited exactly once in this batch.
     single_changes: Option<html::ElementChanges>,
+    /// Cached `EditSize` when the frame was edited exactly once via a fast splice.
+    single_edit_size: Option<html::EditSize>,
 }
 
 /// An edit made on a copy of a frame's document, not yet put in the frame.
@@ -109,23 +111,7 @@ pub(crate) fn restored_texts(op: &ElementOp) -> Option<Vec<&str>> {
 
 /// The one edit that makes `to` from `from`: what lies between their common ends.
 pub(crate) fn source_edit(from: &str, to: &str) -> html::SourceEdit {
-    let mut prefix = from
-        .bytes()
-        .zip(to.bytes())
-        .take_while(|(a, b)| a == b)
-        .count();
-    while !from.is_char_boundary(prefix) || !to.is_char_boundary(prefix) {
-        prefix -= 1;
-    }
-    let mut suffix = from[prefix..]
-        .bytes()
-        .rev()
-        .zip(to[prefix..].bytes().rev())
-        .take_while(|(a, b)| a == b)
-        .count();
-    while !from.is_char_boundary(from.len() - suffix) || !to.is_char_boundary(to.len() - suffix) {
-        suffix -= 1;
-    }
+    let (prefix, suffix) = crate::html::common_ends(from, to);
     html::SourceEdit {
         offset: prefix,
         length: from.len() - prefix - suffix,
@@ -357,6 +343,22 @@ impl<'c> Tx<'c> {
         forms: Option<&FormContext>,
         edit: impl FnOnce(&mut html::FrameDoc, &mut Env) -> Result<html::Applied, HtmlError>,
     ) -> Result<Option<Edited>> {
+        self.try_edit_with_before(frame, cause, forms, |_, doc, env| edit(doc, env))
+    }
+
+    /// As [`Tx::try_edit`], also passing the shared pre-edit `Arc<html::FrameDoc>` so callers
+    /// like `ComponentTree` avoid cloning it a second time.
+    pub fn try_edit_with_before(
+        &mut self,
+        frame: &str,
+        cause: Option<Cause>,
+        forms: Option<&FormContext>,
+        edit: impl FnOnce(
+            &Arc<html::FrameDoc>,
+            &mut html::FrameDoc,
+            &mut Env,
+        ) -> Result<html::Applied, HtmlError>,
+    ) -> Result<Option<Edited>> {
         // Compute pre-batch composed blocks eagerly only when this frame was already edited
         // earlier in the same batch (so `self.s` may no longer match pre-batch); on the first
         // edit to a frame, pass a lazy closure that runs only if inline data is actually touched.
@@ -414,7 +416,7 @@ impl<'c> Tx<'c> {
             forms,
             fresh: fresh.as_mut(),
         };
-        let applied = edit(&mut doc, &mut env);
+        let applied = edit(&before, &mut doc, &mut env);
         // The ids a refused edit passed stay passed: every copy refuses it alike.
         if let Some(fresh) = fresh {
             self.fresh.insert(frame.to_owned(), fresh);
@@ -456,11 +458,13 @@ impl<'c> Tx<'c> {
                 direct: false,
                 renamed: Vec::new(),
                 single_changes: Some(edited.applied.changes.clone()),
+                single_edit_size: edited.applied.edit_size,
             });
             self.changes.push(None);
         } else if let Some(slot) = entry.html.as_mut() {
             // Multiple edits to the same frame in one batch: compute net changes in finish().
             slot.single_changes = None;
+            slot.single_edit_size = None;
         }
         let entry = self.frames.get_mut(frame).expect("made above");
         entry.touched = true;
@@ -487,13 +491,18 @@ impl<'c> Tx<'c> {
                 .collect();
             // Guarded: refused unless the frame is still as the restore left it.
             vec![
-                Op::Html(html::state_guard(frame, &edited.doc)),
+                Op::from(html::state_guard(frame, &edited.doc)),
                 Op::set_document(frame, edited.before.source(), Some(ids)),
             ]
         } else if consequential {
-            vec![Op::Canvas(CanvasOp::RestoreSource {
+            let restore = if edited.applied.reverse.len() == 1 {
+                edited.applied.reverse[0].clone()
+            } else {
+                html::reverse_of(frame, &edited.before, &edited.doc)
+            };
+            vec![Op::from(CanvasOp::RestoreSource {
                 frame: frame.to_owned(),
-                restore: Box::new(html::reverse_of(frame, &edited.before, &edited.doc)),
+                restore: Box::new(restore),
                 cause: cause.expect("consequential"),
             })]
         } else {
@@ -502,7 +511,7 @@ impl<'c> Tx<'c> {
                 .reverse
                 .iter()
                 .cloned()
-                .map(Op::Html)
+                .map(Op::from)
                 .collect()
         };
         let streaming = self.s.streams.get(frame).map(|s| s.ids);
@@ -535,10 +544,12 @@ impl<'c> Tx<'c> {
                 direct: true,
                 renamed: Vec::new(),
                 single_changes: None,
+                single_edit_size: None,
             });
             self.changes.push(None);
         } else if let Some(slot) = entry.html.as_mut() {
             slot.single_changes = None;
+            slot.single_edit_size = None;
         }
         let entry = self.frames.get_mut(frame).expect("made above");
         entry.touched = true;
@@ -701,14 +712,16 @@ impl<'c> Tx<'c> {
     pub fn run(&mut self, op: Op) -> Result<()> {
         self.begin_step();
         match op {
-            Op::Canvas(op) => self.canvas_op(op),
+            Op::Canvas(op) => self.canvas_op(*op),
             Op::Html(op) => self.html_op(&op),
             Op::Tokens(op) => self.tokens_op(&op),
             Op::Components(op) => self.components_op(&op),
-            Op::Prototypes(crate::prototypes::ProtoOp::SetFlowStart { page, frame }) => {
-                self.flow_start_op(&page, frame)
-            }
-            Op::Prototypes(op) => self.interaction_op(&op),
+            Op::Prototypes(op) => match *op {
+                crate::prototypes::ProtoOp::SetFlowStart { page, frame } => {
+                    self.flow_start_op(&page, frame)
+                }
+                op => self.interaction_op(&op),
+            },
         }
     }
 
@@ -1104,10 +1117,10 @@ impl<'c> Tx<'c> {
                                         .expect("an edited frame is parsed");
                                     html::element_changes(before, after)
                                 };
-                            (
-                                elements,
-                                crate::html::edit_size(before.source(), frame.doc.source()),
-                            )
+                            let size = slot.single_edit_size.unwrap_or_else(|| {
+                                crate::html::edit_size(before.source(), frame.doc.source())
+                            });
+                            (elements, size)
                         }
                         // spec: a batch whose first write is a stream chunk records no element
                         // changes (the stream's elements are parsed when something reads them, not
@@ -1159,7 +1172,7 @@ impl<'c> Tx<'c> {
             dropped.status = ApprovalStatus::NeedsReview;
             frame.approval = Some(dropped);
             let page = frame.page.clone();
-            self.trailing.push(Op::Canvas(CanvasOp::RestoreApproval {
+            self.trailing.push(Op::from(CanvasOp::RestoreApproval {
                 frame: id.clone(),
                 approval: Some(approval),
             }));

@@ -9,10 +9,57 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::ops::Range;
 
+use usual_base::hash::SmallVec;
+
 use super::entities;
 
-/// A byte range of the source.
-pub type Span = Range<usize>;
+/// A compact 32-bit byte range of the source (frames are capped at 3 MB).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Span {
+    pub start: u32,
+    pub end: u32,
+}
+
+impl Span {
+    /// Sentinel representing an absent span (`Option<Span>` without extra discriminant bytes).
+    pub const NONE: Self = Self {
+        start: u32::MAX,
+        end: u32::MAX,
+    };
+
+    #[inline]
+    pub const fn new(start: usize, end: usize) -> Self {
+        Self {
+            start: start as u32,
+            end: end as u32,
+        }
+    }
+
+    #[inline]
+    pub const fn start_usize(self) -> usize {
+        self.start as usize
+    }
+
+    #[inline]
+    pub const fn end_usize(self) -> usize {
+        self.end as usize
+    }
+
+    #[inline]
+    pub const fn range(self) -> Range<usize> {
+        self.start as usize..self.end as usize
+    }
+
+    #[inline]
+    pub const fn is_none(self) -> bool {
+        self.start == u32::MAX
+    }
+
+    #[inline]
+    pub const fn into_option(self) -> Option<Self> {
+        if self.is_none() { None } else { Some(self) }
+    }
+}
 
 /// What kind of characters a character token holds. A token holds one kind only, so the tree
 /// builder can treat whitespace and the rest as the standard does without splitting text.
@@ -42,13 +89,13 @@ pub(crate) struct TokAttr {
 #[derive(Debug, Clone)]
 pub(crate) struct Tag {
     pub name: String,
-    pub attrs: Vec<TokAttr>,
+    pub attrs: SmallVec<[TokAttr; 2]>,
     pub self_closing: bool,
     /// From `<` to `>` included.
     pub span: Span,
     /// Where a new attribute is written: right after the last attribute written in the tag
     /// (a dropped duplicate included), or after the name.
-    pub attrs_end: usize,
+    pub attrs_end: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -160,7 +207,7 @@ pub(crate) enum State {
 struct TagBuf {
     end: bool,
     name: Vec<u8>,
-    attrs: Vec<TokAttr>,
+    attrs: SmallVec<[TokAttr; 2]>,
     /// The attributes' names once there are many, so a duplicate is found in one look.
     names: BTreeSet<String>,
     self_closing: bool,
@@ -169,7 +216,8 @@ struct TagBuf {
     // the attribute being built
     attr_name: Vec<u8>,
     attr_value: Vec<u8>,
-    attr_name_span: Span,
+    attr_name_start: usize,
+    attr_name_end: usize,
     attr_value_start: usize,
     attr_value_end: Option<usize>,
     attr_quote: u8,
@@ -413,7 +461,7 @@ impl<'a> Tokenizer<'a> {
             let text = into_string(std::mem::take(&mut self.chars));
             self.queue.push_back(Token::Chars {
                 text,
-                span: self.chars_start..self.chars_end,
+                span: Span::new(self.chars_start, self.chars_end),
                 class: self.chars_class,
             });
         }
@@ -477,8 +525,8 @@ impl<'a> Tokenizer<'a> {
             name,
             attrs: tag.attrs,
             self_closing: tag.self_closing,
-            span: tag.start..self.pos,
-            attrs_end: tag.attrs_end,
+            span: Span::new(tag.start, self.pos),
+            attrs_end: tag.attrs_end as u32,
         };
         if tag.end {
             self.emit(Token::EndTag(built));
@@ -491,13 +539,13 @@ impl<'a> Tokenizer<'a> {
 
     fn emit_comment(&mut self) {
         let text = into_string(std::mem::take(&mut self.comment));
-        let span = self.comment_start..self.pos;
+        let span = Span::new(self.comment_start, self.pos);
         self.emit(Token::Comment { text, span });
     }
 
     fn emit_doctype(&mut self) {
         let d = std::mem::take(&mut self.doctype);
-        let span = d.start..self.pos;
+        let span = Span::new(d.start, self.pos);
         self.emit(Token::Doctype(Doctype {
             name: d.name.map(into_string),
             public_id: d.public_id.map(into_string),
@@ -526,7 +574,8 @@ impl<'a> Tokenizer<'a> {
     fn start_attr(&mut self) {
         self.finish_attr();
         self.tag.attr_open = true;
-        self.tag.attr_name_span = self.prev..self.prev;
+        self.tag.attr_name_start = self.prev;
+        self.tag.attr_name_end = self.prev;
         self.tag.attr_value_end = None;
         self.tag.attr_quote = 0;
     }
@@ -541,10 +590,10 @@ impl<'a> Tokenizer<'a> {
         let value_span = self
             .tag
             .attr_value_end
-            .map(|end| self.tag.attr_value_start..end);
-        let end = match &value_span {
-            Some(span) => span.end + usize::from(self.tag.attr_quote != 0),
-            None => self.tag.attr_name_span.end,
+            .map(|end| Span::new(self.tag.attr_value_start, end));
+        let end = match value_span {
+            Some(span) => span.end_usize() + usize::from(self.tag.attr_quote != 0),
+            None => self.tag.attr_name_end,
         };
         self.tag.attrs_end = end;
         // A duplicate attribute is dropped (a parse error); its bytes stay.
@@ -568,9 +617,9 @@ impl<'a> Tokenizer<'a> {
         self.tag.attrs.push(TokAttr {
             name,
             value,
-            name_span: self.tag.attr_name_span.clone(),
+            name_span: Span::new(self.tag.attr_name_start, self.tag.attr_name_end),
             value_span,
-            span: self.tag.attr_name_span.start..end,
+            span: Span::new(self.tag.attr_name_start, end),
             quote: self.tag.attr_quote,
         });
     }
@@ -1417,7 +1466,7 @@ impl<'a> Tokenizer<'a> {
             Some(b'=') => {
                 self.start_attr();
                 self.tag.attr_name.push(b'=');
-                self.tag.attr_name_span.end = self.pos;
+                self.tag.attr_name_end = self.pos;
                 self.state = State::AttrName;
             }
             Some(_) => {
@@ -1438,7 +1487,7 @@ impl<'a> Tokenizer<'a> {
         if i > start {
             self.tag.attr_name.extend_from_slice(&input[start..i]);
             self.pos = i;
-            self.tag.attr_name_span.end = i;
+            self.tag.attr_name_end = i;
             return;
         }
         match self.getc() {
@@ -1449,11 +1498,11 @@ impl<'a> Tokenizer<'a> {
             Some(b'=') => self.state = State::BeforeAttrValue,
             Some(0) => {
                 self.tag.attr_name.extend_from_slice(REPLACEMENT);
-                self.tag.attr_name_span.end = self.pos;
+                self.tag.attr_name_end = self.pos;
             }
             Some(c) => {
                 self.tag.attr_name.push(lower(c));
-                self.tag.attr_name_span.end = self.pos;
+                self.tag.attr_name_end = self.pos;
             }
         }
     }
@@ -1848,7 +1897,7 @@ mod tests {
         let spans: Vec<_> = t
             .iter()
             .filter_map(|t| match t {
-                Token::Chars { span, .. } => Some(span.clone()),
+                Token::Chars { span, .. } => Some(*span),
                 _ => None,
             })
             .collect();
@@ -1864,13 +1913,13 @@ mod tests {
             panic!()
         };
         assert!(tag.self_closing);
-        assert_eq!(tag.span, 0..src.len());
-        assert_eq!(&src[tag.attrs[0].span.clone()], r#"class="a b""#);
-        assert_eq!(&src[tag.attrs[0].value_span.clone().unwrap()], "a b");
-        assert_eq!(&src[tag.attrs[1].span.clone()], "id=x");
-        assert_eq!(&src[tag.attrs[2].span.clone()], "hidden");
-        assert_eq!(&src[tag.attrs[3].span.clone()], "data-q='y'");
-        assert_eq!(tag.attrs_end, src.len() - 2);
+        assert_eq!(tag.span, Span::new(0, src.len()));
+        assert_eq!(&src[tag.attrs[0].span.range()], r#"class="a b""#);
+        assert_eq!(&src[tag.attrs[0].value_span.unwrap().range()], "a b");
+        assert_eq!(&src[tag.attrs[1].span.range()], "id=x");
+        assert_eq!(&src[tag.attrs[2].span.range()], "hidden");
+        assert_eq!(&src[tag.attrs[3].span.range()], "data-q='y'");
+        assert_eq!(tag.attrs_end as usize, src.len() - 2);
     }
 
     #[test]

@@ -16,7 +16,8 @@ use std::collections::BTreeMap;
 use super::names::{self, Scope};
 use super::tokenizer::{CharClass, Doctype, Span, State, Tag, Token, Tokenizer};
 use super::tree::{
-    Attr, AttrSrc, DOCUMENT, Element, Namespace, NodeData, NodeId, Quirks, TagSrc, Tree,
+    Attr, AttrPrefix, AttrSrc, CommentData, DOCUMENT, DoctypeData, Element, Namespace, NodeData,
+    NodeId, Quirks, TagSrc, Tree,
 };
 
 /// Chromium's `kMaximumHTMLParserDOMTreeDepth`.
@@ -163,6 +164,7 @@ pub struct FragmentContext {
     pub quirks: Quirks,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum Next {
     Done,
     /// Process the token again in this mode (the current mode was set first when the standard
@@ -191,7 +193,7 @@ struct Builder<'a> {
     /// The fragment case's context element (a node outside the tree).
     context: Option<NodeId>,
     /// The current token's start and the next creation number.
-    anchor: usize,
+    anchor: u32,
     seq: u32,
     /// The current end tag's name and span, for giving the element it closes its end tag.
     end_tag: Option<(String, Span)>,
@@ -228,19 +230,10 @@ pub(crate) fn parse_fragment_capped(
     let mut b = Builder::new(source);
     b.cap = cap;
     b.tree.quirks = ctx.quirks;
-    let context = b.tree.add(NodeData::Element(Box::new(Element {
-        ns: ctx.ns,
-        name: ctx.name.clone(),
-        attrs: Vec::new(),
-        id: 0,
-        start: None,
-        end: None,
-        strays: Vec::new(),
-        anchor: 0,
-        seq: 0,
-        closed_at: 0,
-        html_integration: ctx.html_integration,
-    })));
+    let context = b.tree.add_element(
+        Element::new(ctx.ns, ctx.name.clone(), None, 0, 0, ctx.html_integration),
+        std::iter::empty(),
+    );
     b.context = Some(context);
     if ctx.ns == Namespace::Html {
         b.tok.state = match ctx.name.as_str() {
@@ -279,7 +272,7 @@ impl<'a> Builder<'a> {
             tok: Tokenizer::new(source),
             src: source.as_bytes(),
             len: source.len(),
-            tree: Tree::new(),
+            tree: Tree::with_capacity_for_source(source.len()),
             mode: Mode::Initial,
             orig_mode: Mode::Initial,
             template_modes: Vec::new(),
@@ -311,11 +304,11 @@ impl<'a> Builder<'a> {
                 Token::Doctype(d) => d.span.start,
                 Token::StartTag(t) | Token::EndTag(t) => t.span.start,
                 Token::Comment { span, .. } | Token::Chars { span, .. } => span.start,
-                Token::Eof { at } => *at,
+                Token::Eof { at } => *at as u32,
             };
             self.seq = 0;
             self.end_tag = match &token {
-                Token::EndTag(t) => Some((t.name.clone(), t.span.clone())),
+                Token::EndTag(t) => Some((t.name.clone(), t.span)),
                 _ => None,
             };
             if self.ignore_lf {
@@ -325,7 +318,8 @@ impl<'a> Builder<'a> {
                 {
                     text.remove(0);
                     let src = self.src;
-                    span.start += if src.get(span.start..span.start + 2) == Some(b"\r\n") {
+                    let s = span.start_usize();
+                    span.start += if src.get(s..s + 2) == Some(b"\r\n") {
                         2
                     } else {
                         1
@@ -344,7 +338,7 @@ impl<'a> Builder<'a> {
         }
         // Stop parsing: everything still open closes at the end.
         while let Some(n) = self.open_pop() {
-            self.tree.el_mut(n).closed_at = self.len;
+            self.tree.el_mut(n).closed_at = self.len as u32;
         }
     }
 
@@ -380,51 +374,43 @@ impl<'a> Builder<'a> {
 
     fn create(&mut self, ns: Namespace, name: String, tag: Option<&Tag>) -> NodeId {
         self.made += 1;
-        let mut attrs = Vec::new();
-        let mut start = None;
-        if let Some(tag) = tag {
-            for a in &tag.attrs {
-                attrs.push(Attr {
-                    name: a.name.clone(),
-                    prefix: None,
-                    value: a.value.clone(),
-                    src: Some(AttrSrc {
-                        tag: tag.span.start,
-                        span: a.span.clone(),
-                        name_span: a.name_span.clone(),
-                        value_span: a.value_span.clone(),
-                        quote: a.quote,
-                    }),
-                });
-            }
-            start = Some(TagSrc {
-                span: tag.span.clone(),
-                attrs_end: tag.attrs_end,
-                self_closing: tag.self_closing,
-            });
-        }
+        let start = tag.map(|tag| TagSrc {
+            span: tag.span,
+            attrs_end: tag.attrs_end,
+            self_closing: tag.self_closing,
+        });
         let html_integration = ns == Namespace::Mathml
             && name == "annotation-xml"
-            && attrs.iter().any(|a| {
-                a.name == "encoding"
-                    && (a.value.eq_ignore_ascii_case("text/html")
-                        || a.value.eq_ignore_ascii_case("application/xhtml+xml"))
+            && tag.is_some_and(|t| {
+                t.attrs.iter().any(|a| {
+                    a.name == "encoding"
+                        && (a.value.eq_ignore_ascii_case("text/html")
+                            || a.value.eq_ignore_ascii_case("application/xhtml+xml"))
+                })
             });
         let seq = self.seq;
         self.seq += 1;
-        self.tree.add(NodeData::Element(Box::new(Element {
-            ns,
-            name,
-            attrs,
-            id: 0,
-            start,
-            end: None,
-            strays: Vec::new(),
-            anchor: self.anchor,
-            seq,
-            closed_at: self.len,
-            html_integration,
-        })))
+        let mut el = Element::new(ns, name, start, self.anchor, seq, html_integration);
+        el.closed_at = self.len as u32;
+        if let Some(tag) = tag {
+            self.tree.add_element(
+                el,
+                tag.attrs.iter().map(|a| Attr {
+                    name: a.name.clone(),
+                    value: a.value.clone(),
+                    src: Some(AttrSrc::new(
+                        tag.span.start,
+                        a.span,
+                        a.name_span,
+                        a.value_span,
+                        a.quote,
+                    )),
+                    prefix: AttrPrefix::None,
+                }),
+            )
+        } else {
+            self.tree.add_element(el, std::iter::empty())
+        }
     }
 
     /// A copy of a formatting element, for reconstruction and the adoption agency algorithm:
@@ -433,8 +419,9 @@ impl<'a> Builder<'a> {
         let e = self.el(of);
         let ns = e.ns;
         let name = e.name.clone();
-        let attrs: Vec<Attr> = e
-            .attrs
+        let attrs: Vec<Attr> = self
+            .tree
+            .attrs(of)
             .iter()
             .map(|a| Attr {
                 src: None,
@@ -442,7 +429,7 @@ impl<'a> Builder<'a> {
             })
             .collect();
         let n = self.create(ns, name, None);
-        self.tree.el_mut(n).attrs = attrs;
+        self.tree.set_el_attrs(n, attrs);
         n
     }
 
@@ -520,13 +507,13 @@ impl<'a> Builder<'a> {
             tag.name.clone()
         };
         let n = self.create(ns, name, Some(tag));
-        adjust_foreign_attrs(self.tree.el_mut(n), ns);
+        adjust_foreign_attrs(self.tree.attrs_mut(n), ns);
         self.insert_node(n, None);
         self.open_push(n);
         n
     }
 
-    fn insert_chars(&mut self, text: &str, span: &Span) {
+    fn insert_chars(&mut self, text: &str, span: Span) {
         let (parent, before, _) = self.place(None);
         if parent == DOCUMENT {
             return;
@@ -543,27 +530,26 @@ impl<'a> Builder<'a> {
             None => self.tree.node(parent).children.last().copied(),
         };
         if let Some(p) = prev
-            && let NodeData::Text { text: t, spans } = &mut self.tree.node_mut(p).data
+            && let Some(td) = self.tree.text_mut(p)
         {
-            t.push_str(text);
-            match spans.last_mut() {
+            td.text.push_str(text);
+            match td.spans.last_mut() {
                 Some(last) if last.end == span.start => last.end = span.end,
-                _ => spans.push(span.clone()),
+                _ => td.spans.push(span),
             }
             return;
         }
-        let node = self.tree.add(NodeData::Text {
-            text: text.to_string(),
-            spans: vec![span.clone()],
-        });
+        let mut spans = usual_base::hash::SmallVec::new();
+        spans.push(span);
+        let node = self.tree.add_text(text.to_string(), spans);
         self.tree.insert(parent, before, node);
     }
 
     fn insert_comment(&mut self, text: String, span: Span, at: Option<NodeId>) {
-        let node = self.tree.add(NodeData::Comment {
+        let node = self.tree.add(NodeData::Comment(Box::new(CommentData {
             text,
             span: Some(span),
-        });
+        })));
         match at {
             Some(parent) => self.tree.insert(parent, None, node),
             None => self.insert_node(node, None),
@@ -583,10 +569,10 @@ impl<'a> Builder<'a> {
         let e = self.tree.el_mut(n);
         e.closed_at = anchor;
         if let Some((name, span)) = end_tag
-            && e.end.is_none()
+            && e.end().is_none()
             && e.name.eq_ignore_ascii_case(&name)
         {
-            e.end = Some(span);
+            e.set_end(Some(span));
             self.end_tag = None;
         }
     }
@@ -717,7 +703,10 @@ impl<'a> Builder<'a> {
                 Fmt::Marker => break,
                 Fmt::El(m) => {
                     let (a, b) = (self.el(*m), self.el(node));
-                    if a.ns == b.ns && a.name == b.name && same_attrs(&a.attrs, &b.attrs) {
+                    if a.ns == b.ns
+                        && a.name == b.name
+                        && same_attrs(self.tree.el_attrs(a), self.tree.el_attrs(b))
+                    {
                         same.push(i);
                     }
                 }
@@ -1030,12 +1019,12 @@ impl<'a> Builder<'a> {
             }
             Token::Doctype(d) => {
                 self.tree.quirks = quirks_of(&d);
-                let node = self.tree.add(NodeData::Doctype {
+                let node = self.tree.add(NodeData::Doctype(Box::new(DoctypeData {
                     name: d.name.clone().unwrap_or_default(),
                     public_id: d.public_id.clone().unwrap_or_default(),
                     system_id: d.system_id.clone().unwrap_or_default(),
-                    span: d.span.clone(),
-                });
+                    span: d.span,
+                })));
                 self.tree.insert(DOCUMENT, None, node);
                 self.mode = Mode::BeforeHtml;
                 Next::Done
@@ -1114,7 +1103,7 @@ impl<'a> Builder<'a> {
                 span,
                 class: CharClass::Space,
             } => {
-                self.insert_chars(&text, &span);
+                self.insert_chars(&text, span);
                 Next::Done
             }
             Token::Comment { text, span } => {
@@ -1186,7 +1175,7 @@ impl<'a> Builder<'a> {
                 span,
                 class: CharClass::Space,
             } => {
-                self.insert_chars(&text, &span);
+                self.insert_chars(&text, span);
                 Next::Done
             }
             Token::Comment { text, span } => {
@@ -1241,28 +1230,27 @@ impl<'a> Builder<'a> {
     fn merge_attrs(&mut self, node: NodeId, tag: &Tag) {
         let mut added = Vec::new();
         {
-            let e = self.tree.el(node);
+            let existing = self.tree.attrs(node);
             for a in &tag.attrs {
-                if !e.attrs.iter().any(|x| x.name == a.name) {
+                if !existing.iter().any(|x| x.name == a.name) {
                     added.push(Attr {
                         name: a.name.clone(),
-                        prefix: None,
                         value: a.value.clone(),
-                        src: Some(AttrSrc {
-                            tag: tag.span.start,
-                            span: a.span.clone(),
-                            name_span: a.name_span.clone(),
-                            value_span: a.value_span.clone(),
-                            quote: a.quote,
-                        }),
+                        src: Some(AttrSrc::new(
+                            tag.span.start,
+                            a.span,
+                            a.name_span,
+                            a.value_span,
+                            a.quote,
+                        )),
+                        prefix: AttrPrefix::None,
                     });
                 }
             }
         }
-        let e = self.tree.el_mut(node);
-        e.attrs.extend(added);
-        e.strays.push(TagSrc {
-            span: tag.span.clone(),
+        self.tree.extend_el_attrs(node, added);
+        self.tree.el_mut(node).push_stray(TagSrc {
+            span: tag.span,
             attrs_end: tag.attrs_end,
             self_closing: tag.self_closing,
         });
@@ -1278,7 +1266,7 @@ impl<'a> Builder<'a> {
             | Token::Doctype(_) => Next::Done,
             Token::Chars { text, span, class } => {
                 self.reconstruct_formatting();
-                self.insert_chars(&text, &span);
+                self.insert_chars(&text, span);
                 if class == CharClass::Other {
                     self.frameset_ok = false;
                 }
@@ -1586,8 +1574,8 @@ impl<'a> Builder<'a> {
                 if self.in_scope(Scope::Default, "body") {
                     if let Some(&body) = self.open.get(1) {
                         let e = self.tree.el_mut(body);
-                        if e.end.is_none() {
-                            e.end = Some(t.span.clone());
+                        if e.end().is_none() {
+                            e.set_end(Some(t.span));
                         }
                     }
                     self.mode = Mode::AfterBody;
@@ -1656,11 +1644,11 @@ impl<'a> Builder<'a> {
                     while let Some(n) = self.open_pop() {
                         let is_heading = heading(self, n);
                         if is_heading {
-                            let span = t.span.clone();
+                            let span = t.span;
                             let e = self.tree.el_mut(n);
                             e.closed_at = span.start;
-                            if e.end.is_none() {
-                                e.end = Some(span);
+                            if e.end().is_none() {
+                                e.set_end(Some(span));
                             }
                             break;
                         }
@@ -1729,7 +1717,7 @@ impl<'a> Builder<'a> {
     fn text(&mut self, token: Token) -> Next {
         match token {
             Token::Chars { text, span, .. } => {
-                self.insert_chars(&text, &span);
+                self.insert_chars(&text, span);
                 Next::Done
             }
             Token::Eof { .. } => {
@@ -1862,7 +1850,7 @@ impl<'a> Builder<'a> {
                     for (text, span, class) in pending {
                         self.foster = true;
                         self.reconstruct_formatting();
-                        self.insert_chars(&text, &span);
+                        self.insert_chars(&text, span);
                         if class == CharClass::Other {
                             self.frameset_ok = false;
                         }
@@ -1870,7 +1858,7 @@ impl<'a> Builder<'a> {
                     }
                 } else {
                     for (text, span, _) in pending {
-                        self.insert_chars(&text, &span);
+                        self.insert_chars(&text, span);
                     }
                 }
                 let mode = self.orig_mode;
@@ -1945,7 +1933,7 @@ impl<'a> Builder<'a> {
                 span,
                 class: CharClass::Space,
             } => {
-                self.insert_chars(&text, &span);
+                self.insert_chars(&text, span);
                 Next::Done
             }
             Token::Comment { text, span } => {
@@ -2203,8 +2191,8 @@ impl<'a> Builder<'a> {
                 if self.context.is_none() {
                     if let Some(&root) = self.open.first() {
                         let e = self.tree.el_mut(root);
-                        if e.end.is_none() {
-                            e.end = Some(t.span.clone());
+                        if e.end().is_none() {
+                            e.set_end(Some(t.span));
                         }
                     }
                     self.mode = Mode::AfterAfterBody;
@@ -2222,7 +2210,7 @@ impl<'a> Builder<'a> {
                 span,
                 class: CharClass::Space,
             } => {
-                self.insert_chars(&text, &span);
+                self.insert_chars(&text, span);
                 Next::Done
             }
             Token::Comment { text, span } => {
@@ -2262,7 +2250,7 @@ impl<'a> Builder<'a> {
                 span,
                 class: CharClass::Space,
             } => {
-                self.insert_chars(&text, &span);
+                self.insert_chars(&text, span);
                 Next::Done
             }
             Token::Comment { text, span } => {
@@ -2322,11 +2310,11 @@ impl<'a> Builder<'a> {
                 text,
             } => {
                 let replaced = "\u{FFFD}".repeat(text.len());
-                self.insert_chars(&replaced, &span);
+                self.insert_chars(&replaced, span);
                 Next::Done
             }
             Token::Chars { text, span, class } => {
-                self.insert_chars(&text, &span);
+                self.insert_chars(&text, span);
                 if class == CharClass::Other {
                     self.frameset_ok = false;
                 }
@@ -2412,8 +2400,8 @@ pub(crate) fn same_attrs(a: &[Attr], b: &[Attr]) -> bool {
             .all(|x| b.iter().any(|y| y.name == x.name && y.value == x.value))
 }
 
-fn adjust_foreign_attrs(e: &mut Element, ns: Namespace) {
-    for a in &mut e.attrs {
+fn adjust_foreign_attrs(attrs: &mut [Attr], ns: Namespace) {
+    for a in attrs {
         match ns {
             Namespace::Svg => {
                 if let Some(fixed) = names::svg_attr_name(&a.name) {
@@ -2429,7 +2417,7 @@ fn adjust_foreign_attrs(e: &mut Element, ns: Namespace) {
         }
         let (foreign, prefix) = names::foreign_attr_prefix(&a.name);
         if foreign {
-            a.prefix = prefix;
+            a.prefix = AttrPrefix::from_opt(prefix);
         }
     }
 }

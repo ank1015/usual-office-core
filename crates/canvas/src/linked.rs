@@ -25,7 +25,7 @@ pub const WRONG_KIND: &str = "wrongKind";
 pub fn linked(doc: &html::FrameDoc) -> Vec<(NodeId, String)> {
     let tree = doc.tree();
     tree.elements()
-        .filter_map(|n| tree.el(n).attr(ATTR).map(|l| (n, l.to_owned())))
+        .filter_map(|n| tree.attr(n, ATTR).map(|l| (n, l.to_owned())))
         .collect()
 }
 
@@ -40,8 +40,7 @@ enum Shown<'a> {
 fn shown(doc: &html::FrameDoc, node: NodeId) -> Shown<'_> {
     let tree = doc.tree();
     if tree.is_html(node, "img") {
-        let e = tree.el(node);
-        return Shown::Picture(e.attr("src"), e.attr("alt"));
+        return Shown::Picture(tree.attr(node, "src"), tree.attr(node, "alt"));
     }
     let start = tree.content_start(node);
     let end = tree.content_end(node).max(start);
@@ -202,31 +201,9 @@ fn wrong_in(doc: &html::FrameDoc, link: &Link) -> bool {
         .any(|(n, l)| l == link.id && write_at(link, doc, n) == Write::Wrong)
 }
 
-/// Folds one step's changes into a pass's net changes (as the html module's component pass).
+/// Folds one step's changes into a pass's net changes.
 pub(crate) fn merge_changes(net: &mut html::ElementChanges, step: &html::ElementChanges) {
-    for id in &step.removed {
-        if let Some(i) = net.added.iter().position(|x| x == id) {
-            net.added.remove(i);
-        } else if !net.removed.contains(id) {
-            net.changed.retain(|x| x != id);
-            net.removed.push(id.clone());
-        }
-    }
-    for id in &step.added {
-        if let Some(i) = net.removed.iter().position(|x| x == id) {
-            net.removed.remove(i);
-            if !net.changed.contains(id) {
-                net.changed.push(id.clone());
-            }
-        } else if !net.added.contains(id) {
-            net.added.push(id.clone());
-        }
-    }
-    for id in &step.changed {
-        if !net.added.contains(id) && !net.changed.contains(id) {
-            net.changed.push(id.clone());
-        }
-    }
+    net.merge(step);
     net.renamed_html_ids
         .extend(step.renamed_html_ids.iter().cloned());
 }
@@ -306,6 +283,7 @@ impl<'d> Steps<'d> {
             changes: self.changes,
             issues: self.issues,
             changed: true,
+            ..html::Applied::default()
         }
     }
 }
@@ -339,7 +317,7 @@ fn write_into(
         Write::Picture { src, alt } => {
             for (name, value) in [("src", src), ("alt", alt)] {
                 let node = steps.doc().node(element)?;
-                if steps.doc().tree().el(node).attr(name) != Some(value.as_str()) {
+                if steps.doc().tree().attr(node, name) != Some(value.as_str()) {
                     steps.apply(
                         &ElementOp::SetAttribute {
                             frame: frame.clone(),
@@ -437,7 +415,7 @@ impl State {
     pub fn element_link(&self, frame: &str, element: &str) -> Result<Option<String>> {
         let mut meter = self.meter();
         let (_, d, node) = self.element_node(frame, element, &mut meter)?;
-        Ok(d.tree().el(node).attr(ATTR).map(str::to_owned))
+        Ok(d.tree().attr(node, ATTR).map(str::to_owned))
     }
 }
 
@@ -453,7 +431,7 @@ fn changed_linked(before: &html::FrameDoc, after: &html::FrameDoc) -> Vec<(Strin
         let Ok(now) = after.node(&id) else {
             continue;
         };
-        let still = after.tree().el(now).attr(ATTR) == Some(link.as_str());
+        let still = after.tree().attr(now, ATTR) == Some(link.as_str());
         if !still || shown(before, node) != shown(after, now) {
             out.push((id, node));
         }
@@ -494,15 +472,16 @@ impl Tx<'_> {
         {
             let mut steps = Steps::new(&mut edited.doc, frame);
             for (id, node) in &changed {
-                let link = before.tree().el(*node).attr(ATTR).unwrap_or_default();
-                if steps.doc().tree().el(steps.doc().node(id)?).attr(ATTR) != Some(link) {
+                let link = before.tree().attr(*node, ATTR).unwrap_or_default();
+                let now_id = steps.doc().node(id)?;
+                if steps.doc().tree().attr(now_id, ATTR) != Some(link) {
                     steps.set_link_attribute(id, Some(link), &mut env)?;
                 }
                 match shown(&before, *node) {
                     Shown::Picture(src, alt) => {
                         for (name, value) in [("src", src), ("alt", alt)] {
                             let now = steps.doc().node(id)?;
-                            if steps.doc().tree().el(now).attr(name) != value {
+                            if steps.doc().tree().attr(now, name) != value {
                                 steps.apply(
                                     &ElementOp::SetAttribute {
                                         frame: frame.to_owned(),
@@ -610,14 +589,14 @@ impl Tx<'_> {
                 if tree.is_html(p, "head") {
                     return Err(Error::invalid("an element in the head cannot show a link"));
                 }
-                if tree.el(p).attr(ATTR).is_some() {
+                if tree.attr(p, ATTR).is_some() {
                     return Err(Error::invalid("the element is inside a linked element"));
                 }
                 up = tree.parent_element(p);
             }
             if tree
                 .elements_from(node)
-                .any(|n| n != node && tree.el(n).attr(ATTR).is_some())
+                .any(|n| n != node && tree.attr(n, ATTR).is_some())
             {
                 return Err(Error::invalid("the element contains a linked element"));
             }
@@ -678,7 +657,7 @@ impl Tx<'_> {
         self.edit_doc(frame, None, true, None, |doc, env| {
             let mut steps = Steps::new(doc, frame);
             let node = steps.doc().node(element)?;
-            if steps.doc().tree().el(node).attr(ATTR).is_some() {
+            if steps.doc().tree().attr(node, ATTR).is_some() {
                 steps.set_link_attribute(element, None, env)?;
             }
             Ok(steps.finish())

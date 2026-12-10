@@ -14,7 +14,7 @@ schema = ["dep:schemars"]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 rustc-hash = "2"
-smallvec = { version = "1", features = ["serde"] }
+smallvec = { version = "1", features = ["serde", "union"] }
 tsify = { version = "0.5", optional = true, default-features = false, features = ["js"] }
 wasm-bindgen = { version = "=0.2.130", optional = true }
 schemars = { version = "1.2", optional = true }

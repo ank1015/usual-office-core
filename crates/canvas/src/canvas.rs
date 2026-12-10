@@ -24,12 +24,8 @@ pub struct Canvas {
     units: Vec<Unit>,
 }
 
-/// Runs a batch on a copy of `state`.
-fn run(state: &State, ops: Vec<Op>, cx: &Context) -> Result<(State, Applied)> {
-    if ops.len() > 1 && ops.iter().any(Op::is_stream) {
-        // spec: a stream operation is alone in its batch, so that each chunk is one batch.
-        return Err(Error::invalid("a stream operation is a batch of its own"));
-    }
+/// Checks `cx.if_revision` against `state`.
+fn check_if_revision(state: &State, cx: &Context) -> Result<()> {
     for frame in cx.if_revision.keys() {
         if state.frame(frame).is_none() {
             return Err(Error::not_found("frame", frame));
@@ -50,6 +46,16 @@ fn run(state: &State, ops: Vec<Op>, cx: &Context) -> Result<(State, Applied)> {
                 .with_details(serde_json::json!({ "frames": outdated })),
         );
     }
+    Ok(())
+}
+
+/// Runs a batch on a copy of `state`.
+fn run(state: &State, ops: Vec<Op>, cx: &Context) -> Result<(State, Applied)> {
+    if ops.len() > 1 && ops.iter().any(Op::is_stream) {
+        // spec: a stream operation is alone in its batch, so that each chunk is one batch.
+        return Err(Error::invalid("a stream operation is a batch of its own"));
+    }
+    check_if_revision(state, cx)?;
     for op in &ops {
         crate::page::check_op(state, op)?;
     }
@@ -163,6 +169,12 @@ impl Canvas {
 
     /// Applies a batch: every operation or none.
     pub fn apply(&mut self, ops: Vec<Op>, cx: &Context) -> Result<Applied> {
+        if ops.len() == 1
+            && let Op::Html(ref html_op) = ops[0]
+            && let Some(res) = self.try_apply_fast_in_place(&ops[0], html_op, cx)
+        {
+            return res;
+        }
         let (state, applied) = run(&self.state, ops, cx)?;
         #[cfg(test)]
         crate::tests::assert_guarded(&applied);
@@ -171,6 +183,302 @@ impl Canvas {
             unit.batches.push((applied.clone(), cx.clone()));
         }
         Ok(applied)
+    }
+
+    /// Zero-clone in-place fast path for single localized HTML ops on a uniquely owned frame
+    /// without links, mains, interactions, inline data, or in-instance targets. Returns `None`
+    /// to fall back to the general copy-on-write `run()` path.
+    #[allow(clippy::too_many_lines)]
+    fn try_apply_fast_in_place(
+        &mut self,
+        whole_op: &Op,
+        op: &crate::html::ElementOp,
+        cx: &Context,
+    ) -> Option<Result<Applied>> {
+        use crate::change::{ChangeKind, Issue};
+        use crate::html::{ElementOp, ElementRef, Env};
+        use crate::model::ApprovalStatus;
+        use crate::op::CanvasOp;
+        use std::sync::Arc;
+
+        // Classify whether this op is eligible and extract its single target element ref (if any).
+        let (frame, target_ref, reverse_form, may_inline): (&str, Option<&ElementRef>, bool, bool) =
+            match op {
+                ElementOp::SetAttribute {
+                    frame,
+                    element,
+                    value,
+                    ..
+                } => (
+                    frame.as_str(),
+                    Some(element),
+                    false,
+                    value
+                        .as_deref()
+                        .is_some_and(crate::html::may_have_inline_data),
+                ),
+                ElementOp::SetClass {
+                    frame,
+                    element,
+                    add,
+                    ..
+                } => (
+                    frame.as_str(),
+                    Some(element),
+                    false,
+                    add.iter().any(|s| crate::html::may_have_inline_data(s)),
+                ),
+                ElementOp::SetStyle {
+                    frame,
+                    element,
+                    styles,
+                    ..
+                } => (
+                    frame.as_str(),
+                    Some(element),
+                    false,
+                    styles
+                        .0
+                        .iter()
+                        .filter_map(|(_, v)| v.as_deref())
+                        .any(crate::html::may_have_inline_data),
+                ),
+                ElementOp::SetText {
+                    frame,
+                    element,
+                    text,
+                    ..
+                } => (
+                    frame.as_str(),
+                    Some(element),
+                    false,
+                    crate::html::may_have_inline_data(text),
+                ),
+                ElementOp::SetHidden {
+                    frame, elements, ..
+                }
+                | ElementOp::SetLocked {
+                    frame, elements, ..
+                } if elements.len() == 1 => (frame.as_str(), Some(&elements[0]), false, false),
+                ElementOp::RestoreAttributes {
+                    frame, elements, ..
+                } => (
+                    frame.as_str(),
+                    None,
+                    true,
+                    elements
+                        .iter()
+                        .any(|e| crate::html::may_have_inline_data(&e.tag)),
+                ),
+                ElementOp::RestoreRegion { frame, edit, .. } if self.state.comments.is_empty() => (
+                    frame.as_str(),
+                    None,
+                    true,
+                    crate::html::may_have_inline_data(&edit.text),
+                ),
+                _ => return None,
+            };
+        if may_inline || self.state.streams.contains_key(frame) {
+            return None;
+        }
+        if let Err(e) = check_if_revision(&self.state, cx) {
+            return Some(Err(e));
+        }
+        if let Err(e) = crate::page::check_op(&self.state, whole_op) {
+            return Some(Err(e));
+        }
+        let Some(f_arc) = self.state.frames.get(frame) else {
+            return Some(Err(Error::not_found("frame", frame)));
+        };
+        if f_arc.locked {
+            return Some(Err(crate::error::locked_frame(frame)));
+        }
+        if Arc::strong_count(f_arc) != 1 {
+            return None;
+        }
+        if self
+            .state
+            .components
+            .components
+            .iter()
+            .any(|d| d.main.as_ref().is_some_and(|m| m.frame == frame))
+        {
+            return None;
+        }
+
+        let mut meter = self.state.meter();
+        let flags = {
+            let f = self.state.frames.get(frame)?;
+            let doc = match f.doc.get(&mut meter.budget) {
+                Ok(d) => d,
+                Err(e) => return Some(Err(e)),
+            };
+            let flags = doc.source_flags();
+            if flags.may_have_link()
+                || flags.may_have_component()
+                || flags.may_have_detached_css()
+                || flags.may_have_interaction()
+            {
+                return None;
+            }
+            if !reverse_form && flags.may_have_instance() {
+                // Only fall back when the targeted element actually lies inside an instance.
+                let el_ref = target_ref?;
+                if let Ok(mut node) = doc.resolve(el_ref, &[]) {
+                    let t = doc.tree();
+                    loop {
+                        if t.attr(node, crate::components::attr::INSTANCE).is_some() {
+                            return None;
+                        }
+                        let Some(p) = t.parent_element(node) else {
+                            break;
+                        };
+                        node = p;
+                    }
+                }
+            }
+            flags
+        };
+        let _ = flags;
+
+        // Verify unique ownership of the parsed FrameDoc before mutating in place.
+        {
+            let f = self.state.frame_mut(frame)?;
+            if !f.doc.is_unique() {
+                return None;
+            }
+        }
+
+        let retired_arc = self.state.retired.frames.get(frame).cloned();
+        let retired_refs: Vec<&str> = retired_arc
+            .as_ref()
+            .map(|s| s.iter().map(String::as_str).collect())
+            .unwrap_or_default();
+        let mut fresh = cx
+            .change
+            .as_deref()
+            .map(|change| crate::html::ChangeIds::new(change, frame));
+        let applied = {
+            let f = self.state.frame_mut(frame)?;
+            let doc = match f.doc.get_mut(&mut meter.budget) {
+                Ok(d) => d,
+                Err(e) => return Some(Err(e)),
+            };
+            let mut env = Env {
+                budget: &mut meter.budget,
+                created: &[],
+                frame_locked: false,
+                consequential: false,
+                held: &[],
+                held_extra: None,
+                retired: &retired_refs,
+                forms: None,
+                fresh: fresh.as_mut(),
+            };
+            match doc.apply(op, &mut env) {
+                Ok(a) => a,
+                Err(e) => return Some(Err(e)),
+            }
+        };
+        drop(meter);
+
+        let mut issues: Vec<Issue> = applied
+            .issues
+            .iter()
+            .map(|issue| Issue {
+                frame: Some(issue.frame.clone().unwrap_or_else(|| frame.to_owned())),
+                ..issue.clone()
+            })
+            .collect();
+        if !applied.changed {
+            let out = Applied {
+                issues,
+                ..Applied::default()
+            };
+            #[cfg(test)]
+            crate::tests::assert_guarded(&out);
+            if let Some(unit) = self.units.last_mut() {
+                unit.batches.push((out.clone(), cx.clone()));
+            }
+            return Some(Ok(out));
+        }
+
+        if !applied.retired.is_empty() {
+            Arc::make_mut(
+                self.state
+                    .retired
+                    .frames
+                    .entry(frame.to_owned())
+                    .or_default(),
+            )
+            .extend(applied.retired);
+        }
+
+        // Unknown-token diagnostics (O(1) skip when the frame has no `var(`).
+        if let Some(f) = self.state.frame(frame)
+            && f.doc.may_have_var()
+        {
+            for name in self.state.tokens.unknown_tokens(f.doc.source()) {
+                issues.push(Issue {
+                    frame: Some(frame.to_owned()),
+                    ..Issue::new(
+                        "unknown_token",
+                        format!("var({name}) names no token of this canvas"),
+                    )
+                });
+            }
+        }
+
+        let mut reverse: Vec<Op> = applied.reverse.into_iter().map(Op::from).collect();
+        let f = self.state.frame_mut(frame)?;
+        f.revision += 1;
+        f.updated_at = cx.at;
+        f.updated_by = cx.author.clone();
+        let rev = f.revision;
+        let page = f.page.clone();
+
+        let mut changes = vec![Change {
+            elements: Some(applied.changes),
+            size: applied.edit_size,
+            cause: None,
+            revision: Some(rev),
+            ..Change::new(ChangeKind::FrameHtml, cx)
+                .page(&page)
+                .frame(frame)
+        }];
+
+        if let Some(approval) = f.approval.clone()
+            && approval.status == ApprovalStatus::ReadyForDev
+        {
+            let mut dropped = approval.clone();
+            dropped.status = ApprovalStatus::NeedsReview;
+            f.approval = Some(dropped);
+            reverse.push(Op::from(CanvasOp::RestoreApproval {
+                frame: frame.to_owned(),
+                approval: Some(approval),
+            }));
+            changes.push(Change {
+                revision: Some(rev),
+                ..Change::new(ChangeKind::FrameApproval, cx)
+                    .page(&page)
+                    .frame(frame)
+            });
+        }
+
+        self.state.revision += 1;
+
+        let out = Applied {
+            reverse,
+            changes,
+            issues,
+            stream_reverse: None,
+        };
+        #[cfg(test)]
+        crate::tests::assert_guarded(&out);
+        if let Some(unit) = self.units.last_mut() {
+            unit.batches.push((out.clone(), cx.clone()));
+        }
+        Some(Ok(out))
     }
 
     /// Runs a batch as `apply` would and keeps nothing (CANVAS-AGENT-007).

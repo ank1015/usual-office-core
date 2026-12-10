@@ -210,11 +210,11 @@ impl Tx<'_> {
                 .components
                 .push(made.def);
             self.record(self.change(ChangeKind::ComponentCreated).id(id));
-            self.undo(Op::Components(ComponentOp::PutComponent {
+            self.undo(ComponentOp::PutComponent {
                 component: id.clone(),
                 value: None,
                 index: None,
-            }));
+            });
             return self.write_main_at(
                 &WriteMain {
                     component: id.clone(),
@@ -244,18 +244,17 @@ impl Tx<'_> {
                     "the html, head and body elements cannot be a component",
                 ));
             }
-            let e = t.el(node);
-            if e.attr(attr::COMPONENT).is_some() {
+            if t.attr(node, attr::COMPONENT).is_some() {
                 return Err(Error::invalid("the element is already a main"));
             }
-            if e.attr(attr::INSTANCE).is_some() {
+            if t.attr(node, attr::INSTANCE).is_some() {
                 return Err(Error::invalid(
                     "the element is an instance: detach it first",
                 ));
             }
             let mut up = t.parent_element(node);
             while let Some(p) = up {
-                if t.el(p).attr(attr::INSTANCE).is_some() {
+                if t.attr(p, attr::INSTANCE).is_some() {
                     return Err(Error::invalid(
                         "the element is inside an instance: edit its main, or detach",
                     ));
@@ -311,7 +310,7 @@ impl Tx<'_> {
         })?;
         Arc::make_mut(&mut self.s.components).components.push(def);
         self.record(self.change(ChangeKind::ComponentCreated).id(id));
-        self.undo(Op::Components(ComponentOp::PutComponent {
+        self.undo(Op::from(ComponentOp::PutComponent {
             component: id.clone(),
             value: None,
             index: None,

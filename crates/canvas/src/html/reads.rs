@@ -406,7 +406,7 @@ impl FrameDoc {
         let mut hidden = vec![false; tree.nodes.len()];
         let mut depth = vec![0; tree.nodes.len()];
         for n in tree.elements() {
-            let own = tree.el(n).attr("data-uo-hidden") == Some("true");
+            let own = tree.attr(n, "data-uo-hidden") == Some("true");
             let parent = tree.parent_element(n);
             hidden[n as usize] = own || parent.is_some_and(|p| hidden[p as usize]);
             depth[n as usize] = parent.map_or(0, |p| depth[p as usize] + 1);
@@ -431,12 +431,12 @@ impl FrameDoc {
             depth: f.depth[n as usize],
             child_count: tree.element_children(n).count(),
             implied: e.implied(),
-            name: e.attr("data-uo-name").map(str::to_string),
+            name: tree.attr(n, "data-uo-name").map(str::to_string),
             locked: locked[n as usize],
-            own_lock: e.attr("data-uo-locked") == Some("true"),
-            hidden: e.attr("data-uo-hidden") == Some("true"),
+            own_lock: tree.attr(n, "data-uo-locked") == Some("true"),
+            hidden: tree.attr(n, "data-uo-hidden") == Some("true"),
             hidden_by_ancestor: parent.is_some_and(|p| hidden[p as usize]),
-            drawing: e.attr("data-uo-drawing").map(str::to_string),
+            drawing: tree.attr(n, "data-uo-drawing").map(str::to_string),
         }
     }
 
@@ -479,7 +479,7 @@ impl FrameDoc {
             .filter(|&c| {
                 let e = tree.el(c);
                 !(e.ns == Namespace::Html && NOT_LAYERS.contains(&e.name.as_str()))
-                    && e.attr("data-uo-defs").is_none()
+                    && tree.attr(c, "data-uo-defs").is_none()
             })
             .map(|c| self.layer(c, f))
             .collect()
@@ -492,25 +492,19 @@ impl FrameDoc {
             .node(n)
             .children
             .iter()
-            .filter_map(|&c| match &tree.node(c).data {
-                NodeData::Text { text, .. } => Some(text.as_str()),
-                _ => None,
-            })
+            .filter_map(|&c| tree.text(c).map(|td| td.text.as_str()))
             .collect();
         let own_text = texts.iter().any(|t| !t.trim().is_empty());
         let has_children = tree.element_children(n).next().is_some();
         let svg = e.ns == Namespace::Svg;
-        let name = e.attr("data-uo-name").filter(|v| !v.is_empty());
+        let name = tree.attr(n, "data-uo-name").filter(|v| !v.is_empty());
         let text_label = || -> Option<String> {
             if has_children {
                 return None;
             }
             let all: String = tree
                 .descendants(n)
-                .filter_map(|c| match &tree.node(c).data {
-                    NodeData::Text { text, .. } => Some(text.as_str()),
-                    _ => None,
-                })
+                .filter_map(|c| tree.text(c).map(|td| td.text.as_str()))
                 .collect();
             let label = layer_text(&all);
             (!label.is_empty()).then_some(label)
@@ -519,12 +513,12 @@ impl FrameDoc {
             .map(str::to_string)
             .or_else(text_label)
             .unwrap_or_else(|| e.name.clone());
-        let detail = e
-            .attr("class")
+        let detail = tree
+            .attr(n, "class")
             .and_then(|c| c.split_whitespace().next())
             .map(|c| format!(".{c}"))
             .or_else(|| {
-                e.attr("id")
+                tree.attr(n, "id")
                     .filter(|v| !v.is_empty())
                     .map(|v| format!("#{v}"))
             });
@@ -537,16 +531,16 @@ impl FrameDoc {
         } else if own_text {
             "text"
         } else {
-            shape_kind(e.attr("data-uo-drawing"), name, e.attr("style"))
+            shape_kind(tree.attr(n, "data-uo-drawing"), name, tree.attr(n, "style"))
         };
-        let component = e
-            .attr("data-uo-component")
+        let component = tree
+            .attr(n, "data-uo-component")
             .map(|id| LayerComponent {
                 role: "main".to_string(),
                 id: id.to_string(),
             })
             .or_else(|| {
-                e.attr("data-uo-instance").map(|id| LayerComponent {
+                tree.attr(n, "data-uo-instance").map(|id| LayerComponent {
                     role: "instance".to_string(),
                     id: id.to_string(),
                 })
@@ -558,10 +552,10 @@ impl FrameDoc {
             label,
             detail,
             kind: kind.to_string(),
-            hidden: e.attr("data-uo-hidden") == Some("true"),
+            hidden: tree.attr(n, "data-uo-hidden") == Some("true"),
             hidden_by_ancestor: parent.is_some_and(|p| f.hidden[p as usize]),
             locked: f.locked[n as usize],
-            own_lock: e.attr("data-uo-locked") == Some("true"),
+            own_lock: tree.attr(n, "data-uo-locked") == Some("true"),
             named: name.is_some(),
             component,
             children: if svg {
@@ -577,19 +571,18 @@ impl FrameDoc {
         let tree = &self.tree;
         let e = tree.el(n);
         let parent = tree.parent_element(n);
-        let own_lock = e.attr("data-uo-locked") == Some("true");
-        let hidden = e.attr("data-uo-hidden") == Some("true");
+        let own_lock = tree.attr(n, "data-uo-locked") == Some("true");
+        let hidden = tree.attr(n, "data-uo-hidden") == Some("true");
         let mut depth = 0usize;
         let mut locked = frame_locked || own_lock;
         let mut hidden_by_ancestor = false;
         let mut anc = parent;
         while let Some(a) = anc {
             depth += 1;
-            let ae = tree.el(a);
-            if !locked && ae.attr("data-uo-locked") == Some("true") {
+            if !locked && tree.attr(a, "data-uo-locked") == Some("true") {
                 locked = true;
             }
-            if !hidden_by_ancestor && ae.attr("data-uo-hidden") == Some("true") {
+            if !hidden_by_ancestor && tree.attr(a, "data-uo-hidden") == Some("true") {
                 hidden_by_ancestor = true;
             }
             anc = tree.parent_element(a);
@@ -607,17 +600,17 @@ impl FrameDoc {
             depth,
             child_count: tree.element_children(n).count(),
             implied: e.implied(),
-            name: e.attr("data-uo-name").map(str::to_string),
+            name: tree.attr(n, "data-uo-name").map(str::to_string),
             locked,
             own_lock,
             hidden,
             hidden_by_ancestor,
-            drawing: e.attr("data-uo-drawing").map(str::to_string),
+            drawing: tree.attr(n, "data-uo-drawing").map(str::to_string),
         };
         ElementEntry {
             entry,
-            attributes: e
-                .attrs
+            attributes: tree
+                .el_attrs(e)
                 .iter()
                 .map(|a| AttributeEntry {
                     name: a.name.clone(),
@@ -639,8 +632,12 @@ impl FrameDoc {
             .iter()
             .filter_map(|&c| match &tree.node(c).data {
                 NodeData::Element(_) => Some(ChildNode::Element { id: self.id_of(c) }),
-                NodeData::Text { text, .. } => Some(ChildNode::Text { text: text.clone() }),
-                NodeData::Comment { text, .. } => Some(ChildNode::Comment { text: text.clone() }),
+                NodeData::Text(ti) => Some(ChildNode::Text {
+                    text: tree.texts[*ti as usize].text.clone(),
+                }),
+                NodeData::Comment(cm) => Some(ChildNode::Comment {
+                    text: cm.text.clone(),
+                }),
                 _ => None,
             })
             .collect()
@@ -656,7 +653,7 @@ impl FrameDoc {
             out.push(Ancestor {
                 id: self.id_of(x),
                 tag: e.name.clone(),
-                name: e.attr("data-uo-name").map(str::to_string),
+                name: tree.attr(x, "data-uo-name").map(str::to_string),
             });
             p = tree.parent_element(x);
         }
@@ -667,14 +664,11 @@ impl FrameDoc {
     /// `hyperlink` (CANVAS-EL-028).
     pub fn hyperlink(&self, n: NodeId) -> Hyperlink {
         match self.hyperlink_of(n) {
-            Some(a) => {
-                let e = self.tree.el(a);
-                Hyperlink {
-                    element: Some(self.id_of(a)),
-                    href: e.attr("href").map(str::to_string),
-                    target: e.attr("target").map(str::to_string),
-                }
-            }
+            Some(a) => Hyperlink {
+                element: Some(self.id_of(a)),
+                href: self.tree.attr(a, "href").map(str::to_string),
+                target: self.tree.attr(a, "target").map(str::to_string),
+            },
             None => Hyperlink {
                 element: None,
                 href: None,
@@ -850,7 +844,7 @@ impl FrameDoc {
             } else {
                 let _ = write!(text, "<{}", e.name);
                 for name in OUTLINE_ATTRS {
-                    if let Some(v) = e.attr(name) {
+                    if let Some(v) = tree.attr(n, name) {
                         let v = collapse(v);
                         let v = if v.starts_with("asset:") {
                             v
@@ -862,7 +856,7 @@ impl FrameDoc {
                 }
                 text.push('>');
             }
-            if e.attr("data-uo-hidden") == Some("true") {
+            if tree.attr(n, "data-uo-hidden") == Some("true") {
                 text.push_str(" hidden");
             }
             if locked[n as usize] {
@@ -882,10 +876,7 @@ impl FrameDoc {
                 .node(n)
                 .children
                 .iter()
-                .filter_map(|&c| match &tree.node(c).data {
-                    NodeData::Text { text, .. } => Some(text.as_str()),
-                    _ => None,
-                })
+                .filter_map(|&c| tree.text(c).map(|td| td.text.as_str()))
                 .collect::<Vec<_>>()
                 .join(" ");
             let own = collapse(&own);
@@ -926,20 +917,24 @@ impl FrameDoc {
         let order: Vec<NodeId> = tree.descendants(super::tree::DOCUMENT).collect();
         for &n in order.iter().rev() {
             let own = match &tree.node(n).data {
-                NodeData::Element(e) => {
+                NodeData::Element(ei) => {
+                    let e = &tree.elements[*ei as usize];
                     let mut r = usize::MAX..0;
-                    if let Some(t) = &e.start {
-                        r = t.span.clone();
+                    if let Some(t) = e.start {
+                        r = t.span.range();
                     }
-                    if let Some(end) = &e.end {
-                        r = r.start.min(end.start)..r.end.max(end.end);
+                    if let Some(end) = e.end() {
+                        r = r.start.min(end.start_usize())..r.end.max(end.end_usize());
                     }
                     r
                 }
-                NodeData::Text { spans, .. } => spans
+                NodeData::Text(ti) => tree.texts[*ti as usize]
+                    .spans
                     .iter()
-                    .fold(usize::MAX..0, |r, s| r.start.min(s.start)..r.end.max(s.end)),
-                NodeData::Comment { span: Some(s), .. } => s.clone(),
+                    .fold(usize::MAX..0, |r, s| {
+                        r.start.min(s.start_usize())..r.end.max(s.end_usize())
+                    }),
+                NodeData::Comment(c) => c.span.map_or(usize::MAX..0, super::tree::Span::range),
                 _ => usize::MAX..0,
             };
             let mut r = own;
@@ -1045,7 +1040,7 @@ impl FrameDoc {
             let excluded = excluded_text(tree);
             for n in tree.descendants(super::tree::DOCUMENT) {
                 match &tree.node(n).data {
-                    NodeData::Text { spans, .. } => {
+                    NodeData::Text(ti) => {
                         let shown = !excluded[n as usize];
                         if shown_only && !shown {
                             continue;
@@ -1053,12 +1048,12 @@ impl FrameDoc {
                         let raw = tree.node(n).parent.is_some_and(|p| {
                             super::serialize::text_mode(tree, p) == super::serialize::TextMode::Raw
                         });
-                        for s in spans {
-                            places.push((s.clone(), "text".into(), shown, raw));
+                        for s in &tree.texts[*ti as usize].spans {
+                            places.push((s.range(), "text".into(), shown, raw));
                         }
                     }
-                    NodeData::Element(e) => {
-                        for a in &e.attrs {
+                    NodeData::Element(ei) => {
+                        for a in tree.el_attrs(&tree.elements[*ei as usize]) {
                             let shown = matches!(
                                 a.name.as_str(),
                                 "alt" | "placeholder" | "aria-label" | "title"
@@ -1066,8 +1061,8 @@ impl FrameDoc {
                             if shown_only && !shown {
                                 continue;
                             }
-                            if let Some(v) = a.src.as_ref().and_then(|s| s.value_span.clone()) {
-                                places.push((v, format!("attr:{}", a.name), shown, false));
+                            if let Some(v) = a.src.and_then(super::tree::AttrSrc::value_span) {
+                                places.push((v.range(), format!("attr:{}", a.name), shown, false));
                             }
                         }
                     }

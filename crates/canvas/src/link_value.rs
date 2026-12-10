@@ -107,13 +107,13 @@ impl Walk<'_> {
         let e = tree.el(node);
         let name = e.name.to_ascii_lowercase();
         (tree.is_html(node, &name) && LEFT_OUT.contains(&name.as_str()))
-            || e.attr("hidden").is_some()
-            || e.attr("data-uo-hidden") == Some("true")
+            || tree.attr(node, "hidden").is_some()
+            || tree.attr(node, "data-uo-hidden") == Some("true")
     }
 
     fn text(&self, node: NodeId, out: &mut Text, pre: bool) {
         let tree = self.doc.tree();
-        if let Some(link) = tree.el(node).attr(ATTR) {
+        if let Some(link) = tree.attr(node, ATTR) {
             out.flush(pre);
             for line in cached_text(self.state, link) {
                 out.push(&line);
@@ -144,7 +144,7 @@ impl Walk<'_> {
                         self.text(child, out, pre);
                     }
                 }
-                NodeData::Text { text, .. } => out.push(text),
+                NodeData::Text(ti) => out.push(&tree.texts[*ti as usize].text),
                 _ => {}
             }
         }
@@ -220,8 +220,7 @@ impl Walk<'_> {
             for cell in cells {
                 texts.push(self.cell_text(cell));
                 let span = tree
-                    .el(cell)
-                    .attr("colspan")
+                    .attr(cell, "colspan")
                     .and_then(|s| s.trim().parse::<usize>().ok())
                     .unwrap_or(1)
                     .clamp(1, 1000);
@@ -290,8 +289,7 @@ impl State {
         let walk = Walk { state: self, doc };
         if tree.is_html(node, "img")
             && let Some(id) = tree
-                .el(node)
-                .attr("src")
+                .attr(node, "src")
                 .and_then(|s| s.trim().strip_prefix("asset:"))
             && let Some(asset) = self.asset(id)
         {
@@ -301,8 +299,7 @@ impl State {
                 height: asset.height.unwrap_or(0),
                 asset: asset.id.clone(),
                 alt: tree
-                    .el(node)
-                    .attr("alt")
+                    .attr(node, "alt")
                     .filter(|a| !a.is_empty())
                     .map(str::to_owned),
             });

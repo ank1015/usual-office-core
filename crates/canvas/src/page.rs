@@ -52,7 +52,7 @@ pub(crate) fn check_op(state: &State, op: &Op) -> Result<()> {
         return Ok(());
     }
     match op {
-        Op::Canvas(op) => match op {
+        Op::Canvas(op) => match op.as_ref() {
             CanvasOp::AddPage { .. } => Err(refused("no page can be added")),
             CanvasOp::DeletePage { .. } => Err(refused("its page cannot be deleted")),
             CanvasOp::DuplicatePage { .. } => Err(refused("its page cannot be duplicated")),
@@ -89,7 +89,7 @@ pub(crate) fn check_op(state: &State, op: &Op) -> Result<()> {
             }
             _ => Ok(()),
         },
-        Op::Prototypes(op) => match op {
+        Op::Prototypes(op) => match op.as_ref() {
             ProtoOp::SetInteractions { interactions, .. } if interactions.is_empty() => Ok(()),
             ProtoOp::SetInteractions { .. }
             | ProtoOp::AddInteraction { .. }
@@ -100,7 +100,7 @@ pub(crate) fn check_op(state: &State, op: &Op) -> Result<()> {
             }
             _ => Ok(()),
         },
-        Op::Components(op) => match op {
+        Op::Components(op) => match op.as_ref() {
             ComponentOp::CreateComponent { .. }
             | ComponentOp::ImportComponents { .. }
             | ComponentOp::UseLibraryComponent { .. } => {
@@ -158,7 +158,7 @@ impl Canvas {
     pub fn new_html(cx: &Context) -> Result<Self> {
         let mut canvas = Self::new();
         canvas.apply(
-            vec![Op::Canvas(CanvasOp::AddFrame {
+            vec![Op::from(CanvasOp::AddFrame {
                 id: FRAME.into(),
                 page: PAGE.into(),
                 name: Some("Page".into()),
@@ -212,9 +212,7 @@ impl Canvas {
             .collect();
         for component in components {
             scratch.apply(
-                vec![Op::Components(ComponentOp::DetachAllInstances {
-                    component,
-                })],
+                vec![Op::from(ComponentOp::DetachAllInstances { component })],
                 cx,
             )?;
         }
@@ -223,7 +221,7 @@ impl Canvas {
             let ops = wired
                 .into_iter()
                 .map(|element| {
-                    Op::Prototypes(ProtoOp::SetInteractions {
+                    Op::from(ProtoOp::SetInteractions {
                         frame: frame.to_owned(),
                         element,
                         interactions: Vec::new(),
