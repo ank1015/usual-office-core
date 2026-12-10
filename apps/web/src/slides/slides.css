@@ -630,23 +630,11 @@
   stroke-width: 1;
 }
 
-/* Find and Replace (SLIDES-RIBBON-002). */
-.sl-find {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--x-line);
-  background: var(--x-surface, #fff);
-}
-
-.sl-find-input {
-  width: 180px;
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--x-line);
-  border-radius: 4px;
-  font: inherit;
+/* Find and Find & Replace (SLIDES-RIBBON-002): over the slide's top right, not in its way. */
+.editor .editor-dialog.sl-find[data-modeless] {
+  inset: 168px 24px auto auto;
+  width: min(440px, calc(100% - 32px));
+  margin: 0;
 }
 
 /* Section headers in the thumbnails pane (SLIDES-MODEL-011). */

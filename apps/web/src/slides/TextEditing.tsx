@@ -167,7 +167,7 @@ export function TextEditing({
   const goal = useRef<number | undefined>(undefined);
   const [composing, setComposing] = useState(false);
 
-  // The field has the keyboard while editing, unless the find bar has it to show a match.
+  // The field has the keyboard while editing, unless the Find dialog has it to show a match.
   useLayoutEffect(() => {
     const active = document.activeElement;
     if (editing && active !== field.current && !active?.closest('.sl-find'))
