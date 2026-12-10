@@ -241,7 +241,8 @@ Then agents can invent effects while the slides stay ordinary and editable.
 
 ### How it lands
 
-All of it is built on one branch, `slides`, and merged to `main` only when every phase is done.
+All of it is built on one branch, `slides`, merged to `main` when Phases 1–3 were done and again
+after each later phase.
 `main` is merged into `slides` as it moves, so the branch never falls far behind. CI runs on every
 push to `slides`. Larger pieces of a phase may go through pull requests into `slides`.
 
