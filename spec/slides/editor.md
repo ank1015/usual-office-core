@@ -14,6 +14,15 @@ middle on the app's backdrop, fitted to the window until zoomed, and the notes p
 when Notes is on (resizable, "Click to add notes"). Task panes (Format, Comments, Animation,
 Selection, Accessibility) open at the right, 320 px wide.
 
+The notes are rich text: the engine lays them out at the pane's width (`deck.notesText`,
+SLIDES-RENDER-006) and the painter draws them, and they are edited in place as a slide's text is
+(SLIDES-EDIT-007), through the text operations on `<slide>:notes`. Home's font and paragraph
+commands apply to them, Bold, Italic, Underline, Highlight, Font Color, More Font Options,
+Bullets, Numbering and Align among them; Font Size, Grow Font and Shrink Font are off there, as
+in PowerPoint for the web (`194-notes-selection-ribbon.png`). Their right-click menu is edited
+text's (`195-notes-menu.png`). The notes master is kept from the file (SLIDES-MODEL-012) and has
+no view, as in PowerPoint for the web.
+
 **Acceptance (Chromium, 1512 × 862):**
 
 - A new presentation shows the thumbnails pane at the left, 220 to 240 px wide, the slide in
@@ -24,6 +33,9 @@ Selection, Accessibility) open at the right, 320 px wide.
 - Notes on shows the notes pane under the slide with "Click to add notes"; typing "Say hi"
   there sets the slide's notes to "Say hi" as one undo step, kept after a reload. Dragging its
   top edge makes it taller and the slide smaller. Notes off hides it.
+- Selecting "hi" in the notes and pressing Bold, then Bullets, makes it bold and the paragraph
+  bulleted (`deck.textFormat('<slide>:notes', 4, 6)` bold); Font Size is off while the notes
+  are edited.
 - The thumbnails pane's collapse button hides it and gives the slide the width; its expand
   button shows it again.
 
@@ -69,7 +81,8 @@ Layout › | Hide Slide | Link to this Slide | Add Section (New Comment comes wi
 - Dragging a child moves only it; a resize of the group scales its children.
 - The right-click menu on objects is PowerPoint's: Cut, Copy, Paste | Layers (the Selection
   Pane), Group ›, Change Shape ›, Format Options, Arrange › (Bring to Front, Bring Forward, Send
-  Backward, Send to Back) | Alt Text | New Comment (⌘⇧M). While editing text: a misspelled
+  Backward, Send to Back) | Alt Text | Set Proofing Language | New Comment (⌘⇧M)
+  (`171-shape-with-text-context-menu.png`; Open in Immersive Reader is Not planned). While editing text: a misspelled
   word's Spelling › (`152-text-spelling-menu.png`), then Cut, Copy, Paste | Bullets ›,
   Numbering ›, Paragraph Options | Insert Link (⌘K) | Set Proofing Language | New Comment. On
   the empty slide: Paste | Slide Layout ›, Background › | Ruler. Add Animation comes with
@@ -283,9 +296,17 @@ under it (Ctrl on its own opens it): Keep Source Formatting, Merge Formatting (b
 underline only) and Paste Text Only, each replacing the paste as one undo step. A sheet range
 becomes a table (SLIDES-TABLE-005).
 
+Slides and objects copied in one slides tab paste into another as PowerPoint pastes into
+another presentation (`pasteFrom`): Copy keeps what they are, with their pictures and charts,
+so they paste even after the first tab changes or closes. A slide takes the other deck's
+layout of the same name, else of the same kind, else its first, keeping its content, notes,
+transition and animations; objects land where they were, a placeholder as a plain object.
+
 **Acceptance (Chromium):**
 
 - Copying a shape and pasting it on another slide adds it at the same place, selected.
+- Copying a slide with a picture in one slides tab and pasting it in another adds the slide
+  after the shown one, picture and all; objects pasted there land where they were.
 - Pasting a PNG or JPEG from another app (or a file) adds a picture in the middle of the slide,
   at its own size fitted to the slide, selected.
 - Pasting HTML with bold, a colour and a size from another app adds a text box keeping them,
@@ -374,5 +395,14 @@ Link to comment need accounts and are left out.
 In Viewing mode, nothing changes the deck: the editor shows the slides and notes, and the show
 and exports work.
 
-**Acceptance (outline):** in Viewing mode, typing, dragging, the ribbon's editing commands and
-the thumbnails' menu change nothing, and the show, Download as PowerPoint and PDF work.
+The mode menu is at the tab row's end, as PowerPoint for the web's (`190-mode-menu.png`):
+Editing (Make any changes) and Viewing (View the file, but make no changes); Open in Desktop is
+left out. A tab opens in Editing. While Viewing, the ribbon's commands are off; a click on the
+slide selects nothing; the notes are read only; a click on a thumbnail or a Slide Sorter slide
+shows it, the arrow keys move between slides, and nothing is dragged; the thumbnails' menu has
+only Copy and Link to this Slide on (`191-viewing-thumbnail-menu.png`). Undo, Replace and Slide
+Master view are off; the status bar's views and zoom, the show and File work.
+
+**Acceptance (Chromium):** in Viewing mode, typing, dragging, Delete, Enter and ⌘Z on the slide
+and the thumbnails change nothing, the thumbnails' menu has only Copy and Link to this Slide on,
+the notes take no typing, and Slide Sorter and the show work; Editing again edits.

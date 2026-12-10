@@ -52,7 +52,7 @@ fn section_at(deck: &Deck, at: usize) -> Option<String> {
 }
 
 /// Puts slides into the list at `at`, in the section there.
-fn insert_slides(deck: &mut Deck, at: usize, new: Vec<Slide>) {
+pub(crate) fn insert_slides(deck: &mut Deck, at: usize, new: Vec<Slide>) {
     let mut member: BTreeMap<String, Option<String>> = membership(deck).into_iter().collect();
     let section = section_at(deck, at);
     for s in &new {
@@ -72,7 +72,13 @@ fn slide_index(deck: &Deck, id: &str) -> Result<usize, Error> {
 
 /// A path for a new part: `prefix<n>.xml` with n past every part of the deck.
 pub(crate) fn new_path(deck: &Deck, prefix: &str) -> String {
+    new_path_besides(deck, prefix, &[])
+}
+
+/// `new_path`, past `besides` too: parts about to be added.
+pub(crate) fn new_path_besides(deck: &Deck, prefix: &str, besides: &[String]) -> String {
     let mut taken: BTreeSet<String> = deck.package.order.iter().cloned().collect();
+    taken.extend(besides.iter().cloned());
     for s in &deck.slides {
         taken.insert(s.path.clone());
         taken.extend(s.notes.iter().map(|n| n.path.clone()));
@@ -94,7 +100,7 @@ pub(crate) fn new_path(deck: &Deck, prefix: &str) -> String {
     }
 }
 
-fn new_entry(deck: &Deck) -> IdEntry {
+pub(crate) fn new_entry(deck: &Deck) -> IdEntry {
     let next = deck
         .slides
         .iter()
@@ -237,7 +243,7 @@ pub(crate) fn add(deck: &mut Deck, id: &str, layout: &str, at: Option<usize>) ->
 
 /// Copies an object tree with new ids: from `ids`, or made for what a caller does not name
 /// (notes pages, effects).
-fn rename_tree(
+pub(crate) fn rename_tree(
     shapes: &mut [ShapeChoice],
     ids: &BTreeMap<String, String>,
     missing: &mut Vec<String>,

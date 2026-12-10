@@ -22,6 +22,8 @@ export type SlidesSet<T> = T | null;
 export type SlidesMatrix = [number, number, number, number, number, number];
 /** What a reverse puts back: made by the engine, applied as it is. */
 export type SlidesRestore = Record<string, unknown>;
+/** What Copy takes from a deck for `pasteFrom` (`deck.clip`): made by the engine, applied as it is. */
+export type SlidesClip = Record<string, unknown>;
 /** Measures a run for the display list: the font's ascent and descent in px, then each grapheme
  * cluster's length in UTF-16 code units and its advance in px, with the font's spacing. `font`
  * is a `SlidesFont` as JSON. */
@@ -388,6 +390,16 @@ impl Slides {
         out(&self.inner.comments(slide.as_deref()).map_err(refusal)?)
     }
 
+    /// `SlidesLinkField[]` as JSON: the slides' link fields (SLIDES-TAB-006).
+    ///
+    /// # Errors
+    ///
+    /// Never in practice.
+    #[wasm_bindgen(js_name = linkFields)]
+    pub fn link_fields(&self) -> Result<String, JsError> {
+        out(&self.inner.link_fields())
+    }
+
     /// A slide's `SlidesSlideView` as JSON: its objects with their boxes; `resolved` gives a
     /// placeholder's inherited box and geometry.
     ///
@@ -557,6 +569,28 @@ impl Slides {
             .map_err(refusal)?)
     }
 
+    /// A slide's notes as the notes pane shows them, `SlidesTextItem` or `null` as JSON, laid
+    /// out at `width` px with `measure` (SLIDES-EDIT-001).
+    ///
+    /// # Errors
+    ///
+    /// `not_found`.
+    #[wasm_bindgen(js_name = notesText)]
+    pub fn notes_text(
+        &self,
+        slide: &str,
+        width: f64,
+        options_json: Option<String>,
+        measure: &MeasureFn,
+    ) -> Result<String, JsError> {
+        let o = options(options_json)?;
+        let m = JsMeasurer(measure);
+        out(&self
+            .inner
+            .notes_text(slide, width, &o, Some(&m))
+            .map_err(refusal)?)
+    }
+
     /// `SlidesMasterView[]` as JSON: each master with its layouts (SLIDES-MODEL-018).
     ///
     /// # Errors
@@ -597,6 +631,15 @@ impl Slides {
             .inner
             .issues(slide.as_deref(), Some(&m))
             .map_err(refusal)?)
+    }
+
+    /// What Copy takes for `pasteFrom` in another deck, `SlidesClip` as JSON.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an id that is neither a slide nor an object; `kept`.
+    pub fn clip(&self, ids: Vec<String>) -> Result<String, JsError> {
+        out(&self.inner.clip(&ids).map_err(refusal)?)
     }
 
     /// An asset's bytes, if the deck has them.

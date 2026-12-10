@@ -282,7 +282,8 @@ export function cellKey(
   e: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean },
   item: TextItem | undefined,
 ): boolean {
-  if (!view.state.editing?.id.includes(':')) return false;
+  const id = view.state.editing?.id;
+  if (!id?.includes(':') || id.endsWith(':notes')) return false;
   if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey)
     return tabCell(book, view, e.shiftKey);
   if (e.key.startsWith('Arrow') && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey)

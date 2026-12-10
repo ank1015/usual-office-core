@@ -1,6 +1,7 @@
 // The editor's commands as engine batches (SLIDES-EDIT): each is one gesture, applied through
 // the tab's book so that it is one change of the workbook's log and one undo step.
 import type {
+  Clip as EngineClip,
   LayoutView,
   ObjectView,
   Op,
@@ -363,12 +364,34 @@ export function insertShape(
 }
 
 /** What Cut and Copy keep: objects or slides, each with the ids of everything in it, and, for
- * a cut, the ops that put them back as the deck had them. */
+ * a cut, the ops that put them back as the deck had them. `data` is what they are, with their
+ * pictures' bytes, for a paste into another deck (SLIDES-EDIT-012). */
 type Clip = {
   kind: 'objects' | 'slides';
   trees: [string, string[]][];
   restore?: Op[] | undefined;
+  from: SlidesBook;
+  data:
+    { clip: EngineClip; assets: { sha256: string; mime: string; bytes: Uint8Array }[] } | string;
 };
+
+/** The clip and pictures that a paste into another deck needs, or why there are none. */
+function clipData(book: SlidesBook, ids: readonly string[]): Clip['data'] {
+  try {
+    const clip = book.deck.clip([...ids]);
+    const used = new Set(((clip.assets ?? []) as { sha256: string }[]).map((a) => a.sha256));
+    const assets = book.deck
+      .assets()
+      .filter((a) => used.has(a.sha256))
+      .flatMap((a) => {
+        const bytes = book.deck.assetBytes(a.id);
+        return bytes ? [{ sha256: a.sha256, mime: a.type, bytes }] : [];
+      });
+    return { clip, assets };
+  } catch (error) {
+    return error instanceof Error ? error.message : "This can't be copied.";
+  }
+}
 
 let clip: Clip | undefined;
 
@@ -427,7 +450,9 @@ export function copySelection(book: SlidesBook, view: SlidesView): void {
       ? objectTrees(book, objects)
       : slideTrees(book, selectedSlides(book, view));
   if (trees?.length) {
-    clip = { kind: focus === 'slide' && objects.length ? 'objects' : 'slides', trees };
+    const ids = trees.map(([id]) => id);
+    const kind = focus === 'slide' && objects.length ? 'objects' : 'slides';
+    clip = { kind, trees, from: book, data: clipData(book, ids) };
     stampClipboard(book, trees);
   }
 }
@@ -439,8 +464,9 @@ export function cutSelection(book: SlidesBook, view: SlidesView): void {
       const trees = objectTrees(book, objects);
       if (!trees) return;
       stampClipboard(book, trees);
+      const data = clipData(book, objects);
       const restore = book.apply([{ type: 'deleteShapes', shapes: [...objects] }]);
-      clip = { kind: 'objects', trees, restore };
+      clip = { kind: 'objects', trees, restore, from: book, data };
       view.set({ objects: [] });
       return;
     }
@@ -454,8 +480,9 @@ export function cutSelection(book: SlidesBook, view: SlidesView): void {
     if (!trees) return;
     const left = summary.slides.filter((s) => !slides.includes(s.id));
     stampClipboard(book, trees);
+    const data = clipData(book, slides);
     const restore = book.apply([{ type: 'deleteSlides', slides }]);
-    clip = { kind: 'slides', trees, restore };
+    clip = { kind: 'slides', trees, restore, from: book, data };
     if (left[0]) view.show(left[0].id);
   } catch (error) {
     showToast(error instanceof Error ? error.message : "This can't be cut.");
@@ -467,6 +494,10 @@ export function cutSelection(book: SlidesBook, view: SlidesView): void {
 export function paste(book: SlidesBook, view: SlidesView): void {
   const { slide } = view.state;
   if (!clip || !slide) return;
+  if (clip.from !== book) {
+    pasteFrom(book, view, clip, slide);
+    return;
+  }
   const cut = clip.restore !== undefined;
   const sources = clip.trees.map(([id]) => id);
   const trees = cut
@@ -523,6 +554,46 @@ export function paste(book: SlidesBook, view: SlidesView): void {
     ...(cut ? [{ type: 'deleteSlides', slides: sources } as const] : []),
     { type: 'moveSlides', slides: copies, to: shown + 1 },
   ];
+  if (run(book, ops)) view.set({ slide: copies[0], slides: copies, objects: [] });
+}
+
+/** A paste of what was copied in another deck: its pictures first, then the slides after the
+ * shown one, or the objects where they were on the shown slide, as PowerPoint pastes into
+ * another presentation. */
+function pasteFrom(book: SlidesBook, view: SlidesView, from: Clip, slide: string): void {
+  if (typeof from.data === 'string') {
+    showToast(from.data);
+    return;
+  }
+  const make = idMaker(book);
+  const ops: Op[] = [];
+  const have = new Set(book.deck.assets().map((a) => a.sha256));
+  const taken = new Set(book.deck.assets().map((a) => a.id));
+  for (const a of from.data.assets) {
+    if (have.has(a.sha256)) continue;
+    have.add(a.sha256);
+    let n = 1;
+    while (taken.has(`image${n}`)) n++;
+    taken.add(`image${n}`);
+    ops.push({ type: 'addAsset', id: `image${n}`, mime: a.mime, bytes: a.bytes });
+  }
+  const pairs: [string, string][] = [];
+  if (from.kind === 'objects') {
+    for (const [, ids] of from.trees) for (const id of ids) pairs.push([id, make.object(slide)]);
+    ops.push({ type: 'pasteFrom', clip: from.data.clip, ids: idMap(pairs), on: slide });
+    const ids = new Map(pairs);
+    if (run(book, ops)) view.set({ objects: from.trees.map(([s]) => ids.get(s) ?? s) });
+    return;
+  }
+  const copies: string[] = [];
+  for (const [source, objects] of from.trees) {
+    const copy = make.slide();
+    copies.push(copy);
+    pairs.push([source, copy]);
+    for (const id of objects) pairs.push([id, make.object(copy)]);
+  }
+  const at = (slideView(book, slide)?.index ?? book.deck.summary().slideCount - 1) + 1;
+  ops.push({ type: 'pasteFrom', clip: from.data.clip, ids: idMap(pairs), at });
   if (run(book, ops)) view.set({ slide: copies[0], slides: copies, objects: [] });
 }
 

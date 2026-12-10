@@ -252,7 +252,47 @@ pub struct CommentThread {
     pub messages: Vec<CommentMessage>,
 }
 
+/// A link field (SLIDES-TAB-006): where it is, its reference (LINK-REF-001) and what it shows.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+pub struct LinkField {
+    /// The body: an object, or a slide's notes `<slide>:notes`.
+    pub target: String,
+    /// Its offset in the body's plain text.
+    pub at: usize,
+    #[cfg_attr(feature = "tsify", tsify(type = "LinkReference"))]
+    pub link: serde_json::Value,
+    pub text: String,
+}
+
 impl Deck {
+    /// The slides' link fields, in their objects and their notes, slide by slide
+    /// (`deck.linkFields()`, SLIDES-TAB-006).
+    pub fn link_fields(&self) -> Vec<LinkField> {
+        let mut out = Vec::new();
+        let mut add = |target: &str, body: &TextBody| {
+            for (at, link, text) in crate::edit::text::link_fields(body) {
+                out.push(LinkField {
+                    target: target.to_owned(),
+                    at,
+                    link,
+                    text,
+                });
+            }
+        };
+        for s in &self.slides {
+            walk(Owner::Slide(s).shapes(), &mut |x| {
+                if let Some(b) = x.text_body() {
+                    add(x.id(), b);
+                }
+            });
+            if let Ok(Some(b)) = self.text(&format!("{}:notes", s.id)) {
+                add(&format!("{}:notes", s.id), b);
+            }
+        }
+        out
+    }
+
     /// The deck at a glance (SLIDES-MODEL-018).
     pub fn summary(&self) -> Summary {
         let slides = self
@@ -360,6 +400,16 @@ impl Deck {
             ShapeChoice::Shape(sp) => Ok(sp.tx_body.as_deref()),
             _ => Err(Error::invalid(format!("{target:?} has no text"))),
         }
+    }
+
+    /// What Copy takes for `pasteFrom` in another deck (SLIDES-EDIT-012): slides, or objects
+    /// from one slide, layout or master, with the layouts, pictures and charts they use.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an id that is neither; `kept` for what is kept as the file has it.
+    pub fn clip(&self, ids: &[String]) -> Result<crate::ops::Clip, Error> {
+        crate::edit::paste::clip(self, ids)
     }
 
     /// A text target's plain text (SLIDES-TEXT-001).

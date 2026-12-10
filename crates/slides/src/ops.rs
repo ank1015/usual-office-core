@@ -621,6 +621,48 @@ pub struct EffectSet {
     pub duration: Option<i64>,
 }
 
+/// What Copy takes from a deck for `pasteFrom` in another (`deck.clip`, SLIDES-EDIT-012):
+/// slides, or objects with the relationships their pictures and charts use, each as the
+/// engine's model (the native file's) holds it. Pictures' bytes are not in it: each is named by
+/// its SHA-256, and the deck it is pasted into holds them first (`addAsset`).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Clip {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub slides: Vec<Slide>,
+    /// Each slide's layout, by its id: its name and kind, matched in the deck pasted into.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub layouts: BTreeMap<String, ClipLayout>,
+    /// Objects, as they show: a placeholder becomes a plain object in its place.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shapes: Vec<crate::pml::ShapeChoice>,
+    /// The relationships the objects name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rels: crate::model::Rels,
+    /// The assets the slides or objects use: path and SHA-256.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub assets: Vec<ClipAsset>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub charts: Vec<crate::chart::ChartPart>,
+}
+
+/// A copied slide's layout, as `Clip` names it.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ClipLayout {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+}
+
+/// An asset a `Clip` uses: its path there and its SHA-256.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ClipAsset {
+    pub path: String,
+    pub sha256: String,
+}
+
 /// What a reverse puts back: the slides, masters (with their layouts) and themes a batch
 /// changed, as they were, and the deck's other parts it changed. Any engine batch is reversed
 /// this way, exactly (the sheets engine's `restore`).
@@ -1110,6 +1152,21 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         on: Option<String>,
     },
+    /// Pastes what Copy took from another deck (`deck.clip`): its slides at index `at` (default
+    /// the end), each on this deck's layout of the same name, else of the same kind, else the
+    /// first; or its objects on the slide `on`, where they were. `ids` maps every old slide and
+    /// object id to its new one. The clip's pictures are this deck's assets of the same SHA-256
+    /// (SLIDES-EDIT-012).
+    PasteFrom {
+        #[cfg_attr(feature = "schema", schemars(with = "ClipSchema"))]
+        #[cfg_attr(feature = "tsify", tsify(type = "SlidesClip"))]
+        clip: Box<Clip>,
+        ids: BTreeMap<String, String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<usize>,
+    },
     /// Gives a shape another preset geometry, with adjust values by guide name.
     ChangeShape {
         shape: String,
@@ -1148,6 +1205,26 @@ pub enum Op {
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         properties: Option<RunSet>,
+    },
+    /// Inserts a field at an offset (SLIDES-TEXT-009): `slidenum`, `datetime` or `datetime1` to
+    /// `datetime13`, or `link`, a data link's value (SLIDES-TAB-006) with its reference in `link`
+    /// (LINK-REF-001), showing the reference's `shown` text until it is refreshed.
+    InsertField {
+        target: String,
+        at: usize,
+        field: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(type = "LinkReference", optional))]
+        link: Option<serde_json::Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        properties: Option<RunSet>,
+    },
+    /// Sets the text the field at an offset shows: a link field's value as its source shows it
+    /// now (SLIDES-TAB-006).
+    RefreshField {
+        target: String,
+        at: usize,
+        text: String,
     },
     /// Changes the case of the text between two offsets, keeping every run's formatting
     /// (SLIDES-TEXT-002): `sentence`, `lower`, `upper`, `capitalize` (each word) or `toggle`.
@@ -1518,6 +1595,32 @@ impl<'de> Deserialize<'de> for Op {
         let value = serde_json::Value::deserialize(d)?;
         Self::from_json_str(&value.to_string()).map_err(serde::de::Error::custom)
     }
+}
+
+/// How a `Clip` is described in the operation schema: made by `deck.clip`, applied as it is.
+#[cfg(feature = "schema")]
+#[derive(schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[allow(dead_code)]
+struct ClipSchema {
+    /// Slides, in the engine's model.
+    #[serde(default)]
+    slides: Option<Vec<serde_json::Value>>,
+    /// Each slide's layout by id: `{ name, kind }`.
+    #[serde(default)]
+    layouts: Option<serde_json::Map<String, serde_json::Value>>,
+    /// Objects, in the engine's model.
+    #[serde(default)]
+    shapes: Option<Vec<serde_json::Value>>,
+    /// The relationships the objects name: `{ id, kind, target }`.
+    #[serde(default)]
+    rels: Option<Vec<serde_json::Value>>,
+    /// `{ path, sha256 }` of each asset used.
+    #[serde(default)]
+    assets: Option<Vec<serde_json::Value>>,
+    /// Chart parts.
+    #[serde(default)]
+    charts: Option<Vec<serde_json::Value>>,
 }
 
 /// How `restore` is described in the operation schema: written by the engine as the reverse of

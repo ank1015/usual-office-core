@@ -51,7 +51,7 @@ export function slideMenu(
   const slides = selectedSlides(book, view);
   const allHidden = slides.every((id) => summary.slides.find((s) => s.id === id)?.hidden);
   const thumbs = () => view.set({ focus: 'thumbnails' });
-  return [
+  const entries: MenuEntry[] = [
     {
       label: 'Cut',
       icon: 'cut',
@@ -149,7 +149,15 @@ export function slideMenu(
         ] as MenuEntry[])
       : []),
   ];
+  // Viewing (`191-viewing-thumbnail-menu.png`): only Copy and Link to this Slide.
+  return book.viewing
+    ? entries.map((e) => ('label' in e && KEPT_VIEWING.has(e.label) ? e : disable(e)))
+    : entries;
 }
+
+const KEPT_VIEWING = new Set(['Copy', 'Link to this Slide']);
+const disable = (e: MenuEntry): MenuEntry =>
+  e.type === undefined || e.type === 'item' ? { ...e, disabled: true } : e;
 
 export function sectionMenu(
   book: SlidesBook,
@@ -160,7 +168,7 @@ export function sectionMenu(
   const index = section ? sections.findIndex((s) => s.id === section.id) : -1;
   const move = (to: number) =>
     section && run(book, [{ type: 'moveSection', section: section.id, to }]);
-  return [
+  const entries: MenuEntry[] = [
     {
       label: 'Rename Section',
       disabled: !section,
@@ -179,4 +187,5 @@ export function sectionMenu(
       run: () => move(index + 1),
     },
   ];
+  return book.viewing ? entries.map(disable) : entries;
 }

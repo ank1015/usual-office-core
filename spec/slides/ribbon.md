@@ -220,11 +220,15 @@ plays; Start, Duration and Delay change it; Move Earlier and Later reorder it.
 
 ### SLIDES-RIBBON-009: Contextual tabs
 
-- Shape, `11-shape-ribbon.png`: Change Shape ⌄ · Edit Points · Text Box | Shape Styles
-  gallery · Shape Fill ⌄ · Shape Outline ⌄ · Shape Effects ⌄ | WordArt Styles · Text Fill ⌄ ·
-  Text Outline ⌄ · Text Effects ⌄ | Alt Text | Arrange ⌄ (Bring Forward, Bring to Front, Send
-  Backward, Send to Back, Group, Ungroup, Align ›, Rotate ›, Selection Pane) · Merge Shapes ⌄
-  | Width · Height.
+- Shape, `11-shape-ribbon.png`, `47-` and `170-shape-tab-drawn-shape.jpg`: Change Shape ⌄ ·
+  Text Box | Shape Styles gallery · Shape Fill ⌄ · Shape Outline ⌄ | Alt Text | Arrange ⌄
+  (Bring Forward, Bring to Front, Send Backward, Send to Back, Group, Ungroup, Align ›, Rotate
+  ›, Selection Pane) | Width · Height, with no ⋯. PowerPoint for the web has no Shape Effects,
+  WordArt Styles, Text Fill, Text Outline or Text Effects: not on this tab, its overflow, Home,
+  the Format Options pane (Shape Options, Text Options, Shadow, Reflection) or the right-click
+  menus, for a drawn shape or its selected text, at 1512 px. A file's shape and text effects,
+  outlines and fills are kept and drawn (SLIDES-RENDER-003). Edit Points and Merge Shapes come
+  later.
 - Picture, `131-picture-ribbon.png`: Edit Picture · Remove Background · Upscale · Erase | Change
   Picture ⌄ · Reset Picture ⌄ | Picture Styles gallery | Picture Border ⌄ · Format Picture | Alt
   Text | Arrange ⌄ | Crop ⌄ | ⋯ (Width, Height).
@@ -240,9 +244,8 @@ plays; Start, Duration and Delay change it; Move Earlier and Later reorder it.
 
 - The Shape tab shows, as in `11-shape-ribbon.png`: Change Shape ⌄ · Text Box | the Shape Styles
   gallery (two styles inline, ⌄ for all) | Shape Fill ⌄ · Shape Outline ⌄ | Alt Text | Arrange ⌄
-  | Width (inches, with arrows) · Height; Shape Effects, WordArt Styles, Text Fill, Text Outline
-  and Text Effects follow in the ribbon's overflow. The Format Options pane opens from the
-  object's right-click menu and from Rotate › More Rotation Options....
+  | Width (inches, with arrows) · Height, and nothing in an overflow. The Format Options pane
+  opens from the object's right-click menu and from Rotate › More Rotation Options....
 - Change Shape ⌄ is the Shapes gallery; choosing one changes the selected shapes' geometry,
   keeping their boxes, text and formatting (`changeShape`), as one undo step.
 - Text Box is the Insert tab's.

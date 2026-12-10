@@ -100,7 +100,7 @@ fn notes_master_xml() -> NotesMasterXml {
     ))
 }
 
-fn ensure_notes_master(deck: &mut Deck) -> Result<String, Error> {
+pub(crate) fn ensure_notes_master(deck: &mut Deck) -> Result<String, Error> {
     if let Some(n) = &deck.notes_master {
         return Ok(n.path.clone());
     }

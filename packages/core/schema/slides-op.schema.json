@@ -655,6 +655,79 @@
       "required": ["type", "shapes", "ids"]
     },
     {
+      "description": "Pastes what Copy took from another deck (`deck.clip`): its slides at index `at` (default\nthe end), each on this deck's layout of the same name, else of the same kind, else the\nfirst; or its objects on the slide `on`, where they were. `ids` maps every old slide and\nobject id to its new one. The clip's pictures are this deck's assets of the same SHA-256\n(SLIDES-EDIT-012).",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "clip": {
+          "$ref": "#/$defs/ClipSchema"
+        },
+        "ids": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "on": {
+          "type": ["string", "null"]
+        },
+        "type": {
+          "type": "string",
+          "const": "pasteFrom"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "clip": {
+            "shapes": [
+              {
+                "shape": {
+                  "id": "x",
+                  "nv": {
+                    "cNvPr": {
+                      "id": 2,
+                      "name": "Rectangle 1"
+                    },
+                    "cNvSpPr": {},
+                    "nvPr": {}
+                  },
+                  "spPr": {
+                    "geometry": {
+                      "preset": {
+                        "avLst": {},
+                        "prst": "rect"
+                      }
+                    },
+                    "xfrm": {
+                      "ext": {
+                        "cx": 952500,
+                        "cy": 952500
+                      },
+                      "off": {
+                        "x": 0,
+                        "y": 0
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "ids": {
+            "x": "x2"
+          },
+          "on": "s1",
+          "type": "pasteFrom"
+        }
+      ],
+      "required": ["type", "clip", "ids"]
+    },
+    {
       "description": "Gives a shape another preset geometry, with adjust values by guide name.",
       "type": "object",
       "properties": {
@@ -935,6 +1008,87 @@
         }
       ],
       "required": ["type", "target", "from", "to", "text"]
+    },
+    {
+      "description": "Inserts a field at an offset (SLIDES-TEXT-009): `slidenum`, `datetime` or `datetime1` to\n`datetime13`, or `link`, a data link's value (SLIDES-TAB-006) with its reference in `link`\n(LINK-REF-001), showing the reference's `shown` text until it is refreshed.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "field": {
+          "type": "string"
+        },
+        "link": true,
+        "properties": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunSet"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "insertField"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "at": 5,
+          "field": "link",
+          "link": {
+            "at": {
+              "range": "B2"
+            },
+            "file": "w1",
+            "part": "t2",
+            "shown": "Sheet1!B2"
+          },
+          "target": "box",
+          "type": "insertField"
+        }
+      ],
+      "required": ["type", "target", "at", "field"]
+    },
+    {
+      "description": "Sets the text the field at an offset shows: a link field's value as its source shows it\nnow (SLIDES-TAB-006).",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "target": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "refreshField"
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "at": 0,
+          "target": "s2:notes",
+          "text": "42",
+          "type": "refreshField"
+        }
+      ],
+      "required": ["type", "target", "at", "text"]
     },
     {
       "description": "Changes the case of the text between two offsets, keeping every run's formatting\n(SLIDES-TEXT-002): `sentence`, `lower`, `upper`, `capitalize` (each word) or `toggle`.",
@@ -2832,6 +2986,49 @@
         "title": {
           "description": "The title; `null` (or empty) for none.",
           "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ClipSchema": {
+      "description": "How a `Clip` is described in the operation schema: made by `deck.clip`, applied as it is.",
+      "type": "object",
+      "properties": {
+        "assets": {
+          "description": "`{ path, sha256 }` of each asset used.",
+          "type": ["array", "null"],
+          "default": null,
+          "items": true
+        },
+        "charts": {
+          "description": "Chart parts.",
+          "type": ["array", "null"],
+          "default": null,
+          "items": true
+        },
+        "layouts": {
+          "description": "Each slide's layout by id: `{ name, kind }`.",
+          "type": ["object", "null"],
+          "additionalProperties": true,
+          "default": null
+        },
+        "rels": {
+          "description": "The relationships the objects name: `{ id, kind, target }`.",
+          "type": ["array", "null"],
+          "default": null,
+          "items": true
+        },
+        "shapes": {
+          "description": "Objects, in the engine's model.",
+          "type": ["array", "null"],
+          "default": null,
+          "items": true
+        },
+        "slides": {
+          "description": "Slides, in the engine's model.",
+          "type": ["array", "null"],
+          "default": null,
+          "items": true
         }
       },
       "additionalProperties": false

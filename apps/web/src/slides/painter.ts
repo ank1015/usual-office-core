@@ -15,6 +15,12 @@ type Copied = { shape: Record<string, unknown> | undefined; text: RunSet | undef
 
 let stop: (() => void) | undefined;
 
+/** A drawn colour, `#rrggbb` or `#rrggbbaa`, as an op sets it: its alpha as a modifier. */
+function colorSpec(color: string): string | { rgb: string; mods: { alpha: number }[] } {
+  const alpha = color.length === 9 ? Number.parseInt(color.slice(7), 16) / 255 : 1;
+  return alpha >= 1 ? color.slice(0, 7) : { rgb: color.slice(0, 7), mods: [{ alpha }] };
+}
+
 function runSet(r: RunFormat | undefined): RunSet | undefined {
   if (!r) return undefined;
   const set: RunSet = {};
@@ -25,8 +31,9 @@ function runSet(r: RunFormat | undefined): RunSet | undefined {
   set.underline = r.underline ?? 'none';
   set.strike = r.strike ?? 'none';
   set.baseline = r.baseline ?? 0;
-  if (r.color !== undefined) set.color = r.color.slice(0, 7);
-  set.highlight = r.highlight === undefined ? null : r.highlight.slice(0, 7);
+  if (r.color !== undefined) set.color = colorSpec(r.color);
+  set.highlight =
+    r.highlight === undefined || r.highlight === 'none' ? null : colorSpec(r.highlight);
   return set;
 }
 
@@ -44,11 +51,12 @@ function copy(book: SlidesBook, view: SlidesView): Copied | undefined {
   if (!first) return undefined;
   const look = drawnLook(book, slide, first.id);
   const shape: Record<string, unknown> = {};
-  if (look?.fill?.type === 'solid') shape.fill = { type: 'solid', color: look.fill.color };
+  if (look?.fill?.type === 'solid')
+    shape.fill = { type: 'solid', color: colorSpec(look.fill.color) };
   else if (look && !look.fill) shape.fill = { type: 'none' };
   if (look?.line?.paint.type === 'solid')
     shape.line = {
-      fill: { type: 'solid', color: look.line.paint.color },
+      fill: { type: 'solid', color: colorSpec(look.line.paint.color) },
       width: Math.round(look.line.width * PT_PER_PX * 100) / 100,
     };
   else if (look && !look.line) shape.line = { fill: { type: 'none' } };

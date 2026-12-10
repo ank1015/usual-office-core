@@ -6,12 +6,14 @@ import type { Op, RunSet } from '@usual-office/core/slides';
 
 import { hasClip, idMaker, ownClip, paste, run } from './commands.ts';
 import { insertPictureFiles, PICTURE_TYPES } from './insert/pictures.ts';
+import { followLinkFields, pastedReference } from './links/linkFields.ts';
 import { measure } from './measure.ts';
 import type { SlidesBook } from './slidesBook.ts';
 import { ordered } from './textEdit.ts';
 import type { SlidesView } from './view.ts';
 
-export type PasteMode = 'keep' | 'merge' | 'text';
+/** `link`: cells of this workbook's sheets, as a link field (SLIDES-TAB-006). */
+export type PasteMode = 'keep' | 'merge' | 'text' | 'link';
 
 /** What was last pasted from another app, for Paste Options. */
 export type Pasted = {
@@ -193,6 +195,7 @@ function insertRuns(
 
 /** Pastes into the edited text, replacing its selection. */
 function intoText(book: SlidesBook, view: SlidesView, p: Pasted): boolean {
+  if (p.mode === 'link') return linkIntoText(book, view, p);
   const runs = runsFor(p.mode, p.html, p.text);
   if (!runs.length) return false;
   const first: Op[] =
@@ -229,6 +232,22 @@ function ontoSlide(book: SlidesBook, view: SlidesView, p: Pasted): boolean {
   return true;
 }
 
+/** Pastes copied cells into the edited text as a link field to them (SLIDES-TAB-006). */
+function linkIntoText(book: SlidesBook, view: SlidesView, p: Pasted): boolean {
+  const link = pastedReference(book, p.html);
+  if (!link) return false;
+  const ops: Op[] =
+    p.from === p.to ? [] : [{ type: 'deleteText', target: p.id, from: p.from, to: p.to }];
+  ops.push({ type: 'insertField', target: p.id, at: p.from, field: 'link', link });
+  book.seal();
+  const done = run(book, ops, `paste:${++batches}`);
+  book.seal();
+  if (!done) return false;
+  view.set({ editing: { id: p.id, anchor: p.from + 1, focus: p.from + 1 }, pending: undefined });
+  void followLinkFields(book);
+  return true;
+}
+
 function apply(book: SlidesBook, view: SlidesView, p: Pasted): void {
   if (p.where === 'text' ? intoText(book, view, p) : ontoSlide(book, view, p))
     view.set({ pasted: p.html ? p : undefined });
@@ -262,17 +281,157 @@ export function repaste(book: SlidesBook, view: SlidesView, mode: PasteMode): vo
  * clipboard's data. */
 export function pasteData(book: SlidesBook, view: SlidesView, data: DataTransfer): void {
   const text = data.getData('text/plain');
-  if (ownClip(text)) {
+  const files = [...data.files].filter((f) => PICTURE_TYPES.includes(f.type));
+  // Cut and Copy here put only text on the clipboard: pictures are another app's.
+  if (!files.length && ownClip(text)) {
     paste(book, view);
     return;
   }
-  const files = [...data.files].filter((f) => PICTURE_TYPES.includes(f.type));
   if (files.length) {
     void insertPictureFiles(book, view, files);
     return;
   }
   const html = data.getData('text/html');
+  if (html && pasteTable(book, view, html)) return;
   if (html || text) pasteOnSlide(book, view, html, text);
+}
+
+/** HTML inside a span with an element's inline style, for the runs it gives. */
+function wrap(el: Element | null, inner: string): string {
+  const style = el?.getAttribute('style');
+  return style ? `<span style="${style.replaceAll('"', '&quot;')}">${inner}</span>` : inner;
+}
+
+/** A border's width in px from a CSS length, or 0. */
+function borderWidth(css: string): number {
+  const m = /^([\d.]+)(px|pt)$/.exec(css.trim());
+  if (!m) return 0;
+  return m[2] === 'pt' ? Number(m[1]) * (4 / 3) : Number(m[1]);
+}
+
+/**
+ * An HTML table (a sheet's range, a web page's table) pasted on the slide: a table as wide as
+ * the slide, in its middle, with no table style; each cell keeps its text's formatting, fill
+ * and borders, its text centred unless the source aligns it (`173-paste-html-table.jpg`).
+ * Tab-separated text stays text, as PowerPoint for the web pastes it
+ * (`172-paste-tab-separated-text.jpg`).
+ */
+function pasteTable(book: SlidesBook, view: SlidesView, html: string): boolean {
+  const { slide } = view.state;
+  const table = new DOMParser().parseFromString(html, 'text/html').querySelector('table');
+  if (!slide || !table) return false;
+  // Each source cell at its place in the grid, spans taking the places they cover.
+  type Place = { cell: HTMLTableCellElement; row: number; column: number };
+  const places: Place[] = [];
+  const taken = new Set<string>();
+  let columns = 0;
+  const rows = [...table.rows];
+  for (const [r, tr] of rows.entries()) {
+    let c = 0;
+    for (const cell of tr.cells) {
+      while (taken.has(`${r}:${c}`)) c++;
+      places.push({ cell, row: r, column: c });
+      for (let dr = 0; dr < Math.max(1, cell.rowSpan); dr++)
+        for (let dc = 0; dc < Math.max(1, cell.colSpan); dc++) taken.add(`${r + dr}:${c + dc}`);
+      c += Math.max(1, cell.colSpan);
+    }
+    columns = Math.max(columns, c);
+  }
+  if (!rows.length || !columns) return false;
+  const id = idMaker(book).object(slide);
+  const { width, height } = book.deck.summary();
+  const cells = places.map((p) => {
+    let inner = p.cell.innerHTML;
+    if (p.cell.tagName === 'TH') inner = `<b>${inner}</b>`;
+    inner = wrap(table, wrap(p.cell.parentElement, wrap(p.cell, inner)));
+    const runs = runsFor('keep', inner, p.cell.textContent ?? '');
+    // Text without a size is the table's 18 pt.
+    return { ...p, runs, size: Math.max(...runs.map((r) => r.set.size ?? 18), 0) };
+  });
+  // A row is as tall as its largest text and the cells' margins (0.05" each).
+  const heights = rows.map((_, r) =>
+    Math.max(
+      ...cells.filter((c) => c.row === r && Math.max(1, c.cell.rowSpan) === 1).map((c) => c.size),
+      12,
+    ),
+  );
+  const rowHeights = heights.map((pt) => Math.round((pt * 1.2 * 4) / 3 + 9.6));
+  const total = rowHeights.reduce((a, b) => a + b, 0);
+  const column = width / columns;
+  const name = (r: number, c: number) => `${id}:r${r + 1}:c${c + 1}`;
+  const ops: Op[] = [
+    {
+      type: 'addShape',
+      id,
+      on: slide,
+      kind: 'table',
+      x: 0,
+      y: Math.round((height - total) / 2),
+      rows: rowHeights.map((h, i) => ({ id: `r${i + 1}`, height: h })),
+      columns: Array.from({ length: columns }, (_, i) => ({ id: `c${i + 1}`, width: column })),
+    },
+    { type: 'setTableStyle', table: id, style: null },
+  ];
+  const tableFill = hexOf(table.style.backgroundColor || (table.getAttribute('bgcolor') ?? ''));
+  const framed = Number(table.getAttribute('border') ?? 0) > 0;
+  for (const c of cells) {
+    const rowSpan = Math.max(1, c.cell.rowSpan);
+    const colSpan = Math.max(1, c.cell.colSpan);
+    if (rowSpan > 1 || colSpan > 1)
+      ops.push({
+        type: 'mergeCells',
+        table: id,
+        from: `r${c.row + 1}:c${c.column + 1}`,
+        to: `r${c.row + rowSpan}:c${c.column + colSpan}`,
+      });
+    const target = name(c.row, c.column);
+    let at = 0;
+    for (const r of c.runs) {
+      ops.push({
+        type: 'insertText',
+        target,
+        at,
+        text: r.text,
+        ...(Object.keys(r.set).length && { properties: r.set }),
+      });
+      at += r.text.length;
+    }
+    const s = c.cell.style;
+    const align = s.textAlign || c.cell.getAttribute('align') || '';
+    const paragraph =
+      { left: 'left', start: 'left', right: 'right', end: 'right', justify: 'justify' }[align] ??
+      'center';
+    if (at)
+      ops.push({ type: 'formatParagraphs', target, from: 0, to: at, set: { align: paragraph } });
+    const fill = hexOf(s.backgroundColor || (c.cell.getAttribute('bgcolor') ?? '')) ?? tableFill;
+    const borders: Record<string, unknown> = {};
+    for (const side of ['left', 'right', 'top', 'bottom'] as const) {
+      const style = s.getPropertyValue(`border-${side}-style`);
+      const px = borderWidth(s.getPropertyValue(`border-${side}-width`));
+      const color =
+        hexOf(s.getPropertyValue(`border-${side}-color`)) ?? hexOf(table.style.color) ?? '#000000';
+      if (style && style !== 'none' && px) {
+        borders[side] = { width: px, fill: { type: 'solid', color } };
+      } else if (framed) borders[side] = { width: 1, fill: { type: 'solid', color } };
+    }
+    const vertical = { top: 'top', middle: 'middle', bottom: 'bottom' }[s.verticalAlign];
+    if (fill || Object.keys(borders).length || vertical)
+      ops.push({
+        type: 'updateCells',
+        cells: [target],
+        set: {
+          ...(fill && { fill: { type: 'solid', color: fill } }),
+          ...(Object.keys(borders).length && { borders }),
+          ...(vertical && { anchor: vertical }),
+        },
+      } as unknown as Op);
+  }
+  book.seal();
+  const ok = run(book, ops, `paste:${++batches}`);
+  book.seal();
+  if (!ok) return false;
+  view.set({ objects: [id], editing: undefined, focus: 'slide', pasted: undefined });
+  return true;
 }
 
 /** The right-click menu's Paste, which reads the clipboard itself. */

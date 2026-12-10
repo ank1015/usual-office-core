@@ -21,7 +21,8 @@ export function SlideCanvas({
   style,
   label,
 }: {
-  book: SlidesBook;
+  /** What has the deck: a tab's book, or an earlier version's deck (SLIDES-TAB-002). */
+  book: Pick<SlidesBook, 'deck'>;
   /** A slide's, layout's or master's id. */
   slide: string;
   width: number;

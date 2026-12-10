@@ -101,14 +101,18 @@ export function TextEditing({
   view,
   item,
   z,
+  notes = false,
 }: {
   book: SlidesBook;
   view: SlidesView;
   item: TextItem | undefined;
   z: number;
+  /** The notes pane's (SLIDES-EDIT-001): it edits the slide's notes, the slide's the rest. */
+  notes?: boolean;
 }) {
   const version = useDeckVersion(book);
-  const editing = useView(view, (s) => s.editing);
+  const edited = useView(view, (s) => s.editing);
+  const editing = edited && edited.id.endsWith(':notes') === notes ? edited : undefined;
   const field = useRef<HTMLTextAreaElement>(null);
   const goal = useRef<number | undefined>(undefined);
   const [composing, setComposing] = useState(false);
@@ -280,7 +284,11 @@ export function TextEditing({
       handled();
     } else if (k === 'Escape') {
       // The keyboard goes back to the slide, with the object selected.
-      field.current?.closest<HTMLElement>('.sl-overlay')?.focus({ preventScroll: true });
+      // (From the notes, to the slide's.)
+      (
+        field.current?.closest<HTMLElement>('.sl-overlay') ??
+        field.current?.closest('.sl-main')?.querySelector<HTMLElement>('.sl-overlay')
+      )?.focus({ preventScroll: true });
       endEditing(book, view);
       handled();
     } else if (mod && !e.altKey) {
@@ -318,7 +326,7 @@ export function TextEditing({
         const on = sub ? now < 0 : now > 0;
         formatText(book, view, { baseline: on ? 0 : sub ? -0.25 : 0.3 });
         handled();
-      } else if (e.shiftKey && (e.code === 'Period' || e.code === 'Comma')) {
+      } else if (e.shiftKey && (e.code === 'Period' || e.code === 'Comma') && !notes) {
         const size = fmt?.run.size ?? 18;
         formatText(book, view, { size: stepSize(size, e.code === 'Period' ? 1 : -1) });
         handled();

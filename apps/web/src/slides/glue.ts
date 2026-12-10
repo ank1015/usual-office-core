@@ -55,16 +55,14 @@ export function sitesOf(book: SlidesBook, o: ObjectView): Site[] {
   });
 }
 
-/** The objects a connector's end can glue to: the slide's own, not lines. */
+/** The objects a connector's end can glue to: the slide's own and those in its groups, not
+ * lines. */
 export function gluable(objects: readonly ObjectView[], not?: string): ObjectView[] {
-  return objects.filter(
-    (o) =>
-      !o.hidden &&
-      o.id !== not &&
-      o.kind !== 'connector' &&
-      o.kind !== 'group' &&
-      o.geometry !== 'line',
-  );
+  return objects.flatMap((o) => {
+    if (o.hidden || o.id === not) return [];
+    if (o.kind === 'group') return gluable(o.children, not);
+    return o.kind === 'connector' || o.geometry === 'line' ? [] : [o];
+  });
 }
 
 /** The site nearest a point, within `reach` slide px. */

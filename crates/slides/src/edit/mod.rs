@@ -19,6 +19,7 @@ mod glue;
 mod masters;
 mod motion;
 mod notes;
+pub(crate) mod paste;
 pub mod picture_styles;
 mod pictures;
 pub(crate) mod shapes;
@@ -83,6 +84,7 @@ pub(crate) fn apply(
             offset,
             on,
         } => shapes::duplicate(deck, shapes, ids, offset.unwrap_or_default(), on.as_deref()),
+        Op::PasteFrom { clip, ids, on, at } => paste::paste(deck, clip, ids, on.as_deref(), *at),
         Op::ChangeShape {
             shape,
             geometry,
@@ -109,6 +111,14 @@ pub(crate) fn apply(
             let len = text::length(deck, target)?;
             text::replace(deck, target, 0, len, text, None)
         }
+        Op::InsertField {
+            target,
+            at,
+            field,
+            link,
+            properties,
+        } => text::insert_field(deck, target, *at, field, link.as_ref(), properties.as_ref()),
+        Op::RefreshField { target, at, text } => text::refresh_field(deck, target, *at, text),
         Op::ChangeCase {
             target,
             from,

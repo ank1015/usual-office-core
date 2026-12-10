@@ -944,13 +944,13 @@ export class LocalSession implements WorkbookSession {
     revision: number,
     of: string,
     json: string,
-    extra: { history?: HistoryEntry[]; assets?: CanvasAsset[] } = {},
-  ): Promise<{ assets: CanvasAsset[] } | undefined> {
+    extra: { history?: HistoryEntry[]; assets?: CanvasAsset[]; versions?: boolean } = {},
+  ): Promise<{ assets: CanvasAsset[]; versions: SheetVersion[] } | undefined> {
     this.#clearWarm();
     const now = Date.now();
     const folded = await run('readwrite', (tx) => {
       const store = tx.objectStore(FILES);
-      let result: { assets: CanvasAsset[] } | undefined;
+      let result: { assets: CanvasAsset[]; versions: SheetVersion[] } | undefined;
       const req: IDBRequest<BookRecord | DeletedBook | undefined> = store.get(bookKey(this.id));
       req.onsuccess = () => {
         const record = req.result;
@@ -960,7 +960,10 @@ export class LocalSession implements WorkbookSession {
         get.onsuccess = () => {
           const file = get.result;
           if (!file?.book) return;
-          result = { assets: file.assets ?? [] };
+          // A slides tab keeps a version of what it was every five minutes (SLIDES-TAB-002).
+          if (extra.versions && now - (file.versions?.[0]?.at ?? -Infinity) >= VERSION_MS)
+            keepSheetVersion(file, file.content, file.updatedAt, json, file.assets);
+          result = { assets: file.assets ?? [], versions: file.versions ?? [] };
           store.put({
             ...file,
             content: json,
