@@ -138,23 +138,28 @@
 }
 
 /* Table ⌄'s grid. */
+/* Square cells sharing their lines, as PowerPoint's (`112-`). */
 .sl-table-grid {
   display: grid;
-  gap: 2px;
-  padding: 4px 8px 8px;
+  padding: 4px 9px 9px 8px;
 }
 
 .sl-table-grid > div {
   display: flex;
-  gap: 2px;
 }
 
 .sl-table-grid button {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
+  margin: 0 -1px -1px 0;
   padding: 0;
   border: 1px solid var(--x-stroke);
+  border-radius: 0;
   background: var(--x-surface, #fff);
+}
+
+.sl-table-grid button[data-on] {
+  position: relative;
 }
 
 .sl-table-grid button[data-on] {
