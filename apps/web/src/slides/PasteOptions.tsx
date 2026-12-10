@@ -1,4 +1,4 @@
-// Paste Options (`152-paste-options.png`): after a paste from another app, "(Ctrl) ⌄" under what
+// Paste Options (`162-paste-options.png`): after a paste from another app, "(Ctrl) ⌄" under what
 // was pasted, its menu Keep Source Formatting, Merge Formatting and Paste Text Only. Ctrl on its
 // own opens it; a click elsewhere, another key or another change takes it away.
 import { useEffect, useRef } from 'react';

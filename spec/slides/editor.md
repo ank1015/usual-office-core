@@ -275,7 +275,7 @@ PowerPoint for the web's Slide Show from the current slide (SLIDES-TAB-007).
 
 Copying objects or slides keeps them in the app and puts their text on the system clipboard,
 so a paste tells them from another app's copy. From another app, as PowerPoint for the web
-(`152-paste-options.png`): pictures become pictures; text on the slide becomes a text box half
+(`162-paste-options.png`): pictures become pictures; text on the slide becomes a text box half
 the slide wide, from the slide's middle, keeping the source's formatting; text pasted into
 edited text takes the text's formatting. After an HTML paste, Paste Options "(Ctrl) ⌄" shows
 under it (Ctrl on its own opens it): Keep Source Formatting, Merge Formatting (bold, italic and

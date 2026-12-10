@@ -617,7 +617,7 @@ function AlignGallery({ off }: { off: boolean }) {
   );
 }
 
-/** The mini toolbar's text controls, as PowerPoint for the web's (`150-mini-toolbar-text.png`):
+/** The mini toolbar's text controls, as PowerPoint for the web's (`160-mini-toolbar-text.png`):
  * the font's, then Format Painter and Align. */
 export function MiniTextControls({ book, view }: Env) {
   const env = useMemo(() => ({ book, view }), [book, view]);
