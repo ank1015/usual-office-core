@@ -36,8 +36,61 @@ function bevelPaint(ctx: Ctx, box: Box): CanvasGradient {
   return g;
 }
 
+/** `#rrggbbaa` as numbers. */
+function rgba(color: string): [number, number, number, number] {
+  const n = (i: number) => Number.parseInt(color.slice(1 + i * 2, 3 + i * 2), 16);
+  return [n(0), n(1), n(2), color.length > 7 ? n(3) : 255];
+}
+
+/** Picture Corrections and Color, pixel by pixel, in PowerPoint's order: the colour change,
+ * then saturation, grayscale, duotone or black and white, then contrast and brightness. */
+function correct(o: Ctx, w: number, h: number, c: NonNullable<Image['corrections']>) {
+  const data = o.getImageData(0, 0, w, h);
+  const px = data.data;
+  const from = c.colorChange && rgba(c.colorChange[0]);
+  const to = c.colorChange && rgba(c.colorChange[1]);
+  const duo = c.duotone?.map(rgba);
+  const k = c.contrast >= 0 ? 1 / Math.max(0.05, 1 - c.contrast) : 1 + c.contrast;
+  const add = c.brightness * 255;
+  for (let i = 0; i < px.length; i += 4) {
+    let r = px[i] ?? 0;
+    let g = px[i + 1] ?? 0;
+    let b = px[i + 2] ?? 0;
+    let a = px[i + 3] ?? 0;
+    if (from && to && Math.abs(r - from[0]) + Math.abs(g - from[1]) + Math.abs(b - from[2]) < 24) {
+      [r, g, b] = to;
+      a = (a * to[3]) / 255;
+    }
+    let l = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (c.saturation !== 1) {
+      r = l + (r - l) * c.saturation;
+      g = l + (g - l) * c.saturation;
+      b = l + (b - l) * c.saturation;
+    }
+    if (c.grayscale) r = g = b = l;
+    if (duo?.[0] && duo[1]) {
+      const t = l / 255;
+      r = duo[0][0] + (duo[1][0] - duo[0][0]) * t;
+      g = duo[0][1] + (duo[1][1] - duo[0][1]) * t;
+      b = duo[0][2] + (duo[1][2] - duo[0][2]) * t;
+    }
+    if (c.biLevel !== undefined) {
+      // Rec. 709's weights, as PowerPoint's split of the corpus's greens shows.
+      l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      r = g = b = l >= c.biLevel * 255 ? 255 : 0;
+    }
+    px[i] = (r - 128) * k + 128 + add;
+    px[i + 1] = (g - 128) * k + 128 + add;
+    px[i + 2] = (b - 128) * k + 128 + add;
+    px[i + 3] = a;
+  }
+  o.putImageData(data, 0, 0);
+}
+
+const looks = new WeakMap<object, Map<string, OffscreenCanvas | HTMLCanvasElement>>();
+
 /** The picture as it shows, clipped, corrected, bevelled and with soft edges, in a canvas of
- * its own at the device's resolution. */
+ * its own at the device's resolution; kept for the next paint of the same picture. */
 export function pictureLook(
   ctx: Ctx,
   item: Image,
@@ -49,23 +102,22 @@ export function pictureLook(
   const t = ctx.getTransform();
   const k = Math.max(0.25, Math.min(8, Math.hypot(t.a, t.b) || scale));
   const { width: w, height: h } = item;
+  const key = JSON.stringify([k, w, h, from, item.clip, item.corrections, item.effects]);
+  let kept = looks.get(source as object);
+  if (!kept) {
+    kept = new Map();
+    looks.set(source as object, kept);
+  }
+  const known = kept.get(key);
+  if (known) return known;
   const out = canvas(w * k, h * k);
   const o = context(out);
   o.scale(k, k);
   if (clip) o.clip(clip);
-  const c = item.corrections;
-  if (c) {
-    const contrast = c.contrast >= 0 ? 1 / (1 - c.contrast * 0.95) : 1 + c.contrast;
-    o.filter = `contrast(${contrast}) saturate(${c.saturation})`;
-  }
   o.drawImage(source, ...from, 0, 0, w, h);
-  o.filter = 'none';
+  const c = item.corrections;
+  if (c) correct(o, out.width, out.height, c);
   o.globalCompositeOperation = 'source-atop';
-  if (c && c.brightness !== 0) {
-    o.fillStyle =
-      c.brightness > 0 ? `rgb(255 255 255 / ${c.brightness})` : `rgb(0 0 0 / ${-c.brightness})`;
-    o.fillRect(0, 0, w, h);
-  }
   const fx = item.effects;
   const shape = clip ?? rect(w, h);
   if (fx?.bevel) {
@@ -86,6 +138,8 @@ export function pictureLook(
     o.globalCompositeOperation = 'destination-in';
     o.drawImage(mask, 0, 0);
   }
+  if (kept.size > 8) kept.clear();
+  kept.set(key, out);
   return out;
 }
 

@@ -14,6 +14,17 @@ import type {
 import { paintChart } from './charts/paintChart.ts';
 import { bevelOutline, drawnApart, pictureLook, strokeCompound } from './insert/effects.ts';
 import { cssFont } from './measure.ts';
+import { pictureFill } from './render/pictureFill.ts';
+import { patternStyle } from './render/patterns.ts';
+import {
+  extrusion,
+  litFace,
+  overEffects,
+  textEffects,
+  underEffects,
+  underline,
+  withSoftEdge,
+} from './render/effects.ts';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 export type Matrix = [number, number, number, number, number, number];
@@ -56,7 +67,7 @@ function paintItem(ctx: Ctx, item: Item, options: PaintOptions): void {
     case 'image':
       return paintImage(ctx, item, options);
     case 'text':
-      return paintText(ctx, item);
+      return paintText(ctx, item, options.scale);
     case 'group':
       for (const child of item.items) paintItem(ctx, child, options);
       return;
@@ -140,18 +151,14 @@ function style(
       return g;
     }
     case 'pattern':
-      return paint.foreground;
-    case 'image': {
-      const source = paint.asset ? options?.image?.(paint.asset) : undefined;
-      if (!source) return undefined;
-      const pattern = ctx.createPattern(source, paint.tile ? 'repeat' : 'no-repeat');
-      if (pattern && !paint.tile) {
-        const size = imageSize(source);
-        if (size)
-          pattern.setTransform(new DOMMatrix([box.w / size.w, 0, 0, box.h / size.h, box.x, box.y]));
-      }
-      return pattern ?? undefined;
-    }
+      return patternStyle(
+        ctx,
+        paint.pattern,
+        { fg: paint.foreground, bg: paint.background },
+        { scale: options?.scale ?? 1, x: options?.offset?.x ?? 0, y: options?.offset?.y ?? 0 },
+      );
+    case 'image':
+      return pictureFill(ctx, paint, box, paint.asset ? options?.image?.(paint.asset) : undefined);
   }
 }
 
@@ -160,35 +167,6 @@ function imageSize(source: CanvasImageSource): { w: number; h: number } | undefi
   if ('width' in source && typeof source.width === 'number')
     return { w: source.width, h: (source as { height: number }).height };
   return undefined;
-}
-
-/** Outer shadow and glow, drawn under the object (SLIDES-RENDER-003). */
-function underEffects(
-  ctx: Ctx,
-  effects: EffectsView | undefined,
-  scale: number,
-  draw: (color: string) => void,
-) {
-  if (!effects) return;
-  if (effects.glow) {
-    const [color, radius] = effects.glow;
-    ctx.save();
-    ctx.shadowColor = color;
-    ctx.shadowBlur = radius * scale;
-    draw(color);
-    ctx.restore();
-  }
-  const shadow = effects.shadow;
-  if (shadow) {
-    const a = (shadow.direction * Math.PI) / 180;
-    ctx.save();
-    ctx.shadowColor = shadow.color;
-    ctx.shadowBlur = shadow.blur * scale;
-    ctx.shadowOffsetX = Math.cos(a) * shadow.distance * scale;
-    ctx.shadowOffsetY = Math.sin(a) * shadow.distance * scale;
-    draw(shadow.color);
-    ctx.restore();
-  }
 }
 
 function strokeWith(ctx: Ctx, line: Stroke, box: ReturnType<typeof bounds>): boolean {
@@ -206,12 +184,31 @@ function paintPath(ctx: Ctx, item: Extract<Item, { type: 'path' }>, options: Pai
   withTransform(ctx, item.transform, () => {
     const path = new Path2D(item.d);
     const box = bounds(item.d);
-    underEffects(ctx, item.effects, options.scale, (color) => {
-      ctx.fillStyle = color;
-      // oxlint-disable-next-line unicorn/no-array-fill-with-reference-type -- a canvas's fill
-      if (item.fill) ctx.fill(path, 'evenodd');
-      else if (item.line && strokeWith(ctx, item.line, box)) ctx.stroke(path);
-    });
+    const fx = item.effects;
+    underEffects(
+      ctx,
+      fx,
+      box,
+      options.scale,
+      (color) => {
+        ctx.fillStyle = color;
+        // oxlint-disable-next-line unicorn/no-array-fill-with-reference-type -- a canvas's fill
+        if (item.fill) ctx.fill(path, 'evenodd');
+        else if (item.line && strokeWith(ctx, item.line, box)) {
+          ctx.strokeStyle = color;
+          ctx.stroke(path);
+        }
+      },
+      item.fill ? path : undefined,
+    );
+    if (item.fill)
+      extrusion(
+        ctx,
+        fx,
+        path,
+        item.fill.type === 'solid' ? darker(item.fill.color) : undefined,
+        options.scale,
+      );
     const body = (c: Ctx) => {
       if (item.fill) {
         const fill = style(c, item.fill, box, options);
@@ -228,6 +225,8 @@ function paintPath(ctx: Ctx, item: Extract<Item, { type: 'path' }>, options: Pai
             c.fill(path);
           }
         }
+        litFace(c, fx, path);
+        overEffects(c, fx, path, box, options.scale);
       }
       if (item.line && strokeWith(c, item.line, box)) {
         if (!strokeCompound(c, path, item.d, item.line)) c.stroke(path);
@@ -236,8 +235,8 @@ function paintPath(ctx: Ctx, item: Extract<Item, { type: 'path' }>, options: Pai
         paintEnds(c, item.d, item.line);
       }
     };
-    body(ctx);
-    if (item.effects?.reflection) paintReflection(ctx, item.effects.reflection, box, options, body);
+    if (!withSoftEdge(ctx, fx?.softEdge, path, box, body)) body(ctx);
+    if (fx?.reflection) paintReflection(ctx, fx.reflection, box, options, body);
   });
 }
 
@@ -323,17 +322,24 @@ function paintImage(ctx: Ctx, item: Extract<Item, { type: 'image' }>, options: P
   withTransform(ctx, item.transform, () => {
     const source = item.asset ? options.image?.(item.asset) : undefined;
     const clip = item.clip ? new Path2D(item.clip) : undefined;
-    underEffects(ctx, item.effects, options.scale, (color) => {
-      ctx.fillStyle = color;
-      if (clip) ctx.fill(clip);
-      else ctx.fillRect(0, 0, item.width, item.height);
-      if (item.outline) {
-        ctx.lineWidth = item.outline;
-        ctx.strokeStyle = color;
-        if (clip) ctx.stroke(clip);
-        else ctx.strokeRect(0, 0, item.width, item.height);
-      }
-    });
+    const outline = clip ?? new Path2D(`M0 0H${item.width}V${item.height}H0Z`);
+    underEffects(
+      ctx,
+      item.effects,
+      { x: 0, y: 0, w: item.width, h: item.height },
+      options.scale,
+      (color) => {
+        ctx.fillStyle = color;
+        // oxlint-disable-next-line unicorn/no-array-fill-with-reference-type -- a canvas's fill
+        ctx.fill(outline);
+        if (item.outline) {
+          ctx.lineWidth = item.outline;
+          ctx.strokeStyle = color;
+          ctx.stroke(outline);
+        }
+      },
+      outline,
+    );
     const size = source && imageSize(source);
     if (!source || !size) {
       if (clip) ctx.clip(clip);
@@ -380,7 +386,12 @@ function runFill(ctx: Ctx, run: GlyphRun, line: { y: number; height: number }) {
   );
 }
 
-function paintRun(ctx: Ctx, run: GlyphRun, line: { y: number; height: number; baseline: number }) {
+function paintRun(
+  ctx: Ctx,
+  run: GlyphRun,
+  line: { y: number; height: number; baseline: number },
+  scale: number,
+) {
   // Left out of the list when 0.
   const y = line.baseline - (run.shift || 0);
   if (run.highlight) {
@@ -389,6 +400,7 @@ function paintRun(ctx: Ctx, run: GlyphRun, line: { y: number; height: number; ba
   }
   ctx.font = cssFont(run.font);
   if ('letterSpacing' in ctx) ctx.letterSpacing = `${run.font.spacing}px`;
+  textEffects(ctx, run, y, scale);
   ctx.fillStyle = runFill(ctx, run, line);
   ctx.fillText(run.text, run.x, y);
   if (run.outline && strokeWith(ctx, run.outline, { x: run.x, y: line.y, w: run.width, h: 1 })) {
@@ -398,10 +410,7 @@ function paintRun(ctx: Ctx, run: GlyphRun, line: { y: number; height: number; ba
   const size = run.font.size;
   const thick = Math.max(1, size / 18);
   ctx.fillStyle = runFill(ctx, run, line);
-  if (run.underline && run.underline !== 'none') {
-    ctx.fillRect(run.x, y + size * 0.1, run.width, thick);
-    if (run.underline === 'dbl') ctx.fillRect(run.x, y + size * 0.1 + thick * 2, run.width, thick);
-  }
+  underline(ctx, run, y, ctx.fillStyle);
   if (run.strike && run.strike !== 'noStrike') {
     ctx.fillRect(run.x, y - size * 0.3, run.width, thick);
     if (run.strike === 'dblStrike')
@@ -409,13 +418,13 @@ function paintRun(ctx: Ctx, run: GlyphRun, line: { y: number; height: number; ba
   }
 }
 
-function paintText(ctx: Ctx, item: Extract<Item, { type: 'text' }>) {
+function paintText(ctx: Ctx, item: Extract<Item, { type: 'text' }>, scale: number) {
   withTransform(ctx, item.transform, () => {
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'left';
     for (const line of item.lines) {
-      if (line.bullet) paintRun(ctx, line.bullet, line);
-      for (const run of line.runs) paintRun(ctx, run, line);
+      if (line.bullet) paintRun(ctx, line.bullet, line, scale);
+      for (const run of line.runs) paintRun(ctx, run, line, scale);
     }
   });
 }
@@ -429,4 +438,12 @@ function paintFrame(ctx: Ctx, item: Extract<Item, { type: 'chart' | 'frame' }>) 
     ctx.lineWidth = 1;
     ctx.strokeRect(0.5, 0.5, item.width - 1, item.height - 1);
   });
+}
+
+/** A solid colour darkened, for an extrusion's sides without a colour of their own. */
+function darker(color: string): string {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})?$/i.exec(color);
+  if (!m) return color;
+  const [r, g, b] = [m[1], m[2], m[3]].map((h) => Math.round(Number.parseInt(h ?? '0', 16) * 0.55));
+  return `rgb(${r} ${g} ${b})`;
 }
