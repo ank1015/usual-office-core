@@ -1,7 +1,15 @@
 // The slides tab's ribbon (SLIDES-RIBBON-001, -002, -003, -008): the shared one-line ribbon
 // with Home, Insert and View. Font and paragraph controls act on the selected objects' text.
 import type { Op, RunFormat } from '@usual-office/core/slides';
-import { createContext, type CSSProperties, useContext, useMemo, useState } from 'react';
+import {
+  createContext,
+  type CSSProperties,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import {
   Button,
@@ -13,6 +21,7 @@ import {
   RibbonTab,
   SplitButton,
 } from '../editor/ribbon/controls.tsx';
+import { setRibbonTab } from '../editor/ribbon/commands.ts';
 import { Ribbon, type RibbonTabSpec } from '../editor/ribbon/DocumentRibbon.tsx';
 import { fontListEntries, rememberFont } from '../editor/ribbon/home/fonts.tsx';
 import type { MenuEntry } from '../editor/ribbon/menu.tsx';
@@ -768,6 +777,31 @@ const MASTER_TABS: readonly RibbonTabSpec[] = [
   ...TABS,
 ];
 
+/** As PowerPoint for the web: selecting objects chooses their contextual tab, from whichever
+ * tab was chosen; a click that puts the caret in an object's text (selecting it on the way)
+ * chooses Home. */
+function useContextualSwitch(view: SlidesView, tab: string | undefined) {
+  const objects = useView(view, (s) => s.objects);
+  const editing = useView(view, (s) => s.editing?.id);
+  const last = useRef({ objects, editing, switched: 0 });
+  useEffect(() => {
+    const before = last.current;
+    last.current = { ...before, objects, editing };
+    if (editing) {
+      if (!before.editing && performance.now() - before.switched < 600)
+        setRibbonTab({ tab: 'Home' });
+      return;
+    }
+    const changed =
+      objects.length !== before.objects.length ||
+      objects.some((id) => !before.objects.includes(id));
+    if (changed && objects.length && tab) {
+      setRibbonTab({ tab });
+      last.current.switched = performance.now();
+    }
+  }, [objects, editing, tab]);
+}
+
 export function SlidesRibbon({ book, view }: Env) {
   const env = useMemo(() => ({ book, view }), [book, view]);
   useDeckVersion(book);
@@ -779,6 +813,10 @@ export function SlidesRibbon({ book, view }: Env) {
       o.kind === 'shape' || o.kind === 'textBox' || o.kind === 'connector' || o.kind === 'group',
   );
   const contextual = INSERT_TABS.contextual(book, view);
+  useContextualSwitch(
+    view,
+    master ? undefined : (contextual[0]?.name ?? (shapes ? 'Shape' : undefined)),
+  );
   return (
     <EnvContext value={env}>
       <div className="x-ribbon-slot">
