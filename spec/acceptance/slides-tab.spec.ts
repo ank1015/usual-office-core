@@ -1,0 +1,86 @@
+// The slides tab in the app (spec/slides/workbook.md, editor.md): a new presentation, its slides
+// and objects edited with undo, and a PowerPoint file opened and downloaded again.
+import { readFileSync } from 'node:fs';
+
+import { expect, test, type Page } from '@playwright/test';
+
+test.use({ viewport: { width: 1512, height: 862 } });
+
+const thumbnails = (page: Page) =>
+  page.getByRole('listbox', { name: 'Slides' }).getByRole('option');
+const stage = (page: Page) => page.getByRole('application', { name: 'Slide editor' });
+const selection = (page: Page) => page.locator('.sl-selection');
+
+test('SLIDES-TAB-003, SLIDES-EDIT-001 to -005: a new presentation, its slides and objects, with undo', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New workbook', exact: true }).click();
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New Presentation' }).click();
+  await expect(page.locator('.doc-tabs')).toContainText('Slides 1');
+  await expect(thumbnails(page)).toHaveCount(1);
+  await expect(page.getByText('Slide 1 of 1')).toBeVisible();
+
+  // New Slide adds Title and Content after the title slide; undo and redo take it away and back.
+  await page.getByRole('button', { name: 'New Slide', exact: true }).click();
+  await expect(thumbnails(page)).toHaveCount(2);
+  await expect(page.getByText('Slide 2 of 2')).toBeVisible();
+  await stage(page).focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(thumbnails(page)).toHaveCount(1);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(thumbnails(page)).toHaveCount(2);
+
+  // On the title slide, a click selects the title; the arrows nudge it as one undo step.
+  const box = await stage(page).boundingBox();
+  if (!box) throw new Error('The slide is not shown.');
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.4);
+  await expect(selection(page)).toHaveCount(1);
+  const before = await selection(page).getAttribute('transform');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
+  await expect(selection(page)).not.toHaveAttribute('transform', before ?? '');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(selection(page)).toHaveAttribute('transform', before ?? '');
+
+  // Delete takes it away; undo puts it back.
+  await page.keyboard.press('Delete');
+  await expect(selection(page)).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.4);
+  await expect(selection(page)).toHaveCount(1);
+});
+
+test('SLIDES-TAB-005: a .pptx opens as a slides tab and downloads as a .pptx that opens again', async ({
+  page,
+}) => {
+  const file = readFileSync('spec/slides/corpus/generated/02-layouts.pptx');
+  await page.goto('/');
+  await page.getByLabel('Import Word document or Excel workbook').setInputFiles({
+    name: 'Layouts.pptx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    buffer: file,
+  });
+  await expect(page.locator('.doc-tabs')).toContainText('Layouts');
+  await expect(thumbnails(page).first()).toBeVisible();
+  const count = await thumbnails(page).count();
+  expect(count).toBeGreaterThan(1);
+
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Export', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'This Presentation', exact: true }).click();
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name: 'Download as PowerPoint (.pptx)' }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe('Layouts.pptx');
+
+  await page.goto('/');
+  await page.getByLabel('Import Word document or Excel workbook').setInputFiles({
+    name: 'Again.pptx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    buffer: readFileSync(await download.path()),
+  });
+  await expect(page.locator('.doc-tabs')).toContainText('Again');
+  await expect(thumbnails(page)).toHaveCount(count);
+});
