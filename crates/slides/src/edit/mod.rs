@@ -20,6 +20,7 @@ mod notes;
 pub(crate) mod shapes;
 mod slides;
 mod tables;
+mod themes;
 pub(crate) use tables::{cell_index, table_of};
 mod text;
 
@@ -224,6 +225,13 @@ pub(crate) fn apply(
             layout_ids,
         ),
         Op::UpdateMaster { master, set } => masters::update_master(deck, master, set),
+        Op::UpdateTheme { theme, set } => themes::update_theme(deck, theme, set),
+        Op::ApplyTheme {
+            masters,
+            theme,
+            variant,
+        } => themes::apply_theme(deck, masters, theme, *variant),
+        Op::SetShapeStyle { shapes, style } => themes::set_shape_style(deck, shapes, style),
         Op::DeleteMaster { master } => masters::delete_master(deck, master),
         Op::AddLayout {
             id,

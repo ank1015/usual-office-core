@@ -22,6 +22,8 @@ import type {
   SlidesAssetView as AssetView,
   SlidesHandleView as HandleView,
   SlidesTextFormat as TextFormat,
+  SlidesBuiltInTheme as BuiltInTheme,
+  SlidesShapeStyleView as ShapeStyleView,
 } from '../wasm/usual_wasm.js';
 
 export type {
@@ -59,6 +61,13 @@ export type {
   SlidesParaFormat as ParaFormat,
   SlidesBodyFormat as BodyFormat,
   SlidesTextItem as TextItem,
+  SlidesBuiltInTheme as BuiltInTheme,
+  SlidesThemeVariant as ThemeVariant,
+  SlidesShapeStyleView as ShapeStyleView,
+  SlidesStyleSpec as StyleSpec,
+  SlidesThemeSet as ThemeSet,
+  SlidesColorSpec as ColorSpec,
+  SlidesLineSpec as LineSpec,
 } from '../wasm/usual_wasm.js';
 
 /** A run measured: each grapheme cluster's length in UTF-16 code units and its advance in px
@@ -172,6 +181,11 @@ export class Deck implements Disposable {
     return new Deck(call(() => WasmSlides.create(JSON.stringify(size))));
   }
 
+  /** The engine's built-in themes with their variants (SLIDES-THEME-007). */
+  static themesAvailable(): BuiltInTheme[] {
+    return read(() => WasmSlides.themesAvailable());
+  }
+
   /** The deck a .pptx, .potx or .ppsx file holds. Throws `CoreError` when it does not open. */
   static fromPptx(bytes: Uint8Array): Deck {
     return new Deck(call(() => WasmSlides.fromPptx(bytes)));
@@ -250,6 +264,11 @@ export class Deck implements Disposable {
 
   designContext(): DesignContext {
     return read(() => this.#inner.designContext());
+  }
+
+  /** The Shape Styles gallery: the theme's 42 styles in gallery order (SLIDES-THEME-006). */
+  shapeStyles(): ShapeStyleView[] {
+    return read(() => this.#inner.shapeStyles());
   }
 
   /** A slide with its own objects, back to front, their boxes in slide px. With `resolved`, a

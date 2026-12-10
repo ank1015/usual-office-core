@@ -1384,3 +1384,73 @@ fn text_edited_in_place_has_line_offsets_its_formatting_and_autofit() {
     assert!(grow[0]["set"]["height"].as_f64().unwrap() > 40.0);
     assert_eq!(deck.text_format("t1", 0, 0).unwrap().body.autofit, "resize");
 }
+
+#[test]
+fn shape_styles_and_built_in_themes_come_from_the_theme() {
+    use serde_json::json;
+    use usual_slides::display::{DisplayOptions, Item, text::FixedMeasurer};
+    use usual_slides::template::NewSize;
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    run(
+        &mut deck,
+        json!({ "type": "addShape", "id": "r1", "on": "s1", "kind": "shape", "geometry": "rect",
+                "x": 10, "y": 10, "width": 100, "height": 50, "fill": { "type": "solid", "color": "#ff0000" } }),
+    )
+    .unwrap();
+    let paint = |deck: &Deck| {
+        let list = deck
+            .display_list("s1", &DisplayOptions::default(), Some(&FixedMeasurer))
+            .unwrap();
+        list.items
+            .into_iter()
+            .find_map(|i| match i {
+                Item::Path(p) if p.id == "r1" => Some(serde_json::to_value(&p).unwrap()),
+                _ => None,
+            })
+            .unwrap()
+    };
+    // Colored Outline - Accent 1: a white fill and an accent 1 line, the own red fill gone.
+    let styles = deck.shape_styles();
+    assert_eq!(styles.len(), 42);
+    assert_eq!(styles[1].name, "Colored Outline - Accent 1");
+    run(
+        &mut deck,
+        json!({ "type": "setShapeStyle", "shapes": ["r1"], "style": styles[1].style }),
+    )
+    .unwrap();
+    let p = paint(&deck);
+    assert_eq!(p["fill"]["color"], "#ffffffff");
+    assert_eq!(p["line"]["paint"]["color"], "#2f6fb0ff");
+
+    // A built-in theme's dark variant: its colours, fonts and a dark background.
+    let themes = Deck::themes_available();
+    let grid = themes.iter().find(|t| t.id == "grid").unwrap();
+    assert!(grid.variants[1].dark);
+    let applied = run(
+        &mut deck,
+        json!({ "type": "applyTheme", "masters": [], "theme": "grid", "variant": 1 }),
+    )
+    .unwrap();
+    let theme = &deck.design_context().themes[0];
+    assert_eq!(theme.name.as_deref(), Some("Grid"));
+    assert_eq!(theme.minor_font.as_deref(), Some("Arial"));
+    assert_eq!(paint(&deck)["line"]["paint"]["color"], "#4c9affff");
+    assert_eq!(
+        deck.masters[0].xml.clr_map.as_ref().unwrap().bg1.as_deref(),
+        Some("dk1")
+    );
+    assert!(
+        run(
+            &mut deck,
+            json!({ "type": "applyTheme", "masters": [], "theme": "grid", "variant": 9 })
+        )
+        .is_err()
+    );
+    // Undone, the Usual theme is back.
+    deck.apply(&applied.reverse, &usual_slides::ops::Context::default())
+        .unwrap();
+    assert_eq!(
+        deck.design_context().themes[0].name.as_deref(),
+        Some("Usual")
+    );
+}

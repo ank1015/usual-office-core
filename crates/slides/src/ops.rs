@@ -1,7 +1,9 @@
 //! Operations (README, "Operations"): every change to a deck is one, applied alone or in an
 //! atomic batch with a context, and giving back its reverse, change records and issues.
 
-use crate::api::{ColorSpec, EffectsSpec, FillSpec, LineSpec, ParaSet, RunSet, Set, nullable};
+use crate::api::{
+    ColorSpec, EffectsSpec, FillSpec, LineSpec, ParaSet, RunSet, Set, StyleSpec, ThemeSet, nullable,
+};
 pub use crate::model::Author;
 use crate::model::{
     Asset, CustomShow, KeptPart, Master, NotesMaster, NotesSize, Package, Part, Section, Slide,
@@ -975,6 +977,9 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         adjust: Option<BTreeMap<String, f64>>,
     },
+    /// Gives objects a style from the theme, clearing their own fill, line and effects
+    /// (SLIDES-SHAPE-010).
+    SetShapeStyle { shapes: Vec<String>, style: StyleSpec },
     /// Groups objects of one owner as `id`, where the frontmost of them was.
     Group { id: String, shapes: Vec<String> },
     /// Puts a group's objects back on its owner in its place, and removes it.
@@ -1212,6 +1217,16 @@ pub enum Op {
     },
     /// Sets a master's name, theme, colour map and `preserve`.
     UpdateMaster { master: String, set: MasterSet },
+    /// Changes a theme's name, scheme colours or fonts (SLIDES-THEME-001).
+    UpdateTheme { theme: String, set: ThemeSet },
+    /// Puts a theme on masters (all when empty): one of the deck's by id, or a built-in one and
+    /// its variant, which the masters' themes take (SLIDES-THEME-007).
+    ApplyTheme {
+        masters: Vec<String>,
+        theme: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        variant: Option<usize>,
+    },
     /// Deletes a master no slide uses, with its layouts, unless it is the last.
     DeleteMaster { master: String },
     /// Adds a layout to a master at index `at` (default the end), empty or a copy of `from`

@@ -1349,3 +1349,142 @@ pub fn para_view(p: &ParaProps) -> serde_json::Map<String, serde_json::Value> {
     }
     m
 }
+
+/// A reference into the theme's style matrix (SLIDES-SHAPE-010): 0 for none, 1 to 3.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StyleRefSpec {
+    pub index: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<ColorSpec>,
+}
+
+/// The theme font a style gives text: `major`, `minor` or `none`, with its colour.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FontRefSpec {
+    pub index: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<ColorSpec>,
+}
+
+/// An object's style: `DrawingML`'s `p:style` (SLIDES-SHAPE-010).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StyleSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<StyleRefSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<StyleRefSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<StyleRefSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<FontRefSpec>,
+}
+
+impl StyleRefSpec {
+    fn to_model(&self) -> Result<usual_drawingml::props::StyleRef, Error> {
+        if self.index > 3 {
+            return Err(Error::invalid(format!(
+                "A style index is 0 to 3, not {}",
+                self.index
+            )));
+        }
+        Ok(usual_drawingml::props::StyleRef {
+            idx: Some(self.index),
+            color: self
+                .color
+                .as_ref()
+                .map(ColorSpec::to_model)
+                .transpose()?
+                .map(Box::new),
+            ..Default::default()
+        })
+    }
+}
+
+impl StyleSpec {
+    /// # Errors
+    ///
+    /// `invalid_value` for an index out of range or a colour out of shape.
+    pub fn to_model(&self) -> Result<usual_drawingml::props::ShapeStyle, Error> {
+        let font = match &self.font {
+            None => None,
+            Some(f) => {
+                if !["major", "minor", "none"].contains(&f.index.as_str()) {
+                    return Err(Error::invalid(format!(
+                        "A style's font is major, minor or none, not {:?}",
+                        f.index
+                    )));
+                }
+                Some(Box::new(usual_drawingml::props::FontRef {
+                    idx: Some(f.index.clone()),
+                    color: f
+                        .color
+                        .as_ref()
+                        .map(ColorSpec::to_model)
+                        .transpose()?
+                        .map(Box::new),
+                    ..Default::default()
+                }))
+            }
+        };
+        let r = |s: &Option<StyleRefSpec>| -> Result<_, Error> {
+            Ok(match s {
+                Some(s) => Some(Box::new(s.to_model()?)),
+                None => Some(Box::new(
+                    StyleRefSpec {
+                        index: 0,
+                        color: None,
+                    }
+                    .to_model()?,
+                )),
+            })
+        };
+        Ok(usual_drawingml::props::ShapeStyle {
+            ln_ref: r(&self.line)?,
+            fill_ref: r(&self.fill)?,
+            effect_ref: r(&self.effect)?,
+            font_ref: font.or_else(|| {
+                Some(Box::new(usual_drawingml::props::FontRef {
+                    idx: Some("minor".into()),
+                    ..Default::default()
+                }))
+            }),
+            ..Default::default()
+        })
+    }
+}
+
+/// A theme's fields to set (SLIDES-THEME-001).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ThemeSet {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Scheme colours by name, `dk1` to `folHlink`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colors: Option<BTreeMap<String, ColorSpec>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fonts: Option<ThemeFonts>,
+}
+
+/// A theme's heading and body Latin fonts.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ThemeFonts {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub major: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minor: Option<String>,
+}

@@ -14,10 +14,12 @@ extra colour lists a .pptx gives (kept). `deck.themes()` lists them.
   definition.
 - `updateTheme { theme, set: { name?, colors?, fonts?, format? } }` changes it. Every colour,
   font and style that refers to it changes with it.
-- `applyTheme { masters, theme, keepLayouts? }` puts a theme on masters. Without `keepLayouts`
-  their layouts' placeholders, backgrounds and text styles also take the theme's built-in
-  design, as choosing a design in PowerPoint's Design tab does. Objects on slides keep their own
-  formatting.
+- `applyTheme { masters, theme, variant? }` puts a theme on masters (every master when
+  `masters` is empty): one of the deck's by id, or a built-in one (SLIDES-THEME-007) with one of
+  its variants (default the first). A built-in theme's name, colours and fonts go into the
+  masters' themes, and a dark variant maps the background to the dark colours (`bg1` to `dk1`,
+  `tx1` to `lt1`, and so on); the masters' layouts and placeholders stay. Objects on slides keep
+  their own formatting.
 - `deleteTheme { theme }` is refused with `in_use` while a master or the notes master uses it.
 
 **Acceptance:**
@@ -100,8 +102,8 @@ PowerPoint's Background Styles).
 - The **Shape Styles gallery** has PowerPoint's 42 theme styles: dark 1 and the six accents,
   each in six rows (colored outline, colored fill, light 1 outline with colored fill, subtle,
   moderate and intense effect), as style references. After them come the preset styles
-  PowerPoint lists below the theme styles, as fixed formatting. `deck.shapeStyles(theme)` gives
-  them in gallery order.
+  PowerPoint lists below the theme styles, as fixed formatting (not yet). `deck.shapeStyles()`
+  gives them in gallery order, each `{ name, style }` (`Colored Fill - Accent 1`, …).
 - **WordArt styles** are 20 sets of text fill, outline and effects built from the theme's
   colours. `deck.wordArtStyles(theme)` gives them.
 - **Table styles** are SLIDES-TABLE-004's.
@@ -119,10 +121,17 @@ colour schemes or backgrounds). They are designed for Usual Office, not copied f
 Their fonts are ones the app ships or open fonts it can load, with PowerPoint's fonts as the
 families written, where a metric-compatible substitute exists (SLIDES-MODEL-016).
 
-| Id                    | Name  | Notes                                                                                                                                                                                     |
-| --------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `usual`               | Usual | The default: white, Calibri Light headings and Calibri body (drawn in Carlito where they are missing), 60 pt on Title Slide and 44 pt for other titles, a 28/24/20/20/20 pt body by level |
-| `usual-dark` and more | —     | The gallery, designed in Phase 3 (SLIDES-RIBBON-005)                                                                                                                                      |
+| Id       | Name   | Notes                                                                                                                                                                                     |
+| -------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `usual`  | Usual  | The default: white, Calibri Light headings and Calibri body (drawn in Carlito where they are missing), 60 pt on Title Slide and 44 pt for other titles, a 28/24/20/20/20 pt body by level |
+| `ledger` | Ledger | Cambria headings and Calibri body, warm ink colours; variants Ink (dark), Sage, Rose                                                                                                      |
+| `grid`   | Grid   | Arial throughout, strong primaries; variants Night (dark), Mono, Pastel                                                                                                                   |
+| `press`  | Press  | Georgia throughout, editorial red and blue; variants Evening (dark), Sepia, Harbour                                                                                                       |
+| `studio` | Studio | Segoe UI Light headings and Segoe UI body (Selawik where missing); variants Dark, Warm, Calm                                                                                              |
+| `night`  | Night  | Calibri Light and Calibri on dark backgrounds; variants Plum, Forest, Steel, all dark                                                                                                     |
+
+The Usual theme's own variants are Slate (dark), Coast and Ember. A variant is a colour scheme
+and whether it is dark.
 
 `Deck.themesAvailable()` lists them with a small preview colour set. The Usual theme's eleven
 layouts follow PowerPoint's default placements for 16:9 and 4:3, so a deck made here and one
@@ -133,3 +142,5 @@ made in PowerPoint line up.
 - `Deck.create()` uses `usual`. Its Title Slide's centre title is 60 pt and centred, and Title
   and Content's title is 44 pt.
 - `Deck.themesAvailable()` gives each built-in theme with its variants.
+- `applyTheme { masters: [], theme: 'grid', variant: 1 }` names the theme Grid, makes its body
+  font Arial and maps `bg1` to `dk1`; its reverse gives the Usual theme back.

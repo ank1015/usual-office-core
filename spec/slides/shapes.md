@@ -210,6 +210,8 @@ Shape Styles gallery is SLIDES-THEME-006's list of these. Setting a Quick Style 
 
 - A shape with `style.fill: { index: 1, color: { scheme: 'accent2' } }` and no own fill is filled
   with the theme's accent 2.
+- `setShapeStyle` with Colored Outline - Accent 1 on a red shape gives it a white fill and an
+  accent 1 line.
 
 ### SLIDES-SHAPE-011: Pictures
 

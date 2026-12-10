@@ -357,6 +357,26 @@ impl Slides {
         out(&self.inner.design_context())
     }
 
+    /// `SlidesBuiltInTheme[]` as JSON: the engine's own themes with their variants.
+    ///
+    /// # Errors
+    ///
+    /// Never in practice.
+    #[wasm_bindgen(js_name = themesAvailable)]
+    pub fn themes_available() -> Result<String, JsError> {
+        out(&usual_slides::model::Deck::themes_available())
+    }
+
+    /// `SlidesShapeStyleView[]` as JSON: the Shape Styles gallery.
+    ///
+    /// # Errors
+    ///
+    /// Never in practice.
+    #[wasm_bindgen(js_name = shapeStyles)]
+    pub fn shape_styles(&self) -> Result<String, JsError> {
+        out(&self.inner.shape_styles())
+    }
+
     /// `SlidesCommentThread[]` of a slide or the deck, as JSON.
     ///
     /// # Errors

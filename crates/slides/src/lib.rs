@@ -6,6 +6,7 @@
 
 pub mod api;
 mod apply;
+pub mod builtin;
 pub mod display;
 mod edit;
 pub mod editing;
