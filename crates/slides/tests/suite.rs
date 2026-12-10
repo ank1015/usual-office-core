@@ -2353,6 +2353,18 @@ fn the_display_list_carries_effects_text_looks_and_cell_directions() {
     let (just, dist) = (text_of("anchor=just"), text_of("anchor=dist"));
     assert!(dist[0].y > 40.0 && (bottom(&just) - bottom(&dist)).abs() < 0.5);
     assert!(text_of("anchorCtr")[0].x > 25.0);
+    // The text warps carry their paths: 40 of 05-text slide 13's 41 (textNoShape has none),
+    // in bands of two but for the arches, the circle and the button.
+    let warps: Vec<_> = list("05-text.pptx", 13)
+        .iter()
+        .filter_map(|i| match i {
+            Item::Text(t) => t.warp.clone(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(warps.len(), 40);
+    let odd = warps.iter().filter(|w| w.paths.len() % 2 == 1).count();
+    assert_eq!(odd, 4);
     let underlines = runs(&list("05-text.pptx", 2));
     assert!(
         underlines

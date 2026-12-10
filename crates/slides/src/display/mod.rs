@@ -506,6 +506,84 @@ pub struct TextItem {
     /// An empty placeholder's prompt, drawn only with `prompts`.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub prompt: bool,
+    /// Its body's text warp, when it has one with paths (SLIDES-TEXT-013).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub warp: Option<WarpView>,
+}
+
+/// A text warp's paths, in the text item's space, each a polyline. An even number of paths
+/// are bands, each two a band's top and bottom, the lines' glyphs stretched between them; an
+/// odd number are each one band, the lines following it at their own size, the middle of their
+/// em box on it. Lines go to the bands in order.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+pub struct WarpView {
+    pub paths: Vec<Vec<[f64; 2]>>,
+    /// The box the warp is worked out in.
+    pub width: f64,
+}
+
+/// A body's warp worked out in its object's box: nothing for `textNoShape`, vertical text or a
+/// warp the engine does not know.
+fn warp_view(body: &usual_drawingml::text::BodyProps, w: f64, h: f64) -> Option<WarpView> {
+    use usual_drawingml::geometry::Segment;
+    let warp = body.warp.as_deref()?;
+    if body.vert.as_deref().is_some_and(|v| v != "horz") || w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let evaluated = warp.definition()?.evaluate(w, h, warp.av_lst.as_deref());
+    let mut paths = Vec::new();
+    for outline in &evaluated.paths {
+        let mut pts: Vec<[f64; 2]> = Vec::new();
+        let mut at = [0.0, 0.0];
+        let mut start = at;
+        for seg in &outline.segments {
+            match *seg {
+                Segment::MoveTo(x, y) => {
+                    at = [x, y];
+                    start = at;
+                    pts.push(at);
+                }
+                Segment::LineTo(x, y) => {
+                    at = [x, y];
+                    pts.push(at);
+                }
+                Segment::QuadTo(x1, y1, x, y) => {
+                    for i in 1..=16 {
+                        let t = f64::from(i) / 16.0;
+                        let u = 1.0 - t;
+                        pts.push([
+                            u * u * at[0] + 2.0 * u * t * x1 + t * t * x,
+                            u * u * at[1] + 2.0 * u * t * y1 + t * t * y,
+                        ]);
+                    }
+                    at = [x, y];
+                }
+                Segment::CubicTo(x1, y1, x2, y2, x, y) => {
+                    for i in 1..=16 {
+                        let t = f64::from(i) / 16.0;
+                        let u = 1.0 - t;
+                        let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+                        pts.push([
+                            a * at[0] + b * x1 + c * x2 + d * x,
+                            a * at[1] + b * y1 + c * y2 + d * y,
+                        ]);
+                    }
+                    at = [x, y];
+                }
+                Segment::Close => {
+                    pts.push(start);
+                    at = start;
+                }
+            }
+        }
+        pts.dedup();
+        if pts.len() > 1 {
+            paths.push(pts.into_iter().map(|[x, y]| [round(x), round(y)]).collect());
+        }
+    }
+    (!paths.is_empty()).then_some(WarpView { paths, width: w })
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1598,7 +1676,8 @@ impl Ctx<'_> {
                 }
                 if let Some(text) = r.text.as_ref().filter(|t| !is_empty_text(Some(t))) {
                     let rect = evaluated.as_ref().map_or([0.0, 0.0, w, h], |e| e.text_rect);
-                    if let Some(item) = self.text(&r.id, shape, text, rect, tm, false) {
+                    if let Some(mut item) = self.text(&r.id, shape, text, rect, tm, false) {
+                        item.warp = warp_view(&text.body, w, h);
                         out.push(Item::Text(item));
                     }
                 } else if editing {
@@ -1959,6 +2038,7 @@ impl Ctx<'_> {
             lines,
             overflow: laid.overflow && !fits,
             prompt: false,
+            warp: None,
         })
     }
 
