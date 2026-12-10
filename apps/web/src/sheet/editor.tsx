@@ -36,6 +36,7 @@ import {
   type TableExpansion,
 } from './table/tableActions.ts';
 import { showProtectionToast } from './toast.tsx';
+import { canUndoAdded, undoAdded } from '../store/addedTab.ts';
 
 /** How many changes can be undone. */
 const HISTORY = 100;
@@ -833,7 +834,10 @@ export function useEditorState(
     const { undos, redos } = steps.current;
     const from = direction === 'undo' ? undos : redos;
     const entry = from.at(-1);
-    if (entry === undefined) return;
+    if (entry === undefined) {
+      if (direction === 'undo') void undoAdded(sheet);
+      return;
+    }
     const result = commit(entry.ops, direction === 'undo', entry.book);
     if ('refused' in result) {
       // What undo would put back no longer fits the workbook: the history is of no more use.
@@ -897,7 +901,7 @@ export function useEditorState(
         setVersion((v) => v + 1);
         record({ undos: [], redos: [] });
       },
-      canUndo: history.undos.length > 0,
+      canUndo: history.undos.length > 0 || canUndoAdded(sheet),
       tableExpansion: tableExpansion?.version === version ? tableExpansion : undefined,
       canRedo: history.redos.length > 0,
       openSheet,

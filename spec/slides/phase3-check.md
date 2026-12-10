@@ -44,7 +44,7 @@ but wrong) or **not checked**.
 | RIBBON-009 Table tab                    | works       | Select, Delete, Insert, Distribute, Align, Cell Margins, Style Options, Shading, Borders menus as the spec.                                                                                                                                              |
 | TAB-001 one change, two parts           | works       | `applyChange` applies a book part adding the tab, then the slides part to its deck, and its reverse removes both; a test covers it.                                                                                                                      |
 | TAB-002 stored                          | works       |                                                                                                                                                                                                                                                          |
-| TAB-003 in the menus                    | partly      | File › New and the Add menu work; one undo does not take a new tab away (the same for every tab kind).                                                                                                                                                   |
+| TAB-003 in the menus                    | works       | One undo did not take a new tab away, for any tab kind: fixed for all five, while nothing else has changed the workbook.                                                                                                                                 |
 | TAB-004 address                         | works       | Going back to a slides tab from another shows its first slide, as the spec says (not the slide left).                                                                                                                                                    |
 | TAB-005 opening and exporting           | works       | Macros notice not tried (no corpus deck has macros).                                                                                                                                                                                                     |
 | TAB-006 data links                      | works       | Paste Options' Link puts a `link` field in text; it showed 42, then 43 after B2 changed. Copying it pastes the same field.                                                                                                                               |
@@ -133,6 +133,7 @@ differ); these are not:
 - Group › leads the right-click menu of two objects and is not in one shape's (EDIT-002).
 - ribbon.md: seven bullets, no Regroup, the Shapes gallery's first group is "Shapes", each as
   PowerPoint for the web's screenshots show.
+- One undo in a tab just added (any kind) takes it away (TAB-003).
 
 ## Since the check
 

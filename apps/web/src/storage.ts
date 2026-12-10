@@ -6,6 +6,7 @@ import type { CanvasAsset, Content } from '@usual-office/core/backend';
 import type { Part, Tab } from '@usual-office/core/book';
 import { bookKey, FILES, logRange, run } from './store/db.ts';
 import { latestGrids, latestTab, newBookRecord, resyncRecords } from './store/local.ts';
+import { noteAdded } from './store/addedTab.ts';
 import { bookOpsBetween, withWorkbook } from './store/workbook.ts';
 export { isUpgradeBlocked, subscribeToUpgrade } from './store/db.ts';
 import {
@@ -876,14 +877,32 @@ function availableName(docs: FileRecord[], name?: string) {
     if (!hasName(docs, candidate)) return candidate;
   }
 }
+/** A tab added by a New command, which one undo in it takes away (SLIDES-TAB-003). */
+async function noted<T extends { id: string; sheet?: string | undefined }>(
+  book: string,
+  adding: Promise<T>,
+): Promise<T> {
+  const tab = await adding;
+  noteAdded(book, tab.id, tab.sheet);
+  return tab;
+}
 export function addDocument(book: string, content: string, name?: string, note?: string) {
-  return editWorkbook(book, (docs, put) => {
-    const file = newRecord(book, found(docs[0]).bookName, availableName(docs, name), content, note);
-    // createdAt is the workbook creation time, including after its first document is removed.
-    file.createdAt = Math.min(...docs.map((doc) => doc.createdAt));
-    put(file, { tab: docs.length });
-    return file;
-  });
+  return noted(
+    book,
+    editWorkbook(book, (docs, put) => {
+      const file = newRecord(
+        book,
+        found(docs[0]).bookName,
+        availableName(docs, name),
+        content,
+        note,
+      );
+      // createdAt is the workbook creation time, including after its first document is removed.
+      file.createdAt = Math.min(...docs.map((doc) => doc.createdAt));
+      put(file, { tab: docs.length });
+      return file;
+    }),
+  );
 }
 export const sheetsId = (book: string) => book + '/sheets';
 
@@ -1145,15 +1164,18 @@ export function nextCanvasName(docs: FileRecord[]): string {
 
 /** Adds a canvas tab after the last tab (CANVAS-IO-001). */
 export function addCanvas(book: string, content: string) {
-  return editWorkbook(book, (docs, put) => {
-    const file: StoredDocument = {
-      ...newRecord(book, found(docs[0]).bookName, nextCanvasName(docs), content),
-      kind: 'canvas',
-    };
-    file.createdAt = Math.min(...docs.map((doc) => doc.createdAt));
-    put(file, { tab: Math.max(...docs.map((d) => d.tab)) + 1 });
-    return file;
-  });
+  return noted(
+    book,
+    editWorkbook(book, (docs, put) => {
+      const file: StoredDocument = {
+        ...newRecord(book, found(docs[0]).bookName, nextCanvasName(docs), content),
+        kind: 'canvas',
+      };
+      file.createdAt = Math.min(...docs.map((doc) => doc.createdAt));
+      put(file, { tab: Math.max(...docs.map((d) => d.tab)) + 1 });
+      return file;
+    }),
+  );
 }
 
 /** "HTML N" with the smallest N ≥ 1 that no tab of the workbook has, ignoring case. */
@@ -1188,27 +1210,30 @@ export async function addHtmlTab(
         ),
       )
     : undefined;
-  return editWorkbook(book, (docs, put) => {
-    const name = place ? freeName(docs, place.name) : nextHtmlName(docs);
-    const made: StoredDocument = {
-      ...newRecord(book, found(docs[0]).bookName, name, content),
-      kind: 'html',
-      ...(stored && { assets: stored }),
-    };
-    made.createdAt = Math.min(...docs.map((doc) => doc.createdAt));
-    const after = place ? docs.findIndex((d) => d.id === place.after) : -1;
-    if (after === -1) {
-      put(made, { tab: Math.max(...docs.map((d) => d.tab)) + 1 });
+  return noted(
+    book,
+    editWorkbook(book, (docs, put) => {
+      const name = place ? freeName(docs, place.name) : nextHtmlName(docs);
+      const made: StoredDocument = {
+        ...newRecord(book, found(docs[0]).bookName, name, content),
+        kind: 'html',
+        ...(stored && { assets: stored }),
+      };
+      made.createdAt = Math.min(...docs.map((doc) => doc.createdAt));
+      const after = place ? docs.findIndex((d) => d.id === place.after) : -1;
+      if (after === -1) {
+        put(made, { tab: Math.max(...docs.map((d) => d.tab)) + 1 });
+        return made;
+      }
+      // Right after the tab it came from, in its group when it has one.
+      const from = found(docs[after]);
+      if (from.group) made.group = from.group;
+      const order = docs.toSorted((x, y) => x.tab - y.tab);
+      order.splice(order.indexOf(from) + 1, 0, made);
+      reorder(order, put);
       return made;
-    }
-    // Right after the tab it came from, in its group when it has one.
-    const from = found(docs[after]);
-    if (from.group) made.group = from.group;
-    const order = docs.toSorted((x, y) => x.tab - y.tab);
-    order.splice(order.indexOf(from) + 1, 0, made);
-    reorder(order, put);
-    return made;
-  });
+    }),
+  );
 }
 
 /** "Slides N" with the smallest N ≥ 1 that no tab of the workbook has, ignoring case. */
@@ -1238,22 +1263,25 @@ export async function addSlides(
         ),
       )
     : undefined;
-  return editWorkbook(book, (docs, put) => {
-    const file: StoredDocument = {
-      ...newRecord(
-        book,
-        found(docs[0]).bookName,
-        name ? freeName(docs, name) : nextSlidesName(docs),
-        content,
-        note,
-      ),
-      kind: 'slides',
-      ...(stored && { assets: stored }),
-    };
-    file.createdAt = Math.min(...docs.map((doc) => doc.createdAt));
-    put(file, { tab: Math.max(...docs.map((d) => d.tab)) + 1 });
-    return file;
-  });
+  return noted(
+    book,
+    editWorkbook(book, (docs, put) => {
+      const file: StoredDocument = {
+        ...newRecord(
+          book,
+          found(docs[0]).bookName,
+          name ? freeName(docs, name) : nextSlidesName(docs),
+          content,
+          note,
+        ),
+        kind: 'slides',
+        ...(stored && { assets: stored }),
+      };
+      file.createdAt = Math.min(...docs.map((doc) => doc.createdAt));
+      put(file, { tab: Math.max(...docs.map((d) => d.tab)) + 1 });
+      return file;
+    }),
+  );
 }
 
 /** A new workbook of one slides tab, both named `name` (SLIDES-TAB-005). */
@@ -1339,7 +1367,7 @@ export function addSheet(
   before?: string,
   move?: { chart: Chart; name: string },
 ) {
-  return editWorkbook(book, (docs, put, _remove, snapshot, grid) => {
+  const adding = editWorkbook(book, (docs, put, _remove, snapshot, grid) => {
     let n = 1;
     while (hasName(docs, 'Sheet' + n)) n++;
     let name = move?.name ?? 'Sheet' + n;
@@ -1376,6 +1404,7 @@ export function addSheet(
     }
     return tab;
   });
+  return pasted || move ? adding : noted(book, adding);
 }
 
 export function showSheets(book: string, ids: string[]) {

@@ -8,6 +8,7 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState } fro
 import { docView } from '../doc/docState.ts';
 import type { DocSelection } from '../doc/model.ts';
 import { useLatest } from '../sheet/useLatest.ts';
+import { canUndoAdded, undoAdded } from '../store/addedTab.ts';
 import { EditorPosition } from './editorPosition.ts';
 export type TravelPosition = DocSelection & { marks?: MarkChanges | undefined };
 type TravelSelection = { from: TravelPosition; to: TravelPosition };
@@ -139,7 +140,10 @@ export function useEditorState(
       const { undos, redos } = steps.current;
       const from = direction === 'undo' ? undos : redos;
       const entry = from.at(-1);
-      if (entry === undefined) return;
+      if (entry === undefined) {
+        if (direction === 'undo') void undoAdded(documentId);
+        return;
+      }
       const result = commit(entry.ops, direction);
       if ('refused' in result) {
         // What undo would put back no longer fits the model: the history is of no more use.
@@ -168,7 +172,7 @@ export function useEditorState(
       for (const listener of travelled) listener(entry.ops, bookmark?.to);
       focusEditor();
     },
-    [commit, record, travelled, focusEditor],
+    [commit, record, travelled, focusEditor, documentId],
   );
 
   /** Draws the model again: others' changes were applied to it. */
@@ -186,7 +190,7 @@ export function useEditorState(
     },
     [travelled],
   );
-  const canUndo = history.undos.length > 0;
+  const canUndo = history.undos.length > 0 || canUndoAdded(documentId);
   const canRedo = history.redos.length > 0;
 
   return useMemo(

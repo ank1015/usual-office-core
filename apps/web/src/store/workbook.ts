@@ -31,6 +31,7 @@ import { Access, Workbook } from '@usual-office/core/sheets';
 import { Deck, type Op as SlidesOp } from '@usual-office/core/slides';
 
 import { withEdit } from '../doc/changes/history.ts';
+import { forgetAdded } from './addedTab.ts';
 import { currentAuthor } from '../editor/comments/author.ts';
 import {
   loadPictureAssetIds,
@@ -611,6 +612,7 @@ export class OpenWorkbook {
   /** Applies the parts as one change and commits it; returns its reverse. Refused, throws and
    * nothing changes. */
   edit(parts: Part[], note?: CommitNote): Change {
+    forgetAdded();
     const change: Change = { ...this.envelope(), parts };
     const reverse = this.copy.edit(change, note);
     this.#kept.set(change.id, keep(this.id, { change, note }));
@@ -620,6 +622,7 @@ export class OpenWorkbook {
 
   /** Commits a change whose parts the caller already applied (the sheet editor's). */
   record(change: Change, reverse: Change, before: string | undefined, note?: CommitNote): void {
+    forgetAdded();
     this.copy.record(change, reverse, before, note);
     this.#kept.set(change.id, keep(this.id, { change, note }));
     this.#commit();
