@@ -12,6 +12,9 @@ import { expect, test, type Page } from '@playwright/test';
 test.skip(!process.env['PERFORMANCE'], 'Runs only with PERFORMANCE=1, on the reference machine');
 test.use({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 1 });
 
+// One at a time: a test running beside another slows it.
+test.describe.configure({ mode: 'serial' });
+
 const RUNS = 10;
 
 function median(values: number[]): number {
@@ -23,7 +26,7 @@ function median(values: number[]): number {
 type Timing = { layout: number; paint: number; frame: number };
 
 /** The timings of the slide's frame that `act` brings about, in ms: the engine's layout, the
- * painter's paint, and the frame from the layout's start to the paint's end. */
+ * painter's paint, and the frame from the change to the paint's end. */
 async function frame(page: Page, act: () => Promise<void>): Promise<Timing> {
   await page.evaluate(() => performance.clearMeasures('slides:frame'));
   await act();
@@ -49,10 +52,8 @@ function medians(runs: Timing[]): Timing & { line: string } {
   return { ...m, line };
 }
 
-test('SLIDES-RENDER-005: a slide of 30 objects and 300 words in 16 ms, an edit in 8 ms', async ({
-  page,
-}) => {
-  // Two slides of 30 objects with 10 words each, at 1280 × 720.
+/** Two slides of 30 objects with 10 words each, at 1280 × 720, opened. */
+async function openDeck(page: Page) {
   await page.goto('/');
   await page.getByLabel('Import Word document or Excel workbook').setInputFiles({
     name: 'Speed.pptx',
@@ -61,6 +62,13 @@ test('SLIDES-RENDER-005: a slide of 30 objects and 300 words in 16 ms, an edit i
   });
   const thumbnails = page.getByRole('listbox', { name: 'Slides' }).getByRole('option');
   await expect(thumbnails).toHaveCount(2);
+  return thumbnails;
+}
+
+test('SLIDES-RENDER-005: a slide of 30 objects and 300 words in 16 ms, an edit in 8 ms', async ({
+  page,
+}) => {
+  const thumbnails = await openDeck(page);
   // At 100%: the slide painted 1280 wide.
   await page.getByRole('tab', { name: 'View', exact: true }).click();
   await page.getByRole('button', { name: 'Zoom', exact: true }).click();
@@ -99,4 +107,51 @@ test('SLIDES-RENDER-005: a slide of 30 objects and 300 words in 16 ms, an edit i
   );
   expect(slideTimes.frame).toBeLessThanOrEqual(16);
   expect(editTimes.frame).toBeLessThanOrEqual(8);
+});
+
+test('SLIDES-RENDER-005: only the thumbnails in view are drawn', async ({ page }) => {
+  const thumbnails = await openDeck(page);
+  const list = page.getByRole('listbox', { name: 'Slides' });
+  // 64 slides: every slide duplicated five times over.
+  await thumbnails.first().click();
+  for (let i = 0; i < 5; i++) {
+    await list.press('ControlOrMeta+a');
+    await list.press('ControlOrMeta+d');
+  }
+  await expect(thumbnails).toHaveCount(64);
+  // Opened again: the pane scrolled to the shown slide.
+  await page.reload();
+  await expect(thumbnails).toHaveCount(64);
+  await page.waitForTimeout(500);
+
+  /** The thumbnails drawn, and those in the pane's view. */
+  const counts = () =>
+    list.evaluate((el) => {
+      const view = el.getBoundingClientRect();
+      const canvases = [...el.querySelectorAll<HTMLCanvasElement>('.sl-thumb-canvas')];
+      const inView = canvases.filter((c) => {
+        const at = c.getBoundingClientRect();
+        return at.bottom > view.top && at.top < view.bottom;
+      });
+      return {
+        drawn: canvases.filter((c) => c.dataset['drawn']).length,
+        inView: inView.length,
+        inViewDrawn: inView.filter((c) => c.dataset['drawn']).length,
+      };
+    });
+  const top = await counts();
+  // Those in view are drawn, and of the rest only a pane's height more above and below.
+  expect(top.inViewDrawn).toBe(top.inView);
+  expect(top.drawn).toBeLessThanOrEqual(top.inView * 3 + 2);
+
+  // Scrolled to the end: those now in view are drawn.
+  await list.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+  await expect.poll(async () => (await counts()).inViewDrawn).toBe(top.inView);
+  const end = await counts();
+  // oxlint-disable-next-line no-console
+  console.log(
+    `SLIDES-RENDER-005 thumbnails of 64 slides: ${top.drawn} drawn, ${top.inView} in view; ` +
+      `${end.drawn} drawn after scrolling to the end`,
+  );
+  expect(end.drawn).toBeLessThan(64);
 });

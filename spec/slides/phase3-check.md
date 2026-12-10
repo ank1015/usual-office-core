@@ -54,7 +54,7 @@ but wrong) or **not checked**.
 | CHART-004 charts in the editor          | works       | Corpus deck 15 draws both charts.                                                                                                                                                                                                                        |
 | RENDER-003 the painter                  | broken      | See below; no per-slide thresholds are recorded and no test compares.                                                                                                                                                                                    |
 | RENDER-004 fonts                        | not checked | No corpus deck embeds a font.                                                                                                                                                                                                                            |
-| RENDER-005 speed                        | partly      | `app-performance.spec.ts` (PERFORMANCE=1 only). Medians on an M3 Pro: a slide 7.6 to 8.0 ms, an edit 7.7 to 8.7 ms, over the 8 ms limit in 2 runs of 11.                                                                                                 |
+| RENDER-005 speed                        | works       | `app-performance.spec.ts` (PERFORMANCE=1 only). Medians on an M3 Pro, 11 runs: a slide 3.9 ms (3.7 to 4.3), an edit 3.7 ms (3.4 to 4.4); 24 of 64 thumbnails drawn.                                                                                      |
 | RENDER-006 pictures of slides           | works       |                                                                                                                                                                                                                                                          |
 
 RENDER-003 against PowerPoint's pictures in `corpus/powerpoint/renders` (slides 1–3 of decks 03,
@@ -139,10 +139,16 @@ differ); these are not:
 - Viewing mode, Version History, rich notes and link fields were added on `slides-views`, and
   copied text now carries its fields (TEXT-009).
 - RENDER-005, measured by `PERFORMANCE=1 npx playwright test spec/acceptance/app-performance.spec.ts`
-  on an Apple M3 Pro at 1600 × 1000, the slide at 100% (1280 wide), medians of 10 in each of 11 runs:
-  a slide of 30 objects and 300 words shown, frame 7.6 to 8.0 ms (the engine's layout 1.9 ms, the
-  painter 0.3 ms); one letter typed in one object, frame 7.7 to 8.7 ms (layout 1.4 ms, paint
-  0.2 ms). A frame runs from the layout's start to the paint's end, so it holds React's render of
-  the editor in between, about 5.5 ms of it; the painter's time is what it takes to send the
-  canvas its commands, not the GPU's drawing. The edit is at the 8 ms limit, by React's render, not
-  the engine's. Lazy thumbnails for slides out of view were not measured.
+  on an Apple M3 Pro at 1600 × 1000, the slide at 100% (1280 wide), medians of 10 in each of 11 runs.
+  A frame now runs from the change (the edit applied, or another slide shown) to the paint's end,
+  earlier than the layout's start it ran from before. A slide of 30 objects and 300 words shown:
+  frame 3.9 ms, 3.7 to 4.3 (the engine's layout 2.0 ms, the painter 0.3 ms). One letter typed in
+  one object: frame 3.7 ms, 3.4 to 4.4 (layout 1.8 ms, paint 0.3 ms); it was 7.7 to 8.7 ms. The
+  editor's render in the frame went from about 5.5 ms to about 1.5 ms: the Shape Fill and Outline
+  buttons read the drawn slide only when their menu opens, the slide, its look and the theme's
+  colours are read once per version of the deck, the Shape Styles gallery's styles once, the Slide
+  Size button and the thumbnails read the size and the themes without the whole design context,
+  and the spelling marks and the edited slide's thumbnail are drawn after the frame. The painter's
+  time is what it takes to send the canvas its commands, not the GPU's drawing.
+- Thumbnails: of 64 slides, 24 are drawn when the deck opens, the 8 in view and a pane's height
+  above and below; scrolled to the end, those then in view are drawn, 40 in all.

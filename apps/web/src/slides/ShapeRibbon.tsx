@@ -127,6 +127,19 @@ function StyleTile({ book, style }: { book: SlidesBook; style: ShapeStyleView })
   );
 }
 
+/** The Shape Styles gallery's styles: the same for every deck, read once. */
+let shapeStyles: ShapeStyleView[] | undefined;
+function shapeStylesOf(book: SlidesBook): ShapeStyleView[] {
+  if (!shapeStyles) {
+    try {
+      shapeStyles = book.deck.shapeStyles();
+    } catch {
+      return [];
+    }
+  }
+  return shapeStyles;
+}
+
 const shapeLike = (book: SlidesBook, view: SlidesView) =>
   selectedObjects(book, view).filter(
     (o) => o.kind === 'shape' || o.kind === 'textBox' || o.kind === 'connector',
@@ -141,12 +154,7 @@ export function ShapeStylesGallery({
 }: Env & { inline: number; label?: string; text?: boolean }) {
   useDeckVersion(book);
   useView(view, (s) => s.objects);
-  let styles: ShapeStyleView[] = [];
-  try {
-    styles = book.deck.shapeStyles();
-  } catch {
-    styles = [];
-  }
+  const styles = shapeStylesOf(book);
   const off = !shapeLike(book, view).length;
   if (!inline)
     return (
@@ -211,8 +219,11 @@ export function ShapeFillButton({ book, view }: Env) {
   useDeckVersion(book);
   const objects = useView(view, (s) => s.objects);
   const slide = useView(view, (s) => s.slide);
-  const look = drawnLook(book, slide, objects[0]);
-  const value = look?.fill?.type === 'solid' ? look.fill.color.slice(0, 7) : undefined;
+  // The fill as drawn, read when the menu opens.
+  const value = () => {
+    const look = drawnLook(book, slide, objects[0]);
+    return look?.fill?.type === 'solid' ? look.fill.color.slice(0, 7) : undefined;
+  };
   return (
     <MenuButton
       label="Shape Fill"
@@ -222,7 +233,7 @@ export function ShapeFillButton({ book, view }: Env) {
       menuClassName="x-color-menu"
       menu={() =>
         colorMenu({
-          value,
+          value: value(),
           none: 'No Fill',
           more: 'More Shape Fill Colors...',
           theme: themeSwatches(book),
@@ -240,8 +251,11 @@ export function ShapeOutlineButton({ book, view }: Env) {
   const lines = selectedObjects(book, view).some(
     (o) => o.kind === 'connector' || o.geometry === 'line',
   );
-  const look = drawnLook(book, slide, objects[0]);
-  const value = look?.line?.paint.type === 'solid' ? look.line.paint.color.slice(0, 7) : undefined;
+  // The line as drawn, read when the menu opens.
+  const value = () => {
+    const look = drawnLook(book, slide, objects[0]);
+    return look?.line?.paint.type === 'solid' ? look.line.paint.color.slice(0, 7) : undefined;
+  };
   return (
     <MenuButton
       label="Shape Outline"
@@ -251,7 +265,7 @@ export function ShapeOutlineButton({ book, view }: Env) {
       menuClassName="x-color-menu"
       menu={() => [
         ...colorMenu({
-          value,
+          value: value(),
           none: 'No Outline',
           more: 'More Shape Outline Colors...',
           theme: themeSwatches(book),

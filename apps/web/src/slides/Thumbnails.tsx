@@ -7,6 +7,7 @@ import {
   type MouseEvent,
   type PointerEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -29,6 +30,7 @@ import { renameSection } from './sections.ts';
 import { sectionMenu as sectionEntries, slideMenu } from './views/slideMenu.ts';
 import { measure } from './measure.ts';
 import { paintSlide } from './paint.ts';
+import { drawThumb, watchThumb } from './thumbDraw.ts';
 import { ThumbComments } from './comments/Comments.tsx';
 import { useDeckVersion, useRepaint } from './hooks.ts';
 import type { SlidesBook } from './slidesBook.ts';
@@ -45,14 +47,19 @@ function hash(text: string): string {
 const WIDTH = 172;
 
 export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView }) {
-  useDeckVersion(book);
+  const version = useDeckVersion(book);
   const repaint = useRepaint();
   const shown = useView(view, (s) => s.slide);
   const chosen = useView(view, (s) => s.slides);
   const open = useView(view, (s) => s.thumbnails);
   const summary = book.deck.summary();
   // The themes every slide draws with: a change of them draws every thumbnail again.
-  const design = hash(JSON.stringify(book.deck.designContext().themes));
+  const design = useMemo(
+    () => hash(JSON.stringify(book.deck.themes())),
+    // Read again at each version of the deck.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/memo-dependencies
+    [book, version],
+  );
   const list = useRef<HTMLDivElement>(null);
   const menu = useDropdown();
   const sectionMenu = useDropdown();
@@ -335,27 +342,35 @@ function ThumbItem({
   onContextMenu: (e: MouseEvent<HTMLDivElement>) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  // Only a thumbnail in the pane's view is drawn (SLIDES-RENDER-005).
+  useLayoutEffect(() => {
+    const el = canvas.current;
+    return el ? watchThumb(el, el.closest('.sl-thumb-list')) : undefined;
+  }, []);
   // Drawn again when the slide, its layout or master, or a measure or picture changes.
   useLayoutEffect(() => {
     const el = canvas.current;
     if (!el) return;
-    const dpr = window.devicePixelRatio || 1;
-    el.width = Math.round(width * dpr);
-    el.height = Math.round(height * dpr);
-    const ctx = el.getContext('2d');
-    if (!ctx) return;
-    let list;
-    try {
-      list = deck.displayList(slide.id, measure);
-    } catch {
-      return;
-    }
-    paintSlide(ctx, list, {
-      scale: (width * dpr) / deck.summary().width,
-      image: (asset) => imageOf(deck, asset),
-    });
-    // What it shows: drawn again when the slide, a face or a picture changed.
-    el.dataset['drawn'] = `${slide.revision}:${slide.layout}:${repaint}:${design}`;
+    const draw = () => {
+      const dpr = window.devicePixelRatio || 1;
+      el.width = Math.round(width * dpr);
+      el.height = Math.round(height * dpr);
+      const ctx = el.getContext('2d');
+      if (!ctx) return;
+      let list;
+      try {
+        list = deck.displayList(slide.id, measure);
+      } catch {
+        return;
+      }
+      paintSlide(ctx, list, {
+        scale: (width * dpr) / deck.summary().width,
+        image: (asset) => imageOf(deck, asset),
+      });
+      // What it shows: drawn again when the slide, a face or a picture changed.
+      el.dataset['drawn'] = `${slide.revision}:${slide.layout}:${repaint}:${design}`;
+    };
+    return drawThumb(el, el.closest('.sl-thumb-list'), draw);
   }, [deck, slide.id, slide.revision, slide.layout, width, height, repaint, design]);
   return (
     <div

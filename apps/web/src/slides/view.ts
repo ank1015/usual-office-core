@@ -5,6 +5,7 @@ import type { RunSet } from '@usual-office/core/slides';
 
 import type { Pasted } from './paste.ts';
 import { useSyncExternalStore } from 'react';
+import { changeStarts } from './perf.ts';
 
 /** Text being edited in place (SLIDES-EDIT-007): its object, and the selection's ends as
  * UTF-16 offsets into its plain text (equal for a caret). */
@@ -101,6 +102,8 @@ export class SlidesView {
       (Object.keys(this.#state) as (keyof ViewState)[]).every((k) => merged[k] === this.#state[k])
     )
       return;
+    // Another slide shown: the slide's next paint ends its frame (SLIDES-RENDER-005).
+    if (merged.slide !== this.#state.slide) changeStarts();
     this.#state = merged;
     for (const listener of this.#listeners) listener();
   }

@@ -14,6 +14,7 @@ import type {
   SlidesCommentThread as CommentThread,
   SlidesContext as Context,
   SlidesDesignContext as DesignContext,
+  SlidesDesignTheme as DesignTheme,
   SlidesDisplayList as DisplayList,
   SlidesFont as Font,
   SlidesIssue as Issue,
@@ -53,6 +54,7 @@ export type {
   SlidesCommentThread as CommentThread,
   SlidesContext as Context,
   SlidesDesignContext as DesignContext,
+  SlidesDesignTheme as DesignTheme,
   SlidesDisplayList as DisplayList,
   SlidesFillSpec as FillSpec,
   SlidesFont as Font,
@@ -292,6 +294,11 @@ export class Deck implements Disposable {
 
   designContext(): DesignContext {
     return read(() => this.#inner.designContext());
+  }
+
+  /** The deck's themes, their colours and fonts: `designContext`'s `themes`, read alone. */
+  themes(): DesignTheme[] {
+    return read(() => this.#inner.themes());
   }
 
   /** The Shape Styles gallery: the theme's 42 styles in gallery order (SLIDES-THEME-006). */

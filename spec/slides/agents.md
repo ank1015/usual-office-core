@@ -202,6 +202,7 @@ comments are read.
 guessing: the theme's colours resolved, its fonts, each layout with its placeholders' boxes and
 types, the text styles' sizes by level, the slide size and the table and shape styles. Agents
 should use theme colours and placeholders, and `describe` marks objects that use neither.
+`deck.themes()` gives its themes alone.
 
 **Acceptance:**
 

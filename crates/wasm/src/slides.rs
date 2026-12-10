@@ -371,6 +371,15 @@ impl Slides {
         out(&self.inner.design_context())
     }
 
+    /// `SlidesDesignTheme[]` as JSON: the deck's themes, their colours and fonts.
+    ///
+    /// # Errors
+    ///
+    /// Never in practice.
+    pub fn themes(&self) -> Result<String, JsError> {
+        out(&self.inner.themes())
+    }
+
     /// `SlidesShapeStyleView[]` as JSON: the Shape Styles gallery.
     ///
     /// # Errors

@@ -1,6 +1,7 @@
 // Commands on the selected objects' formatting and arrangement (SLIDES-RIBBON-002, -009): fill,
 // outline, style, order, alignment, grouping, rotation and size, each one batch and undo step.
 import type {
+  DisplayList,
   ColorSpec,
   Item,
   LineSpec,
@@ -200,10 +201,35 @@ export function drawnLook(
     return undefined;
   };
   try {
-    return find(book.deck.displayList(slide, measure, {}).items);
+    return find(lookList(book, slide).items);
   } catch {
     return undefined;
   }
+}
+
+/** The slide drawn at the deck's version, for the looks of what is on it. */
+let looked: { book: SlidesBook; version: number; slide: string; list: DisplayList } | undefined;
+function lookList(book: SlidesBook, slide: string): DisplayList {
+  if (looked?.book !== book || looked.version !== book.version || looked.slide !== slide)
+    looked = {
+      book,
+      version: book.version,
+      slide,
+      list: book.deck.displayList(slide, measure, {}),
+    };
+  return looked.list;
+}
+
+/** The theme's colours at the deck's version. */
+let themed: { book: SlidesBook; version: number; colors: Map<string, string> } | undefined;
+function themeColors(book: SlidesBook): Map<string, string> {
+  if (themed?.book !== book || themed.version !== book.version)
+    themed = {
+      book,
+      version: book.version,
+      colors: new Map(book.deck.themes()[0]?.colors ?? []),
+    };
+  return themed.colors;
 }
 
 const SCHEME_NAMES: [string, string][] = [
@@ -232,7 +258,7 @@ function mix(hex: string, toward: number, amount: number): string {
 export function themeSwatches(book: SlidesBook): ThemeSwatch[] | undefined {
   let colors: [string, string][];
   try {
-    colors = book.deck.designContext().themes[0]?.colors ?? [];
+    colors = book.deck.themes()[0]?.colors ?? [];
   } catch {
     return undefined;
   }
@@ -264,10 +290,7 @@ export function schemeHex(book: SlidesBook, color: ColorSpec | undefined | null)
   if (!color) return 'transparent';
   if (typeof color === 'string') return color;
   let hex = color.rgb ?? '#000000';
-  if (color.scheme) {
-    const colors = new Map(book.deck.designContext().themes[0]?.colors ?? []);
-    hex = colors.get(color.scheme) ?? '#000000';
-  }
+  if (color.scheme) hex = themeColors(book).get(color.scheme) ?? '#000000';
   for (const m of color.mods ?? []) {
     const [[name, value]] = Object.entries(m) as [[string, number]];
     if (name === 'shade') hex = mix(hex, 0, 1 - value);
