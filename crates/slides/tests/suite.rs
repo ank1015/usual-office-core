@@ -2319,6 +2319,28 @@ fn the_display_list_carries_effects_text_looks_and_cell_directions() {
         ls.iter().map(|l| l.x + l.width).fold(0.0, f64::max)
     };
     assert!(right(&lines[at..]) < right(&lines[..at]) - 60.0);
+    // `anchor="just"` and `"dist"` are drawn at the bottom, and `anchorCtr` centres the lines,
+    // as PowerPoint's picture of 05-text slide 10 shows them.
+    let boxes = list("05-text.pptx", 10);
+    let text_of = |start: &str| {
+        boxes
+            .iter()
+            .find_map(|i| match i {
+                Item::Text(t)
+                    if t.lines
+                        .first()
+                        .is_some_and(|l| l.runs[0].text.starts_with(start)) =>
+                {
+                    Some(t.lines.clone())
+                }
+                _ => None,
+            })
+            .unwrap()
+    };
+    let bottom = |ls: &[usual_slides::display::TextLine]| ls.last().map_or(0.0, |l| l.y + l.height);
+    let (just, dist) = (text_of("anchor=just"), text_of("anchor=dist"));
+    assert!(dist[0].y > 40.0 && (bottom(&just) - bottom(&dist)).abs() < 0.5);
+    assert!(text_of("anchorCtr")[0].x > 25.0);
     let underlines = runs(&list("05-text.pptx", 2));
     assert!(
         underlines

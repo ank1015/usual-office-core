@@ -121,6 +121,8 @@ A shape's text sits in its geometry's text rectangle (SLIDES-SHAPE-005), less th
 
 **Acceptance:**
 
+- `justified` and `distributed` are drawn at the bottom, as PowerPoint draws them (05-text
+  slide 10); `anchorCenter` centres the lines as a block, each where its alignment put it.
 - A text box with `anchor: 'bottom'` and one line puts the line's bottom at the box's bottom
   less 4.8 px.
 - `columns: { count: 17 }` is refused with `invalid_value`.

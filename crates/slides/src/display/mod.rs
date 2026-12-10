@@ -877,7 +877,7 @@ impl Deck {
                     let grow = new_h - h;
                     let dy = match body.anchor.as_deref() {
                         Some("ctr") => grow / 2.0,
-                        Some("b") => grow,
+                        Some("b" | "just" | "dist") => grow,
                         _ => 0.0,
                     };
                     set.height = Some(Some(new_h));
@@ -1922,6 +1922,7 @@ impl Ctx<'_> {
             frame,
             body.wrap.as_deref() != Some("none"),
             body.anchor.as_deref().unwrap_or("t"),
+            body.anchor_ctr == Some(true),
             usize::try_from(body.num_col.unwrap_or(1)).unwrap_or(1),
             to_px(body.spc_col.unwrap_or(0)),
             lscale,

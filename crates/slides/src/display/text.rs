@@ -316,7 +316,10 @@ fn break_lines(p: &Para, atoms: &[Atom], first: f64, rest: f64) -> Vec<(usize, u
 }
 
 /// Lays out paragraphs in a frame (SLIDES-RENDER-002). `columns` and `gap` split it into
-/// columns; `wrap` false keeps each line whole; `anchor` is `t`, `ctr` or `b`.
+/// columns; `wrap` false keeps each line whole; `anchor` is `t`, `ctr`, `b`, `just` or `dist`
+/// (both drawn at the bottom, as `PowerPoint` draws them: 05-text slide 10); `centred`
+/// (`anchorCtr`) centres the block of lines across the frame, each line kept where its
+/// alignment put it in the block.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(crate) fn lay_out(
     cache: &Cache<'_>,
@@ -324,6 +327,7 @@ pub(crate) fn lay_out(
     frame: Frame,
     wrap: bool,
     anchor: &str,
+    centred: bool,
     columns: usize,
     gap: f64,
     line_scale: f64,
@@ -519,18 +523,31 @@ pub(crate) fn lay_out(
     let overflow = used > frame.height + 0.5;
     let dy = match anchor {
         "ctr" => (frame.height - used) / 2.0,
-        "b" => frame.height - used,
+        "b" | "just" | "dist" => frame.height - used,
         _ => 0.0,
+    };
+    let dx = if centred && columns == 1 && !lines.is_empty() {
+        let left = lines
+            .iter()
+            .map(|l| l.bullet.as_ref().map_or(l.x, |b| b.x.min(l.x)))
+            .fold(f64::INFINITY, f64::min);
+        let right = lines
+            .iter()
+            .map(|l| l.x + l.width)
+            .fold(f64::NEG_INFINITY, f64::max);
+        (frame.width - (right - left)) / 2.0 - left
+    } else {
+        0.0
     };
     for l in &mut lines {
         l.y += frame.y + dy;
         l.baseline += frame.y + dy;
-        l.x += frame.x;
+        l.x += frame.x + dx;
         for r in &mut l.runs {
-            r.x += frame.x;
+            r.x += frame.x + dx;
         }
         if let Some(b) = &mut l.bullet {
-            b.x += frame.x;
+            b.x += frame.x + dx;
         }
     }
     Laid { lines, overflow }
