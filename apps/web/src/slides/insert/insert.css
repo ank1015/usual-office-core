@@ -537,3 +537,54 @@
   line-height: 12px;
   text-align: center;
 }
+
+/* Proofing. */
+.sl-spelling {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.sl-spelling path {
+  fill: none;
+  stroke: #d13438;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.sl-editor-settings-list {
+  display: grid;
+  gap: 6px;
+  min-width: 340px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sl-editor-settings-list legend {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.sl-editor-settings-list label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding-left: 16px;
+}
+
+.sl-language-list {
+  display: grid;
+  gap: 6px;
+}
+
+.sl-language-list select {
+  min-width: 300px;
+  font: inherit;
+}
+
+.sl-language-dialog p {
+  max-width: 300px;
+  margin: 8px 0;
+}

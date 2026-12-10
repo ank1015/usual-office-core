@@ -20,6 +20,8 @@ import { clearCells, fitRows, tableSelected } from '../tables/tables.ts';
 import { openFormatTable, splitMerged, TableTab } from '../tables/TableTab.tsx';
 import type { SlidesView } from '../view.ts';
 import { CropOverlay, useCropping } from './crop.tsx';
+import { proofingLanguageEntry, spellingEntries } from '../review/Review.tsx';
+import { Squiggles } from '../review/Squiggles.tsx';
 import { LinkDialog } from './dialogs.tsx';
 import { openFormatPicture } from './FormatPicture.tsx';
 import { pictureBorderEntries, PictureTab, selectedPicture } from './PictureTab.tsx';
@@ -125,8 +127,28 @@ export function StageExtras({
       <TableOverlay book={book} view={view} list={list} objects={objects} z={z} />
       {cropped && <CropOverlay key={cropped.id} book={book} view={view} object={cropped} z={z} />}
       <CommentMarker book={book} view={view} objects={objects} z={z} />
+      {list && <Squiggles book={book} list={list} z={z} />}
     </>
   );
+}
+
+/** Text's right-click menu: a marked word's Spelling › first, and after Paragraph Options,
+ * Insert Link, Set Proofing Language and New Comment (`152-`). */
+export function textMenu(book: SlidesBook, view: SlidesView, entries: MenuEntry[]): MenuEntry[] {
+  return [
+    ...spellingEntries(book, view),
+    ...entries,
+    { type: 'divider' },
+    {
+      label: 'Insert Link',
+      icon: 'insert:link',
+      run: () => openDialog((close) => <LinkDialog book={book} view={view} close={close} />),
+    },
+    { type: 'divider' },
+    proofingLanguageEntry(book, view),
+    { type: 'divider' },
+    { label: 'New Comment', icon: 'insert:new-comment', run: () => newComment(book, view) },
+  ];
 }
 
 /** A table cell's or a picture's right-click menu, after the clipboard's items; `undefined`
@@ -154,6 +176,8 @@ export function objectMenu(
       },
       { type: 'divider' },
       { label: 'Insert Link', icon: 'insert:link', run: link },
+      { type: 'divider' },
+      proofingLanguageEntry(book, view),
       { type: 'divider' },
       { label: 'New Comment', icon: 'insert:new-comment', run: () => newComment(book, view) },
     ];

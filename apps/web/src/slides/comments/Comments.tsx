@@ -10,6 +10,7 @@ import { Button, Group, MenuButton, openPane, RibbonTab } from '../../editor/rib
 import { Dropdown, MenuEntries, useDropdown } from '../../editor/ribbon/menu.tsx';
 import { run, selectedObjects } from '../commands.ts';
 import { useDeckVersion } from '../hooks.ts';
+import { MarkAllAsRead, ProofingButton } from '../review/Review.tsx';
 import type { SlidesBook } from '../slidesBook.ts';
 import { type SlidesView, useView } from '../view.ts';
 
@@ -422,7 +423,8 @@ export function CommentMarker({
   );
 }
 
-/** The Review tab: Proofing and Check Accessibility are others'; the comment commands here. */
+/** The Review tab (`148-`): Proofing ⌄, Mark All as Read and the comment commands; Check
+ * Accessibility (Phase 5) and Show Changes (the hosted product's) are left out. */
 export function CommentsGroup({ book, view }: Env) {
   useDeckVersion(book);
   const state = usePaneState(view);
@@ -508,6 +510,12 @@ export function CommentsGroup({ book, view }: Env) {
 export function ReviewTab({ book, view }: Env) {
   return (
     <RibbonTab label="Review">
+      <Group name="Proofing">
+        <ProofingButton />
+      </Group>
+      <Group name="Activity">
+        <MarkAllAsRead />
+      </Group>
       <CommentsGroup book={book} view={view} />
     </RibbonTab>
   );

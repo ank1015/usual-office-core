@@ -59,7 +59,7 @@ import { endEditing, plainText, startEditing, typeText } from './textEdit.ts';
 import { hitText, paragraphAt, textItemOf, toItem, wordAt } from './textGeometry.ts';
 import { imageOf } from './images.ts';
 import { useCropping } from './insert/crop.tsx';
-import { objectMenu, StageExtras } from './insert/extras.tsx';
+import { objectMenu, StageExtras, textMenu } from './insert/extras.tsx';
 import { measure } from './measure.ts';
 import { gluable, lineTool, objectUnder, type Site, siteNear, sitesOf, unglued } from './glue.ts';
 import { type Matrix, paintSlide } from './paint.ts';
@@ -347,7 +347,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         field()?.focus({ preventScroll: true });
         document.execCommand(name);
       };
-      return [
+      return textMenu(book, view, [
         { label: 'Cut', icon: 'cut', shortcut: 'mod+x', run: () => command('cut') },
         { label: 'Copy', icon: 'copy', shortcut: 'mod+c', run: () => command('copy') },
         {
@@ -369,7 +369,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
           icon: 'doc:paragraph-options',
           run: () => openParagraph(book, view),
         },
-      ];
+      ]);
     }
     const clipboard: MenuEntry[] = [
       {
