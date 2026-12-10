@@ -557,6 +557,28 @@ impl Slides {
             .map_err(refusal)?)
     }
 
+    /// A slide's notes as the notes pane shows them, `SlidesTextItem` or `null` as JSON, laid
+    /// out at `width` px with `measure` (SLIDES-EDIT-001).
+    ///
+    /// # Errors
+    ///
+    /// `not_found`.
+    #[wasm_bindgen(js_name = notesText)]
+    pub fn notes_text(
+        &self,
+        slide: &str,
+        width: f64,
+        options_json: Option<String>,
+        measure: &MeasureFn,
+    ) -> Result<String, JsError> {
+        let o = options(options_json)?;
+        let m = JsMeasurer(measure);
+        out(&self
+            .inner
+            .notes_text(slide, width, &o, Some(&m))
+            .map_err(refusal)?)
+    }
+
     /// `SlidesMasterView[]` as JSON: each master with its layouts (SLIDES-MODEL-018).
     ///
     /// # Errors

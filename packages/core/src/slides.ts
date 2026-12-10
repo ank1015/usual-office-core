@@ -7,6 +7,7 @@ import { parseJson } from './json.ts';
 export { CoreError } from './errors.ts';
 import { Slides as WasmSlides } from '../wasm/usual_wasm.js';
 import type {
+  SlidesTextItem as TextItem,
   SlidesApplied as Applied,
   SlidesCommentThread as CommentThread,
   SlidesContext as Context,
@@ -366,6 +367,19 @@ export class Deck implements Disposable {
    * (SLIDES-RENDER-006). */
   notesPage(slide: string, measurer: Measurer, options: DisplayOptions = {}): NotesPage {
     return read(() => this.#inner.notesPage(slide, JSON.stringify(options), measureFn(measurer)));
+  }
+
+  /** A slide's notes as the notes pane shows them: laid out at `width` px, named
+   * `<slide>:notes`; `null` while the slide has no notes body (SLIDES-EDIT-001). */
+  notesText(
+    slide: string,
+    width: number,
+    measurer: Measurer,
+    options: DisplayOptions = {},
+  ): TextItem | null {
+    return read(() =>
+      this.#inner.notesText(slide, width, JSON.stringify(options), measureFn(measurer)),
+    );
   }
 
   /** The masters, each with its layouts and the slides on them (SLIDES-MODEL-018). */

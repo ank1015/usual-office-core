@@ -115,6 +115,10 @@ else the notes master, else PowerPoint's default), and `items` the notes page's 
 master's styles, and the page number as the slide's number). The painter draws the slide's
 display list into the `slide` box, framed by a 1 px black line, then the items.
 
+The notes pane's text is `deck.notesText(slide, width, measurer)`: the notes body's text item laid
+out at `width` px from the top, as tall as it runs, with the id `<slide>:notes` the text
+operations take; `null` while the slide has no notes body.
+
 A PDF or printed page keeps text as text and uses the painter's fonts: each page is an SVG of
 the page's size; the items before a text item are painted by the painter into a picture under
 it, and each run of a text item with a solid fill is an SVG `<text>` at the engine's baseline

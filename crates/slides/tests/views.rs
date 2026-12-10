@@ -165,6 +165,42 @@ fn a_notes_page_has_the_slide_box_and_the_notes() {
 }
 
 #[test]
+fn the_notes_pane_text_runs_at_its_width_from_the_top_named_for_the_text_ops() {
+    let m = FixedMeasurer;
+    let o = DisplayOptions::default();
+    let mut deck = Deck::create(NewSize::Widescreen).unwrap();
+    assert!(
+        deck.notes_text("s1", 300.0, &o, Some(&m))
+            .unwrap()
+            .is_none()
+    );
+    run(
+        &mut deck,
+        json!({ "type": "insertText", "target": "s1:notes", "at": 0, "text": "" }),
+    );
+    let empty = deck.notes_text("s1", 300.0, &o, Some(&m)).unwrap().unwrap();
+    assert_eq!((empty.id.as_str(), empty.lines.len()), ("s1:notes", 1));
+    let long = "word ".repeat(80);
+    run(
+        &mut deck,
+        json!([
+            { "type": "insertText", "target": "s1:notes", "at": 0, "text": long },
+            { "type": "formatText", "target": "s1:notes", "from": 0, "to": 4, "set": { "bold": true } },
+        ]),
+    );
+    let item = deck.notes_text("s1", 300.0, &o, Some(&m)).unwrap().unwrap();
+    assert!(item.lines.len() > 3, "{}", item.lines.len());
+    assert!(item.lines.iter().all(|l| l.x + l.width <= 300.0));
+    assert!(item.lines[0].y + item.transform[5] < 20.0);
+    assert!(item.lines[0].runs[0].font.bold);
+    assert_eq!(
+        deck.text_format("s1:notes", 0, 4).unwrap().run.bold,
+        Some(true)
+    );
+    assert!(deck.notes_text("s9", 300.0, &o, Some(&m)).is_err());
+}
+
+#[test]
 fn a_template_is_saved_with_its_content_type_and_the_report_lists_what_is_left_out() {
     let deck = Deck::create(NewSize::Widescreen).unwrap();
     assert!(deck.import_report().is_empty());

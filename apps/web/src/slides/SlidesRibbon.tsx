@@ -331,6 +331,8 @@ function FontControls({ mini = false }: { mini?: boolean }) {
   const [color, setColor] = useState('#c00000');
   const [highlight, setHighlight] = useState('#ffff00');
   const off = !state.any;
+  // The notes keep one size: PowerPoint turns the sizes off there.
+  const notes = view.state.editing?.id.endsWith(':notes') === true;
   const pickHighlight = (picked: string | null) => {
     if (picked !== null) setHighlight(picked);
     formatText(book, view, { highlight: picked });
@@ -361,6 +363,7 @@ function FontControls({ mini = false }: { mini?: boolean }) {
         />
         <ComboBox
           label="Font Size"
+          disabled={notes}
           value={state.size === undefined ? '' : String(state.size)}
           width={56}
           menu={() =>
@@ -380,13 +383,13 @@ function FontControls({ mini = false }: { mini?: boolean }) {
       <Button
         label="Grow Font Size"
         icon="grow-font"
-        disabled={off}
+        disabled={off || notes}
         onClick={() => formatText(book, view, { size: stepSize(state.size, 1) })}
       />
       <Button
         label="Shrink Font Size"
         icon="shrink-font"
-        disabled={off}
+        disabled={off || notes}
         onClick={() => formatText(book, view, { size: stepSize(state.size, -1) })}
       />
       <Button

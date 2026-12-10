@@ -214,8 +214,23 @@ impl Deck {
     /// `not_found` for a missing object; `invalid_value` for an object without text or a range
     /// past the text's end.
     pub fn text_format(&self, target: &str, from: usize, to: usize) -> Result<TextFormat, Error> {
+        // A slide's notes `<slide>:notes` are its notes page's body.
+        let body_id = target.strip_suffix(":notes").and_then(|slide| {
+            let notes = self.slide(slide)?.notes.as_ref()?;
+            notes
+                .xml
+                .c_sld
+                .as_deref()?
+                .sp_tree
+                .as_deref()?
+                .shapes
+                .iter()
+                .find(|s| s.placeholder().is_some_and(|p| p.kind() == "body"))
+                .map(|s| s.id().to_owned())
+        });
+        let id = body_id.as_deref().unwrap_or(target);
         let (owner, shape) = self
-            .shape(target)
+            .shape(id)
             .ok_or_else(|| Error::not_found("object", target))?;
         let own = self.text(target)?;
         let empty = usual_drawingml::text::TextBody {
@@ -223,7 +238,7 @@ impl Deck {
             ..Default::default()
         };
         let text = self
-            .resolved_body(target, own.unwrap_or(&empty))
+            .resolved_body(id, own.unwrap_or(&empty))
             .ok_or_else(|| Error::invalid(format!("{target:?} has no text")))?;
         let length = own.map_or(0, |b| b.plain_text().encode_utf16().count());
         let (from, to) = (from.min(to), from.max(to));

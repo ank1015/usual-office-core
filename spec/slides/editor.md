@@ -14,6 +14,15 @@ middle on the app's backdrop, fitted to the window until zoomed, and the notes p
 when Notes is on (resizable, "Click to add notes"). Task panes (Format, Comments, Animation,
 Selection, Accessibility) open at the right, 320 px wide.
 
+The notes are rich text: the engine lays them out at the pane's width (`deck.notesText`,
+SLIDES-RENDER-006) and the painter draws them, and they are edited in place as a slide's text is
+(SLIDES-EDIT-007), through the text operations on `<slide>:notes`. Home's font and paragraph
+commands apply to them, Bold, Italic, Underline, Highlight, Font Color, More Font Options,
+Bullets, Numbering and Align among them; Font Size, Grow Font and Shrink Font are off there, as
+in PowerPoint for the web (`194-notes-selection-ribbon.png`). Their right-click menu is edited
+text's (`195-notes-menu.png`). The notes master is kept from the file (SLIDES-MODEL-012) and has
+no view, as in PowerPoint for the web.
+
 **Acceptance (Chromium, 1512 × 862):**
 
 - A new presentation shows the thumbnails pane at the left, 220 to 240 px wide, the slide in
@@ -24,6 +33,9 @@ Selection, Accessibility) open at the right, 320 px wide.
 - Notes on shows the notes pane under the slide with "Click to add notes"; typing "Say hi"
   there sets the slide's notes to "Say hi" as one undo step, kept after a reload. Dragging its
   top edge makes it taller and the slide smaller. Notes off hides it.
+- Selecting "hi" in the notes and pressing Bold, then Bullets, makes it bold and the paragraph
+  bulleted (`deck.textFormat('<slide>:notes', 4, 6)` bold); Font Size is off while the notes
+  are edited.
 - The thumbnails pane's collapse button hides it and gives the slide the width; its expand
   button shows it again.
 

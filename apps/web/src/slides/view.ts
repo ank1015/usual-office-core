@@ -82,11 +82,15 @@ export class SlidesView {
 
   set(next: Partial<ViewState>): void {
     const merged = { ...this.#state, ...next };
-    // Editing ends with its object's selection or slide (a table cell's object is its table).
+    // Editing ends with its object's selection or slide (a table cell's object is its table);
+    // the notes' with the keyboard leaving the notes pane.
+    const notes = merged.editing?.id === `${merged.slide}:notes`;
     if (
       merged.editing &&
       (merged.slide !== this.#state.slide ||
-        !merged.objects.includes(merged.editing.id.split(':')[0] ?? ''))
+        (notes
+          ? merged.focus !== 'notes'
+          : !merged.objects.includes(merged.editing.id.split(':')[0] ?? '')))
     ) {
       merged.editing = undefined;
       merged.pending = undefined;
