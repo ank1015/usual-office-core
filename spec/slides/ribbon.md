@@ -31,59 +31,65 @@ PowerPoint's orange accent in place of Excel's green.
   their phases come; the selected tab is underlined in PowerPoint's orange (#c43e1c).
 - The ribbon is one row in a rounded card; narrowing the window moves the last groups into ⋯,
   and its ⌄ collapses and shows it again.
-- Selecting a shape, text box or line adds the Shape tab after View, in orange, and selects it
-  when a shape is drawn; deselecting takes it away and goes back to Home.
+- Selecting a shape, text box or line adds the Shape tab after View, its name in orange, and
+  selects it when a shape is drawn; deselecting takes it away and goes back to Home.
 
 ### SLIDES-RIBBON-002: Home
 
-`02-home-ribbon.png`: Undo ⌄ · Paste ⌄ · Format Painter | New Slide ⌄ (the layouts) · Layout ⌄ ·
-Hide Slide | Font · Font Size · Grow Font · Shrink Font · Bold · Italic · Underline ⌄ ·
-Highlight ⌄ · Font Color ⌄ · More Font Options (Strikethrough, Subscript, Superscript,
-Character Spacing ›, Change Case ›, Text Shadow, Clear Formatting) | Bullets ⌄ · Align ⌄ · More
-Paragraph Options (Numbering ⌄, Decrease and Increase List Level, Line Spacing ›, Text
-Direction ›, Align Text ›, Columns ›) | Shapes ⌄ · Shape Fill ⌄ · Shape Outline ⌄ · Arrange ⌄ ·
-Quick Styles ⌄ | Find ⌄ (Find, Replace) · Select ⌄ (Select All, Selection Pane). Dictate,
-Designer and Copilot are left out.
+`02-home-ribbon.png`, as PowerPoint for the web's: Undo ⌄ | Paste ⌄ · Format Painter (Cut,
+Copy, Paste, Duplicate in Paste ⌄; Delete in ⋯) | New Slide ⌄ · Layout ⌄ · Hide Slide | Font ·
+Font Size · Grow Font Size · Shrink Font Size · Bold · Italic · Underline · Highlight ⌄ · Font
+Color ⌄ · More Font Options (Strikethrough, Subscript, Superscript, Change Case ›, Clear
+Formatting) | Bullets ⌄ · Align ⌄ · More Paragraph Options (Numbering Library ›, Decrease and
+Increase List Level, Line Spacing ›, Left To Right, Right To Left, Paragraph Options) | Shapes ⌄
+· Shape Fill ⌄ · Shape Outline ⌄ · Quick Styles ⌄ · Arrange ⌄ | Find ⌄ (Find, Replace). Dictate,
+Add-ins, Designer and Copilot are left out.
 
 **Acceptance (Chromium):**
 
 - The controls are in the order above, each group separated as in `02-home-ribbon.png`.
-- New Slide adds a slide with the layout PowerPoint picks; its ⌄ and Layout ⌄ show each layout's
-  picture (drawn by the painter, with its placeholders' prompts) and name, and add or set the
-  one chosen.
+- New Slide adds a slide with the layout PowerPoint picks. Its ⌄ and Layout ⌄ are a gallery
+  headed by the master's name, three columns of the layouts' pictures (their placeholders'
+  outlines, from the layout's view) and names; the slide's layout is outlined in Layout ⌄.
 - Layout ⌄ changes the selected slides' layout; Hide Slide hides and shows them, and shows
   whether they are hidden.
 - With a shape whose text is all Calibri 18 selected, Font and Font Size show "Calibri" and
-  "18"; with text of two sizes, Font Size is empty; theme fonts show as "Calibri Light
-  (Headings)" and "Calibri (Body)" in the list's Theme Fonts.
+  "18"; with text of two sizes, Font Size is empty. The font list has no Theme Fonts, as
+  PowerPoint for the web's.
 - Bold, Italic and Underline set the selection's text (or the next typing at a caret), as one
   undo step, and show pressed when it all has it; Grow Font goes from 18 to 20 and Shrink Font
   back, by PowerPoint's steps.
-- Highlight ⌄ and Font Color ⌄ pick theme or standard colours (and No Color for highlight).
-- More Font Options has Strikethrough, Subscript, Superscript, Character Spacing › (Very Tight,
-  Tight, Normal, Loose, Very Loose), Change Case › (Sentence case, lowercase, UPPERCASE,
-  Capitalize Each Word, tOGGLE cASE), and Clear Formatting, each one undo step.
-- Bullets ⌄ (None, the bullet characters) and Numbering ⌄ (None, 1., 1), I., A., a), a., i.)
-  set the paragraphs' bullets; Decrease and Increase List Level change their level; Line
-  Spacing › (1.0, 1.5, 2.0, 2.5, 3.0), Align ⌄, Text Direction ›, Align Text › (Top, Middle,
-  Bottom) and Columns › (One, Two, Three) set them.
-- Format Painter copies the selected text's character formatting, or the shape's fill, line and
-  effects, and the next click on text or a shape applies it; a double-click keeps it on until
-  Escape.
-- Shape Fill ⌄ (theme colours, standard colours, No Fill, More Colors…) and Shape Outline ⌄
-  (colours, No Outline, Weight ›, Dashes ›, Arrows ›) set the selected shapes' fill and line.
+- Highlight ⌄: the highlight colours, Eyedropper and No Color. Font Color ⌄: Theme Colors,
+  Standard Colors, More Colors... and Eyedropper (off in browsers without one).
+- More Font Options: Strikethrough, Subscript (⌘⇧-), Superscript (⌘⇧+), Change Case ›
+  (Sentence case., lower case, UPPER CASE, Capitalize Each Word, tOGGLE cASE, keeping each run's
+  formatting, SLIDES-TEXT-002), Clear Formatting, each one undo step.
+- Bullets ⌄: Bullets (None and six characters) and Multi-Level List tiles. Numbering Library ›:
+  None and seven schemes. Decrease and Increase List Level change the level; Line Spacing ›
+  (1.0 to 3.0, Line Spacing Options...); Left To Right and Right To Left set the direction.
+- Align ⌄: an Alignment tile row for Left, Center, Right and Justify, and one for Top, Middle
+  and Bottom.
+- Paragraph Options and Line Spacing Options... open the Paragraph dialog: Alignment;
+  Indentation (Before text, Special: (none), First line or Hanging, By); Spacing (Before, After,
+  Line Spacing: Single, 1.5 lines, Double, Exactly or Multiple, At).
+- Format Painter copies the selected text's character formatting, or the shape's fill and line,
+  and the next click on text or a shape applies it; a double-click keeps it on until Escape.
+- Shape Fill ⌄ (Theme Colors, Standard Colors, No Fill, More Shape Fill Colors..., Eyedropper)
+  and Shape Outline ⌄ (the same, No Outline, Weight › ½, 1, 2¼, 4½ pt, Dashes › Solid, Round
+  Dot, Dash, Arrows › with a line selected) set the selected shapes' fill and line.
 - Quick Styles ⌄ shows the theme's shape styles (SLIDES-THEME-006), each drawn in the theme's
   colours; choosing one sets the selected shapes' fill, line and text colour.
-- Arrange ⌄: Bring to Front, Bring Forward, Send Backward, Send to Back; Group, Ungroup,
-  Regroup; Align › (Left, Center, Right, Top, Middle, Bottom, to the slide with one object or
-  to each other with more; Distribute Horizontally and Vertically with three or more); Rotate ›
-  (Right 90°, Left 90°, Flip Vertical, Flip Horizontal); Selection Pane. Each is one undo step.
+- Arrange ⌄: Bring to Front (⌘⇧F), Bring Forward, Send Backward, Send to Back; Group, Ungroup,
+  Regroup; Align › (Align to Slide or Align Selected Objects, then Left, Center, Right, Top,
+  Middle, Bottom, and Distribute Horizontally and Vertically); Rotate › (Right 90°, Left 90°,
+  Flip Vertical, Flip Horizontal, More Rotation Options...); Selection Pane (⌘F10). Each is one
+  undo step.
 - Find opens a find bar that finds text in every slide's objects and notes, in order, selecting
   each match on its slide with Next and Previous; Replace replaces the match, and Replace All
   every match, as one undo step, saying how many.
-- Select › Select All selects every object on the slide; Selection Pane opens at the right,
-  listing the slide's objects front to back, with each one's eye to hide and show it, a
-  double-click to rename it, dragging to reorder, and Show All and Hide All.
+- The Selection Pane lists the slide's objects front to back, groups with their children
+  folded under a twist; each has an eye to hide and show it and a double-click renames it in
+  place; Show All, Hide All, Bring Forward (▲) and Send Backward (▼) are at its top.
 
 ### SLIDES-RIBBON-003: Insert
 
@@ -112,19 +118,18 @@ crosses; Lasso Select selects the strokes inside it.
 
 ### SLIDES-RIBBON-005: Design
 
-`05-design-ribbon.png`: Slide Layout ⌄ · Slide Size ⌄ (Standard, Widescreen, Custom Slide
-Size…) · Format Background. Themes and Variants are Not planned for now (a deck keeps its
+`05-design-ribbon.png`: Slide Size ⌄ (Standard (4:3), Widescreen (16:9), Custom Slide Size...)
+· Background ⌄. Themes and Variants are Not planned for now (a deck keeps its
 file's themes, and a new deck uses Usual, SLIDES-THEME-007). Visualize Slide and Design
 Suggestions are left out; asking an agent to restyle a slide is the hosted product's.
 
 **Acceptance (Chromium, 1512 × 862):**
 
-- Slide Layout ⌄ is the same layout gallery as Home's Layout.
-- Slide Size ⌄: Standard (4:3), Widescreen (16:9), and Custom Slide Size… (a dialog with Width,
-  Height, Orientation and the preset sizes). Changing to a smaller size asks Maximize or Ensure
-  Fit, which scale the objects as `setSlideSize`'s `maximize` and `fit` do; one undo step.
-- Background ⌄: Format Background (the Format pane for the slide's background), Hide Background
-  Graphics, and Reset Background.
+- Custom Slide Size... opens the Slide Size dialog: Slide size for (the Display, Print and Other
+  presets, or Custom), Width, Height, Slide orientation (Landscape, Portrait) and Slide scale
+  (Scale to fit, Crop), set with `setSlideSize` as one undo step.
+- Background ⌄, headed Format Background: Solid Fill (a split item with the colours), Insert
+  Picture › This Device..., Apply to All and Reset Background.
 
 ### SLIDES-RIBBON-006: Transitions
 
@@ -164,7 +169,10 @@ plays; Start, Duration and Delay change it; Move Earlier and Later reorder it.
 - Zoom opens PowerPoint's Zoom dialog: Fit, 400%, 200%, 100%, 66%, 50%, 33% or a percent from
   10 to 400; OK sets the slide's zoom. Fit To Window fits the slide to the window.
 - In Slide Sorter, Notes, Zoom and Fit To Window are off.
-- Ruler opens what SLIDES-EDIT-006 says.
+- Ruler shows inch rulers above and beside the slide (also on the slide's right-click menu).
+  While text is edited, their 0 is where the text starts, and the top one has the paragraph's
+  first-line, hanging and left indent markers and its tab stops: dragging a marker sets the
+  indent, a click adds a tab stop, and a tab stop dragged off the ruler is taken away.
 - From Beginning starts the show at slide 1 (Phase 4); Check Accessibility lists findings.
 
 ### SLIDES-RIBBON-009: Contextual tabs
@@ -186,8 +194,9 @@ plays; Start, Duration and Delay change it; Move Earlier and Later reorder it.
 
 - The Shape tab shows, as in `11-shape-ribbon.png`: Change Shape ⌄ · Text Box | the Shape Styles
   gallery (two styles inline, ⌄ for all) | Shape Fill ⌄ · Shape Outline ⌄ | Alt Text | Arrange ⌄
-  | Width (inches, with arrows) · Height; Shape Effects, WordArt Styles, Text Fill, Text Outline,
-  Text Effects and Format Pane follow in the ribbon's overflow.
+  | Width (inches, with arrows) · Height; Shape Effects, WordArt Styles, Text Fill, Text Outline
+  and Text Effects follow in the ribbon's overflow. The Format Options pane opens from the
+  object's right-click menu and from Rotate › More Rotation Options....
 - Change Shape ⌄ is the Shapes gallery; choosing one changes the selected shapes' geometry,
   keeping their boxes, text and formatting (`changeShape`), as one undo step.
 - Text Box is the Insert tab's.
@@ -196,7 +205,11 @@ plays; Start, Duration and Delay change it; Move Earlier and Later reorder it.
 - Shape Effects ⌄: Shadow ›, Reflection ›, Glow ›, Soft Edges › with PowerPoint's presets.
 - WordArt Styles ⌄, Text Fill ⌄, Text Outline ⌄ and Text Effects ⌄ set the text of the shape
   (or the selected text while editing).
-- Alt Text opens the Alt Text pane, with a description box and Mark as decorative.
+- Alt Text opens the Alt Text pane, with PowerPoint's text, a description box and Mark as
+  decorative.
+- Format Options pane: Shape Options (Width, Height, Rotation Angle, Lock Aspect Ratio), Text
+  Options (Do not Autofit, Shrink text on overflow, Resize shape to fit text; the four
+  margins), Shadow and Reflection (a switch, Color, Transparency, Size, Blur, Angle, Distance).
 - Width and Height show the selection's size in inches to two places; typing 3" and Enter makes
   it 3 inches (288 px); the arrows step by 0.1".
 - Edit Points and Merge Shapes (later round).

@@ -30,12 +30,13 @@ Selection, Accessibility) open at the right, 320 px wide.
 ### SLIDES-EDIT-002: The thumbnails pane
 
 Each slide's number (with a hidden slide's number struck through), its thumbnail, and its
-section headers (with collapse, rename and the section menu). Click, Shift-click and ⌘-click
+section headers (renamed in place, with the section menu; no collapse and no count, as
+PowerPoint for the web's). Click, Shift-click and ⌘-click
 select slides. Dragging moves them, and between sections. Enter adds a slide after the selected
 one, with the layout PowerPoint picks (the next slide's, or Title and Content after the title
 slide). Delete and Backspace delete. The right-click menu is PowerPoint's
-(`24-slide-menu.jpg`): Cut, Copy, Paste, New Slide, Duplicate Slide, Delete Slide, Slide
-Layout ›, Hide Slide, Link to this Slide, Add Section, New Comment.
+(`24-slide-menu.jpg`): Cut, Copy, Paste | New Slide, Duplicate Slide, Delete Slide | Slide
+Layout › | Hide Slide | Link to this Slide | Add Section (New Comment comes with comments).
 
 **Acceptance (Chromium):**
 
@@ -51,40 +52,25 @@ Layout ›, Hide Slide, Link to this Slide, Add Section, New Comment.
   and the deck keeps it.
 - The right-click menu has PowerPoint's items in its order; Duplicate Slide adds a copy after
   the slide and Slide Layout › Two Content changes its layout.
-- A deck with sections shows each section's header above its first slide, with its name and
-  slide count; clicking the header selects its slides, and its arrow collapses and expands
-  them.
-- Add Section on the second slide adds a section "Untitled Section" starting there and starts
-  renaming it; typing "Middle" and Enter renames it. Before it, the slides above are in
+- A deck with sections shows each section's name above its first slide; clicking it selects
+  its slides and a double-click renames it in place.
+- Add Section on the second slide adds a section "Untitled Section" starting there, its name a
+  field to type over; typing "Middle" and Enter renames it. Before it, the slides above are in
   "Default Section".
-- The header's right-click menu has Rename Section, Remove Section, Remove Section & Slides,
-  Move Section Up and Move Section Down, each one undo step.
-- Dragging a slide into another section moves it there.
-
-### SLIDES-EDIT-003: Selecting objects
-
-A click selects the frontmost object under the pointer (SLIDES-SHAPE-017), a second click on a
-group selects the child, and a drag on the empty slide draws a selection rectangle. Shift-click
-adds and removes. Tab and Shift-Tab go through the objects in stacking order. Escape selects the
-parent, then nothing. ⌘A selects every object on the slide, or all text while editing text.
-Hidden and locked objects are selected only from the Selection pane.
-
-**Acceptance (Chromium):**
-
-- A click on a shape selects it with its handles; a click on the empty slide selects nothing.
-- Where two shapes overlap, a click selects the front one.
-- A drag on the empty slide around two of three shapes selects those two.
-- Shift-click adds a shape and Shift-click again takes it out.
+- The header's right-click menu has Rename Section, Remove Section, Move Section Up and Move
+  Section Down, each one undo step.
+- Dragging a slide onto a section's name moves it to the top of that section
+  (`moveSlides`'s `section`); dropped between slides, it joins the section of the slide before.
 - Tab goes through the slide's objects in stacking order and Shift-Tab back; Escape selects
   nothing; ⌘A selects every object on the slide.
 - A click on a group selects the group, and a second click the child under the pointer, with
   the group's box shown dashed; Escape then selects the group, and again nothing.
 - Dragging a child moves only it; a resize of the group scales its children.
-- The right-click menu on objects is PowerPoint's: Cut, Copy, Paste, Edit Text (shapes with
-  text), Group › (Group, Ungroup, Regroup), Bring to Front › (Bring to Front, Bring Forward),
-  Send to Back › (Send to Back, Send Backward), Size and Position…, Format Shape…, Alt Text…,
-  and Delete; a right-click on the empty slide has Paste, Layout ›, Format Background…, Grid
-  and Guides › and New Slide.
+- The right-click menu on objects is PowerPoint's: Cut, Copy, Paste | Layers (the Selection
+  Pane), Group ›, Change Shape ›, Format Options, Arrange › (Bring to Front, Bring Forward, Send
+  Backward, Send to Back) | Alt Text. While editing text: Cut, Copy, Paste | Bullets ›,
+  Numbering ›, Paragraph Options. On the empty slide: Paste | Slide Layout ›, Background › |
+  Ruler.
 
 ### SLIDES-EDIT-004: Handles
 
@@ -137,28 +123,20 @@ dragging with Alt or Option duplicates. Shift while dragging moves along one axi
 - Alt or Option while dragging leaves the objects where they were and drops copies, one undo
   step; the copies are selected.
 
-### SLIDES-EDIT-006: Rulers, gridlines and guides
+### SLIDES-EDIT-006: Rulers
 
-View › Ruler shows rulers, with the text's indents and tabs while editing text. Gridlines and
-drawing guides (View, and the right-click menu's Grid and Guides) are kept per deck in its view
-settings, which a .pptx keeps in `viewProps.xml`.
+View › Ruler (and the slide's right-click menu) shows rulers, with the text's indents and tabs
+while editing text. PowerPoint for the web has no gridlines or drawing guides, so there are
+none (catalogue's Not planned); a .pptx's grid and guide settings in `viewProps.xml` are kept.
 
 **Acceptance (Chromium):**
 
-- View › Ruler shows a horizontal and a vertical ruler along the slide, in inches (centimetres
-  in metric locales) with 0 at the slide's centre, as PowerPoint's; Ruler again hides them.
+- View › Ruler shows a horizontal and a vertical ruler along the slide, in inches, with 0 at
+  the slide's top left, or where the edited text starts; Ruler again hides them.
 - While editing text, the horizontal ruler shows the paragraph's first-line indent, hanging
   indent and left indent markers and its tab stops, over the text's box; dragging a marker sets
-  `marginLeft` and `indent` for the paragraphs the caret's range touches, as one undo step.
-- View › Gridlines draws the grid every 1/12 inch's multiple the deck's spacing gives (default
-  0.083 in), under the selection's handles; View › Guides shows the deck's guides, a horizontal
-  and a vertical through the centre in a new deck.
-- Dragging a guide moves it and shows its distance from the centre; dragging it off the slide
-  removes it. Grid and Guides › Add Vertical Guide and Add Horizontal Guide add one at the
-  centre.
-- Grid and Guides › Snap to Grid, Display Grid, Display Guides, Smart Guides and the grid's
-  spacing are kept in the deck's view settings, and after Download as PowerPoint and opening the
-  file again they are the same.
+  `marginLeft` and `indent` for the paragraphs the caret's range touches, as one undo step. A
+  click on the ruler adds a tab stop there; dragging one moves it, and off the ruler removes it.
 
 ### SLIDES-EDIT-007: Editing text
 
@@ -205,34 +183,24 @@ is drawn). A click outside, or Escape, ends editing and selects the object.
   new line.
 - Escape ends editing and selects the shape; clicking another shape ends editing and selects it.
 
-### SLIDES-EDIT-008: The Format pane
+### SLIDES-EDIT-008: The Format Options pane
 
-Format Shape and Format Picture, as PowerPoint's pane: Fill and Line, Effects, Size and
-Properties, Picture, and the text's Fill, Outline, Effects and Text Box options. Each control is
-one batch, sliders joining a step.
-
-It opens at the right, 320 px wide, from the Shape tab's Format Pane, the right-click menu's
-Format Shape…, or Size and Position…, with Shape Options (Fill and Line, Effects, Size and
-Properties) and Text Options (Text Fill and Outline, Text Effects, Text Box) as icon tabs, each
-section collapsible. It follows the selection; with nothing selected it formats the slide's
-background (Format Background).
+PowerPoint for the web's Format Options pane, at the right, 320 px wide, from the object's
+right-click menu or Rotate › More Rotation Options.... Its sections collapse: Shape Options
+(Width, Height, Rotation Angle, Lock Aspect Ratio), Text Options (Do not Autofit, Shrink text on
+overflow, Resize shape to fit text; Left, Right, Top and Bottom Margin), Shadow (Add Shadow,
+Color, Transparency, Blur, Angle, Distance) and Reflection (Add Reflection, Transparency, Size,
+Blur, Distance). Each control is one batch, sliders joining a step. Fill and line are the
+ribbon's; the slide's background is Design › Background.
 
 **Acceptance (Chromium):**
 
-- Fill › No fill, Solid fill, Gradient fill, Picture or texture fill (a picture from the
-  device), Pattern fill and Slide background fill set the selection's fill as one undo step;
-  Solid shows Color and Transparency.
-- Line › No line, Solid line and Gradient line, with Color, Transparency, Width, Compound type,
-  Dash type, Cap type, Join type and the arrows' Begin and End type and size.
-- Effects: Shadow, Reflection, Glow and Soft Edges with their presets and values.
-- Size and Properties: Height, Width, Rotation, Scale, Lock aspect ratio, Position (Horizontal,
-  Vertical, from the top left corner), and Alt Text.
-- Text Box: Vertical alignment, Text direction, Do not Autofit / Shrink text on overflow /
-  Resize shape to fit text, the four margins, Wrap text in shape, and Columns.
-- Dragging the transparency slider updates the shape as it moves and is one undo step; typing
-  a width and pressing Enter sets it.
-- With nothing selected, Format Background's Solid fill sets the slide's background, and Apply
-  to All sets every slide's.
+- Typing a width and pressing Enter sets it; Lock Aspect Ratio keeps the ratio as the height
+  changes.
+- Add Shadow gives PowerPoint's outer shadow (60%, 5 pt blur, 45°, 3 pt); dragging Transparency
+  updates the shape as it moves and is one undo step.
+- Add Reflection draws the mirrored, fading copy under the shape; turning shadow and reflection
+  on and off keeps the shape's glow and soft edges.
 
 ### SLIDES-EDIT-009: Slide Sorter
 
