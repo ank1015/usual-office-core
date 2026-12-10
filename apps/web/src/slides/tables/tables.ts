@@ -23,6 +23,10 @@ const ranges = new WeakMap<SlidesView, CellRange>();
 const listeners = new Set<() => void>();
 let revision = 0;
 
+/** Whether an edited text's id is a table cell's (`<table>:<row>:<column>`), not the notes'. */
+export const isCell = (id: string | undefined): id is string =>
+  !!id && id.includes(':') && !id.endsWith(':notes');
+
 export function cellRange(view: SlidesView): CellRange | undefined {
   const range = ranges.get(view);
   // Only while its table is the one object selected and no text is edited.
@@ -67,7 +71,7 @@ export const tableIdOf = (name: string) => name.split(':')[0] ?? '';
 /** The table being worked on: its cell's text edited, or it alone selected. */
 export function currentTable(book: SlidesBook, view: SlidesView): TableView | null {
   const { editing, objects } = view.state;
-  if (editing?.id.includes(':')) return tableOf(book, tableIdOf(editing.id));
+  if (isCell(editing?.id)) return tableOf(book, tableIdOf(editing.id));
   const only = objects.length === 1 ? objects[0] : undefined;
   return only ? tableOf(book, only) : null;
 }
@@ -209,7 +213,7 @@ function covering(t: TableView, row: number, column: number) {
  * row first. With all of the next cell's text selected, as PowerPoint does. */
 export function tabCell(book: SlidesBook, view: SlidesView, back: boolean): boolean {
   const editing = view.state.editing;
-  if (!editing?.id.includes(':')) return false;
+  if (!isCell(editing?.id)) return false;
   const table = tableIdOf(editing.id);
   const t = tableOf(book, table);
   if (!t) return false;
@@ -243,7 +247,7 @@ export function arrowCell(
   item: TextItem | undefined,
 ): boolean {
   const editing = view.state.editing;
-  if (!editing?.id.includes(':') || editing.anchor !== editing.focus) return false;
+  if (!isCell(editing?.id) || editing.anchor !== editing.focus) return false;
   const text = plainText(book, editing.id);
   const at = editing.focus;
   const lines = item?.lines ?? [];
@@ -283,7 +287,7 @@ export function cellKey(
   item: TextItem | undefined,
 ): boolean {
   const id = view.state.editing?.id;
-  if (!id?.includes(':') || id.endsWith(':notes')) return false;
+  if (!isCell(id)) return false;
   if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey)
     return tabCell(book, view, e.shiftKey);
   if (e.key.startsWith('Arrow') && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey)
@@ -528,7 +532,7 @@ export function clearCells(book: SlidesBook, view: SlidesView): boolean {
 
 /** Whether a table object is selected (for the contextual tabs). */
 export function tableSelected(book: SlidesBook, view: SlidesView): boolean {
-  if (view.state.editing?.id.includes(':')) return true;
+  if (isCell(view.state.editing?.id)) return true;
   const objects = selectedObjects(book, view);
   return objects.length === 1 && objects[0]?.kind === 'table';
 }

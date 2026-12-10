@@ -54,6 +54,7 @@ import {
 } from './geometry.ts';
 import { useDeckVersion, useRepaint } from './hooks.ts';
 import { TextEditing } from './TextEditing.tsx';
+import { layoutStarts, timedPaint } from './perf.ts';
 import { endEditing, plainText, startEditing, typeText } from './textEdit.ts';
 import { hitText, paragraphAt, textItemOf, toItem, wordAt } from './textGeometry.ts';
 import { imageOf } from './images.ts';
@@ -139,6 +140,7 @@ function slideList(
   if (laidOut?.book === book && laidOut.key === key) return laidOut.list;
   let list: DisplayList | undefined;
   if (slide) {
+    const laid = layoutStarts();
     try {
       list = book.deck.displayList(slide, measure, {
         prompts: true,
@@ -148,6 +150,7 @@ function slideList(
     } catch {
       list = undefined;
     }
+    laid();
   }
   laidOut = { book, key, list };
   return list;
@@ -313,12 +316,14 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, w, h);
     if (!list) return;
-    paintSlide(ctx, list, {
-      scale: z * dpr,
-      image: (asset) => imageOf(book.deck, asset),
-      changed,
-      offset: { x: left * dpr, y: top * dpr },
-    });
+    timedPaint(() =>
+      paintSlide(ctx, list, {
+        scale: z * dpr,
+        image: (asset) => imageOf(book.deck, asset),
+        changed,
+        offset: { x: left * dpr, y: top * dpr },
+      }),
+    );
     // What it shows: drawn again with each change of the deck, a face or a picture.
     el.dataset['drawn'] = `${version}:${repaint}`;
   }, [canvas, book, slide, list, version, repaint, z, innerWidth, innerHeight, left, top, changed]);
@@ -464,31 +469,38 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
     const only = picked.length === 1 ? picked[0] : undefined;
     const theirs = objectMenu(book, view, picked, clipboard);
     if (theirs) return theirs;
+    // Group › is there with two or more objects, or a group, first after the clipboard
+    // (`174-two-shapes-context-menu.png`); one shape's menu has none (`171-`).
+    const grouping = picked.length > 1 || picked.some((o) => o.kind === 'group');
     return [
       ...clipboard,
+      ...(grouping
+        ? [
+            {
+              label: 'Group',
+              icon: 'tabs:group',
+              submenu: () => [
+                {
+                  label: 'Group',
+                  icon: 'tabs:group',
+                  disabled: picked.length < 2,
+                  run: () => group(book, view),
+                },
+                {
+                  label: 'Ungroup',
+                  icon: 'tabs:ungroup',
+                  disabled: !picked.some((o) => o.kind === 'group'),
+                  run: () => ungroup(book, view),
+                },
+              ],
+            },
+          ]
+        : []),
       {
         label: 'Layers',
         icon: 'doc:select',
         shortcut: 'mod+F10',
         run: () => openSelectionPane(book, view),
-      },
-      {
-        label: 'Group',
-        icon: 'tabs:group',
-        submenu: () => [
-          {
-            label: 'Group',
-            icon: 'tabs:group',
-            disabled: picked.length < 2,
-            run: () => group(book, view),
-          },
-          {
-            label: 'Ungroup',
-            icon: 'tabs:ungroup',
-            disabled: !picked.some((o) => o.kind === 'group'),
-            run: () => ungroup(book, view),
-          },
-        ],
       },
       {
         label: 'Change Shape',

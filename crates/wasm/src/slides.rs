@@ -371,6 +371,15 @@ impl Slides {
         out(&self.inner.design_context())
     }
 
+    /// `SlidesDesignTheme[]` as JSON: the deck's themes, their colours and fonts.
+    ///
+    /// # Errors
+    ///
+    /// Never in practice.
+    pub fn themes(&self) -> Result<String, JsError> {
+        out(&self.inner.themes())
+    }
+
     /// `SlidesShapeStyleView[]` as JSON: the Shape Styles gallery.
     ///
     /// # Errors
@@ -388,6 +397,15 @@ impl Slides {
     /// `not_found`.
     pub fn comments(&self, slide: Option<String>) -> Result<String, JsError> {
         out(&self.inner.comments(slide.as_deref()).map_err(refusal)?)
+    }
+
+    /// `SlidesTextField[]` as JSON: a body's fields, in order (SLIDES-TEXT-009).
+    ///
+    /// # Errors
+    ///
+    /// `not_found`; `invalid_value` for an object with no text.
+    pub fn fields(&self, target: &str) -> Result<String, JsError> {
+        out(&self.inner.fields(target).map_err(refusal)?)
     }
 
     /// `SlidesLinkField[]` as JSON: the slides' link fields (SLIDES-TAB-006).

@@ -265,19 +265,60 @@ pub struct LinkField {
     pub text: String,
 }
 
+/// A field in a body (SLIDES-TEXT-009): where it is, its kind, a link field's reference and the
+/// text it shows.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
+pub struct TextField {
+    /// Its offset in the body's plain text.
+    pub at: usize,
+    /// `slidenum`, `datetime…`, `link` or another `DrawingML` field type.
+    pub field: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(type = "LinkReference", optional))]
+    pub link: Option<serde_json::Value>,
+    pub text: String,
+}
+
 impl Deck {
+    /// A body's fields, in order (`deck.fields(target)`, SLIDES-TEXT-009): what copying its text
+    /// carries, so that pasting puts the same fields in.
+    ///
+    /// # Errors
+    ///
+    /// As `text`.
+    pub fn fields(&self, target: &str) -> Result<Vec<TextField>, Error> {
+        let Some(b) = self.text(target)? else {
+            return Ok(Vec::new());
+        };
+        Ok(crate::edit::text::fields(b)
+            .into_iter()
+            .map(|(at, kind, text)| {
+                let (field, link) = crate::edit::text::field_kind(&kind);
+                TextField {
+                    at,
+                    field,
+                    link,
+                    text,
+                }
+            })
+            .collect())
+    }
+
     /// The slides' link fields, in their objects and their notes, slide by slide
     /// (`deck.linkFields()`, SLIDES-TAB-006).
     pub fn link_fields(&self) -> Vec<LinkField> {
         let mut out = Vec::new();
         let mut add = |target: &str, body: &TextBody| {
-            for (at, link, text) in crate::edit::text::link_fields(body) {
-                out.push(LinkField {
-                    target: target.to_owned(),
-                    at,
-                    link,
-                    text,
-                });
+            for (at, kind, text) in crate::edit::text::fields(body) {
+                if let (_, Some(link)) = crate::edit::text::field_kind(&kind) {
+                    out.push(LinkField {
+                        target: target.to_owned(),
+                        at,
+                        link,
+                        text,
+                    });
+                }
             }
         };
         for s in &self.slides {
@@ -677,11 +718,10 @@ impl Deck {
         Ok(out)
     }
 
-    /// What an agent needs to build on the deck's design (SLIDES-AGENT-013).
-    #[allow(clippy::too_many_lines)]
-    pub fn design_context(&self) -> DesignContext {
-        let themes = self
-            .themes
+    /// The deck's themes: their colours and fonts (`deck.themes()`), what `designContext` gives
+    /// in `themes`, read alone for the editor's controls and thumbnails.
+    pub fn themes(&self) -> Vec<DesignTheme> {
+        self.themes
             .iter()
             .map(|t| {
                 let colors = t.xml.colors();
@@ -704,7 +744,13 @@ impl Deck {
                     minor_font: face(fonts.and_then(|f| f.minor.as_deref())),
                 }
             })
-            .collect();
+            .collect()
+    }
+
+    /// What an agent needs to build on the deck's design (SLIDES-AGENT-013).
+    #[allow(clippy::too_many_lines)]
+    pub fn design_context(&self) -> DesignContext {
+        let themes = self.themes();
         let mut layouts = Vec::new();
         let mut text_styles = Vec::new();
         for m in &self.masters {

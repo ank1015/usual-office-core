@@ -131,9 +131,17 @@ export function Ruler({
     const kind = marker?.dataset['marker'];
     e.currentTarget.setPointerCapture(e.pointerId);
     const at = fromEvent(e);
+    // A tab stop is a thin mark: a press within a few px of one takes it.
+    const x = e.clientX - e.currentTarget.getBoundingClientRect().left;
+    const near = tabs.findIndex((t) => Math.abs(toPx(t) - x) <= 5);
     if (kind === 'first' || kind === 'hanging' || kind === 'left') setDrag({ kind, at });
-    else if (kind === 'tab')
-      setDrag({ kind, index: Number(marker?.dataset['index']), at, off: false });
+    else if (kind === 'tab' || near >= 0)
+      setDrag({
+        kind: 'tab',
+        index: kind === 'tab' ? Number(marker?.dataset['index']) : near,
+        at,
+        off: false,
+      });
     else formatParagraphs(book, view, { tabs: [...tabs, at] });
   }
   function move(e: PointerEvent<SVGSVGElement>) {

@@ -93,8 +93,9 @@ deck's table styles first.
 
 ### SLIDES-TABLE-005: Tables from sheets
 
-Pasting a range copied from a sheet tab gives a table with the range's values as shown, its
-column widths and row heights, and the cells' fill, borders and text formatting (P3). A table
+Pasting a range copied from a sheet tab (its HTML table) gives a table with the range's values
+as shown and the cells' fill, borders and text formatting (P3), as wide as the slide with even
+columns, as PowerPoint for the web pastes an HTML table (`173-paste-html-table.jpg`). A table
 can be copied to a sheet the same way.
 
 **Acceptance (Chromium):**

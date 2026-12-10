@@ -51,6 +51,9 @@ Copy adds it as a new slides tab named after this one, after the last tab, and s
 - **New Presentation** is in File › New after New HTML Page, and in the tab bar's Add menu after
   New HTML Page. It adds a slides tab after the last tab, named "Slides N" with the smallest
   N ≥ 1 that no tab has (ignoring case), with `Deck.create()`'s deck, and shows it.
+- Undo in a tab just added by a New command (Document, Sheet, Canvas, HTML Page or
+  Presentation), with nothing of its own to undo, takes the tab away, until anything else
+  changes the workbook on this page.
 - Its tab shows a slides icon. Rename, Duplicate, Move Left and Right, Tab Color, Move to Group
   and Delete work as for a canvas tab.
 - The workspace has no New menu of its own: a presentation starts in a new workbook with New

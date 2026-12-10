@@ -55,12 +55,26 @@ export function treeIds(objects: readonly ObjectView[]): string[] {
   return objects.flatMap((o) => [o.id, ...treeIds(o.children)]);
 }
 
+/** The slides read at the deck's version: the ribbon's controls, the panes and the stage read
+ * the same slide many times between two edits. */
+let viewed: { book: SlidesBook; version: number; slides: Map<string, SlideView | undefined> } = {
+  book: undefined as unknown as SlidesBook,
+  version: -1,
+  slides: new Map(),
+};
+
 export function slideView(book: SlidesBook, slide: string): SlideView | undefined {
+  if (viewed.book !== book || viewed.version !== book.version)
+    viewed = { book, version: book.version, slides: new Map() };
+  if (viewed.slides.has(slide)) return viewed.slides.get(slide);
+  let view: SlideView | undefined;
   try {
-    return book.deck.slide(slide, { resolved: true });
+    view = book.deck.slide(slide, { resolved: true });
   } catch {
-    return undefined;
+    view = undefined;
   }
+  viewed.slides.set(slide, view);
+  return view;
 }
 
 /** Runs a batch; a refusal is shown, not thrown. Answers whether it applied. */

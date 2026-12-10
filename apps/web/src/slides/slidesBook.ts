@@ -7,7 +7,9 @@ import type { Change, Part } from '@usual-office/core/book';
 import type { Deck, Op } from '@usual-office/core/slides';
 
 import { showToast } from '../editor/toast.tsx';
+import { canUndoAdded, undoAdded } from '../store/addedTab.ts';
 import { readStoredFile, type SheetVersion } from '../storage.ts';
+import { changeStarts } from './perf.ts';
 import { GONE, slidesContent, type OpenWorkbook, type OpenedTab } from '../store/workbook.ts';
 import { addedAssets, slidesEngine } from '../store/local.ts';
 
@@ -115,7 +117,7 @@ export class SlidesBook {
   }
 
   get canUndo(): boolean {
-    return this.#undo.length > 0;
+    return this.#undo.length > 0 || canUndoAdded(this.tab);
   }
 
   get canRedo(): boolean {
@@ -138,6 +140,7 @@ export class SlidesBook {
   }
 
   #changed(): void {
+    changeStarts();
     this.version++;
     this.#notify();
   }
@@ -193,7 +196,8 @@ export class SlidesBook {
   }
 
   undo(): void {
-    this.#travel(this.#undo, this.#redo);
+    if (!this.#undo.length) void undoAdded(this.tab);
+    else this.#travel(this.#undo, this.#redo);
   }
 
   redo(): void {

@@ -1,7 +1,7 @@
 // Spelling marks on the slide (SLIDES-TEXT-002): a red wavy line under each word the speller
 // marks, as PowerPoint draws them, unless Hide Proofing Errors is on.
 import type { DisplayList, Item } from '@usual-office/core/slides';
-import { useEffect, useMemo } from 'react';
+import { useDeferredValue, useEffect, useMemo } from 'react';
 
 import { cssFont } from '../measure.ts';
 import type { SlidesBook } from '../slidesBook.ts';
@@ -66,8 +66,18 @@ function lines(book: SlidesBook, item: Text): string[] {
   return out;
 }
 
-export function Squiggles({ book, list, z }: { book: SlidesBook; list: DisplayList; z: number }) {
+export function Squiggles({
+  book,
+  list: shown,
+  z,
+}: {
+  book: SlidesBook;
+  list: DisplayList;
+  z: number;
+}) {
   const { hidden, dictionary, version } = useProofing();
+  // The marks follow the slide after it is painted, not in its frame (SLIDES-RENDER-005).
+  const list = useDeferredValue(shown);
   useEffect(() => loadDictionary(), []);
   const drawn = useMemo(
     () =>

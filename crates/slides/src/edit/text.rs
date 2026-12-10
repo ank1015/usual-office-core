@@ -560,24 +560,32 @@ pub(crate) fn refresh_field(
     Err(Error::invalid(format!("{name:?} has no field at {at}")))
 }
 
-/// A body's link fields: the offset of each, its reference, and the text it shows.
-pub(crate) fn link_fields(b: &TextBody) -> Vec<(usize, serde_json::Value, String)> {
+/// A body's fields: the offset of each, its `DrawingML` type, and the text it shows.
+pub(crate) fn fields(b: &TextBody) -> Vec<(usize, String, String)> {
     let mut out = Vec::new();
     let mut start = 0;
     for p in &b.paragraphs {
         for r in &p.runs {
-            if let TextRun::Field(f) = r
-                && let Some(json) = f.kind.as_deref().and_then(|k| k.strip_prefix(LINK_FIELD))
-                && let Ok(link) = serde_json::from_str::<serde_json::Value>(json)
-            {
+            if let TextRun::Field(f) = r {
                 let text = f.t.as_deref().map(|t| t.text.clone()).unwrap_or_default();
-                out.push((start, link, text));
+                out.push((start, f.kind.clone().unwrap_or_default(), text));
             }
             start += run_len(r);
         }
         start += 1;
     }
     out
+}
+
+/// A field's kind as `insertField` names it, and a link field's reference.
+pub(crate) fn field_kind(kind: &str) -> (String, Option<serde_json::Value>) {
+    match kind
+        .strip_prefix(LINK_FIELD)
+        .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok())
+    {
+        Some(link) => ("link".into(), Some(link)),
+        None => (kind.to_owned(), None),
+    }
 }
 
 pub(crate) fn format(

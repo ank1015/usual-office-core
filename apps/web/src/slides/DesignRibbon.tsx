@@ -143,8 +143,8 @@ function SlideSizeDialog({ book, close }: { book: SlidesBook; close: () => void 
 
 function SlideSizeButton({ book }: Env) {
   useDeckVersion(book);
-  const context = book.deck.designContext();
-  const ratio = context.width / context.height;
+  const slideSize = book.deck.summary();
+  const ratio = slideSize.width / slideSize.height;
   const size = (width: number, height: number) =>
     run(book, [{ type: 'setSlideSize', width, height, scale: 'fit' }]);
   return (

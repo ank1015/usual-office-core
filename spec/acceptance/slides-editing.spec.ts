@@ -103,4 +103,20 @@ test('SLIDES-EDIT-007, SLIDES-RIBBON-009, SLIDES-RIBBON-005: text typed in place
   await page.getByRole('application', { name: 'Slide editor' }).focus();
   await page.keyboard.press('ControlOrMeta+v');
   await expect(page.locator('.sl-selection')).toHaveCount(1);
+
+  // A sheet range's HTML table pastes as a table (SLIDES-TABLE-005).
+  await page.evaluate(() =>
+    navigator.clipboard.write([
+      new ClipboardItem({
+        'text/html': new Blob(
+          ['<table><tr><td>Fruit</td><td style="background-color:#ffff00">Price</td></tr></table>'],
+          { type: 'text/html' },
+        ),
+        'text/plain': new Blob(['Fruit\tPrice'], { type: 'text/plain' }),
+      }),
+    ]),
+  );
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(page.getByRole('tab', { name: 'Table' })).toBeVisible();
 });

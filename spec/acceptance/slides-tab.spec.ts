@@ -12,7 +12,7 @@ const stage = (page: Page) => page.getByRole('application', { name: 'Slide edito
 const selection = (page: Page) => page.locator('.sl-selection');
 const slide = (page: Page) => page.getByRole('img', { name: 'Slide', exact: true });
 
-test('SLIDES-TAB-003, SLIDES-EDIT-001 to -005: a new presentation, its slides and objects, with undo', async ({
+test('SLIDES-TAB-003, SLIDES-EDIT-001 to -005: a new presentation, taken away by undo, its slides and objects, with undo', async ({
   page,
 }) => {
   await page.goto('/');
@@ -23,6 +23,15 @@ test('SLIDES-TAB-003, SLIDES-EDIT-001 to -005: a new presentation, its slides an
   await expect(page.locator('.doc-tabs')).toContainText('Slides 1');
   await expect(thumbnails(page)).toHaveCount(1);
   await expect(page.getByText('Slide 1 of 1')).toBeVisible();
+
+  // One undo takes the new tab away (for every tab kind); a second presentation stays to edit.
+  await stage(page).focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('.doc-tabs')).not.toContainText('Slides 1');
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New Presentation' }).click();
+  await expect(thumbnails(page)).toHaveCount(1);
 
   // New Slide adds Title and Content after the title slide; undo and redo take it away and back.
   await page.getByRole('button', { name: 'New Slide', exact: true }).click();

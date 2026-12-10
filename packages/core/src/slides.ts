@@ -8,11 +8,13 @@ export { CoreError } from './errors.ts';
 import { Slides as WasmSlides } from '../wasm/usual_wasm.js';
 import type {
   SlidesLinkField as LinkField,
+  SlidesTextField as TextField,
   SlidesTextItem as TextItem,
   SlidesApplied as Applied,
   SlidesCommentThread as CommentThread,
   SlidesContext as Context,
   SlidesDesignContext as DesignContext,
+  SlidesDesignTheme as DesignTheme,
   SlidesDisplayList as DisplayList,
   SlidesFont as Font,
   SlidesIssue as Issue,
@@ -38,6 +40,7 @@ import type {
 
 export type {
   SlidesLinkField as LinkField,
+  SlidesTextField as TextField,
   SlidesNotesPage as NotesPage,
   SlidesPageBox as PageBox,
   SlidesMasterView as MasterView,
@@ -51,6 +54,7 @@ export type {
   SlidesCommentThread as CommentThread,
   SlidesContext as Context,
   SlidesDesignContext as DesignContext,
+  SlidesDesignTheme as DesignTheme,
   SlidesDisplayList as DisplayList,
   SlidesFillSpec as FillSpec,
   SlidesFont as Font,
@@ -292,6 +296,11 @@ export class Deck implements Disposable {
     return read(() => this.#inner.designContext());
   }
 
+  /** The deck's themes, their colours and fonts: `designContext`'s `themes`, read alone. */
+  themes(): DesignTheme[] {
+    return read(() => this.#inner.themes());
+  }
+
   /** The Shape Styles gallery: the theme's 42 styles in gallery order (SLIDES-THEME-006). */
   shapeStyles(): ShapeStyleView[] {
     return read(() => this.#inner.shapeStyles());
@@ -340,6 +349,11 @@ export class Deck implements Disposable {
    * them with the edit, in its batch's undo step. */
   fitText(shape: string, measurer: Measurer): Op[] {
     return read(() => this.#inner.fitText(shape, measureFn(measurer)));
+  }
+
+  /** A body's fields, in order: what copying its text carries (SLIDES-TEXT-009). */
+  fields(target: string): TextField[] {
+    return read(() => this.#inner.fields(target));
   }
 
   /** The slides' link fields: where each is, its reference and what it shows (SLIDES-TAB-006). */
