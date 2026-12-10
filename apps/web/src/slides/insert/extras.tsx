@@ -1,6 +1,6 @@
 // Where tables, pictures, charts and comments hook into the slides editor: the Review tab and the
-// contextual Table and Picture tabs, what is drawn over the slide, dropped pictures, and the
-// right-click menus of a table's cells and of a picture.
+// contextual Table, Picture and Graphics tabs, what is drawn over the slide, dropped pictures,
+// and the right-click menus of a table's cells, a picture and a graphic.
 import type { DisplayList, ObjectView } from '@usual-office/core/slides';
 import { type ComponentType, useEffect, useRef } from 'react';
 
@@ -12,7 +12,9 @@ import { bulletMenu, numberingMenu } from '../menus.tsx';
 import { openParagraph } from '../ParagraphDialog.tsx';
 import { CommentMarker, newComment, ReviewTab } from '../comments/Comments.tsx';
 import { setAsBackgroundEntries } from '../background.tsx';
+import { openFormatShape } from '../FormatPane.tsx';
 import { arrangeEntries, openAltText, openSelectionPane } from '../ShapeRibbon.tsx';
+import { restack } from '../shapeCommands.ts';
 import type { SlidesBook } from '../slidesBook.ts';
 import { TableOverlay } from '../tables/TableOverlay.tsx';
 import { clearCells, fitRows, tableSelected } from '../tables/tables.ts';
@@ -23,7 +25,13 @@ import { proofingLanguageEntry, spellingEntries } from '../review/Review.tsx';
 import { Squiggles } from '../review/Squiggles.tsx';
 import { canLink, openLink } from './dialogs.tsx';
 import { openFormatPicture } from './FormatPicture.tsx';
-import { pictureBorderEntries, PictureTab, selectedPicture } from './PictureTab.tsx';
+import { GraphicsTab, selectedGraphic } from './GraphicsTab.tsx';
+import {
+  changePictureEntries,
+  pictureBorderEntries,
+  PictureTab,
+  selectedPicture,
+} from './PictureTab.tsx';
 import { insertPictureFiles } from './pictures.ts';
 import './insert.css';
 
@@ -39,14 +47,17 @@ export function insertTabs(useEnv: () => Env) {
     };
   const table: RibbonTabSpec = { name: 'Table', Commands: wrap(TableTab) };
   const picture: RibbonTabSpec = { name: 'Picture', Commands: wrap(PictureTab) };
+  const graphic: RibbonTabSpec = { name: 'Graphics', Commands: wrap(GraphicsTab) };
   const none: readonly RibbonTabSpec[] = [];
   const tables: readonly RibbonTabSpec[] = [table];
   const pictures: readonly RibbonTabSpec[] = [picture];
+  const graphics: readonly RibbonTabSpec[] = [graphic];
   return {
     review: { name: 'Review', Commands: wrap(ReviewTab) } satisfies RibbonTabSpec,
     /** The contextual tabs the selection brings: the same arrays each time. */
     contextual(book: SlidesBook, view: SlidesView): readonly RibbonTabSpec[] {
       if (tableSelected(book, view)) return tables;
+      if (selectedGraphic(book, view)) return graphics;
       if (selectedPicture(book, view)) return pictures;
       return none;
     },
@@ -164,6 +175,63 @@ export function objectMenu(
       { label: 'Insert Link', icon: 'insert:link', shortcut: 'mod+k', run: link },
       { type: 'divider' },
       proofingLanguageEntry(book, view),
+      { type: 'divider' },
+      {
+        label: 'New Comment',
+        icon: 'insert:new-comment',
+        shortcut: 'mod+shift+m',
+        run: () => newComment(book, view),
+      },
+    ];
+  // A graphic's (`201-`, `189-`); Add Animation comes with Phase 4.
+  if (only?.kind === 'picture' && selectedGraphic(book, view) === only.id)
+    return [
+      ...clipboard,
+      {
+        label: 'Layers',
+        icon: 'doc:select',
+        shortcut: 'mod+F10',
+        run: () => openSelectionPane(book, view),
+      },
+      {
+        label: 'Change Graphic',
+        icon: 'sinsert:change-picture',
+        submenu: () => changePictureEntries(book, view, only.id),
+      },
+      { label: 'Format Options', run: () => openFormatShape(book, view) },
+      {
+        label: 'Bring to Front',
+        icon: 'insert:bring-to-front',
+        submenu: () => [
+          {
+            label: 'Bring to Front',
+            icon: 'insert:bring-to-front',
+            run: () => restack(book, view, 'front'),
+          },
+          {
+            label: 'Bring Forward',
+            icon: 'insert:bring-forward',
+            run: () => restack(book, view, 'forward'),
+          },
+        ],
+      },
+      {
+        label: 'Send to Back',
+        icon: 'insert:send-to-back',
+        submenu: () => [
+          {
+            label: 'Send to Back',
+            icon: 'insert:send-to-back',
+            run: () => restack(book, view, 'back'),
+          },
+          {
+            label: 'Send Backward',
+            icon: 'insert:send-backward',
+            run: () => restack(book, view, 'backward'),
+          },
+        ],
+      },
+      { label: 'Alt Text', icon: 'picture:alt-text', run: () => openAltText(book, view) },
       { type: 'divider' },
       {
         label: 'New Comment',

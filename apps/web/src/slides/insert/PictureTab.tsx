@@ -121,7 +121,7 @@ export function changePictureEntries(book: SlidesBook, view: SlidesView, id: str
   ];
 }
 
-function PictureSize({ book, view, side }: Env & { side: 'width' | 'height' }) {
+export function PictureSize({ book, view, side }: Env & { side: 'width' | 'height' }) {
   const first = selectedObjects(book, view)[0];
   return (
     <SizeField

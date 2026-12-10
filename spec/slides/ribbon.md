@@ -305,6 +305,26 @@ plays; Start, Duration and Delay change it; Move Earlier and Later reorder it.
   (`184-`) has Apply to this slide and Apply to all slides: the picture, uncropped, becomes the
   background and leaves the slide, as one undo step (`185-`).
 
+**Acceptance (Chromium, 1512 × 862), Graphics:**
+
+- Selecting an icon or another SVG picture adds the Graphics tab after View (`200-`): Graphics
+  Styles (seven inline, ⌄ for all) | Change Graphic ⌄ | Graphics Fill ⌄ · Graphics Outline ⌄ |
+  Alt Text | Arrange ⌄ | Width · Height. Convert to Shape is not there, as in PowerPoint for the
+  web.
+- Graphics Styles (`186-`) has PowerPoint's 28, in four rows of Dark 1 and Accent 1 to 6, named
+  in tooltips: Light 1 Fill, Colored Outline - …; Colored Fill - …, No Outline; Colored Fill -
+  …, Dark 1 Outline; Transparent, Colored Outline - ….
+- Graphics Fill ⌄ (`187-`): Theme Colors, Standard Colors, No Fill, More Fill Colors…,
+  Eyedropper. Graphics Outline ⌄ (`188-`): the same with No Outline and More Outline Colors….
+  A style, fill or outline writes the graphic's SVG again with it (every drawn element filled
+  and outlined, a ¾ pt outline) and changes the picture to it, as one undo step.
+- Change Graphic ⌄ (`202-`) is Change Picture's: This Device and Icons (Stock Images and Search
+  on Web left out).
+- A graphic's right-click menu (`201-`, `189-`): Cut, Copy, Paste | Layers, Change Graphic ›,
+  Format Options, Bring to Front › (Bring to Front, Bring Forward), Send to Back › (Send to
+  Back, Send Backward), Alt Text | New Comment; Add Animation comes with Phase 4. Its mini
+  toolbar has Graphics Styles, Graphics Fill and Graphics Outline, then New Comment.
+
 **Acceptance (Chromium, 1512 × 862), Table:**
 
 - Selecting a table, or a cell in it, adds the Table tab after View, in orange, as in

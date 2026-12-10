@@ -1,14 +1,20 @@
 // The mini toolbar (SLIDES-EDIT-003), as PowerPoint for the web shows it: over text selected
 // with a drag, by a selected object, and with the right-click menu (above it in text, below it
 // on objects). Text has the font's controls, Format Painter and Align; a shape Quick Styles,
-// Shape Fill, Shape Outline and Arrange; a picture Crop, Change Picture and Arrange; each ends
-// with New Comment.
+// Shape Fill, Shape Outline and Arrange; a picture Crop, Change Picture and Arrange; a graphic
+// Styles, Graphics Fill and Graphics Outline (`201-`); each ends with New Comment.
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
 import { Button, MenuButton } from '../editor/ribbon/controls.tsx';
 import { newComment } from './comments/Comments.tsx';
 import { selectedObjects } from './commands.ts';
 import { toggleCrop } from './insert/crop.tsx';
+import {
+  GraphicsFillButton,
+  GraphicsOutlineButton,
+  GraphicStylesGallery,
+  selectedGraphic,
+} from './insert/GraphicsTab.tsx';
 import { changePictureEntries } from './insert/PictureTab.tsx';
 import {
   ArrangeButton,
@@ -20,7 +26,7 @@ import type { SlidesBook } from './slidesBook.ts';
 import { MiniTextControls } from './SlidesRibbon.tsx';
 import type { SlidesView } from './view.ts';
 
-export type MiniKind = 'text' | 'shape' | 'picture';
+export type MiniKind = 'text' | 'shape' | 'picture' | 'graphic';
 
 /** Where the toolbar goes, in window px: over `top` or under `bottom`, from `x`. With `menu`,
  * it is the right-click menu's, which it sits above (text) or below (objects). */
@@ -31,7 +37,8 @@ export function miniKind(book: SlidesBook, view: SlidesView): MiniKind | undefin
   if (view.state.editing) return 'text';
   const picked = selectedObjects(book, view);
   if (!picked.length) return undefined;
-  if (picked.length === 1 && picked[0]?.kind === 'picture') return 'picture';
+  if (picked.length === 1 && picked[0]?.kind === 'picture')
+    return selectedGraphic(book, view) ? 'graphic' : 'picture';
   return picked.every(
     (o) =>
       o.kind === 'shape' || o.kind === 'textBox' || o.kind === 'connector' || o.kind === 'group',
@@ -114,6 +121,12 @@ export function MiniToolbar({
           <ShapeFillButton book={book} view={view} />
           <ShapeOutlineButton book={book} view={view} />
           <ArrangeButton book={book} view={view} />
+        </div>
+      ) : at.kind === 'graphic' ? (
+        <div className="x-group" role="group" aria-label="Graphics">
+          <GraphicStylesGallery book={book} view={view} inline={0} />
+          <GraphicsFillButton book={book} view={view} />
+          <GraphicsOutlineButton book={book} view={view} />
         </div>
       ) : (
         <PictureControls book={book} view={view} />

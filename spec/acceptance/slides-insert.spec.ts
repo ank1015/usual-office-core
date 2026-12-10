@@ -117,3 +117,33 @@ test('SLIDES-TEXT-002: spelling marks, Spelling › in the right-click menu and 
   await page.getByRole('menuitemcheckbox', { name: 'Hide Proofing Errors' }).click();
   await expect(marks).toHaveCount(0);
 });
+
+test('SLIDES-RIBBON-009: an icon gets the Graphics tab, and Graphics Fill recolours it as one undo step', async ({
+  page,
+}) => {
+  await newPresentation(page);
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.getByRole('button', { name: 'Icons', exact: true }).click();
+  await page.locator('.sl-icons-dialog button[aria-label]').nth(3).click();
+  await page.getByRole('button', { name: 'Insert', exact: true }).last().click();
+  await expect(page.getByRole('tab', { name: 'Graphics', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  // Red pixels on the slide's canvas.
+  const red = () =>
+    page.evaluate(() => {
+      const c = document.querySelector<HTMLCanvasElement>('.sl-canvas');
+      const d = c?.getContext('2d')?.getImageData(0, 0, c.width, c.height).data ?? [];
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4)
+        if ((d[i] ?? 0) > 220 && (d[i + 1] ?? 0) < 30 && (d[i + 2] ?? 0) < 30) n++;
+      return n;
+    });
+  expect(await red()).toBe(0);
+  await page.getByRole('button', { name: 'Graphics Fill', exact: true }).click();
+  await page.locator('button[aria-label="Red"]').filter({ visible: true }).first().click();
+  await expect.poll(red).toBeGreaterThan(50);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(red).toBe(0);
+});
