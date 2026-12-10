@@ -233,6 +233,15 @@ function ClipboardGroup() {
   );
 }
 
+/** PowerPoint for the web's font list has no Theme Fonts section (SLIDES-RIBBON-002). */
+function themeFontsLeftOut() {
+  let skipping = false;
+  return (entry: MenuEntry) => {
+    if (entry.type === 'heading') skipping = entry.label === 'Theme Fonts';
+    return !skipping;
+  };
+}
+
 function LayoutButton({ text }: { text?: boolean }) {
   const { book, view } = useEnv();
   useDeckVersion(book);
@@ -304,7 +313,7 @@ function FontGroup() {
         formatText(book, view, { font: family });
       },
       query,
-    );
+    ).filter(themeFontsLeftOut());
   return (
     <Group name="Font">
       <Joined>
