@@ -751,8 +751,11 @@ fn operations_apply_in_batches_with_records_revisions_and_reverses() {
     .unwrap();
     assert_eq!(order(&deck), "s4 s5 s6 s1 s2 s3");
     assert_eq!(
-        deck.sections.iter().map(|s| s.start).collect::<Vec<_>>(),
-        [0, 3]
+        deck.sections_view()
+            .iter()
+            .map(|s| (s.name.as_str(), s.start))
+            .collect::<Vec<_>>(),
+        [("Body", 0), ("Intro", 3)]
     );
     reverses.push(a.reverse);
     let a = run(

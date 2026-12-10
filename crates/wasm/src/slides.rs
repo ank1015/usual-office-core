@@ -317,6 +317,15 @@ impl Slides {
         out(&self.inner.outline())
     }
 
+    /// The sections in order: id, name and first slide's index.
+    ///
+    /// # Errors
+    ///
+    /// Never in practice.
+    pub fn sections(&self) -> Result<String, JsError> {
+        out(&self.inner.sections_view())
+    }
+
     /// An object's, a cell's or a notes page's text, as plain text.
     ///
     /// # Errors
