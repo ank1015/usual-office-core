@@ -87,7 +87,9 @@ Add-ins, Designer and Copilot are left out.
   (`27-arrange-menu.png`: no Regroup); Align › (Align to Slide or Align Selected Objects, then
   Left, Center, Right, Top, Middle, Bottom, and Distribute Horizontally and Vertically);
   Rotate › (Right 90°, Left 90°, Flip Vertical, Flip Horizontal, More Rotation Options...);
-  Selection Pane (⌘F10). Each is one undo step.
+  Selection Pane (⌘F10). Each is one undo step. With two or more objects PowerPoint for the web
+  also has Auto Fix under Position Objects; it is not planned: it asks a Microsoft service, which
+  moved nothing in nine tries (`177-` to `180-`), so no rule could be taken from it.
 - Find opens a find bar that finds text in every slide's objects and notes, in order, selecting
   each match on its slide with Next and Previous; Replace replaces the match, and Replace All
   every match, as one undo step, saying how many.
