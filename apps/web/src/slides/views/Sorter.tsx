@@ -83,6 +83,8 @@ export function Sorter({ book, view }: { book: SlidesBook; view: SlidesView }) {
     from: { x: number; y: number };
     to: number | undefined;
     line: { x: number; y: number; height: number } | undefined;
+    /** Dropped on a section's name: the section the slides join, at its top. */
+    section?: string | undefined;
   }>();
   const width = WIDTH;
   const height = Math.round((width * summary.height) / summary.width);
@@ -180,6 +182,25 @@ export function Sorter({ book, view }: { book: SlidesBook; view: SlidesView }) {
     const el = list.current;
     if (!el) return { to: 0, line: undefined };
     const moving = new Set(selectedSlides(book, view));
+    const head = document
+      .elementFromPoint(x, y)
+      ?.closest<HTMLElement>('.sl-sorter-head[data-section]');
+    const found = book.deck.sections().find((s) => s.id === head?.dataset['section']);
+    if (head && found) {
+      const to = summary.slides.filter((s) => s.index < found.start && !moving.has(s.id)).length;
+      const box = el.getBoundingClientRect();
+      const r = head.getBoundingClientRect();
+      // The line goes under the name, the width of a thumbnail.
+      return {
+        to,
+        section: found.id,
+        line: {
+          x: r.left - box.left + el.scrollLeft,
+          y: r.bottom - box.top + el.scrollTop,
+          height: 2,
+        },
+      };
+    }
     const items = [...el.querySelectorAll<HTMLElement>('[data-slide]')].filter(
       (i) => !moving.has(i.dataset['slide'] ?? ''),
     );
@@ -192,10 +213,14 @@ export function Sorter({ book, view }: { book: SlidesBook; view: SlidesView }) {
     for (const [i, item] of items.entries()) {
       const r = item.getBoundingClientRect();
       if (y < r.top - GAP / 2 || (y <= r.bottom + GAP / 2 && x < r.left + r.width / 2))
-        return { to: i, line: place(r, false) };
+        return { to: i, line: place(r, false), section: undefined };
     }
     const last = items.at(-1);
-    return { to: items.length, line: last ? place(last.getBoundingClientRect(), true) : undefined };
+    return {
+      to: items.length,
+      line: last ? place(last.getBoundingClientRect(), true) : undefined,
+      section: undefined,
+    };
   }
 
   return (
@@ -225,6 +250,7 @@ export function Sorter({ book, view }: { book: SlidesBook; view: SlidesView }) {
             {block.name !== undefined && (
               <div
                 className="sl-sorter-head"
+                data-section={block.id || undefined}
                 role="button"
                 tabIndex={-1}
                 data-chosen={
@@ -282,7 +308,7 @@ export function Sorter({ book, view }: { book: SlidesBook; view: SlidesView }) {
                     setDrag({ ...drag, ...dropAt(e.clientX, e.clientY) });
                   }}
                   onPointerUp={() => {
-                    if (drag?.to !== undefined) moveSlides(book, view, drag.to);
+                    if (drag?.to !== undefined) moveSlides(book, view, drag.to, drag.section);
                     setDrag(undefined);
                   }}
                   onDoubleClick={() => {
@@ -315,7 +341,11 @@ export function Sorter({ book, view }: { book: SlidesBook; view: SlidesView }) {
       {drag?.line && (
         <div
           className="sl-sorter-drop"
-          style={{ left: drag.line.x - 1, top: drag.line.y, height: drag.line.height }}
+          style={
+            drag.section
+              ? { left: drag.line.x, top: drag.line.y, height: 2, width }
+              : { left: drag.line.x - 1, top: drag.line.y, height: drag.line.height }
+          }
         />
       )}
       <Dropdown state={menu} label="Slide">
