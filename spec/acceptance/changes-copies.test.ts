@@ -142,8 +142,9 @@ class Copy {
       book,
       document: (tab) => this.document(tab),
       sheets: () => ({
-        apply: (ops, clock, id) => this.#asAuthor(() => grids.apply(ops, clock, id)),
+        applyPart: (ops, ctx) => this.#asAuthor(() => grids.applyPart(ops as SheetOp[], ctx)),
         sheets: () => grids.sheets(),
+        shared: grids.shared,
         lastChange: () => grids.lastChange(),
         setLastChange: (id) => grids.setLastChange(id),
       }),

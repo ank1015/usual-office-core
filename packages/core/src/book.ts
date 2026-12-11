@@ -21,6 +21,7 @@ import type { Op as DocOp } from '../wasm-docs/usual_wasm_docs.js';
 import type { SheetOp } from '../wasm-sheets/usual_wasm_sheets.js';
 import type { SlidesOp } from '../wasm-slides/usual_wasm_slides.js';
 import { registerAssetHasher } from './assets.ts';
+import type { PartContext } from './engine.ts';
 import { call, CoreError } from './errors.ts';
 import { parseJson, toJson } from './json.ts';
 
@@ -150,83 +151,30 @@ export class Book implements Disposable {
   }
 }
 
-/** A document tab's engine, as a change needs it. */
-export type DocumentEngine = {
-  apply(ops: DocOp[]): DocOp[];
-  /** The document's file with the bytes of its assets: what a move function reads as the state
-   * both started from (CHANGE-LOG-003). */
+/** Extras a built-in engine may give a holder: its file with its assets' bytes, which a move
+ * function reads as the state both started from (CHANGE-LOG-003), and a packed checkpoint. */
+type Snapshots = {
   toJsonWithAssets?(): string;
-  /** Compact packed binary checkpoint snapshot of this document (zero base64 JSON bloat). */
   checkpointPacked?(): Uint8Array<ArrayBuffer>;
 };
-/** The grids' engine, as a change needs it. */
-export type SheetsEngine = {
-  /** `change`: the change's ID, which random numbers start from (CHANGE-SAME-002).
-   * `accepted`: the change was accepted elsewhere, checked under its author's access, and is
-   * applied without checking it again (CHANGE-SAME-003). */
-  apply(
-    ops: SheetOp[],
-    clock: BookTime,
-    change?: string,
-    accepted?: boolean,
-  ): { reverse: SheetOp[] };
-  /** Replays a batch of already-accepted sheets changes in a single WASM call without reverse ops. */
-  applyAccepted?(changes: readonly { id: string; time: BookTime; ops: SheetOp[] }[]): void;
-  /** The ID of the latest change applied, which a refused change puts back. */
-  lastChange(): string | undefined;
-  setLastChange(id: string | undefined): void;
-  sheets(): { id: string; name: string; color?: string | null; hidden: boolean }[];
-  /** The grids' file with the bytes of its assets: what a move function reads as the state both
-   * started from (CHANGE-LOG-003). */
-  toJsonWithAssets?(): string;
-  /** Compact packed binary checkpoint snapshot of the sheets workbook. */
-  checkpointPacked?(): Uint8Array<ArrayBuffer>;
-};
-/** A canvas or HTML tab's engine, as a change needs it. */
-export type CanvasEngine = {
-  apply(
-    ops: CanvasOp[],
-    context: {
-      author: BookChange['author'];
-      at: number;
-      ifRevision?: Record<string, number>;
-      /** The change's ID: the element ids the batch creates are worked out from it. */
-      change?: string;
-    },
-  ): { reverse: CanvasOp[] };
-  /** The canvas's file with the bytes of its assets, as for a document. */
-  toJsonWithAssets?(): string;
-  /** Compact packed binary checkpoint snapshot of this canvas. */
-  checkpointPacked?(): Uint8Array<ArrayBuffer>;
-};
+/** A document tab's engine, as a change needs it: the `Document` handle. */
+export type DocumentEngine = PartEngine & Snapshots;
+/** The grids' engine, as a change needs it: the `Sheets` handle. */
+export type SheetsEngine = PartEngine &
+  Snapshots & {
+    /** Replays a batch of already-accepted changes in one call, without reverses. */
+    applyAccepted?(changes: readonly { id: string; time: BookTime; ops: SheetOp[] }[]): void;
+    lastChange(): string | undefined;
+    setLastChange(id: string | undefined): void;
+    sheets(): SharedPart[];
+    shared: NonNullable<PartEngine['shared']>;
+  };
+/** A canvas or HTML tab's engine, as a change needs it: the `Canvas` handle. */
+export type CanvasEngine = PartEngine & Snapshots;
+/** A slides tab's engine, as a change needs it: the `Deck` handle. */
+export type SlidesEngine = PartEngine & Snapshots;
 
-/** A slides tab's engine, as a change needs it. */
-export type SlidesEngine = {
-  apply(
-    ops: SlidesOp[],
-    context: {
-      author: { id: string; kind: string; name?: string };
-      at: number;
-      ifRevision?: Record<string, number>;
-    },
-  ): { reverse: SlidesOp[] };
-  /** The deck's native file with the bytes of its assets, as for a document. */
-  toJsonWithAssets?(): string;
-  /** Compact packed binary checkpoint snapshot of this deck. */
-  checkpointPacked?(): Uint8Array<ArrayBuffer>;
-};
-
-/** What a change gives an engine with its operations. */
-export type PartContext = {
-  author: BookAuthor;
-  time: BookTime;
-  /** The change's ID; for an undo, the engine's latest change before the refused one. */
-  changeId: string | undefined;
-  /** Accepted elsewhere (or the reverse of one applied here): applied without checking access
-   * or revisions again (CHANGE-SAME-003, CHANGE-LOG-003). */
-  accepted: boolean;
-  ifRevision?: Record<string, number>;
-};
+export type { PartContext };
 
 /** Any engine, as a change needs it: the engine handles and a host's own engines give this. */
 export interface PartEngine {
@@ -269,56 +217,21 @@ export type ApplyOptions = {
   accepted?: boolean;
 };
 
-/** A built-in engine's adapter as a `PartEngine`. */
+/** A built-in engine, from the holder's shortcuts. */
 function builtIn(
   holder: ChangeHolder,
   kind: string,
   tab: string | undefined,
 ): PartEngine | undefined {
+  if (kind === 'sheets') return tab === undefined ? holder.sheets?.() : undefined;
+  if (tab === undefined) return undefined;
   switch (kind) {
-    case 'document': {
-      const doc = tab === undefined ? undefined : holder.document?.(tab);
-      return doc && { applyPart: (ops) => ({ reverse: doc.apply(ops as DocOp[]) }) };
-    }
-    case 'sheets': {
-      const sheets = tab === undefined ? holder.sheets?.() : undefined;
-      return (
-        sheets && {
-          applyPart: (ops, c) => sheets.apply(ops as SheetOp[], c.time, c.changeId, c.accepted),
-          lastChange: () => sheets.lastChange(),
-          setLastChange: (id) => sheets.setLastChange(id),
-          shared: { tabKinds: ['sheet'], parts: () => sheets.sheets() },
-        }
-      );
-    }
-    case 'canvas': {
-      const canvas = tab === undefined ? undefined : holder.canvas?.(tab);
-      return (
-        canvas && {
-          // The element ids the part creates are worked out from the change (CHANGE-ID-001).
-          applyPart: (ops, c) =>
-            canvas.apply(ops as CanvasOp[], {
-              author: c.author,
-              at: c.time.unixMs,
-              ...(c.ifRevision && { ifRevision: c.ifRevision }),
-              ...(c.changeId !== undefined && { change: c.changeId }),
-            }),
-        }
-      );
-    }
-    case 'slides': {
-      const slides = tab === undefined ? undefined : holder.slides?.(tab);
-      return (
-        slides && {
-          applyPart: (ops, c) =>
-            slides.apply(ops as SlidesOp[], {
-              author: c.author,
-              at: c.time.unixMs,
-              ...(c.ifRevision && { ifRevision: c.ifRevision }),
-            }),
-        }
-      );
-    }
+    case 'document':
+      return holder.document?.(tab);
+    case 'canvas':
+      return holder.canvas?.(tab);
+    case 'slides':
+      return holder.slides?.(tab);
     default:
       return undefined;
   }

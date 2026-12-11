@@ -76,10 +76,7 @@ test('SLIDES-TAB-001: a change that adds a slides tab and a slide to it applies 
     document: () => undefined,
     sheets: () => undefined,
     canvas: () => undefined,
-    slides: (tab) =>
-      tab === 't1' && tabs().includes(tab)
-        ? { apply: (ops) => deck.apply(ops, context) }
-        : undefined,
+    slides: (tab) => (tab === 't1' && tabs().includes(tab) ? deck : undefined),
   };
   const change: Change = {
     id: 'c1',

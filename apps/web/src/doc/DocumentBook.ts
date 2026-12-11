@@ -123,9 +123,9 @@ export class DocumentBook {
     const opened = await workbook.openDocument(id, (engine) => {
       model = engine;
       return {
-        apply: (ops) => {
+        applyPart: (ops) => {
           shown.hold();
-          return engine.apply(ops);
+          return { reverse: engine.apply(ops as Op[]) };
         },
         toJsonWithAssets: () => engine.toJsonWithAssets(),
         checkpointPacked: () => engine.checkpointPacked(),

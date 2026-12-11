@@ -458,6 +458,9 @@ export class Access implements Disposable {
 
 export class Sheets implements EngineHandle<Op> {
   readonly kind = 'sheets';
+  /** It backs every sheet tab: the book's sheet tabs show its sheets, in order
+   * (CHANGE-BOOK-004). */
+  readonly shared = { tabKinds: ['sheet'], parts: () => this.sheets() } as const;
   #inner: WasmSheets;
   #assets: AssetStore;
   #lentAssets: Set<string>;

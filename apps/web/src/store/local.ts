@@ -34,11 +34,7 @@ import {
 } from '@usual-office/core/book';
 import { Canvas, type Op as CanvasOp } from '@usual-office/core/canvas';
 import { Access, type Op as SheetOp, Sheets } from '@usual-office/core/sheets';
-import {
-  type Context as SlidesContext,
-  Deck,
-  type Op as SlidesOp,
-} from '@usual-office/core/slides';
+import { Deck, type Op as SlidesOp } from '@usual-office/core/slides';
 
 import { workbookAssets } from './assets.ts';
 import {
@@ -1881,11 +1877,7 @@ export function addedAssets(ops: readonly (CanvasOp | SlidesOp)[]): CanvasAsset[
 
 /** A deck as a change applies to it. */
 export function slidesEngine(deck: Deck): SlidesEngine {
-  return {
-    apply: (ops, context) => deck.apply(ops, context as unknown as SlidesContext),
-    toJsonWithAssets: () => deck.toJsonWithAssets(),
-    checkpointPacked: () => deck.checkpointPacked(),
-  };
+  return deck;
 }
 
 /** The slides operations of changes for one tab. */
@@ -2085,13 +2077,7 @@ export async function latestTab(file: StoredDocument): Promise<StoredDocument> {
       book: scratchBook(book, id),
       document: none,
       sheets: none,
-      canvas: (tab: string) =>
-        tab === id
-          ? {
-              apply: (ops: CanvasOp[], context: Parameters<Canvas['apply']>[1]) =>
-                canvas.apply(ops, context),
-            }
-          : undefined,
+      canvas: (tab: string) => (tab === id ? canvas : undefined),
     };
     try {
       for (const change of changes) applyChange(change, holder, only);
@@ -2445,13 +2431,7 @@ export async function openLatestCanvas(
       book: scratchBook(book, id),
       document: none,
       sheets: none,
-      canvas: (tab: string) =>
-        tab === id
-          ? {
-              apply: (ops: CanvasOp[], context: Parameters<Canvas['apply']>[1]) =>
-                canvas.apply(ops, context),
-            }
-          : undefined,
+      canvas: (tab: string) => (tab === id ? canvas : undefined),
     };
     const only = { only: (engine: string) => engine === id, accepted: true };
     try {

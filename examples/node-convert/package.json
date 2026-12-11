@@ -1,0 +1,9 @@
+{
+  "name": "@usual-office/example-node-convert",
+  "private": true,
+  "type": "module",
+  "description": "Office files to a .uoffice workbook and back, in Node, with no app.",
+  "dependencies": {
+    "@usual-office/core": "workspace:*"
+  }
+}

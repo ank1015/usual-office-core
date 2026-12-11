@@ -4,17 +4,11 @@
 import { expect, test } from 'vitest';
 
 import type { WorkbookSession } from '../../packages/core/src/backend.ts';
-import {
-  applyChange,
-  Book,
-  type Change,
-  type Part,
-  type Time,
-} from '../../packages/core/src/book.ts';
+import { applyChange, Book, type Change, type Part } from '../../packages/core/src/book.ts';
 import { type MoveOwn, WorkbookCopy } from '../../packages/core/src/copy.ts';
 import { Document } from '../../packages/core/src/index.ts';
 import { MemoryBackend } from '../../packages/core/src/memoryBackend.ts';
-import { Access, protectionHash, Sheets } from '../../packages/core/src/sheets.ts';
+import { protectionHash, Sheets } from '../../packages/core/src/sheets.ts';
 
 const ana = { id: 'u1', kind: 'person', name: 'Ana' } as const;
 const time = { unixMs: 1_765_190_400_000, utcOffsetMinutes: 60 };
@@ -70,28 +64,8 @@ async function open(
   const holder = {
     book,
     document: (tab: string) => (tab === 'd1' ? doc : undefined),
-    sheets: () =>
-      grids && {
-        // Others' accepted changes, and reverses, are applied without checking access again.
-        apply: (
-          ops: Parameters<Sheets['apply']>[0],
-          clock: Time,
-          id?: string,
-          accepted?: boolean,
-        ) => {
-          if (!grids) throw new Error('no grids');
-          if (!accepted) return grids.apply(ops, clock, id);
-          const own = grids.swapAccess(Access.accepted());
-          try {
-            return grids.apply(ops, clock, id);
-          } finally {
-            grids.swapAccess(own).free();
-          }
-        },
-        sheets: () => grids?.sheets() ?? [],
-        lastChange: () => grids?.lastChange(),
-        setLastChange: (id: string | undefined) => grids?.setLastChange(id),
-      },
+    // Others' accepted changes, and reverses, are applied without checking access again.
+    sheets: () => grids,
     canvas: () => undefined,
   };
   for (const accepted of opened.changes)

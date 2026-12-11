@@ -42,12 +42,7 @@ function workbook() {
   const holder: ChangeHolder = {
     book,
     document: (tab) => (tab === 'd1' ? doc : undefined),
-    sheets: () => ({
-      apply: (ops, clock, id) => grids.apply(ops, clock, id),
-      sheets: () => grids.sheets(),
-      lastChange: () => grids.lastChange(),
-      setLastChange: (id) => grids.setLastChange(id),
-    }),
+    sheets: () => grids,
     canvas: () => undefined,
   };
   const state = () => [book.toJson(), doc.toJson(), grids.toJson()];

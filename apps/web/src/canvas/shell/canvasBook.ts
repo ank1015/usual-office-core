@@ -21,7 +21,7 @@ import {
 import { addedAssets } from '../../store/local.ts';
 import { readAsset } from '../../storage.ts';
 import { ShownUpdates, type ShownBatch } from '../../store/shown.ts';
-import type { Canvas } from '@usual-office/core/canvas';
+import { canvasContext, type Canvas } from '@usual-office/core/canvas';
 import { CanvasSession, localAuthor, type LogEnvelope, type SessionOptions } from '../session.ts';
 
 export type SaveStatus = 'saved' | 'saving' | 'failed';
@@ -126,7 +126,9 @@ export class CanvasBook {
             if (!session.viewing) book.#commitShown();
           });
           return {
-            apply: (ops, context) => book.#follow(ops, context),
+            applyPart: (ops, ctx) => ({
+              reverse: book.#follow(ops as Op[], canvasContext(ctx)).reverse,
+            }),
             toJsonWithAssets: () => canvas.toJsonWithAssets(),
             checkpointPacked: () => canvas.checkpointPacked(),
           };

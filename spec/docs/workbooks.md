@@ -224,7 +224,7 @@ A workbook file (`.uoffice`) holds a workbook, or some of its tabs, as UTF-8 JSO
 `id` being the workbook's ID, as its links name it.
 `tabs` lists its tabs in tab order: `{ "kind": "document" | "sheet" | "canvas", "id", "name" }` with
 `group` (`{ id, name }`), `color` and `hidden` when set, a document's engine JSON as `content`,
-a sheet's engine sheet ID as `sheet` and a canvas's native file as `canvas` (CANVAS-IO-011). `sheets` is the native grids JSON of those sheets, or
+a sheet's engine sheet ID as `part` and a canvas's native file as `canvas` (CANVAS-IO-011). `sheets` is the native grids JSON of those sheets, or
 null when there is no sheet. "Download a copy" and Home's Download write every tab; Export ›
 This Document, This Sheet or This Canvas › "Download as Usual Office Workbook (.uoffice)" writes the tab
 showing, named after it, and Choose Tabs… the ticked tabs (DOCS-BOOK-009). Show Changes history, sheet versions and the last-opened times are not

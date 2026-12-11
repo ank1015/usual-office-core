@@ -330,13 +330,7 @@ export class Canvas implements EngineHandle<Op, LinkValue> {
    * (CHANGE-LOG-003).
    */
   applyPart(ops: Op[], ctx: PartContext): { reverse: Op[] } {
-    const context = {
-      author: ctx.author,
-      at: ctx.time.unixMs,
-      ...(ctx.ifRevision && !ctx.accepted && { ifRevision: ctx.ifRevision }),
-      change: ctx.changeId,
-    } as Context;
-    return { reverse: this.apply(ops, context).reverse };
+    return { reverse: this.apply(ops, canvasContext(ctx)).reverse };
   }
 
   /** A full chunked checkpoint (`EngineHandle`): `checkpointFull()`. */
@@ -886,4 +880,16 @@ export class Canvas implements EngineHandle<Op, LinkValue> {
   [Symbol.dispose](): void {
     this.free();
   }
+}
+
+/** A change's part context as `Canvas.apply` takes it: the element ids the batch creates are
+ * worked out from the change (CHANGE-ID-001); an accepted change's revisions are not checked
+ * again (CHANGE-LOG-003). */
+export function canvasContext(ctx: PartContext): Context {
+  return {
+    author: ctx.author,
+    at: ctx.time.unixMs,
+    ...(ctx.ifRevision && !ctx.accepted && { ifRevision: ctx.ifRevision }),
+    ...(ctx.changeId !== undefined && { change: ctx.changeId }),
+  } as Context;
 }

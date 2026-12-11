@@ -27,7 +27,7 @@ import {
 } from '@usual-office/core/book';
 import { Canvas, type Op as CanvasOp } from '@usual-office/core/canvas';
 import { WorkbookCopy } from '@usual-office/core/copy';
-import { Access, Sheets } from '@usual-office/core/sheets';
+import { Access, Sheets, type Op as SheetOp } from '@usual-office/core/sheets';
 import { Deck, type Op as SlidesOp } from '@usual-office/core/slides';
 
 import { withEdit } from '../doc/changes/history.ts';
@@ -559,15 +559,8 @@ export class OpenWorkbook {
         const grids = this.#grids;
         if (!grids) return undefined;
         return {
-          apply: (ops, clock, change, accepted) => {
-            if (!accepted) return grids.apply(ops, clock, change);
-            const own = grids.swapAccess(Access.accepted());
-            try {
-              return grids.apply(ops, clock, change);
-            } finally {
-              grids.swapAccess(own).free();
-            }
-          },
+          applyPart: (ops, ctx) => grids.applyPart(ops as SheetOp[], ctx),
+          shared: grids.shared,
           applyAccepted: (changes) => {
             const own = grids.swapAccess(Access.accepted());
             try {

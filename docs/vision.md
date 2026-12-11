@@ -102,7 +102,7 @@ engines written in JavaScript are not supported.
 The wasm build is something you compose, so a server or an embedder ships only what it needs:
 
 ```rust
-usual_wasm::bundle!(Docs, Sheets);   // a docs + sheets-only module
+usual_bundle::bundle![EngineKind::with_json::<Document>(), EngineKind::with_json::<Sheets>()];
 ```
 
 ## Layer 2: `@usual-office/core`, the headless SDK
@@ -381,7 +381,7 @@ crate present.
   master they created, and a canvas file written without its assets' bytes could not be read
   back by their SHA-256 (it now names it).
 
-### Phase 2: The open workbook and the headless SDK
+### Phase 2: The open workbook and the headless SDK ✓
 
 `usual-book` is a generic container, and `@usual-office/core` has its final exports.
 
@@ -400,6 +400,35 @@ crate present.
 
 **Done when** `examples/node-convert` and `examples/custom-engine` (a toy engine registered in
 a custom bundle) both run.
+
+**Done** (decision 0041):
+
+- `usual-book` depends on no engine. An `EngineRegistry` of `EngineKind`s (any `TabEngine`)
+  makes a `WorkbookRuntime`, which dispatches open parts by kind, checks the book against every
+  shared engine (`check_parts`, `TabEngine::shared_parts`), puts back each engine's latest
+  change on refusal, and routes links to the tab's engine. A book tab's kind is open, and a
+  sheet tab's `sheet` is now `part`, in the book, the change log and `.uoffice`.
+- The macro is `usual_bundle::bundle![EngineKind…]`, in a crate of its own: wasm-bindgen
+  exports a linked crate makes are added to every module it is linked into. `wasm-worker` is
+  `wasm-server`, the built-in bundle, and `core/server` takes any bundle's module. The
+  browser's per-engine modules stay `usual-wasm` features: each is one engine's own bindings,
+  not a workbook.
+- `Document`, `Sheets`, `Canvas` and `Deck` are `EngineHandle`s, and each is opened with an
+  `AssetStore` (a workbook's; the app keeps one per open workbook). `load()` replaces every
+  per-engine loader, in the browser and in Node, and also loads `server`. The handles are the
+  `PartEngine`s `applyChange` and `Workbook` apply parts to, with no adapters.
+- `core/io` reads and writes `.uoffice` (`makeWorkbookFile`, `readWorkbookFile`,
+  `chooseWorkbookTabs`…). The check that a canvas tab's file is valid stays in the app, so
+  `core/io` loads no canvas engine.
+- `contracts/` has each engine's native file schema (generated, kept by each crate's schema
+  test), the change envelope, the book, `.uoffice`, and `checkpoint.md` for `UOCK`.
+- `core/testing` exports each engine's conformance fixture, kept by its Rust conformance test
+  as JSON, and `checkEngine`, which runs it through any handle; the four handles pass it.
+- `examples/custom-engine` (a tally engine in its own bundle, with the conformance suite) and
+  `examples/node-convert` (Office files to `.uoffice` and back) run in `pnpm check`.
+- Left for later phases: `Canvas`'s page kind is `pageKind`, since `kind` is the part kind, and
+  `Canvas.toJson()` and `Deck.toJson()` leave asset bytes out (`toJsonWithAssets()` keeps them).
+  The closed repository still imports `core/worker` and must move to `core/server`.
 
 ### Phase 3: `@usual-office/session`
 

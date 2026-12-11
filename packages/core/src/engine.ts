@@ -20,8 +20,9 @@ export type PartContext = {
   author: Author;
   /** When, in the workbook's timezone (CHANGE-SAME-001). */
   time: Time;
-  /** The change's ID: random numbers and new IDs are worked out from it (CHANGE-SAME-002). */
-  changeId: string;
+  /** The change's ID: random numbers and new IDs are worked out from it (CHANGE-SAME-002). When
+   * a refused change is undone, the engine's latest change before it, which may be none. */
+  changeId: string | undefined;
   /** The change was accepted elsewhere, checked under its author's access there, and is applied
    * without checking it again (CHANGE-SAME-003). */
   accepted?: boolean;

@@ -20,3 +20,4 @@
 - [0038 · A workbook saved as its changes](0038-a-workbook-saved-as-its-changes.md)
 - [0039 · Slides tabs](0039-slides.md)
 - [0040 · Engines that stand alone](0040-engines-that-stand-alone.md)
+- [0041 · A workbook of any engines](0041-a-workbook-of-any-engines.md)
