@@ -66,13 +66,6 @@ export function penHover(stage: StageController, e: PointerEvent): void {
   setAnchors(stage, anchors(stage), snapped(stage, designAt(stage, e), e));
 }
 
-/** Backspace: the last anchor goes. */
-export function removeLastAnchor(stage: StageController): void {
-  const list = anchors(stage);
-  if (list.length === 0) return;
-  setAnchors(stage, list.slice(0, -1));
-}
-
 export function dropPath(stage: StageController): void {
   stage.setOverlay({ pen: undefined });
 }

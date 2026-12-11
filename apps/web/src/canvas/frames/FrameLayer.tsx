@@ -69,14 +69,6 @@ function sameStringSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean 
   return true;
 }
 
-/** The frames of the shown page that are drawn: visible ones, back first. */
-export function shownFrames(session: CanvasSession, page: string): FrameEntry[] {
-  return session.mirror
-    .framesOnPage(page)
-    .filter((f) => !f.hidden)
-    .toSorted((a, b) => a.order - b.order);
-}
-
 /** A frame's box while a drag shows it moved, before anything is applied. */
 export type FramePreview = {
   x: number;

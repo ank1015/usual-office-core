@@ -100,35 +100,6 @@ export function useSheetFilter(): SheetFilter {
   return sheetFilter(useEditor());
 }
 
-type Size = readonly [number, number | undefined, (boolean | undefined)?];
-
-/** The rows' sizes for the grid's axis, with the rows the filter hides marked, in row order. */
-export function withFilteredRows(
-  sizes: readonly Size[],
-  filtered: number[],
-): [number, number | undefined, boolean | undefined, boolean | undefined][] {
-  if (filtered.length === 0) return sizes.map(([row, size, hidden]) => [row, size, hidden, false]);
-  const out: [number, number | undefined, boolean | undefined, boolean | undefined][] = [];
-  let i = 0;
-  let j = 0;
-  while (i < sizes.length || j < filtered.length) {
-    const size = sizes[i];
-    const row = filtered[j];
-    if (row === undefined || (size !== undefined && size[0] < row)) {
-      if (size !== undefined) out.push([size[0], size[1], size[2], false]);
-      i++;
-    } else if (size === undefined || row < size[0]) {
-      out.push([row, undefined, false, true]);
-      j++;
-    } else {
-      out.push([row, size[1], size[2], true]);
-      i++;
-      j++;
-    }
-  }
-  return out;
-}
-
 /**
  * The cells around a cell that hold data, as Sheets finds them for a filter: grown while a cell
  * next to it (across a corner too) has an input. Just the cell when none has.
@@ -192,9 +163,12 @@ export function toggleFilter(editor: Editor) {
 export const columnName = (col: number) => toA1(0, col).replace(/\d+$/, '');
 
 // Which popup is open. Kept outside React: a shortcut is given only the editor.
-export type FilterPopup =
-  | { kind: 'menu'; range?: Range | undefined; column: number; at: { x: number; y: number } }
-  | { kind: 'sort'; range: Range };
+export type FilterPopup = {
+  kind: 'menu';
+  range?: Range | undefined;
+  column: number;
+  at: { x: number; y: number };
+};
 
 let popup: FilterPopup | undefined;
 const listeners = new Set<() => void>();
@@ -206,10 +180,6 @@ function setPopup(next: FilterPopup | undefined) {
 
 export function openFilterMenu(column: number, at: { x: number; y: number }, range?: Range) {
   setPopup({ kind: 'menu', column, at, range });
-}
-
-export function openSortDialog(range: Range) {
-  setPopup({ kind: 'sort', range });
 }
 
 export function closeFilterPopup() {

@@ -10,25 +10,12 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [features]
-default = ["docs", "sheets", "canvas", "slides", "book"]
+default = ["book-core", "docs", "sheets", "canvas", "slides"]
 book-core = ["dep:usual-book"]
 docs = ["dep:usual-core"]
 sheets = ["dep:usual-sheets"]
 canvas = ["dep:usual-canvas"]
 slides = ["dep:usual-slides"]
-book = [
-    "book-core",
-    "usual-book/runtime",
-    "usual-book/views",
-    "usual-book/json-snapshots",
-    "docs",
-    "sheets",
-    "canvas",
-    "slides",
-]
-# Importing and exporting Word, Excel and PowerPoint files lives in usual-wasm-io; kept optional
-# here only for callers that explicitly opt into a single combined build (decision 0038).
-files = ["usual-core?/files", "usual-sheets?/files", "usual-slides?/files"]
 boundary-perf = []
 
 [dependencies]

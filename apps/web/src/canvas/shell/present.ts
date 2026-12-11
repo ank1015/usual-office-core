@@ -15,10 +15,6 @@ export function setPresenter(next: Presenter | undefined): void {
   presenter = next;
 }
 
-export function hasPresenter(): boolean {
-  return presenter !== undefined;
-}
-
 export function present(session: CanvasSession): void {
   if (session.page) return pageViewOf(session).present();
   const view = session.view;

@@ -10,11 +10,6 @@ export function isDocx(name: string) {
   return name.toLowerCase().endsWith('.docx');
 }
 
-/** A file's name without `.docx`, as shown in the local file list. */
-export function withoutDocx(name: string) {
-  return (isDocx(name) ? name.slice(0, -5) : name).trim() || 'Document';
-}
-
 /**
  * Read a Word file into the native document format. `undefined` when
  * it is not a Word file the engine reads.

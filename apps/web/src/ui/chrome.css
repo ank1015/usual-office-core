@@ -8,11 +8,9 @@
   .sheet-surface {
     --x-green: var(--uo-accent);
     --x-green-hover: var(--uo-accent-hover);
-    --x-green-pressed: var(--uo-accent-pressed);
     --x-green-text: var(--uo-accent-text);
     --x-green-soft: var(--uo-accent-soft);
     --x-green-line: var(--uo-accent-line);
-    --x-editor-green: #207346;
     --x-sheet-green: #207346;
     --x-selection-fill: rgb(16 124 65 / 10%);
     --x-page: var(--uo-surface-subtle);
@@ -51,7 +49,6 @@
     --accent-soft: var(--uo-accent-soft);
     --muted: var(--x-text-3);
     --ribbon-muted: var(--x-text-3);
-    --ribbon-surface: var(--x-surface);
   }
 
   .editor,
@@ -972,8 +969,7 @@
   .editor .editor-dialog,
   .x-dialog.editor-dialog,
   .sheet-surface .sheet-dialog,
-  .sheet-surface .x-dialog.sheet-dialog,
-  .sheet-surface .merge-dialog {
+  .sheet-surface .x-dialog.sheet-dialog {
     width: min(480px, calc(100vw - 32px));
     min-width: 0;
     max-height: min(720px, calc(100dvh - 48px));
@@ -1004,8 +1000,7 @@
   }
 
   .editor-dialog::backdrop,
-  .sheet-surface .sheet-dialog::backdrop,
-  .sheet-surface .merge-dialog::backdrop {
+  .sheet-surface .sheet-dialog::backdrop {
     background: rgb(0 0 0 / 40%);
     animation: x-fade-in var(--x-normal) linear;
   }
@@ -1099,9 +1094,7 @@
   }
 
   .editor-dialog .editor-dialog-buttons button,
-  .sheet-surface .sheet-dialog-buttons button,
-  .sheet-surface .sheet-dialog-actions button,
-  .sheet-surface .merge-dialog .dialog-buttons button {
+  .sheet-surface .sheet-dialog-buttons button {
     flex: none;
     min-width: 80px;
     height: 32px;
@@ -1125,9 +1118,7 @@
   }
 
   .editor-dialog .editor-dialog-buttons .primary,
-  .sheet-surface .sheet-dialog-buttons .primary,
-  .sheet-surface .sheet-dialog-actions .primary,
-  .sheet-surface .merge-dialog .confirm {
+  .sheet-surface .sheet-dialog-buttons .primary {
     border-color: transparent;
     background: var(--uo-accent);
     color: #fff;

@@ -35,16 +35,6 @@ export interface Unmarked {
 /** An element operation as the runtime writes it, naming its frame. */
 export type FrameOp = ElementOp;
 
-/** The operations a `uo:commit` may carry (CANVAS-EDIT-004). */
-export const COMMIT_OPS = [
-  'setStyle',
-  'setAttribute',
-  'setClass',
-  'setText',
-  'replaceChildren',
-  'replaceElement',
-] as const;
-
 /** What a point resolves to (CANVAS-EDIT-006). */
 export interface HitInfo {
   id: string;
@@ -525,9 +515,6 @@ export type EventOf<K extends EventType> = { type: K } & Events[K];
  * The handshake: `uo:ready` goes to the window carrying the runtime's port, and `uo:port` is the
  * editor's first message on it.
  */
-export interface ReadyMessage {
-  type: 'uo:ready';
-}
 export interface PortMessage {
   type: 'uo:port';
   // spec: the port also names the frame, so the runtime's operations and join keys name it.
@@ -537,7 +524,3 @@ export interface PortMessage {
   // spec: a standalone shape frame is one target until entered, and bleeds (CANVAS-EDIT-001, -006).
   standalone?: boolean;
 }
-
-/** How long the editor waits for a reply (CANVAS-EDIT-002). */
-export const REPLY_TIMEOUT = 2000;
-export const SNAPSHOT_TIMEOUT = 15000;

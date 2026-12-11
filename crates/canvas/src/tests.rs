@@ -151,3 +151,56 @@ fn html_tab_comments_and_units() {
     );
     let _ = before;
 }
+
+#[test]
+fn token_rewrite_undo_restores_frame() {
+    let mut canvas = Canvas::default();
+    canvas
+        .apply(
+            ops(json!([
+                {"type": "createToken", "id": "t1", "name": "brand", "kind": "color", "value": "#2743ee"},
+                {
+                    "type": "addFrame",
+                    "id": "f1",
+                    "page": "p1",
+                    "name": "Card",
+                    "x": 0,
+                    "y": 0,
+                    "width": 320,
+                    "height": 200,
+                    "html": "<!doctype html><html><body><p style=\"color: var(--brand)\">Hi</p></body></html>"
+                }
+            ])),
+            &cx(),
+        )
+        .unwrap();
+    let before_source = canvas.state().frame("f1").unwrap().doc.source().to_owned();
+
+    // Renaming a token triggers a consequential `replace_source` rewrite whose single reverse op
+    // carries an empty internal frame id; `RestoreSource` must carry `"f1"` so undo applies cleanly.
+    let renamed = canvas
+        .apply(
+            ops(json!([{"type": "setToken", "token": "t1", "name": "primary"}])),
+            &cx(),
+        )
+        .unwrap();
+    assert_guarded(&renamed);
+    assert!(
+        canvas
+            .state()
+            .frame("f1")
+            .unwrap()
+            .doc
+            .source()
+            .contains("var(--primary)")
+    );
+
+    canvas
+        .apply(renamed.reverse, &cx())
+        .expect("undoing token rename must restore rewritten frame");
+    assert_eq!(
+        canvas.state().frame("f1").unwrap().doc.source(),
+        before_source
+    );
+    assert_eq!(canvas.state().tokens.token("t1").unwrap().name, "--brand");
+}

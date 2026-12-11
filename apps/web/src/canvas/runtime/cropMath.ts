@@ -11,8 +11,6 @@ export type Inset = [number, number, number, number];
 
 /** The most the zoom slider goes to, over cover scale. */
 export const MAX_ZOOM = 20;
-/** The smallest crop box, in screen pixels. */
-export const MIN_CROP_BOX = 16;
 /** How near the picture's centre snaps to the box's centre, in screen pixels. */
 export const CENTRE_SNAP = 6;
 /** Below this, a difference in layout pixels does not count. */

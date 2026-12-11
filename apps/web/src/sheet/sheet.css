@@ -875,36 +875,6 @@
       font-size: 14px;
     }
 
-    .sheet-dialog-actions {
-      display: flex;
-      justify-content: flex-end;
-      gap: 8px;
-    }
-
-    .sheet-dialog-actions button {
-      height: 32px;
-      padding: 0 16px;
-      border: 1px solid var(--line);
-      border-radius: 4px;
-      background: white;
-      color: inherit;
-      font: inherit;
-    }
-
-    .sheet-dialog-actions button:hover {
-      background: var(--hover);
-    }
-
-    .sheet-dialog-actions .primary {
-      border-color: var(--accent);
-      background: var(--accent);
-      color: white;
-    }
-
-    .sheet-dialog-actions .primary:hover {
-      background: #185a3a;
-    }
-
     /* Popups: the toolbar's menus and pickers, and the grid's menu. */
     .sheet-popup {
       position: fixed;
@@ -1235,13 +1205,6 @@
       margin: 0 0 16px;
       font-size: 18px;
       font-weight: 400;
-    }
-
-    .sheet-dialog-choice {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin: 8px 0;
     }
 
     .sheet-dialog-number {

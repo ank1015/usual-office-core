@@ -68,21 +68,6 @@ export function behindTabs(
   );
 }
 
-/** What waits in the Assets tab: unpublished changes, updates to pull, tabs behind. */
-export function waitingCount(
-  canvas: Canvas,
-  consumers: readonly ConsumerTab[],
-  unpublished: number,
-): number {
-  let publication: Publication | null = null;
-  try {
-    publication = canvas.publication();
-  } catch {
-    /* No publication. */
-  }
-  return unpublished + pendingUpdates(canvas).length + behindTabs(publication, consumers).length;
-}
-
 /** This tab's published assets, with their bytes, for another tab's `setLibraries`. */
 function ownAssets(canvas: Canvas, tab: string, publication: Publication): LibraryAsset[] {
   const known = new Map(canvas.assets().map((a) => [a.id, a]));

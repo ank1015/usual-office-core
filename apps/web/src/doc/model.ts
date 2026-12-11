@@ -324,11 +324,6 @@ export function shownMarks(style: DocStyle, direct: Marks): ShownMarks {
   };
 }
 
-/** What a paragraph's style sets of a mark, as a run leaves it out. */
-export function styleMark<K extends keyof ShownMarks>(style: DocStyle, mark: K): ShownMarks[K] {
-  return shownMarks(style, {})[mark];
-}
-
 /** A paragraph's settings as it shows them: its own, or its style's. */
 export type ShownParagraph = {
   align: ParagraphAlign;

@@ -3,7 +3,7 @@
 // and the errors in words. Resolution is the app's resolver's (dataLinks/resolver.ts).
 
 import type { LinkReference, LinkValue } from '@usual-office/core';
-import type { Canvas, LinkView, Op } from '@usual-office/core/canvas';
+import type { LinkView, Op } from '@usual-office/core/canvas';
 
 import type { Resolution } from '../../dataLinks/sources.ts';
 
@@ -129,12 +129,6 @@ export function refreshOp(view: LinkView, r: Resolution, checked = Date.now()): 
     ...(r.shown && { shown: r.shown }),
     ...(r.error && { error: r.error }),
   } as Op;
-}
-
-/** The links the frames of a page use, each once. */
-export function pageLinks(canvas: Canvas, page: string): LinkView[] {
-  const frames = new Set(canvas.frames({ page }).map((f) => f.id));
-  return canvas.links().filter((l) => l.uses.some((u) => frames.has(u.frame)));
 }
 
 /** Break Link everywhere (Edit Links to Files): one `breakLink` per use, in one batch. */

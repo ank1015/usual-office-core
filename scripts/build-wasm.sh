@@ -41,7 +41,6 @@ else
 fi
 
 rm -rf \
-  packages/core/wasm \
   packages/core/wasm-book \
   packages/core/wasm-docs \
   packages/core/wasm-sheets \

@@ -1,14 +1,12 @@
-// Shows the filter's popup that is open: a column's filter menu, or the advanced sort dialog.
+// Shows the open column filter menu.
 
 import { FilterMenu } from './FilterMenu.tsx';
 import { useFilterPopup } from './sheetFilter.ts';
-import { SortDialog } from './SortDialog.tsx';
 import './filter.css';
 
 export function FilterPopups() {
   const popup = useFilterPopup();
   if (popup === undefined) return null;
-  if (popup.kind === 'sort') return <SortDialog range={popup.range} />;
   // Each opening reads the column afresh.
   return (
     <FilterMenu

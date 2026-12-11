@@ -34,12 +34,6 @@ export function lengthValue(
   return `${round2(n)}${(m[2] ?? 'px').toLowerCase()}`;
 }
 
-/** A pixel length's number, or null when the value is not in pixels. */
-export function pxOf(value: string | null | undefined): number | null {
-  const m = /^(-?\d*\.?\d+)px$/.exec((value ?? '').trim());
-  return m ? Number.parseFloat(m[1] ?? '') : null;
-}
-
 // ---------------------------------------------------------------------------------------------
 // Size (CANVAS-EDIT-013)
 

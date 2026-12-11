@@ -212,36 +212,6 @@ impl Slides {
         Ok(Self::opened(Deck::create(size).map_err(refusal)?))
     }
 
-    /// The deck a .pptx, .potx or .ppsx file holds.
-    ///
-    /// # Errors
-    ///
-    /// Why the file does not open.
-    #[cfg(feature = "files")]
-    #[wasm_bindgen(js_name = fromPptx)]
-    pub fn from_pptx(bytes: &[u8]) -> Result<Slides, JsError> {
-        Ok(Self::opened(Deck::from_pptx(bytes).map_err(refusal)?))
-    }
-
-    /// The deck as a .pptx file: what it opened from, byte for byte, but for what changed. With
-    /// `format` `potx` or `ppsx`, a template or a show (SLIDES-PPTX-005).
-    #[cfg(feature = "files")]
-    #[wasm_bindgen(js_name = toPptx)]
-    #[must_use]
-    pub fn to_pptx(&self, format: Option<String>) -> Vec<u8> {
-        use usual_slides::pptx::Format;
-        let format = match format.as_deref() {
-            Some("potx") => Some(Format::Potx),
-            Some("ppsx") => Some(Format::Ppsx),
-            Some("pptx") => Some(Format::Pptx),
-            _ => None,
-        };
-        self.inner.to_pptx(&usual_slides::pptx::PptxOptions {
-            format,
-            ..Default::default()
-        })
-    }
-
     /// The deck a native file holds. `ids` name the assets whose bytes are in `data`, cut at
     /// `lengths`; assets still without bytes take the page's.
     ///

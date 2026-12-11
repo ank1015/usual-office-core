@@ -15,7 +15,7 @@ import {
   type Placed,
 } from './arrange.ts';
 import type { Point } from './camera.ts';
-import { normalAngle, onFrame, shownBox } from './geometry.ts';
+import { normalAngle, onFrame } from './geometry.ts';
 
 /** A new id for a frame, page or guide: `<prefix>` and 12 random letters and digits. */
 export function newId(prefix: string): string {
@@ -185,9 +185,4 @@ export function selectInverse(session: CanvasSession): void {
       .filter((f) => !f.locked && !f.hidden && !ids.has(f.id))
       .map((f) => f.id),
   );
-}
-
-/** The frames' shown (turned) boxes. */
-export function shownBoxes(frames: readonly FrameEntry[]) {
-  return frames.map((f) => ({ id: f.id, ...shownBox(f) }));
 }

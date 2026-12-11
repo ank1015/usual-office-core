@@ -19,17 +19,6 @@ export function matrixOf(transform: string): number[] | null {
   return parts.length === 6 && parts.every(Number.isFinite) ? parts : null;
 }
 
-/** The alpha of a computed colour. */
-export function alphaOf(color: string): number {
-  if (!color || color === 'transparent') return 0;
-  const slash = /\/\s*([\d.]+)(%?)\s*\)\s*$/.exec(color);
-  if (slash?.[1]) return Number.parseFloat(slash[1]) / (slash[2] ? 100 : 1);
-  const legacy = /^rgba\(([^)]*)\)$/.exec(color);
-  const parts = legacy?.[1]?.split(',');
-  if (parts?.[3] !== undefined) return Number.parseFloat(parts[3]);
-  return 1;
-}
-
 /** `Ndeg` (or `none`) as degrees, or null for any other rotate value. */
 export function rotateDegrees(rotate: string): number | null {
   if (rotate === 'none' || rotate === '') return 0;
