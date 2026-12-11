@@ -1,7 +1,9 @@
 // The read-only viewers on one page, for their browser test (apps/web/e2e/viewers.spec.ts):
 // `?book=<book>&tab=<tab>`, `tab` given again for several at once, each shown by the viewer of
 // its kind. `&page=<n>`, `&scale=<s>` and `&width=<px>` are given to each; `&editor` shows the
-// workbook's editor beside them, at the first tab.
+// workbook's editor beside them, at the first tab, `&accent=<colour>` its theme's accent, with a
+// Probe panel that reads the editor with `useEditor()`. `&show=<tab>` plays that slides tab as a
+// `SlideShow`, and says when it ends.
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -9,9 +11,9 @@ import type { Session } from '@usual-office/session';
 
 import { CanvasView } from '../canvas.tsx';
 import { DocumentView } from '../docs.tsx';
-import { WorkbookEditor, type Address } from '../index.ts';
+import { defineExtension, useEditor, WorkbookEditor, type Address } from '../index.ts';
 import { SheetView } from '../sheets.tsx';
-import { SlidesView } from '../slides.tsx';
+import { SlideShow, SlidesView } from '../slides.tsx';
 import '../fonts.css';
 import '../styles.css';
 import { canvasKind, tabFiles, type TabFile as FileRecord } from '../workbook/files.ts';
@@ -49,6 +51,21 @@ function Viewer({ session, file }: { session: Session; file: FileRecord }) {
   );
 }
 
+/** A panel that reads the editor it is shown in. */
+function Probe() {
+  const editor = useEditor();
+  return <output aria-label="Probe tab">{editor.address().id}</output>;
+}
+
+const probe = defineExtension({
+  name: 'harness.probe',
+  ribbon: [{ tab: 'Probe', group: 'Probe', items: [{ label: 'Probe', panel: 'harness.probe' }] }],
+  panels: [{ id: 'harness.probe', title: 'Probe', render: () => <Probe /> }],
+});
+const extensions = [probe];
+const accent = params.get('accent');
+const theme = accent ? { accent } : undefined;
+
 function Editor({ session }: { session: Session }) {
   const [tab, setTab] = useState<Omit<Address, 'book'>>(tabs[0] ? { id: tabs[0] } : {});
   return (
@@ -56,9 +73,20 @@ function Editor({ session }: { session: Session }) {
       <WorkbookEditor
         session={session}
         tab={tab}
+        extensions={extensions}
+        {...(theme && { theme })}
         onTabChange={({ book: _book, ...address }) => setTab(address)}
       />
     </section>
+  );
+}
+
+function Show({ session, tab }: { session: Session; tab: string }) {
+  const [ended, setEnded] = useState(false);
+  return ended ? (
+    <p role="status">Show ended</p>
+  ) : (
+    <SlideShow session={session} tab={tab} onEnd={() => setEnded(true)} />
   );
 }
 
@@ -78,6 +106,7 @@ function Viewers() {
         );
       })}
       {params.has('editor') ? <Editor session={session} /> : null}
+      {params.get('show') ? <Show session={session} tab={params.get('show') ?? ''} /> : null}
     </>
   );
 }
