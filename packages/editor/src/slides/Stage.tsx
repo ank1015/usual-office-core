@@ -71,6 +71,7 @@ import { type Matrix, paintSlide } from './paint.ts';
 import { type MiniAt, miniKind, MiniToolbar } from './MiniToolbar.tsx';
 import { pasteData, pasteFromClipboard, pasteTextFromClipboard } from './paste.ts';
 import { PasteOptions } from './PasteOptions.tsx';
+import { PeerObjects } from './presence.tsx';
 import { Ruler } from './Ruler.tsx';
 import { notePointer } from './SlidesRibbon.tsx';
 import type { SlidesBook } from './slidesBook.ts';
@@ -1357,6 +1358,7 @@ export const Stage = memo(function Stage({ book, view }: { book: SlidesBook; vie
         >
           <TextEditing book={book} view={view} item={editedText} z={z} />
           {overlayParts}
+          <PeerObjects tab={book.tab} slide={slide} byId={byId} z={z} />
           <StageExtras book={book} view={view} list={list} objects={objects} z={z} />
         </div>
         {pastedBox && (

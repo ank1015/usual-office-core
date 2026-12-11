@@ -27,6 +27,10 @@ on `@usual-office/core` and `@usual-office/session`, never on `apps/` (boundarie
 - `chrome` hides parts through data attributes on the root (`src/styles.css`); `services`
   (`fonts`, `openLink`, `print`, `linkTo`) are optional. Google Fonts download nothing unless
   the host passes `googleFonts()`.
+- Selection and presence: each kind publishes its live selection into its editor's store
+  (`src/selection.ts`, from `doc/`, `sheet/`, `canvas/` and `slides/presence.tsx`); given a
+  `presence` channel, the editor sends it with the author and tab (`src/presence/connect.ts`)
+  and each kind draws the peers on its shown tab (`usePeersOn`), changing nothing of the tab.
 - Browser tests: `apps/web/e2e/two-editors*.spec.ts` mount two editors on one page
   (`apps/web/harness/two-editors.html`, `src/harness/twoEditors.tsx`). Run them against a
   production build of the app.

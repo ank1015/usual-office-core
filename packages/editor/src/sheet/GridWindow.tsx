@@ -32,6 +32,7 @@ import { useSheetFilter } from './filter/sheetFilter.ts';
 import type { FillHandle } from './fill/useFillHandle.ts';
 import { cellKey, useEditor } from './editor.tsx';
 import { FormulaRanges } from './formula/FormulaRanges.tsx';
+import { PeerRanges } from './presence.tsx';
 import { isFormula } from './formula/tokens.ts';
 import { NoteMarks } from './notes/NoteMarks.tsx';
 import { ColumnHeaders, RowHeaders } from './GridHeaders.tsx';
@@ -639,6 +640,13 @@ export function GridWindow({
         cols={cols}
         view={viewport.view}
         hit={referenceHit}
+        headingWidth={rowHeader}
+        headingHeight={columnHeader}
+      />
+      <PeerRanges
+        rows={rows}
+        cols={cols}
+        view={viewport.view}
         headingWidth={rowHeader}
         headingHeight={columnHeader}
       />

@@ -1,0 +1,113 @@
+/* Other people's cursors and selections, drawn over each kind of tab (presence.ts), and who is
+   in the workbook, in the header. Each mark takes its person's colour as `--uo-peer`. Nothing
+   here takes the pointer: what is under a mark is pressed as if it were not there. */
+
+.uo-editor .uo-peer-marks {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.uo-editor .uo-peer-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.uo-editor .uo-peer-highlight {
+  position: absolute;
+  background: color-mix(in srgb, var(--uo-peer) var(--uo-presence-highlight), transparent);
+  pointer-events: none;
+}
+
+.uo-editor .uo-peer-caret {
+  position: absolute;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--uo-peer);
+  pointer-events: none;
+}
+
+.uo-editor .uo-peer-outline {
+  position: absolute;
+  border: 2px solid var(--uo-peer);
+  pointer-events: none;
+}
+
+.uo-editor .uo-peer-tag {
+  position: absolute;
+  bottom: 100%;
+  left: -2px;
+  max-width: 16em;
+  overflow: hidden;
+  padding: 1px 5px;
+  border-radius: 3px 3px 3px 0;
+  background: var(--uo-peer);
+  color: var(--uo-presence-tag-text);
+  font:
+    600 11px/14px 'UI Ellipsis',
+    Inter,
+    system-ui,
+    sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* A point a name hangs from, where its mark is not a box. */
+.uo-editor .uo-peer-anchor {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* Below its mark when there is no room above it (the first row, the slide's top). */
+.uo-editor .uo-peer-tag[data-below] {
+  top: 100%;
+  bottom: auto;
+  border-radius: 0 3px 3px;
+}
+
+.uo-editor .uo-peer-svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.uo-editor .uo-peer-svg rect {
+  fill: none;
+  stroke: var(--uo-peer);
+  stroke-width: 2px;
+}
+
+.uo-editor .uo-collaborators {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin: 0 12px 0 auto;
+  padding: 0;
+  list-style: none;
+}
+
+.uo-editor .uo-collaborator {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  margin-left: -4px;
+  border: 2px solid var(--uo-surface);
+  border-radius: var(--uo-radius-pill);
+  background: var(--uo-peer);
+  color: var(--uo-presence-tag-text);
+  font-size: 11px;
+  font-weight: 600;
+  place-items: center;
+}
+
+.uo-editor .uo-collaborator:first-child {
+  margin-left: 0;
+}
+
+.uo-editor .uo-collaborator[data-more] {
+  background: var(--uo-text-muted);
+}

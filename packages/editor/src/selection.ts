@@ -35,7 +35,9 @@ export type Selected =
       tab: string;
       /** The canvas page shown. */
       page: string | undefined;
-      /** The elements selected. */
+      /** The frames selected on it, in the order they were selected. */
+      frames: string[];
+      /** The elements picked inside the first of them (none when only frames are selected). */
       elements: string[];
     }
   | {
@@ -82,6 +84,15 @@ export function publishSelection(
   selected: Selected | undefined,
 ) {
   selectionOf(editor).set(selected);
+}
+
+/**
+ * Says that a tab no longer shows a selection (it is no longer shown): the editor's selection is
+ * none, unless another tab has already said its own.
+ */
+export function withdrawSelection(editor: Pick<EditorInstance, 'instances'>, tab: string) {
+  const store = selectionOf(editor);
+  if (store.get()?.tab === tab) store.set(undefined);
 }
 
 /** The editor's selection, drawn again when it changes. */

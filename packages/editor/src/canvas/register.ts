@@ -6,6 +6,7 @@ import { register as registerComments } from './comments/register.tsx';
 import { register as registerEdit } from './edit/register.ts';
 import { register as registerIo } from './io/register.tsx';
 import { register as registerLinks } from './links/register.tsx';
+import { register as registerPresence } from './presence.tsx';
 import { register as registerPrototype } from './prototype/register.tsx';
 import { register as registerRuntime } from './runtime/register.ts';
 import { register as registerStage } from './stage/actions.ts';
@@ -27,4 +28,5 @@ export function registerParts(): void {
   registerAssets();
   registerComments();
   registerLinks();
+  registerPresence();
 }
