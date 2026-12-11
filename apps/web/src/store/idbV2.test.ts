@@ -3,7 +3,7 @@ import type { Accepted, CommitResult } from '@usual-office/core/backend';
 import { Canvas } from '@usual-office/core/canvas';
 import { Workbook } from '@usual-office/core/sheets';
 import { Deck } from '@usual-office/core/slides';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { CanvasBook } from '../canvas/shell/canvasBook.ts';
 import { DocumentBook } from '../doc/DocumentBook.ts';
@@ -371,21 +371,14 @@ function installFakeBrowserGlobals() {
       return store.size;
     },
   };
-  Object.defineProperty(globalThis, 'requestAnimationFrame', {
-    value: (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), 0),
-    configurable: true,
-  });
-  Object.defineProperty(globalThis, 'cancelAnimationFrame', {
-    value: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
-    configurable: true,
-  });
-  Object.defineProperty(globalThis, 'localStorage', { value: fakeStorage, configurable: true });
-  Object.defineProperty(globalThis, 'indexedDB', { value: fakeIDB, configurable: true });
-  Object.defineProperty(globalThis, 'IDBKeyRange', { value: fakeKeyRange, configurable: true });
-  Object.defineProperty(globalThis, 'BroadcastChannel', {
-    value: FakeBroadcastChannel,
-    configurable: true,
-  });
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) =>
+    setTimeout(() => cb(performance.now()), 0),
+  );
+  vi.stubGlobal('cancelAnimationFrame', (id: ReturnType<typeof setTimeout>) => clearTimeout(id));
+  vi.stubGlobal('localStorage', fakeStorage);
+  vi.stubGlobal('indexedDB', fakeIDB);
+  vi.stubGlobal('IDBKeyRange', fakeKeyRange);
+  vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
 }
 
 describe('IndexedDB v2 chunked binary checkpoints & FilePage notice filtering', () => {
@@ -396,6 +389,7 @@ describe('IndexedDB v2 chunked binary checkpoints & FilePage notice filtering', 
 
   afterEach(() => {
     resetDbForTests();
+    vi.unstubAllGlobals();
   });
 
   test('FilePage ignores content-fold notices and reloads only on structural notices', () => {
