@@ -8,6 +8,7 @@ import { selectionMarks } from './edits.ts';
 import { stylesByName } from './model.ts';
 import { newComment } from './review/actions.ts';
 import { useBuiltIn } from '../extensions/registry.ts';
+import { isEventIn, listenInShadow } from '../shadow.ts';
 
 export type ToolbarPoint = { x: number; top: number; bottom: number };
 const controls = [
@@ -69,13 +70,14 @@ export function MiniToolbar({
     const abort = new AbortController();
     const options = { signal: abort.signal, capture: true };
     let timer: ReturnType<typeof setTimeout>;
-    const inside = (e: Event) => e.target instanceof Node && ref.current?.contains(e.target);
+    const inside = (e: Event) => isEventIn(ref.current, e);
     const outside = (e: Event) => {
       if (!inside(e)) close();
     };
     document.addEventListener('pointerdown', outside, options);
     document.addEventListener('keydown', outside, options);
     document.addEventListener('scroll', outside, options);
+    listenInShadow(ref.current, 'scroll', outside, options);
     document.addEventListener(
       'pointermove',
       (e) => {

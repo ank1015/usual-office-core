@@ -32,6 +32,7 @@ import { pasteIntoText } from './paste.ts';
 import { cellKey } from './tables/tables.ts';
 import { apply, caretAt, lineOf, selectionRects } from './textGeometry.ts';
 import { type SlidesView, useView } from './view.ts';
+import { deepActiveElement } from '../shadow.ts';
 
 /** This app's own clipboard type for text with its formatting. */
 const CLIP_TYPE = 'application/x-usual-slides-text';
@@ -169,7 +170,7 @@ export function TextEditing({
 
   // The field has the keyboard while editing, unless the Find dialog has it to show a match.
   useLayoutEffect(() => {
-    const active = document.activeElement;
+    const active = deepActiveElement();
     if (editing && active !== field.current && !active?.closest('.sl-find'))
       field.current?.focus({ preventScroll: true });
   }, [editing]);

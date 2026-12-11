@@ -21,6 +21,7 @@ import {
 
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { placeUnder } from '../../editor/ribbon/menu.tsx';
+import { byId } from '../../shadow.ts';
 
 type Choice = { value: string; label: string; disabled: boolean };
 
@@ -130,7 +131,7 @@ export function Select({
 
   // The active option kept in sight in a long list.
   useLayoutEffect(() => {
-    if (open) document.getElementById(optionId(active))?.scrollIntoView({ block: 'nearest' });
+    if (open) byId(list.current, optionId(active))?.scrollIntoView({ block: 'nearest' });
   });
 
   function show(index = at) {

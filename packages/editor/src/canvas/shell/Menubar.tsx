@@ -31,6 +31,7 @@ import type { CanvasSession } from '../session.ts';
 import { useCanvasPrefs } from './prefs.ts';
 import { IconButton } from '../ui/index.ts';
 import { isEventFor, useEditorInstance } from '../../host.tsx';
+import { deepActiveElement, eventTarget } from '../../shadow.ts';
 
 /** The registry's entries as the app's menus draw them. */
 export function appEntries(list: readonly MenuEntry[], cx: ActionContext): AppEntry[] {
@@ -193,7 +194,7 @@ export const Menubar = memo(function Menubar({
     const up = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Alt' && alone && isEventFor(instance, e)) {
         alone = false;
-        const target = e.target;
+        const target = eventTarget(e);
         if (target instanceof HTMLElement && target.closest('input, textarea, [contenteditable]'))
           return;
         enter();
@@ -223,7 +224,7 @@ export const Menubar = memo(function Menubar({
 
   function keys(e: KeyboardEvent<HTMLDivElement>) {
     const list = names();
-    const at = list.findIndex((b) => b === document.activeElement || b.dataset['menu'] === open);
+    const at = list.findIndex((b) => b === deepActiveElement() || b.dataset['menu'] === open);
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.defaultPrevented && at >= 0) {
       // In an open menu, → on an item with a submenu is the submenu's.
       if (

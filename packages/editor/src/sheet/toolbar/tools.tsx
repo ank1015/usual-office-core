@@ -5,7 +5,9 @@
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useId, useRef } from 'react';
 
 import { useEditor } from '../editor.tsx';
+import { surfaceOf } from '../scope.ts';
 import { SheetIcon, type SheetIconName } from '../SheetIcon.tsx';
+import { byId, deepActiveElement, focusIsNowhere } from '../../shadow.ts';
 
 type ToolProps = {
   label: string;
@@ -61,7 +63,7 @@ function moveFocus(e: KeyboardEvent<HTMLElement>, close: () => void) {
       '[role^="menuitem"]:not([aria-disabled="true"]), [data-focusable]',
     ),
   );
-  const at = items.findIndex((item) => item === document.activeElement);
+  const at = items.findIndex((item) => item === deepActiveElement());
   let next: number;
   switch (e.key) {
     case 'Escape':
@@ -128,11 +130,11 @@ export function PopupTool({
 }) {
   const id = useId();
   const popup = useRef<HTMLDivElement>(null);
-  const { focusGrid } = useEditor();
+  const { focusGrid, scope } = useEditor();
   const off = disabled === true || children === undefined;
 
   function close() {
-    document.getElementById(id)?.hidePopover();
+    byId(surfaceOf(scope), id)?.hidePopover();
     focusGrid();
   }
 
@@ -174,8 +176,8 @@ export function PopupTool({
             // React passes a nested popover's toggle up to this one's handler.
             if (e.target !== e.currentTarget) return;
             if (e.newState === 'open') {
-              if (!e.currentTarget.contains(document.activeElement)) focusFirst(e.currentTarget);
-            } else if (!document.activeElement || document.activeElement === document.body) {
+              if (!e.currentTarget.contains(deepActiveElement())) focusFirst(e.currentTarget);
+            } else if (focusIsNowhere()) {
               focusGrid();
             }
           }}

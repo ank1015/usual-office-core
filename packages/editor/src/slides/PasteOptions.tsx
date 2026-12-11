@@ -10,6 +10,7 @@ import { type Pasted, type PasteMode, repaste } from './paste.ts';
 import type { SlidesBook } from './slidesBook.ts';
 import { type SlidesView, useView } from './view.ts';
 import { isEventFor } from '../host.tsx';
+import { isEventIn } from '../shadow.ts';
 
 const MODES: [PasteMode, string, string][] = [
   ['keep', 'Keep Source Formatting', 'paste'],
@@ -56,9 +57,7 @@ export function PasteOptions({
       if (book.version !== version) hide();
     };
     const mine = (e: Event) =>
-      e.target instanceof Node &&
-      (!!button.current?.parentElement?.contains(e.target) ||
-        !!menuRef.current.ref.current?.contains(e.target));
+      isEventIn(button.current?.parentElement, e) || isEventIn(menuRef.current.ref.current, e);
     let alone = false;
     document.addEventListener('pointerdown', (e) => mine(e) || hide(), options);
     document.addEventListener(

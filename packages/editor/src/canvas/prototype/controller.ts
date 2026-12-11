@@ -26,6 +26,7 @@ import {
 } from './player.ts';
 import { PROTO_RUNTIME } from './protoRuntime.ts';
 import { openLink } from '../../host.tsx';
+import { eventElement } from '../../shadow.ts';
 
 /** One screen: a visit of a frame. Going back mounts a fresh document, as a reload would. */
 export type Entry = {
@@ -612,7 +613,7 @@ export class PlayerController {
     const onKey = (event: KeyboardEvent) => {
       // The comment layer's fields take their own keys (CANVAS-COMMENT-011), and so do the
       // toolbar's pickers (which keep them from the editor), but for Escape on a closed one.
-      const target = event.target instanceof Element ? event.target : null;
+      const target = eventElement(event);
       if (target?.closest('.cm-player')) return;
       if (
         target?.closest('.proto-picker') &&

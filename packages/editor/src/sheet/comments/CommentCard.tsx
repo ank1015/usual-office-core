@@ -30,6 +30,7 @@ import './comments.css';
 import { usePaneId } from '../ribbon/hosts.tsx';
 import { showToast } from '../toast.tsx';
 import { hostIn, surfaceOf } from '../scope.ts';
+import { eventTarget, isEventIn, listenInShadow } from '../../shadow.ts';
 
 /** How long a hovered cell's card stays once the pointer leaves it, to reach the card. */
 const HOVER_GRACE = 300;
@@ -137,8 +138,8 @@ function CommentCardActive({ pending }: { pending: boolean }) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const onMove = (e: PointerEvent) => {
       clearTimeout(timer);
-      if (e.target instanceof Element && card.current?.contains(e.target)) return;
-      const at = cellUnder(e.target, surfaceOf(scope));
+      if (isEventIn(card.current, e)) return;
+      const at = cellUnder(eventTarget(e), surfaceOf(scope));
       if (at !== undefined && threadAt(threadsNow.current, at.row, at.col)) {
         setHover((was) => (sameCell(was, at) ? was : at));
         return;
@@ -153,9 +154,11 @@ function CommentCardActive({ pending }: { pending: boolean }) {
     };
     document.addEventListener('pointermove', onMove);
     document.addEventListener('scroll', replace, true);
+    const unlisten = listenInShadow(surfaceOf(scope), 'scroll', replace, true);
     window.addEventListener('resize', replace);
     return () => {
       clearTimeout(timer);
+      unlisten();
       document.removeEventListener('pointermove', onMove);
       document.removeEventListener('scroll', replace, true);
       window.removeEventListener('resize', replace);

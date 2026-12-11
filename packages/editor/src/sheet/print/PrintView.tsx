@@ -31,7 +31,7 @@ import { PrintPage } from './PrintPage.tsx';
 import { openDialog } from '../ribbon/hosts.tsx';
 import { RibbonDialog } from '../ribbon/RibbonDialog.tsx';
 import { hostIn, type InScope, surfaceOf } from '../scope.ts';
-import { print } from '../../host.tsx';
+import { print, usePortalRoot } from '../../host.tsx';
 
 /** Excel's paper sizes, as its list names them. */
 export const PAPERS: [PaperSize, string][] = [
@@ -84,6 +84,7 @@ function marginNote(margins: PageSetup['margins']) {
 /** The left and right margins, where the header and footer are drawn between. */
 export function PrintView() {
   const editor = useEditor();
+  const place = usePortalRoot();
   const file = useFileInfo();
   const { workbook, workbookId, sheets, sheet, selection } = editor;
   const dialog = useRef<HTMLDialogElement>(null);
@@ -356,7 +357,7 @@ export function PrintView() {
         <div className="sheet-print-root" role="document" aria-label="Printed pages">
           <SheetPages pages={pages} />
         </div>,
-        document.body,
+        place,
       )}
     </dialog>
   );

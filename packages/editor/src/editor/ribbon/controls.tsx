@@ -101,6 +101,7 @@ import {
   useDropdown,
 } from './menu.tsx';
 import { ExtensionGroups } from '../../extensions/ExtensionRibbon.tsx';
+import { deepActiveElement } from '../../shadow.ts';
 
 export { openDialog, openPane, closeDialog, closePane } from './hosts.tsx';
 export { type MenuEntry, shortcutText, IS_MAC } from './menu.tsx';
@@ -576,7 +577,7 @@ export function ComboBox({
       // Leaving the box commits what was typed (see `leave`). A tab with no cells (a page's)
       // has nothing to take the keyboard: the box is left all the same.
       focusEditor();
-      if (document.activeElement === e.currentTarget) e.currentTarget.blur();
+      if (deepActiveElement() === e.currentTarget) e.currentTarget.blur();
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (box.current) state.show(box.current);
@@ -601,7 +602,7 @@ export function ComboBox({
           event.target instanceof Element &&
           event.target.closest('[role^="menuitem"]')
         ) {
-          discard.current = document.activeElement === input.current;
+          discard.current = deepActiveElement() === input.current;
         }
       }}
     >
@@ -850,7 +851,7 @@ export function RibbonTab({
     // Each group draws its items once its slot is there.
     if (!menuOpen || menu === null || button === null || slots.size < listed) return;
     placeUnder(menu, button);
-    if (!menu.contains(document.activeElement)) focusFirst(menu);
+    if (!menu.contains(deepActiveElement())) focusFirst(menu);
   }, [slots, listed, menuOpen, menuRef]);
 
   const moreRef = useRef(more);

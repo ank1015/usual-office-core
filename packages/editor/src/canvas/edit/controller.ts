@@ -28,6 +28,7 @@ import { bodyOf, isLocked, layersOf } from './model.ts';
 import { followLink } from './follow.ts';
 import { guideTargets, snapAxis } from './snap.ts';
 import { CONTAINER_TAGS, dropRows, rowsOntoPage } from './transfer.ts';
+import { eventTarget } from '../../shadow.ts';
 
 const nothing = (): void => undefined;
 
@@ -221,6 +222,8 @@ export class EditController {
     count: number;
     drop: boolean;
     events: KeyboardEvent[];
+    /** Where each of `events` was pressed, inside any shadow root (`eventTarget`). */
+    targets: WeakMap<KeyboardEvent, EventTarget | null>;
     /** How many of `events` have gone to the text editor (`#editTyped`). */
     taken: number;
     stop: () => void;
@@ -627,9 +630,10 @@ export class EditController {
     let held = this.#held;
     if (!held) {
       const events: KeyboardEvent[] = [];
+      const targets = new WeakMap<KeyboardEvent, EventTarget | null>();
       const hold = (e: KeyboardEvent) => {
         if (!e.isTrusted || e.isComposing) return;
-        const target = e.target;
+        const target = eventTarget(e);
         if (
           target instanceof HTMLElement &&
           (target.isContentEditable || target.matches('input, textarea, select'))
@@ -639,6 +643,7 @@ export class EditController {
         e.preventDefault();
         e.stopImmediatePropagation();
         events.push(e);
+        targets.set(e, target);
       };
       window.addEventListener('keydown', hold, true);
       window.addEventListener('keyup', hold, true);
@@ -646,6 +651,7 @@ export class EditController {
         count: 0,
         drop: false,
         events,
+        targets,
         taken: 0,
         stop: () => {
           window.removeEventListener('keydown', hold, true);
@@ -667,7 +673,8 @@ export class EditController {
       // Dropped keys still go up, so no key is left held (Space, Z, ⌥).
       for (const e of hold.events) {
         if (hold.drop && e.type !== 'keyup') continue;
-        const target = e.target instanceof Node && e.target.isConnected ? e.target : window;
+        const pressed = hold.targets.get(e) ?? e.target;
+        const target = pressed instanceof Node && pressed.isConnected ? pressed : window;
         target.dispatchEvent(
           new KeyboardEvent(e.type, {
             key: e.key,

@@ -13,6 +13,7 @@ import { changeLink, linkTarget } from './linkEdits.ts';
 import { destination } from './anchors.ts';
 import { Dropdown, useDropdown } from '../../editor/ribbon/menu.tsx';
 import { useBuiltIn } from '../../extensions/registry.ts';
+import { isEventIn, listenInShadow, portalRoot } from '../../shadow.ts';
 export function RunLink({
   address,
   mark,
@@ -41,20 +42,18 @@ export function RunLink({
   useEffect(() => {
     if (!anchor) return;
     function outside(e: Event) {
-      if (
-        e.target instanceof Node &&
-        (anchor?.contains(e.target) || card.current?.contains(e.target))
-      )
-        return;
+      if (isEventIn(anchor, e) || isEventIn(card.current, e)) return;
       card.current?.hidePopover();
     }
     const close = () => card.current?.hidePopover();
     document.addEventListener('pointerdown', outside, true);
     document.addEventListener('keydown', outside, true);
     document.addEventListener('scroll', close, true);
+    const unlisten = listenInShadow(anchor, 'scroll', close, true);
     document.addEventListener('contextmenu', close, true);
     window.addEventListener('resize', close);
     return () => {
+      unlisten();
       document.removeEventListener('pointerdown', outside, true);
       document.removeEventListener('keydown', outside, true);
       document.removeEventListener('scroll', close, true);
@@ -107,7 +106,7 @@ export function RunLink({
               />
             )}
           </Dropdown>,
-          document.body,
+          portalRoot(anchor),
         )}
     </>
   );

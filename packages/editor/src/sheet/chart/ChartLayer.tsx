@@ -31,6 +31,7 @@ import { InsertChartSvg } from './InsertChartSvg.tsx';
 import { type ChartView, useCharts } from './useCharts.ts';
 import './chart.css';
 import { inEditor } from '../scope.ts';
+import { eventElement } from '../../shadow.ts';
 
 /** The smallest a chart is made by resizing, in pixels. */
 const MIN_SIZE = 40;
@@ -198,10 +199,11 @@ function ChartFrame({
     const onPress = (e: globalThis.PointerEvent) => {
       // A press in another editor leaves this one's chart selected.
       if (!inEditor(editor.scope, e)) return;
+      const target = eventElement(e);
       if (
-        e.target instanceof Element &&
-        (e.target.closest(`[${CHART_UI}], .x-ribbon-area, [popover], dialog`) ||
-          (chartRangePicking(editor.scope) && e.target.closest('.grid')))
+        target &&
+        (target.closest(`[${CHART_UI}], .x-ribbon-area, [popover], dialog`) ||
+          (chartRangePicking(editor.scope) && target.closest('.grid')))
       )
         return;
       leaveChart(editor.scope, panel);

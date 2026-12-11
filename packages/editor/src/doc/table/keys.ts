@@ -3,9 +3,10 @@ import { besideBlock } from './blocks.ts';
 import { lengthOf, type DocIndex, type DocSelection, type Place } from '../model.ts';
 import { addRow, cellCaret } from './commands.ts';
 import type { Edit } from '../edits.ts';
+import { selectionIn } from '../../shadow.ts';
 
 function onEdgeLine(root: HTMLElement | null, place: Place, up: boolean) {
-  const dom = root?.ownerDocument.getSelection();
+  const dom = root ? selectionIn(root) : null;
   if (!dom?.focusNode) return false;
   const holder = dom.focusNode instanceof Element ? dom.focusNode : dom.focusNode.parentElement;
   const piece = holder?.closest<HTMLElement>('p[data-p]');

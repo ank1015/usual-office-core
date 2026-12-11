@@ -13,6 +13,7 @@ import { endShow, showEdge, showStep } from './mode.ts';
 import { AllSlides, InkLayer, ShowButtons, useShowTools } from './ShowTools.tsx';
 import { SlideCanvas } from './SlideCanvas.tsx';
 import './views.css';
+import { treeOf } from '../../shadow.ts';
 
 const NEXT = new Set([' ', 'Enter', 'ArrowRight', 'ArrowDown', 'PageDown', 'n', 'N']);
 const BACK = new Set(['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace', 'p', 'P']);
@@ -46,14 +47,15 @@ export function Show({ book, view }: { book: SlidesBook; view: SlidesView }) {
     if (!el?.requestFullscreen || !document.fullscreenEnabled) return;
     let entered = false;
     const change = () => {
-      if (document.fullscreenElement === el) entered = true;
+      if (treeOf(el).fullscreenElement === el) entered = true;
       else if (entered) endShow(book, view);
     };
     document.addEventListener('fullscreenchange', change);
     el.requestFullscreen().catch(() => undefined);
     return () => {
       document.removeEventListener('fullscreenchange', change);
-      if (document.fullscreenElement === el) void document.exitFullscreen().catch(() => undefined);
+      if (treeOf(el).fullscreenElement === el)
+        void document.exitFullscreen().catch(() => undefined);
     };
   }, [book, view]);
 

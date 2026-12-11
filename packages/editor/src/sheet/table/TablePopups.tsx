@@ -15,6 +15,7 @@ import {
   useTableStore,
 } from './tableStore.ts';
 import { useSheetScope } from '../scope.ts';
+import { deepActiveElement, focusIsNowhere } from '../../shadow.ts';
 
 export function TablePopups() {
   const { popup } = useTableStore();
@@ -79,7 +80,7 @@ function Popup({
         if (e.newState !== 'closed') return;
         // Another of the tables' popups may have replaced this one.
         if (tablePopup(scope) === popup) closeTablePopup(scope);
-        if (!document.activeElement || document.activeElement === document.body) focusGrid();
+        if (focusIsNowhere()) focusGrid();
       }}
       onKeyDown={(e) => {
         const items = Array.from(
@@ -87,7 +88,7 @@ function Popup({
             '[role^="menuitem"]:not([aria-disabled="true"])',
           ),
         );
-        const i = items.findIndex((item) => item === document.activeElement);
+        const i = items.findIndex((item) => item === deepActiveElement());
         if (e.key === 'Escape') {
           e.preventDefault();
           closeTablePopup(scope);

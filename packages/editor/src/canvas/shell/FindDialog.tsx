@@ -11,6 +11,7 @@ import { fitBoxOf } from '../stage/camera.ts';
 import { stageOf } from '../stage/controller.ts';
 import { DIALOG, Select, type SelectOption } from '../ui/index.ts';
 import { isBuiltIn } from '../../extensions/registry.ts';
+import { selectionIn } from '../../shadow.ts';
 
 export type FindOptions = {
   query: string;
@@ -404,7 +405,7 @@ function FindDialog({
 export function openFind(session: CanvasSession, tab: 'find' | 'replace'): void {
   if (!isBuiltIn(session.editor, 'usual-office.find')) return;
   // Opened with text selected in a frame, it searches for that text.
-  const start = window.getSelection()?.toString().trim().slice(0, 1000) ?? '';
+  const start = selectionIn(session.editor.root.current)?.toString().trim().slice(0, 1000) ?? '';
   openDialog(
     (close) => <FindDialog session={session} initial={tab} start={start} close={close} />,
     session.editor,

@@ -25,6 +25,7 @@ import {
 import { acquire, type OpenWorkbook, release } from '@usual-office/session';
 import { EditorShellSkeleton } from '../ui/Skeleton.tsx';
 import { tellChange } from '../extensions/changes.ts';
+import { deepActiveElement } from '../shadow.ts';
 
 /** Content folds never change a workbook's tab list or metadata, so FilePage ignores them. */
 export function shouldReloadOnSaveNotice(book: string, notice: SaveNotice): boolean {
@@ -119,7 +120,7 @@ export function FilePage({ book, id }: Address) {
     let live = true;
     let refreshId = 0;
     let recovered = false;
-    const openingFocus = document.activeElement;
+    const openingFocus = deepActiveElement();
     flushBeforeOpenRef.current?.();
     void grids.current?.flush().catch(() => undefined);
     async function reload(initial: boolean) {
@@ -189,7 +190,7 @@ export function FilePage({ book, id }: Address) {
         return;
       }
       // Opening a document focuses its text. Keep a later keyboard move in this editor's tab list.
-      const focus = document.activeElement;
+      const focus = deepActiveElement();
       const tabFocus =
         focus instanceof HTMLElement &&
         focus !== openingFocus &&

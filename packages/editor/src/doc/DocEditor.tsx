@@ -50,6 +50,7 @@ import { useDocumentFonts } from './useDocumentFonts.ts';
 import './parts/parts.css';
 import { StylePreview } from './parts/ParagraphPieces.tsx';
 import { previewParagraphs } from './styleSelection.ts';
+import { deepActiveElement } from '../shadow.ts';
 
 const styleCache = new WeakMap<
   import('@usual-office/core').Document,
@@ -198,7 +199,7 @@ export function DocEditor() {
       ? content.current?.querySelector<HTMLDivElement>('[data-active-surface]')
       : root.current;
     const detach = control.attach(target ?? null, content.current, canvas.current);
-    if (!document.activeElement?.closest('.doc-find')) control.focusText();
+    if (!deepActiveElement()?.closest('.doc-find')) control.focusText();
     return detach;
   }, [control, activeSurface]);
   useLayoutEffect(() => control.takeKeyboard(keyboard), [control, keyboard]);

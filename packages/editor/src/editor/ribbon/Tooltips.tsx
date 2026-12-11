@@ -6,6 +6,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 
 import { currentEditor, useEditorInstance } from '../../host.tsx';
 import { useRibbonEnv } from './env.ts';
+import { eventElement, listenInShadow } from '../../shadow.ts';
 
 const DELAY = 500;
 
@@ -33,7 +34,7 @@ export const Tooltips = memo(function Tooltips() {
       return !el.closest('.uo-editor') && currentEditor().instances === editor.instances;
     };
     const onOver = (e: PointerEvent) => {
-      const el = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-tip]');
+      const el = eventElement(e)?.closest<HTMLElement>('[data-tip]');
       if (el === over) return;
       hide();
       if (el == null || e.pointerType === 'touch' || !mine(el)) return;
@@ -55,11 +56,16 @@ export const Tooltips = memo(function Tooltips() {
       }, DELAY);
     };
     window.addEventListener('pointerover', onOver);
+    // In a shadow root, a move from one of its elements to another is not the page's.
+    const unover = listenInShadow(editor.root.current, 'pointerover', onOver);
     window.addEventListener('pointerdown', hide, true);
     window.addEventListener('keydown', hide, true);
     window.addEventListener('scroll', hide, true);
+    const unlisten = listenInShadow(editor.root.current, 'scroll', hide, true);
     return () => {
       hide();
+      unover();
+      unlisten();
       window.removeEventListener('pointerover', onOver);
       window.removeEventListener('pointerdown', hide, true);
       window.removeEventListener('keydown', hide, true);

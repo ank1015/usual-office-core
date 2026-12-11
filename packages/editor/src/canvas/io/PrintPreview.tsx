@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom';
 
 import { printDocument } from '../../doc/print.ts';
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
+import { usePortalRoot } from '../../host.tsx';
 import type { CanvasSession } from '../session.ts';
 import { exportSource, tabName } from './context.ts';
 import { MAX_PDF_FRAMES } from './exportNames.ts';
@@ -51,6 +52,7 @@ function CanvasPrintPreview({
 }) {
   const [pages, setPages] = useState<PrintPage[]>();
   const [left, setLeft] = useState<string[]>([]);
+  const place = usePortalRoot();
   const modal = useRef<HTMLDialogElement>(null);
   const [printed, setPrinted] = useState<HTMLDivElement | null>(null);
   const print = usePrintReady(printed, pages?.map((p) => p.id).join(' ') ?? '');
@@ -127,7 +129,7 @@ function CanvasPrintPreview({
             >
               <PrintedFrames pages={pages} names="uo-canvas-" />
             </div>,
-            document.body,
+            place,
           )
         : null}
     </>

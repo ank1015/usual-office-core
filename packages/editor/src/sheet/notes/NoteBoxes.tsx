@@ -30,6 +30,7 @@ import {
 } from './notes.ts';
 import './notes.css';
 import { surfaceOf } from '../scope.ts';
+import { eventTarget, listenInShadow } from '../../shadow.ts';
 
 /** How far right of its cell, and how far above its top, the box is. */
 const OFFSET_X = 2;
@@ -82,7 +83,7 @@ function NoteBoxesActive() {
 
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
-      const at = cellUnder(e.target, surfaceOf(scope));
+      const at = cellUnder(eventTarget(e), surfaceOf(scope));
       const over = at !== undefined && noteAt(notesNow.current, at.row, at.col) !== undefined;
       setHover((was) => (!over ? undefined : was?.row === at.row && was.col === at.col ? was : at));
     };
@@ -261,8 +262,10 @@ function NoteBox({
         place(box.current, line.current, at, geometry);
     };
     document.addEventListener('scroll', replace, true);
+    const unlisten = listenInShadow(box.current, 'scroll', replace, true);
     window.addEventListener('resize', replace);
     return () => {
+      unlisten();
       document.removeEventListener('scroll', replace, true);
       window.removeEventListener('resize', replace);
     };

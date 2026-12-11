@@ -92,6 +92,7 @@ import { useSheetFilter } from './filter/sheetFilter.ts';
 import { visibleBands } from './filter/visibleRows.ts';
 import { TaskPaneHost } from './ribbon/hosts.tsx';
 import { inEditor, surfaceOf } from './scope.ts';
+import { deepActiveElement, treeOf } from '../shadow.ts';
 
 const ORIGIN = { row: 0, col: 0 };
 const EMPTY_CELLS: CellView[] = [];
@@ -357,7 +358,7 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
   useLayoutEffect(() => {
     if (mounted.current) return;
     mounted.current = true;
-    if (!document.activeElement?.closest('.doc-tabs input, [role=combobox][type=search]')) {
+    if (!deepActiveElement()?.closest('.doc-tabs input, [role=combobox][type=search]')) {
       input.current?.focus({ preventScroll: true });
     }
     reveal(active);
@@ -624,7 +625,7 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
     }
     if (datePicker !== undefined && e.altKey && e.key === 'ArrowDown') {
       e.preventDefault();
-      const picker = e.currentTarget.ownerDocument.querySelector('.grid-date-picker');
+      const picker = treeOf(e.currentTarget).querySelector('.grid-date-picker');
       (
         picker?.querySelector<HTMLButtonElement>('[aria-current="date"]') ??
         picker?.querySelector<HTMLButtonElement>('[data-date-day]')

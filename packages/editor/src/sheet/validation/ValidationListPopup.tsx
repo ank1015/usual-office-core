@@ -7,6 +7,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { closeValidationList, useValidationList } from './validationList.ts';
+import { focusIsNowhere } from '../../shadow.ts';
 
 export function ValidationListPopup() {
   const at = useValidationList();
@@ -86,7 +87,7 @@ function ChoiceList({ at }: { at: CellRef }) {
         if (e.target !== e.currentTarget) return;
         if (e.newState === 'closed') {
           closeValidationList(editor);
-          if (document.activeElement === document.body) editor.focusGrid();
+          if (focusIsNowhere()) editor.focusGrid();
         }
       }}
       onKeyDown={(e) => {

@@ -12,6 +12,7 @@ import {
 } from './model.ts';
 import { pictureSelection } from './picture/edits.ts';
 import { cellSelection } from './table/commands.ts';
+import { elementAt, eventElement, isEventIn, portalRoot, selectionIn } from '../shadow.ts';
 
 type MouseHost = {
   current: () => DocIndex | undefined;
@@ -39,7 +40,7 @@ type Press = {
 const copyDrag = (e: MouseEvent) => e.altKey || e.ctrlKey;
 
 function hitSelection(root: HTMLElement, e: MouseEvent) {
-  const dom = root.ownerDocument.getSelection();
+  const dom = selectionIn(root);
   if (!dom?.rangeCount || dom.isCollapsed || !root.contains(dom.anchorNode)) return false;
   return [...dom.getRangeAt(0).getClientRects()].some(
     (r) => e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom,
@@ -78,7 +79,7 @@ export function mouseEditing(root: HTMLElement, content: HTMLElement, host: Mous
       top: box.top + 'px',
       height: box.height + 'px',
     });
-    if (!marker.isConnected) document.body.append(marker);
+    if (!marker.isConnected) portalRoot(root).append(marker);
     return place;
   }
   function line(y: number) {
@@ -208,7 +209,7 @@ export function mouseEditing(root: HTMLElement, content: HTMLElement, host: Mous
     'mousemove',
     (e) => {
       if (!press && !margin) {
-        if (e.buttons || !(e.target instanceof Node) || !content.contains(e.target)) {
+        if (e.buttons || !isEventIn(content, e)) {
           delete content.dataset['dragCursor'];
         } else if (e.clientX < root.getBoundingClientRect().left)
           content.dataset['dragCursor'] = 'margin';
@@ -243,9 +244,7 @@ export function mouseEditing(root: HTMLElement, content: HTMLElement, host: Mous
       const target = drag && placeAtPoint(root, e.clientX, e.clientY);
       clear();
       if (!drag) {
-        const object =
-          e.target instanceof Element &&
-          e.target.closest<HTMLElement>('[data-doc-object="picture"]');
+        const object = eventElement(e)?.closest<HTMLElement>('[data-doc-object="picture"]');
         const at = object && placeOf(root, object, 0),
           sel = at && readSelection(root);
         const index = host.current();
@@ -259,7 +258,7 @@ export function mouseEditing(root: HTMLElement, content: HTMLElement, host: Mous
       if (e.button !== 0 || drag.index !== host.current()) return;
       if (!target) return;
       if (drag.moved) {
-        if (!content.contains(document.elementFromPoint(e.clientX, e.clientY))) return;
+        if (!content.contains(elementAt(content, e.clientX, e.clientY))) return;
         let anchor: DrawingAnchor | undefined;
         if (drag.floating) {
           const { anchor: was, dx, dy } = drag.floating;

@@ -30,6 +30,7 @@ import {
 } from './layers.ts';
 import { bodyOf } from './model.ts';
 import { dropRows, rowsOntoPage } from './transfer.ts';
+import { elementAt, eventElement } from '../../shadow.ts';
 
 /** Drop targets a row may go into (CANVAS-EDIT-024's containers). */
 const CONTAINERS = new Set([
@@ -365,7 +366,7 @@ export const LayerRows = memo(function LayerRows({ session, frame, query = '' }:
 
   /** Where a row dragged to a point would go: a row of any frame, a frame row, or the root. */
   const targetAt = (m: PointerEvent, moving: readonly string[]): Target => {
-    const under = document.elementFromPoint(m.clientX, m.clientY);
+    const under = elementAt(eventElement(m), m.clientX, m.clientY);
     const row = under?.closest<HTMLElement>('[data-element]');
     const owner = row?.closest<HTMLElement>('[data-layers-frame]')?.dataset['layersFrame'];
     if (row && owner) {

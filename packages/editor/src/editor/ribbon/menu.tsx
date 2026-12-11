@@ -25,6 +25,7 @@ import {
 import { useEditorFocus } from '../editorFocus.ts';
 import { useRibbonEnv } from './env.ts';
 import { Icon, type IconRef } from './Icon.tsx';
+import { deepActiveElement, focusIsNowhere } from '../../shadow.ts';
 
 export type MenuItemEntry = {
   type?: 'item' | undefined;
@@ -161,7 +162,7 @@ function onMenuKey(
   // A key in a submenu is its own.
   if ((e.target as HTMLElement).closest('[popover]') !== menu) return;
   const items = itemsOf(menu);
-  const at = items.findIndex((item) => item === document.activeElement);
+  const at = items.findIndex((item) => item === deepActiveElement());
   // With nothing to move to, only Escape and Tab do anything.
   if (items.length === 0 && e.key !== 'Escape' && e.key !== 'Tab') return;
   let next: number;
@@ -284,7 +285,7 @@ export function useDropdown(returnTo?: RefObject<HTMLElement | null>) {
     if (!menu.matches(':popover-open')) menu.showPopover();
     if (button.current !== null) placeUnder(menu, button.current);
     // At once, not on the toggle that follows: a key pressed next (Escape) is the menu's.
-    if (focusOnOpen.current && !menu.contains(document.activeElement)) focusFirst(menu);
+    if (focusOnOpen.current && !menu.contains(deepActiveElement())) focusFirst(menu);
   }, [open]);
 
   /** Shows it under `from`; with `focus` false, the keyboard stays where it is (a combo box). */
@@ -317,7 +318,7 @@ export function useDropdown(returnTo?: RefObject<HTMLElement | null>) {
       if (e.target !== e.currentTarget) return;
       if (e.newState === 'closed') {
         setOpen(false);
-        if (!document.activeElement || document.activeElement === document.body) focusEditor();
+        if (focusIsNowhere()) focusEditor();
       }
     },
   };

@@ -8,6 +8,7 @@ import { Check, Field, Section } from './controls.tsx';
 import { cutOf, newChartSpec, parseRange, rangeText, recut, specRange } from './data.ts';
 import { sheetCells } from './insertChart.ts';
 import { inEditor } from '../scope.ts';
+import { eventElement } from '../../shadow.ts';
 
 function dataOnly(data: DataRange, header: boolean): DataRange {
   if (!header) return data;
@@ -147,8 +148,7 @@ export function ChartExcelData({
     if (!pick) return;
     const onKey = (event: KeyboardEvent) => {
       if (
-        !(event.target instanceof Element) ||
-        !event.target.closest('.grid, .formula, .chart-pick-range') ||
+        !eventElement(event)?.closest('.grid, .formula, .chart-pick-range') ||
         !inEditor(editor, event)
       )
         return;

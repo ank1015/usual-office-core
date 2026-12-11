@@ -4,6 +4,7 @@
 // elements with `data-at`, one a run (or the part of one in the piece), an empty one a `<br>`.
 
 import type { DocSelection, Place } from './model.ts';
+import { caretAt, selectionIn } from '../shadow.ts';
 
 /** The pieces drawn of each paragraph, in order. */
 export function piecesById(root: HTMLElement): Map<string, HTMLElement[]> {
@@ -118,7 +119,7 @@ export function domOf(
 
 /** The document's selection as the DOM has it, or undefined when it is not in the text. */
 export function readSelection(root: HTMLElement): DocSelection | undefined {
-  const selection = root.ownerDocument.getSelection();
+  const selection = selectionIn(root);
   if (selection === null || selection.rangeCount === 0) return undefined;
   const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
   if (anchorNode === null || focusNode === null) return undefined;
@@ -141,7 +142,7 @@ export function writeSelection(root: HTMLElement, selection: DocSelection): bool
   const anchor = domOf(pieces, selection.anchor);
   const focus = domOf(pieces, selection.focus);
   if (anchor === undefined || focus === undefined) return false;
-  const dom = root.ownerDocument.getSelection();
+  const dom = selectionIn(root);
   if (dom === null) return false;
   if (
     dom.anchorNode === anchor.node &&
@@ -203,14 +204,9 @@ function placeInPiece(
   const box = best.getBoundingClientRect();
   const inX = Math.min(Math.max(x, box.left + 1), box.right - 1);
   const inY = Math.min(Math.max(y, box.top + 1), box.bottom - 1);
-  const doc = root.ownerDocument;
-  const position = doc.caretPositionFromPoint?.(inX, inY);
-  if (position !== null && position !== undefined && best.contains(position.offsetNode)) {
-    return placeOf(root, position.offsetNode, position.offset);
-  }
-  const range = doc.caretRangeFromPoint?.(inX, inY);
-  if (range !== null && range !== undefined && best.contains(range.startContainer)) {
-    return placeOf(root, range.startContainer, range.startOffset);
+  const caret = caretAt(root, inX, inY, best);
+  if (caret !== undefined) {
+    return placeOf(root, caret.node, caret.offset);
   }
   return {
     paragraph: best.dataset['p'] ?? '',
@@ -331,7 +327,7 @@ export function tabbedLineEdge(root: HTMLElement, place: Place, end: boolean): P
 
 /** Move to the neighboring drawn line in reading order, keeping x relative to the column. */
 export function columnLine(root: HTMLElement, down: boolean, preferredX?: number) {
-  const sel = root.ownerDocument.getSelection();
+  const sel = selectionIn(root);
   const node = sel?.focusNode;
   if (!sel || !node) return;
   const el = node instanceof Element ? node : node.parentElement;

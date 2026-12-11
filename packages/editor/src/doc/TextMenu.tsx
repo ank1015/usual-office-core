@@ -15,6 +15,7 @@ import { contextEntries } from './contextEntries.tsx';
 import { MiniToolbar, type ToolbarPoint } from './MiniToolbar.tsx';
 import type { useSpelling } from './proofing/useSpelling.ts';
 import type { DocTextActions, PasteMode } from './ribbonState.ts';
+import { selectionIn } from '../shadow.ts';
 
 function PasteSpecial({ actions, close }: { actions: DocTextActions; close: () => void }) {
   const [mode, setMode] = useState<PasteMode>('keep');
@@ -192,7 +193,7 @@ export const TextMenu = memo(function TextMenu({
       (e) => {
         if (!drag.current || e.button !== 0) return;
         drag.current = false;
-        const selected = document.getSelection();
+        const selected = selectionIn(root);
         if (
           !selected ||
           selected.isCollapsed ||

@@ -5,6 +5,7 @@
 import { createContext, useContext, useMemo, type RefObject } from 'react';
 
 import { hrefOf, type Route } from './route.ts';
+import { isEventIn, portalRoot } from './shadow.ts';
 
 /** Where an editor is in its workbook: the tab, and a place in it. */
 export type Address = Omit<Extract<Route, { page: 'doc' }>, 'page'>;
@@ -212,6 +213,15 @@ export function useOwnInstance<T>(key: object, make: () => T): T {
   return instanceOf(useEditorInstance(), key, make);
 }
 
+/**
+ * Where this editor's floating parts are drawn (`portalRoot`): its shadow root when it is in one,
+ * so its stylesheet applies to them, or else the page's body. Before the editor's root is drawn
+ * (a part drawn with it, the first time) it is the body; the part's next drawing moves it.
+ */
+export function usePortalRoot(): Element | DocumentFragment {
+  return portalRoot(useEditorInstance().root.current);
+}
+
 // The editors on the page, the one last used last. Per page by nature: a person works in one
 // editor at a time, and this says which. Only callers that have no editor of their own read it
 // (`currentEditor`).
@@ -258,8 +268,8 @@ export function currentEditor(): EditorInstance {
 export function isEventFor(editor: EditorInstance, event: Event): boolean {
   const root = editor.root.current;
   if (!root) return editor.instances === OUTSIDE.instances;
+  if (isEventIn(root, event)) return true;
   const target = event.target;
-  if (target instanceof Node && root.contains(target)) return true;
   const page = root.ownerDocument;
   const unfocused =
     target === page.body ||

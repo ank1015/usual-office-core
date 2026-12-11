@@ -33,7 +33,7 @@ import {
 } from './player.ts';
 import { PlayerComments, type ShownScreen } from '../comments/PlayerComments.tsx';
 import './player.css';
-import { openLink } from '../../host.tsx';
+import { openLink, usePortalRoot } from '../../host.tsx';
 
 type ScreenProps = {
   controller: PlayerController;
@@ -233,6 +233,7 @@ export function Player({ session, start, onClose, windowed = false }: PlayerProp
   const [controller] = useState(() => new PlayerController(session, start, { windowed, onClose }));
   const state = useSyncExternalStore(controller.subscribe, controller.getState);
   const stageRef = useRef<HTMLDivElement>(null);
+  const place = usePortalRoot();
 
   useEffect(() => controller.setOnClose(onClose), [controller, onClose]);
   useEffect(() => controller.attach(), [controller]);
@@ -364,5 +365,5 @@ export function Player({ session, start, onClose, windowed = false }: PlayerProp
       </div>
     </div>
   );
-  return windowed ? player : createPortal(player, document.body);
+  return windowed ? player : createPortal(player, place);
 }

@@ -1,6 +1,7 @@
 import { type ReactNode, useId, useRef } from 'react';
 
 import { Artwork, type Mark } from './Artwork.tsx';
+import { deepActiveElement } from '../shadow.ts';
 
 type Item = { label: string; action: () => void; danger?: boolean; submenu?: Item[]; icon?: Mark };
 
@@ -58,7 +59,7 @@ export function MenuButton({
           const buttons = Array.from(e.currentTarget.querySelectorAll('button')).filter(
             (b) => b.closest('[popover]') === e.currentTarget,
           );
-          const active = buttons.findIndex((item) => item === document.activeElement);
+          const active = buttons.findIndex((item) => item === deepActiveElement());
           let next: number;
           switch (e.key) {
             case 'Tab':

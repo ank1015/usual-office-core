@@ -34,6 +34,7 @@ import {
 } from './filterValues.ts';
 import { closeFilterPopup, columnName, useSheetFilter } from './sheetFilter.ts';
 import { showToast } from '../toast.tsx';
+import { deepActiveElement, focusIsNowhere } from '../../shadow.ts';
 
 /** Keeps a popup inside the window, from where it was asked to open. */
 function place(el: HTMLElement, at: { x: number; y: number }) {
@@ -454,7 +455,7 @@ export function FilterMenu({
         '.filter-menu-items [role^="menuitem"]:not([aria-disabled="true"])',
       ),
     ].filter((item) => item.closest('[popover]') === root);
-    const i = items.indexOf(document.activeElement as HTMLElement);
+    const i = items.indexOf(deepActiveElement() as HTMLElement);
     if (i === -1) return;
     e.preventDefault();
     const next =
@@ -475,7 +476,7 @@ export function FilterMenu({
         if (e.target !== e.currentTarget) return;
         if (e.newState === 'closed') {
           closeFilterPopup(editor);
-          if (!document.activeElement || document.activeElement === document.body) {
+          if (focusIsNowhere()) {
             editor.focusGrid();
           }
         }
