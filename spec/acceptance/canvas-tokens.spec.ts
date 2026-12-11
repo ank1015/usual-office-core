@@ -3,31 +3,17 @@ import { readFileSync } from 'node:fs';
 
 import { type Page, expect, test } from '@playwright/test';
 
+import { readStoredContent } from './idb-v2.ts';
+
 test.use({ viewport: { width: 1512, height: 806 } });
 
 type Stored = { frames: { id: string; html: string }[]; themes?: { name: string }[] };
 
 /** The shown canvas tab's file as last saved. */
-function stored(page: Page): Promise<Stored | undefined> {
+async function stored(page: Page): Promise<Stored | undefined> {
   const tab = decodeURIComponent(new URL(page.url()).hash.split('/')[3]?.split('?')[0] ?? '');
-  return page.evaluate(
-    (id) =>
-      new Promise<Stored | undefined>((resolve, reject) => {
-        const open = indexedDB.open('usual-office-documents');
-        open.addEventListener('error', () => reject(open.error));
-        open.addEventListener('success', () => {
-          const db = open.result;
-          const get = db.transaction('documents').objectStore('documents').get(id);
-          get.addEventListener('error', () => reject(get.error));
-          get.addEventListener('success', () => {
-            db.close();
-            const record = get.result as { content?: string } | undefined;
-            resolve(record?.content ? (JSON.parse(record.content) as Stored) : undefined);
-          });
-        });
-      }),
-    tab,
-  );
+  const content = await readStoredContent(page, tab);
+  return content ? (JSON.parse(content) as Stored) : undefined;
 }
 
 const themed = async (page: Page) =>

@@ -983,11 +983,11 @@ export class OpenWorkbook {
           if (!this.copy.saved) return;
           const revision = this.copy.revision;
           if (engine instanceof Canvas) {
-            const delta = engine.checkpointDirty();
+            const delta = opened.fromBinary ? engine.checkpointDirty() : engine.checkpointFull();
             const assets = await canvasAssets(this.session, engine, known);
             await this.session.foldTabCheckpoint(revision, tab, 'canvas', delta, { assets });
           } else if (engine instanceof Deck) {
-            const delta = engine.checkpointDirty();
+            const delta = opened.fromBinary ? engine.checkpointDirty() : engine.checkpointFull();
             const assets = await slidesAssets(this.session, engine, known);
             await this.session.foldTabCheckpoint(revision, tab, 'slides', delta, { assets });
           } else {
@@ -995,7 +995,7 @@ export class OpenWorkbook {
               withEdit,
               opened.history,
             );
-            const delta = engine.checkpointDirty();
+            const delta = opened.fromBinary ? engine.checkpointDirty() : engine.checkpointFull();
             await this.session.foldTabCheckpoint(revision, tab, 'document', delta, {
               history,
               assetIds: engine.assetIds(),

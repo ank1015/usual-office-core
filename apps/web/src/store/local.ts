@@ -1240,6 +1240,7 @@ export class LocalSession implements WorkbookSession {
         req.onsuccess = () => {
           const record = req.result;
           if (!isBook(record) || revision > record.revision) return;
+          if (!record.book.tabs.some((t) => t.id === of)) return;
           if ((record.contents[of] ?? 0) >= revision) return;
           const cpReq: IDBRequest<CheckpointRecord | undefined> = checkpoints.get(owner);
           cpReq.onsuccess = () => {
@@ -1340,6 +1341,7 @@ export class LocalSession implements WorkbookSession {
         req.onsuccess = () => {
           const record = req.result;
           if (!isBook(record) || revision > record.revision) return;
+          if (!record.book.tabs.some((t) => t.kind === 'sheet')) return;
           const from = record.contents.sheets ?? 0;
           if (from >= revision) return;
           const cpReq: IDBRequest<CheckpointRecord | undefined> = checkpoints.get(owner);
@@ -1441,6 +1443,7 @@ export class LocalSession implements WorkbookSession {
         req.onsuccess = () => {
           const record = req.result;
           if (!isBook(record) || revision > record.revision) return;
+          if (!record.book.tabs.some((t) => t.id === of)) return;
           if ((record.contents[of] ?? 0) >= revision) return;
           const tab = record.book.tabs.find((t) => t.id === of);
           if (!tab) return;
@@ -1519,6 +1522,7 @@ export class LocalSession implements WorkbookSession {
         req.onsuccess = () => {
           const record = req.result;
           if (!isBook(record) || revision > record.revision) return;
+          if (!record.book.tabs.some((t) => t.kind === 'sheet')) return;
           const from = record.contents.sheets ?? 0;
           if (from >= revision) return;
           const cpReq: IDBRequest<CheckpointRecord | undefined> = checkpoints.get(owner);

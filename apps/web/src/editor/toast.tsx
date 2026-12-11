@@ -46,6 +46,10 @@ export function createToasts() {
     set({ ...normalize(input), key: ++shown });
   }
 
+  function clearToast() {
+    set(undefined);
+  }
+
   /** A toast for the editor about to open: leaving this one drops what it shows. */
   let carried: ToastInput | undefined;
 
@@ -95,7 +99,7 @@ export function createToasts() {
     );
   }
 
-  return { showToast, showToastWhenOpened, Toasts };
+  return { showToast, clearToast, showToastWhenOpened, Toasts };
 }
 
-export const { showToast, showToastWhenOpened, Toasts } = createToasts();
+export const { showToast, clearToast, showToastWhenOpened, Toasts } = createToasts();

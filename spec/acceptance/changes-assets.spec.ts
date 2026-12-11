@@ -26,7 +26,7 @@ function pictureRecords(page: Page): Promise<number> {
         open.addEventListener('error', () => reject(open.error));
         open.addEventListener('success', () => {
           const db = open.result;
-          const keys = db.transaction('documents').objectStore('documents').getAllKeys();
+          const keys = db.transaction('assets').objectStore('assets').getAllKeys();
           keys.addEventListener('success', () => {
             db.close();
             resolve(keys.result.filter((k) => String(k).includes('/picture-asset/')).length);

@@ -147,7 +147,7 @@ export function listFiles(): Promise<FileRecord[]> {
     'readonly',
     (tx) => {
       const req: IDBRequest<TabRecord[]> = tx.objectStore(TABS).getAll();
-      return () => req.result.map(tabToFileRecord);
+      return () => req.result.filter((row) => typeof row.book === 'string').map(tabToFileRecord);
     },
     [TABS],
   );

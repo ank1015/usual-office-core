@@ -2,35 +2,12 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { docFromDocx, loadCoreNode } from '../../../packages/core/src/node.ts';
 import { newDocument, paragraphs } from '../../../spec/acceptance/doc-fixtures.ts';
-
-type Stored = {
-  name: string;
-  bookName: string;
-  tab: number;
-  content: string;
-  updatedAt: number;
-  history: { action: string; count?: number }[];
-};
+import { readStoredTab } from '../../../spec/acceptance/idb-v2.ts';
+import type { StoredDocument } from '../src/storage.ts';
 
 /** The stored record, read the way another tab would, with the database's version. */
 function stored(page: Page, id: string) {
-  return page.evaluate(
-    (key) =>
-      new Promise<{ version: number; stores: string[]; file?: Stored }>((resolve, reject) => {
-        const open = indexedDB.open('usual-office-documents');
-        open.addEventListener('success', () => {
-          const db = open.result;
-          const get = db.transaction('documents').objectStore('documents').get(key);
-          get.addEventListener('success', () => {
-            resolve({ version: db.version, stores: [...db.objectStoreNames], file: get.result });
-            db.close();
-          });
-          get.addEventListener('error', () => reject(get.error));
-        });
-        open.addEventListener('error', () => reject(open.error));
-      }),
-    id,
-  );
+  return readStoredTab(page, id);
 }
 
 const idOf = (page: Page) => page.url().split('/').at(-1) ?? '';
@@ -44,34 +21,44 @@ async function hide(page: Page) {
   });
 }
 
-// DOCS-TAB-005, decision 0004: browser storage keeps its version, so a tab still running the
-// previous build (which opens version 1) keeps saving after this build has opened it.
-test('a tab of the previous build keeps saving after this build opens the database', async ({
+// DOCS-TAB-005, decision 0038: upgrading from IndexedDB v1 to v2 waits cleanly if an older tab
+// holds v1 open, shows a clear alert, and finishes upgrading automatically once the old tab closes.
+test('upgrading from v1 to v2 waits for an older tab and continues automatically once it closes', async ({
   page,
   context,
 }) => {
-  await newDocument(page);
-  await page.keyboard.insertText('Current build');
-  await saved(page);
   const previous = await context.newPage();
   await previous.goto('/favicon.svg');
-  const written = await previous.evaluate(
+  await previous.evaluate(
     () =>
-      new Promise<string>((resolve) => {
+      new Promise<void>((resolve, reject) => {
         const open = indexedDB.open('usual-office-documents', 1);
-        open.addEventListener('success', () => {
-          const tx = open.result.transaction('documents', 'readwrite');
-          tx.objectStore('documents').put({ id: 'previous', name: 'Previous', content: '{}' });
-          tx.addEventListener('complete', () => {
-            open.result.close();
-            resolve('saved');
-          });
+        open.addEventListener('upgradeneeded', () => {
+          open.result.createObjectStore('documents', { keyPath: 'id' });
         });
-        open.addEventListener('error', () => resolve(String(open.error?.name)));
+        open.addEventListener('success', () => {
+          Object.assign(globalThis, { v1Db: open.result });
+          resolve();
+        });
+        open.addEventListener('error', () => reject(open.error));
       }),
   );
-  expect(written).toBe('saved');
-  expect(await stored(page, idOf(page))).toMatchObject({ version: 1, stores: ['documents'] });
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toContainText('Close other Usual Office tabs');
+  await previous.evaluate(() => {
+    (globalThis as unknown as { v1Db?: IDBDatabase }).v1Db?.close();
+  });
+  await expect(page.getByRole('button', { name: 'New workbook', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'New workbook', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Document', exact: true })).toBeFocused({
+    timeout: 15_000,
+  });
+  await page.keyboard.insertText('Current build');
+  await saved(page);
+  expect(await stored(page, idOf(page))).toMatchObject({
+    version: 2,
+    stores: ['assets', 'checkpoints', 'chunks', 'logs', 'tabs', 'versions', 'workbooks'],
+  });
 });
 
 // DOCS-TAB-005, DOCS-PERF-BOUNDARY-001: hiding the tab writes pending edits without waiting for
@@ -208,37 +195,56 @@ test('an edit is stored soon after it paints, so a crash would keep it', async (
 });
 
 /**
- * What a page closing in another tab does: it writes the record as it last knew it, without
- * reading it first, and announces what it wrote.
+ * What a page closing in another tab does in IndexedDB v2: it folds its checkpoint into
+ * `checkpoints` (respecting the `workbooks` tombstone and never touching `tabs`), and announces.
  */
-function closingWrite(page: Page, record: Stored & { id: string }) {
+function closingWrite(page: Page, record: StoredDocument) {
   return page.evaluate(
     (file) =>
       new Promise<void>((resolve, reject) => {
-        const open = indexedDB.open('usual-office-documents', 1);
+        const open = indexedDB.open('usual-office-documents');
+        open.addEventListener('error', () => reject(open.error));
         open.addEventListener('success', () => {
-          const tx = open.result.transaction('documents', 'readwrite');
+          const db = open.result;
+          const tx = db.transaction(['workbooks', 'checkpoints', 'chunks'], 'readwrite');
           const updatedAt = Date.now();
-          tx.objectStore('documents').put({ ...file, updatedAt });
-          tx.addEventListener('complete', () => {
-            open.result.close();
-            const channel = new BroadcastChannel('usual-office-document-saves');
-            const notice = {
-              file: file.id,
+          let wrote = false;
+          const bookReq = tx.objectStore('workbooks').get(file.book);
+          bookReq.addEventListener('success', () => {
+            const bookRec = bookReq.result as { deleted?: true; revision?: number } | undefined;
+            if (!bookRec || bookRec.deleted) return;
+            wrote = true;
+            tx.objectStore('checkpoints').put({
+              id: file.id,
+              book: file.book,
+              engine: 'document',
+              revision: bookRec.revision ?? 0,
+              json: file.content,
+              ...(file.history?.length && { history: file.history }),
               updatedAt,
-              closing: {
-                name: file.name,
-                bookName: file.bookName,
-                tab: file.tab,
-                importNote: false,
-              },
-            };
-            // BroadcastChannel sends only to listeners in this origin.
-            // oxlint-disable-next-line unicorn/require-post-message-target-origin
-            channel.postMessage(notice);
-            channel.close();
+            });
+            const chunks = tx.objectStore('chunks');
+            const cursorReq = chunks.index('by_owner').openKeyCursor(IDBKeyRange.only(file.id));
+            cursorReq.addEventListener('success', () => {
+              const cursor = cursorReq.result;
+              if (!cursor) return;
+              chunks.delete(cursor.primaryKey);
+              cursor.continue();
+            });
+          });
+          tx.addEventListener('complete', () => {
+            db.close();
+            if (wrote) {
+              const channel = new BroadcastChannel('usual-office-document-saves');
+              const notice = { file: file.id, book: file.book, updatedAt, content: true };
+              // BroadcastChannel sends only to listeners in this origin.
+              // oxlint-disable-next-line unicorn/require-post-message-target-origin
+              channel.postMessage(notice);
+              channel.close();
+            }
             resolve();
           });
+          tx.addEventListener('abort', () => reject(tx.error));
           tx.addEventListener('error', () => reject(tx.error));
         });
       }),
@@ -260,7 +266,7 @@ test('a closing write that lands after a rename or delete elsewhere does not und
   await expect
     .poll(async () => (await stored(page, id)).file?.content)
     .toContain('Closing content');
-  const before = (await stored(page, id)).file as Stored & { id: string };
+  const before = (await stored(page, id)).file as StoredDocument;
   await page.close();
 
   const workspace = await context.newPage();
@@ -300,7 +306,7 @@ test('[DOCS-BOOK-003] a stale checkpoint cannot undo tab order, document name or
   const id = idOf(page);
   await page.keyboard.insertText('Pending text');
   await saved(page);
-  const stale = (await stored(page, id)).file as Stored & { id: string };
+  const stale = (await stored(page, id)).file as StoredDocument;
   await page.getByRole('button', { name: 'Add Document', exact: true }).click();
   await page.getByRole('menuitem', { name: 'New Document', exact: true }).click();
   const tab = page.getByRole('tab', { name: 'Document 1', exact: true });

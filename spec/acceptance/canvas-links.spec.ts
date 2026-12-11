@@ -1,6 +1,8 @@
 // Linking a canvas element (spec/canvas/links.md, CANVAS-LINK-010), in the app.
 import { type BrowserContext, type Page, expect, test } from '@playwright/test';
 
+import { readStoredContent } from './idb-v2.ts';
+
 /** A workbook with a sheet whose A1 holds Quarterly, and a canvas whose `p` is linked to it. */
 async function linkedParagraph(page: Page, context: BrowserContext) {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -82,25 +84,9 @@ test('CANVAS-LINK-004: a changed source updates the linked text, and Undo does n
 });
 
 /** The shown canvas tab's content as last saved. */
-function storedContent(page: Page): Promise<string> {
+async function storedContent(page: Page): Promise<string> {
   const tab = decodeURIComponent(new URL(page.url()).hash.split('/')[3]?.split('?')[0] ?? '');
-  return page.evaluate(
-    (id) =>
-      new Promise<string>((resolve, reject) => {
-        const open = indexedDB.open('usual-office-documents');
-        open.addEventListener('error', () => reject(open.error));
-        open.addEventListener('success', () => {
-          const db = open.result;
-          const get = db.transaction('documents').objectStore('documents').get(id);
-          get.addEventListener('error', () => reject(get.error));
-          get.addEventListener('success', () => {
-            db.close();
-            resolve((get.result as { content?: string } | undefined)?.content ?? '');
-          });
-        });
-      }),
-    tab,
-  );
+  return (await readStoredContent(page, tab)) ?? '';
 }
 
 test('CANVAS-LINK-004: in Viewing a changed source is shown and not saved; leaving Viewing keeps it', async ({
@@ -153,30 +139,9 @@ test('CANVAS-LINK-010: Edit Links to Files lists the link; Break Link breaks eve
 });
 
 /** The shown canvas tab's anchors as last saved. */
-function storedAnchors(page: Page): Promise<{ name: string }[]> {
-  const tab = decodeURIComponent(new URL(page.url()).hash.split('/')[3]?.split('?')[0] ?? '');
-  return page.evaluate(
-    (id) =>
-      new Promise<{ name: string }[]>((resolve, reject) => {
-        const open = indexedDB.open('usual-office-documents');
-        open.addEventListener('error', () => reject(open.error));
-        open.addEventListener('success', () => {
-          const db = open.result;
-          const get = db.transaction('documents').objectStore('documents').get(id);
-          get.addEventListener('error', () => reject(get.error));
-          get.addEventListener('success', () => {
-            db.close();
-            const content = (get.result as { content?: string } | undefined)?.content;
-            resolve(
-              content
-                ? ((JSON.parse(content) as { anchors?: { name: string }[] }).anchors ?? [])
-                : [],
-            );
-          });
-        });
-      }),
-    tab,
-  );
+async function storedAnchors(page: Page): Promise<{ name: string }[]> {
+  const content = await storedContent(page);
+  return content ? ((JSON.parse(content) as { anchors?: { name: string }[] }).anchors ?? []) : [];
 }
 
 /** "Document 1", then a canvas whose frame has an h3 "Pro", picked. */
