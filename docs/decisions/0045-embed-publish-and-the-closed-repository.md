@@ -99,5 +99,11 @@ Not done here, and why:
   frames load their runtime from the embed's files.
 - **Only Chromium is tested.** Firefox passes by hand but for the test harness; WebKit reads
   the selection, but Playwright's clicks on a custom element fail there.
+- **A `move` cannot say it needs nothing loaded.** The session waits for `ready` whenever own
+  changes meet others', so the closed repository's transform is downloaded even for a move
+  that skips it (a cell value with no validations). A way for `move` to ask for `ready` only
+  when it needs it would remove that.
+- **An editor app hears `moveFailed` through the open workbook's listeners**, not through
+  `configure`; a `moveFailed` option there would suit such apps better.
 - **No `server.wasm` export.** The closed repository builds its own engine bundle, the
   documented way; its worker still bundles the built-in server's JavaScript.
