@@ -16,10 +16,13 @@ export type {
   EditorEvents,
   EditorMode,
   EditorServices,
+  FontCategory,
   FontProvider,
+  ProvidedFace,
+  ProvidedFont,
   Going,
 } from './host.tsx';
-export { googleFonts } from './fonts/provider.ts';
+export { fontFiles, googleFonts, type FontFiles } from './fonts/provider.ts';
 export { memoryPreferences, type Preferences } from './preferences.ts';
 export { localPreferences, type LocalPreferencesOptions } from './services/localPreferences.ts';
 export { importFile, type Imported } from './file/importFile.ts';

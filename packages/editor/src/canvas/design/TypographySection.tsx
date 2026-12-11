@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { useCanvasFonts, useCanvasTokensByKind } from '../mirror.ts';
 
-import { googleFontCatalogue, type GoogleFont } from '../../fonts/googleFonts.ts';
+import { fontCatalogue, type ProvidedFont } from '../../fonts/provided.ts';
 import type { ElementInfo, TextField } from '../runtime/protocol.ts';
 import {
   ColorField,
@@ -29,7 +29,7 @@ export function firstFamily(list: string): string {
   return first.trim().replace(/^["']|["']$/g, '');
 }
 
-const GENERIC: Record<GoogleFont['category'], string> = {
+const GENERIC: Record<ProvidedFont['category'], string> = {
   Serif: 'serif',
   'Sans Serif': 'sans-serif',
   Display: 'sans-serif',
@@ -38,7 +38,7 @@ const GENERIC: Record<GoogleFont['category'], string> = {
 };
 
 /** What choosing a Google font writes: `"Family", sans-serif|serif|monospace`. */
-export function googleFamily(font: Pick<GoogleFont, 'family' | 'category'>): string {
+export function googleFamily(font: Pick<ProvidedFont, 'family' | 'category'>): string {
   return `"${font.family}", ${GENERIC[font.category]}`;
 }
 
@@ -75,13 +75,14 @@ const ALIGNS = [
   { value: 'justify', icon: 'design:text-justify', label: 'Justify text' },
 ] as const;
 
-function useGoogleFonts(): readonly GoogleFont[] {
-  const offered = useOptionalEditorHost()?.services.fonts !== undefined;
-  const [fonts, setFonts] = useState<readonly GoogleFont[]>([]);
+function useGoogleFonts(): readonly ProvidedFont[] {
+  const provider = useOptionalEditorHost()?.services.fonts;
+  const offered = provider !== undefined;
+  const [fonts, setFonts] = useState<readonly ProvidedFont[]>([]);
   useEffect(() => {
     if (!offered) return;
     let live = true;
-    googleFontCatalogue().then(
+    fontCatalogue(provider).then(
       (map) => {
         if (live) setFonts([...map.values()]);
       },
@@ -90,7 +91,7 @@ function useGoogleFonts(): readonly GoogleFont[] {
     return () => {
       live = false;
     };
-  }, [offered]);
+  }, [offered, provider]);
   return offered ? fonts : [];
 }
 
@@ -133,6 +134,7 @@ export function TypographySection({ writer }: { writer: Writer }) {
   const { infos, disabled } = writer;
   const session = writer.edit.session;
   const google = useGoogleFonts();
+  const providerName = useOptionalEditorHost()?.services.fonts?.name ?? 'Fonts';
   const custom = useCanvasFonts(session);
   const familyTokens = useCanvasTokensByKind(session, 'fontFamily');
   const weightTokens = useCanvasTokensByKind(session, 'fontWeight');
@@ -153,9 +155,9 @@ export function TypographySection({ writer }: { writer: Writer }) {
     for (const f of custom) add(`"${f.family}"`, f.family, 'Canvas fonts');
     for (const f of frameFamilies ?? []) add(`"${f}"`, f, 'In this frame');
     for (const f of DEVICE) add(f, firstFamily(f), 'Device');
-    for (const f of google) add(googleFamily(f), f.family, 'Google Fonts');
+    for (const f of google) add(googleFamily(f), f.family, providerName);
     return list;
-  }, [familyTokens, custom, frameFamilies, google]);
+  }, [familyTokens, custom, frameFamilies, google, providerName]);
   // The shown value: the option whose first family is the element's.
   const shownFamily =
     family === 'mixed' || family === undefined

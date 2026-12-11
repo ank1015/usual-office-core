@@ -1,6 +1,9 @@
 // The editor's API for hosts (docs/vision.md, layer 4): `NewFileMenu` makes each kind of blank
 // workbook, `SlideShow` plays a slides tab and says when it ends, a `theme` sets the editor's
-// tokens, and `useEditor()` gives a component the editor it is shown in.
+// tokens, `useEditor()` gives a component the editor it is shown in, and `fontFiles` offers fonts
+// the host serves itself.
+import { readFileSync } from 'node:fs';
+
 import { expect, type Page, test } from '@playwright/test';
 
 /** The workbook and tab the app shows. */
@@ -93,4 +96,48 @@ test("a theme sets the editor's tokens, and useEditor() gives a panel its editor
   await editor.getByRole('button', { name: 'Probe', exact: true }).click();
   await expect(page.getByRole('complementary', { name: 'Probe' })).toBeVisible();
   await expect(page.getByLabel('Probe tab')).toHaveText(tab);
+});
+
+test("fontFiles offers the host's own families, loaded from its files when used", async ({
+  page,
+}) => {
+  const bytes = readFileSync(
+    new URL('../../../packages/editor/assets/fonts/inter.woff2', import.meta.url),
+  );
+  const asked: string[] = [];
+  await page.route('**/test-fonts/acme.woff2', (route) => {
+    asked.push(route.request().url());
+    return route.fulfill({ status: 200, contentType: 'font/woff2', body: bytes });
+  });
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New workbook', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Document', exact: true })).toBeVisible();
+  const { book, tab } = await shown(page);
+  await page.goto(`/harness/viewers.html?book=${book}&tab=${tab}&editor&fonts`);
+  const editor = page.getByRole('region', { name: 'Editor' });
+  const text = editor.getByRole('textbox', { name: 'Document', exact: true });
+  await text.click();
+  await page.keyboard.insertText('House style');
+  await page.keyboard.press('ControlOrMeta+a');
+  expect(asked).toEqual([]);
+
+  await editor.getByRole('combobox', { name: 'Font', exact: true }).fill('acme');
+  const house = page.getByRole('group', { name: 'House Fonts', exact: true });
+  await expect(house).toBeVisible();
+  await house.getByRole('menuitemradio', { name: 'Acme Sans', exact: true }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        [...document.fonts].some((f) => f.family === 'Acme Sans' && f.status === 'loaded'),
+      ),
+    )
+    .toBe(true);
+  expect(asked.length).toBeGreaterThan(0);
+
+  // Nothing comes from another site, so there is no download to turn off.
+  await editor.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Options', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Your name', exact: true })).toBeVisible();
+  await expect(page.getByRole('menuitemcheckbox', { name: /^Download / })).toHaveCount(0);
 });

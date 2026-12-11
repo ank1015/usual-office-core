@@ -38,22 +38,45 @@ export type EditorChrome = {
   statusBar?: boolean;
 };
 
+/** How a font list groups families. */
+export type FontCategory = 'Serif' | 'Sans Serif' | 'Display' | 'Handwriting' | 'Monospace';
+
+/** A family a font provider offers. */
+export type ProvidedFont = {
+  family: string;
+  category: FontCategory;
+  /** Its weights, for the stylesheet a provider asks for. */
+  weights?: readonly number[];
+  italic?: boolean;
+  /** Whether it covers Latin text. */
+  latin?: boolean;
+};
+
+/** One file of a family: its bytes, and the face they are (`FontFace`'s descriptors). */
+export type ProvidedFace = { bytes: ArrayBuffer; descriptors: FontFaceDescriptors };
+
 /**
- * Fonts beyond those the editor bundles and the device has. Made by a provider's function:
- * `googleFonts()` is the one there is. Its fonts go into the page's `document.fonts`, which
- * every editor on the page shares.
+ * Fonts beyond those the editor bundles and the device has: `googleFonts()`, `fontFiles(…)` for
+ * fonts the host serves itself, or a host's own. A family a document uses is loaded from its
+ * provider into the page's `document.fonts`, which every editor on the page shares.
  */
 export type FontProvider = {
-  readonly provider: 'google-fonts';
-  /** Starts offering the fonts to an editor, whose `preferences` keep whether the person lets
-   * them download; the returned function stops. */
-  offer(preferences: Preferences): () => void;
+  /** What the font list calls its families: "Google Fonts". */
+  readonly name: string;
+  /** Whether its files come from another site, which the person may turn off (File › Options). */
+  readonly downloads: boolean;
+  /** Every family it offers. */
+  catalogue(): Promise<readonly ProvidedFont[]>;
+  /** A family's faces, read (and downloaded) now. */
+  faces(font: ProvidedFont, signal: AbortSignal): Promise<ProvidedFace[]>;
+  /** A family's faces it holds already, read without downloading; none by default. */
+  held?(font: ProvidedFont): Promise<ProvidedFace[]>;
 };
 
 /** What the host supplies. Each is optional: the editor goes without, or does it itself. */
 export type EditorServices = {
-  /** More fonts (`googleFonts()`). None: bundled and installed fonts only, and the editor
-   * asks no one for others. */
+  /** More fonts (`googleFonts()`, `fontFiles(…)`). None: bundled and installed fonts only, and
+   * the editor asks no one for others. */
   fonts?: FontProvider;
   /** What following a link to the web does. Default: a new browser tab. */
   openLink?: (href: string) => void;

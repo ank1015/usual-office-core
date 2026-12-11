@@ -3,7 +3,8 @@
 // its kind. `&page=<n>`, `&scale=<s>` and `&width=<px>` are given to each; `&editor` shows the
 // workbook's editor beside them, at the first tab, `&accent=<colour>` its theme's accent, with a
 // Probe panel that reads the editor with `useEditor()`. `&show=<tab>` plays that slides tab as a
-// `SlideShow`, and says when it ends.
+// `SlideShow`, and says when it ends. `&fonts` offers the editor one family the host serves
+// itself (`fontFiles`): Acme Sans, from /test-fonts/acme.woff2.
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -11,7 +12,14 @@ import type { Session } from '@usual-office/session';
 
 import { CanvasView } from '../canvas.tsx';
 import { DocumentView } from '../docs.tsx';
-import { defineExtension, useEditor, WorkbookEditor, type Address } from '../index.ts';
+import {
+  defineExtension,
+  fontFiles,
+  useEditor,
+  WorkbookEditor,
+  type Address,
+  type EditorServices,
+} from '../index.ts';
 import { SheetView } from '../sheets.tsx';
 import { SlideShow, SlidesView } from '../slides.tsx';
 import '../fonts.css';
@@ -65,6 +73,13 @@ const probe = defineExtension({
 const extensions = [probe];
 const accent = params.get('accent');
 const theme = accent ? { accent } : undefined;
+const services: EditorServices = params.has('fonts')
+  ? {
+      fonts: fontFiles([{ family: 'Acme Sans', faces: [{ url: '/test-fonts/acme.woff2' }] }], {
+        name: 'House Fonts',
+      }),
+    }
+  : {};
 
 function Editor({ session }: { session: Session }) {
   const [tab, setTab] = useState<Omit<Address, 'book'>>(tabs[0] ? { id: tabs[0] } : {});
@@ -74,6 +89,7 @@ function Editor({ session }: { session: Session }) {
         session={session}
         tab={tab}
         extensions={extensions}
+        services={services}
         {...(theme && { theme })}
         onTabChange={({ book: _book, ...address }) => setTab(address)}
       />

@@ -44,6 +44,7 @@ import { extensionsOf, installed } from './extensions/registry.ts';
 import { selectionOf, type Selected } from './selection.ts';
 import { EditorShellSkeleton } from './ui/Skeleton.tsx';
 import { HandleContext } from './useEditor.ts';
+import { offerFonts } from './fonts/provided.ts';
 
 // The editors load when an editor is first shown, not with the module that names them.
 const FilePage = lazy(() => import('./file/FilePage.tsx').then((m) => ({ default: m.FilePage })));
@@ -246,7 +247,10 @@ export function WorkbookEditor({
     [fonts, openLink, print, linkTo],
   );
   // Fonts load into the page's `document.fonts`: offered while an editor offering them is shown.
-  useEffect(() => fonts?.offer(preferencesOf({ instances })), [fonts, instances]);
+  useEffect(
+    () => (fonts ? offerFonts(fonts, preferencesOf({ instances })) : undefined),
+    [fonts, instances],
+  );
   // By value: a host may give a new object each render.
   const chromeKey = JSON.stringify(chrome ?? {});
   const shownChrome = useMemo(

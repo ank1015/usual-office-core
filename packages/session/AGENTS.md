@@ -9,8 +9,12 @@ decision 0042). It depends on `@usual-office/core` only.
   link values and presence. It runs in Node; keep browser APIs out of it.
 - Backends: `memoryBackend()` (`src/memory.ts`, a `RemoteBackend` for tests and servers),
   `indexedDbBackend({ name })` (`src/indexeddb/`, a `CachingBackend`), and
-  `withLocalCache(remote, local)` (`src/cache.ts`). Every backend passes `testBackend` from
+  `withLocalCache(remote, local)` (`src/cache.ts`, the `/cache` entry). Every backend passes `testBackend` from
   `core/testing`, which also checks the optional capabilities a backend has.
+- The root (`src/index.ts`) exports only what a host uses: `openWorkbook` and the session's
+  types, `memoryKeep` and `KeptChanges`, `MoveOwn`, and the backend interfaces from core. Keep
+  `WorkbookCopy` and the helpers a session uses inside (decision 0048); what an editor needs of
+  a workbook's structure or a change belongs in `core/book`.
 - Optional capabilities (core `backend.ts`): both backends keep a content's `history` with it,
   keep `versions` (`saveVersion`, a fold's `version: true`), list `tabs` and `openedAt`
   (`opened`), and have `watch` and `size`. Only the IndexedDB log has `foldCheckpoints`: it keeps

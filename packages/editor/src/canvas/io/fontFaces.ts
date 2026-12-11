@@ -2,7 +2,7 @@
 // that the app holds, its faces inlined as `data:` sources, only those whose unicode-range covers a
 // character the frame has. Exports and prints read no font from the network.
 
-import { heldGoogleFontFaces } from '../../fonts/googleFonts.ts';
+import { heldFaces } from '../../fonts/provided.ts';
 
 const GENERIC = new Set([
   'serif',
@@ -86,7 +86,7 @@ export async function heldFontFaces(html: string): Promise<string | undefined> {
   for (const ch of html) points.add(ch.codePointAt(0) ?? 0);
   const rules: string[] = [];
   for (const family of families) {
-    for (const { bytes, descriptors } of await heldGoogleFontFaces(family)) {
+    for (const { bytes, descriptors } of await heldFaces(family)) {
       const range = descriptors.unicodeRange ?? 'U+0-10FFFF';
       if (!rangeCovers(range, points)) continue;
       rules.push(

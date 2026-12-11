@@ -1,4 +1,4 @@
-import { fontKey, googleFontStatus } from '../../../fonts/googleFonts.ts';
+import { currentProvider, fontKey, fontStatus } from '../../../fonts/provided.ts';
 import { DEFAULT_FONT, fontStack, installedFonts } from '../../fonts.ts';
 import type { MenuEntry } from '../menu.tsx';
 import { GoogleFontList, googleFontPreview } from './GoogleFontList.tsx';
@@ -29,7 +29,7 @@ export function fontListEntries(
     return [
       { type: 'heading', label: title },
       ...items.map(([name, note]) => {
-        const status = googleFontStatus(name);
+        const status = fontStatus(name);
         return {
           label: name,
           ariaLabel: note ? `${name} (${note})` : name,
@@ -61,7 +61,7 @@ export function fontListEntries(
     ...entries,
     {
       type: 'custom',
-      label: 'Google Fonts',
+      label: currentProvider()?.name ?? 'Fonts',
       render: () => (
         <GoogleFontList
           query={search}

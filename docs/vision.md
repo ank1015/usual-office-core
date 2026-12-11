@@ -139,14 +139,14 @@ Headless conversion in Node, or an agent editing a file:
 import { load } from '@usual-office/core';
 import { fromXlsx, toXlsx } from '@usual-office/core/io';
 
-await load({ engines: ['sheets', 'io'] }); // browser: fetch; Node: read from disk; custom: pass bytes
+await load({ engines: ['book', 'sheets', 'io'] }); // browser: fetch; Node: read from disk; custom: pass bytes
 using wb = fromXlsx(bytes);
 wb.apply(
   wb
     .change({ author: bot, time: now() })
     .sheets([{ type: 'setCell', sheet: 'Sheet1', row: 0, col: 0, input: '=SUM(B:B)' }]),
 );
-const out = toXlsx(wb);
+const { bytes: out } = toXlsx(wb); // and `leftOut`, what the file could not keep
 ```
 
 Every handle is self-contained: assets are scoped to the instance, not to the page, and nothing
@@ -225,11 +225,10 @@ interface LinkResolver {
   onTabChange={setTab}
   mode="edit" // edit | suggest | comment | view
   chrome={{ ribbon: 'full', tabBar: true, fileMenu: false, statusBar: true }}
-  theme="system"
+  theme={{ accent: '#5b2a86' }} // values for the --uo-* tokens
   services={{
     fonts, // font provider (Google Fonts is one implementation, off by default)
     preferences, // where the person's settings and recent items are kept (memory by default)
-    upload, // where pasted or inserted images go
     openLink, // what clicking a link does
     print,
   }}

@@ -15,16 +15,14 @@ import { DOCX_TYPE } from '../../file/docx.ts';
 import { documentMarkdown, documentText } from '../../file/exportText.ts';
 import { openFromDevice } from '../../file/openFromDevice.ts';
 import { writeWordFile } from '../../file/writeWordFile.ts';
-import {
-  downloadGoogleFontsWhenUsed,
-  setDownloadGoogleFontsWhenUsed,
-} from '../../fonts/googleFonts.ts';
+import { downloadFontsWhenUsed, setDownloadFontsWhenUsed } from '../../fonts/provided.ts';
 import {
   currentEditor,
   type EditorInstance,
   useEditorHost,
   useEditorInstance,
   useNavigate,
+  type FontProvider,
 } from '../../host.tsx';
 import type { Route } from '../../route.ts';
 import { TEMPLATES, type Template } from '../../sheet/ribbon/templates.ts';
@@ -233,7 +231,7 @@ export function fileMenu(
   file: FileInfo | undefined,
   recent: readonly WorkbookSummary[],
   navigate: Navigate,
-  fontsOffered: boolean,
+  fonts: FontProvider | undefined,
   docState: DocState,
   instance: EditorInstance = currentEditor(),
 ): MenuEntry[] {
@@ -573,15 +571,15 @@ export function fileMenu(
           icon: 'layout:person',
           run: () => openDialog((close) => <Options close={close} />),
         },
-        // Only where the host offers Google Fonts (`EditorServices.fonts`).
-        ...(fontsOffered
+        // Only where the host offers fonts from another site (`EditorServices.fonts`).
+        ...(fonts?.downloads
           ? [
               {
-                label: 'Download Google Fonts when used',
-                checked: downloadGoogleFontsWhenUsed(),
+                label: `Download ${fonts.name} when used`,
+                checked: downloadFontsWhenUsed(),
                 checkRole: 'menuitemcheckbox' as const,
-                icon: downloadGoogleFontsWhenUsed() ? 'checkmark' : undefined,
-                run: () => setDownloadGoogleFontsWhenUsed(!downloadGoogleFontsWhenUsed()),
+                icon: downloadFontsWhenUsed() ? 'checkmark' : undefined,
+                run: () => setDownloadFontsWhenUsed(!downloadFontsWhenUsed()),
               },
             ]
           : []),
@@ -602,7 +600,7 @@ export function useFileMenu(): () => MenuEntry[] {
   const docState = useDocState();
   const instance = useEditorInstance();
   const navigate = useNavigate();
-  const fontsOffered = useEditorHost().services.fonts !== undefined;
+  const fonts = useEditorHost().services.fonts;
   const file = useFileInfo();
   const [recent, setRecent] = useState<WorkbookSummary[]>([]);
   const backend = instance.session?.backend;
@@ -621,5 +619,5 @@ export function useFileMenu(): () => MenuEntry[] {
       live = false;
     };
   }, [backend]);
-  return () => fileMenu(editor, file, recent, navigate, fontsOffered, docState, instance);
+  return () => fileMenu(editor, file, recent, navigate, fonts, docState, instance);
 }

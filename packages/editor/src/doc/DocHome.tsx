@@ -21,7 +21,7 @@ import {
 } from '../editor/ribbon/controls.tsx';
 import { fontListEntries, rememberFont } from '../editor/ribbon/home/fonts.tsx';
 import { shortcutForLabel } from '../editor/shortcuts.ts';
-import { fontKey, googleFontsRevision, subscribeGoogleFonts } from '../fonts/googleFonts.ts';
+import { fontKey, fontsRevision, subscribeFonts } from '../fonts/provided.ts';
 import { CASE_OPTIONS } from './changeCase.ts';
 import { focusedParagraph, useDocView, useDocState } from './docState.ts';
 import { DOC_SIZES, fontBoxText, parseDocSize } from './fontSize.ts';
@@ -105,7 +105,7 @@ export function DocHome() {
       run: actions.selectAll,
     },
   ];
-  useSyncExternalStore(subscribeGoogleFonts, googleFontsRevision);
+  useSyncExternalStore(subscribeFonts, fontsRevision);
   // What the main parts of Highlight, Font Color, Border Options and Paragraph Shading apply:
   // the last chosen, as Word's.
   const [highlight, setHighlight] = useState('#ffff00');

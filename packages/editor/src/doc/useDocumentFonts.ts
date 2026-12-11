@@ -1,10 +1,6 @@
 import type { Paragraph } from '@usual-office/core/docs';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import {
-  downloadGoogleFontsWhenUsed,
-  requestGoogleFonts,
-  subscribeGoogleFonts,
-} from '../fonts/googleFonts.ts';
+import { downloadFontsWhenUsed, requestFonts, subscribeFonts } from '../fonts/provided.ts';
 import { type DocIndex, type Styles, styleOf, effectiveMarks } from './model.ts';
 import { documentFontRequests } from '../editor/fonts.ts';
 import { allParagraphs } from './parts/indexes.ts';
@@ -32,7 +28,7 @@ function fontsOfParagraph(paragraph: Paragraph, styles: Styles): readonly string
 export function useDocumentFonts(index: DocIndex | undefined, styles: Styles, pending?: string) {
   const names = useRef(new Set<string>());
   const initialized = useRef(false);
-  const enabled = useSyncExternalStore(subscribeGoogleFonts, downloadGoogleFontsWhenUsed);
+  const enabled = useSyncExternalStore(subscribeFonts, downloadFontsWhenUsed);
 
   // Pending font choice (e.g. picking a font from the ribbon) loads immediately without
   // scanning the entire document.
@@ -46,7 +42,7 @@ export function useDocumentFonts(index: DocIndex | undefined, styles: Styles, pe
         added = true;
       }
     }
-    if (added) requestGoogleFonts(requested);
+    if (added) requestFonts(requested);
   }, [pending]);
 
   // Initial document scan runs immediately; subsequent edits debounce the scan so typing
@@ -61,7 +57,7 @@ export function useDocumentFonts(index: DocIndex | undefined, styles: Styles, pe
       }
       if (pending) families.add(pending);
       names.current = new Set(documentFontRequests(families));
-      requestGoogleFonts(names.current);
+      requestFonts(names.current);
     };
     if (!initialized.current) {
       initialized.current = true;
@@ -74,7 +70,7 @@ export function useDocumentFonts(index: DocIndex | undefined, styles: Styles, pe
 
   useEffect(() => {
     if (!enabled) return;
-    const retry = () => requestGoogleFonts(names.current, true);
+    const retry = () => requestFonts(names.current, true);
     retry();
     window.addEventListener('online', retry);
     return () => window.removeEventListener('online', retry);

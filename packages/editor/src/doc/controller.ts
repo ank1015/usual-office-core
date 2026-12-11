@@ -36,7 +36,7 @@ import { moveParagraphs, moveRows, splitTable } from './shortcutEdits.ts';
 import { applyPreset, clearParagraphFormatting, formatParagraphs } from './paragraphCommands.ts';
 import { openApplyStyles, openStyles } from './StylePane.tsx';
 import { openFontDialog } from './ShortcutDialogs.tsx';
-import { googleFontsLoaded, requestGoogleFonts } from '../fonts/googleFonts.ts';
+import { fontsLoaded, requestFonts } from '../fonts/provided.ts';
 import {
   type ClipboardContents,
   destinationFormatting,
@@ -925,7 +925,7 @@ export class DocController {
         this.#on((index, at, _documentId, styles) => {
           if (this.#docState.view().mode === 'Viewing') return;
           this.#mark(setMark(index, styles, at, this.#pendingAt(at), 'font', font), at);
-          requestGoogleFonts([font], true);
+          requestFonts([font], true);
         }),
       setSize: (size) =>
         marks((d, at, s, st) => setMark(d, st, at, this.#pendingAt(at), 'size', size)),
@@ -1226,7 +1226,7 @@ export class DocController {
           this.#fontsLoaded();
         },
       ],
-      [googleFontsLoaded, 'load', this.#fontsLoaded],
+      [fontsLoaded, 'load', this.#fontsLoaded],
       [window.matchMedia('print'), 'change', this.#printMediaChanged],
     ];
     for (const [target, type, run] of listen) target.addEventListener(type, run as EventListener);

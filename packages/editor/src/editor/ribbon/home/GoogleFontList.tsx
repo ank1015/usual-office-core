@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  type GoogleFont,
-  type GoogleFontCategory,
-  type GoogleFontStatus,
-  googleFontCatalogue,
-  googleFontCategories,
-  googleFontStatus,
-} from '../../../fonts/googleFonts.ts';
+  type ProvidedFont,
+  type FontCategory,
+  type FontStatus,
+  fontCatalogue,
+  fontCategories,
+  fontStatus,
+} from '../../../fonts/provided.ts';
 import { fontStack } from '../../fonts.ts';
 import { Icon } from '../Icon.tsx';
 import { MenuItemView, typeAhead, type MenuItemEntry } from '../menu.tsx';
@@ -15,10 +15,7 @@ import { useOptionalEditorHost } from '../../../host.tsx';
 const ROW_HEIGHT = 32;
 const OVERSCAN = 4;
 
-export function googleFontPreview(
-  family: string,
-  status: GoogleFontStatus,
-): Partial<MenuItemEntry> {
+export function googleFontPreview(family: string, status: FontStatus): Partial<MenuItemEntry> {
   if (status === 'loaded') return { style: { fontFamily: fontStack(family) } };
   const note =
     status === 'loading'
@@ -60,13 +57,15 @@ export function GoogleFontList({
   isCurrent: (family: string) => boolean;
   onPick: (family: string) => void;
 }) {
-  const offered = useOptionalEditorHost()?.services.fonts !== undefined;
-  const [catalogue, setCatalogue] = useState<ReadonlyMap<string, GoogleFont> | null>();
-  const [category, setCategory] = useState<GoogleFontCategory>();
+  const provider = useOptionalEditorHost()?.services.fonts;
+  const offered = provider !== undefined;
+  const title = provider?.name ?? 'Fonts';
+  const [catalogue, setCatalogue] = useState<ReadonlyMap<string, ProvidedFont> | null>();
+  const [category, setCategory] = useState<FontCategory>();
   useEffect(() => {
     if (!offered) return;
     let active = true;
-    void googleFontCatalogue().then(
+    void fontCatalogue(provider).then(
       (fonts) => {
         if (active) setCatalogue(fonts);
       },
@@ -77,7 +76,7 @@ export function GoogleFontList({
     return () => {
       active = false;
     };
-  }, [offered]);
+  }, [offered, provider]);
 
   const matching = Array.from(catalogue?.entries() ?? [])
     .filter(([name]) => !local.has(name) && name.includes(query))
@@ -86,13 +85,13 @@ export function GoogleFontList({
   const fonts = category ? matching.filter((font) => font.category === category) : matching;
 
   return (
-    <div role="group" aria-label="Google Fonts" className="x-google-fonts">
+    <div role="group" aria-label={title} className="x-google-fonts">
       <div className="x-menu-heading" role="presentation">
-        Google Fonts
+        {title}
       </div>
       {catalogue ? (
-        <div className="x-font-categories" role="group" aria-label="Google Fonts categories">
-          {googleFontCategories.map((name) => (
+        <div className="x-font-categories" role="group" aria-label={`${title} categories`}>
+          {fontCategories.map((name) => (
             <button
               key={name}
               type="button"
@@ -119,7 +118,7 @@ export function GoogleFontList({
             ? 'Loading catalogue…'
             : catalogue === null
               ? 'Catalogue unavailable'
-              : 'No matching Google Fonts'}
+              : `No matching ${title}`}
         </div>
       )}
     </div>
@@ -131,7 +130,7 @@ function GoogleFontRows({
   isCurrent,
   onPick,
 }: {
-  fonts: GoogleFont[];
+  fonts: ProvidedFont[];
   isCurrent: (family: string) => boolean;
   onPick: (family: string) => void;
 }) {
@@ -237,7 +236,7 @@ function GoogleFontRows({
                 entry={{
                   label: font.family,
                   checked: isCurrent(font.family),
-                  ...googleFontPreview(font.family, googleFontStatus(font.family)),
+                  ...googleFontPreview(font.family, fontStatus(font.family)),
                   run: () => onPick(font.family),
                 }}
               />
