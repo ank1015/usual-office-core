@@ -2,9 +2,13 @@ import { bodyParagraphs, type Op, Document as LocalDocument } from '@usual-offic
 import { afterEach, expect, test, vi } from 'vitest';
 
 import type { ApplyOptions } from '../editor/editor.tsx';
+import { OUTSIDE } from '../host.tsx';
 import { DocController } from './controller.ts';
 import * as dom from './dom.ts';
-import { docView, resetDocView, setDocView } from './docState.ts';
+import { DocState } from './docState.ts';
+
+// The view of the document of the editor these tests stand for.
+let docState = new DocState();
 import { DocIndex, textOf } from './model.ts';
 import { fragmentHtml } from './clipboard.ts';
 import { PAGE_GAP } from './pages.ts';
@@ -21,7 +25,7 @@ const styles = new Map();
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  resetDocView();
+  docState = new DocState();
 });
 
 function open(texts = ['cat']) {
@@ -67,6 +71,8 @@ function open(texts = ['cat']) {
   const setLayout = vi.fn();
   const refresh = vi.fn();
   const control = new DocController({
+    docState,
+    editor: OUTSIDE,
     redraw: vi.fn(),
     refresh,
     setLayout,
@@ -121,7 +127,7 @@ test.each(['', '語'])('composition over a selection commits only its final text
       expect.objectContaining({ type: 'deleteText' }),
       expect.objectContaining({ type: 'insertText' }),
     ]);
-  else expect(docView().selection).toEqual(range(0, 3));
+  else expect(docState.view().selection).toEqual(range(0, 3));
 });
 
 test.each(['denied', 'moved', 'rewritten', 'copied'])(
@@ -239,7 +245,7 @@ test('a native drag ends the press, so later selection changes are kept at once'
   doc.event('dragstart');
   selection.mockReturnValue(range(2));
   document.dispatchEvent(new Event('selectionchange'));
-  expect(docView().selection).toEqual(range(2));
+  expect(docState.view().selection).toEqual(range(2));
   expect(frame).not.toHaveBeenCalled();
   doc.close();
 });
@@ -321,7 +327,7 @@ test('a paragraph reintroduced after deletion is measured again', () => {
 
 test('forward deletion keeps moving across text and breaks already suggested for deletion', () => {
   const doc = open(['ab', 'cd']);
-  setDocView({ mode: 'Reviewing' });
+  docState.set({ mode: 'Reviewing' });
   for (let key = 0; key < 4; key++) doc.event('beforeinput', { inputType: 'deleteContentForward' });
   doc.model.apply({ type: 'acceptSuggestions' });
   expect(doc.text()).toEqual(['d']);
@@ -330,7 +336,7 @@ test('forward deletion keeps moving across text and breaks already suggested for
 test('a four-line paste replacing a selection can be rejected as one change', () => {
   const doc = open(['original']);
   doc.select(range(0, 8));
-  setDocView({ mode: 'Reviewing' });
+  docState.set({ mode: 'Reviewing' });
   doc.event('paste', { clipboardData: transfer({ 'text/plain': 'one\ntwo\nthree\nfour' }) });
   expect(doc.apply).toHaveBeenCalledTimes(1);
   const marked = doc.model.toJson();

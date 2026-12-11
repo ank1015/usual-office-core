@@ -17,6 +17,7 @@ import { FileList, type DocumentRow } from './FileList.tsx';
 import './workspace.css';
 import { iconUrl } from '../ui/assets.ts';
 
+// Shared by the page: which engines were fetched ahead, the same for every editor.
 let bookPrefetched = false;
 function prefetchBook() {
   if (bookPrefetched) return;

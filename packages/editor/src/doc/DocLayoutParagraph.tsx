@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 
 import { Group } from '../editor/ribbon/controls.tsx';
 import { Icon } from '../editor/ribbon/Icon.tsx';
-import { docView, sameValues, useDocView } from './docState.ts';
+import { sameValues, useDocView, useDocState } from './docState.ts';
 import { setParagraphMeasure } from './edits.ts';
 import { shownParagraph, styleOf, stylesByName } from './model.ts';
 import { MAX_MEASURE, measurePoints } from './measurements.ts';
@@ -28,6 +28,7 @@ export function LayoutParagraph({
   documentId: string;
   focusEditor: () => void;
 }) {
+  const docState = useDocState();
   const styles = useDocView((v) => v.styles);
   const byName = useMemo(() => stylesByName(styles), [styles]);
   const values = useDocView(({ index, selection, documentId: openId }) => {
@@ -50,7 +51,7 @@ export function LayoutParagraph({
   }, sameValues);
   const [error, setError] = useState('');
   function commit(key: Field['key'], points: number) {
-    const view = docView();
+    const view = docState.view();
     if (view.documentId !== documentId) return;
     const finder = view.finder;
     const current = finder?.current();
@@ -72,7 +73,7 @@ export function LayoutParagraph({
         points={values[key]}
         onCommit={(points) => commit(key, points)}
         onError={setError}
-        keepSelection={() => docView().finder?.selection()}
+        keepSelection={() => docState.view().finder?.selection()}
         focusEditor={focusEditor}
         disabled={values.disabled}
       />

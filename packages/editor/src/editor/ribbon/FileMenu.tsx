@@ -8,7 +8,7 @@ import { useContext, useEffect, useState } from 'react';
 
 import { openEditLinks } from '../../dataLinks/dialogs.tsx';
 import { openAutoCorrectOptions } from '../../doc/AutoCorrectOptions.tsx';
-import { docView, openPrintPreview } from '../../doc/docState.ts';
+import { type DocState, useDocState } from '../../doc/docState.ts';
 import { DeleteDialog } from '../../file/DeleteDialog.tsx';
 import { DOCX_TYPE } from '../../file/docx.ts';
 import { documentMarkdown, documentText } from '../../file/exportText.ts';
@@ -110,8 +110,8 @@ function downloadWord(editor: Editor, name: string) {
   );
 }
 
-function downloadText(name: string, markdown: boolean) {
-  const doc = docView().body?.doc;
+function downloadText(docState: DocState, name: string, markdown: boolean) {
+  const doc = docState.view().body?.doc;
   if (!doc) return;
   const text = markdown ? documentMarkdown(doc) : documentText(doc);
   const type = markdown ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8';
@@ -242,7 +242,8 @@ export function fileMenu(
   file: FileInfo | undefined,
   recent: readonly FileRecord[],
   navigate: Navigate,
-  fontsOffered = false,
+  fontsOffered: boolean,
+  docState: DocState,
 ): MenuEntry[] {
   const name = file?.name ?? 'Document';
   const others = recent.filter((entry) => entry.book !== file?.book).slice(0, RECENT);
@@ -468,17 +469,17 @@ export function fileMenu(
                           {
                             label: 'Download as PDF (.pdf)',
                             icon: 'layout:pdf',
-                            run: () => openPrintPreview('pdf'),
+                            run: () => docState.openPrintPreview('pdf'),
                           },
                           {
                             label: 'Download as Markdown (.md)',
                             icon: 'layout:markdown',
-                            run: () => downloadText(name, true),
+                            run: () => downloadText(docState, name, true),
                           },
                           {
                             label: 'Download as Plain Text (.txt)',
                             icon: 'layout:text-file',
-                            run: () => downloadText(name, false),
+                            run: () => downloadText(docState, name, false),
                           },
                           {
                             label: 'Download as Usual Office Workbook (.uoffice)',
@@ -527,7 +528,7 @@ export function fileMenu(
               ? file.canvasExport.print()
               : file?.sheetExport
                 ? file.sheetExport.print()
-                : openPrintPreview('print'),
+                : docState.openPrintPreview('print'),
         },
     { type: 'divider' },
     { label: 'Rename', icon: 'layout:rename', run: () => file?.editName() },
@@ -602,6 +603,7 @@ export function fileMenu(
  */
 export function useFileMenu(): () => MenuEntry[] {
   const editor = useContext(EditorContext);
+  const docState = useDocState();
   const navigate = useNavigate();
   const fontsOffered = useEditorHost().services.fonts !== undefined;
   const file = useFileInfo();
@@ -621,5 +623,5 @@ export function useFileMenu(): () => MenuEntry[] {
       live = false;
     };
   }, []);
-  return () => fileMenu(editor, file, recent, navigate, fontsOffered);
+  return () => fileMenu(editor, file, recent, navigate, fontsOffered, docState);
 }

@@ -1,9 +1,10 @@
 // Excel's tooltips: after half a second over a control with `data-tip`, its name (and, from
-// `data-tip-key`, its shortcut) fades in under it. One for the whole editor. They are for the
+// `data-tip-key`, its shortcut) fades in under it. One for each editor, for its controls. They are for the
 // eye only: the control's accessible name says the same.
 
 import { memo, useEffect, useRef, useState } from 'react';
 
+import { currentEditor, useEditorInstance } from '../../host.tsx';
 import { useRibbonEnv } from './env.ts';
 
 const DELAY = 500;
@@ -12,6 +13,7 @@ type Shown = { text: string; key: string | undefined; x: number; y: number; abov
 
 export const Tooltips = memo(function Tooltips() {
   const { shortcutForLabel, displayChord } = useRibbonEnv();
+  const editor = useEditorInstance();
   const [shown, setShown] = useState<Shown>();
   const ref = useRef<HTMLDivElement>(null);
 
@@ -23,11 +25,18 @@ export const Tooltips = memo(function Tooltips() {
       over = undefined;
       setShown(undefined);
     };
+    // A control of this editor's, or one outside every editor (a menu drawn on the page's body)
+    // while this is the one the person works in: another editor shows its own tips.
+    const mine = (el: HTMLElement) => {
+      const root = editor.root.current;
+      if (!root || root.contains(el)) return true;
+      return !el.closest('.uo-editor') && currentEditor().instances === editor.instances;
+    };
     const onOver = (e: PointerEvent) => {
       const el = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-tip]');
       if (el === over) return;
       hide();
-      if (el == null || e.pointerType === 'touch') return;
+      if (el == null || e.pointerType === 'touch' || !mine(el)) return;
       over = el;
       timer = setTimeout(() => {
         if (!el.isConnected) return;
@@ -56,7 +65,7 @@ export const Tooltips = memo(function Tooltips() {
       window.removeEventListener('keydown', hide, true);
       window.removeEventListener('scroll', hide, true);
     };
-  }, [shortcutForLabel, displayChord]);
+  }, [shortcutForLabel, displayChord, editor]);
 
   useEffect(() => {
     const el = ref.current;

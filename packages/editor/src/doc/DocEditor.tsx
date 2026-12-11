@@ -11,7 +11,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useFileInfo } from '../editor/fileInfo.ts';
 import { useEditor } from '../editor/editor.tsx';
 import { DocController, readDoc } from './controller.ts';
-import { docView, sameValues, setDocView, setZoom, useDocView, type ZoomFit } from './docState.ts';
+import { sameValues, useDocView, type ZoomFit, useDocState } from './docState.ts';
+import { useEditorInstance } from '../host.tsx';
 import { ReviewLayer } from './review/ReviewLayer.tsx';
 import { ReviewAppearance, person } from './review/appearance.ts';
 import { originalView } from './review/original.ts';
@@ -79,6 +80,8 @@ function readStyleList(
 const NOT_LAID_OUT: PageLayout = { pieces: new Map(), pages: 1, splitParagraphs: new Map() };
 
 export function DocEditor() {
+  const docState = useDocState();
+  const instance = useEditorInstance();
   const editor = useEditor();
   const file = useFileInfo();
   const workbook = file?.book;
@@ -105,8 +108,8 @@ export function DocEditor() {
     sameValues,
   );
   useLayoutEffect(() => {
-    setDocView({ documentName: name, workbook });
-  }, [name, workbook]);
+    docState.set({ documentName: name, workbook });
+  }, [name, workbook, docState]);
   const textMarkup =
     view.markup === 'All Markup' && view.hiddenMarkup.includes('Insertions and Deletions')
       ? 'No Markup'
@@ -131,6 +134,8 @@ export function DocEditor() {
   const [control] = useState(
     () =>
       new DocController({
+        docState,
+        editor: instance,
         setLayout,
         setFrozen,
         redraw: (id) => setRedrawn((old) => new Map(old).set(id, (old.get(id) ?? 0) + 1)),
@@ -197,7 +202,7 @@ export function DocEditor() {
   useLayoutEffect(() => control.takeKeyboard(keyboard), [control, keyboard]);
   useLayoutEffect(() => control.open(documentId, position), [control, documentId, position]);
   useLayoutEffect(() => {
-    setDocView({
+    docState.set({
       actions: control.actions,
       finder: control.finder,
       pictureEditing: control.pictureEditing,
@@ -207,7 +212,7 @@ export function DocEditor() {
       index: editingIndex,
       styles: styleList,
     });
-  }, [control, index, editingIndex, styleList]);
+  }, [control, index, editingIndex, styleList, docState]);
   const hasPage = doc !== undefined;
   const pageGap = view.separatePages ? PAGE_GAP : 0;
   const { ruler: rulerVisible } = view;
@@ -226,30 +231,30 @@ export function DocEditor() {
       const width = fitZoom(viewport.clientWidth - 2 - FIT_MARGIN * 2, pageWidth);
       const target = mode === 'multiple' ? pageHeight * 2 + pageGap : pageHeight;
       const byHeight = fitZoom(height - inset - 2, target);
-      setZoom(mode === 'width' ? width : Math.min(byHeight, width), mode);
+      docState.setZoom(mode === 'width' ? width : Math.min(byHeight, width), mode);
     }
     function refit() {
-      const mode = docView().zoomFit;
+      const mode = docState.view().zoomFit;
       if (mode) fit(mode);
     }
-    setDocView({ fit });
+    docState.set({ fit });
     const observer = new ResizeObserver(refit);
     observer.observe(viewport);
     refit();
     return () => observer.disconnect();
-  }, [paperWidth, paperHeight, pageGap, rulerVisible]);
+  }, [paperWidth, paperHeight, pageGap, rulerVisible, docState]);
   useEffect(() => {
     const viewport = canvas.current;
     if (!viewport || !hasPage) return;
     function wheel(event: WheelEvent) {
       if (!event.ctrlKey || event.deltaY === 0) return;
       event.preventDefault();
-      const current = docView().zoom;
-      setZoom(stepZoom(current, event.deltaY < 0 ? 1 : -1));
+      const current = docState.view().zoom;
+      docState.setZoom(stepZoom(current, event.deltaY < 0 ? 1 : -1));
     }
     viewport.addEventListener('wheel', wheel, { passive: false });
     return () => viewport.removeEventListener('wheel', wheel);
-  }, [hasPage]);
+  }, [hasPage, docState]);
   useEffect(() => onTravel(control.travelled), [control, onTravel]);
 
   // The pages laid out after each drawing (DOCS-PAGE-002), until they settle.
@@ -346,13 +351,13 @@ export function DocEditor() {
   );
   const sections = useMemo(() => (doc ? sectionsOf(doc) : undefined), [doc]);
   const closePrint = useCallback(() => {
-    setDocView({ printMode: undefined });
+    docState.set({ printMode: undefined });
     control.focusText();
-  }, [control]);
+  }, [control, docState]);
   const closeReader = useCallback(() => {
-    setDocView({ reader: false });
+    docState.set({ reader: false });
     control.focusText();
-  }, [control]);
+  }, [control, docState]);
   const closeMargin = useCallback(() => control.parts.close(), [control]);
   const caret = selected?.focus;
   const at =

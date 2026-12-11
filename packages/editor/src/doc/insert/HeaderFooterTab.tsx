@@ -10,7 +10,7 @@ import {
   RibbonTab,
 } from '../../editor/ribbon/controls.tsx';
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
-import { useDocView, docView, sameValues } from '../docState.ts';
+import { useDocView, sameValues, useDocState, currentDocState } from '../docState.ts';
 import { surfaceAt } from '../parts/indexes.ts';
 import { PageNumbers } from './HeaderFooterGroup.tsx';
 
@@ -22,7 +22,8 @@ const formats: Record<PageNumberFormat, string> = {
   upperLetter: 'A, B, C, …',
 };
 export function formatPageNumbers() {
-  const parts = docView().parts;
+  const docState = currentDocState();
+  const parts = docState.view().parts;
   const options = parts?.context()?.section.page.section;
   openDialog((close) => <NumberDialog options={options} close={close} />);
 }
@@ -33,6 +34,7 @@ function NumberDialog({
   options: SectionOptions | undefined;
   close: () => void;
 }) {
+  const docState = useDocState();
   const [format, setFormat] = useState<PageNumberFormat>(options?.numberFormat ?? 'decimal');
   const [restart, setRestart] = useState(options?.numberStart !== undefined);
   const [start, setStart] = useState(String(options?.numberStart ?? 1));
@@ -44,7 +46,7 @@ function NumberDialog({
       action="OK"
       disabled={!valid}
       submit={() => {
-        docView().parts?.setOptions({
+        docState.view().parts?.setOptions({
           numberFormat: format,
           numberStart: restart ? Number(start) : undefined,
         });

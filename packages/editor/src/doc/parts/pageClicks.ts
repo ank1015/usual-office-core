@@ -1,8 +1,9 @@
 import { type MouseEvent, useRef } from 'react';
-import { docView } from '../docState.ts';
+import { useDocState } from '../docState.ts';
 import { placeAtPoint } from '../dom.ts';
 
 export function usePartClicks() {
+  const docState = useDocState();
   const noteClick = useRef<EventTarget | null>(null);
   // Following a note scrolls immediately. The second click of a double-click can
   // land on a different element at the same screen position.
@@ -46,7 +47,7 @@ export function usePartClicks() {
       );
       const body = content.querySelector<HTMLElement>('.doc-body-input');
       const at = onPaper && body && placeAtPoint(body, e.clientX, e.clientY);
-      if (at) docView().parts?.go(at);
+      if (at) docState.view().parts?.go(at);
     },
   };
 }

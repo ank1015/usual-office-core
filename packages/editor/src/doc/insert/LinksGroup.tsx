@@ -5,11 +5,12 @@
 import { openLinkedContent } from '../../dataLinks/dialogs.tsx';
 import { Button, Group, MenuButton, SplitButton } from '../../editor/ribbon/controls.tsx';
 import { useDocView } from '../docState.ts';
-import { showBookmarks } from '../findState.ts';
+import { useFinding } from '../findState.ts';
 import { openBookmark } from './BookmarkDialog.tsx';
 import { openDocLink } from './LinkDialog.tsx';
 
 export function LinksGroup() {
+  const finding = useFinding();
   const parts = useDocView((v) => v.parts);
   const inBody = useDocView((v) => v.body?.has(v.selection?.focus.paragraph ?? '') === true);
   return (
@@ -42,7 +43,7 @@ export function LinksGroup() {
         text
         menu={() => [
           { label: 'New Bookmark', icon: 'parts:new-bookmark', run: openBookmark },
-          { label: 'All Bookmarks', icon: 'parts:bookmarks', run: showBookmarks },
+          { label: 'All Bookmarks', icon: 'parts:bookmarks', run: finding.showBookmarks },
         ]}
       />
     </Group>

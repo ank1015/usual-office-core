@@ -4,9 +4,10 @@ import { memo, useState } from 'react';
 import { fontStack } from '../editor/fonts.ts';
 import { useListedStyles, showStylePreview, type StyleFilter } from './styleSelection.ts';
 import type { DocStyle } from '@usual-office/core';
-import { docView, useDocView } from './docState.ts';
+import { useDocView, useDocState } from './docState.ts';
 import { openStyleEditor, updateStyle } from './StylePane.tsx';
 export default memo(function StylesList() {
+  const docState = useDocState();
   const menu = useObjectMenu();
   const [menuStyle, setMenuStyle] = useState<DocStyle>();
   function showOptions(s: DocStyle, x: number, y: number) {
@@ -53,9 +54,9 @@ export default memo(function StylesList() {
             <button
               aria-pressed={current === s.name}
               onPointerDown={(e) => e.preventDefault()}
-              onClick={() => docView().actions?.setStyle(s.name)}
-              onPointerEnter={() => showStylePreview(s.name, true)}
-              onPointerLeave={() => showStylePreview(s.name, false)}
+              onClick={() => docState.view().actions?.setStyle(s.name)}
+              onPointerEnter={() => showStylePreview(s.name, true, docState)}
+              onPointerLeave={() => showStylePreview(s.name, false, docState)}
               style={{
                 fontFamily: fontStack(s.font),
                 fontWeight: s.bold ? 700 : 400,

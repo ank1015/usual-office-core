@@ -18,7 +18,7 @@ import { cellLook, condition, setBorders } from './borders.ts';
 import { Handles } from './Handles.tsx';
 import { useEditorCommands } from '../../editor/editor.tsx';
 import { ObjectMenu, useObjectMenu } from '../../editor/ribbon/insert/ObjectMenu.tsx';
-import { docView, setDocView } from '../docState.ts';
+import { useDocState } from '../docState.ts';
 import { showTableDialog } from './TableDialogs.tsx';
 import { newComment } from '../review/actions.ts';
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
@@ -104,6 +104,7 @@ export const TableBlock = memo(
     fields,
   }: TableProps) {
     const { model, focusEditor } = useEditorCommands();
+    const docState = useDocState();
     const { table } = grid;
     const allTableStyles = useMemo(() => model.docTableStyles(), [model]);
     const preview = useContext(StylePreview);
@@ -112,14 +113,14 @@ export const TableBlock = memo(
     const spelling = useContext(CellSpelling);
     const clicked = useRef<Place>(undefined);
     function command(run: TableCommand) {
-      const { finder, documentId, selection } = docView();
+      const { finder, documentId, selection } = docState.view();
       const index = finder?.current();
       if (!index || !documentId || !selection) return;
       const edit = run(index, selection, documentId);
       if (edit && finder?.perform(edit)) focusEditor();
     }
     const entries = (): MenuEntry[] => {
-      const { mode, actions, selection, index } = docView();
+      const { mode, actions, selection, index } = docState.view();
       const disabled = mode !== 'Editing',
         empty = !selection || collapsed(selection);
       const range = index && selection && tableSelection(index, selection);
@@ -127,7 +128,11 @@ export const TableBlock = memo(
         ...(clicked.current ? spelling(clicked.current) : []),
         { label: 'Cut', icon: 'cut', disabled: disabled || empty, run: actions?.cut },
         { label: 'Copy', icon: 'copy', disabled: empty, run: actions?.copy },
-        { label: 'Copy Link', icon: 'insert:link', run: () => void copyLink(model, table.id) },
+        {
+          label: 'Copy Link',
+          icon: 'insert:link',
+          run: () => void copyLink(docState, model, table.id),
+        },
         { label: 'Paste', icon: 'paste-formatting', disabled, run: () => actions?.paste('keep') },
         { type: 'divider' },
         {
@@ -364,7 +369,7 @@ export const TableBlock = memo(
           aria-label={table.title || 'Document table'}
           aria-description={table.description}
           onPointerDownCapture={(e) => {
-            const { borderPainter: pen, finder, documentId, mode } = docView();
+            const { borderPainter: pen, finder, documentId, mode } = docState.view();
             if (
               !pen ||
               print ||
@@ -398,7 +403,7 @@ export const TableBlock = memo(
               );
               if (change) finder?.perform(change);
             }
-            setDocView({ borderPainter: undefined });
+            docState.set({ borderPainter: undefined });
           }}
           onContextMenu={
             !print
@@ -413,7 +418,7 @@ export const TableBlock = memo(
                     const cell = target && target.dataset['docCell'];
                     const p = cell && grid.byId.get(cell);
                     if (!p) return;
-                    const { index, selection, finder } = docView();
+                    const { index, selection, finder } = docState.view();
                     if (
                       !selection ||
                       !index ||
@@ -435,10 +440,10 @@ export const TableBlock = memo(
               e.button === 0 &&
               e.target instanceof Element &&
               !e.target.closest('button,[role=separator]') &&
-              docView().selection?.cells
+              docState.view().selection?.cells
             ) {
-              const at = docView().selection;
-              if (at) setDocView({ selection: { anchor: at.anchor, focus: at.focus } });
+              const at = docState.view().selection;
+              if (at) docState.set({ selection: { anchor: at.anchor, focus: at.focus } });
             }
           }}
           style={{

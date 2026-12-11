@@ -8,6 +8,7 @@ import { TaskPaneHost } from '../editor/ribbon/hosts.tsx';
 import { useEditorFocus } from '../editor/editorFocus.ts';
 import { copied, fragmentText } from './clipboard.ts';
 import { useFileInfo } from '../editor/fileInfo.ts';
+import { isEventFor, useEditorInstance } from '../host.tsx';
 import { matchShortcut } from '../editor/shortcuts.ts';
 import { openDialog } from '../editor/ribbon/hosts.tsx';
 import { stepZoom } from './zoom.ts';
@@ -17,19 +18,12 @@ import { cycleFocus, RibbonKeyTips } from './ShortcutFocus.tsx';
 import { openWordCount } from './DocReviewView.tsx';
 import { DocEditor } from './DocEditor.tsx';
 import { DocRibbon } from './DocRibbon.tsx';
-import {
-  docView,
-  openPrintPreview,
-  sameValues,
-  setDocView,
-  setZoom,
-  useDocView,
-} from './docState.ts';
+import { sameValues, useDocView, useDocState } from './docState.ts';
 import { DocStatus } from './DocStatus.tsx';
 import { FindPane } from './FindPane.tsx';
 import { useFocusView } from './focusView.ts';
 import { FocusExit } from '../editor/FocusExit.tsx';
-import { openFindPane, useFind } from './findState.ts';
+import { useFind, useFinding } from './findState.ts';
 import { openReplace } from './ReplaceDialog.tsx';
 import { selectionMarks, selectionParagraphs } from './edits.ts';
 import { collapsed, samePlace, stylesByName, textOf } from './model.ts';
@@ -80,6 +74,7 @@ export const DocTabRibbon = memo(function DocTabRibbon({
   canUndo,
   canRedo,
 }: Pick<DocRibbonState, 'canUndo' | 'canRedo'>) {
+  const finding = useFinding();
   const styleList = useDocView((v) => v.styles);
   const styles = useMemo(() => stylesByName(styleList), [styleList]);
   const gallery = useListedStyles('Recommended');
@@ -119,66 +114,76 @@ export const DocTabRibbon = memo(function DocTabRibbon({
     };
   }, sameFormatting);
   const textActions = useDocView((v) => v.actions);
+  const editor = useEditorInstance();
   const actions: DocRibbonActions = useMemo(
-    () => ({ ...(textActions ?? NO_ACTIONS), find: openFindPane, replace: openReplace }),
-    [textActions],
+    () => ({
+      ...(textActions ?? NO_ACTIONS),
+      find: finding.openPane,
+      replace: () => openReplace(editor),
+    }),
+    [textActions, finding, editor],
   );
   return <DocRibbon state={state} actions={actions} />;
 });
 
+/** The document's keys: those pressed in this editor (`isEventFor`), not in another on the page. */
 function useDocKeys() {
   const file = useFileInfo();
+  const editor = useEditorInstance();
+  const docState = useDocState();
+  const finding = useFinding();
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing) return;
+      if (event.defaultPrevented || event.isComposing || !isEventFor(editor, event)) return;
       const entry = matchShortcut(event, 'global');
       if (!entry) return;
-      const view = docView();
+      const view = docState.view();
       if (!view.documentId) return;
       if (entry.command === 'save') {
         event.preventDefault();
         file?.saveNow();
         return;
       }
-      if (document.querySelector('dialog[open]') || view.reader || view.printMode) return;
+      if (editor.root.current?.querySelector('dialog[open]') || view.reader || view.printMode)
+        return;
       switch (entry.command) {
         case 'print':
-          openPrintPreview('print');
+          docState.openPrintPreview('print');
           break;
         case 'marks':
-          setDocView({ showMarks: !view.showMarks });
+          docState.set({ showMarks: !view.showMarks });
           break;
         case 'find':
-          openFindPane();
+          finding.openPane();
           break;
         case 'replace':
-          openReplace();
+          openReplace(editor);
           break;
         case 'search':
-          document
-            .querySelector<HTMLInputElement>('[aria-label="Search for tools, help, and more"]')
+          editor.root.current
+            ?.querySelector<HTMLInputElement>('[aria-label="Search for tools, help, and more"]')
             ?.focus();
           break;
         case 'zoomIn':
         case 'zoomOut':
-          setZoom(stepZoom(view.zoom, entry.command === 'zoomIn' ? 1 : -1));
+          docState.setZoom(stepZoom(view.zoom, entry.command === 'zoomIn' ? 1 : -1));
           break;
         case 'actualSize':
-          setZoom(100);
+          docState.setZoom(100);
           break;
         case 'fit':
           view.fit?.('width');
           break;
         case 'focusNext':
         case 'focusPrevious':
-          cycleFocus(entry.command === 'focusPrevious');
+          cycleFocus(editor, entry.command === 'focusPrevious');
           break;
         case 'wordCount':
-          openWordCount();
+          openWordCount(editor);
           break;
         case 'goTo':
           view.finder?.selection();
-          openDialog((close) => <GoToDialog close={close} />);
+          openDialog((close) => <GoToDialog close={close} />, editor);
           break;
         case 'shortcuts':
           openKeyboardShortcuts();
@@ -190,7 +195,7 @@ function useDocKeys() {
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [file]);
+  }, [file, editor, docState, finding]);
 }
 
 export const DocTabBody = memo(function DocTabBody({ pending }: { pending: boolean }) {
@@ -240,7 +245,8 @@ export const DocTabStatus = memo(function DocTabStatus() {
     }),
     sameValues,
   );
-  const onFit = useCallback(() => docView().fit?.('width'), []);
+  const docState = useDocState();
+  const onFit = useCallback(() => docState.view().fit?.('width'), [docState]);
   const large = (body?.paragraphs.length ?? 0) >= DEFER_WORD_COUNT_THRESHOLD;
   const [deferredWords, setDeferredWords] = useState<{
     body: typeof body;
@@ -273,7 +279,7 @@ export const DocTabStatus = memo(function DocTabStatus() {
       separatePages={separatePages}
       fitted={fitted}
       onFit={onFit}
-      onZoom={setZoom}
+      onZoom={docState.setZoom}
     />
   );
 });

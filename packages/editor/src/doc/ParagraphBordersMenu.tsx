@@ -4,6 +4,7 @@
 // the line the tiles draw with, and restyle the borders the paragraphs already have, as Word's
 // do. Paragraphs have no vertical lines inside them, so Inside Vertical Border is greyed.
 
+import { currentEditor, instanceOf } from '../host.tsx';
 import type { DocBorder, DocBorderStyle, Paragraph, ParagraphChanges } from '@usual-office/core';
 
 import type { MenuEntry } from '../editor/ribbon/menu.tsx';
@@ -39,8 +40,12 @@ const STYLES: readonly [DocBorderStyle, string][] = [
 /** Space between the text and the line, in points. */
 const PADDINGS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
-/** The line the tiles draw: Word's single black ½ pt line until another is chosen. */
-let pen: DocBorder = { style: 'single', color: '#000000', width: 0.5, offset: 0 };
+/** The line the tiles draw: Word's single black ½ pt line until another is chosen. Each editor
+ * has its own; the menus act in the editor the person works in. */
+class Pen {
+  line: DocBorder = { style: 'single', color: '#000000', width: 0.5, offset: 0 };
+}
+const penOf = () => instanceOf(currentEditor(), Pen, () => new Pen());
 
 /** The edges a choice draws on the i-th of n paragraphs: Outside's top and bottom on the ends. */
 function edgesOf(option: ParagraphBorder, i: number, n: number): Edge[] {
@@ -83,6 +88,7 @@ export function paragraphBorder(option: ParagraphBorder) {
   const target = paragraphTarget();
   if (!target || option === 'Inside Vertical Border') return;
   const { paragraphs } = target;
+  const pen = penOf().line;
   const off = option !== 'No Border' && isOn(paragraphs, option);
   target.perform(
     paragraphs.map((p, i) => {
@@ -111,12 +117,13 @@ export function paragraphBorder(option: ParagraphBorder) {
 /** The line the menu shows checked: the paragraph's own, or the pen's when it has none. */
 function currentLine(p: Paragraph | undefined): DocBorder {
   const b = p?.borders;
-  return b?.top ?? b?.bottom ?? b?.left ?? b?.right ?? b?.between ?? pen;
+  return b?.top ?? b?.bottom ?? b?.left ?? b?.right ?? b?.between ?? penOf().line;
 }
 
 /** Sets the pen, and restyles the borders the paragraphs have, in one change. */
 function setLine(change: Partial<DocBorder>) {
-  pen = { ...pen, ...change };
+  const pen = penOf();
+  pen.line = { ...pen.line, ...change };
   const target = paragraphTarget();
   if (!target) return;
   const styled = target.paragraphs.filter((p) => p.borders);

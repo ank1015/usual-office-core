@@ -2,9 +2,10 @@ import { Select } from '../../editor/ribbon/Select.tsx';
 import { useState } from 'react';
 import type { Toc, TocOptions } from '@usual-office/core';
 import { RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
-import { docView } from '../docState.ts';
+import { useDocState } from '../docState.ts';
 
 export function TocDialog({ toc, close }: { toc?: Toc | undefined; close: () => void }) {
+  const docState = useDocState();
   const [levels, setLevels] = useState(toc?.levels ?? 3);
   const [options, setOptions] = useState<TocOptions>(
     toc?.options ?? { leader: 'dot', pageNumbers: true, rightAlign: true, hyperlinks: true },
@@ -21,7 +22,7 @@ export function TocDialog({ toc, close }: { toc?: Toc | undefined; close: () => 
       action="OK"
       disabled={!Number.isInteger(levels) || levels < 1 || levels > 9}
       submit={() => {
-        const view = docView(),
+        const view = docState.view(),
           selection = view.selection;
         if (toc && selection)
           view.finder?.perform({

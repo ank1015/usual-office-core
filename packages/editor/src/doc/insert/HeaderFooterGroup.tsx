@@ -1,3 +1,4 @@
+import { useInstance } from '../../host.tsx';
 import { useState } from 'react';
 
 import { Button, Group, MenuButton } from '../../editor/ribbon/controls.tsx';
@@ -29,7 +30,13 @@ const PLACES: readonly [Part, string][] = [
 const ALIGNS: readonly Align[] = ['left', 'center', 'right'];
 
 /** Whether page numbers are put as "Page X of Y", as Word's Include Page Count; kept a session. */
-let includeCount = false;
+/** Whether page numbers include the count, as last chosen in the editor. */
+class IncludeCount {
+  on = false;
+  readonly set = (on: boolean) => {
+    this.on = on;
+  };
+}
 
 /** A page with "1" where the choice puts it, as Word's gallery draws them. */
 function PlaceThumb({ part, align }: { part: Part; align: Align }) {
@@ -47,7 +54,8 @@ function PlaceThumb({ part, align }: { part: Part; align: Align }) {
 
 function NumberGallery({ close }: { close: () => void }) {
   const parts = useDocView((v) => v.parts);
-  const [count, setCount] = useState(includeCount);
+  const included = useInstance(IncludeCount, () => new IncludeCount());
+  const [count, setCount] = useState(included.on);
   return (
     <div className="doc-page-numbers">
       <div className="x-menu-heading">Add to Header or Footer</div>
@@ -79,7 +87,7 @@ function NumberGallery({ close }: { close: () => void }) {
         className="x-menu-item"
         aria-checked={count}
         onClick={() => {
-          includeCount = !count;
+          included.set(!count);
           setCount(!count);
         }}
       >

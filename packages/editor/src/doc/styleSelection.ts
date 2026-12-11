@@ -1,6 +1,6 @@
 import type { DocStyle, Paragraph } from '@usual-office/core';
 import { useMemo } from 'react';
-import { docView, setDocView, useDocView, type DocView } from './docState.ts';
+import { useDocView, type DocView, type DocState } from './docState.ts';
 import { type DocIndex, type DocSelection, type Styles, lengthOf, runsIn } from './model.ts';
 import { allParagraphs } from './parts/indexes.ts';
 
@@ -72,9 +72,9 @@ export function useListedStyles(filter: StyleFilter) {
   const select = useMemo(() => selectListedStyles(filter), [filter]);
   return useDocView(select);
 }
-export function showStylePreview(key: string, active: boolean) {
-  if (active || docView().previewStyle === key)
-    setDocView({ previewStyle: active ? key : undefined });
+export function showStylePreview(key: string, active: boolean, docState: DocState) {
+  if (active || docState.view().previewStyle === key)
+    docState.set({ previewStyle: active ? key : undefined });
 }
 export function previewParagraphs(
   index: DocIndex | undefined,

@@ -4,7 +4,7 @@ import { Byline } from '../../editor/comments/CommentCard.tsx';
 import { commentTime } from '../../editor/comments/time.ts';
 import { usePaneId } from '../../editor/ribbon/hosts.tsx';
 import { boxesOf, piecesById } from '../dom.ts';
-import { setDocView } from '../docState.ts';
+import { useDocState } from '../docState.ts';
 import type { DocIndex } from '../model.ts';
 import { selectRange } from './actions.ts';
 import { ReviewAppearance } from './appearance.ts';
@@ -21,6 +21,7 @@ export const ReviewLayer = memo(function ReviewLayer({
   index: DocIndex;
   scale: number;
 }) {
+  const docState = useDocState();
   const {
     editor,
     shown,
@@ -228,7 +229,7 @@ export const ReviewLayer = memo(function ReviewLayer({
             aria-label="Comment"
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
-                setDocView({ draft: undefined });
+                docState.set({ draft: undefined });
                 editor.focusEditor();
               }
             }}
@@ -245,7 +246,7 @@ export const ReviewLayer = memo(function ReviewLayer({
               role="dialog"
               aria-label="Comment"
               aria-current={activeThread?.id === t.id || undefined}
-              onFocus={() => setDocView({ activeThread: t.id })}
+              onFocus={() => docState.set({ activeThread: t.id })}
               onPointerDown={(e) => {
                 if (
                   e.target instanceof Element &&
@@ -255,7 +256,7 @@ export const ReviewLayer = memo(function ReviewLayer({
                 e.preventDefault();
                 selectRange(t);
                 editor.focusEditor();
-                setDocView({ activeThread: t.id });
+                docState.set({ activeThread: t.id });
               }}
             >
               <ThreadBody thread={t} active={activeThread?.id === t.id} />
@@ -272,7 +273,7 @@ export const ReviewLayer = memo(function ReviewLayer({
               if (e.target instanceof Element && e.target.closest('button')) return;
               e.preventDefault();
               selectRange(change);
-              setDocView({ activeRevision: change.id });
+              docState.set({ activeRevision: change.id });
               editor.focusEditor();
             }}
           >
@@ -283,7 +284,7 @@ export const ReviewLayer = memo(function ReviewLayer({
               aria-expanded={activeChange?.id === change.id}
               onClick={() => {
                 selectRange(change);
-                setDocView({ activeRevision: change.id, activeThread: undefined });
+                docState.set({ activeRevision: change.id, activeThread: undefined });
                 editor.focusEditor();
               }}
             >

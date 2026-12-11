@@ -1,5 +1,5 @@
 import { Button, Group, RibbonTab, openDialog } from '../editor/ribbon/controls.tsx';
-import { docView, useDocView } from './docState.ts';
+import { useDocView, useDocState } from './docState.ts';
 
 import { CaptionDialog, CrossReferenceDialog, updateFields } from './parts/ReferenceDialogs.tsx';
 import { allParagraphs } from './parts/indexes.ts';
@@ -7,6 +7,7 @@ import { NoteDialog } from './parts/NoteDialog.tsx';
 import { TocDialog } from './parts/TocDialog.tsx';
 
 export function DocReferences() {
+  const docState = useDocState();
   const parts = useDocView((v) => v.parts);
   const hasSelection = useDocView((v) => !!v.selection);
   const selectedToc = useDocView((v) => v.selectedToc);
@@ -50,7 +51,7 @@ export function DocReferences() {
           icon="parts:options"
           disabled={!inBody && !selectedToc}
           onClick={() => {
-            const toc = docView().body?.doc.blocks.find((b) => b.id === selectedToc);
+            const toc = docState.view().body?.doc.blocks.find((b) => b.id === selectedToc);
             openDialog((close) => (
               <TocDialog toc={toc?.kind === 'toc' ? toc : undefined} close={close} />
             ));

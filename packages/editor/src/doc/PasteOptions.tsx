@@ -2,7 +2,7 @@ import { type RefObject, useLayoutEffect, useRef } from 'react';
 
 import { Icon } from '../editor/ribbon/Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from '../editor/ribbon/menu.tsx';
-import { type DocView, setDocView } from './docState.ts';
+import { type DocView, useDocState } from './docState.ts';
 import { domOf, piecesById } from './dom.ts';
 import { pasteEntries } from './menus.tsx';
 
@@ -15,6 +15,7 @@ export function PasteOptions({
   content: RefObject<HTMLDivElement | null>;
   scale: number;
 }) {
+  const docState = useDocState();
   const menu = useDropdown();
   const button = useRef<HTMLButtonElement>(null);
   const chip = useRef<HTMLDivElement>(null);
@@ -45,7 +46,7 @@ export function PasteOptions({
         event.preventDefault();
         event.stopPropagation();
         menu.close();
-        setDocView({ pasteOptions: undefined });
+        docState.set({ pasteOptions: undefined });
       }}
     >
       <button

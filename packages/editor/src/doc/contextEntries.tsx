@@ -2,8 +2,9 @@ import { shortcutForLabel } from '../editor/shortcuts.ts';
 import { Icon } from '../editor/ribbon/Icon.tsx';
 import { openParagraph, numberCommands } from './ParagraphDialogs.tsx';
 import type { MenuEntry } from '../editor/ribbon/menu.tsx';
-import { docView } from './docState.ts';
-import { openFindPane, setFind } from './findState.ts';
+import { type EditorHost, openLink } from '../host.tsx';
+import { docStateOf } from './docState.ts';
+import { findOf } from './findState.ts';
 import { openDocLink } from './insert/LinkDialog.tsx';
 import { destination } from './insert/anchors.ts';
 import { updateFields } from './parts/ReferenceDialogs.tsx';
@@ -16,14 +17,18 @@ import { newComment } from './review/actions.ts';
 import { pasteEntries } from './menus.tsx';
 import type { DocTextActions } from './ribbonState.ts';
 
+/** The text's context menu in `host`'s editor. */
 export function contextEntries(
+  host: EditorHost,
   model: Document,
   actions: DocTextActions,
   at: Place | undefined,
   proofing: MenuEntry[],
   clipboardError: () => void,
 ): MenuEntry[] {
-  const { mode, index, selection } = docView();
+  const docState = docStateOf(host);
+  const finding = findOf(host);
+  const { mode, index, selection } = docState.view();
   if (!index || !selection) return [];
   const readOnly = mode === 'Viewing',
     empty = collapsed(selection);
@@ -44,7 +49,7 @@ export function contextEntries(
         .join(' ');
   const address = link.address;
   const href = address && externalAddress(address);
-  const internal = address && destination(address);
+  const internal = address && destination(host, address);
   function copy(url: string) {
     if (navigator.clipboard) void navigator.clipboard.writeText(url).catch(clipboardError);
     else clipboardError();
@@ -64,7 +69,7 @@ export function contextEntries(
           {
             label: 'Copy Link',
             icon: 'insert:link',
-            run: () => void copyLink(model),
+            run: () => void copyLink(docState, model),
           },
         ]
       : []),
@@ -75,7 +80,7 @@ export function contextEntries(
             icon: 'parts:update',
             shortcut: shortcutForLabel('Update Field'),
             disabled: readOnly,
-            run: () => updateFields(at),
+            run: () => updateFields(at, docState),
           },
         ]
       : []),
@@ -116,8 +121,8 @@ export function contextEntries(
         : 'Search',
       icon: 'search',
       run: () => {
-        openFindPane();
-        setFind({ query: search });
+        finding.openPane();
+        finding.set({ query: search });
       },
     },
     {
@@ -137,8 +142,8 @@ export function contextEntries(
                 icon: 'doc:open-link',
                 disabled: !href && !internal,
                 run: () => {
-                  if (href) window.open(href, '_blank', 'noopener,noreferrer');
-                  else if (internal) docView().parts?.go(internal.place);
+                  if (href) openLink(host, href);
+                  else if (internal) docState.view().parts?.go(internal.place);
                 },
               },
               {
@@ -154,7 +159,7 @@ export function contextEntries(
                 disabled: readOnly,
                 run: () => {
                   const edit = changeLink(index, link, link.text, null);
-                  if (edit) docView().finder?.perform(edit);
+                  if (edit) docState.view().finder?.perform(edit);
                 },
               },
             ]
@@ -166,7 +171,7 @@ export function contextEntries(
       icon: 'review:new-comment',
       shortcut: 'mod+alt+m',
       disabled: readOnly,
-      run: newComment,
+      run: () => newComment(docState),
     },
     {
       label: 'Paragraph Options…',

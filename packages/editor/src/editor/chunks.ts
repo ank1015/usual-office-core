@@ -8,6 +8,7 @@ export type CanvasModule = typeof CanvasChunk;
 export type DocModule = typeof DocChunk;
 export type SlidesModule = typeof SlidesChunk;
 
+// Shared by every editor on the page: loaded modules, the same for all.
 let sheetMod: SheetModule | undefined;
 let sheetPromise: Promise<SheetModule> | undefined;
 let canvasMod: CanvasModule | undefined;

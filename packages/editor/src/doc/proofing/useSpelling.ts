@@ -3,7 +3,7 @@ import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { replaceOps } from '../find.ts';
 import { createContext, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { piecesById, rangeOf } from '../dom.ts';
-import { docView, useDocView } from '../docState.ts';
+import { type DocState, useDocView, useDocState } from '../docState.ts';
 import { caretAt, textOf, type Place } from '../model.ts';
 type SpellingWord = Place & { word: string };
 type Dictionary = Awaited<ReturnType<typeof loadDictionary>>;
@@ -32,6 +32,7 @@ function cachedMarkedWords(
 }
 
 export function useSpelling(content: RefObject<HTMLElement | null>) {
+  const docState = useDocState();
   const index = useDocView((v) => v.index);
   const [dictionary, setDictionary] = useState<Dictionary>();
   useEffect(() => {
@@ -117,7 +118,7 @@ export function useSpelling(content: RefObject<HTMLElement | null>) {
 
     return {
       entries(place: Place): MenuEntry[] {
-        const p = docView().index?.paragraph(place.paragraph);
+        const p = docState.view().index?.paragraph(place.paragraph);
         const issue =
           p &&
           dictionary &&
@@ -126,6 +127,7 @@ export function useSpelling(content: RefObject<HTMLElement | null>) {
             .find((w) => w.at <= place.at && place.at <= w.at + w.word.length);
         return issue && dictionary
           ? spellingEntries(
+              docState,
               { ...issue, paragraph: place.paragraph },
               accept,
               dictionary.suggestions(issue.word),
@@ -134,7 +136,7 @@ export function useSpelling(content: RefObject<HTMLElement | null>) {
       },
       async next(place: Place) {
         const { markedWords } = dictionary ?? (await loadDictionary());
-        const live = docView().index;
+        const live = docState.view().index;
         if (!live) return;
         let first: SpellingWord | undefined;
         for (const p of live.paragraphs) {
@@ -147,21 +149,22 @@ export function useSpelling(content: RefObject<HTMLElement | null>) {
         return first;
       },
     };
-  }, [ignored, dictionary]);
+  }, [ignored, dictionary, docState]);
 }
 
 function spellingEntries(
+  docState: DocState,
   issue: SpellingWord,
   accept: (issue: SpellingWord, persist: boolean) => void,
   alternatives: string[],
 ): MenuEntry[] {
-  if (docView().mode === 'Viewing') return [];
+  if (docState.view().mode === 'Viewing') return [];
   return [
     { type: 'heading', label: 'Spelling' },
     ...alternatives.map((label) => ({
       label,
       run: () => {
-        const { index: live, finder: editing } = docView();
+        const { index: live, finder: editing } = docState.view();
         const p = live?.paragraph(issue.paragraph);
         if (!live || !p || textOf(p).slice(issue.at, issue.at + issue.word.length) !== issue.word)
           return;

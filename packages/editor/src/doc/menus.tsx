@@ -6,6 +6,7 @@
 // menu's, as Word's are.
 
 import { showStylePreview } from './styleSelection.ts';
+import type { DocState } from './docState.ts';
 import { shortcutForLabel } from '../editor/shortcuts.ts';
 import { openStyleEditor, openStyles, updateStyle } from './StylePane.tsx';
 import { DefineBullet, numberCommands, openParagraph } from './ParagraphDialogs.tsx';
@@ -390,11 +391,15 @@ function listSize(points: number) {
   return Math.min(22, Math.max(14, Math.round(points * 1.2)));
 }
 
-export function styleEntries(state: DocRibbonState, actions: DocRibbonActions): MenuEntry[] {
+export function styleEntries(
+  state: DocRibbonState,
+  actions: DocRibbonActions,
+  docState: DocState,
+): MenuEntry[] {
   const entry = (look: StyleLook) => ({
     label: look.displayName ?? look.name,
     shortcut: shortcutForLabel(look.name),
-    onPreview: (on: boolean) => showStylePreview(look.name, on),
+    onPreview: (on: boolean) => showStylePreview(look.name, on, docState),
     checked: state.style === look.name,
     style: lookStyle(look, listSize(look.size)),
     run: () => actions.setStyle(look.name),

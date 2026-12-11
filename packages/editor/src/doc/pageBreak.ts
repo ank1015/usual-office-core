@@ -1,7 +1,7 @@
 import type { SectionStart } from '@usual-office/core';
 import { sectionsOf, sectionOf, sectionEdit } from './sections.ts';
 import type { Editor } from '../editor/editor.tsx';
-import { docView } from './docState.ts';
+import { currentDocState } from './docState.ts';
 import { deleteRange, type Edit, splitParagraphOps } from './edits.ts';
 import { caretAt, type DocIndex, type DocSelection, newParagraphId } from './model.ts';
 
@@ -55,7 +55,8 @@ export function insertPageBreak(
   { documentId, focusEditor }: Pick<Editor, 'documentId' | 'focusEditor'>,
   kind: 'page' | 'column' | SectionStart = 'page',
 ) {
-  const view = docView();
+  const docState = currentDocState();
+  const view = docState.view();
   if (view.documentId !== documentId) return;
   const finder = view.finder;
   const index = finder?.current();

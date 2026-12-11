@@ -16,21 +16,25 @@ export type LiveSheets = {
   subscribe: (listener: () => void) => () => void;
 };
 
-let live: LiveSheets | undefined;
+// Each workbook whose sheets are open in this page, the last opened last. Keyed by workbook:
+// two editors of one workbook share its one copy (`acquire`), and editors of others each have
+// their own entry, so the resolver reads each workbook's own sheets.
+const lives: LiveSheets[] = [];
 const switched = new Set<() => void>();
 
-/** Makes the page's sheets the live ones until the returned function is called. */
+/** Makes a workbook's sheets live in this page until the returned function is called. */
 export function setLiveSheets(next: LiveSheets) {
-  live = next;
+  lives.push(next);
   for (const listener of switched) listener();
   return () => {
-    if (live !== next) return;
-    live = undefined;
+    const at = lives.indexOf(next);
+    if (at === -1) return;
+    lives.splice(at, 1);
     for (const listener of switched) listener();
   };
 }
 
-/** Calls `listener` when the page's sheets become live or stop being live. */
+/** Calls `listener` when sheets become live or stop being live. */
 export function onLiveSheets(listener: () => void) {
   switched.add(listener);
   return () => {
@@ -38,19 +42,26 @@ export function onLiveSheets(listener: () => void) {
   };
 }
 
-/** The workbook whose sheets are open in this page, if any. */
+function liveOf(book: string): LiveSheets | undefined {
+  return lives.findLast((l) => l.book === book);
+}
+
+/** The workbook whose sheets were opened last in this page, if any. */
 export function liveBook() {
-  return live?.book;
+  return lives.at(-1)?.book;
 }
 
 /** The live sheets and the tab, when `part` is a sheet tab of `book` open in this page. */
 export function liveSheet(book: string, part: string | undefined) {
-  if (!live || live.book !== book || !part) return undefined;
+  const live = liveOf(book);
+  if (!live || !part) return undefined;
   const tab = live.tabs().find((t) => t.id === part);
   return tab && { live, tab };
 }
 
-/** The tab of a sheet of the live workbook, by the sheet's ID. */
+/** The tab of a sheet of a live workbook, by the sheet's ID. */
 export function liveTabOf(book: string, sheet: string) {
-  return live?.book === book ? live.tabs().find((t) => t.sheet === sheet) : undefined;
+  return liveOf(book)
+    ?.tabs()
+    .find((t) => t.sheet === sheet);
 }

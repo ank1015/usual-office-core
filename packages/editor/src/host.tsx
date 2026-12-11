@@ -2,7 +2,7 @@
 // workbook, how to go elsewhere, and the services the host supplies. Every editor on a page has
 // its own: nothing here is shared between instances.
 
-import { createContext, useContext, type RefObject } from 'react';
+import { createContext, useContext, useMemo, type RefObject } from 'react';
 
 import { hrefOf, type Route } from './route.ts';
 
@@ -179,7 +179,7 @@ export function navigatorFor(
  * what one editor shows lives here, not in its module, so that two editors on a page each have
  * their own. `key` is any object the module keeps (a function, or a `Symbol`'s holder).
  */
-export function instanceOf<T>(host: EditorHost, key: object, make: () => T): T {
+export function instanceOf<T>(host: Pick<EditorHost, 'instances'>, key: object, make: () => T): T {
   if (!host.instances.has(key)) host.instances.set(key, make());
   return host.instances.get(key) as T;
 }
@@ -187,4 +187,84 @@ export function instanceOf<T>(host: EditorHost, key: object, make: () => T): T {
 /** This editor's own value for `key` (`instanceOf`), from a component. */
 export function useInstance<T>(key: object, make: () => T): T {
   return instanceOf(useEditorHost(), key, make);
+}
+
+/** What makes one editor itself: its root element and its own values (`instanceOf`). Stable for
+ * as long as the editor is shown, where its host changes with its route. */
+export type EditorInstance = Pick<EditorHost, 'root' | 'instances'>;
+
+/**
+ * The instance of parts used outside any editor (a harness's dialog host or toasts): they share
+ * it. Per page by nature: such parts have no editor to belong to.
+ */
+export const OUTSIDE: EditorInstance = { root: { current: null }, instances: new Map() };
+
+/** This editor's instance, or `OUTSIDE` for a part used on its own. The same object for as long
+ * as the editor is shown, where its host is a new one when its route changes. */
+export function useEditorInstance(): EditorInstance {
+  const host = useContext(HostContext) ?? OUTSIDE;
+  const { root, instances } = host;
+  return useMemo(() => ({ root, instances }), [root, instances]);
+}
+
+/** This editor's own value for `key` (`instanceOf`), or the one `OUTSIDE` shares. */
+export function useOwnInstance<T>(key: object, make: () => T): T {
+  return instanceOf(useEditorInstance(), key, make);
+}
+
+// The editors on the page, the one last used last. Per page by nature: a person works in one
+// editor at a time, and this says which. Only callers that have no editor of their own read it
+// (`currentEditor`).
+const shown: EditorInstance[] = [];
+
+/** Notes that `editor` is shown; it is the current one until another is used. Returns the undo. */
+export function showEditor(editor: EditorInstance): () => void {
+  workIn(editor);
+  return () => {
+    const at = shown.indexOf(editor);
+    if (at !== -1) shown.splice(at, 1);
+  };
+}
+
+/** Notes that the person works in `editor` (a press, a key or the focus in it). */
+export function workIn(editor: EditorInstance): void {
+  if (shown.at(-1) === editor) return;
+  const at = shown.indexOf(editor);
+  if (at !== -1) shown.splice(at, 1);
+  shown.push(editor);
+}
+
+/** The editors shown on the page, the one last used last. */
+export function shownEditors(): readonly EditorInstance[] {
+  return shown;
+}
+
+/**
+ * The editor the person works in: the last one pressed, typed or focused in, or else the last
+ * shown; `OUTSIDE` when none is. For a module's function called with no editor of its own, as
+ * from an event handler in a part that has not been given one: a part that has its editor
+ * (`useEditorInstance`) passes it instead.
+ */
+export function currentEditor(): EditorInstance {
+  return shown.at(-1) ?? OUTSIDE;
+}
+
+/**
+ * Whether a page's event is for `editor`: its target is inside the editor, or it has none of its
+ * own (nothing is focused: the page's body) and this is the editor the person works in. A key
+ * pressed in another editor, or in the host's page around them, is not. A part outside any
+ * editor (`OUTSIDE`) has the whole page.
+ */
+export function isEventFor(editor: EditorInstance, event: Event): boolean {
+  const root = editor.root.current;
+  if (!root) return editor.instances === OUTSIDE.instances;
+  const target = event.target;
+  if (target instanceof Node && root.contains(target)) return true;
+  const page = root.ownerDocument;
+  const unfocused =
+    target === page.body ||
+    target === page.documentElement ||
+    target === page ||
+    target === page.defaultView;
+  return unfocused && currentEditor().instances === editor.instances;
 }

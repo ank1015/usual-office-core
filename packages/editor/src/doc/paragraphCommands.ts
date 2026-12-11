@@ -7,11 +7,11 @@ import type {
   TabStop,
 } from '@usual-office/core';
 import { blockInsertion } from './table/blocks.ts';
-import { docView } from './docState.ts';
+import { currentDocState, type DocState } from './docState.ts';
 import { listDefinition, type ListPreset } from './lists.ts';
 
-export function paragraphTarget() {
-  const { finder, mode } = docView();
+export function paragraphTarget(docState: DocState = currentDocState()) {
+  const { finder, mode } = docState.view();
   const index = finder?.current(),
     selection = finder?.selection();
   if (!index || !selection || !finder || mode === 'Viewing') return;
@@ -129,6 +129,7 @@ export function paragraphBorder(
   edge: DocBorder = { style: 'single', color: '#000000', width: 0.5, offset: 0 },
   shading?: string | null,
 ) {
+  const docState = currentDocState();
   const target = paragraphTarget();
   if (!target) return;
   if (option === 'Horizontal Line') {
@@ -144,7 +145,7 @@ export function paragraphBorder(
     };
     const edit = blockInsertion(target.index, target.selection, [rule], 'after');
     if (edit) {
-      docView().finder?.perform(edit);
+      docState.view().finder?.perform(edit);
       return;
     }
   }

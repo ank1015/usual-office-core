@@ -6,6 +6,8 @@ import { GoogleFontList, googleFontPreview } from './GoogleFontList.tsx';
 export const BODY_FONT = DEFAULT_FONT;
 export const HEADINGS_FONT = 'Calibri Light';
 
+// Shared by every editor on the page: the fonts the person used last, as Word's Recently Used
+// Fonts are the person's, not a document's.
 let recent: string[] = [];
 
 export function rememberFont(font: string) {

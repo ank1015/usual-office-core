@@ -11,7 +11,8 @@ import { type LinkState, type LinkTarget, type LinkedBlock } from '@usual-office
 import { matchShortcut } from '../editor/shortcuts.ts';
 import { useEditor } from '../editor/editor.tsx';
 import { ObjectMenu, useObjectMenu } from '../editor/ribbon/insert/ObjectMenu.tsx';
-import { docView, setDocView } from '../doc/docState.ts';
+import { useDocState } from '../doc/docState.ts';
+import { useNavigate } from '../host.tsx';
 import { FieldPage } from '../doc/parts/Fields.tsx';
 import { resolver } from './resolver.ts';
 import {
@@ -41,6 +42,8 @@ export function LinkedContent({
   print?: boolean;
   blockPage?: number | undefined;
 }) {
+  const docState = useDocState();
+  const navigate = useNavigate();
   const piecePage = useContext(FieldPage);
   const page = blockPage ?? piecePage;
   const element = useRef<HTMLDivElement & HTMLSpanElement>(null);
@@ -67,7 +70,7 @@ export function LinkedContent({
       stop = resolver.watch(
         watched.link,
         (result) => {
-          const live = currentEntry(watched.target);
+          const live = currentEntry(docState, watched.target);
           if (
             !live ||
             JSON.stringify(live.state.link.at) !== JSON.stringify(watched.link.at) ||
@@ -76,7 +79,7 @@ export function LinkedContent({
             !needsUpdate(live, result)
           )
             return;
-          automaticUpdate(latest.current.editor, live, result);
+          automaticUpdate(docState, latest.current.editor, live, result);
         },
         latest.current.editor.documentId,
       );
@@ -87,7 +90,7 @@ export function LinkedContent({
       observer.disconnect();
       stop?.();
     };
-  }, [refKey, print, page]);
+  }, [refKey, print, page, docState]);
   const inline = 'object' in target,
     Tag = inline ? 'span' : 'div';
   const value = state.cached,
@@ -98,7 +101,7 @@ export function LinkedContent({
         ⚠
       </span>
     );
-  const editable = docView().mode !== 'Viewing';
+  const editable = docState.view().mode !== 'Viewing';
   const text = display(value, state.link.shown);
   const tableStyles = useMemo(() => editor.model.docTableStyles(), [editor.model]);
   const tableStyle = tableStyles.find(
@@ -143,19 +146,21 @@ export function LinkedContent({
         onBlur={() => select(false)}
         onClick={() => {
           if (inline)
-            docView().finder?.select(
-              { anchor: target.object, focus: { ...target.object, at: target.object.at + 1 } },
-              false,
-            );
+            docState
+              .view()
+              .finder?.select(
+                { anchor: target.object, focus: { ...target.object, at: target.object.at + 1 } },
+                false,
+              );
           if (!inline && state.cached?.type === 'table')
-            setDocView({ selectedLinkedTable: target.block });
+            docState.set({ selectedLinkedTable: target.block });
           select(true);
         }}
         onKeyDownCapture={(e) => {
           if (matchShortcut(e.nativeEvent, 'document')?.command === 'updateField') {
             e.preventDefault();
             e.stopPropagation();
-            void updateLinks(editor, [{ target, state }]);
+            void updateLinks(docState, editor, [{ target, state }]);
           }
         }}
         onContextMenu={(e) => {
@@ -193,7 +198,7 @@ export function LinkedContent({
           </table>
         ) : !inline && value?.type === 'text' ? (
           value.paragraphs.map((p, i) => {
-            const s = docView().styles.find((definition) => definition.name === p.style);
+            const s = docState.view().styles.find((definition) => definition.name === p.style);
             return (
               <p
                 key={i}
@@ -229,13 +234,13 @@ export function LinkedContent({
               icon: 'parts:update',
               shortcut: 'F9',
               disabled: !editable,
-              run: () => void updateLinks(editor, [{ target, state }]),
+              run: () => void updateLinks(docState, editor, [{ target, state }]),
             },
             {
               label: 'Open Source',
-              disabled: state.link.file !== docView().workbook || !state.link.part,
+              disabled: state.link.file !== docState.view().workbook || !state.link.part,
               icon: 'layout:open',
-              run: () => openSource(state.link),
+              run: () => openSource(state.link, docState, navigate),
             },
             {
               label: 'Edit Links to Files…',

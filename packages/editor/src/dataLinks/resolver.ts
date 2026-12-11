@@ -1,6 +1,7 @@
 import type { DocRange, LinkReference } from '@usual-office/core';
 import { toA1 } from '@usual-office/core/sheets';
-import { docView } from '../doc/docState.ts';
+import { docStateOf } from '../doc/docState.ts';
+import { currentEditor, hostOf, shownEditors } from '../host.tsx';
 import { databaseName, readFile, watchSaves } from '@usual-office/session/indexeddb';
 import { exactAnchor, places, shown, type Place, type Query, type Resolution } from './sources.ts';
 import { liveBook, liveSheet, onLiveSheets } from './live.ts';
@@ -23,12 +24,14 @@ export interface LinkResolver {
 export type CanvasPlace = { frame: string; element: string };
 /** Makes or finds an element's anchor in a canvas tab open in this page: its id and name. */
 export type CanvasAnchors = (place: CanvasPlace) => { id: string; name: string };
+// Shared by every editor on the page: keyed by the canvas tab that answers.
 const canvasAnchors = new Map<string, CanvasAnchors>();
 /** A canvas tab open in this page answers `anchor` for its elements while it is open. */
 export function setCanvasAnchors(tab: string, make: CanvasAnchors | undefined) {
   if (make) canvasAnchors.set(tab, make);
   else canvasAnchors.delete(tab);
 }
+// Shared by every editor on the page: one worker reads stored files for all of them.
 let worker: Worker | undefined,
   serial = 0;
 const pending = new Map<number, { resolve: (r: unknown) => void; reject: (e: Error) => void }>();
@@ -55,20 +58,40 @@ function request<T>(payload: { queries: Query[] } | { book: string; file: string
     active.postMessage({ id, database: databaseName(), ...payload } satisfies Request, []);
   });
 }
+/**
+ * The workbook of the editor showing the document `consumer`; else of the editor the person
+ * works in (a command: Copy Link, a list of places); else of the sheets open in this page.
+ */
+function consumerBook(consumer?: string): string {
+  const editors = shownEditors();
+  const showing =
+    consumer === undefined
+      ? undefined
+      : editors.find((editor) => docStateOf(editor).view().documentId === consumer);
+  const editor = showing ?? currentEditor();
+  return (
+    hostOf(editor.root.current)?.route.book ??
+    docStateOf(editor).view().workbook ??
+    liveBook() ??
+    ''
+  );
+}
+
 export function localResolver(
   batch: (q: Query[]) => Promise<Resolution[]>,
   subscribe: typeof watchSaves,
-  // The workbook open in this page: its sheets', or its open document's.
-  workbook = () => liveBook() ?? docView().workbook ?? '',
+  // The workbook of the document `consumer` (the editor it is open in), or of the editor the
+  // person works in: links are followed within it.
+  workbook: (consumer?: string) => string = consumerBook,
 ): LinkResolver {
   let queue: { query: Query; resolve: (r: Resolution) => void; reject: (e: unknown) => void }[] =
     [];
   // A sheet open in this page is read from its engine as it is now (LINK-RESOLVE-001).
-  const live = (ref: LinkReference) =>
-    ref.file === workbook() ? liveSheet(ref.file, ref.part) : undefined;
+  const live = (ref: LinkReference, consumer: string | undefined) =>
+    ref.file === workbook(consumer) ? liveSheet(ref.file, ref.part) : undefined;
   const get: LinkResolver['get'] = (ref, consumer) =>
     new Promise((resolve, reject) => {
-      const sheet = live(ref);
+      const sheet = live(ref, consumer);
       if (sheet) {
         queueMicrotask(() => resolve(resolveSheet(sheet.live.workbook, sheet.tab, ref)));
         return;
@@ -87,7 +110,7 @@ export function localResolver(
             (e) => requests.forEach((r) => r.reject(e)),
           );
         }, 0);
-      queue.push({ query: { ref, consumer, book: workbook() }, resolve, reject });
+      queue.push({ query: { ref, consumer, book: workbook(consumer) }, resolve, reject });
     });
   return {
     get,
@@ -116,14 +139,14 @@ export function localResolver(
       let stopLive: (() => void) | undefined;
       const follow = () => {
         stopLive?.();
-        stopLive = live(ref)?.live.subscribe(later);
+        stopLive = live(ref, consumer)?.live.subscribe(later);
       };
       follow();
       // Saved: a sheet's save names the workbook's sheets record, not the sheet, so any save in
       // the workbook (or one that names no workbook) reads the reference again; only a changed
       // value is passed on.
       const stopSaves = subscribe((msg) => {
-        if (workbook() !== ref.file) return;
+        if (workbook(consumer) !== ref.file) return;
         if (msg.file === ref.part || msg.book === undefined || msg.book === ref.file) later();
       });
       const stopSwitch = onLiveSheets(() => {
@@ -197,7 +220,8 @@ export function localResolver(
         if (resolved.error || !resolved.shown) throw new Error('missingAddress');
         return { ...ref, shown: resolved.shown };
       }
-      const view = docView();
+      // Made from a command (Copy Link) in the editor the person works in.
+      const view = docStateOf(currentEditor()).view();
       const body = view.documentId === file ? view.body : undefined;
       let id: string;
       let made: string | undefined;

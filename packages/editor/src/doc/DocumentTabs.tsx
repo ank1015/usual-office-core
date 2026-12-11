@@ -27,8 +27,16 @@ import { openFromDevice } from '../file/openFromDevice.ts';
 import { showToast } from '../editor/toast.tsx';
 import { DeleteDialog } from '../file/DeleteDialog.tsx';
 import { showChanges } from '../sheet/history/request.ts';
-import { useNavigate, useRoute } from '../host.tsx';
-import { hrefOf, parseRoute } from '../route.ts';
+import {
+  currentEditor,
+  isEventFor,
+  linkTo,
+  useEditorHost,
+  useEditorInstance,
+  useInstance,
+  useNavigate,
+  useRoute,
+} from '../host.tsx';
 import {
   type DocGroup,
   type FileRecord,
@@ -51,7 +59,6 @@ import {
 } from '@usual-office/session/indexeddb';
 import { spriteHref } from '../ui/assets.ts';
 
-const report = (e: unknown) => showToast(e instanceof Error ? e.message : String(e));
 /** A tab's icon in the tab list and its menus. */
 const tabIcon = (d: FileRecord) =>
   d.sheet
@@ -65,21 +72,32 @@ const tabIcon = (d: FileRecord) =>
           : 'layout:docx';
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** Whether the document tabs are folded away, for every workbook in this browser tab. */
-let hidden = false;
-const hiddenListeners = new Set<() => void>();
-function setHidden(value: boolean) {
-  hidden = value;
-  for (const f of hiddenListeners) f();
+/** Shows what went wrong in this editor's toast. */
+function useReport() {
+  const editor = useEditorInstance();
+  return useCallback((e: unknown) => showToast(message(e), editor), [editor]);
 }
-function useTabsHidden() {
-  return useSyncExternalStore(
-    (f) => {
-      hiddenListeners.add(f);
-      return () => hiddenListeners.delete(f);
-    },
-    () => hidden,
-  );
+
+/** Whether the document tabs are folded away, for every workbook the editor shows. */
+class TabsHidden {
+  hidden = false;
+  readonly listeners = new Set<() => void>();
+  readonly subscribe = (f: () => void) => {
+    this.listeners.add(f);
+    return () => {
+      this.listeners.delete(f);
+    };
+  };
+  readonly get = () => this.hidden;
+  readonly set = (value: boolean) => {
+    this.hidden = value;
+    for (const f of this.listeners) f();
+  };
+}
+/** This editor's: whether its tabs are folded away, and folding them. */
+function useTabsHidden(): [boolean, (hidden: boolean) => void] {
+  const state = useInstance(TabsHidden, () => new TabsHidden());
+  return [useSyncExternalStore(state.subscribe, state.get), state.set];
 }
 
 /** What the tab bar shows: a document not in a group, or a group with its documents. */
@@ -112,6 +130,9 @@ export const DocumentTabs = memo(function DocumentTabs({
   const navigate = useNavigate();
   const info = useFileInfo();
   const route = useRoute();
+  const host = useEditorHost();
+  const editor = useEditorInstance();
+  const report = useReport();
   const sheetStore = useContext(SheetStoreContext);
   const docMenu = useObjectMenu();
   const groupMenu = useObjectMenu();
@@ -139,7 +160,7 @@ export const DocumentTabs = memo(function DocumentTabs({
     );
   }, []);
   const drag = useRef<Drag | null>(null);
-  const tabsHidden = useTabsHidden();
+  const [tabsHidden, setHidden] = useTabsHidden();
   // The tab asked for is selected at once; its document follows when it is ready.
   const showing =
     route.page === 'doc' && route.book === info?.book && route.id ? route.id : info?.id;
@@ -165,13 +186,20 @@ export const DocumentTabs = memo(function DocumentTabs({
   }, [editing]);
   useEffect(() => {
     if (!info) return;
+    // Asked for by a sheet's menu (Rename Sheet), which is in the editor the person works in.
     const rename = () => {
+      if (currentEditor().instances !== editor.instances) return;
       if (showing && !structureProtected) beginRename(showing);
     };
+    // The keys pressed in this editor, not in another on the page.
     const keys = (e: KeyboardEvent) => {
-      if (e.isComposing || document.querySelector('dialog[open]')) return;
-      const address = parseRoute(window.location.hash);
-      const current = address.page === 'doc' ? address.id : showing;
+      if (
+        e.isComposing ||
+        !isEventFor(editor, e) ||
+        editor.root.current?.querySelector('dialog[open]')
+      )
+        return;
+      const current = route.id ?? showing;
       const sheet = info.docs.find((d) => d.id === current)?.sheet;
       if (sheet && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
@@ -195,7 +223,7 @@ export const DocumentTabs = memo(function DocumentTabs({
       window.removeEventListener('keydown', keys);
       window.removeEventListener('rename-sheet', rename);
     };
-  }, [info, showing, beginRename, structureProtected, navigate]);
+  }, [info, showing, beginRename, structureProtected, navigate, editor, route.id]);
   if (!info) return null;
   const file = info;
   const { book, docs } = file;
@@ -463,8 +491,8 @@ export const DocumentTabs = memo(function DocumentTabs({
         label: 'Copy Link To This Sheet',
         icon: 'insert:link',
         run: () => {
-          const link = new URL(hrefOf({ page: 'doc', book, id: d.id }), location.href);
-          void navigator.clipboard.writeText(link.href).catch(report);
+          const link = linkTo(host, { book, id: d.id });
+          void navigator.clipboard.writeText(link).catch(report);
         },
       },
       {
@@ -857,6 +885,7 @@ function ReorderSheetDialog({
   sheet: FileRecord;
   close: () => void;
 }) {
+  const report = useReport();
   const choices = docs.filter((d) => d.sheet && (!sheet.group || sheet.group.id === d.group?.id));
   const [before, setBefore] = useState(sheet.id);
   return (
@@ -894,6 +923,7 @@ function UnhideDialog({
   close: () => void;
   open: (id: string) => void;
 }) {
+  const report = useReport();
   const choices = docs.filter((d) => d.hidden && d.sheet);
   const [ids, setIds] = useState(() => (choices[0] ? [choices[0].id] : []));
   return (

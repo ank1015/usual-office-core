@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 import type { PrintPage as CanvasPage } from '../canvas/io/PrintPreview.tsx';
 import { canvasKind, type FileRecord } from '@usual-office/session/indexeddb';
+import { currentEditor, type EditorInstance, instanceOf, useEditorInstance } from '../host.tsx';
 
 /** A document's print pages as drawn: the section's style and its pages' markup. */
 export type DocPages = { style: string; html: string };
@@ -22,21 +23,31 @@ export type PdfJob = {
   made: number;
 };
 
-let job: PdfJob | undefined;
-const listeners = new Set<() => void>();
-
-export function subscribePdf(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+/** One editor's PDF being made (`pdfJobsOf`): each editor on a page makes its own. */
+export class PdfJobs {
+  #job: PdfJob | undefined;
+  readonly #listeners = new Set<() => void>();
+  readonly subscribe = (listener: () => void) => {
+    this.#listeners.add(listener);
+    return () => {
+      this.#listeners.delete(listener);
+    };
+  };
+  readonly get = (): PdfJob | undefined => this.#job;
+  readonly set = (next: PdfJob | undefined) => {
+    this.#job = next;
+    for (const listener of this.#listeners) listener();
+  };
 }
 
-export function getPdfJob(): PdfJob | undefined {
-  return job;
+/** `editor`'s PDF being made. */
+export function pdfJobsOf(editor: Pick<EditorInstance, 'instances'>): PdfJobs {
+  return instanceOf(editor, PdfJobs, () => new PdfJobs());
 }
 
-export function setPdfJob(next: PdfJob | undefined) {
-  job = next;
-  for (const listener of listeners) listener();
+/** This editor's PDF being made. */
+export function usePdfJobs(): PdfJobs {
+  return pdfJobsOf(useEditorInstance());
 }
 
 /** Starts the PDF of these tabs, in tab order. */
@@ -45,14 +56,16 @@ export function startPdf(
   name: string,
   back: string,
   tabs: readonly FileRecord[],
-  canvases: ReadonlyMap<string, readonly CanvasPage[]> = new Map(),
+  canvases: ReadonlyMap<string, readonly CanvasPage[]>,
+  /** The editor that makes it: by default the one the person works in. */
+  editor: EditorInstance = currentEditor(),
 ) {
   const docs = tabs
     .filter((t) => !t.sheet && !canvasKind(t.kind) && t.kind !== 'slides')
     .map((t) => t.id);
   // The document showing is laid out first: it is already drawn.
   const ordered = docs.includes(back) ? [back, ...docs.filter((d) => d !== back)] : docs;
-  setPdfJob({
+  pdfJobsOf(editor).set({
     book,
     name,
     back,
@@ -68,13 +81,15 @@ export function startPdf(
 
 /** Whether a PDF is being made or previewed: a document's own print tree stays out of it. */
 export function usePdfOpen(): boolean {
-  return useSyncExternalStore(subscribePdf, () => job !== undefined);
+  const jobs = usePdfJobs();
+  return useSyncExternalStore(jobs.subscribe, () => jobs.get() !== undefined);
 }
 
 /** Whether this document's print pages are wanted now, drawn off screen to be kept. */
 export function usePdfCapture(id: string | undefined): boolean {
-  return useSyncExternalStore(
-    subscribePdf,
-    () => id !== undefined && job?.phase === 'preparing' && job.docs[job.at] === id,
-  );
+  const jobs = usePdfJobs();
+  return useSyncExternalStore(jobs.subscribe, () => {
+    const job = jobs.get();
+    return id !== undefined && job?.phase === 'preparing' && job.docs[job.at] === id;
+  });
 }

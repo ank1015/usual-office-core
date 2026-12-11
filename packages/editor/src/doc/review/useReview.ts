@@ -3,7 +3,14 @@ import type { CommentThread, Op } from '@usual-office/core';
 import { useMemo } from 'react';
 import { type EditorCommands, useEditor, useEditorCommands } from '../../editor/editor.tsx';
 import { threadsOf } from '../../editor/comments/threads.ts';
-import { docView, type DocView, NO_DOC, sameValues, setDocView, useDocView } from '../docState.ts';
+import {
+  type DocView,
+  NO_DOC,
+  sameValues,
+  useDocView,
+  useDocState,
+  type DocState,
+} from '../docState.ts';
 import { allParagraphs } from '../parts/indexes.ts';
 import { revisions, docThreads, selectedRange } from './ranges.ts';
 
@@ -20,6 +27,7 @@ type ReviewView = Pick<
 >;
 
 export function useReview() {
+  const docState = useDocState();
   const editor = useEditor();
   const view = useDocView<ReviewView>(
     (v) => ({
@@ -35,13 +43,15 @@ export function useReview() {
     sameValues,
   );
   const all = threadsOf(editor);
-  return useMemo(() => reviewOf(editor, view, all), [editor, view, all]);
+  return useMemo(() => reviewOf(docState, editor, view, all), [docState, editor, view, all]);
 }
 
 /** Ribbon buttons subscribe to their displayed state and resolve the ranges when invoked. */
 export function useRibbonReview() {
+  const docState = useDocState();
   const editor = useEditorCommands();
-  return (view = docView()) => reviewOf(editor, view, editor.model.editorView().comments);
+  return (view = docState.view()) =>
+    reviewOf(docState, editor, view, editor.model.editorView().comments);
 }
 
 /** The changes and threads of a body, read once for every group that shows them. */
@@ -64,7 +74,12 @@ function scan(body: DocView['body'], all: CommentThread[]) {
   return result;
 }
 
-function reviewOf(editor: EditorCommands, view: ReviewView, all: CommentThread[]) {
+function reviewOf(
+  docState: DocState,
+  editor: EditorCommands,
+  view: ReviewView,
+  all: CommentThread[],
+) {
   const { index, changes, threads } = scan(view.body, all);
   const shown = changes.flatMap((change) => {
     const pieces = change.pieces.filter(
@@ -102,9 +117,9 @@ function reviewOf(editor: EditorCommands, view: ReviewView, all: CommentThread[]
       if (moved) view.finder?.select(moved);
       if (nextId) {
         if (target) view.finder?.select(target);
-        setDocView({ activeRevision: nextId });
+        docState.set({ activeRevision: nextId });
       }
-      if (draft) setDocView({ draft });
+      if (draft) docState.set({ draft });
     }
     editor.focusEditor();
   }

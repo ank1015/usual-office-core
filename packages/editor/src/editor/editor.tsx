@@ -5,7 +5,7 @@ import {
   CoreError,
 } from '@usual-office/core';
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
-import { docView } from '../doc/docState.ts';
+import { useDocState } from '../doc/docState.ts';
 import type { DocSelection } from '../doc/model.ts';
 import { useLatest } from '../sheet/useLatest.ts';
 import { canUndoAdded, undoAdded } from '@usual-office/session';
@@ -43,6 +43,7 @@ export function useEditorState(
     reverse: readonly Op[],
   ) => void,
 ) {
+  const docState = useDocState();
   const [version, setVersion] = useState(0);
   const [position] = useState(() => new EditorPosition());
   const keyboard = useRef<(() => void) | null>(null);
@@ -84,7 +85,7 @@ export function useEditorState(
           const reverse = book.apply(ops);
           if (reverse.length) {
             latestOnChange()(
-              docView().mode === 'Viewing' ? undefined : 'Update links',
+              docState.view().mode === 'Viewing' ? undefined : 'Update links',
               Date.now(),
               ops,
               reverse,
@@ -133,7 +134,7 @@ export function useEditorState(
       setVersion((v) => v + 1);
       return true;
     },
-    [book, commit, latestOnChange, record],
+    [book, commit, latestOnChange, record, docState],
   );
 
   const travel = useCallback(

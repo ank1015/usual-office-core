@@ -1,4 +1,5 @@
 import { useEditorCommands } from '../../editor/editor.tsx';
+import { useEditorInstance } from '../../host.tsx';
 import { useState } from 'react';
 import { Group, Button, MenuButton, RibbonTab } from '../../editor/ribbon/controls.tsx';
 import { sameValues, useDocView } from '../docState.ts';
@@ -29,7 +30,7 @@ export function PictureRibbon() {
   );
 }
 function Commands(tools: PictureTools) {
-  const cmd = pictureCommands(tools, useEditorCommands());
+  const cmd = pictureCommands(tools, useEditorCommands(), useEditorInstance());
   const [lock, setLock] = useState(true);
   const picture = tools.picture;
   return (

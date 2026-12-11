@@ -4,7 +4,7 @@ import { useEditorCommands } from '../../editor/editor.tsx';
 import { useEditorFocus } from '../../editor/editorFocus.ts';
 import { Button, Group, MenuButton, RibbonTab } from '../../editor/ribbon/controls.tsx';
 import { colorEntries } from '../../editor/ribbon/home/colors.tsx';
-import { docView, sameValues, setDocView, useDocView } from '../docState.ts';
+import { sameValues, useDocView, useDocState } from '../docState.ts';
 import { runTable, rowHeights } from './actions.ts';
 import {
   canMerge,
@@ -142,6 +142,7 @@ function StyleGallery({
 }
 
 export function TableDesign() {
+  const docState = useDocState();
   const selected = useTable();
   const {
     borderPainter,
@@ -245,7 +246,7 @@ export function TableDesign() {
           icon="border-all"
           pressed={!!borderPainter}
           onClick={() => {
-            setDocView({ borderPainter: borderPainter ? undefined : pen });
+            docState.set({ borderPainter: borderPainter ? undefined : pen });
             focusEditor();
           }}
         />
@@ -324,6 +325,7 @@ function Dimension({ axis, value }: { axis: 'Height' | 'Width'; value: number })
   );
 }
 export function TableLayout() {
+  const docState = useDocState();
   const selected = useTable();
   if (!selected) return null;
   const { last, bounds, grid } = selected;
@@ -338,7 +340,7 @@ export function TableLayout() {
             (['Cell', 'Column', 'Row', 'Table'] as const).map((what) => ({
               label: 'Select ' + what,
               icon: 'table:select-' + what.toLowerCase(),
-              run: () => docView().finder?.select(selectBand(grid, last, what)),
+              run: () => docState.view().finder?.select(selectBand(grid, last, what)),
             }))
           }
         />

@@ -1,5 +1,6 @@
 import { fontStack } from '../editor/fonts.ts';
 
+// Shared by every editor on the page: line heights by font, the same in all of them.
 let revision = 0;
 export const fontMetricsRevision = () => revision;
 

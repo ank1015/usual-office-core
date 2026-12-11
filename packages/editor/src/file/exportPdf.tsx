@@ -10,22 +10,20 @@ import { createPortal } from 'react-dom';
 import { lateFrames, usePrintReady } from '../canvas/io/printReady.ts';
 import { CanvasPdfPart } from '../canvas/io/workbookPdf.tsx';
 import { printDocument } from '../doc/print.ts';
-import { useNavigate } from '../host.tsx';
+import { useEditorInstance, useNavigate } from '../host.tsx';
 import type { Route } from '../route.ts';
 import { PrintPage } from '../sheet/print/PrintPage.tsx';
 import { paperRules, plannedPages } from '../sheet/print/pages.ts';
 import '../sheet/print/print.css';
 import type { FileRecord } from '@usual-office/session/indexeddb';
-import { type DocPages, getPdfJob, type PdfJob, setPdfJob, subscribePdf } from './pdfState.ts';
+import { type DocPages, type PdfJob, type PdfJobs, usePdfJobs } from './pdfState.ts';
 import './export.css';
 
 export { startPdf, usePdfCapture, usePdfOpen } from './pdfState.ts';
 
-const close = () => setPdfJob(undefined);
-
-function stop(navigate: (route: Route) => void) {
-  const was = getPdfJob();
-  setPdfJob(undefined);
+function stop(jobs: PdfJobs, navigate: (route: Route) => void) {
+  const was = jobs.get();
+  jobs.set(undefined);
   if (was) navigate({ page: 'doc', book: was.book, id: was.back });
 }
 
@@ -47,12 +45,13 @@ const LONGEST_MS = 20_000;
 /** Shows each document in turn and keeps its pages once they stop changing. */
 function useCollect(current: string) {
   const navigate = useNavigate();
-  const state = useSyncExternalStore(subscribePdf, getPdfJob);
+  const jobs = usePdfJobs();
+  const state = useSyncExternalStore(jobs.subscribe, jobs.get);
   useEffect(() => {
     if (state?.phase !== 'preparing') return;
     const target = state.docs[state.at];
     if (target === undefined) {
-      setPdfJob({ ...state, phase: 'preview' });
+      jobs.set({ ...state, phase: 'preview' });
       if (current !== state.back) navigate({ page: 'doc', book: state.book, id: state.back });
       return;
     }
@@ -72,19 +71,19 @@ function useCollect(current: string) {
       same = section && html === last && document.fonts.status === 'loaded' ? same + 1 : 0;
       last = html;
       if (section && (same >= STEADY || performance.now() - started > LONGEST_MS)) {
-        if (getPdfJob() !== state) return;
+        if (jobs.get() !== state) return;
         const pages = new Map(state.pages).set(target, {
           style: section.getAttribute('style') ?? '',
           html: ownPageNames(html, state.at),
         });
-        setPdfJob({ ...state, at: state.at + 1, pages });
+        jobs.set({ ...state, at: state.at + 1, pages });
         return;
       }
       timer = setTimeout(tick, POLL_MS);
     };
     timer = setTimeout(tick, POLL_MS);
     return () => clearTimeout(timer);
-  }, [state, current, navigate]);
+  }, [state, current, navigate, jobs]);
   return state;
 }
 
@@ -151,6 +150,7 @@ function Pages({ state, workbook }: { state: PdfJob; workbook: Sheets | undefine
 function Preparing({ done, of }: { done: number; of: number }) {
   const modal = useRef<HTMLDialogElement>(null);
   const navigate = useNavigate();
+  const jobs = usePdfJobs();
   useLayoutEffect(() => {
     const dialog = modal.current;
     dialog?.showModal();
@@ -163,13 +163,13 @@ function Preparing({ done, of }: { done: number; of: number }) {
       aria-label="Preparing pages"
       onCancel={(event) => {
         event.preventDefault();
-        stop(navigate);
+        stop(jobs, navigate);
       }}
     >
       <p role="status">
         Preparing pages… {done} of {of}
       </p>
-      <button type="button" className="x-btn" onClick={() => stop(navigate)}>
+      <button type="button" className="x-btn" onClick={() => stop(jobs, navigate)}>
         Cancel
       </button>
     </dialog>
@@ -178,6 +178,9 @@ function Preparing({ done, of }: { done: number; of: number }) {
 
 function Preview({ state, workbook }: { state: PdfJob; workbook: Sheets | undefined }) {
   const modal = useRef<HTMLDialogElement>(null);
+  const jobs = usePdfJobs();
+  const editor = useEditorInstance();
+  const close = () => jobs.set(undefined);
   // A canvas tab's frames print once they have loaded (CANVAS-IO-010).
   const [printed, setPrinted] = useState<HTMLDivElement | null>(null);
   const print = usePrintReady(printed, String(state.made));
@@ -208,7 +211,7 @@ function Preview({ state, workbook }: { state: PdfJob; workbook: Sheets | undefi
               type="button"
               className="x-btn doc-print-button"
               disabled={!print.ready}
-              onClick={() => printDocument(state.name)}
+              onClick={() => printDocument(state.name, editor)}
             >
               Print
             </button>

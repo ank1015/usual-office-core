@@ -1,6 +1,7 @@
 import { type ReactNode, type SyntheticEvent, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useEditorInstance } from '../../../host.tsx';
 import { Dropdown, type MenuEntry, MenuEntries, useDropdown } from '../menu.tsx';
 
 export function useObjectMenu() {
@@ -62,6 +63,7 @@ export function ObjectMenu({
   toolbar?: ReactNode;
   entries: () => MenuEntry[];
 }) {
+  const editor = useEditorInstance();
   if (!menu.state.open) return null;
   return createPortal(
     <Apart>
@@ -74,6 +76,7 @@ export function ObjectMenu({
         )}
       </Dropdown>
     </Apart>,
-    document.querySelector('.editor') ?? document.body,
+    // In this editor's frame, not another's on the page.
+    editor.root.current?.querySelector('.editor') ?? document.body,
   );
 }

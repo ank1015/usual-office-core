@@ -26,11 +26,11 @@ import {
   getFileStatus,
   publishFileStatus,
 } from '../editor/fileInfo.ts';
-import { resetDocumentHosts } from '../editor/ribbon/hosts.tsx';
+import { hostsOf } from '../editor/ribbon/hosts.tsx';
 import { SearchBox } from '../editor/ribbon/SearchBox.tsx';
 import { Tooltips } from '../editor/ribbon/Tooltips.tsx';
 import { showToast } from '../editor/toast.tsx';
-import { useNavigate, useRoute } from '../host.tsx';
+import { type EditorInstance, useEditorInstance, useNavigate, useRoute } from '../host.tsx';
 import {
   deleteWorkbook,
   type FileRecord,
@@ -38,23 +38,24 @@ import {
   type StoredDocument,
 } from '@usual-office/session/indexeddb';
 import { paragraphOf } from './changes/history.ts';
-import { resetDocView, useDocView } from './docState.ts';
+import { docStateOf, useDocView } from './docState.ts';
 import { DocTabBody, DocTabRibbon, DocTabStatus } from './DocTab.tsx';
 import { DocumentBook } from './DocumentBook.ts';
-import { resetFind } from './findState.ts';
+import { findOf } from './findState.ts';
 import { selectBand } from './table/commands.ts';
 
-export {
-  DocTabBody,
-  DocTabRibbon,
-  DocTabStatus,
-  DocumentBook,
-  resetDocView,
-  resetDocumentHosts,
-  resetFind,
-  SearchBox,
-  Tooltips,
-};
+export { DocTabBody, DocTabRibbon, DocTabStatus, DocumentBook, SearchBox, Tooltips };
+
+/** As `editor` opens a document: its view, what it finds and its dialog and pane start afresh,
+ * keeping what belongs to the workbook when it is the same one (`sameWorkbook`). */
+export function resetDocumentEditor(
+  editor: Pick<EditorInstance, 'instances'>,
+  sameWorkbook: boolean,
+) {
+  docStateOf(editor).reset(sameWorkbook);
+  findOf(editor).reset();
+  hostsOf(editor).resetDocumentHosts(sameWorkbook);
+}
 
 export type DocStatus = 'saved' | 'saving' | 'failed';
 
@@ -119,6 +120,7 @@ export const DocumentSession = memo(function DocumentSession({
   publish: (values: DocFrameValues) => void;
 }) {
   const navigate = useNavigate();
+  const instance = useEditorInstance();
   const model = book.model;
   const requestedName = useRef(file.bookName);
   // Volatile save status / modified timestamp / history live in an external store so
@@ -386,7 +388,7 @@ export const DocumentSession = memo(function DocumentSession({
         if (modeRef.current === 'Viewing') return;
         titleRef.current?.blur();
         void book.flush().then(
-          () => showToast('Saved'),
+          () => showToast('Saved', instance),
           () => undefined,
         );
       },
@@ -403,6 +405,7 @@ export const DocumentSession = memo(function DocumentSession({
       rename,
       titleRef,
       navigate,
+      instance,
     ],
   );
   const session = useMemo<DocSessionValues>(

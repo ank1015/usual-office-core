@@ -1,10 +1,12 @@
 // The ribbon's commands, as its search finds them, and which tab is shown. Every control made
 // with the building blocks (`controls.tsx`) registers itself here while mounted: every tab's
 // controls are mounted (the tabs not shown are hidden), so the search finds them all. Kept
-// outside React, as `panels.ts` is, so that the search box, outside the ribbon, reads them.
+// outside React, as `panels.ts` is, so that the search box, outside the ribbon, reads them; each
+// editor on a page has its own.
 
 import { useSyncExternalStore } from 'react';
 
+import { currentEditor, type EditorInstance, instanceOf, useEditorInstance } from '../../host.tsx';
 import type { IconRef } from './Icon.tsx';
 import type { MenuEntry } from './menu.tsx';
 
@@ -32,61 +34,85 @@ export type Command = {
   menuOnly?: boolean | undefined;
 };
 
-const commands = new Map<symbol, () => Command | Command[]>();
+// The tab shown, and whether the ribbon is collapsed.
+type TabState = { tab: string; collapsed: boolean };
+
+/** One editor's ribbon (`ribbonOf`): its commands, its tab and its search. Each editor on a page
+ * has its own, so one's search finds only its own commands. */
+class Ribbon {
+  readonly commands = new Map<symbol, () => Command | Command[]>();
+  tab: TabState = { tab: 'Home', collapsed: false };
+  readonly tabListeners = new Set<() => void>();
+  searching = false;
+  readonly searchListeners = new Set<() => void>();
+  readonly subscribeTab = (listener: () => void) => {
+    this.tabListeners.add(listener);
+    return () => {
+      this.tabListeners.delete(listener);
+    };
+  };
+  readonly subscribeSearching = (listener: () => void) => {
+    this.searchListeners.add(listener);
+    return () => {
+      this.searchListeners.delete(listener);
+    };
+  };
+  readonly getTab = () => this.tab;
+  readonly getSearching = () => this.searching;
+}
+
+function ribbonOf(editor: Pick<EditorInstance, 'instances'>): Ribbon {
+  return instanceOf(editor, Ribbon, () => new Ribbon());
+}
+
+// Each function below acts in `editor`: by default the one the person works in (a command), and
+// as given by a part that has its editor (`useEditorInstance`).
 
 /**
  * Registers a command while its control is mounted: `read` gives it as of the last render. It
  * may give several (the commands that are on no tab register together).
  */
-export function registerCommand(read: () => Command | Command[]): () => void {
+export function registerCommand(
+  read: () => Command | Command[],
+  editor: EditorInstance = currentEditor(),
+): () => void {
+  const { commands } = ribbonOf(editor);
   const key = Symbol();
   commands.set(key, read);
   return () => commands.delete(key);
 }
 
-/** Every command registered, in the order their controls were mounted. */
-export function allCommands(): Command[] {
-  return Array.from(commands.values(), (read) => read()).flat();
+/** Every command registered in `editor`, in the order their controls were mounted. */
+export function allCommands(editor: EditorInstance = currentEditor()): Command[] {
+  return Array.from(ribbonOf(editor).commands.values(), (read) => read()).flat();
 }
 
-// The tab shown, and whether the ribbon is collapsed.
-type TabState = { tab: string; collapsed: boolean };
-let tabState: TabState = { tab: 'Home', collapsed: false };
-const listeners = new Set<() => void>();
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+export function setRibbonTab(next: Partial<TabState>, editor: EditorInstance = currentEditor()) {
+  const ribbon = ribbonOf(editor);
+  ribbon.tab = { ...ribbon.tab, ...next };
+  for (const listener of ribbon.tabListeners) listener();
 }
 
-export function setRibbonTab(next: Partial<TabState>) {
-  tabState = { ...tabState, ...next };
-  for (const listener of listeners) listener();
-}
-
+/** This editor's ribbon tab. */
 export function useRibbonTab(): TabState {
-  return useSyncExternalStore(subscribe, () => tabState);
+  const ribbon = ribbonOf(useEditorInstance());
+  return useSyncExternalStore(ribbon.subscribeTab, ribbon.getTab);
 }
 
 /** Back to Home and shown: a new editor starts as Excel opens a model. */
-export function resetRibbonTab() {
-  tabState = { tab: 'Home', collapsed: false };
+export function resetRibbonTab(editor: EditorInstance = currentEditor()) {
+  ribbonOf(editor).tab = { tab: 'Home', collapsed: false };
 }
 
-let searching = false;
-const searchListeners = new Set<() => void>();
-
-function subscribeSearching(listener: () => void) {
-  searchListeners.add(listener);
-  return () => searchListeners.delete(listener);
+export function setSearching(open: boolean, editor: EditorInstance = currentEditor()) {
+  const ribbon = ribbonOf(editor);
+  if (ribbon.searching === open) return;
+  ribbon.searching = open;
+  for (const listener of ribbon.searchListeners) listener();
 }
 
-export function setSearching(open: boolean) {
-  if (searching === open) return;
-  searching = open;
-  for (const listener of searchListeners) listener();
-}
-
+/** Whether this editor's ribbon search is open. */
 export function useSearching(): boolean {
-  return useSyncExternalStore(subscribeSearching, () => searching);
+  const ribbon = ribbonOf(useEditorInstance());
+  return useSyncExternalStore(ribbon.subscribeSearching, ribbon.getSearching);
 }

@@ -8,16 +8,17 @@ import { useEditorFocus } from '../../editor/editorFocus.ts';
 import { Thread, NewComment, Byline } from '../../editor/comments/CommentCard.tsx';
 import { CONTROLS } from '../../editor/comments/CommentsPane.tsx';
 import { reviewAuthor } from './author.ts';
-import { setDocView, useDocView } from '../docState.ts';
+import { useDocView, useDocState } from '../docState.ts';
 import { newComment, selectRange } from './actions.ts';
 import type { DocThread } from './ranges.ts';
 import { useReview } from './useReview.ts';
 import { textOf } from '../model.ts';
 
 export function DraftComment({ range }: { range: DocRange }) {
+  const docState = useDocState();
   const editor = useEditor();
   function done(id?: string) {
-    setDocView({ draft: undefined, activeThread: id });
+    docState.set({ draft: undefined, activeThread: id });
     editor.focusEditor();
   }
   return (
@@ -33,6 +34,7 @@ export function DraftComment({ range }: { range: DocRange }) {
 
 type ThreadProps = { thread: DocThread; active?: boolean };
 function Reopen({ id }: { id: string }) {
+  const docState = useDocState();
   const editor = useEditor();
   const viewing = useDocView((v) => v.mode === 'Viewing');
   return (
@@ -41,7 +43,7 @@ function Reopen({ id }: { id: string }) {
       disabled={viewing}
       onClick={() => {
         editor.apply({ type: 'resolveThread', thread: id, resolved: false });
-        setDocView({ activeThread: id });
+        docState.set({ activeThread: id });
       }}
     >
       Reopen
@@ -49,6 +51,7 @@ function Reopen({ id }: { id: string }) {
   );
 }
 function ThreadSummary({ thread }: { thread: DocThread }) {
+  const docState = useDocState();
   const focusEditor = useEditorFocus();
   const first = thread.messages[0];
   if (!first) return null;
@@ -61,7 +64,7 @@ function ThreadSummary({ thread }: { thread: DocThread }) {
         aria-expanded={false}
         onClick={() => {
           selectRange(thread);
-          setDocView({ activeThread: thread.id, activeRevision: undefined });
+          docState.set({ activeThread: thread.id, activeRevision: undefined });
           focusEditor();
         }}
       >
@@ -137,6 +140,7 @@ const CommentsPaneBody = memo(
     active: string | undefined;
     viewing: boolean;
   }) {
+    const docState = useDocState();
     const focusEditor = useEditorFocus();
     const [filter, setFilter] = useState('All');
     const visible = threads.filter(
@@ -149,7 +153,7 @@ const CommentsPaneBody = memo(
             type="button"
             className="comments-pane-new"
             disabled={viewing}
-            onClick={newComment}
+            onClick={() => newComment(docState)}
           >
             <Icon icon="review:new-comment" />
             New
@@ -181,7 +185,7 @@ const CommentsPaneBody = memo(
                   if (e.target instanceof Element && e.target.closest(CONTROLS)) return;
                   e.preventDefault();
                   selectRange(t);
-                  setDocView({ activeThread: t.id });
+                  docState.set({ activeThread: t.id });
                   focusEditor();
                 }}
               >

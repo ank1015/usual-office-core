@@ -23,7 +23,7 @@ import { fontListEntries, rememberFont } from '../editor/ribbon/home/fonts.tsx';
 import { shortcutForLabel } from '../editor/shortcuts.ts';
 import { fontKey, googleFontsRevision, subscribeGoogleFonts } from '../fonts/googleFonts.ts';
 import { CASE_OPTIONS } from './changeCase.ts';
-import { focusedParagraph, docView, setDocView, useDocView } from './docState.ts';
+import { focusedParagraph, useDocView, useDocState } from './docState.ts';
 import { DOC_SIZES, fontBoxText, parseDocSize } from './fontSize.ts';
 import {
   bulletEntries,
@@ -93,6 +93,7 @@ function watchHomeWidth(notify: () => void) {
 // Options, then "More Paragraph Options"; the Styles box; and Find. Word's Checklist, Editor,
 // Dictate, Add-ins and Copilot are its online services, and left out.
 export function DocHome() {
+  const docState = useDocState();
   const { state, actions } = useDocRibbon();
   useSyncExternalStore(subscribeGoogleFonts, googleFontsRevision);
   // What the main parts of Highlight, Font Color, Border Options and Paragraph Shading apply:
@@ -491,7 +492,7 @@ export function DocHome() {
               shortcut: shortcutForLabel('Show/Hide ¶'),
               checked: showMarks,
               checkRole: 'menuitemcheckbox',
-              run: () => setDocView({ showMarks: !showMarks }),
+              run: () => docState.set({ showMarks: !showMarks }),
             },
           ]}
         />
@@ -502,12 +503,14 @@ export function DocHome() {
           value={look?.displayName ?? state.style ?? ''}
           width={120}
           menuClassName="doc-styles-menu"
-          menu={() => styleEntries(state, actions)}
+          menu={() => styleEntries(state, actions, docState)}
           onCommit={(typed) => {
             const name = typed.toLowerCase();
-            const style = docView().styles.find(
-              (s) => s.name.toLowerCase() === name || s.displayName?.toLowerCase() === name,
-            );
+            const style = docState
+              .view()
+              .styles.find(
+                (s) => s.name.toLowerCase() === name || s.displayName?.toLowerCase() === name,
+              );
             if (style) actions.setStyle(style.name);
           }}
         />

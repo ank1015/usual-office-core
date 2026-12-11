@@ -6,7 +6,7 @@ import type { Part } from './indexes.ts';
 import type { DocTableStyle } from '@usual-office/core';
 import { TableBlock } from '../table/TableBlock.tsx';
 import { tablePages } from '../table/pagination.ts';
-import { docView, setDocView } from '../docState.ts';
+import { useDocState } from '../docState.ts';
 
 import { Contents } from './Contents.tsx';
 import { NoteCommands, DocumentFields, FieldPage } from './Fields.tsx';
@@ -24,6 +24,7 @@ export const DocumentText = memo(function DocumentText({
   flowRef: Ref<HTMLDivElement>;
   bodyRef: Ref<HTMLDivElement>;
 }) {
+  const docState = useDocState();
   const { body, layout, styles, commands, redrawn } = drawing;
   const fields = useMemo(
     () => ({ body, styles, layout, pages: layout.pages, ...(commands && { commands }) }),
@@ -84,10 +85,10 @@ export const DocumentText = memo(function DocumentText({
             }}
             onMouseDownCapture={(e) => {
               if (
-                docView().selectedToc &&
+                docState.view().selectedToc &&
                 !(e.target instanceof Element && e.target.closest('[data-toc]'))
               )
-                setDocView({ selectedToc: undefined });
+                docState.set({ selectedToc: undefined });
             }}
             onMouseDown={(e) => {
               if (

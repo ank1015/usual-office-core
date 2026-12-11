@@ -4,7 +4,8 @@ import { useEditor } from '../editor/editor.tsx';
 import { RibbonDialog, RibbonField, openDialog } from '../editor/ribbon/controls.tsx';
 import { Select } from '../editor/ribbon/Select.tsx';
 import { useFileInfo } from '../editor/fileInfo.ts';
-import { docView, useDocView } from '../doc/docState.ts';
+import { useDocView, useDocState } from '../doc/docState.ts';
+import { useNavigate } from '../host.tsx';
 import { insertTarget } from '../doc/insert/insertEdit.ts';
 import { parseShown, entries, type Entry, type Place } from './sources.ts';
 import { parseSheetAddress, partName, rangeAddress } from './sheetSources.ts';
@@ -35,6 +36,7 @@ function Choose({
   at: ReturnType<typeof insertTarget>;
   change: Entry[] | undefined;
 }) {
+  const docState = useDocState();
   const editor = useEditor();
   const tabs = useFileInfo()?.docs;
   // The workbook's documents and sheets (LINK-UI-003, LINK-SHEET-005).
@@ -89,7 +91,7 @@ function Choose({
         );
         if (!match) throw new Error(cells.name + ' is not in this workbook.');
         const link: LinkReference = {
-          file: docView().workbook ?? '',
+          file: docState.view().workbook ?? '',
           part: match.id,
           at: { range: rangeAddress(cells.range) },
           shown: partName(match.name) + '!' + rangeAddress(cells.range),
@@ -136,7 +138,7 @@ function Choose({
     return () => {
       active = false;
     };
-  }, [key, place, chosen, address, files, editor.documentId]);
+  }, [key, place, chosen, address, files, editor.documentId, docState]);
   return (
     <RibbonDialog
       title={change ? 'Change Source' : 'Linked Content'}
@@ -205,6 +207,8 @@ export function openEditLinks(initial?: LinkTarget) {
   openDialog((close) => <EditLinks close={close} initial={initial} />);
 }
 function EditLinks({ close, initial }: { close: () => void; initial: LinkTarget | undefined }) {
+  const docState = useDocState();
+  const navigate = useNavigate();
   const editor = useEditor(),
     view = useDocView();
   const items = view.body ? entries(view.body) : [];
@@ -269,7 +273,7 @@ function EditLinks({ close, initial }: { close: () => void; initial: LinkTarget 
           {
             label: 'Update Now',
             disabled,
-            run: () => void updateLinks(editor, chosen),
+            run: () => void updateLinks(docState, editor, chosen),
           },
           {
             label: 'Open Source',
@@ -277,7 +281,7 @@ function EditLinks({ close, initial }: { close: () => void; initial: LinkTarget 
             run: () => {
               if (!chosen[0]) return;
               close();
-              openSource(chosen[0].state.link);
+              openSource(chosen[0].state.link, docState, navigate);
             },
           },
           { label: 'Change Source', disabled, run: () => openLinkedContent(chosen) },

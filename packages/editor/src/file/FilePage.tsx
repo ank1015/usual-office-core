@@ -10,7 +10,7 @@ import {
 } from '../editor/chunks.ts';
 import type { DocumentScreen as DocumentScreenComponent } from '../editor/DocumentScreen.tsx';
 import type { WorkbookUndo } from '../editor/editor.tsx';
-import { useNavigate } from '../host.tsx';
+import { useEditorInstance, useNavigate } from '../host.tsx';
 import type { SheetBook } from '../sheet/SheetBook.ts';
 import {
   canvasKind,
@@ -33,6 +33,7 @@ export function shouldReloadOnSaveNotice(book: string, notice: SaveNotice): bool
 type Address = { book: string; id?: string | undefined };
 type OpenDocument = { file: StoredDocument; book: DocumentBook };
 
+// Shared by every editor on the page: the loaded module, the same for all.
 let screenMod: typeof DocumentScreenComponent | undefined;
 let screenPromise: Promise<typeof DocumentScreenComponent> | undefined;
 function loadDocumentScreen(): Promise<typeof DocumentScreenComponent> {
@@ -46,6 +47,7 @@ function loadDocumentScreen(): Promise<typeof DocumentScreenComponent> {
 
 export function FilePage({ book, id }: Address) {
   const navigate = useNavigate();
+  const editor = useEditorInstance();
   const [undo] = useState<WorkbookUndo>(() => new Map());
   const [opened, setOpened] = useState<StoredDocument>();
   const [handles, setHandles] = useState<{
@@ -62,7 +64,7 @@ export function FilePage({ book, id }: Address) {
   const [docs, setDocs] = useState<FileRecord[]>([]);
   useEffect(() => {
     // Another workbook starts without Focus or Full Screen (DOCS-BOOK-004).
-    setFocusView(false);
+    setFocusView(false, editor);
     // Download the editor chrome shell in parallel with opening the workbook & fetching upstream.
     void loadDocumentScreen();
     const opening = acquire(book);
@@ -94,7 +96,7 @@ export function FilePage({ book, id }: Address) {
         await closing;
       }).catch(() => undefined);
     };
-  }, [book]);
+  }, [book, editor]);
   useEffect(() => {
     let live = true;
     let refreshId = 0;
@@ -168,16 +170,17 @@ export function FilePage({ book, id }: Address) {
         void model?.close().catch(() => undefined);
         return;
       }
-      // Opening a document focuses its text. Keep a later keyboard move in the shared tab list.
+      // Opening a document focuses its text. Keep a later keyboard move in this editor's tab list.
       const focus = document.activeElement;
       const tabFocus =
-        focus instanceof HTMLElement && focus !== openingFocus && focus.closest('.doc-tabs')
+        focus instanceof HTMLElement &&
+        focus !== openingFocus &&
+        focus.closest('.doc-tabs') &&
+        editor.root.current?.contains(focus)
           ? focus
           : undefined;
       if (model && docChunk) {
-        docChunk.resetDocView(!!previous);
-        docChunk.resetFind();
-        docChunk.resetDocumentHosts(!!previous);
+        docChunk.resetDocumentEditor(editor, !!previous);
         active.current = { file: openedFile, book: model };
       } else if (initial && previous?.file.id === file.id) {
         active.current = { ...previous, file: openedFile };
@@ -217,12 +220,14 @@ export function FilePage({ book, id }: Address) {
       live = false;
       stop();
     };
-  }, [book, id, navigate]);
+  }, [book, id, navigate, editor]);
   if (error)
     return (
       <main>
         <p role="alert">{error}</p>
-        <a href="#/">Back to the workspace</a>
+        <button type="button" onClick={() => navigate({ page: 'workspace' })}>
+          Back to the workspace
+        </button>
       </main>
     );
   if (!opened || !screenMod) return <EditorShellSkeleton />;

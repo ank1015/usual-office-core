@@ -14,7 +14,7 @@ import {
   RibbonField,
   type MenuEntry,
 } from '../editor/ribbon/controls.tsx';
-import { docView } from './docState.ts';
+import { useDocState } from './docState.ts';
 import { styleOf, stylesByName, shownParagraph } from './model.ts';
 import {
   formatParagraphs,
@@ -158,7 +158,8 @@ export function ParagraphDialog({
   close,
   save,
 }: Close & { p: Paragraph; save?: (patch: ParagraphChanges) => void }) {
-  const shown = shownParagraph(styleOf(stylesByName(docView().styles), p), p);
+  const docState = useDocState();
+  const shown = shownParagraph(styleOf(stylesByName(docState.view().styles), p), p);
   const [patch, setPatch] = useState<ParagraphChanges>({});
   const [section, setSection] = useState('Indents and Spacing');
   const [special, setSpecial] = useState(

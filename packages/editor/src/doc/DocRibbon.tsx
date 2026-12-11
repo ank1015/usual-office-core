@@ -3,6 +3,7 @@
 import './doc.css';
 import { type ComponentType, memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import { setRibbonTab, useSearching } from '../editor/ribbon/commands.ts';
+import { useEditorInstance } from '../host.tsx';
 import { PictureRibbon } from './picture/PictureRibbon.tsx';
 import { selectedPictureEnd } from './picture/edits.ts';
 
@@ -86,9 +87,10 @@ export const DocRibbon = memo(function DocRibbon({ state, actions }: DocRibbonPr
   const picture = useDocView(({ index, selection }) =>
     Boolean(index && selection && selectedPictureEnd(index, selection)),
   );
+  const editor = useEditorInstance();
   useEffect(() => {
-    if (picture) setRibbonTab({ tab: 'Picture', collapsed: false });
-  }, [picture]);
+    if (picture) setRibbonTab({ tab: 'Picture', collapsed: false }, editor);
+  }, [picture, editor]);
   const tabs = useMemo(
     () => (picture ? [...baseTabs, PICTURE_TAB] : baseTabs),
     [baseTabs, picture],
