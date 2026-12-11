@@ -221,3 +221,16 @@ test('presence travels over the host channel; a session sees the others, not its
   expect(b.presence.peers()).toEqual([{ author: ana, tab: 'd1' }]);
   expect(told.at(-1)).toBe(1);
 });
+
+test('a memory log still knows the changes it accepted after compacting them away', async () => {
+  const backend = await created();
+  const a = await openWorkbook({ backend, id: 'w1', author: ana });
+  a.edit(
+    a
+      .change({ id: 'kept' })
+      .sheets({ type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: '1' }),
+  );
+  await a.close();
+  backend.compact('w1');
+  expect(await backend.open('w1').accepted?.(['kept', 'other'])).toEqual(new Set(['kept']));
+});

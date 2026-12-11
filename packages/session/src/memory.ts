@@ -20,6 +20,9 @@ type Kept = {
   /** Each engine's content (the book as `book`) and the revision it is at. */
   contents: Map<string, { revision: number; json: string; assets?: CanvasAsset[] }>;
   log: Accepted[];
+  /** Every change ID the log accepted, kept when compacting drops the changes
+   * (CHANGE-LOG-010). */
+  ids: Set<string>;
   assets: Map<string, Uint8Array>;
   followers: Set<(accepted: readonly Accepted[]) => void>;
 };
@@ -65,6 +68,7 @@ export class MemoryBackend implements RemoteBackend {
       summary,
       contents: kept,
       log: [],
+      ids: new Set(),
       assets: new Map(),
       followers: new Set(),
     });
@@ -144,6 +148,7 @@ export class MemoryBackend implements RemoteBackend {
           for (const content of created ?? [])
             k.contents.set(content.of, stored(accepted.revision, content));
           k.log.push(accepted);
+          k.ids.add(change.id);
           k.summary.revision = accepted.revision;
           k.summary.updatedAt = Date.now();
           told.push(accepted);
@@ -155,11 +160,13 @@ export class MemoryBackend implements RemoteBackend {
         return { accepted: first };
       },
       async changesAfter(revision) {
-        return after(kept(), revision);
+        // A workbook this backend lacks has none of the changes: an upstream is seeded then.
+        const k = books.get(id);
+        return k && after(k, revision);
       },
       async accepted(ids) {
-        const log = new Set(kept().log.map((a) => a.change.id));
-        return new Set(ids.filter((change) => log.has(change)));
+        const known = kept().ids;
+        return new Set(ids.filter((change) => known.has(change)));
       },
       follow(listener) {
         own = listener;
@@ -213,6 +220,7 @@ export class MemoryBackend implements RemoteBackend {
           },
           contents,
           log: structuredClone(snapshot.changes),
+          ids: new Set(snapshot.changes.map((a) => a.change.id)),
           assets: new Map(),
           followers: new Set(),
         });

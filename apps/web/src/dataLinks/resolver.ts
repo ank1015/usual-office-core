@@ -1,7 +1,7 @@
 import type { DocRange, LinkReference } from '@usual-office/core';
 import { toA1 } from '@usual-office/core/sheets';
 import { docView } from '../doc/docState.ts';
-import { readFile, watchSaves } from '@usual-office/session/indexeddb';
+import { databaseName, readFile, watchSaves } from '@usual-office/session/indexeddb';
 import { exactAnchor, places, shown, type Place, type Query, type Resolution } from './sources.ts';
 import { liveBook, liveSheet, onLiveSheets } from './live.ts';
 import { parseRange, resolveSheet, sheetPlaces } from './sheetSources.ts';
@@ -52,7 +52,7 @@ function request<T>(payload: { queries: Query[] } | { book: string; file: string
   const id = ++serial;
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve: (result) => resolve(result as T), reject });
-    active.postMessage({ id, ...payload } satisfies Request, []);
+    active.postMessage({ id, database: databaseName(), ...payload } satisfies Request, []);
   });
 }
 export function localResolver(

@@ -210,7 +210,7 @@ describe('Phase 3 Step 3: per-engine split WASM modules & asset stores', () => {
 
   test('app startup, resolver worker, and PWA config keep content engines lazy', () => {
     const mainSrc = readFileSync(
-      new URL('../../../apps/web/src/main.tsx', import.meta.url),
+      new URL('../../../apps/web/src/start.tsx', import.meta.url),
       'utf8',
     );
     expect(mainSrc).toContain("load({ engines: ['book'] })");

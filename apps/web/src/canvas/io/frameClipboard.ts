@@ -3,7 +3,6 @@
 // system clipboard; Paste, Paste Over and Paste to Replace add them back as one batch. A token
 // this browser does not hold pastes the HTML as an HTML file (CANVAS-IO-016).
 
-import { keptValues } from '@usual-office/session/indexeddb';
 import type { AssetEntry, FontFace, Op } from '@usual-office/core/canvas';
 
 import type { CanvasSession } from '../session.ts';
@@ -48,16 +47,19 @@ export type PasteHow =
 
 // --- Storage: one clip, kept until the next copy -------------------------------------------
 
-const clips = keptValues<Clip>('usual-office-canvas-clips');
+// Loaded when first used: a static import here splits the app's chunks so that a page crashes
+// on opening an imported workbook.
+const clips = async () =>
+  (await import('@usual-office/session/indexeddb')).keptValues<Clip>('usual-office-canvas-clips');
 const KEY = 'last';
 
 /** The last clip of this browser, by its token. */
 export async function storedClip(token: string): Promise<Clip | undefined> {
-  const clip = await clips.get(KEY);
+  const clip = await (await clips()).get(KEY);
   return clip?.token === token ? clip : undefined;
 }
 
-const saveClip = (clip: Clip) => clips.put(KEY, clip);
+const saveClip = async (clip: Clip) => (await clips()).put(KEY, clip);
 
 // --- The system clipboard's form ------------------------------------------------------------
 
