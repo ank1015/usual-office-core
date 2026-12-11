@@ -529,6 +529,8 @@ test('[DOCS-BOOK-008] New Group, the group tab and its menu, renaming and ungrou
   await text(page).focus();
   await page.keyboard.press('Control+Alt+ArrowLeft');
   await expect(tab(page, 'Group 1: Document 3')).toHaveAttribute('aria-selected', 'true');
+  // The document opened gives its text the keyboard: wait for it, or it takes the tab's.
+  await expect(text(page)).toBeFocused();
 
   await tab(page, 'Document 2').focus();
   await page.keyboard.press('ArrowLeft');
