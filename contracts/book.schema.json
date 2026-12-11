@@ -103,31 +103,59 @@
           "default": false
         },
         "part": {
-          "description": "The part of a shared engine the tab shows: a sheet tab's grid sheet ID. Two tabs never show the same part.",
+          "description": "For a tab of an engine that backs every tab of its kind, the part of that engine the tab shows: a sheet tab's grid sheet ID. Two tabs of a kind never show the same part.",
           "type": "string"
         }
       },
       "required": ["id", "kind", "name"],
       "additionalProperties": false,
-      "if": {
-        "properties": {
-          "kind": {
-            "const": "sheet"
+      "allOf": [
+        {
+          "description": "A sheet tab names its grid sheet.",
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "sheet"
+              }
+            },
+            "required": ["kind"]
+          },
+          "then": {
+            "required": ["part"]
           }
         },
-        "required": ["kind"]
-      },
-      "then": {
-        "required": ["part"]
-      },
-      "else": {
-        "properties": {
-          "part": false,
-          "hidden": {
-            "const": false
+        {
+          "description": "The built-in kinds whose engine backs one tab name no part.",
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": ["document", "canvas", "html", "slides"]
+              }
+            },
+            "required": ["kind"]
+          },
+          "then": {
+            "properties": {
+              "part": false
+            }
+          }
+        },
+        {
+          "description": "Only a tab that names a part is hidden, as a sheet is.",
+          "if": {
+            "not": {
+              "required": ["part"]
+            }
+          },
+          "then": {
+            "properties": {
+              "hidden": {
+                "const": false
+              }
+            }
           }
         }
-      }
+      ]
     },
     "BookOp": {
       "description": "One operation on the workbook's structure (CHANGE-BOOK-002). Each operation's reverse is an operation of this list. A batch's rules (CHANGE-BOOK-003) are checked after its last operation.",
