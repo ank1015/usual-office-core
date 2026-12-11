@@ -27,3 +27,4 @@
 - [0045 · Embed, publish, and the closed repository on top](0045-embed-publish-and-the-closed-repository.md)
 - [0046 · The editor edits a session](0046-the-editor-edits-a-session.md)
 - [0047 · Hosts inject; the core keeps no globals](0047-hosts-inject-the-core-keeps-no-globals.md)
+- [0048 · The API the vision named](0048-the-api-the-vision-named.md)
