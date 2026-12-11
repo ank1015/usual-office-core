@@ -288,7 +288,8 @@ function saveVersionInTx(
       id: crypto.randomUUID(),
       owner,
       book,
-      at,
+      // Newer than the newest, so the order holds within a millisecond.
+      at: Math.max(at, (existing[0]?.at ?? 0) + 1),
       content,
       ...(assets?.length && { assets }),
     };

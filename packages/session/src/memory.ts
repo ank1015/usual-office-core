@@ -79,7 +79,7 @@ function keepVersion(k: Kept, of: string, content: { json: string; assets?: Canv
   if (versions[0]?.json !== content.json) {
     versions.unshift({
       id: crypto.randomUUID(),
-      at: Date.now(),
+      at: Math.max(Date.now(), (versions[0]?.at ?? 0) + 1),
       json: content.json,
       ...(content.assets?.length && { assets: structuredClone(content.assets) }),
     });
