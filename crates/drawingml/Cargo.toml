@@ -6,9 +6,15 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = ["geometry-data"]
+# Embedded ECMA-376 preset shape & text warp definitions (used for rendering/layout views).
+# Off in headless server/worker builds; preset name validation stays always on.
+geometry-data = []
+
 [dependencies]
+usual-base = { path = "../base" }
 usual-ooxml = { path = "../ooxml" }
-serde = { version = "1", features = ["derive"] }
 
 [lints]
 workspace = true

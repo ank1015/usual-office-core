@@ -87,6 +87,7 @@ pub(crate) fn chain(a: html::Applied, b: html::Applied) -> html::Applied {
         changes,
         issues,
         changed: true,
+        ..html::Applied::default()
     }
 }
 
@@ -284,9 +285,8 @@ impl Tx<'_> {
             let t = d.tree();
             t.elements()
                 .filter(|&n| {
-                    let e = t.el(n);
-                    e.attr(components::attr::COMPONENT).is_some()
-                        || e.attr(components::attr::COMPONENT_SOURCE).is_some()
+                    t.attr(n, components::attr::COMPONENT).is_some()
+                        || t.attr(n, components::attr::COMPONENT_SOURCE).is_some()
                 })
                 .map(|n| d.id_of(n))
                 .collect()
@@ -344,7 +344,7 @@ impl Tx<'_> {
         for id in &changed {
             self.record(self.change(ChangeKind::ComponentChanged).id(id));
         }
-        self.undo_all(after.reverse.into_iter().map(Op::Components).collect());
+        self.undo_all(after.reverse.into_iter().map(Op::from).collect());
         if after.propagate.is_empty() {
             return Ok(());
         }
@@ -496,7 +496,7 @@ impl Tx<'_> {
                             return false;
                         };
                         loop {
-                            if t.el(node).attr(components::attr::INSTANCE).is_some() {
+                            if t.attr(node, components::attr::INSTANCE).is_some() {
                                 return true;
                             }
                             let Some(p) = t.parent_element(node) else {
@@ -635,7 +635,7 @@ impl Tx<'_> {
             .frame(frame)
             .ok_or_else(|| Error::not_found("frame", frame))?;
         if f.locked {
-            return Err(Error::locked(frame));
+            return Err(crate::error::locked_frame(frame));
         }
         self.claim_source(frame, false)
     }
@@ -1080,11 +1080,11 @@ impl Tx<'_> {
         let has_main = def.main.is_some();
         if changed {
             self.record(self.change(ChangeKind::ComponentChanged).id(&id));
-            self.undo(Op::Components(ComponentOp::PutComponent {
+            self.undo(ComponentOp::PutComponent {
                 component: id.clone(),
                 value: Some(Box::new(old)),
                 index: u32::try_from(index).ok(),
-            }));
+            });
             self.rescope(&before);
         }
         if let Some(place) = main

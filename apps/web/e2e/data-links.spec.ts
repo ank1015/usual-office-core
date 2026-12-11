@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { newDocument, newTab, openFixture, text } from '../../../spec/acceptance/doc-fixtures.ts';
+import { readStoredContent } from '../../../spec/acceptance/idb-v2.ts';
 
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true });
 const item = (p: Page, name: string) => p.getByRole('menuitem', { name, exact: true });
@@ -7,23 +8,9 @@ async function shot(p: Page, name: string) {
   if (process.env['LINK_SCREENSHOTS'])
     await p.screenshot({ path: '.notes/data-links/' + name + '.png', animations: 'disabled' });
 }
-function savedContent(p: Page) {
-  return p.evaluate(async () => {
-    const id = location.hash.split('/').at(-1) ?? '';
-    return new Promise<string>((resolve, reject) => {
-      const open = indexedDB.open('usual-office-documents');
-      open.addEventListener('success', () => {
-        const db = open.result;
-        const get = db.transaction('documents').objectStore('documents').get(id);
-        get.addEventListener('success', () => {
-          resolve(get.result.content);
-          db.close();
-        });
-        get.addEventListener('error', () => reject(get.error));
-      });
-      open.addEventListener('error', () => reject(open.error));
-    });
-  });
+async function savedContent(p: Page) {
+  const id = new URL(p.url()).hash.split('/').at(-1) ?? '';
+  return (await readStoredContent(p, id)) ?? '';
 }
 async function pasteLink(p: Page) {
   await text(p).focus();

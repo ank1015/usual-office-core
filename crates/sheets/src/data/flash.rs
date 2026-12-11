@@ -272,7 +272,7 @@ impl Workbook {
                 col: output_column,
             };
             let present = self.data_value(index, at);
-            if present == Value::Empty && !data.cells.contains_key(&at) {
+            if present == Value::Empty && !data.cells.contains_key(at) {
                 if input.iter().any(|text| !text.is_empty()) {
                     targets.push((at, input));
                 }

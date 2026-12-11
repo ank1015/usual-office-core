@@ -6,7 +6,7 @@ use crate::pml::{CustomShowList, CustomShowXml, IdEntry, IdList, SlideRef, Slide
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use usual_drawingml::xml::{Kept, Out, Raw, XmlElement, write_part};
-use usual_ooxml::opc::{self, ContentTypes, Relationship};
+use usual_ooxml::opc::{self, ContentTypes};
 use usual_ooxml::zip;
 
 /// How a deck is saved.
@@ -70,17 +70,7 @@ impl Writer<'_> {
             self.put(&path, None, b);
             return;
         }
-        let list: Vec<Relationship> = rels
-            .iter()
-            .map(|r| Relationship {
-                id: r.id.clone(),
-                kind: r.kind.clone(),
-                target: r.target.clone(),
-                external: r.external,
-                written: r.written.clone(),
-            })
-            .collect();
-        self.put(&path, None, opc::write_relationships(&list, source));
+        self.put(&path, None, opc::write_relationships(rels, source));
     }
 
     fn part<T: XmlElement>(&mut self, path: &str, kind: &str, xml: &T, root: &str, rels: &Rels) {
@@ -182,8 +172,8 @@ fn write_sections(deck: &Deck) -> String {
     let mut out = Out::new();
     let mut attrs: Vec<(&str, std::borrow::Cow<'_, str>)> = Vec::new();
     let mut kept = deck.sections_kept.clone();
-    if !kept.attrs.iter().any(|a| a.name == "xmlns:p14") {
-        kept.attrs.push(usual_drawingml::xml::KeptAttr {
+    if !kept.attrs().iter().any(|a| a.name == "xmlns:p14") {
+        kept.attrs_mut().push(usual_drawingml::xml::KeptAttr {
             name: "xmlns:p14".into(),
             value: "http://schemas.microsoft.com/office/powerpoint/2010/main".into(),
         });
@@ -229,7 +219,7 @@ pub fn write(deck: &Deck, options: &PptxOptions) -> Vec<u8> {
         parts: BTreeMap::new(),
         types: BTreeMap::new(),
     };
-    let mut pres = deck.presentation.clone();
+    let mut pres = (*deck.presentation).clone();
     let pres_path = pres.path.clone();
 
     // Masters, their layouts and themes.

@@ -24,20 +24,40 @@ const idMap = (pairs: [string, string][]) =>
   Object.fromEntries(pairs) as unknown as Map<string, string>;
 
 /** New ids for a batch, as the engine names things: `s<n>` for a slide, `<slide>-<n>` for an
- * object on it, the smallest free n. */
+ * object on it, the smallest free n. Uses O(1) `deck.nextId(prefix)` without scanning slides. */
 export function idMaker(book: SlidesBook) {
   const taken = new Set<string>();
-  for (const s of book.deck.summary().slides) {
-    taken.add(s.id);
-    for (const id of treeIds(book.deck.slide(s.id).shapes)) taken.add(id);
-  }
-  // Layouts and masters, and what is on them, for Slide Master view (SLIDES-EDIT-013).
-  for (const m of book.deck.masters())
-    for (const page of [m.id, ...m.layouts.map((l) => l.id)]) {
-      taken.add(page);
-      for (const id of treeIds(book.deck.slide(page).shapes)) taken.add(id);
+  let seededAll = false;
+  const seedAll = () => {
+    if (seededAll) return;
+    seededAll = true;
+    for (const s of book.deck.summary().slides) {
+      taken.add(s.id);
+      for (const id of treeIds(book.deck.slide(s.id).shapes)) taken.add(id);
     }
+    for (const m of book.deck.masters())
+      for (const page of [m.id, ...m.layouts.map((l) => l.id)]) {
+        taken.add(page);
+        for (const id of treeIds(book.deck.slide(page).shapes)) taken.add(id);
+      }
+  };
   const next = (prefix: string) => {
+    if (!seededAll) {
+      const candidate = book.deck.nextId(prefix);
+      if (!taken.has(candidate)) {
+        taken.add(candidate);
+        return candidate;
+      }
+      // Multiple ids requested with the same prefix in one batch: if the prefix belongs to a
+      // brand-new slide not yet in the deck, no deck scan is needed.
+      const existingSlides = new Set(book.deck.summary().slides.map((s) => s.id));
+      const isNewSlidePrefix =
+        prefix.endsWith('-') &&
+        prefix !== 's' &&
+        !existingSlides.has(prefix.slice(0, -1)) &&
+        taken.has(prefix.slice(0, -1));
+      if (!isNewSlidePrefix) seedAll();
+    }
     let n = 1;
     while (taken.has(prefix + n)) n++;
     taken.add(prefix + n);

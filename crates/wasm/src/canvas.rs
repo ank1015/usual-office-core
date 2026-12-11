@@ -4,7 +4,7 @@
 //! come in as JSON, reads go out as JSON, and bytes cross as `Uint8Array`s beside the JSON.
 use std::collections::BTreeMap;
 
-use crate::canvas_view::{DeltaMask, EditorDelta, EditorSnapshot, RenderBundle};
+use crate::canvas_view::{DeltaMask, EditorDelta, EditorSnapshot, MirrorTracker, RenderBundle};
 use usual_canvas::comments::CommentsQuery;
 use usual_canvas::components::Library;
 use usual_canvas::design::{ComponentsQuery, TokensQuery};
@@ -42,11 +42,7 @@ export type CanvasRefusal = { code: string; message: string; details?: unknown }
 // By value, as `map_err` passes it.
 #[allow(clippy::needless_pass_by_value)]
 fn refusal(e: usual_canvas::Error) -> JsError {
-    let mut json = serde_json::json!({ "code": e.code(), "message": e.message() });
-    if let Some(details) = e.details() {
-        json["details"] = details.clone();
-    }
-    JsError::new(&json.to_string())
+    crate::wire_error(e)
 }
 
 fn invalid(message: impl std::fmt::Display) -> JsError {
@@ -54,9 +50,7 @@ fn invalid(message: impl std::fmt::Display) -> JsError {
 }
 
 fn clean_json_error(e: &serde_json::Error) -> usual_canvas::Error {
-    let message = e.to_string();
-    let place = format!(" at line {} column {}", e.line(), e.column());
-    usual_canvas::Error::invalid(message.strip_suffix(&place).unwrap_or(&message))
+    usual_canvas::Error::invalid(usual_base::validate::json_message(e))
 }
 
 /// A value sent as JSON. The message is `serde_json`'s, without the place in the text.
@@ -81,21 +75,6 @@ fn parse<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, usual_canvas::
     serde_json::from_str(json).map_err(|e| clean_json_error(&e))
 }
 
-/// Byte strings sent one after another, cut at the given lengths.
-fn split(data: &[u8], lengths: &[u32]) -> Result<Vec<Vec<u8>>, usual_canvas::Error> {
-    let mut parts = Vec::with_capacity(lengths.len());
-    let mut at = 0usize;
-    for &len in lengths {
-        let end = at.saturating_add(len as usize);
-        let part = data.get(at..end).ok_or_else(|| {
-            usual_canvas::Error::invalid("the bytes are shorter than their lengths")
-        })?;
-        parts.push(part.to_vec());
-        at = end;
-    }
-    Ok(parts)
-}
-
 /// Operations sent as JSON, with each `Uint8Array` replaced by `{ "$bytes": index }`.
 /// Parses directly from raw JSON slices without building intermediate `serde_json::Value` ASTs.
 fn parse_ops(ops_json: &str, data: &[u8], lengths: &[u32]) -> Result<Vec<Op>, usual_canvas::Error> {
@@ -107,14 +86,18 @@ fn parse_ops(ops_json: &str, data: &[u8], lengths: &[u32]) -> Result<Vec<Op>, us
             serde_json::from_str(ops_json).map_err(|e| clean_json_error(&e))?;
         vec![one]
     };
-    let mut side: Vec<Option<Vec<u8>>> = split(data, lengths)?.into_iter().map(Some).collect();
+    let mut side: Vec<Option<Vec<u8>>> = usual_base::asset::split_packed(data, lengths)?
+        .into_iter()
+        .map(Some)
+        .collect();
     raw_items
         .into_iter()
         .map(|item| {
             let mut op = Op::from_json_str(item.get())?;
             op.take_bytes(&mut side)?;
-            // Bytes named by their asset (a change from a workbook's log) are the page's.
-            op.take_assets(crate::assets::page_bytes)?;
+            // Named assets are resolved into `$bytes` by the JS asset registry before crossing WASM;
+            // any remaining unresolved asset ID triggers the canonical `unknown asset` error.
+            op.take_assets(|_| None)?;
             Ok(op)
         })
         .collect()
@@ -174,8 +157,8 @@ impl CanvasBatchResult {
 
 fn batch_result(
     mut applied: usual_canvas::Applied,
-    delta: Option<String>,
-) -> Result<CanvasBatchResult, JsError> {
+    delta: Option<EditorDelta>,
+) -> Result<JsValue, JsError> {
     let mut side = Vec::new();
     for op in applied
         .reverse
@@ -184,18 +167,32 @@ fn batch_result(
     {
         op.put_bytes(&mut side);
     }
+    if side.is_empty() {
+        #[derive(serde::Serialize)]
+        struct WireFastBatch<'a> {
+            applied: &'a usual_canvas::Applied,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            delta: Option<EditorDelta>,
+        }
+        let wire = out(&WireFastBatch {
+            applied: &applied,
+            delta,
+        })?;
+        return Ok(JsValue::from_str(&wire));
+    }
     let mut data = Vec::new();
     let mut lengths = Vec::with_capacity(side.len());
     for bytes in &side {
         data.extend_from_slice(bytes);
         lengths.push(u32::try_from(bytes.len()).map_err(invalid)?);
     }
-    Ok(CanvasBatchResult {
+    let delta_json = delta.as_ref().map(out).transpose()?;
+    Ok(JsValue::from(CanvasBatchResult {
         json: out(&applied)?,
         data,
         lengths,
-        delta,
-    })
+        delta: delta_json,
+    }))
 }
 
 /// One canvas tab, held in the module's memory. Call `free()` when done with it.
@@ -204,6 +201,7 @@ fn batch_result(
 pub struct Canvas {
     inner: usual_canvas::Canvas,
     delta_mask: Option<DeltaMask>,
+    mirror_tracker: Option<MirrorTracker>,
     unit_depth: usize,
 }
 
@@ -217,6 +215,67 @@ impl Canvas {
     #[wasm_bindgen(constructor)]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Encodes the full canvas into a packed binary checkpoint blob.
+    #[wasm_bindgen(js_name = checkpointPacked)]
+    #[must_use]
+    pub fn checkpoint_packed(&self) -> Vec<u8> {
+        usual_base::encode_checkpoint(&self.inner)
+    }
+
+    /// Restores a canvas from a packed binary checkpoint blob.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the checkpoint is corrupt or unsupported.
+    #[wasm_bindgen(js_name = fromCheckpointPacked)]
+    pub fn from_checkpoint_packed(bytes: &[u8]) -> Result<Canvas, JsError> {
+        let inner: usual_canvas::Canvas =
+            usual_base::decode_checkpoint(bytes).map_err(crate::wire_error)?;
+        Ok(Self {
+            inner,
+            delta_mask: None,
+            mirror_tracker: None,
+            unit_depth: 0,
+        })
+    }
+
+    /// Emits a full chunked binary checkpoint (manifest + all frame chunks).
+    #[wasm_bindgen(js_name = checkpointFull)]
+    #[must_use]
+    pub fn checkpoint_full(&self) -> crate::checkpoint::WasmCheckpointDelta {
+        use usual_base::ChunkedCheckpoint;
+        crate::checkpoint::WasmCheckpointDelta::from_delta(self.inner.checkpoint_full())
+    }
+
+    /// Emits an incremental dirty chunked binary checkpoint and clears dirty flags.
+    #[wasm_bindgen(js_name = checkpointDirty)]
+    pub fn checkpoint_dirty(&mut self) -> crate::checkpoint::WasmCheckpointDelta {
+        use usual_base::ChunkedCheckpoint;
+        crate::checkpoint::WasmCheckpointDelta::from_delta(self.inner.checkpoint_dirty())
+    }
+
+    /// Restores a canvas from a binary manifest and packed chunk payloads.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the manifest or any chunk is missing or corrupt.
+    #[wasm_bindgen(js_name = fromCheckpoint)]
+    pub fn from_checkpoint(
+        manifest: &[u8],
+        keys: Vec<String>,
+        data: &[u8],
+        lengths: Vec<u32>,
+    ) -> Result<Canvas, JsError> {
+        use usual_base::ChunkedCheckpoint;
+        let map = crate::checkpoint::chunk_slice_map(&keys, data, &lengths)?;
+        let inner = usual_canvas::Canvas::from_checkpoint(manifest, &|k| map.get(k).copied())
+            .map_err(crate::wire_error)?;
+        Ok(Self {
+            inner,
+            delta_mask: None,
+            mirror_tracker: None,
+            unit_depth: 0,
+        })
     }
 
     /// The canvas a native file holds. Asset data the file keeps beside it comes as `ids`
@@ -235,7 +294,7 @@ impl Canvas {
         lengths: Vec<u32>,
         loading: Option<bool>,
     ) -> Result<Canvas, JsError> {
-        let parts = split(data, &lengths)?;
+        let parts = usual_base::asset::split_packed(data, &lengths).map_err(refusal)?;
         if parts.len() != ids.len() {
             return Err(invalid("each asset id has its bytes"));
         }
@@ -249,6 +308,7 @@ impl Canvas {
         Ok(Self {
             inner: inner.map_err(refusal)?,
             delta_mask: None,
+            mirror_tracker: None,
             unit_depth: 0,
         })
     }
@@ -275,6 +335,7 @@ impl Canvas {
         Ok(Self {
             inner: usual_canvas::Canvas::new_html(&cx).map_err(refusal)?,
             delta_mask: None,
+            mirror_tracker: None,
             unit_depth: 0,
         })
     }
@@ -298,6 +359,7 @@ impl Canvas {
         Ok(Self {
             inner: self.inner.html_page(frame, &cx).map_err(refusal)?,
             delta_mask: None,
+            mirror_tracker: None,
             unit_depth: 0,
         })
     }
@@ -319,15 +381,18 @@ impl Canvas {
         data: &[u8],
         lengths: Vec<u32>,
         context_json: &str,
-    ) -> Result<CanvasBatchResult, JsError> {
+    ) -> Result<JsValue, JsError> {
         let ops = read_ops(ops_json, data, &lengths)?;
         let cx = context(context_json)?;
         let applied = self.inner.apply(ops, &cx).map_err(refusal)?;
         let delta = if self.unit_depth == 0
             && let Some(mask) = self.delta_mask.as_mut()
         {
-            mask.note(&applied.changes, self.inner.state());
-            let built = out(&EditorDelta::read(&self.inner, mask))?;
+            let tracker = self
+                .mirror_tracker
+                .get_or_insert_with(|| MirrorTracker::snapshot(&self.inner));
+            mask.note(&applied.changes, &self.inner, tracker);
+            let built = EditorDelta::read(&self.inner, mask);
             *mask = DeltaMask::default();
             Some(built)
         } else {
@@ -376,14 +441,17 @@ impl Canvas {
     ///
     /// `invalid_value` when no unit is open.
     #[wasm_bindgen(js_name = commitUnit)]
-    pub fn commit_unit(&mut self) -> Result<CanvasBatchResult, JsError> {
+    pub fn commit_unit(&mut self) -> Result<JsValue, JsError> {
         let applied = self.inner.commit_unit().map_err(refusal)?;
         self.unit_depth = self.unit_depth.saturating_sub(1);
         let delta = if self.unit_depth == 0
             && let Some(mask) = self.delta_mask.as_mut()
         {
-            mask.note(&applied.changes, self.inner.state());
-            let built = out(&EditorDelta::read(&self.inner, mask))?;
+            let tracker = self
+                .mirror_tracker
+                .get_or_insert_with(|| MirrorTracker::snapshot(&self.inner));
+            mask.note(&applied.changes, &self.inner, tracker);
+            let built = EditorDelta::read(&self.inner, mask);
             *mask = DeltaMask::default();
             Some(built)
         } else {
@@ -413,6 +481,7 @@ impl Canvas {
     #[wasm_bindgen(js_name = editorSnapshot)]
     pub fn editor_snapshot(&mut self) -> Result<String, JsError> {
         self.delta_mask = Some(DeltaMask::default());
+        self.mirror_tracker = Some(MirrorTracker::snapshot(&self.inner));
         out(&EditorSnapshot::read(&self.inner))
     }
 
@@ -853,10 +922,10 @@ impl Canvas {
     ///
     /// `not_found` for an unknown asset.
     #[wasm_bindgen(js_name = assetBytes)]
-    pub fn asset_bytes(&self, asset: &str) -> Result<Vec<u8>, JsError> {
+    pub fn asset_bytes(&self, asset: &str) -> Result<crate::assets::JsUint8Array, JsError> {
         self.inner
             .asset_bytes(asset)
-            .map(<[u8]>::to_vec)
+            .map(crate::assets::slice_to_uint8_array)
             .map_err(refusal)
     }
 
@@ -1021,15 +1090,16 @@ impl Canvas {
     ) -> Result<(), JsError> {
         let libraries: Vec<Library> = read(libraries_json)?;
         let mut assets: Vec<LibraryAsset> = options(assets_json.as_deref())?;
-        let bytes = split(
+        let bytes = usual_base::asset::split_packed(
             data.as_deref().unwrap_or_default(),
             lengths.as_deref().unwrap_or_default(),
-        )?;
+        )
+        .map_err(refusal)?;
         if bytes.len() != assets.len() {
             return Err(invalid("each library asset comes with its bytes"));
         }
         for (asset, bytes) in assets.iter_mut().zip(bytes) {
-            asset.bytes = std::sync::Arc::new(bytes);
+            asset.bytes = std::sync::Arc::from(bytes);
         }
         self.inner.set_libraries(libraries);
         self.inner.set_library_assets(assets);

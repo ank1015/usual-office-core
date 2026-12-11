@@ -14,7 +14,7 @@ import { RibbonField } from '../../../../editor/ribbon/controls.tsx';
 import { selectPivot } from '../objectStore.ts';
 import { absolute, parseReference } from '../reference.ts';
 import { pivotName } from './model.ts';
-import { openPivotFields } from './PivotFieldsPane.tsx';
+import { openPivotFields } from './pivotFields.ts';
 import { openDialog } from '../../hosts.tsx';
 import { RibbonDialog } from '../../RibbonDialog.tsx';
 

@@ -3,14 +3,14 @@
 // ⌄ button just right of it that opens the list. The list itself is `ValidationListPopup`.
 
 import type { CellRef, DataValidation, Range, Workbook } from '@usual-office/core/sheets';
-import { useLayoutEffect, useState } from 'react';
+import { memo, useLayoutEffect, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { type GridPlacement, rangeBox } from '../GridMerges.tsx';
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import {
   closeValidationList,
-  hasDropdown,
+  isDropdownRule,
   openValidationList,
   useValidationList,
 } from './validationList.ts';
@@ -50,7 +50,7 @@ function cachedValidation(
   return rule;
 }
 
-export function ValidationMarks({
+export const ValidationMarks = memo(function ValidationMarks({
   active,
   own,
   ...placement
@@ -64,6 +64,9 @@ export function ValidationMarks({
     active.col >= r.startCol &&
     active.col <= r.endCol;
   if (!inside(window) || !inside(own) || rows.size(active.row) === 0) return null;
+  const sheetHasValidations =
+    editor.sheets.find((s) => s.id === editor.sheet)?.hasValidations ?? true;
+  if (!sheetHasValidations) return null;
   const rule = cachedValidation(editor.workbook, editor.sheet, editor.parts.validation, active);
   if (rule === null) return null;
   const box = rangeBox(placement, {
@@ -73,7 +76,7 @@ export function ValidationMarks({
     endCol: active.col,
   });
   const message = rule.inputMessage;
-  const dropdown = hasDropdown(editor, active);
+  const dropdown = isDropdownRule(rule);
   const isOpen = open?.row === active.row && open.col === active.col;
   return (
     <>
@@ -110,7 +113,7 @@ export function ValidationMarks({
       ) : null}
     </>
   );
-}
+});
 
 function InputMessage({
   title,

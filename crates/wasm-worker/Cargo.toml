@@ -1,0 +1,26 @@
+[package]
+name = "usual-wasm-worker"
+description = "Headless Cloudflare Durable Object / server WASM runtime (zero Office I/O, zero UI views, zero TLS)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+# Optional JSON snapshot mount/export (`mount*Json` / `tabJson`). OFF by default so the
+# headless Durable Object runtime ships strictly binary checkpoints + Change JSON.
+json-snapshots = ["usual-book/json-snapshots"]
+
+[dependencies]
+usual-base = { path = "../base" }
+usual-book = { path = "../book", default-features = false, features = ["runtime"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+wasm-bindgen = "=0.2.130"
+
+[lints]
+workspace = true

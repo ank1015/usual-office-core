@@ -63,7 +63,7 @@ fn check_ids<'a>(
             return Err(Error::invalid(format!("{id:?} is not an id")));
         }
         if !taken.insert(id.clone()) {
-            return Err(Error::duplicate(id));
+            return Err(crate::error::duplicate(id));
         }
     }
     Ok(())
@@ -191,14 +191,13 @@ fn default_style_xml() -> String {
 pub(crate) fn ensure_default_style(deck: &mut Deck) {
     if deck.table_styles.is_none() {
         crate::model::rel_id(
-            &mut deck.presentation.rels,
+            &mut std::sync::Arc::make_mut(&mut deck.presentation).rels,
             "tableStyles",
             "ppt/tableStyles.xml",
         );
     }
-    let list = &mut deck
-        .table_styles
-        .get_or_insert_with(|| crate::model::Part {
+    let part = deck.table_styles.get_or_insert_with(|| {
+        std::sync::Arc::new(crate::model::Part {
             path: "ppt/tableStyles.xml".into(),
             xml: usual_drawingml::table::TableStyleList {
                 def: Some(DEFAULT_STYLE.into()),
@@ -206,13 +205,17 @@ pub(crate) fn ensure_default_style(deck: &mut Deck) {
             },
             rels: Vec::new(),
         })
-        .xml;
-    if !list
+    });
+    if !part
+        .xml
         .styles
         .iter()
         .any(|s| s.style_id.as_deref() == Some(DEFAULT_STYLE))
     {
-        list.styles.push(super::element(&default_style_xml()));
+        std::sync::Arc::make_mut(part)
+            .xml
+            .styles
+            .push(super::element(&default_style_xml()));
     }
 }
 
@@ -335,8 +338,10 @@ fn origin_col(t: &Table, r: usize, c: usize) -> usize {
 
 /// A copied row's or column's kept `a16:rowId`/`a16:colId` taken off: two may not share one.
 fn drop_line_id(kept: &mut usual_drawingml::Kept) {
-    kept.children
-        .retain(|c| !(c.raw.xml.contains("colId") || c.raw.xml.contains("rowId")));
+    if !kept.children().is_empty() {
+        kept.children_mut()
+            .retain(|c| !(c.raw.xml.contains("colId") || c.raw.xml.contains("rowId")));
+    }
 }
 
 fn span(v: Option<i32>) -> i32 {

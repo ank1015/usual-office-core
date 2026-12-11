@@ -53,11 +53,10 @@ pub struct EmbeddedPart {
     pub name: String,
     pub content_type: String,
     /// The asset ID of its bytes (CHANGE-ASSET-001).
-    #[serde(alias = "bytes", deserialize_with = "crate::image::asset::deserialize")]
     pub asset: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum DocObject {
@@ -88,7 +87,6 @@ pub enum DocObject {
     Picture {
         format: ImageFormat,
         /// The asset ID of its bytes (CHANGE-ASSET-001).
-        #[serde(alias = "bytes", deserialize_with = "crate::image::asset::deserialize")]
         asset: String,
         width: f64,
         height: f64,
@@ -113,6 +111,131 @@ pub enum DocObject {
     Note {
         note: String,
     },
+}
+
+const DOC_OBJECT_VARIANTS: &[&str] = &[
+    "link",
+    "attachment",
+    "equation",
+    "sequence",
+    "reference",
+    "picture",
+    "shape",
+    "page",
+    "pages",
+    "sectionPages",
+    "tab",
+    "note",
+];
+
+impl DocObject {
+    #[allow(clippy::too_many_lines)]
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .tag("kind")
+            .ok_or_else(|| usual_base::de::missing_field("kind"))?;
+        match kind.as_str() {
+            "link" => {
+                let stripped = obj.without_key("kind")?;
+                serde_json::from_str(&stripped).map(|l| Self::Link(Box::new(l)))
+            }
+            "attachment" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("kind"),
+                {
+                    req "name" => name: String,
+                    req "markup" => markup: String,
+                    def "parts" => parts: Vec<EmbeddedPart>
+                },
+                Self::Attachment { name, markup, parts }
+            ),
+            "equation" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("kind"),
+                {
+                    req "omml" => omml: String,
+                    def "namespaces" => namespaces: std::collections::BTreeMap<String, String>,
+                    opt "linear" => linear: String
+                },
+                Self::Equation { omml, namespaces, linear }
+            ),
+            "sequence" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("kind"),
+                { req "label" => label: CaptionLabel, req "value" => value: String },
+                Self::Sequence { label, value }
+            ),
+            "reference" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("kind"),
+                {
+                    req "anchor" => anchor: String,
+                    req "display" => display: ReferenceDisplay,
+                    req "value" => value: String
+                },
+                Self::Reference { anchor, display, value }
+            ),
+            "picture" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("kind"),
+                {
+                    req "format" => format: ImageFormat,
+                    req "asset" => asset: String,
+                    req "width" => width: f64,
+                    req "height" => height: f64,
+                    opt "alt" => alt: String,
+                    opt "anchor" => anchor: Box<super::DrawingAnchor>,
+                    opt "border" => border: Box<super::PictureBorder>,
+                    opt "decorative" => decorative: bool,
+                    opt "appearance" => appearance: Box<super::drawing::PictureAppearance>,
+                    opt "original" => original: Box<super::drawing::OriginalPicture>
+                },
+                Self::Picture {
+                    format,
+                    asset,
+                    width,
+                    height,
+                    alt,
+                    anchor,
+                    border,
+                    decorative,
+                    appearance,
+                    original,
+                }
+            ),
+            "shape" => {
+                let stripped = obj.without_key("kind")?;
+                serde_json::from_str(&stripped).map(Self::Shape)
+            }
+            "page" => usual_base::de_map!(obj, Self, deny("kind"), {}, Self::Page),
+            "pages" => usual_base::de_map!(obj, Self, deny("kind"), {}, Self::Pages),
+            "sectionPages" => usual_base::de_map!(obj, Self, deny("kind"), {}, Self::SectionPages),
+            "tab" => usual_base::de_map!(obj, Self, deny("kind"), {}, Self::Tab),
+            "note" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("kind"),
+                { req "note" => note: String },
+                Self::Note { note }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                DOC_OBJECT_VARIANTS,
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for DocObject {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Ord, PartialOrd, Eq, PartialEq, Serialize, Deserialize)]
@@ -142,12 +265,16 @@ pub enum ReferenceDisplay {
     Position,
 }
 
-pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error> {
-    let object = marks.object.as_ref();
-    if marks.legacy_literal && object.is_none() && text == "\u{fffc}" {
+pub(crate) fn check_object(
+    text: &str,
+    marks: &super::Marks,
+    assets: Option<&crate::Assets>,
+) -> Result<(), Error> {
+    let object = marks.object();
+    if marks.legacy_literal() && object.is_none() && text == "\u{fffc}" {
         return Ok(());
     }
-    if marks.legacy_literal
+    if marks.legacy_literal()
         || (object.is_some() && text != "\u{fffc}")
         || (object.is_none() && text.contains('\u{fffc}'))
     {
@@ -181,7 +308,7 @@ pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error
             if border.as_ref().is_some_and(|b| {
                 !b.width.is_finite() || b.width <= 0. || !crate::format::valid_color(&b.color)
             }) || original.as_ref().is_some_and(|p| {
-                !picture_bytes(&p.asset, p.format)
+                !picture_bytes(&p.asset, p.format, assets)
                     || !(DocPictureSize {
                         width: p.width,
                         height: p.height,
@@ -192,7 +319,7 @@ pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error
             }
             anchor
         }
-        _ => return check_inline_content(object),
+        _ => return check_inline_content(object, assets),
     };
     if anchor
         .as_ref()
@@ -207,7 +334,7 @@ pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error
             width,
             height,
             ..
-        }) if !picture_bytes(asset, *format)
+        }) if !picture_bytes(asset, *format, assets)
             || !(DocPictureSize {
                 width: *width,
                 height: *height,
@@ -225,29 +352,43 @@ pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error
 }
 
 /// Whether a picture names an asset whose bytes are an image of its format, up to 4 MB. While a
-/// batch is applied the bytes must have been added first (CHANGE-ASSET-001); a file may name
-/// assets whose bytes come after it.
-fn picture_bytes(asset: &str, format: ImageFormat) -> bool {
-    usual_ooxml::asset::held(asset, |bytes| {
-        bytes.len() <= 4 * 1024 * 1024 && format.accepts(bytes)
-    })
+/// batch is applied (`assets` is `Some`), the bytes must have been added first (CHANGE-ASSET-001);
+/// when opening a file (`assets` is `None`), any valid asset ID is accepted.
+fn picture_bytes(asset: &str, format: ImageFormat, assets: Option<&crate::Assets>) -> bool {
+    usual_base::asset::is_id(asset)
+        && assets.is_none_or(|a| {
+            a.allows(asset, |bytes| {
+                bytes.len() <= 4 * 1024 * 1024 && format.accepts(bytes)
+            })
+        })
 }
 
-fn check_inline_content(object: Option<&DocObject>) -> Result<(), Error> {
+fn asset_allowed(asset: &str, assets: Option<&crate::Assets>) -> bool {
+    usual_base::asset::is_id(asset) && assets.is_none_or(|a| a.allows(asset, |_| true))
+}
+
+fn check_inline_content(
+    object: Option<&DocObject>,
+    assets: Option<&crate::Assets>,
+) -> Result<(), Error> {
     match object {
-        Some(DocObject::Link(link)) => link.validate(),
+        Some(DocObject::Link(link)) => super::links::validate_link_state(link),
         Some(DocObject::Attachment { markup, parts, .. }) => {
-            let root = crate::ooxml::xml::parse(markup.as_bytes()).ok();
-            if root
+            #[cfg(feature = "files")]
+            let bad_xml = crate::ooxml::xml::parse(markup.as_bytes())
+                .ok()
                 .filter(|r| r.ns == crate::ooxml::xml::WORD)
                 .and_then(|r| r.fragment)
-                .is_none_or(|f| f.source != *markup)
+                .is_none_or(|f| f.source != *markup);
+            #[cfg(not(feature = "files"))]
+            let bad_xml = markup.trim().is_empty() || !markup.trim_start().starts_with('<');
+            if bad_xml
                 || parts.iter().any(|p| {
                     !matches!(
                         p.relation.as_str(),
                         "oleObject" | "package" | "aFChunk" | "image"
                     ) || p.name.is_empty()
-                        || !usual_ooxml::asset::held(&p.asset, |_| true)
+                        || !asset_allowed(&p.asset, assets)
                         || matches!(p.name.as_str(), "." | "..")
                         || p.name.contains(['/', '\\'])
                 })
@@ -271,13 +412,17 @@ fn check_inline_content(object: Option<&DocObject>) -> Result<(), Error> {
                     "invalid equation namespace prefix".into(),
                 ));
             }
-            let expanded = crate::ooxml::xml::standalone(omml, namespaces);
-            let root = crate::ooxml::xml::parse(expanded.as_bytes()).ok();
-            if root
-                .filter(|r| r.ns == crate::ooxml::xml::MATH)
-                .and_then(|r| r.fragment)
-                .is_some_and(|f| f.source == expanded)
-            {
+            #[cfg(feature = "files")]
+            let ok = {
+                let expanded = crate::ooxml::xml::standalone(omml, namespaces);
+                let root = crate::ooxml::xml::parse(expanded.as_bytes()).ok();
+                root.filter(|r| r.ns == crate::ooxml::xml::MATH)
+                    .and_then(|r| r.fragment)
+                    .is_some_and(|f| f.source == expanded)
+            };
+            #[cfg(not(feature = "files"))]
+            let ok = !omml.trim().is_empty() && omml.trim_start().starts_with('<');
+            if ok {
                 Ok(())
             } else {
                 Err(Error::InvalidDoc("invalid Office Math equation".into()))

@@ -2,6 +2,7 @@
 // that need it (zooming about the centre, fitting, flying). One per session; the Stage element
 // attaches itself.
 import type { FrameEntry } from '@usual-office/core/canvas';
+import { useState, useSyncExternalStore } from 'react';
 
 import type { FramePreview } from '../frames/FrameLayer.tsx';
 import { pageViewOf } from '../page/pageView.ts';
@@ -65,6 +66,8 @@ export type Overlay = {
   background?: string | undefined;
   /** The pen's draft path (CANVAS-STAGE-009). */
   pen?: { anchors: readonly Anchor[]; cursor?: Point | undefined } | undefined;
+  /** Bumped only when `pickedBox()` actually changes geometry. */
+  pickedTick?: number | undefined;
 };
 
 /** Zoom to Fit's and the frames' fit limits (CANVAS-STAGE-004). */
@@ -122,6 +125,7 @@ export class StageController {
   #rect: DOMRect | null = null;
   #overlay: Overlay = {};
   #overlayListeners = new Set<() => void>();
+  #lastPickedBox: Box | undefined;
   /**
    * A press on a frame inside the one selected frame or on picked elements: CANVAS-EDIT's code
    * may take it (return true) before the stage selects and moves frames.
@@ -186,7 +190,20 @@ export class StageController {
   }
 
   setOverlay(change: Partial<Overlay> | null): void {
-    this.#overlay = change === null ? {} : { ...this.#overlay, ...change };
+    if (change === null) {
+      if (Object.keys(this.#overlay).length === 0) return;
+      this.#overlay = {};
+    } else {
+      let dirty = false;
+      for (const key of Object.keys(change) as (keyof Overlay)[]) {
+        if (!Object.is(this.#overlay[key], change[key])) {
+          dirty = true;
+          break;
+        }
+      }
+      if (!dirty) return;
+      this.#overlay = { ...this.#overlay, ...change };
+    }
     for (const listener of this.#overlayListeners) listener();
   }
 
@@ -258,9 +275,23 @@ export class StageController {
     this.session.setCamera(camera);
   }
 
-  /** The picked elements' boxes changed (`pickedBox`): what shows them draws again. */
+  /** The picked elements' boxes changed (`pickedBox`): notifies only when geometry changed. */
   pickedMoved(): void {
-    this.setOverlay({});
+    const box = this.pickedBox?.();
+    const prev = this.#lastPickedBox;
+    if (
+      prev === box ||
+      (prev !== undefined &&
+        box !== undefined &&
+        prev.x === box.x &&
+        prev.y === box.y &&
+        prev.width === box.width &&
+        prev.height === box.height)
+    ) {
+      return;
+    }
+    this.#lastPickedBox = box ? { ...box } : undefined;
+    this.setOverlay({ pickedTick: (this.#overlay.pickedTick ?? 0) + 1 });
   }
 
   /** Stops a flight where it is. */
@@ -339,4 +370,38 @@ export class StageController {
     const rect = this.rect();
     return { x: client.clientX - (rect?.left ?? 0), y: client.clientY - (rect?.top ?? 0) };
   }
+}
+
+function createOverlayReader<T>() {
+  let cache: { stage: StageController; overlay: Overlay; value: T } | undefined;
+  return (
+    stage: StageController,
+    select: (overlay: Overlay) => T,
+    equal: (a: T, b: T) => boolean,
+  ): T => {
+    const overlay = stage.getOverlay();
+    if (cache !== undefined && cache.stage === stage && cache.overlay === overlay) {
+      return cache.value;
+    }
+    const next = select(overlay);
+    if (cache !== undefined && cache.stage === stage && equal(cache.value, next)) {
+      cache = { stage, overlay, value: cache.value };
+      return cache.value;
+    }
+    cache = { stage, overlay, value: next };
+    return next;
+  };
+}
+
+/**
+ * Selector-based subscription to a slice of `stage.overlay`: re-renders only when the selected
+ * value changes under `equal` (default `Object.is`).
+ */
+export function useStageOverlay<T>(
+  stage: StageController,
+  select: (overlay: Overlay) => T,
+  equal: (a: T, b: T) => boolean = Object.is,
+): T {
+  const [read] = useState(() => createOverlayReader<T>());
+  return useSyncExternalStore(stage.subscribeOverlay, () => read(stage, select, equal));
 }

@@ -7,7 +7,6 @@ import { openDialog } from '../editor/ribbon/hosts.tsx';
 import { Icon } from '../editor/ribbon/Icon.tsx';
 import { docView, setDocView, setZoom, useDocView } from './docState.ts';
 import { toggleNavigation, useFind } from './findState.ts';
-import { openChanges } from './changes/ChangesPane.tsx';
 import { openAccessibility } from './review/AccessibilityPane.tsx';
 import { CommentGroup, TrackingGroup } from './review/ReviewRibbon.tsx';
 import { documentCount } from './words.ts';
@@ -203,7 +202,12 @@ export function DocReview() {
         />
       </Group>
       <Group name="Changes">
-        <Button label="Show Changes" text icon="file:recent" onClick={openChanges} />
+        <Button
+          label="Show Changes"
+          text
+          icon="file:recent"
+          onClick={() => void import('./changes/ChangesPane.tsx').then((m) => m.openChanges())}
+        />
       </Group>
     </RibbonTab>
   );

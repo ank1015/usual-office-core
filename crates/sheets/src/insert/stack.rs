@@ -65,7 +65,7 @@ impl Workbook {
                     .map(|(i, d)| (d.z, ObjectKind::Drawing, i, d.id.as_str())),
             )
             .collect();
-        usual_ooxml::sort::sort_by_key(&mut all, |&(z, kind, i, _)| (z, kind, i));
+        usual_base::sort::sort_by_key(&mut all, |&(z, kind, i, _)| (z, kind, i));
         all.into_iter()
             .map(|(_, kind, _, id)| ObjectRef {
                 kind,
@@ -140,8 +140,8 @@ impl Workbook {
                 }
             }
         }
-        usual_ooxml::sort::sort_by_key(&mut objects.charts, |c| c.z);
-        usual_ooxml::sort::sort_by_key(&mut objects.insert.drawings, |d| d.z);
+        usual_base::sort::sort_by_key(&mut objects.charts, |c| c.z);
+        usual_base::sort::sort_by_key(&mut objects.insert.drawings, |d| d.z);
     }
 
     /// Moves a drawing to the place in the stack of the drawing now `to`th among the sheet's

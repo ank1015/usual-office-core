@@ -51,7 +51,7 @@
 
 .as-empty {
   margin: 16px;
-  color: #8a8a8a;
+  color: var(--uo-text-muted);
   line-height: 16px;
 }
 
@@ -168,13 +168,13 @@
 
 .as-note {
   margin: 0 0 8px;
-  color: #8a8a8a;
+  color: var(--uo-text-muted);
 }
 
 .as-caption {
   display: block;
   margin: 0 0 4px;
-  color: #8a8a8a;
+  color: var(--uo-text-muted);
 }
 
 .as-description {
@@ -228,7 +228,7 @@
 }
 
 .as-kind {
-  color: #8a8a8a;
+  color: var(--uo-text-muted);
 }
 
 /* Publish's checklist (CANVAS-COMP-034). */
@@ -255,7 +255,7 @@
 }
 
 .as-publish-change {
-  color: #8a8a8a;
+  color: var(--uo-text-muted);
   font-size: 11px;
 }
 

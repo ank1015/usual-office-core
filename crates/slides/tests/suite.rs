@@ -490,7 +490,7 @@ fn animations_are_read_as_effects_and_written_as_powerpoint_writes_them() {
     assert_eq!(effects[2].direction.as_deref(), Some("fromBottom"));
     // PowerPoint's own: every preset its Animation pane made is named, with its timing.
     let web = open("powerpoint/p04-animations.pptx");
-    let all: Vec<_> = web.slides.iter().flat_map(motion::effects).collect();
+    let all: Vec<_> = web.slides.iter().flat_map(|s| motion::effects(s)).collect();
     assert_eq!(all.len(), 17);
     assert!(all.iter().all(|e| e.preset != "custom"), "{all:#?}");
     let with = all.iter().find(|e| e.start == Start::WithPrevious).unwrap();
@@ -588,7 +588,7 @@ fn run(
     let context = usual_slides::ops::Context {
         author: usual_slides::ops::Author {
             id: "a1".into(),
-            kind: "agent".into(),
+            kind: usual_slides::ops::AuthorKind::Agent,
             name: "Agent".into(),
         },
         at: 1_765_000_000_000,
@@ -680,7 +680,7 @@ fn operations_apply_in_batches_with_records_revisions_and_reverses() {
     assert_eq!(a.changes[1].fields["fields"], json!(["x", "y"]));
     assert_eq!(
         deck.slide("s1").unwrap().updated_by.as_ref().unwrap().kind,
-        "agent"
+        usual_slides::ops::AuthorKind::Agent
     );
     reverses.push(a.reverse);
     // A placeholder's x set to null takes its layout's place again.
@@ -909,11 +909,14 @@ fn operations_apply_in_batches_with_records_revisions_and_reverses() {
     reverses.push(a.reverse);
     // Merged, then split: four cells again (SLIDES-TABLE-003).
     let spans = |deck: &Deck| -> String {
+        use usual_slides::drawingml::xml::{Out, XmlChoice as _};
         let (_, s) = deck.shape("t1").unwrap();
-        let json = serde_json::to_value(s).unwrap().to_string();
+        let mut out = Out::internal();
+        s.write(&mut out);
+        let xml = out.finish_string();
         ["gridSpan", "rowSpan", "hMerge", "vMerge"]
             .iter()
-            .filter(|k| json.contains(*k))
+            .filter(|k| xml.contains(*k))
             .copied()
             .collect::<Vec<_>>()
             .join(" ")

@@ -1,7 +1,15 @@
 // The canvas editor (CANVAS-STAGE-001): the menubar where the other tabs have their tab row and
 // ribbon, then the left sidebar, the tool rail, the stage and the right sidebar side by side.
 // Keys go to the command registry; right-clicks open the stage's menus.
-import { memo, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 
 import { setFocusView, useFocusView } from '../../doc/focusView.ts';
 import { FocusExit } from '../../editor/FocusExit.tsx';
@@ -126,6 +134,78 @@ function typing(target: EventTarget | null): boolean {
   );
 }
 
+/**
+ * Below 1100 px the right sidebar opens over the stage when a frame is selected or elements
+ * are picked, and Escape closes it before anything else (CANVAS-STAGE-001).
+ * Isolated into a leaf component gated by `matchMedia(NARROW)` so wide desktop viewports do
+ * ZERO root `CanvasEditor` re-renders on selection or element pick changes.
+ */
+const NarrowInspectWatcher = memo(function NarrowInspectWatcher({
+  session,
+  rootRef,
+}: {
+  session: CanvasSession;
+  rootRef: RefObject<HTMLDivElement | null>;
+}) {
+  const [narrow, setNarrow] = useState(
+    () => typeof matchMedia !== 'undefined' && matchMedia(NARROW).matches,
+  );
+  useEffect(() => {
+    if (typeof matchMedia === 'undefined') return;
+    const mq = matchMedia(NARROW);
+    const update = () => setNarrow(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+  useLayoutEffect(() => {
+    const el = rootRef.current;
+    if (!narrow && el) delete el.dataset['inspect'];
+  }, [narrow, rootRef]);
+  if (!narrow) return null;
+  return <NarrowInspectActive session={session} rootRef={rootRef} />;
+});
+
+function NarrowInspectActive({
+  session,
+  rootRef,
+}: {
+  session: CanvasSession;
+  rootRef: RefObject<HTMLDivElement | null>;
+}) {
+  const chosen = useCanvasView(session, (v) =>
+    v.picked ? `${v.picked.frame}:${v.picked.elements.join(',')}` : v.selection.join(','),
+  );
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const inspect = chosen !== '' && dismissed !== chosen;
+
+  useLayoutEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    if (inspect) el.dataset['inspect'] = '';
+    else delete el.dataset['inspect'];
+    return () => {
+      delete el.dataset['inspect'];
+    };
+  }, [inspect, rootRef]);
+
+  useEffect(() => {
+    if (!inspect) return;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing || typing(e.target)) return;
+      if (!matchMedia(NARROW).matches || document.querySelector('dialog[open], :popover-open'))
+        return;
+      e.preventDefault();
+      e.stopPropagation();
+      setDismissed(chosen);
+    };
+    window.addEventListener('keydown', escape, true);
+    return () => window.removeEventListener('keydown', escape, true);
+  }, [inspect, chosen]);
+
+  return null;
+}
+
 export const CanvasEditor = memo(function CanvasEditor({
   session,
   file,
@@ -140,16 +220,15 @@ export const CanvasEditor = memo(function CanvasEditor({
   const prefs = useCanvasPrefs();
   const { outlines } = useSessionView();
   const viewing = useCanvasView(session, (v) => v.mode === 'viewing');
-  const chosen = useCanvasView(session, (v) =>
-    v.picked ? `${v.picked.frame}:${v.picked.elements.join(',')}` : v.selection.join(','),
-  );
   const focus = useFocusView();
   const { presenting } = usePageView(session);
   const stage = stageOf(session);
   const menu = useContextMenu();
   const root = useRef<HTMLDivElement>(null);
   const focusStage = useCallback(() => stage.element?.focus({ preventScroll: true }), [stage]);
-  focusRef.current = focusStage;
+  useLayoutEffect(() => {
+    focusRef.current = focusStage;
+  }, [focusRef, focusStage]);
   const onPresent = useCallback(() => present(session), [session]);
   useCanvasAddress(session, file.id);
   useEffect(() => registerMoveToPage(session), [session]);
@@ -203,31 +282,6 @@ export const CanvasEditor = memo(function CanvasEditor({
     };
   }, [session]);
 
-  // Below 1100 px the right sidebar opens over the stage when a frame is selected or elements
-  // are picked, and Escape closes it before anything else (CANVAS-STAGE-001).
-  // Escape closes it for what is chosen now; choosing anything else (the same again included,
-  // after another or nothing) opens it again.
-  const [dismissed, setDismissed] = useState<{ for: string } | null>(null);
-  const [seen, setSeen] = useState(chosen);
-  if (chosen !== seen) {
-    setSeen(chosen);
-    if (dismissed) setDismissed(null);
-  }
-  const inspect = chosen !== '' && dismissed?.for !== chosen;
-  useEffect(() => {
-    if (!inspect) return;
-    const escape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing || typing(e.target)) return;
-      if (!matchMedia(NARROW).matches || document.querySelector('dialog[open], :popover-open'))
-        return;
-      e.preventDefault();
-      e.stopPropagation();
-      setDismissed({ for: chosen });
-    };
-    window.addEventListener('keydown', escape, true);
-    return () => window.removeEventListener('keydown', escape, true);
-  }, [inspect, chosen]);
-
   // An HTML tab's Present (HTML-VIEW-004) ends with Full Screen, and Escape ends it first.
   useEffect(() => {
     if (presenting && !focus) pageViewOf(session).endPresent();
@@ -258,8 +312,7 @@ export const CanvasEditor = memo(function CanvasEditor({
     };
     window.addEventListener('keydown', escape);
     return () => window.removeEventListener('keydown', escape);
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [focus, session, stage]);
+  }, [focus, session, stage, focusStage]);
 
   const openMenu = menu.open;
   const frameMenu = useCallback(
@@ -296,10 +349,10 @@ export const CanvasEditor = memo(function CanvasEditor({
       ref={root}
       className="cv-editor"
       data-viewing={viewing || undefined}
-      data-inspect={inspect || undefined}
       inert={pending || undefined}
       aria-busy={pending || undefined}
     >
+      <NarrowInspectWatcher session={session} rootRef={root} />
       <Menubar session={session} present={onPresent} />
       <div className="cv-body">
         {prefs.left && !session.page ? (

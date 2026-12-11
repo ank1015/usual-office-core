@@ -13,7 +13,13 @@ import type {
 
 import { useMemo } from 'react';
 
-import { chartsEpoch, type SheetView, useEditor, workbookEpoch } from '../editor.tsx';
+import {
+  chartsEpoch,
+  rangesTouchedSince,
+  type SheetView,
+  useEditor,
+  workbookEpoch,
+} from '../editor.tsx';
 import type { ChartFormats } from './ChartSvg.tsx';
 
 export type ChartView = {
@@ -57,11 +63,41 @@ function formatOf(
 
 const EMPTY_CHARTS: ChartView[] = [];
 let listCache:
-  | { workbook: Workbook; sheet: string; chartsVersion: number; epoch: number; list: Chart[] }
+  | {
+      workbook: Workbook;
+      sheet: string;
+      chartsVersion: number;
+      epoch: number;
+      list: Chart[];
+      targets: { sheet: string; range: DataRange['range'] }[];
+    }
   | undefined;
 let viewsCache:
-  | { workbook: Workbook; sheet: string; version: number; epoch: number; views: ChartView[] }
+  | {
+      workbook: Workbook;
+      sheet: string;
+      chartsVersion: number;
+      cellsVersion: number;
+      formatsVersion: number;
+      sheetsVersion: number;
+      visibilityVersion: number;
+      epoch: number;
+      views: ChartView[];
+    }
   | undefined;
+
+function chartTargets(list: readonly Chart[]): { sheet: string; range: DataRange['range'] }[] {
+  const targets: { sheet: string; range: DataRange['range'] }[] = [];
+  for (const chart of list) {
+    if (chart.spec.labels) {
+      targets.push({ sheet: chart.spec.labels.sheet, range: chart.spec.labels.range });
+    }
+    for (const s of chart.spec.series) {
+      targets.push({ sheet: s.range.sheet, range: s.range.range });
+    }
+  }
+  return targets;
+}
 
 /** `_version` is only for memoizing: the same workbook reads differently after a change. */
 export function readCharts(
@@ -111,19 +147,13 @@ function cachedCharts(
   sheet: string,
   sheets: SheetInfo[],
   view: SheetView,
-  version: number,
   chartsVersion: number,
+  cellsVersion: number,
+  formatsVersion: number,
+  sheetsVersion: number,
+  visibilityVersion: number,
 ): ChartView[] {
   const epoch = workbookEpoch(workbook);
-  if (
-    viewsCache &&
-    viewsCache.workbook === workbook &&
-    viewsCache.sheet === sheet &&
-    viewsCache.version === version &&
-    viewsCache.epoch === epoch
-  ) {
-    return viewsCache.views;
-  }
   const cEpoch = chartsEpoch(workbook);
   if (
     !listCache ||
@@ -132,25 +162,105 @@ function cachedCharts(
     listCache.chartsVersion !== chartsVersion ||
     listCache.epoch !== cEpoch
   ) {
-    listCache = { workbook, sheet, chartsVersion, epoch: cEpoch, list: workbook.charts(sheet) };
+    const list = workbook.charts(sheet);
+    listCache = {
+      workbook,
+      sheet,
+      chartsVersion,
+      epoch: cEpoch,
+      list,
+      targets: chartTargets(list),
+    };
   }
-  const views =
-    listCache.list.length === 0
-      ? EMPTY_CHARTS
-      : readCharts(workbook, sheet, version, listCache.list, {
-          sheets,
-          openSheet: sheet,
-          view,
-        });
-  viewsCache = { workbook, sheet, version, epoch, views };
+  if (listCache.list.length === 0) {
+    viewsCache = {
+      workbook,
+      sheet,
+      chartsVersion,
+      cellsVersion,
+      formatsVersion,
+      sheetsVersion,
+      visibilityVersion,
+      epoch,
+      views: EMPTY_CHARTS,
+    };
+    return EMPTY_CHARTS;
+  }
+  if (
+    viewsCache &&
+    viewsCache.workbook === workbook &&
+    viewsCache.sheet === sheet &&
+    viewsCache.chartsVersion === chartsVersion &&
+    viewsCache.sheetsVersion === sheetsVersion &&
+    viewsCache.visibilityVersion === visibilityVersion
+  ) {
+    if (
+      (viewsCache.cellsVersion === cellsVersion && viewsCache.formatsVersion === formatsVersion) ||
+      !rangesTouchedSince(
+        workbook,
+        sheet,
+        viewsCache.epoch,
+        epoch,
+        viewsCache.cellsVersion,
+        cellsVersion,
+        listCache.targets,
+      )
+    ) {
+      viewsCache.cellsVersion = cellsVersion;
+      viewsCache.formatsVersion = formatsVersion;
+      viewsCache.epoch = epoch;
+      return viewsCache.views;
+    }
+  }
+  const views = readCharts(workbook, sheet, chartsVersion, listCache.list, {
+    sheets,
+    openSheet: sheet,
+    view,
+  });
+  viewsCache = {
+    workbook,
+    sheet,
+    chartsVersion,
+    cellsVersion,
+    formatsVersion,
+    sheetsVersion,
+    visibilityVersion,
+    epoch,
+    views,
+  };
   return views;
 }
 
 export function useCharts(): ChartView[] {
-  const { workbook, sheet, sheets, view, version, parts } = useEditor();
+  const { workbook, sheet, sheets, view, parts } = useEditor();
   const chartsVersion = parts.charts;
+  const cellsVersion = parts.cells;
+  const formatsVersion = parts.formats;
+  const sheetsVersion = parts.sheets;
+  const visibilityVersion = parts.layout + parts.filter;
   return useMemo(
-    () => cachedCharts(workbook, sheet, sheets, view, version, chartsVersion),
-    [workbook, sheet, sheets, view, version, chartsVersion],
+    () =>
+      cachedCharts(
+        workbook,
+        sheet,
+        sheets,
+        view,
+        chartsVersion,
+        cellsVersion,
+        formatsVersion,
+        sheetsVersion,
+        visibilityVersion,
+      ),
+    [
+      workbook,
+      sheet,
+      sheets,
+      view,
+      chartsVersion,
+      cellsVersion,
+      formatsVersion,
+      sheetsVersion,
+      visibilityVersion,
+    ],
   );
 }

@@ -66,18 +66,20 @@ import {
   type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
-  type PointerEvent,
   type ReactNode,
   memo,
+  useCallback,
   useContext,
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
 
+import { isDialogBackdrop, trapDialogTab, useDialogDrag } from '../../ui/dialogBehavior.ts';
 import { EditorContext } from '../editor.tsx';
 import { useEditorFocus } from '../editorFocus.ts';
 import { type Command, registerCommand } from './commands.ts';
@@ -350,6 +352,7 @@ export function SplitButton({
         aria-pressed={pressed}
         disabled={off}
         style={style}
+        data-swatch={style && '--swatch' in style ? '' : undefined}
         {...tip(label, tooltip, shortcut)}
         onPointerDown={keep}
         onClick={onClick}
@@ -846,15 +849,24 @@ export function RibbonTab({
     if (!menu.contains(document.activeElement)) focusFirst(menu);
   }, [slots, listed, menuOpen, menuRef]);
 
-  const value: Overflow = {
-    register: fit.register,
-    hidden: layout.hidden,
-    slots,
-    closeOverflow: () => more.close(),
-    openOverflow: () => {
-      if (moreButton.current) more.show(moreButton.current);
-    },
-  };
+  const moreRef = useRef(more);
+  useLayoutEffect(() => {
+    moreRef.current = more;
+  });
+  const closeOverflow = useCallback(() => moreRef.current.close(), []);
+  const openOverflow = useCallback(() => {
+    if (moreButton.current) moreRef.current.show(moreButton.current);
+  }, []);
+  const value = useMemo<Overflow>(
+    () => ({
+      register: fit.register,
+      hidden: layout.hidden,
+      slots,
+      closeOverflow,
+      openOverflow,
+    }),
+    [fit.register, layout.hidden, slots, closeOverflow, openOverflow],
+  );
   const showMore = layout.anyMore || layout.hidden.size > 0;
 
   return (
@@ -904,18 +916,6 @@ export function RibbonField({ label, children }: { label: string; children: Reac
  * Word's dialog has a draggable title bar, labelled fields and a primary footer action.
  * Escape and ✕ cancel (`close`). Without `submit`, it has one button, Close.
  */
-/** Whether a press is on a modal dialog's backdrop: on the dialog element, outside its box. */
-function onBackdrop(event: PointerEvent<HTMLDialogElement>) {
-  const box = event.currentTarget.getBoundingClientRect();
-  return (
-    event.target === event.currentTarget &&
-    (event.clientX < box.left ||
-      event.clientX > box.right ||
-      event.clientY < box.top ||
-      event.clientY > box.bottom)
-  );
-}
-
 export function RibbonDialog({
   title,
   shortcutLabel,
@@ -956,6 +956,7 @@ export function RibbonDialog({
   const error = editor?.error;
   const [previousError] = useState(error);
   const ref = useRef<HTMLDialogElement>(null);
+  const dragHandlers = useDialogDrag(ref);
   useLayoutEffect(() => {
     const dialog = ref.current;
 
@@ -972,7 +973,6 @@ export function RibbonDialog({
     };
   }, [modeless]);
 
-  const drag = useRef<{ x: number; y: number }>(undefined);
   /** A press that began on the backdrop, outside the dialog's box. */
   const outside = useRef(false);
 
@@ -1005,29 +1005,17 @@ export function RibbonDialog({
       // A click outside a modal dialog closes it, as Cancel does; a press that starts inside and
       // ends outside (selecting text in a box) does not.
       onPointerDown={(event) => {
-        outside.current = !modeless && onBackdrop(event);
+        outside.current = !modeless && isDialogBackdrop(event);
       }}
       onPointerUp={(event) => {
         const began = outside.current;
         outside.current = false;
-        if (began && onBackdrop(event)) dismiss();
+        if (began && isDialogBackdrop(event)) dismiss();
       }}
       // Not modal, it has no Escape of its own.
       onKeyDown={(event) => {
         if (event.defaultPrevented) return;
-        if (event.key === 'Tab' && !modeless) {
-          const controls = Array.from(
-            event.currentTarget.querySelectorAll<HTMLElement>(
-              'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]',
-            ),
-          ).filter((el) => el.offsetParent !== null && el.tabIndex >= 0);
-          const edge = event.shiftKey ? controls[0] : controls.at(-1);
-          if (edge === document.activeElement) {
-            event.preventDefault();
-            (event.shiftKey ? controls.at(-1) : controls[0])?.focus();
-          }
-          return;
-        }
+        if (!modeless && trapDialogTab(event)) return;
         if (event.key === 'Enter' && !submit && !(event.target instanceof HTMLButtonElement)) {
           event.preventDefault();
           dismiss();
@@ -1039,39 +1027,7 @@ export function RibbonDialog({
       }}
     >
       <form onSubmit={onSubmit}>
-        <header
-          className="x-dialog-header"
-          onPointerDown={(event) => {
-            if (event.button !== 0 || (event.target as HTMLElement).closest('button')) return;
-            const box = ref.current?.getBoundingClientRect();
-            if (!box) return;
-            drag.current = { x: event.clientX - box.left, y: event.clientY - box.top };
-            event.currentTarget.setPointerCapture(event.pointerId);
-            event.preventDefault();
-          }}
-          onPointerMove={(event) => {
-            const dialog = ref.current;
-            if (!dialog || !drag.current) return;
-            const x = Math.max(
-              0,
-              Math.min(innerWidth - dialog.offsetWidth, event.clientX - drag.current.x),
-            );
-            const y = Math.max(
-              0,
-              Math.min(innerHeight - dialog.offsetHeight, event.clientY - drag.current.y),
-            );
-            Object.assign(dialog.style, {
-              position: 'fixed',
-              inset: 'auto',
-              left: x + 'px',
-              top: y + 'px',
-              margin: '0',
-            });
-          }}
-          onLostPointerCapture={() => {
-            drag.current = undefined;
-          }}
-        >
+        <header className="x-dialog-header" {...dragHandlers}>
           <h2
             data-tip={shortcutLabel && env.shortcutForLabel?.(shortcutLabel) ? title : undefined}
             data-shortcut-label={shortcutLabel}

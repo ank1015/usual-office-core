@@ -10,6 +10,7 @@ use crate::model::Deck;
 pub(crate) struct Builtin {
     pub id: &'static str,
     pub name: String,
+    #[cfg_attr(not(feature = "views"), allow(dead_code))]
     pub group: &'static str,
     family: Family,
     /// The scheme colour it is drawn in (`accent1`…, or the family's own for the plain one),
@@ -741,19 +742,24 @@ pub(crate) fn ensure(deck: &mut Deck, id: &str) -> bool {
     // The part, as a new table makes it.
     if deck.table_styles.is_none() {
         crate::model::rel_id(
-            &mut deck.presentation.rels,
+            &mut std::sync::Arc::make_mut(&mut deck.presentation).rels,
             "tableStyles",
             "ppt/tableStyles.xml",
         );
     }
-    let part = deck.table_styles.get_or_insert_with(|| crate::model::Part {
-        path: "ppt/tableStyles.xml".into(),
-        xml: usual_drawingml::table::TableStyleList {
-            def: Some("{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}".into()),
-            ..Default::default()
-        },
-        rels: Vec::new(),
+    let part = deck.table_styles.get_or_insert_with(|| {
+        std::sync::Arc::new(crate::model::Part {
+            path: "ppt/tableStyles.xml".into(),
+            xml: usual_drawingml::table::TableStyleList {
+                def: Some("{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}".into()),
+                ..Default::default()
+            },
+            rels: Vec::new(),
+        })
     });
-    part.xml.styles.push(super::element(&definition(&b)));
+    std::sync::Arc::make_mut(part)
+        .xml
+        .styles
+        .push(super::element(&definition(&b)));
     true
 }

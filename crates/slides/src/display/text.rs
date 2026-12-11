@@ -12,8 +12,10 @@
 use super::{GlyphRun, Paint, Stroke, TextLine};
 use crate::resolve::{ResolvedParagraph, ResolvedText};
 use serde::Serialize;
-use std::cell::RefCell;
-use std::collections::HashMap;
+use std::borrow::Borrow;
+use std::hash::{Hash, Hasher};
+use std::sync::Mutex;
+use usual_base::FxHashMap;
 use usual_drawingml::text::{Autofit, Bullet, BulletSize, SpacingKind};
 
 /// What a run is drawn with, as the measurer takes it.
@@ -105,37 +107,122 @@ impl Measurer for FixedMeasurer {
     }
 }
 
-type Key = (String, String, u64, bool, bool, u64, Option<String>);
+const MAX_MEASURE_CACHE_ENTRIES: usize = 8192;
 
-/// Measures once per run's text and font (SLIDES-RENDER-002).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct MeasureKey {
+    text: String,
+    family: String,
+    size_bits: u64,
+    flags: u8,
+    spacing_bits: u64,
+    language: Option<String>,
+}
+
+/// Zero-allocation borrowed lookup trait for [`MeasureKey`].
+trait MeasureKeyRef {
+    fn key_parts(&self) -> (&str, &str, u64, u8, u64, Option<&str>);
+}
+
+impl MeasureKeyRef for MeasureKey {
+    fn key_parts(&self) -> (&str, &str, u64, u8, u64, Option<&str>) {
+        (
+            self.text.as_str(),
+            self.family.as_str(),
+            self.size_bits,
+            self.flags,
+            self.spacing_bits,
+            self.language.as_deref(),
+        )
+    }
+}
+
+struct BorrowedMeasureKey<'a>(&'a str, &'a str, u64, u8, u64, Option<&'a str>);
+
+impl MeasureKeyRef for BorrowedMeasureKey<'_> {
+    fn key_parts(&self) -> (&str, &str, u64, u8, u64, Option<&str>) {
+        (self.0, self.1, self.2, self.3, self.4, self.5)
+    }
+}
+
+impl<'a> Borrow<dyn MeasureKeyRef + 'a> for MeasureKey {
+    fn borrow(&self) -> &(dyn MeasureKeyRef + 'a) {
+        self
+    }
+}
+
+impl PartialEq for dyn MeasureKeyRef + '_ {
+    fn eq(&self, other: &Self) -> bool {
+        self.key_parts() == other.key_parts()
+    }
+}
+
+impl Eq for dyn MeasureKeyRef + '_ {}
+
+impl Hash for dyn MeasureKeyRef + '_ {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.key_parts().hash(state);
+    }
+}
+
+/// Persistent run-measurement cache owned by a [`crate::Deck`] across `display_list()` calls.
+/// Cleared via [`crate::Deck::clear_measure_cache`] when fonts load or change.
+#[derive(Debug, Default)]
+pub(crate) struct MeasureCache {
+    seen: FxHashMap<MeasureKey, Measure>,
+}
+
+impl MeasureCache {
+    pub(crate) fn clear(&mut self) {
+        self.seen.clear();
+    }
+}
+
+/// Measures once per run's text and font (SLIDES-RENDER-002), backed by a persistent [`MeasureCache`].
 pub(crate) struct Cache<'a> {
     measurer: &'a dyn Measurer,
-    seen: RefCell<HashMap<Key, Measure>>,
+    store: &'a Mutex<MeasureCache>,
 }
 
 impl<'a> Cache<'a> {
-    pub(crate) fn new(measurer: &'a dyn Measurer) -> Self {
-        Self {
-            measurer,
-            seen: RefCell::new(HashMap::new()),
-        }
+    pub(crate) fn new(measurer: &'a dyn Measurer, store: &'a Mutex<MeasureCache>) -> Self {
+        Self { measurer, store }
     }
 
     fn measure(&self, text: &str, font: &Font) -> Measure {
-        let key = (
-            text.to_owned(),
-            font.family.clone(),
-            font.size.to_bits(),
-            font.bold,
-            font.italic,
-            font.spacing.to_bits(),
-            font.language.clone(),
+        let size_bits = font.size.to_bits();
+        let flags = u8::from(font.bold) | (u8::from(font.italic) << 1);
+        let spacing_bits = font.spacing.to_bits();
+        let lookup = BorrowedMeasureKey(
+            text,
+            font.family.as_str(),
+            size_bits,
+            flags,
+            spacing_bits,
+            font.language.as_deref(),
         );
-        if let Some(m) = self.seen.borrow().get(&key) {
+        if let Ok(guard) = self.store.lock()
+            && let Some(m) = guard.seen.get(&lookup as &dyn MeasureKeyRef)
+        {
             return m.clone();
         }
         let m = self.measurer.measure(text, font);
-        self.seen.borrow_mut().insert(key, m.clone());
+        if let Ok(mut guard) = self.store.lock() {
+            if guard.seen.len() >= MAX_MEASURE_CACHE_ENTRIES {
+                guard.seen.clear();
+            }
+            guard.seen.insert(
+                MeasureKey {
+                    text: text.to_owned(),
+                    family: font.family.clone(),
+                    size_bits,
+                    flags,
+                    spacing_bits,
+                    language: font.language.clone(),
+                },
+                m.clone(),
+            );
+        }
         m
     }
 }
@@ -745,15 +832,7 @@ fn civil(ms: i64) -> (i64, i64, i64, i64, i64, i64, i64) {
     let secs = ms.div_euclid(1000);
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + i64::from(m <= 2);
+    let (y, m, d) = usual_base::date::civil_from_days_i64(days);
     let weekday = (days + 4).rem_euclid(7);
     (y, m, d, rem / 3600, rem / 60 % 60, rem % 60, weekday)
 }

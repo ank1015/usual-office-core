@@ -37,7 +37,7 @@ import { Icon } from '../../../editor/ribbon/Icon.tsx';
 import type { MenuEntry } from '../../../editor/ribbon/menu.tsx';
 import { colorEntries } from './colors.tsx';
 import { conditionalEntries, openHighlightRules } from './conditional.tsx';
-import { openFormatCells } from './FormatCellsPane.tsx';
+import { openFormatCells } from './formatCells.ts';
 import { activeFormat, formatSelection, setFormat, stepFont, toggle } from './format.ts';
 import { mergeEntries, mergeOrUnmerge } from './merge.tsx';
 import { cellStylesEntries, formatTableEntries } from './galleries.tsx';

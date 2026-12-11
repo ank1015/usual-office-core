@@ -1,17 +1,16 @@
 //! Local document editing, native files and Word interchange.
 #![recursion_limit = "1024"]
-mod border;
+mod checkpoint;
 mod comments;
 mod doc;
 mod document;
 mod error;
 mod format;
-mod image;
+#[cfg(feature = "files")]
 use usual_ooxml as ooxml;
 mod op;
 mod validate;
-pub use border::{Border, BorderEdge, BorderLines, BorderStyle};
-pub use comments::{Comment, CommentThread};
+pub use comments::CommentThread;
 pub use doc::links::*;
 pub use doc::{
     BandRevision, Bookmark, CaptionLabel, Doc, DocAfter, DocBlock, DocBody, DocBorder,
@@ -25,14 +24,19 @@ pub use doc::{
     ParagraphChanges, ParagraphList, PictureBorder, PictureWrap, ReferenceDisplay, ResolvedAnchor,
     RevisionCategory, Run, SectionOptions, SectionStart, SplitCellIds, Suggestion, TabAlignment,
     TabLeader, TabStop, TableRevision, TextBoxStory, TextScript, Toc, TocEntry, TocOptions,
-    UnderlineStyle, ViewEntry, ViewPart, doc_styles,
+    UnderlineStyle,
 };
 #[cfg(feature = "files")]
 pub use doc::{DocxLeftOut, DocxRead, doc_from_docx};
-pub use document::{Document, named_assets};
+#[cfg(feature = "views")]
+pub use doc::{ViewEntry, ViewPart, ViewPatchPlan, doc_styles};
+pub use document::Document;
 pub use error::Error;
-pub use format::{Change, VerticalAlign};
-pub use image::ImageFormat;
+pub use format::VerticalAlign;
 pub use op::Op;
-/// A picture's bytes as an asset (CHANGE-ASSET-001).
-pub use usual_ooxml::asset::{self, Assets};
+pub use usual_base::asset::{self, Assets, named_assets};
+pub use usual_base::{
+    Border, BorderEdge, BorderLines, BorderStyle, Change, Comment, ImageFormat, LinkAddress,
+    LinkCell, LinkColumn, LinkError, LinkParagraph, LinkReference, LinkScalar, LinkState,
+    LinkValue,
+};

@@ -6,7 +6,7 @@ import {
   paragraphs,
   text,
 } from '../../../spec/acceptance/doc-fixtures.ts';
-import type { StoredDocument } from '../src/storage.ts';
+import { readAllRecords } from '../../../spec/acceptance/idb-v2.ts';
 
 const tabs = (p: Page) => p.getByRole('tablist', { name: 'Documents' });
 const tab = (p: Page, name: string) => tabs(p).getByRole('tab', { name, exact: true });
@@ -20,24 +20,8 @@ async function fileMenu(p: Page, ...path: string[]) {
   await button(p, 'File').click();
   for (const name of path) await item(p, name).click();
 }
-async function records(p: Page) {
-  return p.evaluate(
-    () =>
-      new Promise<StoredDocument[]>((resolve, reject) => {
-        const open = indexedDB.open('usual-office-documents');
-        open.onsuccess = () => {
-          const db = open.result;
-          const req = db.transaction('documents').objectStore('documents').getAll();
-          req.onsuccess = () => {
-            // The tabs' and grids' records: not the workbooks' books and logs (CHANGE-LOG-008).
-            resolve((req.result as StoredDocument[]).filter((r) => typeof r.book === 'string'));
-            db.close();
-          };
-          req.addEventListener('error', () => reject(req.error));
-        };
-        open.addEventListener('error', () => reject(open.error));
-      }),
-  );
+function records(p: Page) {
+  return readAllRecords(p);
 }
 async function renameTab(p: Page, old: string, name: string) {
   await tab(p, old).click({ button: 'right' });
@@ -88,8 +72,8 @@ test('[DOCS-BOOK-002] workbook addresses reopen the last tab and reject unknown 
       new Promise<void>((resolve, reject) => {
         const open = indexedDB.open('usual-office-documents');
         open.onsuccess = () => {
-          const tx = open.result.transaction('documents', 'readwrite');
-          tx.objectStore('documents').put({ id: 'legacy', name: 'Legacy document', content: '{}' });
+          const tx = open.result.transaction('tabs', 'readwrite');
+          tx.objectStore('tabs').put({ id: 'legacy', name: 'Legacy document' });
           tx.oncomplete = () => {
             open.result.close();
             resolve();

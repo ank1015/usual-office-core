@@ -1,7 +1,7 @@
 // What the Design pane shows (CANVAS-EDIT-011): the picked elements read with `uo:inspect`
 // 120 ms after the pick changes, and again after each batch, load or text change. While a new
 // pick is read, the previous values stay for up to 400 ms.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { EditController } from '../edit/controller.ts';
 import type { ElementInfo, Rect } from '../runtime/protocol.ts';
@@ -29,6 +29,7 @@ export function useInspect(
   const key = `${frame}:${ids.join(',')}`;
   const [read, setRead] = useState<Read | null>(null);
   const [expired, setExpired] = useState<string | null>(null);
+  const lastChangeAt = useRef(0);
 
   useEffect(() => {
     let live = true;
@@ -37,6 +38,7 @@ export function useInspect(
       .slice(frame.length + 1)
       .split(',')
       .filter(Boolean);
+    if (!frame || list.length === 0) return;
     const request = async () => {
       seq += 1;
       const mine = seq;
@@ -58,7 +60,12 @@ export function useInspect(
       }
       setRead({ key, infos, parents });
     };
-    const first = setTimeout(() => void request(), INSPECT_DELAY_MS);
+    // Single-click picks inspect immediately (0ms lag); rapid scrubbing (marquee/arrow keys) debounces.
+    const now = performance.now();
+    const rapid = now - lastChangeAt.current < INSPECT_DELAY_MS;
+    lastChangeAt.current = now;
+    const first = rapid ? setTimeout(() => void request(), INSPECT_DELAY_MS) : undefined;
+    if (!rapid) void request();
     const keep = setTimeout(() => setExpired(key), KEEP_PREVIOUS_MS);
     const off = edit.onLayout(() => void request());
     return () => {

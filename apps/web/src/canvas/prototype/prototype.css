@@ -1,7 +1,7 @@
 /* The Prototype pane (CANVAS-PROTO-020), on the panel primitives. */
 
 .proto-pane {
-  --proto-muted: #8a8a8a;
+  --proto-muted: var(--uo-text-muted);
   color: #1e1e1e;
   font-size: 11px;
 }
@@ -117,11 +117,11 @@
 }
 
 .proto-badge[data-error] rect {
-  fill: var(--x-red, #c42b1c);
+  fill: var(--uo-danger);
 }
 
 .proto-badge[data-error] .proto-badge-curve {
-  stroke: var(--x-red, #c42b1c);
+  stroke: var(--uo-danger);
 }
 
 .proto-start-flag rect {

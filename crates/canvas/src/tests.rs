@@ -21,12 +21,18 @@ fn guarded(ops: &[Op]) -> std::result::Result<(), String> {
         if !walk(&value) {
             return Err(format!("an unguarded restoreHtml: {value}"));
         }
-        if let Op::Html(crate::html::ElementOp::SetDocument { frame, .. }) = op {
+        if let Op::Html(op) = op
+            && let crate::html::ElementOp::SetDocument { frame, .. } = op.as_ref()
+        {
             let guard = n.checked_sub(1).map(|p| &ops[p]);
             let is_guard = matches!(
                 guard,
-                Some(Op::Html(crate::html::ElementOp::RestoreRegion { frame: f, edit, region: Some(r), .. }))
-                    if f == frame && edit.length == 0 && edit.text.is_empty() && r.at == 0
+                Some(Op::Html(g))
+                    if matches!(
+                        g.as_ref(),
+                        crate::html::ElementOp::RestoreRegion { frame: f, edit, region: Some(r), .. }
+                            if f == frame && edit.length == 0 && edit.text.is_empty() && r.at == 0
+                    )
             );
             if !is_guard {
                 return Err(format!("setDocument without a state guard: {value}"));
@@ -95,7 +101,7 @@ fn pages_frames_assets_and_undo_restore_exact_state() {
     let bytes = png(2, 2);
     let add = canvas
         .apply(
-            vec![Op::Canvas(crate::op::CanvasOp::AddAsset {
+            vec![Op::from(crate::op::CanvasOp::AddAsset {
                 id: "a1".into(),
                 name: "dot.png".into(),
                 mime: "image/png".into(),

@@ -38,7 +38,7 @@ pub struct ConditionalRule {
     pub effect: ConditionalEffect,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
@@ -140,6 +140,146 @@ pub enum ConditionalEffect {
     },
 }
 
+const CONDITIONAL_EFFECT_VARIANTS: &[&str] = &[
+    "condition",
+    "cellValue",
+    "dateOccurring",
+    "errors",
+    "duplicate",
+    "rank",
+    "average",
+    "dataBar",
+    "colorScale",
+    "icons",
+];
+
+impl ConditionalEffect {
+    #[allow(clippy::too_many_lines)]
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "condition" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "condition" => condition: Condition, req "format" => format: FormatPatch },
+                Self::Condition { condition, format }
+            ),
+            "cellValue" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                {
+                    req "operator" => operator: ValidationOperator,
+                    req "formulas" => formulas: Vec<String>,
+                    req "format" => format: FormatPatch
+                },
+                Self::CellValue { operator, formulas, format }
+            ),
+            "dateOccurring" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "period" => period: DatePeriod, req "format" => format: FormatPatch },
+                Self::DateOccurring { period, format }
+            ),
+            "errors" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "errors" => errors: bool, req "format" => format: FormatPatch },
+                Self::Errors { errors, format }
+            ),
+            "duplicate" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "unique" => unique: bool, req "format" => format: FormatPatch },
+                Self::Duplicate { unique, format }
+            ),
+            "rank" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                {
+                    req "bottom" => bottom: bool,
+                    req "percent" => percent: bool,
+                    req "count" => count: u32,
+                    req "format" => format: FormatPatch
+                },
+                Self::Rank { bottom, percent, count, format }
+            ),
+            "average" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                {
+                    req "below" => below: bool,
+                    def "equal" => equal: bool,
+                    def "stdDev" => std_dev: u8,
+                    req "format" => format: FormatPatch
+                },
+                Self::Average { below, equal, std_dev, format }
+            ),
+            "dataBar" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                {
+                    req "color" => color: String,
+                    def "gradient" => gradient: bool,
+                    opt "negativeColor" => negative_color: String,
+                    opt "min" => min: Threshold,
+                    opt "max" => max: Threshold,
+                    def "barOnly" => bar_only: bool,
+                    def "legacy" => legacy: bool
+                },
+                Self::DataBar {
+                    color,
+                    gradient,
+                    negative_color,
+                    min,
+                    max,
+                    bar_only,
+                    legacy,
+                }
+            ),
+            "colorScale" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { raw "stops" => stops: Vec<ColorStop>, color_stops_str },
+                Self::ColorScale { stops }
+            ),
+            "icons" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                {
+                    req "set" => set: IconSet,
+                    raw "thresholds" => thresholds: Vec<Threshold>, thresholds_str,
+                    req "reverse" => reverse: bool,
+                    def "iconOnly" => icon_only: bool
+                },
+                Self::Icons { set, thresholds, reverse, icon_only }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                CONDITIONAL_EFFECT_VARIANTS,
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ConditionalEffect {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
+}
+
 #[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_zero(n: &u8) -> bool {
     *n == 0
@@ -165,7 +305,7 @@ pub enum DatePeriod {
 
 /// A point of a color scale, data bar or icon set, as Excel's rule editor chooses one.
 /// Percent and percentile are 0 to 100; a formula (`=...`) is worked out at the rule's anchor.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
@@ -183,6 +323,57 @@ pub enum Threshold {
     Formula { formula: String },
 }
 
+impl Threshold {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "min" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::Min),
+            "max" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::Max),
+            "number" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "value" => value: f64 },
+                Self::Number { value }
+            ),
+            "percent" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "value" => value: f64 },
+                Self::Percent { value }
+            ),
+            "percentile" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "value" => value: f64 },
+                Self::Percentile { value }
+            ),
+            "formula" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "formula" => formula: String },
+                Self::Formula { formula }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["min", "max", "number", "percent", "percentile", "formula"],
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Threshold {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -194,45 +385,34 @@ pub struct ColorStop {
 
 // Files of versions 6 to 9 wrote a stop as `{ percent, color }` and an icon threshold as a
 // percent: both still read.
-fn color_stops<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<ColorStop>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Stop {
-        Current(ColorStop),
-        Percent(PercentStop),
-    }
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct PercentStop {
-        percent: f64,
-        color: String,
-    }
-    Ok(Vec::<Stop>::deserialize(d)?
-        .into_iter()
-        .map(|stop| match stop {
-            Stop::Current(stop) => stop,
-            Stop::Percent(PercentStop { percent, color }) => ColorStop {
-                at: Threshold::Percent { value: percent },
-                color,
-            },
-        })
-        .collect())
+fn color_stops_str(raw: &str) -> Result<Vec<ColorStop>, serde_json::Error> {
+    usual_base::de::parse_array(raw, |item| {
+        let obj = usual_base::de::scan_object(item)?;
+        if obj.has("percent") {
+            usual_base::de_map!(
+                obj,
+                ColorStop,
+                deny(""),
+                { req "percent" => percent: f64, req "color" => color: String },
+                ColorStop {
+                    at: Threshold::Percent { value: percent },
+                    color,
+                }
+            )
+        } else {
+            serde_json::from_str::<ColorStop>(item)
+        }
+    })
 }
 
-fn thresholds<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Threshold>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Point {
-        Percent(f64),
-        Current(Threshold),
-    }
-    Ok(Vec::<Point>::deserialize(d)?
-        .into_iter()
-        .map(|point| match point {
-            Point::Percent(value) => Threshold::Percent { value },
-            Point::Current(threshold) => threshold,
-        })
-        .collect())
+fn thresholds_str(raw: &str) -> Result<Vec<Threshold>, serde_json::Error> {
+    usual_base::de::parse_array(raw, |item| {
+        if item.trim_start().starts_with('{') {
+            Threshold::from_json_str(item)
+        } else {
+            serde_json::from_str::<f64>(item).map(|value| Threshold::Percent { value })
+        }
+    })
 }
 
 /// The icon treatment and bin count. Each set orders its icons from lowest to highest.
@@ -304,6 +484,10 @@ pub struct ConditionalFormat {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub hide_value: bool,
+    /// Pre-formatted display string when a matching rule sets `numberFormat` on a numeric cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub shown: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -755,6 +939,7 @@ impl Workbook {
                             data_bar: None,
                             icon: None,
                             hide_value: false,
+                            shown: None,
                         });
                         if result.border.is_none() {
                             result.border.clone_from(&rule.border);
@@ -765,12 +950,21 @@ impl Workbook {
             }
         }
         Ok(result
-            .into_values()
-            .filter(|result| {
-                !result.format.is_empty()
-                    || result.border.is_some()
-                    || result.data_bar.is_some()
-                    || result.icon.is_some()
+            .into_iter()
+            .filter_map(|(at, mut cf)| {
+                let non_empty = !cf.format.is_empty()
+                    || cf.border.is_some()
+                    || cf.data_bar.is_some()
+                    || cf.icon.is_some();
+                if !non_empty {
+                    return None;
+                }
+                if let Change::Set(ref nf) = cf.format.number_format
+                    && let Value::Number(n) = self.calculated_value_at(index, at)
+                {
+                    cf.shown = Some(crate::numfmt::format_number(n, Some(nf)).text);
+                }
+                Some(cf)
             })
             .collect())
     }
@@ -956,7 +1150,7 @@ impl Stats {
             return stats;
         }
         stats.numbers = values.iter().filter_map(number).collect();
-        usual_ooxml::sort::sort_by(&mut stats.numbers, f64::total_cmp);
+        usual_base::sort::sort_by(&mut stats.numbers, f64::total_cmp);
         let numbers = &stats.numbers;
         let resolve =
             |threshold: &Threshold| resolve_threshold(workbook, sheet, rule, threshold, numbers);
@@ -1103,20 +1297,7 @@ fn rule_values(workbook: &Workbook, sheet: usize, ranges: &[Range]) -> Vec<Value
     let data = &workbook.sheets[sheet];
     let mut cells = BTreeSet::new();
     for range in ranges {
-        let from = CellRef {
-            row: range.start_row,
-            col: range.start_col,
-        };
-        let to = CellRef {
-            row: range.end_row,
-            col: range.end_col,
-        };
-        cells.extend(
-            data.cells
-                .range(from..=to)
-                .map(|(&at, _)| at)
-                .filter(|&at| range.has(at)),
-        );
+        cells.extend(data.cells.range(*range).map(|(at, _)| at));
     }
     let spilled = workbook.formulas.spilled_cells(sheet);
     cells.extend(

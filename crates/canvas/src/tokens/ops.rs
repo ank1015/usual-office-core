@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::error::{Code, Error};
+use super::error::{Error, code};
 use super::model::{
     MAX_DESCRIPTION, MAX_THEMES, MAX_TOKENS, Stamp, Theme, Token, TokenKind, TokenValue, Tokens,
     alias_of, is_id, is_theme_name, is_token_name, normalize_name, normalize_value,
@@ -272,7 +272,7 @@ pub fn apply(state: &mut Tokens, op: &TokenOp, stamp: &Stamp) -> Result<Applied,
             check_new_id(&next, id)?;
             if next.tokens.len() >= MAX_TOKENS {
                 return Err(Error::new(
-                    Code::TooLarge,
+                    code::TOO_LARGE,
                     "a canvas tab holds at most 500 tokens",
                 ));
             }
@@ -308,7 +308,7 @@ pub fn apply(state: &mut Tokens, op: &TokenOp, stamp: &Stamp) -> Result<Applied,
             order,
         } => {
             let Some(old) = next.token(token).cloned() else {
-                return Err(Error::not_found(format!("no token {token}")));
+                return Err(Error::not_found_msg(format!("no token {token}")));
             };
             let mut updated = old.clone();
             if let Some(name) = name {
@@ -381,11 +381,11 @@ pub fn apply(state: &mut Tokens, op: &TokenOp, stamp: &Stamp) -> Result<Applied,
         }
         TokenOp::DeleteToken { token } => {
             let Some(old) = next.token(token).cloned() else {
-                return Err(Error::not_found(format!("no token {token}")));
+                return Err(Error::not_found_msg(format!("no token {token}")));
             };
             if let Some(other) = next.naming(&old.name).first() {
                 return Err(Error::new(
-                    Code::Aliased,
+                    code::ALIASED,
                     format!(
                         "{} names {} in its value; change that value first",
                         other.name, old.name
@@ -399,7 +399,7 @@ pub fn apply(state: &mut Tokens, op: &TokenOp, stamp: &Stamp) -> Result<Applied,
             check_new_id(&next, id)?;
             if next.themes.len() >= MAX_THEMES {
                 return Err(Error::new(
-                    Code::TooLarge,
+                    code::TOO_LARGE,
                     "a canvas tab holds at most 8 themes besides the default",
                 ));
             }
@@ -493,7 +493,7 @@ pub fn apply(state: &mut Tokens, op: &TokenOp, stamp: &Stamp) -> Result<Applied,
                 Some(value) => {
                     check_theme_name(&next, &value.name, Some(theme))?;
                     if next.themes.len() >= MAX_THEMES {
-                        return Err(Error::new(Code::TooLarge, "more than 8 themes"));
+                        return Err(Error::new(code::TOO_LARGE, "more than 8 themes"));
                     }
                     let at = place(Some(value.index), next.themes.len());
                     next.themes.insert(
@@ -661,7 +661,7 @@ fn theme_at(state: &Tokens, id: &str) -> Result<(usize, Theme), Error> {
         .iter()
         .position(|t| t.id == id)
         .map(|at| (at, state.themes[at].clone()))
-        .ok_or_else(|| Error::not_found(format!("no theme {id}")))
+        .ok_or_else(|| Error::not_found_msg(format!("no theme {id}")))
 }
 
 fn check_new_id(state: &Tokens, id: &str) -> Result<(), Error> {
@@ -672,7 +672,7 @@ fn check_new_id(state: &Tokens, id: &str) -> Result<(), Error> {
     }
     if state.token(id).is_some() || state.theme(id).is_some() {
         return Err(Error::new(
-            Code::DuplicateId,
+            code::DUPLICATE_ID,
             format!("the id {id} is already used"),
         ));
     }
@@ -681,7 +681,7 @@ fn check_new_id(state: &Tokens, id: &str) -> Result<(), Error> {
 
 fn check_theme_exists(state: &Tokens, id: &str) -> Result<(), Error> {
     if state.theme(id).is_none() {
-        return Err(Error::not_found(format!("no theme {id}")));
+        return Err(Error::not_found_msg(format!("no theme {id}")));
     }
     Ok(())
 }
@@ -792,12 +792,12 @@ fn check_aliases(state: &Tokens, id: &str) -> Result<(), Error> {
             if chain.contains(&next) {
                 chain.push(next);
                 return Err(Error::new(
-                    Code::AliasLoop,
+                    code::ALIAS_LOOP,
                     format!("the aliases loop: {}", chain.join(" -> ")),
                 ));
             }
             let Some(found) = state.named(next) else {
-                return Err(Error::not_found(format!(
+                return Err(Error::not_found_msg(format!(
                     "{} aliases {next}, which is not a token of this tab",
                     token.name
                 )));

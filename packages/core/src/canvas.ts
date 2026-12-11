@@ -1,11 +1,48 @@
 // The canvas engine (spec/canvas): one `Canvas` handle per canvas tab, its operations applied
 // in atomic batches with a context, and its reads.
 
-import { CoreError } from './errors.ts';
-import { parseJson, toJson } from './json.ts';
+import { assetBytes, registerAssetHasher } from './assets.ts';
+import { call } from './errors.ts';
+import {
+  consumeCheckpointDelta,
+  packChunks,
+  type CheckpointDelta,
+  type ChunkSource,
+} from './checkpoint.ts';
+import { opsToJsonWithBinaries, packBinaries, parseJson, toJson } from './json.ts';
 import { instrument } from './boundaryPerf.ts';
 export { CoreError } from './errors.ts';
-import { Canvas as WasmCanvas } from '../wasm/usual_wasm.js';
+import initCanvas, {
+  initSync as initCanvasSync,
+  Canvas as WasmCanvas,
+  hashAsset as wasmCanvasHashAsset,
+} from '../wasm-canvas/usual_wasm_canvas.js';
+
+let canvasLoading: Promise<void> | undefined;
+let canvasLoaded = false;
+
+/** Lazily fetches and instantiates `usual_wasm_canvas_bg.wasm` once (for canvas & HTML tabs). */
+export function loadCanvas(): Promise<void> {
+  if (canvasLoaded) return Promise.resolve();
+  canvasLoading ??= initCanvas().then(() => {
+    canvasLoaded = true;
+    registerAssetHasher(wasmCanvasHashAsset);
+  });
+  return canvasLoading;
+}
+
+/** Synchronously instantiates `usual_wasm_canvas_bg.wasm` (used in Node/Vitest and custom hosts). */
+export function loadCanvasSync(wasm: BufferSource | WebAssembly.Module): void {
+  initCanvasSync({ module: wasm });
+  canvasLoaded = true;
+  canvasLoading = Promise.resolve();
+  registerAssetHasher(wasmCanvasHashAsset);
+}
+
+/** Returns whether the lazy canvas engine WASM module has been loaded. */
+export function isCanvasLoaded(): boolean {
+  return canvasLoaded;
+}
 
 // The opt-in boundary profiler (`boundaryPerf.ts`): Vite folds this away in ordinary builds.
 declare const UOC_BOUNDARY_PERF: boolean;
@@ -88,7 +125,7 @@ import type {
   CanvasLayerEntry as LayerEntry,
   CanvasVersionEntry as VersionEntry,
   CanvasVersionHtmlOptions as VersionHtmlOptions,
-} from '../wasm/usual_wasm.js';
+} from '../wasm-canvas/usual_wasm_canvas.js';
 
 export type {
   CanvasAncestor as Ancestor,
@@ -182,7 +219,7 @@ export type {
   CanvasTokensQuery as TokensQuery,
   CanvasTokenUsage as TokenUsage,
   CanvasVersionEntry as VersionEntry,
-} from '../wasm/usual_wasm.js';
+} from '../wasm-canvas/usual_wasm_canvas.js';
 
 /** A component definition; a component without code has `code: null`. */
 export type ComponentDef = Omit<CanvasComponentDef, 'code'> & { code: CodeLink | null };
@@ -231,30 +268,6 @@ export type EditorDelta = Omit<CanvasEditorDelta, 'assetHashes' | 'commentCounts
   commentCounts?: Record<string, CommentCount>;
 };
 
-/**
- * The canvas engine's refusals, thrown as Errors whose message is `{ code, message, details? }`
- * as JSON, as `CoreError`s.
- */
-function call<T>(fn: () => T): T {
-  try {
-    return fn();
-  } catch (error) {
-    const text = error instanceof Error ? error.message : String(error);
-    let refusal: { code?: unknown; message?: unknown; details?: unknown } | undefined;
-    try {
-      refusal = JSON.parse(text) as typeof refusal;
-    } catch {
-      refusal = undefined;
-    }
-    if (typeof refusal?.code === 'string' && typeof refusal.message === 'string') {
-      throw new CoreError(refusal.code, refusal.message, refusal.details);
-    }
-    const coded = /^\[([a-zA-Z_]+)\] (.*)$/s.exec(text);
-    if (coded?.[1] !== undefined && coded[2] !== undefined) throw new CoreError(coded[1], coded[2]);
-    throw new CoreError('unknown', text);
-  }
-}
-
 /** A read the engine returns as JSON. */
 function read<T>(fn: () => string): T {
   return parseJson<T>(call(fn));
@@ -263,17 +276,25 @@ function read<T>(fn: () => string): T {
 /** An optional argument, sent as JSON. */
 const optional = (value: object | undefined) => (value === undefined ? undefined : toJson(value));
 
-/** A batch the engine returns: its JSON, optional editor delta, and side-channel asset bytes. */
+/** A batch the engine returns: either a 1-call JSON string (fast path when no sideband bytes)
+ * or a `CanvasBatchResult` handle carrying sideband asset bytes. */
 function applied(
-  result: {
-    takeJson(): string;
-    takeData(): Uint8Array;
-    takeLengths(): Uint32Array;
-    takeDelta(): string | undefined;
-    free(): void;
-  },
+  result:
+    | string
+    | {
+        takeJson(): string;
+        takeData(): Uint8Array;
+        takeLengths(): Uint32Array;
+        takeDelta(): string | undefined;
+        free(): void;
+      },
   onDelta?: (delta: EditorDelta | undefined) => void,
 ): Applied {
+  if (typeof result === 'string') {
+    const wire = parseJson<{ applied: Applied; delta?: EditorDelta }>(result);
+    onDelta?.(wire.delta);
+    return wire.applied;
+  }
   let json: string;
   let data: Uint8Array;
   let lengths: Uint32Array;
@@ -310,35 +331,6 @@ function applied(
   return batch;
 }
 
-/** Byte strings one after another, with where each ends. */
-function packed(parts: Uint8Array[]): { data: Uint8Array; lengths: Uint32Array } {
-  const lengths = Uint32Array.from(parts, (part) => part.length);
-  const data = new Uint8Array(lengths.reduce((sum, length) => sum + length, 0));
-  let at = 0;
-  for (const part of parts) {
-    data.set(part, at);
-    at += part.length;
-  }
-  return { data, lengths };
-}
-
-// Operations cross as JSON, read by the reader the file needs. A property set to `undefined` is
-// left out (as if not given: it never clears a field), a lone surrogate reads as U+FFFD, and each
-// `Uint8Array` crosses beside the JSON, named in it as `{ "$bytes": index }`.
-const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
-function opsJson(input: Op | Op[]) {
-  const binaries: Uint8Array[] = [];
-  const json = JSON.stringify(input, (_key, value: unknown) => {
-    if (value instanceof Uint8Array) {
-      binaries.push(value);
-      return { $bytes: binaries.length - 1 };
-    }
-    if (typeof value === 'string') return value.replace(loneSurrogate, '�');
-    return value;
-  });
-  return { json, ...packed(binaries) };
-}
-
 /**
  * One canvas tab, held in the engine's memory. Call `free()` (or use `using`) when done with it.
  */
@@ -354,6 +346,27 @@ export class Canvas implements Disposable {
   /** Registers a synchronous listener invoked whenever `apply`, `commitUnit`, or `setLibraries` emits a delta. */
   setDeltaListener(listener: ((delta: EditorDelta) => void) | undefined): void {
     this.#deltaListener = listener;
+  }
+
+  static fromCheckpointPacked(bytes: Uint8Array): Canvas {
+    return new Canvas(call(() => WasmCanvas.fromCheckpointPacked(bytes)));
+  }
+
+  static fromCheckpoint(manifest: Uint8Array, chunks: ChunkSource): Canvas {
+    const { keys, data, lengths } = packChunks(chunks);
+    return new Canvas(call(() => WasmCanvas.fromCheckpoint(manifest, keys, data, lengths)));
+  }
+
+  checkpointPacked(): Uint8Array<ArrayBuffer> {
+    return this.#inner.checkpointPacked() as Uint8Array<ArrayBuffer>;
+  }
+
+  checkpointFull(): CheckpointDelta {
+    return consumeCheckpointDelta(this.#inner.checkpointFull());
+  }
+
+  checkpointDirty(): CheckpointDelta {
+    return consumeCheckpointDelta(this.#inner.checkpointDirty());
   }
 
   #emitDelta(delta: EditorDelta | undefined): void {
@@ -398,7 +411,7 @@ export class Canvas implements Disposable {
         : assetData instanceof Map
           ? [...assetData]
           : Object.entries(assetData);
-    const { data, lengths } = packed(entries.map(([, bytes]) => bytes));
+    const { data, lengths } = packBinaries(entries.map(([, bytes]) => bytes));
     const ids = entries.map(([id]) => id);
     const loading = options.loading === true;
     return new Canvas(call(() => WasmCanvas.fromJson(json, ids, data, lengths, loading)));
@@ -430,7 +443,7 @@ export class Canvas implements Disposable {
 
   /** Applies one operation, or an array as one atomic batch. Apply `reverse` to undo it. */
   apply(input: Op | Op[], context: Context): Applied {
-    const { json, data, lengths } = opsJson(input);
+    const { json, data, lengths } = opsToJsonWithBinaries(input, assetBytes);
     const cx = JSON.stringify(context);
     return applied(
       call(() => this.#inner.apply(json, data, lengths, cx)),
@@ -440,7 +453,7 @@ export class Canvas implements Disposable {
 
   /** Runs a batch as `apply` would and undoes it: what it would change, or why it is refused. */
   check(input: Op | Op[], context: Context): Checked {
-    const { json, data, lengths } = opsJson(input);
+    const { json, data, lengths } = opsToJsonWithBinaries(input, assetBytes);
     const cx = JSON.stringify(context);
     return read(() => this.#inner.check(json, data, lengths, cx));
   }
@@ -692,7 +705,7 @@ export class Canvas implements Disposable {
   setLibraries(libraries: Library[], assets: LibraryAsset[] = []): void {
     const json = toJson(libraries);
     const meta = toJson(assets.map(({ bytes: _bytes, ...asset }) => asset));
-    const { data, lengths } = packed(assets.map((asset) => asset.bytes));
+    const { data, lengths } = packBinaries(assets.map((asset) => asset.bytes));
     call(() => this.#inner.setLibraries(json, meta, data, lengths));
     if (this.#deltaListener) {
       const delta = this.consumeEditorDelta();

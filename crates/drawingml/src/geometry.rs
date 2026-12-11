@@ -15,7 +15,9 @@
 
 use crate::xml::Empty;
 use crate::{xml_choice, xml_element};
+#[cfg(feature = "geometry-data")]
 use std::collections::BTreeMap;
+#[cfg(feature = "geometry-data")]
 use std::sync::OnceLock;
 
 xml_element! {
@@ -175,6 +177,7 @@ xml_choice! {
 }
 
 /// One segment of an evaluated path, in the shape's own coordinates (its box from 0, 0).
+#[cfg(feature = "geometry-data")]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Segment {
     MoveTo(f64, f64),
@@ -185,6 +188,7 @@ pub enum Segment {
 }
 
 /// An evaluated path.
+#[cfg(feature = "geometry-data")]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Outline {
     /// `norm`, `lighten`, `lightenLess`, `darken`, `darkenLess` or `none`.
@@ -194,6 +198,7 @@ pub struct Outline {
 }
 
 /// A geometry evaluated at a size.
+#[cfg(feature = "geometry-data")]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Evaluated {
     pub paths: Vec<Outline>,
@@ -206,14 +211,17 @@ pub struct Evaluated {
 }
 
 /// `DrawingML` angles are 60,000ths of a degree.
+#[cfg(feature = "geometry-data")]
 const DEG: f64 = 60_000.0;
 
 /// The values of a geometry's guides at a size: built in, adjust values, then guides in order.
+#[cfg(feature = "geometry-data")]
 #[derive(Debug, Clone)]
 pub struct Guides {
     values: BTreeMap<String, f64>,
 }
 
+#[cfg(feature = "geometry-data")]
 impl Guides {
     /// The built-in guides for a `w` × `h` box.
     pub fn new(w: f64, h: f64) -> Self {
@@ -260,7 +268,11 @@ impl Guides {
     }
 
     pub fn set(&mut self, name: &str, value: f64) {
-        self.values.insert(name.to_owned(), value);
+        if let Some(slot) = self.values.get_mut(name) {
+            *slot = value;
+        } else {
+            self.values.insert(name.to_owned(), value);
+        }
     }
 
     /// Works out a formula (§20.1.9.11) and gives the guide its value.
@@ -326,10 +338,12 @@ impl Guides {
     }
 }
 
+#[cfg(feature = "geometry-data")]
 fn adjusts(list: Option<&GuideList>) -> impl Iterator<Item = &Guide> {
     list.into_iter().flat_map(|l| l.guides.iter())
 }
 
+#[cfg(feature = "geometry-data")]
 impl CustomGeometry {
     /// Evaluates it for a `w` × `h` box, with adjust values that replace its defaults.
     pub fn evaluate(&self, w: f64, h: f64, adjust: Option<&GuideList>) -> Evaluated {
@@ -396,8 +410,60 @@ impl CustomGeometry {
             handles,
         }
     }
+
+    /// Builds the base guides (`Guides::new(w, h)` plus this geometry's default `av_lst`), which
+    /// can be reused across many adjust samples.
+    pub fn base_guides(&self, w: f64, h: f64) -> Guides {
+        let mut g = Guides::new(w, h);
+        for gd in adjusts(self.av_lst.as_deref()) {
+            if let (Some(n), Some(f)) = (&gd.name, &gd.fmla) {
+                g.define(n, f);
+            }
+        }
+        g
+    }
+
+    /// Evaluates the geometry's guides starting from a pre-built `base` (built-in guides +
+    /// default `av_lst`), overriding adjust values directly from `(name, value)` pairs without
+    /// formatting or parsing `"val ..."` strings.
+    pub fn evaluate_guides(&self, base: &Guides, adjust: &[(String, f64)]) -> Guides {
+        let mut g = base.clone();
+        for (name, val) in adjust {
+            g.set(name, val.round());
+        }
+        for gd in adjusts(self.gd_lst.as_deref()) {
+            if let (Some(n), Some(f)) = (&gd.name, &gd.fmla) {
+                g.define(n, f);
+            }
+        }
+        g
+    }
+
+    /// Evaluates a single adjust handle's `(x, y)` position without evaluating any paths or
+    /// formatting `"val ..."` strings.
+    pub fn evaluate_handle(
+        &self,
+        base: &Guides,
+        adjust: &[(String, f64)],
+        handle: usize,
+    ) -> Option<(f64, f64)> {
+        let h = self.ah_lst.as_deref()?.handles.get(handle)?;
+        let g = self.evaluate_guides(base, adjust);
+        let pos = match h {
+            AdjustHandle::Xy(h) => h.pos.as_deref(),
+            AdjustHandle::Polar(h) => h.pos.as_deref(),
+        };
+        Some(match pos {
+            Some(p) => (
+                g.get(p.x.as_deref().unwrap_or("0")),
+                g.get(p.y.as_deref().unwrap_or("0")),
+            ),
+            None => (0.0, 0.0),
+        })
+    }
 }
 
+#[cfg(feature = "geometry-data")]
 fn evaluate_path(path: &Path, g: &Guides, w: f64, h: f64) -> Outline {
     // A path's own space, when it gives one, is scaled to the box.
     let sx = match path.w {
@@ -469,12 +535,14 @@ fn evaluate_path(path: &Path, g: &Guides, w: f64, h: f64) -> Outline {
 
 /// The parametric angle of an ellipse that is at a visual angle (degrees) from its centre:
 /// `DrawingML`'s arc angles are the visual ones.
+#[cfg(feature = "geometry-data")]
 fn parametric(angle: f64, wr: f64, hr: f64) -> f64 {
     let a = angle.to_radians();
     (wr * a.sin()).atan2(hr * a.cos())
 }
 
 /// Appends an arc as cubic Béziers of at most a quarter turn each; gives its end.
+#[cfg(feature = "geometry-data")]
 fn arc(
     segments: &mut Vec<Segment>,
     from: (f64, f64),
@@ -531,6 +599,7 @@ fn arc(
 /// # Errors
 ///
 /// When the text is not XML.
+#[cfg(feature = "geometry-data")]
 pub fn parse_definitions(xml: &str) -> Result<BTreeMap<String, CustomGeometry>, String> {
     let root = usual_ooxml::tree::parse(xml)?;
     let cx = crate::xml::Cx::new(xml);
@@ -546,41 +615,120 @@ pub fn parse_definitions(xml: &str) -> Result<BTreeMap<String, CustomGeometry>, 
 }
 
 mod packed {
-    #![allow(clippy::unreadable_literal)]
+    #![allow(clippy::unreadable_literal, dead_code)]
     include!(concat!(env!("OUT_DIR"), "/sizes.rs"));
+    #[cfg(feature = "geometry-data")]
     pub const SHAPES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shapes.deflate"));
+    #[cfg(feature = "geometry-data")]
     pub const WARPS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/warps.deflate"));
 }
 
-/// Definitions packed by the build (`build.rs`), unpacked and read.
-fn unpack(data: &[u8], size: usize) -> BTreeMap<String, CustomGeometry> {
-    usual_ooxml::inflate::inflate(data, size)
+/// Unpacks a deflated XML blob once into a static string.
+#[cfg(feature = "geometry-data")]
+fn inflate_xml(data: &[u8], size: usize) -> String {
+    usual_base::inflate::inflate(data, size)
         .ok()
         .and_then(|b| String::from_utf8(b).ok())
-        .and_then(|xml| parse_definitions(&xml).ok())
         .unwrap_or_default()
 }
 
+#[cfg(feature = "geometry-data")]
+fn shapes_xml() -> &'static str {
+    static XML: OnceLock<String> = OnceLock::new();
+    XML.get_or_init(|| inflate_xml(packed::SHAPES, packed::SHAPES_SIZE))
+}
+
+#[cfg(feature = "geometry-data")]
+fn warps_xml() -> &'static str {
+    static XML: OnceLock<String> = OnceLock::new();
+    XML.get_or_init(|| inflate_xml(packed::WARPS, packed::WARPS_SIZE))
+}
+
+#[cfg(feature = "geometry-data")]
+fn parse_single_preset(xml: &str, start: usize, end: usize) -> CustomGeometry {
+    let slice = &xml[start..end];
+    // Re-attach the DrawingML namespace that `build.rs` hoisted to the root element.
+    let mut wrapped = String::with_capacity(slice.len() + 80);
+    wrapped.push_str("<r xmlns=\"http://schemas.openxmlformats.org/drawingml/2006/main\">");
+    wrapped.push_str(slice);
+    wrapped.push_str("</r>");
+    let Ok(root) = usual_ooxml::tree::parse(&wrapped) else {
+        return CustomGeometry::default();
+    };
+    let cx = crate::xml::Cx::new(&wrapped);
+    root.elements()
+        .next()
+        .map(|e| <CustomGeometry as crate::xml::XmlElement>::read(e, &cx))
+        .unwrap_or_default()
+}
+
+/// Returns whether `name` is one of the 187 standard ECMA-376 preset geometries without inflating
+/// or parsing any XML.
+pub fn is_preset_name(name: &str) -> bool {
+    packed::SHAPES_ENTRIES
+        .binary_search_by_key(&name, |&(n, _, _)| n)
+        .is_ok()
+}
+
+/// Returns whether `name` is one of the preset text warp names without inflating or parsing XML.
+pub fn is_text_warp_name(name: &str) -> bool {
+    packed::WARPS_ENTRIES
+        .binary_search_by_key(&name, |&(n, _, _)| n)
+        .is_ok()
+}
+
+/// Returns one preset geometry's definition, inflating and parsing ONLY that preset on first use.
+#[cfg(feature = "geometry-data")]
+pub fn preset(name: &str) -> Option<&'static CustomGeometry> {
+    static CACHE: [OnceLock<CustomGeometry>; packed::SHAPES_COUNT] =
+        [const { OnceLock::new() }; packed::SHAPES_COUNT];
+    let idx = packed::SHAPES_ENTRIES
+        .binary_search_by_key(&name, |&(n, _, _)| n)
+        .ok()?;
+    Some(CACHE[idx].get_or_init(|| {
+        let (_, start, end) = packed::SHAPES_ENTRIES[idx];
+        parse_single_preset(shapes_xml(), start, end)
+    }))
+}
+
+/// Returns one preset text warp's definition, inflating and parsing ONLY that warp on first use.
+#[cfg(feature = "geometry-data")]
+pub fn text_warp(name: &str) -> Option<&'static CustomGeometry> {
+    static CACHE: [OnceLock<CustomGeometry>; packed::WARPS_COUNT] =
+        [const { OnceLock::new() }; packed::WARPS_COUNT];
+    let idx = packed::WARPS_ENTRIES
+        .binary_search_by_key(&name, |&(n, _, _)| n)
+        .ok()?;
+    Some(CACHE[idx].get_or_init(|| {
+        let (_, start, end) = packed::WARPS_ENTRIES[idx];
+        parse_single_preset(warps_xml(), start, end)
+    }))
+}
+
 /// The 187 preset geometries of ECMA-376 (`presetShapeDefinitions.xml`, in `data/`), read once.
+#[cfg(feature = "geometry-data")]
 pub fn presets() -> &'static BTreeMap<String, CustomGeometry> {
     static PRESETS: OnceLock<BTreeMap<String, CustomGeometry>> = OnceLock::new();
-    PRESETS.get_or_init(|| unpack(packed::SHAPES, packed::SHAPES_SIZE))
+    PRESETS.get_or_init(|| parse_definitions(shapes_xml()).unwrap_or_default())
 }
 
 /// The preset text warps (`presetTextWarpDefinitions.xml`), read once: each is a pair of paths,
 /// the top and bottom lines text is bent between.
+#[cfg(feature = "geometry-data")]
 pub fn text_warps() -> &'static BTreeMap<String, CustomGeometry> {
     static WARPS: OnceLock<BTreeMap<String, CustomGeometry>> = OnceLock::new();
-    WARPS.get_or_init(|| unpack(packed::WARPS, packed::WARPS_SIZE))
+    WARPS.get_or_init(|| parse_definitions(warps_xml()).unwrap_or_default())
 }
 
+#[cfg(feature = "geometry-data")]
 impl PresetGeometry {
     /// Its preset's definition, when the engine has it.
     pub fn definition(&self) -> Option<&'static CustomGeometry> {
-        presets().get(self.prst.as_deref()?)
+        preset(self.prst.as_deref()?)
     }
 }
 
+#[cfg(feature = "geometry-data")]
 impl Geometry {
     /// Evaluates it for a `w` × `h` box: `None` for a preset the engine does not have.
     pub fn evaluate(&self, w: f64, h: f64) -> Option<Evaluated> {
@@ -591,7 +739,7 @@ impl Geometry {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "geometry-data"))]
 mod tests {
     use super::*;
 
@@ -670,5 +818,19 @@ mod tests {
             }
         }
         assert!(text_warps().contains_key("textArchUp"));
+        assert!(is_preset_name("rect"));
+        assert!(!is_preset_name("notAShape"));
+        for (name, geometry) in all {
+            assert!(is_preset_name(name), "{name} in SHAPE_ENTRIES");
+            assert_eq!(preset(name), Some(geometry), "{name} matches lazy parse");
+        }
+        for (name, warp) in text_warps() {
+            assert!(is_text_warp_name(name), "{name} in WARP_ENTRIES");
+            assert_eq!(
+                text_warp(name),
+                Some(warp),
+                "{name} matches lazy warp parse"
+            );
+        }
     }
 }

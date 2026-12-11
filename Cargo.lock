@@ -3,6 +3,12 @@
 version = 4
 
 [[package]]
+name = "adler2"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -68,6 +74,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
+name = "miniz_oxide"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316"
+dependencies = [
+ "adler2",
+]
+
+[[package]]
 name = "pin-project-lite"
 version = "0.2.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -110,6 +125,12 @@ dependencies = [
  "quote",
  "syn 3.0.10",
 ]
+
+[[package]]
+name = "rustc-hash"
+version = "2.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca420ddf5554e546a707e0ecb8bd311d505ee00b40982a7064b8bdc48aa59336"
 
 [[package]]
 name = "rustversion"
@@ -225,6 +246,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
+name = "smallvec"
+version = "1.16.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "syn"
 version = "2.0.119"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -277,12 +307,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
+name = "usual-base"
+version = "0.6.0"
+dependencies = [
+ "rustc-hash",
+ "schemars",
+ "serde",
+ "serde_json",
+ "smallvec",
+ "tsify",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "usual-book"
 version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
  "tsify",
+ "usual-base",
  "usual-canvas",
  "usual-core",
  "usual-sheets",
@@ -297,6 +341,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tsify",
+ "usual-base",
  "wasm-bindgen",
 ]
 
@@ -307,6 +352,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tsify",
+ "usual-base",
  "usual-core",
  "usual-ooxml",
  "wasm-bindgen",
@@ -316,13 +362,18 @@ dependencies = [
 name = "usual-drawingml"
 version = "0.6.0"
 dependencies = [
- "serde",
+ "usual-base",
  "usual-ooxml",
 ]
 
 [[package]]
 name = "usual-ooxml"
 version = "0.6.0"
+dependencies = [
+ "miniz_oxide",
+ "serde",
+ "usual-base",
+]
 
 [[package]]
 name = "usual-sheets"
@@ -332,6 +383,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tsify",
+ "usual-base",
  "usual-ooxml",
  "usual-sheets",
  "wasm-bindgen",
@@ -345,6 +397,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tsify",
+ "usual-base",
  "usual-drawingml",
  "usual-ooxml",
  "usual-slides",
@@ -358,11 +411,36 @@ dependencies = [
  "serde",
  "serde_json",
  "tsify",
+ "usual-base",
  "usual-book",
  "usual-canvas",
  "usual-core",
  "usual-sheets",
  "usual-slides",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "usual-wasm-io"
+version = "0.6.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "usual-base",
+ "usual-core",
+ "usual-sheets",
+ "usual-slides",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "usual-wasm-worker"
+version = "0.6.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "usual-base",
+ "usual-book",
  "wasm-bindgen",
 ]
 

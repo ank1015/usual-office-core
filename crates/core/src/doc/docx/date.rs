@@ -1,4 +1,4 @@
-use usual_ooxml::date::{civil_from_days, days_from_civil, validated_days};
+use usual_base::date::{civil_from_days, days_from_civil, validated_days};
 
 const FIRST_DAY: i32 = days_from_civil(1, 1, 1);
 const LAST_DAY: i32 = days_from_civil(9999, 12, 31);

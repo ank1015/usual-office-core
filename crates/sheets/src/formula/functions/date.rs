@@ -7,17 +7,6 @@ use crate::{FormulaError as Code, NumberFormatKind, Value};
 use super::super::eval::{Operand, Result, count, number, numeric_text};
 use super::{Call, num};
 
-/// Days from 1970-01-01 to a date in the proleptic Gregorian calendar (Howard Hinnant's).
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = (month + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
 /// Serial day 0 is 1970-01-01 less this many days.
 const UNIX_EPOCH: i64 = 25_569;
 
@@ -25,22 +14,19 @@ const UNIX_EPOCH: i64 = 25_569;
 pub(super) fn serial(year: i64, month: i64, day: i64) -> f64 {
     // Serial numbers are far within f64's exact integers.
     #[allow(clippy::cast_precision_loss)]
-    let days = (days_from_civil(year, month, day) + UNIX_EPOCH) as f64;
+    let days = (usual_base::date::days_from_civil_i64(year, month, day) + UNIX_EPOCH) as f64;
     days
 }
 
 /// The year, month and day of a serial day number.
 pub(super) fn civil(serial: f64) -> (i64, u32, u32) {
-    let z = serial.floor() as i64 - UNIX_EPOCH + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = u32::try_from(doy - (153 * mp + 2) / 5 + 1).expect("a day of the month");
-    let month = u32::try_from(if mp < 10 { mp + 3 } else { mp - 9 }).expect("a month");
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    (year, month, day)
+    let (year, month, day) =
+        usual_base::date::civil_from_days_i64(serial.floor() as i64 - UNIX_EPOCH);
+    (
+        year,
+        u32::try_from(month).expect("a month"),
+        u32::try_from(day).expect("a day of the month"),
+    )
 }
 
 /// The day of the week of a serial day: 0 for Sunday.
@@ -49,19 +35,18 @@ pub(super) fn weekday_index(serial: f64) -> usize {
 }
 
 pub(super) fn days_in_month(year: i64, month: u32) -> u32 {
-    match month {
-        4 | 6 | 9 | 11 => 30,
-        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
-        2 => 28,
-        _ => 31,
-    }
+    u32::try_from(usual_base::date::days_in_month(
+        year as i32,
+        month.cast_signed(),
+    ))
+    .expect("days in month")
 }
 
 /// A date argument: a number, or a text Sheets reads as a date. Before day 0 is `#NUM!`.
 pub(super) fn date_arg(c: &Call, i: usize) -> Result<f64> {
     let n = match c.value(i) {
-        Value::Text(text) => numeric_text(&text)?,
-        value => number(&value)?,
+        Value::Text(text) => numeric_text(&text, c.book.this_year)?,
+        value => number(&value, c.book.this_year)?,
     };
     if !(0.0..2_958_466.0).contains(&n) {
         return Err(Code::Number);
@@ -260,8 +245,8 @@ fn holidays(c: &Call, i: usize) -> Result<Vec<f64>> {
     let mut out = Vec::new();
     for value in c.grid(i).values(c.book) {
         let n = match value {
-            Value::Text(text) => numeric_text(&text)?,
-            value => number(&value)?,
+            Value::Text(text) => numeric_text(&text, c.book.this_year)?,
+            value => number(&value, c.book.this_year)?,
         };
         out.push(n.floor());
     }
@@ -291,7 +276,7 @@ pub(super) fn networkdays(c: &mut Call) -> Result<Operand> {
     let start = date_arg(c, 0)?.floor();
     let end = date_arg(c, 1)?.floor();
     let mut holidays = holidays(c, 2)?;
-    usual_ooxml::sort::sort_by(&mut holidays, f64::total_cmp);
+    usual_base::sort::sort_by(&mut holidays, f64::total_cmp);
     holidays.dedup();
     let (low, high, sign) = if start <= end {
         (start, end, 1.0)
@@ -430,7 +415,7 @@ fn weekend(c: &Call) -> Result<[bool; 7]> {
         other => {
             let code = match other {
                 None | Some(Value::Empty) => 1.0,
-                Some(v) => number(&v)?,
+                Some(v) => number(&v, c.book.this_year)?,
             };
             match code.trunc() as i32 {
                 n @ 1..=7 => {
@@ -469,7 +454,7 @@ pub(super) fn networkdays_intl(c: &mut Call) -> Result<Operand> {
     let end = date_arg(c, 1)?.floor();
     let off = weekend(c)?;
     let mut h = holidays(c, 3)?;
-    usual_ooxml::sort::sort_by(&mut h, f64::total_cmp);
+    usual_base::sort::sort_by(&mut h, f64::total_cmp);
     h.dedup();
     let days = network_span(start.min(end), start.max(end), off, &h);
     num(if start > end { -days } else { days })
@@ -485,7 +470,7 @@ pub(super) fn workday_intl(c: &mut Call) -> Result<Operand> {
         return Err(Code::Value);
     }
     let mut h = holidays(c, 3)?;
-    usual_ooxml::sort::sort_by(&mut h, f64::total_cmp);
+    usual_base::sort::sort_by(&mut h, f64::total_cmp);
     h.dedup();
     let direction = n.signum();
     let mut lo = 1.0;

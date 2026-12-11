@@ -247,7 +247,7 @@ fn each_author_applies_changes_with_their_own_access() {
             set_cell("A1", "kept"),
             Op::SetSheetProtection {
                 sheet: FIRST.into(),
-                protection,
+                protection: Box::new(protection),
             },
         ],
         at,
@@ -293,7 +293,7 @@ fn each_author_applies_changes_with_their_own_access() {
     book.apply_change(
         vec![Op::SetSheetProtection {
             sheet: FIRST.into(),
-            protection: renewed,
+            protection: Box::new(renewed),
         }],
         at,
         "a-2",
@@ -353,7 +353,7 @@ fn a_refused_change_reverses_its_sheets_parts_after_one_that_added_a_sheet() {
     book.apply_change(
         vec![Op::SetSheetProtection {
             sheet: FIRST.into(),
-            protection,
+            protection: Box::new(protection),
         }],
         at,
         "protect",
@@ -401,7 +401,7 @@ fn a_reverse_on_a_protected_sheet_is_accepted_alike_on_every_copy() {
                 set_cell("A1", "=Sheet2!A1+SUM(Sheet2!A1:A3)"),
                 Op::SetSheetProtection {
                     sheet: FIRST.into(),
-                    protection,
+                    protection: Box::new(protection),
                 },
             ],
             at,

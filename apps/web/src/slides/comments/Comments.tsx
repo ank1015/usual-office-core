@@ -3,7 +3,7 @@
 // selected thread's outline and speech bubble on the slide. Mentions, likes and Link to comment
 // need accounts and are left out.
 import type { CommentThread, Deck, ObjectView } from '@usual-office/core/slides';
-import { useState, useSyncExternalStore } from 'react';
+import { memo, useState, useSyncExternalStore } from 'react';
 
 import { currentAuthor } from '../../editor/comments/author.ts';
 import { Button, Group, MenuButton, openPane, RibbonTab } from '../../editor/ribbon/controls.tsx';
@@ -522,12 +522,22 @@ export function ReviewTab({ book, view }: Env) {
 }
 
 /** A thumbnail's marker under its number: a bubble with the slide's open threads (`147-`). */
-export function ThumbComments({ deck, slide }: { deck: Deck; slide: string }) {
-  let open = 0;
-  try {
-    open = deck.comments(slide).filter((t) => !t.resolved).length;
-  } catch {
-    open = 0;
+export const ThumbComments = memo(function ThumbComments({
+  deck,
+  slide,
+  count,
+}: {
+  deck?: Deck;
+  slide: string;
+  count?: number;
+}) {
+  let open = count ?? 0;
+  if (count === undefined && deck) {
+    try {
+      open = deck.comments(slide).filter((t) => !t.resolved).length;
+    } catch {
+      open = 0;
+    }
   }
   if (!open) return null;
   return (
@@ -541,4 +551,4 @@ export function ThumbComments({ deck, slide }: { deck: Deck; slide: string }) {
       <span>{open}</span>
     </span>
   );
-}
+});

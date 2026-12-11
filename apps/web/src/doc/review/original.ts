@@ -23,7 +23,7 @@ export function previousFormat<T extends { formatted?: FormatRevision[] }>(value
 }
 
 export function originalView(model: LocalDocument, live: DocIndex) {
-  using copy = LocalDocument.fromJson(model.toJson());
+  using copy = LocalDocument.fromCheckpointPacked(model.checkpointPacked());
   copy.apply({ type: 'rejectSuggestions' });
   const original = copy.view();
   const all = allParagraphs(live);

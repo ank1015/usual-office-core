@@ -27,21 +27,67 @@ export async function openFixture(page: Page, name: string, content: string, sou
       await new Promise<void>((resolve, reject) => {
         const open = indexedDB.open('usual-office-documents');
         open.addEventListener('success', () => {
-          const db = open.result,
-            tx = db.transaction('documents', 'readwrite');
-          // Written as a workbook saved before the log: its book is worked out from its records
-          // when it opens (spec/changes CHANGE-LOG-009).
-          tx.objectStore('documents').delete(record.book + '/book');
-          tx.objectStore('documents').put({
-            ...record,
-            createdAt: 1,
-            updatedAt: 1,
-            lastOpenedAt: 1,
+          const db = open.result;
+          const tx = db.transaction(['workbooks', 'tabs', 'checkpoints', 'chunks'], 'readwrite');
+          const workbooks = tx.objectStore('workbooks');
+          const tabs = tx.objectStore('tabs');
+          const checkpoints = tx.objectStore('checkpoints');
+          const chunks = tx.objectStore('chunks');
+          const bookReq = workbooks.get(record.book);
+          bookReq.addEventListener('success', () => {
+            const bookRec = bookReq.result as
+              | {
+                  id: string;
+                  revision: number;
+                  book: { id: string; name: string; tabs: { id: string; name: string }[] };
+                  contents: Record<string, number>;
+                  updatedAt: number;
+                }
+              | undefined;
+            if (!bookRec) return;
+            if (!record.keepBookName) bookRec.book.name = record.bookName;
+            const entry = bookRec.book.tabs.find((t) => t.id === record.id);
+            if (entry) entry.name = record.name;
+            bookRec.contents[record.id] = bookRec.revision;
+            workbooks.put(bookRec);
+            checkpoints.put({
+              id: record.id,
+              book: record.book,
+              engine: 'document',
+              revision: bookRec.revision,
+              json: record.content,
+              updatedAt: 1,
+            });
+            const cursorReq = chunks.index('by_owner').openKeyCursor(IDBKeyRange.only(record.id));
+            cursorReq.addEventListener('success', () => {
+              const cursor = cursorReq.result;
+              if (!cursor) return;
+              chunks.delete(cursor.primaryKey);
+              cursor.continue();
+            });
+          });
+          const tabReq = tabs.get(record.id);
+          tabReq.addEventListener('success', () => {
+            const prev = (tabReq.result as Record<string, unknown> | undefined) ?? {};
+            tabs.put({
+              ...prev,
+              id: record.id,
+              book: record.book,
+              bookName: record.keepBookName
+                ? ((prev['bookName'] as string | undefined) ?? record.bookName)
+                : record.bookName,
+              name: record.name,
+              tab: (prev['tab'] as number | undefined) ?? record.tab,
+              createdAt: 1,
+              updatedAt: 1,
+              lastOpenedAt: 1,
+            });
           });
           tx.addEventListener('complete', () => {
             db.close();
             resolve();
           });
+          tx.addEventListener('abort', () => reject(tx.error));
           tx.addEventListener('error', () => reject(tx.error));
         });
         open.addEventListener('error', () => reject(open.error));
@@ -51,8 +97,9 @@ export async function openFixture(page: Page, name: string, content: string, sou
       id,
       name,
       content,
-      book: page.url().split('/').at(-2),
+      book: page.url().split('/').at(-2) ?? '',
       bookName: sourceUrl ? 'Untitled workbook' : name,
+      keepBookName: Boolean(sourceUrl),
       tab: sourceUrl ? 1 : 0,
     },
   );

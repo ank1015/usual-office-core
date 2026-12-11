@@ -684,39 +684,7 @@
       "examples": [
         {
           "clip": {
-            "shapes": [
-              {
-                "shape": {
-                  "id": "x",
-                  "nv": {
-                    "cNvPr": {
-                      "id": 2,
-                      "name": "Rectangle 1"
-                    },
-                    "cNvSpPr": {},
-                    "nvPr": {}
-                  },
-                  "spPr": {
-                    "geometry": {
-                      "preset": {
-                        "avLst": {},
-                        "prst": "rect"
-                      }
-                    },
-                    "xfrm": {
-                      "ext": {
-                        "cx": 952500,
-                        "cy": 952500
-                      },
-                      "off": {
-                        "x": 0,
-                        "y": 0
-                      }
-                    }
-                  }
-                }
-              }
-            ]
+            "shapes": "<uo:shapes><p:sp uo:id=\"x\"><p:nvSpPr><p:cNvPr id=\"2\" name=\"Rectangle 1\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"952500\" cy=\"952500\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:sp></uo:shapes>"
           },
           "ids": {
             "x": "x2"
@@ -2143,7 +2111,7 @@
       "type": "object",
       "properties": {
         "bytes": {
-          "$ref": "#/$defs/BytesSchema"
+          "$ref": "#/$defs/Bytes"
         },
         "id": {
           "type": "string"
@@ -2613,17 +2581,35 @@
           "additionalProperties": true,
           "default": null
         },
+        "layouts": {
+          "description": "Individual modified layouts to put back inside their masters.",
+          "type": ["array", "null"],
+          "default": null,
+          "items": true
+        },
         "masters": {
           "description": "`{ order, put }` for masters with their layouts.",
           "type": ["object", "null"],
           "additionalProperties": true,
           "default": null
         },
+        "shapes": {
+          "description": "Individual modified shapes to put back inside their slides by index path.",
+          "type": ["array", "null"],
+          "default": null,
+          "items": true
+        },
         "slides": {
           "description": "`{ order, put }`: the slide ids in order, and the slides to put back by id.",
           "type": ["object", "null"],
           "additionalProperties": true,
           "default": null
+        },
+        "texts": {
+          "description": "Individual modified shape text bodies to put back in place by index path.",
+          "type": ["array", "null"],
+          "default": null,
+          "items": true
         },
         "themes": {
           "description": "`{ order, put }` for themes.",
@@ -2823,11 +2809,9 @@
         }
       ]
     },
-    "BytesSchema": {
-      "description": "How [`Bytes`] are described in the operation schema.",
+    "Bytes": {
       "anyOf": [
         {
-          "description": "The bytes, as numbers.",
           "type": "array",
           "items": {
             "type": "integer",
@@ -2837,7 +2821,6 @@
           }
         },
         {
-          "description": "The index of the bytes that cross beside the JSON.",
           "type": "object",
           "properties": {
             "$bytes": {
@@ -2849,7 +2832,6 @@
           "required": ["$bytes"]
         },
         {
-          "description": "The SHA-256 of bytes given before the operation.",
           "type": "object",
           "properties": {
             "asset": {

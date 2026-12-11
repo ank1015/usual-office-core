@@ -25,9 +25,16 @@ export type SlidesRestore = Record<string, unknown>;
 /** What Copy takes from a deck for `pasteFrom` (`deck.clip`): made by the engine, applied as it is. */
 export type SlidesClip = Record<string, unknown>;
 /** Measures a run for the display list: the font's ascent and descent in px, then each grapheme
- * cluster's length in UTF-16 code units and its advance in px, with the font's spacing. `font`
- * is a `SlidesFont` as JSON. */
-export type SlidesMeasureFn = (text: string, font: string) => Float64Array | number[];
+ * cluster's length in UTF-16 code units and its advance in px, with the font's spacing.
+ * `flags` bit 0 = bold, bit 1 = italic. */
+export type SlidesMeasureFn = (
+  text: string,
+  family: string,
+  size: number,
+  flags: number,
+  spacing: number,
+  language?: string,
+) => Float64Array | number[];
 "#;
 
 #[wasm_bindgen]
@@ -36,17 +43,35 @@ extern "C" {
     pub type MeasureFn;
 
     #[wasm_bindgen(method, js_name = call)]
-    fn call(this: &MeasureFn, this_arg: &JsValue, text: &str, font: &str) -> Vec<f64>;
+    fn call(
+        this: &MeasureFn,
+        this_arg: &JsValue,
+        text: &str,
+        family: &str,
+        size: f64,
+        flags: u8,
+        spacing: f64,
+        language: Option<&str>,
+    ) -> Vec<f64>;
 }
 
-/// The app's measurer, as the engine asks for it.
+/// The app's measurer, as the engine asks for it. Passes `Font` fields as flat primitive scalars
+/// (zero JSON serialization or parsing across the WASM boundary).
 struct JsMeasurer<'a>(&'a MeasureFn);
 
 impl Measurer for JsMeasurer<'_> {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     fn measure(&self, text: &str, font: &Font) -> Measure {
-        let font = serde_json::to_string(font).unwrap_or_default();
-        let out = self.0.call(&JsValue::UNDEFINED, text, &font);
+        let flags = u8::from(font.bold) | (u8::from(font.italic) << 1);
+        let out = self.0.call(
+            &JsValue::UNDEFINED,
+            text,
+            &font.family,
+            font.size,
+            flags,
+            font.spacing,
+            font.language.as_deref(),
+        );
         let mut m = Measure {
             ascent: out.first().copied().unwrap_or(0.0),
             descent: out.get(1).copied().unwrap_or(0.0),
@@ -70,11 +95,7 @@ impl Measurer for JsMeasurer<'_> {
 /// A refusal, thrown as an `Error` whose message is `{ code, message, details? }` as JSON.
 #[allow(clippy::needless_pass_by_value)]
 fn refusal(e: usual_slides::Error) -> JsError {
-    let mut json = serde_json::json!({ "code": e.code(), "message": e.message() });
-    if let Some(details) = e.details() {
-        json["details"] = details.clone();
-    }
-    JsError::new(&json.to_string())
+    crate::wire_error(e)
 }
 
 fn invalid(message: impl std::fmt::Display) -> JsError {
@@ -82,39 +103,27 @@ fn invalid(message: impl std::fmt::Display) -> JsError {
 }
 
 fn read<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, JsError> {
-    serde_json::from_str(json).map_err(invalid)
+    serde_json::from_str(json).map_err(|e| invalid(usual_base::validate::json_message(&e)))
 }
 
 fn out<T: serde::Serialize>(value: &T) -> Result<String, JsError> {
     serde_json::to_string(value).map_err(invalid)
 }
 
-/// `data` cut at `lengths`.
-fn split(data: &[u8], lengths: &[u32]) -> Result<Vec<Vec<u8>>, JsError> {
-    let mut parts = Vec::with_capacity(lengths.len());
-    let mut at = 0usize;
-    for &len in lengths {
-        let end = at.saturating_add(len as usize);
-        let part = data
-            .get(at..end)
-            .ok_or_else(|| invalid("the bytes are shorter than their lengths"))?;
-        parts.push(part.to_vec());
-        at = end;
-    }
-    Ok(parts)
-}
-
 /// Operations as JSON, each `Uint8Array` as `{ "$bytes": index }` into `data` cut at
 /// `lengths`; bytes named by their SHA-256 are the page's.
 fn ops(json: &str, data: &[u8], lengths: &[u32]) -> Result<Vec<Op>, JsError> {
     let mut ops = Op::list_from_json_str(json).map_err(invalid)?;
-    let mut side: Vec<Option<Vec<u8>>> = split(data, lengths)?.into_iter().map(Some).collect();
+    let mut side: Vec<Option<Vec<u8>>> = usual_base::asset::split_packed(data, lengths)
+        .map_err(refusal)?
+        .into_iter()
+        .map(Some)
+        .collect();
     for op in &mut ops {
         op.take_bytes(&mut side).map_err(refusal)?;
-        op.take_assets(crate::assets::page_bytes).map_err(refusal)?;
-        if let Some(b) = op.bytes_mut().and_then(|b| b.data().cloned()) {
-            crate::assets::keep(&b);
-        }
+        // Named assets are resolved into `$bytes` by the JS asset registry before crossing WASM;
+        // any remaining unresolved asset ID triggers the canonical `unknown asset` error.
+        op.take_assets(|_| None).map_err(refusal)?;
     }
     Ok(ops)
 }
@@ -150,11 +159,6 @@ pub struct Slides {
 
 impl Slides {
     fn opened(inner: Deck) -> Self {
-        for a in &inner.assets {
-            if !a.bytes.is_empty() {
-                crate::assets::keep(&a.bytes);
-            }
-        }
         Self { inner }
     }
 
@@ -185,23 +189,25 @@ impl Slides {
     /// # Errors
     ///
     /// A size out of a slide's limits.
-    #[cfg(feature = "files")]
     pub fn create(size_json: Option<String>) -> Result<Slides, JsError> {
         use usual_slides::template::NewSize;
         #[derive(serde::Deserialize)]
-        #[serde(untagged)]
-        enum Size {
-            Named(String),
-            Custom { width: f64, height: f64 },
+        #[serde(deny_unknown_fields)]
+        struct CustomSize {
+            width: f64,
+            height: f64,
         }
         let size = match size_json.as_deref().map(str::trim) {
             None | Some("" | "null" | "undefined") => NewSize::Widescreen,
-            Some(j) => match read::<Size>(j)? {
-                Size::Named(n) if n == "widescreen" => NewSize::Widescreen,
-                Size::Named(n) if n == "standard" => NewSize::Standard,
-                Size::Named(n) => return Err(invalid(format!("{n:?} is not a size"))),
-                Size::Custom { width, height } => NewSize::Custom { width, height },
+            Some(j) if j.starts_with('"') => match read::<String>(j)?.as_str() {
+                "widescreen" => NewSize::Widescreen,
+                "standard" => NewSize::Standard,
+                n => return Err(invalid(format!("{n:?} is not a size"))),
             },
+            Some(j) => {
+                let CustomSize { width, height } = read(j)?;
+                NewSize::Custom { width, height }
+            }
         };
         Ok(Self::opened(Deck::create(size).map_err(refusal)?))
     }
@@ -249,22 +255,92 @@ impl Slides {
         data: &[u8],
         lengths: Vec<u32>,
     ) -> Result<Slides, JsError> {
-        let parts = split(data, &lengths)?;
+        let parts = usual_base::asset::split_packed(data, &lengths).map_err(refusal)?;
         if parts.len() != ids.len() {
             return Err(invalid("each asset id has its bytes"));
         }
         let beside: std::collections::BTreeMap<String, Vec<u8>> =
             ids.into_iter().zip(parts).collect();
         let beside = (!beside.is_empty()).then_some(&beside);
-        let mut inner = Deck::from_json(json, beside).map_err(refusal)?;
-        for a in &mut inner.assets {
-            if a.bytes.is_empty()
-                && let Some(b) = crate::assets::page_bytes(&a.sha256)
-            {
-                a.bytes = b.into();
+        let inner = Deck::from_json(json, beside).map_err(refusal)?;
+        Ok(Self::opened(inner))
+    }
+
+    /// Encodes the full deck into a packed binary checkpoint blob (for zero-copy handoff to
+    /// `usual-wasm-io`).
+    #[wasm_bindgen(js_name = checkpointPacked)]
+    #[must_use]
+    pub fn checkpoint_packed(&self) -> Vec<u8> {
+        usual_base::encode_checkpoint(&self.inner)
+    }
+
+    /// Restores a deck from a packed binary checkpoint blob, hydrating asset bytes from
+    /// `(ids, data, lengths)` (keyed by asset ID or SHA-256) and the page asset store.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the checkpoint or asset payloads are invalid.
+    #[wasm_bindgen(js_name = fromCheckpointPacked)]
+    pub fn from_checkpoint_packed(
+        bytes: &[u8],
+        ids: Vec<String>,
+        data: &[u8],
+        lengths: Vec<u32>,
+    ) -> Result<Slides, JsError> {
+        let parts = usual_base::asset::split_packed(data, &lengths).map_err(refusal)?;
+        if parts.len() != ids.len() {
+            return Err(invalid("each asset id has its bytes"));
+        }
+        let mut asset_store = usual_base::Assets::default();
+        let mut by_id: std::collections::BTreeMap<String, Vec<u8>> =
+            std::collections::BTreeMap::new();
+        for (id, payload) in ids.into_iter().zip(parts) {
+            asset_store.add(&payload);
+            by_id.insert(id, payload);
+        }
+        let mut deck: Deck = usual_base::decode_checkpoint(bytes).map_err(crate::wire_error)?;
+        for a in &mut deck.assets {
+            if a.bytes.is_empty() {
+                if let Some(b) = by_id.get(&a.id) {
+                    a.bytes = b.as_slice().into();
+                } else if let Some(b) = asset_store.get(&a.sha256) {
+                    a.bytes = b.into();
+                }
             }
         }
-        Ok(Self::opened(inner))
+        Ok(Self::opened(deck))
+    }
+
+    /// Emits a full chunked binary checkpoint (manifest + all slide chunks).
+    #[wasm_bindgen(js_name = checkpointFull)]
+    #[must_use]
+    pub fn checkpoint_full(&self) -> crate::checkpoint::WasmCheckpointDelta {
+        use usual_base::ChunkedCheckpoint;
+        crate::checkpoint::WasmCheckpointDelta::from_delta(self.inner.checkpoint_full())
+    }
+
+    /// Emits an incremental dirty chunked binary checkpoint and clears dirty flags.
+    #[wasm_bindgen(js_name = checkpointDirty)]
+    pub fn checkpoint_dirty(&mut self) -> crate::checkpoint::WasmCheckpointDelta {
+        use usual_base::ChunkedCheckpoint;
+        crate::checkpoint::WasmCheckpointDelta::from_delta(self.inner.checkpoint_dirty())
+    }
+
+    /// Restores a deck from a binary manifest and packed slide chunks.
+    ///
+    /// # Errors
+    /// Returns `invalid_file` if the manifest or any slide chunk is missing or corrupt.
+    #[wasm_bindgen(js_name = fromCheckpoint)]
+    pub fn from_checkpoint(
+        manifest: &[u8],
+        keys: Vec<String>,
+        data: &[u8],
+        lengths: Vec<u32>,
+    ) -> Result<Slides, JsError> {
+        use usual_base::ChunkedCheckpoint;
+        let map = crate::checkpoint::chunk_slice_map(&keys, data, &lengths)?;
+        let deck =
+            Deck::from_checkpoint(manifest, &|k| map.get(k).copied()).map_err(crate::wire_error)?;
+        Ok(Self::opened(deck))
     }
 
     /// The native file; with `assetData`, the assets' bytes in it.
@@ -279,6 +355,19 @@ impl Slides {
     #[must_use]
     pub fn revision(&self) -> f64 {
         self.inner.revision as f64
+    }
+
+    /// Returns the smallest free `<prefix><n>` (`n >= 1`) not currently taken anywhere in the deck.
+    #[wasm_bindgen(js_name = nextId)]
+    #[must_use]
+    pub fn next_id(&self, prefix: &str) -> String {
+        self.inner.next_id(prefix)
+    }
+
+    /// Clears the persistent run-measurement cache (call when web fonts finish loading).
+    #[wasm_bindgen(js_name = clearMeasureCache)]
+    pub fn clear_measure_cache(&self) {
+        self.inner.clear_measure_cache();
     }
 
     /// Applies a batch: `SlidesOp`s as JSON, their bytes beside it, and the `SlidesContext` as
@@ -678,14 +767,83 @@ impl Slides {
         self.inner.font_data(asset)
     }
 
-    /// An asset's bytes, if the deck has them.
+    /// An asset's bytes, if the deck has them (single-copy direct `Uint8Array`).
     #[wasm_bindgen(js_name = assetBytes)]
     #[must_use]
-    pub fn asset_bytes(&self, asset: &str) -> Option<Vec<u8>> {
+    pub fn asset_bytes(&self, asset: &str) -> Option<crate::assets::JsUint8Array> {
         self.inner
             .asset(asset)
             .filter(|a| !a.bytes.is_empty())
-            .map(|a| a.bytes.to_vec())
+            .map(|a| crate::assets::slice_to_uint8_array(&a.bytes))
+    }
+
+    /// Deduplicated SHA-256 digests of assets whose bytes are currently empty on this deck.
+    #[wasm_bindgen(js_name = missingAssetShas)]
+    #[must_use]
+    pub fn missing_asset_shas(&self) -> Vec<String> {
+        let mut seen = usual_base::FxHashSet::default();
+        let mut out = Vec::new();
+        for a in &self.inner.assets {
+            if a.bytes.is_empty() && seen.insert(a.sha256.as_str()) {
+                out.push(a.sha256.clone());
+            }
+        }
+        out
+    }
+
+    /// Deduplicated SHA-256 digests of assets whose bytes this deck currently holds.
+    #[wasm_bindgen(js_name = heldAssetShas)]
+    #[must_use]
+    pub fn held_asset_shas(&self) -> Vec<String> {
+        let mut seen = usual_base::FxHashSet::default();
+        let mut out = Vec::new();
+        for a in &self.inner.assets {
+            if !a.bytes.is_empty() && seen.insert(a.sha256.as_str()) {
+                out.push(a.sha256.clone());
+            }
+        }
+        out
+    }
+
+    /// Returns the bytes of an asset matching `sha256`, if this deck holds them.
+    #[wasm_bindgen(js_name = assetBytesBySha)]
+    #[must_use]
+    pub fn asset_bytes_by_sha(&self, sha256: &str) -> Option<crate::assets::JsUint8Array> {
+        self.inner
+            .assets
+            .iter()
+            .find(|a| !a.bytes.is_empty() && a.sha256 == sha256)
+            .map(|a| crate::assets::slice_to_uint8_array(&a.bytes))
+    }
+
+    /// Hydrates any empty assets on this deck whose `sha256` matches an entry in `(shas, data, lengths)`.
+    ///
+    /// # Errors
+    ///
+    /// When `shas`, `data`, and `lengths` do not match.
+    #[wasm_bindgen(js_name = fillAssetsBySha)]
+    pub fn fill_assets_by_sha(
+        &mut self,
+        shas: Vec<String>,
+        data: &[u8],
+        lengths: Vec<u32>,
+    ) -> Result<(), JsError> {
+        let parts = usual_base::asset::split_packed(data, &lengths).map_err(refusal)?;
+        if parts.len() != shas.len() {
+            return Err(invalid("each asset sha has its bytes"));
+        }
+        let by_sha: usual_base::FxHashMap<String, std::sync::Arc<[u8]>> = shas
+            .into_iter()
+            .zip(parts.into_iter().map(std::sync::Arc::<[u8]>::from))
+            .collect();
+        for a in &mut self.inner.assets {
+            if a.bytes.is_empty()
+                && let Some(bytes) = by_sha.get(&a.sha256)
+            {
+                a.bytes = std::sync::Arc::clone(bytes);
+            }
+        }
+        Ok(())
     }
 
     /// The assets the deck names whose bytes it does not have, as JSON.

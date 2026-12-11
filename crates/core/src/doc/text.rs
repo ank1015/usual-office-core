@@ -104,11 +104,12 @@ pub(crate) fn insert(
     at: u32,
     text: String,
     marks: Option<Marks>,
+    assets: Option<&crate::Assets>,
 ) -> Result<(), Error> {
     check_offset(p, at)?;
     check_text(&text)?;
     let marks = marks.unwrap_or_else(|| marks_at(p, at));
-    super::page::check_object(&text, &marks)?;
+    super::page::check_object(&text, &marks, assets)?;
     let index = cut(&mut p.runs, at);
     p.runs.insert(index, Run { text, marks });
     normalize(&mut p.runs);
@@ -140,7 +141,9 @@ pub(crate) fn cut(runs: &mut Vec<Run>, at: u32) -> usize {
 pub(crate) fn normalize(runs: &mut Vec<Run>) {
     runs.retain(|run| !run.text.is_empty());
     runs.dedup_by(|next, previous| {
-        if !next.marks.legacy_literal && next.marks.object.is_none() && next.marks == previous.marks
+        if !next.marks.legacy_literal()
+            && next.marks.object().is_none()
+            && next.marks == previous.marks
         {
             previous.text.push_str(&next.text);
             true
@@ -157,27 +160,20 @@ pub(crate) fn marks_at(paragraph: &Paragraph, at: u32) -> Marks {
     for run in &paragraph.runs {
         let end = start + length(&run.text);
         if at > start && at <= end {
-            return Marks {
-                object: None,
-                formatted: None,
-                inserted: None,
-                deleted: None,
-                legacy_literal: false,
-                ..run.marks.clone()
-            };
+            return run.marks.for_typing();
         }
         start = end;
     }
     paragraph.runs.first().map_or_else(
-        || paragraph.mark.as_deref().cloned().unwrap_or_default(),
-        |run| Marks {
-            object: None,
-            formatted: None,
-            inserted: None,
-            deleted: None,
-            legacy_literal: false,
-            ..run.marks.clone()
+        || {
+            paragraph
+                .props()
+                .mark
+                .as_deref()
+                .cloned()
+                .unwrap_or_default()
         },
+        |run| run.marks.for_typing(),
     )
 }
 
@@ -221,12 +217,15 @@ mod tests {
         paragraph.runs = texts
             .iter()
             .enumerate()
-            .map(|(i, text)| Run {
-                text: (*text).to_owned(),
-                marks: Marks {
-                    bold: (i % 2 == 1).then_some(true),
-                    ..Marks::default()
-                },
+            .map(|(i, text)| {
+                let mut marks = Marks::default();
+                if i % 2 == 1 {
+                    marks.set_bold(Some(true));
+                }
+                Run {
+                    text: (*text).to_owned(),
+                    marks,
+                }
             })
             .collect();
         paragraph

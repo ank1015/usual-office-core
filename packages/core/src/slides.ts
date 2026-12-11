@@ -2,10 +2,48 @@
 // atomic batches with a context, its reads, and its display list laid out with the app's
 // measurer.
 
-import { CoreError } from './errors.ts';
-import { parseJson } from './json.ts';
+import { addAsset, assetBytes, hasPageAsset, putPageAsset, registerAssetHasher } from './assets.ts';
+import { call } from './errors.ts';
+import {
+  consumeCheckpointDelta,
+  packChunks,
+  type CheckpointDelta,
+  type ChunkSource,
+} from './checkpoint.ts';
+import { fromPptxRaw as ioFromPptxRaw, slidesToPptx as ioSlidesToPptx } from './io.ts';
+import { opsToJsonWithBinaries, packBinaries, parseJson } from './json.ts';
 export { CoreError } from './errors.ts';
-import { Slides as WasmSlides } from '../wasm/usual_wasm.js';
+import initSlides, {
+  initSync as initSlidesSync,
+  Slides as WasmSlides,
+  hashAsset as wasmSlidesHashAsset,
+} from '../wasm-slides/usual_wasm_slides.js';
+
+let slidesLoading: Promise<void> | undefined;
+let slidesLoaded = false;
+
+/** Lazily fetches and instantiates `usual_wasm_slides_bg.wasm` once (for slides tabs). */
+export function loadSlides(): Promise<void> {
+  if (slidesLoaded) return Promise.resolve();
+  slidesLoading ??= initSlides().then(() => {
+    slidesLoaded = true;
+    registerAssetHasher(wasmSlidesHashAsset);
+  });
+  return slidesLoading;
+}
+
+/** Synchronously instantiates `usual_wasm_slides_bg.wasm` (used in Node/Vitest and custom hosts). */
+export function loadSlidesSync(wasm: BufferSource | WebAssembly.Module): void {
+  initSlidesSync({ module: wasm });
+  slidesLoaded = true;
+  slidesLoading = Promise.resolve();
+  registerAssetHasher(wasmSlidesHashAsset);
+}
+
+/** Returns whether the lazy slides engine WASM module has been loaded. */
+export function isSlidesLoaded(): boolean {
+  return slidesLoaded;
+}
 import type {
   SlidesLinkField as LinkField,
   SlidesTextField as TextField,
@@ -37,7 +75,7 @@ import type {
   SlidesPictureView as PictureView,
   SlidesChartView as ChartView,
   SlidesClip as Clip,
-} from '../wasm/usual_wasm.js';
+} from '../wasm-slides/usual_wasm_slides.js';
 
 export type {
   SlidesLinkField as LinkField,
@@ -105,7 +143,7 @@ export type {
   SlidesCellBox as CellBox,
   SlidesCorrections as Corrections,
   SlidesClip as Clip,
-} from '../wasm/usual_wasm.js';
+} from '../wasm-slides/usual_wasm_slides.js';
 
 /** A run measured: each grapheme cluster's length in UTF-16 code units and its advance in px
  * (with the font's spacing), and the font's ascent and descent in px, both positive. */
@@ -128,79 +166,80 @@ export type DisplayOptions = {
 /** A new deck's size: 1280 × 720 (`widescreen`), 960 × 720 (`standard`), or any, in px. */
 export type NewSize = 'widescreen' | 'standard' | { width: number; height: number };
 
-/** The engine's refusals, thrown as Errors whose message is `{ code, message, details? }` as
- * JSON, as `CoreError`s. */
-function call<T>(fn: () => T): T {
-  try {
-    return fn();
-  } catch (error) {
-    if (error instanceof CoreError) throw error;
-    const text = error instanceof Error ? error.message : String(error);
-    let refusal: { code?: unknown; message?: unknown; details?: unknown } | undefined;
-    try {
-      refusal = JSON.parse(text) as typeof refusal;
-    } catch {
-      refusal = undefined;
-    }
-    if (typeof refusal?.code === 'string' && typeof refusal.message === 'string') {
-      throw new CoreError(refusal.code, refusal.message, refusal.details);
-    }
-    throw new CoreError('unknown', text);
-  }
-}
-
 function read<T>(fn: () => string): T {
   return parseJson<T>(call(fn));
 }
 
-// Operations cross as JSON. A property set to `undefined` is left out (as if not given: it never
-// clears a field, which `null` does), a lone surrogate reads as U+FFFD, and each `Uint8Array`
-// crosses beside the JSON, named in it as `{ "$bytes": index }`.
-const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
-function opsJson(input: Op | Op[]) {
-  const binaries: Uint8Array[] = [];
-  const json = JSON.stringify(input, (_key, value: unknown) => {
-    if (value instanceof Uint8Array) {
-      binaries.push(value);
-      return { $bytes: binaries.length - 1 };
-    }
-    if (typeof value === 'string') return value.replace(loneSurrogate, '�');
-    return value;
-  });
-  return { json, ...packed(binaries) };
-}
+const MAX_FONT_CACHE_SIZE = 512;
+const fontCache = new Map<string, Font>();
 
-/** Byte arrays as one, with each one's length. */
-function packed(binaries: Uint8Array[]) {
-  const lengths = Uint32Array.from(binaries, (b) => b.length);
-  const data = new Uint8Array(lengths.reduce((sum, n) => sum + n, 0));
-  let at = 0;
-  for (const b of binaries) {
-    data.set(b, at);
-    at += b.length;
-  }
-  return { data, lengths };
-}
-
-/** The engine's measure callback for an app's measurer: fonts come as JSON, read once each. */
-function measureFn(measurer: Measurer): (text: string, font: string) => Float64Array {
-  const fonts = new Map<string, Font>();
-  return (text, fontJson) => {
-    let font = fonts.get(fontJson);
+/** The engine's measure callback for an app's measurer: fonts arrive as flat primitive scalars
+ * with zero JSON serialization/parsing across the WASM boundary. */
+function measureFn(
+  measurer: Measurer,
+): (
+  text: string,
+  family: string,
+  size: number,
+  flags: number,
+  spacing: number,
+  language?: string,
+) => Float64Array {
+  return (text, family, size, flags, spacing, language) => {
+    const key = `${family}\0${size}\0${flags}\0${spacing}\0${language ?? ''}`;
+    let font = fontCache.get(key);
     if (!font) {
-      font = parseJson<Font>(fontJson);
-      fonts.set(fontJson, font);
+      font = {
+        family,
+        size,
+        bold: (flags & 1) !== 0,
+        italic: (flags & 2) !== 0,
+        spacing,
+        ...(language !== undefined ? { language } : {}),
+      };
+      if (fontCache.size >= MAX_FONT_CACHE_SIZE) {
+        const oldest = fontCache.keys().next().value;
+        if (oldest !== undefined) fontCache.delete(oldest);
+      }
+      fontCache.set(key, font);
     }
     const m = measurer(text, font);
     const out = new Float64Array(2 + m.clusters.length * 2);
     out[0] = m.ascent;
     out[1] = m.descent;
-    m.clusters.forEach(([units, advance], i) => {
-      out[2 + i * 2] = units;
-      out[3 + i * 2] = advance;
-    });
+    for (let i = 0; i < m.clusters.length; i++) {
+      const pair = m.clusters[i];
+      if (pair === undefined) continue;
+      out[2 + i * 2] = pair[0];
+      out[3 + i * 2] = pair[1];
+    }
     return out;
   };
+}
+
+function syncSlidesAssets(inner: WasmSlides): void {
+  const missing = inner.missingAssetShas();
+  if (missing.length > 0) {
+    const shas: string[] = [];
+    const blobs: Uint8Array[] = [];
+    for (const sha of missing) {
+      const bytes = assetBytes(sha);
+      if (bytes) {
+        shas.push(sha);
+        blobs.push(bytes);
+      }
+    }
+    if (shas.length > 0) {
+      const { data, lengths } = packBinaries(blobs);
+      call(() => inner.fillAssetsBySha(shas, data, lengths));
+    }
+  }
+  for (const sha of inner.heldAssetShas()) {
+    if (!hasPageAsset(sha)) {
+      const bytes = inner.assetBytesBySha(sha);
+      if (bytes) putPageAsset(sha, bytes);
+    }
+  }
 }
 
 /**
@@ -208,19 +247,56 @@ function measureFn(measurer: Measurer): (text: string, font: string) => Float64A
  */
 export class Deck implements Disposable {
   #inner: WasmSlides;
+  #mutationRev = 0;
+  #summaryCache: { rev: number; value: Summary } | undefined;
+  #sectionsCache: { rev: number; value: SectionView[] } | undefined;
 
-  private constructor(inner: WasmSlides) {
+  private constructor(inner: WasmSlides, syncAssets = false) {
     this.#inner = inner;
+    if (syncAssets) syncSlidesAssets(inner);
   }
 
   /** A new deck from the Usual template: a master, its eleven layouts and a title slide. */
   static create(size: NewSize = 'widescreen'): Deck {
-    return new Deck(call(() => WasmSlides.create(JSON.stringify(size))));
+    return new Deck(
+      call(() => WasmSlides.create(JSON.stringify(size))),
+      true,
+    );
   }
 
   /** The deck a .pptx, .potx or .ppsx file holds. Throws `CoreError` when it does not open. */
   static fromPptx(bytes: Uint8Array): Deck {
-    return new Deck(call(() => WasmSlides.fromPptx(bytes)));
+    const { checkpoint, assetIds, assetData, assetLengths } = ioFromPptxRaw(bytes);
+    return new Deck(
+      call(() => WasmSlides.fromCheckpointPacked(checkpoint, assetIds, assetData, assetLengths)),
+      true,
+    );
+  }
+
+  static fromCheckpointPacked(
+    bytes: Uint8Array,
+    assetData?: Map<string, Uint8Array> | Record<string, Uint8Array>,
+  ): Deck {
+    const entries =
+      assetData === undefined
+        ? []
+        : assetData instanceof Map
+          ? [...assetData]
+          : Object.entries(assetData);
+    const { data, lengths } = packBinaries(entries.map(([, b]) => b));
+    const ids = entries.map(([id]) => id);
+    return new Deck(
+      call(() => WasmSlides.fromCheckpointPacked(bytes, ids, data, lengths)),
+      true,
+    );
+  }
+
+  static fromCheckpoint(manifest: Uint8Array, chunks: ChunkSource): Deck {
+    const { keys, data, lengths } = packChunks(chunks);
+    return new Deck(
+      call(() => WasmSlides.fromCheckpoint(manifest, keys, data, lengths)),
+      true,
+    );
   }
 
   /** The deck a native file holds. `assetData` gives assets' bytes by asset id; assets still
@@ -235,15 +311,36 @@ export class Deck implements Disposable {
         : assetData instanceof Map
           ? [...assetData]
           : Object.entries(assetData);
-    const { data, lengths } = packed(entries.map(([, b]) => b));
+    const { data, lengths } = packBinaries(entries.map(([, b]) => b));
     const ids = entries.map(([id]) => id);
-    return new Deck(call(() => WasmSlides.fromJson(json, ids, data, lengths)));
+    return new Deck(
+      call(() => WasmSlides.fromJson(json, ids, data, lengths)),
+      true,
+    );
   }
 
   /** The deck as a .pptx file: the parts no batch changed as they were opened, byte for byte.
    * `format` `potx` or `ppsx` saves a template or a show (SLIDES-PPTX-005). */
-  toPptx(options: { format?: 'pptx' | 'potx' | 'ppsx' } = {}): Uint8Array {
-    return this.#inner.toPptx(options.format);
+  toPptx(options: { format?: 'pptx' | 'potx' | 'ppsx' } = {}): Uint8Array<ArrayBuffer> {
+    const packed = this.#inner.checkpointPacked();
+    const assets: [string, Uint8Array][] = [];
+    for (const { id } of this.assets()) {
+      const bytes = this.assetBytes(id);
+      if (bytes) assets.push([id, bytes]);
+    }
+    return ioSlidesToPptx(packed, assets, options.format);
+  }
+
+  checkpointPacked(): Uint8Array<ArrayBuffer> {
+    return this.#inner.checkpointPacked() as Uint8Array<ArrayBuffer>;
+  }
+
+  checkpointFull(): CheckpointDelta {
+    return consumeCheckpointDelta(this.#inner.checkpointFull());
+  }
+
+  checkpointDirty(): CheckpointDelta {
+    return consumeCheckpointDelta(this.#inner.checkpointDirty());
   }
 
   /** The native file. With `assetData: false`, assets leave out their bytes. */
@@ -262,18 +359,38 @@ export class Deck implements Disposable {
 
   /** Applies one operation, or an array as one atomic batch. Apply `reverse` to undo it. */
   apply(input: Op | Op[], context: Context): Applied {
-    const { json, data, lengths } = opsJson(input);
-    return read(() => this.#inner.apply(json, data, lengths, JSON.stringify(context)));
+    const { json, data, lengths, binaries } = opsToJsonWithBinaries(input, assetBytes);
+    const applied = read<Applied>(() =>
+      this.#inner.apply(json, data, lengths, JSON.stringify(context)),
+    );
+    if (binaries.length > 0) {
+      for (const bytes of binaries) addAsset(bytes);
+    }
+    this.#mutationRev += 1;
+    return applied;
   }
 
   /** What `apply` would give, changing nothing; throws its refusal. */
   dryRun(input: Op | Op[], context: Context): Applied {
-    const { json, data, lengths } = opsJson(input);
+    const { json, data, lengths } = opsToJsonWithBinaries(input, assetBytes);
     return read(() => this.#inner.dryRun(json, data, lengths, JSON.stringify(context)));
   }
 
+  /** Returns the smallest free `<prefix><n>` (`n >= 1`) not currently taken anywhere in the deck. */
+  nextId(prefix: string): string {
+    return this.#inner.nextId(prefix);
+  }
+
+  /** Clears the persistent run-measurement cache (call when web fonts finish loading). */
+  clearMeasureCache(): void {
+    this.#inner.clearMeasureCache();
+  }
+
   summary(): Summary {
-    return read(() => this.#inner.summary());
+    if (this.#summaryCache?.rev === this.#mutationRev) return this.#summaryCache.value;
+    const value = read<Summary>(() => this.#inner.summary());
+    this.#summaryCache = { rev: this.#mutationRev, value };
+    return value;
   }
 
   outline(): OutlineSlide[] {
@@ -415,7 +532,10 @@ export class Deck implements Disposable {
 
   /** The sections, each with its first slide's index and its slide count. */
   sections(): SectionView[] {
-    return read(() => this.#inner.sections());
+    if (this.#sectionsCache?.rev === this.#mutationRev) return this.#sectionsCache.value;
+    const value = read<SectionView[]>(() => this.#inner.sections());
+    this.#sectionsCache = { rev: this.#mutationRev, value };
+    return value;
   }
 
   /** What the file had that the deck cannot keep or show (SLIDES-PPTX-006). */
@@ -429,8 +549,8 @@ export class Deck implements Disposable {
   }
 
   /** An asset's bytes, when the deck has them. */
-  assetBytes(asset: string): Uint8Array | undefined {
-    return this.#inner.assetBytes(asset);
+  assetBytes(asset: string): Uint8Array<ArrayBuffer> | undefined {
+    return this.#inner.assetBytes(asset) as Uint8Array<ArrayBuffer> | undefined;
   }
 
   /** The embedded fonts' faces the deck can be drawn with (SLIDES-MODEL-016). */

@@ -7,11 +7,11 @@
   color: #3c3c3c;
   --ink: #343936;
   --secondary: #6b6f76;
-  --faint: #727974;
+  --faint: var(--uo-text-muted);
   --line: #ececec;
   --green: #1e6b45;
   --hover: #f6f6f6;
-  --danger: #a32f29;
+  --danger: var(--uo-danger);
 
   :where(.workspace, .dialog) button {
     border: 0;
@@ -86,7 +86,7 @@
     border-radius: 8px;
     background: #f6f7f6;
     padding: 0 13px;
-    color: #848a86;
+    color: var(--uo-text-muted);
   }
   .search:focus-within {
     outline: 2px solid var(--green);
@@ -202,6 +202,9 @@
   }
   tbody tr {
     height: 52px;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 52px;
+    transition: background-color var(--uo-duration-fast) var(--uo-ease);
   }
   tbody tr + tr {
     border-top: 1px solid var(--line);

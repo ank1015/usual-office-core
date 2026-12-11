@@ -1,5 +1,6 @@
 // The status bar's slides part (SLIDES-TAB-007): "Slide 3 of 12", Notes, the views, and the
 // zoom with Fit Slide to Current Window.
+import { memo } from 'react';
 import { Icon } from '../editor/ribbon/Icon.tsx';
 import { useDeckVersion } from './hooks.ts';
 import type { SlidesBook } from './slidesBook.ts';
@@ -10,7 +11,13 @@ import { useHistoryShown } from './versions/history.ts';
 
 const keep = (e: { preventDefault: () => void }) => e.preventDefault();
 
-export function SlidesStatus({ book, view }: { book: SlidesBook; view: SlidesView }) {
+export const SlidesStatus = memo(function SlidesStatus({
+  book,
+  view,
+}: {
+  book: SlidesBook;
+  view: SlidesView;
+}) {
   // Version history has its own (SLIDES-TAB-002).
   const history = useHistoryShown(book);
   useDeckVersion(book);
@@ -93,4 +100,4 @@ export function SlidesStatus({ book, view }: { book: SlidesBook; view: SlidesVie
       </div>
     </>
   );
-}
+});

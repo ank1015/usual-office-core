@@ -61,7 +61,9 @@ impl Base {
         if minimum < digits.len() {
             return Err(Code::Number);
         }
-        Ok(Operand::Value(Value::Text(format!("{digits:0>minimum$}"))))
+        Ok(Operand::Value(Value::Text(
+            format!("{digits:0>minimum$}").into(),
+        )))
     }
 }
 

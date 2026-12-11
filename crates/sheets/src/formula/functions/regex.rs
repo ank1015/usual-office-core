@@ -651,7 +651,7 @@ fn replace(
         }
     }
     out.append(s.slice(last, s.chars.len()))?;
-    Ok(Operand::Value(Value::Text(out.value)))
+    Ok(Operand::Value(Value::Text(out.value.into())))
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -709,7 +709,7 @@ fn regex(c: &Call, mode: Mode) -> Result<Operand> {
         return replace(&s, &matches, &c.text(2)?, c.num_or(3, 0.0)?.trunc() as i64);
     }
     let first = matches.first().ok_or(Code::NotAvailable)?;
-    let val = |caps: &Captures, i| Value::Text(capture(&s, caps, i).to_owned());
+    let val = |caps: &Captures, i| Value::Text(capture(&s, caps, i).into());
     match extract {
         1.0 => Ok(array(Array::new(
             matches.len(),

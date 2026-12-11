@@ -184,8 +184,7 @@ function run(source: { doc: Doc; comments?: CommentThread[] }, seed: number, ste
   };
   const exported = () => {
     const transfer = book.workerSnapshot();
-    using replica = Document.fromJson(transfer.content);
-    if (transfer.pending.length) replica.apply(transfer.pending);
+    using replica = Document.fromCheckpointPacked(transfer.checkpoint);
     expect(replica.toJson()).toBe(book.toJson());
   };
   const undos: Op[][] = [],

@@ -45,18 +45,45 @@ struct CellsRef<'a>(&'a Sheet, Option<(&'a crate::formula::Formulas, usize)>);
 
 impl Serialize for CellsRef<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeSeq;
         let has_cached = !self.0.cached.is_empty();
-        serializer.collect_seq(self.0.cells.iter().map(|(at, input)| CellRefSer {
-            row: at.row,
-            col: at.col,
-            input,
-            cached: match self.1 {
-                Some((formulas, sheet)) if input.starts_with('=') => Some(std::borrow::Cow::Owned(
-                    formulas.value(crate::formula::Place { sheet, at: *at }, input),
+        let mut seq = serializer.serialize_seq(Some(self.0.cells.len()))?;
+        let mut buf = [0u8; 32];
+        for (at, val) in self.0.cells.iter() {
+            let input = self.0.cells.format_val(val, &mut buf);
+            let cached = match self.1 {
+                Some((formulas, sheet)) if val.is_formula() => Some(std::borrow::Cow::Owned(
+                    formulas.formula_value(crate::formula::Place { sheet, at }),
                 )),
-                None if has_cached => self.0.cached.get(at).map(std::borrow::Cow::Borrowed),
+                None if has_cached => self.0.cached.get(&at).map(std::borrow::Cow::Borrowed),
                 Some(_) | None => None,
-            },
+            };
+            seq.serialize_element(&CellRefSer {
+                row: at.row,
+                col: at.col,
+                input,
+                cached,
+            })?;
+        }
+        seq.end()
+    }
+}
+
+struct FormatsRef<'a>(
+    &'a [Region<crate::style_table::StyleId>],
+    &'a crate::style_table::StyleTable,
+);
+
+impl Serialize for FormatsRef<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct FormatRegionSer<'a> {
+            range: Range,
+            value: &'a CellFormat,
+        }
+        serializer.collect_seq(self.0.iter().map(|r| FormatRegionSer {
+            range: r.range,
+            value: self.1.get(r.value),
         }))
     }
 }
@@ -133,7 +160,7 @@ struct SheetRef<'a> {
     hidden: bool,
     layout: SheetLayout,
     cells: CellsRef<'a>,
-    formats: &'a [Region<CellFormat>],
+    formats: FormatsRef<'a>,
     horizontal: &'a [Region<Border>],
     vertical: &'a [Region<Border>],
     merges: &'a [Range],
@@ -175,7 +202,7 @@ impl<'a> From<&'a Workbook> for FileRef<'a> {
                 .iter()
                 .enumerate()
                 .map(|(i, sheet)| {
-                    let mut saved = SheetRef::from(sheet);
+                    let mut saved = SheetRef::from_sheet(sheet, &workbook.styles);
                     if workbook.calculation_mode() == CalculationMode::Manual {
                         saved.cells = CellsRef(sheet, Some((&workbook.formulas, i)));
                     }
@@ -194,8 +221,8 @@ impl<'a> From<&'a Workbook> for FileRef<'a> {
     }
 }
 
-impl<'a> From<&'a Sheet> for SheetRef<'a> {
-    fn from(sheet: &'a Sheet) -> Self {
+impl<'a> SheetRef<'a> {
+    fn from_sheet(sheet: &'a Sheet, styles: &'a crate::style_table::StyleTable) -> Self {
         let objects = &sheet.objects;
         Self {
             protection: &sheet.protection,
@@ -205,9 +232,9 @@ impl<'a> From<&'a Sheet> for SheetRef<'a> {
             hidden: sheet.hidden,
             layout: sheet.manual_layout(),
             cells: CellsRef(sheet, None),
-            formats: &sheet.formats.0,
-            horizontal: &sheet.horizontal.0,
-            vertical: &sheet.vertical.0,
+            formats: FormatsRef(sheet.formats.as_slice(), styles),
+            horizontal: sheet.horizontal.as_slice(),
+            vertical: sheet.vertical.as_slice(),
             merges: &sheet.merges,
             links: LinksRef(&objects.links),
             comments: &objects.comments,
@@ -218,10 +245,10 @@ impl<'a> From<&'a Sheet> for SheetRef<'a> {
             charts: &objects.charts,
             insert: &objects.insert,
             page_layout: (sheet.page_layout != PageLayout::default()).then_some(&sheet.page_layout),
-            data: (!sheet.outlines.is_empty() || !sheet.validation.0.is_empty()).then_some(
+            data: (!sheet.outlines.is_empty() || !sheet.validation.is_empty()).then_some(
                 SheetDataRef {
                     outlines: &sheet.outlines,
-                    validation: &sheet.validation.0,
+                    validation: sheet.validation.as_slice(),
                 },
             ),
         }
@@ -355,8 +382,8 @@ pub(super) fn read(file: File) -> Result<Workbook, Error> {
     let mut workbook = empty_workbook(file.sheets.is_empty())?;
     // The bytes it was written with, each the asset its ID names.
     for (id, text) in &file.assets {
-        let bytes = usual_ooxml::asset::from_base64(text)
-            .filter(|bytes| usual_ooxml::asset::id(bytes) == *id)
+        let bytes = usual_base::asset::from_base64(text)
+            .filter(|bytes| usual_base::asset::id(bytes) == *id)
             .ok_or_else(|| invalid(format!("asset {id} is not its bytes")))?;
         workbook.assets.add(&bytes);
     }
@@ -392,6 +419,15 @@ pub(super) fn read(file: File) -> Result<Workbook, Error> {
         insert.push((id.clone(), std::mem::take(&mut extra.insert)));
         read_objects(&mut workbook, &id, extra)?;
     }
+    for (_, state) in &insert {
+        for drawing in &state.drawings {
+            if let crate::DrawingContent::Picture { asset, .. } = &drawing.content
+                && usual_base::asset::is_id(asset)
+            {
+                workbook.assets.name(asset);
+            }
+        }
+    }
     read_insert(&mut workbook, insert)?;
     for (sheet, state) in data {
         for group in state.outlines {
@@ -408,7 +444,7 @@ pub(super) fn read(file: File) -> Result<Workbook, Error> {
                 .apply_checked(Op::SetDataValidation {
                     sheet: sheet.clone(),
                     range,
-                    rule: Some(value),
+                    rule: Some(Box::new(value)),
                 })
                 .map_err(invalid)?;
         }
@@ -424,16 +460,20 @@ pub(super) fn read(file: File) -> Result<Workbook, Error> {
             return Err(invalid("duplicate defined name ID"));
         }
         workbook
-            .apply_checked(Op::SetDefinedName { definition })
+            .apply_checked(Op::SetDefinedName {
+                definition: Box::new(definition),
+            })
             .map_err(invalid)?;
     }
     let mut links = std::collections::BTreeSet::new();
     for link in file.data_links {
-        if !links.insert(link.key()) {
+        if !links.insert(crate::data_links::link_key(&link)) {
             return Err(invalid("duplicate data link"));
         }
         workbook
-            .apply_checked(Op::SetDataLink { link })
+            .apply_checked(Op::SetDataLink {
+                link: Box::new(link),
+            })
             .map_err(invalid)?;
     }
     if let Some(id) = &file.last_change
@@ -457,7 +497,7 @@ pub(super) fn read(file: File) -> Result<Workbook, Error> {
             // answer the engine cannot work out (an unknown function) is kept for Calculate.
             for (at, value) in std::mem::take(&mut sheet.cached) {
                 let place = crate::formula::Place { sheet: i, at };
-                let fresh = workbook.formulas.value(place, &sheet.cells[&at]);
+                let fresh = workbook.formulas.formula_value(place);
                 if workbook.formulas.needs_imported_result(place, &fresh) {
                     sheet.cached.insert(at, value.clone());
                 }
@@ -508,7 +548,7 @@ fn read_page_layout(workbook: &mut Workbook, id: &str, layout: PageLayout) -> Re
     if layout.header_footer != HeaderFooter::default() {
         apply(Op::SetHeaderFooter {
             sheet: id.to_owned(),
-            header_footer: layout.header_footer,
+            header_footer: Box::new(layout.header_footer),
         })?;
     }
     for row in layout.row_breaks {
@@ -547,7 +587,7 @@ fn read_insert(
             workbook
                 .apply_checked(Op::SetDrawing {
                     sheet: sheet.clone(),
-                    drawing,
+                    drawing: Box::new(drawing),
                 })
                 .map_err(invalid)?;
             // Its place in the stack, as the file has it (adding put it on top).
@@ -570,7 +610,7 @@ fn read_insert(
             workbook
                 .apply_checked(Op::SetPivotTable {
                     sheet: sheet.clone(),
-                    pivot,
+                    pivot: Box::new(pivot),
                 })
                 .map_err(invalid)?;
         }
@@ -584,7 +624,7 @@ fn read_insert(
             workbook
                 .apply_checked(Op::SetSlicer {
                     sheet: sheet.clone(),
-                    slicer,
+                    slicer: Box::new(slicer),
                 })
                 .map_err(invalid)?;
         }
@@ -639,7 +679,7 @@ fn read_objects(workbook: &mut Workbook, id: &str, objects: SheetObjects) -> Res
         }
         ops.push(Op::SetConditionalRule {
             sheet: sheet(),
-            rule,
+            rule: Box::new(rule),
         });
     }
     if let Some(filter) = objects.filter {
@@ -674,7 +714,7 @@ fn read_objects(workbook: &mut Workbook, id: &str, objects: SheetObjects) -> Res
     ops.extend(objects.charts.into_iter().map(|chart| Op::AddChart {
         sheet: sheet(),
         id: chart.id,
-        spec: chart.spec,
+        spec: Box::new(chart.spec),
         anchor: chart.anchor,
         width: chart.width,
         height: chart.height,

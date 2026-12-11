@@ -2,8 +2,8 @@
    orange accent, the thumbnails pane, the slide on the backdrop, and the notes pane. */
 
 .editor.slides-active {
-  --sl-accent: #c43e1c;
-  --sl-accent-soft: rgb(196 62 28 / 12%);
+  --sl-accent: var(--uo-accent);
+  --sl-accent-soft: var(--uo-accent-soft);
   --accent: var(--sl-accent);
   --accent-soft: var(--sl-accent-soft);
 }
@@ -75,6 +75,9 @@
   overflow: auto;
   padding: 12px 28px 12px 0;
   user-select: none;
+  contain: layout style;
+  scrollbar-width: thin;
+  scrollbar-color: var(--uo-border) transparent;
 }
 
 .sl-thumb {
@@ -82,6 +85,8 @@
   align-items: flex-start;
   gap: 4px;
   margin-bottom: 12px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 108px;
 }
 
 .sl-thumb-number {
@@ -363,6 +368,12 @@
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .sl-caret {
+    animation: none;
+  }
+}
+
 .sl-text-field {
   position: absolute;
   width: 1px;
@@ -552,7 +563,7 @@
 }
 
 .sl-pane-empty {
-  color: var(--x-text-secondary, #616161);
+  color: var(--uo-text-muted);
 }
 
 .sl-selection-list {

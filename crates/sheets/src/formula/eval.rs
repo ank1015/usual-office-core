@@ -16,22 +16,6 @@ use super::{Area, Binary, Expr, Formula, Node, Place, Unary};
 
 pub(super) type Result<T> = std::result::Result<T, Code>;
 
-thread_local! {
-    /// The clock's year while formulas are worked out: a text read as a date without a year
-    /// (`"1/2"+0`, `DATEVALUE("Jan 2")`) is in it. Kept here, not passed down, because text
-    /// becomes a number in a great many places; each evaluation sets it before it starts.
-    static THIS_YEAR: std::cell::Cell<i32> = const { std::cell::Cell::new(1899) };
-}
-
-/// Sets the year a date written without one is in, for the evaluations that follow.
-pub(super) fn set_this_year(year: i32) {
-    THIS_YEAR.with(|y| y.set(year));
-}
-
-pub(super) fn this_year() -> i32 {
-    THIS_YEAR.with(std::cell::Cell::get)
-}
-
 /// A rectangle of values, row by row: an array literal, or what a function gives.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Array {
@@ -195,6 +179,8 @@ pub(super) struct Evaluation {
     /// Cells found to be in a loop with this one: they read as zero.
     cyclic: Vec<Place>,
     bindings: Vec<(Node, Operand)>,
+    /// Reusable argument scratch buffer for `finish_call` (zero alloc per call).
+    call_args: Vec<Operand>,
     call_depth: usize,
     /// Every reference whose cells were worked out, for formulas whose references are computed.
     read: Option<Vec<Area>>,
@@ -206,18 +192,19 @@ pub(super) struct Evaluation {
 
 impl Evaluation {
     pub(super) fn new(formula: &Formula, place: Place, seed: u64) -> Self {
-        Self::with_written(formula, place, seed, written(formula))
+        Self::with_written(formula, place, seed, formula.is_written())
     }
 
     /// Reuses this evaluation's heap buffers for another formula cell.
     pub(super) fn reset(&mut self, formula: &Formula, place: Place, seed: u64) {
         self.place = place;
         self.tasks.clear();
-        self.tasks.push(Task::Root(written(formula)));
+        self.tasks.push(Task::Root(formula.is_written()));
         self.tasks.push(Task::Enter(formula.root));
         self.operands.clear();
         self.cyclic.clear();
         self.bindings.clear();
+        self.call_args.clear();
         self.call_depth = 0;
         if formula.computes_references() {
             if let Some(read) = &mut self.read {
@@ -245,6 +232,7 @@ impl Evaluation {
             operands: Vec::new(),
             cyclic: Vec::new(),
             bindings: Vec::new(),
+            call_args: Vec::new(),
             call_depth: 0,
             read: formula.computes_references().then(Vec::new),
             array_mode: false,
@@ -407,10 +395,12 @@ impl Evaluation {
         }
         let operand = self.pop();
         let result = if let Some(array) = self.array(&operand, book) {
-            map(&[&array], |v| op.apply(&v[0]))
+            map(&[&array], |v| op.apply(&v[0], book.this_year))
         } else {
             let value = self.resolve(operand, book);
-            Ok(Operand::Value(lift_error(&value, |v| op.apply(v))))
+            Ok(Operand::Value(lift_error(&value, |v| {
+                op.apply(v, book.this_year)
+            })))
         };
         self.push_operand(result);
     }
@@ -425,13 +415,13 @@ impl Evaluation {
             (None, None) => {
                 let left = self.resolve(left, book);
                 let right = self.resolve(right, book);
-                Ok(Operand::Value(binary(op, left, right)))
+                Ok(Operand::Value(binary(op, left, right, book.this_year)))
             }
             (l, r) => {
                 let l = l.unwrap_or_else(|| single(self.resolve(left, book)));
                 let r = r.unwrap_or_else(|| single(self.resolve(right, book)));
                 map(&[&l, &r], |v| {
-                    binary(op, v[0].clone(), v[1].clone()).into_result()
+                    binary(op, v[0].clone(), v[1].clone(), book.this_year).into_result()
                 })
             }
         };
@@ -468,8 +458,12 @@ impl Evaluation {
     }
 
     fn finish_call(&mut self, function: Function, base: usize, book: &Book) {
-        let args: Vec<Operand> = self.operands.drain(base..).collect();
-        let result = self.call(function, args, book);
+        let mut args = std::mem::take(&mut self.call_args);
+        args.clear();
+        args.extend(self.operands.drain(base..));
+        let (result, mut recycled) = self.call(function, args, book);
+        recycled.clear();
+        self.call_args = recycled;
         self.push_operand(result);
     }
 
@@ -594,7 +588,7 @@ impl Evaluation {
             }
             return;
         }
-        match choose_index(&self.resolve(index, book), args.len()) {
+        match choose_index(&self.resolve(index, book), args.len(), book.this_year) {
             Ok(index) => {
                 self.tasks.push(Task::Branch);
                 self.tasks.push(Task::Enter(args[index]));
@@ -635,7 +629,11 @@ impl Evaluation {
         for row in 0..rows {
             for col in 0..cols {
                 values.push(
-                    match choose_index(&indices.stretched(row, col), choices.len() + 1) {
+                    match choose_index(
+                        &indices.stretched(row, col),
+                        choices.len() + 1,
+                        book.this_year,
+                    ) {
                         Ok(index) => choices[index - 1].stretched(row, col),
                         Err(code) => Value::Error(code),
                     },
@@ -721,7 +719,7 @@ impl Evaluation {
                     Array::new(rows, cols, values).map(|array| Operand::Array(Rc::new(array))),
                 ),
             },
-            Expr::Reference(area) => self.operands.push(Operand::Ref(*area)),
+            Expr::Reference(rel) => self.operands.push(Operand::Ref(rel.resolve(self.place))),
             Expr::Table(reference) => match book.table_area(reference, self.place) {
                 Ok((area, table)) => {
                     // The whole table counts as read: its header names the columns.
@@ -982,7 +980,12 @@ impl Evaluation {
             .unwrap_or_else(|| single(self.resolve(operand, book)))
     }
 
-    fn call(&mut self, function: Function, mut args: Vec<Operand>, book: &Book) -> Result<Operand> {
+    fn call(
+        &mut self,
+        function: Function,
+        mut args: Vec<Operand>,
+        book: &Book,
+    ) -> (Result<Operand>, Vec<Operand>) {
         let mut lifted = Vec::new();
         for (i, arg) in args.iter_mut().enumerate() {
             if !matches!(function.param(i), Param::Scalar | Param::Errors) {
@@ -1016,23 +1019,27 @@ impl Evaluation {
         let rows = arrays.iter().map(|a| a.rows).max().unwrap_or(1);
         let cols = arrays.iter().map(|a| a.cols).max().unwrap_or(1);
         if rows.saturating_mul(cols) > MAX_ARRAY {
-            return Err(Code::Number);
+            return (Err(Code::Number), args);
         }
         let mut values = Vec::with_capacity(rows * cols);
+        let mut each = Vec::with_capacity(args.len());
         for r in 0..rows {
             for c in 0..cols {
-                let mut each = args.clone();
+                each.clear();
+                each.extend(args.iter().cloned());
                 for (&i, array) in lifted.iter().zip(&arrays) {
                     each[i] = Operand::Value(array.stretched(r, c));
                 }
-                let result = self.invoke(function, each, book);
+                let (result, recycled) = self.invoke(function, each, book);
+                each = recycled;
                 values.push(match result {
                     Ok(operand) => self.resolve_answer(operand, book),
                     Err(code) => Value::Error(code),
                 });
             }
         }
-        Ok(Operand::Array(Rc::new(Array::new(rows, cols, values)?)))
+        let res = Array::new(rows, cols, values).map(|a| Operand::Array(Rc::new(a)));
+        (res, args)
     }
 
     /// One element of a lifted call: a reference it gives is read now.
@@ -1049,27 +1056,34 @@ impl Evaluation {
         }
     }
 
-    fn invoke(&mut self, function: Function, args: Vec<Operand>, book: &Book) -> Result<Operand> {
+    fn invoke(
+        &mut self,
+        function: Function,
+        args: Vec<Operand>,
+        book: &Book,
+    ) -> (Result<Operand>, Vec<Operand>) {
         for (i, arg) in args.iter().enumerate() {
             if function.param(i) == Param::Scalar
                 && let Operand::Value(Value::Error(code)) | Operand::Cell(Value::Error(code)) = arg
             {
-                return Err(*code);
+                return (Err(*code), args);
             }
         }
         let Some(spec) = function.spec() else {
-            return Err(Code::Name);
+            return (Err(Code::Name), args);
         };
         let Imp::Eager(imp) = spec.imp else {
             unreachable!("lazy functions are evaluated by tasks")
         };
-        imp(&mut Call {
+        let mut call = Call {
             args,
             book,
             place: self.place,
             random: &mut self.random,
             link: &mut self.link,
-        })
+        };
+        let result = imp(&mut call);
+        (result, call.args)
     }
 
     fn literal(&self, rows: &[Vec<Node>], items: Vec<Operand>, book: &Book) -> Result<Operand> {
@@ -1144,10 +1158,10 @@ impl Evaluation {
 
 /// Whether a formula's answer can be a range as written: a reference, or one that `IF` or
 /// another function choosing among its arguments gives.
-fn written(formula: &Formula) -> bool {
-    match &formula.nodes[formula.root] {
-        Expr::Reference(_) | Expr::InvalidRef => true,
-        Expr::Call(function, args) => {
+pub(super) fn is_written_ast(nodes: &[Expr], root: Node) -> bool {
+    match nodes.get(root) {
+        Some(Expr::Reference(_) | Expr::InvalidRef) => true,
+        Some(Expr::Call(function, args)) => {
             let mut pending: Vec<Node> = match function.spec().map(|spec| spec.imp) {
                 Some(Imp::Lazy(Lazy::IfError | Lazy::IfNa)) => args.as_slice().to_vec(),
                 Some(Imp::Lazy(Lazy::Let | Lazy::Lambda | Lazy::Helper(_) | Lazy::Group(_))) => {
@@ -1157,7 +1171,7 @@ fn written(formula: &Formula) -> bool {
                 _ => return false,
             };
             while let Some(node) = pending.pop() {
-                match &formula.nodes[node] {
+                match &nodes[node] {
                     Expr::Reference(_) | Expr::InvalidRef => return true,
                     Expr::Call(function, args) => match function.spec().map(|spec| spec.imp) {
                         Some(Imp::Lazy(Lazy::IfError | Lazy::IfNa)) => {
@@ -1179,8 +1193,8 @@ fn written(formula: &Formula) -> bool {
 }
 
 /// The arguments of the call at `node`.
-fn choose_index(value: &Value, limit: usize) -> Result<usize> {
-    functions::whole(number(value)?)
+fn choose_index(value: &Value, limit: usize, year: i32) -> Result<usize> {
+    functions::whole(number(value, year)?)
         .filter(|&i| (1..limit).contains(&i))
         .ok_or(Code::Value)
 }
@@ -1271,10 +1285,10 @@ impl IntoResult for Value {
     }
 }
 
-fn binary(op: Binary, left: Value, right: Value) -> Value {
+fn binary(op: Binary, left: Value, right: Value, year: i32) -> Value {
     let result = left.into_result().and_then(|left| {
         let right = right.into_result()?;
-        op.apply(left, right)
+        op.apply(left, right, year)
     });
     result.unwrap_or_else(Value::Error)
 }
@@ -1293,26 +1307,26 @@ pub(super) fn finite(n: f64) -> Result<Value> {
     }
 }
 
-pub(super) fn number(value: &Value) -> Result<f64> {
+pub(super) fn number(value: &Value, year: i32) -> Result<f64> {
     match value {
         Value::Number(n) => Ok(*n),
         Value::Bool(b) => Ok(f64::from(*b)),
         // An empty text is 0, as an empty cell is: `=""+1` is 1 in Sheets (not Excel's #VALUE!).
         Value::Empty => Ok(0.0),
         Value::Text(text) if text.is_empty() => Ok(0.0),
-        Value::Text(text) => numeric_text(text),
+        Value::Text(text) => numeric_text(text, year),
         Value::Error(code) => Err(*code),
     }
 }
 
 /// A text used as a number: a decimal, or what Sheets reads as a number when typed: an amount
 /// (`$1,234.50`), a percentage, a date or a time (`"1/2/2020"+0` is 43832).
-pub(super) fn numeric_text(text: &str) -> Result<f64> {
+pub(super) fn numeric_text(text: &str, year: i32) -> Result<f64> {
     let text = text.trim();
     let n = if is_decimal(text) {
         text.parse().map_err(|_| Code::Value)?
     } else {
-        crate::numfmt::read_typed(text, this_year())
+        crate::numfmt::read_typed(text, year)
             .ok_or(Code::Value)?
             .number
     };
@@ -1325,7 +1339,7 @@ pub(super) fn numeric_text(text: &str) -> Result<f64> {
 
 pub(super) fn text(value: Value) -> Result<String> {
     match value {
-        Value::Text(s) => Ok(s),
+        Value::Text(s) => Ok(s.to_string()),
         Value::Number(n) => Ok(number_text(n)),
         Value::Bool(b) => Ok(if b { "TRUE" } else { "FALSE" }.into()),
         Value::Empty => Ok(String::new()),
@@ -1398,7 +1412,7 @@ pub(super) fn bounded_text(value: String) -> Result<Value> {
     if value.chars().count() > MAX_TEXT_RESULT {
         Err(Code::Value)
     } else {
-        Ok(Value::Text(value))
+        Ok(Value::Text(std::sync::Arc::from(value)))
     }
 }
 
@@ -1420,7 +1434,7 @@ pub(super) fn compare(left: &Value, right: &Value) -> Result<Ordering> {
     match (left, right) {
         (V::Error(code), _) | (_, V::Error(code)) => Err(*code),
         (V::Number(a), V::Number(b)) => a.partial_cmp(b).ok_or(Code::Number),
-        (V::Text(a), V::Text(b)) => Ok(a.to_lowercase().cmp(&b.to_lowercase())),
+        (V::Text(a), V::Text(b)) => Ok(crate::cell::cmp_lower(a, b)),
         (V::Bool(a), V::Bool(b)) => Ok(a.cmp(b)),
         (V::Empty, V::Number(_)) => compare(&V::Number(0.0), right),
         (V::Empty, V::Bool(_)) => compare(&V::Bool(false), right),
@@ -1433,8 +1447,8 @@ pub(super) fn compare(left: &Value, right: &Value) -> Result<Ordering> {
 }
 
 impl Unary {
-    fn apply(self, value: &Value) -> Result<Value> {
-        let n = number(value)?;
+    fn apply(self, value: &Value, year: i32) -> Result<Value> {
+        let n = number(value, year)?;
         finite(match self {
             Self::Negate => -n,
             Self::Positive => n,
@@ -1444,7 +1458,7 @@ impl Unary {
 }
 
 impl Binary {
-    fn apply(self, left: Value, right: Value) -> Result<Value> {
+    fn apply(self, left: Value, right: Value, year: i32) -> Result<Value> {
         match self {
             Self::Join => bounded_text(text(left)? + &text(right)?),
             Self::Equal
@@ -1465,7 +1479,7 @@ impl Binary {
                 }))
             }
             _ => {
-                let (a, b) = (number(&left)?, number(&right)?);
+                let (a, b) = (number(&left, year)?, number(&right, year)?);
                 finite(match self {
                     Self::Add => a + b,
                     Self::Subtract => a - b,

@@ -11,7 +11,7 @@ import {
   type LibraryAsset,
   type Op,
 } from '@usual-office/core/canvas';
-import { useCallback, useRef, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 
 import { canUndoAdded, undoAdded } from '../store/addedTab.ts';
 import { CanvasMirror } from './mirror.ts';
@@ -147,6 +147,7 @@ export class CanvasSession {
   #disposed = false;
   #history = new UndoHistory();
   #listeners = new Set<() => void>();
+  #cameraListeners = new Set<(camera: Camera) => void>();
   #appliedListeners = new Set<(event: AppliedEvent) => void>();
   #settlers = new Set<() => Promise<void>>();
   #disposers = new Set<() => void>();
@@ -252,10 +253,20 @@ export class CanvasSession {
     return () => this.#settlers.delete(settle);
   }
 
+  /** Non-React camera listener for 60fps imperative DOM transforms (Stage world, etc.). */
+  onCamera(listener: (camera: Camera) => void): () => void {
+    this.#cameraListeners.add(listener);
+    return () => this.#cameraListeners.delete(listener);
+  }
+
   #set(next: Partial<CanvasView>): void {
+    const prevCamera = this.#view.camera;
     this.#view = { ...this.#view, ...next };
     // Panning and zooming change only the camera: what draws without it does not re-render.
     if (Object.keys(next).some((key) => key !== 'camera')) this.#settled = this.#view;
+    if (this.#view.camera !== prevCamera && this.#cameraListeners.size > 0) {
+      for (const listener of this.#cameraListeners) listener(this.#view.camera);
+    }
     for (const listener of this.#listeners) listener();
   }
 
@@ -667,6 +678,7 @@ export class CanvasSession {
     this.#disposed = true;
     this.#disposers.clear();
     this.#listeners.clear();
+    this.#cameraListeners.clear();
     this.#appliedListeners.clear();
     this.#filledListeners.clear();
     this.#settlers.clear();
@@ -677,21 +689,35 @@ export class CanvasSession {
 
 const asBatch = (ops: Op | Op[]): Op[] => (Array.isArray(ops) ? ops : [ops]);
 
-/** Reads part of the session's view; re-renders only when that part changes. */
-export function useCanvasView<T>(session: CanvasSession, select: (view: CanvasView) => T): T {
-  const last = useRef<{ view: CanvasView; value: T } | undefined>(undefined);
-  const get = useCallback(() => {
+function createViewReader<T>() {
+  let cache: { session: CanvasSession; view: CanvasView; value: T } | undefined;
+  return (
+    session: CanvasSession,
+    select: (view: CanvasView) => T,
+    equal: (a: T, b: T) => boolean,
+  ): T => {
     const view = session.getView();
-    if (last.current?.view === view) return last.current.value;
-    const value = select(view);
-    if (last.current !== undefined && Object.is(last.current.value, value)) {
-      last.current = { view, value: last.current.value };
-      return last.current.value;
+    if (cache !== undefined && cache.session === session && cache.view === view) {
+      return cache.value;
     }
-    last.current = { view, value };
+    const value = select(view);
+    if (cache !== undefined && cache.session === session && equal(cache.value, value)) {
+      cache = { session, view, value: cache.value };
+      return cache.value;
+    }
+    cache = { session, view, value };
     return value;
-  }, [session, select]);
-  return useSyncExternalStore(session.subscribe, get);
+  };
+}
+
+/** Reads part of the session's view; re-renders only when that part changes. */
+export function useCanvasView<T>(
+  session: CanvasSession,
+  select: (view: CanvasView) => T,
+  equal: (a: T, b: T) => boolean = Object.is,
+): T {
+  const [read] = useState(() => createViewReader<T>());
+  return useSyncExternalStore(session.subscribe, () => read(session, select, equal));
 }
 
 /**

@@ -101,28 +101,6 @@
   content: '';
 }
 
-/* ─── The status bar ───────────────────────────────────────────────────────────────────── */
-
-.doc-zoom .x-zoom-box {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-width: 64px;
-  height: 20px;
-  padding: 0 4px 0 6px;
-  border: 1px solid #d2d0ce;
-  border-radius: 4px;
-  background: var(--x-surface);
-  color: var(--x-text);
-  font: inherit;
-  font-size: 12px;
-}
-
-.doc-zoom .x-zoom-box:hover {
-  background: var(--x-hover);
-}
-
 /* ─── The pages ────────────────────────────────────────────────────────────────────────── */
 
 .doc-canvas {
@@ -239,7 +217,7 @@
   background: currentColor;
   pointer-events: none;
 }
-[contenteditable='true']:focus .doc-p:has(.doc-break-end[data-caret]) {
+[contenteditable='true']:focus .doc-p[data-break-caret] {
   caret-color: transparent;
 }
 
@@ -284,6 +262,12 @@
   from {
     opacity: 0;
     translate: -40px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .doc-body > .x-pane:has(.doc-find) {
+    animation: none;
   }
 }
 
@@ -993,7 +977,7 @@
   flex: 2;
 }
 ::highlight(doc-spelling) {
-  text-decoration: underline wavy #c42b1c;
+  text-decoration: underline wavy var(--uo-danger);
 }
 .doc-mini-toolbar {
   position: fixed;

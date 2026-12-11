@@ -2,14 +2,20 @@
 //! with what they use, and `pasteFrom` puts them into another, as `PowerPoint` pastes into
 //! another presentation with its theme.
 
-use super::shapes::{blips_mut, kept_check, renumber, set_transform};
+use super::shapes::{blips_mut, renumber};
+#[cfg(feature = "views")]
+use super::shapes::{kept_check, set_transform};
 use super::slides::{insert_slides, new_entry, new_path_besides, rename_tree};
 use super::{Place, chart_rel, tree, tree_mut};
-use super::{at, fresh_id, locate, next_drawing_id, place_of, rels_mut, take_id, taken_ids};
+#[cfg(feature = "views")]
+use super::{at, locate};
+use super::{fresh_id, next_drawing_id, place_of, rels_mut, take_id};
 use crate::Error;
 use crate::chart::ChartPart;
 use crate::model::{Deck, Rels, rel_id, rel_is, rel_target};
-use crate::ops::{Clip, ClipAsset, ClipLayout};
+use crate::ops::Clip;
+#[cfg(feature = "views")]
+use crate::ops::{ClipAsset, ClipLayout};
 use crate::pml::ShapeChoice;
 use std::collections::BTreeMap;
 
@@ -24,6 +30,7 @@ pub(crate) fn rels_of(deck: &Deck, place: Place) -> Option<&Rels> {
 }
 
 /// Adds to the clip the asset or chart part at `target`; `false` for neither.
+#[cfg(feature = "views")]
 fn take_part(deck: &Deck, clip: &mut Clip, target: &str) -> bool {
     if let Some(a) = deck.assets.iter().find(|a| a.path == target) {
         if !clip.assets.iter().any(|c| c.path == a.path) {
@@ -36,7 +43,7 @@ fn take_part(deck: &Deck, clip: &mut Clip, target: &str) -> bool {
     }
     if let Some(c) = deck.charts.iter().find(|c| c.path == target) {
         if !clip.charts.iter().any(|x| x.path == c.path) {
-            clip.charts.push(c.clone());
+            clip.charts.push((**c).clone());
         }
         return true;
     }
@@ -44,6 +51,7 @@ fn take_part(deck: &Deck, clip: &mut Clip, target: &str) -> bool {
 }
 
 /// Slides, or objects (all from one slide, layout or master), with what they use.
+#[cfg(feature = "views")]
 pub(crate) fn clip(deck: &Deck, ids: &[String]) -> Result<Clip, Error> {
     let mut out = Clip::default();
     if !ids.is_empty() && ids.iter().all(|id| deck.slide(id).is_some()) {
@@ -156,10 +164,10 @@ fn chart_for(deck: &mut Deck, clip: &Clip, path: &str, id: &str) -> Result<Strin
         return Err(Error::kept(id));
     }
     let new = super::charts::new_path(deck);
-    deck.charts.push(ChartPart {
+    deck.charts.push(std::sync::Arc::new(ChartPart {
         path: new.clone(),
         ..part.clone()
-    });
+    }));
     Ok(new)
 }
 
@@ -171,9 +179,9 @@ pub(crate) fn paste(
     on: Option<&str>,
     at: Option<usize>,
 ) -> Result<(), Error> {
-    let mut taken = taken_ids(deck);
+    let mut added = usual_base::FxHashSet::default();
     for new in ids.values() {
-        take_id(&mut taken, new)?;
+        take_id(deck, &mut added, new)?;
     }
     if !clip.shapes.is_empty() {
         let on = on.ok_or_else(|| Error::invalid("Objects are pasted on a slide: give on"))?;
@@ -201,8 +209,9 @@ pub(crate) fn paste(
                 let id = rel_id(&mut rels, "chart", &new);
                 if let ShapeChoice::Frame(f) = &mut copy
                     && let Some(data) = f.graphic.as_deref_mut().and_then(|g| g.data.as_deref_mut())
+                    && !data.kept.children().is_empty()
                 {
-                    for k in &mut data.kept.children {
+                    for k in data.kept.children_mut() {
                         if k.raw.xml.contains("c:chart") {
                             k.raw.xml = k
                                 .raw
@@ -355,7 +364,7 @@ pub(crate) fn paste(
                         "{prefix}-{}",
                         x.non_visual().and_then(|n| n.id).unwrap_or(0)
                     );
-                    x.set_id(fresh_id(&mut taken, &base));
+                    x.set_id(fresh_id(deck, &mut added, &base));
                     if let ShapeChoice::Group(g) = x {
                         stack.extend(g.shapes.iter_mut());
                     }
@@ -376,8 +385,11 @@ pub(crate) fn paste(
                     if let Some(c) = n.c_tn_mut()
                         && !c.effect.is_empty()
                     {
-                        c.effect =
-                            fresh_id(&mut taken, &format!("{new_id}-a{}", c.id.unwrap_or(0)));
+                        c.effect = fresh_id(
+                            deck,
+                            &mut added,
+                            &format!("{new_id}-a{}", c.id.unwrap_or(0)),
+                        );
                     }
                 },
             );

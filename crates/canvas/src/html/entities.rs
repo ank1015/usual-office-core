@@ -635,3 +635,67 @@ pub(super) fn lookup(name: &[u8]) -> Option<(u32, u32)> {
     }
     None
 }
+
+/// Decodes semicolon-terminated HTML character references (named, decimal, and hex) in one pass
+/// using the WHATWG table. Leaves unrecognized or unterminated `&` sequences untouched.
+pub(crate) fn decode_entities(text: &str) -> String {
+    if !text.contains('&') {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('&') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let end = rest[1..]
+            .bytes()
+            .take(LONGEST)
+            .position(|b| b == b';')
+            .map(|e| e + 1);
+        let consumed = end.and_then(|end| {
+            let name = &rest[1..end];
+            if let Some(num) = name.strip_prefix('#') {
+                let code = match num.strip_prefix(['x', 'X']) {
+                    Some(hex) => u32::from_str_radix(hex, 16).ok(),
+                    None => num.parse::<u32>().ok(),
+                };
+                return code.and_then(char::from_u32).map(|c| {
+                    out.push(c);
+                    end + 1
+                });
+            }
+            // Fast path for the six most common entities before binary searching the full table.
+            let quick = match name {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                "nbsp" => Some('\u{a0}'),
+                _ => None,
+            };
+            if let Some(c) = quick {
+                out.push(c);
+                return Some(end + 1);
+            }
+            let (c1, c2) = lookup(&rest.as_bytes()[1..=end])?;
+            if let Some(ch) = char::from_u32(c1) {
+                out.push(ch);
+            }
+            if c2 != 0
+                && let Some(ch) = char::from_u32(c2)
+            {
+                out.push(ch);
+            }
+            Some(end + 1)
+        });
+        if let Some(n) = consumed {
+            rest = &rest[n..];
+        } else {
+            out.push('&');
+            rest = &rest[1..];
+        }
+    }
+    out.push_str(rest);
+    out
+}

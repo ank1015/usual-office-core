@@ -454,16 +454,20 @@ export class EditController {
   #prune(): void {
     const picked = this.picked;
     if (!picked) return;
-    const canvas = this.session.canvas;
-    let alive: string[];
-    try {
-      const ids = new Set(canvas.elementTree(picked.frame).map((e) => e.id));
-      alive = picked.elements.filter((id) => ids.has(id));
-    } catch {
+    if (!this.session.mirror.frame(picked.frame)) {
       this.session.pick(null);
       return;
     }
+    const treeMap = this.session.mirror.frameTreeMap(picked.frame);
+    const alive = picked.elements.filter((id) => treeMap.has(id));
     if (alive.length !== picked.elements.length) this.pick(picked.frame, alive);
+  }
+
+  /** Applies located boxes from `uo:locate` or `uo:drag-step`. */
+  #applyLocated(located: readonly Located[]): void {
+    const boxes = new Map<string, Located>();
+    for (const l of located) if (l.rect) boxes.set(l.id, l);
+    this.set({ boxes });
   }
 
   /** Reads the picked elements' boxes from the frame. */
@@ -475,9 +479,7 @@ export class EditController {
       elements: [...picked.elements],
     });
     if (n !== this.#locating || !located) return;
-    const boxes = new Map<string, Located>();
-    for (const l of located) if (l.rect) boxes.set(l.id, l);
-    this.set({ boxes });
+    this.#applyLocated(located);
   }
 
   /** The picked elements' box on the page, for Zoom to Selection. */
@@ -990,7 +992,9 @@ export class EditController {
         if (sy) dy += sy.offset;
         const lines = [sx?.line, sy?.line].filter((l) => l !== undefined);
         this.stage.setOverlay({ lines: lines.length > 0 ? lines : undefined });
-      } else this.stage.setOverlay({ lines: undefined });
+      } else if (this.stage.overlay.lines !== undefined) {
+        this.stage.setOverlay({ lines: undefined });
+      }
       return moving.map((id) => {
         const r = starts.get(id);
         const geometry: GeometryEdit = {
@@ -1002,7 +1006,7 @@ export class EditController {
       });
     };
     const onPage = (e: PointerEvent): Point => {
-      const stageEl = this.stage.element?.getBoundingClientRect();
+      const stageEl = this.stage.rect();
       const cam = session.view.camera;
       return {
         x: (e.clientX - (stageEl?.left ?? 0) - cam.x) / cam.zoom,
@@ -1013,20 +1017,27 @@ export class EditController {
     const step = async () => {
       if (inflight || ended) return;
       const e = last;
-      const got: { answer: Reply<'uo:move-target'> | null } = { answer: null };
+      const locateIds = [...(this.picked?.elements ?? moving)];
+      const got: { answer: Reply<'uo:drag-step'> | null } = { answer: null };
       inflight = (async () => {
-        await bus.request('uo:style', { gesture, phase: 'preview', targets: targets(e) });
-        got.answer = await bus.request('uo:move-target', { elements: moving, ...pointer(e) });
+        got.answer = await bus.request('uo:drag-step', {
+          gesture,
+          targets: targets(e),
+          elements: moving,
+          ...pointer(e),
+          locate: locateIds,
+        });
       })();
       await inflight;
       inflight = null;
       if (ended) return;
       const answer = got.answer;
-      drop = answer && 'drop' in answer ? answer.drop : null;
+      const moveAnswer = answer?.move;
+      drop = moveAnswer && 'drop' in moveAnswer ? moveAnswer.drop : null;
       this.set({
         drop: drop ? { frame: frame.id, container: drop.container, line: drop.line } : null,
       });
-      void this.locate();
+      if (answer?.located) this.#applyLocated(answer.located);
       if (last !== e) void step();
     };
     const move = (e: PointerEvent) => {

@@ -5,43 +5,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
-use crate::util::{check_time, utf16_len};
+use crate::util::check_time;
 
-/// A person or an agent. Copied whole wherever the engine records who did something.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
-pub struct Author {
-    pub id: String,
-    pub kind: AuthorKind,
-    pub name: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
-#[serde(rename_all = "lowercase")]
-pub enum AuthorKind {
-    Person,
-    Agent,
-}
-
-impl Author {
-    pub fn check(&self) -> Result<()> {
-        let id = utf16_len(&self.id);
-        if !(1..=128).contains(&id) {
-            return Err(Error::invalid("an author's id is 1 to 128 characters"));
-        }
-        let name = utf16_len(&self.name);
-        if !(1..=100).contains(&name) {
-            return Err(Error::invalid("an author's name is 1 to 100 characters"));
-        }
-        Ok(())
-    }
-
-    /// Whether two authors are the same one (by id and kind).
-    pub fn same(&self, other: &Author) -> bool {
-        self.id == other.id && self.kind == other.kind
-    }
-}
+pub use usual_base::{Author, AuthorKind};
 
 /// `{ author, at, ifRevision?, change? }`, as the caller sends it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

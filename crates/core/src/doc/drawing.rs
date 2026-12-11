@@ -85,7 +85,6 @@ pub struct DrawingShape {
 pub struct OriginalPicture {
     pub format: crate::ImageFormat,
     /// The asset ID of its bytes (CHANGE-ASSET-001).
-    #[serde(alias = "bytes", deserialize_with = "crate::image::asset::deserialize")]
     pub asset: String,
     pub width: f64,
     pub height: f64,

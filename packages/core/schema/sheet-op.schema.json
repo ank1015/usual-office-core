@@ -1038,7 +1038,7 @@
       "type": "object",
       "properties": {
         "link": {
-          "$ref": "#/$defs/DataLink"
+          "$ref": "#/$defs/LinkState"
         },
         "type": {
           "type": "string",
@@ -2373,7 +2373,7 @@
           "description": "Links the workbook kept, as they were (LINK-SHEET-002).",
           "type": "array",
           "items": {
-            "$ref": "#/$defs/DataLink"
+            "$ref": "#/$defs/LinkState"
           }
         },
         "names": {
@@ -2647,7 +2647,7 @@
       "enum": ["superscript", "subscript"]
     },
     "Border": {
-      "description": "A stroke on an edge of a cell.",
+      "description": "A stroke on a cell edge, shared between documents and spreadsheets.",
       "type": "object",
       "properties": {
         "color": {
@@ -2655,6 +2655,13 @@
         },
         "style": {
           "$ref": "#/$defs/BorderStyle"
+        },
+        "weight": {
+          "description": "Line weight in eighths of a point, as stored in Word.",
+          "type": ["integer", "null"],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
         }
       },
       "additionalProperties": false,
@@ -2749,7 +2756,7 @@
       ]
     },
     "BorderStyle": {
-      "description": "The stroke styles supported on a cell edge: Excel's thirteen.",
+      "description": "Stroke styles supported on a cell edge (superset covering both Word and Excel).",
       "type": "string",
       "enum": [
         "hairline",
@@ -4104,25 +4111,21 @@
       ]
     },
     "Comment": {
-      "description": "One message of a thread: its first, or a reply.",
+      "description": "One message of a comment thread (shared by documents and spreadsheets).",
       "type": "object",
       "properties": {
         "at": {
-          "description": "When it was written, in milliseconds since 1970 (JavaScript's `Date.now()`).",
           "type": "number",
           "format": "double"
         },
         "author": {
-          "description": "Who wrote it, as the app names people (a name, an email or a user ID).",
           "type": "string"
         },
         "editedAt": {
-          "description": "When its text was last edited, if it was.",
           "type": ["number", "null"],
           "format": "double"
         },
         "id": {
-          "description": "Unique among all comments in the workbook.",
           "type": "string"
         },
         "text": {
@@ -4824,42 +4827,6 @@
         }
       },
       "additionalProperties": false
-    },
-    "DataLink": {
-      "description": "A link the workbook's formulas name, with its last value: one for every place, however many\nformulas name it, as Excel keeps an external link's cache (LINK-SHEET-002).",
-      "type": "object",
-      "properties": {
-        "cached": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/LinkValue"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "checked": {
-          "description": "When it was last resolved, in milliseconds since 1970; 0 when never.",
-          "type": "number",
-          "format": "double"
-        },
-        "error": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/LinkError"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "link": {
-          "$ref": "#/$defs/LinkReference"
-        }
-      },
-      "additionalProperties": false,
-      "required": ["link", "checked"]
     },
     "DataRange": {
       "description": "Cells of a sheet in the workbook (not necessarily the chart's).",
@@ -5830,8 +5797,9 @@
       ]
     },
     "ImageFormat": {
+      "description": "Image formats accepted by documents, sheets, and assets.",
       "type": "string",
-      "enum": ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico"]
+      "enum": ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico", "svg", "emf", "wmf"]
     },
     "ImportedTableHeader": {
       "type": "object",
@@ -5945,7 +5913,7 @@
       "required": ["name"]
     },
     "LinkError": {
-      "description": "Why a link could not be resolved (LINK-ERROR-001).",
+      "description": "Why a data link could not be resolved (`LINK-ERROR-001`).",
       "type": "string",
       "enum": ["missingFile", "missingAddress", "noAccess", "wrongKind", "cycle"]
     },
@@ -5976,7 +5944,7 @@
       "required": ["part", "anchor"]
     },
     "LinkReference": {
-      "description": "Where a link points: `file` the workbook, `part` the document or sheet, and `at` the anchor\nor address in it. `shown` is the text form as last displayed (LINK-REF-001).",
+      "description": "Where a data link points: `file` the workbook, `part` the document/sheet/canvas, `at` the\nanchor or range, and `shown` its display text (`LINK-REF-001`).",
       "type": "object",
       "properties": {
         "at": {
@@ -5992,10 +5960,11 @@
           "type": "string"
         }
       },
+      "additionalProperties": false,
       "required": ["file", "at", "shown"]
     },
     "LinkScalar": {
-      "description": "One number, string or boolean.",
+      "description": "One scalar value carried by a data link.",
       "anyOf": [
         {
           "type": "number",
@@ -6009,8 +5978,43 @@
         }
       ]
     },
+    "LinkState": {
+      "description": "Last resolved state of a data link (shared between document links and sheet data links).",
+      "type": "object",
+      "properties": {
+        "cached": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LinkValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "checked": {
+          "type": "number",
+          "format": "double"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LinkError"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "link": {
+          "$ref": "#/$defs/LinkReference"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["link", "checked"]
+    },
     "LinkValue": {
-      "description": "What resolving a reference gives (LINK-VALUE-001).",
+      "description": "What resolving a data link yields (`LINK-VALUE-001`, plus canvas `picture`).",
       "oneOf": [
         {
           "type": "object",
@@ -6057,7 +6061,7 @@
               }
             },
             "header": {
-              "description": "Whether `columns` are the source's own header row (a Sheet Table's, or a document\ntable's repeated header row) rather than names made up for it (`Column 1`, …), which\nare not shown. Values cached before it was kept have none: see `LinkValue::header`.",
+              "description": "Whether `columns` are the source's own header row rather than generated names\n(`Column 1`, ...).",
               "type": ["boolean", "null"]
             },
             "rows": {
@@ -6075,6 +6079,37 @@
             }
           },
           "required": ["type", "columns", "rows"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "alt": {
+              "type": ["string", "null"]
+            },
+            "asset": {
+              "type": "string"
+            },
+            "format": {
+              "type": "string"
+            },
+            "height": {
+              "type": "integer",
+              "format": "uint32",
+              "default": 0,
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "picture"
+            },
+            "width": {
+              "type": "integer",
+              "format": "uint32",
+              "default": 0,
+              "minimum": 0
+            }
+          },
+          "required": ["type", "format", "asset"]
         }
       ]
     },

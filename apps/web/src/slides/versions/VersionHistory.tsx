@@ -133,7 +133,7 @@ export function VersionHistory({
 
   async function download(id: string) {
     if (id === CURRENT) {
-      downloadPowerPoint(book.deck, file.name);
+      await downloadPowerPoint(book.deck, file.name);
       return;
     }
     const v = versions.find((x) => x.id === id);
@@ -145,7 +145,7 @@ export function VersionHistory({
         assets: v.assets ?? [],
       });
       using copy = Deck.fromJson(v.content, assets);
-      downloadPowerPoint(copy, file.name);
+      await downloadPowerPoint(copy, file.name);
     } catch {
       showToast('This version could not be downloaded.');
     }

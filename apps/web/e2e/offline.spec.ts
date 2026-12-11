@@ -9,6 +9,21 @@ test('the app works with no network once it has been opened', async ({ page, con
     timeout: 10_000,
   });
 
+  // Content engines (docs WASM) are cached on-demand (`CacheFirst` in `usual-office-on-demand`)
+  // on first open so Home stays light. Open one workbook while online, then work offline.
+  await page.getByRole('button', { name: 'New workbook' }).click();
+  await expect(page.getByRole('textbox', { name: 'Document' })).toBeFocused({ timeout: 15_000 });
+  await expect
+    .poll(async () =>
+      page.evaluate(async () => {
+        const cache = await caches.open('usual-office-on-demand');
+        return (await cache.keys()).some((r) => r.url.includes('usual_wasm_docs_bg'));
+      }),
+    )
+    .toBe(true);
+  await page.getByRole('link', { name: 'Back to the workspace' }).click();
+  await expect(page.getByRole('button', { name: 'New workbook' })).toBeVisible();
+
   await context.setOffline(true);
   await page.reload();
   expect(
@@ -31,6 +46,25 @@ test('the parts loaded on first use open with no network', async ({ page, contex
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
     timeout: 10_000,
   });
+  // Warm on-demand `docs` WASM and spelling dictionary into the `usual-office-on-demand` cache;
+  // Styles, Accessibility, Equation, Symbol and Emoji stay unopened until offline.
+  await page.getByRole('button', { name: 'New workbook' }).click();
+  await expect(page.getByRole('textbox', { name: 'Document' })).toBeFocused({ timeout: 15_000 });
+  await page.keyboard.insertText('warmup');
+  await expect
+    .poll(async () =>
+      page.evaluate(async () => {
+        const cache = await caches.open('usual-office-on-demand');
+        const urls = (await cache.keys()).map((r) => r.url);
+        return (
+          urls.some((u) => u.includes('usual_wasm_docs_bg')) &&
+          urls.some((u) => u.includes('spelling-'))
+        );
+      }),
+    )
+    .toBe(true);
+  await page.getByRole('link', { name: 'Back to the workspace' }).click();
+  await expect(page.getByRole('button', { name: 'New workbook' })).toBeVisible();
   await context.setOffline(true);
   await page.reload();
   await page.getByRole('button', { name: 'New workbook' }).click();

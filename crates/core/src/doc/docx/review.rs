@@ -112,9 +112,9 @@ pub(super) fn suggestion(e: &Element) -> Option<Box<Suggestion>> {
 pub(super) fn tracked(base: &crate::Marks, e: &Element, mark: Box<Suggestion>) -> crate::Marks {
     let mut marks = base.clone();
     if e.is(W, "ins") {
-        marks.inserted = Some(mark);
+        marks.set_inserted(Some(mark));
     } else {
-        marks.deleted = Some(mark);
+        marks.set_deleted(Some(mark));
     }
     marks
 }

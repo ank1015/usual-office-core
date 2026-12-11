@@ -2,7 +2,8 @@
 //! `cargo run --release -p usual-sheets --example sheets_perf -- large.json large edit`.
 //! Generate input with `python3 crates/sheets/examples/sheets_perf/fixture.py large large.json`.
 //! The io group accepts a real .xlsx path as its optional fourth argument.
-use std::{env, fs, hint::black_box, time::Instant};
+use std::{collections::BTreeMap, env, fs, hint::black_box, time::Instant};
+use usual_base::{ChunkedCheckpoint, decode_checkpoint, encode_checkpoint};
 use usual_sheets::{CellRef, Op, PasteMode, Range, SortKey, Workbook, file, xlsx};
 
 const SHEET: &str = "sheet-1";
@@ -79,8 +80,8 @@ fn bulk(input: &str, large: bool) {
                 "paste" => Some(Op::PasteRange {
                     sheet: SHEET.into(),
                     at: CellRef { row: rows, col: 0 },
-                    source: book
-                        .copy_range(
+                    source: Box::new(
+                        book.copy_range(
                             SHEET,
                             Range {
                                 end_row: rows.min(1000) - 1,
@@ -88,6 +89,7 @@ fn bulk(input: &str, large: bool) {
                             },
                         )
                         .unwrap(),
+                    ),
                     mode: PasteMode::All,
                 }),
                 "sort" => Some(Op::SortRange {
@@ -135,19 +137,89 @@ fn io(input: &str, real: Option<&String>) {
     }
 }
 
+fn checkpoint(input: &str, large: bool) {
+    let mut book = file::from_json(input).unwrap();
+    let full = book.checkpoint_full();
+    let full_bytes: usize =
+        full.manifest.len() + full.dirty.iter().map(|(_, b)| b.len()).sum::<usize>();
+    let packed = encode_checkpoint(&book);
+    println!(
+        "checkpoint_sizes\tmanifest={}\tchunks={}\ttotal_bytes={}\tpacked_bytes={}",
+        full.manifest.len(),
+        full.dirty.len(),
+        full_bytes,
+        packed.len()
+    );
+    bench("checkpoint_full", 5, |_| book.checkpoint_full());
+    bench("checkpoint_encode_packed", 5, |_| encode_checkpoint(&book));
+
+    // Seed clean state, then measure 1-cell dirty checkpoint encode time & size.
+    let mut store: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    let initial = book.checkpoint_dirty();
+    for (k, v) in initial.dirty {
+        store.insert(k, v);
+    }
+    let target_row = if large { 50_000 } else { 5 };
+    let mut dirty_bytes = 0usize;
+    let mut dirty_chunks = 0usize;
+    bench("checkpoint_dirty_1cell", 31, |i| {
+        book.apply(set(target_row, 0, (1000 + i).to_string()))
+            .unwrap();
+        let delta = book.checkpoint_dirty();
+        dirty_chunks = delta.dirty.len();
+        dirty_bytes =
+            delta.manifest.len() + delta.dirty.iter().map(|(_, b)| b.len()).sum::<usize>();
+        delta
+    });
+    println!("checkpoint_dirty_1cell_size\tchunks={dirty_chunks}\tbytes={dirty_bytes}");
+
+    // Cold binary decode from chunk store.
+    let latest = book.checkpoint_full();
+    store.clear();
+    for (k, v) in latest.dirty {
+        store.insert(k, v);
+    }
+    let manifest = latest.manifest;
+    drop(book);
+    bench("checkpoint_decode_cold", 5, |_| {
+        Workbook::from_checkpoint(&manifest, &|k| store.get(k).map(Vec::as_slice)).unwrap()
+    });
+    bench("checkpoint_decode_packed", 5, |_| {
+        decode_checkpoint::<Workbook>(&packed).unwrap()
+    });
+}
+
 fn main() {
     let args: Vec<_> = env::args().skip(1).collect();
-    let input = fs::read_to_string(&args[0]).unwrap();
     let large = args[1] == "large";
+    if args[2] == "checkpoint_save" {
+        let input = fs::read_to_string(&args[0]).unwrap();
+        let book = file::from_json(&input).unwrap();
+        let packed = encode_checkpoint(&book);
+        fs::write(&args[3], &packed).unwrap();
+        println!("saved\t{}", packed.len());
+        return;
+    }
+    if args[2] == "checkpoint_memory" {
+        let packed = fs::read(&args[0]).unwrap();
+        let book: Workbook = decode_checkpoint(&packed).unwrap();
+        drop(packed);
+        black_box(book);
+        return;
+    }
+    let input = fs::read_to_string(&args[0]).unwrap();
     match args[2].as_str() {
         "edit" => edits(&mut file::from_json(&input).unwrap(), large),
         "bulk" => bulk(&input, large),
         "io" => io(&input, args.get(3)),
+        "checkpoint" => checkpoint(&input, large),
         "memory" => {
             let book = file::from_json(&input).unwrap();
             drop(input);
             black_box(book);
         }
-        _ => panic!("expected edit, bulk, io or memory"),
+        _ => panic!(
+            "expected edit, bulk, io, checkpoint, checkpoint_save, checkpoint_memory or memory"
+        ),
     }
 }

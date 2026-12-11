@@ -256,11 +256,213 @@ impl Deck {
     }
 }
 
-/// Whether an object names a relationship (a media file's `r:link`, an OLE object's `r:id`):
-/// its kept XML holds the id as an attribute's whole value.
-fn names_rel(s: &ShapeChoice, id: &str) -> bool {
-    let Ok(json) = serde_json::to_string(s) else {
+fn xml_names_rel(xml: &str, id: &str) -> bool {
+    let bytes = xml.as_bytes();
+    let needle = id.as_bytes();
+    let nlen = needle.len();
+    if nlen == 0 || bytes.len() < nlen + 2 {
         return false;
+    }
+    let mut start = 0;
+    while let Some(pos) = xml[start..].find(id) {
+        let abs = start + pos;
+        if abs > 0 && abs + nlen < bytes.len() {
+            let before = bytes[abs - 1];
+            let after = bytes[abs + nlen];
+            if (before == b'"' && after == b'"') || (before == b'\'' && after == b'\'') {
+                return true;
+            }
+        }
+        start = abs + 1;
+    }
+    false
+}
+
+fn kept_names_rel(kept: &usual_drawingml::xml::Kept, id: &str) -> bool {
+    kept.attrs().iter().any(|a| a.value == id)
+        || kept
+            .children()
+            .iter()
+            .any(|c| xml_names_rel(&c.raw.xml, id))
+}
+
+fn blip_names_rel(blip: &usual_drawingml::props::Blip, id: &str) -> bool {
+    blip.embed.as_deref() == Some(id)
+        || blip.link.as_deref() == Some(id)
+        || kept_names_rel(&blip.kept, id)
+}
+
+fn fill_names_rel(fill: &usual_drawingml::props::Fill, id: &str) -> bool {
+    match fill {
+        usual_drawingml::props::Fill::Picture(bf) => {
+            bf.blip.as_deref().is_some_and(|b| blip_names_rel(b, id))
+                || kept_names_rel(&bf.kept, id)
+        }
+        usual_drawingml::props::Fill::Solid(h) => kept_names_rel(&h.kept, id),
+        usual_drawingml::props::Fill::Gradient(g) => kept_names_rel(&g.kept, id),
+        usual_drawingml::props::Fill::Pattern(p) => kept_names_rel(&p.kept, id),
+        usual_drawingml::props::Fill::None(e) | usual_drawingml::props::Fill::Group(e) => {
+            kept_names_rel(&e.kept, id)
+        }
+    }
+}
+
+fn nv_names_rel(nv: &usual_drawingml::props::NonVisual, id: &str) -> bool {
+    nv.hlink_click
+        .as_deref()
+        .is_some_and(|h| h.id.as_deref() == Some(id) || kept_names_rel(&h.kept, id))
+        || nv
+            .hlink_hover
+            .as_deref()
+            .is_some_and(|h| h.id.as_deref() == Some(id) || kept_names_rel(&h.kept, id))
+        || kept_names_rel(&nv.kept, id)
+}
+
+fn sp_pr_names_rel(p: &usual_drawingml::props::ShapeProps, id: &str) -> bool {
+    p.fill.as_deref().is_some_and(|f| fill_names_rel(f, id))
+        || p.ln.as_deref().is_some_and(|l| {
+            l.fill.as_deref().is_some_and(|f| fill_names_rel(f, id)) || kept_names_rel(&l.kept, id)
+        })
+        || kept_names_rel(&p.kept, id)
+}
+
+fn text_body_names_rel(body: &usual_drawingml::text::TextBody, id: &str) -> bool {
+    if kept_names_rel(&body.kept, id) {
+        return true;
+    }
+    let rpr_hit = |r: &usual_drawingml::text::RunProps| {
+        r.hlink_click
+            .as_deref()
+            .is_some_and(|h| h.id.as_deref() == Some(id) || kept_names_rel(&h.kept, id))
+            || r.hlink_mouse_over
+                .as_deref()
+                .is_some_and(|h| h.id.as_deref() == Some(id) || kept_names_rel(&h.kept, id))
+            || r.fill.as_deref().is_some_and(|f| fill_names_rel(f, id))
+            || kept_names_rel(&r.kept, id)
     };
-    json.contains(&format!("\\\"{id}\\\"")) || json.contains(&format!("\"{id}\""))
+    body.paragraphs.iter().any(|p| {
+        kept_names_rel(&p.kept, id)
+            || p.p_pr.as_deref().is_some_and(|pp| {
+                kept_names_rel(&pp.kept, id)
+                    || matches!(
+                        pp.bullet.as_deref(),
+                        Some(usual_drawingml::text::Bullet::Picture(bp))
+                            if bp.blip.as_deref().is_some_and(|b| blip_names_rel(b, id))
+                                || kept_names_rel(&bp.kept, id)
+                    )
+            })
+            || p.end_para_rpr.as_deref().is_some_and(rpr_hit)
+            || p.runs.iter().any(|run| match run {
+                usual_drawingml::text::TextRun::Run(r) => {
+                    r.r_pr.as_deref().is_some_and(rpr_hit) || kept_names_rel(&r.kept, id)
+                }
+                usual_drawingml::text::TextRun::Break(b) => {
+                    b.r_pr.as_deref().is_some_and(rpr_hit) || kept_names_rel(&b.kept, id)
+                }
+                usual_drawingml::text::TextRun::Field(f) => {
+                    f.r_pr.as_deref().is_some_and(rpr_hit) || kept_names_rel(&f.kept, id)
+                }
+                usual_drawingml::text::TextRun::Other(raw) => xml_names_rel(&raw.xml, id),
+            })
+    })
+}
+
+fn nv_parts_names_rel(
+    kept: &usual_drawingml::xml::Kept,
+    c_nv_pr: Option<&usual_drawingml::props::NonVisual>,
+    nv_pr: Option<&crate::pml::AppProps>,
+    id: &str,
+) -> bool {
+    kept_names_rel(kept, id)
+        || c_nv_pr.is_some_and(|n| nv_names_rel(n, id))
+        || nv_pr.is_some_and(|a| kept_names_rel(&a.kept, id))
+}
+
+fn graphic_names_rel(g: &crate::pml::Graphic, id: &str) -> bool {
+    kept_names_rel(&g.kept, id)
+        || g.data.as_deref().is_some_and(|d| {
+            kept_names_rel(&d.kept, id)
+                || d.table.as_deref().is_some_and(|t| {
+                    kept_names_rel(&t.kept, id)
+                        || t.rows.iter().any(|r| {
+                            r.cells.iter().any(|c| {
+                                kept_names_rel(&c.kept, id)
+                                    || c.tx_body
+                                        .as_deref()
+                                        .is_some_and(|tb| text_body_names_rel(tb, id))
+                            })
+                        })
+                })
+        })
+}
+
+/// Whether an object names a relationship (a media file's `r:link`, an OLE object's `r:id`):
+/// walked directly over the shape AST without JSON serialization.
+fn names_rel(s: &ShapeChoice, id: &str) -> bool {
+    match s {
+        ShapeChoice::Shape(sp) => {
+            kept_names_rel(&sp.kept, id)
+                || sp.nv.as_deref().is_some_and(|nv| {
+                    nv_parts_names_rel(&nv.kept, nv.c_nv_pr.as_deref(), nv.nv_pr.as_deref(), id)
+                })
+                || sp.sp_pr.as_deref().is_some_and(|p| sp_pr_names_rel(p, id))
+                || sp
+                    .tx_body
+                    .as_deref()
+                    .is_some_and(|t| text_body_names_rel(t, id))
+        }
+        ShapeChoice::Picture(p) => {
+            kept_names_rel(&p.kept, id)
+                || p.nv.as_deref().is_some_and(|nv| {
+                    nv_parts_names_rel(&nv.kept, nv.c_nv_pr.as_deref(), nv.nv_pr.as_deref(), id)
+                })
+                || p.blip_fill.as_deref().is_some_and(|bf| {
+                    bf.blip.as_deref().is_some_and(|b| blip_names_rel(b, id))
+                        || kept_names_rel(&bf.kept, id)
+                })
+                || p.sp_pr.as_deref().is_some_and(|sp| sp_pr_names_rel(sp, id))
+        }
+        ShapeChoice::Connector(c) => {
+            kept_names_rel(&c.kept, id)
+                || c.nv.as_deref().is_some_and(|nv| {
+                    nv_parts_names_rel(&nv.kept, nv.c_nv_pr.as_deref(), nv.nv_pr.as_deref(), id)
+                })
+                || c.sp_pr.as_deref().is_some_and(|p| sp_pr_names_rel(p, id))
+        }
+        ShapeChoice::Frame(f) => {
+            kept_names_rel(&f.kept, id)
+                || f.nv.as_deref().is_some_and(|nv| {
+                    nv_parts_names_rel(&nv.kept, nv.c_nv_pr.as_deref(), nv.nv_pr.as_deref(), id)
+                })
+                || f.graphic
+                    .as_deref()
+                    .is_some_and(|g| graphic_names_rel(g, id))
+        }
+        ShapeChoice::ContentPart(cp) => {
+            cp.rel.as_deref() == Some(id)
+                || kept_names_rel(&cp.kept, id)
+                || cp.nv.as_deref().is_some_and(|nv| {
+                    kept_names_rel(&nv.kept, id)
+                        || nv.c_nv_pr.as_deref().is_some_and(|n| nv_names_rel(n, id))
+                })
+        }
+        ShapeChoice::Group(g) => {
+            kept_names_rel(&g.kept, id)
+                || g.nv.as_deref().is_some_and(|nv| {
+                    nv_parts_names_rel(&nv.kept, nv.c_nv_pr.as_deref(), nv.nv_pr.as_deref(), id)
+                })
+                || g.grp_sp_pr.as_deref().is_some_and(|gp| {
+                    gp.fill.as_deref().is_some_and(|f| fill_names_rel(f, id))
+                        || kept_names_rel(&gp.kept, id)
+                })
+                || g.shapes.iter().any(|child| names_rel(child, id))
+        }
+        ShapeChoice::Alternate(alt) => {
+            kept_names_rel(&alt.kept, id)
+                || alt.choices.iter().chain(alt.fallback.iter()).any(|b| {
+                    kept_names_rel(&b.kept, id) || b.items.iter().any(|x| names_rel(x, id))
+                })
+        }
+        ShapeChoice::Other(raw) => xml_names_rel(&raw.xml, id),
+    }
 }

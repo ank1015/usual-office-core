@@ -2,16 +2,23 @@
 // the shell's Present opens through `setPresenter`, and the present window the shell shows for
 // an address with `present`.
 
+import { lazy, Suspense } from 'react';
+
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import type { CanvasSession } from '../session.ts';
-import { Player } from './Player.tsx';
 import { presentStart } from './player.ts';
+
+const LazyPlayer = lazy(() => import('./Player.tsx').then((m) => ({ default: m.Player })));
 
 /** Opens the player over the editor; false when there is no frame to present. */
 export function present(session: CanvasSession, frame?: string): boolean {
   const start = frame ?? presentStart(session.canvas, session.view.page, session.view.selection);
   if (!start) return false;
-  openDialog((close) => <Player session={session} start={start} onClose={close} />);
+  openDialog((close) => (
+    <Suspense fallback={null}>
+      <LazyPlayer session={session} start={start} onClose={close} />
+    </Suspense>
+  ));
   return true;
 }
 
@@ -34,5 +41,9 @@ export function PresentWindow({
       ? frame
       : canvas.flowStart(page ?? canvas.pages()[0]?.id ?? '')?.frame;
   if (!start) return null;
-  return <Player session={session} start={start} windowed />;
+  return (
+    <Suspense fallback={null}>
+      <LazyPlayer session={session} start={start} windowed />
+    </Suspense>
+  );
 }

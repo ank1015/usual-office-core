@@ -124,7 +124,7 @@ fn sort_order(a: &Value, b: &Value, ascending: bool) -> Ordering {
     }
     let order = match (a, b) {
         (Value::Number(x), Value::Number(y)) => x.total_cmp(y),
-        (Value::Text(x), Value::Text(y)) => x.to_lowercase().cmp(&y.to_lowercase()),
+        (Value::Text(x), Value::Text(y)) => crate::cell::cmp_lower(x, y),
         (Value::Bool(x), Value::Bool(y)) => x.cmp(y),
         _ => rank(a).cmp(&rank(b)),
     };
@@ -149,7 +149,7 @@ pub(super) fn sort(c: &mut Call) -> Result<Operand> {
         _ => return Err(Code::Value),
     };
     let mut order: Vec<usize> = (0..source.rows).collect();
-    usual_ooxml::sort::sort_by(&mut order, |&a, &b| {
+    usual_base::sort::sort_by(&mut order, |&a, &b| {
         sort_order(source.get(a, key), source.get(b, key), ascending)
     });
     let mut values = Vec::with_capacity(source.values.len());
@@ -257,7 +257,7 @@ fn choose_axis(c: &Call, by_row: bool) -> Result<Operand> {
     let mut indices = Vec::new();
     for i in 1..c.len() {
         for value in &c.grid(i).to_array(c.book)?.values {
-            let n = super::number(value)?.trunc();
+            let n = super::number(value, c.book.this_year)?.trunc();
             let index = whole(n.abs())
                 .filter(|v| (1..=length).contains(v))
                 .ok_or(Code::Value)?;
@@ -433,7 +433,7 @@ pub(super) fn sortby(c: &mut Call) -> Result<Operand> {
         keys.push((key, ascending));
     }
     let mut order: Vec<_> = (0..length).collect();
-    usual_ooxml::sort::sort_by(&mut order, |&l, &r| {
+    usual_base::sort::sort_by(&mut order, |&l, &r| {
         keys.iter()
             .map(|(key, asc)| sort_order(&key.values[l], &key.values[r], *asc))
             .find(|o| !o.is_eq())

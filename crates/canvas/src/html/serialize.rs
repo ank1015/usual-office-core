@@ -118,9 +118,10 @@ fn needs_leading_newline(tree: &Tree, node: NodeId) -> bool {
     if e.ns != Namespace::Html || !matches!(e.name.as_str(), "pre" | "textarea" | "listing") {
         return false;
     }
-    tree.node(node).children.first().is_some_and(
-        |&c| matches!(&tree.node(c).data, NodeData::Text { text, .. } if text.starts_with('\n')),
-    )
+    tree.node(node)
+        .children
+        .first()
+        .is_some_and(|&c| tree.text(c).is_some_and(|td| td.text.starts_with('\n')))
 }
 
 enum Step {
@@ -139,10 +140,11 @@ fn write_nodes(tree: &Tree, nodes: &[NodeId], mode: TextMode, ids: bool, out: &m
                 out.push('>');
             }
             Step::Open(n, mode) => match &tree.node(n).data {
-                NodeData::Element(e) => {
+                NodeData::Element(ei) => {
+                    let e = &tree.elements[*ei as usize];
                     out.push('<');
                     out.push_str(&e.name);
-                    for a in &e.attrs {
+                    for a in tree.el_attrs(e) {
                         out.push(' ');
                         out.push_str(&a.name);
                         out.push_str("=\"");
@@ -167,15 +169,17 @@ fn write_nodes(tree: &Tree, nodes: &[NodeId], mode: TextMode, ids: bool, out: &m
                         stack.push(Step::Open(c, child_mode));
                     }
                 }
-                NodeData::Text { text, .. } => out.push_str(&escape_text(text, mode)),
-                NodeData::Comment { text, .. } => {
+                NodeData::Text(ti) => {
+                    out.push_str(&escape_text(&tree.texts[*ti as usize].text, mode));
+                }
+                NodeData::Comment(c) => {
                     out.push_str("<!--");
-                    out.push_str(text);
+                    out.push_str(&c.text);
                     out.push_str("-->");
                 }
-                NodeData::Doctype { name, .. } => {
+                NodeData::Doctype(d) => {
                     out.push_str("<!DOCTYPE ");
-                    out.push_str(name);
+                    out.push_str(&d.name);
                     out.push('>');
                 }
                 NodeData::Document => {

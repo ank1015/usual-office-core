@@ -1,7 +1,7 @@
 //! Masters (SLIDES-MODEL-004) and layouts (SLIDES-MODEL-005).
 
 use super::slides::new_path;
-use super::{element, take_id, taken_ids};
+use super::{check_new_id, element, take_id};
 use crate::Error;
 use crate::model::{Deck, Layout, Master, Rels, Theme, rel_is};
 use crate::ops::{LayoutSet, MasterSet};
@@ -118,10 +118,10 @@ pub(crate) fn add_master(
     from: Option<&str>,
     layout_ids: &[String],
 ) -> Result<(), Error> {
-    let mut taken = taken_ids(deck);
-    take_id(&mut taken, id)?;
+    let mut added = usual_base::FxHashSet::default();
+    take_id(deck, &mut added, id)?;
     for l in layout_ids {
-        take_id(&mut taken, l)?;
+        take_id(deck, &mut added, l)?;
     }
     // The master to copy, with its theme: one of the deck's, or a new deck's.
     let (src, src_theme): (Master, Theme) = match from {
@@ -183,39 +183,34 @@ pub(crate) fn add_master(
         number += 1;
         let path = free_path(deck, "ppt/slideLayouts/slideLayout", &chosen);
         chosen.push(path.clone());
-        m.layouts.push(copy_layout(l, lid, path, number));
+        m.layouts
+            .push(std::sync::Arc::new(copy_layout(l, lid, path, number)));
     }
-    deck.themes.push(Theme {
+    deck.themes.push(std::sync::Arc::new(Theme {
         id: theme_id,
         path: theme_path,
         xml: theme.xml,
         rels: theme.rels,
-    });
-    deck.masters.push(m);
+    }));
+    deck.masters.push(std::sync::Arc::new(m));
     Ok(())
 }
 
 /// A new deck's master and theme, at this deck's size.
-#[cfg(feature = "files")]
 fn new_master(deck: &Deck) -> Result<(Master, Theme), Error> {
     let size = crate::template::NewSize::Custom {
         width: crate::api::to_px(deck.size.width),
         height: crate::api::to_px(deck.size.height),
     };
     let mut new = Deck::create(size)?;
-    let m = new.masters.remove(0);
+    let m = (*new.masters.remove(0)).clone();
     let t = new
         .themes
         .iter()
         .find(|t| t.id == m.theme)
-        .cloned()
+        .map(|t| (**t).clone())
         .ok_or_else(|| Error::not_found("theme", &m.theme))?;
     Ok((m, t))
-}
-
-#[cfg(not(feature = "files"))]
-fn new_master(_: &Deck) -> Result<(Master, Theme), Error> {
-    Err(Error::invalid("A new master copies another: give from"))
 }
 
 fn master_index(deck: &Deck, id: &str) -> Result<usize, Error> {
@@ -242,7 +237,7 @@ pub(crate) fn update_master(deck: &mut Deck, master: &str, set: &MasterSet) -> R
     {
         return Err(Error::not_found("theme", t));
     }
-    let m = &mut deck.masters[k];
+    let m = deck.master_mut(k);
     if let Some(n) = &set.name {
         set_name(&mut m.xml.c_sld, n);
     }
@@ -342,8 +337,7 @@ pub(crate) fn add_layout(
     at: Option<usize>,
     from: Option<&str>,
 ) -> Result<(), Error> {
-    let mut taken = taken_ids(deck);
-    take_id(&mut taken, id)?;
+    check_new_id(deck, id)?;
     let k = master_index(deck, master)?;
     if let Some(kind) = kind {
         check_kind(kind)?;
@@ -378,15 +372,17 @@ pub(crate) fn add_layout(
     if let Some(kind) = kind {
         l.xml.kind = Some(kind.to_owned());
     }
-    deck.masters[k].layouts.insert(at, l);
+    deck.master_mut(k)
+        .layouts
+        .insert(at, std::sync::Arc::new(l));
     Ok(())
 }
 
 fn layout_index(deck: &Deck, id: &str) -> Result<(usize, usize), Error> {
-    deck.masters
-        .iter()
-        .enumerate()
-        .find_map(|(m, x)| x.layouts.iter().position(|l| l.id == id).map(|l| (m, l)))
+    deck.index()
+        .layouts
+        .get(id)
+        .copied()
         .ok_or_else(|| Error::not_found("layout", id))
 }
 
@@ -396,7 +392,7 @@ pub(crate) fn update_layout(deck: &mut Deck, layout: &str, set: &LayoutSet) -> R
     if let Some(k) = &set.kind {
         check_kind(k)?;
     }
-    let x = &mut deck.masters[m].layouts[l].xml;
+    let x = &mut deck.layout_mut(m, l).xml;
     if let Some(n) = &set.name {
         set_name(&mut x.c_sld, n);
     }
@@ -415,7 +411,7 @@ pub(crate) fn update_layout(deck: &mut Deck, layout: &str, set: &LayoutSet) -> R
 /// `moveLayout`.
 pub(crate) fn move_layout(deck: &mut Deck, layout: &str, to: usize) -> Result<(), Error> {
     let (m, l) = layout_index(deck, layout)?;
-    let list = &mut deck.masters[m].layouts;
+    let list = &mut deck.master_mut(m).layouts;
     if to >= list.len() {
         return Err(Error::invalid(format!("to {to} is past the last layout")));
     }
@@ -434,6 +430,6 @@ pub(crate) fn delete_layout(deck: &mut Deck, layout: &str) -> Result<(), Error> 
     if deck.masters[m].layouts.len() == 1 {
         return Err(Error::invalid("A master keeps at least one layout"));
     }
-    deck.masters[m].layouts.remove(l);
+    deck.master_mut(m).layouts.remove(l);
     Ok(())
 }

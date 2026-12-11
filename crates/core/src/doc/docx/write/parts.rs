@@ -69,7 +69,7 @@ pub(super) struct Stories<'a> {
     pub(super) embedded_types: Vec<(String, String)>,
     pub(super) media: Vec<(String, &'a [u8])>,
     /// The bytes pictures and embedded parts name (CHANGE-ASSET-002).
-    pub(super) assets: &'a usual_ooxml::asset::Assets,
+    pub(super) assets: &'a crate::Assets,
     pub(super) image_types: BTreeSet<(&'static str, &'static str)>,
 }
 fn toc_targets(doc: &Doc) -> impl Iterator<Item = &str> {
@@ -88,7 +88,7 @@ impl<'a> Stories<'a> {
         doc: &'a Doc,
         lists: BTreeMap<String, (usize, u8)>,
         anchors: super::Anchors,
-        assets: &'a usual_ooxml::asset::Assets,
+        assets: &'a crate::Assets,
     ) -> Self {
         let mut bookmarks = BTreeMap::new();
         let mut anchor_names: BTreeMap<_, _> = doc
@@ -119,11 +119,11 @@ impl<'a> Stories<'a> {
             .chain(toc_targets(doc))
             .chain(paragraphs().flat_map(|p| &p.runs).flat_map(|r| {
                 r.marks
-                    .link
-                    .as_deref()
+                    .link()
+                    .map(String::as_str)
                     .and_then(|l| l.strip_prefix('#'))
                     .into_iter()
-                    .chain(match &r.marks.object {
+                    .chain(match r.marks.object() {
                         Some(crate::DocObject::Reference { anchor, .. }) => Some(anchor.as_str()),
                         _ => None,
                     })
@@ -144,12 +144,12 @@ impl<'a> Stories<'a> {
         }
         let mut first_insertions: BTreeSet<_> = doc
             .all_paragraphs()
-            .filter(|p| p.inserted.is_some())
+            .filter(|p| p.props().inserted.is_some())
             .map(|p| p.id.as_str())
             .collect();
         let inserted_breaks = crate::doc::docx::review::breaks(doc)
             .filter_map(|(before, after)| {
-                let mark = after.inserted.as_deref()?;
+                let mark = after.props().inserted.as_deref()?;
                 first_insertions.remove(after.id.as_str());
                 Some((before.id.as_str(), mark))
             })
@@ -230,7 +230,7 @@ impl<'a> Stories<'a> {
 fn expand_line_number_sections(doc: &Doc) -> Option<Doc> {
     if !doc
         .paragraphs()
-        .any(|p| p.section_end.is_none() && p.section_break_after == Some(true))
+        .any(|p| p.props().section_end.is_none() && p.props().section_break_after == Some(true))
     {
         return None;
     }
@@ -240,14 +240,18 @@ fn expand_line_number_sections(doc: &Doc) -> Option<Doc> {
         let crate::DocBlock::Paragraph(p) = block else {
             continue;
         };
-        if p.section_end.is_none() && p.section_break_after == Some(true) {
-            p.section_end = Some(Box::new(following.clone()));
+        if p.props().section_end.is_none() && p.props().section_break_after == Some(true) {
+            p.props_mut().section_end = Some(Box::new(following.clone()));
             let options = following.section.get_or_insert_with(Default::default);
             options.start = Some(crate::SectionStart::Continuous);
             options.number_start = None;
             options.stories.clear();
         }
-        if let Some(end) = p.section_end.as_deref_mut() {
+        if let Some(end) = p
+            .props
+            .as_deref_mut()
+            .and_then(|pr| pr.section_end.as_deref_mut())
+        {
             following = end;
         }
     }
@@ -260,7 +264,7 @@ pub(crate) fn write(
     styles: &[DocTableStyle],
     threads: &[crate::CommentThread],
     anchors: super::Anchors,
-    assets: &usual_ooxml::asset::Assets,
+    assets: &crate::Assets,
 ) -> Vec<u8> {
     let expanded = expand_line_number_sections(doc);
     let doc = expanded.as_ref().unwrap_or(doc);
@@ -339,7 +343,7 @@ fn margin_parts<'a>(
     let mut counts = [0; 2];
     let sections = doc
         .paragraphs()
-        .filter_map(|p| Some((p.id.as_str(), p.section_end.as_deref()?)))
+        .filter_map(|p| Some((p.id.as_str(), p.props().section_end.as_deref()?)))
         .chain(std::iter::once(("", &doc.page)));
     for (i, (key, page)) in sections.enumerate() {
         let base = [
@@ -410,7 +414,8 @@ fn even_margins<'a>(
         .filter_map(|p| {
             Some((
                 p.id.as_str(),
-                p.section_end
+                p.props()
+                    .section_end
                     .as_ref()?
                     .section
                     .as_ref()

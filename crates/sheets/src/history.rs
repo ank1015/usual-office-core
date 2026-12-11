@@ -52,7 +52,7 @@ pub struct CellChange {
 }
 
 /// What a change did, in parts: most changes have one.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[serde(
     tag = "kind",
@@ -83,6 +83,51 @@ pub enum SummaryItem {
         sheet_name: Option<String>,
         text: String,
     },
+}
+
+impl SummaryItem {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .tag("kind")
+            .ok_or_else(|| usual_base::de::missing_field("kind"))?;
+        match kind.as_str() {
+            "cells" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "sheet" => sheet: String,
+                    req "sheetName" => sheet_name: String,
+                    req "range" => range: String,
+                    req "count" => count: u64,
+                    req "cells" => cells: Vec<CellChange>
+                },
+                Self::Cells { sheet, sheet_name, range, count, cells }
+            ),
+            "other" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    opt "sheet" => sheet: String,
+                    opt "sheetName" => sheet_name: String,
+                    req "text" => text: String
+                },
+                Self::Other { sheet, sheet_name, text }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["cells", "other"],
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for SummaryItem {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 /// Where a change was made, for finding the changes to a sheet or a range: a range of a sheet's
@@ -419,31 +464,21 @@ impl Workbook {
             let cells = &self.sheets[index].cells;
             let mut found: BTreeSet<CellRef> = BTreeSet::new();
             let full = |found: &BTreeSet<CellRef>| found.len() >= KEPT_CELLS;
-            for range in ranges {
+            for &range in ranges {
                 if range.is_single_cell() {
                     let at = CellRef {
                         row: range.start_row,
                         col: range.start_col,
                     };
-                    if cells.contains_key(&at) && !(full(&found) && found.last() < Some(&at)) {
+                    if cells.contains_key(at) && !(full(&found) && found.last() < Some(&at)) {
                         found.insert(at);
                     }
                 } else {
-                    let first = CellRef {
-                        row: range.start_row,
-                        col: 0,
-                    };
-                    let last = CellRef {
-                        row: range.end_row,
-                        col: u32::MAX,
-                    };
-                    for (at, _) in cells.range(first..=last) {
-                        if full(&found) && found.last() < Some(at) {
+                    for (at, _) in cells.range(range) {
+                        if full(&found) && found.last() < Some(&at) {
                             break;
                         }
-                        if range.has(*at) {
-                            found.insert(*at);
-                        }
+                        found.insert(at);
                         if found.len() > KEPT_CELLS {
                             found.pop_last();
                         }
@@ -456,12 +491,12 @@ impl Workbook {
             let shown = found
                 .into_iter()
                 .filter_map(|at| {
-                    let input = cells.get(&at)?;
-                    let view = self.view(Place { sheet: index, at }, input);
+                    let input = cells.get_input_string(at)?;
+                    let view = self.view(Place { sheet: index, at }, &input);
                     Some((
                         at,
                         (
-                            input.to_string_owned(),
+                            input,
                             CellShown {
                                 input: clip(&view.input),
                                 display: clip(&view.display),
@@ -1952,7 +1987,7 @@ fn part_changes(reverse: &[Op]) -> PartChanges {
         }
     }
     for cells in changes.cells.values_mut() {
-        usual_ooxml::sort::sort_by_key(cells, |(at, _)| *at);
+        usual_base::sort::sort_by_key(cells, |(at, _)| *at);
     }
     changes
 }
@@ -2049,7 +2084,7 @@ fn join_cells(first: &mut Said, next: Said) {
             None => places.push((at, change)),
         }
     }
-    usual_ooxml::sort::sort_by_key(&mut places, |(at, _)| *at);
+    usual_base::sort::sort_by_key(&mut places, |(at, _)| *at);
     places.truncate(MAX_CELLS);
     first.cells = places.iter().map(|(at, _)| *at).collect();
     *cells = places.into_iter().map(|(_, change)| change).collect();

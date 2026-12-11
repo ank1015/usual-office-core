@@ -91,7 +91,7 @@ impl Tx<'_> {
                     .frame(frame)
                     .ok_or_else(|| Error::not_found("frame", frame))?;
                 if f.locked {
-                    return Err(Error::locked(frame));
+                    return Err(crate::error::locked_frame(frame));
                 }
             }
             TokenOp::CreateToken { id, .. } | TokenOp::CreateTheme { id, .. } => {
@@ -112,7 +112,7 @@ impl Tx<'_> {
             }
             self.record(change);
         }
-        self.undo_all(applied.reverse.into_iter().map(Op::Tokens).collect());
+        self.undo_all(applied.reverse.into_iter().map(Op::from).collect());
         if let Some(rewrite) = applied.rewrite {
             self.carry_rename(&rewrite)?;
         }
@@ -185,11 +185,11 @@ impl Tx<'_> {
             self.move_marks(&id, from, to, cause)?;
             let change = self.change(ChangeKind::ComponentChanged).id(&id);
             self.record(change);
-            self.undo(Op::Components(ComponentOp::PutComponent {
+            self.undo(ComponentOp::PutComponent {
                 component: id,
                 value: Some(Box::new(old)),
                 index: None,
-            }));
+            });
         }
         Ok(())
     }
@@ -417,7 +417,7 @@ impl Tx<'_> {
                 ..Issue::new(i.code, i.message.clone())
             });
         }
-        self.undo_all(applied.reverse.into_iter().map(Op::Components).collect());
+        self.undo_all(applied.reverse.into_iter().map(Op::from).collect());
         for token_op in &applied.token_ops {
             self.tokens_op(token_op)?;
         }
@@ -592,6 +592,9 @@ impl Tx<'_> {
             let Some(f) = self.s.frame(frame) else {
                 continue;
             };
+            if !f.doc.may_have_var() {
+                continue;
+            }
             for name in self.s.tokens.unknown_tokens(f.doc.source()) {
                 if found.len() < tokens::MAX_ISSUES && !found.iter().any(|(_, n)| *n == name) {
                     found.push((frame.clone(), name));

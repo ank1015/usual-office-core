@@ -16,9 +16,13 @@ import {
 } from './tableStore.ts';
 
 export function TablePopups() {
-  const editor = useEditor();
   const { popup } = useTableStore();
   if (popup === undefined) return null;
+  return <TablePopupOpen popup={popup} />;
+}
+
+function TablePopupOpen({ popup }: { popup: TablePopup }) {
+  const editor = useEditor();
   const table = findTable(editor, popup.table);
   if (table === undefined) return null;
   switch (popup.kind) {

@@ -1,5 +1,6 @@
 import {
   Document,
+  loadDocs,
   type DocRange,
   type LinkReference,
   type LinkState,
@@ -11,9 +12,10 @@ import {
 import { DocIndex, lengthOf, samePlace } from '../doc/model.ts';
 import { allParagraphs } from '../doc/parts/indexes.ts';
 import { documentHeadings } from '../doc/headings.ts';
-import { Canvas } from '@usual-office/core/canvas';
-import { Workbook } from '@usual-office/core/sheets';
+import { Canvas, loadCanvas } from '@usual-office/core/canvas';
+import { loadSheets, Workbook } from '@usual-office/core/sheets';
 import { readCanvasAssets, readFile, sheetsId } from '../storage.ts';
+import { openLatestCanvas, openLatestDocument, openLatestGrids } from '../store/local.ts';
 import { resolveSheet, sheetPlaces, type SheetTab } from './sheetSources.ts';
 
 export type Place = {
@@ -79,8 +81,7 @@ export function places(body: DocIndex): Place[] {
     .toSorted((a, b) => a.position - b.position || a.offset - b.offset)
     .map((i) => i.place);
 }
-function source(file: NonNullable<Awaited<ReturnType<typeof readFile>>>) {
-  const model = Document.fromJson(file.content);
+function sourceFromModel(model: Document, meta: { name: string; book: string }) {
   const body = new DocIndex(model.view()),
     index = allParagraphs(body),
     locations = places(body);
@@ -109,16 +110,24 @@ function source(file: NonNullable<Awaited<ReturnType<typeof readFile>>>) {
       })
       .map((l) => l.state.link);
   }
-  return { model, locations, dependencies, name: file.name, book: file.book };
+  return { model, locations, dependencies, name: meta.name, book: meta.book };
+}
+function source(file: NonNullable<Awaited<ReturnType<typeof readFile>>>) {
+  return sourceFromModel(Document.fromJson(file.content), file);
 }
 /** A sheet tab's record as the tab, with the workbook's sheets read from storage. */
 async function storedSheet(
   record: NonNullable<Awaited<ReturnType<typeof readFile>>>,
   read = readFile,
 ) {
-  const sheets = record.sheet ? await read(sheetsId(record.book)) : undefined;
-  if (!sheets || !record.sheet) return undefined;
+  if (!record.sheet) return undefined;
   const tab: SheetTab = { id: record.id, name: record.name, sheet: record.sheet };
+  if (read === readFile) {
+    const workbook = await openLatestGrids(record.book);
+    return workbook ? { tab, workbook } : undefined;
+  }
+  const [sheets] = await Promise.all([read(sheetsId(record.book)), loadSheets()]);
+  if (!sheets) return undefined;
   return { tab, workbook: Workbook.fromJson(sheets.content) };
 }
 /**
@@ -159,7 +168,8 @@ type StoredRecord = NonNullable<Awaited<ReturnType<typeof readFile>>>;
 
 /** A canvas tab's file from storage, its pictures' bytes included (for a picture's value). */
 async function storedCanvas(record: StoredRecord) {
-  return Canvas.fromJson(record.content, await readCanvasAssets(record));
+  const [, assets] = await Promise.all([loadCanvas(), readCanvasAssets(record)]);
+  return Canvas.fromJson(record.content, assets);
 }
 
 /** Canvases opened for reading text, by tab, with the save they were read at. */
@@ -212,6 +222,7 @@ export function resolveCanvas(canvas: Canvas, name: string, anchor: string): Res
  * gives) read again from the file with them.
  */
 async function resolveStoredCanvas(record: StoredRecord, anchor: string): Promise<Resolution> {
+  await loadCanvas();
   const canvas = textCanvas(record);
   if (!canvas.anchors().some((a) => a.id === anchor)) return { error: 'missingAddress' };
   try {
@@ -225,9 +236,30 @@ async function resolveStoredCanvas(record: StoredRecord, anchor: string): Promis
 }
 
 export async function listPlaces(book: string, file: string) {
+  const docOpened = await openLatestDocument(file);
+  if (docOpened) {
+    try {
+      if (docOpened.record.book !== book) return [];
+      return sourceFromModel(docOpened.model, docOpened.record).locations;
+    } finally {
+      docOpened.model.free();
+    }
+  }
+  const canvasOpened = await openLatestCanvas(file, { withAssets: false });
+  if (canvasOpened) {
+    try {
+      if (canvasOpened.record.book !== book) return [];
+      return canvasPlaces(canvasOpened.canvas);
+    } finally {
+      canvasOpened.canvas.free();
+    }
+  }
   const record = await readFile(file);
   if (record?.book !== book || record.kind === 'sheets') return [];
-  if (record.kind === 'canvas' || record.kind === 'html') return canvasPlaces(textCanvas(record));
+  if (record.kind === 'canvas' || record.kind === 'html') {
+    await loadCanvas();
+    return canvasPlaces(textCanvas(record));
+  }
   // A slide or object as a link's target comes with SLIDES-TAB-006.
   if (record.kind === 'slides') return [];
   if (record.kind === 'sheet') {
@@ -239,6 +271,7 @@ export async function listPlaces(book: string, file: string) {
       sheet.workbook.free();
     }
   }
+  await loadDocs();
   const s = source(record);
   try {
     return s.locations;
@@ -260,10 +293,15 @@ export async function resolveBatch(queries: Query[], read = readFile): Promise<R
     }
     return p;
   }
+  const useDirectBinary = read === readFile;
   function sheets(book: string) {
     let p = books.get(book);
     if (!p) {
-      p = read(sheetsId(book)).then((f) => (f ? Workbook.fromJson(f.content) : undefined));
+      p = useDirectBinary
+        ? openLatestGrids(book)
+        : Promise.all([read(sheetsId(book)), loadSheets()]).then(([f]) =>
+            f ? Workbook.fromJson(f.content) : undefined,
+          );
       books.set(book, p);
     }
     return p;
@@ -271,7 +309,15 @@ export async function resolveBatch(queries: Query[], read = readFile): Promise<R
   function load(file: string) {
     let p = cache.get(file);
     if (!p) {
-      p = record(file).then((f) => (f && (!f.kind || f.kind === 'doc') ? source(f) : undefined));
+      p = useDirectBinary
+        ? openLatestDocument(file).then((opened) =>
+            opened ? sourceFromModel(opened.model, opened.record) : undefined,
+          )
+        : record(file).then(async (f) => {
+            if (!f || (f.kind && f.kind !== 'doc')) return undefined;
+            await loadDocs();
+            return source(f);
+          });
       cache.set(file, p);
     }
     return p;

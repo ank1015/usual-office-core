@@ -82,13 +82,23 @@ fn keeping(doc: &Doc) -> impl Iterator<Item = &Paragraph> {
 
 /// Whether a note reference in this paragraph keeps the note's body.
 pub(super) fn keeps_notes(doc: &Doc, paragraph: &str) -> bool {
-    keeping(doc).any(|p| p.id == paragraph)
+    matches!(
+        doc.index().entries.get(paragraph),
+        Some(super::index::IdEntry::Paragraph(super::index::ParaLoc {
+            container: super::index::ContainerLoc::Body
+                | super::index::ContainerLoc::Header
+                | super::index::ContainerLoc::Footer
+                | super::index::ContainerLoc::Note(_)
+                | super::index::ContainerLoc::TableCell { .. },
+            ..
+        }))
+    )
 }
 
 fn references(doc: &Doc) -> impl Iterator<Item = &str> {
     keeping(doc)
         .flat_map(|p| &p.runs)
-        .filter_map(|r| match &r.marks.object {
+        .filter_map(|r| match r.marks.object() {
             Some(DocObject::Note { note }) => Some(note.as_str()),
             _ => None,
         })
@@ -99,7 +109,7 @@ fn number_captions(doc: &mut Doc) {
     let mut values = BTreeMap::new();
     for p in body(doc).chain(doc.box_paragraphs()) {
         for (i, run) in p.runs.iter().enumerate() {
-            if let Some(DocObject::Sequence { label, .. }) = &run.marks.object {
+            if let Some(DocObject::Sequence { label, .. }) = run.marks.object() {
                 let count = counts.entry(*label).or_insert(0u64);
                 *count += 1;
                 values
@@ -114,7 +124,7 @@ fn number_captions(doc: &mut Doc) {
     }
     let mut set = |p: &mut Paragraph| {
         for (i, number) in values.remove(&p.id).into_iter().flatten() {
-            if let Some(DocObject::Sequence { value, .. }) = &mut p.runs[i].marks.object {
+            if let Some(DocObject::Sequence { value, .. }) = p.runs[i].marks.object_mut() {
                 *value = number;
             }
         }
@@ -125,11 +135,11 @@ fn number_captions(doc: &mut Doc) {
         }
     }
     for boxes in [false, true] {
-        for (_, ps) in doc.lists_mut(boxes) {
+        doc.for_each_list_mut(boxes, |_, ps| {
             for p in ps {
                 set(p);
             }
-        }
+        });
     }
 }
 
@@ -138,7 +148,7 @@ pub(super) fn reference_run(p: &Paragraph, at: u32) -> Option<usize> {
     p.runs.iter().position(|r| {
         let start = offset;
         offset += super::text::length(&r.text);
-        start == at && matches!(r.marks.object, Some(DocObject::Reference { .. }))
+        start == at && matches!(r.marks.object(), Some(DocObject::Reference { .. }))
     })
 }
 
@@ -188,6 +198,7 @@ pub(super) fn bind_contents(doc: &mut Doc) {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn contents(doc: &mut Doc) {
     let mut tocs = doc
         .blocks
@@ -221,29 +232,66 @@ fn contents(doc: &mut Doc) {
             ))
         })
         .collect::<Vec<_>>();
+    let heading_ids: usual_base::FxHashSet<&str> = headings
+        .iter()
+        .map(|(_, _, entry)| entry.paragraph.as_str())
+        .collect();
+    let mut lower_headings: Option<Vec<(usize, u8, String)>> = None;
+    let mut exact_lower: Option<usual_base::FxHashMap<String, usize>> = None;
     for block in &mut doc.blocks {
         if let DocBlock::Toc(t) = block {
             if !t.manual_rows.is_empty() {
+                let lowered = lower_headings.get_or_insert_with(|| {
+                    headings
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, (_, level, h))| {
+                            let level = (*level)?;
+                            (!h.text.is_empty()).then(|| (i, level, h.text.to_lowercase()))
+                        })
+                        .collect()
+                });
+                let exact = exact_lower.get_or_insert_with(|| {
+                    let mut map = usual_base::FxHashMap::default();
+                    map.reserve(lowered.len());
+                    for (pos, (_, _, text)) in lowered.iter().enumerate() {
+                        map.entry(text.clone()).or_insert(pos);
+                    }
+                    map
+                });
                 let mut rows = t.manual_rows.clone();
                 for row in &mut rows {
                     if !row.paragraph.is_empty() {
-                        if headings
-                            .iter()
-                            .any(|(_, _, entry)| entry.paragraph == row.paragraph)
-                        {
+                        if heading_ids.contains(row.paragraph.as_str()) {
                             continue;
                         }
                         row.paragraph.clear();
                     }
                     let name = row.text.to_lowercase();
-                    if let Some((_, Some(level), entry)) = headings.iter().find(|(_, level, h)| {
-                        level.is_some()
-                            && !h.text.is_empty()
-                            && (h.text.eq_ignore_ascii_case(&row.text)
-                                || name.ends_with(&format!(" {}", h.text.to_lowercase())))
-                    }) {
-                        row.paragraph.clone_from(&entry.paragraph);
-                        row.level = *level;
+                    let matched = exact
+                        .get(&name)
+                        .and_then(|&pos| {
+                            let (i, level, _) = &lowered[pos];
+                            headings[*i]
+                                .2
+                                .text
+                                .eq_ignore_ascii_case(&row.text)
+                                .then_some((*i, *level))
+                        })
+                        .or_else(|| {
+                            lowered.iter().find_map(|(i, level, h_lower)| {
+                                let h_text = &headings[*i].2.text;
+                                let is_exact = h_text.eq_ignore_ascii_case(&row.text);
+                                let is_suffix = !is_exact
+                                    && name.len() > h_lower.len()
+                                    && name.ends_with(h_lower.as_str())
+                                    && name.as_bytes()[name.len() - h_lower.len() - 1] == b' ';
+                                (is_exact || is_suffix).then_some((*i, *level))
+                            })
+                        });
+                    if let Some((i, level)) = matched {
+                        row.paragraph.clone_from(&headings[i].2.paragraph);
+                        row.level = level;
                     }
                 }
                 t.entries = Some(rows);
@@ -291,11 +339,11 @@ pub(super) fn labels(doc: &mut Doc) {
         .chain(doc.notes.iter().flat_map(|n| &n.paragraphs))
     {
         for r in &p.runs {
-            if let Some(DocObject::Note { note }) = &r.marks.object {
+            if let Some(DocObject::Note { note }) = r.marks.object() {
                 ids.push((section, note.clone()));
             }
         }
-        if p.section_end.is_some() || p.section_break_after == Some(true) {
+        if p.props().section_end.is_some() || p.props().section_break_after == Some(true) {
             section += 1;
         }
     }
@@ -338,12 +386,18 @@ pub(super) fn labels(doc: &mut Doc) {
     }
 }
 
-pub(super) fn insert(doc: &mut Doc, p: String, at: u32, note: DocNote) -> Result<bool, Error> {
-    super::structural(doc, |d| {
+pub(super) fn insert(
+    doc: &mut Doc,
+    p: String,
+    at: u32,
+    note: DocNote,
+    assets: Option<&crate::Assets>,
+) -> Result<bool, Error> {
+    super::structural(doc, assets, |d| {
         let id = note.id.clone();
         let mut marks = super::text::marks_at(super::paragraph_of(d, &p)?, at);
         d.notes.push(note);
-        marks.object = Some(DocObject::Note { note: id.clone() });
+        marks.set_object(Some(DocObject::Note { note: id.clone() }));
         super::edit_inner(
             d,
             Op::InsertText {
@@ -352,6 +406,7 @@ pub(super) fn insert(doc: &mut Doc, p: String, at: u32, note: DocNote) -> Result
                 text: "\u{fffc}".into(),
                 marks: Some(marks),
             },
+            assets,
         )?;
         // Insert before the next referenced note so concurrent additions have a stable order.
         let next = references(d)
@@ -379,7 +434,7 @@ pub(super) fn referenced(doc: &Doc) -> BTreeSet<String> {
         .flat_map(|r| &r.cells)
         .flat_map(|c| &c.paragraphs)
         .flat_map(|p| &p.runs)
-        .filter_map(|r| match &r.marks.object {
+        .filter_map(|r| match r.marks.object() {
             Some(DocObject::Note { note }) => Some(note.as_str()),
             _ => None,
         });
@@ -388,6 +443,7 @@ pub(super) fn referenced(doc: &Doc) -> BTreeSet<String> {
 
 /// Dropping a note can also remove the last reference to a note inside it.
 pub(super) fn prune(doc: &mut Doc, previous: &BTreeSet<String>) {
+    let mut pruned = false;
     loop {
         let live = referenced(doc);
         let size = doc.notes.len();
@@ -396,6 +452,10 @@ pub(super) fn prune(doc: &mut Doc, previous: &BTreeSet<String>) {
         if size == doc.notes.len() {
             break;
         }
+        pruned = true;
+    }
+    if pruned {
+        doc.invalidate_index();
     }
 }
 
@@ -404,8 +464,9 @@ pub(super) fn set_note(
     id: &str,
     at: usize,
     note: Option<DocNote>,
+    assets: Option<&crate::Assets>,
 ) -> Result<bool, Error> {
-    super::structural(doc, |d| {
+    super::structural(doc, assets, |d| {
         d.notes.retain(|n| n.id != id);
         if let Some(note) = note {
             if note.id != id || at > d.notes.len() {
@@ -423,7 +484,7 @@ pub(super) fn restore(at: usize, n: &DocNote) -> Op {
     Op::RestoreDocNote {
         id: n.id.clone(),
         at,
-        note: Some(n.clone()),
+        note: Some(Box::new(n.clone())),
     }
 }
 
@@ -432,16 +493,17 @@ pub(crate) fn check_bookmarks(doc: &Doc, bookmarks: &[crate::Bookmark]) -> Resul
         return Ok(());
     }
     let check_range = super::review::range_checker(doc);
-    let old: BTreeSet<_> = doc.bookmarks.iter().map(|b| b.id.as_str()).collect();
-    let mut ids: BTreeSet<_> = doc
-        .ids()
-        .into_iter()
-        .filter(|id| !old.contains(id))
-        .collect();
-    let mut names = BTreeSet::new();
+    let old: usual_base::FxHashSet<&str> = doc.bookmarks.iter().map(|b| b.id.as_str()).collect();
+    let mut seen_ids = usual_base::FxHashSet::default();
+    let mut names = usual_base::FxHashSet::default();
     for b in bookmarks {
         crate::validate::check_id(&b.id)?;
-        if !ids.insert(&b.id) || b.name.trim().is_empty() || !names.insert(b.name.to_lowercase()) {
+        let collides_existing = !old.contains(b.id.as_str()) && doc.has_id(&b.id);
+        if collides_existing
+            || !seen_ids.insert(b.id.as_str())
+            || b.name.trim().is_empty()
+            || !names.insert(b.name.to_lowercase())
+        {
             return Err(Error::InvalidDoc(
                 "duplicate bookmark ID or invalid bookmark name".into(),
             ));

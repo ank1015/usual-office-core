@@ -14,7 +14,6 @@ import { focusCanvasSearch } from '../shell/SearchBox.tsx';
 import { canvasPrefs, getSessionView, setCanvasPrefs, setSessionView } from '../shell/prefs.ts';
 import { canOpenAsPage, openAsPage } from '../page/openAsPage.ts';
 import { present } from '../shell/present.ts';
-import { openVersionHistory } from '../shell/VersionHistory.tsx';
 import { fitBoxOf, ZOOM_STEP } from './camera.ts';
 import { stageOf } from './controller.ts';
 import { FRAME_SOURCE } from './drawing.ts';
@@ -909,7 +908,10 @@ export function register(): void {
       enabled: ({ session }) => session.view.selection.length === 1,
       run: ({ session }) => {
         const frame = session.view.selection[0];
-        if (frame) openVersionHistory(session, frame);
+        if (frame)
+          void import('../shell/VersionHistory.tsx').then((m) =>
+            m.openVersionHistory(session, frame),
+          );
       },
     },
 

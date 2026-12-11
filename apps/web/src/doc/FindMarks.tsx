@@ -3,7 +3,7 @@
 // browser's custom highlights (`::highlight`, `doc.css`), which colour ranges of the text
 // without changing the DOM the browser edits; where the browser has none, nothing is drawn.
 
-import { type RefObject, useLayoutEffect, useMemo } from 'react';
+import { memo, type RefObject, useLayoutEffect, useMemo } from 'react';
 
 import { rangeOf, piecesById } from './dom.ts';
 import { useDocView } from './docState.ts';
@@ -18,7 +18,7 @@ export const FOUND_CURRENT = 'doc-found-current';
 /** Past it, each drawing would take too long: only the first ones are highlighted. */
 const MOST = 2000;
 
-export function FindMarks({
+export const FindMarks = memo(function FindMarks({
   root,
   index: body,
   layout,
@@ -29,8 +29,9 @@ export function FindMarks({
   layout: unknown;
 }) {
   const find = useFind();
-  const { selection, index: active } = useDocView();
   const shown = (find.pane && find.tab === 'Results') || find.dialog;
+  const selection = useDocView((v) => (shown ? v.selection : undefined));
+  const active = useDocView((v) => (shown ? v.index : undefined));
   const index = useMemo(
     () => (shown && !find.dialog ? allParagraphs(body) : (active ?? body)),
     [body, active, find.dialog, shown],
@@ -76,4 +77,4 @@ export function FindMarks({
   }, [root, index, matches, selection, layout, shown]);
 
   return null;
-}
+});

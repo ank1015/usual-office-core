@@ -19,7 +19,7 @@ pub(super) fn concatenate(c: &mut Call) -> Result<Operand> {
             output.append(&to_text(value)?)?;
         }
     }
-    val(Ok(Value::Text(output.value)))
+    val(Ok(Value::Text(output.value.into())))
 }
 
 pub(super) fn concat(c: &mut Call) -> Result<Operand> {
@@ -49,7 +49,7 @@ pub(super) fn textjoin(c: &mut Call) -> Result<Operand> {
         }
         output.append(part)?;
     }
-    val(Ok(Value::Text(output.value)))
+    val(Ok(Value::Text(output.value.into())))
 }
 
 /// A count of characters argument: negative is `#VALUE!`.
@@ -210,9 +210,9 @@ pub(super) fn exact(c: &mut Call) -> Result<Operand> {
 pub(super) fn value(c: &mut Call) -> Result<Operand> {
     match c.value(0) {
         Value::Text(text) if text.trim().is_empty() => num(0.0),
-        Value::Text(text) => num(numeric_text(&text)?),
+        Value::Text(text) => num(numeric_text(&text, c.book.this_year)?),
         Value::Bool(_) => Err(Code::Value),
-        other => num(number(&other)?),
+        other => num(number(&other, c.book.this_year)?),
     }
 }
 
@@ -223,11 +223,11 @@ pub(super) fn text(c: &mut Call) -> Result<Operand> {
     };
     let shown = match c.value(0) {
         Value::Bool(b) => return txt(Ok(if b { "TRUE" } else { "FALSE" }.into())),
-        Value::Text(text) => match numeric_text(&text) {
+        Value::Text(text) => match numeric_text(&text, c.book.this_year) {
             Ok(n) => numfmt::format_number(n, Some(&format)),
             Err(_) => numfmt::display(&Value::Text(text), Some(&format)),
         },
-        value => numfmt::format_number(number(&value)?, Some(&format)),
+        value => numfmt::format_number(number(&value, c.book.this_year)?, Some(&format)),
     };
     txt(Ok(shown.text))
 }
@@ -518,7 +518,7 @@ pub(super) fn arraytotext(c: &mut Call) -> Result<Operand> {
     if strict {
         out.append("}")?;
     }
-    Ok(Operand::Value(Value::Text(out.value)))
+    Ok(Operand::Value(Value::Text(out.value.into())))
 }
 
 // The engine's English editing language uses single-byte text semantics.

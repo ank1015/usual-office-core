@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { newDocument } from '../../../spec/acceptance/doc-fixtures.ts';
 import { addGrid, newSheetWorkbook } from '../../../spec/acceptance/sheet-fixtures.ts';
-import type { StoredDocument } from '../src/storage.ts';
+import { readAllRecords } from '../../../spec/acceptance/idb-v2.ts';
 
 const tab = (p: Page, name: string) =>
   p.getByRole('tablist', { name: 'Documents' }).getByRole('tab', { name, exact: true });
@@ -24,24 +24,8 @@ async function command(p: Page, name: string, action: string) {
   await tab(p, name).click({ button: 'right' });
   await menu(p, action).click();
 }
-async function records(p: Page) {
-  return p.evaluate(
-    () =>
-      new Promise<StoredDocument[]>((resolve, reject) => {
-        const open = indexedDB.open('usual-office-documents', 1);
-        open.addEventListener('success', () => {
-          const db = open.result,
-            read = db.transaction('documents').objectStore('documents').getAll();
-          read.addEventListener('success', () => {
-            db.close();
-            // The tabs' and grids' records: not the workbook's book and log (CHANGE-LOG-008).
-            resolve((read.result as StoredDocument[]).filter((r) => typeof r.book === 'string'));
-          });
-          read.addEventListener('error', () => reject(read.error));
-        });
-        open.addEventListener('error', () => reject(open.error));
-      }),
-  );
+function records(p: Page) {
+  return readAllRecords(p);
 }
 
 test('New Sheet opens a grid and document and sheet switches preserve the workbook frame', async ({
@@ -233,6 +217,8 @@ test('a committed cell survives when the closing page cannot finish its deferred
   });
   await input(page).press('Enter');
   await page.close();
+  // Playwright's clock is shared across the browser context; resume it once the closing tab is gone.
+  await reader.clock.resume();
 
   await cell(reader, 'B1').click();
   await input(reader).fill('committed in the other tab');

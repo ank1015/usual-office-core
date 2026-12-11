@@ -187,11 +187,11 @@ fn with_header_footer(header: HeaderFooterText, footer: HeaderFooterText) -> Pri
     workbook
         .apply(Op::SetHeaderFooter {
             sheet: FIRST.into(),
-            header_footer: HeaderFooter {
+            header_footer: Box::new(HeaderFooter {
                 header,
                 footer,
                 ..HeaderFooter::default()
-            },
+            }),
         })
         .unwrap();
     plan(&workbook, PrintScope::Sheet).remove(0)
@@ -342,7 +342,7 @@ fn headers_and_footers_work_out_excels_codes_with_a_different_first_page() {
         workbook
             .apply(Op::SetHeaderFooter {
                 sheet: sheet.into(),
-                header_footer: texts.clone(),
+                header_footer: Box::new(texts.clone()),
             })
             .unwrap();
     }
@@ -375,7 +375,7 @@ fn headers_and_footers_work_out_excels_codes_with_a_different_first_page() {
     assert!(matches!(
         workbook.apply(Op::SetHeaderFooter {
             sheet: FIRST.into(),
-            header_footer: long,
+            header_footer: Box::new(long),
         }),
         Err(Error::Bounds(_))
     ));

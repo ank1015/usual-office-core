@@ -1,0 +1,42 @@
+/* Shared lightweight UI primitives: empty states and consistent scrollbar utility. */
+
+@layer primitives {
+  .uo-empty,
+  .sl-pane-empty,
+  .sl-versions-empty,
+  .as-empty,
+  .doc-nav-empty,
+  .doc-changes-empty,
+  .doc-help-empty,
+  .comments-pane-empty,
+  .x-print-empty,
+  .x-pane-empty,
+  .x-connections-empty,
+  .x-names-empty,
+  .x-name-box-empty {
+    color: var(--uo-text-muted);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .uo-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 24px 16px;
+    text-align: center;
+  }
+
+  .uo-empty-title {
+    color: var(--uo-text);
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .uo-empty-text {
+    margin: 0;
+    color: var(--uo-text-muted);
+  }
+}

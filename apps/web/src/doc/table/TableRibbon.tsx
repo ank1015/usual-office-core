@@ -1,9 +1,10 @@
 import type { Border, DocTableStyle } from '@usual-office/core';
 import { useMemo, useState } from 'react';
-import { useEditor } from '../../editor/editor.tsx';
+import { useEditorCommands } from '../../editor/editor.tsx';
+import { useEditorFocus } from '../../editor/editorFocus.ts';
 import { Button, Group, MenuButton, RibbonTab } from '../../editor/ribbon/controls.tsx';
 import { colorEntries } from '../../editor/ribbon/home/colors.tsx';
-import { docView, setDocView, useDocView } from '../docState.ts';
+import { docView, sameValues, setDocView, useDocView } from '../docState.ts';
 import { runTable, rowHeights } from './actions.ts';
 import {
   canMerge,
@@ -38,7 +39,10 @@ const BORDER_ICONS: Record<(typeof borders)[number], string> = {
 };
 
 function useTable() {
-  const { selection, index } = useDocView();
+  const { selection, index } = useDocView(
+    (v) => ({ selection: v.selection, index: v.index }),
+    sameValues,
+  );
   return selection && index && tableSelection(index, selection);
 }
 
@@ -139,9 +143,22 @@ function StyleGallery({
 
 export function TableDesign() {
   const selected = useTable();
-  const { borderPainter, body, selectedLinkedTable, mode: editorMode } = useDocView();
+  const {
+    borderPainter,
+    body,
+    selectedLinkedTable,
+    mode: editorMode,
+  } = useDocView(
+    (v) => ({
+      borderPainter: v.borderPainter,
+      body: v.body,
+      selectedLinkedTable: v.selectedLinkedTable,
+      mode: v.mode,
+    }),
+    sameValues,
+  );
   const [pen, setPen] = useState<Border>({ style: 'solid', color: '#000000', weight: 4 });
-  const { model, focusEditor, apply } = useEditor();
+  const { model, focusEditor, apply } = useEditorCommands();
   const looks = useMemo(() => model.docTableStyles(), [model]);
   const linked = body?.doc.blocks.find((b) => b.id === selectedLinkedTable);
   if (linked?.kind === 'linked' && linked.cached?.type === 'table') {
@@ -279,7 +296,7 @@ export function TableDesign() {
 }
 
 function Dimension({ axis, value }: { axis: 'Height' | 'Width'; value: number }) {
-  const { focusEditor } = useEditor();
+  const focusEditor = useEditorFocus();
   return (
     <label className="doc-table-dimension">
       {axis}

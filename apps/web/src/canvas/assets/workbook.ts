@@ -7,7 +7,8 @@
 import { Canvas, type Library, type LibraryAsset } from '@usual-office/core/canvas';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 
-import { type FileRecord, readCanvasAssets, readFile, watchSaves } from '../../storage.ts';
+import { type FileRecord, readCanvasAssets, watchSaves } from '../../storage.ts';
+import { openLatestCanvas } from '../../store/local.ts';
 import type { CanvasSession } from '../session.ts';
 
 export type CanvasWorkbook = {
@@ -110,35 +111,31 @@ type SiblingRead = {
 };
 
 async function readSibling(doc: FileRecord, currentTab: string): Promise<SiblingRead | undefined> {
-  const record = await readFile(doc.id).catch(() => undefined);
-  if (!record) return undefined;
-  const hasPublication = record.content.includes('"publication"');
-  const mentionsThisTab = record.content.includes(currentTab);
-  // Fast skip: neither publishes a library nor can link any component from `currentTab`.
-  if (!hasPublication && !mentionsThisTab) {
-    return { consumer: { tab: doc.id, name: doc.name, links: [] }, assets: [] };
-  }
-  const storedAssets = await readCanvasAssets(record).catch(() => new Map<string, Uint8Array>());
-  let canvas: Canvas;
-  try {
-    canvas = Canvas.fromJson(record.content, storedAssets);
-  } catch {
-    return undefined;
-  }
+  // Hydrate directly from IDB v2 binary checkpoint without `checkpointToJson()` -> `fromJson()`
+  // double-hydration and without loading asset bytes unless the sibling actually publishes a library.
+  const opened = await openLatestCanvas(doc.id, { withAssets: false }).catch(() => undefined);
+  if (!opened) return undefined;
+  const { canvas, record } = opened;
   const consumer: ConsumerTab = {
     tab: doc.id,
     name: doc.name,
-    links: mentionsThisTab
-      ? canvas
-          .libraryLinks()
-          .filter((l) => l.library === currentTab)
-          .map(({ component, version }) => ({ component, version }))
-      : [],
+    links: canvas
+      .libraryLinks()
+      .filter((l) => l.library === currentTab)
+      .map(({ component, version }) => ({ component, version })),
   };
-  const publication = hasPublication ? canvas.publication() : undefined;
+  const publication = canvas.publication();
   if (!publication) {
     canvas.free();
     return { consumer, assets: [] };
+  }
+  const storedAssets = await readCanvasAssets(record).catch(() => new Map<string, Uint8Array>());
+  for (const [id, data] of storedAssets) {
+    try {
+      canvas.fillAsset(id, data);
+    } catch {
+      // Already populated or unknown asset id.
+    }
   }
   const assets: LibraryAsset[] = [];
   const known = new Map(canvas.assets().map((a) => [a.id, a]));

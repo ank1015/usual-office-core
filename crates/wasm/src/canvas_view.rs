@@ -42,6 +42,7 @@ pub struct EditorSnapshot {
     pub comment_counts: BTreeMap<String, CommentCount>,
     pub links: Vec<LinkView>,
     pub anchors: Vec<Anchor>,
+    pub loading_assets: Vec<String>,
 }
 
 /// Incremental patch applied to [`EditorSnapshot`] after a batch or library sync.
@@ -106,6 +107,9 @@ pub struct EditorDelta {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[tsify(optional)]
     pub anchors: Option<Vec<Anchor>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[tsify(optional)]
+    pub loading_assets: Option<Vec<String>>,
     #[serde(skip_serializing_if = "is_false")]
     #[tsify(optional)]
     pub comments_dirty: bool,
@@ -155,6 +159,127 @@ pub struct DeltaMask {
     pub proto_dirty: bool,
 }
 
+/// Tracks per-frame component instance counts, link uses, and anchors so `ChangeKind::FrameHtml`
+/// only marks `components`, `links`, or `anchors` dirty when those structures actually changed.
+#[derive(Debug, Default)]
+pub struct MirrorTracker {
+    anchors: Vec<Anchor>,
+    instances_per_frame: BTreeMap<String, BTreeMap<String, usize>>,
+    links_per_frame: BTreeMap<String, Vec<(String, String)>>,
+}
+
+fn frame_instance_counts(state: &State, frame_id: &str) -> BTreeMap<String, usize> {
+    let mut counts = BTreeMap::new();
+    let Some(frame) = state.frame(frame_id) else {
+        return counts;
+    };
+    let src = frame.doc.source();
+    if !src.contains(usual_canvas::components::attr::INSTANCE) {
+        return counts;
+    }
+    for tag in frame.doc.tags() {
+        if let Some(comp) = tag.attr(usual_canvas::components::attr::INSTANCE) {
+            *counts.entry(comp.to_owned()).or_insert(0) += 1;
+        }
+    }
+    counts
+}
+
+fn frame_link_uses(state: &State, frame_id: &str) -> Vec<(String, String)> {
+    let Some(frame) = state.frame(frame_id) else {
+        return Vec::new();
+    };
+    if state.links.is_empty() || !frame.doc.source().contains(usual_canvas::linked::ATTR) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for view in state.links_read(Some(frame_id)) {
+        for u in view.uses {
+            out.push((view.id.clone(), u.element));
+        }
+    }
+    out
+}
+
+impl MirrorTracker {
+    pub fn snapshot(canvas: &usual_canvas::Canvas) -> Self {
+        let state = canvas.state();
+        let mut instances_per_frame = BTreeMap::new();
+        let mut links_per_frame = BTreeMap::new();
+        let has_comps = !state.components.components.is_empty();
+        let has_links = !state.links.is_empty();
+        if has_comps || has_links {
+            for frame in state.frames_in_order() {
+                if has_comps {
+                    let counts = frame_instance_counts(state, &frame.id);
+                    if !counts.is_empty() {
+                        instances_per_frame.insert(frame.id.clone(), counts);
+                    }
+                }
+                if has_links {
+                    let uses = frame_link_uses(state, &frame.id);
+                    if !uses.is_empty() {
+                        links_per_frame.insert(frame.id.clone(), uses);
+                    }
+                }
+            }
+        }
+        Self {
+            anchors: canvas.anchors().to_vec(),
+            instances_per_frame,
+            links_per_frame,
+        }
+    }
+
+    fn sync_frame_html(
+        &mut self,
+        canvas: &usual_canvas::Canvas,
+        frame_id: &str,
+        mask: &mut DeltaMask,
+    ) {
+        let state = canvas.state();
+        // Anchors: exact compare against tracked anchors.
+        if !mask.anchors && canvas.anchors() != self.anchors.as_slice() {
+            mask.anchors = true;
+            self.anchors = canvas.anchors().to_vec();
+        }
+        // Component instance counts: only dirty if this frame's instance counts changed.
+        if !mask.components && !state.components.components.is_empty() {
+            let next = frame_instance_counts(state, frame_id);
+            let prev = self.instances_per_frame.get(frame_id);
+            let changed = match prev {
+                Some(p) => *p != next,
+                None => !next.is_empty(),
+            };
+            if changed {
+                mask.components = true;
+                if next.is_empty() {
+                    self.instances_per_frame.remove(frame_id);
+                } else {
+                    self.instances_per_frame.insert(frame_id.to_owned(), next);
+                }
+            }
+        }
+        // Link uses: only dirty if this frame's link uses changed.
+        if !mask.links && !state.links.is_empty() {
+            let next = frame_link_uses(state, frame_id);
+            let prev = self.links_per_frame.get(frame_id);
+            let changed = match prev {
+                Some(p) => *p != next,
+                None => !next.is_empty(),
+            };
+            if changed {
+                mask.links = true;
+                if next.is_empty() {
+                    self.links_per_frame.remove(frame_id);
+                } else {
+                    self.links_per_frame.insert(frame_id.to_owned(), next);
+                }
+            }
+        }
+    }
+}
+
 impl DeltaMask {
     fn touch_frame(&mut self, id: &str) {
         if !self.frames_all && !self.touched_frames.iter().any(|f| f == id) {
@@ -163,11 +288,18 @@ impl DeltaMask {
     }
 
     #[allow(clippy::too_many_lines)]
-    pub fn note(&mut self, changes: &[Change], state: &State) {
+    pub fn note(
+        &mut self,
+        changes: &[Change],
+        canvas: &usual_canvas::Canvas,
+        tracker: &mut MirrorTracker,
+    ) {
+        let state = canvas.state();
         if changes.is_empty() {
             return;
         }
         self.dirty = true;
+        let mut frame_html_ids: Vec<&str> = Vec::new();
         for c in changes {
             match c.kind {
                 ChangeKind::CanvasChanged => {}
@@ -250,20 +382,12 @@ impl DeltaMask {
                 ChangeKind::FrameHtml => {
                     if let Some(frame) = c.frame.as_deref().or(c.id.as_deref()) {
                         self.touch_frame(frame);
+                        if !frame_html_ids.contains(&frame) {
+                            frame_html_ids.push(frame);
+                        }
                     }
                     self.comments_dirty = true;
                     self.proto_dirty = true;
-                    // An instance's marker can change with no element added or removed (a
-                    // detach rewrites attributes only): the counts are read again.
-                    if !state.components.components.is_empty() {
-                        self.components = true;
-                    }
-                    if !state.links.is_empty() {
-                        self.links = true;
-                    }
-                    if !state.anchors.is_empty() {
-                        self.anchors = true;
-                    }
                 }
                 ChangeKind::GuideCreated | ChangeKind::GuideChanged | ChangeKind::GuideDeleted => {
                     self.guides = true;
@@ -323,39 +447,31 @@ impl DeltaMask {
                 }
             }
         }
+        // Narrow check for FrameHtml: only mark components/links/anchors dirty if they actually changed.
+        for frame_id in frame_html_ids {
+            tracker.sync_frame_html(canvas, frame_id, self);
+        }
+        // Keep tracker in sync when structural changes touched components/links/anchors.
+        if self.anchors {
+            tracker.anchors = canvas.anchors().to_vec();
+        }
+        if self.components || self.links || self.frames_all {
+            let refreshed = MirrorTracker::snapshot(canvas);
+            if self.components || self.frames_all {
+                tracker.instances_per_frame = refreshed.instances_per_frame;
+            }
+            if self.links || self.frames_all {
+                tracker.links_per_frame = refreshed.links_per_frame;
+            }
+        }
     }
-}
-
-/// Fast 128-bit non-cryptographic content hash (hex) over `u64` chunks + byte length.
-pub fn fast_asset_hash(bytes: &[u8]) -> String {
-    let mut h1: u64 = 0xcbf2_9ce4_8422_2325 ^ (bytes.len() as u64);
-    let mut h2: u64 = 0x9e37_79b9_7f4a_7c15 ^ ((bytes.len() as u64).rotate_left(32));
-    let mut chunks = bytes.chunks_exact(8);
-    for chunk in &mut chunks {
-        let word = u64::from_le_bytes([
-            chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
-        ]);
-        h1 = (h1 ^ word).wrapping_mul(0x100_0000_01b3);
-        h2 = (h2.rotate_left(13) ^ word).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    }
-    let rem = chunks.remainder();
-    if !rem.is_empty() {
-        let mut tail = [0u8; 8];
-        tail[..rem.len()].copy_from_slice(rem);
-        let word = u64::from_le_bytes(tail);
-        h1 = (h1 ^ word).wrapping_mul(0x100_0000_01b3);
-        h2 = (h2.rotate_left(13) ^ word).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    }
-    h1 ^= h1 >> 33;
-    h2 ^= h2 >> 33;
-    format!("{h1:016x}{h2:016x}")
 }
 
 fn asset_hashes(state: &State) -> BTreeMap<String, String> {
     state
         .assets
         .iter()
-        .map(|a| (a.id.clone(), fast_asset_hash(&a.bytes)))
+        .map(|a| (a.id.clone(), usual_base::hash::fnv1a128_hex(&a.bytes)))
         .collect()
 }
 
@@ -391,6 +507,7 @@ impl EditorSnapshot {
             comment_counts: state.comment_counts(),
             links: state.links_read(None),
             anchors: canvas.anchors().to_vec(),
+            loading_assets: canvas.loading_assets(),
         }
     }
 }
@@ -427,6 +544,7 @@ impl EditorDelta {
             delta.assets = Some(state.assets_read());
             delta.asset_hashes = Some(asset_hashes(state));
             delta.fonts = Some(state.fonts_read());
+            delta.loading_assets = Some(canvas.loading_assets());
         }
         if mask.tokens {
             delta.tokens = Some(state.tokens_read(&TokensQuery::default()));

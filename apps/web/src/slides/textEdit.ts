@@ -50,6 +50,7 @@ export function endEditing(book: SlidesBook, view: SlidesView): void {
 /** Applies a text batch, then what AutoFit needs, in one step joined by `key`. */
 function applyText(book: SlidesBook, id: string, ops: Op[], key: string | undefined): boolean {
   if (!run(book, ops, key)) return false;
+  if (!book.hasAutoFit(id)) return true;
   try {
     const fit = book.deck.fitText(id, measure);
     if (fit.length) book.apply(fit, key);

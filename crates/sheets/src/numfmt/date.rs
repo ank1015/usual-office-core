@@ -2,7 +2,7 @@
 //! day as its fraction. Dates before it are negative. The calendar is the Gregorian one,
 //! throughout.
 
-use usual_ooxml::date::{civil_from_days, days_from_civil, days_in_month, validated_days};
+use usual_base::date::{civil_from_days, days_from_civil, days_in_month, validated_days};
 
 /// Day 0's distance from 1 January 1970.
 const EPOCH: i32 = days_from_civil(1899, 12, 30);

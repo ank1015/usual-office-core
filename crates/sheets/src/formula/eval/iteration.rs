@@ -26,9 +26,12 @@ impl Iteration {
         let mut arrays = Vec::new();
         let (rows, cols, arity) = if kind == Helper::MakeArray {
             let dimension = |i: usize| {
-                functions::whole(number(&eval.resolve(args[i].clone(), book))?)
-                    .filter(|&n| n > 0)
-                    .ok_or(Code::Value)
+                functions::whole(number(
+                    &eval.resolve(args[i].clone(), book),
+                    book.this_year,
+                )?)
+                .filter(|&n| n > 0)
+                .ok_or(Code::Value)
             };
             (dimension(0)?, dimension(1)?, 2)
         } else {

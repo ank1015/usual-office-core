@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useFileInfo } from '../../editor/fileInfo.ts';
 import { hrefOf, useRoute } from '../../route.ts';
-import { type Editor, useEditor } from '../editor.tsx';
+import { type Editor, useEditor, useEditorSelector } from '../editor.tsx';
 import type { Selection } from '../gridSelection.ts';
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import {
@@ -24,6 +24,7 @@ import {
   useCommentRequest,
 } from './threads.ts';
 import { commentTime } from './time.ts';
+import '../../ui/comments.css';
 import './comments.css';
 import { usePaneId } from '../ribbon/hosts.tsx';
 import { showToast } from '../toast.tsx';
@@ -75,6 +76,16 @@ function place(card: HTMLElement, at: CellRef) {
 }
 
 export function CommentCard({ pending }: { pending: boolean }) {
+  const request = useCommentRequest();
+  const route = useRoute();
+  const file = useFileInfo();
+  const routeAnchor = route.page === 'doc' && route.id === file?.id ? route.at : undefined;
+  const hasThreads = useEditorSelector((e) => threadsOf(e).length > 0);
+  if (!hasThreads && request === undefined && !routeAnchor?.startsWith('comment:')) return null;
+  return <CommentCardActive pending={pending} />;
+}
+
+function CommentCardActive({ pending }: { pending: boolean }) {
   const editor = useEditor();
   const { active } = editor.selection;
   const request = useCommentRequest();

@@ -1,5 +1,7 @@
 import {
   memo,
+  useCallback,
+  useEffect,
   useMemo,
   useState,
   useLayoutEffect,
@@ -7,7 +9,8 @@ import {
   useSyncExternalStore,
   type RefObject,
 } from 'react';
-import type { Op } from '@usual-office/core/sheets';
+import { loadIo } from '@usual-office/core';
+import type { Op, Workbook } from '@usual-office/core/sheets';
 import {
   addSheet,
   listFiles,
@@ -20,27 +23,36 @@ import {
   type FileRecord,
 } from '../storage.ts';
 import { navigate } from '../route.ts';
-import { type FileInfo } from '../editor/fileInfo.ts';
+import { type FileInfo, publishFileStatus, type SaveState } from '../editor/fileInfo.ts';
 import { saveBlob, fileName } from '../editor/ribbon/download.ts';
 import { openDialog } from '../editor/ribbon/hosts.tsx';
 import { DeleteDialog } from '../file/DeleteDialog.tsx';
 import { showToast } from '../editor/toast.tsx';
-import { type Editor, useEditorState } from './editor.tsx';
+import { EditorStore, useEditorState } from './editor.tsx';
 import { SheetBook } from './SheetBook.ts';
 import { sheetCsv } from './csv.ts';
-import { openVersionHistory } from './versions/VersionHistory.tsx';
 import { openPanel } from './panels.ts';
 import { useSheetDataLinks } from './links/dataLinks.ts';
+import { useLatest } from './useLatest.ts';
 
 const report = (error: unknown) =>
   showToast(error instanceof Error ? error.message : String(error));
 
+function statusState(status: string): SaveState {
+  return status === 'Saving…' ? 'saving' : status === 'Not saved' ? 'failed' : 'saved';
+}
+
 export type SheetFrame = {
-  editor: Editor;
+  store: EditorStore;
+  workbook: Workbook;
+  sheet: string;
+  sheetIds: string[];
+  protectedKey: string;
   info: FileInfo;
   requestedName: RefObject<string>;
   nameFailed: boolean;
 };
+
 export const SheetSession = memo(function SheetSession({
   session,
   file,
@@ -54,9 +66,12 @@ export const SheetSession = memo(function SheetSession({
   publish: (frame: SheetFrame) => void;
   titleRef: RefObject<HTMLInputElement | null>;
 }) {
-  useSyncExternalStore(session.subscribe, session.version);
+  // Re-render only when remote/structural workbook revisions arrive, NOT on saving->saved flips.
+  const getRevision = useCallback(() => session.revision, [session]);
+  const revision = useSyncExternalStore(session.subscribe, getRevision);
   const name = docs[0]?.bookName ?? file.bookName;
-  const [nameStatus, setNameStatus] = useState<'saving' | 'saved' | 'failed'>('saved');
+  const nameStatusRef = useRef<'saving' | 'saved' | 'failed'>('saved');
+  const updatedAtRef = useRef(file.updatedAt);
   const requestedName = useRef(name);
   useLayoutEffect(() => {
     if (!file.sheet) return;
@@ -129,34 +144,70 @@ export const SheetSession = memo(function SheetSession({
       },
     },
     file.sheet,
-    session.revision,
+    revision,
   );
+  const latestEditor = useLatest(editor);
+  const [store] = useState(() => new EditorStore(editor));
+  useLayoutEffect(() => {
+    store.set(editor);
+  }, [store, editor]);
+
   useSheetDataLinks(editor, session, book, docs, file.sheet ? file.id : undefined);
   useLayoutEffect(() => {
     session.undo = {
-      tabs: (ops, tabs) => editor.recordTabs(ops, tabs),
-      forget: () => editor.forgetHistory(),
+      tabs: (ops, tabs) => latestEditor().recordTabs(ops, tabs),
+      forget: () => latestEditor().forgetHistory(),
     };
     return () => {
       session.undo = undefined;
     };
-  }, [editor, session]);
-  const { history } = session;
-  // A rename whose commit failed is committed with the next change (CHANGE-LOG-012).
-  const nameFailed =
-    nameStatus === 'failed' &&
-    !(
-      session.status === 'Saved to this device' &&
-      session.workbook.book.value.name === requestedName.current
-    );
-  const status =
-    nameFailed || session.status === 'Not saved'
-      ? 'Not saved'
-      : nameStatus === 'saving'
-        ? 'Saving…'
-        : session.status;
-  // Kept while what it says is the same, as the editor is: what reads them is drawn again only
-  // when they change.
+  }, [latestEditor, session]);
+
+  const readStatus = useCallback(() => {
+    // A rename whose commit failed is committed with the next change (CHANGE-LOG-012).
+    const nameFailed =
+      nameStatusRef.current === 'failed' &&
+      !(
+        session.status === 'Saved to this device' &&
+        session.workbook.book.value.name === requestedName.current
+      );
+    const status =
+      nameFailed || session.status === 'Not saved'
+        ? 'Not saved'
+        : nameStatusRef.current === 'saving'
+          ? 'Saving…'
+          : session.status;
+    return { status, state: statusState(status), nameFailed };
+  }, [session]);
+
+  const syncStatus = useCallback(() => {
+    const { status, state, nameFailed } = readStatus();
+    publishFileStatus(file.id, {
+      status,
+      state,
+      nameFailed,
+      updatedAt: updatedAtRef.current,
+      history: session.history,
+    });
+  }, [file.id, readStatus, session]);
+
+  useLayoutEffect(() => {
+    updatedAtRef.current = file.updatedAt;
+    syncStatus();
+  }, [file.updatedAt, syncStatus]);
+
+  useEffect(() => {
+    let was = session.status;
+    return session.subscribe(() => {
+      if (was !== 'Saved to this device' && session.status === 'Saved to this device') {
+        updatedAtRef.current = Date.now();
+      }
+      was = session.status;
+      syncStatus();
+    });
+  }, [session, syncStatus]);
+
+  // Kept stable across edits, selections, drags, and saving->saved flips.
   const info = useMemo<FileInfo>(
     () => ({
       id: file.id,
@@ -164,17 +215,30 @@ export const SheetSession = memo(function SheetSession({
       bookName: name,
       name: file.name,
       docs,
-      history,
+      get history() {
+        return session.history;
+      },
       createdAt: file.createdAt,
-      updatedAt: file.updatedAt,
-      status,
+      get updatedAt() {
+        return updatedAtRef.current;
+      },
+      get status() {
+        return readStatus().status;
+      },
       flush: session.flush,
       rename: (next) => {
         requestedName.current = next;
-        setNameStatus('saving');
+        nameStatusRef.current = 'saving';
+        syncStatus();
         void renameWorkbook(book, next).then(
-          () => setNameStatus('saved'),
-          () => setNameStatus('failed'),
+          () => {
+            nameStatusRef.current = 'saved';
+            syncStatus();
+          },
+          () => {
+            nameStatusRef.current = 'failed';
+            syncStatus();
+          },
         );
       },
       editName: () => titleRef.current?.focus(),
@@ -188,35 +252,59 @@ export const SheetSession = memo(function SheetSession({
           .flush()
           .then(() => showToast('Saved'))
           .catch(report),
-      versionHistory: () => openVersionHistory(session),
+      versionHistory: () =>
+        void import('./versions/VersionHistory.tsx').then((m) => m.openVersionHistory(session)),
       sheetExport: {
         excel: () => {
-          try {
-            const { bytes, leftOut } = editor.exportExcel();
-            saveBlob(
-              new Blob([bytes], {
-                type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-              }),
-              fileName(name, 'xlsx'),
-            );
-            if (docs.some((d) => !d.sheet)) leftOut.unshift('document tabs');
-            if (leftOut.length) showToast('Left out: ' + leftOut.join(', ') + '.');
-          } catch (error) {
-            report(error);
-          }
+          void loadIo()
+            .then(() => {
+              const { bytes, leftOut } = latestEditor().exportExcel();
+              saveBlob(
+                new Blob([bytes], {
+                  type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                }),
+                fileName(name, 'xlsx'),
+              );
+              if (docs.some((d) => !d.sheet)) leftOut.unshift('document tabs');
+              if (leftOut.length) showToast('Left out: ' + leftOut.join(', ') + '.');
+            })
+            .catch(report);
         },
         csv: () =>
           saveBlob(
-            new Blob([sheetCsv(editor)], { type: 'text/csv;charset=utf-8' }),
+            new Blob([sheetCsv(latestEditor())], { type: 'text/csv;charset=utf-8' }),
             fileName(file.name, 'csv'),
           ),
         print: () => openPanel('print'),
       },
     }),
-    [file, book, name, docs, session, history, status, editor, titleRef],
+    [file, book, name, docs, session, titleRef, latestEditor, readStatus, syncStatus],
+  );
+
+  const sheetIds = useMemo(() => editor.sheets.map((s) => s.id), [editor.sheets]);
+  const protectedKey = useMemo(
+    () =>
+      editor.sheets
+        .filter((s) => s.protection?.enabled)
+        .map((s) => s.id)
+        .join('\0'),
+    [editor.sheets],
+  );
+  const frame = useMemo<SheetFrame>(
+    () => ({
+      store,
+      workbook: editor.workbook,
+      sheet: editor.sheet,
+      sheetIds,
+      protectedKey,
+      info,
+      requestedName,
+      nameFailed: false,
+    }),
+    [store, editor.workbook, editor.sheet, sheetIds, protectedKey, info],
   );
   useLayoutEffect(() => {
-    publish({ editor, info, requestedName, nameFailed });
-  }, [publish, editor, info, nameFailed]);
+    publish(frame);
+  }, [publish, frame]);
   return null;
 });

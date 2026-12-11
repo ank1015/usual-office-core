@@ -79,9 +79,9 @@ import { openPickerAt } from './table/tableActions.ts';
 import { openMessage } from './ribbon/data/message.tsx';
 import { ValidationAlert } from './validation/ValidationAlert.tsx';
 import { ValidationListPopup } from './validation/ValidationListPopup.tsx';
-import { mayFit, rowRuns, sameAxisRuns } from './rowFit.ts';
+import { needsCellFit, rowRuns, sameAxisRuns } from './rowFit.ts';
 import { GridScrollbars } from './GridScrollbars.tsx';
-import { absoluteRef } from './ribbon/formulas/NameManager.tsx';
+import { absoluteRef } from './ribbon/formulas/nameManager.ts';
 import { resolveNameBox } from './ribbon/NameBoxReference.ts';
 import { runShortcut } from './shortcuts.ts';
 import { useViewOptions } from './viewOptions.ts';
@@ -184,14 +184,54 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
     const visible = ranges.flatMap((range) => visibleBands(range, filtered));
     if (visible.length) editor.apply({ type: 'clearCells', sheet, ranges: visible });
   };
-  const hasFitFormats = useMemo(
-    () => formats.regions.some(({ format }) => mayFit(format)),
+  const hasCellFitFormats = useMemo(
+    () => formats.regions.some(({ format }) => needsCellFit(format)),
     [formats],
   );
-  const rowFitCells = hasFitFormats ? data : EMPTY_CELLS;
+  // Bounded viewport window + height cache for wrapped/rotated row fitting (avoids 100k-row scans).
+  const [fitBand, setFitBand] = useState<{ startRow: number; endRow: number }>(() => ({
+    startRow: 0,
+    endRow: 255,
+  }));
+  const fitCache = useMemo(
+    () =>
+      hasCellFitFormats && formats && layout.columns && merges
+        ? new Map<number, number>()
+        : undefined,
+    [hasCellFitFormats, formats, layout.columns, merges],
+  );
+  const rowFitCells = hasCellFitFormats ? data : EMPTY_CELLS;
   const rows = useMemo(
-    () => buildRowAxis(rowCount, rowRuns(layout, formats, rowFitCells, merges, filtered)),
-    [rowCount, layout, formats, rowFitCells, merges, filtered],
+    () =>
+      buildRowAxis(
+        rowCount,
+        rowRuns(
+          layout,
+          formats,
+          rowFitCells,
+          merges,
+          filtered,
+          hasCellFitFormats
+            ? {
+                startRow: fitBand.startRow,
+                endRow: fitBand.endRow,
+                frozenRows: layout.frozenRows,
+                cache: fitCache,
+              }
+            : undefined,
+        ),
+      ),
+    [
+      rowCount,
+      layout,
+      formats,
+      rowFitCells,
+      merges,
+      filtered,
+      hasCellFitFormats,
+      fitBand,
+      fitCache,
+    ],
   );
   const cols = useMemo(
     () =>
@@ -223,6 +263,37 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
     },
     zoom,
   );
+  const scrollRaf = useRef<number | undefined>(undefined);
+  useEffect(
+    () => () => {
+      if (scrollRaf.current !== undefined) cancelAnimationFrame(scrollRaf.current);
+    },
+    [],
+  );
+  // Lazily advance the wrapped/rotated row-fit scan band when scrolling outside the measured band.
+  const viewTopLogical = viewport.view.y.logical;
+  const viewHeight = viewport.view.y.size;
+  useEffect(() => {
+    if (!hasCellFitFormats) return;
+    const firstRow = rows.at(viewTopLogical);
+    const lastRow = rows.at(viewTopLogical + Math.max(viewHeight, 600));
+    if (firstRow >= fitBand.startRow && lastRow <= fitBand.endRow) return;
+    const id = requestAnimationFrame(() => {
+      setFitBand({
+        startRow: Math.max(0, firstRow - 128),
+        endRow: Math.min(rowCount - 1, lastRow + 128),
+      });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [
+    hasCellFitFormats,
+    viewTopLogical,
+    viewHeight,
+    rows,
+    rowCount,
+    fitBand.startRow,
+    fitBand.endRow,
+  ]);
   // Where a run of Tabs began: Enter then goes to the next row in that column, as in Sheets.
   const tabStart = useRef<number>(undefined);
   // A cell to bring into view once the grid has rendered with it in its scroll extent.
@@ -267,9 +338,14 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
   const cellsVersion = editor.parts.cells;
   const activeRow = active.row;
   const activeCol = active.col;
+  const hasSpills = editor.sheets.find((s) => s.id === sheet)?.hasSpills ?? true;
+  const isBlockedSpill = current?.value.type === 'error' && current.value.value === '#SPILL!';
   const spill = useMemo(
-    () => (isEditing ? undefined : readSpill(workbook, sheet, cellsVersion, activeRow, activeCol)),
-    [isEditing, workbook, sheet, cellsVersion, activeRow, activeCol],
+    () =>
+      isEditing || (!hasSpills && !isBlockedSpill)
+        ? undefined
+        : readSpill(workbook, sheet, cellsVersion, activeRow, activeCol),
+    [isEditing, hasSpills, isBlockedSpill, workbook, sheet, cellsVersion, activeRow, activeCol],
   );
   const ghost =
     spill !== undefined &&
@@ -846,8 +922,8 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
 
   function hit(clientX: number, clientY: number) {
     const grid = viewport.ref.current;
-    if (!grid) return;
-    const rect = grid.getBoundingClientRect();
+    const rect = viewport.rect();
+    if (!grid || !rect) return;
     const view = viewport.read();
     const { x, y } = view;
     // In the grid's own pixels: the view is drawn scaled by the zoom.
@@ -875,11 +951,11 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
     if (prior.length || editing !== undefined || readOnly) return;
     const grid = viewport.ref.current;
     const target = hit(clientX, clientY);
-    if (!grid || target?.kind !== 'cell') return;
+    const rect = viewport.rect();
+    if (!grid || !rect || target?.kind !== 'cell') return;
     if (!contains(last, activeArea.endRow, activeArea.endCol)) return;
     const view = viewport.read();
     const frozen = frozenNow(view);
-    const rect = grid.getBoundingClientRect();
     const x = ((rtl ? rect.right - clientX : clientX - rect.left) - grid.clientLeft) / zoom;
     const y = (clientY - rect.top - grid.clientTop) / zoom;
     const near = (distance: number, index: number, trailing: boolean, axis: Dimension) => {
@@ -974,6 +1050,7 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
   }
 
   function startDrag(e: PointerEvent<HTMLDivElement>) {
+    viewport.invalidateRect();
     if (formula.pointerDown(e)) {
       dragPointer.current = e.pointerId;
       return;
@@ -1048,12 +1125,23 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
       const pointerId = dragPointer.current;
       if (pointerId !== undefined) updateDrag({ pointerId, clientX: inside.x, clientY: inside.y });
     },
+    viewport.rect,
   );
 
   function onDragMove(e: PointerEvent<HTMLDivElement>) {
     if (dragPointer.current === e.pointerId) scroller.move(e.clientX, e.clientY);
-    const border = rangeDrag.current || borderAt(e.clientX, e.clientY);
-    e.currentTarget.dataset['borderCursor'] = border ? (e.altKey ? 'copy' : 'move') : '';
+    if (drag.current || rangeDrag.current) {
+      const cursor = rangeDrag.current ? (e.altKey ? 'copy' : 'move') : '';
+      if (e.currentTarget.dataset['borderCursor'] !== cursor) {
+        e.currentTarget.dataset['borderCursor'] = cursor;
+      }
+      return;
+    }
+    const border = borderAt(e.clientX, e.clientY);
+    const cursor = border ? (e.altKey ? 'copy' : 'move') : '';
+    if (e.currentTarget.dataset['borderCursor'] !== cursor) {
+      e.currentTarget.dataset['borderCursor'] = cursor;
+    }
   }
 
   function updateDrag(e: PointerAt) {
@@ -1143,6 +1231,7 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
     cols,
     editing !== undefined || borderDrawing !== undefined,
     () => viewport.ref.current,
+    viewport.rect,
   );
 
   const frozenTop = rows.offset(Math.min(layout.frozenRows, rowCount));
@@ -1379,8 +1468,13 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
               scrollPadding: `${(columnHeader + frozenTop) * zoom}px 0 0 ${(rowHeader + frozenLeft) * zoom}px`,
             }}
             onScroll={() => {
-              setDatePicker(undefined);
-              viewport.sync();
+              if (datePicker !== undefined) setDatePicker(undefined);
+              if (scrollRaf.current === undefined) {
+                scrollRaf.current = requestAnimationFrame(() => {
+                  scrollRaf.current = undefined;
+                  viewport.sync();
+                });
+              }
             }}
             onPointerDown={startDrag}
             onPointerMove={(e) => {

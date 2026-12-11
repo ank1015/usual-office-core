@@ -3,13 +3,37 @@ import type { CommentThread, Op } from '@usual-office/core';
 import { useMemo } from 'react';
 import { type EditorCommands, useEditor, useEditorCommands } from '../../editor/editor.tsx';
 import { threadsOf } from '../../editor/comments/threads.ts';
-import { docView, type DocView, NO_DOC, setDocView, useDocView } from '../docState.ts';
+import { docView, type DocView, NO_DOC, sameValues, setDocView, useDocView } from '../docState.ts';
 import { allParagraphs } from '../parts/indexes.ts';
 import { revisions, docThreads, selectedRange } from './ranges.ts';
 
+type ReviewView = Pick<
+  DocView,
+  | 'body'
+  | 'hiddenMarkup'
+  | 'activeRevision'
+  | 'activeThread'
+  | 'selection'
+  | 'mode'
+  | 'draft'
+  | 'finder'
+>;
+
 export function useReview() {
   const editor = useEditor();
-  const view = useDocView();
+  const view = useDocView<ReviewView>(
+    (v) => ({
+      body: v.body,
+      hiddenMarkup: v.hiddenMarkup,
+      activeRevision: v.activeRevision,
+      activeThread: v.activeThread,
+      selection: v.selection,
+      mode: v.mode,
+      draft: v.draft,
+      finder: v.finder,
+    }),
+    sameValues,
+  );
   const all = threadsOf(editor);
   return useMemo(() => reviewOf(editor, view, all), [editor, view, all]);
 }
@@ -40,7 +64,7 @@ function scan(body: DocView['body'], all: CommentThread[]) {
   return result;
 }
 
-function reviewOf(editor: EditorCommands, view: DocView, all: CommentThread[]) {
+function reviewOf(editor: EditorCommands, view: ReviewView, all: CommentThread[]) {
   const { index, changes, threads } = scan(view.body, all);
   const shown = changes.flatMap((change) => {
     const pieces = change.pieces.filter(

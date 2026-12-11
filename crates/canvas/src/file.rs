@@ -10,7 +10,7 @@ use crate::error::{Error, Result};
 use crate::links::{Anchor, Link};
 use crate::model::{
     Asset, FontFace, Frame, FrameRecord, Guide, Kind, MAX_ASSET_BYTES, MAX_ASSETS, MAX_FRAMES,
-    MAX_GUIDES, MAX_PAGES, MAX_SOURCE_BYTES, MAX_VERSIONS, Page, PageSlot, State,
+    MAX_GUIDES, MAX_PAGES, Page, PageSlot, State,
 };
 use crate::util::{base64_decode, base64_encode, check_id, check_name, colour_rgb, same_name};
 
@@ -18,7 +18,7 @@ pub const FORMAT: &str = "usual-office/canvas";
 pub const VERSION: u64 = 1;
 
 #[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct FileAsset {
     id: String,
     name: String,
@@ -30,13 +30,14 @@ struct FileAsset {
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Storybook {
     #[serde(default)]
     sources: Vec<serde_json::Value>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CanvasFile {
     format: String,
     version: u64,
@@ -238,101 +239,7 @@ fn bad(message: impl Into<String>) -> Error {
     Error::new("invalid_file", message)
 }
 
-/// Checks a frame record's fields (CANVAS-MODEL-007), as `restoreFrame` and the file need.
-pub fn check_frame_record(r: &FrameRecord) -> Result<()> {
-    let at = |what: &str, e: Error| {
-        Error::new(
-            e.code(),
-            format!("frame {:?}: {what}: {}", r.id, e.message()),
-        )
-    };
-    check_id(&r.id).map_err(|e| at("id", e))?;
-    if check_name(&r.name, 100, "frame name").map_err(|e| at("name", e))? != r.name {
-        return Err(Error::invalid(format!(
-            "frame {:?}: its name has white space around it",
-            r.id
-        )));
-    }
-    let range = |value: f64, min: f64, max: f64, what: &str| {
-        if value.is_finite() && value >= min && value <= max {
-            Ok(())
-        } else {
-            Err(Error::invalid(format!(
-                "frame {:?}: {what} is out of its range",
-                r.id
-            )))
-        }
-    };
-    range(r.x, -1e6, 1e6, "x")?;
-    range(r.y, -1e6, 1e6, "y")?;
-    range(r.width, 1.0, 30_000.0, "width")?;
-    range(r.height, 1.0, 100_000.0, "height")?;
-    if !(r.rotation.is_finite() && r.rotation > -180.0 && r.rotation <= 180.0) {
-        return Err(Error::invalid(format!(
-            "frame {:?}: rotation is out of its range",
-            r.id
-        )));
-    }
-    if r.html.len() > MAX_SOURCE_BYTES {
-        return Err(Error::too_large(format!(
-            "frame {:?}: its source is over {MAX_SOURCE_BYTES} bytes",
-            r.id
-        )));
-    }
-    if r.next_element_id == 0 || r.revision == 0 || r.next_version == 0 {
-        return Err(Error::invalid(format!("frame {:?}: a counter is 0", r.id)));
-    }
-    r.created_by.check().map_err(|e| at("createdBy", e))?;
-    r.updated_by.check().map_err(|e| at("updatedBy", e))?;
-    if let Some(approval) = &r.approval {
-        approval.by.check().map_err(|e| at("approval", e))?;
-        if let Some(via) = &approval.via {
-            via.check().map_err(|e| at("approval", e))?;
-        }
-    }
-    if r.versions.len() > MAX_VERSIONS {
-        return Err(Error::invalid(format!(
-            "frame {:?} keeps more than {MAX_VERSIONS} versions",
-            r.id
-        )));
-    }
-    let mut ids = BTreeSet::new();
-    let mut total = 0usize;
-    for v in &r.versions {
-        total = total.saturating_add(v.html.len());
-        if v.html.len() > MAX_SOURCE_BYTES || total > crate::model::MAX_VERSION_BYTES {
-            return Err(Error::too_large(format!(
-                "frame {:?}: its versions are over {} bytes of source together",
-                r.id,
-                crate::model::MAX_VERSION_BYTES
-            )));
-        }
-        let fits = (1.0..=30_000.0).contains(&v.width) && (1.0..=100_000.0).contains(&v.height);
-        if !fits {
-            return Err(Error::invalid(format!(
-                "frame {:?}: version {:?}'s size is out of its range",
-                r.id, v.id
-            )));
-        }
-        let n =
-            v.id.strip_prefix('v')
-                .filter(|d| !d.starts_with('0'))
-                .and_then(|d| d.parse::<u64>().ok())
-                .filter(|&n| n >= 1 && n < r.next_version);
-        if n.is_none() || !ids.insert(v.id.clone()) {
-            return Err(Error::invalid(format!(
-                "frame {:?}: {:?} is not a version id it issued",
-                r.id, v.id
-            )));
-        }
-        v.saved_by.check().map_err(|e| at("version", e))?;
-        if let Some(label) = &v.label {
-            crate::util::check_text_len(label, 100, "version label")
-                .map_err(|e| at("version", e))?;
-        }
-    }
-    Ok(())
-}
+pub use crate::frames::check_frame_record;
 
 /// Reads a file. `asset_data` gives the bytes of assets written without `data`.
 pub fn from_json(json: &str, asset_data: Option<&BTreeMap<String, Vec<u8>>>) -> Result<State> {
@@ -346,122 +253,73 @@ pub fn from_json_loading(
     asset_data: Option<&BTreeMap<String, Vec<u8>>>,
     loading: bool,
 ) -> Result<State> {
-    let value: serde_json::Value =
-        serde_json::from_str(json).map_err(|e| bad(format!("this is not JSON: {e}")))?;
-    let format = value.get("format").and_then(|f| f.as_str());
-    let version = value.get("version").and_then(serde_json::Value::as_u64);
-    if format != Some(FORMAT) || version != Some(VERSION) {
+    let obj =
+        usual_base::de::scan_object(json).map_err(|e| bad(format!("this is not JSON: {e}")))?;
+    let format = obj.tag("format");
+    let version = obj
+        .get("version")
+        .and_then(|v| usual_base::de::field::<u64>(v).ok());
+    if format.as_deref() != Some(FORMAT) || version != Some(VERSION) {
         return Err(bad(format!(
             "this is not a {FORMAT} file of version {VERSION}"
         )));
     }
-    let file: CanvasFile = serde_json::from_str(json).map_err(|e| {
+    let file = usual_base::de_map!(
+        obj,
+        CanvasFile,
+        deny(""),
+        {
+            req "format" => format: String,
+            req "version" => version: u64,
+            def "kind" => kind: Kind,
+            req "revision" => revision: u64,
+            req "pages" => pages: Vec<Page>,
+            def "frames" => frames: Vec<FrameRecord>,
+            def "guides" => guides: Vec<Guide>,
+            def "assets" => assets: Vec<FileAsset>,
+            def "components" => components: Vec<crate::components::ComponentDef>,
+            opt "publication" => publication: crate::components::Publication,
+            def "tokens" => tokens: Vec<crate::tokens::Token>,
+            def "themes" => themes: Vec<crate::tokens::Theme>,
+            def "comments" => comments: Vec<Thread>,
+            def "links" => links: Vec<Link>,
+            def "anchors" => anchors: Vec<Anchor>,
+            def "removedAnchors" => removed_anchors: BTreeSet<String>,
+            opt "storybook" => storybook: Storybook
+        },
+        CanvasFile {
+            format,
+            version,
+            kind,
+            revision,
+            pages,
+            frames,
+            guides,
+            assets,
+            components,
+            publication,
+            tokens,
+            themes,
+            comments,
+            links,
+            anchors,
+            removed_anchors,
+            storybook,
+        }
+    )
+    .map_err(|e| {
         bad(format!(
             "the file is not a canvas: {}",
             crate::util::json_message(&e)
         ))
     })?;
-    let state = read(file, asset_data, loading).map_err(|e| {
+    read(file, asset_data, loading).map_err(|e| {
         if e.code() == "invalid_file" {
             e
         } else {
             e.in_file()
         }
-    })?;
-    // A file is taken as it is or not at all: one that would not be written back the same is
-    // refused, never fixed on the way in. Asset bytes are omitted because `comparable` strips
-    // `data` anyway (avoiding base64-encoding up to 500 MiB on every open).
-    let back: serde_json::Value =
-        serde_json::from_str(&to_json(&state, false)).expect("a canvas serializes");
-    if let Some(path) = first_difference(&comparable(value), &comparable(back), "") {
-        return Err(bad(format!(
-            "{path} is not as this engine writes it; the file is not taken"
-        )));
-    }
-    Ok(state)
-}
-
-/// A file's JSON for comparing with how the engine writes it: asset bytes left out (they may
-/// come beside the file), every number as a float, and fields at their defaults (absent, `null`,
-/// `false`, `0`, empty) left out, as CANVAS-MODEL-002 reads them.
-fn comparable(mut value: serde_json::Value) -> serde_json::Value {
-    fn is_default(v: &serde_json::Value) -> bool {
-        match v {
-            serde_json::Value::Null | serde_json::Value::Bool(false) => true,
-            serde_json::Value::Number(n) => n.as_f64() == Some(0.0),
-            serde_json::Value::String(s) => s.is_empty(),
-            serde_json::Value::Array(a) => a.is_empty(),
-            serde_json::Value::Object(o) => o.is_empty(),
-            serde_json::Value::Bool(true) => false,
-        }
-    }
-    fn numbers(v: &mut serde_json::Value) {
-        match v {
-            serde_json::Value::Number(n) => {
-                if let Some(f) = n.as_f64().and_then(serde_json::Number::from_f64) {
-                    *n = f;
-                }
-            }
-            serde_json::Value::Array(items) => items.iter_mut().for_each(numbers),
-            serde_json::Value::Object(map) => {
-                map.values_mut().for_each(numbers);
-                map.retain(|_, v| !is_default(v));
-            }
-            _ => {}
-        }
-    }
-    if let Some(assets) = value
-        .get_mut("assets")
-        .and_then(serde_json::Value::as_array_mut)
-    {
-        for asset in assets {
-            if let Some(asset) = asset.as_object_mut() {
-                asset.remove("data");
-            }
-        }
-    }
-    numbers(&mut value);
-    value
-}
-
-/// The path of the first place two JSON values differ.
-fn first_difference(
-    given: &serde_json::Value,
-    written: &serde_json::Value,
-    at: &str,
-) -> Option<String> {
-    use serde_json::Value;
-    match (given, written) {
-        (Value::Object(left), Value::Object(right)) => {
-            for (key, value) in left {
-                let here = format!("{at}.{key}");
-                match right.get(key) {
-                    Some(other) => {
-                        if let Some(path) = first_difference(value, other, &here) {
-                            return Some(path);
-                        }
-                    }
-                    None => return Some(here),
-                }
-            }
-            right
-                .keys()
-                .find(|key| !left.contains_key(*key))
-                .map(|key| format!("{at}.{key}"))
-        }
-        (Value::Array(left), Value::Array(right)) => {
-            if left.len() != right.len() {
-                return Some(at.to_owned());
-            }
-            left.iter()
-                .zip(right)
-                .enumerate()
-                .find_map(|(i, (value, other))| {
-                    first_difference(value, other, &format!("{at}[{i}]"))
-                })
-        }
-        _ => (given != written).then(|| at.to_owned()),
-    }
+    })
 }
 
 fn read(
@@ -600,7 +458,7 @@ fn read(
             name: asset.name,
             mime: asset.mime,
             font: asset.font,
-            bytes: Arc::new(bytes),
+            bytes: Arc::from(bytes),
             width,
             height,
         }));

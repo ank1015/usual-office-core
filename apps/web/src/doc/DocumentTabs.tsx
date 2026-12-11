@@ -1,6 +1,7 @@
 import { colorEntries } from '../editor/ribbon/home/colors.tsx';
-import { Document } from '@usual-office/core';
+import { Document, loadDocs } from '@usual-office/core';
 import {
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -9,7 +10,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { EditorContext as SheetContext } from '../sheet/editorContext.ts';
+import { EditorStoreContext as SheetStoreContext } from '../sheet/editorContext.ts';
 import { copiedSheet, copySheet } from '../sheet/sheetClipboard.ts';
 import { useFileInfo } from '../editor/fileInfo.ts';
 import {
@@ -97,7 +98,7 @@ function itemsOf(docs: FileRecord[]): Item[] {
 /** What is being dragged: a document's tab or a group's. */
 type Drag = { doc: string } | { group: string };
 
-export function DocumentTabs({
+export const DocumentTabs = memo(function DocumentTabs({
   structureProtected,
   protectedSheets,
   manageProtection,
@@ -108,7 +109,7 @@ export function DocumentTabs({
 }) {
   const info = useFileInfo();
   const route = useRoute();
-  const sheetEditor = useContext(SheetContext);
+  const sheetStore = useContext(SheetStoreContext);
   const docMenu = useObjectMenu();
   const groupMenu = useObjectMenu();
   const [target, setTarget] = useState('');
@@ -200,6 +201,7 @@ export function DocumentTabs({
     if (doc !== showing) navigate({ page: 'doc', book, id: doc });
   };
   async function add() {
+    await loadDocs();
     using blank = Document.create();
     open((await addDocument(book, blank.toJson())).id);
   }
@@ -402,8 +404,9 @@ export function DocumentTabs({
       {
         label: 'Copy Sheet',
         icon: 'copy',
-        disabled: !sheetEditor,
+        disabled: !sheetStore,
         run: () => {
+          const sheetEditor = sheetStore?.get();
           if (sheetEditor) copySheet(sheetEditor.workbook.copySheet(sheet));
         },
       },
@@ -545,8 +548,8 @@ export function DocumentTabs({
         role="tablist"
         aria-label="Documents"
         hidden={tabsHidden}
-        data-scroll-left={sheetEditor && scroll.left ? '' : undefined}
-        data-scroll-right={sheetEditor && scroll.right ? '' : undefined}
+        data-scroll-left={sheetStore && scroll.left ? '' : undefined}
+        data-scroll-right={sheetStore && scroll.right ? '' : undefined}
         onScroll={measureTabs}
         onWheel={(e) => {
           // A mouse wheel scrolls the tabs that do not fit sideways; a touchpad already does.
@@ -676,7 +679,7 @@ export function DocumentTabs({
               }}
               onContextMenu={(e) => {
                 e.preventDefault();
-                if (sheetEditor && d.sheet) open(d.id);
+                if (sheetStore && d.sheet) open(d.id);
                 setTarget(d.id);
                 docMenu.open(e.clientX, e.clientY);
               }}
@@ -732,7 +735,7 @@ export function DocumentTabs({
       )}
     </>
   );
-}
+});
 
 /** Asks for a name: Rename Group, and Rename for a document in a group. */
 function NameDialog({

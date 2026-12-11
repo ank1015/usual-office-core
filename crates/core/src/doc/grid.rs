@@ -70,7 +70,7 @@ fn put(table: &mut DocTable, mut cells: Vec<Placed>) {
     for row in &mut table.rows {
         row.cells.clear();
     }
-    usual_ooxml::sort::sort_by_key(&mut cells, |p| (p.row, p.col));
+    usual_base::sort::sort_by_key(&mut cells, |p| (p.row, p.col));
     for p in cells {
         table.rows[p.row].cells.push(p.cell);
     }

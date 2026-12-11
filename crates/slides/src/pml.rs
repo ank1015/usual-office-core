@@ -2,7 +2,6 @@
 //! masters, notes, the objects on them, and the presentation's own parts. Each keeps what it does
 //! not model, as `DrawingML`'s do (`usual_drawingml::xml`).
 
-use serde::{Deserialize, Serialize};
 use usual_drawingml::color::ColorHolder;
 use usual_drawingml::props::{
     BlipFill, Connection, Effects, Fill, GroupProps, Locks, NonVisual, Point, ShapeProps,
@@ -254,30 +253,21 @@ xml_element! {
 
 /// One branch of `mc:AlternateContent`: an `mc:Choice` with what it `Requires`, or the
 /// `mc:Fallback`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Branch<T> {
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub requires: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<T>,
-    #[serde(skip_serializing_if = "Kept::is_empty")]
     pub kept: Kept,
 }
 
 /// `mc:AlternateContent`: what newer readers take, and what older ones take instead. The
 /// engine reads the first choice it knows and writes every branch back. `id` is the deck's, when
 /// it stands for an object.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Alternate<T> {
-    #[serde(skip_serializing_if = "String::is_empty")]
     pub id: String,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<Branch<T>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub fallback: Option<Branch<T>>,
-    #[serde(skip_serializing_if = "Kept::is_empty")]
     pub kept: Kept,
 }
 
@@ -351,6 +341,14 @@ impl<T: XmlChoice> XmlElement for Alternate<T> {
             kept: Kept::default(),
         };
         for a in &node.attrs {
+            if cx.read_plain
+                && !a.is_declaration()
+                && a.ns == usual_drawingml::xml::UO_PLAIN_NS
+                && a.local == "id"
+            {
+                v.id.clone_from(&a.value);
+                continue;
+            }
             v.kept.attr(a);
         }
         for child in &node.children {
@@ -370,7 +368,11 @@ impl<T: XmlChoice> XmlElement for Alternate<T> {
     }
 
     fn write(&self, out: &mut Out, qname: &str) {
-        usual_drawingml::xml::write_start(out, qname, &[], &self.kept);
+        let mut attrs: Vec<(&str, std::borrow::Cow<'_, str>)> = Vec::new();
+        if out.with_plain() && !self.id.is_empty() {
+            attrs.push(("uo:id", self.id.as_str().into()));
+        }
+        usual_drawingml::xml::write_start(out, qname, &attrs, &self.kept);
         for (i, c) in self.choices.iter().enumerate() {
             self.kept.write_slot(i as u16, out);
             write_branch(c, out, "mc:Choice");
@@ -412,15 +414,14 @@ impl<T> Alternate<T> {
 
 xml_choice! {
     /// An object in a shape tree. Anything else there is kept in its place (`Other`).
-    #[allow(clippy::large_enum_variant)]
     pub enum ShapeChoice {
-        Shape(Sp) = "p:sp",
-        Group(GrpSp) = "p:grpSp",
-        Frame(GraphicFrame) = "p:graphicFrame",
-        Connector(CxnSp) = "p:cxnSp",
-        Picture(Pic) = "p:pic",
-        ContentPart(ContentPart) = "p:contentPart",
-        Alternate(Alternate<ShapeChoice>) = "mc:AlternateContent",
+        Shape(Box<Sp>) = "p:sp",
+        Group(Box<GrpSp>) = "p:grpSp",
+        Frame(Box<GraphicFrame>) = "p:graphicFrame",
+        Connector(Box<CxnSp>) = "p:cxnSp",
+        Picture(Box<Pic>) = "p:pic",
+        ContentPart(Box<ContentPart>) = "p:contentPart",
+        Alternate(Box<Alternate<ShapeChoice>>) = "mc:AlternateContent",
     }
     other Other
 }
@@ -532,14 +533,11 @@ xml_element! {
 
 /// A transition's effect element (`p:fade`, `p:push`, `p14:vortex`, `p15:prstTrans`, …): its
 /// name with the prefix Office gives its namespace, and its options as written.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct TransitionEffect {
     /// `fade`, `push`, `p14:vortex`, …: `PresentationML`'s own without a prefix.
     pub effect: String,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<(String, String)>,
-    #[serde(skip_serializing_if = "Kept::is_empty")]
     pub kept: Kept,
 }
 

@@ -4,12 +4,13 @@
 //! [`HtmlParser`] implements [`ParseHtml`](crate::components::ParseHtml) with this parser.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use super::builder::{FragmentContext, parse_fragment};
 use super::doc::{Env, Finish, FrameDoc, element_id};
 use super::error::{HtmlError, Issue};
 use super::ident::{self, fragment_nodes, parse_element_id};
-use super::ops::{Applied, ElementChanges, ElementOp, ElementRef};
+use super::ops::Applied;
 use super::tree::{DOCUMENT, Namespace, NodeData, NodeId, Tree};
 use crate::components::{self, ElementTree, TreeChild};
 
@@ -41,22 +42,25 @@ impl components::ParseHtml for HtmlParser {
             .collect();
         while let Some((n, parent)) = stack.pop() {
             let made = match &tree.node(n).data {
-                NodeData::Element(e) => Some(
-                    out.element(
-                        parent,
-                        &e.name.to_ascii_lowercase(),
-                        e.attrs
-                            .iter()
-                            .map(|a| (a.name.clone(), a.value.clone()))
-                            .collect(),
-                    ),
-                ),
-                NodeData::Text { text, .. } => {
-                    out.text(parent, text);
+                NodeData::Element(ei) => {
+                    let e = &tree.elements[*ei as usize];
+                    Some(
+                        out.element(
+                            parent,
+                            &e.name.to_ascii_lowercase(),
+                            tree.el_attrs(e)
+                                .iter()
+                                .map(|a| (a.name.clone(), a.value.clone()))
+                                .collect(),
+                        ),
+                    )
+                }
+                NodeData::Text(ti) => {
+                    out.text(parent, &tree.texts[*ti as usize].text);
                     None
                 }
-                NodeData::Comment { text, .. } => {
-                    out.push(parent, components::NodeData::Comment(text.clone()));
+                NodeData::Comment(c) => {
+                    out.push(parent, components::NodeData::Comment(c.text.clone()));
                     None
                 }
                 _ => None,
@@ -89,9 +93,9 @@ pub struct ComponentTree<'d, 'e> {
     doc: &'d mut FrameDoc,
     frame: String,
     env: Env<'e>,
-    /// The document before the first change.
-    before: Option<FrameDoc>,
-    changes: ElementChanges,
+    /// The document before the first change (shared when supplied by caller, else cloned lazily).
+    before: Option<Arc<FrameDoc>>,
+    mutated: bool,
     issues: Vec<Issue>,
     error: Option<HtmlError>,
 }
@@ -100,7 +104,7 @@ impl std::fmt::Debug for ComponentTree<'_, '_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ComponentTree")
             .field("frame", &self.frame)
-            .field("changes", &self.changes)
+            .field("mutated", &self.mutated)
             .field("error", &self.error)
             .finish_non_exhaustive()
     }
@@ -113,7 +117,26 @@ impl<'d, 'e> ComponentTree<'d, 'e> {
             frame: frame.to_string(),
             env,
             before: None,
-            changes: ElementChanges::default(),
+            mutated: false,
+            issues: Vec::new(),
+            error: None,
+        }
+    }
+
+    /// Starts a component pass sharing an already-held snapshot of `doc` before the pass,
+    /// avoiding a second `FrameDoc::clone()`.
+    pub fn with_before(
+        doc: &'d mut FrameDoc,
+        frame: &str,
+        env: Env<'e>,
+        before: Arc<FrameDoc>,
+    ) -> Self {
+        ComponentTree {
+            doc,
+            frame: frame.to_string(),
+            env,
+            before: Some(before),
+            mutated: false,
             issues: Vec::new(),
             error: None,
         }
@@ -135,7 +158,7 @@ impl<'d, 'e> ComponentTree<'d, 'e> {
     ///
     /// The first refusal of a mutation (`locked`, `invalid_structure`, `too_large`, …).
     pub fn finish(self) -> Result<Applied, HtmlError> {
-        let Some(before) = self.before else {
+        if !self.mutated {
             return match self.error {
                 Some(e) => Err(e),
                 None => Ok(Applied {
@@ -143,9 +166,10 @@ impl<'d, 'e> ComponentTree<'d, 'e> {
                     ..Applied::default()
                 }),
             };
-        };
+        }
+        let before = self.before.expect("captured before first mutation");
         if let Some(e) = self.error {
-            *self.doc = before;
+            *self.doc = (*before).clone();
             return Err(e);
         }
         if self.doc.source == before.source
@@ -157,20 +181,16 @@ impl<'d, 'e> ComponentTree<'d, 'e> {
             });
         }
         let reverse = super::undo::reverse_of(&self.frame, &before, self.doc);
-        let order: Vec<String> = self
-            .doc
-            .tree
-            .elements()
-            .map(|n| self.doc.id_of(n))
-            .collect();
-        let added: BTreeSet<&String> = self.changes.added.iter().collect();
-        let created = order.into_iter().filter(|id| added.contains(id)).collect();
+        let changes = super::doc::element_changes(&before, self.doc);
+        let created = changes.added.clone();
         Ok(Applied {
             reverse: vec![reverse],
             created,
-            changes: self.changes,
+            changes,
             issues: self.issues,
             changed: true,
+            edit_size: None,
+            retired: Vec::new(),
         })
     }
 
@@ -186,47 +206,22 @@ impl<'d, 'e> ComponentTree<'d, 'e> {
         if self.error.is_some() {
             return Vec::new();
         }
-        let before = self.before.is_none().then(|| self.doc.clone());
+        let lazy_before = self.before.is_none().then(|| Arc::new(self.doc.clone()));
         match f(self.doc, &self.frame, &mut self.env) {
             Ok(a) => {
-                if a.changed && self.before.is_none() {
-                    self.before = before;
+                if a.changed {
+                    self.mutated = true;
+                    if self.before.is_none() {
+                        self.before = lazy_before;
+                    }
                 }
                 self.issues.extend(a.issues);
-                merge_changes(&mut self.changes, &a.changes);
                 a.created
             }
             Err(e) => {
                 self.error = Some(e);
                 Vec::new()
             }
-        }
-    }
-}
-
-/// Folds one step's changes into a pass's net changes.
-fn merge_changes(net: &mut ElementChanges, step: &ElementChanges) {
-    for id in &step.removed {
-        if let Some(i) = net.added.iter().position(|x| x == id) {
-            net.added.remove(i);
-        } else if !net.removed.contains(id) {
-            net.changed.retain(|x| x != id);
-            net.removed.push(id.clone());
-        }
-    }
-    for id in &step.added {
-        if let Some(i) = net.removed.iter().position(|x| x == id) {
-            net.removed.remove(i);
-            if !net.changed.contains(id) {
-                net.changed.push(id.clone());
-            }
-        } else if !net.added.contains(id) {
-            net.added.push(id.clone());
-        }
-    }
-    for id in &step.changed {
-        if !net.added.contains(id) && !net.changed.contains(id) {
-            net.changed.push(id.clone());
         }
     }
 }
@@ -241,8 +236,7 @@ impl ElementTree for ComponentTree<'_, '_> {
         self.node(element).map_or_else(Vec::new, |n| {
             self.doc
                 .tree
-                .el(n)
-                .attrs
+                .attrs(n)
                 .iter()
                 .map(|a| (a.name.clone(), a.value.clone()))
                 .collect()
@@ -262,9 +256,11 @@ impl ElementTree for ComponentTree<'_, '_> {
             .children
             .iter()
             .filter_map(|&c| match &tree.node(c).data {
-                NodeData::Element(e) => Some(TreeChild::Element(element_id(e.id))),
-                NodeData::Text { text, .. } => Some(TreeChild::Text(text.clone())),
-                NodeData::Comment { text, .. } => Some(TreeChild::Comment(text.clone())),
+                NodeData::Element(ei) => Some(TreeChild::Element(element_id(
+                    tree.elements[*ei as usize].id,
+                ))),
+                NodeData::Text(ti) => Some(TreeChild::Text(tree.texts[*ti as usize].text.clone())),
+                NodeData::Comment(c) => Some(TreeChild::Comment(c.text.clone())),
                 _ => None,
             })
             .collect()
@@ -296,13 +292,8 @@ impl ElementTree for ComponentTree<'_, '_> {
     fn remove(&mut self, element: &str) {
         let element = element.to_string();
         self.step(|doc, frame, env| {
-            doc.apply(
-                &ElementOp::RemoveElements {
-                    frame: frame.to_string(),
-                    elements: vec![ElementRef::Id(element)],
-                },
-                env,
-            )
+            let n = doc.node(&element)?;
+            doc.component_remove(frame, n, env)
         });
     }
 
@@ -312,6 +303,51 @@ impl ElementTree for ComponentTree<'_, '_> {
             let n = doc.node(&element)?;
             doc.component_replace(frame, n, html, env)
         })
+    }
+
+    fn has_attr(&self, element: &str, name: &str) -> bool {
+        self.node(element)
+            .is_some_and(|n| self.doc.tree.attr(n, name).is_some())
+    }
+
+    fn attr(&self, element: &str, name: &str) -> Option<String> {
+        let n = self.node(element)?;
+        self.doc.tree.attr(n, name).map(str::to_owned)
+    }
+
+    fn tag_eq(&self, element: &str, tag: &str) -> bool {
+        self.node(element)
+            .is_some_and(|n| self.doc.tree.el(n).name.eq_ignore_ascii_case(tag))
+    }
+
+    fn is_raw_text(&self, element: &str) -> bool {
+        self.node(element).is_some_and(|n| {
+            let name = self.doc.tree.el(n).name.as_str();
+            name.eq_ignore_ascii_case("script")
+                || name.eq_ignore_ascii_case("style")
+                || name.eq_ignore_ascii_case("title")
+                || name.eq_ignore_ascii_case("textarea")
+                || name.eq_ignore_ascii_case("xmp")
+        })
+    }
+
+    fn element_children(&self, parent: Option<&str>) -> Vec<String> {
+        let p = match parent {
+            Some(id) => match self.node(id) {
+                Some(n) => n,
+                None => return Vec::new(),
+            },
+            None => DOCUMENT,
+        };
+        let tree = &self.doc.tree;
+        tree.node(p)
+            .children
+            .iter()
+            .filter_map(|&c| match &tree.node(c).data {
+                NodeData::Element(ei) => Some(element_id(tree.elements[*ei as usize].id)),
+                _ => None,
+            })
+            .collect()
     }
 }
 
@@ -328,8 +364,11 @@ impl FrameDoc {
         let mut taken = BTreeSet::new();
         let mut out = BTreeMap::new();
         for &el in elements {
-            let Some(t) = &f.el(el).start else { continue };
-            let Some(id) = claims.get(&t.span.start).and_then(|c| parse_element_id(c)) else {
+            let Some(t) = f.el(el).start else { continue };
+            let Some(id) = claims
+                .get(&t.span.start_usize())
+                .and_then(|c| parse_element_id(c))
+            else {
                 continue;
             };
             let held = self.by_id.contains_key(&id) && !freed.contains(&id);
@@ -359,7 +398,37 @@ impl FrameDoc {
         value: Option<&str>,
         env: &mut Env,
     ) -> Result<Applied, HtmlError> {
-        self.set_attribute_owned(frame, node, name, value, env)
+        self.set_attribute_owned(
+            frame,
+            node,
+            name,
+            value,
+            env,
+            Finish {
+                skip_reverse: true,
+                skip_changes: true,
+                ..Finish::default()
+            },
+        )
+    }
+
+    /// Removes one element in a component pass without computing per-step reverse/changes.
+    pub(crate) fn component_remove(
+        &mut self,
+        frame: &str,
+        node: NodeId,
+        env: &mut Env,
+    ) -> Result<Applied, HtmlError> {
+        self.remove_elements_with(
+            frame,
+            &[node],
+            env,
+            Finish {
+                skip_reverse: true,
+                skip_changes: true,
+                ..Finish::default()
+            },
+        )
     }
 
     /// Parses `html` in `parent` and puts it before the child node at `index`.
@@ -390,6 +459,11 @@ impl FrameDoc {
             &ids,
             env,
             stripped.issues,
+            Finish {
+                skip_reverse: true,
+                skip_changes: true,
+                ..Finish::default()
+            },
         )
     }
 
@@ -428,6 +502,8 @@ impl FrameDoc {
             env,
             Finish {
                 region: Some(freed),
+                skip_reverse: true,
+                skip_changes: true,
                 ..Finish::default()
             },
             stripped.issues,

@@ -93,13 +93,26 @@ fn fraction(v: f64) -> i64 {
 }
 
 /// A colour (SLIDES-THEME-002): `#rrggbb` or an object.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(untagged)]
 pub enum ColorSpec {
     Hex(String),
     Object(ColorObject),
+}
+
+impl<'de> Deserialize<'de> for ColorSpec {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, |raw| {
+            let trimmed = raw.trim_start();
+            if trimmed.starts_with('"') {
+                serde_json::from_str::<String>(raw).map(Self::Hex)
+            } else {
+                serde_json::from_str::<ColorObject>(raw).map(Self::Object)
+            }
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -256,7 +269,7 @@ pub struct StopSpec {
 }
 
 /// A fill (SLIDES-SHAPE-007).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
@@ -285,6 +298,84 @@ pub enum FillSpec {
     },
     Group,
     Background,
+}
+
+impl FillSpec {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "none" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::None),
+            "solid" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "color" => color: ColorSpec },
+                Self::Solid { color }
+            ),
+            "gradient" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                {
+                    req "stops" => stops: Vec<StopSpec>,
+                    opt "kind" => kind: String,
+                    opt "angle" => angle: f64,
+                    opt "rotateWithShape" => rotate_with_shape: bool
+                },
+                Self::Gradient {
+                    stops,
+                    kind,
+                    angle,
+                    rotate_with_shape,
+                }
+            ),
+            "picture" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "asset" => asset: String },
+                Self::Picture { asset }
+            ),
+            "pattern" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                {
+                    req "pattern" => pattern: String,
+                    req "foreground" => foreground: ColorSpec,
+                    req "background" => background: ColorSpec
+                },
+                Self::Pattern {
+                    pattern,
+                    foreground,
+                    background,
+                }
+            ),
+            "group" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::Group),
+            "background" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::Background),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &[
+                    "none",
+                    "solid",
+                    "gradient",
+                    "picture",
+                    "pattern",
+                    "group",
+                    "background",
+                ],
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for FillSpec {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 /// `DrawingML`'s 54 preset patterns.
@@ -1176,7 +1267,7 @@ pub struct SpacingSpec {
 }
 
 /// A bullet (SLIDES-TEXT-004).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Slides"))]
 #[serde(
@@ -1197,6 +1288,42 @@ pub enum BulletSpec {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         start_at: Option<i32>,
     },
+}
+
+impl BulletSpec {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "none" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::None),
+            "char" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "char" => char: String, opt "font" => font: String },
+                Self::Char { char, font }
+            ),
+            "number" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "scheme" => scheme: String, opt "startAt" => start_at: i32 },
+                Self::Number { scheme, start_at }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["none", "char", "number"],
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for BulletSpec {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 /// `DrawingML`'s 41 numbering schemes.

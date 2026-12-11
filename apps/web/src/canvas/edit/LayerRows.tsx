@@ -121,8 +121,15 @@ function KindIcon({ kind }: { kind: LayerKind }) {
   );
 }
 
-const selectPicked = (v: CanvasView) => v.picked;
 const selectMode = (v: CanvasView) => v.mode;
+const EMPTY_PICKED: readonly string[] = [];
+
+function sameStrings(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
 
 function applyMainNames(layers: Layer[], names: (id: string) => string | undefined): Layer[] {
   return layers.map((layer) => {
@@ -136,7 +143,12 @@ function applyMainNames(layers: Layer[], names: (id: string) => string | undefin
 }
 
 export const LayerRows = memo(function LayerRows({ session, frame, query = '' }: SlotProps) {
-  const pickedView = useCanvasView(session, selectPicked);
+  // Scope picked subscription to THIS frame only so picking inside Frame A never re-renders Frame B.
+  const picked = useCanvasView(
+    session,
+    (v) => (v.picked && v.picked.frame === frame ? v.picked.elements : EMPTY_PICKED),
+    sameStrings,
+  );
   useCanvasView(session, selectMode);
   const rawLayers = useFrameLayers(session, frame);
   const components = useCanvasComponents(session);
@@ -162,8 +174,10 @@ export const LayerRows = memo(function LayerRows({ session, frame, query = '' }:
     return frontFirst(applyMainNames(fromEngine([...rawLayers]), nameOf));
   }, [frame, rawLayers, components, session]);
   const filtering = query.trim() !== '';
-  const layers = filtering ? filterLayers(all, query) : all;
-  const picked = pickedView && pickedView.frame === frame ? pickedView.elements : [];
+  const layers = useMemo(
+    () => (filtering ? filterLayers(all, query) : all),
+    [all, filtering, query],
+  );
   const primary = picked.at(-1);
 
   // The picked row scrolls into view.
@@ -176,11 +190,18 @@ export const LayerRows = memo(function LayerRows({ session, frame, query = '' }:
     );
   }, [primary]);
 
+  // The picked row's ancestors show open; memoized so flatten() only runs when tree/open/primary changes.
+  const shownOpen = useMemo(() => {
+    const next = new Set(open);
+    for (const id of primary ? (pathTo(layers, primary)?.slice(0, -1) ?? []) : []) next.add(id);
+    return next;
+  }, [layers, open, primary]);
+  const rows = useMemo(
+    () => (frame ? flatten(layers, shownOpen, filtering) : []),
+    [frame, layers, shownOpen, filtering],
+  );
+
   if (!frame) return null;
-  // The picked row's ancestors show open.
-  const shownOpen = new Set(open);
-  for (const id of primary ? (pathTo(layers, primary)?.slice(0, -1) ?? []) : []) shownOpen.add(id);
-  const rows = flatten(layers, shownOpen, filtering);
   const viewing = session.viewing;
   const cx = (): ActionContext => ({ session, source: 'button' });
 

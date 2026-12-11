@@ -60,69 +60,57 @@ pub enum CommentAnchor {
     },
 }
 
+impl CommentAnchor {
+    fn from_json_str(raw: &str) -> std::result::Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .tag("kind")
+            .ok_or_else(|| usual_base::de::missing_field("kind"))?;
+        match kind.as_str() {
+            "element" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                {
+                    req "frame" => frame: String,
+                    req "element" => element: String,
+                    opt "point" => point: Point,
+                    opt "origin" => origin: Point,
+                    opt "snippet" => snippet: String
+                },
+                Self::Element {
+                    frame,
+                    element,
+                    point,
+                    origin,
+                    snippet: snippet.unwrap_or_default(),
+                }
+            ),
+            "frame" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                { req "frame" => frame: String, req "x" => x: f64, req "y" => y: f64 },
+                Self::Frame { frame, x, y }
+            ),
+            "page" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                { req "page" => page: String, req "x" => x: f64, req "y" => y: f64 },
+                Self::Page { page, x, y }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["element", "frame", "page"],
+            )),
+        }
+    }
+}
+
 impl<'de> Deserialize<'de> for CommentAnchor {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
-        struct V;
-        impl<'de> serde::de::Visitor<'de> for V {
-            type Value = CommentAnchor;
-            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("a comment anchor")
-            }
-            fn visit_map<A: serde::de::MapAccess<'de>>(
-                self,
-                mut map: A,
-            ) -> std::result::Result<CommentAnchor, A::Error> {
-                fn req<T: serde::de::DeserializeOwned, E: serde::de::Error>(
-                    v: Option<&serde_json::Value>,
-                    name: &'static str,
-                ) -> std::result::Result<T, E> {
-                    let v = v.ok_or_else(|| E::missing_field(name))?;
-                    T::deserialize(v).map_err(E::custom)
-                }
-                fn opt<T: serde::de::DeserializeOwned, E: serde::de::Error>(
-                    v: Option<&serde_json::Value>,
-                ) -> std::result::Result<Option<T>, E> {
-                    match v {
-                        None | Some(serde_json::Value::Null) => Ok(None),
-                        Some(v) => T::deserialize(v).map(Some).map_err(E::custom),
-                    }
-                }
-                // Every field as JSON first, then only the kind's own are read, as the tagged
-                // derive did: another kind's fields are left alone.
-                let mut fields: Vec<(String, serde_json::Value)> = Vec::new();
-                while let Some(k) = map.next_key::<String>()? {
-                    let v: serde_json::Value = map.next_value()?;
-                    fields.retain(|(name, _)| *name != k);
-                    fields.push((k, v));
-                }
-                let take = |name: &str| fields.iter().find(|(k, _)| k == name).map(|(_, v)| v);
-                let kind: String = req(take("kind"), "kind")?;
-                match kind.as_str() {
-                    "element" => Ok(CommentAnchor::Element {
-                        frame: req(take("frame"), "frame")?,
-                        element: req(take("element"), "element")?,
-                        point: opt(take("point"))?,
-                        origin: opt(take("origin"))?,
-                        snippet: opt(take("snippet"))?.unwrap_or_default(),
-                    }),
-                    "frame" => Ok(CommentAnchor::Frame {
-                        frame: req(take("frame"), "frame")?,
-                        x: req(take("x"), "x")?,
-                        y: req(take("y"), "y")?,
-                    }),
-                    "page" => Ok(CommentAnchor::Page {
-                        page: req(take("page"), "page")?,
-                        x: req(take("x"), "x")?,
-                        y: req(take("y"), "y")?,
-                    }),
-                    other => Err(serde::de::Error::unknown_variant(
-                        other,
-                        &["element", "frame", "page"],
-                    )),
-                }
-            }
-        }
-        d.deserialize_map(V)
+        usual_base::de::from_raw(d, Self::from_json_str)
     }
 }
 
@@ -261,6 +249,7 @@ fn check_point(p: Point) -> Result<()> {
 
 /// A stored anchor's limits, as the file needs them: finite points, an element id, a snippet
 /// of at most 400 characters.
+#[cfg(feature = "json-snapshots")]
 pub(crate) fn check_stored_anchor(anchor: &CommentAnchor) -> Result<()> {
     match anchor {
         CommentAnchor::Element {
@@ -452,7 +441,7 @@ impl Tx<'_> {
 
     /// The reverse of a change to a thread's resolution: it put back as it was.
     fn resolution_back(thread: &Thread) -> Op {
-        Op::Canvas(CanvasOp::RestoreResolution {
+        Op::from(CanvasOp::RestoreResolution {
             comment: thread.id.clone(),
             resolved: thread.resolved,
             resolved_by: thread.resolved_by.clone(),
@@ -493,7 +482,7 @@ impl Tx<'_> {
         self.new_message_id(id)?;
         check_text(text)?;
         // The reverse takes off this reply only, and puts back a resolution it reopened.
-        let mut undo = vec![Op::Canvas(CanvasOp::DeleteComment {
+        let mut undo = vec![Op::from(CanvasOp::DeleteComment {
             comment: id.to_owned(),
         })];
         if self.s.comments[index].resolved {
@@ -544,7 +533,7 @@ impl Tx<'_> {
         if message.text == text {
             return Ok(());
         }
-        let undo = Op::Canvas(CanvasOp::EditComment {
+        let undo = Op::from(CanvasOp::EditComment {
             comment: comment.to_owned(),
             text: message.text.clone(),
             expect: Some(text.to_owned()),
@@ -563,7 +552,7 @@ impl Tx<'_> {
         let undo;
         if self.s.comments[index].id == comment {
             let thread = self.s.comments.remove(index);
-            undo = Op::Canvas(CanvasOp::RestoreComments {
+            undo = Op::from(CanvasOp::RestoreComments {
                 threads: vec![(*thread).clone()],
                 indexes: Some(vec![index]),
             });
@@ -577,7 +566,7 @@ impl Tx<'_> {
                 .position(|m| m.id == comment)
                 .ok_or_else(|| Error::not_found("comment", comment))?;
             let message = thread.messages.remove(at);
-            undo = Op::Canvas(CanvasOp::PutMessage {
+            undo = Op::from(CanvasOp::PutMessage {
                 comment: thread.id.clone(),
                 index: at,
                 message,
@@ -634,7 +623,7 @@ impl Tx<'_> {
             return Ok(());
         }
         let anchor = self.anchor(anchor)?;
-        let undo = Op::Canvas(CanvasOp::MoveComment {
+        let undo = Op::from(CanvasOp::MoveComment {
             comment: comment.to_owned(),
             anchor: self.s.comments[index].anchor.clone(),
             expect: Some(anchor.clone()),
@@ -699,7 +688,7 @@ impl Tx<'_> {
             self.record(change);
         }
         for id in added.into_iter().rev() {
-            undo.push(Op::Canvas(CanvasOp::DeleteComment { comment: id }));
+            undo.push(Op::from(CanvasOp::DeleteComment { comment: id }));
         }
         self.undo_all(undo);
         Ok(())
@@ -729,7 +718,7 @@ impl Tx<'_> {
         let thread = self.s.comments[i].clone();
         let change = self.comment_change(ChangeKind::CommentChanged, &thread);
         self.record(change);
-        self.undo(Op::Canvas(CanvasOp::DeleteComment { comment: id }));
+        self.undo(Op::from(CanvasOp::DeleteComment { comment: id }));
         Ok(())
     }
 
@@ -795,7 +784,7 @@ impl Tx<'_> {
         if threads.is_empty() {
             return None;
         }
-        Some(Op::Canvas(CanvasOp::RestoreComments {
+        Some(Op::from(CanvasOp::RestoreComments {
             threads,
             indexes: Some(indexes),
         }))

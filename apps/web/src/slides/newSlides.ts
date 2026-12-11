@@ -1,6 +1,8 @@
 // New Presentation (SLIDES-TAB-003) and opening a PowerPoint file (SLIDES-TAB-005): a slides
 // tab made from a deck, its pictures' bytes put in the workbook's asset store.
-import { Deck } from '@usual-office/core/slides';
+import { loadIo } from '@usual-office/core';
+import { loadBook } from '@usual-office/core/book';
+import { Deck, loadSlides } from '@usual-office/core/slides';
 
 import { addSlides, createSlidesWorkbook } from '../storage.ts';
 import { leftOutNote } from './export/leftOut.ts';
@@ -21,14 +23,16 @@ function bytesOf(deck: Deck): Map<string, Uint8Array> {
 }
 
 /** Adds "Slides N" with a new deck's one title slide after the workbook's last tab. */
-export function addBlankSlides(book: string) {
+export async function addBlankSlides(book: string) {
+  await loadSlides();
   using deck = Deck.create();
   return addSlides(book, deck.toJson({ assetData: false }));
 }
 
 /** Opens a PowerPoint file: a workbook of its own named after it, or a tab of `destination`. */
 export async function importPowerPoint(file: File, destination?: string) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const [buf] = await Promise.all([file.arrayBuffer(), loadIo(), loadSlides(), loadBook()]);
+  const bytes = new Uint8Array(buf);
   using deck = Deck.fromPptx(bytes);
   const name = file.name.replace(/\.[^.]+$/, '').trim() || 'Presentation';
   const note = leftOutNote(deck.importReport());
@@ -38,7 +42,8 @@ export async function importPowerPoint(file: File, destination?: string) {
 }
 
 /** The tab's deck as a .pptx download. */
-export function downloadPowerPoint(deck: Deck, name: string) {
+export async function downloadPowerPoint(deck: Deck, name: string) {
+  await loadIo();
   const bytes = deck.toPptx();
   const blob = new Blob([bytes.slice()], {
     type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',

@@ -30,7 +30,12 @@ test('[DOCS-INSERT-004] a file is inserted at the caret and can be resized, desc
 
   const image = doc(page).getByRole('img', { name: 'Picture', exact: true });
   await expect(image).toBeVisible();
-  await expect(image).toHaveAttribute('src', /^data:image\/svg\+xml;base64,/);
+  await expect(image).toHaveAttribute('src', /^(?:blob:|data:image\/svg\+xml;base64,)/);
+  expect(
+    await image.evaluate(
+      async (img: HTMLImageElement) => (await (await fetch(img.src)).blob()).type,
+    ),
+  ).toBe('image/svg+xml');
   expect(await image.evaluate((img) => img.localName)).toBe('img');
   await expect(page.locator('html')).not.toHaveAttribute('data-picture-script');
   const original = await image.boundingBox();
@@ -179,7 +184,15 @@ test('[DOCS-INSERT-004] a paste keeps PNG, JPEG and WebP pictures in their origi
   const pictures = doc(page).getByRole('img', { name: 'Picture', exact: true });
   await expect(pictures).toHaveCount(formats.length);
   for (const [index, format] of formats.entries()) {
-    await expect(pictures.nth(index)).toHaveAttribute('src', new RegExp(`^data:image/${format};`));
+    await expect(pictures.nth(index)).toHaveAttribute(
+      'src',
+      new RegExp(`^(?:blob:|data:image/${format};)`),
+    );
+    expect(
+      await pictures
+        .nth(index)
+        .evaluate(async (img: HTMLImageElement) => (await (await fetch(img.src)).blob()).type),
+    ).toBe(`image/${format}`);
     expect((await pictures.nth(index).boundingBox())?.width).toBe(24);
   }
   await page.keyboard.press('ControlOrMeta+z');

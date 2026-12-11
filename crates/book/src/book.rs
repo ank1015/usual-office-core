@@ -66,13 +66,12 @@ pub struct GridSheet {
 }
 
 /// One change to the workbook's structure (CHANGE-BOOK-002).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
+    rename_all_fields = "camelCase"
 )]
 pub enum BookOp {
     RenameBook {
@@ -121,8 +120,125 @@ pub enum BookOp {
     },
 }
 
+const BOOK_OP_VARIANTS: &[&str] = &[
+    "renameBook",
+    "setTimezone",
+    "addTab",
+    "removeTab",
+    "renameTab",
+    "moveTab",
+    "setTabColor",
+    "setTabHidden",
+    "setTabGroup",
+    "renameGroup",
+];
+
+impl BookOp {
+    /// Parses a single `BookOp` JSON object without `serde::__private::de::Content` buffering.
+    ///
+    /// # Errors
+    /// Returns any JSON or field validation error.
+    pub fn from_json_str(raw: &str) -> std::result::Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "renameBook" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "name" => name: String },
+                Self::RenameBook { name }
+            ),
+            "setTimezone" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "timezone" => timezone: String },
+                Self::SetTimezone { timezone }
+            ),
+            "addTab" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "tab" => tab: Tab, req "at" => at: usize },
+                Self::AddTab { tab, at }
+            ),
+            "removeTab" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "id" => id: String },
+                Self::RemoveTab { id }
+            ),
+            "renameTab" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "id" => id: String, req "name" => name: String },
+                Self::RenameTab { id, name }
+            ),
+            "moveTab" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "id" => id: String, req "to" => to: usize },
+                Self::MoveTab { id, to }
+            ),
+            "setTabColor" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "id" => id: String, opt "color" => color: String },
+                Self::SetTabColor { id, color }
+            ),
+            "setTabHidden" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "id" => id: String, req "hidden" => hidden: bool },
+                Self::SetTabHidden { id, hidden }
+            ),
+            "setTabGroup" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "id" => id: String, opt "group" => group: Group },
+                Self::SetTabGroup { id, group }
+            ),
+            "renameGroup" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "id" => id: String, req "name" => name: String },
+                Self::RenameGroup { id, name }
+            ),
+            other => Err(serde::de::Error::unknown_variant(other, BOOK_OP_VARIANTS)),
+        }
+    }
+
+    /// Parses a JSON array of `BookOp`s in a single pass.
+    ///
+    /// # Errors
+    /// Returns any JSON or field validation error.
+    pub fn list_from_json_str(raw: &str) -> std::result::Result<Vec<Self>, serde_json::Error> {
+        usual_base::de::parse_array(raw, Self::from_json_str)
+    }
+}
+
+impl<'de> Deserialize<'de> for BookOp {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
+}
+
+fn default_dirty() -> bool {
+    true
+}
+
 /// A workbook's name, timezone and tabs in order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Book {
@@ -133,9 +249,43 @@ pub struct Book {
     pub timezone: String,
     #[cfg_attr(feature = "tsify", tsify(type = "BookTab[]"))]
     pub tabs: Vec<Tab>,
+    /// Whether the book has unsaved mutations since creation or the last checkpoint flush.
+    #[serde(skip, default = "default_dirty")]
+    pub(crate) dirty: bool,
+}
+
+impl PartialEq for Book {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.name == other.name
+            && self.timezone == other.timezone
+            && self.tabs == other.tabs
+    }
 }
 
 impl Book {
+    /// Constructs a new `Book` (marked dirty until checkpointed).
+    #[must_use]
+    pub fn new(id: String, name: String, timezone: String, tabs: Vec<Tab>) -> Self {
+        Self {
+            id,
+            name,
+            timezone,
+            tabs,
+            dirty: true,
+        }
+    }
+
+    /// Returns whether this `Book` has unsaved mutations since creation or the last checkpoint.
+    #[must_use]
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    /// Marks this `Book` as clean (persisted).
+    pub fn clear_dirty(&mut self) {
+        self.dirty = false;
+    }
     /// A checked workbook from its JSON.
     ///
     /// # Errors
@@ -162,6 +312,7 @@ impl Book {
     /// When an operation names what is not there, or the batch leaves a rule broken. The book
     /// is then as it was.
     pub fn apply(&mut self, ops: Vec<BookOp>) -> Result<Vec<BookOp>> {
+        let non_empty = !ops.is_empty();
         let before = self.clone();
         let mut reverse = Vec::with_capacity(ops.len());
         for op in ops {
@@ -177,6 +328,9 @@ impl Book {
             *self = before;
             return Err(e);
         }
+        if non_empty {
+            self.dirty = true;
+        }
         reverse.reverse();
         Ok(reverse)
     }
@@ -185,7 +339,7 @@ impl Book {
         self.tabs
             .iter()
             .position(|t| t.id == id)
-            .ok_or_else(|| Error::missing(format!("There is no tab {id}.")))
+            .ok_or_else(|| crate::error::missing(format!("There is no tab {id}.")))
     }
 
     fn apply_one(&mut self, op: BookOp) -> Result<BookOp> {
@@ -204,7 +358,10 @@ impl Book {
                     )));
                 }
                 if self.tab(&tab.id).is_some() {
-                    return Err(Error::taken(format!("There is already a tab {}.", tab.id)));
+                    return Err(crate::error::taken(format!(
+                        "There is already a tab {}.",
+                        tab.id
+                    )));
                 }
                 self.free_name(&tab.id, &tab.name, tab.kind)?;
                 let id = tab.id.clone();
@@ -269,7 +426,7 @@ impl Book {
             BookOp::RenameGroup { id, name } => {
                 let old = self
                     .group(&id)
-                    .ok_or_else(|| Error::missing(format!("There is no group {id}.")))?
+                    .ok_or_else(|| crate::error::missing(format!("There is no group {id}.")))?
                     .name
                     .clone();
                 for tab in &mut self.tabs {
@@ -325,7 +482,10 @@ impl Book {
         for (at, tab) in self.tabs.iter().enumerate() {
             check_id(&tab.id, "A tab")?;
             if !ids.insert(tab.id.as_str()) {
-                return Err(Error::taken(format!("There is already a tab {}.", tab.id)));
+                return Err(crate::error::taken(format!(
+                    "There is already a tab {}.",
+                    tab.id
+                )));
             }
             check_name(&tab.name, "A tab")?;
             if names.iter().any(|n| same_name(n, &tab.name)) {
@@ -335,7 +495,9 @@ impl Book {
             match (&tab.kind, &tab.sheet) {
                 (TabKind::Sheet, Some(sheet)) => {
                     if !sheets.insert(sheet.as_str()) {
-                        return Err(Error::taken(format!("Two tabs show the sheet {sheet}.")));
+                        return Err(crate::error::taken(format!(
+                            "Two tabs show the sheet {sheet}."
+                        )));
                     }
                 }
                 (TabKind::Sheet, None) => {
@@ -383,7 +545,7 @@ impl Book {
                         .values()
                         .any(|(name, _)| same_name(name, &group.name))
                     {
-                        return Err(Error::taken(format!(
+                        return Err(crate::error::taken(format!(
                             "There is already a group named {}.",
                             group.name
                         )));
@@ -432,24 +594,13 @@ impl Book {
 }
 
 fn taken_name(kind: TabKind, name: &str) -> Error {
-    Error::taken(match kind {
+    crate::error::taken(match kind {
         TabKind::Sheet => "That name is already taken. Try a different one.".into(),
         _ => format!("There is already a document named {name}."),
     })
 }
 
-fn utf16_len(s: &str) -> usize {
-    s.encode_utf16().count()
-}
-
-/// Case-insensitive equality, as names are compared.
-fn same_name(a: &str, b: &str) -> bool {
-    if a.is_ascii() && b.is_ascii() {
-        a.eq_ignore_ascii_case(b)
-    } else {
-        a.to_lowercase() == b.to_lowercase()
-    }
-}
+use usual_base::validate::{same_name, utf16_len};
 
 fn check_name(name: &str, what: &str) -> Result<()> {
     if name.trim().is_empty() || utf16_len(name) > MAX_NAME {
@@ -470,8 +621,7 @@ fn check_id(id: &str, what: &str) -> Result<()> {
 }
 
 fn check_color(color: &str) -> Result<()> {
-    let hex = color.strip_prefix('#').unwrap_or("");
-    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !usual_base::color::valid_color(color) {
         return Err(Error::invalid(format!("{color} is not a colour: #RRGGBB.")));
     }
     Ok(())

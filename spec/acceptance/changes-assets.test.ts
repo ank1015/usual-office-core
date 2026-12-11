@@ -56,8 +56,8 @@ test('[CHANGE-ASSET-001] a document names its picture by the SHA-256 of the byte
   expect(carried.assets).toEqual({ [GIF_ID]: GIF });
 });
 
-test('[CHANGE-ASSET-001] a file from before assets loads with its pictures’ bytes moved beside it', () => {
-  const old = JSON.stringify({
+test('[CHANGE-ASSET-001] a file written with top-level assets loads its pictures, and rejects legacy inline bytes', () => {
+  const withAssets = JSON.stringify({
     version: 1,
     doc: {
       page: { width: 612, height: 792, margins: { top: 72, right: 72, bottom: 72, left: 72 } },
@@ -68,21 +68,26 @@ test('[CHANGE-ASSET-001] a file from before assets loads with its pictures’ by
           style: 'Normal',
           runs: [
             {
-              text: '￼',
-              object: { kind: 'picture', format: 'gif', bytes: GIF, width: 12, height: 12 },
+              text: '\uFFFC',
+              object: { kind: 'picture', format: 'gif', asset: GIF_ID, width: 12, height: 12 },
             },
           ],
         },
       ],
     },
+    assets: { [GIF_ID]: GIF },
   });
-  using book = LocalDocument.fromJson(old);
+  using book = LocalDocument.fromJson(withAssets);
   expect(book.assetIds()).toEqual([GIF_ID]);
   expect(book.toJson()).toContain(`"asset":"${GIF_ID}"`);
   expect(book.toJson()).not.toContain('"bytes"');
   // Its Word file still has the picture.
-  const read = docFromDocx(book.docx('Old'));
+  const read = docFromDocx(book.docx('Carried'));
   expect(namedAssets(JSON.stringify(read.doc))).toEqual([GIF_ID]);
+
+  // Legacy inline base64 `bytes` on a picture is refused.
+  const legacy = withAssets.replace(`"asset":"${GIF_ID}"`, `"bytes":"${GIF}"`);
+  expect(() => LocalDocument.fromJson(legacy)).toThrow();
 });
 
 test('[CHANGE-ASSET-001] an operation that inserts a picture carries only the asset, added first', () => {
@@ -108,7 +113,7 @@ test('[CHANGE-ASSET-001] an operation that inserts a picture carries only the as
   expect(book.assetIds()).toEqual([asset]);
 });
 
-test('[CHANGE-ASSET-001] a workbook names its pictures too, and loads one from before assets', () => {
+test('[CHANGE-ASSET-001] a workbook names its pictures too, and carries them in top-level assets', () => {
   using book = Workbook.create();
   const sheet = book.sheets()[0]?.id ?? '';
   const drawing = (asset: string) =>
@@ -128,11 +133,14 @@ test('[CHANGE-ASSET-001] a workbook names its pictures too, and loads one from b
   expect(file).not.toContain(GIF);
   expect(book.assetIds()).toEqual([GIF_ID]);
 
-  // The file as a version before assets wrote it: the bytes in the picture.
-  const old = file.replace(`"asset":"${GIF_ID}"`, `"bytes":"${GIF}"`);
-  using reopened = Workbook.fromJson(old);
+  // Written with its assets, the workbook carries the bytes in its top-level `assets` map.
+  using reopened = Workbook.fromJson(book.toJsonWithAssets());
   expect(reopened.assetIds()).toEqual([GIF_ID]);
   expect(reopened.toJson()).toBe(file);
+
+  // Legacy inline base64 `bytes` on a drawing picture is refused.
+  const legacy = file.replace(`"asset":"${GIF_ID}"`, `"bytes":"${GIF}"`);
+  expect(() => Workbook.fromJson(legacy)).toThrow();
 });
 
 test('[CHANGE-ASSET-002] Word and Excel export read the bytes, and import adds them', () => {

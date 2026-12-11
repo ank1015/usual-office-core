@@ -1,4 +1,5 @@
 use super::{Attributes, Xml, bit};
+use crate::style_table::{StyleId, StyleTable};
 use crate::xlsx::{
     NS,
     styles::{BORDER_STYLES, PATTERNS, Style},
@@ -8,21 +9,86 @@ use crate::{
     VerticalAlign, Wrap,
 };
 use std::collections::HashMap;
+use usual_base::FxHashMap;
 use usual_ooxml::xml::Writer;
 
 pub(super) fn argb(color: &str) -> String {
     format!("FF{}", color.trim_start_matches('#').to_uppercase())
 }
 
+type EdgeKey = Option<(u8, String)>;
+type BorderKey = [EdgeKey; 4];
+
+fn border_key(
+    top: Option<&Border>,
+    bottom: Option<&Border>,
+    left: Option<&Border>,
+    right: Option<&Border>,
+) -> BorderKey {
+    let one = |b: Option<&Border>| b.map(|b| (b.style as u8, b.color.clone()));
+    [one(top), one(bottom), one(left), one(right)]
+}
+
 #[derive(Default)]
 pub(super) struct Catalog {
     indexes: HashMap<String, usize>,
+    by_style_id: FxHashMap<Option<StyleId>, usize>,
+    by_style_bordered: FxHashMap<(Option<StyleId>, BorderKey), usize>,
     styles: Vec<Style>,
     last: Option<usize>,
     pub default_font: Option<CellFormat>,
     pub differential: Vec<Style>,
 }
 impl Catalog {
+    /// Fast O(1) lookup for an unbordered cell keyed directly by interned [`StyleId`].
+    #[inline]
+    pub fn index_unbordered(&mut self, style_id: Option<StyleId>, table: &StyleTable) -> usize {
+        if let Some(&idx) = self.by_style_id.get(&style_id) {
+            return idx;
+        }
+        let format = style_id.map(|id| table.get(id).clone()).unwrap_or_default();
+        let idx = self.index(Style {
+            format,
+            borders: BorderPatch::default(),
+        });
+        self.by_style_id.insert(style_id, idx);
+        idx
+    }
+
+    /// Fast lookup for a cell with optional interned [`StyleId`] and 4 optional border edges.
+    pub fn index_cell(
+        &mut self,
+        style_id: Option<StyleId>,
+        top: Option<&Border>,
+        bottom: Option<&Border>,
+        left: Option<&Border>,
+        right: Option<&Border>,
+        table: &StyleTable,
+    ) -> usize {
+        if top.is_none() && bottom.is_none() && left.is_none() && right.is_none() {
+            return self.index_unbordered(style_id, table);
+        }
+        let bkey = border_key(top, bottom, left, right);
+        let key = (style_id, bkey);
+        if let Some(&idx) = self.by_style_bordered.get(&key) {
+            return idx;
+        }
+        let edge = |b: Option<&Border>| b.cloned().map_or(Change::Keep, Change::Set);
+        let format = style_id.map(|id| table.get(id).clone()).unwrap_or_default();
+        let idx = self.index(Style {
+            format,
+            borders: BorderPatch {
+                top: edge(top),
+                left: edge(left),
+                bottom: edge(bottom),
+                right: edge(right),
+                ..BorderPatch::default()
+            },
+        });
+        self.by_style_bordered.insert(key, idx);
+        idx
+    }
+
     pub fn index(&mut self, f: Style) -> usize {
         // Worksheets commonly reuse just a few styles across millions of cells: the last style
         // used, and for a small catalog a direct comparison, avoid serializing and hashing every

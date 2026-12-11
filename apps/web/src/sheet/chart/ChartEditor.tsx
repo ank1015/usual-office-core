@@ -84,6 +84,16 @@ export function ChartEditor() {
   const aside = useRef<HTMLElement>(null);
   const tabs = useId();
 
+  // Mark the enclosing `.editor` while the sidebar is mounted, avoiding `.editor:has(.chart-editor)`.
+  const shown = view !== undefined;
+  useLayoutEffect(() => {
+    if (!shown) return;
+    const host = aside.current?.closest('.editor');
+    if (!host) return;
+    host.setAttribute('data-chart-editor', '');
+    return () => host.removeAttribute('data-chart-editor');
+  }, [shown]);
+
   // Without its chart (deleted, or on another sheet), the editor closes.
   useEffect(() => {
     if (view === undefined) closePanel();

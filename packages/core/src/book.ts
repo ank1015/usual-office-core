@@ -3,25 +3,69 @@
 // name and timezone; `applyChange` applies a change's parts to their engines in order, all or
 // none, and returns its reverse.
 
-import {
+import initBook, {
+  initSync as initBookSync,
   BookModel as WasmBook,
   checkChange as wasmCheckChange,
+  hashAsset as wasmBookHashAsset,
   type Book as BookBook,
-  type BookChange,
+  type BookAuthor,
   type BookGridSheet,
   type BookGroup,
   type BookOp,
-  type BookPart,
   type BookTab,
   type BookTabKind,
   type BookTime,
-  type CanvasOp,
-  type Op as DocOp,
-  type SheetOp,
-  type SlidesOp,
-} from '../wasm/usual_wasm.js';
+} from '../wasm-book/usual_wasm_book.js';
+import type { CanvasOp } from '../wasm-canvas/usual_wasm_canvas.js';
+import type { Op as DocOp } from '../wasm-docs/usual_wasm_docs.js';
+import type { SheetOp } from '../wasm-sheets/usual_wasm_sheets.js';
+import type { SlidesOp } from '../wasm-slides/usual_wasm_slides.js';
+import { registerAssetHasher } from './assets.ts';
 import { call, CoreError } from './errors.ts';
 import { parseJson, toJson } from './json.ts';
+
+/** One engine's operations in a change (CHANGE-ENV-001). */
+export type BookPart =
+  | { kind: 'book'; ops: BookOp[] }
+  | { kind: 'document'; tab: string; ops: DocOp[] }
+  | { kind: 'sheets'; ops: SheetOp[] }
+  | { kind: 'canvas'; tab: string; ops: CanvasOp[]; ifRevision?: Record<string, number> }
+  | { kind: 'slides'; tab: string; ops: SlidesOp[]; ifRevision?: Record<string, number> };
+
+/** The change envelope every workbook edit travels in (CHANGE-ENV-001). */
+export interface BookChange {
+  id: string;
+  author: BookAuthor;
+  time: BookTime;
+  parts: BookPart[];
+}
+
+let bookLoading: Promise<void> | undefined;
+let bookLoaded = false;
+
+/** Lazily fetches and instantiates `usual_wasm_book_bg.wasm` once (tiny book structure + assets). */
+export function loadBook(): Promise<void> {
+  if (bookLoaded) return Promise.resolve();
+  bookLoading ??= initBook().then(() => {
+    bookLoaded = true;
+    registerAssetHasher(wasmBookHashAsset);
+  });
+  return bookLoading;
+}
+
+/** Synchronously instantiates `usual_wasm_book_bg.wasm` (used in Node/Vitest and custom hosts). */
+export function loadBookSync(wasm: BufferSource | WebAssembly.Module): void {
+  initBookSync({ module: wasm });
+  bookLoaded = true;
+  bookLoading = Promise.resolve();
+  registerAssetHasher(wasmBookHashAsset);
+}
+
+/** Returns whether the book structure WASM module has been loaded. */
+export function isBookLoaded(): boolean {
+  return bookLoaded;
+}
 
 export type {
   BookBook as BookValue,
@@ -90,6 +134,8 @@ export type DocumentEngine = {
   /** The document's file with the bytes of its assets: what a move function reads as the state
    * both started from (CHANGE-LOG-003). */
   toJsonWithAssets?(): string;
+  /** Compact packed binary checkpoint snapshot of this document (zero base64 JSON bloat). */
+  checkpointPacked?(): Uint8Array<ArrayBuffer>;
 };
 /** The grids' engine, as a change needs it. */
 export type SheetsEngine = {
@@ -102,6 +148,8 @@ export type SheetsEngine = {
     change?: string,
     accepted?: boolean,
   ): { reverse: SheetOp[] };
+  /** Replays a batch of already-accepted sheets changes in a single WASM call without reverse ops. */
+  applyAccepted?(changes: readonly { id: string; time: BookTime; ops: SheetOp[] }[]): void;
   /** The ID of the latest change applied, which a refused change puts back. */
   lastChange(): string | undefined;
   setLastChange(id: string | undefined): void;
@@ -109,6 +157,8 @@ export type SheetsEngine = {
   /** The grids' file with the bytes of its assets: what a move function reads as the state both
    * started from (CHANGE-LOG-003). */
   toJsonWithAssets?(): string;
+  /** Compact packed binary checkpoint snapshot of the sheets workbook. */
+  checkpointPacked?(): Uint8Array<ArrayBuffer>;
 };
 /** A canvas or HTML tab's engine, as a change needs it. */
 export type CanvasEngine = {
@@ -124,6 +174,8 @@ export type CanvasEngine = {
   ): { reverse: CanvasOp[] };
   /** The canvas's file with the bytes of its assets, as for a document. */
   toJsonWithAssets?(): string;
+  /** Compact packed binary checkpoint snapshot of this canvas. */
+  checkpointPacked?(): Uint8Array<ArrayBuffer>;
 };
 
 /** A slides tab's engine, as a change needs it. */
@@ -138,6 +190,8 @@ export type SlidesEngine = {
   ): { reverse: SlidesOp[] };
   /** The deck's native file with the bytes of its assets, as for a document. */
   toJsonWithAssets?(): string;
+  /** Compact packed binary checkpoint snapshot of this deck. */
+  checkpointPacked?(): Uint8Array<ArrayBuffer>;
 };
 
 /** What holds a workbook's engines: its structure, and each tab's engine when asked. */
@@ -158,6 +212,71 @@ export type ApplyOptions = {
    * apply it without checking access again (CHANGE-SAME-003). */
   accepted?: boolean;
 };
+
+/** Pure-JS CHANGE-ENV-001 envelope validation (avoids serializing the entire change to WASM). */
+function validateChangeEnvelope(change: BookChange): void {
+  if (!change || typeof change !== 'object') {
+    throw new CoreError('invalid_value', 'A change must be an object.');
+  }
+  if (typeof change.id !== 'string' || change.id.length === 0 || change.id.length > 64) {
+    throw new CoreError('invalid_value', "A change's ID is 1 to 64 characters.");
+  }
+  const author = change.author;
+  if (!author || typeof author !== 'object') {
+    throw new CoreError('invalid_value', 'A change requires an author.');
+  }
+  if (typeof author.id !== 'string' || author.id.length === 0 || author.id.length > 128) {
+    throw new CoreError('invalid_value', "an author's id is 1 to 128 characters");
+  }
+  if (author.kind !== 'person' && author.kind !== 'agent') {
+    throw new CoreError('invalid_value', "an author's kind is person or agent");
+  }
+  if (typeof author.name !== 'string' || author.name.length === 0 || author.name.length > 100) {
+    throw new CoreError('invalid_value', "an author's name is 1 to 100 characters");
+  }
+  const time = change.time;
+  if (!time || typeof time !== 'object') {
+    throw new CoreError('invalid_value', 'A change requires a time.');
+  }
+  if (typeof time.unixMs !== 'number' || !Number.isInteger(time.unixMs) || time.unixMs < 0) {
+    throw new CoreError(
+      'invalid_value',
+      "A change's time is a whole number of milliseconds since 1970.",
+    );
+  }
+  if (
+    typeof time.utcOffsetMinutes !== 'number' ||
+    !Number.isInteger(time.utcOffsetMinutes) ||
+    Math.abs(time.utcOffsetMinutes) > 840
+  ) {
+    throw new CoreError(
+      'invalid_value',
+      "A change's UTC offset is a whole number of minutes from -840 to 840.",
+    );
+  }
+  if (!Array.isArray(change.parts) || change.parts.length === 0) {
+    throw new CoreError('invalid_value', 'A change has at least one part.');
+  }
+  for (const part of change.parts) {
+    if (!part || typeof part !== 'object' || !Array.isArray(part.ops)) {
+      throw new CoreError('invalid_value', 'Each change part must have an ops array.');
+    }
+    switch (part.kind) {
+      case 'book':
+      case 'sheets':
+        break;
+      case 'document':
+      case 'canvas':
+      case 'slides':
+        if (typeof part.tab !== 'string') {
+          throw new CoreError('invalid_value', `A ${part.kind} part requires a tab ID.`);
+        }
+        break;
+      default:
+        throw new CoreError('invalid_value', `Unknown change part kind.`);
+    }
+  }
+}
 
 /** Throws `CoreError` unless the change's envelope is one (CHANGE-ENV-001). */
 export function checkChange(change: BookChange): void {
@@ -232,20 +351,36 @@ export function applyChange(
   holder: ChangeHolder,
   options: ApplyOptions = {},
 ): BookChange {
-  checkChange(change);
-  if (options.only) {
-    const only = options.only;
-    change = { ...change, parts: change.parts.filter((part) => only(partOf(part))) };
+  const only = options.only;
+  const parts = only ? change.parts.filter((part) => only(partOf(part))) : change.parts;
+  if (options.accepted && parts.length === 0) {
+    return {
+      id: `${change.id}:undo`,
+      author: change.author,
+      time: change.time,
+      parts: [],
+    };
+  }
+  if (!options.accepted) {
+    validateChangeEnvelope(change);
+  }
+  if (parts.length === 0) {
+    return {
+      id: `${change.id}:undo`,
+      author: change.author,
+      time: change.time,
+      parts: [],
+    };
   }
   const reverses: BookPart[] = [];
   // Put back by a refused change, so the grids' random numbers are as they were.
-  const grids = change.parts.some((p) => p.kind === 'sheets') ? holder.sheets() : undefined;
+  const grids = parts.some((p) => p.kind === 'sheets') ? holder.sheets() : undefined;
   const last = grids?.lastChange();
   const undo = () => {
     for (const reverse of reverses.toReversed()) applyPart(change, holder, reverse, -1, last, true);
     grids?.setLastChange(last);
   };
-  for (const [at, part] of change.parts.entries()) {
+  for (const [at, part] of parts.entries()) {
     try {
       reverses.push(applyPart(change, holder, part, at, change.id, options.accepted));
     } catch (error) {
@@ -261,7 +396,7 @@ export function applyChange(
     }
   }
   const sheets =
-    !options.only && change.parts.some((p) => p.kind === 'book' || p.kind === 'sheets')
+    !options.only && parts.some((p) => p.kind === 'book' || p.kind === 'sheets')
       ? holder.sheets()
       : undefined;
   if (sheets) {

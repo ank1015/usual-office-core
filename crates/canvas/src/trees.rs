@@ -27,8 +27,7 @@ impl ElementTree for ReadTree<'_> {
             |n| {
                 self.0
                     .tree()
-                    .el(n)
-                    .attrs
+                    .attrs(n)
                     .iter()
                     .map(|a| (a.name.clone(), a.value.clone()))
                     .collect()
@@ -50,8 +49,8 @@ impl ElementTree for ReadTree<'_> {
             .iter()
             .filter_map(|&c| match &tree.node(c).data {
                 NodeData::Element(_) => Some(TreeChild::Element(self.0.id_of(c))),
-                NodeData::Text { text, .. } => Some(TreeChild::Text(text.clone())),
-                NodeData::Comment { text, .. } => Some(TreeChild::Comment(text.clone())),
+                NodeData::Text(ti) => Some(TreeChild::Text(tree.texts[*ti as usize].text.clone())),
+                NodeData::Comment(cm) => Some(TreeChild::Comment(cm.text.clone())),
                 _ => None,
             })
             .collect()
@@ -67,6 +66,53 @@ impl ElementTree for ReadTree<'_> {
 
     fn replace(&mut self, _: &str, _: &str) -> Vec<String> {
         Vec::new()
+    }
+
+    fn has_attr(&self, element: &str, name: &str) -> bool {
+        self.0
+            .node(element)
+            .is_ok_and(|n| self.0.tree().attr(n, name).is_some())
+    }
+
+    fn attr(&self, element: &str, name: &str) -> Option<String> {
+        let n = self.0.node(element).ok()?;
+        self.0.tree().attr(n, name).map(str::to_owned)
+    }
+
+    fn tag_eq(&self, element: &str, tag: &str) -> bool {
+        self.0
+            .node(element)
+            .is_ok_and(|n| self.0.tree().el(n).name.eq_ignore_ascii_case(tag))
+    }
+
+    fn is_raw_text(&self, element: &str) -> bool {
+        self.0.node(element).is_ok_and(|n| {
+            let name = self.0.tree().el(n).name.as_str();
+            name.eq_ignore_ascii_case("script")
+                || name.eq_ignore_ascii_case("style")
+                || name.eq_ignore_ascii_case("title")
+                || name.eq_ignore_ascii_case("textarea")
+                || name.eq_ignore_ascii_case("xmp")
+        })
+    }
+
+    fn element_children(&self, parent: Option<&str>) -> Vec<String> {
+        let p = match parent {
+            Some(id) => match self.0.node(id) {
+                Ok(n) => n,
+                Err(_) => return Vec::new(),
+            },
+            None => DOCUMENT,
+        };
+        let tree = self.0.tree();
+        tree.node(p)
+            .children
+            .iter()
+            .filter_map(|&c| match &tree.node(c).data {
+                NodeData::Element(_) => Some(self.0.id_of(c)),
+                _ => None,
+            })
+            .collect()
     }
 }
 
@@ -125,7 +171,7 @@ impl Tx<'_> {
             .unwrap_or_default();
         let mut out = None;
         let mut issues = Vec::new();
-        let edited = self.try_edit(frame, cause, None, |doc, env| {
+        let edited = self.try_edit_with_before(frame, cause, None, |before, doc, env| {
             let inner = Env {
                 budget: &mut *env.budget,
                 created: env.created,
@@ -137,7 +183,7 @@ impl Tx<'_> {
                 forms: env.forms,
                 fresh: env.fresh.as_deref_mut(),
             };
-            let mut tree = ComponentTree::new(doc, frame, inner);
+            let mut tree = ComponentTree::with_before(doc, frame, inner, Arc::clone(before));
             let mut renderer = Renderer::new(components, &HtmlParser);
             out = Some(f(&mut tree, &mut renderer, &mut memory));
             issues = std::mem::take(&mut renderer.issues);

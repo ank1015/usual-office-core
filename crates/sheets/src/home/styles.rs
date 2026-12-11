@@ -220,7 +220,7 @@ pub(super) fn tint(color: &str, amount: f64) -> String {
     format!("#{red:02x}{green:02x}{blue:02x}")
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
@@ -251,6 +251,93 @@ pub enum CellStyle {
     Currency,
     CurrencyZero,
     Percent,
+}
+
+const CELL_STYLE_VARIANTS: &[&str] = &[
+    "normal",
+    "bad",
+    "good",
+    "neutral",
+    "calculation",
+    "checkCell",
+    "explanatoryText",
+    "followedHyperlink",
+    "hyperlink",
+    "input",
+    "linkedCell",
+    "note",
+    "output",
+    "warningText",
+    "heading1",
+    "heading2",
+    "heading3",
+    "heading4",
+    "title",
+    "total",
+    "accent",
+    "comma",
+    "commaZero",
+    "currency",
+    "currencyZero",
+    "percent",
+];
+
+impl CellStyle {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        if kind == "accent" {
+            return usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "accent" => accent: u8, req "tint" => tint: u8 },
+                Self::Accent { accent, tint }
+            );
+        }
+        let unit = match kind.as_str() {
+            "normal" => Self::Normal,
+            "bad" => Self::Bad,
+            "good" => Self::Good,
+            "neutral" => Self::Neutral,
+            "calculation" => Self::Calculation,
+            "checkCell" => Self::CheckCell,
+            "explanatoryText" => Self::ExplanatoryText,
+            "followedHyperlink" => Self::FollowedHyperlink,
+            "hyperlink" => Self::Hyperlink,
+            "input" => Self::Input,
+            "linkedCell" => Self::LinkedCell,
+            "note" => Self::Note,
+            "output" => Self::Output,
+            "warningText" => Self::WarningText,
+            "heading1" => Self::Heading1,
+            "heading2" => Self::Heading2,
+            "heading3" => Self::Heading3,
+            "heading4" => Self::Heading4,
+            "title" => Self::Title,
+            "total" => Self::Total,
+            "comma" => Self::Comma,
+            "commaZero" => Self::CommaZero,
+            "currency" => Self::Currency,
+            "currencyZero" => Self::CurrencyZero,
+            "percent" => Self::Percent,
+            other => {
+                return Err(serde::de::Error::unknown_variant(
+                    other,
+                    CELL_STYLE_VARIANTS,
+                ));
+            }
+        };
+        usual_base::de_map!(obj, Self, deny("type"), {}, unit)
+    }
+}
+
+impl<'de> Deserialize<'de> for CellStyle {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 /// Available named styles in gallery order.
@@ -319,6 +406,7 @@ impl Edges {
     fn patch(self) -> BorderPatch {
         let line = |style, color: &str| {
             Change::Set(Border {
+                weight: None,
                 style,
                 color: color.to_owned(),
             })

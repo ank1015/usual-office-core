@@ -165,7 +165,7 @@ pub fn display(value: &Value, format: Option<&NumberFormat>) -> Shown {
                 let (text, color) = render::text(&pattern, text);
                 Shown::rendered(text, color)
             }
-            None => Shown::plain(text.clone()),
+            None => Shown::plain(text.to_string()),
         },
         Value::Bool(b) => Shown::plain(if *b { "TRUE" } else { "FALSE" }.into()),
         Value::Empty => Shown::plain(String::new()),
@@ -259,7 +259,7 @@ pub(crate) fn entry(
     }
     if current.is_some_and(|f| f.kind == NumberFormatKind::Text) {
         let text = !input.starts_with(['\'', '='])
-            && Value::parse(&input).as_ref() == Some(&Value::Text(input.clone()))
+            && matches!(Value::parse(&input), Some(Value::Text(t)) if &*t == input.as_str())
             && read_typed(&input, this_year).is_none();
         return (if text { input } else { format!("'{input}") }, None);
     }
@@ -544,7 +544,7 @@ fn shift_decimals(pattern: &str, more: bool) -> Option<String> {
     if edits.is_empty() {
         return None;
     }
-    usual_ooxml::sort::sort_by_key(&mut edits, |&(at, ..)| std::cmp::Reverse(at));
+    usual_base::sort::sort_by_key(&mut edits, |&(at, ..)| std::cmp::Reverse(at));
     for (at, insert, remove) in edits {
         chars.drain(at..at + remove);
         if let Some(text) = insert {

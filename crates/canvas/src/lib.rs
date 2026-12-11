@@ -27,15 +27,20 @@ mod apply;
 pub mod assets;
 pub mod canvas;
 pub mod change;
+mod checkpoint;
 pub mod comments;
 pub mod components;
 pub mod context;
 mod create;
-pub(crate) mod de;
+pub(crate) mod de {
+    pub(crate) use usual_base::de::*;
+    pub(crate) use usual_base::sort::*;
+}
 pub mod design;
 pub mod doc;
 pub mod elements;
 pub mod error;
+#[cfg(feature = "json-snapshots")]
 pub mod file;
 pub mod fontfile;
 mod frames;

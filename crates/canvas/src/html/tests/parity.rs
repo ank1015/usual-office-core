@@ -119,15 +119,14 @@ fn render_parity(html: &str, tree: &crate::html::Tree) -> bool {
     };
     let mut r = parse_document(&d.render(&ctx).html);
     for n in r.elements().collect::<Vec<_>>() {
-        r.el_mut(n).attrs.retain(|a| a.name != "data-uo-id");
+        r.retain_el_attrs(n, |a| a.name != "data-uo-id");
     }
     let runtime: Vec<_> = r
         .elements()
         .filter(|&n| {
-            let e = r.el(n);
             ["data-uo-runtime", "data-uo-tokens", "data-uo-component-css"]
                 .iter()
-                .any(|a| e.attr(a).is_some())
+                .any(|a| r.attr(n, a).is_some())
         })
         .collect();
     for n in runtime {

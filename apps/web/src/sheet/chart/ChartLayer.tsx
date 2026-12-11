@@ -15,7 +15,6 @@ import { COLUMN_HEADER, type GridAxis, ROW_HEADER } from '../gridGeometry.ts';
 import { useObjectMenu } from '../ribbon/insert/ObjectMenu.tsx';
 import { copyChart, pasteChart } from './chartClipboard.ts';
 import { usePanel } from '../panels.ts';
-import type { useGridViewport } from '../useGridViewport.ts';
 import { ChartMenu } from './ChartMenu.tsx';
 import {
   CHART_UI,
@@ -63,26 +62,23 @@ export const ChartLayers = memo(function ChartLayers({
   part,
   rows,
   cols,
-  view,
+  scrolledX,
+  scrolledY,
   frozenRows,
   frozenColumns,
-  headings = true,
 }: {
   part: 'scrolling' | 'frozen';
   rows: GridAxis;
   cols: GridAxis;
-  view: ReturnType<typeof useGridViewport>['view'];
+  scrolledX: number;
+  scrolledY: number;
   frozenRows: number;
   frozenColumns: number;
-  headings?: boolean;
 }) {
   const views = useCharts();
   if (views.length === 0) return null;
-  const { x, y } = view;
   // Where the sheet's top-left corner is in each layer: the scrolling ones are placed in the
   // stage, the frozen ones in a box stuck at the top (or left) of the cells.
-  const scrolledX = (headings ? ROW_HEADER : 0) + x.native - x.logical;
-  const scrolledY = (headings ? COLUMN_HEADER : 0) + y.native - y.logical;
   const origins: Record<Layer, [number, number]> = {
     scrolling: [scrolledX, scrolledY],
     top: [scrolledX, 0],

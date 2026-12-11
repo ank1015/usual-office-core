@@ -9,23 +9,17 @@
 )]
 
 use crate::xml::{Cx, Kept, Node, Out, XmlChoice, write_start};
-use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 
 /// The base of a colour, as the file names it. HSL and scRGB values are kept as written.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ColorValue {
     /// `a:srgbClr`, `RRGGBB`.
     Rgb(String),
     /// `a:schemeClr`: `accent1`, `tx1`, `phClr`, …
     Scheme(String),
     /// `a:sysClr` with its last known value.
-    System {
-        val: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        last: Option<String>,
-    },
+    System { val: String, last: Option<String> },
     /// `a:prstClr`.
     Preset(String),
     /// `a:hslClr`: hue in 60,000ths of a degree, saturation and luminance in 1,000ths of a
@@ -41,22 +35,18 @@ pub enum ColorValue {
 
 /// One modifier: `lumMod`, `alpha`, `shade`, … with its value in `DrawingML`'s units, or none for
 /// `comp`, `inv`, `gray`, `gamma` and `invGamma`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ColorMod {
     pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub val: Option<i64>,
-    #[serde(default, skip_serializing_if = "Kept::is_empty")]
     pub kept: Kept,
 }
 
 /// A colour: its base and its modifiers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Color {
     pub value: ColorValue,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mods: Vec<ColorMod>,
-    #[serde(default, skip_serializing_if = "Kept::is_empty")]
     pub kept: Kept,
 }
 

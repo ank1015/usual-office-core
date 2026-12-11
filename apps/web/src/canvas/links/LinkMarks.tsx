@@ -18,7 +18,6 @@ type Rect = { x: number; y: number; width: number; height: number };
 
 const selectPage = (v: CanvasView) => v.page;
 const selectMode = (v: CanvasView) => v.mode;
-const selectGen = (v: CanvasView) => v.generation;
 
 export const LinkMarks = memo(function LinkMarks({ session }: SlotProps) {
   const page = useCanvasView(session, selectPage);
@@ -38,8 +37,8 @@ function ActiveLinkMarks({
   links: readonly LinkView[];
 }) {
   const camera = useCanvasCamera(session);
-  const revision = useCanvasView(session, selectGen);
   const pageFrames = usePageFrames(session, page);
+  const revision = pageFrames.map((f) => f.revision).join(',');
   const [rects, setRects] = useState<Map<string, Rect>>(new Map());
   const wanted = links
     .flatMap((l) => l.uses.map((u) => `${u.frame}:${u.element}`))
@@ -48,8 +47,8 @@ function ActiveLinkMarks({
 
   useEffect(() => {
     let alive = true;
-    // `revision` asks for the places again.
-    if (revision < 0 || wanted === '') return;
+    // `revision` asks for the places again when any frame on the page changed.
+    if (revision === '' || wanted === '') return;
     const host = frameHost(session);
     const mounted = new Set(host.mounted());
     const byFrame = new Map<string, string[]>();

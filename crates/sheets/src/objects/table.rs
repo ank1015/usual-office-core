@@ -84,7 +84,7 @@ pub struct TableColumnView {
 
 /// What a table's column holds, as Sheets' column types: what the app shows, formats and
 /// offers for its cells. `auto` is Sheets' "None": no type.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
@@ -112,6 +112,55 @@ pub enum ColumnType {
     },
     /// A number of stars, 0 to 5.
     Rating,
+}
+
+const COLUMN_TYPE_VARIANTS: &[&str] = &[
+    "auto", "text", "number", "percent", "currency", "date", "time", "dateTime", "duration",
+    "checkbox", "dropdown", "rating",
+];
+
+impl ColumnType {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        if kind == "dropdown" {
+            return usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "options" => options: Vec<DropdownOption> },
+                Self::Dropdown { options }
+            );
+        }
+        let unit = match kind.as_str() {
+            "auto" => Self::Auto,
+            "text" => Self::Text,
+            "number" => Self::Number,
+            "percent" => Self::Percent,
+            "currency" => Self::Currency,
+            "date" => Self::Date,
+            "time" => Self::Time,
+            "dateTime" => Self::DateTime,
+            "duration" => Self::Duration,
+            "checkbox" => Self::Checkbox,
+            "rating" => Self::Rating,
+            other => {
+                return Err(serde::de::Error::unknown_variant(
+                    other,
+                    COLUMN_TYPE_VARIANTS,
+                ));
+            }
+        };
+        usual_base::de_map!(obj, Self, deny("type"), {}, unit)
+    }
+}
+
+impl<'de> Deserialize<'de> for ColumnType {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 /// One choice of a dropdown column.
@@ -481,11 +530,7 @@ impl Workbook {
         )?;
         let mut changed = Vec::new();
         for (index, sheet) in self.sheets.iter().enumerate() {
-            for (&at, input) in sheet
-                .cells
-                .iter()
-                .filter(|(_, input)| input.starts_with('='))
-            {
+            for (at, input) in sheet.cells.formulas_iter() {
                 if let Some(input) = rewrite(input, index == found.sheet, at) {
                     let len = input.chars().count();
                     if len > MAX_INPUT_LEN {
@@ -510,7 +555,7 @@ impl Workbook {
         }
         for (index, at, input) in changed {
             self.sheets[index].cached.remove(&at);
-            self.sheets[index].cells.insert(at, input.into());
+            self.sheets[index].cells.insert(at, &input);
         }
         self.update_name_references(definitions);
         Ok(())
@@ -624,10 +669,7 @@ impl Workbook {
             row: range.start_row,
             col: range.start_col + column,
         };
-        let input = self.sheets[found.sheet]
-            .cells
-            .get(&at)
-            .map(crate::cell::CellStr::to_string_owned);
+        let input = self.sheets[found.sheet].cells.get_input_string(at);
         let text = input.as_deref().unwrap_or_default();
         if text.strip_prefix('\'').unwrap_or(text).trim() != name {
             self.restore_imported_table_header(id, column, ImportedTableHeader { name, input })?;
@@ -733,9 +775,7 @@ impl Workbook {
             return;
         }
         for (place, input) in changes {
-            self.sheets[place.sheet]
-                .cells
-                .insert(place.at, input.into());
+            self.sheets[place.sheet].cells.insert(place.at, &input);
         }
         self.formulas.reindex(&self.sheets);
     }
@@ -757,8 +797,7 @@ pub(crate) fn column_names(
                 };
                 let text = value_text(&header(at)).trim().to_owned();
                 let base = if let Some(imported) = &column.imported_header
-                    && sheet.cells.get(&at).map(crate::cell::CellStr::as_str)
-                        == imported.input.as_deref()
+                    && sheet.cells.get_input_cow(at).as_deref() == imported.input.as_deref()
                 {
                     imported.name.clone()
                 } else if text.is_empty() {

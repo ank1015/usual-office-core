@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { newDocument, newTab, text } from '../../../spec/acceptance/doc-fixtures.ts';
-import type { StoredDocument } from '../src/storage.ts';
+import { readAllRecords } from '../../../spec/acceptance/idb-v2.ts';
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 // One after another: on a Mac every browser shares the system clipboard.
@@ -34,23 +34,8 @@ async function newSheet(p: Page, name: string) {
   await expect(p.getByRole('textbox', { name: 'Cell input' })).toBeFocused();
 }
 
-async function records(p: Page) {
-  return p.evaluate(
-    () =>
-      new Promise<StoredDocument[]>((resolve, reject) => {
-        const open = indexedDB.open('usual-office-documents');
-        open.onsuccess = () => {
-          const req = open.result.transaction('documents').objectStore('documents').getAll();
-          req.onsuccess = () => {
-            // The tabs' and grids' records: not the workbooks' books and logs (CHANGE-LOG-008).
-            resolve((req.result as StoredDocument[]).filter((r) => typeof r.book === 'string'));
-            open.result.close();
-          };
-          req.addEventListener('error', () => reject(req.error));
-        };
-        open.addEventListener('error', () => reject(open.error));
-      }),
-  );
+function records(p: Page) {
+  return readAllRecords(p);
 }
 
 async function formats(p: Page) {

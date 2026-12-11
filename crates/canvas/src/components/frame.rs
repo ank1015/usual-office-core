@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::error::{Code, Error, Issue};
+use super::error::{Error, Issue, code};
 use super::fold::{Reset, fold_main};
 use super::markup::{Fragment, NodeData, escape_attribute, is_raw_text, is_void};
 use super::merge::parts_of;
@@ -98,7 +98,7 @@ fn place_of(tree: &dyn ElementTree, to: Option<&InstancePlace>) -> Result<(Strin
     };
     let tag = tree
         .tag(&to.element)
-        .ok_or_else(|| Error::not_found(format!("no element {} in this frame", to.element)))?;
+        .ok_or_else(|| Error::not_found_msg(format!("no element {} in this frame", to.element)))?;
     let (container, index) = match to.place {
         Where::First | Where::Last => {
             if is_void(&tag) || is_raw_text(&tag) || matches!(tag.as_str(), "textarea" | "title") {
@@ -114,7 +114,7 @@ fn place_of(tree: &dyn ElementTree, to: Option<&InstancePlace>) -> Result<(Strin
         }
         Where::Before | Where::After => {
             let (parent, at) = locate(tree, &to.element)
-                .ok_or_else(|| Error::not_found(format!("no element {}", to.element)))?;
+                .ok_or_else(|| Error::not_found_msg(format!("no element {}", to.element)))?;
             let parent = parent.ok_or_else(|| {
                 Error::invalid("an instance goes in the body: place it at an element of the body")
             })?;
@@ -151,10 +151,10 @@ pub fn insert_instance(
     let components = renderer.components;
     let def = components
         .find(component)
-        .ok_or_else(|| Error::not_found(format!("no component {component}")))?;
+        .ok_or_else(|| Error::not_found_msg(format!("no component {component}")))?;
     if def.is_deleted() {
         return Err(Error::new(
-            Code::Deleted,
+            code::DELETED,
             format!("{} is deleted; restore it to use it", def.name),
         ));
     }
@@ -252,18 +252,18 @@ pub fn change_instances(
             .tag(&change.instance)
             .and_then(|_| read_marker(&tree.attributes(&change.instance)))
             .ok_or_else(|| {
-                Error::not_found(format!("no instance {} in this frame", change.instance))
+                Error::not_found_msg(format!("no instance {} in this frame", change.instance))
             })?;
         if !change.detach {
             let def = components.get(&marker.component).ok_or_else(|| {
-                Error::not_found(format!(
+                Error::not_found_msg(format!(
                     "no component {}: the instance can only be detached",
                     marker.component
                 ))
             })?;
             if def.is_deleted() {
                 return Err(Error::new(
-                    Code::Deleted,
+                    code::DELETED,
                     format!(
                         "{} is deleted: its instances take only detach; restore it to change them",
                         def.name
@@ -279,7 +279,7 @@ pub fn change_instances(
                 for key in overrides.keys() {
                     if !parts.contains_key(key) {
                         let keys: Vec<&str> = parts.keys().map(String::as_str).collect();
-                        return Err(Error::not_found(format!(
+                        return Err(Error::not_found_msg(format!(
                             "{} has no part {key}; its parts are {}",
                             def.name,
                             keys.join(", ")
@@ -330,7 +330,7 @@ pub fn detach_all_instances(
 ) -> Result<Vec<Detached>, Error> {
     let def = components
         .find(component)
-        .ok_or_else(|| Error::not_found(format!("no component {component}")))?;
+        .ok_or_else(|| Error::not_found_msg(format!("no component {component}")))?;
     let mut out = Vec::new();
     for at in instances(&*tree).into_iter().rev() {
         if at.component == def.id {
@@ -687,9 +687,10 @@ fn doc_fragment(doc: &crate::html::FrameDoc, node: crate::html::NodeId) -> Fragm
     let mut stack: Vec<(crate::html::NodeId, Option<usize>)> = vec![(node, None)];
     while let Some((n, parent)) = stack.pop() {
         match &tree.node(n).data {
-            Html::Element(e) => {
-                let mut attrs: Vec<(String, String)> = e
-                    .attrs
+            Html::Element(ei) => {
+                let e = &tree.elements[*ei as usize];
+                let mut attrs: Vec<(String, String)> = tree
+                    .el_attrs(e)
                     .iter()
                     .filter(|a| a.name != attr::ID)
                     .map(|a| (a.name.clone(), a.value.clone()))
@@ -700,11 +701,11 @@ fn doc_fragment(doc: &crate::html::FrameDoc, node: crate::html::NodeId) -> Fragm
                     stack.push((c, Some(made)));
                 }
             }
-            Html::Text { text, .. } => {
-                out.text(parent, text);
+            Html::Text(ti) => {
+                out.text(parent, &tree.texts[*ti as usize].text);
             }
-            Html::Comment { text, .. } => {
-                out.push(parent, NodeData::Comment(text.clone()));
+            Html::Comment(cm) => {
+                out.push(parent, NodeData::Comment(cm.text.clone()));
             }
             _ => {}
         }
@@ -743,8 +744,10 @@ impl crate::html::AgentHook for InstanceCollapse<'_> {
         element: crate::html::NodeId,
         ids: bool,
     ) -> Option<String> {
-        let el = doc.tree().element(element)?;
-        let component = el.attr(attr::INSTANCE)?;
+        if !doc.tree().is_element(element) {
+            return None;
+        }
+        let component = doc.tree().attr(element, attr::INSTANCE)?;
         let mut renderer = self.renderer.borrow_mut();
         if renderer
             .components

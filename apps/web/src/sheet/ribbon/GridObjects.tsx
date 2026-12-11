@@ -15,7 +15,7 @@ import { useRibbonTab } from '../../editor/ribbon/commands.ts';
 import { useInkTools } from './draw/tools.ts';
 import { InkLayer } from './draw/InkLayer.tsx';
 import { DrawingFrame, type Floating, OBJECT_UI } from './insert/DrawingFrame.tsx';
-import { PIVOT_PANE } from './insert/pivot/PivotFieldsPane.tsx';
+import { PIVOT_PANE } from './insert/pivot/pivotFields.ts';
 import { addDrawing, drawingGroupName, drawingPlacement } from './insert/drawingActions.ts';
 import { isLine } from './insert/shapes.ts';
 import { DrawLayer } from './insert/DrawLayer.tsx';

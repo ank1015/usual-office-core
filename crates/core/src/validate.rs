@@ -1,4 +1,5 @@
 use crate::Error;
+
 const MAX_ID_LEN: usize = 256;
 
 /// Whether an ID can name a paragraph or document object.
@@ -14,5 +15,5 @@ pub(crate) fn check_id(id: &str) -> Result<(), Error> {
 }
 
 pub(crate) fn check_time(at: f64) -> bool {
-    at.is_finite() && at >= 0.0
+    usual_base::validate::check_time(at)
 }

@@ -4,9 +4,10 @@
 import type { Applied, AssetEntry, Op, RenderBundle, Rendered } from '@usual-office/core/canvas';
 
 import { googleFacesForFamilies, onGoogleFaces } from '../design/googleFaces.ts';
-import type { CanvasSession } from '../session.ts';
+import type { PatchOp } from '../runtime/protocol.ts';
+import type { AppliedEvent, CanvasSession } from '../session.ts';
 import { FrameBus, type FrameMessage } from './bus.ts';
-import { frameRuntime, onFrameRuntime } from './runtime.ts';
+import { frameRuntime, isStubRuntime, onFrameRuntime } from './runtime.ts';
 
 /** Tiny 34-byte runtime placeholder sent through WASM and `uo:render` updates (instead of 196 KB). */
 const RUNTIME_PLACEHOLDER = '<script data-uo-runtime></script>';
@@ -71,18 +72,130 @@ const ANY_FRAME = new Set([
 ]);
 
 /**
- * An iframe in the DOM: its window, the HTML it holds, whether its one `uo:ready` came, and how
- * many times it loaded. A design script shares the window with the runtime and can replace the
- * document (a navigation, `document.open()`), so the window alone says nothing about who posts.
+ * Attributes whose changes may rewrite asset URLs, alter playback state, change frame theme/locks,
+ * or need style normalization — always sent through full `uo:render`.
  */
+const UNSAFE_PATCH_ATTRS = new Set([
+  'style',
+  'src',
+  'srcset',
+  'href',
+  'xlink:href',
+  'poster',
+  'data',
+  'action',
+  'formaction',
+  'muted',
+  'autoplay',
+]);
+
+const ASSET_OR_URL_VALUE = /(?:url\s*\(|asset:|__UO_A_)/i;
+const ASSET_REF_VALUE = /(?:asset:|__UO_A_)/i;
+
+/**
+ * Decides whether an applied edit batch can be sent over `uo:patch` as a targeted single-element
+ * DOM mutation instead of calling `renderFrameBundle` + full `DOMParser` morph.
+ * Returns `null` for structural, multi-element, multi-frame, non-local (undo/redo/reload/link),
+ * component, token, font, asset, or attribute-edge edits so those fall back cleanly to `uo:render`.
+ */
+export function extractFastPatch(event: AppliedEvent): { frame: string; ops: PatchOp[] } | null {
+  if (event.source !== 'edit' || event.undo === false) return null;
+  const applied = event.applied;
+  if (!applied || applied.changes.length === 0) return null;
+
+  let targetFrame: string | undefined;
+  for (const change of applied.changes) {
+    if (NO_RENDER.has(change.kind)) continue;
+    if (change.kind !== 'frame.html' || !change.frame) return null;
+    if (targetFrame !== undefined && targetFrame !== change.frame) return null;
+    targetFrame = change.frame;
+  }
+  if (targetFrame === undefined) return null;
+
+  const batches = event.batches;
+  if (!batches || batches.length === 0) return null;
+
+  let targetElement: string | undefined;
+  const patchOps: PatchOp[] = [];
+  for (const batch of batches) {
+    for (const op of batch) {
+      if (op.type === 'setStyle') {
+        if (op.frame !== targetFrame || typeof op.element !== 'string') return null;
+        if (targetElement !== undefined && targetElement !== op.element) return null;
+        targetElement = op.element;
+        const styles = op.styles;
+        if (typeof styles !== 'object' || styles === null || Array.isArray(styles)) return null;
+        const entries = Object.entries(styles as Record<string, unknown>);
+        if (entries.length === 0) return null;
+        const important = Array.isArray(op.important)
+          ? new Set(op.important.filter((p): p is string => typeof p === 'string'))
+          : undefined;
+        for (const [property, value] of entries) {
+          if (value !== null && typeof value !== 'string') return null;
+          const lower = property.toLowerCase();
+          if (lower === 'font' || lower === 'font-family') return null;
+          if (typeof value === 'string' && ASSET_OR_URL_VALUE.test(value)) return null;
+          patchOps.push({
+            kind: 'setStyle',
+            element: op.element,
+            property,
+            value,
+            ...(important?.has(property) && { important: true }),
+          });
+        }
+      } else if (op.type === 'setAttribute') {
+        if (
+          op.frame !== targetFrame ||
+          typeof op.element !== 'string' ||
+          typeof op.name !== 'string'
+        ) {
+          return null;
+        }
+        if (op.value !== undefined && op.value !== null && typeof op.value !== 'string') {
+          return null;
+        }
+        if (targetElement !== undefined && targetElement !== op.element) return null;
+        targetElement = op.element;
+        const lower = op.name.toLowerCase();
+        if (lower.startsWith('data-uo-') || UNSAFE_PATCH_ATTRS.has(lower)) return null;
+        if (typeof op.value === 'string' && ASSET_REF_VALUE.test(op.value)) return null;
+        patchOps.push({
+          kind: 'setAttribute',
+          element: op.element,
+          name: op.name,
+          value: op.value ?? null,
+        });
+      } else if (op.type === 'setText') {
+        if (
+          op.frame !== targetFrame ||
+          typeof op.element !== 'string' ||
+          typeof op.index !== 'number' ||
+          typeof op.text !== 'string'
+        ) {
+          return null;
+        }
+        if (targetElement !== undefined && targetElement !== op.element) return null;
+        targetElement = op.element;
+        if (!Number.isInteger(op.index) || op.index < 0) return null;
+        patchOps.push({
+          kind: 'setText',
+          element: op.element,
+          index: op.index,
+          text: op.text,
+        });
+      } else {
+        return null;
+      }
+    }
+  }
+  return patchOps.length > 0 ? { frame: targetFrame, ops: patchOps } : null;
+}
+
 /**
  * How long a frame's port is kept after its iframe goes, for the runtime's last commit (the text
  * typed last), sent as its document goes and followed by `uo:unload`.
  */
 const DRAIN_MS = 1000;
-
-/** How often a hidden frame's iframe is checked for having gone (its window closed). */
-const PARK_CHECK_MS = 5000;
 
 export type MountedRender = {
   /** Full HTML loaded into `iframe.srcDoc` (with runtime script + inline data URLs + gfonts). */
@@ -109,7 +222,10 @@ const INLINE_MAX = 2 * 1024 * 1024;
 
 type Mounted = {
   window: WindowProxy | null;
-  html: string;
+  /** Compact bare HTML last sent via `uo:render`, or `null` after a targeted `uo:patch`. */
+  html: string | null;
+  /** Incremented on every `uo:render` or `uo:patch` delivery so `#commit` detects echoed work. */
+  deliverySeq: number;
   initial: MountedRender | undefined;
   readied: boolean;
   loads: number;
@@ -191,12 +307,23 @@ export class FrameHost {
     this.session = session;
     const onMessage = (event: MessageEvent<unknown>) => this.#windowMessage(event);
     window.addEventListener('message', onMessage);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') this.#pruneParked();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
     this.#stop.push(
       () => window.removeEventListener('message', onMessage),
+      () => {
+        if (typeof document !== 'undefined') {
+          document.removeEventListener('visibilitychange', onVisibility);
+        }
+      },
       session.onApplied((event) => {
         this.#local = event.source === 'edit' && event.undo !== false;
         try {
-          this.#applied(event.applied);
+          this.#applied(event);
         } finally {
           this.#local = true;
         }
@@ -251,7 +378,7 @@ export class FrameHost {
     if (known) return known;
     const entry = this.session.mirror.asset(assetId);
     // A video opened loading has no bytes yet: they are sent once it is filled in.
-    if (!entry || this.session.canvas.loadingAssets().includes(assetId)) return undefined;
+    if (!entry || this.session.mirror.loadingAssets.has(assetId)) return undefined;
     const bytes = this.session.canvas.assetBytes(assetId);
     const data = { mime: entry.mime, bytes };
     this.#assetBytes.set(assetId, data);
@@ -409,21 +536,22 @@ export class FrameHost {
     const parked = this.#parked.get(frame);
     if (parked) {
       this.#parked.delete(frame);
-      clearTimeout(parked.timer);
-      if (window !== null && parked.mounted.window === window && !parked.mounted.navigated) {
-        this.#mounted.set(frame, parked.mounted);
+      if (window !== null && !window.closed && parked.window === window && !parked.navigated) {
+        this.#mounted.set(frame, parked);
         const bus = this.#buses.get(frame);
         if (bus?.ready && (this.#view.outline || this.#view.cursor !== null))
           bus.send({ type: 'uo:view', ...this.#view });
         this.refresh(frame);
         return;
       }
+      this.#buses.get(frame)?.disconnect(DRAIN_MS);
     }
     this.bus(frame).disconnect(DRAIN_MS);
     const initial = typeof htmlOrInitial === 'string' ? undefined : htmlOrInitial;
     this.#mounted.set(frame, {
       window,
       html: typeof htmlOrInitial === 'string' ? htmlOrInitial : htmlOrInitial.bareHtml,
+      deliverySeq: 0,
       initial,
       readied: false,
       loads: 0,
@@ -461,6 +589,14 @@ export class FrameHost {
    * window is taken, and the frame loads again from the engine's render (CANVAS-EDIT-002).
    */
   #navigated(frame: string): void {
+    const parked = this.#parked.get(frame);
+    if (parked) {
+      this.#parked.delete(frame);
+      parked.navigated = true;
+      parked.readied = true;
+      this.#buses.get(frame)?.disconnect(DRAIN_MS);
+      return;
+    }
     const mounted = this.#mounted.get(frame);
     if (!mounted || mounted.navigated) return;
     mounted.navigated = true;
@@ -484,29 +620,38 @@ export class FrameHost {
       bus?.disconnect(DRAIN_MS);
       return;
     }
-    const check = () => {
-      const parked = this.#parked.get(frame);
-      if (parked?.mounted !== mounted) return;
-      if (!window.closed) {
-        parked.timer = setTimeout(check, PARK_CHECK_MS);
-        return;
-      }
-      this.#parked.delete(frame);
-      if (this.#buses.get(frame) === bus) bus.disconnect(DRAIN_MS);
-    };
-    this.#parked.set(frame, { mounted, timer: setTimeout(check, PARK_CHECK_MS) });
-    // Once the commit is done: an iframe that went drains now, as one that is not parked.
+    this.#parked.set(frame, mounted);
+    // Once the commit is done: an iframe that went drains immediately, while one hidden by React
+    // `<Activity>` stays parked with zero timers until `attach`, `uo:unload`, `unpark`, `#drop`,
+    // `visibilitychange` pruning, or `dispose`.
     queueMicrotask(() => {
       const parked = this.#parked.get(frame);
-      if (parked?.mounted !== mounted || !window.closed) return;
-      clearTimeout(parked.timer);
+      if (parked !== mounted || !window.closed) return;
       this.#parked.delete(frame);
       if (this.#buses.get(frame) === bus && !this.#mounted.has(frame)) bus.disconnect(DRAIN_MS);
     });
   }
 
+  /** Releases a parked hidden frame explicitly (disconnecting its port if still parked). */
+  unpark(frame: string): void {
+    const parked = this.#parked.get(frame);
+    if (!parked) return;
+    this.#parked.delete(frame);
+    if (!this.#mounted.has(frame)) this.#buses.get(frame)?.disconnect(DRAIN_MS);
+  }
+
+  /** Drops any parked entries whose iframe window closed without firing `uo:unload`. */
+  #pruneParked(): void {
+    for (const [frame, parked] of this.#parked) {
+      if (!parked.window || parked.window.closed) {
+        this.#parked.delete(frame);
+        if (!this.#mounted.has(frame)) this.#buses.get(frame)?.disconnect(DRAIN_MS);
+      }
+    }
+  }
+
   /** Frames hidden with their iframes, still connected (see `detach`). */
-  #parked = new Map<string, { mounted: Mounted; timer: ReturnType<typeof setTimeout> }>();
+  #parked = new Map<string, Mounted>();
 
   #windowMessage(event: MessageEvent<unknown>): void {
     const data = event.data as FrameMessage | null;
@@ -582,6 +727,7 @@ export class FrameHost {
     }
     this.#syncPortAssets(frame, mounted, bus);
     mounted.html = rendered.html;
+    mounted.deliverySeq += 1;
     bus.send({
       type: 'uo:render',
       html: rendered.html,
@@ -626,7 +772,8 @@ export class FrameHost {
     }
   }
 
-  #applied(applied: Applied | undefined): void {
+  #applied(event: AppliedEvent): void {
+    const applied = event.applied;
     let globalRenderChange = !applied;
     for (const change of applied?.changes ?? []) {
       // A removed asset's bytes are let go; one that comes back (undo) has the same bytes.
@@ -643,6 +790,25 @@ export class FrameHost {
     if (!applied) {
       const frames = this.session.mirror.frameById;
       for (const frame of this.#buses.keys()) if (!frames.has(frame)) this.#drop(frame);
+    }
+    // Fast-path targeted DOM patch for single-element localized edits (skips WASM renderFrameBundle
+    // and iframe DOMParser morph, falling back cleanly if the runtime cannot patch in place).
+    if (!isStubRuntime()) {
+      const fast = extractFastPatch(event);
+      if (fast) {
+        const mounted = this.#mounted.get(fast.frame);
+        const bus = this.#buses.get(fast.frame);
+        if (mounted && bus?.ready) {
+          mounted.html = null;
+          mounted.deliverySeq += 1;
+          void bus.request('uo:patch', { basis: bus.basis, ops: fast.ops }).then((res) => {
+            if (res && !res.applied && this.#mounted.get(fast.frame) === mounted) {
+              this.refresh(fast.frame);
+            }
+          });
+          return;
+        }
+      }
     }
     for (const frame of this.#touched(applied)) this.refresh(frame);
   }
@@ -695,9 +861,13 @@ export class FrameHost {
       );
     const join = typeof message['join'] === 'string' ? message['join'] : undefined;
     bus.basis = basis + 1;
-    const before = this.#mounted.get(frame)?.html;
-    // An applied batch sends the new render itself (`#applied`), with the new basis.
-    if (valid && this.session.apply(ops, { join }) && this.#mounted.get(frame)?.html !== before)
+    const beforeSeq = this.#mounted.get(frame)?.deliverySeq;
+    // An applied batch sends the new render (or targeted `uo:patch`) itself (`#applied`), with the new basis.
+    if (
+      valid &&
+      this.session.apply(ops, { join }) &&
+      this.#mounted.get(frame)?.deliverySeq !== beforeSeq
+    )
       return;
     // Refused, or nothing to render: the runtime gets the stored state back.
     this.restore(frame);
@@ -731,6 +901,7 @@ export class FrameHost {
 
   /** A removed frame's bus goes; one that comes back (undo) gets a new one. */
   #drop(frame: string): void {
+    this.#parked.delete(frame);
     this.#buses.get(frame)?.disconnect();
     this.#buses.delete(frame);
   }
@@ -768,7 +939,6 @@ export class FrameHost {
   }
 
   dispose(): void {
-    for (const parked of this.#parked.values()) clearTimeout(parked.timer);
     this.#parked.clear();
     for (const stop of this.#stop) stop();
     for (const bus of this.#buses.values()) bus.disconnect();

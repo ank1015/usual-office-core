@@ -4,7 +4,6 @@
 
 use crate::model::{Deck, Owner, Theme, walk};
 use crate::pml::{Background, ColorMap, ShapeChoice, TextStyles};
-use serde::Serialize;
 use usual_drawingml::color::{Color, ColorContext, Rgba};
 use usual_drawingml::geometry::Geometry;
 use usual_drawingml::props::{Effects, Fill, Line, ShapeStyle, StyleRef, Transform};
@@ -48,30 +47,25 @@ impl Scope<'_> {
 
 /// A fill, line or effect taken from a theme's style lists through a style reference, with the
 /// reference's colour for `phClr`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Styled<T> {
     pub value: T,
     /// Where it comes from: `own`, a layout or master object id, `theme` or `default`.
     pub from: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub placeholder_color: Option<Color>,
 }
 
 /// A slide, layout or master's background.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedBackground {
     /// The slide, layout or master whose background it is.
     pub from: String,
     pub fill: Option<Fill>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub placeholder_color: Option<Color>,
 }
 
 /// A run with every property worked out.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedRun {
     pub text: String,
     /// `run`, `break` or a field's type (`slidenum`, `datetime1`, …).
@@ -79,8 +73,7 @@ pub struct ResolvedRun {
     pub props: RunProps,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedParagraph {
     pub level: u8,
     /// Its paragraph properties (without `defRPr`).
@@ -90,27 +83,23 @@ pub struct ResolvedParagraph {
     pub end: RunProps,
     /// The part its bullet is set in, for a picture bullet's relationships: `own` (the
     /// object's), a placeholder's id, or a master's (`master:<id>:…`), `theme` or `deck`.
-    #[serde(skip)]
     pub bullet_from: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedText {
     pub body: BodyProps,
     pub paragraphs: Vec<ResolvedParagraph>,
 }
 
 /// An object with what it shows worked out.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedShape {
     pub id: String,
     /// The slide, layout or master it is on.
     pub owner: String,
     /// `shape`, `group`, `frame`, `connector`, `picture`, `contentPart` or `other`.
     pub kind: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub placeholder: Option<String>,
     pub transform: Option<Transform>,
     pub geometry: Option<Geometry>,
@@ -123,8 +112,7 @@ pub struct ResolvedShape {
 
 /// A slide as it shows: its background and colours, then the master's objects, the layout's,
 /// and its own, back to front.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedSlide {
     pub id: String,
     pub theme: Option<String>,
@@ -281,7 +269,7 @@ impl Deck {
                 let Some((m, l)) = self.layout(&s.layout) else {
                     return Chain {
                         owner_id: s.id.clone(),
-                        theme: self.themes.first(),
+                        theme: self.themes.first().map(std::sync::Arc::as_ref),
                         map: &DEFAULT_MAP,
                         behind: Vec::new(),
                         master_id: None,
@@ -311,7 +299,7 @@ impl Deck {
                 }
             }
             Owner::Notes(s) => {
-                let nm = self.notes_master.as_ref();
+                let nm = self.notes_master.as_deref();
                 let notes = s.notes.as_ref();
                 Chain {
                     owner_id: owner.id(),
@@ -759,6 +747,40 @@ impl Deck {
         let (owner, shape) = self.shape(id)?;
         let chain = self.chain(owner);
         Some(self.resolve_shape(&chain, shape))
+    }
+
+    /// Resolves only an object's transform directly from `(owner, shape)`, without scanning the
+    /// deck or resolving text, fill, line, or effects.
+    pub(crate) fn resolved_transform_in<'a>(
+        &'a self,
+        owner: Owner<'a>,
+        shape: &'a ShapeChoice,
+    ) -> Option<&'a Transform> {
+        if let Some(t) = shape.transform() {
+            return Some(t);
+        }
+        shape.placeholder()?;
+        let chain = self.chain(owner);
+        self.behind(&chain, shape)
+            .into_iter()
+            .find_map(|(_, s)| s.transform())
+    }
+
+    /// Resolves only an object's geometry directly from `(owner, shape)`.
+    #[cfg(feature = "views")]
+    pub(crate) fn resolved_geometry_in<'a>(
+        &'a self,
+        owner: Owner<'a>,
+        shape: &'a ShapeChoice,
+    ) -> Option<&'a Geometry> {
+        if let Some(g) = shape.shape_props().and_then(|p| p.geometry.as_deref()) {
+            return Some(g);
+        }
+        shape.placeholder()?;
+        let chain = self.chain(owner);
+        self.behind(&chain, shape)
+            .into_iter()
+            .find_map(|(_, s)| s.shape_props()?.geometry.as_deref())
     }
 
     /// A slide as it shows (`deck.slide(id, { resolved: true })`): what the display list

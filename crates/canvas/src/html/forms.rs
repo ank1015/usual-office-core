@@ -333,29 +333,31 @@ impl FrameDoc {
         let tree = &self.tree;
         for n in tree.elements() {
             let e = tree.el(n);
-            for a in &e.attrs {
-                let Some(s) = &a.src else { continue };
-                let Some(v) = &s.value_span else { continue };
-                let raw = &self.source[v.clone()];
+            for a in tree.el_attrs(e) {
+                let Some(s) = a.src else { continue };
+                let Some(v) = s.value_span() else { continue };
+                let vr = v.range();
+                let raw = &self.source[vr.clone()];
                 for (r, id) in attr_asset_refs(&a.name, raw) {
                     refs.push((
                         n,
                         format!("attr:{}", a.name),
-                        v.start + r.start..v.start + r.end,
+                        vr.start + r.start..vr.start + r.end,
                         id,
                     ));
-                    values.push(Some((v.clone(), s.quote)));
+                    values.push(Some((vr.clone(), s.quote_byte())));
                 }
             }
             if e.is("style") {
                 for &c in &tree.node(n).children {
-                    if let NodeData::Text { spans, .. } = &tree.node(c).data {
-                        for sp in spans {
-                            for (r, id) in css_asset_refs(&self.source[sp.clone()]) {
+                    if let Some(td) = tree.text(c) {
+                        for &sp in &td.spans {
+                            let spr = sp.range();
+                            for (r, id) in css_asset_refs(&self.source[spr.clone()]) {
                                 refs.push((
                                     n,
                                     "css".into(),
-                                    sp.start + r.start..sp.start + r.end,
+                                    spr.start + r.start..spr.start + r.end,
                                     id,
                                 ));
                                 values.push(None);
@@ -387,25 +389,25 @@ impl FrameDoc {
     fn head_start_slot(&self) -> usize {
         let tree = &self.tree;
         if let Some(head) = tree.root_child("head")
-            && let Some(t) = &tree.el(head).start
+            && let Some(t) = tree.el(head).start
         {
-            return t.span.end;
+            return t.span.end_usize();
         }
         // spec: with the head implied, the slot goes where the parser implies it (the start of
         // the token that does), not right after the `html` start tag or the doctype: there it
         // would pull the comments and whitespace before that token into the head, and the
         // render form would no longer parse to the source's tree plus the slot.
         if let Some(at) = tree.head_implied_at {
-            return at;
+            return at as usize;
         }
         if let Some(root) = tree.root()
-            && let Some(t) = &tree.el(root).start
+            && let Some(t) = tree.el(root).start
         {
-            return t.span.end;
+            return t.span.end_usize();
         }
         for &c in &tree.node(super::tree::DOCUMENT).children {
-            if let NodeData::Doctype { span, .. } = &tree.node(c).data {
-                return span.end;
+            if let NodeData::Doctype(d) = &tree.node(c).data {
+                return d.span.end_usize();
             }
         }
         0
@@ -422,17 +424,17 @@ impl FrameDoc {
             return self.source.len();
         };
         let e = tree.el(head);
-        let at = match &e.end {
-            Some(end) => end.start,
-            None => e.closed_at.max(tree.content_end(head)),
+        let at = match e.end() {
+            Some(end) => end.start_usize(),
+            None => (e.closed_at as usize).max(tree.content_end(head)),
         };
         let open_inside = tree.elements_from(head).skip(1).any(|n| {
             let d = tree.el(n);
-            d.end.is_none()
+            d.end().is_none()
                 && !super::serialize::is_void_element(d.ns, &d.name)
                 && !(d.ns != super::tree::Namespace::Html
-                    && d.start.as_ref().is_some_and(|t| t.self_closing))
-                && d.closed_at >= at
+                    && d.start.is_some_and(|t| t.self_closing))
+                && (d.closed_at as usize) >= at
         });
         if open_inside {
             self.head_start_slot()
@@ -491,16 +493,17 @@ impl FrameDoc {
         if ids {
             for n in tree.elements() {
                 let e = tree.el(n);
-                if let Some(t) = &e.start
+                if let Some(t) = e.start
                     && e.id != 0
-                    && !inside(t.span.start)
+                    && !inside(t.span.start_usize())
                     && !unmarked.contains(&n)
                 {
+                    let at = t.attrs_end as usize;
                     edits.push((
-                        t.attrs_end,
+                        at,
                         1,
                         FormEdit {
-                            at: t.attrs_end,
+                            at,
                             del: 0,
                             ins: format!(" data-uo-id=\"e{}\"", e.id),
                             supplied: false,
@@ -666,12 +669,12 @@ impl FrameDoc {
                 .children
                 .iter()
                 .find_map(|&c| match &t.node(c).data {
-                    NodeData::Doctype {
-                        name,
-                        public_id,
-                        system_id,
-                        span,
-                    } => Some((name.clone(), public_id.clone(), system_id.clone(), span.end)),
+                    NodeData::Doctype(d) => Some((
+                        d.name.clone(),
+                        d.public_id.clone(),
+                        d.system_id.clone(),
+                        d.span.end_usize(),
+                    )),
                     _ => None,
                 })
         };
@@ -731,7 +734,7 @@ impl FrameDoc {
             let x = tree.el(a);
             if !kinds.iter().any(|&k| {
                 let y = tree.el(k);
-                x.ns == y.ns && x.name == y.name && same_attrs(&x.attrs, &y.attrs)
+                x.ns == y.ns && x.name == y.name && same_attrs(tree.el_attrs(x), tree.el_attrs(y))
             }) {
                 kinds.push(a);
             }
@@ -742,7 +745,9 @@ impl FrameDoc {
                 x.start.is_some()
                     && kinds.iter().any(|&k| {
                         let y = tree.el(k);
-                        x.ns == y.ns && x.name == y.name && same_attrs(&x.attrs, &y.attrs)
+                        x.ns == y.ns
+                            && x.name == y.name
+                            && same_attrs(tree.el_attrs(x), tree.el_attrs(y))
                     })
             })
             .collect()

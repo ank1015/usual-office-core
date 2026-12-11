@@ -1,8 +1,8 @@
 // The document tabs use the model’s ribbon and File menu.
 
 import './doc.css';
-import { memo, useEffect } from 'react';
-import { setRibbonTab } from '../editor/ribbon/commands.ts';
+import { type ComponentType, memo, useCallback, useEffect, useMemo, useRef } from 'react';
+import { setRibbonTab, useSearching } from '../editor/ribbon/commands.ts';
 import { PictureRibbon } from './picture/PictureRibbon.tsx';
 import { selectedPictureEnd } from './picture/edits.ts';
 
@@ -53,25 +53,56 @@ function contextualTabs({ index, selection, body, selectedLinkedTable }: DocView
         ? TABLE_TABS
         : TABS;
 }
-export const DocRibbon = memo(function DocRibbon(props: DocRibbonProps) {
-  const tabs = useDocView(contextualTabs);
+const PICTURE_TAB: RibbonTabSpec = { name: 'Picture', Commands: PictureRibbon };
+
+const RIBBON_END = (
+  <div className="doc-mode">
+    <ModeMenu />
+    <CommentsButton />
+  </div>
+);
+
+/** Gates hidden Docs ribbon tabs (mirroring Sheets' `WorkbookRibbon`): keeps each tab mounted so
+ * command search finds every command, while freezing `DocRibbonContext` while hidden. */
+const DocTabBody = memo(function DocTabBody({
+  Commands,
+  shown,
+  ribbon,
+}: {
+  Commands: ComponentType;
+  shown: boolean;
+  ribbon: DocRibbonProps;
+}) {
+  const searching = useSearching();
+  const active = shown || searching;
+  const kept = useRef(ribbon);
+  if (active) kept.current = ribbon;
+  const body = useMemo(() => <Commands />, [Commands]);
+  return <DocRibbonContext value={kept.current}>{body}</DocRibbonContext>;
+});
+
+export const DocRibbon = memo(function DocRibbon({ state, actions }: DocRibbonProps) {
+  const baseTabs = useDocView(contextualTabs);
   const picture = useDocView(({ index, selection }) =>
     Boolean(index && selection && selectedPictureEnd(index, selection)),
   );
   useEffect(() => {
     if (picture) setRibbonTab({ tab: 'Picture', collapsed: false });
   }, [picture]);
+  const tabs = useMemo(
+    () => (picture ? [...baseTabs, PICTURE_TAB] : baseTabs),
+    [baseTabs, picture],
+  );
+  const ribbonValue = useMemo<DocRibbonProps>(() => ({ state, actions }), [state, actions]);
+  const renderTab = useCallback(
+    (Commands: ComponentType, shown: boolean) => (
+      <DocTabBody Commands={Commands} shown={shown} ribbon={ribbonValue} />
+    ),
+    [ribbonValue],
+  );
   return (
-    <DocRibbonContext value={props}>
-      <Ribbon
-        end={
-          <div className="doc-mode">
-            <ModeMenu />
-            <CommentsButton />
-          </div>
-        }
-        tabs={picture ? [...tabs, { name: 'Picture', Commands: PictureRibbon }] : tabs}
-      />
+    <DocRibbonContext value={ribbonValue}>
+      <Ribbon end={RIBBON_END} tabs={tabs} renderTab={renderTab} />
     </DocRibbonContext>
   );
 });

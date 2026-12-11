@@ -71,7 +71,19 @@ export type GridExtent = { usedWidth: number; usedHeight: number; width: number;
  */
 export function useGridViewport(extent: GridExtent, zoom = 1) {
   const ref = useRef<HTMLDivElement>(null);
+  const cachedRect = useRef<DOMRect | undefined>(undefined);
   const anchors = useRef<{ x?: ScrollAxis; y?: ScrollAxis }>({});
+  const invalidateRect = useCallback(() => {
+    cachedRect.current = undefined;
+  }, []);
+  const rect = useCallback(() => {
+    if (cachedRect.current !== undefined) return cachedRect.current;
+    const grid = ref.current;
+    if (!grid) return undefined;
+    const measured = grid.getBoundingClientRect();
+    cachedRect.current = measured;
+    return measured;
+  }, []);
   const [view, setView] = useState({ x: emptyAxis, y: emptyAxis });
   // While a scroll bar's thumb is dragged, the extent stays as it was when the drag began.
   const [held, setHeld] = useState<{ width: number; height: number }>();
@@ -122,11 +134,20 @@ export function useGridViewport(extent: GridExtent, zoom = 1) {
   useLayoutEffect(() => {
     const grid = ref.current;
     if (!grid) return;
+    cachedRect.current = undefined;
     sync();
-    const observer = new ResizeObserver(sync);
+    const onResize = () => {
+      cachedRect.current = undefined;
+      sync();
+    };
+    const observer = new ResizeObserver(onResize);
     observer.observe(grid);
-    return () => observer.disconnect();
-  }, [sync]);
+    window.addEventListener('resize', invalidateRect);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', invalidateRect);
+    };
+  }, [sync, invalidateRect]);
 
   function scrollTo(left: number, top: number) {
     const grid = ref.current;
@@ -153,6 +174,8 @@ export function useGridViewport(extent: GridExtent, zoom = 1) {
     ref,
     view,
     read,
+    rect,
+    invalidateRect,
     sync,
     scrollTo,
     hold,

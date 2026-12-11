@@ -6,5 +6,13 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+serde = ["dep:serde"]
+
+[dependencies]
+usual-base = { path = "../base" }
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+serde = { version = "1", features = ["derive"], optional = true }
+
 [lints]
 workspace = true

@@ -86,6 +86,7 @@ pub fn read(bytes: &[u8]) -> Result<(Workbook, Vec<String>), Error> {
 ///
 /// # Errors
 /// Returns the same file errors as [`read`].
+#[allow(clippy::too_many_lines)]
 pub fn read_with_prefix(bytes: &[u8], prefix: &str) -> Result<(Workbook, Vec<String>), Error> {
     let zip = Archive::new(bytes).map_err(Error::InvalidFile)?;
     let root = relationships(&zip, "")?;
@@ -148,17 +149,24 @@ pub fn read_with_prefix(bytes: &[u8], prefix: &str) -> Result<(Workbook, Vec<Str
         }
         let id = format!("{prefix}sheet-{}", index + 1);
         book.add_sheet(id.clone(), s.a("name").unwrap_or("").into())?;
-        let sheet = book.sheet_mut(&id)?;
-        sheet.hidden = matches!(s.a("state"), Some("hidden" | "veryHidden"));
+        let sheet_idx = book.sheet_index(&id)?;
+        book.sheets[sheet_idx].hidden = matches!(s.a("state"), Some("hidden" | "veryHidden"));
         if s.a("state") == Some("veryHidden") {
             omitted.insert("very hidden state (sheet is hidden)".into());
         }
         let mut root = part(&zip, &r.target)?;
         palette.resolve(&mut root, &mut omitted);
         unsupported_worksheet_parts(&root, &mut omitted);
-        sheet.protection = protection::read(&root)?;
-        grid::read(sheet, &root, &strings, &styles, &mut omitted)?;
-        outline::read(sheet, &root);
+        book.sheets[sheet_idx].protection = protection::read(&root)?;
+        grid::read(
+            &mut book.sheets[sheet_idx],
+            &mut book.styles,
+            &root,
+            &strings,
+            &styles,
+            &mut omitted,
+        )?;
+        outline::read(&mut book.sheets[sheet_idx], &root);
         let sheet_rels = relationships(&zip, &r.target)?;
         if let Some(path) = related(&sheet_rels, "drawing") {
             drawings.push((id.clone(), path.to_owned()));
@@ -216,11 +224,8 @@ fn finish_calculation(
     for (index, cache) in caches.into_iter().enumerate() {
         for (at, value) in cache {
             let place = crate::formula::Place { sheet: index, at };
-            let input = book.sheets[index].cells.get(&at);
-            if let Some(input) = input
-                && input.starts_with('=')
-            {
-                let result = book.formulas.value(place, input);
+            if book.sheets[index].cells.get_formula(at).is_some() {
+                let result = book.formulas.formula_value(place);
                 if result != value
                     && (manual || book.formulas.needs_imported_result(place, &result))
                 {
@@ -257,7 +262,7 @@ fn read_names(
         .into_iter()
         .flat_map(|d| d.children_s("definedName"))
         .collect();
-    usual_ooxml::sort::sort_by(&mut names, |a, b| {
+    usual_base::sort::sort_by(&mut names, |a, b| {
         (a.a("localSheetId"), a.a("name")).cmp(&(b.a("localSheetId"), b.a("name")))
     });
     let mut count = 0;
@@ -281,7 +286,12 @@ fn read_names(
             anchor: None,
         };
         let label = definition.name.clone();
-        if book.apply_op(Op::SetDefinedName { definition }).is_err() {
+        if book
+            .apply_op(Op::SetDefinedName {
+                definition: Box::new(definition),
+            })
+            .is_err()
+        {
             omitted.insert(format!("defined name {label}"));
         } else {
             count += 1;

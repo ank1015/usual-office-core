@@ -40,6 +40,9 @@ export type PaintOptions = {
   /** Objects drawn moved, resized or turned while a gesture goes on: a matrix in slide px put
    * before each one's own, by its id. */
   changed?: ReadonlyMap<string, Matrix> | undefined;
+  /** Which items to draw during a gesture: all (default), only static items excluding `changed`
+   * (for snapshotting to an offscreen canvas), or only `changed` items composited on top. */
+  layer?: 'all' | 'static' | 'changed' | undefined;
   /** Where the slide's top left is on the canvas, in device pixels; nothing is clipped to the
    * slide, so objects off it are drawn over what is around it (the editor's backdrop). */
   offset?: { x: number; y: number } | undefined;
@@ -57,10 +60,16 @@ export function paintSlide(ctx: Ctx, list: DisplayList, options: PaintOptions): 
 /** An item drawn where a gesture takes it, its own or a group child's. */
 function paintChanged(ctx: Ctx, item: Item, options: PaintOptions): void {
   const m = options.changed?.get(item.id);
-  if (m) withTransform(ctx, m, () => paintItem(ctx, item, options));
-  else if (item.type === 'group' && options.changed?.size)
+  const layer = options.layer ?? 'all';
+  if (m) {
+    if (layer !== 'static') withTransform(ctx, m, () => paintItem(ctx, item, options));
+    return;
+  }
+  if (item.type === 'group' && options.changed?.size) {
     for (const child of item.items) paintChanged(ctx, child, options);
-  else paintItem(ctx, item, options);
+    return;
+  }
+  if (layer !== 'changed') paintItem(ctx, item, options);
 }
 
 function paintItem(ctx: Ctx, item: Item, options: PaintOptions): void {
@@ -190,10 +199,38 @@ function strokeWith(ctx: Ctx, line: Stroke, box: ReturnType<typeof bounds>): boo
   return true;
 }
 
+type PathBounds = { x: number; y: number; w: number; h: number };
+type CachedPath = { path: Path2D; box: PathBounds };
+
+const pathItemCache = new WeakMap<object, CachedPath>();
+const MAX_PATH_STRING_CACHE = 512;
+const pathStringCache = new Map<string, CachedPath>();
+
+/** Cached `Path2D` and SVG path bounds: keyed by path item identity (`WeakMap`) with a bounded
+ * string LRU fallback so repeated frames during drag/resize never re-parse SVG path strings. */
+export function cachedPathGeometry(item: { d: string }): CachedPath {
+  const byObj = pathItemCache.get(item);
+  if (byObj !== undefined) return byObj;
+  let entry = pathStringCache.get(item.d);
+  if (entry !== undefined) {
+    // Refresh LRU order.
+    pathStringCache.delete(item.d);
+    pathStringCache.set(item.d, entry);
+  } else {
+    entry = { path: new Path2D(item.d), box: bounds(item.d) };
+    if (pathStringCache.size >= MAX_PATH_STRING_CACHE) {
+      const oldest = pathStringCache.keys().next().value;
+      if (oldest !== undefined) pathStringCache.delete(oldest);
+    }
+    pathStringCache.set(item.d, entry);
+  }
+  pathItemCache.set(item, entry);
+  return entry;
+}
+
 function paintPath(ctx: Ctx, item: Extract<Item, { type: 'path' }>, options: PaintOptions) {
   withTransform(ctx, item.transform, () => {
-    const path = new Path2D(item.d);
-    const box = bounds(item.d);
+    const { path, box } = cachedPathGeometry(item);
     const fx = item.effects;
     underEffects(
       ctx,

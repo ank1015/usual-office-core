@@ -3,33 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::validate::check_time;
-use crate::{Document, Error};
-const MAX_INPUT_LEN: usize = 32767;
-
-/// One message of a thread: its first, or a reply.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Comment {
-    /// Unique among all comments in the document.
-    pub id: String,
-    /// Who wrote it, as the app names people (a name, an email or a user ID).
-    pub author: String,
-    pub text: String,
-    /// When it was written, in milliseconds since 1970 (JavaScript's `Date.now()`).
-    pub at: f64,
-    /// When its text was last edited, if it was.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub edited_at: Option<f64>,
-}
-
-impl Comment {
-    pub(crate) fn check(&self) -> Result<(), Error> {
-        check_message(Some(&self.author), &self.text, self.at)
-    }
-}
+use crate::{Comment, Document, Error};
 
 /// A comment thread on a text range. Its ID is its first message's.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,31 +39,18 @@ impl CommentThread {
     }
 }
 
-/// The longest author name a comment keeps.
-const MAX_AUTHOR_LEN: usize = 256;
+pub(crate) fn check_comment(comment: &Comment) -> Result<(), Error> {
+    check_message(Some(&comment.author), &comment.text, comment.at)
+}
 
 fn check_message(author: Option<&str>, text: &str, at: f64) -> Result<(), Error> {
-    if let Some(author) = author
-        && (author.trim().is_empty() || author.chars().count() > MAX_AUTHOR_LEN)
-    {
-        return Err(Error::InvalidComment(
-            "a comment's author is 1 to 256 characters",
-        ));
-    }
-    if text.trim().is_empty() {
-        return Err(Error::InvalidComment("a comment's text is empty"));
-    }
-    if text.chars().count() > MAX_INPUT_LEN {
-        return Err(Error::InvalidComment(
-            "comment text exceeds 32767 characters",
-        ));
-    }
-    if !check_time(at) {
-        return Err(Error::InvalidComment(
-            "a comment's time is milliseconds since 1970, not negative",
-        ));
-    }
-    Ok(())
+    usual_base::validate::check_comment_message(
+        author,
+        text,
+        at,
+        "comment text exceeds 32767 characters",
+    )
+    .map_err(Error::InvalidComment)
 }
 
 /// Locate a message in the document’s comment threads.
@@ -132,7 +93,7 @@ impl Document {
     ) -> Result<(), Error> {
         crate::doc::review::check_range(&self.doc, &range)?;
         self.check_new_comment_id(&message.id)?;
-        message.check()?;
+        crate::comments::check_comment(&message)?;
         self.comments.push(CommentThread {
             id: message.id.clone(),
             from: Some(range.from),
@@ -147,7 +108,7 @@ impl Document {
     pub(super) fn reply_comment(&mut self, thread: &str, message: Comment) -> Result<(), Error> {
         let found = self.thread(thread)?;
         self.check_new_comment_id(&message.id)?;
-        message.check()?;
+        crate::comments::check_comment(&message)?;
         let thread = &mut self.comments[found.thread];
         // Replying to a resolved thread reopens it.
         thread.resolved = false;

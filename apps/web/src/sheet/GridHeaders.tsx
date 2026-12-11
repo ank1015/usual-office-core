@@ -2,7 +2,7 @@
 // the boundaries that show hidden ones again.
 
 import { type Range, type TableView, toA1 } from '@usual-office/core/sheets';
-import type { PointerEvent } from 'react';
+import { memo, type PointerEvent } from 'react';
 
 import { openFilterMenu, useSheetFilter } from './filter/sheetFilter.ts';
 import { FilterIcon } from './filter/FilterMarks.tsx';
@@ -60,7 +60,7 @@ function own(e: PointerEvent) {
   e.preventDefault();
 }
 
-export function ColumnHeaders({
+export const ColumnHeaders = memo(function ColumnHeaders({
   axis,
   items,
   ranges,
@@ -154,9 +154,9 @@ export function ColumnHeaders({
       ))}
     </>
   );
-}
+});
 
-export function RowHeaders({
+export const RowHeaders = memo(function RowHeaders({
   axis,
   items,
   ranges,
@@ -234,4 +234,4 @@ export function RowHeaders({
       ))}
     </div>
   );
-}
+});

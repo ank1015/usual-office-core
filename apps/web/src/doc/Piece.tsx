@@ -128,6 +128,14 @@ export function Piece(props: PieceProps) {
   );
 }
 
+function sameDocStyle(a: DocStyle, b: DocStyle): boolean {
+  if (a === b) return true;
+  const keys = Object.keys(a) as (keyof DocStyle)[];
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const k of keys) if (!Object.is(a[k], b[k])) return false;
+  return true;
+}
+
 /** A piece drawn from inputs its caller read: see `ParagraphPieces`. */
 export const ParagraphText = memo(
   function ParagraphText({
@@ -156,11 +164,23 @@ export const ParagraphText = memo(
     const shown = shownParagraph(style, paragraph);
     const showMarks = useContext(FormattingMarks);
     const el = useRef<HTMLParagraphElement>(null);
+    const hasTabs = (paragraph.runs ?? []).some((r) => !r.object && r.text.includes('\t'));
+    const tabStops = paragraph.tabStops;
+    const tabSpec = useRef({ tabStops, interval });
     useLayoutEffect(() => {
+      tabSpec.current = { tabStops, interval };
+      if (!hasTabs) return;
       const p = el.current;
-      if (!p || !p.querySelector('[data-tab]')) return;
-      const measure = () => layoutTabs(p, paragraph.tabStops, interval);
-      measure();
+      if (p && p.querySelector('[data-tab]')) layoutTabs(p, tabStops, interval);
+    });
+    useLayoutEffect(() => {
+      if (!hasTabs) return;
+      const p = el.current;
+      if (!p) return;
+      const measure = () => {
+        const { tabStops: stops, interval: step } = tabSpec.current;
+        if (p.querySelector('[data-tab]')) layoutTabs(p, stops, step);
+      };
       const observer = new ResizeObserver(measure);
       observer.observe(p);
       document.fonts.addEventListener('loadingdone', measure);
@@ -168,7 +188,7 @@ export const ParagraphText = memo(
         observer.disconnect();
         document.fonts.removeEventListener('loadingdone', measure);
       };
-    });
+    }, [hasTabs, el, tabSpec]);
     const border = (edge: NonNullable<Paragraph['borders']>['bottom']) =>
       edge &&
       px(edge.width) +
@@ -306,6 +326,7 @@ export const ParagraphText = memo(
         data-to={to}
         data-label={first ? paragraph.label : undefined}
         data-has-objects={runs.some((run) => run.marks.object !== undefined) || undefined}
+        data-break-caret={breakEnd && cellCaret === to ? '' : undefined}
         style={css}
       >
         <WrapSpace id={paragraph.id} from={from} />
@@ -402,7 +423,7 @@ export const ParagraphText = memo(
     JSON.stringify(a.edges.bottom) === JSON.stringify(b.edges.bottom) &&
     JSON.stringify(a.noteKinds) === JSON.stringify(b.noteKinds) &&
     a.replica === b.replica &&
-    a.style === b.style &&
+    sameDocStyle(a.style, b.style) &&
     a.from === b.from &&
     a.to === b.to &&
     a.first === b.first &&

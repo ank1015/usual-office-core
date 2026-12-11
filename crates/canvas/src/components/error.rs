@@ -1,89 +1,20 @@
-//! Why a component operation was refused.
-
-use std::fmt;
-
-/// The kind of refusal: the README's shared codes and the ones CANVAS-COMP adds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Code {
-    NotFound,
-    DuplicateId,
-    InvalidValue,
-    Locked,
-    Conflict,
-    TooLarge,
-    /// A library component is changed on its library tab.
-    Linked,
-    /// The component is soft-deleted.
-    Deleted,
-    /// A template would contain itself, or nest deeper than allowed.
-    Nesting,
-    /// An import would replace a component of this tab with the same id.
-    IdClash,
-}
+//! Why a component operation was refused: re-exports the unified [`usual_base::Error`].
 
 /// A refused component operation. A refused operation changes nothing.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Error {
-    pub code: Code,
-    pub message: String,
-}
+pub type Error = usual_base::Error;
 
-impl Error {
-    pub(crate) fn new(code: Code, message: impl Into<String>) -> Self {
-        Self {
-            code,
-            message: message.into(),
-        }
-    }
-
-    pub(crate) fn invalid(message: impl Into<String>) -> Self {
-        Self::new(Code::InvalidValue, message)
-    }
-
-    pub(crate) fn not_found(message: impl Into<String>) -> Self {
-        Self::new(Code::NotFound, message)
-    }
-
-    /// The code string.
-    pub fn code(&self) -> &'static str {
-        match self.code {
-            Code::NotFound => "not_found",
-            Code::DuplicateId => "duplicate_id",
-            Code::InvalidValue => "invalid_value",
-            Code::Locked => "locked",
-            Code::Conflict => "conflict",
-            Code::TooLarge => "too_large",
-            Code::Linked => "linked",
-            Code::Deleted => "deleted",
-            Code::Nesting => "nesting",
-            Code::IdClash => "id_clash",
-        }
-    }
-
-    /// What was wrong.
-    pub fn message(&self) -> &str {
-        &self.message
-    }
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {}", self.code(), self.message)
-    }
-}
-
-impl std::error::Error for Error {}
-
-impl From<crate::tokens::Error> for Error {
-    fn from(error: crate::tokens::Error) -> Self {
-        let code = match error.code() {
-            "not_found" => Code::NotFound,
-            "duplicate_id" => Code::DuplicateId,
-            "too_large" => Code::TooLarge,
-            _ => Code::InvalidValue,
-        };
-        Error::new(code, error.message)
-    }
+/// Shared code constants for component refusals.
+pub mod code {
+    pub const NOT_FOUND: &str = "not_found";
+    pub const DUPLICATE_ID: &str = "duplicate_id";
+    pub const INVALID_VALUE: &str = "invalid_value";
+    pub const LOCKED: &str = "locked";
+    pub const CONFLICT: &str = "conflict";
+    pub const TOO_LARGE: &str = "too_large";
+    pub const LINKED: &str = "linked";
+    pub const DELETED: &str = "deleted";
+    pub const NESTING: &str = "nesting";
+    pub const ID_CLASH: &str = "id_clash";
 }
 
 /// A warning that did not refuse the batch (CANVAS-COMP-026, CANVAS-AGENT-024).

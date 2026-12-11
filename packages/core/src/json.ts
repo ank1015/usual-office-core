@@ -13,3 +13,57 @@ export function toJson(value: unknown): string {
 export function parseJson<T>(raw: string): T {
   return JSON.parse(raw) as T;
 }
+
+/** Concatenates binary payloads into one buffer with each slice's byte length. */
+export function packBinaries(parts: Uint8Array[]): { data: Uint8Array; lengths: Uint32Array } {
+  const lengths = Uint32Array.from(parts, (part) => part.length);
+  const data = new Uint8Array(lengths.reduce((sum, length) => sum + length, 0));
+  let at = 0;
+  for (const part of parts) {
+    data.set(part, at);
+    at += part.length;
+  }
+  return { data, lengths };
+}
+
+/**
+ * Serializes operations that carry sideband `Uint8Array` payloads (or `{ asset: sha256 }` refs
+ * resolved via `resolveAsset`) as `{ "$bytes": index }` beside one packed buffer, replacing lone
+ * UTF-16 surrogates with U+FFFD and omitting `undefined`.
+ */
+export function opsToJsonWithBinaries(
+  input: unknown,
+  resolveAsset?: (id: string) => Uint8Array | undefined,
+): {
+  json: string;
+  data: Uint8Array;
+  lengths: Uint32Array;
+  binaries: Uint8Array[];
+} {
+  const binaries: Uint8Array[] = [];
+  const json = JSON.stringify(input, (key, value: unknown) => {
+    if (value instanceof Uint8Array) {
+      binaries.push(value);
+      return { $bytes: binaries.length - 1 };
+    }
+    if (
+      key === 'bytes' &&
+      resolveAsset !== undefined &&
+      typeof value === 'object' &&
+      value !== null &&
+      !Array.isArray(value) &&
+      'asset' in value &&
+      typeof (value as { asset: unknown }).asset === 'string' &&
+      !('$bytes' in value)
+    ) {
+      const resolved = resolveAsset((value as { asset: string }).asset);
+      if (resolved !== undefined) {
+        binaries.push(resolved);
+        return { $bytes: binaries.length - 1 };
+      }
+    }
+    if (typeof value === 'string') return value.replace(loneSurrogate, '\uFFFD');
+    return value;
+  });
+  return { json, ...packBinaries(binaries), binaries };
+}

@@ -323,9 +323,6 @@ mod double_option {
 }
 
 /// As few cells as typing changes are worked out as typing works them out; more, or anything
-/// else formulas read, and every formula is.
-const EDITS_WORKED_OUT_ALONE: usize = 32;
-
 fn invalid(why: &'static str) -> Error {
     Error::InvalidRestore(why)
 }
@@ -408,7 +405,7 @@ impl SheetParts {
         {
             return Err(invalid("a link cannot carry a note author"));
         }
-        check_regions(&sheet.formats, self.formats.as_ref(), sheet.bounds())?;
+        check_region_ranges(&sheet.formats, self.formats.as_ref(), sheet.bounds())?;
         check_regions(
             &sheet.horizontal,
             self.horizontal.as_ref(),
@@ -466,12 +463,13 @@ impl SheetParts {
         }
         // Merges put back, over the inputs the sheet keeps.
         if self.merges.is_some() {
-            for merge in merges {
+            for &merge in merges {
                 let start = CellRef::new(merge.start_row, merge.start_col)?;
-                let end = CellRef::new(merge.end_row, merge.end_col)?;
-                let kept = sheet.cells.range(start..=end).any(|(&at, _)| {
-                    covered(merge, at) && restored.get(&at).copied() != Some(false)
-                });
+                CellRef::new(merge.end_row, merge.end_col)?;
+                let kept = sheet
+                    .cells
+                    .range(merge)
+                    .any(|(at, _)| at != start && restored.get(&at).copied() != Some(false));
                 if kept {
                     return Err(Error::InvalidMerge);
                 }
@@ -482,7 +480,11 @@ impl SheetParts {
 
     /// Puts the parts back into a sheet they were checked against. Says which cells' inputs
     /// changed.
-    fn put_into(self, sheet: &mut Sheet) -> Vec<CellRef> {
+    fn put_into(
+        self,
+        sheet: &mut Sheet,
+        styles: &mut crate::style_table::StyleTable,
+    ) -> Vec<CellRef> {
         let mut cells = Vec::new();
         if let Some(policy) = self.protection {
             sheet.protection = policy;
@@ -502,12 +504,12 @@ impl SheetParts {
                 col: cell.col,
             };
             match cell.input {
-                Some(input) => sheet.cells.insert(at, input.into()),
-                None => sheet.cells.remove(&at),
+                Some(input) => sheet.cells.insert(at, &input),
+                None => sheet.cells.remove(at),
             };
             cells.push(at);
         }
-        put_regions(&mut sheet.formats, self.formats);
+        put_format_regions(&mut sheet.formats, styles, self.formats);
         put_regions(&mut sheet.horizontal, self.horizontal);
         put_regions(&mut sheet.vertical, self.vertical);
         put_regions(&mut sheet.validation, self.validation);
@@ -570,10 +572,18 @@ fn check_regions<T>(
     restore: Option<&RegionsRestore<T>>,
     bounds: Range,
 ) -> Result<(), Error> {
+    check_region_ranges(regions, restore, bounds)
+}
+
+fn check_region_ranges<T, U>(
+    regions: &Regions<T>,
+    restore: Option<&RegionsRestore<U>>,
+    bounds: Range,
+) -> Result<(), Error> {
     let Some(restore) = restore else {
         return Ok(());
     };
-    let mut kept: Vec<Range> = regions.0.iter().map(|r| r.range).collect();
+    let mut kept: Vec<Range> = regions.iter().map(|r| r.range).collect();
     for range in &restore.removed {
         match kept.binary_search(range) {
             Ok(index) => {
@@ -589,7 +599,7 @@ fn check_regions<T>(
     {
         return Err(invalid("a rectangle to put back is not on the sheet"));
     }
-    usual_ooxml::sort::sort(&mut added);
+    usual_base::sort::sort(&mut added);
     for (i, range) in added.iter().enumerate() {
         let upper = kept.partition_point(|r| r.start_row <= range.end_row);
         if kept[..upper]
@@ -608,9 +618,30 @@ pub(crate) fn put_regions<T>(regions: &mut Regions<T>, restore: Option<RegionsRe
         return;
     };
     let removed: BTreeSet<Range> = restore.removed.into_iter().collect();
-    regions.0.retain(|r| !removed.contains(&r.range));
-    regions.0.extend(restore.added);
-    usual_ooxml::sort::sort_by_key(&mut regions.0, |r| r.range);
+    regions.mutate_sorted(|items| {
+        items.retain(|r| !removed.contains(&r.range));
+        items.extend(restore.added);
+        usual_base::sort::sort_by_key(items, |r| r.range);
+    });
+}
+
+pub(crate) fn put_format_regions(
+    regions: &mut Regions<crate::style_table::StyleId>,
+    styles: &mut crate::style_table::StyleTable,
+    restore: Option<RegionsRestore<CellFormat>>,
+) {
+    let Some(restore) = restore else {
+        return;
+    };
+    let removed: BTreeSet<Range> = restore.removed.into_iter().collect();
+    regions.mutate_sorted(|items| {
+        items.retain(|r| !removed.contains(&r.range));
+        items.extend(restore.added.into_iter().map(|r| Region {
+            range: r.range,
+            value: styles.intern(r.value),
+        }));
+        usual_base::sort::sort_by_key(items, |r| r.range);
+    });
 }
 
 fn put_texts(map: &mut BTreeMap<CellRef, String>, texts: Option<Vec<CellText>>) {
@@ -677,6 +708,7 @@ pub(crate) fn put_list<T: Identified + Clone>(
 
 impl Workbook {
     /// Makes a file the workbook, keeping the time its formulas see.
+    #[cfg(feature = "json-snapshots")]
     pub(crate) fn replace_with(&mut self, file: &str) -> Result<(), Error> {
         let mut next = crate::file::from_json(file)?;
         // The bytes this copy was given stay with it, whatever the file names.
@@ -691,11 +723,19 @@ impl Workbook {
         }
         if self.formulas.is_tracking_recalc() {
             // Every formula was worked out again, before the new workbook was followed.
-            next.track_recalc(true);
+            next.formulas.track_recalc(true);
             next.formulas.note_all_recalculated();
         }
         *self = next;
         Ok(())
+    }
+
+    #[cfg(not(feature = "json-snapshots"))]
+    #[allow(clippy::unused_self)]
+    pub(crate) fn replace_with(&mut self, _file: &str) -> Result<(), Error> {
+        Err(Error::InvalidFile(
+            "JSON workbook snapshots are disabled in this build".into(),
+        ))
     }
 
     fn note_restored_formats(
@@ -714,6 +754,7 @@ impl Workbook {
     }
 
     /// Applies a [`Restore`]: checks all of it, then puts it back.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn restore(&mut self, restore: Restore) -> Result<(), Error> {
         self.check_restore(&restore)?;
         if let Some(locked) = restore.structure_protected {
@@ -737,13 +778,14 @@ impl Workbook {
         let mut values = structural;
         for id in &restore.drop {
             let index = self.sheet_index(id)?;
-            self.sheets.remove(index);
+            let removed = self.sheets.remove(index);
+            self.record_deleted_sheet_chunks(&removed);
         }
         let mut puts = restore.put;
-        usual_ooxml::sort::sort_by_key(&mut puts, |put| put.at);
+        usual_base::sort::sort_by_key(&mut puts, |put| put.at);
         for put in puts {
             let mut sheet = Sheet::new(put.id, String::new());
-            put.parts.put_into(&mut sheet);
+            put.parts.put_into(&mut sheet, &mut self.styles);
             let at = (put.at as usize).min(self.sheets.len());
             self.sheets.insert(at, sheet);
         }
@@ -752,7 +794,9 @@ impl Workbook {
             let index = self.sheet_index(&part.sheet)?;
             values |= part.parts.changes_values();
             self.note_restored_formats(index, part.parts.formats.as_ref());
-            let cells = part.parts.put_into(&mut self.sheets[index]);
+            let cells = part
+                .parts
+                .put_into(&mut self.sheets[index], &mut self.styles);
             // A table's header cell names its column, which formulas may refer to.
             values |= cells.iter().any(|&at| {
                 self.sheets[index]
@@ -781,8 +825,7 @@ impl Workbook {
                 linked.push(key);
             }
             for link in restore.links {
-                let key = link
-                    .key()
+                let key = crate::data_links::link_key(&link)
                     .ok_or_else(|| invalid("a link without an anchor"))?;
                 links.insert(key.clone(), link);
                 linked.push(key);
@@ -801,11 +844,21 @@ impl Workbook {
         if structural {
             // Sheets moved: every formula's place may have.
             self.formulas.rebuild(&self.sheets);
-        } else if values || edited.len() > EDITS_WORKED_OUT_ALONE {
+        } else if values {
             self.formulas.reindex(&self.sheets);
-        } else {
-            for place in edited {
-                self.formulas.edit(&self.sheets, place);
+        } else if !edited.is_empty() {
+            if edited.len() == 1 {
+                self.formulas.edit(&self.sheets, edited[0]);
+            } else {
+                let areas: Vec<crate::formula::Area> = edited
+                    .iter()
+                    .map(|&p| crate::formula::Area {
+                        sheet: p.sheet,
+                        first: p.at,
+                        last: p.at,
+                    })
+                    .collect();
+                self.formulas.batch_edit(&self.sheets, &edited, &areas);
             }
         }
         if !linked.is_empty() && !structural {
@@ -899,7 +952,7 @@ impl Workbook {
             }
         }
         for link in &restore.links {
-            link.check()?;
+            crate::data_links::check_link(link)?;
         }
         if let Some(defined) = &restore.names {
             let mut keys = BTreeSet::new();

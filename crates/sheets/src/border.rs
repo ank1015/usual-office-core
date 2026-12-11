@@ -4,59 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::format::normalize_color;
 use crate::{Change, Error, Range};
-
-/// A stroke on an edge of a cell.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct Border {
-    pub style: BorderStyle,
-    pub color: String,
-}
-
-/// The stroke styles supported on a cell edge: Excel's thirteen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum BorderStyle {
-    Hairline,
-    Solid,
-    SolidMedium,
-    SolidThick,
-    Dashed,
-    Dotted,
-    Double,
-    MediumDashed,
-    DashDot,
-    MediumDashDot,
-    DashDotDot,
-    MediumDashDotDot,
-    SlantDashDot,
-}
-
-impl BorderStyle {
-    /// Which of two lines on the same edge Excel draws: the heavier one, then by its style.
-    #[cfg(feature = "files")]
-    pub(crate) fn weight(self) -> u8 {
-        match self {
-            Self::Hairline => 0,
-            Self::Dotted => 1,
-            Self::DashDotDot => 2,
-            Self::DashDot => 3,
-            Self::Dashed => 4,
-            Self::Solid => 5,
-            Self::MediumDashDotDot => 6,
-            Self::SlantDashDot => 7,
-            Self::MediumDashDot => 8,
-            Self::MediumDashed => 9,
-            Self::SolidMedium => 10,
-            Self::SolidThick => 11,
-            Self::Double => 12,
-        }
-    }
-}
+pub use usual_base::{Border, BorderEdge, BorderLines, BorderStyle};
 
 /// Changes to the sides or inside lines of a range.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -84,16 +32,6 @@ pub struct BorderPatch {
     pub inner_vertical: Change<Border>,
 }
 
-/// One marked line segment along the top or left edge at `(row, col)`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct BorderEdge {
-    pub row: u32,
-    pub col: u32,
-    pub border: Border,
-}
-
 /// The same line on the top (or left) edge of each cell of a rectangle: a horizontal one's
 /// `endRow` may be the sheet's row count, the line under its last row.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,15 +49,6 @@ pub struct BorderRegion {
 pub struct BorderRegions {
     pub horizontal: Vec<BorderRegion>,
     pub vertical: Vec<BorderRegion>,
-}
-
-/// Marked horizontal and vertical edges, each ordered by row then column.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct BorderLines {
-    pub horizontal: Vec<BorderEdge>,
-    pub vertical: Vec<BorderEdge>,
 }
 
 impl BorderPatch {

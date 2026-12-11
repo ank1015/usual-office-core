@@ -26,8 +26,7 @@ fn examples() -> Vec<Value> {
         json!({ "type": "updateShapes", "shapes": ["box", "dot"], "set": { "fill": { "type": "solid", "color": "#336699" } } }),
         json!({ "type": "deleteShapes", "shapes": ["dot"] }),
         json!({ "type": "duplicateShapes", "shapes": ["box"], "ids": { "box": "box2" }, "offset": { "x": 20, "y": 20 } }),
-        json!({ "type": "pasteFrom", "clip": { "shapes": [{ "shape": { "id": "x", "nv": { "cNvPr": { "id": 2, "name": "Rectangle 1" }, "cNvSpPr": {}, "nvPr": {} },
-                "spPr": { "geometry": { "preset": { "avLst": {}, "prst": "rect" } }, "xfrm": { "off": { "x": 0, "y": 0 }, "ext": { "cx": 952_500, "cy": 952_500 } } } } }] },
+        json!({ "type": "pasteFrom", "clip": { "shapes": "<uo:shapes><p:sp uo:id=\"x\"><p:nvSpPr><p:cNvPr id=\"2\" name=\"Rectangle 1\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"952500\" cy=\"952500\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:sp></uo:shapes>" },
                 "ids": { "x": "x2" }, "on": "s1" }),
         json!({ "type": "changeShape", "shape": "box", "geometry": "chevron", "adjust": { "adj": 30000 } }),
         json!({ "type": "setShapeStyle", "shapes": ["box"], "style": { "fill": { "index": 1, "color": { "scheme": "accent2" } }, "line": { "index": 2, "color": { "scheme": "accent2", "mods": [{ "shade": 0.5 }] } } } }),
@@ -98,7 +97,6 @@ fn examples() -> Vec<Value> {
 /// # Panics
 ///
 /// Never: the batch is the engine's own.
-#[cfg(feature = "files")]
 pub fn fixture() -> crate::Deck {
     let mut deck = crate::Deck::create(crate::template::NewSize::Widescreen).expect("a new deck");
     let ops: Vec<Op> = serde_json::from_value(json!([

@@ -4,6 +4,7 @@
 //! come with the elements module.
 
 use serde::{Deserialize, Serialize};
+use usual_base::{LinkError, LinkReference, LinkValue};
 
 use crate::apply::Tx;
 use crate::change::ChangeKind;
@@ -17,28 +18,26 @@ use crate::util::{check_id, check_name, same_name};
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
 pub struct Link {
     pub id: String,
-    #[cfg_attr(feature = "tsify", tsify(type = "unknown"))]
-    pub reference: serde_json::Value,
+    pub reference: LinkReference,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional, type = "unknown"))]
-    pub cached: Option<serde_json::Value>,
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub cached: Option<LinkValue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub checked: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional, type = "unknown"))]
-    pub error: Option<serde_json::Value>,
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub error: Option<LinkError>,
     pub shown: String,
 }
 
 impl Link {
     /// The asset a cached picture is kept in (CANVAS-LINK-009).
     pub fn cached_asset(&self) -> Option<&str> {
-        let cached = self.cached.as_ref()?;
-        if cached.get("type")?.as_str()? != "picture" {
-            return None;
+        match self.cached.as_ref()? {
+            LinkValue::Picture { asset, .. } => Some(asset.as_str()),
+            _ => None,
         }
-        cached.get("asset")?.as_str()
     }
 }
 
@@ -57,14 +56,11 @@ pub struct Anchor {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
 pub struct LinkView {
     pub id: String,
-    #[cfg_attr(feature = "tsify", tsify(type = "unknown"))]
-    pub reference: serde_json::Value,
+    pub reference: LinkReference,
     pub shown: String,
-    #[cfg_attr(feature = "tsify", tsify(type = "unknown"))]
-    pub cached: Option<serde_json::Value>,
+    pub cached: Option<LinkValue>,
     pub checked: Option<u64>,
-    #[cfg_attr(feature = "tsify", tsify(type = "unknown"))]
-    pub error: Option<serde_json::Value>,
+    pub error: Option<LinkError>,
     pub uses: Vec<LinkUse>,
 }
 
@@ -81,38 +77,8 @@ pub struct LinkUse {
 /// # Errors
 ///
 /// `invalid_value` naming what is wrong.
-pub fn check_reference(reference: &serde_json::Value) -> Result<()> {
-    use serde_json::Value;
-    let bad = |what: &str| Err(Error::invalid(format!("a link's reference: {what}")));
-    let Value::Object(map) = reference else {
-        return bad("it is { file, part?, at, shown }");
-    };
-    if let Some(key) = map
-        .keys()
-        .find(|k| !["file", "part", "at", "shown"].contains(&k.as_str()))
-    {
-        return bad(&format!("{key:?} is not one of its fields"));
-    }
-    match map.get("file") {
-        Some(Value::String(f)) if !f.is_empty() => {}
-        _ => return bad("file is the workbook's id"),
-    }
-    match map.get("part") {
-        None | Some(Value::String(_)) => {}
-        _ => return bad("part is the id of a document or sheet"),
-    }
-    match map.get("shown") {
-        Some(Value::String(_)) => {}
-        _ => return bad("shown is its text form"),
-    }
-    let Some(Value::Object(at)) = map.get("at") else {
-        return bad("at is { anchor } or { range }");
-    };
-    let one = |key: &str| matches!(at.get(key), Some(Value::String(v)) if !v.is_empty());
-    if at.len() != 1 || !(one("anchor") || one("range")) {
-        return bad("at is { anchor } or { range }");
-    }
-    Ok(())
+pub fn check_reference(reference: &LinkReference) -> Result<()> {
+    reference.check()
 }
 
 impl State {
@@ -128,7 +94,7 @@ impl State {
                 shown: link.shown.clone(),
                 cached: link.cached.clone(),
                 checked: link.checked,
-                error: link.error.clone(),
+                error: link.error,
                 uses: uses
                     .iter()
                     .filter(|(l, _)| *l == link.id)
@@ -168,7 +134,7 @@ impl Tx<'_> {
         self.record(change);
     }
 
-    pub fn set_link(&mut self, link: &str, reference: serde_json::Value) -> Result<()> {
+    pub fn set_link(&mut self, link: &str, reference: LinkReference) -> Result<()> {
         let index = self.link_index(link)?;
         check_reference(&reference)?;
         let old = self.s.links[index].clone();
@@ -193,9 +159,9 @@ impl Tx<'_> {
     pub fn refresh_link(
         &mut self,
         link: &str,
-        cached: Option<serde_json::Value>,
+        cached: Option<LinkValue>,
         checked: u64,
-        error: Option<serde_json::Value>,
+        error: Option<LinkError>,
         shown: Option<String>,
         bytes: Option<&crate::op::Bytes>,
     ) -> Result<()> {
@@ -247,24 +213,27 @@ impl Tx<'_> {
     /// asset of that id with the same bytes is the one already there.
     fn picture_asset(
         &mut self,
-        cached: Option<&serde_json::Value>,
+        cached: Option<&LinkValue>,
         bytes: &crate::op::Bytes,
     ) -> Result<()> {
-        let picture =
-            cached.filter(|c| c.get("type").and_then(serde_json::Value::as_str) == Some("picture"));
-        let Some(picture) = picture else {
+        let Some(LinkValue::Picture { asset, format, .. }) = cached else {
             return Err(Error::invalid("bytes come with a picture value"));
         };
-        let field = |name: &str| picture.get(name).and_then(serde_json::Value::as_str);
-        let asset = field("asset").ok_or_else(|| {
-            Error::invalid("a picture value names its asset: the id to add it as")
-        })?;
+        if asset.is_empty() {
+            return Err(Error::invalid(
+                "a picture value names its asset: the id to add it as",
+            ));
+        }
         if let Some(existing) = self.s.asset(asset)
-            && existing.bytes.as_slice() == bytes.data()
+            && &*existing.bytes == bytes.as_slice()
         {
             return Ok(());
         }
-        let format = field("format").unwrap_or("png").to_ascii_lowercase();
+        let format = if format.is_empty() {
+            "png".to_owned()
+        } else {
+            format.to_ascii_lowercase()
+        };
         let mime = match format.as_str() {
             "svg" => "image/svg+xml".to_owned(),
             "jpg" => "image/jpeg".to_owned(),

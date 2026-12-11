@@ -17,7 +17,7 @@ use crate::pml::ShapeChoice;
 use crate::reads::object_kind;
 use serde::Serialize;
 use std::collections::BTreeMap;
-use usual_drawingml::geometry::{AdjustHandle, CustomGeometry, Geometry, Guide, GuideList, Guides};
+use usual_drawingml::geometry::{AdjustHandle, CustomGeometry, Geometry, Guide, GuideList};
 use usual_drawingml::props::Transform;
 
 /// A placeholder as [`ObjectView`] gives it.
@@ -154,67 +154,7 @@ fn frame_of(t: Option<&Transform>) -> Frame {
     ]
 }
 
-/// How a group maps its children's space to its parent's: scale and offset on each axis.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Space {
-    sx: f64,
-    sy: f64,
-    dx: f64,
-    dy: f64,
-}
-
-pub(crate) const SAME: Space = Space {
-    sx: 1.0,
-    sy: 1.0,
-    dx: 0.0,
-    dy: 0.0,
-};
-
-impl Space {
-    fn apply(self, [x, y, w, h]: Frame) -> Frame {
-        [
-            x * self.sx + self.dx,
-            y * self.sy + self.dy,
-            w * self.sx,
-            h * self.sy,
-        ]
-    }
-
-    /// A box in slide px back in this space: `x`, `y`, `width`, `height`, each when given.
-    pub(crate) fn unapply(self, [x, y, w, h]: [Option<f64>; 4]) -> [Option<f64>; 4] {
-        [
-            x.map(|x| (x - self.dx) / self.sx),
-            y.map(|y| (y - self.dy) / self.sy),
-            w.map(|w| w / self.sx),
-            h.map(|h| h / self.sy),
-        ]
-    }
-
-    /// A group's children's space, inside this one.
-    pub(crate) fn inside(self, t: &Transform) -> Space {
-        let [x, y, w, h] = frame_of(Some(t));
-        let c = t.ch_off.as_deref();
-        let e = t.ch_ext.as_deref();
-        let cx = to_px(c.and_then(|c| c.x).unwrap_or(0));
-        let cy = to_px(c.and_then(|c| c.y).unwrap_or(0));
-        let cw = e.and_then(|e| e.cx).map_or(w, to_px);
-        let ch = e.and_then(|e| e.cy).map_or(h, to_px);
-        let sx = if cw > 0.0 { w / cw } else { 1.0 };
-        let sy = if ch > 0.0 { h / ch } else { 1.0 };
-        let local = Space {
-            sx,
-            sy,
-            dx: x - cx * sx,
-            dy: y - cy * sy,
-        };
-        Space {
-            sx: self.sx * local.sx,
-            sy: self.sy * local.sy,
-            dx: self.dx + local.dx * self.sx,
-            dy: self.dy + local.dy * self.sy,
-        }
-    }
-}
+pub(crate) use crate::edit::shapes::{SAME, Space};
 
 fn geometry_name(g: &Geometry) -> String {
     match g {
@@ -245,23 +185,31 @@ fn own_adjust(g: &Geometry) -> BTreeMap<String, f64> {
 }
 
 impl Deck {
-    fn object_view(&self, s: &ShapeChoice, space: Space, resolved: bool) -> ObjectView {
-        let r = resolved.then(|| self.resolved_shape(s.id())).flatten();
-        let transform = s
-            .transform()
-            .or_else(|| r.as_ref().and_then(|r| r.transform.as_ref()));
+    fn object_view(
+        &self,
+        owner: Owner<'_>,
+        s: &ShapeChoice,
+        space: Space,
+        resolved: bool,
+    ) -> ObjectView {
+        let transform = if resolved {
+            self.resolved_transform_in(owner, s)
+        } else {
+            s.transform()
+        };
         let [x, y, width, height] = space.apply(frame_of(transform));
-        let geometry = s
-            .shape_props()
-            .and_then(|p| p.geometry.as_deref())
-            .or_else(|| r.as_ref().and_then(|r| r.geometry.as_ref()));
+        let geometry = if resolved {
+            self.resolved_geometry_in(owner, s)
+        } else {
+            s.shape_props().and_then(|p| p.geometry.as_deref())
+        };
         let nv = s.non_visual();
         let children = match s {
             ShapeChoice::Group(_) => {
                 let inner = s.transform().map_or(space, |t| space.inside(t));
                 s.children()
                     .iter()
-                    .map(|c| self.object_view(c, inner, resolved))
+                    .map(|c| self.object_view(owner, c, inner, resolved))
                     .collect()
             }
             _ => Vec::new(),
@@ -309,9 +257,11 @@ impl Deck {
     ///
     /// `not_found` for a missing slide.
     pub fn slide_view(&self, id: &str, resolved: bool) -> Result<SlideView, Error> {
-        let Some((index, s)) = self.slides.iter().enumerate().find(|(_, s)| s.id == id) else {
+        let Some(&index) = self.index().slides.get(id) else {
             return self.layer_view(id, resolved);
         };
+        let s = &self.slides[index];
+        let owner = Owner::Slide(s);
         Ok(SlideView {
             id: s.id.clone(),
             index,
@@ -320,10 +270,10 @@ impl Deck {
             show_master_shapes: s.xml.show_master_sp != Some(false),
             own_background: s.xml.c_sld.as_deref().is_some_and(|c| c.bg.is_some()),
             revision: s.revision,
-            shapes: Owner::Slide(s)
+            shapes: owner
                 .shapes()
                 .iter()
-                .map(|x| self.object_view(x, SAME, resolved))
+                .map(|x| self.object_view(owner, x, SAME, resolved))
                 .collect(),
         })
     }
@@ -363,7 +313,7 @@ impl Deck {
             shapes: owner
                 .shapes()
                 .iter()
-                .map(|x| self.object_view(x, SAME, resolved))
+                .map(|x| self.object_view(owner, x, SAME, resolved))
                 .collect(),
         })
     }
@@ -411,10 +361,7 @@ impl Deck {
                                     if matches!(kind.as_str(), "dt" | "ftr" | "sldNum") {
                                         return None;
                                     }
-                                    let resolved = self.resolved_shape(s.id());
-                                    let t = s.transform().or_else(|| {
-                                        resolved.as_ref().and_then(|r| r.transform.as_ref())
-                                    });
+                                    let t = self.resolved_transform_in(Owner::Layout(m, l), s);
                                     let [x, y, width, height] = frame_of(t);
                                     Some(PlaceholderBox {
                                         kind,
@@ -449,23 +396,17 @@ impl Deck {
         &self,
         id: &str,
     ) -> Result<(&'static CustomGeometry, BTreeMap<String, f64>, f64, f64), Error> {
-        let (_, s) = self
+        let (owner, s) = self
             .shape(id)
             .ok_or_else(|| Error::not_found("object", id))?;
-        let r = self.resolved_shape(id);
-        let geometry = s
-            .shape_props()
-            .and_then(|p| p.geometry.as_deref())
-            .or_else(|| r.as_ref().and_then(|r| r.geometry.as_ref()));
+        let geometry = self.resolved_geometry_in(owner, s);
         let Some(Geometry::Preset(p)) = geometry else {
             return Err(Error::invalid(format!("{id} has no preset geometry")));
         };
         let def = p
             .definition()
             .ok_or_else(|| Error::invalid(format!("{id} has no preset geometry")))?;
-        let t = s
-            .transform()
-            .or_else(|| r.as_ref().and_then(|r| r.transform.as_ref()));
+        let t = self.resolved_transform_in(owner, s);
         let [_, _, w, h] = frame_of(t);
         Ok((def, own_adjust(geometry.expect("a geometry")), w, h))
     }
@@ -578,17 +519,20 @@ impl Deck {
                 adjust.insert(name.clone(), default);
             }
         }
-        let distance = |adjust: &BTreeMap<String, f64>| {
-            let e = def.evaluate(w, h, Some(&guide_list(adjust)));
-            e.handles
-                .get(handle)
-                .map_or(f64::INFINITY, |&(x, y)| (x - point.0).hypot(y - point.1))
-        };
-        // Each guide in turn, over its range: sampled, then narrowed around the best.
+        let mut entries: Vec<(String, f64)> = adjust.into_iter().collect();
+        let ref_slots: Vec<(usize, &str, &str)> = refs
+            .iter()
+            .filter_map(|(name, lo, hi)| {
+                let idx = entries.iter().position(|(k, _)| k == name)?;
+                Some((idx, lo.as_str(), hi.as_str()))
+            })
+            .collect();
+        let base = def.base_guides(w, h);
+        // Each guide in turn, over its range: sampled in-place, then narrowed around the best.
         for _ in 0..2 {
-            for (name, lo, hi) in &refs {
-                let guides = guides(def, &adjust, w, h);
-                let (mut a, mut b) = (guides.get(lo), guides.get(hi));
+            for &(slot, lo, hi) in &ref_slots {
+                let g = def.evaluate_guides(&base, &entries);
+                let (mut a, mut b) = (g.get(lo), g.get(hi));
                 if a > b {
                     std::mem::swap(&mut a, &mut b);
                 }
@@ -597,24 +541,25 @@ impl Deck {
                     if step <= 0.0 {
                         break;
                     }
-                    let mut best = (f64::INFINITY, adjust[name]);
+                    let mut best = (f64::INFINITY, entries[slot].1);
                     for i in 0..=24 {
                         let v = (a + step * f64::from(i)).round();
-                        let mut trial = adjust.clone();
-                        trial.insert(name.clone(), v);
-                        let d = distance(&trial);
+                        entries[slot].1 = v;
+                        let d = def
+                            .evaluate_handle(&base, &entries, handle)
+                            .map_or(f64::INFINITY, |(x, y)| (x - point.0).hypot(y - point.1));
                         if d < best.0 {
                             best = (d, v);
                         }
                     }
-                    adjust.insert(name.clone(), best.1);
-                    let (lo, hi) = (a, b);
-                    a = (best.1 - step).max(lo);
-                    b = (best.1 + step).min(hi);
+                    entries[slot].1 = best.1;
+                    let (lo_v, hi_v) = (a, b);
+                    a = (best.1 - step).max(lo_v);
+                    b = (best.1 + step).min(hi_v);
                 }
             }
         }
-        Ok(adjust)
+        Ok(entries.into_iter().collect())
     }
 }
 
@@ -630,21 +575,4 @@ fn guide_list(adjust: &BTreeMap<String, f64>) -> GuideList {
             .collect(),
         ..GuideList::default()
     }
-}
-
-/// A geometry's guides at a size with adjust values: what a handle's range names.
-fn guides(def: &CustomGeometry, adjust: &BTreeMap<String, f64>, w: f64, h: f64) -> Guides {
-    let mut g = Guides::new(w, h);
-    let own = guide_list(adjust);
-    for list in [def.av_lst.as_deref(), Some(&own), def.gd_lst.as_deref()]
-        .into_iter()
-        .flatten()
-    {
-        for gd in &list.guides {
-            if let (Some(n), Some(f)) = (&gd.name, &gd.fmla) {
-                g.define(n, f);
-            }
-        }
-    }
-    g
 }

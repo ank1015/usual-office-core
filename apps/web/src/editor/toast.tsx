@@ -1,17 +1,31 @@
-// Word's toasts: a short note at the bottom of the window that something is under way or done
-// ("Downloading…"), gone after a few seconds. One at a time; kept outside React, as `panels.ts`
-// is, so that menus and commands can show one.
+// Shared editor toasts: a short note at the bottom of the window that something is under way or
+// done ("Downloading…"), gone after a few seconds. One at a time; kept outside React, as
+// `panels.ts` is, so that menus and commands can show one.
 
 import { useEffect, useSyncExternalStore } from 'react';
 
 /** How long a toast stays. */
 const SHOWN_MS = 4000;
 
-type Toast = { text: string; key: number; protection?: boolean };
+export type ToastOptions = {
+  text: string;
+  title?: string;
+  /** Sprite symbol URL (`<use href={icon} />`), rendered at 20 × 20 when present. */
+  icon?: string;
+  className?: string;
+};
+
+export type ToastInput = string | ToastOptions;
+
+type Toast = ToastOptions & { key: number };
+
+function normalize(input: ToastInput): ToastOptions {
+  return typeof input === 'string' ? { text: input } : input;
+}
 
 /**
- * A place for one toast. Docs have the one below; a sheet has its own (`sheet/toast.tsx`),
- * shown inside `.sheet-surface`.
+ * A place for one toast. Docs/Slides/Canvas have the default instance below; a sheet has its own
+ * (`sheet/toast.tsx`), shown inside `.sheet-surface`.
  */
 export function createToasts() {
   let toast: Toast | undefined;
@@ -28,24 +42,20 @@ export function createToasts() {
     return () => listeners.delete(listener);
   }
 
-  function showToast(text: string) {
-    set({ text, key: ++shown });
+  function showToast(input: ToastInput) {
+    set({ ...normalize(input), key: ++shown });
   }
 
-  function showProtectionToast() {
-    set({
-      text: "Some parts may be view-only and can't be changed.",
-      protection: true,
-      key: ++shown,
-    });
+  function clearToast() {
+    set(undefined);
   }
 
   /** A toast for the editor about to open: leaving this one drops what it shows. */
-  let carried: string | undefined;
+  let carried: ToastInput | undefined;
 
   /** Shows a toast in the next editor that opens, as a file opened from the File menu is. */
-  function showToastWhenOpened(text: string) {
-    carried = text;
+  function showToastWhenOpened(input: ToastInput) {
+    carried = input;
   }
 
   /** Shows the toast. Rendered once, in the editor; leaving the editor drops it. */
@@ -53,10 +63,10 @@ export function createToasts() {
     const current = useSyncExternalStore(subscribe, () => toast);
     useEffect(() => {
       // Dropped once shown, after the effect: React runs it twice on mounting, in development.
-      const text = carried;
-      if (text !== undefined) showToast(text);
+      const pending = carried;
+      if (pending !== undefined) showToast(pending);
       const shownOnce = setTimeout(() => {
-        if (carried === text) carried = undefined;
+        if (carried === pending) carried = undefined;
       }, 0);
       return () => {
         clearTimeout(shownOnce);
@@ -75,23 +85,21 @@ export function createToasts() {
     return (
       <div
         key={current.key}
-        className={current.protection ? 'x-toast protection-toast' : 'x-toast'}
+        className={current.className ? `x-toast ${current.className}` : 'x-toast'}
         role="alert"
       >
-        {current.protection && (
-          <>
-            <svg width="20" height="20" aria-hidden="true">
-              <use href="/sheet/ribbon-protection.svg#lock" />
-            </svg>
-            <strong>This sheet is protected</strong>
-          </>
+        {current.icon && (
+          <svg width="20" height="20" aria-hidden="true">
+            <use href={current.icon} />
+          </svg>
         )}
+        {current.title && <strong>{current.title}</strong>}
         <span>{current.text}</span>
       </div>
     );
   }
 
-  return { showToast, showProtectionToast, showToastWhenOpened, Toasts };
+  return { showToast, clearToast, showToastWhenOpened, Toasts };
 }
 
-export const { showToast, showProtectionToast, showToastWhenOpened, Toasts } = createToasts();
+export const { showToast, clearToast, showToastWhenOpened, Toasts } = createToasts();

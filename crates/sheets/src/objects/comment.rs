@@ -3,27 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::check_time;
-use crate::{CellRef, Error, MAX_INPUT_LEN, Workbook};
-
-/// One message of a thread: its first, or a reply.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Comment {
-    /// Unique among all comments in the workbook.
-    pub id: String,
-    /// Who wrote it, as the app names people (a name, an email or a user ID).
-    pub author: String,
-    pub text: String,
-    /// When it was written, in milliseconds since 1970 (JavaScript's `Date.now()`).
-    pub at: f64,
-    /// When its text was last edited, if it was.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub edited_at: Option<f64>,
-}
+use crate::{CellRef, Error, Workbook};
+pub use usual_base::Comment;
 
 /// A comment thread at a cell. Its ID is its first message's.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -39,31 +20,14 @@ pub struct CommentThread {
     pub messages: Vec<Comment>,
 }
 
-/// The longest author name a comment keeps.
-const MAX_AUTHOR_LEN: usize = 256;
-
 fn check_message(author: Option<&str>, text: &str, at: f64) -> Result<(), Error> {
-    if let Some(author) = author
-        && (author.trim().is_empty() || author.chars().count() > MAX_AUTHOR_LEN)
-    {
-        return Err(Error::InvalidComment(
-            "a comment's author is 1 to 256 characters",
-        ));
-    }
-    if text.trim().is_empty() {
-        return Err(Error::InvalidComment("a comment's text is empty"));
-    }
-    if text.chars().count() > MAX_INPUT_LEN {
-        return Err(Error::InvalidComment(
-            "a comment's text is longer than a cell's input may be",
-        ));
-    }
-    if !check_time(at) {
-        return Err(Error::InvalidComment(
-            "a comment's time is milliseconds since 1970, not negative",
-        ));
-    }
-    Ok(())
+    usual_base::validate::check_comment_message(
+        author,
+        text,
+        at,
+        "a comment's text is longer than a cell's input may be",
+    )
+    .map_err(Error::InvalidComment)
 }
 
 /// Where a comment is: its sheet, its thread, and its place in the thread's messages.
@@ -190,7 +154,7 @@ impl Workbook {
     /// [`Error::UnknownSheet`] when no sheet has the ID.
     pub fn comments(&self, sheet: &str) -> Result<Vec<CommentThread>, Error> {
         let mut threads = self.sheet(sheet)?.objects.comments.clone();
-        usual_ooxml::sort::sort_by_key(&mut threads, |t| (t.row, t.col));
+        usual_base::sort::sort_by_key(&mut threads, |t| (t.row, t.col));
         Ok(threads)
     }
 }

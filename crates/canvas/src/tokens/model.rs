@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::error::{Code, Error};
+use super::error::{Error, code};
 
 /// The most tokens a canvas tab holds.
 pub const MAX_TOKENS: usize = 500;
@@ -341,20 +341,25 @@ pub fn referenced_names(value: &str) -> Vec<&str> {
 pub(crate) fn var_calls(text: &str) -> Vec<(usize, usize)> {
     let bytes = text.as_bytes();
     let mut calls = Vec::new();
-    let mut at = 0;
-    while at + 4 <= bytes.len() {
-        if bytes[at..at + 4].eq_ignore_ascii_case(b"var(")
+    let mut from = 3;
+    while from < bytes.len() {
+        let Some(pos) = bytes[from..].iter().position(|&b| b == b'(') else {
+            break;
+        };
+        let lparen = from + pos;
+        let at = lparen - 3;
+        if bytes[at..lparen].eq_ignore_ascii_case(b"var")
             && (at == 0 || !is_ident_byte(bytes[at - 1]))
         {
-            let open = at + 4;
+            let open = lparen + 1;
             let mut start = open;
             while start < bytes.len() && bytes[start].is_ascii_whitespace() {
                 start += 1;
             }
             calls.push((start, open));
-            at = open;
+            from = open + 3;
         } else {
-            at += 1;
+            from = lparen + 1;
         }
     }
     calls
@@ -410,10 +415,10 @@ impl Tokens {
 
     fn check(&self) -> Result<(), Error> {
         if self.themes.len() > MAX_THEMES {
-            return Err(Error::new(Code::TooLarge, "more than 8 themes"));
+            return Err(Error::new(code::TOO_LARGE, "more than 8 themes"));
         }
         if self.tokens.len() > MAX_TOKENS {
-            return Err(Error::new(Code::TooLarge, "more than 500 tokens"));
+            return Err(Error::new(code::TOO_LARGE, "more than 500 tokens"));
         }
         let mut ids: Vec<&str> = Vec::new();
         for theme in &self.themes {
@@ -465,7 +470,7 @@ impl Tokens {
             }
             for (theme, value) in &token.themes {
                 if self.theme(theme).is_none() {
-                    return Err(Error::not_found(format!(
+                    return Err(Error::not_found_msg(format!(
                         "token {}: no theme {theme}",
                         token.name
                     )));
@@ -504,7 +509,7 @@ impl Tokens {
         crate::de::sort(&mut sorted);
         if let Some([id, ..]) = sorted.windows(2).find(|pair| pair[0] == pair[1]) {
             return Err(Error::new(
-                Code::DuplicateId,
+                code::DUPLICATE_ID,
                 format!("the id {id} is used twice"),
             ));
         }
@@ -608,7 +613,7 @@ impl Tokens {
             Some(id) => self
                 .theme(id)
                 .map(|t| Some(t.name.clone()))
-                .ok_or_else(|| Error::not_found(format!("no theme {id}"))),
+                .ok_or_else(|| Error::not_found_msg(format!("no theme {id}"))),
         }
     }
 

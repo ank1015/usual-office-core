@@ -94,11 +94,16 @@ fn lookup<'a>(
     }
 }
 
+/// Cached parsed ASTs for non-anchored defined names, cleared whenever definitions or sheets change.
+pub(super) type NameAstCache = usual_base::FxHashMap<NameKey, Formula>;
+
 struct Expansion<'a> {
     sheets: &'a [Sheet],
     /// The cell of the formula being expanded, which relative names are read from.
     at: CellRef,
     definitions: &'a Names,
+    cache: Option<&'a mut NameAstCache>,
+    used_names: Option<&'a mut Vec<String>>,
     // None marks a definition already being expanded on this path.
     seen: HashMap<&'a NameKey, Option<Node>>,
     nodes: Vec<Expr>,
@@ -144,6 +149,12 @@ impl<'a> Expansion<'a> {
                     Expr::Call(fun, args)
                 }
                 Expr::Table(table) if table.implicit => {
+                    if let Some(used) = self.used_names.as_deref_mut() {
+                        let lower = table.table.to_lowercase();
+                        if !used.contains(&lower) {
+                            used.push(lower);
+                        }
+                    }
                     if let Some((key, definition)) = lookup(
                         self.definitions,
                         self.sheets,
@@ -200,15 +211,32 @@ impl<'a> Expansion<'a> {
             return 0;
         };
         self.seen.insert(key, None);
-        let input = match definition.anchor {
-            Some(anchor) => translate_wrapping(
-                &definition.refers_to,
-                i64::from(self.at.row) - i64::from(anchor.row),
-                i64::from(self.at.col) - i64::from(anchor.col),
-            ),
-            None => definition.refers_to.clone(),
+        let formula = match definition.anchor {
+            Some(anchor) => {
+                let input = translate_wrapping(
+                    &definition.refers_to,
+                    i64::from(self.at.row) - i64::from(anchor.row),
+                    i64::from(self.at.col) - i64::from(anchor.col),
+                );
+                Formula::parse(&input, sheet, |name| find_sheet(self.sheets, name))
+            }
+            None => {
+                if let Some(cache) = self.cache.as_deref_mut() {
+                    cache
+                        .entry(key.clone())
+                        .or_insert_with(|| {
+                            Formula::parse(&definition.refers_to, sheet, |name| {
+                                find_sheet(self.sheets, name)
+                            })
+                        })
+                        .clone()
+                } else {
+                    Formula::parse(&definition.refers_to, sheet, |name| {
+                        find_sheet(self.sheets, name)
+                    })
+                }
+            }
         };
-        let formula = Formula::parse(&input, sheet, |name| find_sheet(self.sheets, name));
         // A named LAMBDA may invoke itself. Reserve a node before walking
         // its body so recursive calls can refer to it without eager expansion.
         let recursive =
@@ -245,15 +273,21 @@ impl Workbook {
             find_sheet(&self.sheets, name)
         })?;
         match formula.nodes.get(formula.root)? {
-            Expr::Reference(area) => Some((
-                area.sheet,
-                crate::Range {
-                    start_row: area.first.row,
-                    start_col: area.first.col,
-                    end_row: area.last.row,
-                    end_col: area.last.col,
-                },
-            )),
+            Expr::Reference(rel) => {
+                let area = rel.resolve(Place {
+                    sheet,
+                    at: CellRef { row: 0, col: 0 },
+                });
+                Some((
+                    area.sheet,
+                    crate::Range {
+                        start_row: area.first.row,
+                        start_col: area.first.col,
+                        end_row: area.last.row,
+                        end_col: area.last.col,
+                    },
+                ))
+            }
             _ => None,
         }
     }
@@ -262,54 +296,110 @@ impl Workbook {
 fn find_sheet(sheets: &[Sheet], name: &str) -> Option<usize> {
     sheets
         .iter()
-        .position(|sheet| sheet.name.to_lowercase() == name)
+        .position(|sheet| crate::cell::eq_lower(&sheet.name, name))
 }
 
 /// A formula in the cell at `place`, its names expanded as they mean there.
 pub(super) fn compile(input: &str, place: Place, sheets: &[Sheet], definitions: &Names) -> Formula {
     let mut scratch = ParseScratch::default();
-    compile_with(input, place, sheets, definitions, &mut scratch)
+    let mut pool = super::TemplatePool::default();
+    let (id, _) = compile_into_pool(
+        input,
+        place,
+        sheets,
+        definitions,
+        &mut scratch,
+        None,
+        &mut pool,
+    );
+    pool.get(id).clone()
 }
 
-/// Like [`compile`], reusing `scratch` buffers across calls.
-pub(super) fn compile_with(
+/// Parses and compiles `input` at `place` directly into `pool`, normalizing relative cell/range
+/// references into R1C1 offsets so dragged formulas share a single `Arc<Formula>` template with
+/// ZERO heap AST allocation on template cache hit!
+pub(super) fn compile_into_pool(
     input: &str,
     place: Place,
     sheets: &[Sheet],
     definitions: &Names,
     scratch: &mut ParseScratch,
-) -> Formula {
+    cache: Option<&mut NameAstCache>,
+    pool: &mut super::TemplatePool,
+) -> (super::TemplateId, Vec<String>) {
     let Place { sheet, at } = place;
-    let formula = Formula::parse_with(input, sheet, |name| find_sheet(sheets, name), scratch);
-    if !formula.nodes.iter().any(|node| {
-        matches!(node, Expr::Table(table)
-            if table.implicit && (!definitions.is_empty() || table.sheet.is_some()))
-    }) {
-        return formula;
+    let Some((root, has_sheet_qual)) = Formula::parse_into_scratch(
+        input,
+        sheet,
+        Some(at),
+        |name| find_sheet(sheets, name),
+        scratch,
+    ) else {
+        scratch.nodes.clear();
+        scratch.nodes.push(Expr::Invalid);
+        return (
+            pool.intern_from_scratch(&mut scratch.nodes, 0, false),
+            Vec::new(),
+        );
+    };
+    let mut has_implicit = false;
+    let mut needs_expand = false;
+    for node in &scratch.nodes {
+        if let Expr::Table(table) = node
+            && table.implicit
+        {
+            has_implicit = true;
+            if !definitions.is_empty() || table.sheet.is_some() {
+                needs_expand = true;
+            }
+        }
     }
+    if !has_implicit {
+        // Hot path (99.9% of formulas): zero-alloc lookup directly from `scratch.nodes`!
+        let id = pool.intern_from_scratch(&mut scratch.nodes, root, has_sheet_qual);
+        return (id, Vec::new());
+    }
+    if !needs_expand {
+        let mut used = Vec::new();
+        for node in &scratch.nodes {
+            if let Expr::Table(table) = node
+                && table.implicit
+            {
+                let lower = table.table.to_lowercase();
+                if !used.contains(&lower) {
+                    used.push(lower);
+                }
+            }
+        }
+        let id = pool.intern_from_scratch(&mut scratch.nodes, root, has_sheet_qual);
+        return (id, used);
+    }
+    let parsed_nodes = scratch
+        .nodes
+        .drain(..)
+        .collect::<Vec<_>>()
+        .into_boxed_slice();
+    let mut used = Vec::new();
     let mut expansion = Expansion {
         sheets,
         at,
         definitions,
+        cache,
+        used_names: Some(&mut used),
         seen: HashMap::new(),
         nodes: vec![Expr::Literal(Value::Error(FormulaError::Reference))],
         costs: vec![1],
     };
-    let root = expansion.nodes(formula.nodes, formula.root, 0, sheet);
+    let expanded_root = expansion.nodes(parsed_nodes, root, 0, sheet);
     // Indexed nodes can be shared by many references. Bound the actual evaluation
     // work as well, even when the same name appears twice in each nested definition.
-    if expansion.costs[root] > MAX_EXPANDED_NODES {
-        return Formula {
-            nodes: Box::new([expansion.nodes.swap_remove(0)]),
-            root: 0,
-            names: formula.names,
-        };
+    if expansion.costs[expanded_root] > MAX_EXPANDED_NODES {
+        let mut err_nodes = vec![expansion.nodes.swap_remove(0)];
+        let id = pool.intern_from_scratch(&mut err_nodes, 0, has_sheet_qual);
+        return (id, used);
     }
-    Formula {
-        nodes: expansion.nodes.into_boxed_slice(),
-        root,
-        names: formula.names,
-    }
+    let id = pool.intern_from_scratch(&mut expansion.nodes, expanded_root, has_sheet_qual);
+    (id, used)
 }
 
 /// Excel's rules for a defined name: a table's, or a backslash then letters, digits, `_` and
@@ -428,15 +518,15 @@ impl Workbook {
         self.formulas.calculate(&self.sheets, scope);
         for (index, sheet) in self.sheets.iter_mut().enumerate() {
             if scope.is_none_or(|i| i == index) {
-                sheet.cached.retain(|at, value| {
-                    sheet.cells.get(at).is_some_and(|input| {
-                        self.formulas.value(
-                            super::Place {
-                                sheet: index,
-                                at: *at,
-                            },
-                            input,
-                        ) == *value
+                sheet.cached.retain(|&at, value| {
+                    sheet.cells.get_val(at).is_some_and(|val| {
+                        let actual = if val.is_formula() {
+                            self.formulas
+                                .formula_value(super::Place { sheet: index, at })
+                        } else {
+                            sheet.cells.value_of(val)
+                        };
+                        actual == *value
                     })
                 });
             }
@@ -445,9 +535,9 @@ impl Workbook {
 
     pub(crate) fn apply_formula_options(&mut self, op: Op) -> Result<(), Error> {
         match op {
-            Op::SetDefinedName { definition } => self.set_defined_name(definition),
+            Op::SetDefinedName { definition } => self.set_defined_name(*definition),
             Op::RemoveDefinedName { id } => self.remove_defined_name(&id),
-            Op::SetDataLink { link } => self.set_data_link(link),
+            Op::SetDataLink { link } => self.set_data_link(*link),
             Op::RemoveDataLink { part, anchor } => {
                 self.remove_data_link(crate::LinkPlace { part, anchor });
                 Ok(())
@@ -524,7 +614,12 @@ impl Workbook {
             .iter()
             .find(|(_, old)| old.id == definition.id)
             .map(|(key, old)| (key.clone(), old.clone()));
+        let mut changed_names = vec![key.0.clone()];
+        let mut renamed_places = Vec::new();
         if let Some((old_key, original)) = previous {
+            if old_key.0 != key.0 {
+                changed_names.push(old_key.0.clone());
+            }
             if original.name != definition.name && original.scope == definition.scope {
                 let sheet = self.local_sheet_name(definition.scope.as_deref());
                 if let Some(rewritten) = rename_tokens(
@@ -537,12 +632,13 @@ impl Workbook {
                     checked_length(&rewritten)?;
                     definition.refers_to = rewritten;
                 }
-                self.rename_defined_name(&old_key, &definition.name)?;
+                renamed_places = self.rename_defined_name(&old_key, &definition.name)?;
             }
             self.formulas.names.remove(&old_key);
         }
         self.formulas.names.insert(key, definition);
-        self.formulas.rebuild(&self.sheets);
+        self.formulas
+            .defined_names_changed(&self.sheets, &changed_names, &renamed_places);
         Ok(())
     }
 
@@ -598,7 +694,7 @@ impl Workbook {
     /// Rewrites the formulas that mean the name `old` (by its key) to say `new`: for a
     /// workbook name, those on sheets without a name of their own of that name; for a sheet's
     /// name, those on that sheet, and `Sheet!Name` anywhere.
-    fn rename_defined_name(&mut self, old: &NameKey, new: &str) -> Result<(), Error> {
+    fn rename_defined_name(&mut self, old: &NameKey, new: &str) -> Result<Vec<Place>, Error> {
         let (name, scope) = old;
         let qualifier = self.local_sheet_name(Some(scope.as_str()).filter(|s| !s.is_empty()));
         let shadowed: Vec<bool> = self
@@ -622,7 +718,7 @@ impl Workbook {
         let filters = self.filter_formulas_rewritten(rename)?;
         let mut edits = Vec::new();
         for (index, data) in self.sheets.iter().enumerate() {
-            for (&at, input) in data.cells.iter().filter(|(_, s)| s.starts_with('=')) {
+            for (at, input) in data.cells.formulas_iter() {
                 if let Some(next) = rename(index, input) {
                     checked_length(&next)?;
                     edits.push((index, at, next));
@@ -643,8 +739,10 @@ impl Workbook {
                 definitions.push((key.clone(), next));
             }
         }
+        let mut places = Vec::with_capacity(edits.len());
         for (sheet, at, next) in edits {
-            self.sheets[sheet].cells.insert(at, next.into());
+            self.sheets[sheet].cells.insert(at, &next);
+            places.push(Place { sheet, at });
         }
         for (key, next) in definitions {
             if let Some(definition) = self.formulas.names.get_mut(&key) {
@@ -654,7 +752,7 @@ impl Workbook {
         self.set_rule_formulas(rules);
         self.set_filter_formulas(filters);
         self.restore_moved_validations(validation);
-        Ok(())
+        Ok(places)
     }
 
     pub(crate) fn follow_table_names(&mut self, change: &Rename) -> bool {
@@ -706,8 +804,10 @@ impl Workbook {
                 id: id.to_owned(),
             });
         };
+        let removed_name = key.0.clone();
         self.formulas.names.remove(&key);
-        self.formulas.rebuild(&self.sheets);
+        self.formulas
+            .defined_names_changed(&self.sheets, &[removed_name], &[]);
         Ok(())
     }
 
@@ -817,11 +917,11 @@ pub(crate) fn renamed_qualifiers(
     } else {
         format!("'{}'", new.replace('\'', "''"))
     };
-    let formula = Formula::parse(input, 0, |name| find_sheet(sheets, name));
+    let qualifiers = Formula::parse_sheet_qualifiers(input, |name| find_sheet(sheets, name));
     let mut rewritten = String::new();
     let mut start = 0;
-    for (span, name) in formula.names_slice() {
-        if name == &old {
+    for (span, name) in qualifiers {
+        if name == old {
             rewritten.push_str(&input[start..span.start]);
             rewritten.push_str(&written);
             start = span.end;

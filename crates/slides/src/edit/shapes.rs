@@ -11,8 +11,8 @@
 #![allow(clippy::cast_precision_loss)]
 
 use super::{
-    Loc, Place, at, at_mut, escape, fragment, list_mut, locate, next_drawing_id, place_of,
-    rels_mut, take_id, taken_ids, tree, tree_mut,
+    Loc, Place, at, at_mut, check_new_id, escape, fragment, list_mut, locate, next_drawing_id,
+    place_of, rels_mut, take_id, tree, tree_mut,
 };
 use crate::Error;
 use crate::api::{FillSpec, in_range, px, size};
@@ -20,7 +20,7 @@ use crate::model::{Deck, rel_id};
 use crate::ops::{AddShape, Offset, RestackTo, ShapeSet};
 use crate::pml::{Placeholder, ShapeChoice};
 use std::collections::BTreeMap;
-use usual_drawingml::geometry::presets;
+use usual_drawingml::geometry::is_preset_name;
 use usual_drawingml::props::{Effects, Fill, Line, Locks, Point, ShapeProps, Size, Transform};
 
 /// The theme's default shape style (SLIDES-THEME-006): line accent 1 darker, fill accent 1,
@@ -61,7 +61,7 @@ fn default_name(kind: &str, geometry: &str) -> String {
 }
 
 fn check_geometry(name: &str) -> Result<(), Error> {
-    if presets().contains_key(name) {
+    if is_preset_name(name) {
         Ok(())
     } else {
         Err(Error::invalid(format!("{name:?} is not a preset geometry")))
@@ -140,8 +140,7 @@ pub(crate) fn paragraphs_xml(text: &str) -> String {
 
 #[allow(clippy::too_many_lines)]
 pub(crate) fn add(deck: &mut Deck, a: &AddShape) -> Result<(), Error> {
-    let mut taken = taken_ids(deck);
-    take_id(&mut taken, &a.id)?;
+    check_new_id(deck, &a.id)?;
     let place = place_of(deck, &a.on)?;
     let n = next_drawing_id(tree(deck, place));
     let geometry = a.geometry.clone().unwrap_or_else(|| {
@@ -271,6 +270,7 @@ pub(crate) fn add(deck: &mut Deck, a: &AddShape) -> Result<(), Error> {
         return Err(Error::invalid(format!("at {at} is past the last object")));
     }
     list.insert(at, shape);
+    deck.invalidate_index();
     Ok(())
 }
 
@@ -414,8 +414,21 @@ fn lock_flag<'a>(l: &'a mut Locks, name: &str) -> &'a mut Option<bool> {
 /// Whether an object is locked against a change (SLIDES-SHAPE-004).
 pub(crate) fn locked(s: &ShapeChoice, name: &str) -> bool {
     let Some(l) = locks(s) else { return false };
-    let mut l = l.clone();
-    *lock_flag(&mut l, name) == Some(true)
+    let flag = match name {
+        "group" => l.no_grp,
+        "select" => l.no_select,
+        "rotate" => l.no_rot,
+        "aspect" => l.no_change_aspect,
+        "move" => l.no_move,
+        "resize" => l.no_resize,
+        "editPoints" => l.no_edit_points,
+        "adjust" => l.no_adjust_handles,
+        "arrowheads" => l.no_change_arrowheads,
+        "shapeType" => l.no_change_shape_type,
+        "text" => l.no_text_edit,
+        _ => l.no_crop,
+    };
+    flag == Some(true)
 }
 
 pub(crate) fn kept_check(s: &ShapeChoice) -> Result<(), Error> {
@@ -633,15 +646,15 @@ fn update_one(deck: &mut Deck, id: &str, set: &ShapeSet) -> Result<(), Error> {
     let moves = [set.x, set.y].iter().any(Option::is_some);
     let sizes = [set.width, set.height].iter().any(Option::is_some);
     if moves && locked(&current, "move") {
-        return Err(Error::locked(id, "moving"));
+        return Err(crate::error::locked_against(id, "moving"));
     }
     if sizes && locked(&current, "resize") {
-        return Err(Error::locked(id, "resizing"));
+        return Err(crate::error::locked_against(id, "resizing"));
     }
     if (set.rotation.is_some() || set.flip_h.is_some() || set.flip_v.is_some())
         && locked(&current, "rotate")
     {
-        return Err(Error::locked(id, "rotating"));
+        return Err(crate::error::locked_against(id, "rotating"));
     }
     let mut s = current.clone();
     let resolved = deck.resolved_shape(id).and_then(|r| r.transform);
@@ -810,13 +823,13 @@ fn drawing_ids(s: &ShapeChoice, out: &mut Vec<u32>) {
 /// Takes out a slide's effects on objects that went.
 fn drop_effects(deck: &mut Deck, place: Place, gone: &[u32]) {
     let Place::Slide(i) = place else { return };
-    let slide = &mut deck.slides[i];
-    let Some(timing) = slide.xml.timing.as_deref() else {
+    let Some(timing) = deck.slides[i].xml.timing.as_deref() else {
         return;
     };
     let Some(placed) = crate::motion::take(timing) else {
         return;
     };
+    let slide = deck.slide_mut(i);
     let spids: Vec<String> = gone.iter().map(u32::to_string).collect();
     let keep: Vec<_> = placed
         .into_iter()
@@ -841,13 +854,14 @@ pub(crate) fn delete(deck: &mut Deck, ids: &[String]) -> Result<(), Error> {
         let loc = locate(deck, id)?;
         let s = at(deck, &loc);
         if locked(s, "move") && locked(s, "resize") {
-            return Err(Error::locked(id, "deleting"));
+            return Err(crate::error::locked_against(id, "deleting"));
         }
         let mut gone = Vec::new();
         drawing_ids(s, &mut gone);
         let (list, i) = list_mut(deck, &loc);
         list.remove(i);
         drop_effects(deck, loc.place, &gone);
+        deck.invalidate_index();
     }
     Ok(())
 }
@@ -911,9 +925,9 @@ pub(crate) fn duplicate(
     offset: Offset,
     on: Option<&str>,
 ) -> Result<(), Error> {
-    let mut taken = taken_ids(deck);
+    let mut added = usual_base::FxHashSet::default();
     for new in ids.values() {
-        take_id(&mut taken, new)?;
+        take_id(deck, &mut added, new)?;
     }
     let (dx, dy) = (px(offset.x, "offset.x")?, px(offset.y, "offset.y")?);
     for id in shapes {
@@ -969,6 +983,7 @@ pub(crate) fn duplicate(
             list.insert(i + 1, copy);
         } else {
             tree_mut(deck, target).shapes.push(copy);
+            deck.invalidate_index();
         }
     }
     Ok(())
@@ -984,7 +999,7 @@ pub(crate) fn change(
     let s = at(deck, &loc);
     kept_check(s)?;
     if locked(s, "shapeType") {
-        return Err(Error::locked(id, "changing its shape"));
+        return Err(crate::error::locked_against(id, "changing its shape"));
     }
     let xml = geometry_xml(geometry, adjust)?;
     let g: usual_drawingml::geometry::Geometry =
@@ -1013,8 +1028,7 @@ fn bounds(s: &ShapeChoice) -> Option<[i64; 4]> {
 }
 
 pub(crate) fn group(deck: &mut Deck, id: &str, shapes: &[String]) -> Result<(), Error> {
-    let mut taken = taken_ids(deck);
-    take_id(&mut taken, id)?;
+    check_new_id(deck, id)?;
     if shapes.len() < 2 {
         return Err(Error::invalid("A group has two or more objects"));
     }
@@ -1037,7 +1051,7 @@ pub(crate) fn group(deck: &mut Deck, id: &str, shapes: &[String]) -> Result<(), 
         let s = at(deck, l);
         kept_check(s)?;
         if locked(s, "group") {
-            return Err(Error::locked(id, "grouping"));
+            return Err(crate::error::locked_against(id, "grouping"));
         }
         boxes.push(
             bounds(s)
@@ -1135,13 +1149,16 @@ fn ungrouped(t: &Transform, child: &mut ShapeChoice) {
 
 pub(crate) fn ungroup(deck: &mut Deck, id: &str) -> Result<(), Error> {
     let loc = locate(deck, id)?;
-    let s = at(deck, &loc).clone();
-    let ShapeChoice::Group(g) = s else {
+    let orig = at(deck, &loc);
+    if !matches!(orig, ShapeChoice::Group(_)) {
         return Err(Error::invalid(format!("{id:?} is not a group")));
-    };
-    if locked(&ShapeChoice::Group(g.clone()), "group") {
-        return Err(Error::locked(id, "ungrouping"));
     }
+    if locked(orig, "group") {
+        return Err(crate::error::locked_against(id, "ungrouping"));
+    }
+    let ShapeChoice::Group(g) = orig.clone() else {
+        unreachable!()
+    };
     let t = g
         .grp_sp_pr
         .as_deref()
@@ -1216,14 +1233,83 @@ pub(crate) fn restack(deck: &mut Deck, shapes: &[String], to: &RestackTo) -> Res
     Ok(())
 }
 
+/// How a group maps its children's space to its parent's: scale and offset on each axis.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Space {
+    sx: f64,
+    sy: f64,
+    dx: f64,
+    dy: f64,
+}
+
+pub(crate) const SAME: Space = Space {
+    sx: 1.0,
+    sy: 1.0,
+    dx: 0.0,
+    dy: 0.0,
+};
+
+impl Space {
+    #[cfg(feature = "views")]
+    pub(crate) fn apply(self, [x, y, w, h]: [f64; 4]) -> [f64; 4] {
+        [
+            x * self.sx + self.dx,
+            y * self.sy + self.dy,
+            w * self.sx,
+            h * self.sy,
+        ]
+    }
+
+    /// A box in slide px back in this space: `x`, `y`, `width`, `height`, each when given.
+    pub(crate) fn unapply(self, [x, y, w, h]: [Option<f64>; 4]) -> [Option<f64>; 4] {
+        [
+            x.map(|x| (x - self.dx) / self.sx),
+            y.map(|y| (y - self.dy) / self.sy),
+            w.map(|w| w / self.sx),
+            h.map(|h| h / self.sy),
+        ]
+    }
+
+    /// A group's children's space, inside this one.
+    pub(crate) fn inside(self, t: &Transform) -> Space {
+        use crate::api::to_px;
+        let off = t.off.as_deref();
+        let ext = t.ext.as_deref();
+        let x = to_px(off.and_then(|o| o.x).unwrap_or(0));
+        let y = to_px(off.and_then(|o| o.y).unwrap_or(0));
+        let w = to_px(ext.and_then(|e| e.cx).unwrap_or(0));
+        let h = to_px(ext.and_then(|e| e.cy).unwrap_or(0));
+        let c = t.ch_off.as_deref();
+        let e = t.ch_ext.as_deref();
+        let cx = to_px(c.and_then(|c| c.x).unwrap_or(0));
+        let cy = to_px(c.and_then(|c| c.y).unwrap_or(0));
+        let cw = e.and_then(|e| e.cx).map_or(w, to_px);
+        let ch = e.and_then(|e| e.cy).map_or(h, to_px);
+        let sx = if cw > 0.0 { w / cw } else { 1.0 };
+        let sy = if ch > 0.0 { h / ch } else { 1.0 };
+        let local = Space {
+            sx,
+            sy,
+            dx: x - cx * sx,
+            dy: y - cy * sy,
+        };
+        Space {
+            sx: self.sx * local.sx,
+            sy: self.sy * local.sy,
+            dx: self.dx + local.dx * self.sx,
+            dy: self.dy + local.dy * self.sy,
+        }
+    }
+}
+
 /// The space of the group an object is in, when it is in one.
-fn group_space(deck: &Deck, loc: &Loc) -> Option<crate::view::Space> {
+fn group_space(deck: &Deck, loc: &Loc) -> Option<Space> {
     let (_, parents) = loc.path.split_last()?;
     if parents.is_empty() {
         return None;
     }
     let mut shapes: &[ShapeChoice] = &tree(deck, loc.place)?.shapes;
-    let mut space = crate::view::SAME;
+    let mut space = SAME;
     for &i in parents {
         let g = shapes.get(i)?;
         space = space.inside(g.transform()?);
@@ -1323,6 +1409,7 @@ const ADEC: &str = "http://schemas.microsoft.com/office/drawing/2017/decorative"
 const A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 
 /// Whether an object is marked decorative.
+#[cfg(feature = "views")]
 pub(crate) fn decorative(nv: &usual_drawingml::props::NonVisual) -> bool {
     nv.kept
         .extension(DECORATIVE)
@@ -1340,11 +1427,11 @@ fn set_decorative(nv: &mut usual_drawingml::props::NonVisual, on: bool) {
     let kept = &mut nv.kept;
     let start = format!("<a:ext uri=\"{DECORATIVE}\">");
     let k = kept
-        .children
+        .children()
         .iter()
         .position(|c| c.raw.xml.starts_with("<a:extLst"));
     if let Some(k) = k {
-        let xml = &mut kept.children[k].raw.xml;
+        let xml = &mut kept.children_mut()[k].raw.xml;
         if let Some(a) = xml.find(&start)
             && let Some(len) = xml[a..].find("</a:ext>")
         {
@@ -1355,13 +1442,13 @@ fn set_decorative(nv: &mut usual_drawingml::props::NonVisual, on: bool) {
         on.then(|| format!("{start}<adec:decorative xmlns:adec=\"{ADEC}\" val=\"1\"/></a:ext>"));
     match (k, ext) {
         (Some(k), Some(ext)) => {
-            let xml = &mut kept.children[k].raw.xml;
+            let xml = &mut kept.children_mut()[k].raw.xml;
             match xml.rfind("</a:extLst>") {
                 Some(at) => xml.insert_str(at, &ext),
                 None => *xml = format!("<a:extLst>{ext}</a:extLst>"),
             }
         }
-        (None, Some(ext)) => kept.children.push(KeptChild {
+        (None, Some(ext)) => kept.children_mut().push(KeptChild {
             // After the links: the extension list is last.
             slot: 2,
             raw: Raw {
@@ -1371,10 +1458,10 @@ fn set_decorative(nv: &mut usual_drawingml::props::NonVisual, on: bool) {
         }),
         (Some(k), None) => {
             if matches!(
-                kept.children[k].raw.xml.as_str(),
+                kept.children()[k].raw.xml.as_str(),
                 "<a:extLst></a:extLst>" | "<a:extLst/>"
             ) {
-                kept.children.remove(k);
+                kept.children_mut().remove(k);
             }
         }
         (None, None) => {}

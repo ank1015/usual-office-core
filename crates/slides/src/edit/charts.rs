@@ -17,7 +17,7 @@ pub(crate) fn chart_rel(s: &ShapeChoice) -> Option<String> {
     if data.uri.as_deref() != Some(crate::pml::CHART_URI) {
         return None;
     }
-    data.kept.children.iter().find_map(|k| {
+    data.kept.children().iter().find_map(|k| {
         let node = k.raw.parse()?;
         node.is("c:chart")
             .then(|| node.attr("r:id").map(str::to_owned))
@@ -33,7 +33,7 @@ pub(crate) fn part_of(deck: &Deck, shape: &str) -> Result<usize, Error> {
     let (owner, _) = deck
         .shape(shape)
         .ok_or_else(|| Error::not_found("chart", shape))?;
-    let rels = crate::insert::owner_rels(&owner).ok_or_else(|| Error::kept(shape))?;
+    let rels = crate::model::owner_rels(&owner).ok_or_else(|| Error::kept(shape))?;
     let path = rel_target(rels, &rid).ok_or_else(|| Error::kept(shape))?;
     deck.charts
         .iter()
@@ -79,12 +79,12 @@ pub(crate) fn new_chart_xml(
     let link = spec.link.clone().flatten();
     model.style = spec.style.clone().unwrap_or_else(|| "colorful".into());
     let path = new_path(deck);
-    deck.charts.push(ChartPart {
+    deck.charts.push(std::sync::Arc::new(ChartPart {
         path: path.clone(),
         xml: chart::part_xml(&model),
         rels: Vec::new(),
         link,
-    });
+    }));
     let rid = crate::model::rel_id(rels_mut(deck, place), "chart", &path);
     // The frame's transform is `p:xfrm`.
     let xfrm = xfrm
@@ -100,7 +100,7 @@ pub(crate) fn new_chart_xml(
 pub(crate) fn update(deck: &mut Deck, shape: &str, set: &ChartSpec) -> Result<(), Error> {
     chart::check_spec(set)?;
     let i = part_of(deck, shape)?;
-    let part = &mut deck.charts[i];
+    let part = std::sync::Arc::make_mut(&mut deck.charts[i]);
     let mut model = chart::read(&part.xml).ok_or_else(|| Error::kept(shape))?;
     if model.kind == "other" && set.kind.is_none() && set != &ChartSpec::default() {
         return Err(Error::kept(shape));
@@ -123,7 +123,7 @@ pub(crate) fn update(deck: &mut Deck, shape: &str, set: &ChartSpec) -> Result<()
 pub(crate) fn set_data(deck: &mut Deck, shape: &str, data: &[Vec<Value>]) -> Result<(), Error> {
     chart::check_data(data)?;
     let i = part_of(deck, shape)?;
-    let part = &mut deck.charts[i];
+    let part = std::sync::Arc::make_mut(&mut deck.charts[i]);
     let mut model = chart::read(&part.xml).ok_or_else(|| Error::kept(shape))?;
     if model.kind == "other" {
         return Err(Error::kept(shape));
@@ -155,21 +155,22 @@ pub(crate) fn copy_part(
         .charts
         .iter()
         .find(|c| c.path == path)
-        .cloned()
+        .map(|c| (**c).clone())
         .ok_or_else(|| Error::kept(copy.id()))?;
     if !part.rels.is_empty() {
         return Err(Error::kept(copy.id()));
     }
     let new = new_path(deck);
-    deck.charts.push(ChartPart {
+    deck.charts.push(std::sync::Arc::new(ChartPart {
         path: new.clone(),
         ..part
-    });
+    }));
     let id = crate::model::rel_id(rels_mut(deck, to), "chart", &new);
     if let ShapeChoice::Frame(f) = copy
         && let Some(data) = f.graphic.as_deref_mut().and_then(|g| g.data.as_deref_mut())
+        && !data.kept.children().is_empty()
     {
-        for k in &mut data.kept.children {
+        for k in data.kept.children_mut() {
             if k.raw.xml.contains("c:chart") {
                 k.raw.xml = k
                     .raw

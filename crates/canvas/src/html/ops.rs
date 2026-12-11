@@ -346,7 +346,7 @@ pub enum ElementOp {
         state: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "tsify", tsify(optional))]
-        region: Option<RegionGuard>,
+        region: Option<Box<RegionGuard>>,
     },
     /// The reverse of a write that changed only start tags: each element's start tag back, by
     /// element id. A tag changed since gets back only the attributes the write changed, and
@@ -475,7 +475,7 @@ impl ElementOp {
                 req "edit" => edit: SourceEdit,
                 req "ids" => ids: Vec<[u32; 2]>,
                 req "state" => state: String,
-                opt "region" => region: RegionGuard
+                opt "region" => region: Box<RegionGuard>
             }, Self::RestoreRegion { frame, edit, ids, state, region }),
             "restoreAttributes" => de_map!(raw, Self, allow, {
                 req "frame" => frame: String,
@@ -658,11 +658,37 @@ impl ElementChanges {
             && self.changed.is_empty()
             && self.renamed_html_ids.is_empty()
     }
+
+    /// Folds one step's changes into a pass's net changes.
+    pub(crate) fn merge(&mut self, step: &Self) {
+        for id in &step.removed {
+            if let Some(i) = self.added.iter().position(|x| x == id) {
+                self.added.remove(i);
+            } else if !self.removed.contains(id) {
+                self.changed.retain(|x| x != id);
+                self.removed.push(id.clone());
+            }
+        }
+        for id in &step.added {
+            if let Some(i) = self.removed.iter().position(|x| x == id) {
+                self.removed.remove(i);
+                if !self.changed.contains(id) {
+                    self.changed.push(id.clone());
+                }
+            } else if !self.added.contains(id) {
+                self.added.push(id.clone());
+            }
+        }
+        for id in &step.changed {
+            if !self.added.contains(id) && !self.changed.contains(id) {
+                self.changed.push(id.clone());
+            }
+        }
+    }
 }
 
 /// What applying one operation did.
 #[derive(Debug, Clone, Default, Serialize)]
-#[cfg_attr(test, derive(PartialEq))]
 #[serde(rename_all = "camelCase")]
 pub struct Applied {
     /// The operations that undo it, in the order to apply them (empty when nothing changed).
@@ -674,4 +700,21 @@ pub struct Applied {
     pub issues: Vec<Issue>,
     /// Whether the source changed.
     pub changed: bool,
+    /// Precomputed `EditSize` when an in-place fast edit knew its exact splice.
+    #[serde(skip)]
+    pub(crate) edit_size: Option<super::guard::EditSize>,
+    /// Inline data retired by an in-place fast edit (empty on almost all edits).
+    #[serde(skip)]
+    pub(crate) retired: Vec<String>,
+}
+
+#[cfg(test)]
+impl PartialEq for Applied {
+    fn eq(&self, other: &Self) -> bool {
+        self.reverse == other.reverse
+            && self.created == other.created
+            && self.changes == other.changes
+            && self.issues == other.issues
+            && self.changed == other.changed
+    }
 }

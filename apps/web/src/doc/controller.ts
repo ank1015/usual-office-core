@@ -182,7 +182,12 @@ export type Drawn = {
 };
 
 /** A paragraph's lines as measured, kept until it changes: lines do not change where they are. */
-type Measure = { json: string; lines: number[]; starts: Map<number, number | undefined> };
+type Measure = {
+  json: string;
+  lines: number[];
+  starts: Map<number, number | undefined>;
+  wrapped?: boolean;
+};
 
 export function readDoc(editor: Pick<Editor, 'model' | 'documentId'>): Doc | undefined {
   return withTableEnd(editor.model.editorView().doc);
@@ -228,7 +233,7 @@ export class DocController {
   #laidOut: PageLayout | undefined;
   readonly #measures = new Map<string, Measure>();
   readonly #unrequestedFaces = new Set<FontFace>();
-  #previouslyWrapped = false;
+  #wrappedPages = new Set<number>();
   #layouts = 0;
   #markup: string | undefined;
   #textWidth: string | undefined;
@@ -356,7 +361,7 @@ export class DocController {
   #perform(
     edit: Edit | undefined,
     group?: { id: string; time: number },
-    alternative?: { group: string; snapshot?: string | undefined },
+    alternative?: { group: string; snapshot?: Uint8Array | undefined },
     afterMarks?: MarkChanges,
     cut?: CutThreads,
     blocks?: ReadonlyMap<string, Place>,
@@ -371,7 +376,7 @@ export class DocController {
     if (docView().mode === 'Reviewing') {
       try {
         using original = alternative?.snapshot
-          ? LocalDocument.fromJson(alternative.snapshot)
+          ? LocalDocument.fromCheckpointPacked(alternative.snapshot)
           : undefined;
         const author = this.#drawn?.author?.() ?? 'You';
         const kind =
@@ -402,7 +407,9 @@ export class DocController {
       }
     }
     if (cut) {
-      using base = alternative?.snapshot ? LocalDocument.fromJson(alternative.snapshot) : undefined;
+      using base = alternative?.snapshot
+        ? LocalDocument.fromCheckpointPacked(alternative.snapshot)
+        : undefined;
       edit = {
         ...edit,
         ops: [...edit.ops, ...pastedAnchors(base ?? editor.model, edit, cut, blocks)],
@@ -727,7 +734,8 @@ export class DocController {
         };
 
         const group = { id: `paste:${crypto.randomUUID()}`, time: Date.now() };
-        const snapshot = (suggesting || cut) && chip ? this.#editor?.model.toJson() : undefined;
+        const snapshot =
+          (suggesting || cut) && chip ? this.#editor?.model.checkpointPacked() : undefined;
         const initialEdit = edit(how);
         if (
           !initialEdit ||
@@ -1975,9 +1983,35 @@ export class DocController {
       drawing.flowRoot?.parentElement?.querySelector('.doc-margin [data-drawing-anchor]')
     )
       positionDrawings(root, index, scale);
-    // Removing the last float also releases its exclusion in later paragraphs.
-    if (this.#previouslyWrapped && !hasDrawings) this.#measures.clear();
-    this.#previouslyWrapped = hasDrawings;
+    // Only pages containing a text-wrapping floating drawing can alter paragraph line breaks.
+    // Other pages keep their cached line measures across edits!
+    const wrappedPages = new Set<number>();
+    if (hasDrawings) {
+      for (const anchor of root.querySelectorAll<HTMLElement>('[data-drawing-anchor]')) {
+        const raw = anchor.dataset['drawingAnchor'];
+        if (raw && (raw.includes('"behindText"') || raw.includes('"inFrontOfText"'))) continue;
+        const p = anchor.closest<HTMLElement>('p');
+        wrappedPages.add(Number(p?.dataset['drawingPage'] ?? 0));
+      }
+      for (const p of root.querySelectorAll<HTMLElement>('p[data-two-sided]')) {
+        wrappedPages.add(Number(p.dataset['drawingPage'] ?? 0));
+      }
+    }
+    // If a page previously had a wrapped float that was removed or moved, clear stale wrapped
+    // measures (and any paragraphs that were on that page).
+    let removedWrappedPage = false;
+    for (const prevPage of this.#wrappedPages) {
+      if (!wrappedPages.has(prevPage)) {
+        removedWrappedPage = true;
+        break;
+      }
+    }
+    if (removedWrappedPage) {
+      for (const [id, m] of this.#measures) {
+        if (m.wrapped) this.#measures.delete(id);
+      }
+    }
+    this.#wrappedPages = wrappedPages;
     const pieces = piecesById(drawing.flowRoot?.parentElement ?? root);
     const geometry = new Map<string, ReturnType<typeof measureLines>>();
     function linesOf(id: string) {
@@ -1999,10 +2033,22 @@ export class DocController {
         // A joined paragraph can wrap differently when its neighbour changes.
         const joined =
           clean && (paragraph.joined || first?.previousElementSibling?.hasAttribute('data-joined'));
-        let measure = joined || hasDrawings ? undefined : this.#measures.get(paragraph.id);
+        const paragraphPage = Number(first?.dataset?.['drawingPage'] ?? 0);
+        const nearDrawing =
+          hasDrawings &&
+          (wrappedPages.has(paragraphPage) ||
+            first?.hasAttribute?.('data-two-sided') === true ||
+            first?.querySelector?.('[data-wrap-space]') !== null);
+        let measure = joined || nearDrawing ? undefined : this.#measures.get(paragraph.id);
+        if (measure?.wrapped) measure = undefined;
         if (measure === undefined || measure.json !== json) {
           const lines = linesOf(paragraph.id).heights;
-          measure = { json, lines: lines.length === 0 ? [0] : lines, starts: new Map() };
+          measure = {
+            json,
+            lines: lines.length === 0 ? [0] : lines,
+            starts: new Map(),
+            wrapped: nearDrawing,
+          };
           this.#measures.set(paragraph.id, measure);
         }
         const style = styleOf(styles, paragraph);

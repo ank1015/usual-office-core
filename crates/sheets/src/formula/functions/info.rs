@@ -59,7 +59,7 @@ pub(super) fn n(c: &mut Call) -> Result<Operand> {
 pub(super) fn t(c: &mut Call) -> Result<Operand> {
     val(Ok(match c.value(0) {
         Value::Text(text) => Value::Text(text),
-        _ => Value::Text(String::new()),
+        _ => Value::Text("".into()),
     }))
 }
 
@@ -178,12 +178,15 @@ pub(super) fn sheets(c: &mut Call) -> Result<Operand> {
 pub(super) fn cell(c: &mut Call) -> Result<Operand> {
     let p = if c.has(1) { reference(c, 1)? } else { c.place };
     match c.text(0)?.to_ascii_lowercase().as_str() {
-        "address" => val(Ok(Value::Text(format!(
-            "{d}{}{d}{}",
-            crate::cell::column_name(p.at.col),
-            p.at.row + 1,
-            d = '$'
-        )))),
+        "address" => val(Ok(Value::Text(
+            format!(
+                "{d}{}{d}{}",
+                crate::cell::column_name(p.at.col),
+                p.at.row + 1,
+                d = '$'
+            )
+            .into(),
+        ))),
         "row" => num(f64::from(p.at.row + 1)),
         "col" => num(f64::from(p.at.col + 1)),
         "contents" => val(Ok(c.book.value(p))),

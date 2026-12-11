@@ -18,7 +18,7 @@ fn field(headers: &[Value], v: &Value) -> Result<usize> {
     }
     Err(Code::Value)
 }
-fn criteria(a: &Array, headers: &[Value]) -> Result<Vec<Vec<(usize, Criterion)>>> {
+fn criteria(a: &Array, headers: &[Value], year: i32) -> Result<Vec<Vec<(usize, Criterion)>>> {
     if a.rows < 2 {
         return Err(Code::Value);
     }
@@ -37,11 +37,11 @@ fn criteria(a: &Array, headers: &[Value]) -> Result<Vec<Vec<(usize, Criterion)>>
                         && !s.starts_with(['=', '<', '>'])
                         && s.parse::<f64>().is_err() =>
                 {
-                    Value::Text(format!("{s}*"))
+                    Value::Text(format!("{s}*").into())
                 }
                 other => other.clone(),
             };
-            clause.push((col, Criterion::new(&pattern)));
+            clause.push((col, Criterion::new(&pattern, year)));
         }
         filters.push(clause);
     }
@@ -55,7 +55,11 @@ fn select(c: &Call, allow_no_field: bool) -> Result<Vec<Value>> {
     } else {
         Some(field(headers, &c.value(1))?)
     };
-    let filters = criteria(c.grid(2).to_array(c.book)?.as_ref(), headers)?;
+    let filters = criteria(
+        c.grid(2).to_array(c.book)?.as_ref(),
+        headers,
+        c.book.this_year,
+    )?;
     let mut values = Vec::new();
     for row in 1..db.rows {
         if filters.iter().any(|clause| {

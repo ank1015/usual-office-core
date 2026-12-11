@@ -20,79 +20,6 @@ pub enum MergeHow {
     Vertically,
 }
 
-/// Defines `pub enum Op` (internally tagged for `Serialize`, `Tsify`, and `JsonSchema`) alongside
-/// an externally-tagged `enum OpDe` (`Deserialize` only) and `From<OpDe> for Op`.
-///
-/// Avoiding `#[serde(tag = "type")]` on `Deserialize` eliminates `ContentDeserializer`
-/// monomorphizations for every transitive sheet type, shrinking the WebAssembly binary.
-macro_rules! define_op {
-    (
-        $(#[$enum_meta:meta])*
-        pub enum Op {
-            $($body:tt)*
-        }
-    ) => {
-        $(#[$enum_meta])*
-        pub enum Op {
-            $($body)*
-        }
-
-        define_op!(@emit_de [] $($body)*);
-        define_op!(@emit_from [] $($body)*);
-    };
-
-    (@emit_de [$($acc:tt)*]) => {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
-        enum OpDe {
-            $($acc)*
-        }
-    };
-    (@emit_de [$($acc:tt)*] $(#[$_vm:meta])* $v:ident { $($fields:tt)* }, $($rest:tt)*) => {
-        define_op!(@filter_fields [$($acc)*] $v [] [$($fields)*] $($rest)*);
-    };
-    (@emit_de [$($acc:tt)*] $(#[$_vm:meta])* $v:ident ( $ty:ty ), $($rest:tt)*) => {
-        define_op!(@emit_de [$($acc)* $v($ty),] $($rest)*);
-    };
-    (@emit_de [$($acc:tt)*] $(#[$_vm:meta])* $v:ident, $($rest:tt)*) => {
-        define_op!(@emit_de [$($acc)* $v {},] $($rest)*);
-    };
-
-    (@filter_fields [$($acc:tt)*] $v:ident [$($facc:tt)*] [] $($rest:tt)*) => {
-        define_op!(@emit_de [$($acc)* $v { $($facc)* },] $($rest)*);
-    };
-    (@filter_fields [$($acc:tt)*] $v:ident [$($facc:tt)*] [#[serde($($s:tt)*)] $($frest:tt)*] $($rest:tt)*) => {
-        define_op!(@filter_fields [$($acc)*] $v [$($facc)* #[serde($($s)*)]] [$($frest)*] $($rest)*);
-    };
-    (@filter_fields [$($acc:tt)*] $v:ident [$($facc:tt)*] [#[$_other:meta] $($frest:tt)*] $($rest:tt)*) => {
-        define_op!(@filter_fields [$($acc)*] $v [$($facc)*] [$($frest)*] $($rest)*);
-    };
-    (@filter_fields [$($acc:tt)*] $v:ident [$($facc:tt)*] [$f:ident : $ty:ty $(, $($frest:tt)*)?] $($rest:tt)*) => {
-        define_op!(@filter_fields [$($acc)*] $v [$($facc)* $f : $ty,] [$($($frest)*)?] $($rest)*);
-    };
-
-    (@emit_from [$($arms:tt)*]) => {
-        impl From<OpDe> for Op {
-            #[allow(clippy::too_many_lines)]
-            fn from(op: OpDe) -> Self {
-                match op {
-                    $($arms)*
-                }
-            }
-        }
-    };
-    (@emit_from [$($arms:tt)*] $(#[$_vm:meta])* $v:ident { $($(#[$_fm:meta])* $f:ident : $_ty:ty),* $(,)? }, $($rest:tt)*) => {
-        define_op!(@emit_from [$($arms)* OpDe::$v { $($f),* } => Self::$v { $($f),* },] $($rest)*);
-    };
-    (@emit_from [$($arms:tt)*] $(#[$_vm:meta])* $v:ident ( $_ty:ty ), $($rest:tt)*) => {
-        define_op!(@emit_from [$($arms)* OpDe::$v(inner) => Self::$v(inner),] $($rest)*);
-    };
-    (@emit_from [$($arms:tt)*] $(#[$_vm:meta])* $v:ident, $($rest:tt)*) => {
-        define_op!(@emit_from [$($arms)* OpDe::$v {} => Self::$v,] $($rest)*);
-    };
-}
-
-define_op! {
 /// One change to a workbook. Applying it either does all of it or, refused, nothing.
 ///
 /// IDs are given by the caller, not made here: the engine makes no random numbers, so the same
@@ -128,7 +55,7 @@ pub enum Op {
         sheet: String,
         range: Range,
         #[serde(deserialize_with = "format_value")]
-        format: FormatPatch,
+        format: Box<FormatPatch>,
     },
     /// Unsets every format attribute in the range.
     ClearFormat { sheet: String, range: Range },
@@ -137,7 +64,7 @@ pub enum Op {
         sheet: String,
         range: Range,
         #[serde(deserialize_with = "format_value")]
-        borders: BorderPatch,
+        borders: Box<BorderPatch>,
     },
     /// Makes merged cells, keeping only their top-left inputs.
     Merge {
@@ -181,7 +108,7 @@ pub enum Op {
     /// Adds a rule at highest priority or replaces it in place.
     SetConditionalRule {
         sheet: String,
-        rule: ConditionalRule,
+        rule: Box<ConditionalRule>,
     },
     /// Removes a sheet's conditional rule.
     RemoveConditionalRule { sheet: String, id: String },
@@ -238,7 +165,7 @@ pub enum Op {
     PasteRange {
         sheet: String,
         at: CellRef,
-        source: ClipboardRange,
+        source: Box<ClipboardRange>,
         mode: PasteMode,
     },
     /// Packs ordered source row bands at the destination, with references following the cells.
@@ -255,7 +182,7 @@ pub enum Op {
     InsertCopiedCells {
         sheet: String,
         at: CellRef,
-        source: ClipboardRange,
+        source: Box<ClipboardRange>,
         shift: InsertShift,
     },
     /// Pastes copied cells' validation (`ClipboardRange.validations`, copied from `source`)
@@ -277,7 +204,10 @@ pub enum Op {
     /// Toggles the explicit boolean values of standalone checkboxes in the selection.
     ToggleCheckboxes { sheet: String, ranges: Vec<Range> },
     /// Adds or updates a picture, shape or text box in the sheet.
-    SetDrawing { sheet: String, drawing: Drawing },
+    SetDrawing {
+        sheet: String,
+        drawing: Box<Drawing>,
+    },
     /// Moves or resizes a drawing, or puts a picture in a cell or over cells, keeping its
     /// content.
     MoveDrawing {
@@ -305,11 +235,14 @@ pub enum Op {
     /// Removes a drawing from the sheet.
     RemoveDrawing { sheet: String, id: String },
     /// Adds or updates a pivot table definition.
-    SetPivotTable { sheet: String, pivot: PivotTable },
+    SetPivotTable {
+        sheet: String,
+        pivot: Box<PivotTable>,
+    },
     /// Removes a pivot table and disconnects its slicers.
     RemovePivotTable { sheet: String, id: String },
     /// Adds or updates a slicer.
-    SetSlicer { sheet: String, slicer: Slicer },
+    SetSlicer { sheet: String, slicer: Box<Slicer> },
     /// Removes a slicer and its filtering effect.
     RemoveSlicer { sheet: String, id: String },
     /// Saves page setup for a worksheet.
@@ -347,16 +280,16 @@ pub enum Op {
     /// Sets the sheet's printed header and footer.
     SetHeaderFooter {
         sheet: String,
-        header_footer: HeaderFooter,
+        header_footer: Box<HeaderFooter>,
     },
     /// Creates or updates a workbook name identified by a stable ID.
-    SetDefinedName { definition: DefinedName },
+    SetDefinedName { definition: Box<DefinedName> },
     /// Removes a defined name.
     RemoveDefinedName { id: String },
     /// Keeps a document's anchor that formulas name, with its last value: a new one, or a new
     /// value of one kept (LINK-SHEET-002, LINK-SHEET-003). The formulas that name it are worked
     /// out again.
-    SetDataLink { link: crate::DataLink },
+    SetDataLink { link: Box<crate::DataLink> },
     /// Forgets a kept link: formulas that still name it give `#N/A`.
     RemoveDataLink { part: String, anchor: String },
     /// Changes when the workbook recalculates formulas.
@@ -384,7 +317,7 @@ pub enum Op {
         range: Range,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "tsify", tsify(optional))]
-        rule: Option<crate::DataValidation>,
+        rule: Option<Box<crate::DataValidation>>,
     },
     /// Splits values in one column at delimiters.
     SplitTextToColumns {
@@ -725,7 +658,7 @@ pub enum Op {
     AddChart {
         sheet: String,
         id: String,
-        spec: ChartSpec,
+        spec: Box<ChartSpec>,
         anchor: ChartAnchor,
         #[serde(deserialize_with = "whole_number")]
         width: u32,
@@ -733,7 +666,7 @@ pub enum Op {
         height: u32,
     },
     /// Replaces a chart's spec.
-    UpdateChart { chart: String, spec: ChartSpec },
+    UpdateChart { chart: String, spec: Box<ChartSpec> },
     /// Moves and resizes a chart on its sheet.
     MoveChart {
         chart: String,
@@ -754,78 +687,699 @@ pub enum Op {
     /// Replaces the protection settings of one sheet.
     SetSheetProtection {
         sheet: String,
-        protection: crate::Protection,
+        protection: Box<crate::Protection>,
     },
     /// Locks or unlocks the workbook's sheet structure.
     ProtectWorkbook { enabled: bool },
 }
+
+const SHEET_OP_VARIANTS: &[&str] = &[
+    "setCell",
+    "addSheet",
+    "renameSheet",
+    "removeSheet",
+    "clearCells",
+    "setFormat",
+    "clearFormat",
+    "setBorders",
+    "merge",
+    "unmerge",
+    "clearSelection",
+    "setNote",
+    "mergeAndCenter",
+    "applyBorderPreset",
+    "applyCellStyle",
+    "setConditionalRule",
+    "removeConditionalRule",
+    "moveConditionalRule",
+    "clearConditionalRules",
+    "clearFilterCriteria",
+    "setFilterSort",
+    "reapplyFilter",
+    "addStyledTable",
+    "deleteTableRows",
+    "deleteTableColumns",
+    "pasteRange",
+    "moveRange",
+    "insertCopiedCells",
+    "pasteValidations",
+    "pasteSheet",
+    "setCheckboxes",
+    "toggleCheckboxes",
+    "setDrawing",
+    "moveDrawing",
+    "reorderDrawing",
+    "reorderObject",
+    "removeDrawing",
+    "setPivotTable",
+    "removePivotTable",
+    "setSlicer",
+    "removeSlicer",
+    "setPageSetup",
+    "setSheetRightToLeft",
+    "setPrintAreas",
+    "addPrintArea",
+    "setPageBreak",
+    "resetPageBreaks",
+    "setPrintTitles",
+    "setHeaderFooter",
+    "setDefinedName",
+    "removeDefinedName",
+    "setDataLink",
+    "removeDataLink",
+    "setCalculationMode",
+    "calculateWorkbook",
+    "calculateSheet",
+    "sortData",
+    "removeDuplicates",
+    "setDataValidation",
+    "splitTextToColumns",
+    "flashFill",
+    "addOutlineGroup",
+    "removeOutlineGroup",
+    "setOutlineCollapsed",
+    "groupLines",
+    "ungroupLines",
+    "clearOutline",
+    "autoOutline",
+    "setOutlineLevel",
+    "setColumnWidth",
+    "setRowHeight",
+    "hideColumns",
+    "showColumns",
+    "hideRows",
+    "showRows",
+    "setWorksheetView",
+    "freeze",
+    "setSheetSize",
+    "setSheetColor",
+    "hideSheet",
+    "showSheet",
+    "moveSheet",
+    "duplicateSheet",
+    "insertRows",
+    "insertColumns",
+    "deleteRows",
+    "deleteColumns",
+    "insertCells",
+    "deleteCells",
+    "setLink",
+    "addComment",
+    "replyComment",
+    "editComment",
+    "deleteComment",
+    "resolveThread",
+    "setFilter",
+    "setFilterCriteria",
+    "sortRange",
+    "sortFilter",
+    "addTable",
+    "removeTable",
+    "renameTable",
+    "resizeTable",
+    "setTableColumn",
+    "setTableStyle",
+    "setTableHeader",
+    "addChart",
+    "updateChart",
+    "moveChart",
+    "removeChart",
+    "restore",
+    "replaceWorkbook",
+    "setSheetProtection",
+    "protectWorkbook",
+];
+
+fn whole_number_str(raw: &str) -> Result<u32, serde_json::Error> {
+    serde_json::from_str::<u32>(raw).map_err(|e| {
+        de::Error::custom(format!(
+            "[{}] expected a nonnegative whole number: {e}",
+            Error::Bounds("").code()
+        ))
+    })
 }
 
-fn rewrite_tagged_raw(raw: &str) -> Result<String, serde_json::Error> {
-    use serde::de::{MapAccess, Visitor};
-    use serde_json::value::RawValue;
-    use std::borrow::Cow;
-
-    struct ScanVisitor;
-    impl<'de> Visitor<'de> for ScanVisitor {
-        type Value = (Option<&'de RawValue>, Vec<(Cow<'de, str>, &'de RawValue)>);
-        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("a JSON object")
-        }
-        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-            let mut tag = None;
-            let mut fields = Vec::with_capacity(map.size_hint().unwrap_or(4));
-            while let Some((k, v)) = map.next_entry::<Cow<'de, str>, &'de RawValue>()? {
-                if k == "type" {
-                    if tag.is_some() {
-                        return Err(de::Error::duplicate_field("type"));
-                    }
-                    tag = Some(v);
-                } else {
-                    fields.push((k, v));
-                }
-            }
-            Ok((tag, fields))
-        }
-    }
-
-    let mut d = serde_json::Deserializer::from_str(raw);
-    let (tag, fields) = d.deserialize_map(ScanVisitor)?;
-    d.end()?;
-    let tag_raw = tag.ok_or_else(|| de::Error::missing_field("type"))?;
-    if !tag_raw.get().starts_with('"') {
-        return Err(de::Error::custom("expected string for `type`"));
-    }
-    let mut out = String::with_capacity(raw.len() + 4);
-    out.push('{');
-    out.push_str(tag_raw.get());
-    out.push_str(":{");
-    for (i, (k, v)) in fields.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        if k.bytes().any(|b| b < 0x20 || b == b'"' || b == b'\\') {
-            out.push_str(&serde_json::to_string(k.as_ref())?);
-        } else {
-            out.push('"');
-            out.push_str(k.as_ref());
-            out.push('"');
-        }
-        out.push(':');
-        out.push_str(v.get());
-    }
-    out.push_str("}}");
-    Ok(out)
+fn format_value_str<T: serde::de::DeserializeOwned>(raw: &str) -> Result<T, serde_json::Error> {
+    serde_json::from_str::<T>(raw)
+        .map_err(|e| de::Error::custom(format!("[{}] {e}", Error::InvalidFormat("").code())))
 }
 
 impl Op {
-    /// Deserializes one operation directly from a JSON string without intermediate DOM trees.
+    /// Deserializes one operation directly from a JSON string in a single pass without
+    /// intermediate `serde_json::Value` DOM trees or `serde::__private::de::Content` buffering.
     ///
     /// # Errors
     /// Returns any JSON syntax or operation schema error.
+    #[allow(clippy::too_many_lines)]
     pub fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
-        let wrapped = rewrite_tagged_raw(raw)?;
-        serde_json::from_str::<OpDe>(&wrapped).map(Self::from)
+        let obj = usual_base::de::scan_object(raw)?;
+        for (i, (k, _)) in obj.fields.iter().enumerate() {
+            if obj.fields[i + 1..].iter().any(|(other, _)| other == k) {
+                return Err(usual_base::de::custom_err(format!("duplicate field `{k}`")));
+            }
+        }
+        let kind = match obj.get("type") {
+            None => return Err(usual_base::de::missing_field("type")),
+            Some(v) => serde_json::from_str::<String>(v.get())
+                .map_err(|_| usual_base::de::custom_err("expected string for `type`"))?,
+        };
+        match kind.as_str() {
+            "setCell" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                raw "row" => row: u32, whole_number_str,
+                raw "col" => col: u32, whole_number_str,
+                req "input" => input: String
+            }, Self::SetCell { sheet, row, col, input }),
+            "addSheet" => usual_base::de_map!(obj, Self, allow, {
+                req "id" => id: String,
+                req "name" => name: String
+            }, Self::AddSheet { id, name }),
+            "renameSheet" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "name" => name: String
+            }, Self::RenameSheet { sheet, name }),
+            "removeSheet" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String
+            }, Self::RemoveSheet { sheet }),
+            "clearCells" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "ranges" => ranges: Vec<Range>
+            }, Self::ClearCells { sheet, ranges }),
+            "setFormat" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "range" => range: Range,
+                raw "format" => format: Box<FormatPatch>, format_value_str::<Box<FormatPatch>>
+            }, Self::SetFormat { sheet, range, format }),
+            "clearFormat" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "range" => range: Range
+            }, Self::ClearFormat { sheet, range }),
+            "setBorders" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "range" => range: Range,
+                raw "borders" => borders: Box<BorderPatch>, format_value_str::<Box<BorderPatch>>
+            }, Self::SetBorders { sheet, range, borders }),
+            "merge" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "range" => range: Range,
+                req "how" => how: MergeHow
+            }, Self::Merge { sheet, range, how }),
+            "unmerge" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "range" => range: Range
+            }, Self::Unmerge { sheet, range }),
+            "clearSelection" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "ranges" => ranges: Vec<Range>,
+                req "mode" => mode: ClearMode
+            }, Self::ClearSelection { sheet, ranges, mode }),
+            "setNote" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                raw "row" => row: u32, whole_number_str,
+                raw "col" => col: u32, whole_number_str,
+                opt "text" => text: String
+            }, Self::SetNote { sheet, row, col, text }),
+            "mergeAndCenter" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "range" => range: Range
+            }, Self::MergeAndCenter { sheet, range }),
+            "applyBorderPreset" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "range" => range: Range,
+                req "preset" => preset: BorderPreset,
+                req "pen" => pen: Border
+            }, Self::ApplyBorderPreset { sheet, range, preset, pen }),
+            "applyCellStyle" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "range" => range: Range,
+                req "style" => style: CellStyle
+            }, Self::ApplyCellStyle { sheet, range, style }),
+            "setConditionalRule" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "rule" => rule: Box<ConditionalRule>
+            }, Self::SetConditionalRule { sheet, rule }),
+            "removeConditionalRule" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "id" => id: String
+            }, Self::RemoveConditionalRule { sheet, id }),
+            "moveConditionalRule" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "id" => id: String,
+                raw "to" => to: u32, whole_number_str
+            }, Self::MoveConditionalRule { sheet, id, to }),
+            "clearConditionalRules" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                opt "ranges" => ranges: Vec<Range>
+            }, Self::ClearConditionalRules { sheet, ranges }),
+            "clearFilterCriteria" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String
+            }, Self::ClearFilterCriteria { sheet }),
+            "setFilterSort" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                opt "sort" => sort: SortKey
+            }, Self::SetFilterSort { sheet, sort }),
+            "reapplyFilter" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String
+            }, Self::ReapplyFilter { sheet }),
+            "addStyledTable" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "id" => id: String,
+                req "range" => range: Range,
+                req "name" => name: String,
+                req "hasHeader" => has_header: bool,
+                req "style" => style: TableStyle
+            }, Self::AddStyledTable { sheet, id, range, name, has_header, style }),
+            "deleteTableRows" => usual_base::de_map!(obj, Self, allow, {
+                req "table" => table: String,
+                raw "start" => start: u32, whole_number_str,
+                raw "end" => end: u32, whole_number_str
+            }, Self::DeleteTableRows { table, start, end }),
+            "deleteTableColumns" => usual_base::de_map!(obj, Self, allow, {
+                req "table" => table: String,
+                raw "start" => start: u32, whole_number_str,
+                raw "end" => end: u32, whole_number_str
+            }, Self::DeleteTableColumns { table, start, end }),
+            "pasteRange" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "at" => at: CellRef,
+                req "source" => source: Box<ClipboardRange>,
+                req "mode" => mode: PasteMode
+            }, Self::PasteRange { sheet, at, source, mode }),
+            "moveRange" => usual_base::de_map!(obj, Self, allow, {
+                req "sourceSheet" => source_sheet: String,
+                req "sources" => sources: Vec<Range>,
+                req "sheet" => sheet: String,
+                req "at" => at: CellRef,
+                opt "insert" => insert: InsertShift
+            }, Self::MoveRange { source_sheet, sources, sheet, at, insert }),
+            "insertCopiedCells" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "at" => at: CellRef,
+                req "source" => source: Box<ClipboardRange>,
+                req "shift" => shift: InsertShift
+            }, Self::InsertCopiedCells { sheet, at, source, shift }),
+            "pasteValidations" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "at" => at: CellRef,
+                req "source" => source: Range,
+                req "validations" => validations: Vec<crate::ClipboardValidation>
+            }, Self::PasteValidations { sheet, at, source, validations }),
+            "pasteSheet" => usual_base::de_map!(obj, Self, allow, {
+                req "id" => id: String,
+                req "snapshot" => snapshot: String
+            }, Self::PasteSheet { id, snapshot }),
+            "setCheckboxes" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "ranges" => ranges: Vec<Range>,
+                req "enabled" => enabled: bool
+            }, Self::SetCheckboxes { sheet, ranges, enabled }),
+            "toggleCheckboxes" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "ranges" => ranges: Vec<Range>
+            }, Self::ToggleCheckboxes { sheet, ranges }),
+            "setDrawing" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "drawing" => drawing: Box<Drawing>
+            }, Self::SetDrawing { sheet, drawing }),
+            "moveDrawing" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "id" => id: String,
+                req "placement" => placement: crate::DrawingPlacement
+            }, Self::MoveDrawing { sheet, id, placement }),
+            "reorderDrawing" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "id" => id: String,
+                raw "to" => to: u32, whole_number_str
+            }, Self::ReorderDrawing { sheet, id, to }),
+            "reorderObject" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "object" => object: crate::ObjectRef,
+                raw "to" => to: u32, whole_number_str
+            }, Self::ReorderObject { sheet, object, to }),
+            "removeDrawing" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "id" => id: String
+            }, Self::RemoveDrawing { sheet, id }),
+            "setPivotTable" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "pivot" => pivot: Box<PivotTable>
+            }, Self::SetPivotTable { sheet, pivot }),
+            "removePivotTable" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "id" => id: String
+            }, Self::RemovePivotTable { sheet, id }),
+            "setSlicer" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "slicer" => slicer: Box<Slicer>
+            }, Self::SetSlicer { sheet, slicer }),
+            "removeSlicer" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "id" => id: String
+            }, Self::RemoveSlicer { sheet, id }),
+            "setPageSetup" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "setup" => setup: PageSetup
+            }, Self::SetPageSetup { sheet, setup }),
+            "setSheetRightToLeft" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "enabled" => enabled: bool
+            }, Self::SetSheetRightToLeft { sheet, enabled }),
+            "setPrintAreas" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "areas" => areas: Vec<Range>
+            }, Self::SetPrintAreas { sheet, areas }),
+            "addPrintArea" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "area" => area: Range
+            }, Self::AddPrintArea { sheet, area }),
+            "setPageBreak" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                opt "row" => row: u32,
+                opt "column" => column: u32,
+                req "enabled" => enabled: bool
+            }, Self::SetPageBreak { sheet, row, column, enabled }),
+            "resetPageBreaks" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String
+            }, Self::ResetPageBreaks { sheet }),
+            "setPrintTitles" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                opt "rows" => rows: LineSpan,
+                opt "columns" => columns: LineSpan
+            }, Self::SetPrintTitles { sheet, rows, columns }),
+            "setHeaderFooter" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "headerFooter" => header_footer: Box<HeaderFooter>
+            }, Self::SetHeaderFooter { sheet, header_footer }),
+            "setDefinedName" => usual_base::de_map!(obj, Self, allow, {
+                req "definition" => definition: Box<DefinedName>
+            }, Self::SetDefinedName { definition }),
+            "removeDefinedName" => usual_base::de_map!(obj, Self, allow, {
+                req "id" => id: String
+            }, Self::RemoveDefinedName { id }),
+            "setDataLink" => usual_base::de_map!(obj, Self, allow, {
+                req "link" => link: Box<crate::DataLink>
+            }, Self::SetDataLink { link }),
+            "removeDataLink" => usual_base::de_map!(obj, Self, allow, {
+                req "part" => part: String,
+                req "anchor" => anchor: String
+            }, Self::RemoveDataLink { part, anchor }),
+            "setCalculationMode" => usual_base::de_map!(obj, Self, allow, {
+                req "mode" => mode: CalculationMode
+            }, Self::SetCalculationMode { mode }),
+            "calculateWorkbook" => Ok(Self::CalculateWorkbook),
+            "calculateSheet" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String
+            }, Self::CalculateSheet { sheet }),
+            "sortData" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "range" => range: Range,
+                req "options" => options: crate::DataSortOptions
+            }, Self::SortData { sheet, range, options }),
+            "removeDuplicates" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "range" => range: Range,
+                req "columns" => columns: Vec<u32>,
+                req "hasHeader" => has_header: bool
+            }, Self::RemoveDuplicates { sheet, range, columns, has_header }),
+            "setDataValidation" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "range" => range: Range,
+                opt "rule" => rule: Box<crate::DataValidation>
+            }, Self::SetDataValidation { sheet, range, rule }),
+            "splitTextToColumns" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "range" => range: Range,
+                req "delimiters" => delimiters: Vec<crate::SplitDelimiter>,
+                req "overwrite" => overwrite: bool,
+                def "options" => options: crate::SplitOptions
+            }, Self::SplitTextToColumns { sheet, range, delimiters, overwrite, options }),
+            "flashFill" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "source" => source: Range,
+                req "outputColumn" => output_column: u32
+            }, Self::FlashFill { sheet, source, output_column }),
+            "addOutlineGroup" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "group" => group: crate::OutlineGroup
+            }, Self::AddOutlineGroup { sheet, group }),
+            "removeOutlineGroup" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "id" => id: String
+            }, Self::RemoveOutlineGroup { sheet, id }),
+            "setOutlineCollapsed" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "id" => id: String,
+                req "collapsed" => collapsed: bool
+            }, Self::SetOutlineCollapsed { sheet, id, collapsed }),
+            "groupLines" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "axis" => axis: crate::DataAxis,
+                raw "start" => start: u32, whole_number_str,
+                raw "end" => end: u32, whole_number_str,
+                req "id" => id: String
+            }, Self::GroupLines { sheet, axis, start, end, id }),
+            "ungroupLines" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "axis" => axis: crate::DataAxis,
+                raw "start" => start: u32, whole_number_str,
+                raw "end" => end: u32, whole_number_str,
+                req "id" => id: String
+            }, Self::UngroupLines { sheet, axis, start, end, id }),
+            "clearOutline" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                opt "axis" => axis: crate::DataAxis
+            }, Self::ClearOutline { sheet, axis }),
+            "autoOutline" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                opt "range" => range: Range,
+                req "id" => id: String
+            }, Self::AutoOutline { sheet, range, id }),
+            "setOutlineLevel" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "axis" => axis: crate::DataAxis,
+                req "level" => level: u8
+            }, Self::SetOutlineLevel { sheet, axis, level }),
+            "setColumnWidth" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                raw "start" => start: u32, whole_number_str,
+                raw "end" => end: u32, whole_number_str,
+                raw "width" => width: u32, whole_number_str,
+                opt "automatic" => automatic: bool
+            }, Self::SetColumnWidth { sheet, start, end, width, automatic }),
+            "setRowHeight" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                raw "start" => start: u32, whole_number_str,
+                raw "end" => end: u32, whole_number_str,
+                raw "height" => height: u32, whole_number_str
+            }, Self::SetRowHeight { sheet, start, end, height }),
+            "hideColumns" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                raw "start" => start: u32, whole_number_str,
+                raw "end" => end: u32, whole_number_str
+            }, Self::HideColumns { sheet, start, end }),
+            "showColumns" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                raw "start" => start: u32, whole_number_str,
+                raw "end" => end: u32, whole_number_str
+            }, Self::ShowColumns { sheet, start, end }),
+            "hideRows" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                raw "start" => start: u32, whole_number_str,
+                raw "end" => end: u32, whole_number_str
+            }, Self::HideRows { sheet, start, end }),
+            "showRows" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                raw "start" => start: u32, whole_number_str,
+                raw "end" => end: u32, whole_number_str
+            }, Self::ShowRows { sheet, start, end }),
+            "setWorksheetView" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "view" => view: crate::layout::WorksheetView
+            }, Self::SetWorksheetView { sheet, view }),
+            "freeze" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                raw "rows" => rows: u32, whole_number_str,
+                raw "columns" => columns: u32, whole_number_str
+            }, Self::Freeze { sheet, rows, columns }),
+            "setSheetSize" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                raw "rows" => rows: u32, whole_number_str,
+                raw "columns" => columns: u32, whole_number_str
+            }, Self::SetSheetSize { sheet, rows, columns }),
+            "setSheetColor" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                raw "color" => color: Option<String>, format_value_str::<Option<String>>
+            }, Self::SetSheetColor { sheet, color }),
+            "hideSheet" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String
+            }, Self::HideSheet { sheet }),
+            "showSheet" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String
+            }, Self::ShowSheet { sheet }),
+            "moveSheet" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                raw "to" => to: u32, whole_number_str
+            }, Self::MoveSheet { sheet, to }),
+            "duplicateSheet" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "id" => id: String
+            }, Self::DuplicateSheet { sheet, id }),
+            "insertRows" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                raw "at" => at: u32, whole_number_str,
+                raw "count" => count: u32, whole_number_str
+            }, Self::InsertRows { sheet, at, count }),
+            "insertColumns" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                raw "at" => at: u32, whole_number_str,
+                raw "count" => count: u32, whole_number_str
+            }, Self::InsertColumns { sheet, at, count }),
+            "deleteRows" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                raw "start" => start: u32, whole_number_str,
+                raw "end" => end: u32, whole_number_str
+            }, Self::DeleteRows { sheet, start, end }),
+            "deleteColumns" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                raw "start" => start: u32, whole_number_str,
+                raw "end" => end: u32, whole_number_str
+            }, Self::DeleteColumns { sheet, start, end }),
+            "insertCells" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "range" => range: Range,
+                req "shift" => shift: InsertShift
+            }, Self::InsertCells { sheet, range, shift }),
+            "deleteCells" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "range" => range: Range,
+                req "shift" => shift: DeleteShift
+            }, Self::DeleteCells { sheet, range, shift }),
+            "setLink" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                raw "row" => row: u32, whole_number_str,
+                raw "col" => col: u32, whole_number_str,
+                opt "url" => url: String,
+                opt "text" => text: String
+            }, Self::SetLink { sheet, row, col, url, text }),
+            "addComment" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                raw "row" => row: u32, whole_number_str,
+                raw "col" => col: u32, whole_number_str,
+                req "id" => id: String,
+                req "author" => author: String,
+                req "text" => text: String,
+                req "at" => at: f64
+            }, Self::AddComment { sheet, row, col, id, author, text, at }),
+            "replyComment" => usual_base::de_map!(obj, Self, allow, {
+                req "thread" => thread: String,
+                req "id" => id: String,
+                req "author" => author: String,
+                req "text" => text: String,
+                req "at" => at: f64
+            }, Self::ReplyComment { thread, id, author, text, at }),
+            "editComment" => usual_base::de_map!(obj, Self, allow, {
+                req "id" => id: String,
+                req "text" => text: String,
+                req "at" => at: f64
+            }, Self::EditComment { id, text, at }),
+            "deleteComment" => usual_base::de_map!(obj, Self, allow, {
+                req "id" => id: String
+            }, Self::DeleteComment { id }),
+            "resolveThread" => usual_base::de_map!(obj, Self, allow, {
+                req "thread" => thread: String,
+                req "resolved" => resolved: bool
+            }, Self::ResolveThread { thread, resolved }),
+            "setFilter" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                opt "range" => range: Range
+            }, Self::SetFilter { sheet, range }),
+            "setFilterCriteria" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                raw "column" => column: u32, whole_number_str,
+                opt "criteria" => criteria: FilterCriteria
+            }, Self::SetFilterCriteria { sheet, column, criteria }),
+            "sortRange" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "range" => range: Range,
+                req "keys" => keys: Vec<SortKey>,
+                req "hasHeader" => has_header: bool
+            }, Self::SortRange { sheet, range, keys, has_header }),
+            "sortFilter" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                raw "column" => column: u32, whole_number_str,
+                req "ascending" => ascending: bool
+            }, Self::SortFilter { sheet, column, ascending }),
+            "addTable" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "id" => id: String,
+                req "range" => range: Range,
+                req "name" => name: String,
+                req "hasHeader" => has_header: bool
+            }, Self::AddTable { sheet, id, range, name, has_header }),
+            "removeTable" => usual_base::de_map!(obj, Self, allow, {
+                req "table" => table: String,
+                opt "convertReferences" => convert_references: bool
+            }, Self::RemoveTable { table, convert_references }),
+            "renameTable" => usual_base::de_map!(obj, Self, allow, {
+                req "table" => table: String,
+                req "name" => name: String
+            }, Self::RenameTable { table, name }),
+            "resizeTable" => usual_base::de_map!(obj, Self, allow, {
+                req "table" => table: String,
+                req "range" => range: Range
+            }, Self::ResizeTable { table, range }),
+            "setTableColumn" => usual_base::de_map!(obj, Self, allow, {
+                req "table" => table: String,
+                raw "column" => column: u32, whole_number_str,
+                opt "name" => name: String,
+                opt "columnType" => column_type: ColumnType
+            }, Self::SetTableColumn { table, column, name, column_type }),
+            "setTableStyle" => usual_base::de_map!(obj, Self, allow, {
+                req "table" => table: String,
+                req "style" => style: TableStyle
+            }, Self::SetTableStyle { table, style }),
+            "setTableHeader" => usual_base::de_map!(obj, Self, allow, {
+                req "table" => table: String,
+                req "hasHeader" => has_header: bool
+            }, Self::SetTableHeader { table, has_header }),
+            "addChart" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "id" => id: String,
+                req "spec" => spec: Box<ChartSpec>,
+                req "anchor" => anchor: ChartAnchor,
+                raw "width" => width: u32, whole_number_str,
+                raw "height" => height: u32, whole_number_str
+            }, Self::AddChart { sheet, id, spec, anchor, width, height }),
+            "updateChart" => usual_base::de_map!(obj, Self, allow, {
+                req "chart" => chart: String,
+                req "spec" => spec: Box<ChartSpec>
+            }, Self::UpdateChart { chart, spec }),
+            "moveChart" => usual_base::de_map!(obj, Self, allow, {
+                req "chart" => chart: String,
+                req "anchor" => anchor: ChartAnchor,
+                raw "width" => width: u32, whole_number_str,
+                raw "height" => height: u32, whole_number_str
+            }, Self::MoveChart { chart, anchor, width, height }),
+            "removeChart" => usual_base::de_map!(obj, Self, allow, {
+                req "chart" => chart: String
+            }, Self::RemoveChart { chart }),
+            "restore" => {
+                let stripped = obj.without_key("type")?;
+                serde_json::from_str::<crate::Restore>(&stripped)
+                    .map(|r| Self::Restore(Box::new(r)))
+            }
+            "replaceWorkbook" => usual_base::de_map!(obj, Self, allow, {
+                req "file" => file: String
+            }, Self::ReplaceWorkbook { file }),
+            "setSheetProtection" => usual_base::de_map!(obj, Self, allow, {
+                req "sheet" => sheet: String,
+                req "protection" => protection: Box<crate::Protection>
+            }, Self::SetSheetProtection { sheet, protection }),
+            "protectWorkbook" => usual_base::de_map!(obj, Self, allow, {
+                req "enabled" => enabled: bool
+            }, Self::ProtectWorkbook { enabled }),
+            other => Err(de::Error::unknown_variant(other, SHEET_OP_VARIANTS)),
+        }
     }
 
     /// Deserializes a JSON array of operations directly from a JSON string.
@@ -833,58 +1387,13 @@ impl Op {
     /// # Errors
     /// Returns any JSON syntax or operation schema error.
     pub fn vec_from_json_str(raw: &str) -> Result<Vec<Self>, serde_json::Error> {
-        let items: Vec<&serde_json::value::RawValue> = serde_json::from_str(raw)?;
-        let mut ops = Vec::with_capacity(items.len());
-        for item in items {
-            ops.push(Self::from_json_str(item.get())?);
-        }
-        Ok(ops)
+        usual_base::de::parse_array(raw, Self::from_json_str)
     }
 }
 
 impl<'de> Deserialize<'de> for Op {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        // The keys as given, repeats kept, so that a repeated field is refused as before.
-        struct Fields;
-        impl<'de> de::Visitor<'de> for Fields {
-            type Value = (Option<String>, Vec<(String, serde_json::Value)>);
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("an operation")
-            }
-            fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                let mut tag = None;
-                let mut fields = Vec::with_capacity(map.size_hint().unwrap_or(4));
-                while let Some(key) = map.next_key::<String>()? {
-                    if key == "type" {
-                        if tag.is_some() {
-                            return Err(de::Error::duplicate_field("type"));
-                        }
-                        tag = Some(map.next_value::<String>()?);
-                    } else {
-                        fields.push((key, map.next_value::<serde_json::Value>()?));
-                    }
-                }
-                Ok((tag, fields))
-            }
-        }
-        let (tag, fields) = d.deserialize_map(Fields)?;
-        let tag = tag.ok_or_else(|| de::Error::missing_field("type"))?;
-        let mut wrapped = String::with_capacity(16 + fields.len() * 16);
-        wrapped.push('{');
-        wrapped.push_str(&serde_json::to_string(&tag).map_err(de::Error::custom)?);
-        wrapped.push_str(":{");
-        for (i, (key, value)) in fields.iter().enumerate() {
-            if i > 0 {
-                wrapped.push(',');
-            }
-            wrapped.push_str(&serde_json::to_string(key).map_err(de::Error::custom)?);
-            wrapped.push(':');
-            wrapped.push_str(&serde_json::to_string(value).map_err(de::Error::custom)?);
-        }
-        wrapped.push_str("}}");
-        serde_json::from_str::<OpDe>(&wrapped)
-            .map(Self::from)
-            .map_err(de::Error::custom)
+        usual_base::de::from_raw(d, Self::from_json_str)
     }
 }
 
@@ -919,7 +1428,18 @@ pub(crate) fn whole_number<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Er
     })
 }
 
-fn format_value<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<T, D::Error> {
-    T::deserialize(d)
-        .map_err(|e| de::Error::custom(format!("[{}] {e}", Error::InvalidFormat("").code())))
+#[cfg(test)]
+mod size_tests {
+    use super::*;
+    use std::mem::size_of;
+
+    #[test]
+    fn op_and_value_sizes_stay_compact() {
+        assert!(size_of::<Op>() <= 208, "Op grew to {}", size_of::<Op>());
+        assert!(
+            size_of::<crate::Value>() <= 24,
+            "Value grew to {}",
+            size_of::<crate::Value>()
+        );
+    }
 }

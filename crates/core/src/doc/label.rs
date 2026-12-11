@@ -26,16 +26,19 @@ pub(super) struct Labels {
 impl Labels {
     pub(super) fn apply(&mut self, paragraph: &mut Paragraph) {
         let counts = &mut self.counts;
-        if let (Some(list), Some(def)) = (&paragraph.list, &mut paragraph.numbering) {
+        if paragraph.props().list.is_some() && paragraph.props().numbering.is_some() {
+            let props = paragraph.props_mut();
+            let list = props.list.as_ref().expect("list checked");
+            let def_arc = props.numbering.as_mut().expect("numbering checked");
             counts.fill(0);
             let values = self
                 .instances
-                .entry(def.id.clone())
+                .entry(def_arc.id.clone())
                 .or_insert([None; LEVELS as usize]);
-            paragraph.label = Some(instance_label(values, def, list));
-            def.values = (0..=list.level())
+            let label = instance_label(values, def_arc, list);
+            let computed_values: Vec<u32> = (0..=list.level())
                 .map(|level| {
-                    let start = def
+                    let start = def_arc
                         .levels
                         .iter()
                         .find(|l| l.list.level() == level)
@@ -44,15 +47,25 @@ impl Labels {
                         .map_or(start, |v| u32::try_from(v).unwrap_or(u32::MAX))
                 })
                 .collect();
+            if def_arc.values != computed_values {
+                std::sync::Arc::make_mut(def_arc).values = computed_values;
+            }
+            props.label = Some(label);
             return;
         }
         let number = next_number(counts, paragraph);
-        paragraph.label = paragraph.list.as_ref().map(|list| match list {
+        let computed = paragraph.props().list.as_ref().map(|list| match list {
             ParagraphList::Bullet { level, bullet } => bullet_of(*level, bullet.as_deref()),
             ParagraphList::Number { level, format } => {
                 numbered(number.unwrap_or(1), format_of(*level, *format))
             }
         });
+        if let Some(label) = computed {
+            paragraph.props_mut().label = Some(label);
+        } else if let Some(props) = paragraph.props.as_deref_mut() {
+            props.label = None;
+            paragraph.compact_props();
+        }
     }
 }
 
@@ -127,7 +140,8 @@ pub(crate) fn numbers(paragraphs: &[Paragraph]) -> Vec<Option<u64>> {
 }
 
 fn next_number(counts: &mut [u64; LEVELS as usize], paragraph: &Paragraph) -> Option<u64> {
-    let (Some(list), None) = (&paragraph.list, &paragraph.numbering) else {
+    let props = paragraph.props();
+    let (Some(list), None) = (&props.list, &props.numbering) else {
         *counts = [0; LEVELS as usize];
         return None;
     };

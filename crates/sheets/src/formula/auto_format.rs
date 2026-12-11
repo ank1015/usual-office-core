@@ -3,6 +3,7 @@
 //! from what its function gives (`=TODAY()` is a date).
 
 use crate::sheet::Sheet;
+use crate::style_table::StyleTable;
 use crate::{NumberFormat, NumberFormatKind};
 
 use super::{Binary, Expr, Formula, Unary};
@@ -26,20 +27,25 @@ fn moment(format: &NumberFormat) -> bool {
 /// walk in order sees every child before its parent, without recursion.
 pub(super) fn inherited(
     formula: &Formula,
+    place: super::Place,
     sheets: &[Sheet],
+    styles: &StyleTable,
     links: &std::collections::BTreeMap<super::LinkKey, crate::data_links::DataLink>,
 ) -> Option<NumberFormat> {
     let mut formats: Vec<Option<NumberFormat>> = Vec::with_capacity(formula.nodes.len());
     for node in &formula.nodes {
         let of = |i: usize| formats.get(i).cloned().flatten();
         let format = match node {
-            Expr::Reference(area) => sheets[area.sheet]
-                .formats
-                .get(area.first)
-                .and_then(|f| f.number_format.clone())
-                .filter(|f| {
-                    !matches!(f.kind, NumberFormatKind::Automatic | NumberFormatKind::Text)
-                }),
+            Expr::Reference(rel) => {
+                let area = rel.resolve(place);
+                sheets[area.sheet]
+                    .formats
+                    .get(area.first)
+                    .and_then(|&id| styles.get(id).number_format.clone())
+                    .filter(|f| {
+                        !matches!(f.kind, NumberFormatKind::Automatic | NumberFormatKind::Text)
+                    })
+            }
             Expr::Link(key) => links.get(&**key).and_then(crate::data_links::link_format),
             Expr::Unary(Unary::Negate | Unary::Positive, child) => of(*child),
             Expr::Binary(op, left, right) => {

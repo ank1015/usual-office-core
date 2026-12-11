@@ -29,7 +29,8 @@ pub fn dump(tree: &Tree) -> String {
         }
         let indent = "  ".repeat(depth);
         match &tree.node(n).data {
-            NodeData::Text { text, .. } => {
+            NodeData::Text(ti) => {
+                let text = &tree.texts[*ti as usize].text;
                 match &mut pending_text {
                     Some((t, d)) if *d == depth => t.push_str(text),
                     _ => {
@@ -42,32 +43,29 @@ pub fn dump(tree: &Tree) -> String {
             _ => flush(&mut out, &mut pending_text),
         }
         match &tree.node(n).data {
-            NodeData::Doctype {
-                name,
-                public_id,
-                system_id,
-                ..
-            } => {
-                if public_id.is_empty() && system_id.is_empty() {
-                    let _ = writeln!(out, "| {indent}<!DOCTYPE {name}>");
+            NodeData::Doctype(d) => {
+                if d.public_id.is_empty() && d.system_id.is_empty() {
+                    let _ = writeln!(out, "| {indent}<!DOCTYPE {}>", d.name);
                 } else {
                     let _ = writeln!(
                         out,
-                        "| {indent}<!DOCTYPE {name} \"{public_id}\" \"{system_id}\">"
+                        "| {indent}<!DOCTYPE {} \"{}\" \"{}\">",
+                        d.name, d.public_id, d.system_id
                     );
                 }
             }
-            NodeData::Comment { text, .. } => {
-                let _ = writeln!(out, "| {indent}<!-- {text} -->");
+            NodeData::Comment(c) => {
+                let _ = writeln!(out, "| {indent}<!-- {} -->", c.text);
             }
-            NodeData::Element(e) => {
+            NodeData::Element(ei) => {
+                let e = &tree.elements[*ei as usize];
                 let prefix = match e.ns {
                     Namespace::Html => "",
                     Namespace::Svg => "svg ",
                     Namespace::Mathml => "math ",
                 };
                 let _ = writeln!(out, "| {indent}<{prefix}{}>", e.name);
-                for a in &e.attrs {
+                for a in tree.el_attrs(e) {
                     let _ = writeln!(out, "| {indent}  {}=\"{}\"", a.name, a.value);
                 }
                 let children = &tree.node(n).children;
@@ -82,7 +80,7 @@ pub fn dump(tree: &Tree) -> String {
                     }
                 }
             }
-            NodeData::Text { .. } | NodeData::Document => {}
+            NodeData::Text(_) | NodeData::Document => {}
         }
     }
     flush(&mut out, &mut pending_text);

@@ -99,7 +99,14 @@ jobs:
       - uses: actions/upload-artifact@v5
         with:
           name: engine
-          path: packages/core/wasm/
+          path: |
+            packages/core/wasm-book/
+            packages/core/wasm-docs/
+            packages/core/wasm-sheets/
+            packages/core/wasm-canvas/
+            packages/core/wasm-slides/
+            packages/core/wasm-io/
+            packages/core/wasm-worker/
           retention-days: 7
 
   browser:
@@ -129,7 +136,7 @@ jobs:
       - uses: actions/download-artifact@v6
         with:
           name: engine
-          path: packages/core/wasm/
+          path: packages/core/
       # Each test as it runs, so that a slow one shows where.
       - run: pnpm exec playwright test --shard ${{ matrix.shard }}/6
       - uses: actions/upload-artifact@v5

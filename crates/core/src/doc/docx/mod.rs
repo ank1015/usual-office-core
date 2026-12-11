@@ -198,7 +198,7 @@ pub struct DocxRead {
     pub left_out: DocxLeftOut,
     /// The bytes of its pictures and embedded parts, which the document names (CHANGE-ASSET-002).
     #[serde(skip)]
-    pub assets: usual_ooxml::asset::Assets,
+    pub assets: crate::Assets,
 }
 
 /// Reads a Word file (.docx) into a document.
@@ -208,8 +208,7 @@ pub struct DocxRead {
 /// [`Error::InvalidDocx`] when it is not a Word file this reads: not a zip, damaged, or without
 /// a document part.
 pub fn doc_from_docx(bytes: &[u8]) -> Result<DocxRead, Error> {
-    let (read, assets) = usual_ooxml::asset::reading(|| read(bytes));
-    Ok(DocxRead { assets, ..read? })
+    read(bytes)
 }
 
 fn resolve_objects(
@@ -217,7 +216,7 @@ fn resolve_objects(
     notes: &std::collections::BTreeSet<String>,
 ) -> Result<(), Error> {
     for run in &mut p.runs {
-        if let Some(super::DocObject::Note { note }) = &run.marks.object
+        if let Some(super::DocObject::Note { note }) = run.marks.object()
             && !notes.contains(note)
         {
             return Err(Error::InvalidDoc(format!(

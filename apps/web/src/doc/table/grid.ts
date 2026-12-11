@@ -1,10 +1,4 @@
-import {
-  bodyParagraphs,
-  type DocBlock,
-  type DocCell,
-  type DocTable,
-  type Paragraph,
-} from '@usual-office/core';
+import { type DocBlock, type DocCell, type DocTable, type Paragraph } from '@usual-office/core';
 
 export function cellBlocks(cell: DocCell): DocBlock[] {
   return cell.paragraphs.flatMap((p): DocBlock[] => [
@@ -12,12 +6,45 @@ export function cellBlocks(cell: DocCell): DocBlock[] {
     { ...p, kind: 'paragraph' },
   ]);
 }
+
+// Preserve Paragraph object identity for unchanged DocBlocks returned by `editorView()` so
+// `ParagraphPieces` O(1) identity checks and per-paragraph `WeakMap` caches hit on every edit.
+const strippedParagraphs = new WeakMap<object, Paragraph>();
+function paragraphOfBlock(block: DocBlock | Paragraph): Paragraph | undefined {
+  if (!('kind' in block)) return block;
+  if (block.kind !== 'paragraph') return undefined;
+  let paragraph = strippedParagraphs.get(block);
+  if (paragraph === undefined) {
+    const { kind: _kind, ...rest } = block;
+    paragraph = rest;
+    strippedParagraphs.set(block, paragraph);
+  }
+  return paragraph;
+}
+
 export function readingOrder(blocks: readonly (DocBlock | Paragraph)[]): Paragraph[] {
-  return blocks.flatMap((block) =>
-    'kind' in block && block.kind === 'table'
-      ? block.rows.flatMap((row) => row.cells.flatMap((cell) => readingOrder(cellBlocks(cell))))
-      : bodyParagraphs([block]),
-  );
+  const out: Paragraph[] = [];
+  const visitCell = (cell: DocCell) => {
+    for (const p of cell.paragraphs) {
+      for (const nested of cell.tablesBefore?.[p.id] ?? []) visitTable(nested);
+      out.push(p);
+    }
+  };
+  const visitTable = (table: DocTable) => {
+    for (const row of table.rows) for (const cell of row.cells) visitCell(cell);
+  };
+  for (const block of blocks) {
+    if ('kind' in block) {
+      if (block.kind === 'table') visitTable(block);
+      else {
+        const p = paragraphOfBlock(block);
+        if (p) out.push(p);
+      }
+    } else {
+      out.push(block);
+    }
+  }
+  return out;
 }
 
 export type CellPosition = {

@@ -33,7 +33,7 @@ export function importOps(
   chosen: readonly string[],
   newId: (prefix: string) => string,
 ): Op[] {
-  using copy = Canvas.fromJson(source.toJson());
+  using copy = Canvas.fromCheckpointPacked(source.checkpointPacked());
   copy.apply(
     { type: 'publishLibrary', components: [...chosen] },
     { author: { id: 'import', kind: 'person', name: 'Import' }, at: Date.now() },

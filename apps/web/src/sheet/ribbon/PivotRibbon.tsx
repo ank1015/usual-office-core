@@ -14,7 +14,7 @@ import {
 } from '../../editor/ribbon/controls.tsx';
 import { openInsertSlicers } from './insert/InsertSlicers.tsx';
 import { useObjects } from './insert/objectStore.ts';
-import { openPivotFields, PIVOT_PANE } from './insert/pivot/PivotFieldsPane.tsx';
+import { openPivotFields, PIVOT_PANE } from './insert/pivot/pivotFields.ts';
 import { pivotOps } from './insert/pivot/fit.ts';
 import { pivotName, sourceOf } from './insert/pivot/model.ts';
 import { PivotLocation } from './insert/pivot/PivotLocation.tsx';

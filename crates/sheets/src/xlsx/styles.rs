@@ -191,7 +191,7 @@ fn gradient_fill(el: &Element) -> Option<GradientFill> {
             })
         })
         .collect();
-    usual_ooxml::sort::sort_by(&mut stops, |a, b| a.position.total_cmp(&b.position));
+    usual_base::sort::sort_by(&mut stops, |a, b| a.position.total_cmp(&b.position));
     (stops.len() >= 2).then(|| GradientFill {
         kind: if el.a("type") == Some("path") {
             GradientKind::Path
@@ -235,6 +235,7 @@ fn line(side: &Element) -> Option<Border> {
         .find(|(key, _)| *key == name)
         .map(|&(_, style)| style)?;
     Some(Border {
+        weight: None,
         style,
         color: side
             .child_s("color")

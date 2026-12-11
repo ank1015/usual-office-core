@@ -67,7 +67,7 @@ impl ChartOptions {
         for data in self.bubble_sizes.iter().chain(&self.hierarchy) {
             check_data_range(workbook, data)?;
         }
-        usual_ooxml::sort::sort(&mut self.total_points);
+        usual_base::sort::sort(&mut self.total_points);
         self.total_points.dedup();
         Ok(())
     }
@@ -237,7 +237,7 @@ fn other_presets() -> Vec<ChartPreset> {
     ]
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
@@ -269,6 +269,84 @@ pub enum InsertChartData {
     Hierarchy {
         nodes: Vec<HierarchyNode>,
     },
+}
+
+impl InsertChartData {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "standard" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                { req "data" => data: ChartData },
+                Self::Standard { data }
+            ),
+            "bubble" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                { req "data" => data: ChartData, req "sizes" => sizes: Vec<Option<f64>> },
+                Self::Bubble { data, sizes }
+            ),
+            "histogram" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                { req "bins" => bins: Vec<ChartBin> },
+                Self::Histogram { bins }
+            ),
+            "pareto" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                { req "points" => points: Vec<ParetoPoint> },
+                Self::Pareto { points }
+            ),
+            "boxAndWhisker" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                { req "boxes" => boxes: Vec<Option<BoxSummary>> },
+                Self::BoxAndWhisker { boxes }
+            ),
+            "waterfall" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                { req "labels" => labels: Vec<String>, req "points" => points: Vec<Option<WaterfallPoint>> },
+                Self::Waterfall { labels, points }
+            ),
+            "hierarchy" => usual_base::de_map!(
+                obj,
+                Self,
+                allow,
+                { req "nodes" => nodes: Vec<HierarchyNode> },
+                Self::Hierarchy { nodes }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &[
+                    "standard",
+                    "bubble",
+                    "histogram",
+                    "pareto",
+                    "boxAndWhisker",
+                    "waterfall",
+                    "hierarchy",
+                ],
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for InsertChartData {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -506,7 +584,7 @@ fn pareto(
             .map(|bin| (format!("{}–{}", bin.start, bin.end), f64::from(bin.count)))
             .collect()
     };
-    usual_ooxml::sort::sort_by(&mut list, |a, b| {
+    usual_base::sort::sort_by(&mut list, |a, b| {
         b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0))
     });
     let total: f64 = list.iter().map(|(_, n)| n).sum();
@@ -533,7 +611,7 @@ fn box_summary(data: &[Option<f64>]) -> Option<BoxSummary> {
     if values.is_empty() {
         return None;
     }
-    usual_ooxml::sort::sort_by(&mut values, f64::total_cmp);
+    usual_base::sort::sort_by(&mut values, f64::total_cmp);
     let median = |values: &[f64]| {
         let half = values.len() / 2;
         if values.len() % 2 == 1 {

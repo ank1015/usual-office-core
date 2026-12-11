@@ -2,6 +2,7 @@ import type { Accepted } from '@usual-office/core/backend';
 import type { BookOp, Change, Part } from '@usual-office/core/book';
 import type { Op, Summary, Workbook } from '@usual-office/core/sheets';
 import { saveSheetVersion, type HistoryEntry, type SheetVersion } from '../storage.ts';
+import { VERSION_MS } from '../store/local.ts';
 import {
   bookOpsForGrids,
   GONE,
@@ -51,6 +52,10 @@ export class SheetBook {
   private folding: Promise<void> | undefined;
   /** Whether own changes were accepted that the grids' record does not have yet. */
   private unfolded = false;
+  /** Whether the next fold must emit a full binary checkpoint (e.g. after a failed fold). */
+  private needsFull = false;
+  /** Whether a `replaceWorkbook` op happened since the last version snapshot. */
+  private replacedSinceFold = false;
   /** Each own change not yet accepted: its grids' reverse, as the editor's undo keeps it. */
   private reverses = new Map<string, string>();
   undo: GridsUndo | undefined;
@@ -59,11 +64,11 @@ export class SheetBook {
   constructor(workbook: OpenWorkbook, loaded: LoadedGrids) {
     this.workbook = workbook;
     this.model = loaded.model;
-    this.id = loaded.record.id;
-    // Until one is made, the content's time is guessed from its size (about 4 ms a megabyte).
-    this.snapshotMs = loaded.record.content.length / 250_000;
+    this.id = loaded.id;
+    this.snapshotMs = 0;
+    this.needsFull = !loaded.fromBinary;
     this.ids = new Set(this.model.sheets().map((s) => s.id));
-    this.versions = loaded.record.versions ?? [];
+    this.versions = loaded.versions;
     this.history = loaded.history;
     this.stop = workbook.subscribe({
       changed: (applied) => this.followed(applied),
@@ -127,6 +132,15 @@ export class SheetBook {
         (a.history ?? []).flatMap((h) => (h.tab === 'sheets' ? (h.entries as HistoryEntry[]) : [])),
       );
     if (entries.length) this.history = [...entries, ...this.history].slice(0, 100);
+    if (
+      applied.some(({ change }) =>
+        change.parts.some(
+          (p) => p.kind === 'sheets' && p.ops.some((op) => op.type === 'replaceWorkbook'),
+        ),
+      )
+    ) {
+      this.replacedSinceFold = true;
+    }
     this.refreshView();
     this.notify();
   }
@@ -176,6 +190,7 @@ export class SheetBook {
     );
     this.reverses.set(envelope.id, JSON.stringify(reverse));
     this.unfolded = true;
+    if (ops.some((op) => op.type === 'replaceWorkbook')) this.replacedSinceFold = true;
     this.history = [...entries, ...this.history].slice(0, 100);
     this.notify();
     return bookReverse;
@@ -254,19 +269,43 @@ export class SheetBook {
     this.folding = (async () => {
       const revision = this.workbook.copy.revision;
       const started = performance.now();
-      const content = this.model.toJson();
+      const delta = this.needsFull ? this.model.checkpointFull() : this.model.checkpointDirty();
+      const assetIds = this.model.assetIds();
+      const wasReplaced = this.replacedSinceFold;
+      const needsVersion =
+        wasReplaced || Date.now() - (this.versions[0]?.at ?? -Infinity) >= VERSION_MS;
+      // Compute any 5-minute or replaceWorkbook snapshot BEFORE opening the IDB write tx so
+      // WASM serialization never stalls an active IndexedDB transaction callback.
+      const versionJson = needsVersion ? this.model.toJson() : undefined;
+      this.needsFull = false;
+      this.replacedSinceFold = false;
       this.snapshotMs = performance.now() - started;
+      let changed = false;
       try {
-        const folded = await this.workbook.session.foldGrids(revision, content);
-        if (folded) this.versions = folded.versions;
+        const folded = await this.workbook.session.foldGridsCheckpoint(revision, delta, {
+          assetIds,
+          lastVersionAt: this.versions[0]?.at,
+          ...(versionJson !== undefined && { versionJson }),
+        });
+        if (folded?.versions) {
+          this.versions = folded.versions;
+          changed = true;
+        } else if (folded?.needsVersion) {
+          const saved = await saveSheetVersion(this.id, this.workbook.id, this.model.toJson());
+          this.versions = saved.versions;
+          changed = true;
+        }
       } catch (error) {
         this.unfolded = true;
+        this.needsFull = true;
+        if (wasReplaced) this.replacedSinceFold = true;
+        changed = true;
         throw error;
+      } finally {
+        this.folding = undefined;
+        if (changed) this.notify();
       }
-    })().finally(() => {
-      this.folding = undefined;
-      this.notify();
-    });
+    })();
     await this.folding;
   };
   /** Commits every own change and folds them into the grids' record. */
@@ -277,7 +316,7 @@ export class SheetBook {
   keepVersion = async () => {
     this.unfolded = true;
     await this.flush();
-    const result = await saveSheetVersion(this.id);
+    const result = await saveSheetVersion(this.id, this.workbook.id, this.model.toJson());
     this.versions = result.versions;
     this.notify();
     return result.kept;

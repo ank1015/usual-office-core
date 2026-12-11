@@ -2,5 +2,12 @@ node_modules/
 target/
 dist/
 packages/core/wasm/
+packages/core/wasm-book/
+packages/core/wasm-docs/
+packages/core/wasm-sheets/
+packages/core/wasm-canvas/
+packages/core/wasm-slides/
+packages/core/wasm-io/
+packages/core/wasm-worker/
 test-results/
 playwright-report/

@@ -1,7 +1,7 @@
 // Normal view (SLIDES-EDIT-001): the ribbon, then the thumbnails pane, the slide and the notes
 // pane. Undo and redo go through the tab's history.
 import type { KeyboardEvent, RefObject } from 'react';
-import { useEffect } from 'react';
+import { memo, useEffect } from 'react';
 
 import { closePane, TaskPaneHost } from '../editor/ribbon/hosts.tsx';
 import { useFileInfo } from '../editor/fileInfo.ts';
@@ -18,7 +18,7 @@ import { ViewingGuard } from './viewing.tsx';
 import { ViewBody } from './views/ViewBody.tsx';
 import { useLinkFields } from './links/linkFields.ts';
 
-export function SlidesEditor({
+export const SlidesEditor = memo(function SlidesEditor({
   book,
   view,
   focusRef,
@@ -123,4 +123,4 @@ export function SlidesEditor({
       )}
     </div>
   );
-}
+});

@@ -10,8 +10,12 @@ import { closeValidationList, useValidationList } from './validationList.ts';
 
 export function ValidationListPopup() {
   const at = useValidationList();
-  const { sheet } = useEditor();
   if (at === undefined) return null;
+  return <ValidationListOpen at={at} />;
+}
+
+function ValidationListOpen({ at }: { at: CellRef }) {
+  const { sheet } = useEditor();
   return <ChoiceList key={`${sheet}:${at.row}:${at.col}`} at={at} />;
 }
 

@@ -134,42 +134,7 @@ const SCHEME: [&str; 12] = [
     "hlink", "folHlink",
 ];
 
-/// The kind an object is, as `addShape` and the change records name it (SLIDES-SHAPE-001):
-/// `shape`, `textBox`, `picture`, `table`, `chart`, `group`, `connector`, `smartArt`, `ole`,
-/// `ink` or `kept`.
-pub fn object_kind(shape: &ShapeChoice) -> &'static str {
-    match shape {
-        ShapeChoice::Shape(s) => {
-            let text_box =
-                s.nv.as_deref()
-                    .and_then(|n| n.c_nv_sp_pr.as_deref())
-                    .and_then(|p| p.tx_box)
-                    == Some(true);
-            if text_box { "textBox" } else { "shape" }
-        }
-        ShapeChoice::Group(_) => "group",
-        ShapeChoice::Connector(_) => "connector",
-        ShapeChoice::Picture(_) => "picture",
-        ShapeChoice::ContentPart(_) => "ink",
-        ShapeChoice::Frame(f) => {
-            let data = f.graphic.as_deref().and_then(|g| g.data.as_deref());
-            if data.is_some_and(|d| d.table.is_some()) {
-                return "table";
-            }
-            match data
-                .and_then(|d| d.uri.as_deref())
-                .and_then(|u| u.rsplit('/').next())
-            {
-                Some("chart") => "chart",
-                Some("diagram") => "smartArt",
-                Some("ole") => "ole",
-                _ => "kept",
-            }
-        }
-        ShapeChoice::Alternate(a) => a.chosen().first().map_or("kept", object_kind),
-        ShapeChoice::Other(_) => "kept",
-    }
-}
+pub use crate::model::object_kind;
 
 fn is_title(shape: &ShapeChoice) -> bool {
     shape
@@ -536,7 +501,7 @@ impl Deck {
                 // An object moniker names the object by its cNvPr id.
                 let shape = c
                     .kept
-                    .children
+                    .children()
                     .iter()
                     .find_map(|k| moniker_object(s, &k.raw.xml));
                 let mut messages = vec![CommentMessage {
@@ -759,10 +724,9 @@ impl Deck {
                     .into_iter()
                     .filter_map(|s| {
                         let p = s.placeholder()?;
-                        let t = self.resolved_shape(s.id()).and_then(|r| r.transform);
-                        let (off, ext) = t
-                            .as_ref()
-                            .map_or((None, None), |t| (t.off.as_deref(), t.ext.as_deref()));
+                        let t = self.resolved_transform_in(Owner::Layout(m, l), s);
+                        let (off, ext) =
+                            t.map_or((None, None), |t| (t.off.as_deref(), t.ext.as_deref()));
                         Some(DesignPlaceholder {
                             id: s.id().to_owned(),
                             kind: p.kind().to_owned(),

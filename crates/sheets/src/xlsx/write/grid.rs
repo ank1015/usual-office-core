@@ -1,33 +1,72 @@
 use super::{Catalog, Package, Relations, Xml, bit, drawing, objects, print, rules, styles::argb};
 use crate::{
-    BorderPatch, CellRef, Change, Error, Range, SheetLayout, Value, Workbook,
+    CellRef, Error, Range, SheetLayout, Value, Workbook,
+    cell_store::CellVal,
     formula::Place,
     objects::value_text,
     range_a1,
     sheet::Sheet,
-    xlsx::{NS, Omissions, styles::Style},
+    xlsx::{NS, Omissions},
 };
 use std::collections::{BTreeMap, BTreeSet};
 use usual_ooxml::xml::{REL, Writer};
 
-fn style(sheet: &Sheet, at: CellRef) -> Style {
-    let edge = |b: Option<&crate::Border>| b.cloned().map_or(Change::Keep, Change::Set);
-    Style {
-        format: sheet.formats.get(at).cloned().unwrap_or_default(),
-        borders: BorderPatch {
-            top: edge(sheet.horizontal.get(at)),
-            left: edge(sheet.vertical.get(at)),
-            bottom: edge(sheet.horizontal.get(CellRef {
-                row: at.row + 1,
-                ..at
-            })),
-            right: edge(sheet.vertical.get(CellRef {
-                col: at.col + 1,
-                ..at
-            })),
-            ..BorderPatch::default()
-        },
+fn cell_style_index(book: &Workbook, sheet: &Sheet, at: CellRef, catalog: &mut Catalog) -> usize {
+    let style_id = sheet.formats.get(at).copied();
+    if sheet.horizontal.is_empty() && sheet.vertical.is_empty() {
+        return catalog.index_unbordered(style_id, &book.styles);
     }
+    let top = sheet.horizontal.get(at);
+    let left = sheet.vertical.get(at);
+    let bottom = sheet.horizontal.get(CellRef {
+        row: at.row + 1,
+        ..at
+    });
+    let right = sheet.vertical.get(CellRef {
+        col: at.col + 1,
+        ..at
+    });
+    catalog.index_cell(style_id, top, bottom, left, right, &book.styles)
+}
+
+#[inline]
+fn write_a1_buf(at: CellRef, buf: &mut [u8; 16]) -> &str {
+    let mut n = at.col + 1;
+    let mut col_tmp = [0u8; 4];
+    let mut ci = 4;
+    while n > 0 {
+        ci -= 1;
+        let rem = (n - 1) % 26;
+        col_tmp[ci] = b'A' + rem as u8;
+        n = (n - 1) / 26;
+    }
+    let col_len = 4 - ci;
+    buf[..col_len].copy_from_slice(&col_tmp[ci..]);
+    let mut r = at.row + 1;
+    let mut row_tmp = [0u8; 10];
+    let mut ri = 10;
+    while r > 0 {
+        ri -= 1;
+        row_tmp[ri] = b'0' + (r % 10) as u8;
+        r /= 10;
+    }
+    let row_len = 10 - ri;
+    buf[col_len..col_len + row_len].copy_from_slice(&row_tmp[ri..]);
+    std::str::from_utf8(&buf[..col_len + row_len]).expect("A1 is ASCII")
+}
+
+#[inline]
+fn write_usize_buf(mut n: usize, buf: &mut [u8; 20]) -> &str {
+    if n == 0 {
+        return "0";
+    }
+    let mut i = buf.len();
+    while n > 0 {
+        i -= 1;
+        buf[i] = b'0' + (n % 10) as u8;
+        n /= 10;
+    }
+    std::str::from_utf8(&buf[i..]).expect("digits are ASCII")
 }
 
 pub(super) fn sheet(
@@ -67,16 +106,20 @@ pub(super) fn sheet(
 const MAX_BLANK_CELLS: u64 = 4_000_000;
 
 // A huge compact region can require billions of explicit c elements in SpreadsheetML.
-fn include(cells: &mut BTreeSet<CellRef>, r: Range, omitted: &mut Omissions) {
-    if u64::from(r.end_row - r.start_row + 1) * u64::from(r.end_col - r.start_col + 1)
-        > MAX_BLANK_CELLS
-    {
+// Only blank cells (not already present in `sheet.cells`) need to be inserted into `extra`.
+fn include_blank(extra: &mut BTreeSet<CellRef>, sheet: &Sheet, r: Range, omitted: &mut Omissions) {
+    let total = u64::from(r.end_row - r.start_row + 1) * u64::from(r.end_col - r.start_col + 1);
+    if total > MAX_BLANK_CELLS {
         omitted.insert("formatting on blank cells in oversized rectangular ranges".into());
         return;
     }
+    let mut existing = sheet.cells.range(r).peekable();
     for row in r.start_row..=r.end_row {
         for col in r.start_col..=r.end_col {
-            cells.insert(CellRef { row, col });
+            let at = CellRef { row, col };
+            if existing.next_if(|&(c, _)| c == at).is_none() {
+                extra.insert(at);
+            }
         }
     }
 }
@@ -85,20 +128,26 @@ fn cell(
     book: &Workbook,
     index: usize,
     at: CellRef,
-    input: Option<&str>,
+    val: Option<CellVal>,
     catalog: &mut Catalog,
 ) {
     let sheet = &book.sheets[index];
-    let id = catalog.index(style(sheet, at));
+    let id = cell_style_index(book, sheet, at, catalog);
     let place = Place { sheet: index, at };
-    let value = input.map_or_else(
-        || book.formulas.spilled(place).unwrap_or(Value::Empty),
-        |v| book.formulas.value(place, v),
-    );
-    // A formula naming a document's anchor is its value: Excel cannot read the link.
-    let formula = input
-        .and_then(|v| v.strip_prefix('='))
-        .filter(|_| !book.formulas.names_links(place));
+    let (value, formula) = match val {
+        Some(v) if v.is_formula() => {
+            let value = book.formulas.formula_value(place);
+            // A formula naming a document's anchor is its value: Excel cannot read the link.
+            let formula = if book.formulas.names_links(place) {
+                None
+            } else {
+                sheet.cells.formula_str(v).and_then(|s| s.strip_prefix('='))
+            };
+            (value, formula)
+        }
+        Some(v) => (sheet.cells.value_of(v), None),
+        None => (book.formulas.spilled(place).unwrap_or(Value::Empty), None),
+    };
     let kind = match value {
         Value::Bool(_) => "b",
         Value::Error(_) => "e",
@@ -106,26 +155,22 @@ fn cell(
         Value::Text(_) => "inlineStr",
         _ => "n",
     };
-    let reference = at.to_a1();
-    let style = id.to_string();
+    let mut ref_buf = [0u8; 16];
+    let reference = write_a1_buf(at, &mut ref_buf);
+    let mut style_buf = [0u8; 20];
+    let style = write_usize_buf(id, &mut style_buf);
     // Only a formula's cell can spill.
     let spill = formula.and_then(|_| book.formulas.spill_last(place));
-    let attrs = [
-        ("r", reference.as_str()),
-        ("s", &style),
-        ("t", kind),
-        ("cm", "1"),
-    ];
+    let attrs = [("r", reference), ("s", style), ("t", kind), ("cm", "1")];
     xml.open("c", if spill.is_some() { &attrs } else { &attrs[..3] });
     if let Some(f) = formula {
         let f = crate::xlsx::grid::excel_formula(f);
         if let Some(end) = spill {
+            let mut end_buf = [0u8; 16];
+            let end_ref = write_a1_buf(end, &mut end_buf);
             xml.leaf(
                 "f",
-                &[
-                    ("t", "array"),
-                    ("ref", &format!("{reference}:{}", end.to_a1())),
-                ],
+                &[("t", "array"), ("ref", &format!("{reference}:{end_ref}"))],
                 &f,
             );
         } else {
@@ -196,65 +241,104 @@ fn rows(
     book: &Workbook,
     index: usize,
     catalog: &mut Catalog,
-    cells: BTreeSet<CellRef>,
+    extra_cells: BTreeSet<CellRef>,
     dimensions: (&[crate::RowLayout], Option<u32>),
     row_styles: &[(Range, usize)],
 ) {
     let (dimensions, default_height) = dimensions;
     let sheet = &book.sheets[index];
-    let mut rows: BTreeSet<u32> = cells.iter().map(|at| at.row).collect();
+    let mut meta_rows: BTreeSet<u32> = BTreeSet::new();
     for g in &sheet.outlines {
         if g.axis == crate::DataAxis::Rows {
-            rows.extend(g.start..=g.end);
+            meta_rows.extend(g.start..=g.end);
         }
     }
     for r in dimensions {
-        rows.extend(r.row..=r.end.unwrap_or(r.row));
+        meta_rows.extend(r.row..=r.end.unwrap_or(r.row));
     }
     for (r, _) in row_styles {
-        rows.extend(r.start_row..=r.end_row);
+        meta_rows.extend(r.start_row..=r.end_row);
     }
     xml.open("sheetData", &[]);
-    let mut cells = cells.into_iter().peekable();
-    // Every input's cell is among `cells`, both in order: walk the inputs alongside them.
     let mut inputs = sheet.cells.iter().peekable();
-    for row in rows {
-        let mut a = vec![("r", (row + 1).to_string())];
-        let level = crate::xlsx::outline::level(sheet, crate::DataAxis::Rows, row);
-        if level > 0 {
-            a.push(("outlineLevel", level.to_string()));
+    let mut extras = extra_cells.into_iter().peekable();
+    let mut metas = meta_rows.into_iter().peekable();
+    let has_outlines = !sheet.outlines.is_empty();
+    let has_dims = !dimensions.is_empty() || default_height.is_some();
+    let has_row_styles = !row_styles.is_empty();
+    let mut row_buf = [0u8; 20];
+    loop {
+        let next_row = [
+            inputs.peek().map(|(at, _)| at.row),
+            extras.peek().map(|at| at.row),
+            metas.peek().copied(),
+        ]
+        .into_iter()
+        .flatten()
+        .min();
+        let Some(row) = next_row else {
+            break;
+        };
+        while metas.next_if(|&r| r == row).is_some() {}
+        if !has_outlines && !has_dims && !has_row_styles {
+            let r_str = write_usize_buf((row + 1) as usize, &mut row_buf);
+            xml.open("row", &[("r", r_str)]);
+        } else {
+            let mut a = vec![("r", (row + 1).to_string())];
+            if has_outlines {
+                let level = crate::xlsx::outline::level(sheet, crate::DataAxis::Rows, row);
+                if level > 0 {
+                    a.push(("outlineLevel", level.to_string()));
+                }
+            }
+            if has_dims {
+                let pos = dimensions.partition_point(|r| r.end.unwrap_or(r.row) < row);
+                let dim = dimensions.get(pos).filter(|r| r.row <= row);
+                if let Some(ht) = dim.and_then(|r| r.height).or(default_height) {
+                    a.push(("ht", (f64::from(ht) * 0.75).to_string()));
+                    a.push((
+                        "customHeight",
+                        bit(dim.is_none_or(|r| r.automatic != Some(true))).into(),
+                    ));
+                }
+                if dim.is_some_and(|r| r.hidden == Some(true)) {
+                    a.push(("hidden", "1".into()));
+                }
+            }
+            if has_row_styles
+                && let Some((_, idx)) = row_styles
+                    .iter()
+                    .find(|(r, _)| (r.start_row..=r.end_row).contains(&row))
+            {
+                a.push(("s", idx.to_string()));
+                a.push(("customFormat", "1".into()));
+            }
+            xml.open_attrs("row", &a);
         }
-        let pos = dimensions.partition_point(|r| r.end.unwrap_or(r.row) < row);
-        let dim = dimensions.get(pos).filter(|r| r.row <= row);
-        if let Some(ht) = dim.and_then(|r| r.height).or(default_height) {
-            a.push(("ht", (f64::from(ht) * 0.75).to_string()));
-            a.push((
-                "customHeight",
-                bit(dim.is_none_or(|r| r.automatic != Some(true))).into(),
-            ));
-        }
-        if dim.is_some_and(|r| r.hidden == Some(true)) {
-            a.push(("hidden", "1".into()));
-        }
-        if let Some((_, idx)) = row_styles
-            .iter()
-            .find(|(r, _)| (r.start_row..=r.end_row).contains(&row))
-        {
-            a.push(("s", idx.to_string()));
-            a.push(("customFormat", "1".into()));
-        }
-        xml.open_attrs("row", &a);
-        while let Some(at) = cells.next_if(|at| at.row == row) {
-            while inputs.next_if(|(input_at, _)| **input_at < at).is_some() {}
-            let input = inputs.next_if(|(input_at, _)| **input_at == at);
-            cell(
-                xml,
-                book,
-                index,
-                at,
-                input.map(|(_, input)| input.as_str()),
-                catalog,
-            );
+        loop {
+            let in_c = inputs
+                .peek()
+                .filter(|(at, _)| at.row == row)
+                .map(|(at, _)| at.col);
+            let ex_c = extras.peek().filter(|at| at.row == row).map(|at| at.col);
+            match (in_c, ex_c) {
+                (Some(ic), Some(ec)) if ic <= ec => {
+                    let (at, val) = inputs.next().expect("peeked");
+                    if ic == ec {
+                        extras.next();
+                    }
+                    cell(xml, book, index, at, Some(val), catalog);
+                }
+                (Some(_), None) => {
+                    let (at, val) = inputs.next().expect("peeked");
+                    cell(xml, book, index, at, Some(val), catalog);
+                }
+                (_, Some(_)) => {
+                    let at = extras.next().expect("peeked");
+                    cell(xml, book, index, at, None, catalog);
+                }
+                (None, None) => break,
+            }
         }
         xml.close("row");
     }
@@ -367,13 +451,13 @@ fn sheet_data(
     let mut layout = sheet.layout();
     let digit = crate::xlsx::styles::digit_width(book.xlsx_default_font.as_ref());
     let default_height = worksheet_dimensions(xml, &mut layout, digit);
-    let mut cells: BTreeSet<_> = sheet.cells.keys().copied().collect();
-    cells.extend(
-        book.formulas
-            .spilled_cells(index)
-            .into_iter()
-            .map(|(at, _)| at),
-    );
+    let mut extra_cells: BTreeSet<CellRef> = book
+        .formulas
+        .spilled_cells(index)
+        .into_iter()
+        .map(|(at, _)| at)
+        .filter(|&at| !sheet.cells.contains_key(at))
+        .collect();
     let mut columns = Columns::new();
     for dim in layout.columns {
         for c in dim.col..=dim.end.unwrap_or(dim.col) {
@@ -388,7 +472,7 @@ fn sheet_data(
         }
     }
     let mut row_styles = Vec::new();
-    for r in &sheet.formats.0 {
+    for r in sheet.formats.iter() {
         let prefix = r.range.start_row;
         if r.range.end_row == crate::MAX_ROWS - 1
             && prefix <= crate::MAX_ROWS / 2
@@ -398,8 +482,9 @@ fn sheet_data(
             // Putting the bottom run on the column is much smaller. The rows above
             // it explicitly write their own styles, including the default style.
             if prefix > 0 {
-                include(
-                    &mut cells,
+                include_blank(
+                    &mut extra_cells,
+                    sheet,
                     Range {
                         start_row: 0,
                         end_row: prefix - 1,
@@ -408,33 +493,27 @@ fn sheet_data(
                     omitted,
                 );
             }
-            let index = catalog.index(Style {
-                format: r.value.clone(),
-                ..Style::default()
-            });
+            let style_idx = catalog.index_unbordered(Some(r.value), &book.styles);
             for c in r.range.start_col..=r.range.end_col {
-                columns.entry(c).or_insert((None, false, None)).2 = Some(index);
+                columns.entry(c).or_insert((None, false, None)).2 = Some(style_idx);
             }
         } else if r.range.start_col == 0 && r.range.end_col == crate::MAX_COLS - 1 {
             row_styles.push((
                 r.range,
-                catalog.index(Style {
-                    format: r.value.clone(),
-                    ..Style::default()
-                }),
+                catalog.index_unbordered(Some(r.value), &book.styles),
             ));
         } else {
-            include(&mut cells, r.range, omitted);
+            include_blank(&mut extra_cells, sheet, r.range, omitted);
         }
     }
     for lines in [&sheet.horizontal, &sheet.vertical] {
-        for region in &lines.0 {
+        for region in lines.iter() {
             let mut r = region.range;
             r.start_row = r.start_row.min(crate::MAX_ROWS - 1);
             r.end_row = r.end_row.min(crate::MAX_ROWS - 1);
             r.start_col = r.start_col.min(crate::MAX_COLS - 1);
             r.end_col = r.end_col.min(crate::MAX_COLS - 1);
-            include(&mut cells, r, omitted);
+            include_blank(&mut extra_cells, sheet, r, omitted);
         }
     }
     write_columns(xml, sheet, columns, digit);
@@ -443,7 +522,7 @@ fn sheet_data(
         book,
         index,
         catalog,
-        cells,
+        extra_cells,
         (&layout.rows, default_height),
         &row_styles,
     );

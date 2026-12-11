@@ -3,11 +3,12 @@
 use std::collections::BTreeMap;
 
 use crate::border::LineEdit;
-use crate::cell::CellStr;
+use crate::cell_store::CellStore;
 use crate::data::ValidationRegions;
 use crate::layout::{Axis, MAX_FROZEN};
 use crate::objects::Objects;
 use crate::range::Regions;
+use crate::style_table::{StyleId, StyleTable};
 use crate::{
     Border, BorderEdge, BorderLines, BorderPatch, CellFormat, CellRef, Change, Error, FormatPatch,
     FormattedCell, MAX_COLS, MAX_ROWS, MergeHow, PageLayout, Range, SheetLayout,
@@ -20,9 +21,9 @@ pub(crate) struct Sheet {
     pub(crate) color: Option<String>,
     pub(crate) hidden: bool,
     pub(crate) protection: crate::Protection,
-    pub(crate) cells: BTreeMap<CellRef, CellStr>,
+    pub(crate) cells: CellStore,
     pub(crate) cached: BTreeMap<CellRef, crate::Value>,
-    pub(crate) formats: Regions<CellFormat>,
+    pub(crate) formats: Regions<StyleId>,
     pub(crate) horizontal: Regions<Border>,
     pub(crate) vertical: Regions<Border>,
     pub(crate) merges: Vec<Range>,
@@ -44,7 +45,7 @@ impl Sheet {
             color: None,
             hidden: false,
             protection: crate::Protection::default(),
-            cells: BTreeMap::new(),
+            cells: CellStore::new(),
             cached: BTreeMap::new(),
             formats: Regions::default(),
             horizontal: Regions::default(),
@@ -60,14 +61,14 @@ impl Sheet {
         }
     }
 
-    pub(crate) fn set_cell(&mut self, at: CellRef, input: String) -> Result<(), Error> {
+    pub(crate) fn set_cell(&mut self, at: CellRef, input: &str) -> Result<(), Error> {
         self.check_uncovered(at)?;
         self.cached.remove(&at);
         if input.trim().is_empty() {
-            self.cells.remove(&at);
+            self.cells.remove(at);
             self.objects.links.remove(&at);
         } else {
-            self.cells.insert(at, CellStr::from(input));
+            self.cells.insert(at, input);
         }
         Ok(())
     }
@@ -88,15 +89,10 @@ impl Sheet {
         for range in ranges {
             range.check()?;
         }
-        if let [range] = ranges {
-            self.cells
-                .extract_if(range.cell_bounds(), |at, _| range.has(*at))
-                .for_each(drop);
-        } else {
-            self.cells
-                .retain(|&at, _| !ranges.iter().any(|range| range.has(at)));
+        for &range in ranges {
+            self.cells.clear_range(range);
         }
-        self.cached.retain(|at, _| self.cells.contains_key(at));
+        self.cached.retain(|&at, _| self.cells.contains_key(at));
         self.objects.insert.clear_pictures(ranges);
         // Clearing a cell takes its link off, as in Sheets.
         self.objects
@@ -105,23 +101,34 @@ impl Sheet {
         Ok(())
     }
 
-    pub(crate) fn set_format(&mut self, range: Range, mut patch: FormatPatch) -> Result<(), Error> {
+    pub(crate) fn set_format(
+        &mut self,
+        styles: &mut StyleTable,
+        range: Range,
+        mut patch: FormatPatch,
+    ) -> Result<(), Error> {
         range.check()?;
         patch.normalize()?;
         patch.solid_fill_replaces();
         if patch.is_empty() {
             return Ok(());
         }
-        let fill = patch.patched(&CellFormat::default());
+        let fill = patch
+            .patched(&CellFormat::default())
+            .map(|f| styles.intern(f));
         if let Some(inside) = range.intersection(self.bounds()) {
-            self.formats
-                .patch_merged(inside, |format| patch.patched(format), fill);
+            self.formats.patch_merged(
+                inside,
+                |&id| patch.patched(styles.get(id)).map(|f| styles.intern(f)),
+                fill,
+            );
         }
         Ok(())
     }
 
     pub(crate) fn clear_format(
         &mut self,
+        styles: &mut StyleTable,
         range: Range,
         preserve_protection: bool,
     ) -> Result<(), Error> {
@@ -129,13 +136,14 @@ impl Sheet {
         if preserve_protection {
             self.formats.patch(
                 range,
-                |old| {
+                |&id| {
+                    let old = styles.get(id);
                     let kept = CellFormat {
                         locked: old.locked,
                         hidden: old.hidden,
                         ..Default::default()
                     };
-                    (!kept.is_empty()).then_some(kept)
+                    (!kept.is_empty()).then(|| styles.intern(kept))
                 },
                 None,
             );
@@ -198,8 +206,8 @@ impl Sheet {
             }
             _ => return Ok(()),
         }
-        usual_ooxml::sort::sort(&mut self.merges);
-        self.cells.retain(|&at, _| {
+        usual_base::sort::sort(&mut self.merges);
+        self.cells.retain(|at, _, _| {
             !range.has(at)
                 || match how {
                     MergeHow::All => at.row == range.start_row && at.col == range.start_col,
@@ -207,7 +215,7 @@ impl Sheet {
                     MergeHow::Vertically => at.row == range.start_row,
                 }
         });
-        self.cached.retain(|at, _| self.cells.contains_key(at));
+        self.cached.retain(|&at, _| self.cells.contains_key(at));
         Ok(())
     }
 
@@ -257,16 +265,42 @@ impl Sheet {
         }
     }
 
-    pub(crate) fn formats(&self) -> Vec<FormattedCell> {
+    pub(crate) fn formats(&self, styles: &StyleTable) -> Vec<FormattedCell> {
         self.formats
             .entries()
             .into_iter()
-            .map(|(at, format)| FormattedCell {
+            .map(|(at, id)| FormattedCell {
                 row: at.row,
                 col: at.col,
-                format,
+                format: styles.get(id).clone(),
             })
             .collect()
+    }
+
+    pub(crate) fn eq_with_styles(
+        &self,
+        other: &Self,
+        styles_a: &StyleTable,
+        styles_b: &StyleTable,
+    ) -> bool {
+        self.id == other.id
+            && self.name == other.name
+            && self.color == other.color
+            && self.hidden == other.hidden
+            && self.protection == other.protection
+            && self.cells == other.cells
+            && self.cached == other.cached
+            && StyleTable::eq_regions(&self.formats, styles_a, &other.formats, styles_b)
+            && self.horizontal == other.horizontal
+            && self.vertical == other.vertical
+            && self.merges == other.merges
+            && self.view == other.view
+            && self.rows == other.rows
+            && self.page_layout == other.page_layout
+            && self.outlines == other.outlines
+            && self.validation == other.validation
+            && self.columns == other.columns
+            && self.objects == other.objects
     }
 
     pub(crate) fn borders(&self) -> BorderLines {

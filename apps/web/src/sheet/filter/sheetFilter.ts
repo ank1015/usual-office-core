@@ -22,7 +22,17 @@ export type SheetFilter = {
   filtered: number[];
 };
 
-const NONE: SheetFilter = { filter: null, filtered: [] };
+const EMPTY_FILTERED: number[] = [];
+const NONE: SheetFilter = { filter: null, filtered: EMPTY_FILTERED };
+
+function sameNumbers(a: readonly number[], b: readonly number[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
 
 // Read once per change, however many parts of the grid ask.
 let cache:
@@ -59,18 +69,29 @@ export function sheetFilter({
       return NONE;
     }
   }
+  const sameKey = cache?.workbook === workbook && cache.sheet === sheet;
   const filter =
-    cache?.workbook === workbook && cache.sheet === sheet && cache.filterVersion === filterVersion
-      ? cache.value.filter
-      : workbook.filter(sheet);
+    sameKey && cache?.filterVersion === filterVersion ? cache.value.filter : workbook.filter(sheet);
   const hasSlicers =
-    cache?.workbook === workbook && cache.sheet === sheet && cache.slicersVersion === slicersVersion
+    sameKey && cache?.slicersVersion === slicersVersion
       ? cache.hasSlicers
       : // A slicer on any sheet may filter a table on this one.
         workbook.sheets().some(({ id }) => workbook.slicers(id).length > 0);
   // Table slicers hide rows too, with no filter on the sheet.
-  const filtered = filter !== null || hasSlicers ? workbook.filteredRows(sheet) : [];
-  const value = filter === null && filtered.length === 0 ? NONE : { filter, filtered };
+  const rawFiltered = filter !== null || hasSlicers ? workbook.filteredRows(sheet) : EMPTY_FILTERED;
+  const prevFiltered = sameKey ? cache?.value.filtered : undefined;
+  const filtered =
+    rawFiltered.length === 0
+      ? EMPTY_FILTERED
+      : prevFiltered !== undefined && sameNumbers(prevFiltered, rawFiltered)
+        ? prevFiltered
+        : rawFiltered;
+  const value =
+    filter === null && filtered.length === 0
+      ? NONE
+      : sameKey && cache && cache.value.filter === filter && cache.value.filtered === filtered
+        ? cache.value
+        : { filter, filtered };
   cache = { workbook, sheet, version, filterVersion, slicersVersion, hasSlicers, value };
   return value;
 }

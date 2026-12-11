@@ -2,6 +2,7 @@
 // operation and one undo step, and the selected frame's flow start.
 
 import type { Op } from '@usual-office/core/canvas';
+import { useCanvasFrame, useCanvasProtoVersion } from '../mirror.ts';
 import { type CanvasSession, useCanvasView } from '../session.ts';
 import type { SlotProps } from '../slots.tsx';
 import {
@@ -378,12 +379,14 @@ function FlowSection({ session, frame }: { session: CanvasSession; frame: string
 export function PrototypePane({ session }: SlotProps) {
   const picked = useCanvasView(session, (v) => v.picked);
   const selection = useCanvasView(session, (v) => v.selection);
-  useCanvasView(session, (v) => v.generation);
+  const viewing = useCanvasView(session, (v) => v.mode === 'viewing');
+  useCanvasProtoVersion(session);
   const element = picked?.elements.length === 1 ? picked.elements[0] : undefined;
   const frame = picked?.frame ?? (selection.length === 1 ? selection[0] : undefined);
+  useCanvasFrame(session, frame);
   const target = element !== undefined && frame !== undefined ? { frame, element } : undefined;
   const found = target ? read(session, target) : undefined;
-  const locked = (found?.locked ?? false) || session.viewing;
+  const locked = (found?.locked ?? false) || viewing;
 
   return (
     <div className="proto-pane">
@@ -397,7 +400,7 @@ export function PrototypePane({ session }: SlotProps) {
               label="Add Interaction"
               disabled={!found || locked}
               onClick={() => {
-                const to = session.canvas.frames().find((f) => f.id !== target.frame)?.id;
+                const to = session.mirror.frames.find((f) => f.id !== target.frame)?.id;
                 session.apply([
                   {
                     type: 'addInteraction',

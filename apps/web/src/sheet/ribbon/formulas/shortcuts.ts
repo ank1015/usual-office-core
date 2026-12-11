@@ -3,7 +3,7 @@
 
 import type { Shortcut } from '../../shortcuts.ts';
 import { openInsertFunction } from './InsertFunction.tsx';
-import { openNameManager } from './NameManager.tsx';
+import { openNameManager } from './nameManager.ts';
 
 export const formulasShortcuts: Shortcut[] = [
   { keys: 'mod+`', run: (editor) => editor.setShowFormulas(!editor.showFormulas) },

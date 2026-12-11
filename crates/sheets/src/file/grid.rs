@@ -1,7 +1,9 @@
 use super::{ParsedCells, invalid, read_cells};
-use crate::range::Region;
+use crate::format::normalize_color;
+use crate::layout::AxisEdit;
+use crate::range::{Region, Regions};
 use crate::{
-    Border, BorderPatch, CellFormat, Change, Error, MergeHow, Op, Range, SheetLayout, Workbook,
+    Border, BorderPatch, CellFormat, Change, Error, FormatPatch, Op, Range, SheetLayout, Workbook,
 };
 
 pub(super) struct Grid {
@@ -17,29 +19,28 @@ pub(super) struct Grid {
     pub(super) merges: Vec<Range>,
 }
 
-/// Adds a sheet and its grid state. A hidden sheet is hidden by the caller,
-/// once every sheet is in (a workbook always has a visible one).
+/// Adds a sheet and its grid state by validating and bulk-loading directly into the sheet's
+/// `CellStore`, `StyleTable`, `Regions`, `merges`, and `Axis` structures without per-entry
+/// `apply_checked` + `as_written` rebuild overhead.
 pub(super) fn read_sheet(
     workbook: &mut Workbook,
     data: Grid,
     hidden: &mut Vec<String>,
 ) -> Result<(), Error> {
     let id = data.id;
-    workbook
-        .apply_checked(Op::AddSheet {
-            id: id.clone(),
-            name: data.name,
-        })
-        .map_err(invalid)?;
-    workbook
-        .apply_checked(Op::SetSheetColor {
-            sheet: id.clone(),
-            color: data.color,
-        })
-        .map_err(invalid)?;
+    workbook.add_sheet(id.clone(), data.name).map_err(invalid)?;
+    if data.color.is_some() {
+        workbook
+            .apply_checked(Op::SetSheetColor {
+                sheet: id.clone(),
+                color: data.color,
+            })
+            .map_err(invalid)?;
+    }
+    let index = workbook.sheet_index(&id).map_err(invalid)?;
     if let Some(view) = data.layout.view {
         view.check().map_err(invalid)?;
-        workbook.sheet_mut(&id)?.view = view;
+        workbook.sheets[index].view = view;
     }
     let rows = data.layout.row_count;
     let columns = data.layout.column_count;
@@ -68,44 +69,28 @@ pub(super) fn read_sheet(
     {
         return Err(invalid("an input is outside the sheet"));
     }
-    let written = (
-        data.formats.iter().map(|r| r.range).collect::<Vec<_>>(),
-        data.horizontal.iter().map(|r| r.range).collect::<Vec<_>>(),
-        data.vertical.iter().map(|r| r.range).collect::<Vec<_>>(),
-    );
-    read_merges(workbook, &id, bounds, data.merges)?;
+
+    // Bulk-validate and load merges directly.
+    read_merges(&mut workbook.sheets[index].merges, bounds, data.merges)?;
     // With the merges in place, an input in a covered cell is refused, not silently lost.
     read_cells(workbook, &id, data.cells)?;
-    for Region { range, value } in data.formats {
-        check_range(bounds, range)?;
-        workbook
-            .apply_checked(Op::SetFormat {
-                sheet: id.clone(),
-                range,
-                format: value.into(),
-            })
-            .map_err(invalid)?;
-    }
-    read_layout(workbook, &id, data.layout)?;
-    for region in data.horizontal {
-        check_range(horizontal, region.range)?;
-        read_lines(workbook, &id, region, false, rows)?;
-    }
-    for region in data.vertical {
-        check_range(vertical, region.range)?;
-        read_lines(workbook, &id, region, true, columns)?;
-    }
-    // Kept as the file has them: reading a file gives back the workbook that wrote it.
-    let sheet = workbook.sheet_mut(&id).map_err(invalid)?;
-    if let Some(formats) = sheet.formats.as_written(&written.0) {
-        sheet.formats = formats;
-    }
-    if let Some(lines) = sheet.horizontal.as_written(&written.1) {
-        sheet.horizontal = lines;
-    }
-    if let Some(lines) = sheet.vertical.as_written(&written.2) {
-        sheet.vertical = lines;
-    }
+
+    // Bulk-validate and load format regions directly into `StyleTable` + `Regions<StyleId>`.
+    read_formats(workbook, index, bounds, data.formats)?;
+    // Bulk-load layout directly into `sheet.columns` and `sheet.rows`.
+    read_layout(&mut workbook.sheets[index], data.layout)?;
+    // Bulk-validate and load border regions directly into `sheet.horizontal` / `sheet.vertical`.
+    read_border_regions(
+        workbook,
+        index,
+        &id,
+        horizontal,
+        data.horizontal,
+        false,
+        rows,
+    )?;
+    read_border_regions(workbook, index, &id, vertical, data.vertical, true, columns)?;
+
     if data.hidden {
         hidden.push(id);
     }
@@ -120,29 +105,144 @@ fn check_range(bounds: Range, range: Range) -> Result<(), Error> {
     Ok(())
 }
 
-fn read_merges(
-    workbook: &mut Workbook,
-    id: &str,
-    bounds: Range,
-    merges: Vec<Range>,
-) -> Result<(), Error> {
-    for (index, range) in merges.into_iter().enumerate() {
+fn read_merges(target: &mut Vec<Range>, bounds: Range, merges: Vec<Range>) -> Result<(), Error> {
+    if merges.is_empty() {
+        return Ok(());
+    }
+    let mut list = Vec::with_capacity(merges.len());
+    for range in merges {
         check_range(bounds, range)?;
-        workbook
-            .apply_checked(Op::Merge {
-                sheet: id.to_owned(),
-                range,
-                how: MergeHow::All,
-            })
-            .map_err(invalid)?;
-        if workbook.sheet(id).map_err(invalid)?.merges.len() != index + 1 {
+        if range.is_single_cell() {
             return Err(invalid("the file has an overlapping or one-cell merge"));
         }
+        list.push(range);
+    }
+    usual_base::sort::sort(&mut list);
+    for (i, a) in list.iter().enumerate() {
+        for b in &list[i + 1..] {
+            if b.start_row > a.end_row {
+                break;
+            }
+            if a.intersection(*b).is_some() {
+                return Err(invalid("the file has an overlapping or one-cell merge"));
+            }
+        }
+    }
+    *target = list;
+    Ok(())
+}
+
+fn is_sorted_disjoint<T>(regions: &[Region<T>]) -> bool {
+    for (i, a) in regions.iter().enumerate() {
+        if let Some(next) = regions.get(i + 1)
+            && a.range >= next.range
+        {
+            return false;
+        }
+        for b in &regions[i + 1..] {
+            if b.range.start_row > a.range.end_row {
+                break;
+            }
+            if a.range.intersection(b.range).is_some() {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn read_formats(
+    workbook: &mut Workbook,
+    index: usize,
+    bounds: Range,
+    formats: Vec<Region<CellFormat>>,
+) -> Result<(), Error> {
+    if formats.is_empty() {
+        return Ok(());
+    }
+    let mut normalized = Vec::with_capacity(formats.len());
+    let mut written = Vec::with_capacity(formats.len());
+    for Region { range, value } in formats {
+        check_range(bounds, range)?;
+        written.push(range);
+        let mut patch = FormatPatch::from(value);
+        patch.normalize().map_err(invalid)?;
+        patch.solid_fill_replaces();
+        if let Some(fmt) = patch.patched(&CellFormat::default()) {
+            normalized.push(Region { range, value: fmt });
+        }
+    }
+    if is_sorted_disjoint(&normalized) {
+        let regions: Vec<_> = normalized
+            .into_iter()
+            .map(|Region { range, value }| Region {
+                range,
+                value: workbook.styles.intern(value),
+            })
+            .collect();
+        workbook.sheets[index].formats = Regions::from_sorted(regions);
+        return Ok(());
+    }
+    // Fallback for files with overlapping/unsorted format regions.
+    for Region { range, value } in normalized {
+        workbook.sheets[index]
+            .set_format(&mut workbook.styles, range, FormatPatch::from(value))
+            .map_err(invalid)?;
+    }
+    if let Some(kept) = workbook.sheets[index].formats.as_written(&written) {
+        workbook.sheets[index].formats = kept;
     }
     Ok(())
 }
 
-fn read_layout(workbook: &mut Workbook, id: &str, layout: SheetLayout) -> Result<(), Error> {
+fn read_border_regions(
+    workbook: &mut Workbook,
+    index: usize,
+    id: &str,
+    bounds: Range,
+    regions: Vec<Region<Border>>,
+    vertical: bool,
+    count: u32,
+) -> Result<(), Error> {
+    if regions.is_empty() {
+        return Ok(());
+    }
+    let mut validated = Vec::with_capacity(regions.len());
+    let mut written = Vec::with_capacity(regions.len());
+    for Region { range, mut value } in regions {
+        check_range(bounds, range)?;
+        let oriented = if vertical { range.transpose() } else { range };
+        if oriented.start_row != oriented.end_row && oriented.start_row == 0 {
+            return Err(invalid("an inner border is on the first edge"));
+        }
+        normalize_color(&mut value.color).map_err(invalid)?;
+        written.push(range);
+        validated.push(Region { range, value });
+    }
+    if is_sorted_disjoint(&validated) {
+        let target = if vertical {
+            &mut workbook.sheets[index].vertical
+        } else {
+            &mut workbook.sheets[index].horizontal
+        };
+        *target = Regions::from_sorted(validated);
+        return Ok(());
+    }
+    for region in validated {
+        read_lines(workbook, id, region, vertical, count)?;
+    }
+    let target = if vertical {
+        &mut workbook.sheets[index].vertical
+    } else {
+        &mut workbook.sheets[index].horizontal
+    };
+    if let Some(kept) = target.as_written(&written) {
+        *target = kept;
+    }
+    Ok(())
+}
+
+fn read_layout(sheet: &mut crate::sheet::Sheet, layout: SheetLayout) -> Result<(), Error> {
     for col in layout.columns {
         let end = col.end.unwrap_or(col.col);
         if end >= layout.column_count || end < col.col {
@@ -154,23 +254,20 @@ fn read_layout(workbook: &mut Workbook, id: &str, layout: SheetLayout) -> Result
             return Err(invalid("an automatic column width needs a width"));
         }
         if let Some(width) = col.width {
-            workbook
-                .apply_checked(Op::SetColumnWidth {
-                    sheet: id.to_owned(),
-                    start: col.col,
-                    end,
-                    width,
-                    automatic: col.automatic,
-                })
+            let edit = if col.automatic == Some(true) {
+                AxisEdit::Grow(width)
+            } else {
+                AxisEdit::Resize(width)
+            };
+            sheet
+                .columns
+                .edit(col.col, end, crate::MAX_COLS, edit)
                 .map_err(invalid)?;
         }
         if col.hidden == Some(true) {
-            workbook
-                .apply_checked(Op::HideColumns {
-                    sheet: id.to_owned(),
-                    start: col.col,
-                    end,
-                })
+            sheet
+                .columns
+                .edit(col.col, end, crate::MAX_COLS, AxisEdit::Hide)
                 .map_err(invalid)?;
         }
     }
@@ -183,43 +280,30 @@ fn read_layout(workbook: &mut Workbook, id: &str, layout: SheetLayout) -> Result
             let height = row
                 .height
                 .ok_or_else(|| invalid("an automatic row height needs a height"))?;
-            workbook
-                .sheet_mut(id)
-                .map_err(invalid)?
+            sheet
                 .rows
                 .edit(
                     row.row,
                     end,
                     crate::MAX_ROWS,
-                    crate::layout::AxisEdit::ImportedSize(height),
+                    AxisEdit::ImportedSize(height),
                 )
                 .map_err(invalid)?;
         } else if let Some(height) = row.height {
-            workbook
-                .apply_checked(Op::SetRowHeight {
-                    sheet: id.to_owned(),
-                    start: row.row,
-                    end,
-                    height,
-                })
+            sheet
+                .rows
+                .edit(row.row, end, crate::MAX_ROWS, AxisEdit::Resize(height))
                 .map_err(invalid)?;
         }
         if row.hidden == Some(true) {
-            workbook
-                .apply_checked(Op::HideRows {
-                    sheet: id.to_owned(),
-                    start: row.row,
-                    end,
-                })
+            sheet
+                .rows
+                .edit(row.row, end, crate::MAX_ROWS, AxisEdit::Hide)
                 .map_err(invalid)?;
         }
     }
-    workbook
-        .apply_checked(Op::Freeze {
-            sheet: id.to_owned(),
-            rows: layout.frozen_rows,
-            columns: layout.frozen_columns,
-        })
+    sheet
+        .freeze(layout.frozen_rows, layout.frozen_columns)
         .map_err(invalid)
 }
 
@@ -268,7 +352,7 @@ fn read_lines(
         .apply_checked(Op::SetBorders {
             sheet: id.to_owned(),
             range,
-            borders: patch,
+            borders: Box::new(patch),
         })
         .map_err(invalid)
 }

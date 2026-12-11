@@ -267,8 +267,19 @@ fn builtin_settings(name: &str) -> Option<super::ParagraphChanges> {
     })
 }
 
+static BUILTINS: std::sync::OnceLock<Vec<DocStyle>> = std::sync::OnceLock::new();
+
+/// Cached built-in Word styles, allocated once per process.
+pub(crate) fn builtins() -> &'static [DocStyle] {
+    BUILTINS.get_or_init(build_all)
+}
+
 /// Every style a document has, in the order Word lists them.
 pub(crate) fn all() -> Vec<DocStyle> {
+    builtins().to_vec()
+}
+
+fn build_all() -> Vec<DocStyle> {
     STYLES
         .iter()
         .map(|built| DocStyle {
@@ -285,11 +296,10 @@ pub(crate) fn all() -> Vec<DocStyle> {
             recommended: None,
             settings: builtin_settings(built.name),
             run: matches!(built.name, "Footnote Reference" | "Endnote Reference").then(|| {
-                super::Marks {
-                    script: Some(super::TextScript::Super),
-                    size: Some(10.),
-                    ..Default::default()
-                }
+                let mut m = super::Marks::default();
+                m.set_script(Some(super::TextScript::Super));
+                m.set_size(Some(10.));
+                m
             }),
             character: matches!(
                 built.name,
@@ -338,13 +348,53 @@ pub(super) fn following<'a>(doc: &'a super::Doc, key: &str) -> Option<&'a str> {
 
 /// Resolve only for display. Native files and operations keep the sparse definitions.
 pub(super) fn resolved(doc: &super::Doc) -> Vec<DocStyle> {
-    let builtins = all();
+    let builtins = builtins();
     if doc.styles.is_empty() {
-        return builtins;
+        return builtins.to_vec();
     }
-    resolve_custom(doc, &builtins)
+    resolve_custom(doc, builtins)
 }
 
+/// Style-inherited `(ParagraphList, Option<Arc<ListNumbering>>)` keyed by style name.
+/// Avoids cloning all 41 `DocStyle` structs on every `Document::view()` call.
+pub(super) fn list_styles(
+    doc: &super::Doc,
+) -> std::collections::BTreeMap<
+    String,
+    (
+        super::ParagraphList,
+        Option<std::sync::Arc<super::ListNumbering>>,
+    ),
+> {
+    if doc.styles.is_empty() {
+        let mut out = std::collections::BTreeMap::new();
+        for s in builtins() {
+            if let Some(settings) = &s.settings
+                && let crate::Change::Set(list) = &settings.list
+            {
+                let numbering = match &settings.numbering {
+                    crate::Change::Set(n) => Some(n.clone()),
+                    _ => None,
+                };
+                out.insert(s.name.clone(), (list.clone(), numbering));
+            }
+        }
+        return out;
+    }
+    resolved(doc)
+        .into_iter()
+        .filter_map(|s| {
+            let p = s.settings?.given();
+            let props = p.props();
+            props
+                .list
+                .clone()
+                .map(|list| (s.name, (list, props.numbering.clone())))
+        })
+        .collect()
+}
+
+#[allow(clippy::too_many_lines)]
 fn resolve_custom(doc: &super::Doc, builtins: &[DocStyle]) -> Vec<DocStyle> {
     use super::{Marks, Paragraph, ParagraphChanges};
     let mut result = builtins.to_vec();
@@ -368,13 +418,12 @@ fn resolve_custom(doc: &super::Doc, builtins: &[DocStyle]) -> Vec<DocStyle> {
             settings.apply(&mut p);
         }
         let mut run = if character && look.character == Some(true) {
-            Marks {
-                bold: look.bold,
-                italic: look.italic,
-                underline: look.underline,
-                color: (look.color != "#000000").then(|| look.color.clone()),
-                ..look.run.clone().unwrap_or_default()
-            }
+            let mut m = look.run.clone().unwrap_or_default();
+            m.set_bold(look.bold);
+            m.set_italic(look.italic);
+            m.set_underline(look.underline);
+            m.set_color((look.color != "#000000").then(|| look.color.clone()));
+            m
         } else {
             Marks::default()
         };
@@ -390,13 +439,19 @@ fn resolve_custom(doc: &super::Doc, builtins: &[DocStyle]) -> Vec<DocStyle> {
             .filter(|_| !character && inherited.is_none())
             .chain(chain.into_iter().rev())
         {
-            if !s.paragraph.line_spacing.is_keep() {
-                p.line_rule = None;
+            if !s.paragraph.line_spacing.is_keep()
+                && let Some(pr) = p.props.as_deref_mut()
+            {
+                pr.line_rule = None;
             }
-            let inherited_tabs = p.tab_stops.take();
+            let inherited_tabs = p.props.as_deref_mut().and_then(|pr| pr.tab_stops.take());
             s.paragraph.apply(&mut p);
             if let Some(mut tabs) = inherited_tabs {
-                let own = p.tab_stops.take().unwrap_or_default();
+                let own = p
+                    .props
+                    .as_deref_mut()
+                    .and_then(|pr| pr.tab_stops.take())
+                    .unwrap_or_default();
                 let twips = |pos: f64| (pos * 20.).round() as i64;
                 tabs.retain(|t| {
                     !own.iter()
@@ -407,8 +462,8 @@ fn resolve_custom(doc: &super::Doc, builtins: &[DocStyle]) -> Vec<DocStyle> {
                             .any(|pos| twips(*pos) == twips(t.position))
                 });
                 tabs.extend(own);
-                usual_ooxml::sort::sort_by(&mut tabs, |a, b| a.position.total_cmp(&b.position));
-                p.tab_stops = Some(tabs);
+                usual_base::sort::sort_by(&mut tabs, |a, b| a.position.total_cmp(&b.position));
+                p.props_mut().tab_stops = Some(tabs);
             }
             s.run.apply(&mut run);
             if s.letter_spacing.is_some() {
@@ -420,22 +475,23 @@ fn resolve_custom(doc: &super::Doc, builtins: &[DocStyle]) -> Vec<DocStyle> {
         look.character = definition.character;
         look.recommended = definition.recommended;
         look.next.clone_from(&definition.next);
-        if let Some(value) = &run.font {
+        if let Some(value) = run.font() {
             look.font.clone_from(value);
         }
-        if let Some(value) = &run.color {
+        if let Some(value) = run.color() {
             look.color.clone_from(value);
         }
-        look.size = run.size.unwrap_or(look.size);
-        look.bold = run.bold.or(look.bold);
-        look.italic = run.italic.or(look.italic);
-        look.underline = run.underline.or(look.underline);
-        look.align = p.align.or(look.align);
-        look.space_before = p.space_before.unwrap_or(look.space_before);
-        look.space_after = p.space_after.unwrap_or(look.space_after);
-        look.line_spacing = p.line_spacing.unwrap_or(look.line_spacing);
-        look.indent_left = p.indent_left.or(look.indent_left);
-        look.indent_right = p.indent_right.or(look.indent_right);
+        look.size = run.size().unwrap_or(look.size);
+        look.bold = run.bold().or(look.bold);
+        look.italic = run.italic().or(look.italic);
+        look.underline = run.underline().or(look.underline);
+        let pp = p.props();
+        look.align = pp.align.or(look.align);
+        look.space_before = pp.space_before.unwrap_or(look.space_before);
+        look.space_after = pp.space_after.unwrap_or(look.space_after);
+        look.line_spacing = pp.line_spacing.unwrap_or(look.line_spacing);
+        look.indent_left = pp.indent_left.or(look.indent_left);
+        look.indent_right = pp.indent_right.or(look.indent_right);
         look.settings = Some(ParagraphChanges::between(&empty, &p));
         look.run = Some(run);
         if let Some(old) = result.iter_mut().find(|s| s.name == *key) {

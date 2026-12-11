@@ -197,6 +197,17 @@ export function useCellEditing(
    * Cancel; Information, keeping it (OK) or Cancel.
    */
   const [alert, setAlert] = useState<ValidationAlertState>();
+  const columnSliceCache = useRef<
+    | {
+        workbook: Editor['workbook'];
+        sheet: string;
+        col: number;
+        row: number;
+        cellsVersion: number;
+        entries: { lower: string; value: string }[];
+      }
+    | undefined
+  >(undefined);
 
   /** Puts what is typed into the cell where the edit began. */
   function commit(fill = false) {
@@ -268,7 +279,10 @@ export function useCellEditing(
         });
       return;
     }
-    const rule = text.trim() ? editor.workbook.dataValidation(sheet, at) : undefined;
+    const sheetHasValidations =
+      editor.sheets.find((info) => info.id === sheet)?.hasValidations ?? true;
+    const rule =
+      text.trim() && sheetHasValidations ? editor.workbook.dataValidation(sheet, at) : undefined;
     if (rule?.errorAlert !== undefined) {
       let result;
       try {
@@ -511,20 +525,48 @@ export function useCellEditing(
     const lower = text.toLowerCase();
     const candidates = new Map<string, string>();
     if (autocomplete) {
-      // The column's own cells, in order: not the whole sheet's on each key.
-      for (const cell of (editor.view.data ?? indexCells(editor.view.cells)).columnCells(
-        active.col,
-      )) {
-        if (
-          cell.col !== active.col ||
-          cell.row === active.row ||
-          cell.value.type !== 'text' ||
-          isFormula(cell.input)
-        )
-          continue;
-        const value = cell.value.value;
-        const key = value.toLowerCase();
-        if (key.startsWith(lower)) candidates.set(key, value);
+      let cached = columnSliceCache.current;
+      const cellsVersion = editor.parts.cells;
+      if (
+        !cached ||
+        cached.workbook !== editor.workbook ||
+        cached.sheet !== editor.sheet ||
+        cached.col !== active.col ||
+        cached.row !== active.row ||
+        cached.cellsVersion !== cellsVersion
+      ) {
+        // Bound autocomplete scan to ±500 rows around active.row so 100k-row sheets stay instant,
+        // and cache the slice for the active edit session so typing N chars scans at most once.
+        const scanStart = Math.max(0, active.row - 500);
+        const scanEnd = active.row + 500;
+        const entries: { lower: string; value: string }[] = [];
+        for (const cell of (editor.view.data ?? indexCells(editor.view.cells)).columnCells(
+          active.col,
+          scanStart,
+          scanEnd,
+        )) {
+          if (
+            cell.col !== active.col ||
+            cell.row === active.row ||
+            cell.value.type !== 'text' ||
+            isFormula(cell.input)
+          )
+            continue;
+          const value = cell.value.value;
+          entries.push({ lower: value.toLowerCase(), value });
+        }
+        cached = {
+          workbook: editor.workbook,
+          sheet: editor.sheet,
+          col: active.col,
+          row: active.row,
+          cellsVersion,
+          entries,
+        };
+        columnSliceCache.current = cached;
+      }
+      for (const entry of cached.entries) {
+        if (entry.lower.startsWith(lower)) candidates.set(entry.lower, entry.value);
         if (candidates.size > 1) break;
       }
     }

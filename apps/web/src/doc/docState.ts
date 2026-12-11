@@ -4,7 +4,9 @@
 // editor (`DocEditor.tsx`) writes it; one document is open at a time.
 
 import type { Border, DocRange, DocStyle, MarkChanges } from '@usual-office/core';
-import { useMemo, useSyncExternalStore } from 'react';
+import { useContext, useState, useSyncExternalStore } from 'react';
+
+import { TabActiveContext } from '../editor/ribbon/tabActive.ts';
 
 import type { modes, markups, markupFilters } from './review/actions.ts';
 import type { PartCommands } from './parts/commands.ts';
@@ -159,28 +161,60 @@ export function sameValues<T extends object>(a: T, b: T) {
   return (Object.keys(a) as (keyof T)[]).every((k) => Object.is(a[k], b[k]));
 }
 
-function selectedSnapshot<T>(select?: (v: DocView) => T, equal?: (a: T, b: T) => boolean) {
-  if (!select) return docView;
-  if (!equal) return () => select(view);
-  // React reads the snapshot several times around a commit. Retain the previous projection
-  // when a new document view has the same displayed values.
-  let previous: DocView | undefined;
-  let value: T;
-  return () => {
-    if (previous !== view) {
-      const next = select(view);
-      if (!previous || !equal(value, next)) value = next;
-      previous = view;
+const noopUnsubscribe = () => undefined;
+const frozenSubscribe = () => noopUnsubscribe;
+
+/** Stateful snapshot reader shared by `useDocView`: retains the last projected reference across
+ * inline arrow selectors and freezes updates while a ribbon tab is hidden. */
+export function createDocViewReader<T>() {
+  let cache:
+    { view: DocView; select: ((view: DocView) => T) | undefined; value: T | DocView } | undefined;
+  return (
+    select: ((view: DocView) => T) | undefined,
+    equal: ((a: T, b: T) => boolean) | undefined,
+    active = true,
+  ): DocView | T => {
+    // Hidden ribbon tabs freeze their snapshot after initial mount until shown or searched.
+    if (!active && cache !== undefined) return cache.value;
+    if (!select) {
+      cache = { view, select: undefined, value: view };
+      return view;
     }
-    return value;
+    if (cache !== undefined && cache.view === view && cache.select === select) {
+      return cache.value;
+    }
+    const next = select(view);
+    if (
+      cache !== undefined &&
+      (Object.is(cache.value, next) || (equal !== undefined && equal(cache.value as T, next)))
+    ) {
+      cache.view = view;
+      cache.select = select;
+      return cache.value;
+    }
+    cache = { view, select, value: next };
+    return next;
   };
+}
+
+/** Snapshot reader helper for tests and imperative callers. */
+export function createDocViewSnapshot<T>(
+  getSelect: () => ((view: DocView) => T) | undefined,
+  getEqual: () => ((a: T, b: T) => boolean) | undefined,
+  isActive: () => boolean = () => true,
+): () => DocView | T {
+  const read = createDocViewReader<T>();
+  return () => read(getSelect(), getEqual(), isActive());
 }
 
 export function useDocView(): DocView;
 export function useDocView<T>(select: (view: DocView) => T, equal?: (a: T, b: T) => boolean): T;
 export function useDocView<T>(select?: (view: DocView) => T, equal?: (a: T, b: T) => boolean) {
-  const snapshot = useMemo(() => selectedSnapshot(select, equal), [select, equal]);
-  return useSyncExternalStore<DocView | T>(subscribe, snapshot);
+  const active = useContext(TabActiveContext);
+  const [read] = useState(() => createDocViewReader<T>());
+  return useSyncExternalStore<DocView | T>(active ? subscribe : frozenSubscribe, () =>
+    read(select, equal, active),
+  );
 }
 
 export function setZoom(zoom: number, zoomFit?: ZoomFit) {

@@ -1,4 +1,4 @@
-import { showToast } from '../editor/toast.tsx';
+import { clearToast, showToast } from '../editor/toast.tsx';
 import { navigate } from '../route.ts';
 import { DOCX_TYPE } from './docx.ts';
 
@@ -17,9 +17,13 @@ export function openFromDevice(book?: string) {
     const chosen = input.files?.[0];
     input.remove();
     if (chosen === undefined) return;
+    showToast('Reading file…');
     void import('./readOfficeFile.ts')
-      .then(({ importFromDevice }) => importFromDevice(chosen, book))
-      .then((file) => navigate({ page: 'doc', book: file.book, id: file.id }))
+      .then(({ importFromDevice }) => importFromDevice(chosen, book, (stage) => showToast(stage)))
+      .then((file) => {
+        clearToast();
+        navigate({ page: 'doc', book: file.book, id: file.id });
+      })
       .catch((error: unknown) => showToast(error instanceof Error ? error.message : String(error)));
   });
   // In the page while the picker is open, as browsers expect of a file input.

@@ -2,7 +2,9 @@
 //! write pipeline every operation ends in: limits, parse stability (CANVAS-EL-014), locks
 //! (CANVAS-EL-012), inline data (CANVAS-AGENT-021), change records and the exact reverse.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
+
+use usual_base::FxHashMap;
 
 use super::builder::{FragmentContext, parse_document};
 use super::error::{Budget, HtmlError, Issue, limits};
@@ -12,13 +14,145 @@ use super::ident::{self, Region, parse_element_id};
 use super::ops::{Applied, ElementChanges, ElementOp, ElementRef, RenamedId, SourceEdit};
 use super::tree::{DOCUMENT, NodeData, NodeId, Tree};
 
+/// Conservative 1-byte summary of markers present in a `FrameDoc`'s source, computed once on
+/// parse and updated in `O(splice_len)` on in-place splices. A cleared marker bit guarantees
+/// absence; `ASCII` is exact while set (cleared on any non-ASCII splice).
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct SourceFlags(u8);
+
+impl SourceFlags {
+    const ASCII: u8 = 1 << 0;
+    const VAR: u8 = 1 << 1;
+    const LINK: u8 = 1 << 2;
+    const INSTANCE: u8 = 1 << 3;
+    const COMPONENT: u8 = 1 << 4;
+    const DETACHED_CSS: u8 = 1 << 5;
+    const INTERACTION: u8 = 1 << 6;
+
+    pub(crate) fn scan(source: &str) -> Self {
+        let mut bits = if source.is_ascii() { Self::ASCII } else { 0 };
+        bits |= Self::scan_markers(source.as_bytes());
+        Self(bits)
+    }
+
+    fn scan_markers(s: &[u8]) -> u8 {
+        let mut bits = 0u8;
+        // Fast scan for case-insensitive `var(`.
+        let mut from = 3;
+        while from < s.len() {
+            let Some(pos) = s[from..].iter().position(|&b| b == b'(') else {
+                break;
+            };
+            let lparen = from + pos;
+            if s[lparen - 3..lparen].eq_ignore_ascii_case(b"var") {
+                bits |= Self::VAR;
+                break;
+            }
+            from = lparen + 1;
+        }
+        // Fast scan for `data-uo-*` markers in one pass using `b'-'` anchors.
+        let mut from = 4;
+        while from + 4 <= s.len() {
+            let Some(pos) = s[from..].iter().position(|&b| b == b'-') else {
+                break;
+            };
+            let dash = from + pos;
+            let start = dash - 4;
+            if dash + 4 <= s.len()
+                && s[start..dash].eq_ignore_ascii_case(b"data")
+                && s[dash + 1..dash + 4].eq_ignore_ascii_case(b"uo-")
+            {
+                let rest = &s[dash + 4..];
+                let exact_prefix = &s[start..dash + 4] == b"data-uo-";
+                if rest.len() >= 8 && rest[..8].eq_ignore_ascii_case(b"instance") {
+                    bits |= Self::INSTANCE;
+                }
+                if exact_prefix {
+                    if rest.starts_with(b"link") {
+                        bits |= Self::LINK;
+                    } else if rest.starts_with(b"component") {
+                        bits |= Self::COMPONENT;
+                    } else if rest.starts_with(b"detached-css") {
+                        bits |= Self::DETACHED_CSS;
+                    } else if rest.starts_with(b"on-") || rest.starts_with(b"interactions") {
+                        bits |= Self::INTERACTION;
+                    }
+                }
+            }
+            from = dash + 1;
+        }
+        bits
+    }
+
+    /// Conservatively updates flags for replacing `before[offset..offset+old_len]` with `replacement`.
+    pub(crate) fn note_splice(
+        &mut self,
+        before: &str,
+        offset: usize,
+        old_len: usize,
+        replacement: &str,
+    ) {
+        if !replacement.is_ascii() {
+            self.0 &= !Self::ASCII;
+        }
+        let s = before.as_bytes();
+        let l_start = offset.saturating_sub(24);
+        let r_end = (offset + old_len + 24).min(s.len());
+        let left = &s[l_start..offset];
+        let right = &s[offset + old_len..r_end];
+        let r = replacement.as_bytes();
+        let mut buf = Vec::with_capacity(left.len() + r.len() + right.len());
+        buf.extend_from_slice(left);
+        buf.extend_from_slice(r);
+        buf.extend_from_slice(right);
+        self.0 |= Self::scan_markers(&buf);
+    }
+
+    #[inline]
+    pub(crate) const fn is_ascii(self) -> bool {
+        self.0 & Self::ASCII != 0
+    }
+
+    #[inline]
+    pub(crate) const fn may_have_var(self) -> bool {
+        self.0 & Self::VAR != 0
+    }
+
+    #[inline]
+    pub(crate) const fn may_have_link(self) -> bool {
+        self.0 & Self::LINK != 0
+    }
+
+    #[inline]
+    pub(crate) const fn may_have_instance(self) -> bool {
+        self.0 & Self::INSTANCE != 0
+    }
+
+    #[inline]
+    pub(crate) const fn may_have_component(self) -> bool {
+        self.0 & Self::COMPONENT != 0
+    }
+
+    #[inline]
+    pub(crate) const fn may_have_detached_css(self) -> bool {
+        self.0 & Self::DETACHED_CSS != 0
+    }
+
+    #[inline]
+    pub(crate) const fn may_have_interaction(self) -> bool {
+        self.0 & Self::INTERACTION != 0
+    }
+}
+
 /// One frame's HTML: the stored source (byte-exact), its element tree, and its element ids.
 #[derive(Debug, Clone)]
 pub struct FrameDoc {
     pub(crate) source: String,
+    pub(crate) flags: SourceFlags,
     pub(crate) tree: Tree,
     pub(crate) next_id: u32,
-    pub(crate) by_id: BTreeMap<u32, NodeId>,
+    pub(crate) by_id: FxHashMap<u32, NodeId>,
+    pub(crate) id_runs: Vec<[u32; 2]>,
 }
 
 /// What an operation is applied with, from the batch around it.
@@ -141,6 +275,10 @@ pub(crate) struct Finish<'a> {
     pub lock_attr_exempt: bool,
     /// Put a guard of the whole frame as written before the given reverse.
     pub state_guard: bool,
+    /// Skip building a per-step reverse (e.g. inside `ComponentTree`, which builds one reverse at `finish`).
+    pub skip_reverse: bool,
+    /// Skip computing full `element_changes` (e.g. inside `ComponentTree`, which diffs once at `finish`).
+    pub skip_changes: bool,
 }
 
 impl Default for Finish<'_> {
@@ -152,6 +290,8 @@ impl Default for Finish<'_> {
             reverse: None,
             lock_attr_exempt: false,
             state_guard: false,
+            skip_reverse: false,
+            skip_changes: false,
         }
     }
 }
@@ -179,16 +319,12 @@ pub struct ChangeIds {
 
 /// FNV-1a over the parts, each ended by a byte no UTF-8 text has, then `SplitMix64`'s finalizer.
 pub(crate) fn hash_parts(parts: &[&[u8]]) -> u64 {
-    let mut hash: u64 = 0xCBF2_9CE4_8422_2325;
+    let mut hash = usual_base::hash::FNV1A_64_OFFSET;
     for part in parts {
-        for &byte in part.iter().chain(&[0xFF]) {
-            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3);
-        }
+        hash = usual_base::hash::fnv1a64_extend(hash, part);
+        hash = usual_base::hash::fnv1a64_extend(hash, &[0xFF]);
     }
-    let mut z = hash;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
+    usual_base::hash::splitmix64(hash)
 }
 
 /// The change id at `offset` past `start`, going round within the changes' ids.
@@ -269,8 +405,13 @@ pub(crate) fn assign_fresh(tree: &mut Tree, from: u32) -> Result<u32, HtmlError>
     Ok(next)
 }
 
-pub(crate) fn index_ids(tree: &Tree) -> BTreeMap<u32, NodeId> {
-    tree.elements().map(|n| (tree.el(n).id, n)).collect()
+pub(crate) fn index_ids(tree: &Tree) -> FxHashMap<u32, NodeId> {
+    let mut map =
+        FxHashMap::with_capacity_and_hasher(tree.elements.len(), usual_base::hash::FxBuildHasher);
+    for n in tree.elements() {
+        map.insert(tree.el(n).id, n);
+    }
+    map
 }
 
 impl FrameDoc {
@@ -280,11 +421,14 @@ impl FrameDoc {
         // Three elements from 1 always fit.
         let next = assign_fresh(&mut tree, 1).unwrap_or(4);
         let by_id = index_ids(&tree);
+        let id_runs = runs_of(tree.elements().map(|n| tree.el(n).id));
         FrameDoc {
             source: String::new(),
+            flags: SourceFlags::scan(""),
             tree,
             next_id: next,
             by_id,
+            id_runs,
         }
     }
 
@@ -330,12 +474,16 @@ impl FrameDoc {
         env.budget.write(source.len())?;
         let next = assign_fresh(&mut tree, 1)?;
         let by_id = index_ids(&tree);
+        let flags = SourceFlags::scan(&source);
+        let id_runs = runs_of(tree.elements().map(|n| tree.el(n).id));
         Ok((
             FrameDoc {
                 source,
+                flags,
                 tree,
                 next_id: next,
                 by_id,
+                id_runs,
             },
             issues,
         ))
@@ -370,12 +518,16 @@ impl FrameDoc {
                 .map_err(|e| HtmlError::new("invalid_file", e.message().to_string()))?,
         };
         let by_id = index_ids(&tree);
+        let flags = SourceFlags::scan(&source);
+        let id_runs = runs_of(tree.elements().map(|n| tree.el(n).id));
         Ok((
             FrameDoc {
                 source,
+                flags,
                 tree,
                 next_id: next,
                 by_id,
+                id_runs,
             },
             reset,
         ))
@@ -384,6 +536,10 @@ impl FrameDoc {
     /// The source form: the stored bytes (CANVAS-EL-008).
     pub fn source(&self) -> &str {
         &self.source
+    }
+
+    pub(crate) const fn source_flags(&self) -> SourceFlags {
+        self.flags
     }
 
     /// The element tree.
@@ -404,7 +560,16 @@ impl FrameDoc {
 
     /// `elementIds`: the ids in tree order as runs `[[start, count], …]`.
     pub fn element_id_runs(&self) -> Vec<[u32; 2]> {
-        runs_of(self.tree.elements().map(|n| self.tree.el(n).id))
+        #[cfg(test)]
+        debug_assert_eq!(
+            self.id_runs,
+            runs_of(self.tree.elements().map(|n| self.tree.el(n).id))
+        );
+        self.id_runs.clone()
+    }
+
+    pub(crate) fn id_runs_slice(&self) -> &[[u32; 2]] {
+        &self.id_runs
     }
 
     /// The number of elements.
@@ -420,7 +585,9 @@ impl FrameDoc {
     pub fn node(&self, id: &str) -> Result<NodeId, HtmlError> {
         parse_element_id(id)
             .and_then(|n| self.by_id.get(&n).copied())
-            .ok_or_else(|| HtmlError::not_found(format!("{id} is not an element of this frame")))
+            .ok_or_else(|| {
+                HtmlError::not_found_msg(format!("{id} is not an element of this frame"))
+            })
     }
 
     /// The node an element reference names.
@@ -433,7 +600,7 @@ impl FrameDoc {
             ElementRef::Id(id) => self.node(id),
             ElementRef::New { new } => match created.get(*new) {
                 Some(id) => self.node(id),
-                None => Err(HtmlError::not_found(format!(
+                None => Err(HtmlError::not_found_msg(format!(
                     "{{ new: {new} }} names no element this batch created"
                 ))),
             },
@@ -602,6 +769,7 @@ impl FrameDoc {
                 reverse: check_size.then(|| vec![self.document_reverse(frame)]),
                 lock_attr_exempt: false,
                 state_guard: check_size,
+                ..Finish::default()
             },
         )
     }
@@ -798,21 +966,47 @@ impl FrameDoc {
         }
         let (prefix, suffix) = common_ends(&self.source, &draft.source);
         env.budget.write(draft.source.len() - prefix - suffix)?;
+        let flags = SourceFlags::scan(&draft.source);
+        let id_runs = runs_of(draft.tree.elements().map(|n| draft.tree.el(n).id));
         let new = FrameDoc {
             source: draft.source,
+            flags,
             tree: draft.tree,
             next_id: next,
             by_id,
+            id_runs,
         };
-        let mut reverse = opts
-            .reverse
-            .unwrap_or_else(|| vec![super::undo::reverse_of(frame, self, &new)]);
-        if opts.state_guard {
+        let mut reverse = if opts.skip_reverse {
+            Vec::new()
+        } else {
+            opts.reverse
+                .unwrap_or_else(|| vec![super::undo::reverse_of(frame, self, &new)])
+        };
+        if opts.state_guard && !opts.skip_reverse {
             reverse.insert(0, super::undo::state_guard(frame, &new));
         }
-        let mut changes = element_changes(self, &new);
-        changes.renamed_html_ids = draft.renamed;
-        let created = changes.added.clone();
+        let (changes, created, edit_size, retired) = if opts.skip_changes {
+            let created: Vec<String> = new
+                .tree
+                .elements()
+                .filter_map(|m| {
+                    let id = new.tree.el(m).id;
+                    (!self.by_id.contains_key(&id)).then(|| element_id(id))
+                })
+                .collect();
+            let changes = ElementChanges {
+                renamed_html_ids: draft.renamed,
+                ..ElementChanges::default()
+            };
+            (changes, created, None, Vec::new())
+        } else {
+            let mut changes = element_changes(self, &new);
+            changes.renamed_html_ids = draft.renamed;
+            let created = changes.added.clone();
+            let size = super::guard::edit_size(&self.source, &new.source);
+            let retired = super::guard::retired_data(&self.source, &new.source);
+            (changes, created, Some(size), retired)
+        };
         *self = new;
         Ok(Applied {
             reverse,
@@ -820,13 +1014,15 @@ impl FrameDoc {
             changes,
             issues: draft.issues,
             changed: true,
+            edit_size,
+            retired,
         })
     }
 
     fn check_locks(
         &self,
         draft: &Draft,
-        by_id: &BTreeMap<u32, NodeId>,
+        by_id: &FxHashMap<u32, NodeId>,
         frame_locked: bool,
         opts: &Finish,
     ) -> Result<(), HtmlError> {
@@ -952,81 +1148,140 @@ pub(crate) fn expand_runs(runs: &[[u32; 2]], count: usize, next: u32) -> Option<
 }
 
 /// Child items with adjacent text joined and empty text left out.
-enum Item {
-    Node(NodeId),
-    Text(String),
-}
-
-fn items(tree: &Tree, node: NodeId) -> Vec<Item> {
-    let mut out: Vec<Item> = Vec::new();
-    for &c in &tree.node(node).children {
-        if let NodeData::Text { text, .. } = &tree.node(c).data {
-            if text.is_empty() {
-                continue;
-            }
-            if let Some(Item::Text(t)) = out.last_mut() {
-                t.push_str(text);
-            } else {
-                out.push(Item::Text(text.clone()));
-            }
-        } else {
-            out.push(Item::Node(c));
+/// Advances `idx` past any empty text nodes (and, when `skip_other` is true, non-El/Text/Comment
+/// nodes).
+#[inline]
+fn skip_empty_children(tree: &Tree, children: &[NodeId], idx: &mut usize, skip_other: bool) {
+    while *idx < children.len() {
+        match &tree.node(children[*idx]).data {
+            NodeData::Text(ti) if tree.texts[*ti as usize].text.is_empty() => *idx += 1,
+            NodeData::Document | NodeData::Doctype(_) if skip_other => *idx += 1,
+            _ => break,
         }
     }
-    out
+}
+
+/// Compares two contiguous runs of non-empty text children starting at `ac[*ia]` and `bc[*ib]`
+/// without allocating. Advances `*ia` and `*ib` past both runs on return.
+fn text_runs_equal(
+    a: &Tree,
+    ac: &[NodeId],
+    ia: &mut usize,
+    b: &Tree,
+    bc: &[NodeId],
+    ib: &mut usize,
+    skip_other: bool,
+) -> bool {
+    let NodeData::Text(ta0) = a.node(ac[*ia]).data else {
+        return false;
+    };
+    let NodeData::Text(tb0) = b.node(bc[*ib]).data else {
+        return false;
+    };
+    let mut na = *ia + 1;
+    skip_empty_children(a, ac, &mut na, skip_other);
+    let mut nb = *ib + 1;
+    skip_empty_children(b, bc, &mut nb, skip_other);
+    let more_a = na < ac.len() && matches!(a.node(ac[na]).data, NodeData::Text(_));
+    let more_b = nb < bc.len() && matches!(b.node(bc[nb]).data, NodeData::Text(_));
+    if !more_a && !more_b {
+        *ia = na;
+        *ib = nb;
+        return a.texts[ta0 as usize].text == b.texts[tb0 as usize].text;
+    }
+    let mut sa = a.texts[ta0 as usize].text.as_bytes();
+    let mut sb = b.texts[tb0 as usize].text.as_bytes();
+    *ia = na;
+    *ib = nb;
+    loop {
+        if sa.is_empty()
+            && *ia < ac.len()
+            && let NodeData::Text(ti) = a.node(ac[*ia]).data
+        {
+            sa = a.texts[ti as usize].text.as_bytes();
+            *ia += 1;
+            skip_empty_children(a, ac, ia, skip_other);
+        }
+        if sb.is_empty()
+            && *ib < bc.len()
+            && let NodeData::Text(ti) = b.node(bc[*ib]).data
+        {
+            sb = b.texts[ti as usize].text.as_bytes();
+            *ib += 1;
+            skip_empty_children(b, bc, ib, skip_other);
+        }
+        match (sa.is_empty(), sb.is_empty()) {
+            (true, true) => return true,
+            (true, false) | (false, true) => return false,
+            (false, false) => {
+                let n = sa.len().min(sb.len());
+                if sa[..n] != sb[..n] {
+                    return false;
+                }
+                sa = &sa[n..];
+                sb = &sb[n..];
+            }
+        }
+    }
 }
 
 #[allow(clippy::many_single_char_names)]
 fn shallow_eq(a: &Tree, x: NodeId, b: &Tree, y: NodeId) -> bool {
     match (&a.node(x).data, &b.node(y).data) {
-        (NodeData::Element(e), NodeData::Element(f)) => {
+        (NodeData::Element(ei), NodeData::Element(fi)) => {
+            let e = &a.elements[*ei as usize];
+            let f = &b.elements[*fi as usize];
+            let ea = a.el_attrs(e);
+            let fa = b.el_attrs(f);
             e.ns == f.ns
                 && e.name == f.name
-                && e.attrs.len() == f.attrs.len()
-                && e.attrs
+                && ea.len() == fa.len()
+                && ea
                     .iter()
-                    .zip(&f.attrs)
+                    .zip(fa)
                     .all(|(p, q)| p.name == q.name && p.value == q.value)
         }
-        (NodeData::Comment { text: s, .. }, NodeData::Comment { text: t, .. }) => s == t,
-        (
-            NodeData::Doctype {
-                name,
-                public_id,
-                system_id,
-                ..
-            },
-            NodeData::Doctype {
-                name: n2,
-                public_id: p2,
-                system_id: s2,
-                ..
-            },
-        ) => name == n2 && public_id == p2 && system_id == s2,
+        (NodeData::Comment(s), NodeData::Comment(t)) => s.text == t.text,
+        (NodeData::Doctype(d1), NodeData::Doctype(d2)) => {
+            d1.name == d2.name && d1.public_id == d2.public_id && d1.system_id == d2.system_id
+        }
         _ => false,
     }
 }
 
 /// Is `parsed` the `intended` tree? On success its elements take the intended ids.
 pub(crate) fn carry_ids(intended: &Tree, parsed: &mut Tree) -> bool {
-    let mut assign: Vec<(NodeId, u32)> = Vec::new();
+    let mut assign: Vec<(NodeId, u32)> = Vec::with_capacity(intended.elements.len());
     let mut stack = vec![(DOCUMENT, DOCUMENT)];
     while let Some((a, b)) = stack.pop() {
-        let ia = items(intended, a);
-        let ib = items(parsed, b);
-        if ia.len() != ib.len() {
-            return false;
-        }
-        for (p, q) in ia.iter().zip(&ib) {
-            match (p, q) {
-                (Item::Text(s), Item::Text(t)) if s == t => {}
-                (Item::Node(x), Item::Node(y)) if shallow_eq(intended, *x, parsed, *y) => {
-                    if let Some(e) = intended.element(*x) {
-                        assign.push((*y, e.id));
-                        stack.push((*x, *y));
+        let ac = &intended.node(a).children;
+        let bc = &parsed.node(b).children;
+        let (mut ia, mut ib) = (0, 0);
+        loop {
+            skip_empty_children(intended, ac, &mut ia, false);
+            skip_empty_children(parsed, bc, &mut ib, false);
+            match (ia < ac.len(), ib < bc.len()) {
+                (false, false) => break,
+                (true, false) | (false, true) => return false,
+                (true, true) => {
+                    let (x, y) = (ac[ia], bc[ib]);
+                    if matches!(intended.node(x).data, NodeData::Text(_))
+                        && matches!(parsed.node(y).data, NodeData::Text(_))
+                    {
+                        if !text_runs_equal(intended, ac, &mut ia, parsed, bc, &mut ib, false) {
+                            return false;
+                        }
+                    } else if shallow_eq(intended, x, parsed, y) {
+                        if let Some(e) = intended.element(x) {
+                            assign.push((y, e.id));
+                            stack.push((x, y));
+                        }
+                        ia += 1;
+                        ib += 1;
+                    } else {
+                        return false;
                     }
                 }
-                _ => return false,
             }
         }
     }
@@ -1036,25 +1291,45 @@ pub(crate) fn carry_ids(intended: &Tree, parsed: &mut Tree) -> bool {
     true
 }
 
-#[derive(PartialEq)]
-enum Sig<'a> {
-    El(u32),
-    Text(String),
-    Comment(&'a str),
-}
-
-fn child_sig(tree: &Tree, node: NodeId) -> Vec<Sig<'_>> {
-    items(tree, node)
-        .into_iter()
-        .filter_map(|i| match i {
-            Item::Text(t) => Some(Sig::Text(t)),
-            Item::Node(n) => match &tree.node(n).data {
-                NodeData::Element(e) => Some(Sig::El(e.id)),
-                NodeData::Comment { text, .. } => Some(Sig::Comment(text)),
-                _ => None,
-            },
-        })
-        .collect()
+/// Zero-allocation direct-child signature comparison matching `child_sig(a, x) == child_sig(b, y)`.
+#[allow(clippy::many_single_char_names)]
+fn children_sig_eq(a: &Tree, x: NodeId, b: &Tree, y: NodeId) -> bool {
+    let ac = &a.node(x).children;
+    let bc = &b.node(y).children;
+    let (mut ia, mut ib) = (0, 0);
+    loop {
+        skip_empty_children(a, ac, &mut ia, true);
+        skip_empty_children(b, bc, &mut ib, true);
+        match (ia < ac.len(), ib < bc.len()) {
+            (false, false) => return true,
+            (true, false) | (false, true) => return false,
+            (true, true) => {
+                let (cx, cy) = (ac[ia], bc[ib]);
+                match (&a.node(cx).data, &b.node(cy).data) {
+                    (NodeData::Element(ei), NodeData::Element(fi)) => {
+                        if a.elements[*ei as usize].id != b.elements[*fi as usize].id {
+                            return false;
+                        }
+                        ia += 1;
+                        ib += 1;
+                    }
+                    (NodeData::Comment(s), NodeData::Comment(t)) => {
+                        if s.text != t.text {
+                            return false;
+                        }
+                        ia += 1;
+                        ib += 1;
+                    }
+                    (NodeData::Text(_), NodeData::Text(_)) => {
+                        if !text_runs_equal(a, ac, &mut ia, b, bc, &mut ib, true) {
+                            return false;
+                        }
+                    }
+                    _ => return false,
+                }
+            }
+        }
+    }
 }
 
 /// Did the element's start tag (name or attributes) or its direct children change?
@@ -1064,16 +1339,27 @@ fn element_changed(a: &Tree, x: NodeId, b: &Tree, y: NodeId, skip_lock_attr: boo
     if e.ns != f.ns || e.name != f.name {
         return true;
     }
-    let keep = |n: &&super::tree::Attr| !(skip_lock_attr && n.name == "data-uo-locked");
-    let ea = e.attrs.iter().filter(keep);
-    let fa = f.attrs.iter().filter(keep);
-    if !ea
-        .map(|p| (&p.name, &p.value))
-        .eq(fa.map(|q| (&q.name, &q.value)))
+    let ea = a.el_attrs(e);
+    let fa = b.el_attrs(f);
+    if skip_lock_attr {
+        let keep = |n: &&super::tree::Attr| n.name != "data-uo-locked";
+        if !ea
+            .iter()
+            .filter(keep)
+            .map(|p| (&p.name, &p.value))
+            .eq(fa.iter().filter(keep).map(|q| (&q.name, &q.value)))
+        {
+            return true;
+        }
+    } else if ea.len() != fa.len()
+        || !ea
+            .iter()
+            .zip(fa)
+            .all(|(p, q)| p.name == q.name && p.value == q.value)
     {
         return true;
     }
-    child_sig(a, x) != child_sig(b, y)
+    !children_sig_eq(a, x, b, y)
 }
 
 /// Which elements are locked: by their own or an ancestor's `data-uo-locked="true"`, or all
@@ -1084,7 +1370,7 @@ pub(crate) fn locked_flags(tree: &Tree, frame_locked: bool) -> Vec<bool> {
         return flags;
     }
     for n in tree.elements() {
-        let own = tree.el(n).attr("data-uo-locked") == Some("true");
+        let own = tree.attr(n, "data-uo-locked") == Some("true");
         let inherited = tree.parent_element(n).is_some_and(|p| flags[p as usize]);
         flags[n as usize] = own || inherited;
     }

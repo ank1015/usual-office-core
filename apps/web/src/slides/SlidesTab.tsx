@@ -2,6 +2,9 @@
 // into a book whose gestures are committed to it, follows other pages' changes, folds the deck
 // into the tab's record, and gives the workbook screen what its top bar and status bar show.
 import {
+  lazy,
+  memo,
+  Suspense,
   type RefObject,
   useCallback,
   useEffect,
@@ -9,10 +12,9 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from 'react';
 
-import type { FileInfo } from '../editor/fileInfo.ts';
+import { type FileInfo, getFileStatus, publishFileStatus } from '../editor/fileInfo.ts';
 import { showToast } from '../editor/toast.tsx';
 import { hrefOf, navigate, parseRoute } from '../route.ts';
 import { deleteWorkbook, renameWorkbook, type FileRecord } from '../storage.ts';
@@ -20,10 +22,46 @@ import { acquire, release } from '../store/workbook.ts';
 import { downloadPowerPoint } from './newSlides.ts';
 import { SlidesBook, type SaveStatus } from './slidesBook.ts';
 
-const noSubscription = () => () => undefined;
+function statusText(state: SaveStatus): string {
+  return state === 'failed' ? 'Not saved' : state === 'saving' ? 'Saving…' : 'Saved to this device';
+}
+
+function combinedState(bookStatus: SaveStatus, nameStatus: SaveStatus): SaveStatus {
+  if (bookStatus === 'failed' || nameStatus === 'failed') return 'failed';
+  if (bookStatus === 'saving' || nameStatus === 'saving') return 'saving';
+  return 'saved';
+}
 import { slidesExports } from './export/exports.tsx';
-import { SlidesBody } from './versions/VersionHistory.tsx';
+import { SlidesEditor } from './SlidesEditor.tsx';
+import { useHistoryShown } from './versions/history.ts';
 import { SlidesView } from './view.ts';
+import { SlidesSkeleton } from '../ui/Skeleton.tsx';
+
+const LazySlidesVersionHistory = lazy(() =>
+  import('./versions/VersionHistory.tsx').then((m) => ({ default: m.VersionHistory })),
+);
+
+function SlidesBody({
+  book,
+  view,
+  file,
+  focusRef,
+}: {
+  book: SlidesBook;
+  view: SlidesView;
+  file: { id: string; book: string; name: string; updatedAt: number };
+  focusRef: RefObject<() => void>;
+}) {
+  const history = useHistoryShown(book);
+  if (history) {
+    return (
+      <Suspense fallback={null}>
+        <LazySlidesVersionHistory book={book} file={file} close={() => book.setHistory(false)} />
+      </Suspense>
+    );
+  }
+  return <SlidesEditor book={book} view={view} focusRef={focusRef} />;
+}
 
 /** What the workbook screen shows of the slides tab. */
 export type SlidesFrame = {
@@ -36,7 +74,7 @@ export type SlidesFrame = {
   focus: () => void;
 };
 
-export function SlidesTab({
+export const SlidesTab = memo(function SlidesTab({
   file,
   docs,
   publish,
@@ -50,17 +88,38 @@ export function SlidesTab({
   const [book, setBook] = useState<SlidesBook>();
   const [view] = useState(() => new SlidesView());
   const [error, setError] = useState<string>();
-  const status = useSyncExternalStore(
-    book?.subscribe ?? noSubscription,
-    () => book?.status ?? 'saved',
-  );
-  const [nameStatus, setNameStatus] = useState<SaveStatus>('saved');
+  const nameStatusRef = useRef<SaveStatus>('saved');
+  const updatedAtRef = useRef(file.updatedAt);
   const name = docs[0]?.bookName ?? file.bookName;
   const requestedName = useRef(name);
   useLayoutEffect(() => {
     requestedName.current = name;
     if (titleRef.current) titleRef.current.value = name;
   }, [name, titleRef]);
+
+  const syncStatus = useCallback(() => {
+    const state = combinedState(book?.status ?? 'saved', nameStatusRef.current);
+    publishFileStatus(file.id, {
+      state,
+      status: statusText(state),
+      nameFailed: nameStatusRef.current === 'failed',
+      updatedAt: updatedAtRef.current,
+      history: [],
+    });
+  }, [book, file.id]);
+
+  useLayoutEffect(() => {
+    syncStatus();
+  }, [syncStatus]);
+  useEffect(() => {
+    if (!book) return;
+    let was = book.status;
+    return book.subscribe(() => {
+      if (was !== 'saved' && book.status === 'saved') updatedAtRef.current = Date.now();
+      was = book.status;
+      syncStatus();
+    });
+  }, [book, syncStatus]);
 
   // Open the deck once per tab; let it go when the tab goes.
   useEffect(() => {
@@ -129,14 +188,27 @@ export function SlidesTab({
     [view, file.id],
   );
 
-  const stateText =
-    status === 'failed' || nameStatus === 'failed'
-      ? 'Not saved'
-      : status === 'saving' || nameStatus === 'saving'
-        ? 'Saving…'
-        : 'Saved to this device';
   const focusEditor = useRef<() => void>(() => undefined);
   const focus = useCallback(() => focusEditor.current(), []);
+  const rename = useCallback(
+    (next: string) => {
+      requestedName.current = next;
+      nameStatusRef.current = 'saving';
+      syncStatus();
+      void renameWorkbook(file.book, next).then(
+        () => {
+          updatedAtRef.current = Date.now();
+          nameStatusRef.current = 'saved';
+          syncStatus();
+        },
+        () => {
+          nameStatusRef.current = 'failed';
+          syncStatus();
+        },
+      );
+    },
+    [file.book, syncStatus],
+  );
   const info = useMemo<FileInfo>(
     () => ({
       id: file.id,
@@ -146,17 +218,14 @@ export function SlidesTab({
       docs,
       history: [],
       createdAt: file.createdAt,
-      updatedAt: file.updatedAt,
-      status: stateText,
-      flush: () => book?.flush() ?? Promise.resolve(),
-      rename: (next) => {
-        requestedName.current = next;
-        setNameStatus('saving');
-        void renameWorkbook(file.book, next).then(
-          () => setNameStatus('saved'),
-          () => setNameStatus('failed'),
-        );
+      get updatedAt() {
+        return getFileStatus(file.id)?.updatedAt ?? updatedAtRef.current;
       },
+      get status() {
+        return getFileStatus(file.id)?.status ?? statusText(book?.status ?? 'saved');
+      },
+      flush: () => book?.flush() ?? Promise.resolve(),
+      rename,
       editName: () => titleRef.current?.focus(),
       ...(book && {
         // File › Version History (SLIDES-TAB-002): what is saved first, so the list is whole.
@@ -164,7 +233,7 @@ export function SlidesTab({
         slidesExport: slidesExports(
           book,
           () => file.name,
-          () => downloadPowerPoint(book.deck, file.name),
+          () => void downloadPowerPoint(book.deck, file.name),
         ),
       }),
       current: () => book?.deck.toJson() ?? file.content,
@@ -181,12 +250,15 @@ export function SlidesTab({
         );
       },
     }),
-    [book, file, name, docs, stateText, titleRef],
+    [book, file, name, docs, rename, titleRef],
   );
-  const nameFailed = nameStatus === 'failed';
+  const frame = useMemo<SlidesFrame>(
+    () => ({ book, view, info, requestedName, nameFailed: false, focus }),
+    [book, view, info, focus],
+  );
   useLayoutEffect(() => {
-    publish({ book, view, info, requestedName, nameFailed, focus });
-  }, [publish, book, view, info, nameFailed, focus]);
+    publish(frame);
+  }, [publish, frame]);
   useLayoutEffect(() => () => publish(undefined), [publish]);
 
   if (error)
@@ -195,6 +267,11 @@ export function SlidesTab({
         {error}
       </p>
     );
-  if (!book) return <div className="sl-editor" aria-busy="true" />;
+  if (!book)
+    return (
+      <div className="sl-editor" aria-busy="true">
+        <SlidesSkeleton />
+      </div>
+    );
   return <SlidesBody book={book} view={view} file={file} focusRef={focusEditor} />;
-}
+});

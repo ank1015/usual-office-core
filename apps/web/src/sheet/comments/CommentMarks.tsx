@@ -9,6 +9,7 @@ import type { GridAxis } from '../gridGeometry.ts';
 import type { PaneColumn, PaneRow } from '../GridWindow.tsx';
 import { cellArea } from '../gridSelection.ts';
 import { threadsOf } from './threads.ts';
+import '../../ui/comments.css';
 import './comments.css';
 
 export const CommentMarks = memo(function CommentMarks({

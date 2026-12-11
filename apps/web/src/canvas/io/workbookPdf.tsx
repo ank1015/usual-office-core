@@ -2,7 +2,7 @@
 // page's visible frames, page by page in reading order, each on a page of its own size as
 // CANVAS-IO-006 prints them. The PDF holds at most 40 canvas frames.
 
-import { Canvas } from '@usual-office/core/canvas';
+import { Canvas, loadCanvas } from '@usual-office/core/canvas';
 
 import { type FileRecord, readCanvasAssets, readFile } from '../../storage.ts';
 import { MAX_PDF_FRAMES, pdfPageSize } from './exportNames.ts';
@@ -18,14 +18,14 @@ function framesOf(canvas: Canvas): string[] {
 }
 
 async function opened(tab: FileRecord): Promise<Canvas> {
-  const record = await readFile(tab.id);
+  const [record] = await Promise.all([readFile(tab.id), loadCanvas()]);
   if (!record) throw new Error(`${tab.name} is unavailable.`);
   return Canvas.fromJson(record.content, await readCanvasAssets(record));
 }
 
 /** How many frames a canvas tab puts in a PDF: the stored file, opened with its pictures. */
 export async function canvasFrameCount(tab: string): Promise<number> {
-  const record = await readFile(tab);
+  const [record] = await Promise.all([readFile(tab), loadCanvas()]);
   if (!record) return 0;
   using canvas = Canvas.fromJson(record.content, await readCanvasAssets(record));
   return framesOf(canvas).length;

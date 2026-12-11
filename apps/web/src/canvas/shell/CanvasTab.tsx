@@ -15,15 +15,14 @@ import {
 } from 'react';
 
 import { closeDialog } from '../../editor/ribbon/hosts.tsx';
-import type { FileInfo } from '../../editor/fileInfo.ts';
+import { type FileInfo, publishFileStatus, type SaveState } from '../../editor/fileInfo.ts';
 import { showToast } from '../../editor/toast.tsx';
 import { navigate } from '../../route.ts';
 import { deleteWorkbook, renameWorkbook, type FileRecord } from '../../storage.ts';
 import { acquire, release } from '../../store/workbook.ts';
 import { useCanvasWorkbook } from '../assets/workbook.ts';
 import { frameHost } from '../frames/host.ts';
-import { openExport } from '../io/register.tsx';
-import { printPage } from '../io/PrintPreview.tsx';
+import { openExport, openPrintPage } from '../io/register.tsx';
 import { registerParts } from '../register.ts';
 import { setIoContext } from '../io/context.ts';
 import type { CanvasSession } from '../session.ts';
@@ -31,6 +30,7 @@ import { PendingMenubar } from './Menubar.tsx';
 import { CanvasEditor } from './CanvasEditor.tsx';
 import { CanvasErrorBoundary } from './CanvasErrorBoundary.tsx';
 import { CanvasBook, type SaveStatus } from './canvasBook.ts';
+import { CanvasSkeleton } from '../../ui/Skeleton.tsx';
 
 /** What the workbook screen shows of the canvas tab: the top bar's and status bar's parts. */
 export type CanvasFrame = {
@@ -48,6 +48,9 @@ registerParts();
 
 /** A closing session's settle, begun while its frames were mounted. */
 const settling = new WeakMap<CanvasSession, Promise<void>>();
+
+const statusText = (s: SaveState) =>
+  s === 'failed' ? 'Not saved' : s === 'saving' ? 'Saving…' : 'Saved to this device';
 
 /** The tab's open session; `keep` while a dev-only close is pending (see the open effect). */
 type Opened = { book: CanvasBook; keep?: (() => void) | undefined };
@@ -74,8 +77,8 @@ export const CanvasTab = memo(function CanvasTab({
   const [book, setBook] = useState<CanvasBook>();
   const session: CanvasSession | undefined = book?.session;
   const [error, setError] = useState<string>();
-  const [status, setStatus] = useState<SaveStatus>('saved');
-  const [nameStatus, setNameStatus] = useState<SaveStatus>('saved');
+  const nameStatusRef = useRef<SaveStatus>('saved');
+  const updatedAtRef = useRef(file.updatedAt);
   const name = docs[0]?.bookName ?? file.bookName;
   const requestedName = useRef(name);
   useLayoutEffect(() => {
@@ -84,11 +87,39 @@ export const CanvasTab = memo(function CanvasTab({
     if (titleRef.current) titleRef.current.value = name;
   }, [name, titleRef, active]);
 
+  const readState = useCallback((): SaveState => {
+    const bookStatus = book?.status ?? 'saved';
+    if (bookStatus === 'failed' || nameStatusRef.current === 'failed') return 'failed';
+    if (bookStatus === 'saving' || nameStatusRef.current === 'saving') return 'saving';
+    return 'saved';
+  }, [book]);
+
+  const syncStatus = useCallback(() => {
+    const state = readState();
+    publishFileStatus(file.id, {
+      state,
+      status: statusText(state),
+      nameFailed: nameStatusRef.current === 'failed',
+      updatedAt: updatedAtRef.current,
+      history: [],
+    });
+  }, [file.id, readState]);
+
+  useLayoutEffect(() => {
+    updatedAtRef.current = file.updatedAt;
+    syncStatus();
+  }, [file.updatedAt, syncStatus]);
+
   useEffect(() => {
     if (!book) return;
-    setStatus(book.status);
-    return book.subscribe(() => setStatus(book.status));
-  }, [book]);
+    let was = book.status;
+    syncStatus();
+    return book.subscribe(() => {
+      if (was !== 'saved' && book.status === 'saved') updatedAtRef.current = Date.now();
+      was = book.status;
+      syncStatus();
+    });
+  }, [book, syncStatus]);
 
   // The tab's name as it is now, for the file features' names (CANVAS-IO-003, -006).
   const tabName = useRef(file.name);
@@ -202,14 +233,26 @@ export const CanvasTab = memo(function CanvasTab({
   // The workbook's other tabs: libraries (CANVAS-COMP-029) and link sources.
   useCanvasWorkbook(session, file, docs);
 
-  const stateText =
-    status === 'failed' || nameStatus === 'failed'
-      ? 'Not saved'
-      : status === 'saving' || nameStatus === 'saving'
-        ? 'Saving…'
-        : 'Saved to this device';
   const focusStage = useRef<() => void>(() => undefined);
   const focus = useCallback(() => focusStage.current(), []);
+  const rename = useCallback(
+    (next: string) => {
+      requestedName.current = next;
+      nameStatusRef.current = 'saving';
+      syncStatus();
+      void renameWorkbook(file.book, next).then(
+        () => {
+          nameStatusRef.current = 'saved';
+          syncStatus();
+        },
+        () => {
+          nameStatusRef.current = 'failed';
+          syncStatus();
+        },
+      );
+    },
+    [file.book, syncStatus],
+  );
   // Before the canvas opens, the top bar's file commands act on the workbook alone.
   const info = useMemo<FileInfo>(
     () =>
@@ -222,17 +265,14 @@ export const CanvasTab = memo(function CanvasTab({
             docs,
             history: [],
             createdAt: file.createdAt,
-            updatedAt: file.updatedAt,
-            status: stateText,
-            flush: async () => undefined,
-            rename: (next) => {
-              requestedName.current = next;
-              setNameStatus('saving');
-              void renameWorkbook(file.book, next).then(
-                () => setNameStatus('saved'),
-                () => setNameStatus('failed'),
-              );
+            get updatedAt() {
+              return updatedAtRef.current;
             },
+            get status() {
+              return statusText(readState());
+            },
+            flush: async () => undefined,
+            rename,
             editName: () => titleRef.current?.focus(),
             current: () => file.content,
             remove: async () => {
@@ -249,21 +289,18 @@ export const CanvasTab = memo(function CanvasTab({
             docs,
             history: [],
             createdAt: file.createdAt,
-            updatedAt: file.updatedAt,
-            status: stateText,
-            flush: () => book.flush(),
-            rename: (next) => {
-              requestedName.current = next;
-              setNameStatus('saving');
-              void renameWorkbook(file.book, next).then(
-                () => setNameStatus('saved'),
-                () => setNameStatus('failed'),
-              );
+            get updatedAt() {
+              return updatedAtRef.current;
             },
+            get status() {
+              return statusText(readState());
+            },
+            flush: () => book.flush(),
+            rename,
             editName: () => titleRef.current?.focus(),
             canvasExport: {
               open: (format) => openExport(session, format),
-              print: () => printPage(session),
+              print: () => openPrintPage(session),
             },
             // A video still loading has no bytes to write: the file is then written without them.
             current: () => {
@@ -286,13 +323,12 @@ export const CanvasTab = memo(function CanvasTab({
               );
             },
           },
-    [book, session, file, name, docs, stateText, titleRef],
+    [book, session, file, name, docs, titleRef, rename, readState],
   );
-  const nameFailed = nameStatus === 'failed';
   useLayoutEffect(() => {
     if (!active) return;
-    publish({ session, info, requestedName, nameFailed, focus });
-  }, [publish, session, info, nameFailed, focus, active]);
+    publish({ session, info, requestedName, nameFailed: false, focus });
+  }, [publish, session, info, focus, active]);
   useLayoutEffect(() => (active ? () => publish(undefined) : undefined), [publish, active]);
 
   return (
@@ -304,7 +340,7 @@ export const CanvasTab = memo(function CanvasTab({
       ) : !session ? (
         <div className="cv-editor" aria-busy="true">
           <PendingMenubar page={file.kind === 'html'} />
-          <div className="cv-body" />
+          <CanvasSkeleton />
         </div>
       ) : (
         <CanvasErrorBoundary>

@@ -15,13 +15,27 @@ export class CoreError extends Error {
   }
 }
 
-/** The engine's errors, which start with their code in brackets, as `CoreError`s. */
+/**
+ * The engine's refusals (canonical JSON wire format `{ code, message, details? }`, with fallback
+ * to `[code] message`), surfaced as `CoreError`s.
+ */
 export function call<T>(fn: () => T): T {
   try {
     return fn();
   } catch (error) {
     if (error instanceof CoreError) throw error;
     const message = error instanceof Error ? error.message : String(error);
+    if (message.startsWith('{')) {
+      let refusal: { code?: unknown; message?: unknown; details?: unknown } | undefined;
+      try {
+        refusal = JSON.parse(message) as typeof refusal;
+      } catch {
+        refusal = undefined;
+      }
+      if (typeof refusal?.code === 'string' && typeof refusal.message === 'string') {
+        throw new CoreError(refusal.code, refusal.message, refusal.details);
+      }
+    }
     const match = /^\[([a-zA-Z_]+)\] (.*)$/s.exec(message);
     if (match?.[1] !== undefined && match[2] !== undefined) {
       throw new CoreError(match[1], match[2]);

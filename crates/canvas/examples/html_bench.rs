@@ -51,7 +51,7 @@ fn op(v: Value) -> ElementOp {
     let mut v = v;
     v["frame"] = json!("f");
     match usual_canvas::Op::route(v).expect("an operation") {
-        usual_canvas::Op::Html(op) => op,
+        usual_canvas::Op::Html(op) => *op,
         other => panic!("expected an element operation, got {other:?}"),
     }
 }

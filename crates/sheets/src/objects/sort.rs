@@ -26,7 +26,7 @@ pub struct SortKey {
     pub ascending: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
@@ -53,6 +53,62 @@ pub enum DataSortOrder {
         list: Vec<String>,
         ascending: bool,
     },
+}
+
+impl DataSortOrder {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "values" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "ascending" => ascending: bool },
+                Self::Values { ascending }
+            ),
+            "cellColor" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { opt "color" => color: String, req "first" => first: bool },
+                Self::CellColor { color, first }
+            ),
+            "fontColor" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { opt "color" => color: String, req "first" => first: bool },
+                Self::FontColor { color, first }
+            ),
+            "icon" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { opt "icon" => icon: RuleIcon, req "first" => first: bool },
+                Self::Icon { icon, first }
+            ),
+            "customList" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "list" => list: Vec<String>, req "ascending" => ascending: bool },
+                Self::CustomList { list, ascending }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["values", "cellColor", "fontColor", "icon", "customList"],
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for DataSortOrder {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 /// Excel's limits for a custom list, kept here for a sort's: entries and their length.
@@ -265,7 +321,7 @@ impl Workbook {
             .map(|(key, values)| self.list_places(sheet, block, axis, key, values))
             .collect::<Result<Vec<_>, _>>()?;
         let mut lines: Vec<u32> = (first..=block.end_row).collect();
-        usual_ooxml::sort::sort_by(&mut lines, |&a, &b| {
+        usual_base::sort::sort_by(&mut lines, |&a, &b| {
             options
                 .keys
                 .iter()
@@ -344,7 +400,7 @@ impl Workbook {
         Ok((block.start_row..=block.end_row)
             .map(|line| {
                 let at = axis.cell(line, key.index);
-                let direct = data.formats.get(at);
+                let direct = data.formats.get(at).map(|&id| self.styles.get(id));
                 let conditional = effective.get(&at);
                 let (matched, first) = match &key.order {
                     DataSortOrder::CellColor { color, first } => {
@@ -546,18 +602,7 @@ impl Workbook {
         let data = &self.sheets[index];
         let mut rewritten = BTreeMap::new();
         let mut inherited_formats = Vec::new();
-        for (&at, input) in data.cells.range(
-            CellRef {
-                row: area.start_row,
-                col: 0,
-            }..,
-        ) {
-            if at.row > area.end_row {
-                break;
-            }
-            if !input.starts_with('=') || !area.has(at) {
-                continue;
-            }
+        for (at, input) in data.cells.formulas_in_range(area) {
             if let Some(dest) = relocate_cell(area, axis, &to, at) {
                 let place = Place { sheet: index, at };
                 if sorting
@@ -565,10 +610,12 @@ impl Workbook {
                     && data
                         .formats
                         .get(at)
-                        .and_then(|f| f.number_format.as_ref())
+                        .and_then(|&id| self.styles.get(id).number_format.as_ref())
                         .is_none_or(|f| f.kind == NumberFormatKind::Automatic)
-                    && matches!(self.formulas.value(place, input), Value::Number(_))
-                    && let Some(format) = self.formulas.inherited_format(&self.sheets, place)
+                    && matches!(self.formulas.formula_value(place), Value::Number(_))
+                    && let Some(format) =
+                        self.formulas
+                            .inherited_format(&self.sheets, &self.styles, place)
                 {
                     inherited_formats.push((dest, format));
                 }
@@ -584,23 +631,56 @@ impl Workbook {
                 if len > MAX_INPUT_LEN {
                     return Err(Error::InputTooLong { len });
                 }
-                if moved != input.as_str() {
+                if moved != input {
                     rewritten.insert(at, moved);
                 }
             }
         }
+        let mut formula_places: Vec<Place> = self.sheets[index]
+            .cells
+            .formulas_in_range(block)
+            .map(|(at, _)| Place { sheet: index, at })
+            .collect();
         self.sheets[index].relocate_lines(block, axis, &to, rewritten);
-        self.formulas.sheets_changed(&self.sheets);
+        formula_places.extend(
+            self.sheets[index]
+                .cells
+                .formulas_in_range(block)
+                .map(|(at, _)| Place { sheet: index, at }),
+        );
+        usual_base::sort::sort(&mut formula_places);
+        formula_places.dedup();
+        let block_area = crate::formula::Area {
+            sheet: index,
+            first: CellRef {
+                row: block.start_row,
+                col: block.start_col,
+            },
+            last: CellRef {
+                row: block.end_row,
+                col: block.end_col,
+            },
+        };
+        self.formulas
+            .batch_edit(&self.sheets, &formula_places, &[block_area]);
         // A moved formula keeps its number format when its rewritten references would change it.
         for (at, number_format) in inherited_formats {
             let place = Place { sheet: index, at };
-            if self.formulas.inherited_format(&self.sheets, place).as_ref() == Some(&number_format)
+            if self
+                .formulas
+                .inherited_format(&self.sheets, &self.styles, place)
+                .as_ref()
+                == Some(&number_format)
             {
                 continue;
             }
             let formats = &mut self.sheets[index].formats;
-            let mut format = formats.get(at).cloned().unwrap_or_default();
+            let mut format = formats
+                .get(at)
+                .map(|&id| self.styles.get(id).clone())
+                .unwrap_or_default();
             format.number_format = Some(number_format);
+            let style_id = self.styles.intern(format);
             formats.set(
                 Range {
                     start_row: at.row,
@@ -608,7 +688,7 @@ impl Workbook {
                     start_col: at.col,
                     end_col: at.col,
                 },
-                Some(format),
+                Some(style_id),
             );
         }
         Ok(())
@@ -705,31 +785,13 @@ impl Sheet {
         block: Range,
         axis: DataAxis,
         to: &dyn Fn(u32) -> Option<u32>,
-        mut rewritten: BTreeMap<CellRef, String>,
+        rewritten: BTreeMap<CellRef, String>,
     ) {
         let area = axis.orient(block);
         let moved = |at: CellRef| relocate_cell(area, axis, to, at);
-        // Translation has succeeded for every formula. Move the existing strings rather
-        // than cloning the selected cells and then deleting their originals.
-        let mut relocated: BTreeMap<_, _> = self
-            .cells
-            .extract_if(area.cell_bounds(), |at, _| area.has(*at))
-            .filter_map(|(at, input)| {
-                moved(at).map(|dest| {
-                    let value = if input.starts_with('=') {
-                        rewritten.remove(&at).map_or(input, Into::into)
-                    } else {
-                        input
-                    };
-                    (dest, value)
-                })
-            })
-            .collect();
-        if relocated.len() > self.cells.len() {
-            self.cells.append(&mut relocated);
-        } else {
-            self.cells.extend(relocated);
-        }
+        // Translation has succeeded for every formula. Move the existing entries in-place
+        // without re-interning unchanged strings.
+        self.cells.relocate_in_range(area, moved, rewritten);
         self.objects.links = std::mem::take(&mut self.objects.links)
             .into_iter()
             .filter_map(|(at, url)| moved(at).map(|at| (at, url)))
@@ -764,7 +826,7 @@ impl Sheet {
             }
             true
         });
-        usual_ooxml::sort::sort(&mut self.merges);
+        usual_base::sort::sort(&mut self.merges);
         permute_lines(&mut self.formats, block, axis, to);
         let sides = Range {
             end_col: block.end_col + 1,
@@ -790,7 +852,7 @@ fn permute_lines<T: Clone + PartialEq>(
     let permutation = (block.start_row..=block.end_row).all(|line| to(line).is_some());
     let mut pieces: Vec<Region<T>> = Vec::new();
     let mut kept = Vec::new();
-    for region in &regions.0 {
+    for region in regions.iter() {
         if let Some(inside) = axis.orient(region.range).intersection(block) {
             if permutation && (inside.start_row, inside.end_row) == (block.start_row, block.end_row)
             {
@@ -802,7 +864,7 @@ fn permute_lines<T: Clone + PartialEq>(
             }
             let mut dst_rows: Vec<u32> =
                 (inside.start_row..=inside.end_row).filter_map(to).collect();
-            usual_ooxml::sort::sort(&mut dst_rows);
+            usual_base::sort::sort(&mut dst_rows);
             // Coalesce contiguous destination rows so uniform column formats stay as one region.
             let mut iter = dst_rows.into_iter();
             if let Some(mut run_start) = iter.next() {
@@ -835,9 +897,11 @@ fn permute_lines<T: Clone + PartialEq>(
         }
     }
     regions.set(axis.orient(block), None);
-    regions.0.extend(pieces);
-    regions.0.extend(kept);
-    usual_ooxml::sort::sort_by_key(&mut regions.0, |r| r.range);
+    regions.mutate_sorted(|items| {
+        items.extend(pieces);
+        items.extend(kept);
+        usual_base::sort::sort_by_key(items, |r| r.range);
+    });
 }
 
 #[cfg(test)]
@@ -855,10 +919,10 @@ mod tests {
             Value::Number(10.0),
             Value::Text("A".into()),
             Value::Bool(false),
-            Value::Text(String::new()),
+            Value::Text("".into()),
             Value::Number(-1.0),
         ];
-        usual_ooxml::sort::sort_by(&mut values, |a, b| compare(a, b, true, false));
+        usual_base::sort::sort_by(&mut values, |a, b| compare(a, b, true, false));
         assert_eq!(
             values,
             [
@@ -870,10 +934,10 @@ mod tests {
                 Value::Bool(true),
                 Value::Error(FormulaError::Value),
                 Value::Empty,
-                Value::Text(String::new()),
+                Value::Text("".into()),
             ]
         );
-        usual_ooxml::sort::sort_by(&mut values, |a, b| compare(a, b, false, false));
+        usual_base::sort::sort_by(&mut values, |a, b| compare(a, b, false, false));
         assert_eq!(values[0], Value::Error(FormulaError::Value));
         assert_eq!(values[6], Value::Number(-1.0));
         assert!(matches!(values[7], Value::Empty | Value::Text(_)));

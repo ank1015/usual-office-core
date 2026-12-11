@@ -2,17 +2,20 @@
 // is one batch, committed as a change of the tab's slides part, undo and redo too; others'
 // changes are applied as they are accepted; the deck is folded into the tab's record after
 // accepted changes paint and when the page is hidden or closed (CHANGE-LOG-006).
+import type { CanvasAsset } from '@usual-office/core/backend';
 import { addAsset } from '@usual-office/core';
 import type { Change, Part } from '@usual-office/core/book';
 import type { Deck, Op } from '@usual-office/core/slides';
 
 import { showToast } from '../editor/toast.tsx';
 import { canUndoAdded, undoAdded } from '../store/addedTab.ts';
-import { readStoredFile, type SheetVersion } from '../storage.ts';
+import type { SheetVersion } from '../storage.ts';
 import { loadDeckFonts } from './deckFonts.ts';
+import { disposeDeckImages } from './images.ts';
+import { subscribeMeasures } from './measure.ts';
 import { changeStarts } from './perf.ts';
-import { GONE, slidesContent, type OpenWorkbook, type OpenedTab } from '../store/workbook.ts';
-import { addedAssets, slidesEngine } from '../store/local.ts';
+import { GONE, slidesAssets, type OpenWorkbook, type OpenedTab } from '../store/workbook.ts';
+import { addedAssets, slidesEngine, VERSION_MS } from '../store/local.ts';
 
 export type SaveStatus = 'saved' | 'saving' | 'failed';
 
@@ -37,6 +40,205 @@ function logged(ops: readonly Op[], known: Map<string, string>): Op[] {
   });
 }
 
+/** Op types that can change themes, masters, layouts, or slide-wide design. */
+const THEME_OPS = new Set<Op['type']>([
+  'addMaster',
+  'updateMaster',
+  'deleteMaster',
+  'addLayout',
+  'updateLayout',
+  'moveLayout',
+  'deleteLayout',
+  'setBackground',
+  'setHeaderFooter',
+  'setSlideSize',
+  'restore',
+]);
+
+/** Op types that can change comment threads or slide open-comment counts. */
+const COMMENT_OPS = new Set<Op['type']>([
+  'addComment',
+  'replyComment',
+  'editComment',
+  'resolveComment',
+  'deleteComment',
+  'deleteSlides',
+  'duplicateSlides',
+  'pasteFrom',
+  'restore',
+]);
+
+/** Op types that can replace/copy/remove whole slides (and thus their notes). */
+const GLOBAL_NOTES_OPS = new Set<Op['type']>([
+  'deleteSlides',
+  'duplicateSlides',
+  'pasteFrom',
+  'restore',
+]);
+
+/** Op types that cannot change a shape's text-body AutoFit mode. */
+const AUTO_FIT_SAFE_OPS = new Set<Op['type']>([
+  'insertText',
+  'deleteText',
+  'replaceText',
+  'insertField',
+  'refreshField',
+  'changeCase',
+  'formatText',
+  'formatParagraphs',
+  'setPlainText',
+  'setLink',
+  'addComment',
+  'replyComment',
+  'editComment',
+  'resolveComment',
+  'deleteComment',
+]);
+
+/** Op types that may add, remove, or re-reference deck assets. */
+const ASSET_OPS = new Set<Op['type']>([
+  'addAsset',
+  'removeAsset',
+  'changePicture',
+  'pasteFrom',
+  'duplicateSlides',
+  'duplicateShapes',
+  'deleteSlides',
+  'deleteShapes',
+  'addShape',
+  'setBackground',
+  'updateSlide',
+  'updateLayout',
+  'updateMaster',
+  'restore',
+]);
+
+type RestoreTextEntry = { slide: string; path: number[]; txBody?: unknown };
+type RestoreShapeEntry = { slide: string; path: number[]; shape: unknown };
+type RestoreSlidePut = { order: string[]; put?: Array<{ id: string } & Record<string, unknown>> };
+type RestoreOpLike = {
+  type: 'restore';
+  slides?: RestoreSlidePut;
+  shapes?: RestoreShapeEntry[];
+  texts?: RestoreTextEntry[];
+  masters?: unknown;
+  layouts?: unknown;
+  themes?: unknown;
+  deck?: unknown;
+};
+
+const targetKey = (slide: string, path: readonly number[]) => `${slide}:${path.join('.')}`;
+
+function isRestoreOp(op: Op): op is Op & RestoreOpLike {
+  return op.type === 'restore';
+}
+
+function hasOtherRestoreKeys(op: RestoreOpLike): boolean {
+  return (
+    op.masters !== undefined ||
+    op.layouts !== undefined ||
+    op.themes !== undefined ||
+    op.deck !== undefined
+  );
+}
+
+function sameOrder(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * Coalesces two adjacent undo `restore` ops (`newer` executes before `older` on undo, so `older`
+ * wins for any shape/text/slide restored by both). Returns `undefined` when they cannot be merged.
+ */
+function coalesceRestorePair(
+  newer: RestoreOpLike,
+  older: RestoreOpLike,
+): RestoreOpLike | undefined {
+  if (hasOtherRestoreKeys(newer) || hasOtherRestoreKeys(older)) return undefined;
+
+  // 1. Pure surgical text restores -> keep earliest `txBody` per (slide, path).
+  if (
+    newer.texts !== undefined &&
+    newer.shapes === undefined &&
+    newer.slides === undefined &&
+    older.texts !== undefined &&
+    older.shapes === undefined &&
+    older.slides === undefined
+  ) {
+    const olderKeys = new Set(older.texts.map((t) => targetKey(t.slide, t.path)));
+    const keptNewer = newer.texts.filter((t) => !olderKeys.has(targetKey(t.slide, t.path)));
+    return { type: 'restore', texts: [...keptNewer, ...older.texts] };
+  }
+
+  // 2. Pure surgical shape restores (or newer text restore subsumed by older shape restore).
+  if (
+    newer.slides === undefined &&
+    older.slides === undefined &&
+    older.shapes !== undefined &&
+    older.texts === undefined
+  ) {
+    const olderShapeKeys = new Set(older.shapes.map((s) => targetKey(s.slide, s.path)));
+    const keptTexts = newer.texts?.filter((t) => !olderShapeKeys.has(targetKey(t.slide, t.path)));
+    const keptShapes = newer.shapes?.filter((s) => !olderShapeKeys.has(targetKey(s.slide, s.path)));
+    if (keptTexts && keptTexts.length > 0) return undefined;
+    return { type: 'restore', shapes: [...(keptShapes ?? []), ...older.shapes] };
+  }
+
+  // 3. Full-slide restores with identical slide order -> keep earliest slide snapshot per slide id.
+  if (older.slides !== undefined && older.shapes === undefined && older.texts === undefined) {
+    const olderPutIds = new Set((older.slides.put ?? []).map((s) => s.id));
+    if (
+      newer.slides !== undefined &&
+      newer.shapes === undefined &&
+      newer.texts === undefined &&
+      sameOrder(newer.slides.order, older.slides.order)
+    ) {
+      const keptPut = (newer.slides.put ?? []).filter((s) => !olderPutIds.has(s.id));
+      return {
+        type: 'restore',
+        slides: {
+          order: older.slides.order,
+          put: [...keptPut, ...(older.slides.put ?? [])],
+        },
+      };
+    }
+    // Newer surgical text/shape restore whose targets are all overwritten by `older.slides.put`.
+    if (newer.slides === undefined) {
+      const allCovered =
+        (newer.texts ?? []).every((t) => olderPutIds.has(t.slide)) &&
+        (newer.shapes ?? []).every((s) => olderPutIds.has(s.slide));
+      if (allCovered) return older;
+    }
+  }
+
+  return undefined;
+}
+
+/**
+ * Joins `reverse` (newer batch's undo) in front of `existing` (older batch's undo), coalescing
+ * consecutive surgical `RestoreText` / `RestoreShape` / `Restore` ops targeting the same shape/slide
+ * so typing N characters keeps only the earliest prior state.
+ */
+export function coalesceSlidesUndoOps(reverse: readonly Op[], existing: readonly Op[]): Op[] {
+  const out: Op[] = [...reverse];
+  for (const op of existing) {
+    const prev = out.at(-1);
+    if (prev && isRestoreOp(prev) && isRestoreOp(op)) {
+      const merged = coalesceRestorePair(prev, op);
+      if (merged) {
+        out[out.length - 1] = merged as unknown as Op;
+        continue;
+      }
+    }
+    out.push(op);
+  }
+  return out;
+}
+
 export class SlidesBook {
   readonly workbook: OpenWorkbook;
   readonly tab: string;
@@ -48,6 +250,16 @@ export class SlidesBook {
   #listeners = new Set<() => void>();
   /** Bumped on every change to the deck, for what draws it. */
   version = 0;
+  /** Bumped only when themes, masters, layouts, or slide-wide design change. */
+  themeVersion = 0;
+  /** Bumped only when comments (or slide removals/duplications) change. */
+  commentsVersion = 0;
+  #notesGlobalVersion = 0;
+  #notesVersions = new Map<string, number>();
+  #openCommentsCache: { version: number; counts: Map<string, number> } | undefined;
+  #autoFitCache = new Map<string, boolean>();
+  #lastAssets: CanvasAsset[] = [];
+  #assetsDirty = false;
   /** Viewing mode (SLIDES-EDIT-015): nothing the editor does changes the deck. */
   #viewing = false;
   /** What the tab was, newest first, as its record keeps them (SLIDES-TAB-002). */
@@ -57,12 +269,17 @@ export class SlidesBook {
   #cancel: (() => void) | undefined;
   #folding: Promise<void> | undefined;
   #unfolded = false;
+  #needsFull = false;
   #closed: Promise<void> | undefined;
   #stop: () => void;
+  #stopMeasures: () => void;
 
   private constructor(workbook: OpenWorkbook, tab: string) {
     this.workbook = workbook;
     this.tab = tab;
+    this.#stopMeasures = subscribeMeasures(() => {
+      this.#deck?.clearMeasureCache();
+    });
     this.#stop = workbook.subscribe({
       changed: (applied) => {
         if (!applied.some((a) => touches(a.change, tab))) return;
@@ -96,19 +313,24 @@ export class SlidesBook {
       });
       if (!opened) {
         book.#stop();
+        book.#stopMeasures();
         return undefined;
       }
       book.#opened = opened;
       if (book.#deck) loadDeckFonts(book.#deck);
-      book.versions = (await readStoredFile(tab))?.versions ?? [];
+      // Versions were read in the same IDB transaction as the checkpoint (no extra read!).
+      book.versions = opened.versions;
+      book.#lastAssets = opened.assets;
       for (const { id, asset } of opened.assets) book.#known.set(id, asset);
       if (opened.applied) {
+        book.#assetsDirty = true;
         book.#unfolded = true;
         book.#schedule();
       }
       return book;
     } catch (error) {
       book.#stop();
+      book.#stopMeasures();
       throw error;
     }
   }
@@ -141,10 +363,78 @@ export class SlidesBook {
     for (const listener of this.#listeners) listener();
   }
 
-  #changed(): void {
+  #changed(ops?: readonly Op[]): void {
     changeStarts();
     this.version++;
+    if (!ops) {
+      // Remote change or conflict drop: conservatively bump granular versions.
+      this.themeVersion++;
+      this.commentsVersion++;
+      this.#notesGlobalVersion++;
+      this.#autoFitCache.clear();
+      this.#assetsDirty = true;
+    } else {
+      let touchedTheme = false;
+      let touchedComments = false;
+      let touchedAllNotes = false;
+      let touchedAutoFit = false;
+      for (const op of ops) {
+        if (THEME_OPS.has(op.type)) touchedTheme = true;
+        if (COMMENT_OPS.has(op.type)) touchedComments = true;
+        if (GLOBAL_NOTES_OPS.has(op.type)) touchedAllNotes = true;
+        if (!AUTO_FIT_SAFE_OPS.has(op.type)) touchedAutoFit = true;
+        if (ASSET_OPS.has(op.type)) this.#assetsDirty = true;
+        if ('target' in op && typeof op.target === 'string' && op.target.endsWith(':notes')) {
+          const slide = op.target.slice(0, -':notes'.length);
+          this.#notesVersions.set(slide, (this.#notesVersions.get(slide) ?? 0) + 1);
+        }
+      }
+      if (touchedTheme) this.themeVersion++;
+      if (touchedComments) this.commentsVersion++;
+      if (touchedAllNotes) this.#notesGlobalVersion++;
+      if (touchedAutoFit) this.#autoFitCache.clear();
+    }
     this.#notify();
+  }
+
+  /** Whether `id` uses text AutoFit (`shrink` or `resize`), cached across text-only keystrokes. */
+  hasAutoFit(id: string): boolean {
+    if (id.includes(':')) return false;
+    const cached = this.#autoFitCache.get(id);
+    if (cached !== undefined) return cached;
+    let enabled = false;
+    if (this.#deck) {
+      try {
+        enabled = this.#deck.textFormat(id, 0, 0).body.autofit !== 'none';
+      } catch {
+        enabled = false;
+      }
+    }
+    this.#autoFitCache.set(id, enabled);
+    return enabled;
+  }
+
+  /** Monotonic revision for a slide's speaker notes: unchanged when editing slide shapes. */
+  notesVersion(slide: string): number {
+    return this.#notesGlobalVersion + (this.#notesVersions.get(slide) ?? 0);
+  }
+
+  /** Open (unresolved) comment count for a slide, cached across renders per `commentsVersion`. */
+  openCommentCount(slide: string): number {
+    if (this.#openCommentsCache?.version !== this.commentsVersion) {
+      const counts = new Map<string, number>();
+      if (this.#deck) {
+        try {
+          for (const thread of this.#deck.comments()) {
+            if (!thread.resolved) counts.set(thread.slide, (counts.get(thread.slide) ?? 0) + 1);
+          }
+        } catch {
+          // Deck unavailable.
+        }
+      }
+      this.#openCommentsCache = { version: this.commentsVersion, counts };
+    }
+    return this.#openCommentsCache.counts.get(slide) ?? 0;
   }
 
   #forget(): void {
@@ -161,7 +451,7 @@ export class SlidesBook {
       if (part.kind === 'slides')
         for (const { id, asset } of addedAssets(part.ops)) this.#known.set(id, asset);
     this.#unfolded = true;
-    this.#changed();
+    this.#changed(ops);
     return reverse.parts.flatMap((p) => (p.kind === 'slides' && p.tab === this.tab ? p.ops : []));
   }
 
@@ -175,7 +465,7 @@ export class SlidesBook {
     const now = Date.now();
     const top = this.#undo.at(-1);
     if (top && key !== undefined && top.key === key && now - top.last < JOIN_MS) {
-      top.ops = [...reverse, ...top.ops];
+      top.ops = coalesceSlidesUndoOps(reverse, top.ops);
       top.last = now;
     } else {
       this.#undo.push({ ops: reverse, key, last: now });
@@ -270,22 +560,47 @@ export class SlidesBook {
     if (!deck || !this.#unfolded || !this.workbook.copy.saved) return;
     this.#unfolded = false;
     const revision = this.workbook.copy.revision;
-    this.#folding = slidesContent(this.workbook.session, deck, this.#known)
-      .then(({ json, assets }) =>
-        this.workbook.session.foldTab(revision, this.tab, json, { assets, versions: true }),
+    const full = this.#needsFull;
+    const delta = full ? deck.checkpointFull() : deck.checkpointDirty();
+    this.#needsFull = false;
+    const needVersion = Date.now() - (this.versions[0]?.at ?? -Infinity) >= VERSION_MS;
+    const versionContent = needVersion ? deck.toJson({ assetData: false }) : undefined;
+    const assetsDirty = this.#assetsDirty;
+    this.#assetsDirty = false;
+    const statusBefore = this.status;
+    let versionsChanged = false;
+    const assetsPromise = assetsDirty
+      ? slidesAssets(this.workbook.session, deck, this.#known).then((assets) => {
+          this.#lastAssets = assets;
+          return assets;
+        })
+      : Promise.resolve(this.#lastAssets);
+    this.#folding = assetsPromise
+      .then((assets) =>
+        this.workbook.session.foldTabCheckpoint(revision, this.tab, 'slides', delta, {
+          assets,
+          ...(versionContent !== undefined && {
+            versionSnapshot: { content: versionContent, assets },
+          }),
+        }),
       )
       .then(
         (folded) => {
-          if (folded) this.versions = folded.versions;
+          if (folded.versions) {
+            this.versions = folded.versions;
+            versionsChanged = true;
+          }
         },
         (error: unknown) => {
           this.#unfolded = true;
+          this.#needsFull = true;
+          if (assetsDirty) this.#assetsDirty = true;
           throw error;
         },
       )
       .finally(() => {
         this.#folding = undefined;
-        this.#notify();
+        if (versionsChanged || this.status !== statusBefore) this.#notify();
       });
     await this.#folding;
   };
@@ -319,7 +634,9 @@ export class SlidesBook {
         });
       await this.fold().catch(() => undefined);
       this.#stop();
+      this.#stopMeasures();
       this.#opened?.close();
+      if (this.#deck) disposeDeckImages(this.#deck);
       this.#deck?.free();
       this.#deck = undefined;
     })();

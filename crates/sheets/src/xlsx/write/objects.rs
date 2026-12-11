@@ -165,21 +165,23 @@ pub(super) fn tables(
         drawing_xml.open("tableColumns", &[("count", &t.columns.len().to_string())]);
         for index in 0..t.columns.len() {
             let input = if t.style.total_row == Some(true) {
-                sheet
-                    .cells
-                    .get(&crate::CellRef {
-                        row: t.range.end_row,
-                        col: t.range.start_col + index as u32,
-                    })
-                    .map(crate::cell::CellStr::as_str)
+                sheet.cells.get_input_cow(crate::CellRef {
+                    row: t.range.end_row,
+                    col: t.range.start_col + index as u32,
+                })
             } else {
                 t.style
                     .saved_totals
                     .as_ref()
                     .and_then(|v| v.get(index))
-                    .map(String::as_str)
+                    .map(|s| std::borrow::Cow::Borrowed(s.as_str()))
             };
-            crate::xlsx::table_totals::write(&mut drawing_xml, &t, index, input.unwrap_or(""));
+            crate::xlsx::table_totals::write(
+                &mut drawing_xml,
+                &t,
+                index,
+                input.as_deref().unwrap_or(""),
+            );
         }
         drawing_xml.close("tableColumns");
         write_style(&mut drawing_xml, &t);

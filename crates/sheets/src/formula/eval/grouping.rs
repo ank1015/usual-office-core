@@ -40,7 +40,7 @@ fn axis(
             order.push((field, true));
         }
     }
-    usual_ooxml::sort::sort_by(&mut indices, |&a, &b| {
+    usual_base::sort::sort_by(&mut indices, |&a, &b| {
         order
             .iter()
             .map(|&(j, asc)| {
@@ -203,7 +203,11 @@ impl Arguments<'_> {
         if self.omitted(i) {
             return Ok(default);
         }
-        Ok(number(&self.eval.resolve(self.args[i].clone(), self.book))?.trunc() as i32)
+        Ok(number(
+            &self.eval.resolve(self.args[i].clone(), self.book),
+            self.book.this_year,
+        )?
+        .trunc() as i32)
     }
     fn source(
         &self,
@@ -287,7 +291,7 @@ impl Arguments<'_> {
             .values
             .iter()
             .map(|v| {
-                let idx = number(v)?.trunc() as i32;
+                let idx = number(v, self.book.this_year)?.trunc() as i32;
                 let j = idx.unsigned_abs() as usize;
                 if j == 0 || j > width {
                     return Err(Code::Value);
@@ -332,7 +336,7 @@ impl Groups {
             if has_header {
                 values.get(0, col).clone()
             } else {
-                Value::Text(format!("Field{}", index + 1))
+                Value::Text(format!("Field{}", index + 1).into())
             }
         };
         if show {

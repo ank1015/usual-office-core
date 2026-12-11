@@ -10,7 +10,25 @@ export async function writeWordFile(snapshot: WorkerSnapshot, title: string) {
         else resolve(data.bytes);
       });
       worker.addEventListener('error', (event) => reject(new Error(event.message)));
-      worker.postMessage({ ...snapshot, title }, []);
+      const transfer = new Set<ArrayBuffer>();
+      if (
+        snapshot.checkpoint instanceof Uint8Array &&
+        snapshot.checkpoint.buffer instanceof ArrayBuffer &&
+        snapshot.checkpoint.byteOffset === 0 &&
+        snapshot.checkpoint.byteLength === snapshot.checkpoint.buffer.byteLength
+      ) {
+        transfer.add(snapshot.checkpoint.buffer);
+      }
+      for (const [, bytes] of snapshot.assets) {
+        if (
+          bytes.buffer instanceof ArrayBuffer &&
+          bytes.byteOffset === 0 &&
+          bytes.byteLength === bytes.buffer.byteLength
+        ) {
+          transfer.add(bytes.buffer);
+        }
+      }
+      worker.postMessage({ ...snapshot, title }, [...transfer]);
     });
   } finally {
     worker.terminate();

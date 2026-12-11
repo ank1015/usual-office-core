@@ -645,7 +645,7 @@
 
 .sl-spelling path {
   fill: none;
-  stroke: #d13438;
+  stroke: var(--uo-danger);
   stroke-width: 1;
   vector-effect: non-scaling-stroke;
 }

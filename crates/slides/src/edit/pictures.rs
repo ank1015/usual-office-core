@@ -151,6 +151,7 @@ const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relations
 /// A picture's `a14:saturation` (1 for 100%), and whether its layer is the picture the blip
 /// names: Office writes the picture with its effects done and names the original in the layer,
 /// so only then are they still to be done.
+#[cfg(feature = "views")]
 pub(crate) fn office_saturation(blip: &usual_drawingml::props::Blip) -> Option<(f64, bool)> {
     let ext = blip.kept.extension(IMG_PROPS)?;
     let props = ext.elements().find(|e| e.local == "imgProps")?;
@@ -179,13 +180,13 @@ fn set_office_saturation(
     use usual_drawingml::xml::{KeptChild, Raw};
     let k = blip
         .kept
-        .children
+        .children()
         .iter()
         .position(|c| c.raw.xml.starts_with("<a:extLst"));
     // The extension as it is: its span in the list, its prefix, layer and other effects.
     let mut found = None;
     if let Some(k) = k {
-        let raw = &blip.kept.children[k].raw;
+        let raw = &blip.kept.children()[k].raw;
         let text = raw.standalone();
         let shift = text.len().saturating_sub(raw.xml.len());
         if let Ok(list) = usual_ooxml::tree::parse(&text)
@@ -247,7 +248,8 @@ fn set_office_saturation(
     };
     match k {
         Some(k) => {
-            let raw = &mut blip.kept.children[k].raw;
+            let children = blip.kept.children_mut();
+            let raw = &mut children[k].raw;
             if span.is_empty() {
                 match raw.xml.rfind("</a:extLst>") {
                     Some(at) => raw.xml.insert_str(at, &ext),
@@ -260,10 +262,10 @@ fn set_office_saturation(
                 raw.ns.push(("r".into(), R.into()));
             }
             if matches!(raw.xml.as_str(), "<a:extLst></a:extLst>" | "<a:extLst/>") {
-                blip.kept.children.remove(k);
+                children.remove(k);
             }
         }
-        None => blip.kept.children.push(KeptChild {
+        None => blip.kept.children_mut().push(KeptChild {
             // After the effects: the extension list is last.
             slot: 1,
             raw: Raw {

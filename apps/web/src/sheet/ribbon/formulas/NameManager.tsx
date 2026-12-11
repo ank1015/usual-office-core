@@ -190,7 +190,7 @@ function NameManager({ initialQuery }: { initialQuery: string }) {
       <div className="x-names-empty">
         <strong>Defined names appear here</strong>
         <svg width="120" height="112" aria-hidden="true">
-          <use href="/ribbon-formulas.svg#names-empty" />
+          <use href="/sheet/ribbon-formulas.svg#names-empty" />
         </svg>
         <p>
           Use the Name Manager to work with all the defined names and table names in a workbook.

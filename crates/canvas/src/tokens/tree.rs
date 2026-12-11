@@ -48,7 +48,7 @@ pub fn set_theme(tree: &mut dyn ElementTree, write: &ThemeWrite) -> Result<Theme
     let element = match &write.element {
         Some(element) => {
             if tree.tag(element).is_none() {
-                return Err(Error::not_found(format!(
+                return Err(Error::not_found_msg(format!(
                     "no element {element} in frame {}",
                     write.frame
                 )));
@@ -56,7 +56,7 @@ pub fn set_theme(tree: &mut dyn ElementTree, write: &ThemeWrite) -> Result<Theme
             element.clone()
         }
         None => theme_root(&*tree).ok_or_else(|| {
-            Error::not_found(format!("frame {} has no html or body element", write.frame))
+            Error::not_found_msg(format!("frame {} has no html or body element", write.frame))
         })?,
     };
     let before = attribute(&*tree, &element, THEME_ATTRIBUTE);

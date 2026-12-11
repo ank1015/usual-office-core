@@ -126,3 +126,62 @@ fn formatting_text_patches_only_its_entry() {
         { "type": "formatText", "paragraph": "h1", "from": 0, "to": 6, "marks": { "bold": true } }
     ])));
 }
+
+fn patched_plan(batch: Json) -> bool {
+    let mut book = document();
+    let mut view = book.view();
+    let batch = ops(batch);
+    let plan = view.view_patch_plan(&batch);
+    book.apply(batch).unwrap();
+    let Some(entries) = plan.and_then(|p| book.patch_view(&view, &p)) else {
+        return false;
+    };
+    for (part, index, entry) in entries {
+        match (part, entry) {
+            (ViewPart::Blocks, ViewEntry::Block(b)) => view.blocks[index] = b,
+            (ViewPart::Header, ViewEntry::Margin(p)) => view.header[index] = p,
+            (ViewPart::Footer, ViewEntry::Margin(p)) => view.footer[index] = p,
+            (ViewPart::Notes, ViewEntry::Note(n)) => view.notes[index] = n,
+            _ => panic!("an entry outside its part"),
+        }
+    }
+    view.page = book.doc().page.clone();
+    view.bookmarks.clone_from(&book.doc().bookmarks);
+    assert_eq!(view, book.view());
+    true
+}
+
+#[test]
+fn non_structural_paragraph_table_comment_and_settings_edits_patch_incrementally() {
+    for batch in [
+        // Paragraph layout formatting preserves list labels.
+        json!([{ "type": "setParagraph", "paragraph": "l2", "settings": { "align": "center", "indentLeft": 36 } }]),
+        // Local table & cell formatting.
+        json!([{ "type": "setTable", "table": "t", "settings": { "align": "center", "columns": [200] } }]),
+        json!([{ "type": "setTableCell", "cell": "c", "settings": { "shading": "#FFEEAA" } }]),
+        // Comment ops don't need full Doc::view().
+        json!([{
+            "type": "addComment",
+            "thread": "th1",
+            "anchor": "body",
+            "from": { "paragraph": "body", "at": 0 },
+            "to": { "paragraph": "body", "at": 4 },
+            "id": "c1",
+            "author": "Alice",
+            "at": 1000,
+            "text": "Check this"
+        }]),
+        // Non-section page setup.
+        json!([{ "type": "setDocPage", "settings": { "width": 595, "height": 842 } }]),
+    ] {
+        assert!(patched_plan(batch.clone()), "{batch}");
+    }
+    // Changing style or list still falls back to full view resolution.
+    for batch in [
+        json!([{ "type": "setParagraph", "paragraph": "body", "style": "Heading 1" }]),
+        json!([{ "type": "setParagraph", "paragraph": "body", "settings": { "list": { "kind": "bullet", "level": 0 } } }]),
+        json!([{ "type": "setNoteOptions", "kind": "foot", "options": { "format": "lowerRoman", "start": 1, "restart": "continuous", "placement": "pageBottom" } }]),
+    ] {
+        assert!(!patched_plan(batch.clone()), "{batch}");
+    }
+}

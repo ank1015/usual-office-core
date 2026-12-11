@@ -43,7 +43,8 @@ export function pastedReference(book: SlidesBook, html: string): LinkReference |
 export function shownText(value: LinkValue): string {
   if (value.type === 'value') return value.text ?? String(value.value);
   if (value.type === 'table') return value.rows[0]?.[0]?.text ?? '';
-  return value.paragraphs.map((p) => p.text).join(' ');
+  if (value.type === 'text') return value.paragraphs.map((p) => p.text).join(' ');
+  return value.alt ?? '';
 }
 
 /** What a link field shows now; undefined when its source cannot be read (it keeps its text). */

@@ -28,7 +28,7 @@ pub(super) fn numbers(c: &Call, from: usize, take: Take) -> Result<Vec<f64>> {
 fn collect(c: &Call, grid: &Grid, take: Take, out: &mut Vec<f64>) -> Result<()> {
     if let Grid::Value(value) = grid {
         if !matches!(value, Value::Empty) {
-            out.push(number(value)?);
+            out.push(number(value, c.book.this_year)?);
         }
         return Ok(());
     }
@@ -78,7 +78,7 @@ pub(super) fn averageif(c: &mut Call) -> Result<Operand> {
     } else {
         range.clone()
     };
-    let pairs = [(range, Criterion::new(&c.value(1)))];
+    let pairs = [(range, Criterion::new(&c.value(1), c.book.this_year))];
     num(mean(&matched_numbers(c, &pairs, &values)?)?)
 }
 
@@ -129,7 +129,7 @@ pub(super) fn countblank(c: &mut Call) -> Result<Operand> {
 
 pub(super) fn countif(c: &mut Call) -> Result<Operand> {
     let range = c.grid(0);
-    let criterion = Criterion::new(&c.value(1));
+    let criterion = Criterion::new(&c.value(1), c.book.this_year);
     if let Grid::Range(area) = &range
         && let Some((key, negated)) = criterion.exact_key()
         && let Some(n) = c.book.count_exact(*area, &key, negated)
@@ -232,7 +232,7 @@ pub(super) fn minifs(c: &mut Call) -> Result<Operand> {
 }
 
 fn sorted(mut values: Vec<f64>) -> Vec<f64> {
-    usual_ooxml::sort::sort_by(&mut values, f64::total_cmp);
+    usual_base::sort::sort_by(&mut values, f64::total_cmp);
     values
 }
 
@@ -579,7 +579,7 @@ pub(super) fn frequency(c: &mut Call) -> Result<Operand> {
     let values = sorted(data(c, 0)?);
     let bins = data(c, 1)?;
     let mut order: Vec<_> = (0..bins.len()).collect();
-    usual_ooxml::sort::sort_by(&mut order, |&a, &b| bins[a].total_cmp(&bins[b]));
+    usual_base::sort::sort_by(&mut order, |&a, &b| bins[a].total_cmp(&bins[b]));
     let mut counts = vec![Value::Number(0.0); bins.len() + 1];
     let mut index = 0;
     for i in order {

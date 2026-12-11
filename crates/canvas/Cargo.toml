@@ -7,10 +7,17 @@ license.workspace = true
 publish.workspace = true
 
 [features]
+default = ["views", "json-snapshots"]
+# Rendering, read views, element trees, and token CSS export. Off in headless worker builds.
+views = []
+# Full-canvas JSON snapshot serialization (`Canvas::to_json` / `Canvas::from_json`).
+# Off in headless binary-checkpoint-only worker builds.
+json-snapshots = []
 # TypeScript types for the bindings, generated from these very types. Only the wasm crate turns it on.
-tsify = ["dep:tsify", "dep:wasm-bindgen"]
+tsify = ["dep:tsify", "dep:wasm-bindgen", "usual-base/tsify"]
 
 [dependencies]
+usual-base = { path = "../base" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 tsify = { version = "0.5", optional = true, default-features = false, features = ["js"] }

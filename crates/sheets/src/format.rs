@@ -1,73 +1,9 @@
 //! Cell styles, and the difference between leaving an attribute alone and clearing it.
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 
 use crate::{Border, Error, Range};
-
-/// The three ways an operation can address an optional property.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-#[cfg_attr(
-    feature = "tsify",
-    derive(tsify::Tsify),
-    tsify(type_prefix = "Sheet"),
-    tsify(type = "T | null")
-)]
-pub enum Change<T> {
-    /// The property was omitted.
-    #[default]
-    Keep,
-    /// The property was given as null.
-    Clear,
-    /// The property was given a value.
-    Set(T),
-}
-
-impl<T> Change<T> {
-    pub(crate) fn is_keep(&self) -> bool {
-        matches!(self, Self::Keep)
-    }
-
-    pub(crate) fn apply_to(&self, value: &mut Option<T>)
-    where
-        T: Clone,
-    {
-        match self {
-            Self::Keep => (),
-            Self::Clear => *value = None,
-            Self::Set(new) => *value = Some(new.clone()),
-        }
-    }
-}
-
-impl<'de, T: Deserialize<'de>> Deserialize<'de> for Change<T> {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Ok(Option::<T>::deserialize(deserializer)?.map_or(Self::Clear, Self::Set))
-    }
-}
-
-#[cfg(feature = "schema")]
-impl<T: schemars::JsonSchema> schemars::JsonSchema for Change<T> {
-    fn schema_name() -> std::borrow::Cow<'static, str> {
-        format!("Change_{}", T::schema_name()).into()
-    }
-
-    fn inline_schema() -> bool {
-        true
-    }
-
-    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        <Option<T>>::json_schema(generator)
-    }
-}
-
-impl<T: Serialize> Serialize for Change<T> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self {
-            Self::Keep | Self::Clear => serializer.serialize_none(),
-            Self::Set(value) => value.serialize(serializer),
-        }
-    }
-}
+pub use usual_base::Change;
 
 macro_rules! attributes {
     ($($field:ident: $ty:ty),* $(,)?) => {
@@ -172,7 +108,7 @@ pub struct FormatRegion {
 }
 
 /// A number display kind and its optional Sheets pattern.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -185,7 +121,7 @@ pub struct NumberFormat {
 macro_rules! choices {
     ($(#[doc = $doc:literal] $name:ident { $($variant:ident),+ $(,)? })+) => {$ (
         #[doc = $doc]
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
         #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
         #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
         #[serde(rename_all = "camelCase")]
@@ -218,7 +154,7 @@ choices! {
 }
 
 /// A patterned fill: lines or dots of `color` over the cell's fill colour (white without one).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -271,7 +207,7 @@ fn is_zero(value: &f64) -> bool {
 }
 
 /// Either a rotation in degrees or stacked letters.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(untagged)]
@@ -280,8 +216,41 @@ pub enum Rotation {
     Stacked(StackedRotation),
 }
 
+impl<'de> Deserialize<'de> for Rotation {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl serde::de::Visitor<'_> for V {
+            type Value = Rotation;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a rotation angle in degrees or \"vertical\"")
+            }
+            #[allow(clippy::cast_precision_loss)]
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Rotation, E> {
+                Ok(Rotation::Degrees(v as f64))
+            }
+            #[allow(clippy::cast_precision_loss)]
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Rotation, E> {
+                Ok(Rotation::Degrees(v as f64))
+            }
+            fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Rotation, E> {
+                Ok(Rotation::Degrees(v))
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Rotation, E> {
+                if v == "vertical" {
+                    Ok(Rotation::Stacked(StackedRotation::Vertical))
+                } else {
+                    Err(E::custom(
+                        "data did not match any variant of untagged enum Rotation",
+                    ))
+                }
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
 /// The stacked rotation, called `vertical` on the wire.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
@@ -374,14 +343,8 @@ impl FormatPatch {
 }
 
 pub(crate) fn normalize_color(color: &mut str) -> Result<(), Error> {
-    if !color
-        .strip_prefix('#')
-        .is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
-    {
-        return Err(Error::InvalidFormat("a colour must be written as #rrggbb"));
-    }
-    color.make_ascii_lowercase();
-    Ok(())
+    usual_base::color::normalize_color(color)
+        .map_err(|_| Error::InvalidFormat("a colour must be written as #rrggbb"))
 }
 
 /// Checks that a workbook's default font (kept from an Excel file) sets only font attributes.

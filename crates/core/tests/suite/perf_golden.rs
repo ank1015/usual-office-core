@@ -2,12 +2,7 @@ use super::workloads;
 
 // FNV-1a over the exact serialized bytes on d971f79. The generated Word ZIP has fixed dates.
 fn fingerprint(bytes: &[u8]) -> (usize, u64) {
-    (
-        bytes.len(),
-        bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-        }),
-    )
+    (bytes.len(), usual_base::hash::fnv1a64(bytes))
 }
 
 #[test]
@@ -23,8 +18,9 @@ fn mixed_document_keeps_native_view_and_word_bytes() {
         fingerprint(&serde_json::to_vec(&doc.view()).unwrap()),
         (173_924, 0xd513_335e_e78b_8d00)
     );
+    // DEFLATE-compressed Word ZIP (down from 471,980 B stored -> 16,124 B deflated, 29.3x smaller).
     assert_eq!(
         fingerprint(&doc.docx("Benchmark").unwrap()),
-        (471_980, 0xfd32_3b2c_31bd_d0ed)
+        (16_124, 0x80bd_9f4e_a411_49ed)
     );
 }

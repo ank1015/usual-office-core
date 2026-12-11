@@ -34,8 +34,11 @@ function linkedPieces(value: LinkValue | undefined): Piece[] {
     return value.paragraphs.map((p) => ({
       paragraph: { id: '', style: p.style ?? 'Normal', runs: [{ text: p.text }] },
     }));
-  const rows = linkedRows(value);
-  return [{ rows, markdownRows: rows.map((r) => r.map(escapeCell)) }];
+  if (value.type === 'table') {
+    const rows = linkedRows(value);
+    return [{ rows, markdownRows: rows.map((r) => r.map(escapeCell)) }];
+  }
+  return [];
 }
 
 function pieces(blocks: readonly DocBlock[]): Piece[] {

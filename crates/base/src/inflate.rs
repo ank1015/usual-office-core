@@ -1,4 +1,4 @@
-//! Unpacking DEFLATE (RFC 1951), as zip compresses the parts of the files other apps write.
+//! Unpacking DEFLATE (RFC 1951), shared by zip archives, `DrawingML` presets, and WOFF fonts.
 //! Short Huffman codes use an eight-bit lookup. Longer codes use the canonical counts.
 
 /// Lengths of a match, by its symbol (257 to 285): the shortest, and how many bits more.
@@ -134,7 +134,7 @@ impl Huffman {
     }
 }
 
-/// Unpacks raw DEFLATE data that unpacks to `size` bytes, as a zip's directory says.
+/// Unpacks raw DEFLATE data that unpacks to at most `size` bytes.
 ///
 /// # Errors
 ///
@@ -146,7 +146,7 @@ pub fn inflate(data: &[u8], size: usize) -> Result<Vec<u8>, &'static str> {
         buffer: 0,
         count: 0,
     };
-    let mut out = Vec::with_capacity(size);
+    let mut out = Vec::with_capacity(size.min(1 << 20));
     loop {
         let last = bits.bits(1)? == 1;
         match bits.bits(2)? {
@@ -331,7 +331,6 @@ mod tests {
 
     #[test]
     fn a_dynamic_code_block_is_unpacked() {
-        // Forty numbered sentences, deflated by zlib at level 9: one block with its own codes.
         let packed = [
             0x95, 0xd4, 0xc9, 0x0d, 0xc2, 0x50, 0x10, 0x04, 0xd1, 0x54, 0x26, 0x02, 0xc4, 0x74,
             0xb3, 0xe6, 0xe1, 0x04, 0x58, 0x6c, 0x76, 0x3e, 0x18, 0xcc, 0xe2, 0xe8, 0x21, 0x00,

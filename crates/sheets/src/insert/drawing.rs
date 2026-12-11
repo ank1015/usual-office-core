@@ -86,7 +86,7 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
@@ -106,7 +106,42 @@ pub enum DrawingPlacement {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+impl DrawingPlacement {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "inCell" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "cell" => cell: CellRef },
+                Self::InCell { cell }
+            ),
+            "overCells" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "anchor" => anchor: ChartAnchor, req "width" => width: u32, req "height" => height: u32 },
+                Self::OverCells { anchor, width, height }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["inCell", "overCells"],
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for DrawingPlacement {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
@@ -127,7 +162,6 @@ pub enum DrawingContent {
         format: ImageFormat,
         /// The asset ID of the image file: its SHA-256, as 64 lowercase hex digits. The workbook
         /// keeps the bytes beside its content (CHANGE-ASSET-001).
-        #[serde(alias = "bytes", deserialize_with = "asset::deserialize")]
         asset: String,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -150,34 +184,72 @@ pub enum DrawingContent {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum ImageFormat {
-    Png,
-    Jpeg,
-    Gif,
-    Webp,
-    Bmp,
-    Tiff,
-    Ico,
-}
-
-impl ImageFormat {
-    pub(super) fn accepts(self, data: &[u8]) -> bool {
-        let starts = |header: &[u8]| data.len() > header.len() && data.starts_with(header);
-        match self {
-            Self::Png => starts(b"\x89PNG\r\n\x1a\n"),
-            Self::Jpeg => starts(b"\xff\xd8\xff"),
-            Self::Gif => starts(b"GIF87a") || starts(b"GIF89a"),
-            Self::Webp => starts(b"RIFF") && data.get(8..12) == Some(b"WEBP"),
-            Self::Bmp => starts(b"BM"),
-            Self::Tiff => starts(b"II*\0") || starts(b"MM\0*"),
-            Self::Ico => starts(b"\0\0\x01\0"),
+impl DrawingContent {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "ink" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                {
+                    req "tool" => tool: InkTool,
+                    req "color" => color: String,
+                    req "width" => width: f64,
+                    req "points" => points: Vec<[f64; 2]>
+                },
+                Self::Ink { tool, color, width, points }
+            ),
+            "picture" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                {
+                    req "format" => format: ImageFormat,
+                    req "asset" => asset: String,
+                    def "altText" => alt_text: String
+                },
+                Self::Picture { format, asset, alt_text }
+            ),
+            "shape" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                {
+                    req "shape" => shape: String,
+                    def "text" => text: String,
+                    def "style" => style: DrawingStyle
+                },
+                Self::Shape { shape, text, style }
+            ),
+            "textBox" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                {
+                    req "text" => text: String,
+                    def "style" => style: DrawingStyle
+                },
+                Self::TextBox { text, style }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["ink", "picture", "shape", "textBox"],
+            )),
         }
     }
 }
+
+impl<'de> Deserialize<'de> for DrawingContent {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
+}
+
+pub use usual_base::ImageFormat;
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
@@ -725,12 +797,12 @@ impl Workbook {
 
     /// The bytes it keeps, by asset ID.
     #[must_use]
-    pub fn assets(&self) -> &usual_ooxml::asset::Assets {
+    pub fn assets(&self) -> &usual_base::Assets {
         &self.assets
     }
 
     /// Keeps these bytes too, as another copy was given them.
-    pub fn keep_assets(&mut self, assets: &usual_ooxml::asset::Assets) {
+    pub fn keep_assets(&mut self, assets: &usual_base::Assets) {
         self.assets.extend(assets);
     }
 
@@ -748,14 +820,11 @@ impl Workbook {
     }
 
     /// Whether a picture may name this asset: one whose bytes were added, of its format and up
-    /// to 4 MiB, or one the file it opened named without them. A file read names assets whose
-    /// bytes may come after it.
+    /// to 4 MiB, or one the file it opened named without them.
     fn picture_bytes(&self, asset: &str, format: ImageFormat) -> bool {
-        usual_ooxml::asset::is_id(asset)
-            && (usual_ooxml::asset::is_reading()
-                || self.assets.allows(asset, |bytes| {
-                    bytes.len() <= 4 * 1024 * 1024 && format.accepts(bytes)
-                }))
+        self.assets.allows(asset, |bytes| {
+            bytes.len() <= 4 * 1024 * 1024 && format.accepts(bytes)
+        })
     }
 
     pub(super) fn remove_drawing(&mut self, sheet: &str, id: &str) -> Result<(), Error> {
@@ -787,40 +856,5 @@ pub(super) fn drawn_cell(drawing: &Drawing) -> Option<CellRef> {
 
 /// Standard base64 with padding, as a protection's salt and hash are written.
 pub(crate) mod base64 {
-    pub(crate) use usual_ooxml::asset::{base64 as encode, from_base64 as decode};
-}
-
-/// A picture names its bytes by asset ID (CHANGE-ASSET-001). A file written before assets holds
-/// the bytes themselves, as base64, under `bytes`: read in `asset::reading`, the workbook keeps
-/// them and the picture names them. Elsewhere, as in an operation, content only names assets.
-mod asset {
-    use serde::de::{self, Deserializer, Visitor};
-    use usual_ooxml::asset;
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<String, D::Error> {
-        deserializer.deserialize_str(AssetVisitor)
-    }
-
-    struct AssetVisitor;
-
-    impl Visitor<'_> for AssetVisitor {
-        type Value = String;
-
-        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
-            formatter.write_str("an asset ID")
-        }
-
-        fn visit_str<E: de::Error>(self, text: &str) -> Result<String, E> {
-            if asset::is_id(text) {
-                asset::named(text);
-                return Ok(text.into());
-            }
-            let bytes = asset::from_base64(text).ok_or_else(|| E::custom("not an asset ID"))?;
-            asset::inline(&bytes).ok_or_else(|| {
-                E::custom("a picture names its asset: add the bytes first, then refer to them")
-            })
-        }
-    }
+    pub(crate) use usual_base::asset::{base64 as encode, from_base64 as decode};
 }

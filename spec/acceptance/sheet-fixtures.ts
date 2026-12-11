@@ -34,12 +34,15 @@ export async function openSheetFixture(page: Page, native: string) {
         hidden?: boolean;
       }[];
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const req = indexedDB.open('usual-office-documents', 1);
+        const req = indexedDB.open('usual-office-documents');
         req.addEventListener('success', () => resolve(req.result));
         req.addEventListener('error', () => reject(req.error));
       });
-      const tx = db.transaction('documents', 'readwrite');
-      const store = tx.objectStore('documents');
+      const tx = db.transaction(['workbooks', 'tabs', 'checkpoints', 'chunks'], 'readwrite');
+      const workbooks = tx.objectStore('workbooks');
+      const tabs = tx.objectStore('tabs');
+      const checkpoints = tx.objectStore('checkpoints');
+      const chunks = tx.objectStore('chunks');
       const common = {
         book,
         bookName: 'Untitled workbook',
@@ -47,22 +50,70 @@ export async function openSheetFixture(page: Page, native: string) {
         updatedAt: 1,
         lastOpenedAt: 1,
       };
-      // Written as a workbook saved before the log: its book is worked out from these records
-      // when it opens (spec/changes CHANGE-LOG-009).
-      store.delete(book + '/book');
-      store.add({ ...common, id: book + '/sheets', kind: 'sheets', name: '', tab: -1, content });
-      const ids = sheets.map((sheet, i) => {
-        const id = crypto.randomUUID();
-        store.add({
-          ...common,
-          ...sheet,
-          sheet: sheet.id,
-          id,
-          kind: 'sheet',
-          tab: i + 1,
-          content: '',
+      const ids = sheets.map(() => crypto.randomUUID());
+      const bookReq = workbooks.get(book);
+      bookReq.addEventListener('success', () => {
+        const bookRec = bookReq.result as
+          | {
+              id: string;
+              revision: number;
+              book: {
+                id: string;
+                name: string;
+                timezone: string;
+                tabs: {
+                  id: string;
+                  kind: string;
+                  name: string;
+                  sheet?: string;
+                  color?: string;
+                  hidden?: boolean;
+                }[];
+              };
+              contents: Record<string, number>;
+            }
+          | undefined;
+        if (!bookRec) return;
+        const offset = bookRec.book.tabs.length;
+        sheets.forEach((sheet, i) => {
+          const id = ids[i] ?? crypto.randomUUID();
+          bookRec.book.tabs.push({
+            id,
+            kind: 'sheet',
+            name: sheet.name,
+            sheet: sheet.id,
+            ...(sheet.color && { color: sheet.color }),
+            ...(sheet.hidden && { hidden: true }),
+          });
+          tabs.put({
+            ...common,
+            id,
+            name: sheet.name,
+            kind: 'sheet',
+            sheet: sheet.id,
+            ...(sheet.color && { color: sheet.color }),
+            ...(sheet.hidden && { hidden: true }),
+            tab: offset + i,
+          });
         });
-        return id;
+        bookRec.contents['sheets'] = bookRec.revision;
+        workbooks.put(bookRec);
+        const owner = book + '/sheets';
+        checkpoints.put({
+          id: owner,
+          book,
+          engine: 'sheets',
+          revision: bookRec.revision,
+          json: content,
+          updatedAt: 1,
+        });
+        const cursorReq = chunks.index('by_owner').openKeyCursor(IDBKeyRange.only(owner));
+        cursorReq.addEventListener('success', () => {
+          const cursor = cursorReq.result;
+          if (!cursor) return;
+          chunks.delete(cursor.primaryKey);
+          cursor.continue();
+        });
       });
       await new Promise<void>((resolve, reject) => {
         tx.addEventListener('complete', () => resolve());

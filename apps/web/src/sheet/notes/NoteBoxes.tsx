@@ -17,7 +17,7 @@ import {
 } from 'react';
 
 import { currentAuthor } from '../../editor/comments/author.ts';
-import { type Editor, useEditor } from '../editor.tsx';
+import { type Editor, useEditor, useEditorSelector } from '../editor.tsx';
 import {
   clearPeek,
   closeNoteEdit,
@@ -47,6 +47,13 @@ function cellUnder(target: EventTarget | null): CellRef | undefined {
 }
 
 export function NoteBoxes() {
+  const { editing } = useNotes();
+  const hasNotes = useEditorSelector((e) => notesOf(e).length > 0);
+  if (!hasNotes && editing === undefined) return null;
+  return <NoteBoxesActive />;
+}
+
+function NoteBoxesActive() {
   const editor = useEditor();
   const { toggled, all, editing, peek } = useNotes();
   const notes = notesOf(editor);

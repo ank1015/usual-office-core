@@ -1,17 +1,28 @@
-import { loadCore } from '@usual-office/core';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { App } from './App.tsx';
 import './fonts.css';
+import { parseRoute } from './route.ts';
 import './styles.css';
 
 const root = document.getElementById('root');
 if (root === null) throw new Error('index.html has no #root');
 
-// Start fetching and compiling the wasm engine immediately without blocking initial render or
-// upstream snapshot fetches; engine entry points await `loadCore()` before calling into wasm.
-void loadCore();
+const warmBook = () => void import('@usual-office/core/book').then((m) => m.loadBook());
+
+// On direct editor routes, fetch/compile tiny wasm-book immediately in parallel with chunks & IDB;
+// the active tab's content engine WASM is loaded lazily by FilePage / chunks.
+// On Home (`#/`), defer tiny wasm-book until after Home's first paint (or hover/focus).
+const initialRoute = parseRoute(window.location.hash);
+if (initialRoute.page !== 'workspace') {
+  warmBook();
+} else if (typeof requestIdleCallback === 'function') {
+  requestIdleCallback(warmBook, { timeout: 1500 });
+} else {
+  setTimeout(warmBook, 0);
+}
+
 createRoot(root).render(
   <StrictMode>
     <App />

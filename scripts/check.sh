@@ -48,7 +48,7 @@ fi
 if [ "$rust" = true ] && [ "$rust_lint" = true ]; then
   step "Rust formatting (pnpm fix formats)" cargo fmt --all --check
   step "Rust lint" cargo clippy --quiet --workspace --all-targets -- -D warnings
-  step "Rust lint, for the browser" cargo clippy --quiet -p usual-wasm --target wasm32-unknown-unknown -- -D warnings
+  step "Rust lint, for the browser" sh -c 'for f in book-core docs sheets canvas slides; do cargo clippy --quiet -p usual-wasm --target wasm32-unknown-unknown --no-default-features --features "$f" -- -D warnings || exit 1; done && cargo clippy --quiet -p usual-wasm-io --target wasm32-unknown-unknown -- -D warnings && cargo clippy --quiet -p usual-wasm-worker --target wasm32-unknown-unknown -- -D warnings'
 fi
 if [ "$rust" = true ] && [ "$rust_test" = true ]; then
   step "Rust tests" cargo test --quiet --workspace

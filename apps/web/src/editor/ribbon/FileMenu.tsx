@@ -2,7 +2,8 @@
 // Create a Copy ›, Export ›, Print | Rename, Delete, Info ›, Options ›. Files live in this
 // browser, so Share and Move File, which need an account, are left out.
 
-import { Document as LocalDocument, Workbook } from '@usual-office/core';
+import { Document as LocalDocument, loadDocs } from '@usual-office/core';
+import { loadSheets, Workbook } from '@usual-office/core/sheets';
 import { useContext, useEffect, useState } from 'react';
 
 import { openEditLinks } from '../../dataLinks/dialogs.tsx';
@@ -27,17 +28,17 @@ import {
   createSheetWorkbook,
   copyWorkbook,
   recentWorkbooks,
-  workbookDocuments,
   watchSaves,
   type FileRecord,
   lastOpened,
+  listBookFiles,
   listFiles,
-  readFile,
   sheetsId,
+  workbookByteSize,
 } from '../../storage.ts';
 import { currentAuthor, setAuthor } from '../comments/author.ts';
 import { type Editor, EditorContext } from '../editor.tsx';
-import { type FileInfo, useFileInfo } from '../fileInfo.ts';
+import { type FileInfo, useFileInfo, useFileStatus } from '../fileInfo.ts';
 import { showToast } from '../toast.tsx';
 import { RibbonDialog, RibbonField } from './controls.tsx';
 import { fileName, saveBlob } from './download.ts';
@@ -82,6 +83,7 @@ async function createAndOpen(content: string, name?: string, note?: string, book
 }
 
 async function openTemplate(template: Template) {
+  await Promise.all([loadDocs(), loadSheets()]);
   using blank = LocalDocument.create();
   using grids = Workbook.create();
   const [sheet] = grids.sheets();
@@ -159,19 +161,23 @@ function sizeText(bytes: number) {
 }
 
 function InfoCard({ file }: { file: FileInfo }) {
-  const [sheetBytes, setSheetBytes] = useState(0);
-  const [sheetModified, setSheetModified] = useState(0);
+  const fileStatus = useFileStatus(file.id);
+  const [storedBytes, setStoredBytes] = useState(0);
+  const [storedModified, setStoredModified] = useState(0);
   const [docs, setDocs] = useState(file.docs);
   useEffect(() => {
     let live = true;
     const refresh = () =>
-      void Promise.all([listFiles(), readFile(sheetsId(file.book))]).then(([files, grids]) => {
-        if (live) {
-          setDocs(workbookDocuments(files, file.book));
-          setSheetModified(grids?.updatedAt ?? 0);
-          setSheetBytes(new Blob([grids?.content ?? '']).size);
-        }
-      }, report);
+      void Promise.all([listBookFiles(file.book), workbookByteSize(file.book)]).then(
+        ([files, stats]) => {
+          if (live) {
+            setDocs(files);
+            setStoredModified(stats.updatedAt);
+            setStoredBytes(stats.bytes);
+          }
+        },
+        report,
+      );
     refresh();
     const stop = watchSaves((notice) => {
       if (
@@ -193,15 +199,18 @@ function InfoCard({ file }: { file: FileInfo }) {
       ? [['Sheets', String(docs.filter((d) => d.sheet).length)] as [string, string]]
       : []),
     ['Location', 'This device'],
+    ['Size', sizeText(storedBytes)],
+    ['Created', when(Math.min(...docs.map((d) => d.createdAt)))],
     [
-      'Size',
-      sizeText(
-        new Blob(docs.map((d) => (d.id === file.id && !d.sheet ? file.current() : d.content)))
-          .size + sheetBytes,
+      'Modified',
+      when(
+        Math.max(
+          fileStatus?.updatedAt ?? file.updatedAt,
+          storedModified,
+          ...docs.map((d) => d.updatedAt),
+        ),
       ),
     ],
-    ['Created', when(Math.min(...docs.map((d) => d.createdAt)))],
-    ['Modified', when(Math.max(file.updatedAt, sheetModified, ...docs.map((d) => d.updatedAt)))],
   ];
   return (
     <dl className="x-file-info" aria-label="File info">
@@ -248,8 +257,12 @@ export function fileMenu(
           label: 'Blank workbook',
           icon: 'layout:docx',
           run: () => {
-            using blank = LocalDocument.create();
-            void createAndOpen(blank.toJson()).catch(report);
+            void loadDocs()
+              .then(() => {
+                using blank = LocalDocument.create();
+                return createAndOpen(blank.toJson());
+              })
+              .catch(report);
           },
         },
         ...TEMPLATES.map((template) => ({
@@ -265,8 +278,12 @@ export function fileMenu(
                 label: 'New Document',
                 icon: 'layout:new',
                 run: () => {
-                  using blank = LocalDocument.create();
-                  void createAndOpen(blank.toJson(), undefined, undefined, file.book).catch(report);
+                  void loadDocs()
+                    .then(() => {
+                      using blank = LocalDocument.create();
+                      return createAndOpen(blank.toJson(), undefined, undefined, file.book);
+                    })
+                    .catch(report);
                 },
               },
               {

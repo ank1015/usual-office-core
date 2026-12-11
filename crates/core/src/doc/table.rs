@@ -3,25 +3,14 @@ use super::{Doc, DocAfter, DocBlock, DocCell, DocTable, ParagraphAlign, grid};
 use crate::{BorderLines, Change, Document, Error, Op, VerticalAlign};
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub(crate) enum TableBlock {
-    Table(DocTable),
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-pub(crate) enum TableInput {
-    Block(TableBlock),
-    Table(DocTable),
-}
-
-pub(crate) fn read_table<'de, D: serde::Deserializer<'de>>(
-    reader: D,
-) -> Result<DocTable, D::Error> {
-    Ok(match TableInput::deserialize(reader)? {
-        TableInput::Block(TableBlock::Table(t)) | TableInput::Table(t) => t,
-    })
+pub(crate) fn read_table_str(raw: &str) -> Result<DocTable, serde_json::Error> {
+    let obj = usual_base::de::scan_object(raw)?;
+    if obj.tag("kind").as_deref() == Some("table") {
+        let stripped = obj.without_key("kind")?;
+        serde_json::from_str(&stripped)
+    } else {
+        serde_json::from_str(raw)
+    }
 }
 
 pub(super) fn invalid(reason: &str) -> Error {
@@ -331,7 +320,7 @@ impl DocCellChanges {
     }
 }
 
-pub(super) fn validate(t: &DocTable) -> Result<(), Error> {
+pub(super) fn validate(t: &DocTable, assets: Option<&crate::Assets>) -> Result<(), Error> {
     if let Some(revision) = &t.revision {
         super::review::check_suggestions([Some(&revision.mark), None])?;
         for step in &revision.bands {
@@ -345,7 +334,7 @@ pub(super) fn validate(t: &DocTable) -> Result<(), Error> {
             if original.revision.is_some() || original.id != t.id {
                 return Err(invalid("invalid original table in revision"));
             }
-            validate(original)?;
+            validate(original, assets)?;
             let ids: std::collections::HashSet<_> = original.content_ids().collect();
             if ids.len() != original.content_ids().count() {
                 return Err(invalid("duplicate ID in original grid"));
@@ -356,7 +345,7 @@ pub(super) fn validate(t: &DocTable) -> Result<(), Error> {
                 .flat_map(|r| &r.cells)
                 .flat_map(|c| &c.paragraphs)
             {
-                super::normalize_paragraph(&mut p.clone())?;
+                super::normalize_paragraph(&mut p.clone(), assets)?;
             }
         }
     }
@@ -399,7 +388,7 @@ pub(super) fn validate(t: &DocTable) -> Result<(), Error> {
                     ));
                 }
                 for table in nested {
-                    validate(table)?;
+                    validate(table, assets)?;
                 }
             }
             if cell
@@ -421,33 +410,21 @@ pub(super) fn validate(t: &DocTable) -> Result<(), Error> {
 }
 
 pub(crate) fn table_of<'a>(doc: &'a Doc, op: &Op) -> Option<&'a DocTable> {
-    doc.blocks.iter().find_map(|b| {
-        let DocBlock::Table(t) = b else {
-            return None;
-        };
-        t.descendants().find(|&t| match op {
-            Op::RestoreDocTable { table, .. } if table.id == t.id => true,
-            Op::InsertTableRows { table, .. }
-            | Op::RemoveTableRows { table, .. }
-            | Op::InsertTableColumns { table, .. }
-            | Op::RemoveTableColumns { table, .. }
-            | Op::MergeTableCells { table, .. }
-            | Op::SetTable { table, .. }
-                if table == &t.id =>
-            {
-                true
-            }
-            Op::SplitTableCell { cell, .. } | Op::SetTableCell { cell, .. }
-                if t.rows.iter().flat_map(|r| &r.cells).any(|c| &c.id == cell) =>
-            {
-                true
-            }
-            _ => false,
-        })
-    })
+    match op {
+        Op::RestoreDocTable { table, .. } => doc.table(&table.id),
+        Op::InsertTableRows { table, .. }
+        | Op::RemoveTableRows { table, .. }
+        | Op::InsertTableColumns { table, .. }
+        | Op::RemoveTableColumns { table, .. }
+        | Op::MergeTableCells { table, .. }
+        | Op::SetTable { table, .. } => doc.table(table),
+        Op::SplitTableCell { cell, .. } | Op::SetTableCell { cell, .. } => doc.table_for_cell(cell),
+        _ => None,
+    }
 }
 
-pub(super) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
+#[allow(clippy::too_many_lines)] // Dispatches fast paths for SetTable/SetTableCell and single-table validation.
+pub(super) fn edit(doc: &mut Doc, op: Op, assets: Option<&crate::Assets>) -> Result<bool, Error> {
     if let Op::InsertTable { after, table } = op {
         return super::edit(
             doc,
@@ -456,47 +433,40 @@ pub(super) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                 container: None,
                 paragraphs: vec![DocBlock::Table(table)],
             },
+            assets,
         );
     }
-    let id = table_of(doc, &op)
-        .ok_or_else(|| invalid("the table or cell does not exist"))?
-        .id
-        .clone();
-    super::structural(doc, |d| {
-        let t = d
-            .blocks
-            .iter_mut()
-            .find_map(|b| match b {
-                DocBlock::Table(t) => t.find_mut(&id),
-                _ => None,
-            })
-            .expect("located table");
-        let restoring =
-            matches!(&op, Op::RestoreDocTable { table } if table.revision != t.revision);
-        match op {
-            Op::RestoreDocTable { table, .. } => *t = table,
-            Op::InsertTableRows { at, rows, .. } => grid::insert_rows(t, at, rows)?,
-            Op::RemoveTableRows { rows, .. } => grid::remove_rows(t, &rows)?,
-            Op::InsertTableColumns {
-                at, widths, cells, ..
-            } => grid::insert_columns(t, at, widths, cells)?,
-            Op::RemoveTableColumns { at, count, .. } => grid::remove_columns(t, at, count)?,
-            Op::MergeTableCells { from, to, .. } => grid::merge(t, &from, &to)?,
-            Op::SplitTableCell { cell, ids, .. } => grid::split(t, &cell, ids)?,
-            Op::SetTable { settings, .. } => settings.apply(t),
-            Op::SetTableCell { cell, settings, .. } => settings.apply(
-                t.rows
-                    .iter_mut()
-                    .flat_map(|r| &mut r.cells)
-                    .find(|c| c.id == cell)
-                    .expect("located cell"),
-            ),
-            _ => unreachable!("table edit"),
+    if let Op::SetTable { table, settings } = op {
+        let Some(t) = doc.table(&table) else {
+            return Err(invalid("the table or cell does not exist"));
+        };
+        if let Change::Set(widths) = &settings.columns
+            && (widths.len() != t.columns.len()
+                || widths.iter().any(|w| !w.is_finite() || *w <= 0.0))
+        {
+            return Err(invalid("a table needs rows and positive column widths"));
         }
-        if !restoring
-            && t.revision
-                .as_ref()
-                .is_some_and(|r| !super::table_bands::valid(t, r))
+        if let Change::Set(s) = &settings.style
+            && !STYLES.iter().any(|v| v.0 == s)
+        {
+            return Err(invalid("invalid table style, alignment or indent"));
+        }
+        if settings.align == Change::Set(ParagraphAlign::Justify)
+            || matches!(settings.indent, Change::Set(x) if !x.is_finite())
+        {
+            return Err(invalid("invalid table style, alignment or indent"));
+        }
+        let t = doc.table_mut(&table).expect("located table");
+        let before_cols = t.columns.clone();
+        let before_style = t.style.clone();
+        let before_word_style = t.word_style.clone();
+        let before_align = t.align;
+        let before_indent = t.indent;
+        let before_bands = t.revision.as_ref().map_or(0, |r| r.bands.len());
+        settings.apply(t);
+        if t.revision
+            .as_ref()
+            .is_some_and(|r| !super::table_bands::valid(t, r))
         {
             t.revision
                 .as_mut()
@@ -504,8 +474,119 @@ pub(super) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                 .bands
                 .clear();
         }
-        Ok(())
-    })
+        let after_bands = t.revision.as_ref().map_or(0, |r| r.bands.len());
+        return Ok(t.columns != before_cols
+            || t.style != before_style
+            || t.word_style != before_word_style
+            || t.align != before_align
+            || t.indent != before_indent
+            || after_bands != before_bands);
+    }
+    if let Op::SetTableCell { cell, settings } = op {
+        if let Change::Set(s) = &settings.shading
+            && !crate::format::valid_color(s)
+        {
+            return Err(invalid("a cell colour must be #RRGGBB"));
+        }
+        if let Change::Set(b) = &settings.borders
+            && b.horizontal
+                .iter()
+                .chain(&b.vertical)
+                .any(|e| !crate::format::valid_color(&e.border.color))
+        {
+            return Err(invalid("a cell colour must be #RRGGBB"));
+        }
+        let Some(c) = doc.cell_mut(&cell) else {
+            return Err(invalid("the table or cell does not exist"));
+        };
+        let before_shading = c.shading.clone();
+        let before_borders = c.borders.clone();
+        let before_v_align = c.v_align;
+        settings.apply(c);
+        return Ok(c.shading != before_shading
+            || c.borders != before_borders
+            || c.v_align != before_v_align);
+    }
+    let id = table_of(doc, &op)
+        .ok_or_else(|| invalid("the table or cell does not exist"))?
+        .id
+        .clone();
+    let t_loc = match doc.index().entries.get(&id) {
+        Some(super::index::IdEntry::Table(loc)) => loc.clone(),
+        _ => return Err(invalid("the table or cell does not exist")),
+    };
+    let can_prune = matches!(
+        op,
+        Op::RemoveTableRows { .. } | Op::RemoveTableColumns { .. } | Op::RestoreDocTable { .. }
+    );
+    let old = t_loc.get(doc).expect("located table");
+    let mut candidate = old.clone();
+    let restoring =
+        matches!(&op, Op::RestoreDocTable { table } if table.revision != candidate.revision);
+    match op {
+        Op::RestoreDocTable { table, .. } => candidate = *table,
+        Op::InsertTableRows { at, rows, .. } => grid::insert_rows(&mut candidate, at, rows)?,
+        Op::RemoveTableRows { rows, .. } => grid::remove_rows(&mut candidate, &rows)?,
+        Op::InsertTableColumns {
+            at, widths, cells, ..
+        } => grid::insert_columns(&mut candidate, at, widths, cells)?,
+        Op::RemoveTableColumns { at, count, .. } => {
+            grid::remove_columns(&mut candidate, at, count)?;
+        }
+        Op::MergeTableCells { from, to, .. } => grid::merge(&mut candidate, &from, &to)?,
+        Op::SplitTableCell { cell, ids, .. } => grid::split(&mut candidate, &cell, ids)?,
+        _ => unreachable!("table edit"),
+    }
+    if !restoring
+        && candidate
+            .revision
+            .as_ref()
+            .is_some_and(|r| !super::table_bands::valid(&candidate, r))
+    {
+        candidate
+            .revision
+            .as_mut()
+            .expect("pending table revision")
+            .bands
+            .clear();
+    }
+    // Validate ONLY the single modified table against the maintained index (no full-Doc clone).
+    let mut old_ids = usual_base::FxHashSet::default();
+    super::for_each_table_id(old, &mut |id| {
+        old_ids.insert(id);
+    });
+    let mut seen = usual_base::FxHashSet::default();
+    let mut id_err: Option<Error> = None;
+    super::for_each_table_id(&candidate, &mut |id| {
+        if id_err.is_some() {
+            return;
+        }
+        if let Err(e) = crate::validate::check_id(id) {
+            id_err = Some(e);
+            return;
+        }
+        if !seen.insert(id.to_owned()) || (!old_ids.contains(id) && doc.has_id(id)) {
+            id_err = Some(Error::DuplicateId {
+                kind: "paragraph",
+                id: id.to_owned(),
+            });
+        }
+    });
+    if let Some(e) = id_err {
+        return Err(e);
+    }
+    super::validate_table_contents(doc, &mut candidate, assets)?;
+    if candidate == *old {
+        return Ok(false);
+    }
+    let previous = (!doc.notes.is_empty() && can_prune && super::table_may_hold_reference(old))
+        .then(|| super::references::referenced(doc));
+    *t_loc.get_mut(doc).expect("located table") = candidate;
+    doc.invalidate_index();
+    if let Some(previous) = previous {
+        super::references::prune(doc, &previous);
+    }
+    Ok(true)
 }
 
 pub(super) fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
@@ -526,21 +607,27 @@ pub(super) fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             count: widths.len(),
         },
         Op::SetTable { settings, .. } if !settings.style.is_keep() && t.word_style.is_some() => {
-            Op::RestoreDocTable { table: t.clone() }
+            Op::RestoreDocTable {
+                table: Box::new(t.clone()),
+            }
         }
         Op::SetTable { settings, .. } => Op::SetTable {
             table: t.id.clone(),
-            settings: settings.undoing(t),
+            settings: Box::new(settings.undoing(t)),
         },
         Op::SetTableCell { cell, settings, .. } => Op::SetTableCell {
             cell: cell.clone(),
-            settings: settings.undoing(
-                t.rows
-                    .iter()
-                    .flat_map(|r| &r.cells)
-                    .find(|c| &c.id == cell)?,
+            settings: Box::new(
+                settings.undoing(
+                    t.rows
+                        .iter()
+                        .flat_map(|r| &r.cells)
+                        .find(|c| &c.id == cell)?,
+                ),
             ),
         },
-        _ => Op::RestoreDocTable { table: t.clone() },
+        _ => Op::RestoreDocTable {
+            table: Box::new(t.clone()),
+        },
     }])
 }

@@ -187,7 +187,7 @@ fn read_series(
             ));
         }
     }
-    usual_ooxml::sort::sort_by_key(&mut series, |s| s.0);
+    usual_base::sort::sort_by_key(&mut series, |s| s.0);
     Some(ParsedSeries {
         series: series.into_iter().map(|(_, s)| s).collect(),
         labels,
@@ -361,7 +361,7 @@ pub(super) fn read(
             };
             Op::SetDrawing {
                 sheet: id.into(),
-                drawing,
+                drawing: Box::new(drawing),
             }
         } else if let Some(chart) = descendant(e, CHART, "chart") {
             let Some(r) = chart
@@ -393,7 +393,7 @@ pub(super) fn read(
             Op::AddChart {
                 sheet: id.into(),
                 id: format!("{id}-chart-{}", book.sheet(id)?.objects.charts.len() + 1),
-                spec,
+                spec: Box::new(spec),
                 anchor,
                 width,
                 height,

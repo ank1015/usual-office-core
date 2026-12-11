@@ -15,6 +15,20 @@ pub struct FormatRevision {
     pub after: FormatProperty,
 }
 
+trait OptOwned<T> {
+    fn opt_owned(self) -> Option<T>;
+}
+impl<T: Clone> OptOwned<T> for Option<T> {
+    fn opt_owned(self) -> Option<T> {
+        self
+    }
+}
+impl<T: Clone> OptOwned<T> for Option<&T> {
+    fn opt_owned(self) -> Option<T> {
+        self.cloned()
+    }
+}
+
 macro_rules! properties {
     ($($run:ident: $rfield:ident: $rtype:ty),+ ; $($para:ident: $pfield:ident: $ptype:ty),+) => {
         #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -34,9 +48,13 @@ macro_rules! properties {
             #[cfg(feature = "files")]
             pub(crate) fn revisions_from(&self, old: &Self, mark: &Suggestion) -> Vec<FormatRevision> {
                 let mut result = Vec::new();
-                $(if self.$rfield != old.$rfield {
-                    record(&mut result, mark, FormatProperty::$run(old.$rfield.clone()), FormatProperty::$run(self.$rfield.clone()));
-                })+
+                $(
+                    let cur_val: Option<$rtype> = OptOwned::opt_owned(self.$rfield());
+                    let old_val: Option<$rtype> = OptOwned::opt_owned(old.$rfield());
+                    if cur_val != old_val {
+                        record(&mut result, mark, FormatProperty::$run(old_val), FormatProperty::$run(cur_val));
+                    }
+                )+
                 result
             }
         }
@@ -44,8 +62,10 @@ macro_rules! properties {
             #[cfg(feature = "files")]
             pub(crate) fn revisions_from(&self, old: &Self, mark: &Suggestion) -> Vec<FormatRevision> {
                 let mut result = Vec::new();
-                $(if self.$pfield != old.$pfield {
-                    record(&mut result, mark, FormatProperty::$para(old.$pfield.clone()), FormatProperty::$para(self.$pfield.clone()));
+                let sp = self.props();
+                let op = old.props();
+                $(if sp.$pfield != op.$pfield {
+                    record(&mut result, mark, FormatProperty::$para(op.$pfield.clone()), FormatProperty::$para(sp.$pfield.clone()));
                 })+
                 record(&mut result,mark, FormatProperty::Style(old.style.clone()),FormatProperty::Style(self.style.clone()));
                 result
@@ -53,12 +73,13 @@ macro_rules! properties {
         }
         impl MarkChanges {
             pub(super) fn track(&mut self, old: &Marks, mark: &Suggestion) {
-                let mut history = old.formatted.clone().unwrap_or_default();
+                let mut history = old.formatted().cloned().unwrap_or_default();
                 let start = history.len();
                 $(if !self.$rfield.is_keep() {
-                    let mut next = old.$rfield.clone();
+                    let old_val: Option<$rtype> = OptOwned::opt_owned(old.$rfield());
+                    let mut next = old_val.clone();
                     self.$rfield.apply_to(&mut next);
-                    record(&mut history, mark, FormatProperty::$run(old.$rfield.clone()),FormatProperty::$run(next));
+                    record(&mut history, mark, FormatProperty::$run(old_val),FormatProperty::$run(next));
                 })+
                 if history.len() != start { self.formatted = Change::Set(history); }
             }
@@ -73,12 +94,13 @@ macro_rules! properties {
 
         impl ParagraphChanges {
             pub(super) fn track(&mut self, old: &Paragraph, style: Option<&String>, mark: &Suggestion) {
-                let mut history = old.formatted.clone().unwrap_or_default();
+                let op = old.props();
+                let mut history = op.formatted.clone().unwrap_or_default();
                 let start = history.len();
                 $(if !self.$pfield.is_keep() {
-                    let mut next = old.$pfield.clone();
+                    let mut next = op.$pfield.clone();
                     self.$pfield.apply_to(&mut next);
-                    record(&mut history, mark, FormatProperty::$para(old.$pfield.clone()),FormatProperty::$para(next));
+                    record(&mut history, mark, FormatProperty::$para(op.$pfield.clone()),FormatProperty::$para(next));
                 })+
                 if let Some(style) = style { record(&mut history, mark, FormatProperty::Style(old.style.clone()),FormatProperty::Style(style.clone())); }
                 if history.len() != start { self.formatted = Change::Set(history); }
@@ -103,7 +125,7 @@ properties!(
     LineSpacing:line_spacing:f64, List:list:ParagraphList, PageBreakBefore:page_break_before:bool,
     ColumnBreakBefore:column_break_before:bool, PageBreakAfter:page_break_after:bool,
     SectionBreakAfter:section_break_after:bool, SectionEnd:section_end:Box<super::DocPage>,
-    Numbering:numbering:Box<super::ListNumbering>, TabStops:tab_stops:Vec<super::TabStop>,
+    Numbering:numbering:std::sync::Arc<super::ListNumbering>, TabStops:tab_stops:Vec<super::TabStop>,
     Bidi:bidi:bool, KeepNext:keep_next:bool, KeepLines:keep_lines:bool,
     WidowControl:widow_control:bool, ContextualSpacing:contextual_spacing:bool,
     LineRule:line_rule:super::LineRule, Shading:shading:String,
@@ -174,7 +196,9 @@ impl Marks {
     pub(crate) fn original(&self) -> Self {
         let mut original = self.clone();
         let mut changes = MarkChanges::default();
-        for r in original.formatted.take().into_iter().flatten().rev() {
+        let revs = original.formatted().cloned();
+        original.set_formatted(None);
+        for r in revs.into_iter().flatten().rev() {
             changes.restore(r.before);
         }
         changes.apply(&mut original);
@@ -188,7 +212,12 @@ impl Paragraph {
         let mut original = Paragraph::new(self.id.clone(), self.style.clone()).setting_as(self);
         let mut changes = ParagraphChanges::default();
         let mut style = None;
-        for r in original.formatted.take().into_iter().flatten().rev() {
+        let revs = original
+            .props
+            .as_deref_mut()
+            .and_then(|p| p.formatted.take());
+        original.compact_props();
+        for r in revs.into_iter().flatten().rev() {
             changes.restore(r.before, &mut style);
         }
         if let Some(style) = style {

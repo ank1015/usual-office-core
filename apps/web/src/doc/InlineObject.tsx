@@ -1,8 +1,8 @@
 import { LinkedContent } from '../dataLinks/LinkedContent.tsx';
-import { assetBytes, type DocObject } from '@usual-office/core';
+import type { DocObject } from '@usual-office/core';
 import type { CSSProperties } from 'react';
 
-import { base64 } from '../image.ts';
+import { blobUrlForAsset } from '../image.ts';
 import { MathPreview, openEquation } from './insert/Equation.tsx';
 import { Field, type FieldLabels } from './parts/Fields.tsx';
 import { ShapeObject } from './picture/Shapes.tsx';
@@ -124,8 +124,7 @@ export function InlineObject({
   }
 }
 
-/** An embedded part's bytes as a `data:` URL, from the asset it names (CHANGE-ASSET-001). */
+/** An embedded part's bytes as a cached revocable `blob:` URL (CHANGE-ASSET-001). */
 function partUrl(contentType: string, asset: string) {
-  const bytes = assetBytes(asset);
-  return 'data:' + contentType + ';base64,' + (bytes ? base64(bytes) : '');
+  return blobUrlForAsset(contentType, asset);
 }

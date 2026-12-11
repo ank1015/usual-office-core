@@ -134,7 +134,7 @@ pub struct LibraryAsset {
     pub font: Option<FontFace>,
     #[serde(skip)]
     #[cfg_attr(feature = "tsify", tsify(skip))]
-    pub bytes: Arc<Vec<u8>>,
+    pub bytes: Arc<[u8]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,7 +143,7 @@ pub struct Asset {
     pub name: String,
     pub mime: String,
     pub font: Option<FontFace>,
-    pub bytes: Arc<Vec<u8>>,
+    pub bytes: Arc<[u8]>,
     pub width: Option<u32>,
     pub height: Option<u32>,
 }
@@ -497,7 +497,7 @@ impl Retired {
             }
             let was = old.doc.source();
             let now = new.map_or("", |n| n.doc.source());
-            if was != now {
+            if !(was.len() == now.len() && std::ptr::eq(was.as_ptr(), now.as_ptr())) {
                 add(&mut retired.frames, id, crate::html::retired_data(was, now));
             }
         }

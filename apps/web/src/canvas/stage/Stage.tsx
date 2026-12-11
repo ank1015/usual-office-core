@@ -6,19 +6,19 @@ import {
   memo,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type CSSProperties,
 } from 'react';
 
 import { FrameLayer } from '../frames/FrameLayer.tsx';
 import { frameHost } from '../frames/host.ts';
 import { pageFrameOf, pageViewOf } from '../page/pageView.ts';
-import { useCanvasCamera, useCanvasSession, type CanvasSession } from '../session.ts';
+import { useCanvasCamera, useCanvasSession, type Camera, type CanvasSession } from '../session.ts';
 import { Slot } from '../slots.tsx';
 import { clampZoom, MAX_ZOOM, toScreen, wheelFactor, type Box, type Point } from './camera.ts';
-import { stageOf, type StageController } from './controller.ts';
+import { stageOf, useStageOverlay, type StageController } from './controller.ts';
 import { drawBox, endText } from './draw.ts';
 import { frameAt, pageFrames } from './frames.ts';
 import { GRIPS, shownBox } from './geometry.ts';
@@ -71,18 +71,14 @@ export const Stage = memo(function Stage({
   const stage = stageOf(session);
   stage.rulers = rulers;
   const view = useCanvasSession(session);
-  const camera = useCanvasCamera(session);
-  const overlay = useSyncExternalStore(stage.subscribeOverlay, stage.getOverlay);
+  // Root Stage subscribes ONLY to cursor/background overlay flags; camera & hover live in memo leaves.
+  const chrome = useStageOverlay(
+    stage,
+    (o) => ({ panning: o.panning, copying: o.copying, background: o.background }),
+    (a, b) => a.panning === b.panning && a.copying === b.copying && a.background === b.background,
+  );
   const ref = useRef<HTMLDivElement>(null);
-  const world = useRef<HTMLDivElement>(null);
   const keys = useHeld();
-
-  // The world's layout zoom settles 250 ms after the zoom stops changing.
-  const [layoutZoom, setLayoutZoom] = useState(() => layoutZoomFor(camera.zoom, MAX_ZOOM));
-  useEffect(() => {
-    const timer = setTimeout(() => setLayoutZoom(layoutZoomFor(camera.zoom, MAX_ZOOM)), 250);
-    return () => clearTimeout(timer);
-  }, [camera.zoom]);
 
   // The first page shown is fitted once the stage has its size (CANVAS-STAGE-003).
   useLayoutEffect(() => {
@@ -187,22 +183,17 @@ export const Stage = memo(function Stage({
   }, [keys.alt, view.selection, session, stage]);
 
   const frames = pageFrames(session, view.page);
-  const shown = frames.filter((f) => !f.hidden);
+  const shown = useMemo(() => frames.filter((f) => !f.hidden), [frames]);
   const page = session.mirror.page(view.page);
-  const selected = new Set(view.selection);
+  const selected = useMemo(() => new Set(view.selection), [view.selection]);
   // An HTML tab's frame is the page itself: never outlined, gripped or measured as a frame.
-  const one =
-    view.selection.length === 1 && !session.page
-      ? shown.find((f) => f.id === view.selection[0])
-      : undefined;
-  // With elements picked, the badge is theirs (their box on the page, once the frame said it).
-  // An HTML tab's page being used (Interact, Present, Viewing) shows no badge for a pick.
-  const picked = view.picked && !interacting ? stage.pickedBox?.() : undefined;
-  const preview = overlay.preview;
-  const boxOf = (f: FrameEntry): FrameEntry => {
-    const p = preview?.get(f.id);
-    return p ? { ...f, ...p } : f;
-  };
+  const one = useMemo(
+    () =>
+      view.selection.length === 1 && !session.page
+        ? shown.find((f) => f.id === view.selection[0])
+        : undefined,
+    [view.selection, session.page, shown],
+  );
 
   function press(e: React.PointerEvent<HTMLDivElement>) {
     if (!inStage(e)) return;
@@ -223,7 +214,7 @@ export const Stage = memo(function Stage({
       zoomTool(stage, native);
       return;
     }
-    if (overlay.text) return;
+    if (stage.overlay.text) return;
     const p = designAt(stage, native);
     if (view.tool === 'pen') {
       e.preventDefault();
@@ -249,7 +240,7 @@ export const Stage = memo(function Stage({
   // An HTML tab's page (HTML-VIEW-002): presses pick and edit elements, the drawing tools add
   // them, and nothing selects, moves or resizes the page's frame.
   function pagePress(e: React.PointerEvent<HTMLDivElement>, native: PointerEvent) {
-    if (view.tool === 'interact' || overlay.text) return;
+    if (view.tool === 'interact' || stage.overlay.text) return;
     const p = designAt(stage, native);
     const hit = frameAt(session, p);
     if (view.tool !== 'select') {
@@ -270,11 +261,11 @@ export const Stage = memo(function Stage({
     if (e.buttons !== 0) return;
     const p = designAt(stage, e.nativeEvent);
     const hit = session.page ? undefined : frameAt(session, p)?.id;
-    if (hit !== overlay.hover) stage.setOverlay({ hover: hit });
+    if (hit !== stage.overlay.hover) stage.setOverlay({ hover: hit });
     if (held.alt && view.selection.length > 0) stage.setOverlay({ measure: measure(session, p) });
   }
 
-  const cursor = overlay.panning
+  const cursor = chrome.panning
     ? 'grabbing'
     : held.space || view.tool === 'hand'
       ? 'grab'
@@ -282,16 +273,15 @@ export const Stage = memo(function Stage({
         ? keys.alt
           ? 'zoom-out'
           : 'zoom-in'
-        : overlay.copying
+        : chrome.copying
           ? 'copy'
           : view.tool === 'select'
             ? 'default'
             : view.tool === 'text'
               ? 'text'
               : 'crosshair';
-  const grid = pixelGrid ? pixelGridStrength(camera.zoom) : 0;
   const style: CSSProperties = {
-    background: overlay.background ?? page?.background ?? '#f5f5f5',
+    background: chrome.background ?? page?.background ?? '#f5f5f5',
     cursor,
   };
 
@@ -307,7 +297,9 @@ export const Stage = memo(function Stage({
       style={style}
       onPointerDown={press}
       onPointerMove={hover}
-      onPointerLeave={() => overlay.hover && stage.setOverlay({ hover: undefined })}
+      onPointerLeave={() => {
+        if (stage.overlay.hover !== undefined) stage.setOverlay({ hover: undefined });
+      }}
       onContextMenu={(e) => {
         if (!inStage(e)) return;
         e.preventDefault();
@@ -321,148 +313,389 @@ export const Stage = memo(function Stage({
       }}
     >
       {/* Under the frames: a label never covers another frame's content. */}
-      <div className="cv-labels">
-        {(session.page ? [] : shown).map((f) =>
-          f.standalone && overlay.rename !== f.id ? null : (
-            <Label
-              key={f.id}
-              stage={stage}
-              frame={boxOf(f)}
-              selected={selected.has(f.id)}
-              renaming={overlay.rename === f.id}
-            />
-          ),
-        )}
-      </div>
-      <div
-        ref={world}
-        className="cv-world"
-        style={{
-          zoom: layoutZoom,
-          transform: worldTransform(camera, layoutZoom),
-        }}
-      >
-        <FrameLayer
-          session={session}
-          outlines={outlines}
-          layoutZoom={layoutZoom}
-          preview={preview}
-        />
-      </div>
-      {grid > 0 ? (
-        <div
-          className="cv-pixel-grid"
-          aria-hidden="true"
-          style={{
-            opacity: grid,
-            backgroundSize: `${camera.zoom}px ${camera.zoom}px`,
-            backgroundPosition: `${camera.x}px ${camera.y}px`,
-          }}
-        />
+      {!session.page ? <StageLabels stage={stage} shown={shown} selected={selected} /> : null}
+      <StageWorld session={session} stage={stage} outlines={outlines} />
+      {pixelGrid ? <StagePixelGrid session={session} /> : null}
+      <StageSvgOverlay
+        stage={stage}
+        shown={shown}
+        selected={selected}
+        outlines={outlines}
+        isPage={session.page}
+      />
+      {one && !one.locked && !session.viewing && !view.picked ? (
+        <StageGrips stage={stage} frame={one} />
       ) : null}
-      <svg className="cv-overlay" aria-hidden="true">
-        {(session.page ? [] : shown).map((f) => {
-          const b = boxOf(f);
-          const on = selected.has(f.id);
-          // Over an element the frame's hover gives way to the element's (CANVAS-STAGE-010).
-          const hovered = overlay.hover === f.id && overlay.inside !== f.id;
-          if (!on && !hovered && !outlines) return null;
-          return (
-            <Outline
-              key={f.id}
-              camera={camera}
-              box={b}
-              className={on ? 'cv-selected' : outlines && !hovered ? 'cv-outline' : 'cv-hover'}
-              width={on && hovered ? 2 : 1}
-            />
-          );
-        })}
-        {overlay.ghosts?.map((f) => (
-          <Outline key={`g${f.id}`} camera={camera} box={f} className="cv-ghost" width={1} />
-        ))}
-        {overlay.lines?.map((l, i) => {
-          const a =
-            l.axis === 'x'
-              ? toScreen(camera, { x: l.at, y: l.from })
-              : toScreen(camera, { x: l.from, y: l.at });
-          const b =
-            l.axis === 'x'
-              ? toScreen(camera, { x: l.at, y: l.to })
-              : toScreen(camera, { x: l.to, y: l.at });
-          return <line key={i} className="cv-snap" x1={a.x} y1={a.y} x2={b.x} y2={b.y} />;
-        })}
-        {overlay.marquee ? (
-          <Rect camera={camera} box={overlay.marquee} className="cv-marquee" />
-        ) : null}
-        {overlay.zoomBox ? (
-          <Rect camera={camera} box={overlay.zoomBox} className="cv-marquee" />
-        ) : null}
-        {overlay.draw ? (
-          <Rect
-            camera={camera}
-            box={overlay.draw.box}
-            className="cv-draw"
-            ellipse={overlay.draw.ellipse}
-          />
-        ) : null}
-        {overlay.pen ? <PenDraft camera={camera} pen={overlay.pen} /> : null}
-        {overlay.measure?.map((m, i) => {
-          const a = toScreen(camera, { x: m.x1, y: m.y1 });
-          const b = toScreen(camera, { x: m.x2, y: m.y2 });
-          return (
-            <g key={i} className={m.dashed ? 'cv-measure cv-measure-dashed' : 'cv-measure'}>
-              <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} />
-              {m.length !== undefined ? (
-                <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2} dy={-4} textAnchor="middle">
-                  {Math.round(m.length * 100) / 100}
-                </text>
-              ) : null}
-            </g>
-          );
-        })}
-      </svg>
-      {one && !one.locked && !session.viewing && !overlay.preview && !view.picked ? (
-        <Grips stage={stage} frame={one} />
-      ) : null}
-      {picked && view.picked ? (
-        <SizeBadge
+      {(view.picked && !interacting) || one ? (
+        <StageSizeBadge
           stage={stage}
-          of={`${view.picked.frame}:${view.picked.elements.join(',')}`}
-          camera={camera}
-          box={picked}
-        />
-      ) : one ? (
-        <SizeBadge
-          stage={stage}
-          of={one.id}
-          camera={camera}
-          box={shownBox(boxOf(one))}
-          size={boxOf(one)}
+          picked={view.picked && !interacting ? view.picked : null}
+          one={one}
         />
       ) : null}
-      {overlay.text ? <TextDraft stage={stage} box={overlay.text.box} /> : null}
+      <StageTextDraft stage={stage} />
       <div className="cv-stage-overlay">
         <Slot name="stage.overlay" session={session} />
       </div>
-      {overlay.pen && overlay.pen.anchors.length > 0 ? (
-        // The pen's hint bar (CANVAS-STAGE-009).
-        <div className="cv-hint-bar" role="toolbar" aria-label="Pen">
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              e.preventDefault();
-            }}
-            onClick={() => {
-              finishPath(stage, false);
-              ref.current?.focus({ preventScroll: true });
-            }}
-          >
-            Finish Path
-          </button>
-        </div>
-      ) : null}
+      <StagePenHint stage={stage} stageRef={ref} />
       {rulers ? <Rulers stage={stage} /> : null}
+    </div>
+  );
+});
+
+/**
+ * Imperatively updates `world.style.transform` on camera events so 60fps pan/zoom triggers
+ * ZERO React re-renders of `Stage`, `StageWorld`, `FrameLayer`, or `FrameView`.
+ */
+const StageWorld = memo(function StageWorld({
+  session,
+  stage,
+  outlines,
+}: {
+  session: CanvasSession;
+  stage: StageController;
+  outlines: boolean;
+}) {
+  const world = useRef<HTMLDivElement>(null);
+  const preview = useStageOverlay(stage, (o) => o.preview);
+  const [layoutZoom, setLayoutZoom] = useState(() =>
+    layoutZoomFor(session.view.camera.zoom, MAX_ZOOM),
+  );
+  const layoutZoomRef = useRef(layoutZoom);
+  useLayoutEffect(() => {
+    layoutZoomRef.current = layoutZoom;
+    const el = world.current;
+    if (el) el.style.transform = worldTransform(session.view.camera, layoutZoom);
+  }, [session, layoutZoom]);
+
+  useLayoutEffect(() => {
+    const apply = (camera: Camera) => {
+      const el = world.current;
+      if (el) el.style.transform = worldTransform(camera, layoutZoomRef.current);
+    };
+    apply(session.view.camera);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let lastZoom = session.view.camera.zoom;
+    const stop = session.onCamera((camera) => {
+      apply(camera);
+      if (camera.zoom !== lastZoom) {
+        lastZoom = camera.zoom;
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          const next = layoutZoomFor(session.view.camera.zoom, MAX_ZOOM);
+          if (next !== layoutZoomRef.current) setLayoutZoom(next);
+        }, 250);
+      }
+    });
+    return () => {
+      stop();
+      clearTimeout(timer);
+    };
+  }, [session]);
+
+  return (
+    <div
+      ref={world}
+      className="cv-world"
+      style={{
+        zoom: layoutZoom,
+        transform: worldTransform(session.view.camera, layoutZoom),
+      }}
+    >
+      <FrameLayer session={session} outlines={outlines} layoutZoom={layoutZoom} preview={preview} />
+    </div>
+  );
+});
+
+const StagePixelGrid = memo(function StagePixelGrid({ session }: { session: CanvasSession }) {
+  const camera = useCanvasCamera(session);
+  const grid = pixelGridStrength(camera.zoom);
+  if (grid <= 0) return null;
+  return (
+    <div
+      className="cv-pixel-grid"
+      aria-hidden="true"
+      style={{
+        opacity: grid,
+        backgroundSize: `${camera.zoom}px ${camera.zoom}px`,
+        backgroundPosition: `${camera.x}px ${camera.y}px`,
+      }}
+    />
+  );
+});
+
+const StageLabels = memo(function StageLabels({
+  stage,
+  shown,
+  selected,
+}: {
+  stage: StageController;
+  shown: readonly FrameEntry[];
+  selected: ReadonlySet<string>;
+}) {
+  const camera = useCanvasCamera(stage.session);
+  const { preview, rename } = useStageOverlay(
+    stage,
+    (o) => ({ preview: o.preview, rename: o.rename }),
+    (a, b) => a.preview === b.preview && a.rename === b.rename,
+  );
+  return (
+    <div className="cv-labels">
+      {shown.map((f) => {
+        if (f.standalone && rename !== f.id) return null;
+        const p = preview?.get(f.id);
+        return (
+          <Label
+            key={f.id}
+            stage={stage}
+            camera={camera}
+            frame={p ? { ...f, ...p } : f}
+            selected={selected.has(f.id)}
+            renaming={rename === f.id}
+          />
+        );
+      })}
+    </div>
+  );
+});
+
+const StageSvgOverlay = memo(function StageSvgOverlay({
+  stage,
+  shown,
+  selected,
+  outlines,
+  isPage,
+}: {
+  stage: StageController;
+  shown: readonly FrameEntry[];
+  selected: ReadonlySet<string>;
+  outlines: boolean;
+  isPage: boolean;
+}) {
+  return (
+    <svg className="cv-overlay" aria-hidden="true">
+      {!isPage ? (
+        <StageFrameOutlines stage={stage} shown={shown} selected={selected} outlines={outlines} />
+      ) : null}
+      <StageGestureSvg stage={stage} />
+    </svg>
+  );
+});
+
+const StageFrameOutlines = memo(function StageFrameOutlines({
+  stage,
+  shown,
+  selected,
+  outlines,
+}: {
+  stage: StageController;
+  shown: readonly FrameEntry[];
+  selected: ReadonlySet<string>;
+  outlines: boolean;
+}) {
+  const { preview, hover, inside } = useStageOverlay(
+    stage,
+    (o) => ({ preview: o.preview, hover: o.hover, inside: o.inside }),
+    (a, b) => a.preview === b.preview && a.hover === b.hover && a.inside === b.inside,
+  );
+  const camera = useCanvasCamera(stage.session);
+  return (
+    <>
+      {shown.map((f) => {
+        const p = preview?.get(f.id);
+        const b = p ? { ...f, ...p } : f;
+        const on = selected.has(f.id);
+        // Over an element the frame's hover gives way to the element's (CANVAS-STAGE-010).
+        const hovered = hover === f.id && inside !== f.id;
+        if (!on && !hovered && !outlines) return null;
+        return (
+          <Outline
+            key={f.id}
+            camera={camera}
+            box={b}
+            className={on ? 'cv-selected' : outlines && !hovered ? 'cv-outline' : 'cv-hover'}
+            width={on && hovered ? 2 : 1}
+          />
+        );
+      })}
+    </>
+  );
+});
+
+const StageGestureSvg = memo(function StageGestureSvg({ stage }: { stage: StageController }) {
+  const gesture = useStageOverlay(
+    stage,
+    (o) => ({
+      ghosts: o.ghosts,
+      lines: o.lines,
+      marquee: o.marquee,
+      zoomBox: o.zoomBox,
+      draw: o.draw,
+      pen: o.pen,
+      measure: o.measure,
+    }),
+    (a, b) =>
+      a.ghosts === b.ghosts &&
+      a.lines === b.lines &&
+      a.marquee === b.marquee &&
+      a.zoomBox === b.zoomBox &&
+      a.draw === b.draw &&
+      a.pen === b.pen &&
+      a.measure === b.measure,
+  );
+  if (
+    !gesture.ghosts &&
+    !gesture.lines &&
+    !gesture.marquee &&
+    !gesture.zoomBox &&
+    !gesture.draw &&
+    !gesture.pen &&
+    !gesture.measure
+  ) {
+    return null;
+  }
+  return <StageGestureSvgContent stage={stage} gesture={gesture} />;
+});
+
+function StageGestureSvgContent({
+  stage,
+  gesture,
+}: {
+  stage: StageController;
+  gesture: {
+    ghosts: ReturnType<StageController['getOverlay']>['ghosts'];
+    lines: ReturnType<StageController['getOverlay']>['lines'];
+    marquee: ReturnType<StageController['getOverlay']>['marquee'];
+    zoomBox: ReturnType<StageController['getOverlay']>['zoomBox'];
+    draw: ReturnType<StageController['getOverlay']>['draw'];
+    pen: ReturnType<StageController['getOverlay']>['pen'];
+    measure: ReturnType<StageController['getOverlay']>['measure'];
+  };
+}) {
+  const camera = useCanvasCamera(stage.session);
+  return (
+    <>
+      {gesture.ghosts?.map((f) => (
+        <Outline key={`g${f.id}`} camera={camera} box={f} className="cv-ghost" width={1} />
+      ))}
+      {gesture.lines?.map((l, i) => {
+        const a =
+          l.axis === 'x'
+            ? toScreen(camera, { x: l.at, y: l.from })
+            : toScreen(camera, { x: l.from, y: l.at });
+        const b =
+          l.axis === 'x'
+            ? toScreen(camera, { x: l.at, y: l.to })
+            : toScreen(camera, { x: l.to, y: l.at });
+        return <line key={i} className="cv-snap" x1={a.x} y1={a.y} x2={b.x} y2={b.y} />;
+      })}
+      {gesture.marquee ? (
+        <Rect camera={camera} box={gesture.marquee} className="cv-marquee" />
+      ) : null}
+      {gesture.zoomBox ? (
+        <Rect camera={camera} box={gesture.zoomBox} className="cv-marquee" />
+      ) : null}
+      {gesture.draw ? (
+        <Rect
+          camera={camera}
+          box={gesture.draw.box}
+          className="cv-draw"
+          ellipse={gesture.draw.ellipse}
+        />
+      ) : null}
+      {gesture.pen ? <PenDraft camera={camera} pen={gesture.pen} /> : null}
+      {gesture.measure?.map((m, i) => {
+        const a = toScreen(camera, { x: m.x1, y: m.y1 });
+        const b = toScreen(camera, { x: m.x2, y: m.y2 });
+        return (
+          <g key={i} className={m.dashed ? 'cv-measure cv-measure-dashed' : 'cv-measure'}>
+            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} />
+            {m.length !== undefined ? (
+              <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2} dy={-4} textAnchor="middle">
+                {Math.round(m.length * 100) / 100}
+              </text>
+            ) : null}
+          </g>
+        );
+      })}
+    </>
+  );
+}
+
+const StageGrips = memo(function StageGrips({
+  stage,
+  frame,
+}: {
+  stage: StageController;
+  frame: FrameEntry;
+}) {
+  const hasPreview = useStageOverlay(stage, (o) => o.preview !== undefined);
+  if (hasPreview) return null;
+  return <Grips stage={stage} frame={frame} />;
+});
+
+const StageSizeBadge = memo(function StageSizeBadge({
+  stage,
+  picked,
+  one,
+}: {
+  stage: StageController;
+  picked: { frame: string; elements: readonly string[] } | null;
+  one: FrameEntry | undefined;
+}) {
+  const { preview } = useStageOverlay(
+    stage,
+    (o) => ({ preview: o.preview, pickedTick: o.pickedTick }),
+    (a, b) => a.preview === b.preview && a.pickedTick === b.pickedTick,
+  );
+  const camera = useCanvasCamera(stage.session);
+  const pickedBox = picked ? stage.pickedBox?.() : undefined;
+  if (pickedBox && picked) {
+    return (
+      <SizeBadge
+        stage={stage}
+        of={`${picked.frame}:${picked.elements.join(',')}`}
+        camera={camera}
+        box={pickedBox}
+      />
+    );
+  }
+  if (!one) return null;
+  const p = preview?.get(one.id);
+  const box = p ? { ...one, ...p } : one;
+  return <SizeBadge stage={stage} of={one.id} camera={camera} box={shownBox(box)} size={box} />;
+});
+
+const StageTextDraft = memo(function StageTextDraft({ stage }: { stage: StageController }) {
+  const text = useStageOverlay(stage, (o) => o.text);
+  if (!text) return null;
+  return <TextDraft stage={stage} box={text.box} />;
+});
+
+const StagePenHint = memo(function StagePenHint({
+  stage,
+  stageRef,
+}: {
+  stage: StageController;
+  stageRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  const active = useStageOverlay(stage, (o) => Boolean(o.pen && o.pen.anchors.length > 0));
+  if (!active) return null;
+  return (
+    <div className="cv-hint-bar" role="toolbar" aria-label="Pen">
+      <button
+        type="button"
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          e.preventDefault();
+        }}
+        onClick={() => {
+          finishPath(stage, false);
+          stageRef.current?.focus({ preventScroll: true });
+        }}
+      >
+        Finish Path
+      </button>
     </div>
   );
 });
@@ -553,17 +786,18 @@ function PenDraft({
 /** A frame's name label (CANVAS-STAGE-006): press selects and moves; double-click renames. */
 function Label({
   stage,
+  camera,
   frame,
   selected,
   renaming,
 }: {
   stage: StageController;
+  camera: Camera;
   frame: FrameEntry;
   selected: boolean;
   renaming: boolean;
 }) {
   const session = stage.session;
-  const camera = session.view.camera;
   const [own, setEditing] = useState(false);
   const editing = own || renaming;
   const width = frame.width * camera.zoom;
@@ -749,7 +983,7 @@ const SMALL_GRIPS_PX = 28;
 
 /** One selected unlocked frame's eight grips and four rotate zones (CANVAS-STAGE-015, -016). */
 function Grips({ stage, frame }: { stage: StageController; frame: FrameEntry }) {
-  const camera = stage.session.view.camera;
+  const camera = useCanvasCamera(stage.session);
   const p = toScreen(camera, frame);
   const w = frame.width * camera.zoom,
     h = frame.height * camera.zoom;

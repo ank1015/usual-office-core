@@ -29,10 +29,12 @@ pub(crate) mod table_styles;
 mod tables;
 mod wordart;
 pub(crate) use charts::chart_rel;
+#[cfg(feature = "views")]
 pub(crate) use tables::{cell_index, table_of};
 pub(crate) mod text;
 
 /// The built-in table styles' ids and names in the gallery's order (SLIDES-TABLE-004).
+#[cfg(feature = "views")]
 pub(crate) fn table_style_list() -> Vec<(String, String, String)> {
     table_styles::builtins()
         .into_iter()
@@ -41,11 +43,102 @@ pub(crate) fn table_style_list() -> Vec<(String, String, String)> {
 }
 
 use crate::Error;
-use crate::model::{Deck, Rels};
+use crate::model::{Deck, OwnerLoc, Rels};
 use crate::ops::{Context, Issue, Op};
 use crate::pml::{GrpSp, ShapeChoice};
-use std::collections::BTreeSet;
+use usual_base::FxHashSet;
 use usual_drawingml::xml::{Cx, XmlChoice, XmlElement};
+
+pub(crate) fn prune_charts(deck: &mut Deck) {
+    charts::prune(deck);
+}
+
+/// Whether an op can add slides, masters, layouts, or objects (requiring `check_limits`).
+pub(crate) fn op_may_add(op: &Op) -> bool {
+    match op {
+        Op::AddSlide { .. }
+        | Op::DuplicateSlides { .. }
+        | Op::SetLayout { .. }
+        | Op::AddShape(_)
+        | Op::DuplicateShapes { .. }
+        | Op::PasteFrom { .. }
+        | Op::Group { .. }
+        | Op::InsertWordArt(_)
+        | Op::SetHeaderFooter { .. }
+        | Op::FillPlaceholder { .. }
+        | Op::AddMaster(_)
+        | Op::AddLayout(_)
+        | Op::Restore(_) => true,
+        Op::InsertText { target, .. }
+        | Op::ReplaceText { target, .. }
+        | Op::SetPlainText { target, .. }
+        | Op::InsertField { target, .. } => target.ends_with(":notes"),
+        _ => false,
+    }
+}
+
+/// Whether an op can add/remove/reorder any indexed deck entry (slides, masters, layouts, themes,
+/// assets, shapes, sections, shows, effects, or comments).
+fn op_invalidates_index(op: &Op) -> bool {
+    !matches!(
+        op,
+        Op::UpdateSlide { .. }
+            | Op::RenameSection { .. }
+            | Op::SetTransition { .. }
+            | Op::SetAdvance { .. }
+            | Op::UpdateShape { .. }
+            | Op::UpdateShapes { .. }
+            | Op::ChangeShape { .. }
+            | Op::SetShapeStyle { .. }
+            | Op::InsertText { .. }
+            | Op::DeleteText { .. }
+            | Op::ReplaceText { .. }
+            | Op::SetPlainText { .. }
+            | Op::InsertField { .. }
+            | Op::RefreshField { .. }
+            | Op::ChangeCase { .. }
+            | Op::FormatText { .. }
+            | Op::FormatParagraphs { .. }
+            | Op::SetBodyProperties { .. }
+            | Op::SetLink { .. }
+            | Op::InsertRows { .. }
+            | Op::InsertColumns { .. }
+            | Op::SetColumnWidth { .. }
+            | Op::SetRowHeight { .. }
+            | Op::MergeCells { .. }
+            | Op::SplitCell { .. }
+            | Op::Distribute { .. }
+            | Op::UpdateCells { .. }
+            | Op::SetTableStyle { .. }
+            | Op::ChangePicture { .. }
+            | Op::SetPictureStyle { .. }
+            | Op::UpdateChart { .. }
+            | Op::SetChartData { .. }
+            | Op::MoveEffect { .. }
+            | Op::UpdateEffect { .. }
+            | Op::EditComment { .. }
+            | Op::ResolveComment { .. }
+            | Op::SetBackground { .. }
+            | Op::SetFirstSlideNumber { .. }
+            | Op::SetSlideSize { .. }
+            | Op::UpdateMaster { .. }
+            | Op::UpdateLayout { .. }
+    )
+}
+
+/// Whether an op can delete or replace shapes/slides that might hold a chart.
+pub(crate) fn op_may_orphan_chart(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::DeleteSlides { .. }
+            | Op::DeleteSection { .. }
+            | Op::SetLayout { .. }
+            | Op::DeleteShapes { .. }
+            | Op::DeleteMaster { .. }
+            | Op::DeleteLayout { .. }
+            | Op::Restore(_)
+    )
+}
 
 pub(crate) fn apply(
     deck: &mut Deck,
@@ -69,7 +162,7 @@ pub(crate) fn apply(
         Op::MoveSection { section, to } => slides::move_section(deck, section, *to),
         Op::DeleteSection { section, slides } => slides::delete_section(deck, section, slides),
         Op::SetTransition { slides, transition } => {
-            motion::set_transition(deck, slides, transition.as_ref())
+            motion::set_transition(deck, slides, transition.as_deref())
         }
         Op::SetAdvance { slides, advance } => motion::set_advance(deck, slides, advance),
         Op::AddShape(a) => shapes::add(deck, a),
@@ -98,7 +191,7 @@ pub(crate) fn apply(
             at,
             text,
             properties,
-        } => text::replace(deck, target, *at, *at, text, properties.as_ref()),
+        } => text::replace(deck, target, *at, *at, text, properties.as_deref()),
         Op::DeleteText { target, from, to } => text::replace(deck, target, *from, *to, "", None),
         Op::ReplaceText {
             target,
@@ -106,7 +199,7 @@ pub(crate) fn apply(
             to,
             text,
             properties,
-        } => text::replace(deck, target, *from, *to, text, properties.as_ref()),
+        } => text::replace(deck, target, *from, *to, text, properties.as_deref()),
         Op::SetPlainText { target, text } => {
             let len = text::length(deck, target)?;
             text::replace(deck, target, 0, len, text, None)
@@ -117,7 +210,14 @@ pub(crate) fn apply(
             field,
             link,
             properties,
-        } => text::insert_field(deck, target, *at, field, link.as_ref(), properties.as_ref()),
+        } => text::insert_field(
+            deck,
+            target,
+            *at,
+            field,
+            link.as_deref(),
+            properties.as_deref(),
+        ),
         Op::RefreshField { target, at, text } => text::refresh_field(deck, target, *at, text),
         Op::ChangeCase {
             target,
@@ -183,51 +283,35 @@ pub(crate) fn apply(
             target,
             *from,
             *to,
-            link.as_ref().and_then(Option::as_ref),
+            link.as_ref().and_then(Option::as_deref),
         ),
-        Op::InsertWordArt {
-            id,
-            on,
-            style,
-            text,
-            x,
-            y,
-        } => wordart::insert(deck, id, on, *style, text, *x, *y),
-        Op::AddEffect {
-            id,
-            shape,
-            class,
-            preset,
-            direction,
-            start,
-            delay,
-            duration,
-            at,
-        } => motion::add_effect(
+        Op::InsertWordArt(w) => wordart::insert(deck, &w.id, &w.on, w.style, &w.text, w.x, w.y),
+        Op::AddEffect(e) => motion::add_effect(
             deck,
             &motion::NewEffect {
-                id,
-                shape,
-                class,
-                preset,
-                direction: direction.as_deref(),
-                start: *start,
-                delay: *delay,
-                duration: *duration,
-                at: *at,
+                id: &e.id,
+                shape: &e.shape,
+                class: &e.class,
+                preset: &e.preset,
+                direction: e.direction.as_deref(),
+                start: e.start,
+                delay: e.delay,
+                duration: e.duration,
+                at: e.at,
             },
         ),
         Op::DeleteEffects { effects } => motion::delete_effects(deck, effects),
         Op::MoveEffect { effect, to } => motion::move_effect(deck, effect, *to),
         Op::UpdateEffect { effect, set } => motion::update_effect(deck, effect, set),
-        Op::AddComment {
-            id,
-            slide,
-            shape,
-            x,
-            y,
-            text,
-        } => comments::add(deck, id, slide, shape.as_deref(), (*x, *y), text, context),
+        Op::AddComment(c) => comments::add(
+            deck,
+            &c.id,
+            &c.slide,
+            c.shape.as_deref(),
+            (c.x, c.y),
+            &c.text,
+            context,
+        ),
         Op::ReplyComment { comment, id, text } => comments::reply(deck, comment, id, text, context),
         Op::EditComment { comment, text } => comments::edit(deck, comment, text),
         Op::ResolveComment { comment, resolved } => comments::resolve(deck, comment, *resolved),
@@ -242,8 +326,8 @@ pub(crate) fn apply(
         } => design::set_background(
             deck,
             targets,
-            fill.as_ref(),
-            style.as_ref(),
+            fill.as_ref().map(Option::as_deref),
+            style.as_deref(),
             *hide_master_shapes,
         ),
         Op::SetHeaderFooter {
@@ -255,9 +339,9 @@ pub(crate) fn apply(
         } => design::set_header_footer(
             deck,
             slides,
-            date.as_ref(),
-            slide_number.as_ref(),
-            footer.as_ref(),
+            date.as_deref(),
+            slide_number.as_deref(),
+            footer.as_deref(),
             *hide_on_title,
             context,
         ),
@@ -269,45 +353,41 @@ pub(crate) fn apply(
             kind,
             scale,
         } => design::set_slide_size(deck, *width, *height, kind.as_deref(), scale.as_deref()),
-        Op::AddMaster {
-            id,
-            name,
-            theme,
-            from,
-            layout_ids,
-        } => masters::add_master(
+        Op::AddMaster(m) => masters::add_master(
             deck,
-            id,
-            name,
-            theme.as_deref(),
-            from.as_deref(),
-            layout_ids,
+            &m.id,
+            &m.name,
+            m.theme.as_deref(),
+            m.from.as_deref(),
+            &m.layout_ids,
         ),
         Op::UpdateMaster { master, set } => masters::update_master(deck, master, set),
         Op::SetShapeStyle { shapes, style } => styles::set_shape_style(deck, shapes, style),
         Op::DeleteMaster { master } => masters::delete_master(deck, master),
-        Op::AddLayout {
-            id,
-            master,
-            name,
-            kind,
-            at,
-            from,
-        } => masters::add_layout(
+        Op::AddLayout(l) => masters::add_layout(
             deck,
-            id,
-            master,
-            name,
-            kind.as_deref(),
-            *at,
-            from.as_deref(),
+            &l.id,
+            &l.master,
+            &l.name,
+            l.kind.as_deref(),
+            l.at,
+            l.from.as_deref(),
         ),
         Op::UpdateLayout { layout, set } => masters::update_layout(deck, layout, set),
         Op::MoveLayout { layout, to } => masters::move_layout(deck, layout, *to),
         Op::DeleteLayout { layout } => masters::delete_layout(deck, layout),
-        Op::Restore(r) => crate::apply::restore(deck, r),
+        Op::Restore(r) => {
+            let preserved = crate::apply::restore(deck, r)?;
+            if !preserved {
+                deck.invalidate_index();
+            }
+            let _ = issues;
+            return Ok(());
+        }
     }?;
-    charts::prune(deck);
+    if op_invalidates_index(op) {
+        deck.invalidate_index();
+    }
     let _ = issues;
     Ok(())
 }
@@ -323,16 +403,15 @@ pub(crate) enum Place {
 
 /// The place of a slide, layout or master id.
 pub(crate) fn place_of(deck: &Deck, id: &str) -> Result<Place, Error> {
-    if let Some(i) = deck.slides.iter().position(|s| s.id == id) {
+    let idx = deck.index();
+    if let Some(&i) = idx.slides.get(id) {
         return Ok(Place::Slide(i));
     }
-    for (m, master) in deck.masters.iter().enumerate() {
-        if master.id == id {
-            return Ok(Place::Master(m));
-        }
-        if let Some(l) = master.layouts.iter().position(|l| l.id == id) {
-            return Ok(Place::Layout(m, l));
-        }
+    if let Some(&m) = idx.masters.get(id) {
+        return Ok(Place::Master(m));
+    }
+    if let Some(&(m, l)) = idx.layouts.get(id) {
+        return Ok(Place::Layout(m, l));
     }
     Err(Error::not_found("slide, layout or master", id))
 }
@@ -361,17 +440,18 @@ pub(crate) fn tree(deck: &Deck, p: Place) -> Option<&GrpSp> {
 /// An owner's object tree, made when it has none.
 pub(crate) fn tree_mut(deck: &mut Deck, p: Place) -> &mut GrpSp {
     let c_sld = match p {
-        Place::Slide(i) => &mut deck.slides[i].xml.c_sld,
+        Place::Slide(i) => &mut deck.slide_mut(i).xml.c_sld,
         Place::Notes(i) => {
-            &mut deck.slides[i]
+            &mut deck
+                .slide_mut(i)
                 .notes
                 .as_mut()
                 .expect("a notes page")
                 .xml
                 .c_sld
         }
-        Place::Layout(m, l) => &mut deck.masters[m].layouts[l].xml.c_sld,
-        Place::Master(m) => &mut deck.masters[m].xml.c_sld,
+        Place::Layout(m, l) => &mut deck.layout_mut(m, l).xml.c_sld,
+        Place::Master(m) => &mut deck.master_mut(m).xml.c_sld,
     };
     let c = c_sld.get_or_insert_with(Box::default);
     c.sp_tree.get_or_insert_with(|| {
@@ -383,10 +463,10 @@ pub(crate) fn tree_mut(deck: &mut Deck, p: Place) -> &mut GrpSp {
 
 pub(crate) fn rels_mut(deck: &mut Deck, p: Place) -> &mut Rels {
     match p {
-        Place::Slide(i) => &mut deck.slides[i].rels,
-        Place::Notes(i) => &mut deck.slides[i].notes.as_mut().expect("a notes page").rels,
-        Place::Layout(m, l) => &mut deck.masters[m].layouts[l].rels,
-        Place::Master(m) => &mut deck.masters[m].rels,
+        Place::Slide(i) => &mut deck.slide_mut(i).rels,
+        Place::Notes(i) => &mut deck.slide_mut(i).notes.as_mut().expect("a notes page").rels,
+        Place::Layout(m, l) => &mut deck.layout_mut(m, l).rels,
+        Place::Master(m) => &mut deck.master_mut(m).rels,
     }
 }
 
@@ -395,17 +475,6 @@ pub(crate) fn rels_mut(deck: &mut Deck, p: Place) -> &mut Rels {
 pub(crate) struct Loc {
     pub place: Place,
     pub path: Vec<usize>,
-}
-
-fn find_path(shapes: &[ShapeChoice], id: &str, path: &mut Vec<usize>) -> bool {
-    for (i, s) in shapes.iter().enumerate() {
-        path.push(i);
-        if s.id() == id || find_path(s.children(), id, path) {
-            return true;
-        }
-        path.pop();
-    }
-    false
 }
 
 /// Every place that holds objects.
@@ -427,15 +496,22 @@ pub(crate) fn places(deck: &Deck) -> Vec<Place> {
 }
 
 pub(crate) fn locate(deck: &Deck, id: &str) -> Result<Loc, Error> {
-    if !id.is_empty() {
-        for place in places(deck) {
-            let mut path = Vec::new();
-            if let Some(t) = tree(deck, place)
-                && find_path(&t.shapes, id, &mut path)
-            {
-                return Ok(Loc { place, path });
+    if !id.is_empty()
+        && let Some(loc) = deck.index().shapes.get(id)
+    {
+        let place = match loc.owner {
+            OwnerLoc::Slide(i) => Place::Slide(i),
+            OwnerLoc::Notes(i) => Place::Notes(i),
+            OwnerLoc::Layout(m, l) => Place::Layout(m, l),
+            OwnerLoc::Master(m) => Place::Master(m),
+            OwnerLoc::NotesMaster | OwnerLoc::HandoutMaster => {
+                return Err(Error::not_found("object", id));
             }
-        }
+        };
+        return Ok(Loc {
+            place,
+            path: loc.path.to_vec(),
+        });
     }
     Err(Error::not_found("object", id))
 }
@@ -478,61 +554,38 @@ pub(crate) fn valid_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// Every id in the deck (README, "Identifiers"): those a caller gives. Themes and the notes and
-/// handout masters are named apart.
-pub(crate) fn taken_ids(deck: &Deck) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
-    for s in &deck.slides {
-        out.insert(s.id.clone());
-        for e in crate::motion::effects(s) {
-            out.insert(e.id);
-        }
-        for c in s.comments.iter().flat_map(|c| c.xml.comments.iter()) {
-            out.insert(c.id.clone());
-        }
-        for c in s.threads.iter().flat_map(|c| c.xml.comments.iter()) {
-            out.insert(c.id.clone());
-            out.extend(
-                c.reply_lst
-                    .iter()
-                    .flat_map(|l| l.replies.iter())
-                    .map(|r| r.id.clone()),
-            );
-        }
-    }
-    for m in &deck.masters {
-        out.insert(m.id.clone());
-        out.extend(m.layouts.iter().map(|l| l.id.clone()));
-    }
-    out.extend(deck.sections.iter().map(|s| s.id.clone()));
-    out.extend(deck.shows.iter().map(|s| s.id.clone()));
-    out.extend(deck.assets.iter().map(|a| a.id.clone()));
-    for owner in deck.owners() {
-        crate::model::walk(owner.shapes(), &mut |s| {
-            if !s.id().is_empty() {
-                out.insert(s.id().to_owned());
-            }
-        });
-    }
-    out
-}
-
-/// Checks a new id, and takes it.
-pub(crate) fn take_id(taken: &mut BTreeSet<String>, id: &str) -> Result<(), Error> {
+/// Checks a single new id against the deck's O(1) index without allocating.
+pub(crate) fn check_new_id(deck: &Deck, id: &str) -> Result<(), Error> {
     if !valid_id(id) {
         return Err(Error::invalid(format!(
             "{id:?} is not an id: 1 to 64 of A-Z a-z 0-9 _ -"
         )));
     }
-    if !taken.insert(id.to_owned()) {
-        return Err(Error::duplicate(id));
+    if deck.is_id_taken(id) {
+        return Err(crate::error::duplicate(id));
     }
     Ok(())
 }
 
-/// An id from `base`, made unique with a suffix, and taken.
-pub(crate) fn fresh_id(taken: &mut BTreeSet<String>, base: &str) -> String {
-    crate::ids::unique(base, taken)
+/// Checks a new id against both the deck's index and IDs already claimed in the current op.
+pub(crate) fn take_id(deck: &Deck, added: &mut FxHashSet<String>, id: &str) -> Result<(), Error> {
+    check_new_id(deck, id)?;
+    if !added.insert(id.to_owned()) {
+        return Err(crate::error::duplicate(id));
+    }
+    Ok(())
+}
+
+/// An id from `base`, made unique with a suffix against the deck and `added`, and claimed.
+pub(crate) fn fresh_id(deck: &Deck, added: &mut FxHashSet<String>, base: &str) -> String {
+    let mut id = base.to_owned();
+    let mut n = 2;
+    while deck.is_id_taken(&id) || added.contains(&id) {
+        id = format!("{base}-{n}");
+        n += 1;
+    }
+    added.insert(id.clone());
+    id
 }
 
 /// The next `DrawingML` id in a tree: one more than the largest.
@@ -575,16 +628,4 @@ pub(crate) fn element<T: XmlElement>(xml: &str) -> T {
 }
 
 /// Text for XML.
-pub(crate) fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            c => out.push(c),
-        }
-    }
-    out
-}
+pub(crate) use usual_ooxml::xml::escape;

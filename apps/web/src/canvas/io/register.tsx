@@ -1,12 +1,13 @@
 // The file features' commands (CANVAS-IO): Export…, Print, Copy as PNG, and the imports.
 
+import { lazy, Suspense } from 'react';
+
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import { showToast } from '../../editor/toast.tsx';
 import { actions } from '../actions.ts';
 import { pageMedia } from '../edit/clipboard.ts';
 import type { CanvasSession } from '../session.ts';
 import { exportSource } from './context.ts';
-import { ExportDialog } from './ExportDialog.tsx';
 import type { ExportFormat } from './exportNames.ts';
 import { ExportRefused, exportElement, exportFrames } from './exportFrames.ts';
 import { exportSettings } from './exportSettings.ts';
@@ -17,12 +18,23 @@ import {
   pickPictures,
   pickVideos,
 } from './importCommands.ts';
-import { printPage } from './PrintPreview.tsx';
-import { openStorybook } from './storybook/StorybookDialog.tsx';
 
-/** Opens the Export dialog, with a format chosen ("Download as PNG Image") or the last one. */
+const LazyExportDialog = lazy(() =>
+  import('./ExportDialog.tsx').then((m) => ({ default: m.ExportDialog })),
+);
+
+/** Opens the Export dialog lazily, with a format chosen or the last one. */
 export function openExport(session: CanvasSession, format?: ExportFormat) {
-  openDialog((close) => <ExportDialog session={session} format={format} close={close} />);
+  openDialog((close) => (
+    <Suspense fallback={null}>
+      <LazyExportDialog session={session} format={format} close={close} />
+    </Suspense>
+  ));
+}
+
+/** Opens the Print preview lazily without pulling PrintPreview into CanvasChunk. */
+export function openPrintPage(session: CanvasSession) {
+  void import('./PrintPreview.tsx').then(({ printPage }) => printPage(session));
 }
 
 /**
@@ -94,7 +106,7 @@ export function register() {
     keys: ['Mod+p'],
     anywhere: true,
     enabled: ({ session }) => session.mirror.framesOnPage(session.view.page).length > 0,
-    run: ({ session }) => printPage(session),
+    run: ({ session }) => openPrintPage(session),
   });
   actions.register({
     id: 'edit.copyPng',
@@ -154,6 +166,9 @@ export function register() {
     group: 'Insert',
     edits: true,
     keywords: ['components', 'design system', 'import'],
-    run: ({ session }) => openStorybook(session),
+    run: ({ session }) =>
+      void import('./storybook/StorybookDialog.tsx').then(({ openStorybook }) =>
+        openStorybook(session),
+      ),
   });
 }

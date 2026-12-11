@@ -1,11 +1,16 @@
 //! Connector glue (SLIDES-SHAPE-014): a connector's ends glued to connection sites of other
 //! objects, as `a:stCxn` and `a:endCxn`, and moved with those objects.
 
-use super::{Place, locate, shapes, tree};
+#[cfg(feature = "views")]
+use super::shapes;
+use super::{Place, locate, tree};
 use crate::Error;
 use crate::model::{Deck, walk};
-use crate::ops::{Glue, GlueSet, ShapeSet};
+#[cfg(feature = "views")]
+use crate::ops::ShapeSet;
+use crate::ops::{Glue, GlueSet};
 use crate::pml::ShapeChoice;
+#[cfg(feature = "views")]
 use crate::view::ObjectView;
 use usual_drawingml::props::Connection;
 
@@ -64,6 +69,7 @@ fn drawing_ids(deck: &Deck, place: Place) -> Vec<(u32, String)> {
 }
 
 /// A connection site of an object in slide px, worked out from its view.
+#[cfg(feature = "views")]
 fn site(deck: &Deck, o: &ObjectView, index: u32) -> Option<(f64, f64)> {
     let (sites, w, h) = deck.connection_sites_own(&o.id).ok()?;
     let &(sx, sy) = sites.get(index as usize)?;
@@ -87,8 +93,10 @@ fn site(deck: &Deck, o: &ObjectView, index: u32) -> Option<(f64, f64)> {
 }
 
 /// A top-level connector with glue: its id and each end's object and site.
+#[cfg(feature = "views")]
 type Glued = (String, Option<(u32, u32)>, Option<(u32, u32)>);
 
+#[cfg(feature = "views")]
 fn flatten<'a>(list: &'a [ObjectView], out: &mut Vec<&'a ObjectView>) {
     for o in list {
         out.push(o);
@@ -97,6 +105,11 @@ fn flatten<'a>(list: &'a [ObjectView], out: &mut Vec<&'a ObjectView>) {
 }
 
 /// Moves the ends of a slide's glued connectors to the sites they are glued to.
+#[cfg(not(feature = "views"))]
+pub(crate) fn reroute(_deck: &mut Deck, _place: Place) {}
+
+/// Moves the ends of a slide's glued connectors to the sites they are glued to.
+#[cfg(feature = "views")]
 pub(crate) fn reroute(deck: &mut Deck, place: Place) {
     let Place::Slide(i) = place else { return };
     let Some(t) = tree(deck, place) else { return };

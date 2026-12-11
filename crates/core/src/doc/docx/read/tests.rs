@@ -32,10 +32,13 @@ fn a_document_found_where_its_relationships_say_without_styles_is_word_s_default
     // With no styles, Word's text is Times New Roman 10, single spaced, nothing after.
     let p = &read.doc.paragraphs().next().unwrap();
     assert_eq!(p.runs[0].text, "Strict");
-    assert_eq!(p.runs[0].marks.font.as_deref(), Some("Times New Roman"));
-    assert_eq!(p.runs[0].marks.size, Some(10.0));
-    assert_eq!(p.line_spacing, Some(1.0));
-    assert_eq!(p.space_after, Some(0.0));
+    assert_eq!(
+        p.runs[0].marks.font().map(String::as_str),
+        Some("Times New Roman")
+    );
+    assert_eq!(p.runs[0].marks.size(), Some(10.0));
+    assert_eq!(p.props().line_spacing, Some(1.0));
+    assert_eq!(p.props().space_after, Some(0.0));
     assert_eq!(read.doc.blocks.len(), 2);
     assert_eq!(read.doc.page, LETTER);
 }
@@ -157,16 +160,16 @@ fn docs_file_015_relationship_ids_are_local_to_the_story() {
     .unwrap();
     let p = read.doc.paragraphs().next().unwrap();
     assert_eq!(
-        p.runs[0].marks.link.as_deref(),
+        p.runs[0].marks.link().map(String::as_str),
         Some("https://body.example/")
     );
     let runs = &read.doc.footer[0].runs;
     assert_eq!(
-        runs[0].marks.link.as_deref(),
+        runs[0].marks.link().map(String::as_str),
         Some("mailto:footer@example.org")
     );
-    assert_eq!(runs[2].marks.object, Some(DocObject::Pages));
-    assert_eq!(runs[2].marks.bold, Some(true));
+    assert_eq!(runs[2].marks.object(), Some(&DocObject::Pages));
+    assert_eq!(runs[2].marks.bold(), Some(true));
     assert!(read.left_out.is_empty());
 }
 
@@ -267,14 +270,14 @@ fn docs_file_021_to_024_word_ranges_replies_and_tracked_breaks() {
     assert_eq!(opened.comments[2].from, place("p1", 0));
     assert_eq!(opened.comments[2].to, place("p1", 5));
     let p = opened.doc.blocks[1].paragraph().unwrap();
-    let inserted = p.inserted.as_ref().unwrap();
+    let inserted = p.props().inserted.as_ref().unwrap();
     assert_eq!(inserted.id, "91");
     assert!((inserted.time - 1_704_106_800_000.0).abs() < 0.01);
-    assert_eq!(p.joined.as_ref().unwrap().id, "92");
-    assert_eq!(p.runs[0].marks.inserted.as_ref().unwrap().id, "9");
+    assert_eq!(p.props().joined.as_ref().unwrap().id, "92");
+    assert_eq!(p.runs[0].marks.inserted().unwrap().id, "9");
     let first = &opened.doc.blocks[0].paragraph().unwrap().runs[1];
     assert_eq!(first.text, "old");
-    assert_eq!(first.marks.deleted.as_ref().unwrap().id, "5");
+    assert_eq!(first.marks.deleted().unwrap().id, "5");
     let book = Document::from_doc(opened.doc.clone(), opened.comments.clone()).unwrap();
     let again = read(&book.docx("d").unwrap()).unwrap();
     assert_eq!(again.comments, opened.comments);
@@ -294,8 +297,8 @@ fn a_column_break_inside_a_word_run_preserves_the_text_and_marks_on_both_sides()
     assert_eq!(ps.len(), 2);
     assert_eq!(ps[0].runs[0].text, "Left");
     assert_eq!(ps[1].runs[0].text, "Right");
-    assert_eq!(ps[1].runs[0].marks.bold, Some(true));
-    assert_eq!(ps[1].column_break_before, Some(true));
+    assert_eq!(ps[1].runs[0].marks.bold(), Some(true));
+    assert_eq!(ps[1].props().column_break_before, Some(true));
     assert_eq!(read.doc.page.columns.unwrap().count, 2);
     assert_eq!(read.left_out.breaks, 0);
 }
@@ -303,16 +306,20 @@ fn a_column_break_inside_a_word_run_preserves_the_text_and_marks_on_both_sides()
 // DOCS-PIC-108 and B31. Inspect Word's XML independently of the importer's unit conversions.
 #[test]
 fn inline_picture_extents_ids_and_surrounding_block_order() {
-    // A file written before assets: its pictures hold their bytes.
-    let object = serde_json::json!({"kind":"picture","format":"gif","bytes":"R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7","width":225,"height":135});
-    let (doc, assets) = usual_ooxml::asset::reading(|| {
-        serde_json::from_value::<Doc>(serde_json::json!({"page":LETTER,"blocks":[
-            {"kind":"paragraph","id":"p1","style":"Normal","runs":[{"text":"before"},{"text":"\u{fffc}","object":object}]},
-            {"kind":"table","id":"t","columns":[72],"rows":[{"id":"r","cells":[{"id":"c","paragraphs":[{"id":"cell","style":"Normal"}]}]}]},
-            {"kind":"paragraph","id":"p2","style":"Normal","runs":[{"text":"\u{fffc}","object":object},{"text":"after"}]}
-        ]}))
-    });
-    let bytes = crate::Document::from_doc(doc.unwrap(), vec![])
+    let mut assets = crate::Assets::default();
+    let id = assets.add(
+        &usual_base::asset::from_base64("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
+            .unwrap(),
+    );
+    let object =
+        serde_json::json!({"kind":"picture","format":"gif","asset":id,"width":225,"height":135});
+    let doc: Doc = serde_json::from_value(serde_json::json!({"page":LETTER,"blocks":[
+        {"kind":"paragraph","id":"p1","style":"Normal","runs":[{"text":"before"},{"text":"\u{fffc}","object":object}]},
+        {"kind":"table","id":"t","columns":[72],"rows":[{"id":"r","cells":[{"id":"c","paragraphs":[{"id":"cell","style":"Normal"}]}]}]},
+        {"kind":"paragraph","id":"p2","style":"Normal","runs":[{"text":"\u{fffc}","object":object},{"text":"after"}]}
+    ]}))
+    .unwrap();
+    let bytes = crate::Document::from_doc(doc, vec![])
         .unwrap()
         .with_assets(&assets)
         .docx("Ordered drawings")
@@ -377,7 +384,7 @@ fn docs_para_103_heading_levels_follow_style_links_and_start_overrides() {
     ] {
         assert_eq!(
             doc.paragraphs()
-                .filter_map(|p| p.label.as_deref())
+                .filter_map(|p| p.props().label.as_deref())
                 .collect::<Vec<_>>(),
             ["3", "3.1", "3.1.1", "4", "4.1"]
         );
@@ -392,8 +399,8 @@ fn docs_section_001_imported_breaks_keep_their_positions() {
     let imported = read(&docx(&[("word/document.xml", &main)])).unwrap();
     let mut ps = imported.doc.paragraphs();
     assert_eq!(ps.next().unwrap().runs[0].text, "A\u{2028}B");
-    assert_eq!(ps.next().unwrap().page_break_before, Some(true));
-    assert_eq!(ps.next().unwrap().page_break_before, Some(true));
+    assert_eq!(ps.next().unwrap().props().page_break_before, Some(true));
+    assert_eq!(ps.next().unwrap().props().page_break_before, Some(true));
     drop(ps);
 
     let file = crate::Document::from_doc(imported.doc, vec![])
@@ -438,6 +445,7 @@ fn docs_section_002_margin_variants_numbering_and_sections_round_trip() {
         let cover = doc.blocks[0]
             .paragraph()
             .unwrap()
+            .props()
             .section_end
             .as_ref()
             .unwrap()
@@ -456,8 +464,8 @@ fn docs_section_002_margin_variants_numbering_and_sections_round_trip() {
         assert_eq!(body.start, Some(crate::SectionStart::OddPage));
         assert_eq!(body.stories[0].variant, crate::MarginVariant::Even);
         let runs = &body.stories[0].paragraphs[0].runs;
-        assert_eq!(runs[1].marks.object, Some(DocObject::Tab));
-        assert_eq!(runs[2].marks.object, Some(DocObject::SectionPages));
+        assert_eq!(runs[1].marks.object(), Some(&DocObject::Tab));
+        assert_eq!(runs[2].marks.object(), Some(&DocObject::SectionPages));
         assert!(doc.page.width > doc.page.height);
         assert_eq!(doc.page.columns.as_ref().unwrap().count, 2);
         let mut book = crate::Document::from_doc(doc, vec![]).unwrap();
@@ -531,6 +539,7 @@ fn docs_section_002_sections_with_different_even_page_policies() {
     let cover = doc.blocks[0]
         .paragraph()
         .unwrap()
+        .props()
         .section_end
         .as_ref()
         .unwrap()
@@ -743,7 +752,7 @@ fn docs_file_028_office_math_retains_structure_and_surrounding_runs() {
     let imported = read(&docx(&[("word/document.xml", &main)])).unwrap();
     let runs = &imported.doc.paragraphs().next().unwrap().runs;
     assert_eq!(runs.len(), 3);
-    let object = runs[1].marks.object.clone();
+    let object = runs[1].marks.object().cloned();
     let model = crate::Document::from_doc(imported.doc, vec![]).unwrap();
     let bytes = model.docx("Math").unwrap();
     let main = Archive::new(&bytes)
@@ -757,8 +766,10 @@ fn docs_file_028_office_math_retains_structure_and_surrounding_runs() {
     );
     let again = read(&bytes).unwrap();
     assert_eq!(
-        again.doc.paragraphs().next().unwrap().runs[1].marks.object,
-        object
+        again.doc.paragraphs().next().unwrap().runs[1]
+            .marks
+            .object(),
+        object.as_ref()
     );
     assert!(again.left_out.is_empty());
 }
@@ -774,15 +785,15 @@ fn docs_file_028_word_text_box_keeps_its_equation_as_an_object() {
     let opened = read(&docx(&[("word/document.xml", &main)])).unwrap();
     let model = crate::Document::from_doc(opened.doc, vec![]).unwrap();
     let again = read(&model.docx("Math in a text box").unwrap()).unwrap();
-    let Some(DocObject::Shape(shape)) = &again.doc.blocks[0].paragraph().unwrap().runs[0]
+    let Some(DocObject::Shape(shape)) = again.doc.blocks[0].paragraph().unwrap().runs[0]
         .marks
-        .object
+        .object()
     else {
         panic!("missing text box");
     };
     let story = shape.story.as_ref().expect("text box with Office Math");
     assert!(matches!(
-        story.paragraphs[0].runs[0].marks.object,
+        story.paragraphs[0].runs[0].marks.object(),
         Some(DocObject::Equation { .. })
     ));
 }
@@ -857,11 +868,10 @@ fn docs_file_028_altchunk_stays_between_paragraphs_with_its_content_type() {
     assert_eq!(mark.name, "Attachment");
     assert_eq!((&mark.range.from.paragraph, mark.range.from.at), (&p.id, 0));
     assert_eq!((&mark.range.to.paragraph, mark.range.to.at), (&p.id, 1));
-    let Some(DocObject::Attachment { parts, .. }) = &again.doc.blocks[1].paragraph().unwrap().runs
+    let Some(DocObject::Attachment { parts, .. }) = again.doc.blocks[1].paragraph().unwrap().runs
         [0]
     .marks
-    .object
-    else {
+    .object() else {
         panic!("missing chunk")
     };
     assert_eq!(

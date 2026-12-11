@@ -91,7 +91,7 @@ fn entry<'a>(e: &'a Element, ex: &HashMap<String, &Element>) -> Option<Entry<'a>
             .and_then(|s| s.parse().ok())
             .filter(|v: &f64| v.is_finite() && *v >= 0.0),
     };
-    message.check().ok()?;
+    crate::comments::check_comment(&message).ok()?;
     Some(Entry {
         word_id: e.attr(W, "id")?,
         para: last,

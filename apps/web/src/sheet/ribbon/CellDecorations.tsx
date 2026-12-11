@@ -2,54 +2,207 @@ import {
   type CellFormat,
   type CellView,
   type ConditionalFormat,
+  type ConditionalRule,
   formatNumber,
   type Range,
   type Workbook,
 } from '@usual-office/core/sheets';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 
-import { cellKey, useEditor } from '../editor.tsx';
+import { cellKey, rangesTouchedSince, useEditor, workbookEpoch } from '../editor.tsx';
 import { ConditionalIcon } from './ConditionalIcon.tsx';
 import { barFill, borderStroke } from './home/conditionalVisuals.tsx';
 
 const EMPTY_CONDITIONS = new Map<string, ConditionalFormat>();
-let rulesCache:
-  { workbook: Workbook; sheet: string; rulesVersion: number; hasRules: boolean } | undefined;
+const EMPTY_RULES: ConditionalRule[] = [];
 
-function hasConditionalRules(workbook: Workbook, sheet: string, rulesVersion: number): boolean {
+type CachedRules = {
+  workbook: Workbook;
+  sheet: string;
+  rulesVersion: number;
+  rules: ConditionalRule[];
+  readsOutside: boolean;
+  targets: { sheet: string; range: Range }[];
+};
+
+let rulesCache: CachedRules | undefined;
+
+function ruleMayReadOutside(rule: ConditionalRule): boolean {
+  const { effect } = rule;
+  if (effect.type === 'cellValue') return true;
+  if (effect.type === 'condition') return effect.condition.type === 'customFormula';
+  if (effect.type === 'dataBar') {
+    return effect.min?.type === 'formula' || effect.max?.type === 'formula';
+  }
+  if (effect.type === 'colorScale') {
+    return effect.stops.some((s) => s.at.type === 'formula');
+  }
+  if (effect.type === 'icons') {
+    return effect.thresholds.some((t) => t.type === 'formula');
+  }
+  return false;
+}
+
+function cachedRules(workbook: Workbook, sheet: string, rulesVersion: number): CachedRules {
   if (
     rulesCache &&
     rulesCache.workbook === workbook &&
     rulesCache.sheet === sheet &&
     rulesCache.rulesVersion === rulesVersion
   ) {
-    return rulesCache.hasRules;
+    return rulesCache;
   }
-  const hasRules = workbook.conditionalRules(sheet).length > 0;
-  rulesCache = { workbook, sheet, rulesVersion, hasRules };
-  return hasRules;
+  const read = workbook.conditionalRules(sheet);
+  const rules = read.length === 0 ? EMPTY_RULES : read;
+  const readsOutside = rules.some(ruleMayReadOutside);
+  const targets = readsOutside
+    ? []
+    : rules.flatMap((rule) => rule.ranges.map((range) => ({ sheet, range })));
+  rulesCache = { workbook, sheet, rulesVersion, rules, readsOutside, targets };
+  return rulesCache;
 }
 
+type WindowCache = {
+  workbook: Workbook;
+  sheet: string;
+  rulesVersion: number;
+  cellsVersion: number;
+  formatsVersion: number;
+  epoch: number;
+  startRow: number | undefined;
+  endRow: number | undefined;
+  startCol: number | undefined;
+  endCol: number | undefined;
+  map: Map<string, ConditionalFormat>;
+};
+
+function createConditionalWindowReader() {
+  let prev: WindowCache | undefined;
+  return (
+    hasRules: boolean,
+    rulesInfo: ReturnType<typeof cachedRules>,
+    workbook: Workbook,
+    sheet: string,
+    rulesVersion: number,
+    cellsVersion: number,
+    formatsVersion: number,
+    startRow: number | undefined,
+    endRow: number | undefined,
+    startCol: number | undefined,
+    endCol: number | undefined,
+  ): Map<string, ConditionalFormat> => {
+    if (!hasRules) {
+      prev = undefined;
+      return EMPTY_CONDITIONS;
+    }
+    const epoch = workbookEpoch(workbook);
+    if (
+      prev &&
+      prev.workbook === workbook &&
+      prev.sheet === sheet &&
+      prev.rulesVersion === rulesVersion &&
+      prev.startRow === startRow &&
+      prev.endRow === endRow &&
+      prev.startCol === startCol &&
+      prev.endCol === endCol
+    ) {
+      if (prev.cellsVersion === cellsVersion && prev.formatsVersion === formatsVersion) {
+        return prev.map;
+      }
+      if (
+        !rulesInfo.readsOutside &&
+        !rangesTouchedSince(
+          workbook,
+          sheet,
+          prev.epoch,
+          epoch,
+          prev.cellsVersion,
+          cellsVersion,
+          rulesInfo.targets,
+        )
+      ) {
+        prev.cellsVersion = cellsVersion;
+        prev.formatsVersion = formatsVersion;
+        prev.epoch = epoch;
+        return prev.map;
+      }
+    }
+    const map = readConditions(workbook, sheet, startRow, endRow, startCol, endCol);
+    prev = {
+      workbook,
+      sheet,
+      rulesVersion,
+      cellsVersion,
+      formatsVersion,
+      epoch,
+      startRow,
+      endRow,
+      startCol,
+      endCol,
+      map,
+    };
+    return map;
+  };
+}
+
+const EMPTY_RULES_INFO: CachedRules = {
+  workbook: undefined as unknown as Workbook,
+  sheet: '',
+  rulesVersion: -1,
+  rules: EMPTY_RULES,
+  readsOutside: false,
+  targets: [],
+};
+
 export function useConditionalWindow(window: Range | undefined) {
-  const { workbook, sheet, version, parts } = useEditor();
-  const hasRules = hasConditionalRules(workbook, sheet, parts.conditionalRules);
-  const startRow = window?.startRow,
-    endRow = window?.endRow;
-  const startCol = window?.startCol,
-    endCol = window?.endCol;
+  const { workbook, sheet, sheets, parts } = useEditor();
+  const sheetHasRules = sheets.find((s) => s.id === sheet)?.hasConditionalRules ?? true;
+  const rulesVersion = parts.conditionalRules;
+  const cellsVersion = parts.cells;
+  const formatsVersion = parts.formats;
+  const rulesInfo = sheetHasRules ? cachedRules(workbook, sheet, rulesVersion) : EMPTY_RULES_INFO;
+  const hasRules = sheetHasRules && rulesInfo.rules.length > 0;
+  const startRow = window?.startRow;
+  const endRow = window?.endRow;
+  const startCol = window?.startCol;
+  const endCol = window?.endCol;
+  const [readWindow] = useState(createConditionalWindowReader);
+
   return useMemo(
     () =>
-      hasRules
-        ? readConditions(workbook, sheet, version, startRow, endRow, startCol, endCol)
-        : EMPTY_CONDITIONS,
-    [hasRules, workbook, sheet, version, startRow, endRow, startCol, endCol],
+      readWindow(
+        hasRules,
+        rulesInfo,
+        workbook,
+        sheet,
+        rulesVersion,
+        cellsVersion,
+        formatsVersion,
+        startRow,
+        endRow,
+        startCol,
+        endCol,
+      ),
+    [
+      readWindow,
+      hasRules,
+      rulesInfo,
+      workbook,
+      sheet,
+      rulesVersion,
+      cellsVersion,
+      formatsVersion,
+      startRow,
+      endRow,
+      startCol,
+      endCol,
+    ],
   );
 }
 
 function readConditions(
   workbook: Workbook,
   sheet: string,
-  _version: number,
   startRow: number | undefined,
   endRow: number | undefined,
   startCol: number | undefined,
@@ -85,12 +238,21 @@ export function withConditionalNumber(
 ) {
   const format = condition?.format?.numberFormat;
   if (!cell || cell.value.type !== 'number' || format === undefined) return cell;
-  const shown = formatNumber(cell.value.value, format ?? undefined);
   const { color: _color, fill: _fill, ...view } = cell;
+  const formattedNumber =
+    (format?.kind ?? 'automatic') !== 'automatic' || format?.pattern !== undefined;
+  if (condition?.shown !== undefined) {
+    return {
+      ...view,
+      display: condition.shown,
+      formattedNumber,
+    };
+  }
+  const shown = formatNumber(cell.value.value, format ?? undefined);
   return {
     ...view,
     display: shown.text,
-    formattedNumber: (format?.kind ?? 'automatic') !== 'automatic' || format?.pattern !== undefined,
+    formattedNumber,
     ...(shown.color === undefined ? {} : { color: shown.color }),
     ...(shown.fill === undefined ? {} : { fill: shown.fill }),
   };

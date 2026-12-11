@@ -9,7 +9,7 @@ use super::drawing::check_anchor;
 use super::pivot_values::contextual_values;
 use super::{MAX_CELLS, arm_id, unknown};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
@@ -22,6 +22,42 @@ pub enum PivotSource {
     Range { sheet: String, range: Range },
     Table { table: String },
     Missing,
+}
+
+impl PivotSource {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "range" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "sheet" => sheet: String, req "range" => range: Range },
+                Self::Range { sheet, range }
+            ),
+            "table" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "table" => table: String },
+                Self::Table { table }
+            ),
+            "missing" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::Missing),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["range", "table", "missing"],
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for PivotSource {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,7 +166,7 @@ pub enum PivotTopBy {
 }
 
 /// What a value filter keeps: the items whose value of its value field passes.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
@@ -174,6 +210,68 @@ pub enum PivotValueCondition {
         by: PivotTopBy,
         bottom: bool,
     },
+}
+
+impl PivotValueCondition {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "equal" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "value" => value: f64 }, Self::Equal { value })
+            }
+            "notEqual" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "value" => value: f64 }, Self::NotEqual { value })
+            }
+            "greater" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "value" => value: f64 }, Self::Greater { value })
+            }
+            "greaterOrEqual" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "value" => value: f64 }, Self::GreaterOrEqual { value })
+            }
+            "less" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "value" => value: f64 }, Self::Less { value })
+            }
+            "lessOrEqual" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "value" => value: f64 }, Self::LessOrEqual { value })
+            }
+            "between" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "from" => from: f64, req "to" => to: f64 }, Self::Between { from, to })
+            }
+            "notBetween" => {
+                usual_base::de_map!(obj, Self, deny("type"), { req "from" => from: f64, req "to" => to: f64 }, Self::NotBetween { from, to })
+            }
+            "top" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "count" => count: f64, req "by" => by: PivotTopBy, req "bottom" => bottom: bool },
+                Self::Top { count, by, bottom }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &[
+                    "equal",
+                    "notEqual",
+                    "greater",
+                    "greaterOrEqual",
+                    "less",
+                    "lessOrEqual",
+                    "between",
+                    "notBetween",
+                    "top",
+                ],
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for PivotValueCondition {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 /// Excel's Value Filters, on a row or column field: its items (within each item around them)
@@ -680,7 +778,7 @@ impl Workbook {
             return Err(invalid("invalid timeline date range or source"));
         }
         valid_values(&slicer.selected)?;
-        usual_ooxml::sort::sort(&mut slicer.pivots);
+        usual_base::sort::sort(&mut slicer.pivots);
         slicer.pivots.dedup();
         if let Some(table) = &slicer.table {
             if !slicer.pivots.is_empty() {
@@ -1040,7 +1138,7 @@ fn left_out_of(
     let mut out = Vec::new();
     for mut group in siblings.into_values() {
         // Largest first for Top, smallest for Bottom; an item without a value never kept.
-        usual_ooxml::sort::sort_by(&mut group, |a, b| match (a.1, b.1) {
+        usual_base::sort::sort_by(&mut group, |a, b| match (a.1, b.1) {
             (Some(x), Some(y)) if bottom => x.total_cmp(&y),
             (Some(x), Some(y)) => y.total_cmp(&x),
             (Some(_), None) => std::cmp::Ordering::Less,
@@ -1513,7 +1611,7 @@ impl Report {
                 .iter()
                 .filter_map(|item| item.last())
                 .all(|key| *key == Key::Empty || month_rank(key).is_some());
-            usual_ooxml::sort::sort_by(items, |a, b| {
+            usual_base::sort::sort_by(items, |a, b| {
                 sibling_order(
                     sort,
                     (a.last().expect("a prefix"), sort_value(a)),
@@ -1552,7 +1650,7 @@ impl Report {
             }
         }
         if months.iter().any(|&month| month) {
-            usual_ooxml::sort::sort_by(&mut columns, |a, b| {
+            usual_base::sort::sort_by(&mut columns, |a, b| {
                 a.iter()
                     .zip(*b)
                     .zip(&months)

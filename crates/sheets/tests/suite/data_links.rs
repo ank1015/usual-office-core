@@ -32,13 +32,13 @@ fn currency(workbook: &mut Workbook, address: &str) {
         .apply(Op::SetFormat {
             sheet: FIRST.into(),
             range: range(address),
-            format: FormatPatch {
+            format: Box::new(FormatPatch {
                 number_format: Change::Set(NumberFormat {
                     kind: NumberFormatKind::Currency,
                     pattern: None,
                 }),
                 ..FormatPatch::default()
-            },
+            }),
         })
         .unwrap();
 }
@@ -67,7 +67,7 @@ fn columns(names: &[&str]) -> Vec<LinkColumn> {
 
 fn name(id: &str, name: &str, refers_to: &str) -> Op {
     Op::SetDefinedName {
-        definition: DefinedName {
+        definition: Box::new(DefinedName {
             id: id.into(),
             name: name.into(),
             sheet: FIRST.into(),
@@ -75,7 +75,7 @@ fn name(id: &str, name: &str, refers_to: &str) -> Op {
             comment: None,
             scope: None,
             anchor: None,
-        },
+        }),
     }
 }
 
@@ -341,12 +341,12 @@ fn reference(anchor: &str, shown: &str) -> LinkReference {
 
 fn link(anchor: &str, shown: &str, cached: Option<LinkValue>) -> Op {
     Op::SetDataLink {
-        link: DataLink {
+        link: Box::new(DataLink {
             link: reference(anchor, shown),
             cached,
             checked: if anchor.is_empty() { 0.0 } else { 1.0 },
             error: None,
-        },
+        }),
     }
 }
 
@@ -409,7 +409,7 @@ fn link_sheet_002_errors_and_cached_values() {
     };
     workbook
         .apply(Op::SetDataLink {
-            link: failed.clone(),
+            link: Box::new(failed.clone()),
         })
         .unwrap();
     set(&mut workbook, "A1", "=Notes#Intro");
@@ -430,7 +430,11 @@ fn link_sheet_002_errors_and_cached_values() {
             },
         ],
     });
-    workbook.apply(Op::SetDataLink { link: failed }).unwrap();
+    workbook
+        .apply(Op::SetDataLink {
+            link: Box::new(failed),
+        })
+        .unwrap();
     // It keeps its cached value; text is its paragraphs joined by line breaks.
     assert_eq!(value(&workbook, "A1"), Value::Text("First\nSecond".into()));
     // An unknown name is no link the workbook has.
@@ -621,7 +625,7 @@ fn paste_link(workbook: &mut Workbook, source: &str, at: &str) {
         .apply(Op::PasteRange {
             sheet: FIRST.into(),
             at: to,
-            source: copied,
+            source: Box::new(copied),
             mode: usual_sheets::PasteMode::LinkToSource,
         })
         .unwrap();
@@ -661,7 +665,7 @@ fn link_sheet_004_paste_link_writes_formulas_as_excel_does() {
         .apply(Op::PasteRange {
             sheet: FIRST.into(),
             at: usual_sheets::CellRef::from_a1("G1").unwrap(),
-            source: copied,
+            source: Box::new(copied),
             mode: usual_sheets::PasteMode::LinkToSource,
         })
         .unwrap();

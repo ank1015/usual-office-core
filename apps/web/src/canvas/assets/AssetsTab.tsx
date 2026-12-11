@@ -3,7 +3,7 @@
 // drag places it in the frame under the pointer, or as a new frame on empty canvas.
 
 import type { Canvas, CatalogEntry, Op } from '@usual-office/core/canvas';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
@@ -13,6 +13,12 @@ import { showToast } from '../../editor/toast.tsx';
 import { editOf, toLocal } from '../edit/controller.ts';
 import { CONTAINER_TAGS } from '../edit/transfer.ts';
 import { stageCenter } from '../io/context.ts';
+import {
+  useCanvasComponents,
+  useCanvasComponentsVersion,
+  useCanvasLibraryState,
+  useCanvasTokensVersion,
+} from '../mirror.ts';
 import { type CanvasSession, useCanvasView } from '../session.ts';
 import { useContextMenu } from '../shell/ContextMenu.tsx';
 import type { SlotProps } from '../slots.tsx';
@@ -23,7 +29,6 @@ import { Check, DIALOG, IconButton, Section } from '../ui/index.ts';
 import {
   behindTabs,
   libraryCards,
-  pendingUpdates,
   pullAllOps,
   updateEverywhere,
   updateReport,
@@ -41,9 +46,7 @@ import {
   linked,
   lockedTarget,
   matching,
-  ownCards,
   placeOps,
-  unpublishedCount,
 } from './logic.ts';
 import { openImport } from './ImportDialog.tsx';
 import { ComponentPreview } from './Preview.tsx';
@@ -410,25 +413,44 @@ function openLibraryTab(session: CanvasSession, tab: string) {
 }
 
 export function AssetsTab({ session }: SlotProps) {
-  useCanvasView(session, (v) => v.generation);
+  // Domain mirror subscriptions instead of global `v.generation` (zero re-render on unrelated edits).
+  const components = useCanvasComponents(session);
+  const libraryState = useCanvasLibraryState(session);
+  const componentsVersion = useCanvasComponentsVersion(session);
+  const tokensVersion = useCanvasTokensVersion(session);
   // Viewing turns the editing controls off.
-  useCanvasView(session, selectViewing);
+  const viewing = useCanvasView(session, selectViewing);
   const libraries = useLibraries(session);
   const { canvas } = session;
   const [query, setQuery] = useState('');
   const [renaming, setRenaming] = useState<string>();
   const [updating, setUpdating] = useState(false);
   const menu = useContextMenu();
-  const own = ownCards(canvas);
+  const own = useMemo(
+    () =>
+      [...components].toSorted((a, b) =>
+        a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
+      ),
+    [components],
+  );
   const cards = matching(own, query);
-  const waiting = unpublishedCount(canvas);
-  const updates = pendingUpdates(canvas);
-  const publication = canvas.publication();
+  const waiting = useMemo(
+    () => (componentsVersion >= 0 ? session.mirror.publishPreview().length : 0),
+    [session.mirror, componentsVersion],
+  );
+  const updates = useMemo(
+    () => libraryState.libraryUpdates.filter((u) => 'component' in u),
+    [libraryState.libraryUpdates],
+  );
+  const publication = libraryState.publication;
   const consumers = consumersOf(session);
   const behind = behindTabs(publication, consumers);
   const workbook = workbookOf(session);
-  const tokens = hash(canvas.tokensCss());
-  const off = session.viewing;
+  const tokens = useMemo(
+    () => (tokensVersion >= 0 ? hash(canvas.tokensCss()) : ''),
+    [canvas, tokensVersion],
+  );
+  const off = viewing;
 
   const ownItem = (card: CatalogEntry): CardItem => ({
     id: card.id,

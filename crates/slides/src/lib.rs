@@ -7,32 +7,42 @@
 pub mod api;
 mod apply;
 pub mod chart;
+mod checkpoint;
+#[cfg(feature = "views")]
 pub mod display;
 mod edit;
+#[cfg(feature = "views")]
 pub mod editing;
 mod error;
+#[cfg(feature = "views")]
 pub mod fonts;
 mod ids;
+#[cfg(feature = "views")]
 pub mod insert;
+#[cfg(feature = "json-snapshots")]
 mod json;
 pub mod model;
 pub mod motion;
 pub mod ops;
+#[cfg(feature = "views")]
 pub mod pages;
 pub mod pml;
 #[cfg(feature = "files")]
 pub mod pptx;
+#[cfg(feature = "views")]
 pub mod reads;
 pub mod resolve;
 #[cfg(feature = "schema")]
 pub mod schema;
 pub mod styles;
-#[cfg(feature = "files")]
 pub mod template;
 pub mod timing;
+#[cfg(feature = "views")]
 pub mod view;
+pub(crate) mod xml_serde;
 
 pub use error::Error;
+#[cfg(feature = "json-snapshots")]
 pub use json::{FORMAT, VERSION};
 pub use model::Deck;
 pub use usual_drawingml as drawingml;
@@ -55,12 +65,4 @@ impl Deck {
 }
 
 /// The SHA-256 of bytes, in lowercase hex, as assets name it (SLIDES-MODEL-015).
-pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-    usual_ooxml::asset::sha256(bytes)
-        .iter()
-        .fold(String::new(), |mut s, b| {
-            let _ = write!(s, "{b:02x}");
-            s
-        })
-}
+pub(crate) use usual_base::asset::id as sha256_hex;

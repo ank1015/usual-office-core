@@ -3,7 +3,7 @@
 
 import type { Shortcut } from '../../shortcuts.ts';
 import { alignShortcuts, numberShortcuts, textShortcuts } from './format.ts';
-import { openFormatCells } from './FormatCellsPane.tsx';
+import { openFormatCells } from './formatCells.ts';
 import { autoSum, insertSheet, openGoTo } from './menus.tsx';
 
 export const homeShortcuts: Shortcut[] = [

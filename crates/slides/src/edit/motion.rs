@@ -8,7 +8,7 @@
     clippy::too_many_lines
 )]
 
-use super::{Place, fragment, locate, take_id, taken_ids};
+use super::{Place, check_new_id, fragment, locate};
 use crate::Error;
 use crate::model::Deck;
 use crate::motion::{Placed, Start};
@@ -248,7 +248,7 @@ pub(crate) fn set_transition(
         }
     };
     for i in slides_of(deck, slides)? {
-        deck.slides[i].xml.transition = slot.clone().map(Box::new);
+        deck.slide_mut(i).xml.transition = slot.clone().map(Box::new);
     }
     Ok(())
 }
@@ -260,7 +260,7 @@ pub(crate) fn set_advance(
 ) -> Result<(), Error> {
     advance_attrs(Some(advance))?;
     for i in slides_of(deck, slides)? {
-        let x = &mut deck.slides[i].xml;
+        let x = &mut deck.slide_mut(i).xml;
         let slot = x
             .transition
             .get_or_insert_with(|| Box::new(fragment("<p:transition/>").expect("a transition")));
@@ -317,8 +317,7 @@ pub(crate) struct NewEffect<'a> {
 }
 
 pub(crate) fn add_effect(deck: &mut Deck, e: &NewEffect<'_>) -> Result<(), Error> {
-    let mut taken = taken_ids(deck);
-    take_id(&mut taken, e.id)?;
+    check_new_id(deck, e.id)?;
     check_ms(e.delay, "delay")?;
     if let Some(d) = e.duration {
         check_ms(d, "duration")?;
@@ -336,7 +335,7 @@ pub(crate) fn add_effect(deck: &mut Deck, e: &NewEffect<'_>) -> Result<(), Error
     let mut node =
         crate::motion::preset_node(e.id, e.class, e.preset, e.direction, spid, e.duration)
             .map_err(Error::invalid)?;
-    let slide = &mut deck.slides[i];
+    let slide = deck.slide_mut(i);
     let mut placed = slide
         .xml
         .timing
@@ -377,7 +376,7 @@ pub(crate) fn delete_effects(deck: &mut Deck, effects: &[String]) -> Result<(), 
     for id in effects {
         let (i, mut placed, k) = find_effect(deck, id)?;
         placed.remove(k);
-        let slide = &mut deck.slides[i];
+        let slide = deck.slide_mut(i);
         crate::motion::put(&mut slide.xml.timing, placed);
         if let Some(t) = slide.xml.timing.as_deref_mut() {
             crate::motion::prune_builds(t);
@@ -393,7 +392,7 @@ pub(crate) fn move_effect(deck: &mut Deck, effect: &str, to: usize) -> Result<()
     }
     let p = placed.remove(k);
     placed.insert(to, p);
-    crate::motion::put(&mut deck.slides[i].xml.timing, placed);
+    crate::motion::put(&mut deck.slide_mut(i).xml.timing, placed);
     Ok(())
 }
 
@@ -411,6 +410,6 @@ pub(crate) fn update_effect(deck: &mut Deck, effect: &str, set: &EffectSet) -> R
         check_ms(d, "duration")?;
         crate::motion::set_duration(&mut p.node, d);
     }
-    crate::motion::put(&mut deck.slides[i].xml.timing, placed);
+    crate::motion::put(&mut deck.slide_mut(i).xml.timing, placed);
     Ok(())
 }

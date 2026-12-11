@@ -65,7 +65,7 @@ fn compile_wildcard(pattern: &str) -> Vec<WildToken> {
 }
 
 impl Criterion {
-    pub(super) fn new(value: &Value) -> Self {
+    pub(super) fn new(value: &Value, year: i32) -> Self {
         let equal = |target| Self {
             op: Op::Equal,
             target,
@@ -93,7 +93,7 @@ impl Criterion {
             } else {
                 Target::ExactText(String::new())
             }
-        } else if let Ok(n) = numeric_text(rest) {
+        } else if let Ok(n) = numeric_text(rest, year) {
             Target::Number(n)
         } else if rest.eq_ignore_ascii_case("true") {
             Target::Bool(true)

@@ -1,86 +1,67 @@
-//! The picture bytes this page was given, by asset ID (CHANGE-ASSET-001). Each document and
-//! workbook keeps the bytes its content names; the page keeps every asset any of them was
-//! given, so that a copy opened from JSON without the bytes, or an operation naming bytes added
-//! first, finds them. An ID is the bytes' SHA-256, so one asset is the same bytes everywhere.
-use std::cell::RefCell;
-use usual_core::Assets;
+//! Stateless asset validation, SHA-256 hashing, and direct JS `Uint8Array` helpers.
+//!
+//! Page-wide asset sharing across split per-engine WASM modules lives in JS
+//! (`packages/core/src/assets.ts`) so no WASM module retains process-global mutable asset state.
+use usual_base::ImageFormat;
 use wasm_bindgen::prelude::*;
 
-thread_local! {
-    static PAGE: RefCell<Assets> = RefCell::new(Assets::default());
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_name = Uint8Array, typescript_type = "Uint8Array")]
+    pub type JsUint8Array;
+
+    #[wasm_bindgen(constructor, js_class = Uint8Array)]
+    fn new(bytes: &[u8]) -> JsUint8Array;
 }
 
-/// Keeps what a document or workbook was given for every later copy.
-pub(crate) fn share(assets: &Assets) {
-    PAGE.with(|page| page.borrow_mut().extend(assets));
+/// Copies a Rust byte slice directly into a JS `Uint8Array` in 1 copy (zero intermediate `Vec<u8>`).
+#[inline]
+pub(crate) fn slice_to_uint8_array(slice: &[u8]) -> JsUint8Array {
+    JsUint8Array::new(slice)
 }
 
-/// Keeps bytes for every later copy, by their SHA-256.
-pub(crate) fn keep(bytes: &[u8]) {
-    PAGE.with(|page| {
-        page.borrow_mut().add(bytes);
-    });
-}
-
-/// The bytes of an asset the page was given, for an operation naming them (CHANGE-ASSET-003).
-pub(crate) fn page_bytes(id: &str) -> Option<Vec<u8>> {
-    PAGE.with(|page| page.borrow().get(id).map(<[u8]>::to_vec))
-}
-
-/// The assets the JSON names that the page keeps and `held` does not yet.
-pub(crate) fn named(json: &str, held: &Assets) -> Assets {
-    let mut lent = Assets::default();
-    PAGE.with(|page| {
-        let page = page.borrow();
-        if page.is_empty() {
-            return;
-        }
-        for id in usual_core::named_assets(json) {
-            if !held.contains(&id)
-                && let Some(bytes) = page.get(&id)
-            {
-                lent.add(bytes);
-            }
-        }
-    });
-    lent
-}
-
-/// Keeps a picture's bytes and returns their asset ID: an operation may then name them. With a
-/// format (`png`, `jpeg`, …), the bytes must be an image of it, up to 4 MB; without one, they
-/// are an embedded part's, any bytes.
-///
-/// # Errors
-///
-/// When the bytes are not an image of that format, or it is not a format.
-#[wasm_bindgen(js_name = addAsset)]
-pub fn add_asset(bytes: &[u8], format: Option<String>) -> Result<String, JsError> {
+/// Validates an optional image format (and 4 MB size limit) and returns the bytes' lowercase hex
+/// SHA-256 asset ID.
+pub(crate) fn validate_and_hash(bytes: &[u8], format: Option<&str>) -> Result<String, JsError> {
     if let Some(format) = format {
-        let format = match format.as_str() {
-            "png" => usual_core::ImageFormat::Png,
-            "jpeg" => usual_core::ImageFormat::Jpeg,
-            "gif" => usual_core::ImageFormat::Gif,
-            "webp" => usual_core::ImageFormat::Webp,
-            "bmp" => usual_core::ImageFormat::Bmp,
-            "tiff" => usual_core::ImageFormat::Tiff,
-            "ico" => usual_core::ImageFormat::Ico,
-            "svg" => usual_core::ImageFormat::Svg,
-            "emf" => usual_core::ImageFormat::Emf,
-            "wmf" => usual_core::ImageFormat::Wmf,
-            _ => return Err(JsError::new("[invalid_value] not an image format")),
+        let Some(format) = ImageFormat::from_name(format) else {
+            return Err(crate::wire_code("invalid_value", "not an image format"));
         };
         if bytes.len() > 4 * 1024 * 1024 || !format.accepts(bytes) {
-            return Err(JsError::new(
-                "[invalid_value] the bytes are not a picture of that format, up to 4 MB",
+            return Err(crate::wire_code(
+                "invalid_value",
+                "the bytes are not a picture of that format, up to 4 MB",
             ));
         }
     }
-    Ok(PAGE.with(|page| page.borrow_mut().add(bytes)))
+    Ok(usual_base::asset::id(bytes))
 }
 
-/// The bytes of an asset this page was given, if it was.
-#[wasm_bindgen(js_name = assetBytes)]
-#[must_use]
-pub fn asset_bytes(id: &str) -> Option<Vec<u8>> {
-    PAGE.with(|page| page.borrow().get(id).map(<[u8]>::to_vec))
+/// Unpacks a contiguous packed binary buffer `(data, lengths)` into an [`usual_base::Assets`] set.
+#[cfg(any(feature = "docs", feature = "sheets"))]
+pub(crate) fn assets_from_packed(
+    data: &[u8],
+    lengths: &[u32],
+) -> Result<usual_base::Assets, JsError> {
+    let parts = usual_base::asset::split_packed(data, lengths).map_err(crate::wire_error)?;
+    let mut store = usual_base::Assets::default();
+    for part in parts {
+        store.add(&part);
+    }
+    Ok(store)
+}
+
+/// Validates an optional image format (`png`, `jpeg`, …; up to 4 MB) and returns the bytes'
+/// lowercase hex SHA-256 asset ID without retaining any bytes in WASM memory.
+///
+/// # Errors
+///
+/// When `format` is given and is unknown, or the bytes are not a valid image of that format.
+#[wasm_bindgen(js_name = hashAsset)]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen passes optional JS strings by value"
+)]
+pub fn hash_asset(bytes: &[u8], format: Option<String>) -> Result<String, JsError> {
+    validate_and_hash(bytes, format.as_deref())
 }

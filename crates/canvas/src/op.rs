@@ -9,122 +9,14 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+pub use usual_base::Bytes;
+use usual_base::{LinkError, LinkReference, LinkValue};
 
 use crate::comments::{CommentAnchor, Thread};
 use crate::context::Author;
 use crate::error::{Error, Result};
 use crate::links::{Anchor, Link};
 use crate::model::{Approval, Axis, FontFaceInput, FrameRecord};
-
-/// Bytes in an operation (`addAsset`). From JavaScript they cross beside the operations' JSON
-/// and are named in it as `{ "$bytes": index }`; an array of numbers is read too. In a change
-/// kept in a workbook's log they are named by their asset ID, `{ "asset": "<SHA-256>" }`, the
-/// bytes kept apart (CHANGE-ASSET-003); whoever applies it gives them first.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Bytes {
-    Data(Arc<Vec<u8>>),
-    Pending(usize),
-    Asset(String),
-}
-
-impl Bytes {
-    pub fn data(&self) -> &[u8] {
-        match self {
-            Self::Data(data) => data,
-            Self::Pending(_) | Self::Asset(_) => &[],
-        }
-    }
-}
-
-impl From<Vec<u8>> for Bytes {
-    fn from(data: Vec<u8>) -> Self {
-        Self::Data(Arc::new(data))
-    }
-}
-
-impl Serialize for Bytes {
-    fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
-        match self {
-            Self::Data(data) => s.serialize_bytes(data),
-            Self::Pending(index) => {
-                use serde::ser::SerializeMap;
-                let mut map = s.serialize_map(Some(1))?;
-                map.serialize_entry("$bytes", index)?;
-                map.end()
-            }
-            Self::Asset(id) => {
-                use serde::ser::SerializeMap;
-                let mut map = s.serialize_map(Some(1))?;
-                map.serialize_entry("asset", id)?;
-                map.end()
-            }
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for Bytes {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
-        struct Visitor;
-        impl<'de> serde::de::Visitor<'de> for Visitor {
-            type Value = Bytes;
-            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("bytes")
-            }
-            fn visit_bytes<E: serde::de::Error>(self, v: &[u8]) -> std::result::Result<Bytes, E> {
-                Ok(v.to_vec().into())
-            }
-            fn visit_byte_buf<E: serde::de::Error>(
-                self,
-                v: Vec<u8>,
-            ) -> std::result::Result<Bytes, E> {
-                Ok(v.into())
-            }
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(
-                self,
-                mut seq: A,
-            ) -> std::result::Result<Bytes, A::Error> {
-                let mut out = Vec::with_capacity(seq.size_hint().unwrap_or(0));
-                while let Some(b) = seq.next_element::<u8>()? {
-                    out.push(b);
-                }
-                Ok(out.into())
-            }
-            fn visit_map<A: serde::de::MapAccess<'de>>(
-                self,
-                mut map: A,
-            ) -> std::result::Result<Bytes, A::Error> {
-                let mut index = None;
-                let mut asset = None;
-                while let Some(key) = map.next_key::<String>()? {
-                    if key == "$bytes" {
-                        index = Some(map.next_value::<usize>()?);
-                    } else if key == "asset" {
-                        asset = Some(map.next_value::<String>()?);
-                    } else {
-                        map.next_value::<serde::de::IgnoredAny>()?;
-                    }
-                }
-                match (index, asset) {
-                    (Some(index), _) => Ok(Bytes::Pending(index)),
-                    (None, Some(asset)) if is_asset_id(&asset) => Ok(Bytes::Asset(asset)),
-                    (None, Some(_)) => Err(serde::de::Error::custom(
-                        "an asset ID is the lowercase hex SHA-256 of its bytes",
-                    )),
-                    (None, None) => Err(serde::de::Error::custom("bytes are a Uint8Array")),
-                }
-            }
-        }
-        d.deserialize_any(Visitor)
-    }
-}
-
-/// Whether `id` is an asset ID: 64 lowercase hex digits (CHANGE-ASSET-001).
-fn is_asset_id(id: &str) -> bool {
-    id.len() == 64
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
 
 /// A place in a page's stack to move frames to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -473,23 +365,22 @@ pub enum CanvasOp {
         element: String,
         link: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "tsify", tsify(optional, type = "unknown"))]
-        reference: Option<serde_json::Value>,
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        reference: Option<LinkReference>,
     },
     SetLink {
         link: String,
-        #[cfg_attr(feature = "tsify", tsify(type = "unknown"))]
-        reference: serde_json::Value,
+        reference: LinkReference,
     },
     RefreshLink {
         link: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "tsify", tsify(optional, type = "unknown"))]
-        cached: Option<serde_json::Value>,
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        cached: Option<LinkValue>,
         checked: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "tsify", tsify(optional, type = "unknown"))]
-        error: Option<serde_json::Value>,
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        error: Option<LinkError>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "tsify", tsify(optional))]
         shown: Option<String>,
@@ -839,17 +730,17 @@ impl CanvasOp {
                 req "frame" => frame: String,
                 req "element" => element: String,
                 req "link" => link: String,
-                opt "reference" => reference: serde_json::Value
+                opt "reference" => reference: LinkReference
             }, Self::LinkElement { frame, element, link, reference }),
             "setLink" => de_map!(raw, Self, allow, {
                 req "link" => link: String,
-                req "reference" => reference: serde_json::Value
+                req "reference" => reference: LinkReference
             }, Self::SetLink { link, reference }),
             "refreshLink" => de_map!(raw, Self, allow, {
                 req "link" => link: String,
-                opt "cached" => cached: serde_json::Value,
+                opt "cached" => cached: LinkValue,
                 req "checked" => checked: u64,
-                opt "error" => error: serde_json::Value,
+                opt "error" => error: LinkError,
                 opt "shown" => shown: String,
                 opt "bytes" => bytes: Bytes
             }, Self::RefreshLink { link, cached, checked, error, shown, bytes }),
@@ -1004,20 +895,44 @@ const COMPONENTS: &[&str] = &[
 #[derive(Debug, Clone)]
 #[cfg_attr(test, derive(PartialEq))]
 pub enum Op {
-    Canvas(CanvasOp),
+    Canvas(Box<CanvasOp>),
     /// CANVAS-EL's operations, `replaceText` and the guarded restores.
-    Html(crate::html::ElementOp),
+    Html(Box<crate::html::ElementOp>),
     /// CANVAS-TOKEN's.
-    Tokens(crate::tokens::TokenOp),
+    Tokens(Box<crate::tokens::TokenOp>),
     /// CANVAS-PROTO's interaction operations (`setFlowStart` is a page's, in `CanvasOp`).
-    Prototypes(crate::prototypes::ProtoOp),
+    Prototypes(Box<crate::prototypes::ProtoOp>),
     /// CANVAS-COMP's.
-    Components(crate::components::ComponentOp),
+    Components(Box<crate::components::ComponentOp>),
 }
 
 impl From<CanvasOp> for Op {
     fn from(op: CanvasOp) -> Self {
-        Self::Canvas(op)
+        Self::Canvas(Box::new(op))
+    }
+}
+
+impl From<crate::html::ElementOp> for Op {
+    fn from(op: crate::html::ElementOp) -> Self {
+        Self::Html(Box::new(op))
+    }
+}
+
+impl From<crate::tokens::TokenOp> for Op {
+    fn from(op: crate::tokens::TokenOp) -> Self {
+        Self::Tokens(Box::new(op))
+    }
+}
+
+impl From<crate::prototypes::ProtoOp> for Op {
+    fn from(op: crate::prototypes::ProtoOp) -> Self {
+        Self::Prototypes(Box::new(op))
+    }
+}
+
+impl From<crate::components::ComponentOp> for Op {
+    fn from(op: crate::components::ComponentOp) -> Self {
+        Self::Components(Box::new(op))
     }
 }
 
@@ -1155,26 +1070,26 @@ impl Op {
         }
         if HTML.contains(&kind.as_str()) {
             return crate::html::ElementOp::from_json_kind(&kind, &obj)
-                .map(Self::Html)
+                .map(|o| Self::Html(Box::new(o)))
                 .map_err(read);
         }
         if TOKENS.contains(&kind.as_str()) {
             return crate::tokens::TokenOp::from_json_kind(&kind, &obj)
-                .map(Self::Tokens)
+                .map(|o| Self::Tokens(Box::new(o)))
                 .map_err(read);
         }
         if PROTOTYPES.contains(&kind.as_str()) {
             return crate::prototypes::ProtoOp::from_json_kind(&kind, &obj)
-                .map(Self::Prototypes)
+                .map(|o| Self::Prototypes(Box::new(o)))
                 .map_err(read);
         }
         if COMPONENTS.contains(&kind.as_str()) {
             return crate::components::ComponentOp::from_json_kind(&kind, &obj)
-                .map(Self::Components)
+                .map(|o| Self::Components(Box::new(o)))
                 .map_err(read);
         }
         CanvasOp::from_json_kind(&kind, &obj)
-            .map(Self::Canvas)
+            .map(|o| Self::Canvas(Box::new(o)))
             .map_err(|e| {
                 let msg = e.to_string();
                 let place = format!(" at line {} column {}", e.line(), e.column());
@@ -1208,8 +1123,11 @@ impl Op {
     /// Takes the bytes that crossed beside the JSON for each `{ "$bytes": index }`.
     pub fn take_bytes(&mut self, side: &mut [Option<Vec<u8>>]) -> Result<()> {
         let bytes = match self {
-            Self::Canvas(CanvasOp::AddAsset { bytes, .. }) => Some(bytes),
-            Self::Canvas(CanvasOp::RefreshLink { bytes, .. }) => bytes.as_mut(),
+            Self::Canvas(op) => match op.as_mut() {
+                CanvasOp::AddAsset { bytes, .. } => Some(bytes),
+                CanvasOp::RefreshLink { bytes, .. } => bytes.as_mut(),
+                _ => None,
+            },
             _ => None,
         };
         if let Some(bytes) = bytes
@@ -1230,8 +1148,11 @@ impl Op {
     /// `not_found` when `bytes_of` has none for an asset named (CHANGE-ASSET-003).
     pub fn take_assets(&mut self, bytes_of: impl Fn(&str) -> Option<Vec<u8>>) -> Result<()> {
         let bytes = match self {
-            Self::Canvas(CanvasOp::AddAsset { bytes, .. }) => Some(bytes),
-            Self::Canvas(CanvasOp::RefreshLink { bytes, .. }) => bytes.as_mut(),
+            Self::Canvas(op) => match op.as_mut() {
+                CanvasOp::AddAsset { bytes, .. } => Some(bytes),
+                CanvasOp::RefreshLink { bytes, .. } => bytes.as_mut(),
+                _ => None,
+            },
             _ => None,
         };
         if let Some(bytes) = bytes
@@ -1250,10 +1171,13 @@ impl Op {
 
     /// The opposite of [`Op::take_bytes`]: an asset's bytes moved out to `side`, the operation
     /// naming them as `{ "$bytes": index }`.
-    pub fn put_bytes(&mut self, side: &mut Vec<Arc<Vec<u8>>>) {
+    pub fn put_bytes(&mut self, side: &mut Vec<Arc<[u8]>>) {
         let bytes = match self {
-            Self::Canvas(CanvasOp::AddAsset { bytes, .. }) => Some(bytes),
-            Self::Canvas(CanvasOp::RefreshLink { bytes, .. }) => bytes.as_mut(),
+            Self::Canvas(op) => match op.as_mut() {
+                CanvasOp::AddAsset { bytes, .. } => Some(bytes),
+                CanvasOp::RefreshLink { bytes, .. } => bytes.as_mut(),
+                _ => None,
+            },
             _ => None,
         };
         if let Some(bytes) = bytes
@@ -1267,8 +1191,8 @@ impl Op {
     /// Whether the operation is one of a stream's (each its own batch).
     pub fn is_stream(&self) -> bool {
         matches!(
-            self,
-            Self::Canvas(
+            self.canvas_ref(),
+            Some(
                 CanvasOp::BeginStream { .. }
                     | CanvasOp::AppendStream { .. }
                     | CanvasOp::EndStream { .. }
@@ -1276,13 +1200,20 @@ impl Op {
         )
     }
 
+    fn canvas_ref(&self) -> Option<&CanvasOp> {
+        match self {
+            Self::Canvas(op) => Some(op),
+            _ => None,
+        }
+    }
+
     /// `setDocument { frame, html, ids? }`.
     pub fn set_document(frame: &str, html: &str, ids: Option<Vec<String>>) -> Self {
-        Self::Html(crate::html::ElementOp::SetDocument {
+        Self::Html(Box::new(crate::html::ElementOp::SetDocument {
             frame: frame.to_owned(),
             html: html.to_owned(),
             ids,
-        })
+        }))
     }
 }
 
@@ -1312,7 +1243,7 @@ mod tests {
     #[test]
     fn operations_route_by_type() {
         let op = Op::route(serde_json::json!({ "type": "addPage", "id": "p2" })).unwrap();
-        assert!(matches!(op, Op::Canvas(CanvasOp::AddPage { .. })));
+        assert!(matches!(op, Op::Canvas(c) if matches!(*c, CanvasOp::AddPage { .. })));
         let op = Op::route(serde_json::json!({
             "type": "createToken", "id": "t", "name": "--a", "kind": "color", "value": "#fff"
         }))
@@ -1353,10 +1284,11 @@ mod tests {
         }))
         .unwrap();
         op.take_bytes(&mut [Some(vec![1, 2, 3])]).unwrap();
-        let Op::Canvas(CanvasOp::AddAsset { bytes, .. }) = op else {
+        let Op::Canvas(op) = op else { panic!() };
+        let CanvasOp::AddAsset { bytes, .. } = *op else {
             panic!()
         };
-        assert_eq!(bytes.data(), &[1, 2, 3]);
+        assert_eq!(bytes.as_slice(), &[1, 2, 3]);
     }
 
     #[test]
@@ -1371,10 +1303,11 @@ mod tests {
         assert_eq!(op.take_assets(|_| None).unwrap_err().code(), "not_found");
         op.take_assets(|asked| (asked == id).then(|| vec![1, 2, 3]))
             .unwrap();
-        let Op::Canvas(CanvasOp::AddAsset { bytes, .. }) = op else {
+        let Op::Canvas(op) = op else { panic!() };
+        let CanvasOp::AddAsset { bytes, .. } = *op else {
             panic!()
         };
-        assert_eq!(bytes.data(), &[1, 2, 3]);
+        assert_eq!(bytes.as_slice(), &[1, 2, 3]);
         let bad = serde_json::json!({
             "type": "addAsset", "id": "a", "name": "a.png", "mime": "image/png",
             "bytes": { "asset": "A1" }

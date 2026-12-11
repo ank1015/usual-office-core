@@ -59,7 +59,7 @@ impl Tx<'_> {
             .frame(frame)
             .ok_or_else(|| Error::not_found("frame", frame))?;
         if f.locked {
-            return Err(Error::locked(frame));
+            return Err(crate::error::locked_frame(frame));
         }
         if let Some(stream) = self.s.streams.get(frame) {
             return Err(Error::conflict(format!(
@@ -144,7 +144,7 @@ impl Tx<'_> {
 
     fn append_chunk(&mut self, frame: &str, chunk: &str) -> Result<()> {
         if self.s.frame(frame).is_some_and(|f| f.locked) {
-            return Err(Error::locked(frame));
+            return Err(crate::error::locked_frame(frame));
         }
         let chunk = self.decoded_chunk(frame, chunk)?;
         let stream = self.s.streams.get(frame).ok_or_else(|| no_stream(frame))?;
@@ -269,7 +269,7 @@ impl Tx<'_> {
         // Guarded: refused unless the frame is still as the stream left it.
         let mut meter = self.s.meter();
         let guard = html::state_guard(frame, self.s.read_doc(frame, &mut meter)?.1);
-        self.push_stream_reverse(Op::Html(guard));
+        self.push_stream_reverse(Op::from(guard));
         self.push_stream_reverse(Op::set_document(frame, &stream.base_html, Some(base_ids)));
         Ok(())
     }
@@ -287,7 +287,7 @@ impl Tx<'_> {
             .frame(frame)
             .ok_or_else(|| Error::not_found("frame", frame))?;
         if f.locked {
-            return Err(Error::locked(frame));
+            return Err(crate::error::locked_frame(frame));
         }
         if self.s.streams.contains_key(frame) {
             return Err(Error::conflict("the frame is being streamed"));
@@ -382,7 +382,7 @@ impl Tx<'_> {
             .frame(frame)
             .ok_or_else(|| Error::not_found("frame", frame))?;
         if f.locked {
-            return Err(Error::locked(frame));
+            return Err(crate::error::locked_frame(frame));
         }
         let source = f.doc.source();
         if chunk.is_empty() {

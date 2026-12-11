@@ -88,7 +88,7 @@ pub(crate) fn value_text(value: &Value) -> String {
                 n.to_string()
             }
         }
-        Value::Text(text) => text.clone(),
+        Value::Text(text) => text.to_string(),
         Value::Bool(b) => if *b { "TRUE" } else { "FALSE" }.into(),
         Value::Empty => String::new(),
         Value::Error(code) => match code {
@@ -104,9 +104,4 @@ pub(crate) fn value_text(value: &Value) -> String {
         }
         .to_owned(),
     }
-}
-
-/// A time in milliseconds since 1970, as JavaScript's `Date.now()` gives it.
-pub(crate) fn check_time(at: f64) -> bool {
-    at.is_finite() && at >= 0.0
 }

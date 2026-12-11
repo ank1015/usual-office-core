@@ -334,7 +334,7 @@ pub(super) fn read(
                     .apply_op(Op::SetDataValidation {
                         sheet: id.into(),
                         range,
-                        rule: Some(rule),
+                        rule: Some(Box::new(rule)),
                     })
                     .is_ok()
             {
@@ -384,14 +384,14 @@ pub(super) fn read(
             }
         }
     }
-    usual_ooxml::sort::sort_by_key(&mut rules, |(p, _)| *p);
+    usual_base::sort::sort_by_key(&mut rules, |(p, _)| *p);
     // The engine inserts new rules at the front.
     for (index, (_, mut rule)) in rules.into_iter().enumerate().rev() {
         rule.id = format!("{id}-rule-{}", index + 1);
         if book
             .apply_op(Op::SetConditionalRule {
                 sheet: id.into(),
-                rule,
+                rule: Box::new(rule),
             })
             .is_err()
         {

@@ -2,7 +2,7 @@
 // (size, rotation, Lock Aspect Ratio), Text Options (autofit and margins), Shadow and
 // Reflection. Each change is one batch; a slider's drag is one undo step.
 import type { EffectsView, Op } from '@usual-office/core/slides';
-import { type ReactNode, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { Icon, MenuButton } from '../editor/ribbon/controls.tsx';
 import { openPane } from '../editor/ribbon/hosts.tsx';
@@ -136,6 +136,40 @@ export function Slider({
   onChange: (value: number) => void;
   onDone: () => void;
 }) {
+  // Coalesce high-frequency slider drags to at most 1 WASM commit per animation frame while
+  // keeping the slider thumb and readout responsive at 60fps.
+  const [draft, setDraft] = useState<number | undefined>(undefined);
+  const onChangeRef = useRef(onChange);
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  });
+  const pending = useRef<number | undefined>(undefined);
+  const raf = useRef<number | undefined>(undefined);
+
+  useEffect(
+    () => () => {
+      if (raf.current !== undefined) cancelAnimationFrame(raf.current);
+    },
+    [],
+  );
+
+  const flush = () => {
+    if (raf.current !== undefined) {
+      cancelAnimationFrame(raf.current);
+      raf.current = undefined;
+    }
+    const next = pending.current;
+    pending.current = undefined;
+    if (next !== undefined) onChangeRef.current(next);
+  };
+
+  const commitDone = () => {
+    flush();
+    setDraft(undefined);
+    onDone();
+  };
+
+  const shown = draft ?? value;
   return (
     <label className="sl-pane-slider-row">
       <span>{label}</span>
@@ -145,13 +179,26 @@ export function Slider({
         aria-label={label}
         min={min}
         max={max}
-        value={Math.round(value)}
-        onChange={(e) => onChange(Number(e.currentTarget.value))}
-        onPointerUp={onDone}
-        onKeyUp={onDone}
+        value={Math.round(shown)}
+        onChange={(e) => {
+          const next = Number(e.currentTarget.value);
+          setDraft(next);
+          pending.current = next;
+          if (raf.current === undefined) {
+            raf.current = requestAnimationFrame(() => {
+              raf.current = undefined;
+              const v = pending.current;
+              pending.current = undefined;
+              if (v !== undefined) onChangeRef.current(v);
+            });
+          }
+        }}
+        onPointerUp={commitDone}
+        onKeyUp={commitDone}
+        onBlur={commitDone}
       />
       <span className="sl-pane-value">
-        {Math.round(value)}
+        {Math.round(shown)}
         {unit}
       </span>
     </label>

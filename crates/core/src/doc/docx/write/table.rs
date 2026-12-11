@@ -211,12 +211,18 @@ fn cell_properties(x: &mut xml::Writer, c: &DocCell) {
         ] {
             if let Some(e) = edge {
                 let (style, sz) = match e.border.style {
+                    BorderStyle::Hairline => ("single", "2"),
                     BorderStyle::Solid => ("single", "4"),
                     BorderStyle::SolidMedium => ("single", "12"),
                     BorderStyle::SolidThick => ("single", "24"),
                     BorderStyle::Dashed => ("dashed", "4"),
+                    BorderStyle::MediumDashed => ("dashed", "12"),
                     BorderStyle::Dotted => ("dotted", "4"),
                     BorderStyle::Double => ("double", "8"),
+                    BorderStyle::DashDot | BorderStyle::SlantDashDot => ("dotDash", "4"),
+                    BorderStyle::MediumDashDot => ("dotDash", "12"),
+                    BorderStyle::DashDotDot => ("dotDotDash", "4"),
+                    BorderStyle::MediumDashDotDot => ("dotDotDash", "12"),
                 };
                 x.empty(
                     tag,
@@ -258,7 +264,7 @@ pub(super) fn styles(x: &mut xml::Writer, doc: &Doc, styles: &[DocTableStyle]) {
         .blocks
         .iter()
         .filter_map(|b| match b {
-            DocBlock::Table(t) => Some(t),
+            DocBlock::Table(t) => Some(t.as_ref()),
             _ => None,
         })
         .flat_map(DocTable::descendants);

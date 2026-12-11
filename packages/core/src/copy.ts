@@ -6,7 +6,7 @@
 // others'. No such function is here: moving is the closed repository's.
 
 import type { Accepted, CommitNote, Content, WorkbookSession } from './backend.ts';
-import { applyChange, type Change, type ChangeHolder } from './book.ts';
+import { applyChange, partOf, type Change, type ChangeHolder } from './book.ts';
 import { CoreError } from './errors.ts';
 
 type Pending = {
@@ -214,8 +214,29 @@ export class WorkbookCopy {
       this.events.reopen?.();
       return;
     }
+    if (engine === 'sheets') {
+      const sheets = this.holder.sheets();
+      if (sheets?.applyAccepted) {
+        const batch: {
+          id: string;
+          time: Change['time'];
+          ops: Extract<Change['parts'][number], { kind: 'sheets' }>['ops'];
+        }[] = [];
+        for (const accepted of after) {
+          if (accepted.revision > this.#revision) break;
+          for (const part of accepted.change.parts) {
+            if (part.kind === 'sheets') {
+              batch.push({ id: accepted.change.id, time: accepted.change.time, ops: part.ops });
+            }
+          }
+        }
+        if (batch.length > 0) sheets.applyAccepted(batch);
+        return;
+      }
+    }
     for (const accepted of after) {
       if (accepted.revision > this.#revision) break;
+      if (!accepted.change.parts.some((part) => partOf(part) === engine)) continue;
       applyChange(accepted.change, this.holder, { only: (e) => e === engine, accepted: true });
     }
   }
@@ -236,10 +257,41 @@ export class WorkbookCopy {
     this.#takeBack();
     const moved = this.#move(others);
     let next = this.#revision + 1;
+    const sheetsEngine = this.holder.sheets();
+    const canBatchSheets = sheetsEngine?.applyAccepted !== undefined && others.length > 1;
+    const sheetsBatch: {
+      id: string;
+      time: Change['time'];
+      ops: Extract<Change['parts'][number], { kind: 'sheets' }>['ops'];
+    }[] = [];
     for (const accepted of others) {
       if (accepted.revision !== next) throw new Error('The log skipped a revision.');
-      applyChange(accepted.change, this.holder, { only: (e) => this.has(e), accepted: true });
+      if (canBatchSheets) {
+        let hasOther = false;
+        for (const part of accepted.change.parts) {
+          if (part.kind === 'sheets') {
+            sheetsBatch.push({
+              id: accepted.change.id,
+              time: accepted.change.time,
+              ops: part.ops,
+            });
+          } else if (this.has(partOf(part))) {
+            hasOther = true;
+          }
+        }
+        if (hasOther) {
+          applyChange(accepted.change, this.holder, {
+            only: (e) => e !== 'sheets' && this.has(e),
+            accepted: true,
+          });
+        }
+      } else {
+        applyChange(accepted.change, this.holder, { only: (e) => this.has(e), accepted: true });
+      }
       this.#revision = next++;
+    }
+    if (sheetsBatch.length > 0) {
+      sheetsEngine?.applyAccepted?.(sheetsBatch);
     }
     // An own change among the others' was accepted already, from a commit whose answer this
     // copy never had (its page closed first): it is not applied again.

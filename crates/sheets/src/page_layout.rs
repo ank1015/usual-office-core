@@ -108,7 +108,7 @@ impl PageMargins {
 }
 
 /// Excel's scaling. A fitted scale is never below Excel's 10 percent.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
@@ -126,6 +126,52 @@ pub enum PageScale {
         width: u32,
         height: u32,
     },
+}
+
+impl PageScale {
+    fn from_json_str(raw: &str) -> Result<Self, serde_json::Error> {
+        let obj = usual_base::de::scan_object(raw)?;
+        let kind = obj
+            .kind()
+            .ok_or_else(|| usual_base::de::missing_field("type"))?;
+        match kind.as_str() {
+            "actual" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::Actual),
+            "fitPage" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::FitPage),
+            "fitColumns" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::FitColumns),
+            "fitRows" => usual_base::de_map!(obj, Self, deny("type"), {}, Self::FitRows),
+            "custom" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "percent" => percent: u32 },
+                Self::Custom { percent }
+            ),
+            "fitTo" => usual_base::de_map!(
+                obj,
+                Self,
+                deny("type"),
+                { req "width" => width: u32, req "height" => height: u32 },
+                Self::FitTo { width, height }
+            ),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &[
+                    "actual",
+                    "fitPage",
+                    "fitColumns",
+                    "fitRows",
+                    "custom",
+                    "fitTo",
+                ],
+            )),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for PageScale {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        usual_base::de::from_raw(d, Self::from_json_str)
+    }
 }
 
 /// Whether pages use the workbook's colors.
@@ -486,7 +532,7 @@ impl Workbook {
             {
                 sheet.page_layout.print_areas.clone()
             } else {
-                used_range(sheet, self.formulas.spill_end(index))
+                used_range(sheet, &self.styles, self.formulas.spill_end(index))
                     .into_iter()
                     .collect()
             };
@@ -606,7 +652,7 @@ impl Workbook {
                         "a header or footer can have up to 255 characters",
                     ));
                 }
-                data.page_layout.header_footer = header_footer;
+                data.page_layout.header_footer = *header_footer;
             }
             op => return self.apply_formula_options(op),
         }
@@ -726,12 +772,12 @@ fn coalesce_areas(areas: &mut Vec<Range>) {
             break;
         }
     }
-    usual_ooxml::sort::sort(areas);
+    usual_base::sort::sort(areas);
 }
 
 fn coalesce(areas: &mut Vec<Range>, transpose: bool) {
     let orient = |area: Range| if transpose { area.transpose() } else { area };
-    usual_ooxml::sort::sort_by_key(areas, |&area| {
+    usual_base::sort::sort_by_key(areas, |&area| {
         let area = orient(area);
         (area.start_col, area.end_col, area.start_row)
     });
@@ -750,7 +796,11 @@ fn coalesce(areas: &mut Vec<Range>, transpose: bool) {
     areas.extend(output.into_iter().map(orient));
 }
 
-fn used_range(sheet: &Sheet, spill_end: Option<(u32, u32)>) -> Option<Range> {
+fn used_range(
+    sheet: &Sheet,
+    styles: &crate::style_table::StyleTable,
+    spill_end: Option<(u32, u32)>,
+) -> Option<Range> {
     let mut end = spill_end;
     // A fill or a border on whole rows or columns is on all of them: it does not make every
     // row or column part of what prints.
@@ -760,18 +810,18 @@ fn used_range(sheet: &Sheet, spill_end: Option<(u32, u32)>) -> Option<Range> {
         let col = if col >= crate::MAX_COLS - 1 { 0 } else { col };
         end = Some((r.max(row), c.max(col)));
     };
-    for cell in sheet.cells.keys() {
+    for (cell, _) in sheet.cells.iter() {
         include(cell.row, cell.col);
     }
-    for r in &sheet.formats.0 {
-        if r.value.fill_color.is_some() {
+    for r in sheet.formats.iter() {
+        if styles.get(r.value).fill_color.is_some() {
             include(r.range.end_row, r.range.end_col);
         }
     }
-    for r in &sheet.horizontal.0 {
+    for r in sheet.horizontal.iter() {
         include(r.range.end_row.saturating_sub(1), r.range.end_col);
     }
-    for r in &sheet.vertical.0 {
+    for r in sheet.vertical.iter() {
         include(r.range.end_row, r.range.end_col.saturating_sub(1));
     }
     for m in &sheet.merges {

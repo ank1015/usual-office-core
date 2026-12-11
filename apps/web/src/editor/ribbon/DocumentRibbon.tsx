@@ -5,6 +5,7 @@
 import {
   type ComponentType,
   type KeyboardEvent,
+  memo,
   type ReactNode,
   type RefObject,
   useEffect,
@@ -14,8 +15,9 @@ import {
   useState,
 } from 'react';
 
-import { resetRibbonTab, setRibbonTab, useRibbonTab } from './commands.ts';
+import { resetRibbonTab, setRibbonTab, useRibbonTab, useSearching } from './commands.ts';
 import { TabContext } from './controls.tsx';
+import { TabActiveContext } from './tabActive.ts';
 import { useEditorFocus } from '../editorFocus.ts';
 import { useFileMenu } from './FileMenu.tsx';
 import { Icon } from './Icon.tsx';
@@ -49,7 +51,7 @@ function FileButton({ keyTip }: { keyTip?: string | undefined }) {
     </>
   );
 }
-export function Ribbon({
+export const Ribbon = memo(function Ribbon({
   tabs,
   end,
   areaRef,
@@ -78,6 +80,7 @@ export function Ribbon({
 }) {
   const focus = useEditorFocus();
   const { tab: chosen, collapsed } = useRibbonTab();
+  const searching = useSearching();
   const active = tabs.some((t) => t.name === chosen) ? chosen : tabs[0]?.name;
   const id = useId();
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
@@ -106,15 +109,23 @@ export function Ribbon({
 
   // The green underline, under the chosen tab's text; it slides when another is chosen.
   useLayoutEffect(() => {
-    const line = underline.current;
-    const tab = buttons.current[index];
-    const text = tab?.querySelector('span');
-    if (line === null || tab == null || text == null) return;
-    const row = line.parentElement?.getBoundingClientRect();
-    const box = text.getBoundingClientRect();
-    line.style.width = `${box.width}px`;
-    line.style.transform = `translateX(${box.left - (row?.left ?? 0)}px)`;
-  });
+    const position = () => {
+      const line = underline.current;
+      const tab = tabs[index] ? buttons.current[index] : undefined;
+      const text = tab?.querySelector('span');
+      if (line === null || tab == null || text == null) return;
+      const row = line.parentElement?.getBoundingClientRect();
+      const box = text.getBoundingClientRect();
+      line.style.width = `${box.width}px`;
+      line.style.transform = `translateX(${box.left - (row?.left ?? 0)}px)`;
+    };
+    position();
+    const row = underline.current?.parentElement;
+    if (!row || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(position);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [index, tabs]);
 
   function select(name: string) {
     setMoved(true);
@@ -199,22 +210,27 @@ export function Ribbon({
         </button>
       </div>
       <div className="x-ribbon" hidden={collapsed} data-viewing={viewing || undefined}>
-        {tabs.map(({ name, Commands }, at) => (
-          <TabContext key={name} value={name}>
-            <div
-              className="x-tab-panel"
-              id={`${id}-panel-${at}`}
-              role="tabpanel"
-              aria-labelledby={`${id}-tab-${at}`}
-              hidden={active !== name}
-              inert={viewing || undefined}
-            >
-              {renderTab ? renderTab(Commands, active === name) : <Commands />}
-            </div>
-          </TabContext>
-        ))}
+        {tabs.map(({ name, Commands }, at) => {
+          const shown = active === name;
+          return (
+            <TabContext key={name} value={name}>
+              <TabActiveContext value={shown || searching}>
+                <div
+                  className="x-tab-panel"
+                  id={`${id}-panel-${at}`}
+                  role="tabpanel"
+                  aria-labelledby={`${id}-tab-${at}`}
+                  hidden={!shown}
+                  inert={viewing || undefined}
+                >
+                  {renderTab ? renderTab(Commands, shown) : <Commands />}
+                </div>
+              </TabActiveContext>
+            </TabContext>
+          );
+        })}
       </div>
       {after}
     </div>
   );
-}
+});

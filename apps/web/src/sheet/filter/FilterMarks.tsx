@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { useEditor } from '../editor.tsx';
 import { may } from '../protection/policy.ts';
 // What a filter draws over the cells of a pane: the button in each of its header cells that
@@ -34,7 +35,7 @@ export function FilterIcon({ state }: { state: 'none' | 'filtered' | 'ascending'
   );
 }
 
-export function FilterMarks(placement: GridPlacement) {
+export const FilterMarks = memo(function FilterMarks(placement: GridPlacement) {
   const editor = useEditor();
   const { filter } = useSheetFilter();
   const tables = useSheetTables();
@@ -122,4 +123,4 @@ export function FilterMarks(placement: GridPlacement) {
       })}
     </>
   );
-}
+});

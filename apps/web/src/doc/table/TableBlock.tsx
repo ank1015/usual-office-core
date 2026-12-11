@@ -1,5 +1,5 @@
 import { copyLink } from '../../dataLinks/commands.ts';
-import { Fragment, memo, useContext, useRef } from 'react';
+import { Fragment, memo, useContext, useMemo, useRef } from 'react';
 import { StylePreview } from '../parts/ParagraphPieces.tsx';
 import { rowHeights } from './actions.ts';
 import './table.css';
@@ -105,6 +105,7 @@ export const TableBlock = memo(
   }: TableProps) {
     const { model, focusEditor } = useEditorCommands();
     const { table } = grid;
+    const allTableStyles = useMemo(() => model.docTableStyles(), [model]);
     const preview = useContext(StylePreview);
     const { textMarkup } = useContext(ReviewAppearance);
     const menu = useObjectMenu();
@@ -294,11 +295,20 @@ export const TableBlock = memo(
                                 repeat: false,
                               }}
                               styles={styles}
-                              look={model
-                                .docTableStyles()
-                                .find((s) => s.name === (nested.style ?? 'Table Grid'))}
+                              look={allTableStyles.find(
+                                (s) => s.name === (nested.style ?? 'Table Grid'),
+                              )}
                               redrawn={redrawn}
-                              selected={selected}
+                              selected={
+                                selected &&
+                                (selected.band?.table === nested.id ||
+                                  fields?.body.cells.get(selected.focus.paragraph)?.grid.table
+                                    .id === nested.id ||
+                                  fields?.body.cells.get(selected.anchor.paragraph)?.grid.table
+                                    .id === nested.id)
+                                  ? selected
+                                  : undefined
+                              }
                               print={print || replica}
                             />
                           )),
