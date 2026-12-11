@@ -12,6 +12,7 @@ import type {
 } from '@usual-office/core/slides';
 
 import type { ThemeSwatch } from '../editor/ribbon/home/colors.tsx';
+import { instanceOf } from '../host.tsx';
 import { idMaker, run, selectedObjects } from './commands.ts';
 import { measure } from './measure.ts';
 import type { SlidesBook } from './slidesBook.ts';
@@ -83,12 +84,15 @@ export function ungroup(book: SlidesBook, view: SlidesView): void {
 
 export type Alignment = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
 
-/** Align › Align to Slide, or Align Selected Objects: chosen for more than one object. */
-// Shared by every editor on the page, as a setting of the person's is.
-let toSlide = false;
-export const alignsToSlide = (count: number) => count < 2 || toSlide;
-export function setAlignToSlide(on: boolean): void {
-  toSlide = on;
+/** Align › Align to Slide, or Align Selected Objects: chosen for more than one object. Each
+ * editor has its own choice. */
+class AlignTo {
+  slide = false;
+}
+const alignOf = (view: SlidesView) => instanceOf(view.editor, AlignTo, () => new AlignTo());
+export const alignsToSlide = (view: SlidesView, count: number) => count < 2 || alignOf(view).slide;
+export function setAlignToSlide(view: SlidesView, on: boolean): void {
+  alignOf(view).slide = on;
 }
 
 /** Aligns the selection to the slide, or, with Align Selected Objects, to each other. */
@@ -96,7 +100,7 @@ export function align(book: SlidesBook, view: SlidesView, how: Alignment): void 
   const objects = selectedObjects(book, view);
   if (!objects.length) return;
   const size = book.deck.designContext();
-  const box = alignsToSlide(objects.length)
+  const box = alignsToSlide(view, objects.length)
     ? { left: 0, top: 0, right: size.width, bottom: size.height }
     : {
         left: Math.min(...objects.map((o) => o.x)),

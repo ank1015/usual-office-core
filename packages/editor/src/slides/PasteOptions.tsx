@@ -25,9 +25,6 @@ function modes(book: SlidesBook, pasted: Pasted): [PasteMode, string, string][] 
     : MODES;
 }
 
-// Shared by every editor on the page: set and cleared around one paste, which runs at once.
-let repasting = false;
-
 export function PasteOptions({
   book,
   view,
@@ -45,13 +42,15 @@ export function PasteOptions({
     menuRef.current = menu;
   });
   const button = useRef<HTMLButtonElement>(null);
+  // Set and cleared around a paste again in another mode, which changes the deck at once.
+  const repasting = useRef(false);
   useEffect(() => {
     if (!pasted) return;
     const abort = new AbortController();
     const options = { signal: abort.signal, capture: true };
     const version = book.version;
     const hide = () => {
-      if (!repasting) view.set({ pasted: undefined });
+      if (!repasting.current) view.set({ pasted: undefined });
     };
     const changed = () => {
       if (book.version !== version) hide();
@@ -108,11 +107,11 @@ export function PasteOptions({
               icon,
               checked: pasted.mode === mode,
               run: () => {
-                repasting = true;
+                repasting.current = true;
                 try {
                   repaste(book, view, mode);
                 } finally {
-                  repasting = false;
+                  repasting.current = false;
                 }
               },
             }))}

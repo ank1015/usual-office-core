@@ -5,6 +5,7 @@ import type { Deck, HandleView, ObjectView, Op } from '@usual-office/core/slides
 import type { Point } from './geometry.ts';
 import type { SlidesBook } from './slidesBook.ts';
 
+// By deck: two editors on a page each keep their own.
 const connectionSitesCache = new WeakMap<
   Deck,
   { version: number; sites: Map<string, HandleView[]> }

@@ -87,6 +87,7 @@ function correct(o: Ctx, w: number, h: number, c: NonNullable<Image['corrections
   o.putImageData(data, 0, 0);
 }
 
+// Shared by every editor on the page: kept by the decoded picture, which is content.
 const looks = new WeakMap<object, Map<string, OffscreenCanvas | HTMLCanvasElement>>();
 
 /** The picture as it shows, clipped, corrected, bevelled and with soft edges, in a canvas of

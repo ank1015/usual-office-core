@@ -22,6 +22,7 @@ function measuring() {
 }
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+// Shared by every editor on the page: text measured in a font is the same in every one.
 const runs = new Map<string, Measured>();
 const clusters = new Map<string, number>();
 const metrics = new Map<string, [number, number]>();
@@ -49,6 +50,7 @@ if (typeof document !== 'undefined' && document.fonts) {
   document.fonts.addEventListener('loadingdone', forgetMeasures);
 }
 
+// Shared by every editor on the page: the faces asked of `document.fonts`.
 const requested = new Set<string>();
 /** Asks for a face the page has not loaded yet; when it loads, measures are forgotten. */
 function load(css: string): void {

@@ -21,6 +21,7 @@ function canvas(w: number, h: number): OffscreenCanvas | HTMLCanvasElement {
   return Object.assign(document.createElement('canvas'), { width, height });
 }
 
+// Shared by every editor on the page: kept by the decoded picture, which is content.
 const tiles = new WeakMap<object, Map<string, OffscreenCanvas | HTMLCanvasElement>>();
 
 /** The cropped picture, mirrored into a 2 × 2 block when the tiles flip. */

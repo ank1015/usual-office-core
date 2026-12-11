@@ -19,6 +19,7 @@ import type { SlidesView } from '../view.ts';
 /** A rectangle of cells selected in a table, by row and column index. */
 export type CellRange = { table: string; from: [number, number]; to: [number, number] };
 
+// By view: each editor selects its own cells.
 const ranges = new WeakMap<SlidesView, CellRange>();
 // Shared by every editor on the page: the ranges are kept by view; a change is news to all.
 const listeners = new Set<() => void>();
