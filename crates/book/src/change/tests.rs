@@ -47,3 +47,25 @@ fn the_reverse_runs_the_parts_backwards() {
     assert!(matches!(reverse.parts[0], Part::Sheets { .. }));
     assert_eq!(reverse.time, change.time);
 }
+
+/// Each engine's `TabEngine::KIND` is the kind of the part that carries its operations, as the
+/// engines' conformance suites (`crates/*/tests/conformance.rs`) expect.
+#[test]
+fn each_engine_s_kind_is_its_part_s_kind() {
+    use usual_base::TabEngine;
+    let engines = [
+        (usual_docs::Document::KIND, true),
+        (usual_sheets::Sheets::KIND, false),
+        (usual_canvas::Canvas::KIND, true),
+        (usual_slides::Deck::KIND, true),
+    ];
+    for (kind, tab) in engines {
+        let json = if tab {
+            format!(r#"{{ "kind": "{kind}", "tab": "t1", "ops": [] }}"#)
+        } else {
+            format!(r#"{{ "kind": "{kind}", "ops": [] }}"#)
+        };
+        let part = RawPart::from_json_str(&json).unwrap();
+        assert_eq!(part.kind(), kind);
+    }
+}

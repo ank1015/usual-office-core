@@ -4,6 +4,8 @@
 pub mod asset;
 pub mod bin;
 pub mod color;
+#[cfg(feature = "testing")]
+pub mod conformance;
 pub mod ctx;
 pub mod date;
 pub mod de;

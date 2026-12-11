@@ -52,6 +52,9 @@ if [ "$rust" = true ] && [ "$rust_lint" = true ]; then
 fi
 if [ "$rust" = true ] && [ "$rust_test" = true ]; then
   step "Rust tests" cargo test --quiet --workspace
+  # Each engine built on its own, with no other engine crate and none of the features the
+  # workspace unifies: the engine conformance suite (docs/vision.md, Phase 1).
+  step "Engine conformance, each engine alone" sh -c 'for e in docs sheets canvas slides; do cargo test --quiet -p "usual-$e" --test conformance || exit 1; done'
 fi
 if [ "$web" = true ]; then
   step "The engine, built for the browser" scripts/build-wasm.sh --dev

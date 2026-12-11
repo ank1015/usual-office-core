@@ -815,7 +815,8 @@ pub struct Restore {
     pub deck: Option<Box<DeckParts>>,
 }
 
-/// A deck's parts beside its slides, masters and themes, each as it was when it changed.
+/// A deck's parts beside its slides, masters and themes, each as it was when it changed. A part
+/// that was not there is `null`, read back as `Some(None)`.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct DeckParts {
@@ -832,24 +833,24 @@ pub struct DeckParts {
     pub sections_kept: Option<Kept>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shows: Option<Vec<CustomShow>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "nullable")]
     pub properties: Option<Option<Arc<Part<CorePropsXml>>>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "nullable")]
     pub show_settings: Option<Option<Arc<Part<PresentationPropsXml>>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub presentation: Option<Arc<Part<PresentationXml>>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "nullable")]
     pub notes_master: Option<Option<Arc<NotesMaster>>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "nullable")]
     pub handout_master: Option<Option<Arc<NotesMaster>>>,
     /// Assets as they were; their bytes stay in memory only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assets: Option<Vec<Asset>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "nullable")]
     pub comment_authors: Option<Option<Arc<Part<CommentAuthorListXml>>>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "nullable")]
     pub authors: Option<Option<Arc<Part<crate::pml::ModernAuthorListXml>>>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "nullable")]
     pub table_styles: Option<Option<Arc<Part<TableStyleList>>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kept: Option<Vec<KeptPart>>,
