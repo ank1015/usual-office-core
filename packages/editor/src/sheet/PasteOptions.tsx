@@ -1,6 +1,4 @@
-import { useSyncExternalStore } from 'react';
-
-import { canPaste, lastPasteOf, snapshot, subscribe } from './clipboard.ts';
+import { canPaste, lastPasteOf, useOwnClipboard } from './clipboard.ts';
 import { useEditor } from './editor.tsx';
 import { COLUMN_HEADER, type GridAxis, ROW_HEADER } from './gridGeometry.ts';
 import { pasteCommand, pasteSpecialCommands } from './pasteCommands.ts';
@@ -21,7 +19,7 @@ export function PasteOptions({
   view: ReturnType<typeof useGridViewport>['view'];
 }) {
   const editor = useEditor();
-  const last = lastPasteOf(useSyncExternalStore(subscribe, snapshot), editor);
+  const last = lastPasteOf(useOwnClipboard(editor), editor);
   const menu = useDropdown();
   if (!last) return null;
 

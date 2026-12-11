@@ -29,7 +29,7 @@ import {
 import type { ClipboardEvent, KeyboardEvent } from 'react';
 
 import type { Editor } from './editor.tsx';
-import { perEditor } from './scope.ts';
+import { perEditor, perEditorStore, useStore } from './scope.ts';
 import { DEFAULT_COLUMN_WIDTH } from './gridGeometry.ts';
 import { sheetFilter } from './filter/sheetFilter.ts';
 import { widenNumberEntry } from './numberDisplay.ts';
@@ -113,13 +113,11 @@ type LastPaste = {
 type State = {
   copied?: Copied | undefined;
   mark?: Mark | undefined;
-  painter?: Painter | undefined;
-  lastPaste?: LastPaste | undefined;
 };
 
-// One for the page, as the system's clipboard is: cells copied in one editor paste in another.
-// What it shows (the mark, Format Painter, the paste's options) is kept with the editor it
-// belongs to (`origin`, the editor's cell input), and each editor shows only its own.
+// One for the page, as the system's clipboard is: cells copied in one editor paste in another,
+// and the mark shows around them in the editor they were copied from (`origin`, the editor's
+// cell input) until something else is copied.
 let state: State = {};
 const listeners = new Set<() => void>();
 
@@ -127,6 +125,18 @@ function update(next: Partial<State>) {
   state = { ...state, ...next };
   for (const listener of listeners) listener();
 }
+
+/** What one editor's own controls hold: its Format Painter and its last paste's options. */
+type Own = { painter?: Painter | undefined; lastPaste?: LastPaste | undefined };
+const ownOf = perEditorStore<Own>(() => ({}));
+
+function updateOwn(editor: Editor, next: Partial<Own>) {
+  const own = ownOf(editor);
+  own.set({ ...own.get(), ...next });
+}
+
+/** This editor's Format Painter and last paste, followed by a component. */
+export const useOwnClipboard = (editor: Editor): Own => useStore(ownOf(editor));
 
 export function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -152,8 +162,8 @@ export function markOf(s: State, editor: Editor) {
   return mark?.sheet === editor.sheet ? mark.range : undefined;
 }
 
-export function lastPasteOf(s: State, editor: Editor) {
-  const last = s.lastPaste;
+export function lastPasteOf(own: Own, editor: Editor) {
+  const last = own.lastPaste;
   if (last?.origin !== editor.cellInput || last.version !== editor.version) return;
   if (last.sheet !== editor.sheet || !sameRange(last.area, editor.selection.last)) return;
   return last;
@@ -163,21 +173,22 @@ export function lastPasteOf(s: State, editor: Editor) {
 export function dismissible(editor: Editor): boolean {
   return (
     activeMark(state, editor) !== undefined ||
-    painting(state, editor) ||
-    lastPasteOf(state, editor) !== undefined
+    painting(ownOf(editor).get(), editor) ||
+    lastPasteOf(ownOf(editor).get(), editor) !== undefined
   );
 }
 
 /** Hides the clipboard controls and cancels Format Painter on Escape. */
 export function dismiss(editor: Editor): boolean {
   const shown = dismissible(editor);
-  if (shown)
-    update({
-      ...(activeMark(state, editor) && { mark: undefined }),
-      ...(painting(state, editor) && { painter: undefined }),
-      ...(lastPasteOf(state, editor) && { lastPaste: undefined }),
-    });
-  return shown;
+  if (!shown) return false;
+  const own = ownOf(editor).get();
+  if (activeMark(state, editor)) update({ mark: undefined });
+  updateOwn(editor, {
+    ...(painting(own, editor) && { painter: undefined }),
+    ...(lastPasteOf(own, editor) && { lastPaste: undefined }),
+  });
+  return true;
 }
 
 // ─── Text ────────────────────────────────────────────────────────────────────────────────────
@@ -525,9 +536,9 @@ export function copyCells(editor: Editor) {
 function copySelection(editor: Editor, cut: boolean) {
   // Sheets copies one range; of several selected, the last.
   const copied = copyOf(editor, editor.selection.last, cut);
+  updateOwn(editor, { lastPaste: undefined });
   update({
     copied,
-    lastPaste: undefined,
     mark: {
       origin: editor.cellInput,
       sheet: editor.sheet,
@@ -1047,7 +1058,7 @@ function pasteCopy(editor: Editor, c: Copied, mode: Mode, move: boolean, showOpt
     if (!result?.ops.length || !current.apply(result.ops, { group, replaceGroup: replace })) return;
     const [area] = result.areas;
     if (result.areas.length !== 1 || !area) {
-      update({ lastPaste: undefined });
+      updateOwn(current, { lastPaste: undefined });
       return true;
     }
     current.setSelection({
@@ -1056,7 +1067,7 @@ function pasteCopy(editor: Editor, c: Copied, mode: Mode, move: boolean, showOpt
       last: area,
     });
     if (!showOptions) return true;
-    update({
+    updateOwn(current, {
       lastPaste: {
         origin: current.cellInput,
         sheet: current.sheet,
@@ -1069,7 +1080,7 @@ function pasteCopy(editor: Editor, c: Copied, mode: Mode, move: boolean, showOpt
           if (!nextMode || chosen === nextMode) return;
           const nextMark = activeMark(state, next);
           apply(next, nextMode, move && option === 'all', true);
-          if (nextMark && state.lastPaste?.version === next.version + 1) {
+          if (nextMark && ownOf(next).get().lastPaste?.version === next.version + 1) {
             update({ mark: { ...nextMark, version: next.version + 1 } });
           }
         },
@@ -1312,7 +1323,8 @@ export function insertCopy(editor: Editor, shift: InsertShift) {
     ops.push({ type: 'merge', sheet, range: placed(merge, row, col, false), how: 'all' });
   }
   if (!editor.apply(ops)) return;
-  update({ mark: undefined, lastPaste: undefined });
+  update({ mark: undefined });
+  updateOwn(editor, { lastPaste: undefined });
   editor.setSelection({
     active: at,
     last: { startRow: row, startCol: col, endRow: row + c.rows - 1, endCol: col + c.cols - 1 },
@@ -1335,14 +1347,14 @@ export function clearFormatting(editor: Editor) {
 // ─── Paint format ────────────────────────────────────────────────────────────────────────────
 
 /** Whether paint format is waiting, in this editor. */
-export function painting(s: State, editor: Editor) {
-  return s.painter !== undefined && s.painter.origin === editor.cellInput;
+export function painting(own: Own, editor: Editor) {
+  return own.painter !== undefined && own.painter.origin === editor.cellInput;
 }
 
 /** Starts paint format with the selection's format, or cancels it. */
 export function togglePaint(editor: Editor) {
-  if (painting(state, editor)) return update({ painter: undefined });
-  update({
+  if (painting(ownOf(editor).get(), editor)) return updateOwn(editor, { painter: undefined });
+  updateOwn(editor, {
     painter: {
       origin: editor.cellInput,
       copied: copyOf(editor, editor.selection.last, false),
@@ -1353,9 +1365,9 @@ export function togglePaint(editor: Editor) {
 
 /** Gives the selection made since paint format started the format it holds, once. */
 export function paintSelection(editor: Editor) {
-  const { painter } = state;
+  const { painter } = ownOf(editor).get();
   if (painter === undefined || painter.origin !== editor.cellInput) return;
   if (painter.selection === editor.selection) return;
-  update({ painter: undefined });
+  updateOwn(editor, { painter: undefined });
   pasteCopy(editor, painter.copied, 'format', false, false);
 }
