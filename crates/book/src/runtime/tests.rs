@@ -252,6 +252,7 @@ fn lazy_mount_unmount_evict_and_partial_replay() {
                 only: Some(PartFilter::Mounted),
                 accepted: true,
                 sheets_access: None,
+                no_reverse: false,
             },
         )
         .expect("partial replay succeeds");
@@ -299,6 +300,7 @@ fn accepted_mode_bypasses_sheet_protection_and_revisions() {
             only: None,
             accepted: false,
             sheets_access: Some(&accepted_access),
+            no_reverse: false,
         },
     )
     .expect("sheets_access permits edit");
@@ -313,6 +315,7 @@ fn accepted_mode_bypasses_sheet_protection_and_revisions() {
             only: None,
             accepted: true,
             sheets_access: None,
+            no_reverse: false,
         },
     )
     .expect("accepted=true permits edit");
@@ -332,6 +335,7 @@ fn accepted_mode_bypasses_sheet_protection_and_revisions() {
             only: None,
             accepted: true,
             sheets_access: None,
+            no_reverse: false,
         },
     )
     .expect("accepted=true ignores stale slides ifRevision");
@@ -348,11 +352,11 @@ fn workbook_scoped_assets_and_eviction() {
         0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, b'I',
         b'E', b'N', b'D', 0xAE, 0x42, 0x60, 0x82,
     ];
-    let mut rt = WorkbookRuntime::new(Book {
-        id: "w1".into(),
-        name: "Assets".into(),
-        timezone: "UTC".into(),
-        tabs: vec![Tab {
+    let mut rt = WorkbookRuntime::new(Book::new(
+        "w1".into(),
+        "Assets".into(),
+        "UTC".into(),
+        vec![Tab {
             id: "d1".into(),
             kind: TabKind::Document,
             name: "Notes".into(),
@@ -361,7 +365,7 @@ fn workbook_scoped_assets_and_eviction() {
             hidden: false,
             sheet: None,
         }],
-    });
+    ));
     rt.mount_doc("d1", usual_core::Document::default());
     let used_id = rt
         .add_validated_asset(PNG_1X1, Some("png"))
@@ -491,4 +495,82 @@ fn chunked_binary_checkpoint_roundtrip_across_all_four_engines() {
 
     assert_eq!(snapshot(&rt), snapshot(&restored));
     assert_eq!(restored.canvas("c1").unwrap().parse_count(), 0);
+}
+
+#[test]
+fn apply_changes_batch_no_reverse_and_dirty_only_checkpoint() {
+    let mut rt = full_runtime();
+    // Initial flush clears dirty on book + all 4 mounted engines.
+    let initial = rt.checkpoint_all_dirty();
+    assert_eq!(initial.len(), 5);
+    assert!(
+        rt.checkpoint_all_dirty().is_empty(),
+        "clean runtime must emit zero dirty deltas"
+    );
+
+    // Single change with no_reverse: skips reverse_json serialization.
+    let c0 = change_json(
+        "c-norev",
+        r#"{"kind":"document","tab":"d1","ops":[{"type":"insertText","paragraph":"p1","at":0,"text":"Hi"}]}"#,
+    );
+    let applied = rt
+        .apply_change_json(
+            &c0,
+            &ApplyChangeOptions {
+                no_reverse: true,
+                ..ApplyChangeOptions::default()
+            },
+        )
+        .expect("no_reverse apply");
+    assert_eq!(applied.reverse_id, "c-norev:undo");
+    assert!(applied.reverse_json.is_empty());
+    assert!(applied.reverse_parts.is_empty());
+    assert_eq!(applied.touched, vec!["d1"]);
+
+    // Only d1 should be emitted by checkpoint_all_dirty.
+    let after_doc = rt.checkpoint_all_dirty();
+    let targets: Vec<&str> = after_doc.iter().map(|(t, _)| t.as_str()).collect();
+    assert_eq!(targets, vec!["d1"]);
+
+    // Batch replay 3 accepted changes touching sheets + d1 in 1 call.
+    let batch_json = format!(
+        "[{},{},{}]",
+        change_json(
+            "b1",
+            r#"{"kind":"sheets","ops":[{"type":"setCell","sheet":"sheet-1","row":0,"col":0,"input":"10"}]}"#,
+        ),
+        change_json(
+            "b2",
+            r#"{"kind":"sheets","ops":[{"type":"setCell","sheet":"sheet-1","row":0,"col":1,"input":"=A1*5"}]}"#,
+        ),
+        change_json(
+            "b3",
+            r#"{"kind":"document","tab":"d1","ops":[{"type":"insertText","paragraph":"p1","at":2,"text":"!"}]}"#,
+        ),
+    );
+    let batch = rt
+        .apply_changes_batch_json(
+            &batch_json,
+            &ApplyChangeOptions {
+                accepted: true,
+                ..ApplyChangeOptions::default()
+            },
+        )
+        .expect("batch replay");
+    assert_eq!(batch.applied, 3);
+    assert_eq!(batch.touched, vec!["sheets", "d1"]);
+    assert_eq!(
+        rt.sheets()
+            .unwrap()
+            .cell("sheet-1", 0, 1)
+            .unwrap()
+            .unwrap()
+            .display,
+        "50"
+    );
+
+    let after_batch = rt.checkpoint_all_dirty();
+    let batch_targets: Vec<&str> = after_batch.iter().map(|(t, _)| t.as_str()).collect();
+    assert_eq!(batch_targets, vec!["sheets", "d1"]);
+    assert!(rt.checkpoint_all_dirty().is_empty());
 }

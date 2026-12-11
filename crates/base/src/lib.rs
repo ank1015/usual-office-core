@@ -19,7 +19,7 @@ pub mod validate;
 pub use asset::{Assets, Bytes};
 pub use bin::{
     CheckpointDelta, ChunkedCheckpoint, decode_checkpoint, encode_checkpoint, pack_checkpoint,
-    unpack_checkpoint,
+    pack_checkpoint_batch, unpack_checkpoint, unpack_checkpoint_batch,
 };
 pub use ctx::ApplyCtx;
 pub use engine::Engine;

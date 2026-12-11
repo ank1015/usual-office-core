@@ -3,6 +3,7 @@
 // backend keeps the log on the device; the hosted version brings its own.
 
 import type { BookValue, Change } from './book.ts';
+import type { CheckpointDelta } from './checkpoint.ts';
 
 /** A workbook as a list shows it, without its content. */
 export type WorkbookSummary = {
@@ -21,6 +22,8 @@ export type Content = {
   /** A tab's ID, or `sheets` for the grids every sheet tab shares. */
   of: string;
   json: string;
+  /** Optional binary checkpoint payload (packed blob or chunked delta) alongside JSON. */
+  checkpoint?: Uint8Array | CheckpointDelta;
   /** A canvas or HTML tab's content is written without its assets' bytes: each asset, and
    * the asset store's ID of its bytes. */
   assets?: CanvasAsset[];
@@ -77,9 +80,15 @@ export interface WorkbookSession extends AsyncDisposable {
   readonly id: string;
   open(): Promise<Opened>;
   /** One engine's content and the revision it is at; the changes after it apply to it. */
-  content(
-    of: string,
-  ): Promise<{ revision: number; json: string; assets?: CanvasAsset[] } | undefined>;
+  content(of: string): Promise<
+    | {
+        revision: number;
+        json: string;
+        checkpoint?: Uint8Array | CheckpointDelta;
+        assets?: CanvasAsset[];
+      }
+    | undefined
+  >;
   /** Commits `changes`, made in order at `revision` (CHANGE-LOG-002); `notes[i]` goes with
    * `changes[i]`. */
   commit(

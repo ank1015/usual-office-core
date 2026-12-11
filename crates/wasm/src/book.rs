@@ -17,6 +17,55 @@ fn read<T: serde::de::DeserializeOwned>(json: &str, what: &str) -> Result<T, JsE
         .map_err(|e| crate::wire_code("invalid_value", &format!("{what}: {e}")))
 }
 
+fn parse_apply_options(options_json: Option<&str>) -> Result<ApplyChangeOptions<'static>, JsError> {
+    let mut opts = ApplyChangeOptions::default();
+    if let Some(raw) = options_json.map(str::trim)
+        && !matches!(raw, "" | "null" | "undefined")
+    {
+        let obj = usual_base::de::scan_object(raw)
+            .map_err(|e| crate::wire_code("invalid_value", &format!("options: {e}")))?;
+        for (k, v) in &obj.fields {
+            match k.as_ref() {
+                "accepted" => {
+                    opts.accepted = usual_base::de::field::<bool>(v).map_err(|e| {
+                        crate::wire_code("invalid_value", &format!("options.accepted: {e}"))
+                    })?;
+                }
+                "noReverse" => {
+                    opts.no_reverse = usual_base::de::field::<bool>(v).map_err(|e| {
+                        crate::wire_code("invalid_value", &format!("options.noReverse: {e}"))
+                    })?;
+                }
+                "only" => {
+                    let s = v.get().trim();
+                    if s == "null" {
+                        opts.only = None;
+                    } else if s == "\"mounted\"" {
+                        opts.only = Some(PartFilter::Mounted);
+                    } else if s.starts_with('[') {
+                        let list: Vec<String> = usual_base::de::field(v).map_err(|e| {
+                            crate::wire_code("invalid_value", &format!("options.only: {e}"))
+                        })?;
+                        opts.only = Some(PartFilter::set(list));
+                    } else {
+                        return Err(crate::wire_code(
+                            "invalid_value",
+                            "options.only must be \"mounted\" or an array of engine IDs",
+                        ));
+                    }
+                }
+                other => {
+                    return Err(crate::wire_code(
+                        "invalid_value",
+                        &format!("unknown option field {other:?}"),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(opts)
+}
+
 /// A workbook's name, timezone and tabs (CHANGE-BOOK-001).
 #[wasm_bindgen]
 #[derive(Debug)]
@@ -272,8 +321,10 @@ impl WorkbookRuntime {
 
     #[wasm_bindgen(js_name = assetBytes)]
     #[must_use]
-    pub fn asset_bytes(&self, id: &str) -> Option<Vec<u8>> {
-        self.inner.asset_bytes(id).map(<[u8]>::to_vec)
+    pub fn asset_bytes(&self, id: &str) -> Option<crate::assets::JsUint8Array> {
+        self.inner
+            .asset_bytes(id)
+            .map(crate::assets::slice_to_uint8_array)
     }
 
     #[wasm_bindgen(js_name = evictUnusedAssets)]
@@ -403,9 +454,26 @@ impl WorkbookRuntime {
             .map_err(refusal)
     }
 
+    /// Emits a packed binary dirty checkpoint for `target` in 1 WASM crossing.
+    ///
+    /// # Errors
+    /// Returns `not_found` if `target` is not mounted.
+    #[wasm_bindgen(js_name = checkpointDirtyPacked)]
+    pub fn checkpoint_dirty_packed(&mut self, target: &str) -> Result<Vec<u8>, JsError> {
+        let delta = self.inner.checkpoint_tab_dirty(target).map_err(refusal)?;
+        Ok(usual_base::pack_checkpoint(&delta))
+    }
+
+    /// Emits a packed binary batch of dirty checkpoints across all dirty mounted targets.
+    #[wasm_bindgen(js_name = checkpointAllDirtyPacked)]
+    pub fn checkpoint_all_dirty_packed(&mut self) -> Vec<u8> {
+        let items = self.inner.checkpoint_all_dirty();
+        usual_base::pack_checkpoint_batch(&items)
+    }
+
     /// Applies a `Change` JSON envelope atomically across all targeted mounted engines.
-    /// Optional `options_json`: `{ accepted?: boolean, only?: "mounted" | string[] }`.
-    /// Returns JSON `{ reverse: Change, touched: string[] }`.
+    /// Optional `options_json`: `{ accepted?: boolean, only?: "mounted" | string[], noReverse?: boolean }`.
+    /// Returns JSON `{ reverse?: Change, touched: string[] }`.
     ///
     /// # Errors
     /// Why the change or options were refused; on error, every engine is restored.
@@ -417,63 +485,49 @@ impl WorkbookRuntime {
     ) -> Result<String, JsError> {
         #[derive(Serialize)]
         struct WireApplied {
-            reverse: Box<RawValue>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            reverse: Option<Box<RawValue>>,
             touched: Vec<String>,
         }
 
-        let mut opts = ApplyChangeOptions::default();
-        if let Some(raw) = options_json.as_deref().map(str::trim)
-            && !matches!(raw, "" | "null" | "undefined")
-        {
-            let obj = usual_base::de::scan_object(raw)
-                .map_err(|e| crate::wire_code("invalid_value", &format!("options: {e}")))?;
-            for (k, v) in &obj.fields {
-                match k.as_ref() {
-                    "accepted" => {
-                        opts.accepted = usual_base::de::field::<bool>(v).map_err(|e| {
-                            crate::wire_code("invalid_value", &format!("options.accepted: {e}"))
-                        })?;
-                    }
-                    "only" => {
-                        let s = v.get().trim();
-                        if s == "null" {
-                            opts.only = None;
-                        } else if s == "\"mounted\"" {
-                            opts.only = Some(PartFilter::Mounted);
-                        } else if s.starts_with('[') {
-                            let list: Vec<String> = usual_base::de::field(v).map_err(|e| {
-                                crate::wire_code("invalid_value", &format!("options.only: {e}"))
-                            })?;
-                            opts.only = Some(PartFilter::set(list));
-                        } else {
-                            return Err(crate::wire_code(
-                                "invalid_value",
-                                "options.only must be \"mounted\" or an array of engine IDs",
-                            ));
-                        }
-                    }
-                    other => {
-                        return Err(crate::wire_code(
-                            "invalid_value",
-                            &format!("unknown option field {other:?}"),
-                        ));
-                    }
-                }
-            }
-        }
-
+        let opts = parse_apply_options(options_json.as_deref())?;
         let applied = self
             .inner
             .apply_change_json(change_json, &opts)
             .map_err(refusal)?;
-        let reverse_raw = RawValue::from_string(applied.reverse_json)
-            .map_err(|e| crate::wire_code("invalid_value", &e.to_string()))?;
+        let reverse = if opts.no_reverse {
+            None
+        } else {
+            Some(
+                RawValue::from_string(applied.reverse_json)
+                    .map_err(|e| crate::wire_code("invalid_value", &e.to_string()))?,
+            )
+        };
 
         serde_json::to_string(&WireApplied {
-            reverse: reverse_raw,
+            reverse,
             touched: applied.touched,
         })
         .map_err(|e| crate::wire_code("invalid_value", &e.to_string()))
+    }
+
+    /// Replays a JSON array of `Change` envelopes in 1 WASM call with `noReverse: true`.
+    /// Returns JSON `{ applied, touched }`.
+    ///
+    /// # Errors
+    /// Why the batch or any change was refused.
+    #[wasm_bindgen(js_name = applyChangesBatchJson)]
+    pub fn apply_changes_batch_json(
+        &mut self,
+        changes_json: &str,
+        options_json: Option<String>,
+    ) -> Result<String, JsError> {
+        let opts = parse_apply_options(options_json.as_deref())?;
+        let batch = self
+            .inner
+            .apply_changes_batch_json(changes_json, &opts)
+            .map_err(refusal)?;
+        serde_json::to_string(&batch).map_err(|e| crate::wire_code("invalid_value", &e.to_string()))
     }
 }
 

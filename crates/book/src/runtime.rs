@@ -62,6 +62,9 @@ pub struct ApplyChangeOptions<'a> {
     pub accepted: bool,
     /// Optional author access to use for `sheets` parts when `accepted` is `false`.
     pub sheets_access: Option<&'a usual_sheets::Access>,
+    /// Skips serializing and returning the reverse `Change` JSON envelope (useful for
+    /// server/DO replay and catch-up where undo is not needed).
+    pub no_reverse: bool,
 }
 
 /// One reverse part produced by applying a change part.
@@ -87,11 +90,20 @@ impl ReversePart {
 pub struct AppliedChange {
     /// The reverse change ID (`"<id>:undo"`).
     pub reverse_id: String,
-    /// The complete reverse `Change` envelope serialized as JSON (built without re-parsing ops).
+    /// The complete reverse `Change` envelope serialized as JSON (empty when `no_reverse` is true).
     pub reverse_json: String,
-    /// The reverse parts in undo order (already reversed).
+    /// The reverse parts in undo order (empty when `no_reverse` is true).
     pub reverse_parts: Vec<ReversePart>,
     /// Unique engine targets touched by this change (`"book"`, `"sheets"`, or tab IDs) in order.
+    pub touched: Vec<String>,
+}
+
+/// Result of a batched [`WorkbookRuntime::apply_changes_batch_json`] replay call.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AppliedBatch {
+    /// Number of changes applied in the batch.
+    pub applied: usize,
+    /// Unique engine targets touched across the entire batch, in order of first touch.
     pub touched: Vec<String>,
 }
 
@@ -148,7 +160,9 @@ impl WorkbookRuntime {
         r.read_header(kind::BOOK_MANIFEST)?;
         let json = r.read_str()?;
         r.finish()?;
-        Self::from_book_json(json)
+        let mut book = Book::from_json(json)?;
+        book.clear_dirty();
+        Ok(Self::new(book))
     }
 
     #[must_use]
@@ -167,14 +181,10 @@ impl WorkbookRuntime {
     pub fn mount_doc(&mut self, tab: impl Into<String>, mut doc: usual_core::Document) {
         self.assets.extend(doc.assets());
         if !self.assets.is_empty() {
-            let mut missing = Assets::default();
-            for id in doc.asset_ids() {
-                if !doc.assets().contains(&id)
-                    && let Some(bytes) = self.assets.get(&id)
-                {
-                    missing.add(bytes);
-                }
-            }
+            let ids = doc.asset_ids();
+            let missing = self
+                .assets
+                .subset_missing(ids.iter().map(String::as_str), doc.assets());
             if !missing.is_empty() {
                 doc.keep_assets(&missing);
             }
@@ -224,14 +234,10 @@ impl WorkbookRuntime {
     pub fn mount_sheets(&mut self, mut wb: usual_sheets::Workbook) {
         self.assets.extend(wb.assets());
         if !self.assets.is_empty() {
-            let mut missing = Assets::default();
-            for id in wb.asset_ids() {
-                if !wb.assets().contains(&id)
-                    && let Some(bytes) = self.assets.get(&id)
-                {
-                    missing.add(bytes);
-                }
-            }
+            let ids = wb.asset_ids();
+            let missing = self
+                .assets
+                .subset_missing(ids.iter().map(String::as_str), wb.assets());
             if !missing.is_empty() {
                 wb.keep_assets(&missing);
             }
@@ -576,6 +582,7 @@ impl WorkbookRuntime {
     /// Returns `not_found` if `target` is not currently mounted.
     pub fn checkpoint_tab_dirty(&mut self, target: &str) -> Result<CheckpointDelta> {
         if target == "book" {
+            self.book.clear_dirty();
             return Ok(CheckpointDelta {
                 manifest: self.book_checkpoint(),
                 dirty: Vec::new(),
@@ -601,41 +608,56 @@ impl WorkbookRuntime {
         Err(Error::not_found("engine", target))
     }
 
-    /// Emits incremental dirty checkpoints for `"book"` and every currently mounted engine,
-    /// clearing their dirty flags.
+    /// Emits incremental dirty checkpoints for `"book"` and every currently mounted engine that
+    /// is actually dirty (skipping completely clean tabs), clearing their dirty flags.
     pub fn checkpoint_all_dirty(&mut self) -> Vec<(String, CheckpointDelta)> {
-        let mut out = Vec::with_capacity(
-            1 + usize::from(self.sheets.is_some())
-                + self.docs.len()
-                + self.canvases.len()
-                + self.slides.len(),
-        );
-        out.push((
-            "book".to_owned(),
-            CheckpointDelta {
-                manifest: self.book_checkpoint(),
-                dirty: Vec::new(),
-                deleted: Vec::new(),
-            },
-        ));
-        if let Some(wb) = &mut self.sheets {
+        let mut out = Vec::new();
+        if self.book.is_dirty() {
+            self.book.clear_dirty();
+            out.push((
+                "book".to_owned(),
+                CheckpointDelta {
+                    manifest: self.book_checkpoint(),
+                    dirty: Vec::new(),
+                    deleted: Vec::new(),
+                },
+            ));
+        }
+        if let Some(wb) = &mut self.sheets
+            && wb.is_dirty()
+        {
             out.push(("sheets".to_owned(), wb.checkpoint_dirty()));
         }
-        let mut doc_ids: Vec<String> = self.docs.keys().cloned().collect();
+        let mut doc_ids: Vec<String> = self
+            .docs
+            .iter()
+            .filter(|(_, d)| d.is_dirty())
+            .map(|(id, _)| id.clone())
+            .collect();
         doc_ids.sort();
         for id in doc_ids {
             if let Some(doc) = self.docs.get_mut(&id) {
                 out.push((id, doc.checkpoint_dirty()));
             }
         }
-        let mut canvas_ids: Vec<String> = self.canvases.keys().cloned().collect();
+        let mut canvas_ids: Vec<String> = self
+            .canvases
+            .iter()
+            .filter(|(_, c)| c.is_dirty())
+            .map(|(id, _)| id.clone())
+            .collect();
         canvas_ids.sort();
         for id in canvas_ids {
             if let Some(canvas) = self.canvases.get_mut(&id) {
                 out.push((id, canvas.checkpoint_dirty()));
             }
         }
-        let mut slide_ids: Vec<String> = self.slides.keys().cloned().collect();
+        let mut slide_ids: Vec<String> = self
+            .slides
+            .iter()
+            .filter(|(_, d)| d.is_dirty())
+            .map(|(id, _)| id.clone())
+            .collect();
         slide_ids.sort();
         for id in slide_ids {
             if let Some(deck) = self.slides.get_mut(&id) {
@@ -807,14 +829,55 @@ impl WorkbookRuntime {
             }
         }
 
-        applied_reverses.reverse();
         let reverse_id = Change::reverse_id(&change.id);
+        if opts.no_reverse {
+            return Ok(AppliedChange {
+                reverse_id,
+                reverse_json: String::new(),
+                reverse_parts: Vec::new(),
+                touched,
+            });
+        }
+        applied_reverses.reverse();
         let reverse_json =
             encode_reverse_change(&reverse_id, &change.author, change.time, &applied_reverses)?;
         Ok(AppliedChange {
             reverse_id,
             reverse_json,
             reverse_parts: applied_reverses,
+            touched,
+        })
+    }
+
+    /// Replays a JSON array of `Change` envelopes in order in a single call with `no_reverse`
+    /// enabled, returning the count of applied changes and the unique touched targets.
+    ///
+    /// # Errors
+    /// Returns a structured [`Error`] if the array JSON is invalid or any change fails to apply.
+    pub fn apply_changes_batch_json(
+        &mut self,
+        changes_json: &str,
+        opts: &ApplyChangeOptions<'_>,
+    ) -> Result<AppliedBatch> {
+        let raw_changes = usual_base::de::scan_array(changes_json)
+            .map_err(|e| Error::invalid(format!("changes array: {e}")))?;
+        let batch_opts = ApplyChangeOptions {
+            only: opts.only.clone(),
+            accepted: opts.accepted,
+            sheets_access: opts.sheets_access,
+            no_reverse: true,
+        };
+        let mut touched: Vec<String> = Vec::new();
+        for raw in &raw_changes {
+            let applied = self.apply_change_json(raw.get(), &batch_opts)?;
+            for target in applied.touched {
+                if !touched.contains(&target) {
+                    touched.push(target);
+                }
+            }
+        }
+        Ok(AppliedBatch {
+            applied: raw_changes.len(),
             touched,
         })
     }

@@ -13,7 +13,7 @@ import initIo, {
   slidesToPptx as wasmSlidesToPptx,
   type ImportedOffice,
 } from '../wasm-io/usual_wasm_io.js';
-import { addAsset as wasmAddAsset, type CommentThread, type Doc } from '../wasm/usual_wasm.js';
+import type { CommentThread, Doc } from '../wasm/usual_wasm.js';
 import { packEntries, unpackEntries } from './checkpoint.ts';
 import { call, CoreError } from './errors.ts';
 import { parseJson } from './json.ts';
@@ -43,6 +43,13 @@ const encoder = new TextEncoder();
 
 let ioLoading: Promise<void> | undefined;
 let ioLoaded = false;
+let assetSink: ((bytes: Uint8Array) => void) | undefined;
+
+/** Registers a sink (used by `@usual-office/core` on the main thread) so legacy import helpers
+ * mirror extracted assets into `usual-wasm`'s page store without `io.ts` importing `usual-wasm`. */
+export function registerIoAssetSink(sink: (bytes: Uint8Array) => void): void {
+  assetSink = sink;
+}
 
 /** Lazily fetches and instantiates `usual_wasm_io_bg.wasm` once (for Office import/export). */
 export function loadIo(): Promise<void> {
@@ -78,23 +85,37 @@ function toBytes(input: Uint8Array | string): Uint8Array {
   return typeof input === 'string' ? encoder.encode(input) : input;
 }
 
-/** Registers assets extracted by `usual-wasm-io` into `usual-wasm`'s page asset store. */
-function consumeImportedOffice(imported: ImportedOffice): string {
+/** Consumes `ImportedOffice` and returns `{ json, assets }` directly without touching `usual-wasm`. */
+function consumeImportedOfficeWithAssets(imported: ImportedOffice): {
+  json: string;
+  assets: Record<string, Uint8Array<ArrayBuffer>>;
+} {
   try {
     const json = imported.takeJson();
     const ids = imported.takeAssetIds();
     const data = imported.takeAssetData();
     const lengths = imported.takeAssetLengths();
+    const assets: Record<string, Uint8Array<ArrayBuffer>> = {};
     if (ids.length > 0) {
-      const assets = unpackEntries(ids, data, lengths);
-      for (const bytes of assets.values()) {
-        wasmAddAsset(bytes, undefined);
+      for (const [id, bytes] of unpackEntries(ids, data, lengths)) {
+        assets[id] = bytes;
       }
     }
-    return json;
+    return { json, assets };
   } finally {
     imported.free();
   }
+}
+
+/** Registers assets extracted by `usual-wasm-io` into the registered page asset sink (if any). */
+function consumeImportedOffice(imported: ImportedOffice): string {
+  const { json, assets } = consumeImportedOfficeWithAssets(imported);
+  if (assetSink) {
+    for (const bytes of Object.values(assets)) {
+      assetSink(bytes);
+    }
+  }
+  return json;
 }
 
 export function docFromDocx(bytes: Uint8Array): DocxRead {
@@ -103,10 +124,30 @@ export function docFromDocx(bytes: Uint8Array): DocxRead {
   return parseJson<DocxRead>(consumeImportedOffice(imported));
 }
 
+/** Standalone `.docx` import returning extracted assets directly (zero `usual-wasm` dependency). */
+export function importDocxWithAssets(
+  bytes: Uint8Array,
+): DocxRead & { assets: Record<string, Uint8Array<ArrayBuffer>> } {
+  ensureIoLoaded();
+  const { json, assets } = consumeImportedOfficeWithAssets(call(() => wasmDocFromDocx(bytes)));
+  return { ...parseJson<DocxRead>(json), assets };
+}
+
 export function snapshotFromDocx(bytes: Uint8Array): { content: string; leftOut: DocxLeftOut } {
   ensureIoLoaded();
   const imported = call(() => wasmSnapshotFromDocx(bytes));
   return parseJson<{ content: string; leftOut: DocxLeftOut }>(consumeImportedOffice(imported));
+}
+
+/** Standalone `.docx` snapshot import returning extracted assets directly (zero `usual-wasm` dependency). */
+export function importDocxSnapshotWithAssets(bytes: Uint8Array): {
+  content: string;
+  leftOut: DocxLeftOut;
+  assets: Record<string, Uint8Array<ArrayBuffer>>;
+} {
+  ensureIoLoaded();
+  const { json, assets } = consumeImportedOfficeWithAssets(call(() => wasmSnapshotFromDocx(bytes)));
+  return { ...parseJson<{ content: string; leftOut: DocxLeftOut }>(json), assets };
 }
 
 export function docToDocx(
@@ -126,6 +167,17 @@ export function readXlsx(bytes: Uint8Array, prefix = ''): { content: string; lef
   const imported = call(() => wasmReadXlsx(bytes, prefix));
   const [content, leftOut] = parseJson<[string, string[]]>(consumeImportedOffice(imported));
   return { content, leftOut };
+}
+
+/** Standalone `.xlsx` import returning extracted assets directly (zero `usual-wasm` dependency). */
+export function importXlsxWithAssets(
+  bytes: Uint8Array,
+  prefix = '',
+): { content: string; leftOut: string[]; assets: Record<string, Uint8Array<ArrayBuffer>> } {
+  ensureIoLoaded();
+  const { json, assets } = consumeImportedOfficeWithAssets(call(() => wasmReadXlsx(bytes, prefix)));
+  const [content, leftOut] = parseJson<[string, string[]]>(json);
+  return { content, leftOut, assets };
 }
 
 export function workbookToXlsx(
@@ -173,6 +225,21 @@ export function fromPptxRaw(bytes: Uint8Array): {
   } finally {
     imported.free();
   }
+}
+
+/** Standalone `.pptx` import returning packed checkpoint + assets record directly. */
+export function importPptxWithAssets(bytes: Uint8Array): {
+  checkpoint: Uint8Array<ArrayBuffer>;
+  assets: Record<string, Uint8Array<ArrayBuffer>>;
+} {
+  const { checkpoint, assetIds, assetData, assetLengths } = fromPptxRaw(bytes);
+  const assets: Record<string, Uint8Array<ArrayBuffer>> = {};
+  if (assetIds.length > 0) {
+    for (const [id, payload] of unpackEntries(assetIds, assetData, assetLengths)) {
+      assets[id] = payload;
+    }
+  }
+  return { checkpoint, assets };
 }
 
 export function slidesToPptx(

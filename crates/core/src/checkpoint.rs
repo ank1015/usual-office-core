@@ -82,7 +82,22 @@ impl Document {
     }
 }
 
+impl Document {
+    /// Returns whether the document has unsaved mutations since creation or the last `checkpoint_dirty`.
+    #[must_use]
+    pub fn is_dirty(&self) -> bool {
+        <Self as ChunkedCheckpoint>::is_dirty(self)
+    }
+}
+
 impl ChunkedCheckpoint for Document {
+    fn is_dirty(&self) -> bool {
+        let group_count = self.doc.blocks.len().div_ceil(GROUP_SIZE);
+        self.manifest_dirty
+            || self.dirty_groups.as_ref().is_none_or(|g| !g.is_empty())
+            || group_count != self.saved_group_count
+    }
+
     fn checkpoint_full(&self) -> CheckpointDelta {
         let mut table: Vec<Arc<ListNumbering>> = Vec::new();
         let group_count = self.doc.blocks.len().div_ceil(GROUP_SIZE);
@@ -130,6 +145,7 @@ impl ChunkedCheckpoint for Document {
         let manifest = encode_manifest(self, &self.checkpoint_numberings, group_count);
         self.dirty_groups = Some(BTreeSet::new());
         self.saved_group_count = group_count;
+        self.manifest_dirty = false;
 
         CheckpointDelta {
             manifest,
@@ -205,6 +221,7 @@ impl ChunkedCheckpoint for Document {
             dirty_groups: Some(BTreeSet::new()),
             saved_group_count: group_count,
             checkpoint_numberings: numberings,
+            manifest_dirty: false,
         };
         for id in document.asset_ids() {
             document.assets.name(&id);

@@ -158,12 +158,8 @@ impl Document {
     #[wasm_bindgen(js_name = fromCheckpointPacked)]
     pub fn from_checkpoint_packed(bytes: &[u8]) -> Result<Document, JsError> {
         let mut inner: usual_core::Document = decode_checkpoint(bytes).map_err(wire_error)?;
-        let mut page = usual_base::Assets::default();
-        for id in inner.asset_ids() {
-            if let Some(b) = assets::page_bytes(&id) {
-                page.add(&b);
-            }
-        }
+        let ids = inner.asset_ids();
+        let page = assets::subset_for_ids(ids.iter().map(String::as_str), inner.assets());
         if !page.is_empty() {
             inner.keep_assets(&page);
         }
@@ -201,12 +197,8 @@ impl Document {
         let map = chunk_slice_map(&keys, data, &lengths)?;
         let mut inner = usual_core::Document::from_checkpoint(manifest, &|k| map.get(k).copied())
             .map_err(wire_error)?;
-        let mut page = usual_base::Assets::default();
-        for id in inner.asset_ids() {
-            if let Some(b) = assets::page_bytes(&id) {
-                page.add(&b);
-            }
-        }
+        let ids = inner.asset_ids();
+        let page = assets::subset_for_ids(ids.iter().map(String::as_str), inner.assets());
         if !page.is_empty() {
             inner.keep_assets(&page);
         }
@@ -242,6 +234,9 @@ impl Document {
     /// The bytes the page was given that operations name, kept by the document before it
     /// applies them: they bring only the asset (CHANGE-ASSET-001).
     fn lend(&mut self, ops: &str) {
+        if !ops.contains("\"asset\"") {
+            return;
+        }
         let lent = assets::named(ops, self.inner.assets());
         if !lent.is_empty() {
             self.inner.keep_assets(&lent);

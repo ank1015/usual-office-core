@@ -33,7 +33,21 @@ fn frame_key(id: &str) -> String {
     format!("c:f:{id}")
 }
 
+impl Canvas {
+    /// Returns whether the canvas has unsaved mutations since creation or the last `checkpoint_dirty`.
+    #[must_use]
+    pub fn is_dirty(&self) -> bool {
+        <Self as ChunkedCheckpoint>::is_dirty(self)
+    }
+}
+
 impl ChunkedCheckpoint for Canvas {
+    fn is_dirty(&self) -> bool {
+        self.manifest_dirty
+            || self.dirty_frames.as_ref().is_none_or(|f| !f.is_empty())
+            || !self.deleted_frames.is_empty()
+    }
+
     fn checkpoint_full(&self) -> CheckpointDelta {
         let state = self.state();
         let manifest = encode_manifest(state);
@@ -64,6 +78,7 @@ impl ChunkedCheckpoint for Canvas {
         deleted_set.retain(|id| !self.state().frames.contains_key(id));
         let deleted = deleted_set.into_iter().map(|id| frame_key(&id)).collect();
         self.dirty_frames = Some(BTreeSet::new());
+        self.manifest_dirty = false;
         CheckpointDelta {
             manifest,
             dirty,

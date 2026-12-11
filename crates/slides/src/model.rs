@@ -594,6 +594,11 @@ pub struct Deck {
     pub(crate) dirty_slides: Option<std::collections::BTreeSet<String>>,
     /// Slide IDs removed since the last `checkpoint_dirty`.
     pub(crate) deleted_slides: std::collections::BTreeSet<String>,
+    /// Whether any manifest-level mutation occurred since the last `checkpoint_dirty`.
+    pub(crate) manifest_dirty: bool,
+    /// Persistent text-measurement cache across `display_list()` calls.
+    #[cfg(feature = "views")]
+    pub(crate) measure_cache: std::sync::Mutex<crate::display::text::MeasureCache>,
 }
 
 impl Clone for Deck {
@@ -624,6 +629,9 @@ impl Clone for Deck {
             index: OnceLock::new(),
             dirty_slides: self.dirty_slides.clone(),
             deleted_slides: self.deleted_slides.clone(),
+            manifest_dirty: self.manifest_dirty,
+            #[cfg(feature = "views")]
+            measure_cache: std::sync::Mutex::new(crate::display::text::MeasureCache::default()),
         }
     }
 }
@@ -851,6 +859,33 @@ impl Deck {
     /// The section each slide index is in, by section id.
     pub fn section_of(&self, index: usize) -> Option<&Section> {
         self.sections.iter().rev().find(|s| s.start <= index)
+    }
+
+    /// Returns the smallest free `<prefix><n>` (`n >= 1`) not currently taken anywhere in the deck,
+    /// using the O(1) `DeckIndex` taken-ID set.
+    #[must_use]
+    pub fn next_id(&self, prefix: &str) -> String {
+        use std::fmt::Write as _;
+        let taken = &self.index().taken;
+        let mut n = 1usize;
+        let mut candidate = String::with_capacity(prefix.len() + 8);
+        loop {
+            candidate.clear();
+            candidate.push_str(prefix);
+            let _ = write!(&mut candidate, "{n}");
+            if !taken.contains(&candidate) {
+                return candidate;
+            }
+            n += 1;
+        }
+    }
+
+    /// Clears the persistent run-measurement cache (call when new web fonts finish loading).
+    #[cfg(feature = "views")]
+    pub fn clear_measure_cache(&self) {
+        if let Ok(mut guard) = self.measure_cache.lock() {
+            guard.clear();
+        }
     }
 }
 

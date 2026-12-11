@@ -208,12 +208,8 @@ impl Workbook {
     pub fn from_checkpoint_packed(bytes: &[u8]) -> Result<Workbook, JsError> {
         let mut inner: usual_sheets::Workbook =
             usual_base::decode_checkpoint(bytes).map_err(crate::wire_error)?;
-        let mut page = usual_base::Assets::default();
-        for id in inner.asset_ids() {
-            if let Some(b) = crate::assets::page_bytes(&id) {
-                page.add(&b);
-            }
-        }
+        let ids = inner.asset_ids();
+        let page = crate::assets::subset_for_ids(ids.iter().map(String::as_str), inner.assets());
         if !page.is_empty() {
             inner.keep_assets(&page);
         }
@@ -251,12 +247,8 @@ impl Workbook {
         let map = crate::checkpoint::chunk_slice_map(&keys, data, &lengths)?;
         let mut inner = usual_sheets::Workbook::from_checkpoint(manifest, &|k| map.get(k).copied())
             .map_err(crate::wire_error)?;
-        let mut page = usual_base::Assets::default();
-        for id in inner.asset_ids() {
-            if let Some(b) = crate::assets::page_bytes(&id) {
-                page.add(&b);
-            }
-        }
+        let ids = inner.asset_ids();
+        let page = crate::assets::subset_for_ids(ids.iter().map(String::as_str), inner.assets());
         if !page.is_empty() {
             inner.keep_assets(&page);
         }
@@ -469,6 +461,60 @@ impl Workbook {
             .map_err(error)?;
         self.note(&applied.changed);
         to_json_str(&applied)
+    }
+
+    /// Fast path for a single summarized `setCell` edit without JSON-parsing `Op` or calling
+    /// `lastChange()` separately. Returns JSON `{ reverse, changed, summary, previousChange? }`.
+    ///
+    /// # Errors
+    /// When the edit is refused.
+    #[wasm_bindgen(js_name = applySetCellSummarized)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "flat scalar WASM fast path avoids JSON serialization"
+    )]
+    pub fn apply_set_cell_summarized(
+        &mut self,
+        sheet: String,
+        row: u32,
+        col: u32,
+        input: String,
+        undo: bool,
+        unix_ms: f64,
+        utc_offset_minutes: f64,
+        change: Option<String>,
+    ) -> Result<String, JsError> {
+        #[derive(serde::Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct WireSetCellSummarized {
+            reverse: Vec<Op>,
+            changed: usual_sheets::Changed,
+            summary: usual_sheets::Summary,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            previous_change: Option<String>,
+        }
+        let previous_change = self.inner.last_change().map(str::to_owned);
+        let op = Op::SetCell {
+            sheet,
+            row,
+            col,
+            input,
+        };
+        let clock = clock_of(unix_ms, utc_offset_minutes);
+        let summarized = match change {
+            Some(id) => self
+                .inner
+                .apply_change_summarized(vec![op], undo, clock, &id),
+            None => self.inner.apply_ops_summarized_at(vec![op], undo, clock),
+        }
+        .map_err(error)?;
+        self.note(&summarized.applied.changed);
+        to_json_str(&WireSetCellSummarized {
+            reverse: summarized.applied.reverse,
+            changed: summarized.applied.changed,
+            summary: summarized.summary,
+            previous_change,
+        })
     }
 
     /// Apply a batch (operations as JSON) and return `Summarized` as JSON. With `change`, the
@@ -1552,6 +1598,9 @@ impl Workbook {
     /// The bytes the page was given that operations name, kept by the workbook before it
     /// applies them: they bring only the asset (CHANGE-ASSET-001).
     fn lend(&mut self, ops: &str) {
+        if !ops.contains("\"asset\"") {
+            return;
+        }
         let lent = crate::assets::named(ops, self.inner.assets());
         if !lent.is_empty() {
             self.inner.keep_assets(&lent);

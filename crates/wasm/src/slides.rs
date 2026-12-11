@@ -25,9 +25,16 @@ export type SlidesRestore = Record<string, unknown>;
 /** What Copy takes from a deck for `pasteFrom` (`deck.clip`): made by the engine, applied as it is. */
 export type SlidesClip = Record<string, unknown>;
 /** Measures a run for the display list: the font's ascent and descent in px, then each grapheme
- * cluster's length in UTF-16 code units and its advance in px, with the font's spacing. `font`
- * is a `SlidesFont` as JSON. */
-export type SlidesMeasureFn = (text: string, font: string) => Float64Array | number[];
+ * cluster's length in UTF-16 code units and its advance in px, with the font's spacing.
+ * `flags` bit 0 = bold, bit 1 = italic. */
+export type SlidesMeasureFn = (
+  text: string,
+  family: string,
+  size: number,
+  flags: number,
+  spacing: number,
+  language?: string,
+) => Float64Array | number[];
 "#;
 
 #[wasm_bindgen]
@@ -36,17 +43,35 @@ extern "C" {
     pub type MeasureFn;
 
     #[wasm_bindgen(method, js_name = call)]
-    fn call(this: &MeasureFn, this_arg: &JsValue, text: &str, font: &str) -> Vec<f64>;
+    fn call(
+        this: &MeasureFn,
+        this_arg: &JsValue,
+        text: &str,
+        family: &str,
+        size: f64,
+        flags: u8,
+        spacing: f64,
+        language: Option<&str>,
+    ) -> Vec<f64>;
 }
 
-/// The app's measurer, as the engine asks for it.
+/// The app's measurer, as the engine asks for it. Passes `Font` fields as flat primitive scalars
+/// (zero JSON serialization or parsing across the WASM boundary).
 struct JsMeasurer<'a>(&'a MeasureFn);
 
 impl Measurer for JsMeasurer<'_> {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     fn measure(&self, text: &str, font: &Font) -> Measure {
-        let font = serde_json::to_string(font).unwrap_or_default();
-        let out = self.0.call(&JsValue::UNDEFINED, text, &font);
+        let flags = u8::from(font.bold) | (u8::from(font.italic) << 1);
+        let out = self.0.call(
+            &JsValue::UNDEFINED,
+            text,
+            &font.family,
+            font.size,
+            flags,
+            font.spacing,
+            font.language.as_deref(),
+        );
         let mut m = Measure {
             ascent: out.first().copied().unwrap_or(0.0),
             descent: out.get(1).copied().unwrap_or(0.0),
@@ -353,6 +378,19 @@ impl Slides {
     #[must_use]
     pub fn revision(&self) -> f64 {
         self.inner.revision as f64
+    }
+
+    /// Returns the smallest free `<prefix><n>` (`n >= 1`) not currently taken anywhere in the deck.
+    #[wasm_bindgen(js_name = nextId)]
+    #[must_use]
+    pub fn next_id(&self, prefix: &str) -> String {
+        self.inner.next_id(prefix)
+    }
+
+    /// Clears the persistent run-measurement cache (call when web fonts finish loading).
+    #[wasm_bindgen(js_name = clearMeasureCache)]
+    pub fn clear_measure_cache(&self) {
+        self.inner.clear_measure_cache();
     }
 
     /// Applies a batch: `SlidesOp`s as JSON, their bytes beside it, and the `SlidesContext` as
@@ -752,14 +790,14 @@ impl Slides {
         self.inner.font_data(asset)
     }
 
-    /// An asset's bytes, if the deck has them.
+    /// An asset's bytes, if the deck has them (single-copy direct `Uint8Array`).
     #[wasm_bindgen(js_name = assetBytes)]
     #[must_use]
-    pub fn asset_bytes(&self, asset: &str) -> Option<Vec<u8>> {
+    pub fn asset_bytes(&self, asset: &str) -> Option<crate::assets::JsUint8Array> {
         self.inner
             .asset(asset)
             .filter(|a| !a.bytes.is_empty())
-            .map(|a| a.bytes.to_vec())
+            .map(|a| crate::assets::slice_to_uint8_array(&a.bytes))
     }
 
     /// The assets the deck names whose bytes it does not have, as JSON.

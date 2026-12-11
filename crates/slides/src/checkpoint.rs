@@ -168,11 +168,26 @@ impl Deck {
             index: OnceLock::new(),
             dirty_slides: Some(BTreeSet::new()),
             deleted_slides: BTreeSet::new(),
+            manifest_dirty: false,
+            #[cfg(feature = "views")]
+            measure_cache: std::sync::Mutex::new(crate::display::text::MeasureCache::default()),
         })
+    }
+
+    /// Returns whether the deck has unsaved mutations since creation or the last `checkpoint_dirty`.
+    #[must_use]
+    pub fn is_dirty(&self) -> bool {
+        <Self as ChunkedCheckpoint>::is_dirty(self)
     }
 }
 
 impl ChunkedCheckpoint for Deck {
+    fn is_dirty(&self) -> bool {
+        self.manifest_dirty
+            || self.dirty_slides.as_ref().is_none_or(|s| !s.is_empty())
+            || !self.deleted_slides.is_empty()
+    }
+
     fn checkpoint_full(&self) -> CheckpointDelta {
         let manifest = encode_manifest(self);
         let mut dirty = Vec::with_capacity(self.slides.len());
@@ -213,6 +228,7 @@ impl ChunkedCheckpoint for Deck {
         }
         let deleted = deleted_set.into_iter().map(|id| slide_key(&id)).collect();
         self.dirty_slides = Some(BTreeSet::new());
+        self.manifest_dirty = false;
         CheckpointDelta {
             manifest,
             dirty,

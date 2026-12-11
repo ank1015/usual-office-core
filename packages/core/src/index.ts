@@ -3,6 +3,8 @@ import init, {
   Document as WasmDocument,
   addAsset as wasmAddAsset,
   assetBytes as wasmAssetBytes,
+  evictPageAssets as wasmEvictPageAssets,
+  clearPageAssets as wasmClearPageAssets,
   type Doc,
   type DocRange,
   type DocStyle,
@@ -31,11 +33,13 @@ import {
   isIoLoaded,
   loadIo,
   loadIoSync,
+  registerIoAssetSink,
   snapshotFromDocx as ioSnapshotFromDocx,
   type DocxLeftOut,
   type DocxRead,
 } from './io.ts';
 import { parseJson, toJson } from './json.ts';
+registerIoAssetSink((bytes) => wasmAddAsset(bytes, undefined));
 export { isIoLoaded, loadIo, loadIoSync };
 export type { CheckpointDelta, ChunkSource, DocxLeftOut, DocxRead };
 export type {
@@ -187,6 +191,16 @@ export function assetBytes(asset: string): Uint8Array<ArrayBuffer> | undefined {
   return wasmAssetBytes(asset) as Uint8Array<ArrayBuffer> | undefined;
 }
 
+/** Evicts all page-cached assets whose IDs are not in `keepIds`. Returns the number evicted. */
+export function evictPageAssets(keepIds: readonly string[]): number {
+  return wasmEvictPageAssets([...keepIds]);
+}
+
+/** Clears all page-cached assets. Returns the number cleared. */
+export function clearPageAssets(): number {
+  return wasmClearPageAssets();
+}
+
 // Also in JSON written as a string within it, as an operation may carry a whole file.
 const NAMED_ASSET = /\\?"asset\\?":\\?"([0-9a-f]{64})/g;
 
@@ -207,20 +221,24 @@ export function pageAssets(json: string): [asset: string, bytes: Uint8Array][] {
 }
 
 /**
- * Native contents at the last checkpoint and the operations since, in apply order, with the
- * bytes of the assets they name: a worker has none of this page's.
+ * Packed binary checkpoint snapshot of a document and the bytes of the assets it names:
+ * a worker can export `.docx` directly via `@usual-office/core/io` without loading `usual-wasm`.
  */
 export type WorkerSnapshot = {
-  content: string;
-  pending: Op[];
-  assets?: [asset: string, bytes: Uint8Array][];
+  checkpoint: Uint8Array<ArrayBuffer> | string;
+  assets: [asset: string, bytes: Uint8Array][];
 };
+
+let cachedDocTableStyles: DocTableStyle[] | undefined;
 
 /** An open document. Apply one operation or a batch, then retain the reverse for undo. */
 export class Document implements Disposable {
   #inner: WasmDocument;
   #editor?: EditorView;
-  #checkpoint?: { content: string; pendingJson: string[] };
+  #docRev = 0;
+  #stylesCache?:
+    | { mode: 'editor'; styles: Doc['styles']; defaults: Doc['styleDefaults']; value: DocStyle[] }
+    | { mode: 'rev'; rev: number; value: DocStyle[] };
   private constructor(inner: WasmDocument) {
     this.#inner = inner;
   }
@@ -232,7 +250,6 @@ export class Document implements Disposable {
   }
   static openEditor(json: string) {
     const model = Document.fromJson(json);
-    model.#checkpoint = { content: json, pendingJson: [] };
     model.editorView();
     return model;
   }
@@ -253,22 +270,22 @@ export class Document implements Disposable {
   apply(input: Op | Op[]): Op[] {
     const ops = Array.isArray(input) ? input : [input];
     const opsJson = toJson(ops);
-    if (!this.#editor) return parseJson<Op[]>(call(() => this.#inner.apply(opsJson)));
+    if (!this.#editor) {
+      const reverse = parseJson<Op[]>(call(() => this.#inner.apply(opsJson)));
+      this.#docRev += 1;
+      return reverse;
+    }
     const changes = parseJson<ViewChanges>(call(() => this.#inner.applyChanges(opsJson)));
     this.#editor = updateView(this.#editor, changes);
-    if (this.#checkpoint && changes.reverse.length) {
-      // Immutable JSON string avoids structuredClone on every keystroke while insulating from mutation.
-      this.#checkpoint.pendingJson.push(opsJson);
-    }
+    this.#docRev += 1;
     return changes.reverse;
   }
   /** A shared, read-only projection of the current document for editor consumers. */
   editorView(): EditorView {
     return (this.#editor ??= parseJson<EditorView>(call(() => this.#inner.editorView())));
   }
-  /** Starts tracking the editor view after replaying changes, optionally retaining a checkpoint. */
-  openEditorView(checkpoint?: string): EditorView {
-    if (checkpoint !== undefined) this.#checkpoint = { content: checkpoint, pendingJson: [] };
+  /** Starts tracking the editor view after replaying changes. */
+  openEditorView(_checkpoint?: string): EditorView {
     return this.editorView();
   }
   view(): Doc {
@@ -308,16 +325,35 @@ export class Document implements Disposable {
     return parseJson<CommentThread[]>(call(() => this.#inner.comments()));
   }
   docStyles(): DocStyle[] {
-    return parseJson<DocStyle[]>(call(() => this.#inner.docStyles()));
+    if (this.#editor) {
+      const styles = this.#editor.doc.styles;
+      const defaults = this.#editor.doc.styleDefaults;
+      if (
+        this.#stylesCache?.mode === 'editor' &&
+        this.#stylesCache.styles === styles &&
+        this.#stylesCache.defaults === defaults
+      ) {
+        return this.#stylesCache.value;
+      }
+      const value = parseJson<DocStyle[]>(call(() => this.#inner.docStyles()));
+      this.#stylesCache = { mode: 'editor', styles, defaults, value };
+      return value;
+    }
+    if (this.#stylesCache?.mode === 'rev' && this.#stylesCache.rev === this.#docRev) {
+      return this.#stylesCache.value;
+    }
+    const value = parseJson<DocStyle[]>(call(() => this.#inner.docStyles()));
+    this.#stylesCache = { mode: 'rev', rev: this.#docRev, value };
+    return value;
   }
   docTableStyles(): DocTableStyle[] {
-    return parseJson<DocTableStyle[]>(call(() => this.#inner.docTableStyles()));
+    return (cachedDocTableStyles ??= parseJson<DocTableStyle[]>(
+      call(() => this.#inner.docTableStyles()),
+    ));
   }
   /** The file, naming its pictures' assets; their bytes are kept beside it (CHANGE-ASSET-001). */
   toJson() {
-    const content = this.#inner.toJson();
-    if (this.#checkpoint) this.#checkpoint = { content, pendingJson: [] };
-    return content;
+    return this.#inner.toJson();
   }
   /** The file with the bytes of the assets it names, for a copy with nowhere else to find them. */
   toJsonWithAssets() {
@@ -331,18 +367,18 @@ export class Document implements Disposable {
   assetIds(): string[] {
     return this.#inner.assetIds();
   }
-  /** Capture the exact click-time state for an export worker. */
-  workerSnapshot(): WorkerSnapshot {
-    const snapshot = this.#checkpoint
-      ? {
-          content: this.#checkpoint.content,
-          pending: this.#checkpoint.pendingJson.flatMap((chunk) => parseJson<Op[]>(chunk)),
-        }
-      : { content: this.toJson(), pending: [] };
-    return {
-      ...snapshot,
-      assets: pageAssets(snapshot.content + toJson(snapshot.pending)),
-    };
+  /** Capture the exact click-time state as a packed binary checkpoint for an export worker. */
+  workerSnapshot(): {
+    checkpoint: Uint8Array<ArrayBuffer>;
+    assets: [asset: string, bytes: Uint8Array][];
+  } {
+    const checkpoint = this.checkpointPacked();
+    const assets: [string, Uint8Array][] = [];
+    for (const id of this.assetIds()) {
+      const bytes = assetBytes(id);
+      if (bytes) assets.push([id, bytes]);
+    }
+    return { checkpoint, assets };
   }
   free() {
     this.#inner.free();

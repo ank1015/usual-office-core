@@ -2,14 +2,17 @@
 
 use std::collections::BTreeMap;
 
+#[cfg(feature = "runtime")]
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 pub use usual_base::{Author, Time};
 
+#[cfg(feature = "runtime")]
 use crate::book::BookOp;
 use crate::error::{Error, Result};
 
 /// One engine's operations in a change.
+#[cfg(feature = "runtime")]
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Book"))]
 #[serde(
@@ -53,6 +56,7 @@ pub enum Part {
 
 const PART_VARIANTS: &[&str] = &["book", "document", "sheets", "canvas", "slides"];
 
+#[cfg(feature = "runtime")]
 impl Part {
     /// Parses a single `Part` JSON object without `serde::__private::de::Content` buffering.
     ///
@@ -117,6 +121,7 @@ impl Part {
     }
 }
 
+#[cfg(feature = "runtime")]
 impl<'de> Deserialize<'de> for Part {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
         usual_base::de::from_raw(d, Self::from_json_str)
@@ -298,7 +303,23 @@ impl<'a> RawChange<'a> {
     }
 }
 
+/// Validates a change's JSON envelope and part shapes (CHANGE-ENV-001) without deserializing
+/// individual engine operations.
+///
+/// # Errors
+/// When it is not a change, or its envelope breaks CHANGE-ENV-001.
+pub fn check_change_json(json: &str) -> Result<()> {
+    RawChange::from_json(json).map(|_| ())
+}
+
+/// The ID of a change's reverse (CHANGE-ENV-003).
+#[must_use]
+pub fn reverse_change_id(id: &str) -> String {
+    format!("{id}:undo")
+}
+
 /// A change: who made it, when, and each engine's operations, applied in order, all or none.
+#[cfg(feature = "runtime")]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Book"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -321,6 +342,7 @@ fn check_envelope(id: &str, author: &Author, time: Time, part_count: usize) -> R
     Ok(())
 }
 
+#[cfg(feature = "runtime")]
 impl Change {
     /// Validates a change's JSON envelope and part shapes (CHANGE-ENV-001) without deserializing
     /// individual engine operations.
@@ -328,7 +350,7 @@ impl Change {
     /// # Errors
     /// When it is not a change, or its envelope breaks CHANGE-ENV-001.
     pub fn check_json(json: &str) -> Result<()> {
-        RawChange::from_json(json).map(|_| ())
+        check_change_json(json)
     }
 
     /// A change from its JSON, its envelope checked; each part's operations are checked by
@@ -352,7 +374,7 @@ impl Change {
 
     /// The ID of a change's reverse (CHANGE-ENV-003).
     pub fn reverse_id(id: &str) -> String {
-        format!("{id}:undo")
+        reverse_change_id(id)
     }
 
     /// The reverse, from each part's reverse in the order the parts were applied
@@ -369,5 +391,5 @@ impl Change {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "runtime"))]
 mod tests;

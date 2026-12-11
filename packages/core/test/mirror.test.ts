@@ -147,8 +147,6 @@ test('a worker receives exactly the requested revision, including edits since th
   const expected = book.docx();
   book.apply({ ...op, text: 'second' });
   book.toJson();
-  expect(book.workerSnapshot().pending).toEqual([]);
-  using worker = Document.fromJson(transfer.content);
-  worker.apply(transfer.pending);
+  using worker = Document.fromCheckpointPacked(transfer.checkpoint);
   expect(worker.docx()).toEqual(expected);
 });

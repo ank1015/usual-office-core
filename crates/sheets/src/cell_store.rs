@@ -706,6 +706,10 @@ impl CellStore {
         &mut self.pool
     }
 
+    pub(crate) fn has_deleted_blocks(&self) -> bool {
+        !self.deleted_blocks.is_empty()
+    }
+
     pub(crate) fn take_deleted_blocks(&mut self) -> BTreeSet<u32> {
         std::mem::take(&mut self.deleted_blocks)
     }

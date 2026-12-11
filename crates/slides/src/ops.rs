@@ -772,14 +772,38 @@ pub struct RestoreLayout {
     pub layout: Arc<Layout>,
 }
 
-/// What a reverse puts back: the slides, masters (with their layouts), individual layouts and
-/// themes a batch changed, as they were, and the deck's other parts it changed. Any engine batch
-/// is reversed this way, exactly (the sheets engine's `restore`).
+/// A single modified shape put back inside its slide at `path` without replacing the whole slide.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreShape {
+    pub slide: String,
+    pub path: Vec<usize>,
+    #[serde(with = "crate::xml_serde::shape_choice")]
+    pub shape: crate::pml::ShapeChoice,
+}
+
+/// A single modified shape's text body put back in place without even cloning the shape's geometry/style.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreText {
+    pub slide: String,
+    pub path: Vec<usize>,
+    #[serde(default, with = "crate::xml_serde::opt_text_body")]
+    pub tx_body: Option<Box<usual_drawingml::text::TextBody>>,
+}
+
+/// What a reverse puts back: the slides, surgical shapes/text bodies, masters (with their layouts),
+/// individual layouts and themes a batch changed, as they were, and the deck's other parts it changed.
+/// Any engine batch is reversed this way, exactly (the sheets engine's `restore`).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Restore {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slides: Option<Put<Arc<Slide>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shapes: Option<Vec<RestoreShape>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub texts: Option<Vec<RestoreText>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub masters: Option<Put<Arc<Master>>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1973,6 +1997,12 @@ struct RestoreSchema {
     /// `{ order, put }`: the slide ids in order, and the slides to put back by id.
     #[serde(default)]
     slides: Option<serde_json::Map<String, serde_json::Value>>,
+    /// Individual modified shapes to put back inside their slides by index path.
+    #[serde(default)]
+    shapes: Option<Vec<serde_json::Value>>,
+    /// Individual modified shape text bodies to put back in place by index path.
+    #[serde(default)]
+    texts: Option<Vec<serde_json::Value>>,
     /// `{ order, put }` for masters with their layouts.
     #[serde(default)]
     masters: Option<serde_json::Map<String, serde_json::Value>>,

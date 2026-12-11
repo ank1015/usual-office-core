@@ -233,8 +233,12 @@ impl<'de> Deserialize<'de> for BookOp {
     }
 }
 
+fn default_dirty() -> bool {
+    true
+}
+
 /// A workbook's name, timezone and tabs in order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Book {
@@ -245,9 +249,43 @@ pub struct Book {
     pub timezone: String,
     #[cfg_attr(feature = "tsify", tsify(type = "BookTab[]"))]
     pub tabs: Vec<Tab>,
+    /// Whether the book has unsaved mutations since creation or the last checkpoint flush.
+    #[serde(skip, default = "default_dirty")]
+    pub(crate) dirty: bool,
+}
+
+impl PartialEq for Book {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.name == other.name
+            && self.timezone == other.timezone
+            && self.tabs == other.tabs
+    }
 }
 
 impl Book {
+    /// Constructs a new `Book` (marked dirty until checkpointed).
+    #[must_use]
+    pub fn new(id: String, name: String, timezone: String, tabs: Vec<Tab>) -> Self {
+        Self {
+            id,
+            name,
+            timezone,
+            tabs,
+            dirty: true,
+        }
+    }
+
+    /// Returns whether this `Book` has unsaved mutations since creation or the last checkpoint.
+    #[must_use]
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    /// Marks this `Book` as clean (persisted).
+    pub fn clear_dirty(&mut self) {
+        self.dirty = false;
+    }
     /// A checked workbook from its JSON.
     ///
     /// # Errors
@@ -274,6 +312,7 @@ impl Book {
     /// When an operation names what is not there, or the batch leaves a rule broken. The book
     /// is then as it was.
     pub fn apply(&mut self, ops: Vec<BookOp>) -> Result<Vec<BookOp>> {
+        let non_empty = !ops.is_empty();
         let before = self.clone();
         let mut reverse = Vec::with_capacity(ops.len());
         for op in ops {
@@ -288,6 +327,9 @@ impl Book {
         if let Err(e) = self.check() {
             *self = before;
             return Err(e);
+        }
+        if non_empty {
+            self.dirty = true;
         }
         reverse.reverse();
         Ok(reverse)

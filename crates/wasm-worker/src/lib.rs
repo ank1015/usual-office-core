@@ -4,7 +4,10 @@
 //! `OpenCells`, `DeltaMask`, `RenderBundle`), zero `tsify`, and zero `thread_local!` state.
 
 use serde::Serialize;
-use usual_base::{CheckpointDelta, FxBuildHasher, FxHashMap, pack_checkpoint};
+use serde_json::value::RawValue;
+use usual_base::{
+    CheckpointDelta, FxBuildHasher, FxHashMap, pack_checkpoint, pack_checkpoint_batch,
+};
 use usual_book::{ApplyChangeOptions, PartFilter, WorkbookRuntime as InnerRuntime};
 use wasm_bindgen::prelude::*;
 
@@ -44,6 +47,55 @@ fn chunk_slice_map<'a>(
         return Err(wire_code("invalid_value", "chunk data has trailing bytes"));
     }
     Ok(map)
+}
+
+fn parse_apply_options(options_json: Option<&str>) -> Result<ApplyChangeOptions<'static>, JsError> {
+    let mut opts = ApplyChangeOptions::default();
+    if let Some(raw) = options_json.map(str::trim)
+        && !matches!(raw, "" | "null" | "undefined")
+    {
+        let obj = usual_base::de::scan_object(raw)
+            .map_err(|e| wire_code("invalid_value", &format!("options: {e}")))?;
+        for (k, v) in &obj.fields {
+            match k.as_ref() {
+                "accepted" => {
+                    opts.accepted = usual_base::de::field::<bool>(v).map_err(|e| {
+                        wire_code("invalid_value", &format!("options.accepted: {e}"))
+                    })?;
+                }
+                "noReverse" => {
+                    opts.no_reverse = usual_base::de::field::<bool>(v).map_err(|e| {
+                        wire_code("invalid_value", &format!("options.noReverse: {e}"))
+                    })?;
+                }
+                "only" => {
+                    let s = v.get().trim();
+                    if s == "null" {
+                        opts.only = None;
+                    } else if s == "\"mounted\"" {
+                        opts.only = Some(PartFilter::Mounted);
+                    } else if s.starts_with('[') {
+                        let list: Vec<String> = usual_base::de::field(v).map_err(|e| {
+                            wire_code("invalid_value", &format!("options.only: {e}"))
+                        })?;
+                        opts.only = Some(PartFilter::set(list));
+                    } else {
+                        return Err(wire_code(
+                            "invalid_value",
+                            "options.only must be \"mounted\" or an array of engine IDs",
+                        ));
+                    }
+                }
+                other => {
+                    return Err(wire_code(
+                        "invalid_value",
+                        &format!("unknown option field {other:?}"),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(opts)
 }
 
 /// One target's chunked binary checkpoint delta returned by [`WorkerRuntime`].
@@ -407,8 +459,8 @@ impl WorkerRuntime {
     // -------------------------------------------------------------------------
 
     /// Applies a `Change` JSON envelope atomically across all targeted mounted engines.
-    /// Optional `options_json`: `{ accepted?: boolean, only?: "mounted" | string[] }`.
-    /// Returns JSON `{ reverseId, reverseJson, touched }`.
+    /// Optional `options_json`: `{ accepted?: boolean, only?: "mounted" | string[], noReverse?: boolean }`.
+    /// Returns JSON `{ reverseId, reverse?, touched }` with `reverse` embedded directly (zero double-escaping).
     ///
     /// # Errors
     /// Returns a structured JSON wire error; on failure, all engines are rolled back.
@@ -422,61 +474,49 @@ impl WorkerRuntime {
         #[serde(rename_all = "camelCase")]
         struct WireApplied {
             reverse_id: String,
-            reverse_json: String,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            reverse: Option<Box<RawValue>>,
             touched: Vec<String>,
         }
 
-        let mut opts = ApplyChangeOptions::default();
-        if let Some(raw) = options_json.as_deref().map(str::trim)
-            && !matches!(raw, "" | "null" | "undefined")
-        {
-            let obj = usual_base::de::scan_object(raw)
-                .map_err(|e| wire_code("invalid_value", &format!("options: {e}")))?;
-            for (k, v) in &obj.fields {
-                match k.as_ref() {
-                    "accepted" => {
-                        opts.accepted = usual_base::de::field::<bool>(v).map_err(|e| {
-                            wire_code("invalid_value", &format!("options.accepted: {e}"))
-                        })?;
-                    }
-                    "only" => {
-                        let s = v.get().trim();
-                        if s == "null" {
-                            opts.only = None;
-                        } else if s == "\"mounted\"" {
-                            opts.only = Some(PartFilter::Mounted);
-                        } else if s.starts_with('[') {
-                            let list: Vec<String> = usual_base::de::field(v).map_err(|e| {
-                                wire_code("invalid_value", &format!("options.only: {e}"))
-                            })?;
-                            opts.only = Some(PartFilter::set(list));
-                        } else {
-                            return Err(wire_code(
-                                "invalid_value",
-                                "options.only must be \"mounted\" or an array of engine IDs",
-                            ));
-                        }
-                    }
-                    other => {
-                        return Err(wire_code(
-                            "invalid_value",
-                            &format!("unknown option field {other:?}"),
-                        ));
-                    }
-                }
-            }
-        }
-
+        let opts = parse_apply_options(options_json.as_deref())?;
         let applied = self
             .inner
             .apply_change_json(change_json, &opts)
             .map_err(wire_err)?;
+        let reverse = if opts.no_reverse {
+            None
+        } else {
+            Some(
+                RawValue::from_string(applied.reverse_json)
+                    .map_err(|e| wire_code("invalid_value", &e.to_string()))?,
+            )
+        };
         serde_json::to_string(&WireApplied {
             reverse_id: applied.reverse_id,
-            reverse_json: applied.reverse_json,
+            reverse,
             touched: applied.touched,
         })
         .map_err(|e| wire_code("invalid_value", &e.to_string()))
+    }
+
+    /// Replays a JSON array of `Change` envelopes in a single WASM crossing with `noReverse: true`.
+    /// Returns JSON `{ applied, touched }`.
+    ///
+    /// # Errors
+    /// Returns a structured JSON wire error if the array or any change fails.
+    #[wasm_bindgen(js_name = applyChangesBatchJson)]
+    pub fn apply_changes_batch_json(
+        &mut self,
+        changes_json: &str,
+        options_json: Option<String>,
+    ) -> Result<String, JsError> {
+        let opts = parse_apply_options(options_json.as_deref())?;
+        let batch = self
+            .inner
+            .apply_changes_batch_json(changes_json, &opts)
+            .map_err(wire_err)?;
+        serde_json::to_string(&batch).map_err(|e| wire_code("invalid_value", &e.to_string()))
     }
 
     // -------------------------------------------------------------------------
@@ -491,12 +531,32 @@ impl WorkerRuntime {
         Ok(WorkerCheckpointDelta::from_delta(target.to_owned(), delta))
     }
 
+    /// Single-call packed dirty checkpoint delta for `target` (1 WASM crossing, zero redundant clones).
+    ///
+    /// # Errors
+    /// Returns `not_found` if `target` is not mounted.
+    #[wasm_bindgen(js_name = checkpointDirtyPacked)]
+    pub fn checkpoint_dirty_packed(&mut self, target: &str) -> Result<Vec<u8>, JsError> {
+        let delta = self.inner.checkpoint_tab_dirty(target).map_err(wire_err)?;
+        Ok(pack_checkpoint(&delta))
+    }
+
     /// # Errors
     /// Returns `not_found` if `target` is not mounted.
     #[wasm_bindgen(js_name = checkpointFull)]
     pub fn checkpoint_full(&self, target: &str) -> Result<WorkerCheckpointDelta, JsError> {
         let delta = self.inner.checkpoint_tab_full(target).map_err(wire_err)?;
         Ok(WorkerCheckpointDelta::from_delta(target.to_owned(), delta))
+    }
+
+    /// Single-call packed full checkpoint for `target` (1 WASM crossing, zero redundant clones).
+    ///
+    /// # Errors
+    /// Returns `not_found` if `target` is not mounted.
+    #[wasm_bindgen(js_name = checkpointFullPacked)]
+    pub fn checkpoint_full_packed(&self, target: &str) -> Result<Vec<u8>, JsError> {
+        let delta = self.inner.checkpoint_tab_full(target).map_err(wire_err)?;
+        Ok(pack_checkpoint(&delta))
     }
 
     #[wasm_bindgen(js_name = checkpointAllDirty)]
@@ -508,6 +568,14 @@ impl WorkerRuntime {
             .map(|(target, delta)| Some(WorkerCheckpointDelta::from_delta(target, delta)))
             .collect();
         WorkerCheckpointBatch { items }
+    }
+
+    /// Single-call packed batch of dirty checkpoints across all dirty mounted targets
+    /// (skips clean tabs; 1 WASM crossing total).
+    #[wasm_bindgen(js_name = checkpointAllDirtyPacked)]
+    pub fn checkpoint_all_dirty_packed(&mut self) -> Vec<u8> {
+        let items = self.inner.checkpoint_all_dirty();
+        pack_checkpoint_batch(&items)
     }
 
     // -------------------------------------------------------------------------

@@ -2061,6 +2061,12 @@ impl Formulas {
             .reduce(|(row, col), (r, c)| (row.max(r), col.max(c)))
     }
 
+    pub(crate) fn has_spills_on(&self, sheet: usize) -> bool {
+        self.anchors.iter().any(|anchor| {
+            anchor.sheet == sheet && self.cells.get(anchor).is_some_and(Computed::spilled)
+        })
+    }
+
     pub(crate) fn spilled_cells(&self, sheet: usize) -> Vec<(CellRef, Value)> {
         let mut cells = Vec::new();
         for &anchor in self.anchors.iter().filter(|a| a.sheet == sheet) {

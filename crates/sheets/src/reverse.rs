@@ -844,6 +844,7 @@ impl Workbook {
             structure_protected: self.structure_protected,
             structure_password: self.structure_password.clone(),
             deleted_chunks: std::collections::BTreeSet::new(),
+            manifest_dirty: false,
         }
     }
 
@@ -884,6 +885,7 @@ impl Workbook {
             structure_protected: self.structure_protected,
             structure_password: self.structure_password.clone(),
             deleted_chunks: std::collections::BTreeSet::new(),
+            manifest_dirty: false,
         }
     }
 

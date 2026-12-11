@@ -747,7 +747,7 @@ impl Deck {
         let cx = Ctx {
             deck: self,
             scope,
-            cache: Cache::new(measurer),
+            cache: Cache::new(measurer, &self.measure_cache),
             options,
             number,
             background: Some((background.clone(), [w, h])),
@@ -828,7 +828,7 @@ impl Deck {
         let cx = Ctx {
             deck: self,
             scope,
-            cache: Cache::new(measurer),
+            cache: Cache::new(measurer, &self.measure_cache),
             options,
             number: None,
             background: background.map(|p| (p, size)),
@@ -875,7 +875,7 @@ impl Deck {
         let cx = Ctx {
             deck: self,
             scope: self.scope(owner),
-            cache: Cache::new(measurer),
+            cache: Cache::new(measurer, &self.measure_cache),
             options: &options,
             number: None,
             background: None,

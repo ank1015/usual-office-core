@@ -484,6 +484,10 @@ pub struct ConditionalFormat {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub hide_value: bool,
+    /// Pre-formatted display string when a matching rule sets `numberFormat` on a numeric cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub shown: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -935,6 +939,7 @@ impl Workbook {
                             data_bar: None,
                             icon: None,
                             hide_value: false,
+                            shown: None,
                         });
                         if result.border.is_none() {
                             result.border.clone_from(&rule.border);
@@ -945,12 +950,21 @@ impl Workbook {
             }
         }
         Ok(result
-            .into_values()
-            .filter(|result| {
-                !result.format.is_empty()
-                    || result.border.is_some()
-                    || result.data_bar.is_some()
-                    || result.icon.is_some()
+            .into_iter()
+            .filter_map(|(at, mut cf)| {
+                let non_empty = !cf.format.is_empty()
+                    || cf.border.is_some()
+                    || cf.data_bar.is_some()
+                    || cf.icon.is_some();
+                if !non_empty {
+                    return None;
+                }
+                if let Change::Set(ref nf) = cf.format.number_format
+                    && let Value::Number(n) = self.calculated_value_at(index, at)
+                {
+                    cf.shown = Some(crate::numfmt::format_number(n, Some(nf)).text);
+                }
+                Some(cf)
             })
             .collect())
     }

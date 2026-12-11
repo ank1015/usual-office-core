@@ -26,7 +26,7 @@ usual-base = { path = "../base", features = ["tsify"] }
 usual-sheets = { path = "../sheets", optional = true, default-features = false, features = ["views", "json-snapshots", "tsify"] }
 usual-core = { path = "../core", optional = true, default-features = false, features = ["views", "json-snapshots", "tsify"] }
 usual-canvas = { path = "../canvas", optional = true, default-features = false, features = ["views", "json-snapshots", "tsify"] }
-usual-book = { path = "../book", optional = true, default-features = false, features = ["views", "json-snapshots", "tsify"] }
+usual-book = { path = "../book", optional = true, default-features = false, features = ["runtime", "views", "json-snapshots", "tsify"] }
 usual-slides = { path = "../slides", optional = true, default-features = false, features = ["views", "json-snapshots", "tsify"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }

@@ -562,6 +562,39 @@ export class Workbook implements Disposable {
   }
 
   /**
+   * Zero-JSON fast path for a single typed `setCell` edit with local history summary and
+   * `previousChange` returned in 1 WASM call (eliminates `toJson(ops)` + `lastChange()`).
+   */
+  applySetCellSummarized(
+    sheet: string,
+    row: number,
+    col: number,
+    input: string,
+    undo = false,
+    clock: Clock = clockNow(),
+    change?: string,
+  ): {
+    reverse: Op[];
+    changed: Applied['changed'];
+    summary: Summarized['summary'];
+    previousChange?: string;
+  } {
+    const [unixMs, offset] = checkClock(clock);
+    return readJson(() =>
+      this.#inner.applySetCellSummarized(
+        sheet,
+        checkU32(row, 'row'),
+        checkU32(col, 'col'),
+        input,
+        undo,
+        unixMs,
+        offset,
+        change,
+      ),
+    );
+  }
+
+  /**
    * Apply one edit and return its reverse, changed regions and local history summary. `change`
    * is as `apply` takes it.
    */
@@ -571,8 +604,44 @@ export class Workbook implements Disposable {
     clock: Clock = clockNow(),
     change?: string,
   ): Summarized {
-    const ops = toJson(Array.isArray(input) ? input : [input]);
     const [unixMs, offset] = checkClock(clock);
+    const single = Array.isArray(input) ? (input.length === 1 ? input[0] : undefined) : input;
+    if (
+      single !== undefined &&
+      single.type === 'setCell' &&
+      typeof single.sheet === 'string' &&
+      typeof single.input === 'string' &&
+      Number.isInteger(single.row) &&
+      single.row >= 0 &&
+      single.row <= 0xffff_ffff &&
+      Number.isInteger(single.col) &&
+      single.col >= 0 &&
+      single.col <= 0xffff_ffff &&
+      Object.keys(single).length === 5
+    ) {
+      const res = readJson<{
+        reverse: Op[];
+        changed: Applied['changed'];
+        summary: Summarized['summary'];
+        previousChange?: string;
+      }>(() =>
+        this.#inner.applySetCellSummarized(
+          single.sheet,
+          single.row,
+          single.col,
+          single.input,
+          undo,
+          unixMs,
+          offset,
+          change,
+        ),
+      );
+      return {
+        applied: { reverse: res.reverse, changed: res.changed },
+        summary: res.summary,
+      };
+    }
+    const ops = toJson(Array.isArray(input) ? input : [input]);
     return readJson<Summarized>(() =>
       this.#inner.applySummarized(ops, undo, unixMs, offset, change),
     );
@@ -1200,6 +1269,8 @@ let cachedShapes: ShapePreset[] | undefined;
 let cachedCharts: ChartPreset[] | undefined;
 const cachedHomeFormats = new Map<string, NumberFormat>();
 const formatNumberCache = new Map<string, Shown>();
+const formatJsonCache = new WeakMap<NumberFormat, string>();
+const MAX_FORMAT_NUMBER_CACHE = 4096;
 
 /**
  * The Excel function catalog, with syntax (`SUM(number1, [number2], …)`)
@@ -1231,12 +1302,22 @@ export function transposeFormula(input: string, from: CellRef, to: CellRef): str
 
 /** A number as a number format shows it (the automatic format without one). */
 export function formatNumber(value: number, format?: NumberFormat): Shown {
-  const fmtJson = format === undefined || format === null ? undefined : toJson(format);
+  let fmtJson: string | undefined;
+  if (format !== undefined && format !== null) {
+    fmtJson = formatJsonCache.get(format);
+    if (fmtJson === undefined) {
+      fmtJson = toJson(format);
+      formatJsonCache.set(format, fmtJson);
+    }
+  }
   const key = `${Object.is(value, -0) ? '-0' : value}|${fmtJson ?? ''}`;
   const cached = formatNumberCache.get(key);
   if (cached !== undefined) return cached;
   const shown = readJson<Shown>(() => wasmFormatNumber(value, fmtJson));
-  if (formatNumberCache.size >= 4096) formatNumberCache.clear();
+  if (formatNumberCache.size >= MAX_FORMAT_NUMBER_CACHE) {
+    const oldest = formatNumberCache.keys().next().value;
+    if (oldest !== undefined) formatNumberCache.delete(oldest);
+  }
   formatNumberCache.set(key, shown);
   return shown;
 }

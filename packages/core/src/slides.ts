@@ -142,32 +142,46 @@ function read<T>(fn: () => string): T {
 const MAX_FONT_CACHE_SIZE = 512;
 const fontCache = new Map<string, Font>();
 
-/** The engine's measure callback for an app's measurer: fonts come as JSON, cached across calls. */
-function measureFn(measurer: Measurer): (text: string, font: string) => Float64Array {
-  return (text, fontJson) => {
-    let font = fontCache.get(fontJson);
-    if (font) {
-      // Refresh LRU position.
-      fontCache.delete(fontJson);
-      fontCache.set(fontJson, font);
-    } else {
-      font = parseJson<Font>(fontJson);
+/** The engine's measure callback for an app's measurer: fonts arrive as flat primitive scalars
+ * with zero JSON serialization/parsing across the WASM boundary. */
+function measureFn(
+  measurer: Measurer,
+): (
+  text: string,
+  family: string,
+  size: number,
+  flags: number,
+  spacing: number,
+  language?: string,
+) => Float64Array {
+  return (text, family, size, flags, spacing, language) => {
+    const key = `${family}\0${size}\0${flags}\0${spacing}\0${language ?? ''}`;
+    let font = fontCache.get(key);
+    if (!font) {
+      font = {
+        family,
+        size,
+        bold: (flags & 1) !== 0,
+        italic: (flags & 2) !== 0,
+        spacing,
+        ...(language !== undefined ? { language } : {}),
+      };
       if (fontCache.size >= MAX_FONT_CACHE_SIZE) {
         const oldest = fontCache.keys().next().value;
-        if (oldest !== undefined) {
-          fontCache.delete(oldest);
-        }
+        if (oldest !== undefined) fontCache.delete(oldest);
       }
-      fontCache.set(fontJson, font);
+      fontCache.set(key, font);
     }
     const m = measurer(text, font);
     const out = new Float64Array(2 + m.clusters.length * 2);
     out[0] = m.ascent;
     out[1] = m.descent;
-    m.clusters.forEach(([units, advance], i) => {
-      out[2 + i * 2] = units;
-      out[3 + i * 2] = advance;
-    });
+    for (let i = 0; i < m.clusters.length; i++) {
+      const pair = m.clusters[i];
+      if (pair === undefined) continue;
+      out[2 + i * 2] = pair[0];
+      out[3 + i * 2] = pair[1];
+    }
     return out;
   };
 }
@@ -177,6 +191,9 @@ function measureFn(measurer: Measurer): (text: string, font: string) => Float64A
  */
 export class Deck implements Disposable {
   #inner: WasmSlides;
+  #mutationRev = 0;
+  #summaryCache: { rev: number; value: Summary } | undefined;
+  #sectionsCache: { rev: number; value: SectionView[] } | undefined;
 
   private constructor(inner: WasmSlides) {
     this.#inner = inner;
@@ -273,7 +290,11 @@ export class Deck implements Disposable {
   /** Applies one operation, or an array as one atomic batch. Apply `reverse` to undo it. */
   apply(input: Op | Op[], context: Context): Applied {
     const { json, data, lengths } = opsToJsonWithBinaries(input);
-    return read(() => this.#inner.apply(json, data, lengths, JSON.stringify(context)));
+    const applied = read<Applied>(() =>
+      this.#inner.apply(json, data, lengths, JSON.stringify(context)),
+    );
+    this.#mutationRev += 1;
+    return applied;
   }
 
   /** What `apply` would give, changing nothing; throws its refusal. */
@@ -282,8 +303,21 @@ export class Deck implements Disposable {
     return read(() => this.#inner.dryRun(json, data, lengths, JSON.stringify(context)));
   }
 
+  /** Returns the smallest free `<prefix><n>` (`n >= 1`) not currently taken anywhere in the deck. */
+  nextId(prefix: string): string {
+    return this.#inner.nextId(prefix);
+  }
+
+  /** Clears the persistent run-measurement cache (call when web fonts finish loading). */
+  clearMeasureCache(): void {
+    this.#inner.clearMeasureCache();
+  }
+
   summary(): Summary {
-    return read(() => this.#inner.summary());
+    if (this.#summaryCache?.rev === this.#mutationRev) return this.#summaryCache.value;
+    const value = read<Summary>(() => this.#inner.summary());
+    this.#summaryCache = { rev: this.#mutationRev, value };
+    return value;
   }
 
   outline(): OutlineSlide[] {
@@ -425,7 +459,10 @@ export class Deck implements Disposable {
 
   /** The sections, each with its first slide's index and its slide count. */
   sections(): SectionView[] {
-    return read(() => this.#inner.sections());
+    if (this.#sectionsCache?.rev === this.#mutationRev) return this.#sectionsCache.value;
+    const value = read<SectionView[]>(() => this.#inner.sections());
+    this.#sectionsCache = { rev: this.#mutationRev, value };
+    return value;
   }
 
   /** What the file had that the deck cannot keep or show (SLIDES-PPTX-006). */

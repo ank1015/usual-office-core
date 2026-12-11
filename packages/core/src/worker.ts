@@ -4,11 +4,11 @@
 import initWorker, {
   initSync as initWorkerSync,
   WorkerRuntime as WasmWorkerRuntime,
-  type WorkerCheckpointDelta as RawWorkerDelta,
 } from '../wasm-worker/usual_wasm_worker.js';
 import {
-  consumeCheckpointDelta,
   packChunks,
+  unpackCheckpoint,
+  unpackCheckpointBatch,
   type CheckpointDelta,
   type ChunkSource,
 } from './checkpoint.ts';
@@ -16,19 +16,27 @@ import { call } from './errors.ts';
 import { parseJson, toJson } from './json.ts';
 
 export type { CheckpointDelta, ChunkSource } from './checkpoint.ts';
+export { unpackCheckpoint, unpackCheckpointBatch } from './checkpoint.ts';
 export { CoreError } from './errors.ts';
 
 export type WorkerTargetDelta = CheckpointDelta & { target: string };
 
 export type WorkerAppliedChange = {
   reverseId: string;
-  reverseJson: string;
+  /** Reverse `Change` object (embedded directly, omitted when `noReverse: true`). */
+  reverse?: Record<string, unknown>;
+  touched: string[];
+};
+
+export type WorkerAppliedBatch = {
+  applied: number;
   touched: string[];
 };
 
 export type WorkerApplyOptions = {
   accepted?: boolean;
   only?: 'mounted' | string[];
+  noReverse?: boolean;
 };
 
 let workerLoading: Promise<void> | undefined;
@@ -43,12 +51,6 @@ export function loadWorker(): Promise<void> {
 export function loadWorkerSync(wasm: BufferSource | WebAssembly.Module): void {
   initWorkerSync({ module: wasm });
   workerLoading = Promise.resolve();
-}
-
-function consumeTargetDelta(raw: RawWorkerDelta): WorkerTargetDelta {
-  const target = raw.target();
-  const delta = consumeCheckpointDelta(raw);
-  return { target, ...delta };
 }
 
 /** Headless workbook runtime for Cloudflare Durable Objects and server workers. */
@@ -154,27 +156,36 @@ export class WorkerRuntime implements Disposable {
     );
   }
 
+  /** Replays a JSON array of accepted changes in 1 WASM crossing (with `noReverse: true`). */
+  applyChangesBatchJson(changesJson: string, options?: WorkerApplyOptions): WorkerAppliedBatch {
+    const optsJson = options === undefined ? undefined : toJson(options);
+    return parseJson<WorkerAppliedBatch>(
+      call(() => this.#inner.applyChangesBatchJson(changesJson, optsJson)),
+    );
+  }
+
+  checkpointDirtyPacked(target: string): Uint8Array<ArrayBuffer> {
+    return call(() => this.#inner.checkpointDirtyPacked(target)) as Uint8Array<ArrayBuffer>;
+  }
+
+  checkpointFullPacked(target: string): Uint8Array<ArrayBuffer> {
+    return call(() => this.#inner.checkpointFullPacked(target)) as Uint8Array<ArrayBuffer>;
+  }
+
+  checkpointAllDirtyPacked(): Uint8Array<ArrayBuffer> {
+    return this.#inner.checkpointAllDirtyPacked() as Uint8Array<ArrayBuffer>;
+  }
+
   checkpointDirty(target: string): WorkerTargetDelta {
-    return consumeTargetDelta(call(() => this.#inner.checkpointDirty(target)));
+    return { target, ...unpackCheckpoint(this.checkpointDirtyPacked(target)) };
   }
 
   checkpointFull(target: string): WorkerTargetDelta {
-    return consumeTargetDelta(call(() => this.#inner.checkpointFull(target)));
+    return { target, ...unpackCheckpoint(this.checkpointFullPacked(target)) };
   }
 
   checkpointAllDirty(): WorkerTargetDelta[] {
-    const batch = this.#inner.checkpointAllDirty();
-    try {
-      const out: WorkerTargetDelta[] = [];
-      const len = batch.len();
-      for (let i = 0; i < len; i++) {
-        const item = batch.takeAt(i);
-        if (item) out.push(consumeTargetDelta(item));
-      }
-      return out;
-    } finally {
-      batch.free();
-    }
+    return unpackCheckpointBatch(this.checkpointAllDirtyPacked());
   }
 
   addAsset(bytes: Uint8Array, format?: string): string {

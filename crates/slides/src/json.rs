@@ -192,6 +192,11 @@ impl Deck {
                     index: std::sync::OnceLock::new(),
                     dirty_slides: None,
                     deleted_slides: std::collections::BTreeSet::new(),
+                    manifest_dirty: false,
+                    #[cfg(feature = "views")]
+                    measure_cache: std::sync::Mutex::new(
+                        crate::display::text::MeasureCache::default(),
+                    ),
                 },
                 asset_data,
             )

@@ -13,16 +13,16 @@ fn tab(id: &str, kind: TabKind, name: &str) -> Tab {
 }
 
 fn book() -> Book {
-    Book {
-        id: "b1".into(),
-        name: "Budget".into(),
-        timezone: "Europe/Berlin".into(),
-        tabs: vec![
+    Book::new(
+        "b1".into(),
+        "Budget".into(),
+        "Europe/Berlin".into(),
+        vec![
             tab("a", TabKind::Document, "Notes"),
             tab("b", TabKind::Sheet, "Sheet1"),
             tab("c", TabKind::Canvas, "Board"),
         ],
-    }
+    )
 }
 
 #[allow(clippy::unnecessary_wraps)]

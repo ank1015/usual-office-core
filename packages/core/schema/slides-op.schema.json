@@ -2593,11 +2593,23 @@
           "additionalProperties": true,
           "default": null
         },
+        "shapes": {
+          "description": "Individual modified shapes to put back inside their slides by index path.",
+          "type": ["array", "null"],
+          "default": null,
+          "items": true
+        },
         "slides": {
           "description": "`{ order, put }`: the slide ids in order, and the slides to put back by id.",
           "type": ["object", "null"],
           "additionalProperties": true,
           "default": null
+        },
+        "texts": {
+          "description": "Individual modified shape text bodies to put back in place by index path.",
+          "type": ["array", "null"],
+          "default": null,
+          "items": true
         },
         "themes": {
           "description": "`{ order, put }` for themes.",

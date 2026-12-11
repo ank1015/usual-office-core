@@ -92,3 +92,103 @@ export function consumeCheckpointDelta(raw: RawCheckpointDelta): CheckpointDelta
     raw.free();
   }
 }
+
+const UOCK_TEXT_DECODER = new TextDecoder();
+
+class BinCursor {
+  readonly #bytes: Uint8Array;
+  #at = 0;
+
+  constructor(bytes: Uint8Array) {
+    this.#bytes = bytes;
+  }
+
+  readHeader(expectedKind: number): void {
+    const b = this.#bytes;
+    if (
+      b.byteLength < 7 ||
+      b[0] !== 0x55 ||
+      b[1] !== 0x4f ||
+      b[2] !== 0x43 ||
+      b[3] !== 0x4b ||
+      ((b[4] ?? 0) | ((b[5] ?? 0) << 8)) !== 1 ||
+      b[6] !== expectedKind
+    ) {
+      throw new Error('Invalid packed binary checkpoint header.');
+    }
+    this.#at = 7;
+  }
+
+  readVarUint(): number {
+    let out = 0;
+    let factor = 1;
+    while (this.#at < this.#bytes.byteLength) {
+      const byte = this.#bytes[this.#at++] ?? 0;
+      out += (byte & 0x7f) * factor;
+      if ((byte & 0x80) === 0) return out;
+      factor *= 128;
+    }
+    throw new Error('Truncated varint in binary checkpoint.');
+  }
+
+  readBytes(): Uint8Array<ArrayBuffer> {
+    const len = this.readVarUint();
+    const end = this.#at + len;
+    if (end > this.#bytes.byteLength) {
+      throw new Error('Truncated bytes in binary checkpoint.');
+    }
+    const out = this.#bytes.slice(this.#at, end) as Uint8Array<ArrayBuffer>;
+    this.#at = end;
+    return out;
+  }
+
+  readStr(): string {
+    const len = this.readVarUint();
+    const end = this.#at + len;
+    if (end > this.#bytes.byteLength) {
+      throw new Error('Truncated string in binary checkpoint.');
+    }
+    const out = UOCK_TEXT_DECODER.decode(this.#bytes.subarray(this.#at, end));
+    this.#at = end;
+    return out;
+  }
+
+  readDeltaBody(): CheckpointDelta {
+    const manifest = this.readBytes();
+    const dirtyLen = this.readVarUint();
+    const dirty = new Map<string, Uint8Array<ArrayBuffer>>();
+    for (let i = 0; i < dirtyLen; i++) {
+      const key = this.readStr();
+      const data = this.readBytes();
+      dirty.set(key, data);
+    }
+    const deletedLen = this.readVarUint();
+    const deleted: string[] = [];
+    for (let i = 0; i < deletedLen; i++) {
+      deleted.push(this.readStr());
+    }
+    return { manifest, dirty, deleted };
+  }
+}
+
+/** Decodes a single-crossing `PACKED_CHECKPOINT` (`0x01`) blob into a `CheckpointDelta`. */
+export function unpackCheckpoint(bytes: Uint8Array): CheckpointDelta {
+  const c = new BinCursor(bytes);
+  c.readHeader(0x01);
+  return c.readDeltaBody();
+}
+
+/** Decodes a single-crossing `PACKED_CHECKPOINT_BATCH` (`0x02`) blob into target deltas. */
+export function unpackCheckpointBatch(
+  bytes: Uint8Array,
+): Array<CheckpointDelta & { target: string }> {
+  const c = new BinCursor(bytes);
+  c.readHeader(0x02);
+  const count = c.readVarUint();
+  const out: Array<CheckpointDelta & { target: string }> = [];
+  for (let i = 0; i < count; i++) {
+    const target = c.readStr();
+    out.push({ target, ...c.readDeltaBody() });
+  }
+  return out;
+}

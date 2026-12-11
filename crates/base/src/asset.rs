@@ -123,21 +123,41 @@ impl Assets {
         self.0.values().map(|b| b.len()).sum()
     }
 
-    /// Returns a subset containing every asset named in `json` that `self` holds and `already` does not.
+    /// Copies a subset of stored assets by ID into a new `Assets` store, sharing `Arc<[u8]>`
+    /// payloads with zero SHA-256 re-hashing and zero byte duplication.
     #[must_use]
-    pub fn lend_named(&self, json: &str, already: &Self) -> Self {
-        let mut lent = Self::default();
+    pub fn subset_missing<'a>(
+        &self,
+        ids: impl IntoIterator<Item = &'a str>,
+        already: &Self,
+    ) -> Self {
         if self.is_empty() {
-            return lent;
+            return Self::default();
         }
-        for asset_id in named_assets(json) {
-            if !already.contains(&asset_id)
-                && let Some(bytes) = self.get(&asset_id)
+        let mut map = BTreeMap::new();
+        for asset_id in ids {
+            if !already.contains(asset_id)
+                && let Some(arc) = self.0.get(asset_id)
             {
-                lent.add(bytes);
+                map.insert(asset_id.to_owned(), Arc::clone(arc));
             }
         }
-        lent
+        if map.is_empty() {
+            Self::default()
+        } else {
+            Self(Arc::new(map), Arc::default())
+        }
+    }
+
+    /// Returns a subset containing every asset named in `json` that `self` holds and `already` does not,
+    /// sharing `Arc<[u8]>` payloads without re-hashing or duplicating bytes.
+    #[must_use]
+    pub fn lend_named(&self, json: &str, already: &Self) -> Self {
+        if self.is_empty() {
+            return Self::default();
+        }
+        let named = named_assets(json);
+        self.subset_missing(named.iter().map(String::as_str), already)
     }
 }
 

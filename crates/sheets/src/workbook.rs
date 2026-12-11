@@ -35,6 +35,8 @@ pub struct Workbook {
     pub(crate) assets: usual_base::Assets,
     /// Chunk keys belonging to removed sheets, drained on the next `checkpoint_dirty`.
     pub(crate) deleted_chunks: std::collections::BTreeSet<String>,
+    /// Whether the workbook has unsaved manifest/metadata mutations since the last `checkpoint_dirty`.
+    pub(crate) manifest_dirty: bool,
 }
 
 impl PartialEq for Workbook {
@@ -56,9 +58,11 @@ impl PartialEq for Workbook {
 }
 
 /// A sheet, as it is listed.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
 pub struct SheetInfo {
     pub id: String,
     pub name: String,
@@ -68,6 +72,14 @@ pub struct SheetInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub protection: Option<crate::Protection>,
+    #[serde(default)]
+    pub has_validations: bool,
+    #[serde(default)]
+    pub has_tables: bool,
+    #[serde(default)]
+    pub has_conditional_rules: bool,
+    #[serde(default)]
+    pub has_spills: bool,
 }
 
 /// A cell with an input: what was typed, and what it stands for.
@@ -128,6 +140,7 @@ impl Workbook {
             access: crate::Access::default(),
             assets: usual_base::Assets::default(),
             deleted_chunks: std::collections::BTreeSet::new(),
+            manifest_dirty: true,
         }
     }
 
@@ -143,6 +156,7 @@ impl Workbook {
             access: crate::Access::default(),
             assets: usual_base::Assets::default(),
             deleted_chunks: std::collections::BTreeSet::new(),
+            manifest_dirty: true,
         }
     }
 
@@ -205,6 +219,7 @@ impl Workbook {
                 | Op::RemoveSlicer { .. }
         );
         self.apply_edit(op)?;
+        self.manifest_dirty = true;
         if pivot_changed {
             self.formulas.tables_changed(&self.sheets);
         }
@@ -771,12 +786,17 @@ impl Workbook {
     pub fn sheets(&self) -> Vec<SheetInfo> {
         self.sheets
             .iter()
-            .map(|s| SheetInfo {
+            .enumerate()
+            .map(|(index, s)| SheetInfo {
                 id: s.id.clone(),
                 name: s.name.clone(),
                 color: s.color.clone(),
                 hidden: s.hidden,
                 protection: (!s.protection.is_default()).then(|| s.protection.clone()),
+                has_validations: !s.validation.is_empty(),
+                has_tables: !s.objects.tables.is_empty(),
+                has_conditional_rules: !s.objects.conditional_rules.is_empty(),
+                has_spills: self.formulas.has_spills_on(index),
             })
             .collect()
     }

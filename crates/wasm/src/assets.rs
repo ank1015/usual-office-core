@@ -3,8 +3,23 @@
 //! given, so that a copy opened from JSON without the bytes, or an operation naming bytes added
 //! first, finds them. An ID is the bytes' SHA-256, so one asset is the same bytes everywhere.
 use std::cell::RefCell;
-use usual_base::{Assets, ImageFormat, asset::named_assets};
+use usual_base::{Assets, FxHashSet, ImageFormat};
 use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_name = Uint8Array, typescript_type = "Uint8Array")]
+    pub type JsUint8Array;
+
+    #[wasm_bindgen(constructor, js_class = Uint8Array)]
+    fn new(bytes: &[u8]) -> JsUint8Array;
+}
+
+/// Copies a Rust byte slice directly into a JS `Uint8Array` in 1 copy (zero intermediate `Vec<u8>`).
+#[inline]
+pub(crate) fn slice_to_uint8_array(slice: &[u8]) -> JsUint8Array {
+    JsUint8Array::new(slice)
+}
 
 thread_local! {
     static PAGE: RefCell<Assets> = RefCell::new(Assets::default());
@@ -27,23 +42,15 @@ pub(crate) fn page_bytes(id: &str) -> Option<Vec<u8>> {
     PAGE.with(|page| page.borrow().get(id).map(<[u8]>::to_vec))
 }
 
-/// The assets the JSON names that the page keeps and `held` does not yet.
+/// Returns a subset of page assets for `ids` not already in `held`, sharing `Arc<[u8]>` without
+/// re-hashing or duplicating bytes.
+pub(crate) fn subset_for_ids<'a>(ids: impl IntoIterator<Item = &'a str>, held: &Assets) -> Assets {
+    PAGE.with(|page| page.borrow().subset_missing(ids, held))
+}
+
+/// The assets the JSON names that the page keeps and `held` does not yet, sharing `Arc<[u8]>`.
 pub(crate) fn named(json: &str, held: &Assets) -> Assets {
-    let mut lent = Assets::default();
-    PAGE.with(|page| {
-        let page = page.borrow();
-        if page.is_empty() {
-            return;
-        }
-        for id in named_assets(json) {
-            if !held.contains(&id)
-                && let Some(bytes) = page.get(&id)
-            {
-                lent.add(bytes);
-            }
-        }
-    });
-    lent
+    PAGE.with(|page| page.borrow().lend_named(json, held))
 }
 
 /// Keeps a picture's bytes and returns their asset ID: an operation may then name them. With a
@@ -69,9 +76,28 @@ pub fn add_asset(bytes: &[u8], format: Option<String>) -> Result<String, JsError
     Ok(PAGE.with(|page| page.borrow_mut().add(bytes)))
 }
 
-/// The bytes of an asset this page was given, if it was.
+/// The bytes of an asset this page was given, if it was (single-copy direct `Uint8Array`).
 #[wasm_bindgen(js_name = assetBytes)]
 #[must_use]
-pub fn asset_bytes(id: &str) -> Option<Vec<u8>> {
-    PAGE.with(|page| page.borrow().get(id).map(<[u8]>::to_vec))
+pub fn asset_bytes(id: &str) -> Option<JsUint8Array> {
+    PAGE.with(|page| page.borrow().get(id).map(slice_to_uint8_array))
+}
+
+/// Evicts all page-cached assets whose IDs are not in `keep_ids`. Returns the number evicted.
+#[wasm_bindgen(js_name = evictPageAssets)]
+#[allow(clippy::needless_pass_by_value)]
+pub fn evict_page_assets(keep_ids: Vec<String>) -> usize {
+    let keep: FxHashSet<&str> = keep_ids.iter().map(String::as_str).collect();
+    PAGE.with(|page| page.borrow_mut().retain(|id| keep.contains(id)))
+}
+
+/// Clears all page-cached assets. Returns the number of entries cleared.
+#[wasm_bindgen(js_name = clearPageAssets)]
+pub fn clear_page_assets() -> usize {
+    PAGE.with(|page| {
+        let mut store = page.borrow_mut();
+        let count = store.len();
+        *store = Assets::default();
+        count
+    })
 }

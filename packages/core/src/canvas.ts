@@ -245,17 +245,25 @@ function read<T>(fn: () => string): T {
 /** An optional argument, sent as JSON. */
 const optional = (value: object | undefined) => (value === undefined ? undefined : toJson(value));
 
-/** A batch the engine returns: its JSON, optional editor delta, and side-channel asset bytes. */
+/** A batch the engine returns: either a 1-call JSON string (fast path when no sideband bytes)
+ * or a `CanvasBatchResult` handle carrying sideband asset bytes. */
 function applied(
-  result: {
-    takeJson(): string;
-    takeData(): Uint8Array;
-    takeLengths(): Uint32Array;
-    takeDelta(): string | undefined;
-    free(): void;
-  },
+  result:
+    | string
+    | {
+        takeJson(): string;
+        takeData(): Uint8Array;
+        takeLengths(): Uint32Array;
+        takeDelta(): string | undefined;
+        free(): void;
+      },
   onDelta?: (delta: EditorDelta | undefined) => void,
 ): Applied {
+  if (typeof result === 'string') {
+    const wire = parseJson<{ applied: Applied; delta?: EditorDelta }>(result);
+    onDelta?.(wire.delta);
+    return wire.applied;
+  }
   let json: string;
   let data: Uint8Array;
   let lengths: Uint32Array;

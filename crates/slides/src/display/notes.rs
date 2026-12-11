@@ -158,7 +158,7 @@ impl Deck {
             let cx = Ctx {
                 deck: self,
                 scope: self.scope(o),
-                cache: Cache::new(measurer),
+                cache: Cache::new(measurer, &self.measure_cache),
                 options,
                 number: Some(
                     i64::from(self.first_slide_number()) + i64::try_from(index).unwrap_or(0),
@@ -244,7 +244,7 @@ impl Deck {
         let cx = Ctx {
             deck: self,
             scope: self.scope(owner),
-            cache: Cache::new(measurer),
+            cache: Cache::new(measurer, &self.measure_cache),
             options: &options,
             number: Some(i64::from(self.first_slide_number()) + i64::try_from(index).unwrap_or(0)),
             background: None,

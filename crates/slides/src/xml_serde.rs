@@ -101,6 +101,66 @@ pub mod shapes {
     }
 }
 
+/// Serde bridge for a single [`ShapeChoice`] (used in surgical `RestoreShape`), encoded inside `<uo:shape>`.
+pub mod shape_choice {
+    use super::{Child, Cx, Deserialize, Deserializer, Out, Serializer, ShapeChoice, XmlChoice};
+
+    pub fn serialize<S: Serializer>(shape: &ShapeChoice, s: S) -> Result<S::Ok, S::Error> {
+        let mut out = Out::internal();
+        out.start("uo:shape", &[]);
+        shape.write(&mut out);
+        out.end("uo:shape");
+        s.serialize_str(&out.finish_string())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<ShapeChoice, D::Error> {
+        let xml = String::deserialize(d)?;
+        let root = usual_ooxml::tree::parse_internal(&xml).map_err(serde::de::Error::custom)?;
+        let cx = Cx::internal(&xml);
+        for child in &root.children {
+            if let Child::Element(n) = child {
+                if ShapeChoice::accepts(n) {
+                    return Ok(ShapeChoice::read(n, &cx));
+                }
+                if let Some(other) = ShapeChoice::other(n, &cx) {
+                    return Ok(other);
+                }
+            }
+        }
+        Err(serde::de::Error::custom(
+            "expected a shape element inside <uo:shape>",
+        ))
+    }
+}
+
+/// Serde bridge for `Option<Box<TextBody>>` (used in surgical `RestoreText`), encoded as compact `<p:txBody>` XML.
+pub mod opt_text_body {
+    use super::{Deserialize, Deserializer, Serializer, read_internal, write_internal};
+    use usual_drawingml::text::TextBody;
+
+    #[allow(clippy::ref_option)]
+    pub fn serialize<S: Serializer>(
+        value: &Option<Box<TextBody>>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        match value {
+            Some(tb) => s.serialize_some(&write_internal(tb.as_ref(), "p:txBody")),
+            None => s.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Box<TextBody>>, D::Error> {
+        let xml = Option::<String>::deserialize(d)?;
+        match xml {
+            Some(s) => read_internal::<TextBody>(&s)
+                .map(Box::new)
+                .map(Some)
+                .map_err(serde::de::Error::custom),
+            None => Ok(None),
+        }
+    }
+}
+
 type KeptChildWire = (u16, String, Vec<(String, String)>);
 
 /// Compact Serde representation of standalone [`Kept`] values (`Section.kept`, `CustomShow.kept`,

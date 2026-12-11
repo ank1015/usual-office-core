@@ -1162,6 +1162,9 @@ fn build_deck(size: NewSize) -> Deck {
         index: OnceLock::new(),
         dirty_slides: None,
         deleted_slides: std::collections::BTreeSet::new(),
+        manifest_dirty: false,
+        #[cfg(feature = "views")]
+        measure_cache: std::sync::Mutex::new(crate::display::text::MeasureCache::default()),
     };
     crate::ids::assign_object_ids(&mut deck);
     let slide = deck.slide_mut(0);

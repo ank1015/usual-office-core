@@ -128,7 +128,7 @@ export async function exportTabs(
       const record = await readFile(first.id);
       if (!record) throw new Error(`${first.name} is unavailable.`);
       const bytes = await writeWordFile(
-        { content: record.content, pending: [], assets: pageAssets(record.content) },
+        { checkpoint: record.content, assets: pageAssets(record.content) },
         name,
       );
       saveBlob(new Blob([bytes], { type: DOCX_TYPE }), fileName(name, 'docx'));

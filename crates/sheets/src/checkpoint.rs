@@ -42,7 +42,25 @@ fn block_key(sheet_id: &str, bid: u32) -> String {
     format!("s:{sheet_id}:b:{bid}")
 }
 
+impl Workbook {
+    /// Returns whether the workbook has unsaved mutations since creation or the last `checkpoint_dirty`.
+    #[must_use]
+    pub fn is_dirty(&self) -> bool {
+        <Self as ChunkedCheckpoint>::is_dirty(self)
+    }
+}
+
 impl ChunkedCheckpoint for Workbook {
+    fn is_dirty(&self) -> bool {
+        self.manifest_dirty
+            || !self.deleted_chunks.is_empty()
+            || self.sheets.iter().any(|sheet| {
+                sheet.cells.pool().is_dirty()
+                    || sheet.cells.has_deleted_blocks()
+                    || sheet.cells.blocks().values().any(|b| b.dirty)
+            })
+    }
+
     fn checkpoint_full(&self) -> CheckpointDelta {
         let manifest = encode_manifest(self);
         let mut dirty = Vec::new();
@@ -101,6 +119,7 @@ impl ChunkedCheckpoint for Workbook {
             }
         }
 
+        self.manifest_dirty = false;
         CheckpointDelta {
             manifest,
             dirty,
@@ -271,6 +290,7 @@ impl ChunkedCheckpoint for Workbook {
             }
         }
 
+        workbook.manifest_dirty = false;
         Ok(workbook)
     }
 }

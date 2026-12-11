@@ -12,10 +12,16 @@
 mod book;
 mod change;
 mod error;
+#[cfg(feature = "runtime")]
 mod runtime;
 
 pub use book::{Book, BookOp, GridSheet, Group, Tab, TabKind};
-pub use change::{Change, Part, RawChange, RawPart, Time};
+#[cfg(feature = "runtime")]
+pub use change::{Change, Part};
+pub use change::{RawChange, RawPart, Time, check_change_json, reverse_change_id};
 pub use error::{Error, Result};
-pub use runtime::{AppliedChange, ApplyChangeOptions, PartFilter, ReversePart, WorkbookRuntime};
+#[cfg(feature = "runtime")]
+pub use runtime::{
+    AppliedBatch, AppliedChange, ApplyChangeOptions, PartFilter, ReversePart, WorkbookRuntime,
+};
 pub use usual_base::{Author, AuthorKind};

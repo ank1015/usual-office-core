@@ -35,6 +35,9 @@ pub struct Document {
     /// unchanged block groups keep stable indices.
     #[cfg_attr(feature = "json-snapshots", serde(skip))]
     pub(crate) checkpoint_numberings: Vec<std::sync::Arc<crate::ListNumbering>>,
+    /// Whether any manifest-level metadata or mutation occurred since the last `checkpoint_dirty`.
+    #[cfg_attr(feature = "json-snapshots", serde(skip))]
+    pub(crate) manifest_dirty: bool,
 }
 
 impl PartialEq for Document {
@@ -97,6 +100,7 @@ impl Document {
             dirty_groups: None,
             saved_group_count: 0,
             checkpoint_numberings: Vec::new(),
+            manifest_dirty: false,
         };
         document.restore_comments(comments)?;
         for id in document.asset_ids() {
@@ -376,7 +380,11 @@ impl Document {
     pub fn apply(&mut self, ops: Vec<Op>) -> Result<Vec<Op>, Error> {
         #[cfg(feature = "verify-reverse")]
         let before = self.clone();
+        let non_empty = !ops.is_empty();
         let reverse = self.apply_batch(ops)?;
+        if non_empty {
+            self.manifest_dirty = true;
+        }
         #[cfg(feature = "verify-reverse")]
         {
             let mut restored = self.clone();

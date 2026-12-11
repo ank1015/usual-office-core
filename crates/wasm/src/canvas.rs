@@ -4,7 +4,7 @@
 //! come in as JSON, reads go out as JSON, and bytes cross as `Uint8Array`s beside the JSON.
 use std::collections::BTreeMap;
 
-use crate::canvas_view::{DeltaMask, EditorDelta, EditorSnapshot, RenderBundle};
+use crate::canvas_view::{DeltaMask, EditorDelta, EditorSnapshot, MirrorTracker, RenderBundle};
 use usual_canvas::comments::CommentsQuery;
 use usual_canvas::components::Library;
 use usual_canvas::design::{ComponentsQuery, TokensQuery};
@@ -156,8 +156,8 @@ impl CanvasBatchResult {
 
 fn batch_result(
     mut applied: usual_canvas::Applied,
-    delta: Option<String>,
-) -> Result<CanvasBatchResult, JsError> {
+    delta: Option<EditorDelta>,
+) -> Result<JsValue, JsError> {
     let mut side = Vec::new();
     for op in applied
         .reverse
@@ -166,18 +166,32 @@ fn batch_result(
     {
         op.put_bytes(&mut side);
     }
+    if side.is_empty() {
+        #[derive(serde::Serialize)]
+        struct WireFastBatch<'a> {
+            applied: &'a usual_canvas::Applied,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            delta: Option<EditorDelta>,
+        }
+        let wire = out(&WireFastBatch {
+            applied: &applied,
+            delta,
+        })?;
+        return Ok(JsValue::from_str(&wire));
+    }
     let mut data = Vec::new();
     let mut lengths = Vec::with_capacity(side.len());
     for bytes in &side {
         data.extend_from_slice(bytes);
         lengths.push(u32::try_from(bytes.len()).map_err(invalid)?);
     }
-    Ok(CanvasBatchResult {
+    let delta_json = delta.as_ref().map(out).transpose()?;
+    Ok(JsValue::from(CanvasBatchResult {
         json: out(&applied)?,
         data,
         lengths,
-        delta,
-    })
+        delta: delta_json,
+    }))
 }
 
 /// One canvas tab, held in the module's memory. Call `free()` when done with it.
@@ -186,6 +200,7 @@ fn batch_result(
 pub struct Canvas {
     inner: usual_canvas::Canvas,
     delta_mask: Option<DeltaMask>,
+    mirror_tracker: Option<MirrorTracker>,
     unit_depth: usize,
 }
 
@@ -219,6 +234,7 @@ impl Canvas {
         Ok(Self {
             inner,
             delta_mask: None,
+            mirror_tracker: None,
             unit_depth: 0,
         })
     }
@@ -256,6 +272,7 @@ impl Canvas {
         Ok(Self {
             inner,
             delta_mask: None,
+            mirror_tracker: None,
             unit_depth: 0,
         })
     }
@@ -290,6 +307,7 @@ impl Canvas {
         Ok(Self {
             inner: inner.map_err(refusal)?,
             delta_mask: None,
+            mirror_tracker: None,
             unit_depth: 0,
         })
     }
@@ -316,6 +334,7 @@ impl Canvas {
         Ok(Self {
             inner: usual_canvas::Canvas::new_html(&cx).map_err(refusal)?,
             delta_mask: None,
+            mirror_tracker: None,
             unit_depth: 0,
         })
     }
@@ -339,6 +358,7 @@ impl Canvas {
         Ok(Self {
             inner: self.inner.html_page(frame, &cx).map_err(refusal)?,
             delta_mask: None,
+            mirror_tracker: None,
             unit_depth: 0,
         })
     }
@@ -360,15 +380,18 @@ impl Canvas {
         data: &[u8],
         lengths: Vec<u32>,
         context_json: &str,
-    ) -> Result<CanvasBatchResult, JsError> {
+    ) -> Result<JsValue, JsError> {
         let ops = read_ops(ops_json, data, &lengths)?;
         let cx = context(context_json)?;
         let applied = self.inner.apply(ops, &cx).map_err(refusal)?;
         let delta = if self.unit_depth == 0
             && let Some(mask) = self.delta_mask.as_mut()
         {
-            mask.note(&applied.changes, self.inner.state());
-            let built = out(&EditorDelta::read(&self.inner, mask))?;
+            let tracker = self
+                .mirror_tracker
+                .get_or_insert_with(|| MirrorTracker::snapshot(&self.inner));
+            mask.note(&applied.changes, &self.inner, tracker);
+            let built = EditorDelta::read(&self.inner, mask);
             *mask = DeltaMask::default();
             Some(built)
         } else {
@@ -417,14 +440,17 @@ impl Canvas {
     ///
     /// `invalid_value` when no unit is open.
     #[wasm_bindgen(js_name = commitUnit)]
-    pub fn commit_unit(&mut self) -> Result<CanvasBatchResult, JsError> {
+    pub fn commit_unit(&mut self) -> Result<JsValue, JsError> {
         let applied = self.inner.commit_unit().map_err(refusal)?;
         self.unit_depth = self.unit_depth.saturating_sub(1);
         let delta = if self.unit_depth == 0
             && let Some(mask) = self.delta_mask.as_mut()
         {
-            mask.note(&applied.changes, self.inner.state());
-            let built = out(&EditorDelta::read(&self.inner, mask))?;
+            let tracker = self
+                .mirror_tracker
+                .get_or_insert_with(|| MirrorTracker::snapshot(&self.inner));
+            mask.note(&applied.changes, &self.inner, tracker);
+            let built = EditorDelta::read(&self.inner, mask);
             *mask = DeltaMask::default();
             Some(built)
         } else {
@@ -454,6 +480,7 @@ impl Canvas {
     #[wasm_bindgen(js_name = editorSnapshot)]
     pub fn editor_snapshot(&mut self) -> Result<String, JsError> {
         self.delta_mask = Some(DeltaMask::default());
+        self.mirror_tracker = Some(MirrorTracker::snapshot(&self.inner));
         out(&EditorSnapshot::read(&self.inner))
     }
 
@@ -894,10 +921,10 @@ impl Canvas {
     ///
     /// `not_found` for an unknown asset.
     #[wasm_bindgen(js_name = assetBytes)]
-    pub fn asset_bytes(&self, asset: &str) -> Result<Vec<u8>, JsError> {
+    pub fn asset_bytes(&self, asset: &str) -> Result<crate::assets::JsUint8Array, JsError> {
         self.inner
             .asset_bytes(asset)
-            .map(<[u8]>::to_vec)
+            .map(crate::assets::slice_to_uint8_array)
             .map_err(refusal)
     }
 

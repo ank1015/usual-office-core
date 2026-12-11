@@ -16,6 +16,7 @@ pub const FORMAT_VERSION: u16 = 1;
 /// Chunk/payload kind tags written into binary headers.
 pub mod kind {
     pub const PACKED_CHECKPOINT: u8 = 0x01;
+    pub const PACKED_CHECKPOINT_BATCH: u8 = 0x02;
     pub const SHEETS_MANIFEST: u8 = 0x10;
     pub const SHEETS_POOL: u8 = 0x11;
     pub const SHEETS_ROW_BLOCK: u8 = 0x12;
@@ -47,6 +48,10 @@ pub trait ChunkedCheckpoint: Sized {
     /// Emits a complete checkpoint containing the manifest and every active chunk.
     /// Does not clear dirty tracking flags.
     fn checkpoint_full(&self) -> CheckpointDelta;
+
+    /// Returns whether the engine has unsaved mutations (manifest or chunk changes) since creation
+    /// or the last `checkpoint_dirty` / `from_checkpoint`.
+    fn is_dirty(&self) -> bool;
 
     /// Emits an incremental checkpoint containing the manifest, only chunks dirtied since the last
     /// `checkpoint_dirty` call (or load), and any chunk keys deleted since then, then clears all
@@ -119,6 +124,80 @@ pub fn unpack_checkpoint(bytes: &[u8]) -> Result<CheckpointDelta> {
         dirty,
         deleted,
     })
+}
+
+/// Packs a batch of `(target, CheckpointDelta)` pairs into a single self-contained binary blob
+/// for 1-crossing transfer across WASM boundaries.
+#[must_use]
+pub fn pack_checkpoint_batch(items: &[(String, CheckpointDelta)]) -> Vec<u8> {
+    let approx = 16
+        + items
+            .iter()
+            .map(|(target, d)| {
+                12 + target.len()
+                    + d.manifest.len()
+                    + d.dirty
+                        .iter()
+                        .map(|(k, v)| k.len() + v.len() + 8)
+                        .sum::<usize>()
+                    + d.deleted.iter().map(|k| k.len() + 4).sum::<usize>()
+            })
+            .sum::<usize>();
+    let mut w = BinWriter::with_capacity(approx);
+    w.write_header(kind::PACKED_CHECKPOINT_BATCH);
+    w.write_u32_var(items.len() as u32);
+    for (target, delta) in items {
+        w.write_str(target);
+        w.write_bytes(&delta.manifest);
+        w.write_u32_var(delta.dirty.len() as u32);
+        for (key, bytes) in &delta.dirty {
+            w.write_str(key);
+            w.write_bytes(bytes);
+        }
+        w.write_u32_var(delta.deleted.len() as u32);
+        for key in &delta.deleted {
+            w.write_str(key);
+        }
+    }
+    w.into_bytes()
+}
+
+/// Unpacks a batch blob produced by [`pack_checkpoint_batch`] back into `(target, CheckpointDelta)` pairs.
+///
+/// # Errors
+///
+/// Returns `invalid_file` if the header, version, or payload is malformed.
+pub fn unpack_checkpoint_batch(bytes: &[u8]) -> Result<Vec<(String, CheckpointDelta)>> {
+    let mut r = BinReader::new(bytes);
+    r.read_header(kind::PACKED_CHECKPOINT_BATCH)?;
+    let count = r.read_usize()?;
+    let mut items = Vec::with_capacity(count.min(r.remaining()));
+    for _ in 0..count {
+        let target = r.read_string()?;
+        let manifest = r.read_bytes()?.to_vec();
+        let dirty_len = r.read_usize()?;
+        let mut dirty = Vec::with_capacity(dirty_len.min(r.remaining() / 2));
+        for _ in 0..dirty_len {
+            let key = r.read_string()?;
+            let data = r.read_bytes()?.to_vec();
+            dirty.push((key, data));
+        }
+        let deleted_len = r.read_usize()?;
+        let mut deleted = Vec::with_capacity(deleted_len.min(r.remaining()));
+        for _ in 0..deleted_len {
+            deleted.push(r.read_string()?);
+        }
+        items.push((
+            target,
+            CheckpointDelta {
+                manifest,
+                dirty,
+                deleted,
+            },
+        ));
+    }
+    r.finish()?;
+    Ok(items)
 }
 
 /// Encodes an engine's full chunked checkpoint into a single packed binary `Vec<u8>`.

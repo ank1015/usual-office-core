@@ -27,6 +27,8 @@ pub struct Canvas {
     pub(crate) dirty_frames: Option<BTreeSet<String>>,
     /// Frame IDs removed since the last `checkpoint_dirty`.
     pub(crate) deleted_frames: BTreeSet<String>,
+    /// Whether any manifest-level mutation occurred since the last `checkpoint_dirty`.
+    pub(crate) manifest_dirty: bool,
 }
 
 /// Checks `cx.if_revision` against `state`.
@@ -89,6 +91,7 @@ impl Canvas {
             units: Vec::new(),
             dirty_frames: None,
             deleted_frames: BTreeSet::new(),
+            manifest_dirty: false,
         })
     }
 
@@ -104,6 +107,7 @@ impl Canvas {
             units: Vec::new(),
             dirty_frames: None,
             deleted_frames: BTreeSet::new(),
+            manifest_dirty: false,
         })
     }
 
@@ -142,6 +146,7 @@ impl Canvas {
         asset.bytes = std::sync::Arc::from(bytes);
         asset.width = width;
         asset.height = height;
+        self.manifest_dirty = true;
         Ok(())
     }
 
@@ -174,6 +179,7 @@ impl Canvas {
             units: Vec::new(),
             dirty_frames: None,
             deleted_frames: BTreeSet::new(),
+            manifest_dirty: false,
         }
     }
 
@@ -183,6 +189,7 @@ impl Canvas {
             units: Vec::new(),
             dirty_frames: Some(BTreeSet::new()),
             deleted_frames: BTreeSet::new(),
+            manifest_dirty: false,
         }
     }
 
@@ -191,6 +198,7 @@ impl Canvas {
         if let Some(dirty) = &mut self.dirty_frames {
             dirty.insert(frame.to_owned());
         }
+        self.manifest_dirty = true;
     }
 
     fn replace_state(&mut self, next: State) {
@@ -220,6 +228,7 @@ impl Canvas {
             }
         }
         self.state = next;
+        self.manifest_dirty = true;
     }
 
     pub fn revision(&self) -> u64 {

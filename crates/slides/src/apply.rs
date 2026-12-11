@@ -16,7 +16,10 @@
 
 use crate::Error;
 use crate::model::{Deck, Layout, Master, Owner, Slide, Theme};
-use crate::ops::{Applied, Change, Context, DeckParts, Issue, Op, Put, Restore, RestoreLayout};
+use crate::ops::{
+    Applied, Change, Context, DeckParts, Issue, Op, Put, Restore, RestoreLayout, RestoreShape,
+    RestoreText,
+};
 use crate::pml::{ShapeChoice, Transition};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -99,6 +102,7 @@ impl Deck {
         };
         finish(self, &diff, before.revision + 1, context);
         self.record_slide_dirty_diff(&before);
+        self.manifest_dirty = true;
         let reverse = vec![Op::Restore(Box::new(diff.restore))];
         if verify {
             let mut undone = self.clone();
@@ -525,6 +529,112 @@ fn forget_slide_parts(forget: &mut BTreeSet<String>, s: &Slide, n: &Slide) {
     }
 }
 
+fn diff_shapes_surgical<'a>(
+    old: &'a [ShapeChoice],
+    new: &'a [ShapeChoice],
+    path: &mut Vec<usize>,
+    diffs: &mut Vec<(Vec<usize>, &'a ShapeChoice, &'a ShapeChoice)>,
+) -> bool {
+    if old.len() != new.len() {
+        return false;
+    }
+    for (i, (a, b)) in old.iter().zip(new).enumerate() {
+        if a == b {
+            continue;
+        }
+        if let (ShapeChoice::Group(ga), ShapeChoice::Group(gb)) = (a, b)
+            && ga.id == gb.id
+            && ga.nv == gb.nv
+            && ga.grp_sp_pr == gb.grp_sp_pr
+            && ga.kept == gb.kept
+            && ga.shapes.len() == gb.shapes.len()
+        {
+            path.push(i);
+            let ok = diff_shapes_surgical(&ga.shapes, &gb.shapes, path, diffs);
+            path.pop();
+            if !ok {
+                return false;
+            }
+        } else {
+            if diffs.len() >= 4 {
+                return false;
+            }
+            let mut full_path = Vec::with_capacity(path.len() + 1);
+            full_path.extend_from_slice(path);
+            full_path.push(i);
+            diffs.push((full_path, a, b));
+        }
+    }
+    true
+}
+
+/// Attempts to encode a slide's reverse surgically as shape-level or text-body-level patches
+/// instead of cloning and serializing the entire `Slide` XML (20-200 KB -> ~200 B - 2 KB).
+fn try_surgical_slide_restore(
+    s: &Slide,
+    n: &Slide,
+    put_shapes: &mut Vec<RestoreShape>,
+    put_texts: &mut Vec<RestoreText>,
+) -> bool {
+    if s.path != n.path
+        || s.entry != n.entry
+        || s.layout != n.layout
+        || s.rels != n.rels
+        || s.notes != n.notes
+        || s.comments != n.comments
+        || s.threads != n.threads
+        || s.xml.show != n.xml.show
+        || s.xml.show_master_sp != n.xml.show_master_sp
+        || s.xml.show_master_ph_anim != n.xml.show_master_ph_anim
+        || s.xml.clr_map_ovr != n.xml.clr_map_ovr
+        || s.xml.transition != n.xml.transition
+        || s.xml.timing != n.xml.timing
+        || s.xml.kept != n.xml.kept
+    {
+        return false;
+    }
+    let (Some(ca), Some(cb)) = (s.xml.c_sld.as_deref(), n.xml.c_sld.as_deref()) else {
+        return false;
+    };
+    if ca.name != cb.name || ca.bg != cb.bg || ca.kept != cb.kept {
+        return false;
+    }
+    let (Some(ta), Some(tb)) = (ca.sp_tree.as_deref(), cb.sp_tree.as_deref()) else {
+        return false;
+    };
+    if ta.id != tb.id || ta.nv != tb.nv || ta.grp_sp_pr != tb.grp_sp_pr || ta.kept != tb.kept {
+        return false;
+    }
+    let mut path = Vec::new();
+    let mut diffs = Vec::new();
+    if !diff_shapes_surgical(&ta.shapes, &tb.shapes, &mut path, &mut diffs) || diffs.is_empty() {
+        return false;
+    }
+    for (p, a, b) in diffs {
+        if let (ShapeChoice::Shape(sa), ShapeChoice::Shape(sb)) = (a, b)
+            && sa.id == sb.id
+            && sa.use_bg_fill == sb.use_bg_fill
+            && sa.nv == sb.nv
+            && sa.sp_pr == sb.sp_pr
+            && sa.style == sb.style
+            && sa.kept == sb.kept
+        {
+            put_texts.push(RestoreText {
+                slide: s.id.clone(),
+                path: p,
+                tx_body: sa.tx_body.clone(),
+            });
+        } else {
+            put_shapes.push(RestoreShape {
+                slide: s.id.clone(),
+                path: p,
+                shape: a.clone(),
+            });
+        }
+    }
+    true
+}
+
 #[allow(clippy::too_many_lines)]
 fn diff(before: &Deck, after: &Deck) -> Option<Diff> {
     let mut d = Diff {
@@ -545,6 +655,8 @@ fn diff(before: &Deck, after: &Deck) -> Option<Diff> {
             .all(|(a, b)| Arc::ptr_eq(a, b) || a.id == b.id);
     let slide_set_changed;
     let mut put_slides: Vec<Arc<Slide>> = Vec::new();
+    let mut put_shapes: Vec<RestoreShape> = Vec::new();
+    let mut put_texts: Vec<RestoreText> = Vec::new();
     if slides_same_list {
         slide_set_changed = false;
         for (s, n) in before.slides.iter().zip(&after.slides) {
@@ -552,7 +664,9 @@ fn diff(before: &Deck, after: &Deck) -> Option<Diff> {
                 continue;
             }
             if !same_slide(s, n) {
-                put_slides.push(Arc::clone(s));
+                if !try_surgical_slide_restore(s, n, &mut put_shapes, &mut put_texts) {
+                    put_slides.push(Arc::clone(s));
+                }
                 d.slides.insert(s.id.clone(), s.revision + 1);
                 forget_slide_parts(&mut d.forget, s, n);
                 slide_records((before, after), s, n, &mut d.changes);
@@ -578,7 +692,9 @@ fn diff(before: &Deck, after: &Deck) -> Option<Diff> {
                 }
                 Some(n) if Arc::ptr_eq(s, n) => {}
                 Some(n) if !same_slide(s, n) => {
-                    put_slides.push(Arc::clone(s));
+                    if !try_surgical_slide_restore(s, n, &mut put_shapes, &mut put_texts) {
+                        put_slides.push(Arc::clone(s));
+                    }
                     d.slides.insert(s.id.clone(), s.revision + 1);
                     forget_slide_parts(&mut d.forget, s, n);
                     slide_records((before, after), s, n, &mut d.changes);
@@ -635,6 +751,12 @@ fn diff(before: &Deck, after: &Deck) -> Option<Diff> {
             order: before.slides.iter().map(|s| s.id.clone()).collect(),
             put: put_slides,
         });
+    }
+    if !put_shapes.is_empty() {
+        d.restore.shapes = Some(put_shapes);
+    }
+    if !put_texts.is_empty() {
+        d.restore.texts = Some(put_texts);
     }
 
     // Masters and layouts (with layout-only scoped undo).
@@ -791,6 +913,8 @@ fn diff(before: &Deck, after: &Deck) -> Option<Diff> {
     d.restore.deck = parts;
 
     let nothing = d.restore.slides.is_none()
+        && d.restore.shapes.is_none()
+        && d.restore.texts.is_none()
         && d.restore.masters.is_none()
         && d.restore.layouts.is_none()
         && d.restore.themes.is_none()
@@ -1566,6 +1690,21 @@ fn slide_keeps_index(old: &Slide, new: &Slide) -> bool {
             || same_shape_ids(Owner::Notes(old).shapes(), Owner::Notes(new).shapes()))
 }
 
+fn shape_slot_mut<'a>(
+    shapes: &'a mut [ShapeChoice],
+    path: &[usize],
+) -> Option<&'a mut ShapeChoice> {
+    let (&first, rest) = path.split_first()?;
+    let slot = shapes.get_mut(first)?;
+    if rest.is_empty() {
+        Some(slot)
+    } else if let ShapeChoice::Group(g) = slot {
+        shape_slot_mut(&mut g.shapes, rest)
+    } else {
+        None
+    }
+}
+
 /// Applies a reverse: puts back what it holds. Returns `true` when the deck's `DeckIndex`
 /// remains valid (in-place slide content restore without structural/id changes).
 pub(crate) fn restore(deck: &mut Deck, r: &Restore) -> Result<bool, Error> {
@@ -1591,6 +1730,52 @@ pub(crate) fn restore(deck: &mut Deck, r: &Restore) -> Result<bool, Error> {
             deck.slides = put_back(&p.order, &p.put, std::mem::take(&mut deck.slides), |s| {
                 &s.id
             })?;
+        }
+    }
+    if let Some(shapes) = &r.shapes {
+        for rs in shapes {
+            let idx = deck
+                .slides
+                .iter()
+                .position(|s| s.id == rs.slide)
+                .ok_or_else(|| Error::not_found("slide to restore shape", &rs.slide))?;
+            let slide = Arc::make_mut(&mut deck.slides[idx]);
+            let root_shapes = slide
+                .xml
+                .c_sld
+                .as_deref_mut()
+                .and_then(|c| c.sp_tree.as_deref_mut())
+                .map(|t| t.shapes.as_mut_slice())
+                .ok_or_else(|| Error::not_found("shape tree to restore", &rs.slide))?;
+            let slot = shape_slot_mut(root_shapes, &rs.path)
+                .ok_or_else(|| Error::not_found("shape path to restore", &rs.slide))?;
+            if !same_shape_ids(std::slice::from_ref(slot), std::slice::from_ref(&rs.shape)) {
+                index_preserved = false;
+            }
+            *slot = rs.shape.clone();
+        }
+    }
+    if let Some(texts) = &r.texts {
+        for rt in texts {
+            let idx = deck
+                .slides
+                .iter()
+                .position(|s| s.id == rt.slide)
+                .ok_or_else(|| Error::not_found("slide to restore text", &rt.slide))?;
+            let slide = Arc::make_mut(&mut deck.slides[idx]);
+            let root_shapes = slide
+                .xml
+                .c_sld
+                .as_deref_mut()
+                .and_then(|c| c.sp_tree.as_deref_mut())
+                .map(|t| t.shapes.as_mut_slice())
+                .ok_or_else(|| Error::not_found("shape tree to restore", &rt.slide))?;
+            let slot = shape_slot_mut(root_shapes, &rt.path)
+                .ok_or_else(|| Error::not_found("shape text path to restore", &rt.slide))?;
+            let ShapeChoice::Shape(sp) = slot else {
+                return Err(Error::not_found("shape to restore text", &rt.slide));
+            };
+            sp.tx_body.clone_from(&rt.tx_body);
         }
     }
     if let Some(p) = &r.masters {
@@ -1746,5 +1931,159 @@ mod tests {
         assert_eq!(result.len(), 2);
         assert!(result.contains(&"s4999".to_owned()));
         assert!(result.contains(&"s100".to_owned()));
+    }
+
+    #[test]
+    fn surgical_text_and_shape_restore_slashes_reverse_bytes_and_roundtrips() {
+        let mut deck = Deck::create(NewSize::Widescreen).expect("create");
+        let slide_id = deck.slides[0].id.clone();
+        // Populate slide with 25 shapes so a full-slide restore would be large.
+        let mut add_ops = Vec::new();
+        for i in 1..=25 {
+            add_ops.push(format!(
+                r#"{{"type":"addShape","id":"sh-{i}","on":"{slide_id}","kind":"shape","geometry":"rect","x":{},"y":{},"width":120,"height":60,"text":"Shape number {i} with sample body text"}}"#,
+                (i % 5) * 140,
+                (i / 5) * 80
+            ));
+        }
+        let add_json = format!("[{}]", add_ops.join(","));
+        let ops = Op::list_from_json_str(&add_json).expect("add ops");
+        deck.apply(&ops, &Context::default())
+            .expect("populate 25 shapes");
+
+        let full_slide_bytes = serde_json::to_string(&deck.slides[0])
+            .expect("full slide")
+            .len();
+
+        // 1. Single-character text edit -> must produce surgical RestoreText, NOT full Slide!
+        let before_text = deck.clone();
+        let text_ops =
+            Op::list_from_json_str(r#"[{"type":"insertText","target":"sh-5","at":0,"text":"X"}]"#)
+                .expect("text op");
+        let text_applied = deck
+            .apply(&text_ops, &Context::default())
+            .expect("text apply");
+        let [Op::Restore(r_text)] = text_applied.reverse.as_slice() else {
+            panic!("expected single restore op");
+        };
+        assert!(
+            r_text.slides.is_none(),
+            "text edit must not serialize whole slide"
+        );
+        assert!(
+            r_text.shapes.is_none(),
+            "text-only edit must use RestoreText"
+        );
+        assert_eq!(r_text.texts.as_ref().map(Vec::len), Some(1));
+        let text_rev_json = serde_json::to_string(&text_applied.reverse).expect("rev json");
+        assert!(
+            text_rev_json.len() * 5 < full_slide_bytes,
+            "RestoreText ({} B) should be <20% of full slide ({full_slide_bytes} B)",
+            text_rev_json.len()
+        );
+        // Round-trip reverse through JSON serialization and verify exact deck restoration.
+        let parsed_rev = Op::list_from_json_str(&text_rev_json).expect("parse rev");
+        deck.apply(&parsed_rev, &Context::default())
+            .expect("undo text");
+        assert!(decks_plain_eq(&deck, &before_text));
+
+        // 2. Single-shape move/fill edit -> must produce surgical RestoreShape, NOT full Slide!
+        let before_move = deck.clone();
+        let move_ops = Op::list_from_json_str(
+            r#"[{"type":"updateShape","shape":"sh-12","set":{"x":333,"y":222}}]"#,
+        )
+        .expect("move op");
+        let move_applied = deck
+            .apply(&move_ops, &Context::default())
+            .expect("move apply");
+        let [Op::Restore(r_shape)] = move_applied.reverse.as_slice() else {
+            panic!("expected single restore op");
+        };
+        assert!(
+            r_shape.slides.is_none(),
+            "shape move must not serialize whole slide"
+        );
+        assert_eq!(r_shape.shapes.as_ref().map(Vec::len), Some(1));
+        let shape_rev_json = serde_json::to_string(&move_applied.reverse).expect("shape rev json");
+        assert!(
+            shape_rev_json.len() * 5 < full_slide_bytes,
+            "RestoreShape ({} B) should be <20% of full slide ({full_slide_bytes} B)",
+            shape_rev_json.len()
+        );
+        let parsed_shape_rev = Op::list_from_json_str(&shape_rev_json).expect("parse shape rev");
+        deck.apply(&parsed_shape_rev, &Context::default())
+            .expect("undo move");
+        assert!(decks_plain_eq(&deck, &before_move));
+    }
+
+    #[cfg(feature = "views")]
+    #[test]
+    fn persistent_measure_cache_and_next_id() {
+        use crate::display::DisplayOptions;
+        use crate::display::text::{FixedMeasurer, Font, Measure, Measurer};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct CountingMeasurer(AtomicUsize);
+        impl Measurer for CountingMeasurer {
+            fn measure(&self, text: &str, font: &Font) -> Measure {
+                self.0.fetch_add(1, Ordering::Relaxed);
+                FixedMeasurer.measure(text, font)
+            }
+        }
+
+        let mut deck = Deck::create(NewSize::Widescreen).expect("create");
+        let slide_id = deck.slides[0].id.clone();
+        assert_eq!(deck.next_id("s"), "s2");
+        let next_obj = deck.next_id(&format!("{slide_id}-"));
+        assert!(next_obj.starts_with(&format!("{slide_id}-")));
+
+        // Add 10 shapes with distinct text.
+        let mut adds = Vec::new();
+        for i in 1..=10 {
+            adds.push(format!(
+                r#"{{"type":"addShape","id":"m-{i}","on":"{slide_id}","kind":"shape","geometry":"rect","x":10,"y":{},"width":200,"height":40,"text":"Paragraph {i}"}}"#,
+                i * 45
+            ));
+        }
+        let ops = Op::list_from_json_str(&format!("[{}]", adds.join(","))).expect("ops");
+        deck.apply(&ops, &Context::default()).expect("apply");
+
+        let counter = CountingMeasurer(AtomicUsize::new(0));
+        let opts = DisplayOptions::default();
+        deck.display_list(&slide_id, &opts, Some(&counter))
+            .expect("first");
+        let first_calls = counter.0.load(Ordering::Relaxed);
+        assert!(
+            first_calls >= 10,
+            "expected >=10 measure calls, got {first_calls}"
+        );
+
+        // Second call with zero edits: 0 measure calls!
+        counter.0.store(0, Ordering::Relaxed);
+        deck.display_list(&slide_id, &opts, Some(&counter))
+            .expect("second");
+        assert_eq!(counter.0.load(Ordering::Relaxed), 0);
+
+        // Edit 1 shape: only the 1 edited run misses the persistent cache!
+        let edit = Op::list_from_json_str(
+            r#"[{"type":"insertText","target":"m-3","at":0,"text":"Edited "}]"#,
+        )
+        .expect("edit");
+        deck.apply(&edit, &Context::default()).expect("apply edit");
+        counter.0.store(0, Ordering::Relaxed);
+        deck.display_list(&slide_id, &opts, Some(&counter))
+            .expect("after edit");
+        let edit_calls = counter.0.load(Ordering::Relaxed);
+        assert!(
+            edit_calls <= 2,
+            "expected <=2 measure calls after 1-shape edit, got {edit_calls}"
+        );
+
+        // clear_measure_cache forces re-measurement (e.g. when web fonts load).
+        deck.clear_measure_cache();
+        counter.0.store(0, Ordering::Relaxed);
+        deck.display_list(&slide_id, &opts, Some(&counter))
+            .expect("after clear");
+        assert!(counter.0.load(Ordering::Relaxed) >= 10);
     }
 }
