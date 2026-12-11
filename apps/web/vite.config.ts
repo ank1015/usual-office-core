@@ -2,7 +2,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-import { canvasRuntime } from './src/canvas/runtime/vitePlugin.ts';
+import { canvasRuntime } from '@usual-office/editor/vite';
 
 export default defineConfig({
   define: { UOC_BOUNDARY_PERF: JSON.stringify(process.env['VITE_BOUNDARY_PERF'] === '1') },

@@ -5,11 +5,11 @@ import type { CachingBackend } from '@usual-office/core/backend';
 import { configure, type MoveOwn } from '@usual-office/session';
 
 import { App } from './App.tsx';
-import { currentAuthor } from './editor/comments/author.ts';
-import './fonts.css';
-import { revokeImageUrls } from './image.ts';
+import { currentAuthor, revokeImageUrls } from '@usual-office/editor';
+import '@usual-office/editor/fonts.css';
+import '@usual-office/editor/style.css';
+
 import { parseRoute } from './route.ts';
-import './styles.css';
 
 export type StartOptions = {
   /** Where workbooks are kept: this device's (`indexedDbBackend`), or a cache of a log elsewhere

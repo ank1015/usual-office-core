@@ -8,8 +8,9 @@ import { join, relative } from 'node:path';
 type Rule = {
   workspace: string[];
   external: string[];
-  /** Names its source may not use (a global such as `indexedDB`), and why. */
-  forbidden?: { names: string[]; because: string };
+  /** Names its source may not use (a global such as `indexedDB`), paths it may not import
+   * from (`apps/`), and why. */
+  forbidden?: { names: string[]; imports?: string[]; because: string };
 };
 type Boundaries = { crates: Record<string, Rule>; packages: Record<string, Rule> };
 
@@ -79,10 +80,12 @@ for (const [i, file] of packageFiles.entries()) {
   const forbidden = boundaries.packages[name]?.forbidden;
   if (!forbidden) continue;
   const words = new RegExp(`\\b(${forbidden.names.join('|')})\\b`);
+  const paths = forbidden.imports ?? [];
   for (const source of sources(join(file, '..', 'src'))) {
     const lines = readFileSync(source, 'utf8').split('\n');
     for (const [n, line] of lines.entries()) {
-      const found = words.exec(line)?.[1];
+      const specifier = /(?:from|import)\s*\(?\s*'([^']+)'/.exec(line)?.[1] ?? '';
+      const found = words.exec(line)?.[1] ?? paths.find((path) => specifier.includes(path));
       if (found) {
         problems.push(
           `${relative(root, source)}:${n + 1} uses ${found}: ${name} may not (${forbidden.because})`,

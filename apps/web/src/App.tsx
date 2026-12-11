@@ -1,13 +1,18 @@
 import { lazy, Suspense, useSyncExternalStore } from 'react';
 
-import { useRoute } from './route.ts';
+import { hrefOf, WorkbookEditor } from '@usual-office/editor';
+import { HomeShellSkeleton } from '@usual-office/editor';
 import { isUpgradeBlocked, subscribeToUpgrade } from '@usual-office/session/indexeddb';
-import { EditorShellSkeleton, HomeShellSkeleton } from './ui/Skeleton.tsx';
+
+import { navigate, useRoute } from './route.ts';
 
 const Workspace = lazy(() =>
-  import('./workspace/Workspace.tsx').then((m) => ({ default: m.Workspace })),
+  import('@usual-office/editor/workspace').then((m) => ({ default: m.Workspace })),
 );
-const FilePage = lazy(() => import('./file/FilePage.tsx').then((m) => ({ default: m.FilePage })));
+
+const open = (book: string, id?: string) =>
+  navigate({ page: 'doc', book, ...(id !== undefined && { id }) });
+const href = (book: string) => hrefOf({ page: 'doc', book });
 
 export function App() {
   const route = useRoute();
@@ -22,14 +27,24 @@ export function App() {
       )}
       {route.page === 'workspace' ? (
         <Suspense fallback={<HomeShellSkeleton />}>
-          <Workspace blocked={blocked} />
+          <Workspace blocked={blocked} open={open} href={href} />
         </Suspense>
       ) : (
-        <Suspense fallback={<EditorShellSkeleton />}>
-          {/* Keyed, so that a workbook owns the undo stacks for its open session. */}
-          <FilePage key={route.book} book={route.book} id={route.id} />
-        </Suspense>
+        // Keyed, so that a workbook owns the undo stacks for its open session.
+        <WorkbookEditor
+          key={route.book}
+          book={route.book}
+          tab={tabOf(route)}
+          onTabChange={(address) => navigate({ page: 'doc', ...address })}
+          onOpenWorkbook={(book, address) => navigate({ page: 'doc', ...address, book })}
+          onClose={() => navigate({ page: 'workspace' })}
+        />
       )}
     </>
   );
+}
+
+function tabOf(route: Extract<ReturnType<typeof useRoute>, { page: 'doc' }>) {
+  const { page: _page, book: _book, ...tab } = route;
+  return tab;
 }

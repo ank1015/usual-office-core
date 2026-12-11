@@ -1,0 +1,33 @@
+{
+  "name": "@usual-office/editor",
+  "description": "The editors, in React: a workbook's tabs, their ribbons and panels, and the pieces of a workspace.",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./docs": "./src/docs.tsx",
+    "./sheets": "./src/sheets.tsx",
+    "./canvas": "./src/canvas.tsx",
+    "./slides": "./src/slides.tsx",
+    "./workspace": "./src/workspace/index.ts",
+    "./vite": "./src/canvas/runtime/vitePlugin.ts",
+    "./style.css": "./src/styles.css",
+    "./fonts.css": "./src/fonts.css"
+  },
+  "dependencies": {
+    "@usual-office/core": "workspace:*",
+    "@usual-office/session": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.0"
+  }
+}

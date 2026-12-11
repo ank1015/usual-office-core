@@ -218,7 +218,7 @@ describe('Phase 3 Step 3: per-engine split WASM modules & asset stores', () => {
     expect(mainSrc).not.toMatch(/'(docs|sheets|canvas|slides|io)'/);
 
     const resolverSrc = readFileSync(
-      new URL('../../../apps/web/src/dataLinks/resolver.worker.ts', import.meta.url),
+      new URL('../../editor/src/dataLinks/resolver.worker.ts', import.meta.url),
       'utf8',
     );
     expect(resolverSrc).not.toMatch(/\bload\((\{\s*\})?\)/);

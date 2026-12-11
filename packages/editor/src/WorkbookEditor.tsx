@@ -1,0 +1,170 @@
+// A workbook's editor as a component (docs/vision.md, layer 4): its tabs, ribbon and panels for
+// one workbook, kept through the session's configured backend. Everything it needs of the page
+// comes in its props; two on one page share nothing.
+
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type Ref,
+} from 'react';
+
+import {
+  DEFAULT_CHROME,
+  EditorHostProvider,
+  navigatorFor,
+  type Address,
+  type EditorChrome,
+  type EditorEvents,
+  type EditorHost,
+  type EditorMode,
+  type EditorServices,
+} from './host.tsx';
+import type { Route } from './route.ts';
+import { EditorShellSkeleton } from './ui/Skeleton.tsx';
+
+// The editors load when an editor is first shown, not with the module that names them.
+const FilePage = lazy(() => import('./file/FilePage.tsx').then((m) => ({ default: m.FilePage })));
+
+export type WorkbookEditorProps = EditorEvents & {
+  /** The workbook's ID. */
+  book: string;
+  /** The tab shown, and a place in it; none: the workbook's last tab shown. */
+  tab?: Omit<Address, 'book'> | undefined;
+  /** How people may change the workbook. Default: edit. */
+  mode?: EditorMode;
+  chrome?: EditorChrome;
+  services?: EditorServices;
+  className?: string;
+  ref?: Ref<WorkbookEditorHandle>;
+};
+
+/** What the editor's selection is: its tab, and the text selected in it, if any. */
+export type EditorSelection = { tab: string | undefined; text: string };
+
+/** What a host may do with an editor it holds a ref to. */
+export type WorkbookEditorHandle = {
+  /** Moves the keyboard into the editor's content. */
+  focus(): void;
+  /** Where the editor is in its workbook. */
+  address(): Address;
+  selection(): EditorSelection;
+  /**
+   * The workbook as a file, as last saved (an edit is saved once it is drawn): a `.uoffice` of
+   * every tab, the shown document as `.docx`, or the workbook's sheets as `.xlsx`.
+   */
+  export(format: 'uoffice' | 'docx' | 'xlsx'): Promise<Blob>;
+};
+
+const TYPES = {
+  uoffice: 'application/json',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+} as const;
+
+async function exportWorkbook(
+  book: string,
+  tab: string | undefined,
+  format: keyof typeof TYPES,
+): Promise<Blob> {
+  const [{ workbookFile }, io] = await Promise.all([
+    import('@usual-office/session/indexeddb'),
+    import('@usual-office/core/io'),
+  ]);
+  await io.load({ engines: ['book'] });
+  const file = await workbookFile(book);
+  const assets = Object.entries(file.assets ?? {}).map(
+    ([id, base64]) => [id, Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))] as const,
+  );
+  if (format === 'uoffice') return new Blob([io.writeWorkbookFile(file)], { type: TYPES.uoffice });
+  await io.load({ engines: ['io'] });
+  if (format === 'xlsx') {
+    if (file.sheets === null) throw new Error('This workbook has no sheets.');
+    return new Blob([io.workbookToXlsx(file.sheets, assets).bytes], { type: TYPES.xlsx });
+  }
+  const shown = file.tabs.find((t) => t.id === tab && t.kind === 'document');
+  if (!shown?.content) throw new Error('The tab shown is not a document.');
+  return new Blob([io.docToDocx(shown.content, assets, shown.name)], { type: TYPES.docx });
+}
+
+/** One workbook's editor. Key it by `book` to start afresh for another workbook. */
+export function WorkbookEditor({
+  book,
+  tab,
+  mode = 'edit',
+  chrome,
+  services,
+  className,
+  ref,
+  onTabChange,
+  onOpenWorkbook,
+  onClose,
+}: WorkbookEditorProps) {
+  const root = useRef<HTMLDivElement>(null);
+  // The host's latest handlers, called when the editor goes elsewhere.
+  const events = useRef<EditorEvents>({});
+  useLayoutEffect(() => {
+    events.current = {
+      ...(onTabChange && { onTabChange }),
+      ...(onOpenWorkbook && { onOpenWorkbook }),
+      ...(onClose && { onClose }),
+    };
+  });
+  const navigate = useCallback((route: Route) => navigatorFor(book, events.current)(route), [book]);
+  // By value: a host may give a new object each render.
+  const chromeKey = JSON.stringify(chrome ?? {});
+  const shownChrome = useMemo(
+    () => ({ ...DEFAULT_CHROME, ...(JSON.parse(chromeKey) as EditorChrome) }),
+    [chromeKey],
+  );
+  const tabKey = JSON.stringify(tab ?? {});
+  const address = useMemo(() => JSON.parse(tabKey) as Omit<Address, 'book'>, [tabKey]);
+  const host = useMemo<EditorHost>(
+    () => ({
+      route: { page: 'doc', book, ...address },
+      navigate,
+      mode,
+      chrome: shownChrome,
+      services: services ?? {},
+      root,
+    }),
+    [book, address, navigate, mode, shownChrome, services],
+  );
+  useImperativeHandle(
+    ref,
+    () => ({
+      focus() {
+        const target = root.current?.querySelector<HTMLElement>(
+          '[contenteditable="true"], [role="grid"], [data-editor-focus]',
+        );
+        (target ?? root.current)?.focus({ preventScroll: true });
+      },
+      address: () => ({ book, ...address }),
+      selection() {
+        const selection = root.current?.ownerDocument.getSelection();
+        const inside =
+          selection?.anchorNode && root.current?.contains(selection.anchorNode) ? selection : null;
+        return { tab: address.id, text: inside?.toString() ?? '' };
+      },
+      export: (format) => exportWorkbook(book, address.id, format),
+    }),
+    [book, address],
+  );
+  return (
+    <EditorHostProvider value={host}>
+      <div
+        ref={root}
+        className={className ? `uo-editor ${className}` : 'uo-editor'}
+        data-mode={mode}
+      >
+        <Suspense fallback={<EditorShellSkeleton />}>
+          <FilePage key={book} book={book} id={address.id} />
+        </Suspense>
+      </div>
+    </EditorHostProvider>
+  );
+}

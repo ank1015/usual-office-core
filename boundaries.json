@@ -70,8 +70,29 @@
       "workspace": [],
       "external": []
     },
-    "@usual-office/web": {
+    "@usual-office/editor": {
       "workspace": ["@usual-office/core", "@usual-office/session"],
+      "external": ["react", "react-dom", "@types/react", "@types/react-dom", "vite"],
+      "forbidden": {
+        "names": [
+          "indexedDB",
+          "IDBKeyRange",
+          "IDBDatabase",
+          "IDBFactory",
+          "IDBObjectStore",
+          "IDBTransaction",
+          "IDBRequest"
+        ],
+        "imports": ["apps/"],
+        "because": "the editor keeps workbooks through @usual-office/session and knows nothing of the app around it"
+      }
+    },
+    "@usual-office/session": {
+      "workspace": ["@usual-office/core"],
+      "external": []
+    },
+    "@usual-office/web": {
+      "workspace": ["@usual-office/core", "@usual-office/editor", "@usual-office/session"],
       "external": [
         "react",
         "react-dom",
@@ -93,10 +114,6 @@
         ],
         "because": "the app keeps workbooks through @usual-office/session, whose backend is the only code that touches IndexedDB"
       }
-    },
-    "@usual-office/session": {
-      "workspace": ["@usual-office/core"],
-      "external": []
     }
   }
 }
