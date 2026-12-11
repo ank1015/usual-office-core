@@ -1,7 +1,8 @@
 #!/bin/sh
 # The packages as a project outside this repository gets them: packed (scripts/pack.ts), installed
 # from their tarballs into a new project, then used as published. Node converts Office files with
-# the core (examples/node-convert), and Vite builds a page of the editor (scripts/packed-consumer).
+# the core (examples/node-convert), and the React app (examples/react-app) type-checks against the
+# published declarations and builds with Vite.
 # Offline: everything else comes from pnpm's store.
 set -eu
 cd "$(dirname "$0")/.."
@@ -9,7 +10,8 @@ root=$(pwd)
 node scripts/pack.ts >/dev/null
 dir=$(mktemp -d "${TMPDIR:-/tmp}/usual-office-packed.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
-cp -R scripts/packed-consumer/. "$dir/"
+cp -R examples/react-app/. "$dir/"
+rm -rf "$dir/node_modules" "$dir/dist"
 cp examples/node-convert/main.ts "$dir/convert.ts"
 tgz() { echo "file:$root/packed/usual-office-$1-0.1.0.tgz"; }
 cat > "$dir/package.json" <<JSON

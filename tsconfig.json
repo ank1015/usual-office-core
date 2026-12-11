@@ -28,9 +28,9 @@
     "apps/*/e2e",
     "spec/acceptance",
     "examples/*/*.ts",
+    "examples/*/src",
     "apps/*/*.ts",
     "scripts",
     "*.ts"
-  ],
-  "exclude": ["scripts/packed-consumer"]
+  ]
 }
