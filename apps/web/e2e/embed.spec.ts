@@ -54,3 +54,23 @@ test('Google Fonts are offered only by a host that passes them', async ({ page }
   await expect(await options()).toBeVisible();
   expect(google).toEqual([]);
 });
+
+test('a host that lets people view keeps the document as it is', async ({ page }) => {
+  const book = await newWorkbook(page);
+  await page.goto(`/harness/embed.html?book=${book}`);
+  await document(page).click();
+  await page.keyboard.insertText('Kept');
+  await expect(document(page).getByRole('paragraph')).toHaveText(['Kept']);
+
+  await page.goto(`/harness/embed.html?book=${book}&mode=view`);
+  await expect(document(page).getByRole('paragraph')).toHaveText(['Kept']);
+  await document(page).click();
+  await page.keyboard.insertText('Changed');
+  await page.keyboard.press('Backspace');
+  await expect(document(page).getByRole('paragraph')).toHaveText(['Kept']);
+  // Viewing is the one mode offered.
+  await page.getByRole('tab', { name: 'Review', exact: true }).click();
+  await page.getByRole('button', { name: 'Viewing', exact: true }).click();
+  await expect(page.getByRole('menuitemradio', { name: /^Viewing/ })).toBeVisible();
+  await expect(page.getByRole('menuitemradio', { name: /^(Editing|Reviewing)/ })).toHaveCount(0);
+});

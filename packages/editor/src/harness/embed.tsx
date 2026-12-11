@@ -1,6 +1,6 @@
 // One workbook's editor as a host embeds it, for the browser test of its props
 // (apps/web/e2e/embed.spec.ts): `?book=<book>`, `&bare` for no chrome, `&fonts` to offer
-// Google Fonts. What the editor asks of its host is written into `#calls`.
+// Google Fonts, `&mode=<mode>`. What the editor asks of its host is written into `#calls`.
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -14,6 +14,7 @@ import {
   WorkbookEditor,
   type Address,
   type EditorChrome,
+  type EditorMode,
   type EditorServices,
 } from '../index.ts';
 import '../fonts.css';
@@ -54,6 +55,7 @@ function Host() {
           book={params.get('book') ?? ''}
           tab={tab}
           {...(params.has('bare') && { chrome: bare })}
+          mode={(params.get('mode') ?? 'edit') as EditorMode}
           services={services}
           onTabChange={({ book: _book, ...address }) => setTab(address)}
           onClose={() => call('close')}

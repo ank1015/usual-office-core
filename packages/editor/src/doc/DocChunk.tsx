@@ -30,7 +30,13 @@ import { hostsOf } from '../editor/ribbon/hosts.tsx';
 import { SearchBox } from '../editor/ribbon/SearchBox.tsx';
 import { Tooltips } from '../editor/ribbon/Tooltips.tsx';
 import { showToast } from '../editor/toast.tsx';
-import { type EditorInstance, useEditorInstance, useNavigate, useRoute } from '../host.tsx';
+import {
+  type EditorInstance,
+  useEditorHost,
+  useEditorInstance,
+  useNavigate,
+  useRoute,
+} from '../host.tsx';
 import {
   deleteWorkbook,
   type FileRecord,
@@ -38,7 +44,7 @@ import {
   type StoredDocument,
 } from '@usual-office/session/indexeddb';
 import { paragraphOf } from './changes/history.ts';
-import { docStateOf, useDocView } from './docState.ts';
+import { docStateOf, modesFor, useDocView } from './docState.ts';
 import { DocTabBody, DocTabRibbon, DocTabStatus } from './DocTab.tsx';
 import { DocumentBook } from './DocumentBook.ts';
 import { findOf } from './findState.ts';
@@ -121,6 +127,9 @@ export const DocumentSession = memo(function DocumentSession({
 }) {
   const navigate = useNavigate();
   const instance = useEditorInstance();
+  // The host's `mode` bounds the modes the person may choose.
+  const hostMode = useEditorHost().mode;
+  useLayoutEffect(() => docStateOf(instance).allow(modesFor(hostMode)), [instance, hostMode]);
   const model = book.model;
   const requestedName = useRef(file.bookName);
   // Volatile save status / modified timestamp / history live in an external store so

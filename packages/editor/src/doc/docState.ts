@@ -8,9 +8,15 @@ import type { Border, DocRange, DocStyle, MarkChanges } from '@usual-office/core
 import { useContext, useState, useSyncExternalStore } from 'react';
 
 import { TabActiveContext } from '../editor/ribbon/tabActive.ts';
-import { currentEditor, type EditorInstance, instanceOf, useEditorInstance } from '../host.tsx';
+import {
+  currentEditor,
+  type EditorInstance,
+  type EditorMode,
+  instanceOf,
+  useEditorInstance,
+} from '../host.tsx';
 
-import type { modes, markups, markupFilters } from './review/actions.ts';
+import { modes, type markups, type markupFilters } from './review/actions.ts';
 import type { PartCommands } from './parts/commands.ts';
 import type { Edit } from './edits.ts';
 import type { DocTextActions, PasteMode } from './ribbonState.ts';
@@ -129,9 +135,30 @@ const DEFAULTS: DocView = {
  * One editor's view of its open document (`docStateOf`): each editor on a page has its own, so
  * what one selects, zooms or opens is not another's.
  */
+export type DocMode = (typeof modes)[number];
+
+/** The modes a person may choose where the host allows `mode` (`WorkbookEditor`'s). */
+export function modesFor(mode: EditorMode): readonly DocMode[] {
+  if (mode === 'edit') return modes;
+  if (mode === 'suggest') return ['Reviewing', 'Viewing'];
+  // A document has no mode for comments alone yet: commenting hosts view.
+  return ['Viewing'];
+}
+
 export class DocState {
   #view = DEFAULTS;
+  #allowed: readonly DocMode[] = modes;
   readonly #listeners = new Set<() => void>();
+
+  /** The modes the host allows; the view leaves any other for the first of them. */
+  get allowed(): readonly DocMode[] {
+    return this.#allowed;
+  }
+
+  readonly allow = (allowed: readonly DocMode[]) => {
+    this.#allowed = allowed;
+    if (!allowed.includes(this.#view.mode)) this.set({ mode: allowed[0] ?? 'Viewing' });
+  };
 
   readonly subscribe = (listener: () => void) => {
     this.#listeners.add(listener);
@@ -145,6 +172,10 @@ export class DocState {
 
   readonly set = (next: Partial<DocView>) => {
     const view = this.#view;
+    if (next.mode !== undefined && !this.#allowed.includes(next.mode)) {
+      const { mode: _refused, ...rest } = next;
+      next = rest;
+    }
     if (next.activeThread) next = { ...next, activeRevision: undefined };
     else if (next.activeRevision) next = { ...next, activeThread: undefined };
     if (
@@ -190,6 +221,8 @@ export class DocState {
           reader,
         }
       : DEFAULTS;
+    if (!this.#allowed.includes(this.#view.mode))
+      this.#view = { ...this.#view, mode: this.#allowed[0] ?? 'Viewing' };
     this.#notify();
   };
 

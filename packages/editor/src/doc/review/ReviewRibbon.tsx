@@ -47,6 +47,7 @@ export function ModeMenu({ tracking = false }: { tracking?: boolean }) {
       icon={tracking ? 'review:edit-note' : MODE_ICON[mode]}
       menu={() =>
         modes
+          .filter((choice) => docState.allowed.includes(choice))
           .filter((choice) => !tracking || choice !== 'Viewing')
           .map((choice) => ({
             label: tracking ? (choice === 'Reviewing' ? 'Just Mine' : 'Off') : choice,
