@@ -1,15 +1,18 @@
-// Import from another workbook… (CANVAS-COMP-031, -034): a canvas tab of another local workbook,
-// or of a picked `.uoffice` file, then its components with previews, Select all, and "Already
+// Import from another workbook… (CANVAS-COMP-031, -034): a canvas tab of another workbook of the
+// editor's backend, or of a picked `.uoffice` file, then its components with previews, Select all, and "Already
 // here" greyed. Importing is one batch: the assets they name, then `importComponents` with a
 // main for each copy on this tab's Components page.
 
+import { load } from '@usual-office/core';
+import type { TabSummary, WorkbookSummary } from '@usual-office/core/backend';
 import { Canvas, type Op } from '@usual-office/core/canvas';
+import type { Session } from '@usual-office/session';
 import { useEffect, useRef, useState } from 'react';
 
 import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import { isWorkbookFile } from '../../file/workbookFile.ts';
-import { listFiles, readCanvasAssets, readFile } from '@usual-office/session/indexeddb';
+import { withEngine, withWorkbook } from '../../workbook/others.ts';
 import type { CanvasSession } from '../session.ts';
 import { newId } from '../stage/frames.ts';
 import { Check, DIALOG, Select } from '../ui/index.ts';
@@ -24,22 +27,41 @@ export function openImport(session: CanvasSession) {
   openDialog((close) => <ImportDialog session={session} close={close} />, session.editor);
 }
 
-/** The other local workbooks' canvas tabs. */
-async function localSources(book: string | undefined): Promise<Source[]> {
-  const files = await listFiles();
-  return files
-    .filter((f) => f.kind === 'canvas' && f.book !== book)
-    .toSorted((a, b) => a.bookName.localeCompare(b.bookName) || a.tab - b.tab)
-    .map((f) => ({
-      key: `local:${f.id}`,
-      workbook: f.bookName,
-      tab: f.name,
-      open: async () => {
-        const record = await readFile(f.id);
-        if (!record) throw new Error(`${f.name} is no longer on this device.`);
-        return Canvas.fromJson(record.content, await readCanvasAssets(record));
-      },
-    }));
+/** A workbook's tabs: as the backend lists them, else as the workbook's book has them. */
+async function tabsOf(session: Session, book: WorkbookSummary): Promise<readonly TabSummary[]> {
+  if (book.tabs) return book.tabs;
+  return withWorkbook(session, book.id, (other) => other.workbook.book.value.tabs).catch(() => []);
+}
+
+/** A copy of another workbook's canvas tab, read through that workbook's session. */
+async function openOther(session: Session, book: string, tab: TabSummary): Promise<Canvas> {
+  await load({ engines: ['canvas'] });
+  const copy = await withWorkbook(session, book, (other) =>
+    withEngine(other, tab.id, (engine) => Canvas.fromJson((engine as Canvas).toJsonWithAssets())),
+  );
+  if (!copy) throw new Error(`${tab.name} is no longer in its workbook.`);
+  return copy;
+}
+
+/** The canvas tabs of the backend's other workbooks. */
+async function localSources(session: Session | undefined): Promise<Source[]> {
+  if (!session) return [];
+  const books = (await session.backend.list()).filter((b) => b.id !== session.id);
+  const listed = await Promise.all(
+    books.map(async (book) => ({ book, tabs: await tabsOf(session, book) })),
+  );
+  return listed
+    .toSorted((a, b) => a.book.name.localeCompare(b.book.name))
+    .flatMap(({ book, tabs }) =>
+      tabs
+        .filter((t) => t.kind === 'canvas')
+        .map((t) => ({
+          key: `local:${book.id}:${t.id}`,
+          workbook: book.name,
+          tab: t.name,
+          open: () => openOther(session, book.id, t),
+        })),
+    );
 }
 
 /** The canvas tabs of a `.uoffice` file. */
@@ -76,19 +98,21 @@ function ImportDialog({ session, close }: { session: CanvasSession; close: () =>
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string>();
   const picker = useRef<HTMLInputElement>(null);
-  const book = workbookOf(session)?.book;
+  const workbook = workbookOf(session)?.session;
 
   useEffect(() => {
     let alive = true;
-    void localSources(book).then((list) => {
-      if (!alive) return;
-      setSources((before) => [...list, ...before.filter((s) => s.key.startsWith('file:'))]);
-      setKey((k) => k || list[0]?.key || '');
-    });
+    void localSources(workbook)
+      .catch((): Source[] => [])
+      .then((list) => {
+        if (!alive) return;
+        setSources((before) => [...list, ...before.filter((s) => s.key.startsWith('file:'))]);
+        setKey((k) => k || list[0]?.key || '');
+      });
     return () => {
       alive = false;
     };
-  }, [book]);
+  }, [workbook]);
 
   const source = sources.find((s) => s.key === key);
   useEffect(() => {

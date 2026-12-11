@@ -1,7 +1,8 @@
 // The frame clipboard (CANVAS-IO-017): Copy and Cut keep the selected frames' records and assets
-// in this browser's storage under a token, and put the token and the frames' sources on the
-// system clipboard; Paste, Paste Over and Paste to Replace add them back as one batch. A token
-// this browser does not hold pastes the HTML as an HTML file (CANVAS-IO-016).
+// in this page under a token, telling the browser's other pages of this origin, and put the token
+// and the frames' sources on the system clipboard; Paste, Paste Over and Paste to Replace add them
+// back as one batch. A token this page does not hold pastes the HTML as an HTML file
+// (CANVAS-IO-016).
 
 import type { AssetEntry, FontFace, Op } from '@usual-office/core/canvas';
 
@@ -47,19 +48,37 @@ export type PasteHow =
 
 // --- Storage: one clip, kept until the next copy -------------------------------------------
 
-// Loaded when first used: a static import here splits the app's chunks so that a page crashes
-// on opening an imported workbook.
-const clips = async () =>
-  (await import('@usual-office/session/indexeddb')).keptValues<Clip>('usual-office-canvas-clips');
-const KEY = 'last';
+// Shared by every editor on the page, as the system clipboard is: the last clip copied here or
+// in another page of this origin open then. A page opened after the copy pastes its HTML.
+let last: Clip | undefined;
+let channel: BroadcastChannel | undefined;
 
-/** The last clip of this browser, by its token. */
-export async function storedClip(token: string): Promise<Clip | undefined> {
-  const clip = await (await clips()).get(KEY);
-  return clip?.token === token ? clip : undefined;
+/** The channel the clips go between pages on; none where there is no BroadcastChannel. */
+function clips(): BroadcastChannel | undefined {
+  if (channel || typeof BroadcastChannel === 'undefined') return channel;
+  channel = new BroadcastChannel('usual-office-canvas-clips');
+  channel.addEventListener('message', (event: MessageEvent<Clip>) => {
+    if (typeof event.data?.token === 'string') last = event.data;
+  });
+  return channel;
 }
 
-const saveClip = async (clip: Clip) => (await clips()).put(KEY, clip);
+/** The last clip of this browser, by its token. */
+export function storedClip(token: string): Promise<Clip | undefined> {
+  clips();
+  return Promise.resolve(last?.token === token ? last : undefined);
+}
+
+function saveClip(clip: Clip): Promise<void> {
+  last = clip;
+  // BroadcastChannel sends only to pages of this origin.
+  // oxlint-disable-next-line unicorn/require-post-message-target-origin
+  clips()?.postMessage(clip);
+  return Promise.resolve();
+}
+
+// Listening from the first use of this module: a clip copied in another page reaches this one.
+clips();
 
 // --- The system clipboard's form ------------------------------------------------------------
 
@@ -150,7 +169,7 @@ export function makeClip(session: CanvasSession, ids: readonly string[]): Clip |
   };
 }
 
-/** What goes on the system clipboard, and the clip's save to this browser's storage. */
+/** What goes on the system clipboard, and the clip's keeping in this browser. */
 export type Copied = { html: string; text: string; saved: Promise<unknown> };
 
 /**

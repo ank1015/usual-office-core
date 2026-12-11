@@ -784,6 +784,26 @@ export class Session implements AsyncDisposable {
     }
   }
 
+  /**
+   * Keeps bytes in this session's store and the backend's: for content that names them and goes
+   * to the backend with no change carrying them (a `fold`'s or a version's `assets`, which name
+   * bytes the backend must hold, CHANGE-ASSET-003). Answers their asset ID.
+   */
+  async putAsset(bytes: Uint8Array): Promise<string> {
+    this.assets.put(bytes);
+    return this.#log.assets.put(bytes);
+  }
+
+  /** An asset's bytes: from this session's store, else from the backend's, then kept in the
+   * store. Undefined when neither has them. For content no open engine names (a version). */
+  async readAsset(id: string): Promise<Uint8Array | undefined> {
+    const kept = this.assets.get(id);
+    if (kept) return kept;
+    const bytes = await this.#log.assets.get(id);
+    if (bytes) this.assets.put(bytes);
+    return bytes;
+  }
+
   /** The versions the backend keeps of an engine's content, newest first; none without. */
   async versions(of: string): Promise<Version[]> {
     return (await this.#log.versions?.(of)) ?? [];

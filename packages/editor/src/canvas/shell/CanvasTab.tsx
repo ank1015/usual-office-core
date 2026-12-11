@@ -1,7 +1,7 @@
-// A canvas tab of a workbook (CANVAS-IO-001): opens the canvas from the workbook's log into a
-// session whose changes are committed to it, follows other pages' changes, folds the content
-// after paint and when the page is hidden or left (canvasBook.ts), and gives the workbook
-// screen what its top bar and status bar show.
+// A canvas tab of a workbook (CANVAS-IO-001): opens the canvas from the editor's session of the
+// workbook into a canvas session whose changes are committed to it, follows other pages' changes,
+// folds the content after paint and when the page is hidden or left (canvasBook.ts), and gives
+// the workbook screen what its top bar and status bar show.
 import {
   Activity,
   memo,
@@ -17,9 +17,9 @@ import {
 import { closeDialog } from '../../editor/ribbon/hosts.tsx';
 import { type FileInfo, publishFileStatus, type SaveState } from '../../editor/fileInfo.ts';
 import { showToast } from '../../editor/toast.tsx';
-import { useEditorInstance, useNavigate, useOptionalEditorHost } from '../../host.tsx';
-import { deleteWorkbook, renameWorkbook, type FileRecord } from '@usual-office/session/indexeddb';
-import { acquire, release } from '@usual-office/session';
+import { useEditorInstance, useNavigate, useOptionalEditorHost, useSession } from '../../host.tsx';
+import type { TabFile } from '../../workbook/files.ts';
+import { renameWorkbook } from '../../workbook/tabOps.ts';
 import { useCanvasWorkbook } from '../assets/workbook.ts';
 import { frameHost } from '../frames/host.ts';
 import { openExport, openPrintPage } from '../io/register.tsx';
@@ -64,8 +64,8 @@ export const CanvasTab = memo(function CanvasTab({
   pending,
   active = true,
 }: {
-  file: FileRecord;
-  docs: FileRecord[];
+  file: TabFile;
+  docs: TabFile[];
   publish: (frame: CanvasFrame | undefined) => void;
   titleRef: RefObject<HTMLInputElement | null>;
   pending: boolean;
@@ -75,6 +75,8 @@ export const CanvasTab = memo(function CanvasTab({
    */
   active?: boolean;
 }) {
+  // The editor's session of the workbook: the host's, which the tab never closes.
+  const workbook = useSession();
   const [book, setBook] = useState<CanvasBook>();
   const session: CanvasSession | undefined = book?.session;
   const navigate = useNavigate();
@@ -147,15 +149,14 @@ export const CanvasTab = memo(function CanvasTab({
       const closing = entry.book.session;
       // The frames' pending work lands first: what they settle while still mounted (below),
       // then the last commits they send as their iframes go (the text typed last); then the
-      // commit and fold, and only then does the tab let go of the session and the workbook.
+      // commit and fold, and only then does the tab let go of the canvas.
       const go = () => {
         if (open.current === entry) open.current = undefined;
         void (settling.get(closing) ?? closing.settle())
           .then(() => frameHost(closing).drained())
           .catch(() => undefined)
           .then(() => entry.book.close())
-          .catch(() => undefined)
-          .finally(() => void release(file.book).catch(() => undefined));
+          .catch(() => undefined);
       };
       if (!import.meta.hot) return go();
       // Dev: an effect run again at once (Fast Refresh) takes the session back.
@@ -173,33 +174,30 @@ export const CanvasTab = memo(function CanvasTab({
       return () => close(kept);
     }
     let live = true;
-    void acquire(file.book)
-      .then((wb) => CanvasBook.open(wb, file.id, { report: showToast }))
-      .then(
-        (opened) => {
-          if (!live || !opened) {
-            void opened?.close().catch(() => undefined);
-            void release(file.book).catch(() => undefined);
-            return;
-          }
-          open.current = { book: opened };
-          setIoContext(opened.session, { tabName: () => tabName.current });
-          setBook(opened);
-          // Dev only: the open session, for driving the engine from the console like an agent.
-          if (import.meta.env.DEV) Object.assign(window, { __uoCanvas: opened.session });
-        },
-        (e: unknown) => {
-          void release(file.book).catch(() => undefined);
-          if (live) setError(e instanceof Error ? e.message : String(e));
-        },
-      );
+    void CanvasBook.open(workbook, file.id, { report: showToast }).then(
+      (opened) => {
+        if (!live || !opened) {
+          void opened?.close().catch(() => undefined);
+          if (live) setError('This canvas could not be opened.');
+          return;
+        }
+        open.current = { book: opened };
+        setIoContext(opened.session, { tabName: () => tabName.current });
+        setBook(opened);
+        // Dev only: the open session, for driving the engine from the console like an agent.
+        if (import.meta.env.DEV) Object.assign(window, { __uoCanvas: opened.session });
+      },
+      (e: unknown) => {
+        if (live) setError(e instanceof Error ? e.message : String(e));
+      },
+    );
     return () => {
       live = false;
       if (open.current) close(open.current);
     };
-    // Opened once per tab: later changes come through the workbook's log.
+    // Opened once per tab: later changes come through the workbook's session.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [file.id]);
+  }, [file.id, workbook]);
 
   // Leaving the tab (or hiding it): settle while the frames are still in the DOM, then save, as
   // a kept canvas is not closed. A layout effect's cleanup runs before React removes the frames'
@@ -243,27 +241,23 @@ export const CanvasTab = memo(function CanvasTab({
   }, [book, session]);
 
   // The workbook's other tabs: libraries (CANVAS-COMP-029) and link sources.
-  useCanvasWorkbook(session, file, docs);
+  useCanvasWorkbook(session, workbook, file, docs);
 
   const focusStage = useRef<() => void>(() => undefined);
   const focus = useCallback(() => focusStage.current(), []);
   const rename = useCallback(
     (next: string) => {
       requestedName.current = next;
-      nameStatusRef.current = 'saving';
+      // Committed with the workbook's other changes: its status is the book's.
+      try {
+        renameWorkbook(workbook, next);
+        nameStatusRef.current = 'saved';
+      } catch {
+        nameStatusRef.current = 'failed';
+      }
       syncStatus();
-      void renameWorkbook(file.book, next).then(
-        () => {
-          nameStatusRef.current = 'saved';
-          syncStatus();
-        },
-        () => {
-          nameStatusRef.current = 'failed';
-          syncStatus();
-        },
-      );
     },
-    [file.book, syncStatus],
+    [workbook, syncStatus],
   );
   // Before the canvas opens, the top bar's file commands act on the workbook alone.
   const info = useMemo<FileInfo>(
@@ -286,9 +280,10 @@ export const CanvasTab = memo(function CanvasTab({
             flush: async () => undefined,
             rename,
             editName: () => titleRef.current?.focus(),
-            current: () => file.content,
+            // Nothing of the canvas is read before it opens.
+            current: () => '',
             remove: async () => {
-              await deleteWorkbook(file.book);
+              await workbook.backend.delete(workbook.id);
               navigate({ page: 'workspace' });
             },
             saveNow: () => titleRef.current?.blur(),
@@ -324,7 +319,7 @@ export const CanvasTab = memo(function CanvasTab({
             },
             remove: async () => {
               await book.flush().catch(() => undefined);
-              await deleteWorkbook(file.book);
+              await workbook.backend.delete(workbook.id);
               navigate({ page: 'workspace' });
             },
             saveNow: () => {
@@ -335,7 +330,7 @@ export const CanvasTab = memo(function CanvasTab({
               );
             },
           },
-    [book, session, file, name, docs, titleRef, rename, readState, navigate],
+    [book, session, workbook, file, name, docs, titleRef, rename, readState, navigate],
   );
   useLayoutEffect(() => {
     if (!active) return;

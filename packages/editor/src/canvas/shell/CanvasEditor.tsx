@@ -15,7 +15,7 @@ import { setFocusView, useFocusView } from '../../doc/focusView.ts';
 import { FocusExit } from '../../editor/FocusExit.tsx';
 import { isEventFor, useEditorInstance } from '../../host.tsx';
 import type { MenuEntry as AppEntry } from '../../editor/ribbon/menu.tsx';
-import type { FileRecord } from '@usual-office/session/indexeddb';
+import type { TabFile } from '../../workbook/files.ts';
 import { actions, offInPage, type ActionContext, type ContextItem } from '../actions.ts';
 import { pageViewOf, usePageView } from '../page/pageView.ts';
 import { useCanvasView, type CanvasSession } from '../session.ts';
@@ -218,7 +218,7 @@ export const CanvasEditor = memo(function CanvasEditor({
   focusRef,
 }: {
   session: CanvasSession;
-  file: FileRecord;
+  file: TabFile;
   pending: boolean;
   focusRef: RefObject<() => void>;
 }) {

@@ -1,6 +1,6 @@
-// A slides tab of a workbook (SLIDES-TAB-001, -002): opens the deck from the workbook's log
-// into a book whose gestures are committed to it, follows other pages' changes, folds the deck
-// into the tab's record, and gives the workbook screen what its top bar and status bar show.
+// A slides tab of a workbook (SLIDES-TAB-001, -002): opens the deck from the editor's session of
+// the workbook into a book whose gestures are committed to it, follows other pages' changes, folds the deck
+// into the workbook's content, and gives the workbook screen what its top bar and status bar show.
 import {
   lazy,
   memo,
@@ -16,9 +16,9 @@ import {
 
 import { type FileInfo, getFileStatus, publishFileStatus } from '../editor/fileInfo.ts';
 import { showToast } from '../editor/toast.tsx';
-import { useEditorHost, useNavigate } from '../host.tsx';
-import { deleteWorkbook, renameWorkbook, type FileRecord } from '@usual-office/session/indexeddb';
-import { acquire, release } from '@usual-office/session';
+import { useEditorHost, useNavigate, useSession } from '../host.tsx';
+import type { TabFile } from '../workbook/files.ts';
+import { renameWorkbook } from '../workbook/tabOps.ts';
 import { downloadPowerPoint } from './newSlides.ts';
 import { SlidesBook, type SaveStatus } from './slidesBook.ts';
 
@@ -54,7 +54,7 @@ function SlidesBody({
   focusRef: RefObject<() => void>;
 }) {
   const history = useHistoryShown(book);
-  const versions = useBuiltIn('usual-office.version-history');
+  const versions = useBuiltIn('usual-office.version-history') && book.workbook.keepsVersions;
   if (history && versions) {
     return (
       <Suspense fallback={null}>
@@ -82,13 +82,15 @@ export const SlidesTab = memo(function SlidesTab({
   publish,
   titleRef,
 }: {
-  file: FileRecord;
-  docs: FileRecord[];
+  file: TabFile;
+  docs: TabFile[];
   publish: (frame: SlidesFrame | undefined) => void;
   titleRef: RefObject<HTMLInputElement | null>;
 }) {
   const navigate = useNavigate();
   const host = useEditorHost();
+  // The editor's session of the workbook: the host's, which the tab never closes.
+  const workbook = useSession();
   const [book, setBook] = useState<SlidesBook>();
   const [view] = useState(() => new SlidesView());
   // The editor's route: the slide to open first, read when the deck opens.
@@ -139,40 +141,32 @@ export const SlidesTab = memo(function SlidesTab({
   useEffect(() => {
     let live = true;
     let opened: SlidesBook | undefined;
-    void acquire(file.book)
-      .then((wb) => SlidesBook.open(wb, file.id))
-      .then(
-        (b) => {
-          if (!live || !b) {
-            void b?.close().catch(() => undefined);
-            void release(file.book).catch(() => undefined);
-            if (live && !b) setError('This presentation could not be opened.');
-            return;
-          }
-          opened = b;
-          const wanted = route.current;
-          const slides = b.deck.summary().slides;
-          const first = slides.find((s) => s.id === wanted.slide)?.id ?? slides[0]?.id;
-          if (first) view.show(first);
-          setBook(b);
-          // Dev only: the open deck, for driving the engine from the console like an agent.
-          if (import.meta.env.DEV) Object.assign(window, { __uoSlides: b });
-        },
-        (e: unknown) => {
-          void release(file.book).catch(() => undefined);
-          if (live) setError(e instanceof Error ? e.message : String(e));
-        },
-      );
+    void SlidesBook.open(workbook, file.id).then(
+      (b) => {
+        if (!live || !b) {
+          void b?.close().catch(() => undefined);
+          if (live && !b) setError('This presentation could not be opened.');
+          return;
+        }
+        opened = b;
+        const wanted = route.current;
+        const slides = b.deck.summary().slides;
+        const first = slides.find((s) => s.id === wanted.slide)?.id ?? slides[0]?.id;
+        if (first) view.show(first);
+        setBook(b);
+        // Dev only: the open deck, for driving the engine from the console like an agent.
+        if (import.meta.env.DEV) Object.assign(window, { __uoSlides: b });
+      },
+      (e: unknown) => {
+        if (live) setError(e instanceof Error ? e.message : String(e));
+      },
+    );
     return () => {
       live = false;
-      if (opened)
-        void opened
-          .close()
-          .catch(() => undefined)
-          .finally(() => void release(file.book).catch(() => undefined));
+      if (opened) void opened.close().catch(() => undefined);
     };
-    // Opened once per tab: later changes come through the workbook's log.
-  }, [file.id, file.book, view]);
+    // Opened once per tab: later changes come through the workbook's session.
+  }, [file.id, workbook, view]);
 
   // Hidden or closed pages commit and fold at once.
   useEffect(() => {
@@ -205,21 +199,16 @@ export const SlidesTab = memo(function SlidesTab({
   const rename = useCallback(
     (next: string) => {
       requestedName.current = next;
-      nameStatusRef.current = 'saving';
+      // Committed with the workbook's other changes: its status is the book's.
+      try {
+        renameWorkbook(workbook, next);
+        nameStatusRef.current = 'saved';
+      } catch {
+        nameStatusRef.current = 'failed';
+      }
       syncStatus();
-      void renameWorkbook(file.book, next).then(
-        () => {
-          updatedAtRef.current = Date.now();
-          nameStatusRef.current = 'saved';
-          syncStatus();
-        },
-        () => {
-          nameStatusRef.current = 'failed';
-          syncStatus();
-        },
-      );
     },
-    [file.book, syncStatus],
+    [workbook, syncStatus],
   );
   const info = useMemo<FileInfo>(
     () => ({
@@ -239,19 +228,24 @@ export const SlidesTab = memo(function SlidesTab({
       flush: () => book?.flush() ?? Promise.resolve(),
       rename,
       editName: () => titleRef.current?.focus(),
+      // File › Version History (SLIDES-TAB-002): what is saved first, so the list is whole. A
+      // backend that keeps no versions has none to show.
+      ...(book &&
+        workbook.keepsVersions && {
+          versionHistory: () => void book.flush().finally(() => book.setHistory(true)),
+        }),
       ...(book && {
-        // File › Version History (SLIDES-TAB-002): what is saved first, so the list is whole.
-        versionHistory: () => void book.flush().finally(() => book.setHistory(true)),
         slidesExport: slidesExports(
           book,
           () => file.name,
           () => void downloadPowerPoint(book.deck, file.name),
         ),
       }),
-      current: () => book?.deck.toJsonWithAssets() ?? file.content,
+      // Nothing of the deck is read before it opens.
+      current: () => book?.deck.toJsonWithAssets() ?? '',
       remove: async () => {
         await book?.flush().catch(() => undefined);
-        await deleteWorkbook(file.book);
+        await workbook.backend.delete(workbook.id);
         navigate({ page: 'workspace' });
       },
       saveNow: () => {
@@ -262,7 +256,7 @@ export const SlidesTab = memo(function SlidesTab({
         );
       },
     }),
-    [book, file, name, docs, rename, titleRef, navigate, host],
+    [book, workbook, file, name, docs, rename, titleRef, navigate, host],
   );
   const frame = useMemo<SlidesFrame>(
     () => ({ book, view, info, requestedName, nameFailed: false, focus }),

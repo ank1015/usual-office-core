@@ -1,7 +1,7 @@
 // Open as HTML Tab (HTML-TAB-002): a copy of one frame becomes a new HTML tab right after the
 // canvas's tab, which then shows. The frame stays on the canvas; the two are not linked.
 import { showToast } from '../../editor/toast.tsx';
-import { addHtmlTab } from '@usual-office/session/indexeddb';
+import { addHtmlTab } from '../../workbook/tabOps.ts';
 import { workbookOf } from '../assets/workbook.ts';
 import type { CanvasSession } from '../session.ts';
 
@@ -19,7 +19,7 @@ export async function openAsPage(session: CanvasSession, frame: string): Promise
   try {
     using page = session.canvas.htmlPage(frame, { author: session.author, at: Date.now() });
     const bytes = new Map(page.assets().map((a) => [a.id, page.assetBytes(a.id)] as const));
-    const tab = await addHtmlTab(workbook.book, page.toJson({ assetData: false }), bytes, {
+    const tab = await addHtmlTab(workbook.session, page.toJson({ assetData: false }), bytes, {
       after: workbook.tab,
       name: entry.name,
     });

@@ -1,15 +1,19 @@
 // Version history (SLIDES-TAB-002), as PowerPoint for the web's (`193-version-history.png`): in
 // place of the editor, Back to document, the version shown and Save a Copy above its slides,
-// and the Version History pane with the current version and the ones the tab's record kept,
-// each with ⋯ › Download. A version is only looked at; Save a Copy adds it as a new tab.
+// and the Version History pane with the current version and the ones the backend kept
+// (`Session.versions`), each with ⋯ › Download. A version is only looked at; Save a Copy adds it
+// as a new tab.
 import { Deck } from '@usual-office/core/slides';
+import type { Session } from '@usual-office/session';
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from '../../editor/ribbon/menu.tsx';
+import { getFileStatus } from '../../editor/fileInfo.ts';
 import { showToast } from '../../editor/toast.tsx';
 import { useEditorInstance, useNavigate } from '../../host.tsx';
-import { addSlides, readCanvasAssets, type SheetVersion } from '@usual-office/session/indexeddb';
+import { addSlides } from '../../workbook/tabOps.ts';
+import type { Version } from '../../workbook/versions.ts';
 import { useRepaint } from '../hooks.ts';
 import { downloadPowerPoint } from '../newSlides.ts';
 import { SlidesEditor } from '../SlidesEditor.tsx';
@@ -49,21 +53,31 @@ function bytesOf(deck: Deck): Map<string, Uint8Array> {
   return out;
 }
 
+/** A version's assets' bytes, by their IDs in its deck: from the workbook's store, else its
+ * backend's. */
+async function versionAssets(session: Session, version: Version) {
+  const bytes = new Map<string, Uint8Array>();
+  await Promise.all(
+    (version.assets ?? []).map(async ({ id, asset }) => {
+      const kept = await session.readAsset(asset).catch(() => undefined);
+      if (kept) bytes.set(id, kept);
+    }),
+  );
+  return bytes;
+}
+
 /** An earlier version's deck, with its pictures, while it is shown. */
-function useVersionDeck(
-  file: { id: string; book: string },
-  version: SheetVersion | undefined,
-): Deck | undefined {
+function useVersionDeck(session: Session, version: Version | undefined): Deck | undefined {
   const [deck, setDeck] = useState<Deck>();
   const editor = useEditorInstance();
   useEffect(() => {
     if (!version) return undefined;
     let live = true;
     let opened: Deck | undefined;
-    void readCanvasAssets({ id: file.id, book: file.book, assets: version.assets ?? [] })
+    void versionAssets(session, version)
       .then((assets) => {
         if (!live) return;
-        opened = Deck.fromJson(version.content, assets);
+        opened = Deck.fromJson(version.json, assets);
         setDeck(opened);
       })
       .catch(() => showToast('This version could not be opened.', editor));
@@ -72,7 +86,7 @@ function useVersionDeck(
       setDeck(undefined);
       opened?.free();
     };
-  }, [file.id, file.book, version, editor]);
+  }, [session, version, editor]);
   return deck;
 }
 
@@ -89,7 +103,7 @@ export function SlidesBody({
   focusRef: RefObject<() => void>;
 }) {
   const history = useHistoryShown(book);
-  if (history)
+  if (history && book.workbook.keepsVersions)
     return <VersionHistory book={book} file={file} close={() => book.setHistory(false)} />;
   return <SlidesEditor book={book} view={view} focusRef={focusRef} />;
 }
@@ -107,13 +121,14 @@ export function VersionHistory({
   const [chosen, setChosen] = useState<string>();
   const versions = book.versions;
   const version = versions.find((v) => v.id === chosen);
-  const old = useVersionDeck(file, version);
+  const old = useVersionDeck(book.workbook, version);
   const deck = chosen === CURRENT ? book.deck : old;
   const menu = useDropdown();
   const [menuFor, setMenuFor] = useState<string>();
 
   const rows = [
-    { id: CURRENT, at: file.updatedAt },
+    // The current version is as it was last saved.
+    { id: CURRENT, at: getFileStatus(file.id)?.updatedAt ?? file.updatedAt },
     ...versions.map((v) => ({ id: v.id, at: v.at })),
   ];
   const chosenRow = rows.find((r) => r.id === chosen);
@@ -122,12 +137,12 @@ export function VersionHistory({
     if (!deck) return;
     try {
       const tab = await addSlides(
-        file.book,
+        book.workbook,
         deck.toJson({ assetData: false }),
         bytesOf(deck),
         file.name,
       );
-      navigate({ page: 'doc', book: tab.book, id: tab.id });
+      navigate({ page: 'doc', book: book.workbook.id, id: tab.id });
     } catch {
       showToast('The copy could not be saved.', book.editor);
     }
@@ -141,12 +156,8 @@ export function VersionHistory({
     const v = versions.find((x) => x.id === id);
     if (!v) return;
     try {
-      const assets = await readCanvasAssets({
-        id: file.id,
-        book: file.book,
-        assets: v.assets ?? [],
-      });
-      using copy = Deck.fromJson(v.content, assets);
+      const assets = await versionAssets(book.workbook, v);
+      using copy = Deck.fromJson(v.json, assets);
       await downloadPowerPoint(copy, file.name);
     } catch {
       showToast('This version could not be downloaded.', book.editor);

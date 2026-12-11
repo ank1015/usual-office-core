@@ -1,25 +1,29 @@
-// A slides tab kept by the workbook's log (SLIDES-TAB-001, spec/changes "The log"): each gesture
-// is one batch, committed as a change of the tab's slides part, undo and redo too; others'
-// changes are applied as they are accepted; the deck is folded into the tab's record after
-// accepted changes paint and when the page is hidden or closed (CHANGE-LOG-006).
+// A slides tab kept by the workbook's log (SLIDES-TAB-001, spec/changes "The log"), through the
+// editor's session (decision 0046): each gesture is one batch, committed as a change of the tab's
+// slides part, undo and redo too; others' changes are applied as they are accepted; the deck is
+// folded into the workbook's content after accepted changes paint and when the page is hidden or
+// closed (CHANGE-LOG-006), with a version every VERSION_MS for a backend that keeps versions
+// (SLIDES-TAB-002).
+import { load, type AssetStore } from '@usual-office/core';
 import type { CanvasAsset } from '@usual-office/core/backend';
-import type { AssetStore } from '@usual-office/core';
 import type { Change, Part } from '@usual-office/core/book';
+import type { Sheets } from '@usual-office/core/sheets';
 import type { Deck, Op } from '@usual-office/core/slides';
+import { addedAssets, GONE, type OpenedEngine, type Session } from '@usual-office/session';
 
 import { showToast } from '../editor/toast.tsx';
-import { canUndoAdded, undoAdded } from '@usual-office/session';
-import type { SheetVersion } from '@usual-office/session/indexeddb';
+import { foldedAssets } from '../canvas/shell/foldTab.ts';
+import { saveStatus, type SaveStatus } from '../canvas/shell/canvasBook.ts';
+import { canUndoAdded, undoAdded } from '../workbook/tabOps.ts';
+import { VERSION_MS, type Version } from '../workbook/versions.ts';
 import { loadDeckFonts } from './deckFonts.ts';
 import { disposeDeckImages } from './images.ts';
 import { subscribeMeasures } from './measure.ts';
 import { changeStarts } from './perf.ts';
-import { GONE, slidesAssets, type OpenWorkbook, type OpenedTab } from '@usual-office/session';
-import { addedAssets, slidesEngine, VERSION_MS } from '@usual-office/session/indexeddb';
 import { currentEditor, type EditorInstance } from '../host.tsx';
 import { isBuiltIn } from '../extensions/registry.ts';
 
-export type SaveStatus = 'saved' | 'saving' | 'failed';
+export type { SaveStatus };
 
 /** How long after a step's last batch a batch with the same key still joins it (README). */
 const JOIN_MS = 1500;
@@ -253,10 +257,11 @@ export class SlidesBook {
   showIn(editor: EditorInstance | undefined): void {
     this.#editor = editor;
   }
-  readonly workbook: OpenWorkbook;
+  /** The editor's session of the workbook: the host's, never closed here. */
+  readonly workbook: Session;
   readonly tab: string;
   #deck: Deck | undefined;
-  #opened: OpenedTab<Deck> | undefined;
+  #opened: OpenedEngine<Deck> | undefined;
   #known = new Map<string, string>();
   #undo: Step[] = [];
   #redo: Step[] = [];
@@ -277,64 +282,73 @@ export class SlidesBook {
   #viewing = false;
   // The host lets people only view (`WorkbookEditor`'s `mode` other than `edit`).
   #viewOnly = false;
-  /** What the tab was, newest first, as its record keeps them (SLIDES-TAB-002). */
-  versions: SheetVersion[] = [];
+  /** What the tab was, newest first, as the backend keeps them (SLIDES-TAB-002); none for a
+   * backend without versions. */
+  versions: Version[] = [];
   /** Version history is shown in place of the editor. */
   #history = false;
   #cancel: (() => void) | undefined;
   #folding: Promise<void> | undefined;
   #unfolded = false;
+  /** The next fold gives every chunk: the deck was opened from JSON, or a fold failed. */
   #needsFull = false;
   #closed: Promise<void> | undefined;
-  #stop: () => void;
+  #stops: (() => void)[] = [];
   #stopMeasures: () => void;
+  /** The grids, opened for linked charts and fields while the deck is (`grids`). */
+  #grids: Promise<OpenedEngine<Sheets> | undefined> | undefined;
+  #heldGrids: OpenedEngine<Sheets> | undefined;
 
-  private constructor(workbook: OpenWorkbook, tab: string) {
+  private constructor(workbook: Session, tab: string) {
     this.workbook = workbook;
     this.tab = tab;
     this.#stopMeasures = subscribeMeasures(() => {
       this.#deck?.clearMeasureCache();
     });
-    this.#stop = workbook.subscribe({
-      changed: (applied) => {
-        if (!applied.some((a) => touches(a.change, tab))) return;
+    this.#stops = [
+      workbook.on('followed', (accepted) => {
+        if (!accepted.some((a) => touches(a.change as Change, tab))) return;
         this.#unfolded = true;
         this.#changed();
-      },
-      dropped: (change, error) => {
+      }),
+      workbook.on('dropped', (change, error) => {
         if (!touches(change, tab)) return;
         this.#forget();
         if (error !== GONE) showToast('A workbook change conflicted with this edit.', this.editor);
         this.#changed();
-      },
-      reversed: (change) => {
+      }),
+      workbook.on('reversed', (change) => {
         if (touches(change, tab)) this.#forget();
-      },
-      saved: (saved) => {
-        if (saved) this.#schedule();
+      }),
+      workbook.on('status', (status) => {
+        if (status === 'saved') this.#schedule();
         this.#notify();
-      },
-      failed: () => this.#notify(),
-    });
+      }),
+    ];
   }
 
-  /** The tab's deck at the copy's revision. Undefined when the tab has no content. */
-  static async open(workbook: OpenWorkbook, tab: string): Promise<SlidesBook | undefined> {
+  #stop(): void {
+    for (const stop of this.#stops) stop();
+    this.#stops = [];
+    this.#stopMeasures();
+  }
+
+  /** The tab's deck at the session's revision. Undefined when the tab has no content. */
+  static async open(workbook: Session, tab: string): Promise<SlidesBook | undefined> {
+    await load({ engines: ['slides'] });
     const book = new SlidesBook(workbook, tab);
     try {
-      const opened = await workbook.openSlides(tab, (deck) => {
-        book.#deck = deck;
-        return slidesEngine(deck);
-      });
+      // A deck is what the copy applies changes to: others' are told by `followed`.
+      const opened = await workbook.open<Deck>(tab);
       if (!opened) {
         book.#stop();
-        book.#stopMeasures();
         return undefined;
       }
       book.#opened = opened;
-      if (book.#deck) loadDeckFonts(book.#deck);
-      // Versions were read in the same IDB transaction as the checkpoint (no extra read!).
-      book.versions = opened.versions;
+      book.#deck = opened.engine;
+      book.#needsFull = !opened.fromCheckpoint;
+      loadDeckFonts(opened.engine);
+      book.versions = workbook.keepsVersions ? await workbook.versions(tab).catch(() => []) : [];
       book.#lastAssets = opened.assets;
       for (const { id, asset } of opened.assets) book.#known.set(id, asset);
       if (opened.applied) {
@@ -345,9 +359,28 @@ export class SlidesBook {
       return book;
     } catch (error) {
       book.#stop();
-      book.#stopMeasures();
       throw error;
     }
+  }
+
+  /** The grids, opened for linked charts and fields (SLIDES-CHART-004, SLIDES-TAB-006) and
+   * kept open while the deck is; undefined when the workbook has no sheet tab. */
+  async grids(): Promise<Sheets | undefined> {
+    const workbook = this.workbook;
+    if (this.#closed || workbook.closed) return undefined;
+    if (!workbook.workbook.book.value.tabs.some((t) => t.kind === 'sheet')) return undefined;
+    // The last sheet tab's removal took the grids out (`Session.without`): opened again.
+    if (this.#heldGrids && !workbook.has('sheets')) {
+      this.#heldGrids = undefined;
+      this.#grids = undefined;
+    }
+    this.#grids ??= load({ engines: ['sheets'] })
+      .then(() => workbook.open<Sheets>('sheets'))
+      .then((opened) => (this.#heldGrids = opened))
+      .catch(() => undefined);
+    const opened = await this.#grids;
+    if (!opened) this.#grids = undefined;
+    return opened?.engine;
   }
 
   get deck(): Deck {
@@ -356,7 +389,7 @@ export class SlidesBook {
   }
 
   get canUndo(): boolean {
-    return this.#undo.length > 0 || canUndoAdded(this.tab);
+    return this.#undo.length > 0 || canUndoAdded(this.workbook, this.tab);
   }
 
   get canRedo(): boolean {
@@ -365,8 +398,7 @@ export class SlidesBook {
 
   /** "Saved to this device" once every change this page made is accepted (CHANGE-LOG-007). */
   get status(): SaveStatus {
-    if (this.workbook.failed) return 'failed';
-    return this.workbook.copy.saved ? 'saved' : 'saving';
+    return saveStatus(this.workbook);
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -463,7 +495,7 @@ export class SlidesBook {
     const parts: Part[] = [
       { kind: 'slides', tab: this.tab, ops: logged(ops, this.#known, this.workbook.assets) },
     ];
-    const reverse = this.workbook.edit(parts);
+    const reverse = this.workbook.edit({ ...this.workbook.envelope(), parts }, { undoable: false });
     for (const part of parts)
       if (part.kind === 'slides')
         for (const { id, asset } of addedAssets(part.ops)) this.#known.set(id, asset);
@@ -505,7 +537,7 @@ export class SlidesBook {
   }
 
   undo(): void {
-    if (!this.#undo.length) void undoAdded(this.tab);
+    if (!this.#undo.length) void undoAdded(this.workbook, this.tab);
     else this.#travel(this.#undo, this.#redo);
   }
 
@@ -563,7 +595,7 @@ export class SlidesBook {
     }
   }
 
-  /** Folds the accepted changes into the tab's record once this paints (CHANGE-LOG-006). */
+  /** Folds the accepted changes into the workbook's content once this paints (CHANGE-LOG-006). */
   #schedule(): void {
     if (this.#cancel || this.#folding || this.#closed) return;
     const fold = () => {
@@ -582,45 +614,53 @@ export class SlidesBook {
     };
   }
 
-  /** Writes the deck, as every accepted change leaves it, into the tab's record. */
+  /** Writes the deck, as every accepted change leaves it, into the workbook's content, with a
+   * version when the last is VERSION_MS old (SLIDES-TAB-002). */
   fold = async (): Promise<void> => {
     this.#cancel?.();
     this.#cancel = undefined;
     if (this.#folding) await this.#folding;
     const deck = this.#deck;
-    if (!deck || !this.#unfolded || !this.workbook.copy.saved) return;
+    const workbook = this.workbook;
+    if (!deck || !this.#unfolded || workbook.closed || !workbook.saved) return;
     this.#unfolded = false;
-    const revision = this.workbook.copy.revision;
+    // The content is read with no wait after the revision: it is the content at it.
+    const revision = workbook.revision;
     const full = this.#needsFull;
-    const delta = full ? deck.checkpointFull() : deck.checkpointDirty();
+    const checkpoint = full ? deck.checkpointFull() : deck.checkpointDirty();
     this.#needsFull = false;
-    const needVersion = Date.now() - (this.versions[0]?.at ?? -Infinity) >= VERSION_MS;
-    const versionContent = needVersion ? deck.toJson({ assetData: false }) : undefined;
+    const needVersion =
+      workbook.keepsVersions && Date.now() - (this.versions[0]?.at ?? -Infinity) >= VERSION_MS;
+    const versionJson = needVersion ? deck.toJson({ assetData: false }) : undefined;
     const assetsDirty = this.#assetsDirty;
     this.#assetsDirty = false;
     const statusBefore = this.status;
     let versionsChanged = false;
     const assetsPromise = assetsDirty
-      ? slidesAssets(this.workbook.session, deck, this.#known).then((assets) => {
+      ? foldedAssets(workbook, deck, this.#known).then((assets) => {
           this.#lastAssets = assets;
           return assets;
         })
       : Promise.resolve(this.#lastAssets);
     this.#folding = assetsPromise
       .then((assets) =>
-        this.workbook.session.foldTabCheckpoint(revision, this.tab, 'slides', delta, {
-          assets,
-          ...(versionContent !== undefined && {
-            versionSnapshot: { content: versionContent, assets },
-          }),
-        }),
+        workbook.fold(
+          [
+            {
+              of: this.tab,
+              checkpoint,
+              assets,
+              ...(versionJson !== undefined && { version: { json: versionJson, assets } }),
+            },
+          ],
+          revision,
+        ),
       )
       .then(
-        (folded) => {
-          if (folded.versions) {
-            this.versions = folded.versions;
-            versionsChanged = true;
-          }
+        async (folded) => {
+          if (!folded || versionJson === undefined) return;
+          this.versions = await workbook.versions(this.tab);
+          versionsChanged = true;
         },
         (error: unknown) => {
           this.#unfolded = true;
@@ -636,7 +676,7 @@ export class SlidesBook {
     await this.#folding;
   };
 
-  /** Commits every own change and folds them into the tab's record. */
+  /** Commits every own change and folds them into the workbook's content. */
   flush = async (): Promise<void> => {
     await this.workbook.flush();
     await this.fold();
@@ -647,29 +687,41 @@ export class SlidesBook {
     void this.flush().catch(() => undefined);
   };
 
-  /** Commits and folds what is left, then lets the deck go. */
+  /** Commits and folds what is left, then lets the deck go. The workbook's session stays open:
+   * it is the host's. */
   close(): Promise<void> {
     this.#closed ??= (async () => {
       this.#cancel?.();
       this.#cancel = undefined;
-      await this.workbook.flush().catch(() => undefined);
-      if (!this.workbook.copy.saved)
-        await new Promise<void>((resolve) => {
-          const stop = this.workbook.subscribe({
-            saved: (saved) => {
-              if (!saved) return;
+      const workbook = this.workbook;
+      // A session closed first folded and freed its engines itself.
+      if (!workbook.closed) {
+        await workbook.flush().catch(() => undefined);
+        if (!workbook.saved && workbook.status !== 'offline' && workbook.status !== 'behind')
+          await new Promise<void>((resolve) => {
+            const stop = workbook.on('status', (status) => {
+              if (status === 'saving') return;
               stop();
               resolve();
-            },
+            });
           });
-        });
-      await this.fold().catch(() => undefined);
+        if (!workbook.closed) await this.fold().catch(() => undefined);
+      }
       this.#stop();
-      this.#stopMeasures();
+      await this.#grids;
+      const grids = this.#heldGrids;
+      this.#grids = undefined;
+      this.#heldGrids = undefined;
+      if (grids) {
+        grids.close();
+        if (!workbook.closed && !workbook.has('sheets')) grids.engine.free();
+      }
       this.#opened?.close();
-      if (this.#deck) disposeDeckImages(this.#deck);
-      this.#deck?.free();
+      const deck = this.#deck;
       this.#deck = undefined;
+      if (deck) disposeDeckImages(deck);
+      // Freed unless something else here still reads it, or the session freed it.
+      if (deck && !workbook.closed && !workbook.has(this.tab)) deck.free();
     })();
     return this.#closed;
   }
