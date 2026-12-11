@@ -19,3 +19,4 @@
 - [0037 · Changes any copy can apply](0037-changes-any-copy-can-apply.md)
 - [0038 · A workbook saved as its changes](0038-a-workbook-saved-as-its-changes.md)
 - [0039 · Slides tabs](0039-slides.md)
+- [0040 · Engines that stand alone](0040-engines-that-stand-alone.md)
