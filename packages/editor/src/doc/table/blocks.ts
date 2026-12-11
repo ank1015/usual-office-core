@@ -105,7 +105,8 @@ export function removeTable(index: DocIndex, id: string): Edit | undefined {
 }
 
 // Older files can end in a table. Draw the final line immediately, and store it with the
-// first edit so opening the file alone never changes the model or its undo history.
+// first edit so opening the file alone never changes the model or its undo history. Shared by
+// every editor on the page: kept by the document, which is content.
 const trailing = new WeakMap<Doc, { after: string; paragraph: Paragraph }>();
 export function withTableEnd(doc: Doc): Doc {
   const last = doc.blocks.at(-1);

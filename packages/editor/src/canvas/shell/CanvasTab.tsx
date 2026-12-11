@@ -48,6 +48,7 @@ export type CanvasFrame = {
 registerParts();
 
 /** A closing session's settle, begun while its frames were mounted. */
+// By session: each editor's canvas tab has its own.
 const settling = new WeakMap<CanvasSession, Promise<void>>();
 
 const statusText = (s: SaveState) =>

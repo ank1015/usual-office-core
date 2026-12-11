@@ -13,6 +13,7 @@ export const LETTER: DocPage = {
 };
 
 // Section settings may be re-materialized when the paragraph ending a section changes.
+// Shared by every editor on the page: kept by the page, which is content.
 const pageKeys = new WeakMap<DocPage, string>();
 function pageKey(page: DocPage) {
   let key = pageKeys.get(page);

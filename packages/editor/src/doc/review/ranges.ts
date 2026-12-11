@@ -78,6 +78,7 @@ function tableAnchor(live: DocTable, before: DocTable | undefined, after: DocTab
   );
 }
 
+// Shared by every editor on the page: kept by index, which is content.
 const revisionCache = new WeakMap<DocIndex, Revision[]>();
 export function revisions(index: DocIndex): Revision[] {
   const cached = revisionCache.get(index);

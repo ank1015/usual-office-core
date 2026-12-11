@@ -249,6 +249,7 @@ export function objectMenu(
   return undefined;
 }
 
+// Shared by every editor on the page: kept by the two lists of tabs.
 const joined = new WeakMap<
   readonly RibbonTabSpec[],
   WeakMap<readonly RibbonTabSpec[], readonly RibbonTabSpec[]>

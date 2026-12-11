@@ -20,6 +20,7 @@ type ViewportState = {
   allCells?: CellView[] | undefined;
 };
 
+// Shared by every editor on the page: kept by the index, which is one sheet's cells.
 const states = new WeakMap<CellIndex, ViewportState>();
 
 function chunkOf(row: number): number {
@@ -295,6 +296,7 @@ export type ViewportEntry = {
 
 type DeltaLogEntry = { sheet: string; version: number; delta: ViewportDelta };
 const MAX_DELTA_LOG = 32;
+// By workbook: the engine's changes, whichever editor reads them.
 const deltaLogs = new WeakMap<Sheets, DeltaLogEntry[]>();
 
 function recordViewportDelta(book: Sheets, sheet: string, version: number, delta: ViewportDelta) {
@@ -339,6 +341,7 @@ export function viewportDeltasSince(
  * Per-workbook viewport state synced incrementally with `book.watchCells` + `book.cellChanges`.
  * Caching by `(book, sheet, version, layoutVersion)` makes it idempotent under React StrictMode double renders.
  */
+// By workbook: it follows the engine's own `cellChanges`, which every reader of it shares.
 const entries = new WeakMap<Sheets, ViewportEntry>();
 
 function sameRef(a: CellRef | undefined, b: CellRef | undefined): boolean {

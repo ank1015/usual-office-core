@@ -52,6 +52,7 @@ const HISTORY = 100;
 /** How often the engine's clock is moved on. */
 const TICK_MS = 60_000;
 
+// By workbook: what was changed in the engine, whichever editor changed it.
 const bookEpochs = new WeakMap<Sheets, number>();
 const chartEpochs = new WeakMap<Sheets, number>();
 const changeLogs = new WeakMap<Sheets, { epoch: number; changed: Changed | 'all' }[]>();

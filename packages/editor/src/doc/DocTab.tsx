@@ -221,6 +221,7 @@ export const DocTabBody = memo(function DocTabBody({ pending }: { pending: boole
   );
 });
 
+// Shared by every editor on the page: kept by paragraph, which is content.
 const paragraphWordsCache = new WeakMap<Paragraph, number>();
 function totalWordsOf(paragraphs: readonly Paragraph[]): number {
   let total = 0;

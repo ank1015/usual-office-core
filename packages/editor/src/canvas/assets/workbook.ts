@@ -44,6 +44,7 @@ type Entry = {
   version: number;
 };
 
+// By session: each editor's canvas tab has its own.
 const entries = new WeakMap<CanvasSession, Entry>();
 // Shared by every editor on the page: a change to a library is news to every canvas using it.
 const listeners = new Set<() => void>();

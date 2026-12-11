@@ -1,6 +1,6 @@
 // Two workbooks' editors on one page share nothing (docs/vision.md, layer 4), whatever their
-// tabs: two sheets keep their own cells, selection, shortcuts and undo; two canvases and two
-// presentations their own elements and slides.
+// tabs: two sheets keep their own cells, selection, shortcuts, undo and Format Painter; two
+// canvases and two presentations their own elements and slides.
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 /** A new workbook from the workspace, shown at a new tab of `kind`: its ID. */
@@ -37,6 +37,8 @@ const cell = (editor: Locator, address: string) =>
   editor.getByRole('gridcell', { name: address, exact: true });
 const nameBox = (editor: Locator) => editor.getByRole('textbox', { name: 'Name box' });
 const bold = (editor: Locator) => editor.getByRole('button', { name: 'Bold', exact: true });
+const painter = (editor: Locator) =>
+  editor.getByRole('button', { name: 'Format Painter', exact: true });
 
 test('two sheet editors on one page do not interfere', async ({ page }) => {
   const { one, two } = await sideBySide(page, 'Sheet');
@@ -100,6 +102,17 @@ test('two sheet editors on one page do not interfere', async ({ page }) => {
   await page.keyboard.press('ControlOrMeta+1');
   await expect(one.getByRole('complementary', { name: 'All formatting options' })).toBeVisible();
   await expect(two.getByRole('complementary', { name: 'All formatting options' })).toHaveCount(0);
+
+  // Format Painter waits in each editor that turned it on, until that one turns it off.
+  await painter(one).click();
+  await painter(two).click();
+  await expect(painter(one)).toHaveAttribute('aria-pressed', 'true');
+  await expect(painter(two)).toHaveAttribute('aria-pressed', 'true');
+  await painter(one).click();
+  await expect(painter(one)).toHaveAttribute('aria-pressed', 'false');
+  await expect(painter(two)).toHaveAttribute('aria-pressed', 'true');
+  await painter(two).click();
+  await expect(painter(two)).toHaveAttribute('aria-pressed', 'false');
 
   // Viewing in one editor leaves the other Editing.
   await two.getByRole('button', { name: 'Editing', exact: true }).click();
@@ -195,6 +208,14 @@ test('two slides editors on one page do not interfere', async ({ page }) => {
   await slides(two).last().click();
   await page.keyboard.press('ControlOrMeta+z');
   await expect(slides(two)).toHaveCount(2);
+  await expect(slides(one)).toHaveCount(2);
+
+  // The clipboard is the page's, as the system's is: a slide copied in one pastes in the other.
+  await slides(one).first().click();
+  await page.keyboard.press('ControlOrMeta+c');
+  await slides(two).first().click();
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(slides(two)).toHaveCount(3);
   await expect(slides(one)).toHaveCount(2);
   expect(page.url()).toBe(address);
 });

@@ -54,6 +54,7 @@ export function storybookSources(canvas: Canvas): SourceRecord[] {
 }
 
 /** The sources read at a canvas's revision: the file is written once per change, not per render. */
+// By canvas: kept by content, whichever editor writes it.
 const sourcesRead = new WeakMap<Canvas, { revision: number; sources: SourceRecord[] }>();
 
 /** The style rules of a CSS text, as the browser reads them. */

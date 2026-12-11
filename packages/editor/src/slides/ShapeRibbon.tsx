@@ -379,14 +379,14 @@ export function arrangeEntries({ book, view }: Env): MenuEntry[] {
         { type: 'divider' },
         {
           label: 'Align to Slide',
-          checked: alignsToSlide(chosen.length),
-          run: () => setAlignToSlide(true),
+          checked: alignsToSlide(view, chosen.length),
+          run: () => setAlignToSlide(view, true),
         },
         {
           label: 'Align Selected Objects',
-          checked: !alignsToSlide(chosen.length),
+          checked: !alignsToSlide(view, chosen.length),
           disabled: chosen.length < 2,
-          run: () => setAlignToSlide(false),
+          run: () => setAlignToSlide(view, false),
         },
       ],
     },

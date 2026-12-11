@@ -202,6 +202,7 @@ function strokeWith(ctx: Ctx, line: Stroke, box: ReturnType<typeof bounds>): boo
 type PathBounds = { x: number; y: number; w: number; h: number };
 type CachedPath = { path: Path2D; box: PathBounds };
 
+// Shared by every editor on the page: kept by the path's item, which is content.
 const pathItemCache = new WeakMap<object, CachedPath>();
 const MAX_PATH_STRING_CACHE = 512;
 // Shared by every editor on the page: kept by the path's text.

@@ -79,6 +79,7 @@ const FLY_MS = 700;
 /** The stage's foot the toolbar takes: 12 px below it, 50 px of bar, 8 px above. */
 export const TOOLBAR_CLEARANCE = 70;
 
+// By session: each editor's canvas tab has its own.
 const controllers = new WeakMap<CanvasSession, StageController>();
 
 /**

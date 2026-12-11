@@ -2,6 +2,7 @@
 // the background; what draws is told when one is ready.
 import type { Deck } from '@usual-office/core/slides';
 
+// By deck: a picture decoded is the same in every editor that shows it.
 const decoded = new WeakMap<
   Deck,
   Map<string, ImageBitmap | HTMLImageElement | 'loading' | 'failed'>

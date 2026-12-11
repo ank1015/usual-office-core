@@ -34,6 +34,7 @@ function parentOf(session: CanvasSession, frame: string, to: RowDrop): string | 
   return editOf(session).ancestors(frame, to.element)[0];
 }
 
+// Shared by every editor on the page: it only makes each transfer's key unique.
 let transfers = 0;
 
 /**

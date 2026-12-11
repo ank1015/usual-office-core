@@ -4,6 +4,7 @@ import type { LineSpec, Op, TableView } from '@usual-office/core/slides';
 import { useState } from 'react';
 
 import { Button, Group, MenuButton, openPane, RibbonTab } from '../../editor/ribbon/controls.tsx';
+import { instanceOf } from '../../host.tsx';
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { run, selectedObjects } from '../commands.ts';
 import { useDeckVersion } from '../hooks.ts';
@@ -36,8 +37,12 @@ type Env = { book: SlidesBook; view: SlidesView };
 const inches = (px: number) => `${(px / PX_PER_INCH).toFixed(2)}"`;
 const fromInches = (text: string) => Number.parseFloat(text.replace(/["in\s]/g, '')) * PX_PER_INCH;
 
-/** The pen Borders draws with: Weight ⌄ and the pen colour ⌄ set it. */
-const pen: { width: number; color: string } = { width: 4 / 3, color: '#000000' };
+/** The pen Borders draws with: Weight ⌄ and the pen colour ⌄ set it. Each editor has its own. */
+class Pen {
+  width = 4 / 3;
+  color = '#000000';
+}
+const penOf = (view: SlidesView) => instanceOf(view.editor, Pen, () => new Pen());
 
 const WEIGHTS: [string, number][] = [
   ['1/4 pt', 0.25],
@@ -93,6 +98,7 @@ const BORDERS: [Border, string][][] = [
 function setBorders(book: SlidesBook, view: SlidesView, which: Border): void {
   const at = target(book, view);
   if (!at) return;
+  const pen = penOf(view);
   const line: LineSpec = { width: pen.width, fill: { type: 'solid', color: pen.color } };
   const ops: Op[] = [];
   for (const c of at.t.cells) {
@@ -591,9 +597,9 @@ export function TableTab({ book, view }: Env) {
           menu={() =>
             WEIGHTS.map(([label, pt]) => ({
               label,
-              checked: Math.abs(pen.width - (pt * 4) / 3) < 0.01,
+              checked: Math.abs(penOf(view).width - (pt * 4) / 3) < 0.01,
               run: () => {
-                pen.width = (pt * 4) / 3;
+                penOf(view).width = (pt * 4) / 3;
               },
             }))
           }
@@ -605,10 +611,10 @@ export function TableTab({ book, view }: Env) {
           menuClassName="x-color-menu"
           menu={() =>
             colorMenu({
-              value: pen.color,
+              value: penOf(view).color,
               theme: themeSwatches(book),
               onPick: (color) => {
-                if (color) pen.color = color;
+                if (color) penOf(view).color = color;
               },
             })
           }

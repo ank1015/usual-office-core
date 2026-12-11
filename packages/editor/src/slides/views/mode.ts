@@ -6,6 +6,7 @@ import { setRibbonTab } from '../../editor/ribbon/commands.ts';
 import type { SlidesBook } from '../slidesBook.ts';
 import { MAX_ZOOM, MIN_ZOOM, SlidesView, type ViewMode } from '../view.ts';
 
+// By view: each editor's views are its own.
 const children = new WeakMap<SlidesView, SlidesView>();
 const parents = new WeakMap<SlidesView, SlidesView>();
 

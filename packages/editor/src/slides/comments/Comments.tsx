@@ -23,6 +23,7 @@ type PaneState = {
   selected?: string | undefined;
   draft?: { slide: string; shape?: string } | undefined;
 };
+// By view: each editor's pane is its own.
 const states = new WeakMap<SlidesView, PaneState>();
 // Shared by every editor on the page: the panes' state is kept by view; a change is news to all.
 const listeners = new Set<() => void>();

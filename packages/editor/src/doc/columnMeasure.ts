@@ -13,13 +13,15 @@ const wrapped = new WeakMap<
   { key: string; heights: number[]; offsets: Map<number, number | undefined> }
 >();
 
-// A table of contents row's height at a width, for the row element as stamped.
+// A table of contents row's height at a width, for the row element as stamped. Kept by element:
+// each editor's rows are its own.
 const rowHeights = new WeakMap<Element, { key: string; height: number }>();
 
 // Neighbour spacing, tab widths and field displays can change a drawn paragraph without a
 // text edit. Each paragraph element has a stamp, renewed by any change to it or inside it,
 // so that a measurement is reused only for the very DOM it was made from. Comparing the
-// markup itself costs the serialisation of every paragraph on every layout.
+// markup itself costs the serialisation of every paragraph on every layout. Kept by element:
+// each editor's paragraphs are its own, and the stamps only need to differ.
 const stamps = new WeakMap<Element, number>();
 const watched = new WeakMap<HTMLElement, MutationObserver>();
 let lastStamp = 0;

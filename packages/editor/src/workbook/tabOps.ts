@@ -34,7 +34,8 @@ function found<T>(file: T | undefined): T {
   return file;
 }
 
-// The editors that follow a session's tab structure changes: the sheet editor's undo.
+// The editors that follow a session's tab structure changes: the sheet editor's undo. By
+// session: each editor has its own.
 const tabListeners = new WeakMap<Session, Set<(reverse: BookChange) => void>>();
 
 /** Calls `listener` with the reverse of each tab structure change made here that moved or
@@ -47,7 +48,7 @@ export function onTabsChanged(session: Session, listener: (reverse: BookChange) 
 }
 
 // The tab just added (SLIDES-TAB-003, for every tab kind): while nothing else has changed the
-// workbook here since, one undo in it, with nothing of its own to undo, takes it away.
+// workbook here since, one undo in it, with nothing of its own to undo, takes it away. By session.
 const added = new WeakMap<Session, { tab: string; sheet?: string | undefined }>();
 
 function noteAdded(session: Session, tab: { id: string; sheet?: string | undefined }) {

@@ -52,6 +52,7 @@ import { StylePreview } from './parts/ParagraphPieces.tsx';
 import { previewParagraphs } from './styleSelection.ts';
 import { deepActiveElement } from '../shadow.ts';
 
+// Shared by every editor on the page: kept by document, which is content.
 const styleCache = new WeakMap<
   import('@usual-office/core').Document,
   {

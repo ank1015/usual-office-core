@@ -26,7 +26,8 @@ function pageField(
   );
 }
 
-// A paragraph from the engine is never changed in place: each edit reads new objects.
+// A paragraph from the engine is never changed in place: each edit reads new objects. Shared by
+// every editor on the page: kept by the paragraph, which is content.
 const paragraphJson = new WeakMap<Paragraph, string>();
 /** The paragraph as JSON, made once per paragraph object. */
 export function jsonOf(p: Paragraph) {

@@ -91,6 +91,7 @@ const NO_LAYOUT_CHANGE = new Set([
   'library.published',
 ]);
 
+// By session: each editor's canvas tab has its own.
 const controllers = new WeakMap<CanvasSession, EditController>();
 
 /**

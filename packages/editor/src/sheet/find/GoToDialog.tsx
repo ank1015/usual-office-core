@@ -9,17 +9,18 @@ import { navigateTo } from './navigation.ts';
 import { referenceText, resolveName, resolveReference } from './reference.ts';
 import { openDialog } from '../ribbon/hosts.tsx';
 import { RibbonDialog } from '../ribbon/RibbonDialog.tsx';
-import type { InScope } from '../scope.ts';
+import { type InScope, perEditor } from '../scope.ts';
 import { findIsBuiltIn } from '../panels.ts';
 
 type History = { input: string; entries: string[] };
-const recent = new WeakMap<Sheets, History>();
+/** What was gone to, by workbook: each editor's own. */
+const recentOf = perEditor(() => new WeakMap<Sheets, History>());
 const LIMIT = 10;
 
 function GoToDialog({ close }: { close: () => void }) {
   const editor = useEditor();
   const { workbook, sheets } = editor;
-  const history = recent.get(workbook);
+  const history = recentOf(editor).get(workbook);
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(history?.input ?? '');
   const [sheet, setSheet] = useState(editor.sheet);
@@ -60,7 +61,7 @@ function GoToDialog({ close }: { close: () => void }) {
     }
     const label = referenceText(name, target.range);
     const entries = [label, ...(history?.entries ?? []).filter((entry) => entry !== label)];
-    recent.set(workbook, { input: text.trim(), entries: entries.slice(0, LIMIT) });
+    recentOf(editor).set(workbook, { input: text.trim(), entries: entries.slice(0, LIMIT) });
     close();
     navigateTo(editor, target);
   }

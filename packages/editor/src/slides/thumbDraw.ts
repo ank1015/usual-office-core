@@ -1,6 +1,7 @@
 // When a thumbnail is drawn (SLIDES-RENDER-005): only while it is in the thumbnails pane's view
 // or near it, and, once drawn, drawn again after the frame that shows the edit rather than in it.
 
+// By element: each editor's lists and canvases are its own.
 /** Each list's watcher of what is in view: its thumbnails' canvases, and a screen's height more. */
 const watchers = new WeakMap<Element, IntersectionObserver>();
 const inView = new WeakMap<Element, boolean>();

@@ -49,6 +49,7 @@ function runStops(run: GlyphRun): Stop[] {
   return stops;
 }
 
+// Shared by every editor on the page: kept by the laid-out line, which is content.
 const lineCache = new WeakMap<TextLine, Stop[]>();
 
 /** Every caret stop on a line, the trailing spaces past its last run included. */

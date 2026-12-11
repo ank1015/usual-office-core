@@ -81,6 +81,7 @@ function orElements(
  * The last ⌘D's copies and where their frames were, for Figma's repeat: ⌘D on copies that were
  * moved since places the next copies at the same offset from them (CANVAS-STAGE-017).
  */
+// By session: each editor's canvas tab has its own.
 const repeats = new WeakMap<CanvasSession, { copies: string[]; from: Map<string, Point> }>();
 
 type Point = { x: number; y: number };

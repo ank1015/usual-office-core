@@ -3,6 +3,7 @@ import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { replaceOps } from '../find.ts';
 import { createContext, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { piecesById, rangeOf } from '../dom.ts';
+import { showHighlight } from '../highlights.ts';
 import { type DocState, useDocView, useDocState } from '../docState.ts';
 import { caretAt, textOf, type Place } from '../model.ts';
 type SpellingWord = Place & { word: string };
@@ -12,6 +13,7 @@ const loadDictionary = () => import('../../proofing/spelling.ts');
 
 export const CellSpelling = createContext<(at: Place) => MenuEntry[]>(() => []);
 
+// Shared by every editor on the page: kept by paragraph, which is content.
 const paragraphIssuesCache = new WeakMap<
   Paragraph,
   { dictionary: Dictionary; ignored: ReadonlySet<string>; issues: readonly MarkedWord[] }
@@ -60,6 +62,8 @@ export function useSpelling(content: RefObject<HTMLElement | null>) {
     const container = content.current;
     if (!container) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // This part's squiggles among the page's: another editor's stay.
+    const owner = {};
     function run() {
       const liveIndex = indexRef.current;
       const dict = dictionaryRef.current;
@@ -69,7 +73,7 @@ export function useSpelling(content: RefObject<HTMLElement | null>) {
       if (!root || !liveIndex || !dict || !globalThis.CSS?.highlights) return;
       const liveIgnored = ignoredRef.current;
       const byId = piecesById(root);
-      const highlight = new Highlight();
+      const ranges: AbstractRange[] = [];
       for (const id of byId.keys()) {
         const paragraph = liveIndex.paragraph(id);
         if (!paragraph) continue;
@@ -79,10 +83,10 @@ export function useSpelling(content: RefObject<HTMLElement | null>) {
             { paragraph: id, at },
             { paragraph: id, at: at + word.length },
           );
-          if (range) highlight.add(range);
+          if (range) ranges.push(range);
         }
       }
-      CSS.highlights.set('doc-spelling', highlight);
+      showHighlight('doc-spelling', owner, ranges);
     }
     function schedule() {
       clearTimeout(timer);
@@ -96,7 +100,7 @@ export function useSpelling(content: RefObject<HTMLElement | null>) {
       clearTimeout(timer);
       scheduleRef.current = undefined;
       observer.disconnect();
-      CSS.highlights.delete('doc-spelling');
+      showHighlight('doc-spelling', owner, undefined);
     };
   }, [content, dictionary]);
 

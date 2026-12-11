@@ -1,7 +1,7 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useState } from 'react';
 
 import { DEFAULT_FONT_SIZE } from '../cellStyle.ts';
-import { painting, snapshot, subscribe, togglePaint } from '../clipboard.ts';
+import { painting, togglePaint, useOwnClipboard } from '../clipboard.ts';
 import { useEditor } from '../editor.tsx';
 import { Button, ComboBox, MenuButton } from '../../editor/ribbon/controls.tsx';
 import { colorEntries } from '../ribbon/home/colors.tsx';
@@ -27,7 +27,7 @@ export function MiniToolbar() {
   const editor = useEditor();
   const format = activeFormat(editor);
   const size = format.fontSize ?? DEFAULT_FONT_SIZE;
-  const painter = painting(useSyncExternalStore(subscribe, snapshot), editor);
+  const painter = painting(useOwnClipboard(editor), editor);
   const [pen, setPen] = useState<Border>({ style: 'solid', color: '#000000' });
   function applyBorder(preset: (typeof BORDER_PRESETS)[number]) {
     editor.apply(

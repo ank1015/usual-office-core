@@ -8,6 +8,7 @@ import { pixels } from '../pages.ts';
 
 type Bounds = { x: number; y: number; width: number; height: number };
 type Band = { side: 'left' | 'right'; width: number; top: number; bottom: number };
+// Never changed: what a part with no drawings reads.
 const noBands = new Map<string, Band[]>();
 const noTwoSidedPages = new Set<number>();
 const Reservations = createContext<ReadonlyMap<string, Band[]>>(new Map());

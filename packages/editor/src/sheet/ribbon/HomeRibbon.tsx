@@ -6,7 +6,7 @@ import { may, protectedSheet, selectionEditable } from '../protection/policy.ts'
 // Insert · Format (Delete in ⋯) | AutoSum · Sort & Filter · Find & Select (Clear in ⋯).
 
 import type { Border } from '@usual-office/core/sheets';
-import { type CSSProperties, useEffect, useState, useSyncExternalStore } from 'react';
+import { type CSSProperties, useEffect, useState } from 'react';
 
 import { DEFAULT_FONT_SIZE } from '../cellStyle.ts';
 import {
@@ -14,9 +14,8 @@ import {
   paintSelection,
   painting,
   pasteFromMenu,
-  snapshot,
-  subscribe,
   togglePaint,
+  useOwnClipboard,
 } from '../clipboard.ts';
 import { applyDrawingFormat } from './insert/drawingActions.ts';
 import { useObjects } from './insert/objectStore.ts';
@@ -79,7 +78,8 @@ const BOTTOM_BORDER = { preset: 'bottom', name: 'Bottom Border', icon: 'border-b
 
 /** Whether Format Painter waits for a selection to paint. */
 function usePainting() {
-  return painting(useSyncExternalStore(subscribe, snapshot), useEditor());
+  const editor = useEditor();
+  return painting(useOwnClipboard(editor), editor);
 }
 
 /**

@@ -159,10 +159,12 @@ function deletePicked(cx: ActionContext): void {
  * copies that were moved since gives the next copies the same offset (CANVAS-EDIT-037).
  */
 type Repeat = { frame: string; copies: readonly string[]; from: Box };
-// Kept across hot updates of this module (dev), so a Cmd+D after one still repeats.
+// By session: each editor's canvas tab has its own. Kept across hot updates of this module
+// (dev), so a Cmd+D after one still repeats.
 const repeats: WeakMap<CanvasSession, Repeat> = ((globalThis as Record<symbol, unknown>)[
   Symbol.for('uo.canvas.duplicateRepeats')
 ] ??= new WeakMap()) as WeakMap<CanvasSession, Repeat>;
+// Shared by every editor on the page: it only makes each duplicate's key unique.
 let duplicates = 0;
 
 /** A move of a layer: styles that only place it. */
@@ -178,6 +180,7 @@ const placesOnly = (op: Op) => {
  * Figma repeats the offset only when the copies were just moved: any other edit since (text,
  * styles, another layer) ends the repeat, so a later Cmd+D makes copies in place.
  */
+// By session: each editor's canvas tab has its own.
 const watched = new WeakSet<CanvasSession>();
 function watchRepeats(session: CanvasSession): void {
   if (watched.has(session)) return;

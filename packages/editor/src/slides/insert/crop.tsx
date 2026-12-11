@@ -21,6 +21,7 @@ import { eventElement } from '../../shadow.ts';
 
 type Box = { x: number; y: number; width: number; height: number };
 
+// By view: each editor crops on its own.
 const cropping = new WeakMap<SlidesView, string>();
 // Shared by every editor on the page: what is cropped is kept by view; a change is news to all.
 const listeners = new Set<() => void>();

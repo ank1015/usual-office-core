@@ -35,6 +35,7 @@ function dataUrl(canvas: Canvas, asset: string, mime: string): string {
   return `data:${mime};base64,${btoa(binary)}`;
 }
 
+// By canvas: an asset's URL, kept by content, whichever editor shows it.
 const urls = new WeakMap<Canvas, Map<string, string>>();
 
 /**

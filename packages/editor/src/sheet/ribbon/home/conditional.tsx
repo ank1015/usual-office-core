@@ -39,11 +39,12 @@ import {
 } from './conditionalVisuals.tsx';
 import './conditional.css';
 import { openPane } from '../hosts.tsx';
+import { perEditor } from '../../scope.ts';
 
-// Shared by every editor on the page, as a preference is: the rule tab last chosen, and a
-// counter that only makes each pane's key unique.
-let lastTab: RuleTab = 'highlight';
+// Shared by every editor on the page: it only makes each pane's key unique.
 let nextPane = 0;
+/** The rule tab last chosen, where New Rule starts: each editor's own. */
+const lastTabOf = perEditor(() => ({ tab: 'highlight' as RuleTab }));
 
 function openConditionalPane(editor: Editor, effect?: ConditionalEffect) {
   let beforeClose: Parameters<RegisterClose>[0];
@@ -88,14 +89,12 @@ function ConditionalPane({
 }
 
 function newRule(editor: Editor) {
-  return { effect: startEffect(lastTab), ranges: editor.ranges };
+  return { effect: startEffect(lastTabOf(editor).tab), ranges: editor.ranges };
 }
 
 function setRule(editor: Editor, effect: ConditionalEffect) {
-  lastTab =
-    effect.type === 'dataBar' || effect.type === 'colorScale' || effect.type === 'icons'
-      ? effect.type
-      : lastTab;
+  if (effect.type === 'dataBar' || effect.type === 'colorScale' || effect.type === 'icons')
+    lastTabOf(editor).tab = effect.type;
   editor.apply({
     type: 'setConditionalRule',
     sheet: editor.sheet,
@@ -200,7 +199,7 @@ function RulesOnSheet({
           registerClose={registerClose}
           onCancel={() => setDraft(undefined)}
           onFinish={(tab, ranges) => {
-            lastTab = tab;
+            lastTabOf(editor).tab = tab;
             if (!intersects(ranges, editor.ranges)) setScope('sheet');
             setDraft(undefined);
           }}
@@ -437,7 +436,7 @@ export function conditionalEntries(editor: Editor): MenuEntry[] {
     {
       label: 'New Rule',
       icon: 'cf-new-rule',
-      run: () => openConditionalPane(editor, startEffect(lastTab)),
+      run: () => openConditionalPane(editor, startEffect(lastTabOf(editor).tab)),
     },
     {
       label: 'Clear Rules',

@@ -59,6 +59,7 @@ function collect(body: DocIndex) {
   return { byParagraph, notes, references, boxes };
 }
 
+// Shared by every editor on the page: kept by index, which is content.
 const cached = new WeakMap<DocIndex, ReturnType<typeof collect>>();
 
 export function partsOf(body: DocIndex) {
@@ -121,6 +122,7 @@ export function noteName(note: DocNote, label = note.label) {
 }
 
 /** Undo can return the caret to a different part than the one currently open. */
+// Shared by every editor on the page: kept by index, which is content.
 const allIndexes = new WeakMap<DocIndex, DocIndex>();
 export function allParagraphs(body: DocIndex) {
   const previous = allIndexes.get(body);

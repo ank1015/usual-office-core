@@ -50,6 +50,7 @@ const importError = (error: unknown) =>
   `The import failed: ${error instanceof Error ? error.message : String(error)}`;
 
 /** The picker's input while it is open, in the document so a test driver can set its files. */
+// Per page by nature: the browser shows one file picker at a time.
 let picking: { input: HTMLInputElement; done: (files: File[]) => void } | null = null;
 
 /** Opens the system's file picker; `accept` as an input takes it. */

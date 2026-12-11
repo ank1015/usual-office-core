@@ -121,6 +121,7 @@ export function focusFirst(menu: HTMLElement) {
   menu.focus();
 }
 
+// By menu element: each editor's menus are its own.
 const searches = new WeakMap<HTMLElement, { query: string; time: number }>();
 
 /** Find the next prefix match in the whole list, including virtualized options. */

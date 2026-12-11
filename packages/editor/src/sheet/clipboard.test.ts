@@ -1,7 +1,16 @@
 import { type Op, type Range, Sheets } from '@usual-office/core/sheets';
 import { describe, expect, test } from 'vitest';
 
-import { copyFromMenu, copyOf, fromTsv, literal, pasteKept, toTsv } from './clipboard.ts';
+import {
+  copyFromMenu,
+  copyOf,
+  dismissible,
+  fromTsv,
+  literal,
+  pasteKept,
+  togglePaint,
+  toTsv,
+} from './clipboard.ts';
 import type { Editor } from './editor.tsx';
 import { CellBorders, CellFormats, SHEET_ROWS, usedEnd } from './sheetData.ts';
 
@@ -19,6 +28,7 @@ function editorOf(workbook: Sheets) {
     sheet,
     version: 0,
     cellInput: {},
+    scope: new Map<object, unknown>(),
     get sheets() {
       return workbook.sheets();
     },
@@ -44,7 +54,6 @@ function editorOf(workbook: Sheets) {
       const list = Array.isArray(ops) ? ops : [ops];
       for (const op of list) workbook.apply(op);
       this.applied += list.length;
-      this.version += 1;
       return true;
     },
     setSelection(selection: Editor['selection']) {
@@ -163,4 +172,36 @@ test('a literal input reads back as the same text', () => {
   for (const text of ['12', ' 1e5 ', 'TRUE', 'false', '=A1', "'quoted", '', '  ', '-.5']) {
     expect(literal(text)).toBe(`'${text}`);
   }
+});
+
+describe('two editors on a page', () => {
+  test('each has its own Format Painter', () => {
+    const one = sheetWithColumn().editor as unknown as Editor;
+    const two = sheetWithColumn().editor as unknown as Editor;
+    togglePaint(one);
+    togglePaint(two);
+    expect(dismissible(one)).toBe(true);
+    expect(dismissible(two)).toBe(true);
+    // Turned off in one, it still waits in the other.
+    togglePaint(one);
+    expect(dismissible(one)).toBe(false);
+    expect(dismissible(two)).toBe(true);
+    togglePaint(two);
+  });
+
+  test("a copy in one leaves the other's Paste Options", () => {
+    const { editor: one } = sheetWithColumn();
+    const { editor: two } = sheetWithColumn();
+    one.select(range(0, 0));
+    copyFromMenu(one as unknown as Editor, false);
+    one.select(range(0, 3));
+    pasteKept(one as unknown as Editor, 'all');
+    // Drawn again after the paste, as an editor is after an edit.
+    one.version += 1;
+    expect(dismissible(one as unknown as Editor)).toBe(true);
+    // The other editor copies: the clipboard's mark goes there, the options stay here.
+    two.select(range(2, 0));
+    copyFromMenu(two as unknown as Editor, false);
+    expect(dismissible(one as unknown as Editor)).toBe(true);
+  });
 });
