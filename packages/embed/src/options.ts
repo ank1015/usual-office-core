@@ -13,7 +13,7 @@ import type { RemoteBackend } from '@usual-office/core/backend';
 
 /** Where the editor keeps workbooks. */
 export type Storage =
-  /** Only while the page is open: a database of this page's own, deleted after. */
+  /** Only while the page is open: kept in the page's memory, written nowhere. */
   | 'memory'
   /** On the device, in the page's origin, as the app keeps them. */
   | 'indexeddb'

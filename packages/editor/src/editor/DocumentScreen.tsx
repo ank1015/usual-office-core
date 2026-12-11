@@ -30,9 +30,9 @@ import { EditorStoreContext as SheetStoreContext } from '../sheet/editorContext.
 import {
   canvasKind,
   dismissImportNote,
-  type FileRecord,
-  type StoredDocument,
-} from '@usual-office/session/indexeddb';
+  type TabFile as FileRecord,
+  type TabFile as StoredDocument,
+} from '../workbook/files.ts';
 import { getCanvasChunk, getDocChunk, getSheetChunk, getSlidesChunk } from './chunks.ts';
 import type { WorkbookUndo } from './editor.tsx';
 import { EditorFocus } from './editorFocus.ts';
@@ -423,10 +423,8 @@ function ImportNotice({ file }: { file: FileRecord }) {
       <button
         aria-label="Dismiss import information"
         onClick={() => {
-          void dismissImportNote(file.id).then(
-            () => setImportNote(undefined),
-            (error) => showToast(String(error)),
-          );
+          dismissImportNote(file.id);
+          setImportNote(undefined);
         }}
       >
         ×

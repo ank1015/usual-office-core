@@ -3,7 +3,7 @@ import { type SheetScope, useSheetScope } from './scope.ts';
 import { intersects, firstSelectable, resolvedPolicy } from './protection/policy.ts';
 import { clampZoom, readSheetZoom, saveSheetZoom } from './bottom/zoom.ts';
 import type { BookOp } from '@usual-office/core/book';
-import type { Envelope } from '@usual-office/session';
+import type { Envelope } from './SheetBook.ts';
 import {
   type Applied,
   type DataLink,
@@ -44,7 +44,8 @@ import {
   type TableExpansion,
 } from './table/tableActions.ts';
 import { showProtectionToast } from './toast.tsx';
-import { canUndoAdded, undoAdded } from '@usual-office/session';
+import { useEditorInstance } from '../host.tsx';
+import { canUndoAdded, undoAdded } from '../workbook/tabOps.ts';
 
 /** How many changes can be undone. */
 const HISTORY = 100;
@@ -588,6 +589,9 @@ export function useEditorState(
   requested: string | undefined,
   revision: number,
 ): Editor {
+  // The workbook's session: an undo with none of the editor's steps left takes back the tab
+  // the session just added (none in a page with no session).
+  const { session } = useEditorInstance();
   const [history, setHistory] = useState<{ undos: Step[]; redos: Step[] }>({
     undos: [],
     redos: [],
@@ -957,7 +961,7 @@ export function useEditorState(
     const from = direction === 'undo' ? undos : redos;
     const entry = from.at(-1);
     if (entry === undefined) {
-      if (direction === 'undo') void undoAdded(sheet);
+      if (direction === 'undo' && session) void undoAdded(session, sheet);
       return;
     }
     const result = commit(entry.ops, direction === 'undo', entry.book);
@@ -1023,7 +1027,7 @@ export function useEditorState(
         setVersion((v) => v + 1);
         record({ undos: [], redos: [] });
       },
-      canUndo: history.undos.length > 0 || canUndoAdded(sheet),
+      canUndo: history.undos.length > 0 || (!!session && canUndoAdded(session, sheet)),
       tableExpansion: tableExpansion?.version === version ? tableExpansion : undefined,
       canRedo: history.redos.length > 0,
       openSheet,

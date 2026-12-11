@@ -21,12 +21,12 @@ const SlidesViewPages = lazy(() =>
   import('./view/SlidesView.tsx').then((m) => ({ default: m.SlidesViewPages })),
 );
 
-/** A slides tab of a workbook as it prints, read-only: its slides, for previews and thumbnails. It reads the workbook as last saved and follows its changes; it changes nothing. */
-export function SlidesView({ book, tab, label, className, ...shown }: SlidesViewProps) {
+/** A slides tab of a workbook as it prints, read-only: its slides, for previews and thumbnails. It reads the tab from the session and follows its changes; it changes nothing. */
+export function SlidesView({ session, tab, label, className, ...shown }: SlidesViewProps) {
   return (
-    <ViewRoot kind="slides" book={book} tab={tab} label={label} className={className}>
+    <ViewRoot kind="slides" session={session} tab={tab} label={label} className={className}>
       <Suspense fallback={<ViewStatus done={false} />}>
-        <SlidesViewPages book={book} tab={tab} {...shown} />
+        <SlidesViewPages session={session} tab={tab} {...shown} />
       </Suspense>
     </ViewRoot>
   );

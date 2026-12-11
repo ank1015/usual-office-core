@@ -14,15 +14,16 @@ import {
   useState,
 } from 'react';
 
-import { followLog, watchSaves } from '@usual-office/session/indexeddb';
+import type { Session } from '@usual-office/session';
 
 import { EditorHostProvider, type EditorHost, type EditorKind } from '../host.tsx';
 import './view.css';
 
 /** What every viewer takes. */
 export type ViewProps = {
-  /** The workbook's ID. */
-  book: string;
+  /** The open workbook (`openWorkbook({ backend, id, author, lazy: true })`): the viewer reads
+   * the tab from it, again as it changes, and does not close it. */
+  session: Session;
   /** The tab's ID. */
   tab: string;
   /** How large the pages are drawn, 1 their own size. None: fitted to `width`, or to the width
@@ -56,12 +57,12 @@ const RoomContext = createContext(0);
 /** A viewer's root and host. */
 export function ViewRoot({
   kind,
-  book,
+  session,
   tab,
   label,
   className,
   children,
-}: Pick<ViewProps, 'book' | 'tab' | 'label' | 'className'> & {
+}: Pick<ViewProps, 'session' | 'tab' | 'label' | 'className'> & {
   kind: EditorKind;
   children: ReactNode;
 }) {
@@ -70,7 +71,7 @@ export function ViewRoot({
   const [room, setRoom] = useState(0);
   const host = useMemo<EditorHost>(
     () => ({
-      route: { page: 'doc', book, id: tab },
+      route: { page: 'doc', book: session.id, id: tab },
       // A viewer goes nowhere: what it shows is the host's to choose.
       navigate: () => {},
       mode: 'view',
@@ -78,9 +79,10 @@ export function ViewRoot({
       services: {},
       root,
       instances,
+      session,
       showKind: () => {},
     }),
-    [book, tab, instances],
+    [session, tab, instances],
   );
   useLayoutEffect(() => {
     const element = root.current;
@@ -119,13 +121,12 @@ export function useZoom(pageWidth: number, { scale, width }: Pick<ViewProps, 'sc
 }
 
 /**
- * What a viewer shows of the stored workbook: `read` reads it, again when changes to the
- * workbook are accepted or its content is saved, here or on another page. `free` lets go of
- * what a value holds (object URLs) once another replaces it. `key` names what is read: a new
- * one reads afresh.
+ * What a viewer shows of the workbook: `read` reads it, again when the workbook changes, here or
+ * in another copy. `free` lets go of what a value holds (object URLs) once another replaces it.
+ * `key` names what is read: a new one reads afresh.
  */
 export function useStored<T>(
-  book: string,
+  session: Session,
   key: string,
   read: () => Promise<T | undefined>,
   free?: (value: T) => void,
@@ -139,7 +140,7 @@ export function useStored<T>(
   useLayoutEffect(() => {
     latest.current = { read, free };
   });
-  const reads = `${book}\n${key}`;
+  const reads = `${session.id}\n${key}`;
   useEffect(() => {
     let live = true;
     let shown: T | undefined;
@@ -172,19 +173,14 @@ export function useStored<T>(
       timer = setTimeout(() => void load(), 150);
     };
     void load();
-    const stops = [
-      followLog(book, again),
-      watchSaves((notice) => {
-        if (notice.book === book) again();
-      }),
-    ];
+    const stop = session.on('change', again);
     return () => {
       live = false;
       clearTimeout(timer);
-      for (const stop of stops) stop();
+      stop();
       if (shown !== undefined) latest.current.free?.(shown);
     };
-  }, [book, reads]);
+  }, [session, reads]);
   const mine = state?.key === reads ? state : undefined;
   return { value: mine?.value, done: mine !== undefined, error: mine?.error };
 }

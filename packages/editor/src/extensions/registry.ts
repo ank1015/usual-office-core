@@ -16,6 +16,7 @@ import {
   type EditorKind,
   instanceOf,
   openLink,
+  sessionOf,
   useEditorInstance,
 } from '../host.tsx';
 import { selectionOf } from '../selection.ts';
@@ -160,7 +161,13 @@ class Extensions {
   context(): ExtensionContext {
     const host = this.host;
     const editor = this.#instance();
+    // Read when used: an editor with no session (a test's) throws only if one is asked for.
+    const session = () => host?.session ?? sessionOf(editor);
     return {
+      get session() {
+        return session();
+      },
+      change: () => session().change(),
       book: host?.route.book ?? '',
       tab: host?.route.id,
       kind: this.kind,

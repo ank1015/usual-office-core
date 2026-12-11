@@ -5,7 +5,7 @@
 import type { Op } from '@usual-office/core';
 
 import { withEdit } from '@usual-office/session';
-import type { HistoryEntry } from '@usual-office/session/indexeddb';
+import type { HistoryEntry } from '@usual-office/session';
 
 export { withEdit };
 

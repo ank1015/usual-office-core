@@ -1,6 +1,6 @@
 // The workbook file (DOCS-BOOK-010): Download a copy writes the whole workbook as one `.uoffice`
 // file, Export some of its tabs, and opening one makes a new workbook with the same tabs. The
-// format is `@usual-office/core/io`'s; this is the app's glue to its storage.
+// format is `@usual-office/core/io`'s; this is the editor's glue to its backend.
 
 import { load } from '@usual-office/core';
 import { Canvas } from '@usual-office/core/canvas';
@@ -13,7 +13,9 @@ import {
 } from '@usual-office/core/io';
 
 import { fileName, saveBlob } from '../editor/ribbon/download.ts';
-import { openWorkbookFile, workbookFile } from '@usual-office/session/indexeddb';
+import type { Backend } from '@usual-office/core/backend';
+import type { Session } from '@usual-office/session';
+import { openWorkbookFile, workbookFile } from '../workbook/create.ts';
 import { chosenSheetsJson } from './exportSheets.ts';
 
 export const WORKBOOK_EXTENSION = WORKBOOK_FILE_EXTENSION;
@@ -24,12 +26,12 @@ const REFUSED = "This file isn't a Usual Office workbook.";
  * file then named as given (DOCS-BOOK-010).
  */
 export async function downloadWorkbook(
-  book: string,
+  session: Session,
   flush?: () => Promise<void>,
   only?: { ids: ReadonlySet<string>; name: string },
 ) {
   await Promise.all([load({ engines: ['book'] }), flush?.()]);
-  const whole = await workbookFile(book);
+  const whole = await workbookFile(session);
   if (
     only &&
     whole.sheets !== null &&
@@ -62,8 +64,8 @@ function validCanvas(json: string): boolean {
   }
 }
 
-/** Opens a workbook file as a new workbook, or refuses it. */
-export async function openWorkbook(file: File) {
+/** Opens a workbook file as a new workbook in `backend`, or refuses it. */
+export async function openWorkbook(backend: Backend, file: File) {
   const [text] = await Promise.all([file.text(), load({ engines: ['book'] })]);
   let read: WorkbookFile;
   try {
@@ -76,5 +78,5 @@ export async function openWorkbook(file: File) {
     await load({ engines: ['canvas'] });
     if (!canvases.every(validCanvas)) throw new Error(REFUSED);
   }
-  return openWorkbookFile(read);
+  return openWorkbookFile(backend, read);
 }

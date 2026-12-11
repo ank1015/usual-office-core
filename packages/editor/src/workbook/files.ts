@@ -1,6 +1,7 @@
 // A workbook's tabs as the editors show them (decision 0046): read from the open session's book,
 // one entry per tab in order, with the names of the workbook and its kinds the editors use.
 
+import type { WorkbookSummary } from '@usual-office/core/backend';
 import type { Tab } from '@usual-office/core/book';
 import type { Session } from '@usual-office/session';
 
@@ -27,6 +28,10 @@ export type TabFile = {
   group?: DocGroup | null;
   /** What an import could not bring over, shown with the tab once (`importNote`). */
   importNote?: string;
+  /** When the workbook was made and last changed (ms since the epoch), as its backend lists
+   * it (`workbookTimes`); when the session opened it, for a backend that does not. */
+  createdAt: number;
+  updatedAt: number;
 };
 
 /** Whether a tab is kept by the canvas engine: a canvas or an HTML tab's page canvas. */
@@ -69,7 +74,11 @@ export function dismissImportNote(tab: string): void {
 }
 
 /** A book's tab as the editors show it. */
-export function tabFile(book: { id: string; name: string }, t: Tab, at: number): TabFile {
+export function tabFile(
+  book: { id: string; name: string; createdAt: number; updatedAt: number },
+  t: Tab,
+  at: number,
+): TabFile {
   const kind =
     t.kind === 'sheet'
       ? 'sheet'
@@ -89,13 +98,40 @@ export function tabFile(book: { id: string; name: string }, t: Tab, at: number):
     color: t.color ?? null,
     hidden: !!t.hidden,
     ...(note && { importNote: note }),
+    createdAt: book.createdAt,
+    updatedAt: book.updatedAt,
   };
+}
+
+// Each session's workbook's times, as its backend listed them (`workbookTimes`).
+const times = new WeakMap<Session, { createdAt: number; updatedAt: number }>();
+
+/** The workbook's times from its backend's list, kept for `tabFiles`. Saving after that
+ * changes `updatedAt` in the file status the editors publish, not here. */
+export async function workbookTimes(
+  session: Session,
+): Promise<{ createdAt: number; updatedAt: number }> {
+  const known = times.get(session);
+  if (known) return known;
+  const listed = await session.backend.list().then(
+    (all) => all.find((w) => w.id === session.id),
+    () => undefined,
+  );
+  const now = Date.now();
+  const found = { createdAt: listed?.createdAt ?? now, updatedAt: listed?.updatedAt ?? now };
+  times.set(session, found);
+  return found;
 }
 
 /** The workbook's tabs, in order. */
 export function tabFiles(session: Session): TabFile[] {
   const value = session.workbook.book.value;
-  const book = { id: session.id, name: value.name };
+  const now = Date.now();
+  const book = {
+    id: session.id,
+    name: value.name,
+    ...(times.get(session) ?? { createdAt: now, updatedAt: now }),
+  };
   return value.tabs.map((t, i) => tabFile(book, t, i));
 }
 
@@ -140,4 +176,9 @@ export { groupsOf };
 export function newGroupName(docs: readonly Pick<TabFile, 'group'>[]) {
   const used = new Set(groupsOf(docs).map((g) => g.name.toLowerCase()));
   for (let n = 1; ; n++) if (!used.has('group ' + n)) return 'Group ' + n;
+}
+
+/** Workbooks, the last opened first (when the backend keeps it, else the last changed). */
+export function recentWorkbooks(all: readonly WorkbookSummary[]): WorkbookSummary[] {
+  return all.toSorted((a, b) => (b.openedAt ?? b.updatedAt) - (a.openedAt ?? a.updatedAt));
 }

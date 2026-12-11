@@ -2,19 +2,15 @@ import type { Accepted } from '@usual-office/core/backend';
 import type { BookOp, Change, Part } from '@usual-office/core/book';
 import type { Op, Summary, Sheets } from '@usual-office/core/sheets';
 import {
-  saveSheetVersion,
-  type HistoryEntry,
-  type SheetVersion,
-} from '@usual-office/session/indexeddb';
-import { VERSION_MS } from '@usual-office/session/indexeddb';
-import {
   bookOpsForGrids,
   GONE,
   gridSheets,
-  type Envelope,
-  type LoadedGrids,
-  type OpenWorkbook,
+  type HistoryEntry,
+  type OpenedEngine,
+  type Session,
 } from '@usual-office/session';
+import { onTabsChanged } from '../workbook/tabOps.ts';
+import { VERSION_MS, type Version } from '../workbook/versions.ts';
 import { showToast } from '../editor/toast.tsx';
 import { currentAuthor } from '../editor/comments/author.ts';
 import { rangeText } from './ribbon/data/region.ts';
@@ -41,13 +37,18 @@ export type GridsUndo = {
   forget(): void;
 };
 
-/** The page's grids: every sheet tab's, kept by the workbook's log (spec/changes "The log"). */
+/** A change's envelope: what the sheet editor applies its operations under. */
+export type Envelope = ReturnType<Session['envelope']>;
+
+/** The editor's grids: every sheet tab's, opened from its session (decision 0046). */
 export class SheetBook {
   readonly model: Sheets;
-  readonly id: string;
-  readonly workbook: OpenWorkbook;
+  /** The grids' content as the backend names it. */
+  readonly id = 'sheets';
+  readonly session: Session;
+  private readonly opened: OpenedEngine<Sheets>;
   private listeners = new Set<() => void>();
-  versions: SheetVersion[];
+  versions: Version[];
   history: HistoryEntry[];
   revision = 0;
   private stamp = 0;
@@ -67,52 +68,79 @@ export class SheetBook {
   /** The editor the book is shown in, which sets it: where its toasts show. */
   editor: EditorInstance | undefined;
   private stop: () => void;
+  /** The change this book is recording: its own, already shown. */
+  private recording: string | undefined;
 
-  constructor(workbook: OpenWorkbook, loaded: LoadedGrids) {
-    this.workbook = workbook;
-    this.model = loaded.model;
-    this.id = loaded.id;
+  /** The grids at the session's revision; undefined when the workbook has none. */
+  static async open(session: Session): Promise<SheetBook | undefined> {
+    const opened = await session.open<Sheets>('sheets');
+    if (!opened) return undefined;
+    const versions = await session.versions('sheets').catch(() => []);
+    return new SheetBook(session, opened, versions);
+  }
+
+  constructor(session: Session, opened: OpenedEngine<Sheets>, versions: Version[]) {
+    this.session = session;
+    this.opened = opened;
+    this.model = opened.engine;
     this.snapshotMs = 0;
-    this.needsFull = !loaded.fromBinary;
+    this.needsFull = !opened.fromCheckpoint;
+    this.unfolded = opened.applied > 0;
     this.ids = new Set(this.model.sheets().map((s) => s.id));
-    this.versions = loaded.versions;
-    this.history = loaded.history;
-    this.stop = workbook.subscribe({
-      changed: (applied) => this.followed(applied),
-      dropped: (change, error) => {
+    this.versions = versions;
+    // Newest first: the changes applied after the content, then what the content kept.
+    this.history = [
+      ...(opened.entries as HistoryEntry[]).toReversed(),
+      ...(opened.history as HistoryEntry[]),
+    ].slice(0, 100);
+    const stops = [
+      session.on('followed', (applied) => this.followed(applied)),
+      // An own change to the grids this book did not make (an extension's, the host's
+      // `session.edit`) is shown as another's is. Tab structure changes come through `tabs`.
+      session.on('change', ({ change, own, history }) => {
+        if (!own || change.id === this.recording) return;
+        if (!change.parts.some((p) => p.kind === 'sheets')) return;
+        if (change.parts.some((p) => p.kind === 'book')) return;
+        this.undo?.forget();
+        this.followed([{ change, revision: session.revision, ...(history && { history }) }]);
+      }),
+      session.on('dropped', (change, error) => {
         // A change to a document, canvas or HTML tab is that tab's to show.
         if (!change.parts.some((p) => p.kind === 'sheets' || p.kind === 'book')) return;
         this.undo?.forget();
         if (error !== GONE) showToast('A workbook change conflicted with this edit.', this.editor);
         this.refreshView();
         this.notify();
-      },
-      reversed: (change, reverse) => {
+      }),
+      session.on('reversed', (change, reverse) => {
         const kept = this.reverses.get(change.id);
         const now = JSON.stringify(sheetsOps(reverse));
         if (kept !== undefined && kept !== now) this.undo?.forget();
         this.reverses.set(change.id, now);
-      },
-      saved: (saved) => {
-        if (saved) {
+      }),
+      session.on('status', (status) => {
+        if (status === 'saved') {
           this.reverses.clear();
           this.unfolded = true;
           this.schedule();
         }
         this.notify();
-      },
-      failed: () => this.notify(),
-      tabs: (reverse) => {
+      }),
+      onTabsChanged(session, (reverse) => {
         this.undo?.tabs(sheetsOps(reverse), bookOps(reverse));
         this.refreshView();
         this.notify();
-      },
-    });
+      }),
+    ];
+    this.stop = () => {
+      for (const stop of stops) stop();
+    };
+    if (this.unfolded) this.schedule();
   }
-  /** "Saved to this device" once every change this page made is accepted (CHANGE-LOG-007). */
+  /** "Saved to this device" once every change this editor made is accepted (CHANGE-LOG-007). */
   get status(): string {
-    if (this.workbook.failed) return 'Not saved';
-    return this.workbook.copy.saved ? 'Saved to this device' : 'Saving…';
+    if (this.session.status === 'offline') return 'Not saved';
+    return this.session.saved ? 'Saved to this device' : 'Saving…';
   }
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
@@ -132,7 +160,7 @@ export class SheetBook {
     for (const fn of this.listeners) fn();
   }
   /** Others' changes were applied to the grids: their history, and the view drawn again. */
-  private followed(applied: Accepted[]) {
+  private followed(applied: readonly Accepted[]) {
     const entries = applied
       .toReversed()
       .flatMap((a) =>
@@ -152,7 +180,7 @@ export class SheetBook {
     this.notify();
   }
   /** The envelope the editor applies its next operations under. */
-  begin = (): Envelope => this.workbook.envelope();
+  begin = (): Envelope => this.session.envelope();
   /**
    * The editor applied `ops` under `change`: they are committed as that change, with the book
    * operations that keep the sheet tabs as the grids' sheets (CHANGE-BOOK-004), or `tabs` for
@@ -169,7 +197,7 @@ export class SheetBook {
     tabs?: BookOp[],
   ): BookOp[] => {
     const envelope = change ?? this.begin();
-    const book = this.workbook.book;
+    const book = this.session.workbook.book;
     const derived = tabs ?? (structure ? bookOpsForGrids(book.value, this.model.sheets()) : []);
     const bookReverse = derived.length ? book.apply(derived) : [];
     if (structure || derived.length) {
@@ -189,7 +217,8 @@ export class SheetBook {
     if (ops.length) reverseParts.push({ kind: 'sheets', ops: reverse });
     if (derived.length) reverseParts.push({ kind: 'book', ops: bookReverse });
     const entries = this.entries(summary);
-    this.workbook.record(
+    this.recording = envelope.id;
+    this.session.record(
       { ...envelope, parts },
       { ...envelope, id: `${envelope.id}:undo`, parts: reverseParts },
       before,
@@ -271,35 +300,36 @@ export class SheetBook {
     this.cancel?.();
     this.cancel = undefined;
     if (this.folding) await this.folding;
-    if (!this.unfolded || !this.workbook.copy.saved) return;
+    if (!this.unfolded || !this.session.saved) return;
     this.unfolded = false;
     this.folding = (async () => {
-      const revision = this.workbook.copy.revision;
+      const session = this.session;
+      const revision = session.revision;
       const started = performance.now();
-      const delta = this.needsFull ? this.model.checkpointFull() : this.model.checkpointDirty();
-      const assetIds = this.model.assetIds();
       const wasReplaced = this.replacedSinceFold;
       const needsVersion =
-        wasReplaced || Date.now() - (this.versions[0]?.at ?? -Infinity) >= VERSION_MS;
-      // Compute any 5-minute or replaceWorkbook snapshot BEFORE opening the IDB write tx so
-      // WASM serialization never stalls an active IndexedDB transaction callback.
-      const versionJson = needsVersion ? this.model.toJson() : undefined;
+        session.keepsVersions &&
+        (wasReplaced || Date.now() - (this.versions[0]?.at ?? -Infinity) >= VERSION_MS);
+      // The content and any version, read together at the revision, before the backend writes.
+      const content = session.foldsCheckpoints
+        ? {
+            of: 'sheets',
+            checkpoint: this.needsFull ? this.model.checkpointFull() : this.model.checkpointDirty(),
+            named: this.model.assetIds(),
+            ...(needsVersion && { version: { json: this.model.toJson() } }),
+          }
+        : { of: 'sheets', json: this.model.toJson(), ...(needsVersion && { version: true }) };
       this.needsFull = false;
       this.replacedSinceFold = false;
       this.snapshotMs = performance.now() - started;
       let changed = false;
       try {
-        const folded = await this.workbook.session.foldGridsCheckpoint(revision, delta, {
-          assetIds,
-          lastVersionAt: this.versions[0]?.at,
-          ...(versionJson !== undefined && { versionJson }),
-        });
-        if (folded?.versions) {
-          this.versions = folded.versions;
-          changed = true;
-        } else if (folded?.needsVersion) {
-          const saved = await saveSheetVersion(this.id, this.workbook.id, this.model.toJson());
-          this.versions = saved.versions;
+        const folded = await session.fold([content], revision);
+        if (!folded) {
+          this.unfolded = true;
+          this.needsFull = true;
+        } else if (needsVersion) {
+          this.versions = await session.versions('sheets');
           changed = true;
         }
       } catch (error) {
@@ -317,16 +347,16 @@ export class SheetBook {
   };
   /** Commits every own change and folds them into the grids' record. */
   flush = async (): Promise<void> => {
-    await this.workbook.flush();
+    await this.session.flush();
     await this.fold();
   };
   keepVersion = async () => {
     this.unfolded = true;
     await this.flush();
-    const result = await saveSheetVersion(this.id, this.workbook.id, this.model.toJson());
-    this.versions = result.versions;
+    if (!this.session.keepsVersions) return false;
+    this.versions = await this.session.saveVersion('sheets', { json: this.model.toJson() });
     this.notify();
-    return result.kept;
+    return true;
   };
   /** The page is hidden or closing: what is accepted is folded at once. */
   checkpoint = () => {
@@ -336,5 +366,16 @@ export class SheetBook {
     this.cancel?.();
     this.cancel = undefined;
     this.stop();
+  }
+  /** Lets the grids go once what is accepted is folded: the session applies no more to them.
+   * A session closed freed them. */
+  async close(): Promise<void> {
+    this.dispose();
+    if (this.session.closed) return;
+    await this.fold().catch(() => undefined);
+    if (this.session.closed) return;
+    this.opened.close();
+    // Freed unless another part of the editor still has the grids open.
+    if (this.session.workbook.engine('sheets') !== this.model) this.model.free();
   }
 }

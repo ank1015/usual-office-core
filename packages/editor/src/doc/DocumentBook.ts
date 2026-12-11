@@ -1,10 +1,15 @@
 import type { Document, Op } from '@usual-office/core';
 import type { Accepted } from '@usual-office/core/backend';
 import type { Change } from '@usual-office/core/book';
-import type { HistoryEntry } from '@usual-office/session/indexeddb';
-import { GONE, type OpenWorkbook, type OpenedTab } from '@usual-office/session';
+import type { Sheets } from '@usual-office/core/sheets';
+import {
+  GONE,
+  ShownUpdates,
+  type HistoryEntry,
+  type OpenedEngine,
+  type Session,
+} from '@usual-office/session';
 import { showToast } from '../editor/toast.tsx';
-import { ShownUpdates } from '@usual-office/session';
 import { withEdit } from './changes/history.ts';
 
 /** The document part's operations of a change, for one tab. */
@@ -20,16 +25,16 @@ export type DocumentUndo = {
 };
 
 /**
- * A document tab the page shows, kept by the workbook's log (spec/changes "The log"): each edit
- * is a change of the tab's document part (CHANGE-LOG-002), others' are applied as they are
- * accepted (CHANGE-LOG-004), and the content is folded into the tab's record after each
- * accepted change paints and when the page is hidden or closed (CHANGE-LOG-006). A link's update
- * in Viewing is shown and not saved (LINK-RESOLVE-003): the model has it, the log does not.
+ * A document tab the editor shows, opened from its session (decision 0046): each edit is a change
+ * of the tab's document part (CHANGE-LOG-002), others' are applied as they are accepted
+ * (CHANGE-LOG-004), and the content is folded into the backend after each accepted change paints
+ * and when the page is hidden or closed (CHANGE-LOG-006). A link's update in Viewing is shown and
+ * not saved (LINK-RESOLVE-003): the model has it, the log does not.
  */
 export class DocumentBook {
   readonly model: Document;
   readonly id: string;
-  readonly workbook: OpenWorkbook;
+  readonly session: Session;
   /** Show Changes' entries, oldest first. */
   history: HistoryEntry[];
   /** Latest accepted revision that touched this document (for revision-keyed undo stash). */
@@ -48,27 +53,39 @@ export class DocumentBook {
   private reverses = new Map<string, string>();
   /** Own changes the editor made by itself (a link's update), not shown when dropped. */
   private quiet = new Set<string>();
-  private opened: OpenedTab<Document>;
+  private opened: OpenedEngine<Document>;
+  /** The change this book is recording: its own, already shown. */
+  private recording: string | undefined;
   private stop: () => void;
   /** Updates shown in Viewing and not saved, taken back while the copy applies to the model. */
   readonly shown: ShownUpdates<Op>;
 
   constructor(
-    workbook: OpenWorkbook,
+    session: Session,
     id: string,
-    opened: OpenedTab<Document>,
+    opened: OpenedEngine<Document>,
     shown: ShownUpdates<Op>,
   ) {
-    this.workbook = workbook;
+    this.session = session;
     this.id = id;
     this.opened = opened;
     this.model = opened.engine;
     this.shown = shown;
-    this.contentRevision = opened.contentRevision;
-    this.history = opened.entries.reduce(withEdit, opened.history);
-    this.stop = workbook.subscribe({
-      changed: (applied) => this.followed(applied),
-      dropped: (change, error) => {
+    this.contentRevision = opened.revision;
+    this.history = (opened.entries as HistoryEntry[]).reduce(
+      withEdit,
+      opened.history as HistoryEntry[],
+    );
+    const stops = [
+      session.on('followed', (applied) => this.followed(applied)),
+      // An own change this book did not make (an extension's, the host's `session.edit`, a tab
+      // structure change) is shown as another's is.
+      session.on('change', ({ change, own, history }) => {
+        if (!own || change.id === this.recording) return;
+        const revision = this.contentRevision;
+        this.followed([{ change, revision, ...(history && { history }) }]);
+      }),
+      session.on('dropped', (change, error) => {
         this.reverses.delete(change.id);
         if (!change.parts.some((p) => p.kind === 'document' && p.tab === id)) return;
         this.undo?.forget();
@@ -76,19 +93,19 @@ export class DocumentBook {
           showToast('A workbook change conflicted with this edit.');
         this.undo?.refresh();
         this.notify();
-      },
-      reversed: (change, reverse) => {
+      }),
+      session.on('reversed', (change, reverse) => {
         const kept = this.reverses.get(change.id);
         if (kept === undefined) return;
         const now = JSON.stringify(docOps(reverse, id));
         if (kept !== now) this.undo?.forget();
         this.reverses.set(change.id, now);
-      },
-      saved: (saved) => {
-        if (saved) {
+      }),
+      session.on('status', (status) => {
+        if (status === 'saved') {
           if (this.pendingOwn) {
             this.pendingOwn = false;
-            this.contentRevision = this.workbook.copy.revision;
+            this.contentRevision = this.session.revision;
             if (this.stashedUndo) this.stashedUndo.revision = this.contentRevision;
           }
           this.reverses.clear();
@@ -96,9 +113,11 @@ export class DocumentBook {
           this.schedule();
         }
         this.notify();
-      },
-      failed: () => this.notify(),
-    });
+      }),
+    ];
+    this.stop = () => {
+      for (const stop of stops) stop();
+    };
     // The tab's record is behind the log: it is brought up to it once (CHANGE-LOG-006).
     if (opened.applied) {
       this.unfolded = true;
@@ -106,8 +125,8 @@ export class DocumentBook {
     }
   }
 
-  /** A document tab's engine at the copy's revision; undefined when the tab has no content. */
-  static async open(workbook: OpenWorkbook, id: string): Promise<DocumentBook | undefined> {
+  /** A document tab's engine at the session's revision; undefined when the tab has no content. */
+  static async open(session: Session, id: string): Promise<DocumentBook | undefined> {
     let book: DocumentBook | undefined;
     let model: Document | undefined;
     const shown = new ShownUpdates<Op>(
@@ -120,19 +139,23 @@ export class DocumentBook {
       },
     );
     // What the copy applies to the model, it applies without the updates only shown.
-    const opened = await workbook.openDocument(id, (engine) => {
-      model = engine;
-      return {
-        applyPart: (ops) => {
-          shown.hold();
-          return { reverse: engine.apply(ops as Op[]) };
-        },
-        toJsonWithAssets: () => engine.toJsonWithAssets(),
-        checkpointPacked: () => engine.checkpointPacked(),
-      };
+    const opened = await session.open<Document>(id, {
+      wrap: (engine) => {
+        model = engine;
+        return {
+          kind: 'document',
+          applyPart: (ops) => {
+            shown.hold();
+            return { reverse: engine.apply(ops as Op[]) };
+          },
+          toJsonWithAssets: () => engine.toJsonWithAssets(),
+          checkpointPacked: () => engine.checkpointPacked(),
+        };
+      },
     });
     if (!opened) return undefined;
-    book = new DocumentBook(workbook, id, opened, shown);
+    model = opened.engine;
+    book = new DocumentBook(session, id, opened, shown);
     return book;
   }
 
@@ -146,8 +169,8 @@ export class DocumentBook {
 
   /** "Saved to this device" once every change this page made is accepted (CHANGE-LOG-007). */
   get status(): 'saved' | 'saving' | 'failed' {
-    if (this.workbook.failed) return 'failed';
-    return this.workbook.copy.saved ? 'saved' : 'saving';
+    if (this.session.status === 'offline') return 'failed';
+    return this.session.saved ? 'saved' : 'saving';
   }
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
@@ -168,7 +191,7 @@ export class DocumentBook {
   }
 
   /** Others' changes were applied: those to this document are shown, with their history. */
-  private followed(applied: Accepted[]) {
+  private followed(applied: readonly Accepted[]) {
     let mine = false;
     for (const a of applied) {
       if (!a.change.parts.some((p) => p.kind === 'document' && p.tab === this.id)) continue;
@@ -217,16 +240,17 @@ export class DocumentBook {
   }
 
   private commit(ops: readonly Op[], reverse: readonly Op[], entry: HistoryEntry | undefined) {
-    const envelope = this.workbook.envelope();
+    const envelope = this.session.envelope();
     const tab = this.id;
-    this.workbook.record(
+    this.recording = envelope.id;
+    this.session.record(
       { ...envelope, parts: [{ kind: 'document', tab, ops: [...ops] }] },
       {
         ...envelope,
         id: `${envelope.id}:undo`,
         parts: [{ kind: 'document', tab, ops: [...reverse] }],
       },
-      this.workbook.grids?.lastChange(),
+      (this.session.workbook.engine('sheets') as Sheets | undefined)?.lastChange(),
       entry ? { history: [{ tab, entries: [entry] }] } : undefined,
     );
     this.reverses.set(envelope.id, JSON.stringify(reverse));
@@ -261,24 +285,34 @@ export class DocumentBook {
     this.cancel?.();
     this.cancel = undefined;
     if (this.folding) await this.folding;
-    if (!this.unfolded || !this.workbook.copy.saved) return;
+    if (!this.unfolded || !this.session.saved) return;
     this.unfolded = false;
-    const revision = this.workbook.copy.revision;
-    // Without what is only shown: the checkpoint never has it.
+    const revision = this.session.revision;
+    // Without what is only shown: the content folded never has it.
     const full = this.needsFull;
-    const { delta, assetIds } = this.shown.without(() => ({
-      delta: full ? this.model.checkpointFull() : this.model.checkpointDirty(),
-      assetIds: this.model.assetIds(),
-    }));
+    const binary = this.session.foldsCheckpoints;
+    const content = this.shown.without(() =>
+      binary
+        ? {
+            of: this.id,
+            checkpoint: full ? this.model.checkpointFull() : this.model.checkpointDirty(),
+            named: this.model.assetIds(),
+            history: this.history,
+          }
+        : { of: this.id, json: this.model.toJson(), history: this.history },
+    );
     this.needsFull = false;
     const statusBefore = this.status;
-    this.folding = this.workbook.session
-      .foldTabCheckpoint(revision, this.id, 'document', delta, {
-        history: this.history,
-        assetIds,
-      })
+    this.folding = this.session
+      .fold([content], revision)
       .then(
-        () => undefined,
+        (folded) => {
+          // A checkpoint taken and not folded is lost from the next one: the next is full.
+          if (!folded) {
+            this.unfolded = true;
+            this.needsFull = true;
+          }
+        },
         (error: unknown) => {
           this.unfolded = true;
           this.needsFull = true;
@@ -294,7 +328,7 @@ export class DocumentBook {
 
   /** Commits every own change and folds them into the tab's record. */
   flush = async (): Promise<void> => {
-    await this.workbook.flush();
+    await this.session.flush();
     await this.fold();
   };
 
@@ -313,22 +347,22 @@ export class DocumentBook {
       this.cancel?.();
       this.cancel = undefined;
       this.undo = undefined;
-      await this.workbook.flush().catch(() => undefined);
-      if (!this.workbook.copy.saved)
+      await this.session.flush().catch(() => undefined);
+      if (!this.session.saved && !this.session.closed)
         await new Promise<void>((resolve) => {
-          const stop = this.workbook.subscribe({
-            saved: (saved) => {
-              if (!saved) return;
-              stop();
-              resolve();
-            },
+          const stop = this.session.on('status', (status) => {
+            if (status !== 'saved') return;
+            stop();
+            resolve();
           });
         });
-      await this.fold().catch(() => undefined);
+      if (!this.session.closed) await this.fold().catch(() => undefined);
       this.stop();
-      this.opened.close();
       // What was only shown goes with the model.
       this.shown.clear();
+      // A session closed freed what it had open.
+      if (this.session.closed) return;
+      this.opened.close();
       this.model.free();
     })();
     return this.closed;

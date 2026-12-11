@@ -2,30 +2,20 @@
 // `?book=<book>&tab=<tab>`, `tab` given again for several at once, each shown by the viewer of
 // its kind. `&page=<n>`, `&scale=<s>` and `&width=<px>` are given to each; `&editor` shows the
 // workbook's editor beside them, at the first tab.
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { configure } from '@usual-office/session';
-import {
-  canvasKind,
-  type FileRecord,
-  indexedDbBackend,
-  listBookFiles,
-} from '@usual-office/session/indexeddb';
+import type { Session } from '@usual-office/session';
 
 import { CanvasView } from '../canvas.tsx';
 import { DocumentView } from '../docs.tsx';
-import { currentAuthor, revokeImageUrls, WorkbookEditor, type Address } from '../index.ts';
+import { WorkbookEditor, type Address } from '../index.ts';
 import { SheetView } from '../sheets.tsx';
 import { SlidesView } from '../slides.tsx';
 import '../fonts.css';
 import '../styles.css';
-
-configure({
-  backend: indexedDbBackend({ name: 'usual-office-documents' }),
-  authorName: currentAuthor,
-  assetsReleased: (live) => void revokeImageUrls(live),
-});
+import { canvasKind, tabFiles, type TabFile as FileRecord } from '../workbook/files.ts';
+import { useOpened } from './session.tsx';
 
 const params = new URLSearchParams(window.location.search);
 const book = params.get('book') ?? '';
@@ -40,9 +30,9 @@ function kindOf(file: FileRecord) {
   return 'Document';
 }
 
-function Viewer({ file }: { file: FileRecord }) {
+function Viewer({ session, file }: { session: Session; file: FileRecord }) {
   const kind = kindOf(file);
-  const props = { book, tab: file.id, scale: shown.scale, width: shown.width };
+  const props = { session, tab: file.id, scale: shown.scale, width: shown.width };
   return (
     <section aria-label={`${kind} ${file.name}`} className="viewer-pane">
       <h2>{file.name}</h2>
@@ -59,12 +49,12 @@ function Viewer({ file }: { file: FileRecord }) {
   );
 }
 
-function Editor() {
+function Editor({ session }: { session: Session }) {
   const [tab, setTab] = useState<Omit<Address, 'book'>>(tabs[0] ? { id: tabs[0] } : {});
   return (
     <section aria-label="Editor" className="viewer-pane">
       <WorkbookEditor
-        book={book}
+        session={session}
         tab={tab}
         onTabChange={({ book: _book, ...address }) => setTab(address)}
       />
@@ -73,18 +63,21 @@ function Editor() {
 }
 
 function Viewers() {
-  const [files, setFiles] = useState<FileRecord[]>();
-  useEffect(() => {
-    void listBookFiles(book).then(setFiles);
-  }, []);
-  if (!files) return null;
+  // One session for every viewer and the editor: they show the same copy.
+  const session = useOpened(book);
+  if (!session) return null;
+  const files = tabFiles(session);
   return (
     <>
       {tabs.map((tab) => {
         const file = files.find((f) => f.id === tab);
-        return file ? <Viewer key={tab} file={file} /> : <p key={tab}>No tab {tab}</p>;
+        return file ? (
+          <Viewer key={tab} session={session} file={file} />
+        ) : (
+          <p key={tab}>No tab {tab}</p>
+        );
       })}
-      {params.has('editor') ? <Editor /> : null}
+      {params.has('editor') ? <Editor session={session} /> : null}
     </>
   );
 }

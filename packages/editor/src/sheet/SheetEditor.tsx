@@ -1,7 +1,7 @@
 import type { CellRef } from '@usual-office/core/sheets';
 import { useViewOptions } from './viewOptions.ts';
 import { VersionContext } from './versions/context.ts';
-import type { SheetVersion } from '@usual-office/session/indexeddb';
+import type { Version as SheetVersion } from '../workbook/versions.ts';
 import { lazy, memo, Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import { useRoute } from '../host.tsx';
 import { goToRange } from './ribbon/home/menus.tsx';
@@ -160,7 +160,7 @@ export const SheetEditor = memo(function SheetEditor({ pending }: { pending: boo
               name={info?.bookName ?? 'Workbook'}
               back={() => view(undefined)}
               restore={() => {
-                if (store?.get().apply({ type: 'replaceWorkbook', file: viewing.content }))
+                if (store?.get().apply({ type: 'replaceWorkbook', file: viewing.json }))
                   view(undefined);
               }}
             />

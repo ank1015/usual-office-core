@@ -21,12 +21,12 @@ const DocumentViewPages = lazy(() =>
   import('./view/DocumentView.tsx').then((m) => ({ default: m.DocumentViewPages })),
 );
 
-/** A document tab of a workbook as it prints, read-only: for previews, thumbnails and print. It reads the workbook as last saved and follows its changes; it changes nothing. */
-export function DocumentView({ book, tab, label, className, ...shown }: DocumentViewProps) {
+/** A document tab of a workbook as it prints, read-only: for previews, thumbnails and print. It reads the tab from the session and follows its changes; it changes nothing. */
+export function DocumentView({ session, tab, label, className, ...shown }: DocumentViewProps) {
   return (
-    <ViewRoot kind="doc" book={book} tab={tab} label={label} className={className}>
+    <ViewRoot kind="doc" session={session} tab={tab} label={label} className={className}>
       <Suspense fallback={<ViewStatus done={false} />}>
-        <DocumentViewPages book={book} tab={tab} {...shown} />
+        <DocumentViewPages session={session} tab={tab} {...shown} />
       </Suspense>
     </ViewRoot>
   );

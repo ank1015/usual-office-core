@@ -21,12 +21,12 @@ const SheetViewPages = lazy(() =>
   import('./view/SheetView.tsx').then((m) => ({ default: m.SheetViewPages })),
 );
 
-/** A sheet tab of a workbook as it prints, read-only: its printed pages, for previews and print. It reads the workbook as last saved and follows its changes; it changes nothing. */
-export function SheetView({ book, tab, label, className, ...shown }: SheetViewProps) {
+/** A sheet tab of a workbook as it prints, read-only: its printed pages, for previews and print. It reads the tab from the session and follows its changes; it changes nothing. */
+export function SheetView({ session, tab, label, className, ...shown }: SheetViewProps) {
   return (
-    <ViewRoot kind="sheet" book={book} tab={tab} label={label} className={className}>
+    <ViewRoot kind="sheet" session={session} tab={tab} label={label} className={className}>
       <Suspense fallback={<ViewStatus done={false} />}>
-        <SheetViewPages book={book} tab={tab} {...shown} />
+        <SheetViewPages session={session} tab={tab} {...shown} />
       </Suspense>
     </ViewRoot>
   );

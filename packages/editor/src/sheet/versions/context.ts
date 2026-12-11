@@ -1,5 +1,5 @@
 import { createContext } from 'react';
-import type { SheetVersion } from '@usual-office/session/indexeddb';
+import type { Version as SheetVersion } from '../../workbook/versions.ts';
 
 export const VersionContext = createContext<{
   viewing: SheetVersion | undefined;

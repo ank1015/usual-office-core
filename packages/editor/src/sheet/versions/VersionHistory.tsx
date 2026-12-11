@@ -1,6 +1,6 @@
 import { Sheets } from '@usual-office/core/sheets';
 import { useContext, useEffect, useState, useSyncExternalStore } from 'react';
-import type { SheetVersion } from '@usual-office/session/indexeddb';
+import type { Version as SheetVersion } from '../../workbook/versions.ts';
 import { VersionContext } from './context.ts';
 export { VersionContext };
 import { fileName, saveBlob } from '../../editor/ribbon/download.ts';
@@ -147,7 +147,7 @@ export function VersionBar({
       )}
       <button
         type="button"
-        onClick={() => saveBlob(new Blob([version.content]), fileName(name, 'usheet'))}
+        onClick={() => saveBlob(new Blob([version.json]), fileName(name, 'usheet'))}
       >
         Download
       </button>
@@ -165,7 +165,7 @@ export function VersionGrid({ version, sheet }: { version: SheetVersion; sheet: 
     let model: Sheets | undefined;
     queueMicrotask(() => {
       if (!live) return;
-      model = Sheets.fromJson(version.content);
+      model = Sheets.fromJson(version.json);
       setBook(model);
     });
     return () => {

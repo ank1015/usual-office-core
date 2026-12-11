@@ -28,21 +28,11 @@ import {
 import type { Route } from '../../route.ts';
 import { TEMPLATES, type Template } from '../../sheet/ribbon/templates.ts';
 import { downloadWorkbook } from '../../file/workbookFile.ts';
-import {
-  addDocument,
-  addSheet,
-  createWorkbook,
-  createSheetWorkbook,
-  copyWorkbook,
-  recentWorkbooks,
-  watchSaves,
-  type FileRecord,
-  lastOpened,
-  listBookFiles,
-  listFiles,
-  sheetsId,
-  workbookByteSize,
-} from '@usual-office/session/indexeddb';
+import type { WorkbookSummary } from '@usual-office/core/backend';
+import type { Session } from '@usual-office/session';
+import { copyWorkbook, createSheetWorkbook, createWorkbook } from '../../workbook/create.ts';
+import { recentWorkbooks, tabFiles } from '../../workbook/files.ts';
+import { addDocument, addSheet } from '../../workbook/tabOps.ts';
 import { currentAuthor, setAuthor } from '../comments/author.ts';
 import { type Editor, EditorContext } from '../editor.tsx';
 import { type FileInfo, useFileInfo, useFileStatus } from '../fileInfo.ts';
@@ -83,27 +73,27 @@ const report = (cause: unknown) =>
   showToast(cause instanceof Error ? cause.message : String(cause));
 type Navigate = (route: Route) => void;
 
+/** A new workbook in the session's backend, or given `into`, a new document tab of it. */
 async function createAndOpen(
   navigate: Navigate,
+  session: Session,
   content: string,
-  name?: string,
-  note?: string,
-  book?: string,
+  into?: Session,
 ) {
-  const file = await (book
-    ? addDocument(book, content, name, note)
-    : createWorkbook(content, name, note));
+  const file = into
+    ? { book: into.id, id: (await addDocument(into, content)).id }
+    : await createWorkbook(session.backend, content);
   navigate({ page: 'doc', book: file.book, id: file.id });
 }
 
-async function openTemplate(navigate: Navigate, template: Template) {
+async function openTemplate(navigate: Navigate, session: Session, template: Template) {
   await Promise.all([load({ engines: ['docs'] }), load({ engines: ['sheets'] })]);
   using blank = LocalDocument.create();
   using grids = Sheets.create();
   const [sheet] = grids.sheets();
   if (!sheet) throw new Error('The new workbook has no sheet.');
   grids.apply(template.build(sheet.id));
-  const tab = await createSheetWorkbook(blank.toJson(), template.name, grids);
+  const tab = await createSheetWorkbook(session.backend, blank.toJson(), template.name, grids);
   navigate({ page: 'doc', book: tab.book, id: tab.id });
 }
 
@@ -149,8 +139,8 @@ const SLIDES_PRINTS = [
   ['handouts', 'Print handouts', 'doc:bullets'],
 ] as const;
 
-function downloadTab(file: FileInfo) {
-  void downloadWorkbook(file.book, file.flush, { ids: new Set([file.id]), name: file.name }).catch(
+function downloadTab(session: Session, file: FileInfo) {
+  void downloadWorkbook(session, file.flush, { ids: new Set([file.id]), name: file.name }).catch(
     report,
   );
 }
@@ -174,38 +164,30 @@ function sizeText(bytes: number) {
   return `${Math.round(bytes / 104_857.6) / 10} MB`;
 }
 
-function InfoCard({ file }: { file: FileInfo }) {
+function InfoCard({ file, session }: { file: FileInfo; session: Session }) {
   const fileStatus = useFileStatus(file.id);
-  const [storedBytes, setStoredBytes] = useState(0);
+  // The size, for a backend that tells it; refreshed as the workbook changes.
+  const [storedBytes, setStoredBytes] = useState<number>();
   const [storedModified, setStoredModified] = useState(0);
   const [docs, setDocs] = useState(file.docs);
   useEffect(() => {
     let live = true;
-    const refresh = () =>
-      void Promise.all([listBookFiles(file.book), workbookByteSize(file.book)]).then(
-        ([files, stats]) => {
-          if (live) {
-            setDocs(files);
-            setStoredModified(stats.updatedAt);
-            setStoredBytes(stats.bytes);
-          }
-        },
-        report,
-      );
+    const refresh = () => {
+      setDocs(tabFiles(session));
+      void session.backend.size?.(session.id).then((bytes) => {
+        if (live) setStoredBytes(bytes);
+      }, report);
+    };
     refresh();
-    const stop = watchSaves((notice) => {
-      if (
-        notice.file === sheetsId(file.book) ||
-        notice.book === file.book ||
-        file.docs.some((d) => d.id === notice.file)
-      )
-        refresh();
+    const stop = session.on('change', () => {
+      setStoredModified(Date.now());
+      refresh();
     });
     return () => {
       live = false;
       stop();
     };
-  }, [file.book, file.docs]);
+  }, [session]);
   const rows: [string, string][] = [
     ['Name', file.bookName],
     ['Documents', String(docs.filter((d) => d.kind !== 'sheet').length)],
@@ -213,7 +195,7 @@ function InfoCard({ file }: { file: FileInfo }) {
       ? [['Sheets', String(docs.filter((d) => d.sheet).length)] as [string, string]]
       : []),
     ['Location', 'This device'],
-    ['Size', sizeText(storedBytes)],
+    ...(storedBytes === undefined ? [] : [['Size', sizeText(storedBytes)] as [string, string]]),
     ['Created', when(Math.min(...docs.map((d) => d.createdAt)))],
     [
       'Modified',
@@ -247,14 +229,15 @@ function savedLine(status: string | undefined) {
 export function fileMenu(
   editor: Editor | null,
   file: FileInfo | undefined,
-  recent: readonly FileRecord[],
+  recent: readonly WorkbookSummary[],
   navigate: Navigate,
   fontsOffered: boolean,
   docState: DocState,
   instance: EditorInstance = currentEditor(),
 ): MenuEntry[] {
   const name = file?.name ?? 'Document';
-  const others = recent.filter((entry) => entry.book !== file?.book).slice(0, RECENT);
+  const session = instance.session;
+  const others = recent.filter((entry) => entry.id !== file?.book).slice(0, RECENT);
   const failed = file?.status === 'Not saved';
   return [
     {
@@ -278,7 +261,7 @@ export function fileMenu(
             void load({ engines: ['docs'] })
               .then(() => {
                 using blank = LocalDocument.create();
-                return createAndOpen(navigate, blank.toJson());
+                return session && createAndOpen(navigate, session, blank.toJson());
               })
               .catch(report);
           },
@@ -286,7 +269,7 @@ export function fileMenu(
         ...TEMPLATES.map((template) => ({
           label: template.label,
           icon: template.icon,
-          run: () => void openTemplate(navigate, template).catch(report),
+          run: () => session && void openTemplate(navigate, session, template).catch(report),
         })),
         ...(file === undefined
           ? []
@@ -299,13 +282,7 @@ export function fileMenu(
                   void load({ engines: ['docs'] })
                     .then(() => {
                       using blank = LocalDocument.create();
-                      return createAndOpen(
-                        navigate,
-                        blank.toJson(),
-                        undefined,
-                        undefined,
-                        file.book,
-                      );
+                      return session && createAndOpen(navigate, session, blank.toJson(), session);
                     })
                     .catch(report);
                 },
@@ -314,8 +291,9 @@ export function fileMenu(
                 label: 'New Sheet',
                 icon: 'page:sheet',
                 run: () =>
-                  void addSheet(file.book)
-                    .then((tab) => navigate({ page: 'doc', book: tab.book, id: tab.id }))
+                  session &&
+                  void addSheet(session)
+                    .then((tab) => navigate({ page: 'doc', book: session.id, id: tab.id }))
                     .catch(report),
               },
               {
@@ -354,10 +332,10 @@ export function fileMenu(
         ...(others.length === 0
           ? [{ label: 'No other workbooks', disabled: true }]
           : others.map((entry): MenuEntry => ({
-              label: entry.bookName,
+              label: entry.name,
               icon: 'layout:docx',
-              note: openedNote(lastOpened(entry)),
-              run: () => navigate({ page: 'doc', book: entry.book }),
+              note: openedNote(entry.openedAt ?? entry.updatedAt),
+              run: () => navigate({ page: 'doc', book: entry.id }),
             }))),
         { type: 'divider' },
         {
@@ -368,7 +346,7 @@ export function fileMenu(
         {
           label: 'Open files from this device',
           icon: 'layout:upload',
-          run: () => openFromDevice(navigate),
+          run: () => session && openFromDevice(navigate, { backend: session.backend }),
         },
       ],
     },
@@ -382,10 +360,10 @@ export function fileMenu(
           icon: 'layout:workspace-copy',
           disabled: file === undefined,
           run: () => {
-            if (file)
+            if (file && session)
               void file
                 .flush()
-                .then(() => copyWorkbook(file.book, file.id))
+                .then(() => copyWorkbook(session, file.id))
                 .then((copy) => navigate({ page: 'doc', ...copy }))
                 .catch(report);
           },
@@ -394,7 +372,8 @@ export function fileMenu(
           label: 'Download a copy',
           icon: 'layout:download',
           disabled: file === undefined,
-          run: () => file && void downloadWorkbook(file.book, file.flush).catch(report),
+          run: () =>
+            file && session && void downloadWorkbook(session, file.flush).catch(report),
         },
       ],
     },
@@ -416,7 +395,7 @@ export function fileMenu(
                   {
                     label: 'Download as Usual Office Workbook (.uoffice)',
                     icon: 'layout:download',
-                    run: () => downloadTab(file),
+                    run: () => session && downloadTab(session, file),
                   },
                 ],
               },
@@ -435,7 +414,7 @@ export function fileMenu(
                     {
                       label: 'Download as Usual Office Workbook (.uoffice)',
                       icon: 'layout:download',
-                      run: () => downloadTab(file),
+                      run: () => session && downloadTab(session, file),
                     },
                   ],
                 },
@@ -465,7 +444,7 @@ export function fileMenu(
                           {
                             label: 'Download as Usual Office Workbook (.uoffice)',
                             icon: 'layout:download',
-                            run: () => file && downloadTab(file),
+                            run: () => file && session && downloadTab(session, file),
                           },
                         ]
                       : [
@@ -492,7 +471,7 @@ export function fileMenu(
                           {
                             label: 'Download as Usual Office Workbook (.uoffice)',
                             icon: 'layout:download',
-                            run: () => file && downloadTab(file),
+                            run: () => file && session && downloadTab(session, file),
                           },
                         ],
                 },
@@ -564,7 +543,8 @@ export function fileMenu(
         ...(file === undefined
           ? []
           : ([
-              { type: 'custom', label: 'File info', render: () => <InfoCard file={file} /> },
+              { type: 'custom', label: 'File info', render: () => session && <InfoCard file={file} session={session} />,
+              },
               { type: 'divider' },
             ] as MenuEntry[])),
         ...(file?.sheetExport
@@ -617,21 +597,22 @@ export function useFileMenu(): () => MenuEntry[] {
   const navigate = useNavigate();
   const fontsOffered = useEditorHost().services.fonts !== undefined;
   const file = useFileInfo();
-  const [recent, setRecent] = useState<FileRecord[]>([]);
+  const [recent, setRecent] = useState<WorkbookSummary[]>([]);
+  const backend = instance.session?.backend;
   useEffect(() => {
+    if (!backend) return;
     let live = true;
     const refresh = () =>
-      void listFiles().then((files) => {
-        if (live) setRecent(recentWorkbooks(files));
+      void backend.list().then((all) => {
+        if (live) setRecent(recentWorkbooks(all));
       }, report);
     refresh();
-    const stop = watchSaves((n) => {
-      if (n.book) refresh();
-    });
+    // Another workbook made, renamed or removed, for a backend that tells.
+    const stop = backend.watch?.(refresh);
     return () => {
-      stop();
+      stop?.();
       live = false;
     };
-  }, []);
+  }, [backend]);
   return () => fileMenu(editor, file, recent, navigate, fontsOffered, docState, instance);
 }

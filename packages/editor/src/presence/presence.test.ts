@@ -153,7 +153,16 @@ function testChannel() {
       };
     },
   };
-  return { channel, published, tell: (peers: Presence[]) => listener?.(peers) };
+  // The session's side of the channel: its author, and its `on('presence')`.
+  const session = {
+    author: ada,
+    presence: {
+      set: (state: Record<string, unknown>) => channel.publish({ ...state, author: ada }),
+      peers: () => [],
+    },
+    on: (_event: 'presence', fn: (peers: Presence[]) => void) => channel.subscribe(fn),
+  } as unknown as Parameters<typeof connectPresence>[0];
+  return { session, published, tell: (peers: Presence[]) => listener?.(peers) };
 }
 
 describe("an editor's presence", () => {
@@ -161,9 +170,9 @@ describe("an editor's presence", () => {
     vi.useFakeTimers();
     try {
       const editor = { instances: new Map<object, unknown>() };
-      const { channel, published, tell } = testChannel();
+      const { session, published, tell } = testChannel();
       shownTabOf(editor).set('d1');
-      const stop = connectPresence(channel, editor, () => ada);
+      const stop = connectPresence(session, editor);
       expect(published.at(-1)).toEqual({ author: ada, tab: 'd1' });
 
       publishSelection(editor, doc);

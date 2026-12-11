@@ -1,10 +1,23 @@
-import { lazy, Suspense, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 
-import { googleFonts, hrefOf, WorkbookEditor, type EditorServices } from '@usual-office/editor';
+import {
+  EditorShellSkeleton,
+  googleFonts,
+  hrefOf,
+  WorkbookEditor,
+  type EditorServices,
+} from '@usual-office/editor';
 import { HomeShellSkeleton } from '@usual-office/editor';
-import { isUpgradeBlocked, subscribeToUpgrade } from '@usual-office/session/indexeddb';
+import { openWorkbook, type Session } from '@usual-office/session';
+import {
+  isUpgradeBlocked,
+  pageKeep,
+  subscribeToUpgrade,
+} from '@usual-office/session/indexeddb';
 
+import { deviceAuthor } from './author.ts';
 import { navigate, useRoute } from './route.ts';
+import type { StartOptions } from './start.tsx';
 
 const Workspace = lazy(() =>
   import('@usual-office/editor/workspace').then((m) => ({ default: m.Workspace })),
@@ -15,8 +28,12 @@ const open = (book: string, id?: string) =>
 const href = (book: string) => hrefOf({ page: 'doc', book });
 // The app offers Google Fonts; a person can still turn their download off in File > Options.
 const services: EditorServices = { fonts: googleFonts() };
+// Own changes made in a burst are committed together: at most this long after the first.
+const BATCH = { wait: 150, max: 500 };
+// Changes not yet accepted are kept by the page until they are, and recovered when it reopens.
+const keep = pageKeep();
 
-export function App() {
+export function App(options: StartOptions) {
   const route = useRoute();
   const blocked = useSyncExternalStore(subscribeToUpgrade, isUpgradeBlocked);
   return (
@@ -29,22 +46,83 @@ export function App() {
       )}
       {route.page === 'workspace' ? (
         <Suspense fallback={<HomeShellSkeleton />}>
-          <Workspace blocked={blocked} open={open} href={href} />
+          <Workspace
+            backend={options.backend}
+            author={deviceAuthor()}
+            blocked={blocked}
+            open={open}
+            href={href}
+          />
         </Suspense>
       ) : (
-        // Keyed, so that a workbook owns the undo stacks for its open session.
-        <WorkbookEditor
-          key={route.book}
-          book={route.book}
-          tab={tabOf(route)}
-          services={services}
-          onTabChange={(address, going) => navigate({ page: 'doc', ...address }, going)}
-          onOpenWorkbook={(book, address) => navigate({ page: 'doc', ...address, book })}
-          onClose={() => navigate({ page: 'workspace' })}
-        />
+        <OpenWorkbook key={route.book} book={route.book} options={options}>
+          {(session) => (
+            <WorkbookEditor
+              session={session}
+              tab={tabOf(route)}
+              services={services}
+              onTabChange={(address, going) => navigate({ page: 'doc', ...address }, going)}
+              onOpenWorkbook={(book, address) => navigate({ page: 'doc', ...address, book })}
+              onClose={() => navigate({ page: 'workspace' })}
+            />
+          )}
+        </OpenWorkbook>
       )}
     </>
   );
+}
+
+/**
+ * The workbook open while it is shown: opened from the backend (after `ready`), closed when
+ * another is shown, and opened again when the log folded away what it had not followed. One that
+ * cannot be opened is none: Home is shown instead.
+ */
+function OpenWorkbook({
+  book,
+  options,
+  children,
+}: {
+  book: string;
+  options: StartOptions;
+  children: (session: Session) => React.ReactNode;
+}) {
+  const [session, setSession] = useState<Session>();
+  const [opening, setOpening] = useState(0);
+  useEffect(() => {
+    let live = true;
+    let opened: Session | undefined;
+    let stop: (() => void) | undefined;
+    void (async () => {
+      await options.ready;
+      const next = await openWorkbook({
+        backend: options.backend,
+        id: book,
+        author: deviceAuthor(),
+        lazy: true,
+        keep,
+        batch: BATCH,
+        ...(options.move && { move: options.move }),
+      });
+      if (!live) {
+        void next.close();
+        return;
+      }
+      opened = next;
+      stop = next.on('status', (status) => {
+        if (status === 'behind') setOpening((n) => n + 1);
+      });
+      setSession(next);
+    })().catch(() => {
+      if (live) navigate({ page: 'workspace' }, { replace: true });
+    });
+    return () => {
+      live = false;
+      stop?.();
+      setSession(undefined);
+      void opened?.close().catch(() => undefined);
+    };
+  }, [book, options, opening]);
+  return session ? children(session) : <EditorShellSkeleton />;
 }
 
 function tabOf(route: Extract<ReturnType<typeof useRoute>, { page: 'doc' }>) {

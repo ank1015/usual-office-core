@@ -21,12 +21,12 @@ const CanvasViewPages = lazy(() =>
   import('./view/CanvasView.tsx').then((m) => ({ default: m.CanvasViewPages })),
 );
 
-/** A canvas tab's page as it prints, read-only: each visible frame on a page of its own. It reads the workbook as last saved and follows its changes; it changes nothing. */
-export function CanvasView({ book, tab, label, className, ...shown }: CanvasViewProps) {
+/** A canvas tab's page as it prints, read-only: each visible frame on a page of its own. It reads the tab from the session and follows its changes; it changes nothing. */
+export function CanvasView({ session, tab, label, className, ...shown }: CanvasViewProps) {
   return (
-    <ViewRoot kind="canvas" book={book} tab={tab} label={label} className={className}>
+    <ViewRoot kind="canvas" session={session} tab={tab} label={label} className={className}>
       <Suspense fallback={<ViewStatus done={false} />}>
-        <CanvasViewPages book={book} tab={tab} {...shown} />
+        <CanvasViewPages session={session} tab={tab} {...shown} />
       </Suspense>
     </ViewRoot>
   );

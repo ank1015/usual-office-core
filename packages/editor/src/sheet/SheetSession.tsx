@@ -12,17 +12,15 @@ import {
 } from 'react';
 
 import type { Op, Sheets } from '@usual-office/core/sheets';
+import { tabFiles, type TabFile as FileRecord } from '../workbook/files.ts';
 import {
   addSheet,
-  listFiles,
-  deleteWorkbook,
   duplicateDocument,
   moveDocument,
   removeDocument,
   renameWorkbook,
   setSheetAppearance,
-  type FileRecord,
-} from '@usual-office/session/indexeddb';
+} from '../workbook/tabOps.ts';
 import { useEditorInstance, useNavigate } from '../host.tsx';
 import { type FileInfo, publishFileStatus, type SaveState } from '../editor/fileInfo.ts';
 import { saveBlob, fileName } from '../editor/ribbon/download.ts';
@@ -86,13 +84,14 @@ export const SheetSession = memo(function SheetSession({
     if (titleRef.current) titleRef.current.value = name;
   }, [name, file.sheet, titleRef]);
   const book = file.book;
+  const workbook = session.session;
   const show = (id: string) => navigate({ page: 'doc', book, id });
   function tabCommand(op: Op) {
     switch (op.type) {
       case 'addSheet':
       case 'pasteSheet':
         void addSheet(
-          book,
+          workbook,
           op.type === 'pasteSheet' ? op.snapshot : undefined,
           op.type === 'addSheet' ? file.id : undefined,
         )
@@ -105,26 +104,26 @@ export const SheetSession = memo(function SheetSession({
             <DeleteDialog
               file={file}
               onClose={close}
-              onDelete={() => removeDocument(book, file.id)}
+              onDelete={() => removeDocument(workbook, file.id)}
             />
           ),
           instance,
         );
         return true;
       case 'duplicateSheet':
-        void duplicateDocument(book, file.id)
+        void duplicateDocument(workbook, file.id)
           .then((d) => show(d.id))
           .catch(report);
         return true;
       case 'moveSheet': {
         const dest = docs.filter((d) => d.sheet)[op.to];
-        if (dest) void moveDocument(book, file.id, dest.tab).catch(report);
+        if (dest) void moveDocument(workbook, file.id, dest.tab).catch(report);
         return true;
       }
       case 'setSheetColor':
       case 'hideSheet':
       case 'showSheet':
-        void setSheetAppearance(book, op).catch(report);
+        void setSheetAppearance(workbook, op).catch(report);
         return true;
       default:
         return false;
@@ -145,9 +144,8 @@ export const SheetSession = memo(function SheetSession({
         else if (!tab)
           void session
             .flush()
-            .then(() => listFiles())
-            .then((files) => {
-              const added = files.find((t) => t.book === book && t.sheet === sheet);
+            .then(() => {
+              const added = tabFiles(workbook).find((t) => t.sheet === sheet);
               if (added) show(added.id);
             })
             .catch(report);
@@ -179,7 +177,7 @@ export const SheetSession = memo(function SheetSession({
       nameStatusRef.current === 'failed' &&
       !(
         session.status === 'Saved to this device' &&
-        session.workbook.book.value.name === requestedName.current
+        workbook.workbook.book.value.name === requestedName.current
       );
     const status =
       nameFailed || session.status === 'Not saved'
@@ -240,7 +238,9 @@ export const SheetSession = memo(function SheetSession({
         requestedName.current = next;
         nameStatusRef.current = 'saving';
         syncStatus();
-        void renameWorkbook(book, next).then(
+        void Promise.resolve()
+          .then(() => renameWorkbook(workbook, next))
+          .then(
           () => {
             nameStatusRef.current = 'saved';
             syncStatus();
@@ -254,7 +254,7 @@ export const SheetSession = memo(function SheetSession({
       editName: () => titleRef.current?.focus(),
       current: () => session.model.toJson(),
       remove: async () => {
-        await deleteWorkbook(book);
+        await workbook.backend.delete(book);
         navigate({ page: 'workspace' });
       },
       saveNow: () =>

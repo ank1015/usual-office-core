@@ -1,12 +1,22 @@
 import type { DocRange, LinkReference } from '@usual-office/core';
 import { toA1 } from '@usual-office/core/sheets';
 import { docStateOf } from '../doc/docState.ts';
-import { currentEditor, hostOf, shownEditors } from '../host.tsx';
-import { databaseName, readFile, watchSaves } from '@usual-office/session/indexeddb';
-import { exactAnchor, places, shown, type Place, type Query, type Resolution } from './sources.ts';
-import { liveBook, liveSheet, onLiveSheets } from './live.ts';
+import type { Session } from '@usual-office/session';
+import { currentEditor, shownEditors } from '../host.tsx';
+import {
+  exactAnchor,
+  listPlaces,
+  places,
+  resolveBatch,
+  sessionSources,
+  shown,
+  type Place,
+  type Query,
+  type Resolution,
+  type Sources,
+} from './sources.ts';
+import { liveSheet, onLiveSheets } from './live.ts';
 import { parseRange, resolveSheet, sheetPlaces } from './sheetSources.ts';
-import type { Request } from './resolver.worker.ts';
 
 export interface LinkResolver {
   get(ref: LinkReference, consumer?: string): Promise<Resolution>;
@@ -31,61 +41,50 @@ export function setCanvasAnchors(tab: string, make: CanvasAnchors | undefined) {
   if (make) canvasAnchors.set(tab, make);
   else canvasAnchors.delete(tab);
 }
-// Shared by every editor on the page: one worker reads stored files for all of them.
-let worker: Worker | undefined,
-  serial = 0;
-const pending = new Map<number, { resolve: (r: unknown) => void; reject: (e: Error) => void }>();
-function request<T>(payload: { queries: Query[] } | { book: string; file: string }): Promise<T> {
-  if (!worker) {
-    worker = new Worker(new URL('./resolver.worker.ts', import.meta.url), { type: 'module' });
-    worker.addEventListener('message', ({ data }) => {
-      const p = pending.get(data.id);
-      pending.delete(data.id);
-      if (data.error) p?.reject(new Error(data.error));
-      else p?.resolve(data.result);
-    });
-    worker.addEventListener('error', (e) => {
-      for (const p of pending.values()) p.reject(new Error(e.message));
-      pending.clear();
-      worker?.terminate();
-      worker = undefined;
-    });
-  }
-  const active = worker;
-  const id = ++serial;
-  return new Promise((resolve, reject) => {
-    pending.set(id, { resolve: (result) => resolve(result as T), reject });
-    active.postMessage({ id, database: databaseName(), ...payload } satisfies Request, []);
-  });
-}
 /**
- * The workbook of the editor showing the document `consumer`; else of the editor the person
- * works in (a command: Copy Link, a list of places); else of the sheets open in this page.
+ * The session of the editor showing the document `consumer`; else of the editor the person
+ * works in (a command: Copy Link, a list of places). Links are followed within its workbook.
  */
-function consumerBook(consumer?: string): string {
+function consumerSession(consumer?: string): Session | undefined {
   const editors = shownEditors();
   const showing =
     consumer === undefined
       ? undefined
       : editors.find((editor) => docStateOf(editor).view().documentId === consumer);
-  const editor = showing ?? currentEditor();
-  return (
-    hostOf(editor.root.current)?.route.book ??
-    docStateOf(editor).view().workbook ??
-    liveBook() ??
-    ''
-  );
+  return (showing ?? currentEditor()).session;
 }
 
+/** Where the resolver reads: a workbook's sources, and how to follow its changes. */
+export type ResolverWorkbook = {
+  id: string;
+  sources(): Sources;
+  /** Calls `listener` on each change to the workbook, its own or another copy's. */
+  onChange(listener: () => void): () => void;
+};
+
+const sessionWorkbook = (session: Session): ResolverWorkbook => ({
+  id: session.id,
+  sources: () => sessionSources(session),
+  onChange: (listener) => session.on('change', listener),
+});
+
 export function localResolver(
-  batch: (q: Query[]) => Promise<Resolution[]>,
-  subscribe: typeof watchSaves,
   // The workbook of the document `consumer` (the editor it is open in), or of the editor the
-  // person works in: links are followed within it.
-  workbook: (consumer?: string) => string = consumerBook,
+  // person works in: links are followed within it. None outside an editor with a session.
+  workbookOf: (consumer?: string) => ResolverWorkbook | undefined = (consumer) => {
+    const session = consumerSession(consumer);
+    return session && sessionWorkbook(session);
+  },
+  batch: (q: Query[], sources: Sources) => Promise<Resolution[]> = resolveBatch,
 ): LinkResolver {
-  let queue: { query: Query; resolve: (r: Resolution) => void; reject: (e: unknown) => void }[] =
-    [];
+  const workbook = (consumer?: string) => workbookOf(consumer)?.id ?? '';
+  // Queued per workbook: one batch reads each workbook's sources once.
+  let queue: {
+    query: Query;
+    from: ResolverWorkbook | undefined;
+    resolve: (r: Resolution) => void;
+    reject: (e: unknown) => void;
+  }[] = [];
   // A sheet open in this page is read from its engine as it is now (LINK-RESOLVE-001).
   const live = (ref: LinkReference, consumer: string | undefined) =>
     ref.file === workbook(consumer) ? liveSheet(ref.file, ref.part) : undefined;
@@ -98,19 +97,30 @@ export function localResolver(
       }
       if (!queue.length)
         setTimeout(() => {
-          const requests = queue;
+          const all = queue;
           queue = [];
-          void batch(requests.map((r) => r.query)).then(
-            (results) =>
-              requests.forEach((r, i) => {
-                const result = results[i];
-                if (result) r.resolve(result);
-                else r.reject(new Error('Missing resolver result'));
-              }),
-            (e) => requests.forEach((r) => r.reject(e)),
-          );
+          const byBook = Map.groupBy(all, (r) => r.from);
+          for (const [from, requests] of byBook) {
+            if (!from) {
+              for (const r of requests) r.resolve({ error: 'missingFile' });
+              continue;
+            }
+            void batch(
+              requests.map((r) => r.query),
+              from.sources(),
+            ).then(
+              (results) =>
+                requests.forEach((r, i) => {
+                  const result = results[i];
+                  if (result) r.resolve(result);
+                  else r.reject(new Error('Missing resolver result'));
+                }),
+              (e) => requests.forEach((r) => r.reject(e)),
+            );
+          }
         }, 0);
-      queue.push({ query: { ref, consumer, book: workbook(consumer) }, resolve, reject });
+      const from = workbookOf(consumer);
+      queue.push({ query: { ref, consumer, book: from?.id ?? '' }, from, resolve, reject });
     });
   return {
     get,
@@ -142,13 +152,10 @@ export function localResolver(
         stopLive = live(ref, consumer)?.live.subscribe(later);
       };
       follow();
-      // Saved: a sheet's save names the workbook's sheets record, not the sheet, so any save in
-      // the workbook (or one that names no workbook) reads the reference again; only a changed
-      // value is passed on.
-      const stopSaves = subscribe((msg) => {
-        if (workbook(consumer) !== ref.file) return;
-        if (msg.file === ref.part || msg.book === undefined || msg.book === ref.file) later();
-      });
+      // Any change to the workbook reads the reference again; only a changed value is passed on.
+      const from = workbookOf(consumer);
+      const stopSaves =
+        from && from.id === ref.file ? from.onChange(later) : () => undefined;
       const stopSwitch = onLiveSheets(() => {
         follow();
         later();
@@ -165,7 +172,8 @@ export function localResolver(
     list(file) {
       const sheet = liveSheet(workbook(), file);
       if (sheet) return Promise.resolve(sheetPlaces(sheet.live.workbook, sheet.tab));
-      return request<Place[]>({ book: workbook(), file });
+      const from = workbookOf();
+      return from ? listPlaces(from.sources(), file) : Promise.resolve([]);
     },
     async anchor(file, place) {
       const book = workbook();
@@ -173,13 +181,16 @@ export function localResolver(
         const make = canvasAnchors.get(file);
         if (!make) throw new Error('Open the canvas to link to an element.');
         const made = make(place);
-        const record = await readFile(file);
-        if (record?.book !== book) throw new Error('missingFile');
+        const tab = workbookOf()
+          ?.sources()
+          .tabs()
+          .find((t) => t.id === file);
+        if (!tab) throw new Error('missingFile');
         return {
           file: book,
           part: file,
           at: { anchor: made.id },
-          shown: shown(record.name, made.name),
+          shown: shown(tab.name, made.name),
         };
       }
       const sheet = liveSheet(book, file);
@@ -244,8 +255,13 @@ export function localResolver(
             throw new Error('The selection could not be bookmarked.');
         }
       }
-      const record = body ? undefined : await readFile(file);
-      const title = body ? view.documentName : record?.book === book ? record.name : undefined;
+      const tab = body
+        ? undefined
+        : workbookOf()
+            ?.sources()
+            .tabs()
+            .find((t) => t.id === file);
+      const title = body ? view.documentName : tab?.name;
       if (title === undefined) throw new Error('missingFile');
       const location = (body ? places(view.finder?.current() ?? body) : await this.list(file)).find(
         (p) => p.id === id,
@@ -275,4 +291,4 @@ export function nextRefName(bookmarks: readonly { name: string }[]) {
 function absolute(row: number, col: number) {
   return toA1(row, col).replace(/^([A-Z]+)(\d+)$/, '$$$1$$$2');
 }
-export const resolver = localResolver((queries) => request<Resolution[]>({ queries }), watchSaves);
+export const resolver = localResolver();

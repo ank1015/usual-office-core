@@ -6,15 +6,10 @@
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { configure } from '@usual-office/session';
-import { indexedDbBackend } from '@usual-office/session/indexeddb';
-
 import {
-  currentAuthor,
   defineExtension,
   type Extension,
   googleFonts,
-  revokeImageUrls,
   WorkbookEditor,
   type Address,
   type EditorChrome,
@@ -23,12 +18,7 @@ import {
 } from '../index.ts';
 import '../fonts.css';
 import '../styles.css';
-
-configure({
-  backend: indexedDbBackend({ name: 'usual-office-documents' }),
-  authorName: currentAuthor,
-  assetsReleased: (live) => void revokeImageUrls(live),
-});
+import { Opened } from './session.tsx';
 
 const params = new URLSearchParams(window.location.search);
 const bare: EditorChrome = {
@@ -93,16 +83,20 @@ function Host() {
         {calls.join('\n')}
       </output>
       <div className="embed-editor">
-        <WorkbookEditor
-          book={params.get('book') ?? ''}
-          tab={tab}
-          {...(params.has('bare') && { chrome: bare })}
-          mode={(params.get('mode') ?? 'edit') as EditorMode}
-          services={services}
-          extensions={extensions}
-          onTabChange={({ book: _book, ...address }) => setTab(address)}
-          onClose={() => call('close')}
-        />
+        <Opened book={params.get('book') ?? ''}>
+          {(session) => (
+            <WorkbookEditor
+              session={session}
+              tab={tab}
+              {...(params.has('bare') && { chrome: bare })}
+              mode={(params.get('mode') ?? 'edit') as EditorMode}
+              services={services}
+              extensions={extensions}
+              onTabChange={({ book: _book, ...address }) => setTab(address)}
+              onClose={() => call('close')}
+            />
+          )}
+        </Opened>
       </div>
     </>
   );

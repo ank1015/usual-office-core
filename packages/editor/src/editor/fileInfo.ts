@@ -3,7 +3,7 @@
 // only the model.
 
 import { createContext, useCallback, useContext, useSyncExternalStore } from 'react';
-import type { HistoryEntry } from '@usual-office/session/indexeddb';
+import type { HistoryEntry } from '@usual-office/session';
 
 export type SaveState = 'saved' | 'saving' | 'failed';
 
@@ -65,9 +65,9 @@ export type FileInfo = {
   id: string;
   book: string;
   bookName: string;
-  docs: import('@usual-office/session/indexeddb').FileRecord[];
+  docs: import('../workbook/files.ts').TabFile[];
   flush: () => Promise<void>;
-  history: import('@usual-office/session/indexeddb').HistoryEntry[];
+  history: HistoryEntry[];
   name: string;
   /** Milliseconds since the epoch. */
   createdAt: number;

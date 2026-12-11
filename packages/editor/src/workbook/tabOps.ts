@@ -103,6 +103,8 @@ export function newTab(session: Session, name: string, content = ''): NewTab {
     book: session.id,
     bookName: session.workbook.book.value.name,
     name,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
     tab: 0,
     content,
   };

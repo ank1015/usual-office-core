@@ -1,86 +1,61 @@
-// The page's storage, set by its first editor: the session keeps one per page.
+// The page's backend, chosen by its first editor: every editor on the page keeps its workbooks
+// in the same one, so a workbook one made the others can open.
+
+import type { Backend } from '@usual-office/core/backend';
+import type { Author as ChangeAuthor } from '@usual-office/core/book';
+import type { KeptChanges } from '@usual-office/session';
 
 import type { Author, Storage } from './options.ts';
 
-const MEMORY = 'usual-office-embed-memory-';
-/** How often a page says its memory database is in use, and how long until another may delete
- * it: a closed page's is deleted by the next page that starts. */
-const BEAT = 10_000;
-const STALE = 60_000;
+/** Where the page's editors keep workbooks, and how their changes not yet accepted are kept. */
+export type PageStorage = { backend: Backend; keep?: KeptChanges | undefined };
 
-let chosen: { key: string; ready: Promise<void> } | undefined;
+let chosen: { key: string; ready: Promise<PageStorage> } | undefined;
 
-/** Configures the session for `storage` and `author`, once per page. */
-export function useStorage(storage: Storage = 'memory', author?: Author): Promise<void> {
+/** The page's backend for `storage`, made by the first editor. */
+export function useStorage(storage: Storage = 'memory'): Promise<PageStorage> {
   const key = typeof storage === 'string' ? storage : 'remote';
   if (chosen) {
     if (chosen.key !== key)
       throw new Error(`This page's editors keep workbooks in ${chosen.key}, not ${key}.`);
     return chosen.ready;
   }
-  chosen = { key, ready: configureFor(storage, author) };
+  chosen = { key, ready: backendFor(storage) };
   return chosen.ready;
 }
 
-async function configureFor(storage: Storage, author: Author | undefined): Promise<void> {
-  const [{ configure, withLocalCache }, { indexedDbBackend }, { currentAuthor, revokeImageUrls }] =
-    await Promise.all([
-      import('@usual-office/session'),
-      import('@usual-office/session/indexeddb'),
-      import('@usual-office/editor'),
-    ]);
-  let name = 'usual-office-embed';
+async function backendFor(storage: Storage): Promise<PageStorage> {
+  // Only while the page is open: nothing is written anywhere.
   if (storage === 'memory') {
-    name = MEMORY + crypto.randomUUID();
-    keepAlive(name);
-    void sweep(name);
+    const { memoryBackend } = await import('@usual-office/session/memory');
+    return { backend: memoryBackend() };
   }
-  const local = indexedDbBackend({ name });
-  configure({
-    backend: typeof storage === 'string' ? local : withLocalCache(storage.remote, local),
-    authorName: () => author?.name ?? currentAuthor(),
-    ...(author?.id !== undefined && { authorId: () => author.id ?? '' }),
-    assetsReleased: (live) => void revokeImageUrls(live),
-  });
-}
-
-function keepAlive(name: string) {
-  const beat = () => {
-    try {
-      localStorage.setItem(name, String(Date.now()));
-    } catch {
-      // No storage to say it in: the database is left, as a closed page's would be.
-    }
+  const [{ withLocalCache }, { indexedDbBackend, pageKeep }] = await Promise.all([
+    import('@usual-office/session'),
+    import('@usual-office/session/indexeddb'),
+  ]);
+  const local = indexedDbBackend({ name: 'usual-office-embed' });
+  return {
+    backend: storage === 'indexeddb' ? local : withLocalCache(storage.remote, local),
+    keep: pageKeep(),
   };
-  beat();
-  setInterval(beat, BEAT);
-  // Said gone as the page goes, so the next page deletes it at once.
-  addEventListener('pagehide', () => {
-    try {
-      localStorage.setItem(name, '0');
-    } catch {
-      // As above.
-    }
-  });
 }
 
-/** Deletes the memory databases of pages no longer open. */
-async function sweep(own: string) {
-  const all = await indexedDB.databases?.().catch(() => []);
-  for (const { name } of all ?? []) {
-    if (!name?.startsWith(MEMORY) || name === own) continue;
-    let seen = 0;
+const AUTHOR_ID_KEY = 'usual-office.author-id';
+
+/** The author the page's changes name: the host's, else one kept on the device. */
+export function authorOf(author: Author | undefined, name: () => string): ChangeAuthor {
+  let id = author?.id;
+  if (id === undefined) {
     try {
-      seen = Number(localStorage.getItem(name) ?? 0);
+      id = localStorage.getItem(AUTHOR_ID_KEY) ?? undefined;
+      if (!id) {
+        id = crypto.randomUUID();
+        localStorage.setItem(AUTHOR_ID_KEY, id);
+      }
     } catch {
-      continue;
-    }
-    if (Date.now() - seen < STALE) continue;
-    indexedDB.deleteDatabase(name);
-    try {
-      localStorage.removeItem(name);
-    } catch {
-      // Removed next time.
+      id = 'device';
     }
   }
+  return { id, kind: 'person', name: author?.name ?? name() };
 }

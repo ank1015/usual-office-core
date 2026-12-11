@@ -1,7 +1,10 @@
 // A sheet as it prints (`SheetView`, from `@usual-office/editor/sheets`): the pages the engine
 // plans of the stored grids, each drawn by the print view's `PrintPage` (`SheetPages.tsx`).
 
-import { listBookFiles, openLatestGrids } from '@usual-office/session/indexeddb';
+import type { Sheets } from '@usual-office/core/sheets';
+import type { Session } from '@usual-office/session';
+import { tabFiles } from '../workbook/files.ts';
+import { withEngine } from '../workbook/others.ts';
 
 import '../sheet/print/print.css';
 import { PrintPage } from '../sheet/print/PrintPage.tsx';
@@ -13,28 +16,25 @@ export type SheetViewProps = ViewProps & {
   page?: number | undefined;
 };
 
-async function readPages(book: string, tab: string) {
-  const files = await listBookFiles(book);
+async function readPages(session: Session, tab: string) {
+  const files = tabFiles(session);
   const file = files.find((f) => f.id === tab);
   if (!file) throw new Error('There is no such tab.');
-  if (!file.sheet) throw new Error('The tab is not a sheet.');
-  const grids = await openLatestGrids(book);
-  if (!grids) return undefined;
-  try {
-    return printedPages(grids, {
-      sheet: file.sheet,
+  const sheet = file.sheet;
+  if (!sheet) throw new Error('The tab is not a sheet.');
+  return withEngine(session, 'sheets', (grids) =>
+    printedPages(grids as Sheets, {
+      sheet,
       fileName: file.bookName,
-      names: (sheet) => files.find((f) => f.sheet === sheet)?.name ?? '',
+      names: (id) => files.find((f) => f.sheet === id)?.name ?? '',
       now: new Date(),
-    });
-  } finally {
-    grids.free();
-  }
+    }),
+  );
 }
 
 /** The sheet's printed pages. */
-export function SheetViewPages({ book, tab, page, scale, width }: SheetViewProps) {
-  const { value: pages, done, error } = useStored(book, tab, () => readPages(book, tab));
+export function SheetViewPages({ session, tab, page, scale, width }: SheetViewProps) {
+  const { value: pages, done, error } = useStored(session, tab, () => readPages(session, tab));
   const first = pages?.[0];
   const zoom = useZoom(first?.plan.paperWidth ?? 0, { scale, width });
   if (!pages?.length)

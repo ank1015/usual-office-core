@@ -8,7 +8,8 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState } fro
 import { useDocState } from '../doc/docState.ts';
 import type { DocSelection } from '../doc/model.ts';
 import { useLatest } from '../sheet/useLatest.ts';
-import { canUndoAdded, undoAdded } from '@usual-office/session';
+import { useEditorInstance } from '../host.tsx';
+import { canUndoAdded, undoAdded } from '../workbook/tabOps.ts';
 import { EditorPosition } from './editorPosition.ts';
 export type TravelPosition = DocSelection & { marks?: MarkChanges | undefined };
 type TravelSelection = { from: TravelPosition; to: TravelPosition };
@@ -43,6 +44,9 @@ export function useEditorState(
     reverse: readonly Op[],
   ) => void,
 ) {
+  // The workbook's session: an undo with none of the editor's steps left takes back the tab
+  // the session just added (none in a page with no session).
+  const { session } = useEditorInstance();
   const docState = useDocState();
   const [version, setVersion] = useState(0);
   const [position] = useState(() => new EditorPosition());
@@ -143,7 +147,7 @@ export function useEditorState(
       const from = direction === 'undo' ? undos : redos;
       const entry = from.at(-1);
       if (entry === undefined) {
-        if (direction === 'undo') void undoAdded(documentId);
+        if (direction === 'undo' && session) void undoAdded(session, documentId);
         return;
       }
       const result = commit(entry.ops, direction);
@@ -192,7 +196,7 @@ export function useEditorState(
     },
     [travelled],
   );
-  const canUndo = history.undos.length > 0 || canUndoAdded(documentId);
+  const canUndo = history.undos.length > 0 || (!!session && canUndoAdded(session, documentId));
   const canRedo = history.redos.length > 0;
 
   return useMemo(

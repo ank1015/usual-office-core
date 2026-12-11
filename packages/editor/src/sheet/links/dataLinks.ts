@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useMemo } from 'react';
 import type { LinkReference, LinkState, LinkValue } from '@usual-office/core';
 import type { DataLink, LinkPlace, Op, Range } from '@usual-office/core/sheets';
-import type { FileRecord } from '@usual-office/session/indexeddb';
+import type { TabFile as FileRecord } from '../../workbook/files.ts';
 import { resolver } from '../../dataLinks/resolver.ts';
 import { linkMime, referenceAttribute } from '../../dataLinks/clipboard.ts';
 import { setLiveSheets } from '../../dataLinks/live.ts';

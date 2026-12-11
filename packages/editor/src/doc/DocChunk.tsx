@@ -37,12 +37,8 @@ import {
   useNavigate,
   useRoute,
 } from '../host.tsx';
-import {
-  deleteWorkbook,
-  type FileRecord,
-  renameWorkbook,
-  type StoredDocument,
-} from '@usual-office/session/indexeddb';
+import type { TabFile as FileRecord, TabFile as StoredDocument } from '../workbook/files.ts';
+import { renameWorkbook } from '../workbook/tabOps.ts';
 import { paragraphOf } from './changes/history.ts';
 import { docStateOf, modesFor, useDocView } from './docState.ts';
 import { DocTabBody, DocTabRibbon, DocTabStatus } from './DocTab.tsx';
@@ -362,7 +358,9 @@ export const DocumentSession = memo(function DocumentSession({
       nameStatusRef.current = 'saving';
       syncStatus();
       // A newer rename supersedes this one's status.
-      const saving: Promise<void> = renameWorkbook(file.book, name).then(
+      const saving: Promise<void> = Promise.resolve()
+        .then(() => renameWorkbook(book.session, name))
+        .then(
         () => {
           updatedAtRef.current = Date.now();
           if (latestName.current === saving) {
@@ -379,7 +377,7 @@ export const DocumentSession = memo(function DocumentSession({
       );
       latestName.current = saving;
     },
-    [file.book, titleRef, syncStatus],
+    [book, titleRef, syncStatus],
   );
 
   const fileName = docs.find((d) => d.id === file.id)?.name ?? file.name;
@@ -407,7 +405,7 @@ export const DocumentSession = memo(function DocumentSession({
       editName: () => titleRef.current?.focus(),
       remove: async () => {
         await Promise.all([book.flush().catch(() => undefined), latestName.current]);
-        await deleteWorkbook(file.book);
+        await book.session.backend.delete(file.book);
         navigate({ page: 'workspace' });
       },
       current: () => model.toJson(),

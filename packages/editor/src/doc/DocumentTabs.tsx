@@ -36,10 +36,11 @@ import {
   useInstance,
   useNavigate,
   useRoute,
+  useSession,
 } from '../host.tsx';
+import type { Session } from '@usual-office/session';
+import { type DocGroup, newGroupName, type TabFile as FileRecord } from '../workbook/files.ts';
 import {
-  type DocGroup,
-  type FileRecord,
   addDocument,
   addSheet,
   setSheetAppearance,
@@ -51,12 +52,11 @@ import {
   showSheets,
   moveGroup,
   moveToGroup,
-  newGroupName,
   removeDocument,
   renameDocument,
   renameGroup,
   ungroup,
-} from '@usual-office/session/indexeddb';
+} from '../workbook/tabOps.ts';
 import { spriteHref } from '../ui/assets.ts';
 
 /** A tab's icon in the tab list and its menus. */
@@ -132,6 +132,7 @@ export const DocumentTabs = memo(function DocumentTabs({
   const route = useRoute();
   const host = useEditorHost();
   const editor = useEditorInstance();
+  const session = useSession();
   const report = useReport();
   const sheetStore = useContext(SheetStoreContext);
   const docMenu = useObjectMenu();
@@ -234,11 +235,11 @@ export const DocumentTabs = memo(function DocumentTabs({
   async function add() {
     await load({ engines: ['docs'] });
     using blank = Document.create();
-    open((await addDocument(book, blank.toJson())).id);
+    open((await addDocument(session, blank.toJson())).id);
   }
   const newGroup = (ticked: string[] = []) =>
     openDialog((close) => (
-      <NewGroupDialog docs={docs} ticked={ticked} close={close} book={book} open={open} />
+      <NewGroupDialog docs={docs} ticked={ticked} close={close} session={session} open={open} />
     ));
   const adding = (): MenuEntry[] => [
     { label: 'New Document', icon: 'layout:new', run: () => void add().catch(report) },
@@ -247,7 +248,7 @@ export const DocumentTabs = memo(function DocumentTabs({
       disabled: structureProtected,
       icon: 'page:sheet',
       run: () =>
-        void addSheet(book)
+        void addSheet(session)
           .then((d) => open(d.id))
           .catch(report),
     },
@@ -256,7 +257,7 @@ export const DocumentTabs = memo(function DocumentTabs({
       icon: 'canvas:canvas',
       run: () =>
         void import('../canvas/shell/newCanvas.ts')
-          .then(({ addBlankCanvas }) => addBlankCanvas(book))
+          .then(({ addBlankCanvas }) => addBlankCanvas(session))
           .then((d) => open(d.id))
           .catch(report),
     },
@@ -265,7 +266,7 @@ export const DocumentTabs = memo(function DocumentTabs({
       icon: 'canvas:html',
       run: () =>
         void import('../canvas/shell/newCanvas.ts')
-          .then(({ addBlankHtml }) => addBlankHtml(book))
+          .then(({ addBlankHtml }) => addBlankHtml(session))
           .then((d) => open(d.id))
           .catch(report),
     },
@@ -274,14 +275,14 @@ export const DocumentTabs = memo(function DocumentTabs({
       icon: 'slides:slides',
       run: () =>
         void import('../slides/newSlides.ts')
-          .then(({ addBlankSlides }) => addBlankSlides(book))
+          .then(({ addBlankSlides }) => addBlankSlides(session))
           .then((d) => open(d.id))
           .catch(report),
     },
     {
       label: 'Upload From Device…',
       icon: 'layout:upload',
-      run: () => openFromDevice(navigate, book),
+      run: () => openFromDevice(navigate, { backend: session.backend, into: session }),
     },
     { label: 'New Group…', icon: 'tabs:group', run: () => newGroup() },
   ];
@@ -291,7 +292,7 @@ export const DocumentTabs = memo(function DocumentTabs({
     icon: tabIcon(d),
     run: () => open(d.id),
   });
-  const move = (docId: string, to: number) => void moveDocument(book, docId, to).catch(report);
+  const move = (docId: string, to: number) => void moveDocument(session, docId, to).catch(report);
   const doc = docs.find((d) => d.id === target);
   const group = items.find(
     (i): i is Extract<Item, { kind: 'group' }> => i.kind === 'group' && i.group.id === groupTarget,
@@ -321,7 +322,7 @@ export const DocumentTabs = memo(function DocumentTabs({
                 label="Name"
                 value={d.name}
                 close={close}
-                save={(name) => renameDocument(book, d.id, name)}
+                save={(name) => renameDocument(session, d.id, name)}
               />
             ))
           : beginRename(d.id),
@@ -331,7 +332,7 @@ export const DocumentTabs = memo(function DocumentTabs({
       disabled: fixed,
       icon: sheet ? undefined : 'copy',
       run: () =>
-        void duplicateDocument(book, d.id)
+        void duplicateDocument(session, d.id)
           .then((copy) => open(copy.id))
           .catch(report),
     };
@@ -346,7 +347,7 @@ export const DocumentTabs = memo(function DocumentTabs({
             onClose={close}
             onDelete={async () => {
               await file.flush();
-              await removeDocument(book, d.id);
+              await removeDocument(session, d.id);
             }}
           />
         )),
@@ -360,7 +361,7 @@ export const DocumentTabs = memo(function DocumentTabs({
           ...others.map((g): MenuEntry => ({
             label: g.group.name,
             icon: 'tabs:group',
-            run: () => void moveToGroup(book, d.id, g.group.id).catch(report),
+            run: () => void moveToGroup(session, d.id, g.group.id).catch(report),
           })),
           ...(others.length ? [{ type: 'divider' } as const] : []),
           { label: 'New Group…', icon: 'add', run: () => newGroup([d.id]) },
@@ -372,7 +373,7 @@ export const DocumentTabs = memo(function DocumentTabs({
               label: 'Remove from Group',
               disabled: fixed,
               icon: 'tabs:ungroup',
-              run: () => void moveToGroup(book, d.id, null).catch(report),
+              run: () => void moveToGroup(session, d.id, null).catch(report),
             },
           ]
         : []),
@@ -406,7 +407,7 @@ export const DocumentTabs = memo(function DocumentTabs({
             colorEntries({
               value: d.color ?? undefined,
               none: 'No Color',
-              onPick: (color) => void setDocumentColor(book, d.id, color).catch(report),
+              onPick: (color) => void setDocumentColor(session, d.id, color).catch(report),
             }),
         },
         ...groups,
@@ -419,7 +420,7 @@ export const DocumentTabs = memo(function DocumentTabs({
         disabled: fixed,
         icon: 'add',
         run: () =>
-          void addSheet(book, undefined, d.id)
+          void addSheet(session, undefined, d.id)
             .then((tab) => open(tab.id))
             .catch(report),
       },
@@ -427,12 +428,12 @@ export const DocumentTabs = memo(function DocumentTabs({
       {
         label: 'Hide',
         disabled: fixed || docs.filter((t) => t.sheet && !t.hidden).length < 2,
-        run: () => void setSheetAppearance(book, { type: 'hideSheet', sheet }).catch(report),
+        run: () => void setSheetAppearance(session, { type: 'hideSheet', sheet }).catch(report),
       },
       {
         label: 'Unhide…',
         disabled: fixed || !docs.some((t) => t.hidden),
-        run: () => openDialog((close) => <UnhideDialog docs={docs} close={close} open={open} />),
+        run: () => openDialog((close) => <UnhideDialog session={session} docs={docs} close={close} open={open} />),
       },
       duplicate,
       { type: 'divider' },
@@ -452,7 +453,7 @@ export const DocumentTabs = memo(function DocumentTabs({
         run: () => {
           const snapshot = copiedSheet();
           if (snapshot !== undefined)
-            void addSheet(book, snapshot)
+            void addSheet(session, snapshot)
               .then((tab) => open(tab.id))
               .catch(report);
         },
@@ -463,7 +464,7 @@ export const DocumentTabs = memo(function DocumentTabs({
         label: 'Reorder…',
         disabled: fixed,
         run: () =>
-          openDialog((close) => <ReorderSheetDialog docs={docs} sheet={d} close={close} />),
+          openDialog((close) => <ReorderSheetDialog session={session} docs={docs} sheet={d} close={close} />),
       },
       {
         label: 'Tab Color',
@@ -473,7 +474,7 @@ export const DocumentTabs = memo(function DocumentTabs({
             value: d.color ?? undefined,
             none: 'No Color',
             onPick: (color) =>
-              void setSheetAppearance(book, { type: 'setSheetColor', sheet, color }).catch(report),
+              void setSheetAppearance(session, { type: 'setSheetColor', sheet, color }).catch(report),
           }),
       },
       { type: 'divider' },
@@ -521,11 +522,11 @@ export const DocumentTabs = memo(function DocumentTabs({
             label="Name"
             value={g.name}
             close={close}
-            save={(name) => renameGroup(book, g.id, name)}
+            save={(name) => renameGroup(session, g.id, name)}
           />
         )),
     },
-    { label: 'Ungroup', icon: 'tabs:ungroup', run: () => void ungroup(book, g.id).catch(report) },
+    { label: 'Ungroup', icon: 'tabs:ungroup', run: () => void ungroup(session, g.id).catch(report) },
   ];
   function focusTab(from: HTMLElement, step: number) {
     const tabs = [...(strip.current?.querySelectorAll<HTMLElement>('[role=tab]') ?? [])];
@@ -549,10 +550,10 @@ export const DocumentTabs = memo(function DocumentTabs({
     drag.current = null;
     if (!what) return;
     if ('doc' in what) {
-      if (into) void moveToGroup(book, what.doc, into.id).catch(report);
+      if (into) void moveToGroup(session, what.doc, into.id).catch(report);
       else if (what.doc !== onto.id) move(what.doc, onto.tab);
     } else if (what.group !== into?.id) {
-      void moveGroup(book, what.group, onto.id).catch(report);
+      void moveGroup(session, what.group, onto.id).catch(report);
     }
   }
 
@@ -662,7 +663,7 @@ export const DocumentTabs = memo(function DocumentTabs({
                 const value = e.currentTarget.value.trim();
                 setEditing('');
                 setRenameError('');
-                if (value && value !== d.name) void renameDocument(book, d.id, value).catch(report);
+                if (value && value !== d.name) void renameDocument(session, d.id, value).catch(report);
               }}
               onKeyDown={(e) => {
                 e.stopPropagation();
@@ -681,7 +682,7 @@ export const DocumentTabs = memo(function DocumentTabs({
                   return;
                 }
                 savingName.current = true;
-                void renameDocument(book, d.id, value)
+                void renameDocument(session, d.id, value)
                   .then(() => setEditing(''))
                   .catch((error: unknown) => setRenameError(message(error)))
                   .finally(() => {
@@ -815,13 +816,13 @@ function NameDialog({
 
 /** New Group…: a name and the documents to put in it (DOCS-BOOK-008). */
 function NewGroupDialog({
-  book,
+  session,
   docs,
   ticked,
   close,
   open,
 }: {
-  book: string;
+  session: Session;
   docs: FileRecord[];
   ticked: string[];
   close: () => void;
@@ -838,7 +839,7 @@ function NewGroupDialog({
       disabled={!name.trim() || chosen.size === 0}
       submit={() => {
         const ids = docs.filter((d) => chosen.has(d.id)).map((d) => d.id);
-        void createGroup(book, name.trim(), ids)
+        void createGroup(session, name.trim(), ids)
           .then(() => {
             close();
             if (ids[0]) open(ids[0]);
@@ -882,10 +883,12 @@ function NewGroupDialog({
 }
 
 function ReorderSheetDialog({
+  session,
   docs,
   sheet,
   close,
 }: {
+  session: Session;
   docs: FileRecord[];
   sheet: FileRecord;
   close: () => void;
@@ -900,7 +903,7 @@ function ReorderSheetDialog({
       className="sheet-tab-dialog"
       close={close}
       submit={() =>
-        void reorderSheet(sheet.book, sheet.id, before || undefined)
+        void reorderSheet(session, sheet.id, before || undefined)
           .then(close)
           .catch(report)
       }
@@ -920,10 +923,12 @@ function ReorderSheetDialog({
 }
 
 function UnhideDialog({
+  session,
   docs,
   close,
   open,
 }: {
+  session: Session;
   docs: FileRecord[];
   close: () => void;
   open: (id: string) => void;
@@ -941,7 +946,7 @@ function UnhideDialog({
       submit={() => {
         const first = choices.find((d) => ids.includes(d.id));
         if (first)
-          void showSheets(first.book, ids)
+          void showSheets(session, ids)
             .then(() => {
               close();
               open(first.id);

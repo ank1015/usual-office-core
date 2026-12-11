@@ -5,7 +5,7 @@ import type { WorkbookEditorHandle } from '@usual-office/editor';
 
 import { addFonts, assetsBase, linkStyles } from './assets.ts';
 import type { EmbedEditor, EmbedEvents, EmbedOptions, Opened } from './options.ts';
-import { useStorage } from './storage.ts';
+import { authorOf, useStorage } from './storage.ts';
 
 /** The editor of `options.file` (or `book`, or a new document) in `element`, which it fills. */
 export function mount(element: HTMLElement, options: EmbedOptions = {}): EmbedEditor {
@@ -15,6 +15,8 @@ export function mount(element: HTMLElement, options: EmbedOptions = {}): EmbedEd
   };
   let destroyed = false;
   let unmount: (() => void) | undefined;
+  // The workbook open in the editor, closed with it.
+  let close: (() => void) | undefined;
   let handle: WorkbookEditorHandle | undefined;
   const { promise: handleReady, resolve: gotHandle } =
     Promise.withResolvers<WorkbookEditorHandle>();
@@ -25,22 +27,37 @@ export function mount(element: HTMLElement, options: EmbedOptions = {}): EmbedEd
     const shadow = place instanceof ShadowRoot ? place : undefined;
     await linkStyles(shadow ?? document);
     if (shadow) addFonts(shadow);
-    await useStorage(options.storage, options.author);
-    const [{ createElement }, { createRoot }, editor] = await Promise.all([
-      import('react'),
-      import('react-dom/client'),
-      import('@usual-office/editor'),
-    ]);
+    const [{ backend, keep }, { createElement }, { createRoot }, editor, { openWorkbook }] =
+      await Promise.all([
+        useStorage(options.storage),
+        import('react'),
+        import('react-dom/client'),
+        import('@usual-office/editor'),
+        import('@usual-office/session'),
+      ]);
     const opened: Opened =
       options.book !== undefined
         ? { book: options.book, tab: '' }
-        : await editor.importFile(await fileOf(options.file, options.name));
+        : await editor.importFile(backend, await fileOf(options.file, options.name));
     if (destroyed) return opened;
+    const session = await openWorkbook({
+      backend,
+      id: opened.book,
+      author: authorOf(options.author, editor.currentAuthor),
+      lazy: true,
+      batch: { wait: 150, max: 500 },
+      ...(keep && { keep }),
+    });
+    close = () => void session.close().catch(() => undefined);
+    if (destroyed) {
+      close();
+      return opened;
+    }
     element.classList.add('uo-embed');
     const root = createRoot(element);
     root.render(
       createElement(editor.WorkbookEditor, {
-        book: opened.book,
+        session,
         ...(opened.tab && { tab: { id: opened.tab } }),
         ...(options.mode && { mode: options.mode }),
         ...(options.chrome && { chrome: options.chrome }),
@@ -94,6 +111,7 @@ export function mount(element: HTMLElement, options: EmbedOptions = {}): EmbedEd
       if (destroyed) return;
       destroyed = true;
       unmount?.();
+      close?.();
       element.classList.remove('uo-embed');
     },
   };

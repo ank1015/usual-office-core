@@ -4,7 +4,9 @@
 
 import { load } from '@usual-office/core';
 import { Canvas } from '@usual-office/core/canvas';
-import { canvasKind, readCanvasAssets, readFile } from '@usual-office/session/indexeddb';
+import type { Session } from '@usual-office/session';
+import { canvasKind } from '../workbook/files.ts';
+import { withEngine } from '../workbook/others.ts';
 
 import '../canvas/io/io.css';
 import { FramePage, framePages, framesOf, type PrintPage } from '../canvas/io/printedFrames.tsx';
@@ -18,14 +20,23 @@ export type CanvasViewProps = ViewProps & {
 };
 
 async function readFrames(
+  session: Session,
   tab: string,
   page: number | string | undefined,
   frame: string | undefined,
 ): Promise<PrintPage[] | undefined> {
-  const [record] = await Promise.all([readFile(tab), load({ engines: ['canvas'] })]);
-  if (!record) throw new Error('There is no such tab.');
-  if (!canvasKind(record.kind)) throw new Error('The tab is not a canvas.');
-  using canvas = Canvas.fromJson(record.content, await readCanvasAssets(record));
+  const found = session.workbook.book.value.tabs.find((t) => t.id === tab);
+  if (!found) throw new Error('There is no such tab.');
+  if (!canvasKind(found.kind)) throw new Error('The tab is not a canvas.');
+  await load({ engines: ['canvas'] });
+  return withEngine(session, tab, (engine) => framesOfPage(engine as Canvas, page, frame));
+}
+
+async function framesOfPage(
+  canvas: Canvas,
+  page: number | string | undefined,
+  frame: string | undefined,
+): Promise<PrintPage[]> {
   const pages = canvas.pages();
   const shown =
     typeof page === 'string'
@@ -39,12 +50,14 @@ async function readFrames(
 }
 
 /** The canvas page's frames. */
-export function CanvasViewPages({ book, tab, page, frame, scale, width }: CanvasViewProps) {
+export function CanvasViewPages({ session, tab, page, frame, scale, width }: CanvasViewProps) {
   const {
     value: pages,
     done,
     error,
-  } = useStored(book, JSON.stringify([tab, page, frame]), () => readFrames(tab, page, frame));
+  } = useStored(session, JSON.stringify([tab, page, frame]), () =>
+    readFrames(session, tab, page, frame),
+  );
   const zoom = useZoom(Math.max(0, ...(pages ?? []).map((p) => p.page.width)), { scale, width });
   if (!pages?.length) return <ViewStatus done={done} error={error} empty="There are no frames." />;
   return (

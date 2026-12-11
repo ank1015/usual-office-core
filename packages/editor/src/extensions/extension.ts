@@ -3,6 +3,7 @@
 // built-in features that a host may replace are extensions too (`builtIns.ts`): an extension
 // with a built-in's name takes its place.
 
+import type { Session } from '@usual-office/session';
 import type { ReactNode } from 'react';
 
 import type { Address, EditorKind, EditorMode } from '../host.tsx';
@@ -40,6 +41,11 @@ export type WorkbookChange = {
 
 /** What a command, panel or event handler of an extension may do in its editor. */
 export type ExtensionContext = {
+  /** The open workbook: what an extension reads and edits it through
+   * (`ctx.session.edit(ctx.change().docs(ctx.tab, ops))`). The editors show its changes. */
+  session: Session;
+  /** A change to build for `session.edit`: `ctx.change().docs(tab, ops)`, `.sheets(ops)`, … */
+  change(): ReturnType<Session['change']>;
   /** The workbook's ID, and the tab shown, with its kind. */
   book: string;
   tab: string | undefined;

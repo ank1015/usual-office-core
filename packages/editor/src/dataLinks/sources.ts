@@ -13,14 +13,9 @@ import { DocIndex, lengthOf, samePlace } from '../doc/model.ts';
 import { allParagraphs } from '../doc/parts/indexes.ts';
 import { documentHeadings } from '../doc/headings.ts';
 import { Canvas } from '@usual-office/core/canvas';
-import { Sheets } from '@usual-office/core/sheets';
-import { readCanvasAssets, readFile, sheetsId } from '@usual-office/session/indexeddb';
-import { workbookAssets } from '@usual-office/session';
-import {
-  openLatestCanvas,
-  openLatestDocument,
-  openLatestGrids,
-} from '@usual-office/session/indexeddb';
+import type { Sheets } from '@usual-office/core/sheets';
+import type { Tab } from '@usual-office/core/book';
+import type { Session } from '@usual-office/session';
 import { resolveSheet, sheetPlaces, type SheetTab } from './sheetSources.ts';
 
 export type Place = {
@@ -117,33 +112,51 @@ function sourceFromModel(model: Document, meta: { name: string; book: string }) 
   }
   return { model, locations, dependencies, name: meta.name, book: meta.book };
 }
-function source(file: NonNullable<Awaited<ReturnType<typeof readFile>>>) {
-  return sourceFromModel(
-    Document.fromJson(file.content, { assets: workbookAssets(file.book) }),
-    file,
-  );
-}
-/** A sheet tab's record as the tab, with the workbook's sheets read from storage. */
-async function storedSheet(
-  record: NonNullable<Awaited<ReturnType<typeof readFile>>>,
-  read = readFile,
-) {
-  if (!record.sheet) return undefined;
-  const tab: SheetTab = { id: record.id, name: record.name, sheet: record.sheet };
-  if (read === readFile) {
-    const workbook = await openLatestGrids(record.book);
-    return workbook ? { tab, workbook } : undefined;
-  }
-  const [sheets] = await Promise.all([
-    read(sheetsId(record.book)),
-    loadEngines({ engines: ['sheets'] }),
-  ]);
-  if (!sheets) return undefined;
+/**
+ * What a batch reads a workbook's sources through: its tabs, and the engine of a tab (or of the
+ * grids, `sheets`) at the latest revision the reader has, opened for the batch. `done` lets go of
+ * what the batch opened. The editor's is its session's (`sessionSources`).
+ */
+export type Sources = {
+  book: string;
+  tabs(): readonly Pick<Tab, 'id' | 'name' | 'kind' | 'part'>[];
+  engine(target: string): Promise<unknown>;
+  done(): void;
+};
+
+/** A session's workbook as a batch's sources: engines it opens for the batch are freed after. */
+export function sessionSources(session: Session): Sources {
+  const opened = new Map<string, Promise<{ engine: unknown; close(): void } | undefined>>();
   return {
-    tab,
-    workbook: Sheets.fromJson(sheets.content, { assets: workbookAssets(record.book) }),
+    book: session.id,
+    tabs: () => session.workbook.book.value.tabs,
+    async engine(target) {
+      let open = opened.get(target);
+      if (!open) {
+        const wasOpen = session.has(target);
+        open = session.open(target).then(
+          (o) =>
+            o && {
+              engine: o.engine,
+              close() {
+                o.close();
+                if (!wasOpen && !session.has(target))
+                  (o.engine as { free?(): void }).free?.();
+              },
+            },
+          () => undefined,
+        );
+        opened.set(target, open);
+      }
+      return (await open)?.engine;
+    },
+    done() {
+      for (const open of opened.values()) void open.then((o) => o?.close());
+      opened.clear();
+    },
   };
 }
+
 /**
  * A canvas's anchors (CANVAS-LINK-008): named ones, then hidden ones (`_Ref1`), each in page,
  * frame and source order, with its frame's name.
@@ -178,165 +191,60 @@ export function canvasPlaces(canvas: Canvas): Place[] {
     }));
 }
 
-type StoredRecord = NonNullable<Awaited<ReturnType<typeof readFile>>>;
-
-/** A canvas tab's file from storage, its pictures' bytes included (for a picture's value). */
-async function storedCanvas(record: StoredRecord) {
-  const [, assets] = await Promise.all([
-    loadEngines({ engines: ['canvas'] }),
-    readCanvasAssets(record),
-  ]);
-  return Canvas.fromJson(record.content, assets);
-}
-
-// Shared by every editor on the page: a cache keyed by tab and save, the same for all.
-/** Canvases opened for reading text, by tab, with the save they were read at. */
-const textCanvases = new Map<string, { saved: string; canvas: Canvas }>();
-/** How many stored canvases stay open for reads. */
-const TEXT_CANVASES = 4;
-
-/**
- * A canvas tab's file from storage for reading anchors and text (CANVAS-LINK-004): without its
- * assets' bytes, opened once per save of the tab and kept for the next reads. Owned here: not
- * to be freed by the caller.
- */
-function textCanvas(record: StoredRecord): Canvas {
-  const saved = `${record.updatedAt}:${record.content.length}`;
-  const known = textCanvases.get(record.id);
-  if (known?.saved === saved) {
-    textCanvases.delete(record.id);
-    textCanvases.set(record.id, known);
-    return known.canvas;
-  }
-  known?.canvas.free();
-  textCanvases.delete(record.id);
-  const file = JSON.parse(record.content) as { assets?: unknown };
-  // Assets' bytes are records of their own; the text an anchor gives needs none of them.
-  file.assets = [];
-  const canvas = Canvas.fromJson(JSON.stringify(file));
-  textCanvases.set(record.id, { saved, canvas });
-  for (const [id, old] of textCanvases) {
-    if (textCanvases.size <= TEXT_CANVASES) break;
-    old.canvas.free();
-    textCanvases.delete(id);
-  }
-  return canvas;
-}
-
 /** What a link to a canvas anchor gives (CANVAS-LINK-007, -008). */
 export function resolveCanvas(canvas: Canvas, name: string, anchor: string): Resolution {
   const found = canvas.anchors().find((a) => a.id === anchor);
   if (!found) return { error: 'missingAddress' };
   try {
-    // The canvas engine gives the same value as LINK-VALUE-001, typed apart.
     return { value: canvas.linkValue(anchor) as LinkValue, shown: shown(name, found.name) };
   } catch {
     return { error: 'missingAddress' };
   }
 }
 
-/**
- * A stored canvas anchor's value: read without asset bytes; a picture's value (whose bytes it
- * gives) read again from the file with them.
- */
-async function resolveStoredCanvas(record: StoredRecord, anchor: string): Promise<Resolution> {
-  await loadEngines({ engines: ['canvas'] });
-  const canvas = textCanvas(record);
-  if (!canvas.anchors().some((a) => a.id === anchor)) return { error: 'missingAddress' };
+/** The places a tab of the workbook offers to link to. */
+export async function listPlaces(sources: Sources, file: string): Promise<Place[]> {
   try {
-    const value = canvas.linkValue(anchor);
-    if (value.type !== 'picture') return resolveCanvas(canvas, record.name, anchor);
-  } catch {
-    /* A picture: its asset is not in the text read. */
+    const tab = sources.tabs().find((t) => t.id === file);
+    if (!tab) return [];
+    if (tab.kind === 'canvas' || tab.kind === 'html') {
+      await loadEngines({ engines: ['canvas'] });
+      const canvas = (await sources.engine(tab.id)) as Canvas | undefined;
+      return canvas ? canvasPlaces(canvas) : [];
+    }
+    // A slide or object as a link's target comes with SLIDES-TAB-006.
+    if (tab.kind === 'slides') return [];
+    if (tab.kind === 'sheet') {
+      if (!tab.part) return [];
+      const grids = (await sources.engine('sheets')) as Sheets | undefined;
+      return grids ? sheetPlaces(grids, { id: tab.id, name: tab.name, sheet: tab.part }) : [];
+    }
+    await loadEngines({ engines: ['docs'] });
+    const model = (await sources.engine(tab.id)) as Document | undefined;
+    return model ? sourceFromModel(model, { name: tab.name, book: sources.book }).locations : [];
+  } finally {
+    sources.done();
   }
-  using full = await storedCanvas(record);
-  return resolveCanvas(full, record.name, anchor);
 }
 
-export async function listPlaces(book: string, file: string) {
-  const docOpened = await openLatestDocument(file);
-  if (docOpened) {
-    try {
-      if (docOpened.record.book !== book) return [];
-      return sourceFromModel(docOpened.model, docOpened.record).locations;
-    } finally {
-      docOpened.model.free();
-    }
-  }
-  const canvasOpened = await openLatestCanvas(file, { withAssets: false });
-  if (canvasOpened) {
-    try {
-      if (canvasOpened.record.book !== book) return [];
-      return canvasPlaces(canvasOpened.canvas);
-    } finally {
-      canvasOpened.canvas.free();
-    }
-  }
-  const record = await readFile(file);
-  if (record?.book !== book || record.kind === 'sheets') return [];
-  if (record.kind === 'canvas' || record.kind === 'html') {
-    await loadEngines({ engines: ['canvas'] });
-    return canvasPlaces(textCanvas(record));
-  }
-  // A slide or object as a link's target comes with SLIDES-TAB-006.
-  if (record.kind === 'slides') return [];
-  if (record.kind === 'sheet') {
-    const sheet = await storedSheet(record);
-    if (!sheet) return [];
-    try {
-      return sheetPlaces(sheet.workbook, sheet.tab);
-    } finally {
-      sheet.workbook.free();
-    }
-  }
-  await loadEngines({ engines: ['docs'] });
-  const s = source(record);
-  try {
-    return s.locations;
-  } finally {
-    s.model.free();
-  }
-}
-/** One IndexedDB read and one engine handle per source for the whole batch. */
-export async function resolveBatch(queries: Query[], read = readFile): Promise<Resolution[]> {
-  const cache = new Map<string, Promise<ReturnType<typeof source> | undefined>>();
-  // A sheet tab's record and the workbook's sheets, read once per workbook for the batch.
-  const records = new Map<string, ReturnType<typeof read>>();
-  const books = new Map<string, Promise<Sheets | undefined>>();
-  function record(file: string) {
-    let p = records.get(file);
-    if (!p) {
-      p = read(file);
-      records.set(file, p);
-    }
-    return p;
-  }
-  const useDirectBinary = read === readFile;
-  function sheets(book: string) {
-    let p = books.get(book);
-    if (!p) {
-      p = useDirectBinary
-        ? openLatestGrids(book)
-        : Promise.all([read(sheetsId(book)), loadEngines({ engines: ['sheets'] })]).then(([f]) =>
-            f ? Sheets.fromJson(f.content, { assets: workbookAssets(book) }) : undefined,
-          );
-      books.set(book, p);
-    }
-    return p;
-  }
+/** One engine per source for the whole batch, read at the latest revision the sources have. */
+export async function resolveBatch(queries: Query[], sources: Sources): Promise<Resolution[]> {
+  const book = sources.book;
+  const tabs = sources.tabs();
+  const docs = new Map<string, Promise<ReturnType<typeof sourceFromModel> | undefined>>();
   function load(file: string) {
-    let p = cache.get(file);
+    let p = docs.get(file);
     if (!p) {
-      p = useDirectBinary
-        ? openLatestDocument(file).then((opened) =>
-            opened ? sourceFromModel(opened.model, opened.record) : undefined,
-          )
-        : record(file).then(async (f) => {
-            if (!f || (f.kind && f.kind !== 'doc')) return undefined;
-            await loadEngines({ engines: ['docs'] });
-            return source(f);
-          });
-      cache.set(file, p);
+      const tab = tabs.find((t) => t.id === file);
+      p =
+        !tab || tab.kind !== 'document'
+          ? Promise.resolve(undefined)
+          : loadEngines({ engines: ['docs'] })
+              .then(() => sources.engine(file))
+              .then((model) =>
+                model ? sourceFromModel(model as Document, { name: tab.name, book }) : undefined,
+              );
+      docs.set(file, p);
     }
     return p;
   }
@@ -363,20 +271,23 @@ export async function resolveBatch(queries: Query[], read = readFile): Promise<R
   }
   try {
     return await Promise.all(
-      queries.map(async ({ ref, consumer, book }): Promise<Resolution> => {
-        if (ref.file !== book || !ref.part) return { error: 'missingFile' };
-        const stored = await record(ref.part);
-        if (stored?.kind === 'sheet' && stored.sheet && stored.book === book) {
-          const workbook = await sheets(book);
-          if (!workbook) return { error: 'missingFile' };
-          const tab = { id: stored.id, name: stored.name, sheet: stored.sheet };
-          return resolveSheet(workbook, tab, ref);
+      queries.map(async ({ ref, consumer, book: of }): Promise<Resolution> => {
+        if (ref.file !== of || of !== book || !ref.part) return { error: 'missingFile' };
+        const tab = tabs.find((t) => t.id === ref.part);
+        if (tab?.kind === 'sheet' && tab.part) {
+          await loadEngines({ engines: ['sheets'] });
+          const grids = (await sources.engine('sheets')) as Sheets | undefined;
+          if (!grids) return { error: 'missingFile' };
+          return resolveSheet(grids, { id: tab.id, name: tab.name, sheet: tab.part }, ref);
         }
-        if (stored?.kind === 'slides') return { error: 'missingAddress' };
-        if ((stored?.kind === 'canvas' || stored?.kind === 'html') && stored.book === book) {
+        if (tab?.kind === 'slides') return { error: 'missingAddress' };
+        if (tab?.kind === 'canvas' || tab?.kind === 'html') {
           if (!('anchor' in ref.at)) return { error: 'missingAddress' };
           if (ref.part === consumer) return { error: 'cycle' };
-          return resolveStoredCanvas(stored, ref.at.anchor);
+          await loadEngines({ engines: ['canvas'] });
+          const canvas = (await sources.engine(tab.id)) as Canvas | undefined;
+          if (!canvas) return { error: 'missingFile' };
+          return resolveCanvas(canvas, tab.name, ref.at.anchor);
         }
         const s = await load(ref.part);
         if (s?.book !== book) return { error: 'missingFile' };
@@ -395,8 +306,7 @@ export async function resolveBatch(queries: Query[], read = readFile): Promise<R
       }),
     );
   } finally {
-    for (const p of cache.values()) (await p)?.model.free();
-    for (const p of books.values()) (await p)?.free();
+    sources.done();
   }
 }
 function sameRange(a: DocRange, b: DocRange) {

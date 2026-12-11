@@ -825,7 +825,8 @@ export class Session implements AsyncDisposable {
       await this.#log.foldCheckpoints(revision, binary);
     } else {
       for (const { checkpoint: _, named: __, version, ...rest } of binary) {
-        const text = this.workbook.engine(rest.of)?.toJson?.();
+        const engine = this.#opened.get(rest.of)?.engine ?? this.workbook.engine(rest.of);
+        const text = engine?.toJson?.();
         if (text !== undefined)
           json.push({ ...rest, json: text, ...(version && { version: true }) });
       }
@@ -919,6 +920,11 @@ export class Session implements AsyncDisposable {
         }
       }
     });
+  }
+
+  /** Whether it was closed: its engines are freed. */
+  get closed(): boolean {
+    return this.#closed;
   }
 
   /** Commits what is left, folds what changed, and frees it all. */

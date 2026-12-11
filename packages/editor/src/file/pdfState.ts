@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 import type { PrintPage as CanvasPage } from '../canvas/io/printedFrames.tsx';
-import { canvasKind, type FileRecord } from '@usual-office/session/indexeddb';
+import { canvasKind, type TabFile as FileRecord } from '../workbook/files.ts';
 import { currentEditor, type EditorInstance, instanceOf, useEditorInstance } from '../host.tsx';
 
 /** A document's print pages as drawn: the section's style and its pages' markup. */

@@ -6,12 +6,9 @@
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { configure, type Presence, type PresenceChannel } from '@usual-office/session';
-import { indexedDbBackend } from '@usual-office/session/indexeddb';
+import type { Presence, PresenceChannel } from '@usual-office/session';
 
 import {
-  currentAuthor,
-  revokeImageUrls,
   type Selected,
   WorkbookEditor,
   type Address,
@@ -19,12 +16,7 @@ import {
 } from '../index.ts';
 import '../fonts.css';
 import '../styles.css';
-
-configure({
-  backend: indexedDbBackend({ name: 'usual-office-documents' }),
-  authorName: currentAuthor,
-  assetsReleased: (live) => void revokeImageUrls(live),
-});
+import { Opened } from './session.tsx';
 
 declare global {
   interface Window {
@@ -81,13 +73,16 @@ function Host() {
     <>
       <output id="published" aria-label="Published presence" />
       <div className="presence-editor">
-        <WorkbookEditor
-          ref={held}
-          book={params.get('book') ?? ''}
-          tab={tab}
-          presence={channel}
-          onTabChange={({ book: _book, ...address }) => setTab(address)}
-        />
+        <Opened book={params.get('book') ?? ''} more={{ presence: channel }}>
+          {(session) => (
+            <WorkbookEditor
+              ref={held}
+              session={session}
+              tab={tab}
+              onTabChange={({ book: _book, ...address }) => setTab(address)}
+            />
+          )}
+        </Opened>
       </div>
     </>
   );

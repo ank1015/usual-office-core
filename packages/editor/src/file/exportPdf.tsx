@@ -14,7 +14,7 @@ import { useEditorInstance, useNavigate, usePortalRoot } from '../host.tsx';
 import type { Route } from '../route.ts';
 import { printedPages, SheetPages } from '../sheet/print/SheetPages.tsx';
 import '../sheet/print/print.css';
-import type { FileRecord } from '@usual-office/session/indexeddb';
+import type { TabFile as FileRecord } from '../workbook/files.ts';
 import { type DocPages, type PdfJob, type PdfJobs, usePdfJobs } from './pdfState.ts';
 import './export.css';
 import { portalRoot } from '../shadow.ts';

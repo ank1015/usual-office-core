@@ -1,6 +1,33 @@
 import type { ImageFormat } from '@usual-office/core';
 
-import { openAssetBytes } from '@usual-office/session';
+import type { AssetStore } from '@usual-office/core';
+
+// The asset stores of the workbooks the page's editors have open (`showAssets`).
+const stores = new Set<AssetStore>();
+
+/** Draws pictures from `store`'s bytes while the answer is not called: each editor's session's
+ * store, while it is shown. */
+export function showAssets(store: AssetStore): () => void {
+  stores.add(store);
+  return () => {
+    stores.delete(store);
+    // Pictures no open workbook has are let go.
+    revokeImageUrls(new Set([...stores].flatMap((s) => s.ids())));
+  };
+}
+
+/**
+ * An asset's bytes from any workbook the page's editors have open, for drawing a picture where
+ * its workbook is not at hand. An asset's ID is the SHA-256 of its bytes, so every store that
+ * has it has the same bytes.
+ */
+function openAssetBytes(asset: string): Uint8Array<ArrayBuffer> | undefined {
+  for (const store of stores) {
+    const bytes = store.get(asset);
+    if (bytes) return bytes;
+  }
+  return undefined;
+}
 
 export const IMAGE_MIME: Record<ImageFormat, string> = {
   png: 'image/png',

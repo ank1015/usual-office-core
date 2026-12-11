@@ -28,7 +28,8 @@ import type { Editor } from '../editor.tsx';
 import { withTypedLink } from '../links/linkUrl.ts';
 import { typedLinks } from '../links/dataLinks.ts';
 import { liveTabOf } from '../../dataLinks/live.ts';
-import { listFiles, workbookDocuments } from '@usual-office/session/indexeddb';
+import { useEditorInstance } from '../../host.tsx';
+import { tabFiles } from '../../workbook/files.ts';
 import { topLeft, type Dimension, type Selection, type SelectionKind } from '../gridSelection.ts';
 import { columnData, tableAt } from '../table/tableModel.ts';
 import { functionNamed, suggestionsFor, type Suggestion } from './catalog.ts';
@@ -91,6 +92,8 @@ export function useCellEditing(
   grid: GridAccess,
 ) {
   const store = editor.edit;
+  // The open workbook, whose tabs a typed link names (none in a page with no session).
+  const { session: workbook } = useEditorInstance();
   const session = useSyncExternalStore(store.subscribe, store.get);
   // Also when only the help is collapsed or expanded.
   useSyncExternalStore(store.subscribe, store.version);
@@ -266,10 +269,8 @@ export function useCellEditing(
     if (isFormula(text) && text.includes('#') && editor.workbook.unknownLinks(text).length) {
       const typed = text;
       const book = editor.workbookId ?? '';
-      void listFiles()
-        .then((files) =>
-          typedLinks(editor, typed, workbookDocuments(files, book), liveTabOf(book, sheet)?.id),
-        )
+      const files = workbook ? tabFiles(workbook) : [];
+      void typedLinks(editor, typed, files, liveTabOf(book, sheet)?.id)
         .then(proceed, (e: unknown) => {
           editor.setError({
             operation: 'setCell',

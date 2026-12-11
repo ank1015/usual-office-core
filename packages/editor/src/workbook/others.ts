@@ -3,8 +3,9 @@
 // each kept open while something uses it, and shared by what uses it at once.
 
 import { openWorkbook, type Session } from '@usual-office/session';
+import { showAssets } from '../image.ts';
 
-type Held = { opening: Promise<Session>; users: number };
+type Held = { opening: Promise<Session>; users: number; hide?: () => void };
 
 // Per session: two editors on a page each open their own.
 const held = new WeakMap<Session, Map<string, Held>>();
@@ -29,9 +30,15 @@ export async function useWorkbook(
     const made: Held = { opening, users: 0 };
     entry = made;
     books.set(id, made);
-    opening.catch(() => {
-      if (books.get(id) === made) books.delete(id);
-    });
+    opening.then(
+      // Its pictures drawn from its bytes while it is open.
+      (other) => {
+        made.hide = showAssets(other.assets);
+      },
+      () => {
+        if (books.get(id) === made) books.delete(id);
+      },
+    );
   }
   const current = entry;
   current.users++;
@@ -47,6 +54,7 @@ export async function useWorkbook(
       released = true;
       if (--current.users > 0) return;
       if (books.get(id) === current) books.delete(id);
+      current.hide?.();
       void other.close().catch(() => undefined);
     },
   };

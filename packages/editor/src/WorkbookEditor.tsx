@@ -1,6 +1,6 @@
 // A workbook's editor as a component (docs/vision.md, layer 4): its tabs, ribbon and panels for
-// one workbook, kept through the session's configured backend. Everything it needs of the page
-// comes in its props; two on one page share nothing.
+// one open workbook, the host's `Session` (decision 0046). Everything it needs of the page comes
+// in its props; two on one page share nothing.
 
 import {
   lazy,
@@ -15,7 +15,8 @@ import {
   type Ref,
 } from 'react';
 
-import type { PresenceChannel } from '@usual-office/session';
+import type { Session } from '@usual-office/session';
+import { showAssets } from './image.ts';
 
 import {
   DEFAULT_CHROME,
@@ -44,8 +45,10 @@ import { EditorShellSkeleton } from './ui/Skeleton.tsx';
 const FilePage = lazy(() => import('./file/FilePage.tsx').then((m) => ({ default: m.FilePage })));
 
 export type WorkbookEditorProps = EditorEvents & {
-  /** The workbook's ID. */
-  book: string;
+  /** The open workbook (`openWorkbook({ backend, id, author, lazy: true })`): the editor shows
+   * and edits it, opens the engines of the tabs it shows, and does not close it. Its presence
+   * channel, if any, is how people in the workbook see each other. */
+  session: Session;
   /** The tab shown, and a place in it; none: the workbook's last tab shown. */
   tab?: Omit<Address, 'book'> | undefined;
   /** How people may change the workbook. Default: edit. */
@@ -55,11 +58,6 @@ export type WorkbookEditorProps = EditorEvents & {
   /** What the host adds (`defineExtension`); one with a built-in's name replaces it. Keep the
    * array the same between renders while it does not change. */
   extensions?: readonly Extension[];
-  /**
-   * How people in the workbook see each other: while shown, the editor publishes the session's
-   * author, the tab shown and the selection there, and draws everyone else's on the tab shown.
-   */
-  presence?: PresenceChannel;
   className?: string;
   ref?: Ref<WorkbookEditorHandle>;
 };
@@ -101,16 +99,16 @@ const TYPES = {
 } as const;
 
 async function exportWorkbook(
-  book: string,
+  session: Session,
   tab: string | undefined,
   format: keyof typeof TYPES,
 ): Promise<Blob> {
   const [{ workbookFile }, io] = await Promise.all([
-    import('@usual-office/session/indexeddb'),
+    import('./workbook/create.ts'),
     import('@usual-office/core/io'),
   ]);
   await io.load({ engines: ['book'] });
-  const file = await workbookFile(book);
+  const file = await workbookFile(session);
   const assets = Object.entries(file.assets ?? {}).map(
     ([id, base64]) => [id, Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))] as const,
   );
@@ -125,14 +123,13 @@ async function exportWorkbook(
   return new Blob([io.docToDocx(shown.content, assets, shown.name)], { type: TYPES.docx });
 }
 
-/** One workbook's editor. Key it by `book` to start afresh for another workbook. */
+/** One workbook's editor. Key it by the session to start afresh for another workbook. */
 export function WorkbookEditor({
-  book,
+  session,
   tab,
   mode = 'edit',
   chrome,
   services,
-  presence,
   className,
   extensions,
   ref,
@@ -140,6 +137,7 @@ export function WorkbookEditor({
   onOpenWorkbook,
   onClose,
 }: WorkbookEditorProps) {
+  const book = session.id;
   const root = useRef<HTMLDivElement>(null);
   // This editor's own values (host.tsx `instanceOf`), kept as long as it is shown.
   const [instances] = useState(() => new Map<object, unknown>());
@@ -147,7 +145,7 @@ export function WorkbookEditor({
   const [kind, showKind] = useState<EditorKind>();
   // Which editor a part with no editor of its own acts in (host.tsx `currentEditor`): this one
   // once shown, and again whenever it is pressed, typed or focused in, a dialog of it too.
-  const [instance] = useState(() => ({ root, instances }));
+  const [instance] = useState(() => ({ root, instances, session }));
   useLayoutEffect(() => showEditor(instance), [instance]);
   const used = useCallback(() => workIn(instance), [instance]);
   // The host's latest handlers, called when the editor goes elsewhere.
@@ -210,9 +208,10 @@ export function WorkbookEditor({
       services: shownServices,
       root,
       instances,
+      session,
       showKind,
     }),
-    [book, address, navigate, mode, shownChrome, shownServices, instances],
+    [book, address, navigate, mode, shownChrome, shownServices, instances, session],
   );
   // The extensions, as the host gives them, with the built-ins it does not replace.
   const extensionList = useStable(extensions);
@@ -236,19 +235,21 @@ export function WorkbookEditor({
       stopChanges();
     };
   }, [instance, shownExtensions]);
-  // Presence: loaded with the first editor given a channel, followed while it is shown.
+  // Its pictures drawn from its session's bytes while it is shown.
+  useEffect(() => showAssets(session.assets), [session]);
+  // Presence: loaded with the first editor whose session shares it, followed while it is shown.
   useEffect(() => {
-    if (!presence) return;
+    if (!session.sharesPresence) return;
     let live = true;
     let stop: (() => void) | undefined;
     void import('./presence/connect.ts').then(({ connectPresence }) => {
-      if (live) stop = connectPresence(presence, instance);
+      if (live) stop = connectPresence(session, instance);
     });
     return () => {
       live = false;
       stop?.();
     };
-  }, [presence, instance]);
+  }, [session, instance]);
   // For code outside React that holds one of the editor's elements (`hostOf`).
   useLayoutEffect(() => {
     const element = root.current;
@@ -270,9 +271,9 @@ export function WorkbookEditor({
         event === 'selection'
           ? selectionOf(instance).subscribe(listener as (value: Selected | undefined) => void)
           : changesOf(instance).subscribe(listener as (value: WorkbookChange) => void),
-      export: (format) => exportWorkbook(book, address.id, format),
+      export: (format) => exportWorkbook(session, address.id, format),
     }),
-    [book, address, instance],
+    [book, address, instance, session],
   );
   return (
     <EditorHostProvider value={host}>
@@ -294,7 +295,7 @@ export function WorkbookEditor({
         onFocusCapture={used}
       >
         <Suspense fallback={<EditorShellSkeleton />}>
-          <FilePage key={book} book={book} id={address.id} />
+          <FilePage id={address.id} />
         </Suspense>
       </div>
     </EditorHostProvider>

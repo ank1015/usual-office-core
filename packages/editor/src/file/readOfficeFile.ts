@@ -1,5 +1,6 @@
 import { AssetStore, load } from '@usual-office/core';
 import type { ImportMessage, ImportResult } from './import.worker.ts';
+import type { Destination, Opened } from './destination.ts';
 import { isWorkbookFile, openWorkbook } from './workbookFile.ts';
 
 export async function readOfficeFile(file: File, progress?: (stage: string) => void) {
@@ -29,28 +30,32 @@ export async function readOfficeFile(file: File, progress?: (stage: string) => v
 // Home, File › Open and Upload From Device use the same reader and atomic storage path.
 export async function importFromDevice(
   file: File,
-  destination?: string,
+  to: Destination,
   progress?: (stage: string) => void,
-) {
+): Promise<Opened> {
+  const { backend, into } = to;
   if (isWorkbookFile(file.name)) {
     progress?.('Saving workbook…');
-    return openWorkbook(file);
+    return openWorkbook(backend, file);
   }
   const { isPowerPointFile, importPowerPoint } = await import('../slides/newSlides.ts');
   if (isPowerPointFile(file.name)) {
     progress?.('Saving presentation…');
-    return importPowerPoint(file, destination);
+    return importPowerPoint(file, to);
   }
   const result = await readOfficeFile(file, progress);
   if (!result) throw new Error('This file could not be opened as a Word document.');
-  const { createWorkbook, addDocument, importExcelWorkbook } =
-    await import('@usual-office/session/indexeddb');
+  const [{ createWorkbook, importExcelWorkbook }, { addDocument, importSheets }] =
+    await Promise.all([import('../workbook/create.ts'), import('../workbook/tabOps.ts')]);
   const excel = file.name.toLowerCase().endsWith('.xlsx');
   const name = file.name.replace(/\.(docx|xlsx)$/i, '').trim() || (excel ? 'Workbook' : 'Document');
   progress?.(excel ? 'Saving workbook…' : 'Saving document…');
-  if (excel)
-    return importExcelWorkbook(result.content, name, result.note, destination, result.assets);
-  return destination
-    ? addDocument(destination, result.content, name, result.note, result.assets)
-    : createWorkbook(result.content, name, result.note, result.assets);
+  if (excel) {
+    if (!into) return importExcelWorkbook(backend, result.content, name, result.note, result.assets);
+    const tab = await importSheets(into, result.content, result.note, result.assets);
+    return { book: into.id, id: tab.id };
+  }
+  if (!into) return createWorkbook(backend, result.content, name, result.note, result.assets);
+  const tab = await addDocument(into, result.content, name, result.note, result.assets);
+  return { book: into.id, id: tab.id };
 }

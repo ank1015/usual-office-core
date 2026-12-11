@@ -1,15 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  listFiles,
-  lastOpened,
-  createWorkbook,
-  recentWorkbooks,
-  workbookDocuments,
-  watchSaves,
-  renameWorkbook,
-  deleteWorkbook,
-  type FileRecord,
-} from '@usual-office/session/indexeddb';
+import type { Backend, TabSummary, WorkbookSummary } from '@usual-office/core/backend';
+import type { Author } from '@usual-office/core/book';
+import { openWorkbook, type Session } from '@usual-office/session';
+import type { Opened } from '../file/destination.ts';
+import { recentWorkbooks, type TabFile } from '../workbook/files.ts';
 import { DeleteDialog } from '../file/DeleteDialog.tsx';
 import { HomeListSkeleton } from '../ui/Skeleton.tsx';
 import { Artwork } from './Artwork.tsx';
@@ -59,38 +53,70 @@ function prefetchWorkbook(file: DocumentRow) {
 }
 
 async function create(
+  backend: Backend,
   open: (book: string, tab?: string) => void,
   source?: File,
   progress?: (stage: string) => void,
 ) {
-  let file: FileRecord;
+  let file: Opened;
   if (source) {
     await import('@usual-office/core').then((m) => m.load({ engines: ['book'] }));
     const { importFromDevice } = await import('../file/readOfficeFile.ts');
-    file = await importFromDevice(source, undefined, progress);
+    file = await importFromDevice(source, { backend }, progress);
   } else {
-    const { Document: LocalDocument, load } = await import('@usual-office/core');
+    const [{ Document: LocalDocument, load }, { createWorkbook }] = await Promise.all([
+      import('@usual-office/core'),
+      import('../workbook/create.ts'),
+    ]);
     await load({ engines: ['book', 'docs'] });
     using blank = LocalDocument.create();
-    file = await createWorkbook(blank.toJson());
+    file = await createWorkbook(backend, blank.toJson());
   }
   open(file.book, file.id);
 }
 
+/** Runs `use` with the workbook open (to rename or download it), and closes it after. */
+async function withOpened<T>(
+  backend: Backend,
+  author: Author,
+  id: string,
+  use: (session: Session) => T | Promise<T>,
+): Promise<T> {
+  const session = await openWorkbook({ backend, id, author, lazy: true });
+  try {
+    return await use(session);
+  } finally {
+    await session.close();
+  }
+}
+
+/** A listed tab as Home's list shows it. */
+const rowTab = (t: TabSummary): DocumentRow['docs'][number] => ({
+  id: t.id,
+  name: t.name,
+  ...(t.kind === 'sheet' && t.part && { sheet: t.part }),
+  ...(t.kind !== 'document' && { kind: t.kind as NonNullable<TabFile['kind']> }),
+});
+
 /**
- * A home page of the device's workbooks: search, new, import, and the list. `open` opens a
- * workbook (at a tab); `href` is the address a workbook's link goes to.
+ * A home page of the backend's workbooks: search, new, import, and the list. `open` opens a
+ * workbook (at a tab); `href` is the address a workbook's link goes to. A rename or download
+ * opens the workbook as `author`.
  */
 export function Workspace({
+  backend,
+  author,
   blocked = false,
   open,
   href,
 }: {
+  backend: Backend;
+  author: Author;
   blocked?: boolean;
   open: (book: string, tab?: string) => void;
   href: (book: string) => string;
 }) {
-  const [files, setFiles] = useState<FileRecord[]>();
+  const [files, setFiles] = useState<WorkbookSummary[]>();
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [toDelete, setToDelete] = useState<DocumentRow>();
@@ -101,18 +127,19 @@ export function Workspace({
     setError(cause instanceof Error ? cause.message : String(cause));
   useEffect(() => {
     const refresh = () =>
-      void listFiles().then(setFiles, (cause: unknown) => setError(String(cause)));
+      void backend.list().then(setFiles, (cause: unknown) => setError(String(cause)));
     refresh();
-    return watchSaves((n) => {
-      if (n.book && !n.content) refresh();
-    });
-  }, []);
-  const rows = recentWorkbooks(files ?? []).map((file) => ({
-    id: file.book,
-    name: file.bookName,
-    docs: workbookDocuments(files ?? [], file.book),
-    opened: lastOpened(file),
-  }));
+    // A workbook made, renamed or removed, here or elsewhere, for a backend that tells.
+    return backend.watch?.(refresh);
+  }, [backend]);
+  const rows = recentWorkbooks(files ?? []).map(
+    (file): DocumentRow => ({
+      id: file.id,
+      name: file.name,
+      docs: (file.tabs ?? []).filter((t) => !t.hidden).map(rowTab),
+      opened: file.openedAt ?? file.updatedAt,
+    }),
+  );
   const listed = rows.filter((f) => f.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   const busy = blocked || creating || Boolean(stage);
   return (
@@ -146,7 +173,7 @@ export function Workspace({
             if (file) {
               setError('');
               setStage('Reading file…');
-              void create(open, file, setStage)
+              void create(backend, open, file, setStage)
                 .catch(report)
                 .finally(() => setStage(''));
             }
@@ -166,7 +193,7 @@ export function Workspace({
                 if (creating) return;
                 setError('');
                 setCreating(true);
-                void create(open)
+                void create(backend, open)
                   .catch(report)
                   .finally(() => setCreating(false));
               }}
@@ -202,10 +229,23 @@ export function Workspace({
             actions={{
               open: (file) => open(file.id),
               href: (file) => href(file.id),
-              rename: (file, name) => void renameWorkbook(file.id, name).catch(report),
+              rename: (file, name) =>
+                void Promise.all([
+                  import('../workbook/tabOps.ts'),
+                  import('@usual-office/core').then((m) => m.load({ engines: ['book'] })),
+                ])
+                  .then(([{ renameWorkbook }]) =>
+                    withOpened(backend, author, file.id, (session) => {
+                      renameWorkbook(session, name);
+                    }),
+                  )
+                  .then(() => backend.watch === undefined && void backend.list().then(setFiles))
+                  .catch(report),
               download: (file) =>
                 void import('../file/workbookFile.ts')
-                  .then(({ downloadWorkbook }) => downloadWorkbook(file.id))
+                  .then(({ downloadWorkbook }) =>
+                    withOpened(backend, author, file.id, (session) => downloadWorkbook(session)),
+                  )
                   .catch(report),
               remove: setToDelete,
             }}
@@ -222,7 +262,11 @@ export function Workspace({
           file={toDelete}
           count={toDelete.docs.filter((d) => !d.sheet).length}
           sheets={toDelete.docs.filter((d) => d.sheet).length}
-          onDelete={() => deleteWorkbook(toDelete.id)}
+          onDelete={() =>
+            backend
+              .delete(toDelete.id)
+              .then(() => setFiles((all) => all?.filter((f) => f.id !== toDelete.id)))
+          }
           onClose={() => setToDelete(undefined)}
         />
       )}

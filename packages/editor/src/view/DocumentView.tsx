@@ -5,7 +5,9 @@
 import type { Doc, DocStyle, DocTableStyle } from '@usual-office/core';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { openLatestDocument } from '@usual-office/session/indexeddb';
+import type { Document } from '@usual-office/core';
+import type { Session } from '@usual-office/session';
+import { withEngine } from '../workbook/others.ts';
 
 import { DocPages, pageStyles } from '../doc/DocPages.tsx';
 import '../doc/doc.css';
@@ -31,19 +33,17 @@ export type DocumentViewProps = ViewProps & {
 
 type Read = { doc: Doc; styles: DocStyle[]; tableStyles: DocTableStyle[] };
 
-async function readDocument(tab: string): Promise<Read | undefined> {
-  const opened = await openLatestDocument(tab);
-  if (!opened) throw new Error('There is no such document.');
-  try {
-    const { model } = opened;
+async function readDocument(session: Session, tab: string): Promise<Read | undefined> {
+  const read = await withEngine(session, tab, (engine) => {
+    const model = engine as Document;
     return {
       doc: withTableEnd(model.editorView().doc),
       styles: model.docStyles(),
       tableStyles: model.docTableStyles(),
     };
-  } finally {
-    opened.model.free();
-  }
+  });
+  if (!read) throw new Error('There is no such document.');
+  return read;
 }
 
 /** Printed as it is: no tracked change marked. */
@@ -51,8 +51,8 @@ const PRINTED = { markup: 'No Markup', textMarkup: 'No Markup', person } as cons
 const NOT_LAID_OUT: PageLayout = { pieces: new Map(), pages: 1, splitParagraphs: new Map() };
 
 /** The document's pages. */
-export function DocumentViewPages({ book, tab, page, scale, width }: DocumentViewProps) {
-  const { value, done, error } = useStored(book, tab, () => readDocument(tab));
+export function DocumentViewPages({ session, tab, page, scale, width }: DocumentViewProps) {
+  const { value, done, error } = useStored(session, tab, () => readDocument(session, tab));
   if (!value) return <ViewStatus done={done} error={error} />;
   return <LaidOut read={value} page={page} scale={scale} width={width} />;
 }

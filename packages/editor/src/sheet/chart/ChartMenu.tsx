@@ -6,8 +6,8 @@ import { closePanel } from '../panels.ts';
 import { RibbonField, type MenuEntry } from '../../editor/ribbon/controls.tsx';
 import { ObjectMenu, useObjectMenu } from '../ribbon/insert/ObjectMenu.tsx';
 import { Select } from '../ribbon/Select.tsx';
-import { addSheet } from '@usual-office/session/indexeddb';
-import { useNavigate } from '../../host.tsx';
+import { addSheet } from '../../workbook/tabOps.ts';
+import { useNavigate, useSession } from '../../host.tsx';
 import { canPasteChart, copyChart, pasteChart } from './chartClipboard.ts';
 import { editChart, revealChart, selectChart } from './chartStore.ts';
 import { downloadPng, downloadSvg } from './download.ts';
@@ -33,6 +33,7 @@ function arrange(editor: Editor, chart: Chart, how: Arrange) {
 
 function MoveChart({ chart, close }: { chart: Chart; close: () => void }) {
   const navigate = useNavigate();
+  const session = useSession();
   const editor = useEditor();
   const { workbookId, sheet } = editor;
   const [target, setTarget] = useState(sheet);
@@ -62,7 +63,7 @@ function MoveChart({ chart, close }: { chart: Chart; close: () => void }) {
       submit={() => {
         if (newSheet && workbookId) {
           setPending(true);
-          void addSheet(workbookId, undefined, undefined, { chart: moved, name: name.trim() })
+          void addSheet(session, undefined, undefined, { chart: moved, name: name.trim() })
             .then((file) => {
               finish();
               navigate({ page: 'doc', book: workbookId, id: file.id });

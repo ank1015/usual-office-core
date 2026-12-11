@@ -20,17 +20,12 @@ import type { FileInfo } from '../editor/fileInfo.ts';
 import { showToast } from '../editor/toast.tsx';
 import { sheetCsv } from '../sheet/csv.ts';
 import type { RibbonDialog as SheetDialog } from '../sheet/ribbon/RibbonDialog.tsx';
-import {
-  canvasKind,
-  type FileRecord,
-  loadPictureAssets,
-  readFile,
-  sheetsId,
-} from '@usual-office/session/indexeddb';
-import { workbookAssets } from '@usual-office/session';
+import type { Session } from '@usual-office/session';
+import { canvasKind, type TabFile as FileRecord } from '../workbook/files.ts';
+import { withEngine } from '../workbook/others.ts';
 import { DOCX_TYPE } from './docx.ts';
 import { startPdf } from './pdfState.ts';
-import { type EditorInstance, useEditorInstance } from '../host.tsx';
+import { type EditorInstance, sessionOf, useEditorInstance } from '../host.tsx';
 import { chosenSheetsXlsx, sheetViewOps, valuesSaved } from './exportSheets.ts';
 import { documentMarkdown, documentText } from './exportText.ts';
 import { downloadWorkbook } from './workbookFile.ts';
@@ -66,21 +61,30 @@ export function formatsFor(tabs: readonly FileRecord[]): ExportFormat[] {
 const report = (cause: unknown) =>
   showToast(cause instanceof Error ? cause.message : String(cause));
 
-async function grids(file: FileInfo) {
+/** A tab's content as JSON, read from its engine (opened for this when it was not). */
+async function contentOf(session: Session, target: string, name: string): Promise<string> {
+  const json = await withEngine(session, target, (engine) =>
+    (engine as { toJson(): string }).toJson(),
+  );
+  if (json === undefined) throw new Error(`${name} is unavailable.`);
+  return json;
+}
+
+async function grids(file: FileInfo, session: Session) {
   await file.flush();
-  const record = await readFile(sheetsId(file.book));
-  if (!record) throw new Error('Sheet data is unavailable.');
-  return record.content;
+  return contentOf(session, 'sheets', 'Sheet data');
 }
 
 /** The ticked documents' text, each under its name when there are several. */
-async function documentsText(tabs: readonly FileRecord[], markdown: boolean) {
+async function documentsText(
+  session: Session,
+  tabs: readonly FileRecord[],
+  markdown: boolean,
+) {
   await load({ engines: ['docs'] });
   const parts: string[] = [];
   for (const tab of tabs) {
-    const record = await readFile(tab.id);
-    if (!record) throw new Error(`${tab.name} is unavailable.`);
-    using model = LocalDocument.fromJson(record.content);
+    using model = LocalDocument.fromJson(await contentOf(session, tab.id, tab.name));
     const doc = readDoc({ model, documentId: tab.id });
     if (!doc) continue;
     const text = (markdown ? documentMarkdown(doc) : documentText(doc)).replace(/\n+$/, '');
@@ -100,10 +104,11 @@ export async function exportTabs(
 ) {
   const [first] = tabs;
   if (!first) return;
+  const session = sessionOf(editor);
   const name = tabs.length === 1 ? first.name : file.bookName;
   switch (format) {
     case 'uoffice':
-      await downloadWorkbook(file.book, file.flush, { ids: new Set(tabs.map((t) => t.id)), name });
+      await downloadWorkbook(session, file.flush, { ids: new Set(tabs.map((t) => t.id)), name });
       return;
     case 'pdf': {
       await file.flush();
@@ -117,18 +122,18 @@ export async function exportTabs(
     }
     case 'xlsx': {
       const [json] = await Promise.all([
-        grids(file),
+        grids(file, session),
         load({ engines: ['io'] }),
         load({ engines: ['sheets'] }),
       ]);
       using shown = Sheets.fromJson(json);
       const keep = new Set(tabs.flatMap((t) => (t.sheet ? [t.sheet] : [])));
-      await loadPictureAssets(file.book, json);
+      // The grids were opened to read them: their pictures' bytes are in the session's store.
       const { bytes, leftOut } = chosenSheetsXlsx(
         json,
         keep,
         sheetViewOps(shown, file.book),
-        workbookAssets(file.book),
+        session.assets,
       );
       saveBlob(
         new Blob([bytes], {
@@ -140,7 +145,7 @@ export async function exportTabs(
       return;
     }
     case 'csv': {
-      const [json] = await Promise.all([grids(file), load({ engines: ['sheets'] })]);
+      const [json] = await Promise.all([grids(file, session), load({ engines: ['sheets'] })]);
       using workbook = Sheets.fromJson(json);
       const text = sheetCsv({ workbook, sheet: first.sheet ?? '' });
       saveBlob(new Blob([text], { type: 'text/csv;charset=utf-8' }), fileName(name, 'csv'));
@@ -148,11 +153,9 @@ export async function exportTabs(
     }
     case 'docx': {
       await file.flush();
-      const record = await readFile(first.id);
-      if (!record) throw new Error(`${first.name} is unavailable.`);
-      await loadPictureAssets(file.book, record.content);
-      const assets = workbookAssets(file.book).entries(record.content);
-      const bytes = await writeWordFile({ checkpoint: record.content, assets }, name);
+      const content = await contentOf(session, first.id, first.name);
+      const assets = session.assets.entries(content);
+      const bytes = await writeWordFile({ checkpoint: content, assets }, name);
       saveBlob(new Blob([bytes], { type: DOCX_TYPE }), fileName(name, 'docx'));
       return;
     }
@@ -160,7 +163,7 @@ export async function exportTabs(
     case 'txt': {
       await file.flush();
       const markdown = format === 'md';
-      const text = await documentsText(tabs, markdown);
+      const text = await documentsText(session, tabs, markdown);
       const type = markdown ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8';
       saveBlob(new Blob([text], { type }), fileName(name, format));
     }
@@ -220,7 +223,7 @@ export function ExportTabsDialog({
   Dialog?: typeof RibbonDialog | typeof SheetDialog;
 }) {
   const editor = useEditorInstance();
-  const tabs = file.docs.filter((d) => d.kind !== 'sheets').toSorted((a, b) => a.tab - b.tab);
+  const tabs = file.docs.toSorted((a, b) => a.tab - b.tab);
   const [chosen, setChosen] = useState(() => new Set([file.id]));
   const ticked = tabs.filter((t) => chosen.has(t.id));
   const formats = formatsFor(ticked);
@@ -231,13 +234,13 @@ export function ExportTabsDialog({
   useEffect(() => {
     if ((format !== 'xlsx' && format !== 'uoffice') || !keepsSheets || json !== undefined) return;
     let live = true;
-    void grids(file).then((content) => {
+    void grids(file, sessionOf(editor)).then((content) => {
       if (live) setJson(content);
     }, report);
     return () => {
       live = false;
     };
-  }, [format, json, file, keepsSheets]);
+  }, [format, json, file, keepsSheets, editor]);
   // Canvas frames a PDF would hold, by tab (CANVAS-IO-010).
   const [frames, setFrames] = useState<ReadonlyMap<string, number>>(new Map());
   const counting = ticked

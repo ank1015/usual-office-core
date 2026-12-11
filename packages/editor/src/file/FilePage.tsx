@@ -10,30 +10,18 @@ import {
 } from '../editor/chunks.ts';
 import type { DocumentScreen as DocumentScreenComponent } from '../editor/DocumentScreen.tsx';
 import type { WorkbookUndo } from '../editor/editor.tsx';
-import { useEditorInstance, useNavigate } from '../host.tsx';
+import { useEditorInstance, useNavigate, useSession } from '../host.tsx';
 import type { SheetBook } from '../sheet/SheetBook.ts';
-import {
-  canvasKind,
-  listBookFiles,
-  openFile,
-  recentWorkbooks,
-  watchSaves,
-  type FileRecord,
-  type SaveNotice,
-  type StoredDocument,
-} from '@usual-office/session/indexeddb';
-import { acquire, type OpenWorkbook, release } from '@usual-office/session';
+import { canvasKind, tabFiles, workbookTimes, type TabFile } from '../workbook/files.ts';
 import { EditorShellSkeleton } from '../ui/Skeleton.tsx';
 import { tellChange } from '../extensions/changes.ts';
 import { deepActiveElement } from '../shadow.ts';
 
-/** Content folds never change a workbook's tab list or metadata, so FilePage ignores them. */
-export function shouldReloadOnSaveNotice(book: string, notice: SaveNotice): boolean {
-  return notice.book === book && notice.content !== true;
-}
+type OpenDocument = { file: TabFile; book: DocumentBook };
 
-type Address = { book: string; id?: string | undefined };
-type OpenDocument = { file: StoredDocument; book: DocumentBook };
+// The tab each workbook last showed on this page, shown when it is opened with none given: the
+// person's place, per page by nature.
+const lastShown = new Map<string, string>();
 
 // Shared by every editor on the page: the loaded module, the same for all.
 let screenMod: typeof DocumentScreenComponent | undefined;
@@ -47,11 +35,14 @@ function loadDocumentScreen(): Promise<typeof DocumentScreenComponent> {
   return screenPromise;
 }
 
-export function FilePage({ book, id }: Address) {
+/** The editor's page for its session's workbook, at the tab `id` (none: the one last shown). */
+export function FilePage({ id }: { id?: string | undefined }) {
   const navigate = useNavigate();
   const editor = useEditorInstance();
+  const session = useSession();
+  const book = session.id;
   const [undo] = useState<WorkbookUndo>(() => new Map());
-  const [opened, setOpened] = useState<StoredDocument>();
+  const [opened, setOpened] = useState<TabFile>();
   const [handles, setHandles] = useState<{
     document: OpenDocument | undefined;
     grids: SheetBook | undefined;
@@ -60,62 +51,41 @@ export function FilePage({ book, id }: Address) {
   const showingSheet = useRef(false);
   const active = useRef<OpenDocument | undefined>(undefined);
   const grids = useRef<SheetBook | undefined>(undefined);
-  // The page's copy of the workbook (spec/changes "The log"), opened while it is shown.
-  const workbook = useRef<Promise<OpenWorkbook> | undefined>(undefined);
   const flushBeforeOpenRef = useRef<(() => void) | undefined>(undefined);
-  const [docs, setDocs] = useState<FileRecord[]>([]);
+  const [docs, setDocs] = useState<TabFile[]>([]);
   useEffect(() => {
     // Another workbook starts without Focus or Full Screen (DOCS-BOOK-004).
     setFocusView(false, editor);
-    // Download the editor chrome shell in parallel with opening the workbook & fetching upstream.
+    // Download the editor chrome shell in parallel with opening the tab.
     void loadDocumentScreen();
-    const opening = acquire(book);
-    workbook.current = opening;
-    opening.catch(() => undefined);
     // The workbook's changes, for the host and extensions (`on('change')`).
-    let closed = false;
-    let stopChanges: (() => void) | undefined;
-    void opening.then(
-      (shown) => {
-        if (closed) return;
-        stopChanges = shown.subscribe({
-          own: (change) => tellChange(editor, change, true),
-          changed: (applied) => {
-            for (const { change } of applied) tellChange(editor, change, false);
-          },
-        });
-      },
-      () => undefined,
-    );
+    const stopChanges = session.on('change', ({ change, own }) => tellChange(editor, change, own));
+    // The page is hidden or closing: own changes are committed and what is accepted folded.
     const checkpoint = () => {
       active.current?.book.checkpoint();
       if (grids.current) grids.current.checkpoint();
-      else void opening.then((wb) => wb.flush()).catch(() => undefined);
+      else void session.flush().catch(() => undefined);
     };
     const hide = () => {
       if (document.visibilityState === 'hidden') checkpoint();
     };
+    const flushIfWaiting = () => {
+      if (session.waiting) void session.flush().catch(() => undefined);
+    };
     document.addEventListener('visibilitychange', hide);
     window.addEventListener('pagehide', checkpoint);
+    window.addEventListener('blur', flushIfWaiting);
     return () => {
-      closed = true;
-      stopChanges?.();
+      stopChanges();
       document.removeEventListener('visibilitychange', hide);
       window.removeEventListener('pagehide', checkpoint);
-      const closing = active.current?.book.close();
-      closing?.catch(() => undefined);
+      window.removeEventListener('blur', flushIfWaiting);
+      void active.current?.book.close().catch(() => undefined);
       active.current = undefined;
-      const session = grids.current;
+      void grids.current?.close().catch(() => undefined);
       grids.current = undefined;
-      workbook.current = undefined;
-      session?.dispose();
-      // The last changes committed and folded; then the copy closes and frees the grids.
-      void release(book, async () => {
-        await session?.fold();
-        await closing;
-      }).catch(() => undefined);
     };
-  }, [book, editor]);
+  }, [editor, session]);
   useEffect(() => {
     let live = true;
     let refreshId = 0;
@@ -125,43 +95,39 @@ export function FilePage({ book, id }: Address) {
     void grids.current?.flush().catch(() => undefined);
     async function reload(initial: boolean) {
       const token = ++refreshId;
-      const opening = workbook.current;
-      if (!opening) return;
-      // A workbook that cannot be opened is none: the workspace is shown instead.
-      const wb = await opening.catch(() => undefined);
-      if (!wb) {
-        if (live && token === refreshId) navigate({ page: 'workspace' });
-        return;
-      }
-      const files = await listBookFiles(book);
+      if (initial) await workbookTimes(session);
       if (!live || token !== refreshId) return;
+      const files = tabFiles(session);
       const file = files.find((d) => d.id === id && !d.hidden);
       if (!file) {
+        const last = files.find((d) => d.id === lastShown.get(book) && !d.hidden);
         const next = id
           ? (!initial || files.some((d) => d.id === id)) &&
             ((showingSheet.current && files.find((d) => d.sheet && !d.hidden)) ||
               files.find((d) => !d.hidden))
-          : recentWorkbooks(files)[0];
+          : (last ?? files.find((d) => !d.hidden));
         navigate(next ? { page: 'doc', book, id: next.id } : { page: 'workspace' });
         return;
       }
+      lastShown.set(book, file.id);
       const hasSheets = files.some((d) => d.sheet);
       const isSheet = !!file.sheet;
       const isCanvas = canvasKind(file.kind);
       const isSlides = file.kind === 'slides';
       const isDoc = !isSheet && !isCanvas && !isSlides;
       const screenReady = loadDocumentScreen();
-      // Only load SheetChunk + wb.loadGrids() when the active tab is a sheet; other tab kinds
-      // hydrate sheets lazily on demand.
+      // Only load SheetChunk and the grids when the active tab is a sheet; other tab kinds
+      // open the grids when they need them.
       const sheetReady = isSheet ? loadSheetChunk() : undefined;
       const canvasReady = isCanvas ? loadCanvasChunk() : isSlides ? loadSlidesChunk() : undefined;
       const docReady = isDoc ? loadDocChunk() : undefined;
       if (isSheet && !grids.current) {
-        const [loaded, sheetChunk] = await Promise.all([wb.loadGrids(), sheetReady]);
-        if (!live) return;
-        if (loaded && sheetChunk && !grids.current) {
-          grids.current = new sheetChunk.SheetBook(wb, loaded);
-        }
+        const sheetChunk = await sheetReady;
+        const loaded = sheetChunk && (await sheetChunk.SheetBook.open(session));
+        if (!live || grids.current) {
+          void loaded?.close().catch(() => undefined);
+          if (!live) return;
+        } else grids.current = loaded;
         if (token !== refreshId) return;
       } else if (sheetReady) {
         await sheetReady;
@@ -170,16 +136,17 @@ export function FilePage({ book, id }: Address) {
       if (!recovered) {
         recovered = true;
         // Before a tab opens: a kept change to it is then in the content it opens from.
-        await wb.recover().catch(() => undefined);
+        await session.recover().catch(() => undefined);
         if (!live || token !== refreshId) return;
       }
-      const openedFile: StoredDocument = initial ? { ...file, lastOpenedAt: Date.now() } : file;
+      const openedFile = file;
       const previous = active.current;
       const replace = isDoc && previous?.file.id !== file.id;
       const docChunk = docReady ? await docReady : undefined;
       if (!live || token !== refreshId) return;
       // The document as the log has it, which the copy keeps following (CHANGE-LOG-004).
-      const model = replace && docChunk ? await docChunk.DocumentBook.open(wb, file.id) : undefined;
+      const model =
+        replace && docChunk ? await docChunk.DocumentBook.open(session, file.id) : undefined;
       if (!live || token !== refreshId || (replace && !model)) {
         void model?.close().catch(() => undefined);
         return;
@@ -213,9 +180,9 @@ export function FilePage({ book, id }: Address) {
         setOpened(openedFile);
         setDocs(files);
       });
-      // Defer lightweight `lastOpenedAt` metadata bump non-blocking after paint.
+      // Marks the workbook opened, after paint, for a backend that keeps when (Home's recent).
       if (initial) {
-        const bump = () => void openFile(book, file.id).catch(() => undefined);
+        const bump = () => void session.backend.opened?.(book).catch(() => undefined);
         if (typeof requestAnimationFrame === 'function') requestAnimationFrame(bump);
         else setTimeout(bump, 0);
       }
@@ -224,22 +191,22 @@ export function FilePage({ book, id }: Address) {
       if (!hasSheets && grids.current) {
         const old = grids.current;
         grids.current = undefined;
-        old.dispose();
-        wb.dropGrids();
+        void old.close().catch(() => undefined);
       }
     }
     const fail = (e: unknown) => {
       if (live) setError(String(e));
     };
     void reload(true).catch(fail);
-    const stop = watchSaves((n) => {
-      if (shouldReloadOnSaveNotice(book, n) && live) void reload(false).catch(fail);
+    // A change to the tabs, here or another copy's, shows them again.
+    const stop = session.on('change', ({ change }) => {
+      if (live && change.parts.some((p) => p.kind === 'book')) void reload(false).catch(fail);
     });
     return () => {
       live = false;
       stop();
     };
-  }, [book, id, navigate, editor]);
+  }, [book, id, navigate, editor, session]);
   if (error)
     return (
       <main>
