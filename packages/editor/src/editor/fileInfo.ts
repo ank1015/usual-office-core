@@ -3,7 +3,7 @@
 // only the model.
 
 import { createContext, useCallback, useContext, useSyncExternalStore } from 'react';
-import type { HistoryEntry } from '@usual-office/session';
+import type { HistoryEntry } from '../workbook/history.ts';
 
 export type SaveState = 'saved' | 'saving' | 'failed';
 

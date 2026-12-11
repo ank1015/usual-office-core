@@ -2,7 +2,7 @@ import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { Select } from '../../editor/ribbon/Select.tsx';
 import { memo, useState } from 'react';
 import { commentTime } from '../../editor/comments/time.ts';
-import type { DocRange } from '@usual-office/core';
+import type { DocRange } from '@usual-office/core/docs';
 import { useEditor } from '../../editor/editor.tsx';
 import { useEditorFocus } from '../../editor/editorFocus.ts';
 import { Thread, NewComment, Byline } from '../../editor/comments/CommentCard.tsx';

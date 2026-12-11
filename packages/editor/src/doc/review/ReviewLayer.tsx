@@ -1,5 +1,5 @@
 import { memo, useContext, useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
-import type { DocRange } from '@usual-office/core';
+import type { DocRange } from '@usual-office/core/docs';
 import { Byline } from '../../editor/comments/CommentCard.tsx';
 import { commentTime } from '../../editor/comments/time.ts';
 import { usePaneId } from '../../editor/ribbon/hosts.tsx';

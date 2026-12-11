@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { Document, isLoaded } from '../src/index.ts';
+import { isLoaded } from '../src/index.ts';
+import { Document } from '../src/docs.ts';
 import { Canvas } from '../src/canvas.ts';
 import { Sheets } from '../src/sheets.ts';
 import { Deck } from '../src/slides.ts';

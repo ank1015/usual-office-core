@@ -5,7 +5,7 @@ import type {
   DocBorderStyle,
   DocMargins,
   DocPage,
-} from '@usual-office/core';
+} from '@usual-office/core/docs';
 import { useState } from 'react';
 
 import { RibbonDialog, RibbonField } from '../editor/ribbon/controls.tsx';

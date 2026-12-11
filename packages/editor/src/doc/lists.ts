@@ -2,7 +2,12 @@
 // a number is shown in a format, for the Numbering Library's tiles. A paragraph's own label is
 // the engine's (`label`, DOCS-MODEL-002).
 
-import type { ListNumbering, ListLevel, NumberingFormat, ParagraphList } from '@usual-office/core';
+import type {
+  ListNumbering,
+  ListLevel,
+  NumberingFormat,
+  ParagraphList,
+} from '@usual-office/core/docs';
 
 /** The Bullet Library's bullets, in Word for the web's order (rows of six). */
 export const BULLETS = [

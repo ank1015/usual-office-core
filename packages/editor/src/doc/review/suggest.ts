@@ -1,4 +1,4 @@
-import type { Suggestion, Document as LocalDocument } from '@usual-office/core';
+import type { Suggestion, Document as LocalDocument } from '@usual-office/core/docs';
 import type { Edit } from '../edits.ts';
 import { caretAt, collapsed, type DocIndex, type DocSelection } from '../model.ts';
 

@@ -1,4 +1,4 @@
-import type { DocBlock, DocCell, DocRow, DocTable, Paragraph } from '@usual-office/core';
+import type { DocBlock, DocCell, DocRow, DocTable, Paragraph } from '@usual-office/core/docs';
 import { htmlFragment } from '../clipboard.ts';
 import type { Picture } from '../picture/files.ts';
 

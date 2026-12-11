@@ -2,7 +2,7 @@
 // LINK-UI-003, linking the picked element) with its Change Source form, and Edit Links to Files
 // (LINK-UI-004) over the tab's links that some element uses. Each change is one undoable batch.
 
-import type { LinkReference } from '@usual-office/core';
+import type { LinkReference } from '@usual-office/core/links';
 import type { LinkView } from '@usual-office/core/canvas';
 import { useEffect, useMemo, useState } from 'react';
 

@@ -1,4 +1,4 @@
-import type { TabStop } from '@usual-office/core';
+import type { TabStop } from '@usual-office/core/docs';
 import { pixels } from './pages.ts';
 
 // Measure the following tab field in its actual fonts, across run boundaries.

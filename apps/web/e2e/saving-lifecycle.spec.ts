@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { docFromDocx, load } from '../../../packages/core/src/node.ts';
+import { load } from '../../../packages/core/src/index.ts';
+import { docFromDocx } from '../../../packages/core/src/docs.ts';
 import { newDocument, paragraphs } from '../../../spec/acceptance/doc-fixtures.ts';
 import { readStoredTab, type StoredDocument } from '../../../spec/acceptance/idb.ts';
 

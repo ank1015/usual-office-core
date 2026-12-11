@@ -1,4 +1,9 @@
-import { type DocBlock, type DocCell, type DocTable, type Paragraph } from '@usual-office/core';
+import {
+  type DocBlock,
+  type DocCell,
+  type DocTable,
+  type Paragraph,
+} from '@usual-office/core/docs';
 
 export function cellBlocks(cell: DocCell): DocBlock[] {
   return cell.paragraphs.flatMap((p): DocBlock[] => [

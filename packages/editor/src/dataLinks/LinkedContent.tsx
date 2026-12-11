@@ -7,7 +7,8 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
-import { type LinkState, type LinkTarget, type LinkedBlock } from '@usual-office/core';
+import { type LinkTarget, type LinkedBlock } from '@usual-office/core/docs';
+import { type LinkState } from '@usual-office/core/links';
 import { matchShortcut } from '../editor/shortcuts.ts';
 import { EditorContext } from '../editor/editor.tsx';
 import { ObjectMenu, useObjectMenu } from '../editor/ribbon/insert/ObjectMenu.tsx';

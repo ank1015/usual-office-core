@@ -1,5 +1,5 @@
 import { LinkedContent } from '../dataLinks/LinkedContent.tsx';
-import type { DocObject } from '@usual-office/core';
+import type { DocObject } from '@usual-office/core/docs';
 import type { CSSProperties } from 'react';
 
 import { blobUrlForAsset } from '../image.ts';

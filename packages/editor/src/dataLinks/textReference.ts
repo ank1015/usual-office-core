@@ -2,7 +2,7 @@
 // `'Cost plan'!B4`, `Summary#Totals`, `'Q3 report'#Revenue summary`. Names are looked up when it
 // is read; the reference then holds IDs, so it follows a renamed sheet as a link does.
 
-import type { LinkReference } from '@usual-office/core';
+import type { LinkReference } from '@usual-office/core/links';
 
 import { resolver } from './resolver.ts';
 import { parseSheetAddress, partName, rangeAddress } from './sheetSources.ts';

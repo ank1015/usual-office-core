@@ -1,4 +1,4 @@
-import type { DocPage } from '@usual-office/core';
+import type { DocPage } from '@usual-office/core/docs';
 import { textColumns } from './columns.ts';
 import { measureLines } from './dom.ts';
 import type { ColumnMeasure, Layout, MeasuredParagraph } from './layout.ts';

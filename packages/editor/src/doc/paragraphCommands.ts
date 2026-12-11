@@ -5,7 +5,7 @@ import type {
   Paragraph,
   ParagraphChanges,
   TabStop,
-} from '@usual-office/core';
+} from '@usual-office/core/docs';
 import { blockInsertion } from './table/blocks.ts';
 import { currentDocState, type DocState } from './docState.ts';
 import { listDefinition, type ListPreset } from './lists.ts';

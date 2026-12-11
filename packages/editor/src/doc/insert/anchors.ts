@@ -1,6 +1,6 @@
 import { docStateOf } from '../docState.ts';
 import { type EditorHost, linkTo } from '../../host.tsx';
-import type { DocRange } from '@usual-office/core';
+import type { DocRange } from '@usual-office/core/docs';
 import { lengthOf, runsIn, type DocIndex } from '../model.ts';
 import { allParagraphs, partsOf, noteLabel } from '../parts/indexes.ts';
 

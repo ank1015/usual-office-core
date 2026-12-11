@@ -29,7 +29,7 @@ export function countText(paragraphs: Iterable<string>) {
   return count;
 }
 
-const whole = (paragraph: import('@usual-office/core').Paragraph) => ({
+const whole = (paragraph: import('@usual-office/core/docs').Paragraph) => ({
   paragraph,
   from: 0,
   to: lengthOf(paragraph),

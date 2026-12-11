@@ -1,82 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Backend, TabSummary, WorkbookSummary } from '@usual-office/core/backend';
 import type { Author } from '@usual-office/core/book';
 import { openWorkbook, type Session } from '@usual-office/session';
-import type { Opened } from '../file/destination.ts';
 import { recentWorkbooks, type TabFile } from '../workbook/files.ts';
 import { DeleteDialog } from '../file/DeleteDialog.tsx';
 import { HomeListSkeleton } from '../ui/Skeleton.tsx';
 import { Artwork } from './Artwork.tsx';
 import { FileList, type DocumentRow } from './FileList.tsx';
+import { ImportButton } from './ImportButton.tsx';
+import { NewFileMenu } from './NewFileMenu.tsx';
+import { prefetchWorkbook } from './prefetch.ts';
 import './workspace.css';
 import { iconUrl } from '../ui/assets.ts';
 import type { Preferences } from '../preferences.ts';
-
-// Shared by the page: which engines were fetched ahead, the same for every editor.
-let bookPrefetched = false;
-function prefetchBook() {
-  if (bookPrefetched) return;
-  bookPrefetched = true;
-  void import('@usual-office/core').then((m) => m.load({ engines: ['book'] }));
-}
-
-// Shared by the page, as `bookPrefetched` is.
-const prefetchedEngines = new Set<string>();
-function prefetchEngine(kind: 'doc' | 'sheet' | 'canvas' | 'slides') {
-  prefetchBook();
-  if (prefetchedEngines.has(kind)) return;
-  prefetchedEngines.add(kind);
-  switch (kind) {
-    case 'doc':
-      void import('@usual-office/core').then((m) => m.load({ engines: ['docs'] }));
-      break;
-    case 'sheet':
-      void import('@usual-office/core').then((m) => m.load({ engines: ['sheets'] }));
-      break;
-    case 'canvas':
-      void import('@usual-office/core').then((m) => m.load({ engines: ['canvas'] }));
-      break;
-    case 'slides':
-      void import('@usual-office/core').then((m) => m.load({ engines: ['slides'] }));
-      break;
-  }
-}
-
-function prefetchWorkbook(file: DocumentRow) {
-  const first = file.docs[0];
-  if (!first) {
-    prefetchBook();
-    return;
-  }
-  if (first.sheet) prefetchEngine('sheet');
-  else if (first.kind === 'canvas' || first.kind === 'html') prefetchEngine('canvas');
-  else if (first.kind === 'slides') prefetchEngine('slides');
-  else prefetchEngine('doc');
-}
-
-async function create(
-  backend: Backend,
-  preferences: Preferences | undefined,
-  open: (book: string, tab?: string) => void,
-  source?: File,
-  progress?: (stage: string) => void,
-) {
-  let file: Opened;
-  if (source) {
-    await import('@usual-office/core').then((m) => m.load({ engines: ['book'] }));
-    const { importFromDevice } = await import('../file/readOfficeFile.ts');
-    file = await importFromDevice(source, { backend, preferences }, progress);
-  } else {
-    const [{ Document: LocalDocument, load }, { createWorkbook }] = await Promise.all([
-      import('@usual-office/core'),
-      import('../workbook/create.ts'),
-    ]);
-    await load({ engines: ['book', 'docs'] });
-    using blank = LocalDocument.create();
-    file = await createWorkbook(backend, blank.toJson());
-  }
-  open(file.book, file.id);
-}
 
 /** Runs `use` with the workbook open (to rename or download it), and closes it after. */
 async function withOpened<T>(
@@ -127,8 +63,6 @@ export function Workspace({
   const [query, setQuery] = useState('');
   const [toDelete, setToDelete] = useState<DocumentRow>();
   const [stage, setStage] = useState('');
-  const [creating, setCreating] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
   const report = (cause: unknown) =>
     setError(cause instanceof Error ? cause.message : String(cause));
   useEffect(() => {
@@ -145,7 +79,8 @@ export function Workspace({
     opened: file.openedAt ?? file.updatedAt,
   }));
   const listed = rows.filter((f) => f.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
-  const busy = blocked || creating || Boolean(stage);
+  const busy = blocked || Boolean(stage);
+  const opened = ({ book, tab }: { book: string; tab: string }) => open(book, tab);
   return (
     <div className="uo-workspace home">
       <header className="home-header">
@@ -165,57 +100,21 @@ export function Workspace({
         </label>
       </header>
       <main className="workspace">
-        <input
-          ref={input}
-          hidden
-          type="file"
-          accept=".docx,.xlsx,.pptx,.pptm,.potx,.potm,.ppsx,.ppsm,.uoffice"
-          aria-label="Import Word document or Excel workbook"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = '';
-            if (file) {
-              setError('');
-              setStage('Reading file…');
-              void create(backend, preferences, open, file, setStage)
-                .catch(report)
-                .finally(() => setStage(''));
-            }
-          }}
-        />
         <div className="title-row">
           <h1>Workbooks</h1>
           <div className="actions">
-            <button
-              type="button"
-              className="btn primary"
+            <NewFileMenu backend={backend} disabled={busy} onCreated={opened} onError={report} />
+            <ImportButton
+              backend={backend}
+              preferences={preferences}
               disabled={busy}
-              aria-busy={creating || undefined}
-              onPointerEnter={() => prefetchEngine('doc')}
-              onFocus={() => prefetchEngine('doc')}
-              onClick={() => {
-                if (creating) return;
-                setError('');
-                setCreating(true);
-                void create(backend, preferences, open)
-                  .catch(report)
-                  .finally(() => setCreating(false));
+              onImported={opened}
+              onError={report}
+              onProgress={(next) => {
+                if (next) setError('');
+                setStage(next);
               }}
-            >
-              <Artwork name="plus" />
-              New workbook
-            </button>
-            <button
-              type="button"
-              className="btn"
-              disabled={busy}
-              onPointerEnter={prefetchBook}
-              onFocus={prefetchBook}
-              onClick={() => input.current?.click()}
-            >
-              <Artwork name="import" />
-              Import
-            </button>
+            />
           </div>
         </div>
         {stage && (

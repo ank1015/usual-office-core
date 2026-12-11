@@ -218,7 +218,10 @@ function syncSlidesAssets(inner: WasmSlides, store: AssetStore): void {
 /**
  * One slides tab, held in the engine's memory. Call `free()` (or use `using`) when done with it.
  */
-export class Deck implements EngineHandle<Op> {
+/** What `Deck.view()` gives: its size and slides, and each slide's outline. */
+export type DeckView = { summary: Summary; outline: OutlineSlide[] };
+
+export class Deck implements EngineHandle<Op, DeckView> {
   readonly kind = 'slides';
   #inner: WasmSlides;
   #assets: AssetStore;
@@ -408,6 +411,10 @@ export class Deck implements EngineHandle<Op> {
     const value = read<Summary>(() => this.#inner.summary());
     this.#summaryCache = { rev: this.#mutationRev, value };
     return value;
+  }
+
+  view(): DeckView {
+    return { summary: this.summary(), outline: this.outline() };
   }
 
   outline(): OutlineSlide[] {

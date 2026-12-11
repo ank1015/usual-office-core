@@ -1,4 +1,4 @@
-import { Document as LocalDocument, type Op, type CommentThread } from '@usual-office/core';
+import { Document as LocalDocument, type Op, type CommentThread } from '@usual-office/core/docs';
 import { DocIndex, runsIn, type DocSelection, type Place } from '../model.ts';
 import { allParagraphs } from '../parts/indexes.ts';
 import type { Edit } from '../edits.ts';

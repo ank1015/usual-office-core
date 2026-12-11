@@ -11,7 +11,7 @@ import type {
   Paragraph,
   ParagraphAlign,
   ParagraphList,
-} from '@usual-office/core';
+} from '@usual-office/core/docs';
 
 /** A place in the text: a paragraph's ID and an offset in its text, in UTF-16 (as the engine). */
 export type Place = { paragraph: string; at: number };

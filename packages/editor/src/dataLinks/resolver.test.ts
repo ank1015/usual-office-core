@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest';
-import { Document, type LinkReference } from '@usual-office/core';
+import { Document } from '@usual-office/core/docs';
+import { type LinkReference } from '@usual-office/core/links';
 import type { Query, Resolution } from './sources.ts';
 import { resolveBatch, shown, type Sources } from './sources.ts';
 import { localResolver, type ResolverWorkbook } from './resolver.ts';

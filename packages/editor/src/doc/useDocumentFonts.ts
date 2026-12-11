@@ -1,4 +1,4 @@
-import type { Paragraph } from '@usual-office/core';
+import type { Paragraph } from '@usual-office/core/docs';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import {
   downloadGoogleFontsWhenUsed,

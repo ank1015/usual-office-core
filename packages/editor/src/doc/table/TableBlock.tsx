@@ -7,7 +7,7 @@ import { CellSpelling } from '../proofing/useSpelling.ts';
 import { placeAtPoint } from '../dom.ts';
 import type { DocIndex, Place } from '../model.ts';
 import { ReviewAppearance } from '../review/appearance.ts';
-import type { DocTableStyle, DocTable, Paragraph } from '@usual-office/core';
+import type { DocTableStyle, DocTable, Paragraph } from '@usual-office/core/docs';
 
 import { columnStyle } from '../columns.ts';
 import { ParagraphText, pieceInputs } from '../Piece.tsx';

@@ -5,7 +5,7 @@
 // reply to the cell's open one. Escape closes it and gives the keyboard back to the cells. While
 // the Comments pane is open, the threads are there: the card shows only for writing a new one.
 
-import { type CommentThread, type DocRange } from '@usual-office/core';
+import { type CommentThread, type DocRange } from '@usual-office/core/docs';
 import {
   type KeyboardEvent,
   type ReactNode,

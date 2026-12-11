@@ -1,4 +1,4 @@
-import type { Doc, DocObject, Paragraph } from '@usual-office/core';
+import type { Doc, DocObject, Paragraph } from '@usual-office/core/docs';
 import { createContext, type CSSProperties, type ContextType, useContext } from 'react';
 import { pageNumber, formattedNumber, sectionsOf, bodySection } from '../sections.ts';
 import { noteLabel, noteName, partsOf } from './indexes.ts';

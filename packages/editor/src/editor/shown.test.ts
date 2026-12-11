@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 
-import { ShownUpdates } from '../src/shown.ts';
+import { ShownUpdates } from './shown.ts';
 
 /** An engine of one list: `push` adds a value, `pop` takes the last, refused when it differs. */
 type Op = { push: string } | { pop: string };

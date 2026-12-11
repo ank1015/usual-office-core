@@ -1,5 +1,5 @@
 import { cellBlocks } from './grid.ts';
-import type { Doc, DocBlock, Op, Paragraph } from '@usual-office/core';
+import type { Doc, DocBlock, Op, Paragraph } from '@usual-office/core/docs';
 import { deleteRange, splitParagraphOps, type Edit } from '../edits.ts';
 import { caretAt, type DocIndex, type DocSelection, lengthOf } from '../model.ts';
 

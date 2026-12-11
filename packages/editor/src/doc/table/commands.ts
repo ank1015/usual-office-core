@@ -1,4 +1,4 @@
-import type { DocCell, DocCellChanges, DocRow, DocTable } from '@usual-office/core';
+import type { DocCell, DocCellChanges, DocRow, DocTable } from '@usual-office/core/docs';
 import { splitGrid } from './split.ts';
 import { insertBlocks, removeTable } from './blocks.ts';
 import type { Edit } from '../edits.ts';
@@ -328,7 +328,7 @@ export const alignCells = (
   align: 'left' | 'center' | 'right',
 ) =>
   inTable(({ cells, selection }) => ({
-    ops: cells.flatMap(({ cell }): import('@usual-office/core').Op[] => [
+    ops: cells.flatMap(({ cell }): import('@usual-office/core/docs').Op[] => [
       { type: 'setTableCell', cell: cell.id, settings: { vAlign } },
       ...cell.paragraphs.map((p) => ({
         type: 'setParagraph' as const,

@@ -457,7 +457,10 @@ export class Access implements Disposable {
   }
 }
 
-export class Sheets implements EngineHandle<Op> {
+/** What `Sheets.view()` gives: the workbook's sheets and defined names, without their cells. */
+export type SheetsView = { sheets: SheetInfo[]; names: DefinedName[] };
+
+export class Sheets implements EngineHandle<Op, SheetsView> {
   readonly kind = 'sheets';
   /** It backs every sheet tab: the book's sheet tabs show its sheets, in order
    * (CHANGE-BOOK-004). */
@@ -823,6 +826,10 @@ export class Sheets implements EngineHandle<Op> {
     this.#inner = next;
     this.#open = undefined;
     this.#clocked();
+  }
+
+  view(): SheetsView {
+    return { sheets: this.sheets(), names: this.definedNames() };
   }
 
   /** The sheets, in order. */

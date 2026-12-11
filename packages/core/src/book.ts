@@ -449,3 +449,5 @@ export {
   type LinkAddress,
   type WorkbookEngine,
 } from './workbook.ts';
+export { bookOpsBetween, bookOpsForGrids, gridSheets } from './tabOps.ts';
+export { addedAssets, loggedOps } from './opAssets.ts';

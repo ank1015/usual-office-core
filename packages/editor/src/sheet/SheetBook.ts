@@ -1,14 +1,14 @@
 import type { Accepted } from '@usual-office/core/backend';
-import type { BookOp, Change, Part } from '@usual-office/core/book';
-import type { Op, Summary, Sheets } from '@usual-office/core/sheets';
 import {
   bookOpsForGrids,
-  GONE,
   gridSheets,
-  type HistoryEntry,
-  type OpenedEngine,
-  type Session,
-} from '@usual-office/session';
+  type BookOp,
+  type Change,
+  type Part,
+} from '@usual-office/core/book';
+import type { Op, Summary, Sheets } from '@usual-office/core/sheets';
+import { GONE, type OpenedEngine, type Session } from '@usual-office/session';
+import type { HistoryEntry } from '../workbook/history.ts';
 import { onTabsChanged } from '../workbook/tabOps.ts';
 import { VERSION_MS, type Version } from '../workbook/versions.ts';
 import { showToast } from '../editor/toast.tsx';

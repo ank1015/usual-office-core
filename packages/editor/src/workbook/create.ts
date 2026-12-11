@@ -133,6 +133,58 @@ export async function createSlidesWorkbook(
   return { book, id };
 }
 
+/** The kinds of blank workbook `createBlank` makes. */
+export type BlankKind = 'document' | 'sheet' | 'slides' | 'canvas';
+
+/** A new, blank workbook of one tab of `kind`. */
+export async function createBlank(backend: Backend, kind: BlankKind): Promise<Created> {
+  await load({ engines: ['book'] });
+  if (kind === 'document') {
+    const { Document } = await import('@usual-office/core/docs');
+    await load({ engines: ['docs'] });
+    using blank = Document.create();
+    return createWorkbook(backend, blank.toJson());
+  }
+  if (kind === 'slides') {
+    await load({ engines: ['slides'] });
+    using deck = Deck.create();
+    return createSlidesWorkbook(backend, deck, 'Presentation 1');
+  }
+  const book = crypto.randomUUID();
+  const id = crypto.randomUUID();
+  if (kind === 'sheet') {
+    await load({ engines: ['sheets'] });
+    using grids = Sheets.create();
+    const sheet = found(grids.sheets()[0]);
+    await create(
+      backend,
+      {
+        id: book,
+        name: 'Untitled workbook',
+        timezone: timezone(),
+        tabs: [{ id, kind: 'sheet', name: sheet.name, part: sheet.id }],
+      },
+      [{ of: 'sheets', json: grids.toJson() }],
+    );
+    return { book, id };
+  }
+  await load({ engines: ['canvas'] });
+  using canvas = Canvas.create();
+  const store = new Store();
+  await create(
+    backend,
+    {
+      id: book,
+      name: 'Untitled workbook',
+      timezone: timezone(),
+      tabs: [{ id, kind: 'canvas', name: 'Canvas 1' }],
+    },
+    [{ of: id, ...apart(canvas, store) }],
+    store,
+  );
+  return { book, id };
+}
+
 /** A new workbook of an `.xlsx`'s sheets. */
 export async function importExcelWorkbook(
   backend: Backend,
@@ -252,7 +304,7 @@ async function fromFile(
 }
 
 /** Each tab's file as an engine open, or opened for it, gives it. */
-async function withEngine<T>(
+export async function withEngine<T>(
   session: Session,
   target: string,
   read: (engine: unknown) => T,

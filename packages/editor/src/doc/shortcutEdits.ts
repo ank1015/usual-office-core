@@ -1,4 +1,4 @@
-import type { DocBlock, DocCell, Op, Paragraph } from '@usual-office/core';
+import type { DocBlock, DocCell, Op, Paragraph } from '@usual-office/core/docs';
 import type { Edit } from './edits.ts';
 import { caretAt, lengthOf, type DocIndex, type DocSelection } from './model.ts';
 import { sectionsOf, sectionEdit } from './sections.ts';

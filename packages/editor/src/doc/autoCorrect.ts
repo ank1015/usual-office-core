@@ -1,4 +1,4 @@
-import type { DocBorderStyle, Marks, Op, Paragraph } from '@usual-office/core';
+import type { DocBorderStyle, Marks, Op, Paragraph } from '@usual-office/core/docs';
 import type { Edit } from './edits.ts';
 import { caretAt, marksAt, type Place, runsIn, textOf } from './model.ts';
 import { typedLinkOp } from './insert/linkEdits.ts';

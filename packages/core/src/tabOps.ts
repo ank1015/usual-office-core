@@ -1,8 +1,54 @@
-// The tab structure a workbook's grids imply (CHANGE-BOOK-004), and the book operations between
-// two lists of tabs: for an editor that changes the tabs, or the grids, and brings the other along.
+// The book operations between two lists of tabs: what a host that keeps tabs as records (a tab
+// bar, a list a person reorders) gives a change to make the book's tabs those.
 
-import type { BookOp, BookValue, Tab } from '@usual-office/core/book';
-import type { Sheets } from '@usual-office/core/sheets';
+import type { BookOp, BookValue, Tab } from './book.ts';
+import type { Sheets } from './sheets.ts';
+
+/**
+ * The book operations that make the tabs `before` into `after` (both in order): tabs removed,
+ * groups renamed, names, colours, hidden state and groups set, tabs added and moved.
+ */
+export function bookOpsBetween(before: readonly Tab[], after: readonly Tab[]): BookOp[] {
+  const ops: BookOp[] = [];
+  const kept = new Set(after.map((t) => t.id));
+  const was = new Map(before.map((t) => [t.id, t]));
+  for (const t of before) if (!kept.has(t.id)) ops.push({ type: 'removeTab', id: t.id });
+  const list = before.map((t) => t.id).filter((id) => kept.has(id));
+  const groupNames = new Map<string, string>();
+  for (const t of before) if (t.group) groupNames.set(t.group.id, t.group.name);
+  const renamed = new Set<string>();
+  for (const t of after) {
+    const g = t.group;
+    if (!g || renamed.has(g.id)) continue;
+    const name = groupNames.get(g.id);
+    if (name !== undefined && name !== g.name) {
+      ops.push({ type: 'renameGroup', id: g.id, name: g.name });
+      renamed.add(g.id);
+    }
+  }
+  for (const t of after) {
+    const old = was.get(t.id);
+    if (!old) continue;
+    if (old.name !== t.name) ops.push({ type: 'renameTab', id: t.id, name: t.name });
+    if ((old.color ?? null) !== (t.color ?? null))
+      ops.push({ type: 'setTabColor', id: t.id, color: t.color ?? null });
+    if (!!old.hidden !== !!t.hidden)
+      ops.push({ type: 'setTabHidden', id: t.id, hidden: !!t.hidden });
+    if ((old.group?.id ?? null) !== (t.group?.id ?? null))
+      ops.push({ type: 'setTabGroup', id: t.id, group: t.group ?? null });
+  }
+  for (const [i, t] of after.entries()) {
+    if (!was.has(t.id)) {
+      ops.push({ type: 'addTab', tab: t, at: i });
+      list.splice(i, 0, t.id);
+    } else if (list[i] !== t.id) {
+      list.splice(list.indexOf(t.id), 1);
+      list.splice(i, 0, t.id);
+      ops.push({ type: 'moveTab', id: t.id, to: i });
+    }
+  }
+  return ops;
+}
 
 /** The grid sheets as the book model checks its sheet tabs against them (CHANGE-BOOK-004). */
 export function gridSheets(grids: Pick<Sheets, 'sheets'>) {
@@ -89,55 +135,6 @@ export function bookOpsForGrids(
     const group = groups[n];
     if (tab && (tab.group?.id ?? null) !== (group?.id ?? null))
       ops.push({ type: 'setTabGroup', id: tab.id, group: group ?? null });
-  }
-  return ops;
-}
-
-/** A tab as a list of records gives it: what `bookOpsBetween` compares. */
-export type TabState = Tab;
-
-/**
- * The book operations that make the tabs `before` into `after` (both in order): tabs removed,
- * groups renamed, names, colours, hidden state and groups set, tabs added and moved.
- */
-export function bookOpsBetween(before: readonly Tab[], after: readonly Tab[]): BookOp[] {
-  const ops: BookOp[] = [];
-  const kept = new Set(after.map((t) => t.id));
-  const was = new Map(before.map((t) => [t.id, t]));
-  for (const t of before) if (!kept.has(t.id)) ops.push({ type: 'removeTab', id: t.id });
-  const list = before.map((t) => t.id).filter((id) => kept.has(id));
-  const groupNames = new Map<string, string>();
-  for (const t of before) if (t.group) groupNames.set(t.group.id, t.group.name);
-  const renamed = new Set<string>();
-  for (const t of after) {
-    const g = t.group;
-    if (!g || renamed.has(g.id)) continue;
-    const name = groupNames.get(g.id);
-    if (name !== undefined && name !== g.name) {
-      ops.push({ type: 'renameGroup', id: g.id, name: g.name });
-      renamed.add(g.id);
-    }
-  }
-  for (const t of after) {
-    const old = was.get(t.id);
-    if (!old) continue;
-    if (old.name !== t.name) ops.push({ type: 'renameTab', id: t.id, name: t.name });
-    if ((old.color ?? null) !== (t.color ?? null))
-      ops.push({ type: 'setTabColor', id: t.id, color: t.color ?? null });
-    if (!!old.hidden !== !!t.hidden)
-      ops.push({ type: 'setTabHidden', id: t.id, hidden: !!t.hidden });
-    if ((old.group?.id ?? null) !== (t.group?.id ?? null))
-      ops.push({ type: 'setTabGroup', id: t.id, group: t.group ?? null });
-  }
-  for (const [i, t] of after.entries()) {
-    if (!was.has(t.id)) {
-      ops.push({ type: 'addTab', tab: t, at: i });
-      list.splice(i, 0, t.id);
-    } else if (list[i] !== t.id) {
-      list.splice(list.indexOf(t.id), 1);
-      list.splice(i, 0, t.id);
-      ops.push({ type: 'moveTab', id: t.id, to: i });
-    }
   }
   return ops;
 }

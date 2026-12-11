@@ -1,6 +1,6 @@
 import { Select } from '../../editor/ribbon/Select.tsx';
 import { useState } from 'react';
-import type { Op } from '@usual-office/core';
+import type { Op } from '@usual-office/core/docs';
 import { openDialog, RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
 import { useEditor } from '../../editor/editor.tsx';
 import { useDocView } from '../docState.ts';

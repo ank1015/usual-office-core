@@ -1,9 +1,5 @@
-import {
-  type Op,
-  type MarkChanges,
-  type Document as LocalDocument,
-  CoreError,
-} from '@usual-office/core';
+import { CoreError } from '@usual-office/core';
+import { type Op, type MarkChanges, type Document as LocalDocument } from '@usual-office/core/docs';
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { useDocState } from '../doc/docState.ts';
 import type { DocSelection } from '../doc/model.ts';

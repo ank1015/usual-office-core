@@ -1,4 +1,4 @@
-import type { Paragraph } from '@usual-office/core';
+import type { Paragraph } from '@usual-office/core/docs';
 import { breakNames, sectionsOf } from '../sections.ts';
 import { columnStyle } from '../columns.ts';
 import { type ContextType, createContext, memo, useContext } from 'react';

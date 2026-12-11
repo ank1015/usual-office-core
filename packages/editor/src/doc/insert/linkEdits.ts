@@ -1,4 +1,4 @@
-import type { Marks, Op, Paragraph } from '@usual-office/core';
+import type { Marks, Op, Paragraph } from '@usual-office/core/docs';
 
 import { type Edit, typeText } from '../edits.ts';
 import { type DocIndex, type DocSelection, caretAt, marksAt, runsIn, textOf } from '../model.ts';

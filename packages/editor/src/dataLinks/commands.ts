@@ -1,11 +1,5 @@
-import type {
-  Document,
-  LinkState,
-  LinkValue,
-  LinkTarget,
-  LinkReference,
-  Op,
-} from '@usual-office/core';
+import type { Document, LinkTarget, Op } from '@usual-office/core/docs';
+import type { LinkState, LinkValue, LinkReference } from '@usual-office/core/links';
 import { type Editor } from '../editor/editor.tsx';
 import { tableRows } from './tableValue.ts';
 import type { DocState } from '../doc/docState.ts';

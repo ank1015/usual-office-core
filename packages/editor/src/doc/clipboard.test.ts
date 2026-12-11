@@ -1,5 +1,5 @@
-import { bodyParagraphs } from '@usual-office/core';
-import { type Paragraph, Document as LocalDocument } from '@usual-office/core';
+import { bodyParagraphs } from '@usual-office/core/docs';
+import { type Paragraph, Document as LocalDocument } from '@usual-office/core/docs';
 import { describe, expect, test } from 'vitest';
 
 import {

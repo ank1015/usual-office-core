@@ -9,7 +9,7 @@ import { openDocLink } from './insert/LinkDialog.tsx';
 import { destination } from './insert/anchors.ts';
 import { updateFields } from './parts/ReferenceDialogs.tsx';
 import { copyLink } from '../dataLinks/commands.ts';
-import type { Document } from '@usual-office/core';
+import type { Document } from '@usual-office/core/docs';
 import { externalAddress } from './insert/linkAddress.ts';
 import { changeLink, linkTarget } from './insert/linkEdits.ts';
 import { collapsed, textOf, type Place } from './model.ts';

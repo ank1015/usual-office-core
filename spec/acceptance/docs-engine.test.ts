@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { docFromDocx, Document } from '../../packages/core/src/index.ts';
+import { docFromDocx, Document } from '../../packages/core/src/docs.ts';
 
 test('docs WASM boundary: editing, tables, comments, suggestions, undo, and DOCX roundtrip', () => {
   using doc = Document.create();

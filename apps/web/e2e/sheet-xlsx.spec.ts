@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { load } from '../../../packages/core/src/node.ts';
+import { load } from '../../../packages/core/src/index.ts';
 import { Sheets } from '../../../packages/core/src/sheets.ts';
 
 test('SHEETS-XLSX-005 opens, uploads and downloads a multi-sheet Excel workbook', async ({

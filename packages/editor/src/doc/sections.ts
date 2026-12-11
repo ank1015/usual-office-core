@@ -6,7 +6,7 @@ import type {
   SectionStart,
   MarginVariant,
   PageNumberFormat,
-} from '@usual-office/core';
+} from '@usual-office/core/docs';
 
 import { readingOrder } from './table/grid.ts';
 

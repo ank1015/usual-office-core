@@ -1,5 +1,5 @@
 import { pictureLook } from './styles.tsx';
-import type { DocPictureSize as Size } from '@usual-office/core';
+import type { DocPictureSize as Size } from '@usual-office/core/docs';
 import { createContext, type PointerEvent, useContext, useRef, useState } from 'react';
 
 import { useEditorCommands } from '../../editor/editor.tsx';

@@ -6,7 +6,7 @@ import { expect, test } from 'vitest';
 import type { WorkbookLog } from '../../packages/core/src/backend.ts';
 import { applyChange, Book, type Change, type Part } from '../../packages/core/src/book.ts';
 import { type MoveOwn, WorkbookCopy } from '../../packages/session/src/copy.ts';
-import { Document } from '../../packages/core/src/index.ts';
+import { Document } from '../../packages/core/src/docs.ts';
 import { MemoryBackend } from '../../packages/session/src/memory.ts';
 import { protectionHash, Sheets } from '../../packages/core/src/sheets.ts';
 

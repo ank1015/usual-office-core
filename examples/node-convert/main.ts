@@ -11,7 +11,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, extname, join } from 'node:path';
 
-import { AssetStore, Document, load } from '@usual-office/core';
+import { AssetStore, load } from '@usual-office/core';
+import { Document } from '@usual-office/core/docs';
 import {
   docToDocx,
   makeWorkbookFile,

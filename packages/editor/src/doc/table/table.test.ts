@@ -1,4 +1,4 @@
-import { type DocTable, type Op, Document as LocalDocument } from '@usual-office/core';
+import { type DocTable, type Op, Document as LocalDocument } from '@usual-office/core/docs';
 import { expect, test } from 'vitest';
 import { copied, fragmentText } from '../clipboard.ts';
 import { addRow, deleteBand, insertBand, type TableCommand } from './commands.ts';

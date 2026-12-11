@@ -13,7 +13,7 @@ import {
 } from '@usual-office/core/canvas';
 
 import { load } from '@usual-office/core';
-import { loggedOps } from '@usual-office/session';
+import { loggedOps } from '@usual-office/core/book';
 import { useCanvasLibraryState, useCanvasMirror } from '../mirror.ts';
 import { type CanvasSession } from '../session.ts';
 import { foldAndClose } from '../shell/foldTab.ts';

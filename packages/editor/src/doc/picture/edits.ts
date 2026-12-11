@@ -1,5 +1,5 @@
 import { pageOfParagraph } from '../sections.ts';
-import type { DocPictureSize, MarkChanges, Op, Paragraph } from '@usual-office/core';
+import type { DocPictureSize, MarkChanges, Op, Paragraph } from '@usual-office/core/docs';
 
 import { deleteRange, type Edit } from '../edits.ts';
 import {

@@ -12,6 +12,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type Ref,
 } from 'react';
 
@@ -42,6 +43,7 @@ import type { Commands, Extension, WorkbookChange } from './extensions/extension
 import { extensionsOf, installed } from './extensions/registry.ts';
 import { selectionOf, type Selected } from './selection.ts';
 import { EditorShellSkeleton } from './ui/Skeleton.tsx';
+import { HandleContext } from './useEditor.ts';
 
 // The editors load when an editor is first shown, not with the module that names them.
 const FilePage = lazy(() => import('./file/FilePage.tsx').then((m) => ({ default: m.FilePage })));
@@ -60,9 +62,44 @@ export type WorkbookEditorProps = EditorEvents & {
   /** What the host adds (`defineExtension`); one with a built-in's name replaces it. Keep the
    * array the same between renders while it does not change. */
   extensions?: readonly Extension[];
+  /** The look: values for the `--uo-*` tokens (`{ accent: '#5b2a86' }` sets `--uo-accent`),
+   * over the editor's own. */
+  theme?: Theme;
   className?: string;
   ref?: Ref<WorkbookEditorHandle>;
 };
+
+/** Values for the editor's design tokens, by name without `--uo-` (contracts/editor.md). */
+export type Theme = Partial<Record<ThemeToken, string>>;
+
+/** The tokens a theme may set. */
+export type ThemeToken =
+  | 'surface'
+  | 'surface-subtle'
+  | 'surface-hover'
+  | 'surface-pressed'
+  | 'surface-selected'
+  | 'text'
+  | 'text-secondary'
+  | 'text-muted'
+  | 'text-disabled'
+  | 'border'
+  | 'border-subtle'
+  | 'danger'
+  | 'danger-bg'
+  | 'accent'
+  | 'accent-hover'
+  | 'accent-pressed'
+  | 'accent-text'
+  | 'accent-soft'
+  | 'accent-line'
+  | 'radius-sm'
+  | 'radius-md'
+  | 'radius-lg'
+  | `presence-${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}`
+  | 'view-ground'
+  | 'view-gap'
+  | 'view-page-shadow';
 
 /** What a host may follow in an editor. */
 export type EditorEventMap = {
@@ -89,15 +126,17 @@ export type WorkbookEditorHandle = {
   ): () => void;
   /**
    * The workbook as a file, as last saved (an edit is saved once it is drawn): a `.uoffice` of
-   * every tab, the shown document as `.docx`, or the workbook's sheets as `.xlsx`.
+   * every tab, the shown document as `.docx`, the workbook's sheets as `.xlsx`, or the shown
+   * presentation as `.pptx`.
    */
-  export(format: 'uoffice' | 'docx' | 'xlsx'): Promise<Blob>;
+  export(format: 'uoffice' | 'docx' | 'xlsx' | 'pptx'): Promise<Blob>;
 };
 
 const TYPES = {
   uoffice: 'application/json',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 } as const;
 
 async function exportWorkbook(
@@ -105,11 +144,21 @@ async function exportWorkbook(
   tab: string | undefined,
   format: keyof typeof TYPES,
 ): Promise<Blob> {
-  const [{ workbookFile }, io] = await Promise.all([
+  const [{ workbookFile, withEngine }, io] = await Promise.all([
     import('./workbook/create.ts'),
     import('@usual-office/core/io'),
   ]);
   await io.load({ engines: ['book'] });
+  if (format === 'pptx') {
+    const shown = session.workbook.book.value.tabs.find((t) => t.id === tab);
+    if (shown?.kind !== 'slides') throw new Error('The tab shown is not a presentation.');
+    await io.load({ engines: ['io'] });
+    const bytes = await withEngine(session, shown.id, (deck) =>
+      (deck as { toPptx(): Uint8Array<ArrayBuffer> }).toPptx(),
+    );
+    if (!bytes) throw new Error('The presentation could not be opened.');
+    return new Blob([bytes], { type: TYPES.pptx });
+  }
   const file = await workbookFile(session);
   const assets = Object.entries(file.assets ?? {}).map(
     ([id, base64]) => [id, Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))] as const,
@@ -134,6 +183,7 @@ export function WorkbookEditor({
   services,
   className,
   extensions,
+  theme,
   ref,
   onTabChange,
   onOpenWorkbook,
@@ -259,8 +309,7 @@ export function WorkbookEditor({
     const element = root.current;
     return element ? registerHost(element, host) : undefined;
   }, [host]);
-  useImperativeHandle(
-    ref,
+  const handle = useMemo<WorkbookEditorHandle>(
     () => ({
       focus() {
         const target = root.current?.querySelector<HTMLElement>(
@@ -279,29 +328,46 @@ export function WorkbookEditor({
     }),
     [book, address, instance, session],
   );
+  useImperativeHandle(ref, () => handle, [handle]);
+  // By value: a host may give a new object each render.
+  const themeKey = JSON.stringify(theme ?? {});
+  const themed = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(JSON.parse(themeKey) as Theme).flatMap(([token, value]) => [
+          [`--uo-${token}`, value],
+          // Each kind of tab has its own accent (tokens.css), which a theme's overrides.
+          ...(token.startsWith('accent') ? [[`--uo-theme-${token}`, value]] : []),
+        ]),
+      ) as CSSProperties,
+    [themeKey],
+  );
   return (
     <EditorHostProvider value={host}>
-      <div
-        ref={root}
-        className={['uo-editor', kind === 'sheet' && 'sheet-active', className]
-          .filter(Boolean)
-          .join(' ')}
-        data-mode={mode}
-        data-editor={kind}
-        // What of the chrome is hidden (styles.css): every kind of tab draws the same parts.
-        data-header={shownChrome.header ? undefined : 'none'}
-        data-ribbon={shownChrome.ribbon === 'full' ? undefined : shownChrome.ribbon}
-        data-tab-bar={shownChrome.tabBar ? undefined : 'none'}
-        data-file-menu={shownChrome.fileMenu ? undefined : 'none'}
-        data-status-bar={shownChrome.statusBar ? undefined : 'none'}
-        onPointerDownCapture={used}
-        onKeyDownCapture={used}
-        onFocusCapture={used}
-      >
-        <Suspense fallback={<EditorShellSkeleton />}>
-          <FilePage id={address.id} />
-        </Suspense>
-      </div>
+      <HandleContext value={handle}>
+        <div
+          ref={root}
+          style={themed}
+          className={['uo-editor', kind === 'sheet' && 'sheet-active', className]
+            .filter(Boolean)
+            .join(' ')}
+          data-mode={mode}
+          data-editor={kind}
+          // What of the chrome is hidden (styles.css): every kind of tab draws the same parts.
+          data-header={shownChrome.header ? undefined : 'none'}
+          data-ribbon={shownChrome.ribbon === 'full' ? undefined : shownChrome.ribbon}
+          data-tab-bar={shownChrome.tabBar ? undefined : 'none'}
+          data-file-menu={shownChrome.fileMenu ? undefined : 'none'}
+          data-status-bar={shownChrome.statusBar ? undefined : 'none'}
+          onPointerDownCapture={used}
+          onKeyDownCapture={used}
+          onFocusCapture={used}
+        >
+          <Suspense fallback={<EditorShellSkeleton />}>
+            <FilePage id={address.id} />
+          </Suspense>
+        </div>
+      </HandleContext>
     </EditorHostProvider>
   );
 }

@@ -3,7 +3,7 @@ import { DrawingFlow } from '../picture/DrawingFlow.tsx';
 import { memo, useMemo, type Ref } from 'react';
 import { placeAtPoint } from '../dom.ts';
 import type { Part } from './indexes.ts';
-import type { DocTableStyle } from '@usual-office/core';
+import type { DocTableStyle } from '@usual-office/core/docs';
 import { TableBlock } from '../table/TableBlock.tsx';
 import { tablePages } from '../table/pagination.ts';
 import { useDocState } from '../docState.ts';

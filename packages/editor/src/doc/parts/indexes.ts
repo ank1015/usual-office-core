@@ -1,4 +1,4 @@
-import type { DocNote, DocPart } from '@usual-office/core';
+import type { DocNote, DocPart } from '@usual-office/core/docs';
 import { DocIndex, type Place } from '../model.ts';
 
 import { bodySection, formattedNumber, sectionsOf } from '../sections.ts';

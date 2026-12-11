@@ -1,6 +1,6 @@
 import { Select } from '../../editor/ribbon/Select.tsx';
 import { useState } from 'react';
-import type { Toc, TocOptions } from '@usual-office/core';
+import type { Toc, TocOptions } from '@usual-office/core/docs';
 import { RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
 import { useDocState } from '../docState.ts';
 

@@ -3,7 +3,7 @@
 // dialogs, with the commands stacked beside it.
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
-import type { LinkValue } from '@usual-office/core';
+import type { LinkValue } from '@usual-office/core/links';
 import './links.css';
 import { spriteHref } from '../ui/assets.ts';
 

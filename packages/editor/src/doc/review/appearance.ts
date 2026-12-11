@@ -1,6 +1,6 @@
 import { createContext } from 'react';
 import type { CSSProperties } from 'react';
-import type { Marks } from '@usual-office/core';
+import type { Marks } from '@usual-office/core/docs';
 import type { DocView } from '../docState.ts';
 
 const COLORS = ['#c4314b', '#0f6cbd', '#8764b8', '#038387', '#4f6bed'];

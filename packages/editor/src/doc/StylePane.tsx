@@ -1,7 +1,12 @@
 import { Select } from '../editor/ribbon/Select.tsx';
 import { useState } from 'react';
 import StylesList from './StylesList.tsx';
-import type { DocStyle, NamedStyle, NumberingFormat, ParagraphChanges } from '@usual-office/core';
+import type {
+  DocStyle,
+  NamedStyle,
+  NumberingFormat,
+  ParagraphChanges,
+} from '@usual-office/core/docs';
 import { openDialog, RibbonDialog, RibbonField } from '../editor/ribbon/controls.tsx';
 import { openPane } from '../editor/ribbon/hosts.tsx';
 import { useDocView, useDocState, currentDocState, type DocState } from './docState.ts';

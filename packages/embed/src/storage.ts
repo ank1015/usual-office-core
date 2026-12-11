@@ -31,7 +31,7 @@ async function backendFor(storage: Storage): Promise<PageStorage> {
     return { backend: memoryBackend() };
   }
   const [{ withLocalCache }, { indexedDbBackend, pageKeep }] = await Promise.all([
-    import('@usual-office/session'),
+    import('@usual-office/session/cache'),
     import('@usual-office/session/indexeddb'),
   ]);
   const local = indexedDbBackend({ name: 'usual-office-embed' });

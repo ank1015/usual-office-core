@@ -12,12 +12,12 @@
 
 import {
   AssetStore,
-  Document,
   load,
   namedAssets,
   unpackCheckpoint,
   type CheckpointDelta,
 } from '@usual-office/core';
+import { Document } from '@usual-office/core/docs';
 import type {
   Accepted,
   BackendAssets,

@@ -1,7 +1,7 @@
 // A linked table's header row (LINK-VALUE-001): its column names are shown only when they are
 // the source's own header row, not names made up for a table without one.
 
-import type { LinkValue } from '@usual-office/core';
+import type { LinkValue } from '@usual-office/core/links';
 
 type TableValue = Extract<LinkValue, { type: 'table' }>;
 

@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { pixels } from '../pages.ts';
 import { runTable } from './actions.ts';
-import type { DocTable } from '@usual-office/core';
+import type { DocTable } from '@usual-office/core/docs';
 
 export function ColumnBorder({ table, column }: { table: DocTable; column: number }) {
   const drag = useRef<{ x: number; scale: number } | null>(null);

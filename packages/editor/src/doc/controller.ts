@@ -16,15 +16,15 @@ import { newComment, toggleTracking } from './review/actions.ts';
 import { suggestEdit, nextUndeleted } from './review/suggest.ts';
 import type { Indent } from './ruler.ts';
 
+import { AssetStore } from '@usual-office/core';
 import {
-  AssetStore,
   type Suggestion,
   type Doc,
   type DocPage,
   Document as LocalDocument,
   type MarkChanges,
   type Op,
-} from '@usual-office/core';
+} from '@usual-office/core/docs';
 import type { RefObject } from 'react';
 
 import type { EditorPosition } from '../editor/editorPosition.ts';

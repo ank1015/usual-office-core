@@ -4,7 +4,7 @@
 // editor (`DocEditor.tsx`) writes it; one document is open at a time in each editor, and each
 // editor on a page has its own (`docStateOf`).
 
-import type { Border, DocRange, DocStyle, MarkChanges } from '@usual-office/core';
+import type { Border, DocRange, DocStyle, MarkChanges } from '@usual-office/core/docs';
 import { useContext, useState, useSyncExternalStore } from 'react';
 
 import { TabActiveContext } from '../editor/ribbon/tabActive.ts';

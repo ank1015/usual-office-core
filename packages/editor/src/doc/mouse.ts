@@ -1,5 +1,5 @@
 import { pageOfParagraph } from './sections.ts';
-import type { DrawingAnchor } from '@usual-office/core';
+import type { DrawingAnchor } from '@usual-office/core/docs';
 import { boxesOf, piecesById, placeAtPoint, placeOf, readSelection } from './dom.ts';
 import {
   caretAt,

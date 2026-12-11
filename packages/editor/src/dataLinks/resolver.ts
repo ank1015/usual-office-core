@@ -1,4 +1,5 @@
-import type { DocRange, LinkReference } from '@usual-office/core';
+import type { DocRange } from '@usual-office/core/docs';
+import type { LinkReference } from '@usual-office/core/links';
 import { toA1 } from '@usual-office/core/sheets';
 import { docStateOf } from '../doc/docState.ts';
 import type { Session } from '@usual-office/session';

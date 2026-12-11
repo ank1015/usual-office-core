@@ -19,6 +19,15 @@ import { call, CoreError } from './errors.ts';
 import { parseJson } from './json.ts';
 import { isLoaded } from './load.ts';
 export { CoreError };
+export {
+  fromDocx,
+  fromPptx,
+  fromXlsx,
+  toDocx,
+  toPptx,
+  toXlsx,
+  type FromFileOptions,
+} from './convert.ts';
 export { isLoaded, load, type EngineName, type LoadOptions } from './load.ts';
 export {
   chooseWorkbookTabs,

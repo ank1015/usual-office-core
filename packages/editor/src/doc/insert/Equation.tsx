@@ -1,4 +1,4 @@
-import type { DocObject } from '@usual-office/core';
+import type { DocObject } from '@usual-office/core/docs';
 import { lazy, Suspense, useLayoutEffect, useRef } from 'react';
 import { openPane } from '../../editor/ribbon/hosts.tsx';
 import { typeText } from '../edits.ts';

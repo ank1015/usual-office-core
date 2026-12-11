@@ -4,7 +4,7 @@
 // Whole words only, not where a letter, digit or `_` is just before or after it. Pure: the
 // document in, places and operations out.
 
-import type { Op } from '@usual-office/core';
+import type { Op } from '@usual-office/core/docs';
 
 import { cleanText } from './clipboard.ts';
 import {

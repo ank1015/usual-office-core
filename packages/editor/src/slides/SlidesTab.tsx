@@ -7,6 +7,7 @@ import {
   Suspense,
   type RefObject,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -21,6 +22,8 @@ import type { TabFile } from '../workbook/files.ts';
 import { renameWorkbook } from '../workbook/tabOps.ts';
 import { downloadPowerPoint } from './newSlides.ts';
 import { SlidesBook, type SaveStatus } from './slidesBook.ts';
+import { PresentingContext } from './presenting.ts';
+import { showView } from './views/mode.ts';
 
 function statusText(state: SaveStatus): string {
   return state === 'failed' ? 'Not saved' : state === 'saving' ? 'Saving…' : 'Saved to this device';
@@ -167,6 +170,28 @@ export const SlidesTab = memo(function SlidesTab({
     };
     // Opened once per tab: later changes come through the workbook's session.
   }, [file.id, workbook, view]);
+
+  // A `SlideShow`: the show starts once the deck is open, and its end is the host's.
+  const presenting = useContext(PresentingContext);
+  const onEnd = useRef(presenting?.onEnd);
+  useLayoutEffect(() => {
+    onEnd.current = presenting?.onEnd;
+  });
+  const presented = presenting !== undefined;
+  const from = presenting?.from;
+  useEffect(() => {
+    if (!book || !presented) return;
+    const slides = book.deck.summary().slides;
+    const first = slides.find((s) => s.id === from) ?? slides.find((s) => !s.hidden) ?? slides[0];
+    if (first) view.show(first.id);
+    showView(book, view, 'show');
+    let showing = true;
+    return view.subscribe(() => {
+      const now = view.state.mode === 'show';
+      if (showing && !now) onEnd.current?.();
+      showing = now;
+    });
+  }, [book, view, presented, from]);
 
   // Hidden or closed pages commit and fold at once.
   useEffect(() => {

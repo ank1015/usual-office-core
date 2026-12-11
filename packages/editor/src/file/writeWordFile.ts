@@ -1,4 +1,4 @@
-import type { WorkerSnapshot } from '@usual-office/core';
+import type { WorkerSnapshot } from '@usual-office/core/docs';
 import type { WordExport } from './export.worker.ts';
 
 export async function writeWordFile(snapshot: WorkerSnapshot, title: string) {

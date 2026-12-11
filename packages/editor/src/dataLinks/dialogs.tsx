@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { LinkReference, LinkState, LinkTarget } from '@usual-office/core';
+import type { LinkTarget } from '@usual-office/core/docs';
+import type { LinkReference, LinkState } from '@usual-office/core/links';
 import { useEditor } from '../editor/editor.tsx';
 import { RibbonDialog, RibbonField, openDialog } from '../editor/ribbon/controls.tsx';
 import { Select } from '../editor/ribbon/Select.tsx';

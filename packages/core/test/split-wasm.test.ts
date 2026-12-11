@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test, vi } from 'vitest';
 
-import { AssetStore, Document } from '../src/index.ts';
+import { AssetStore } from '../src/index.ts';
+import { Document } from '../src/docs.ts';
 import { Canvas } from '../src/canvas.ts';
 import { Sheets } from '../src/sheets.ts';
 import { Deck } from '../src/slides.ts';
@@ -49,6 +50,7 @@ describe('Phase 3 Step 3: per-engine split WASM modules & asset stores', () => {
     vi.resetModules();
     {
       const core = await import('../src/index.ts');
+      const docs = await import('../src/docs.ts');
       await core.load({
         engines: ['docs'],
         wasm: { docs: new WebAssembly.Module(wasmBytes('docs')) },
@@ -56,7 +58,7 @@ describe('Phase 3 Step 3: per-engine split WASM modules & asset stores', () => {
       expect(core.isLoaded('docs')).toBe(true);
       expect(core.isLoaded('book')).toBe(false);
       const assets = new core.AssetStore();
-      using doc = core.Document.create({ assets });
+      using doc = docs.Document.create({ assets });
       const id = assets.put(GIF_BYTES, 'gif');
       expect(id).toBe(GIF_SHA);
       doc.apply({ type: 'setDoc', paragraphs: [{ id: 'p1', style: 'Normal', runs: [] }] });

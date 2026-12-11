@@ -16,13 +16,8 @@ import {
   type Time,
 } from '../../packages/core/src/book.ts';
 import { Canvas, type Op as CanvasOp } from '../../packages/core/src/canvas.ts';
-import {
-  AssetStore,
-  CoreError,
-  Document,
-  type Op as DocOp,
-  type Paragraph,
-} from '../../packages/core/src/index.ts';
+import { AssetStore, CoreError } from '../../packages/core/src/index.ts';
+import { Document, type Op as DocOp, type Paragraph } from '../../packages/core/src/docs.ts';
 import {
   Access,
   Sheets,

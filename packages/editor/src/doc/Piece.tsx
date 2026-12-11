@@ -1,7 +1,7 @@
 // A piece of a paragraph as drawn (`DocEditor.tsx`): its text from one offset to another, on
 // one page, a `<p>` with its runs as spans, set as its style and its own settings make it.
 
-import type { DocStyle, Marks, Paragraph } from '@usual-office/core';
+import type { DocStyle, Marks, Paragraph } from '@usual-office/core/docs';
 import {
   type ContextType,
   type CSSProperties,

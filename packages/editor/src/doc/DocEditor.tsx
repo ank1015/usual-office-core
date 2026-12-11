@@ -54,16 +54,16 @@ import { deepActiveElement } from '../shadow.ts';
 
 // Shared by every editor on the page: kept by document, which is content.
 const styleCache = new WeakMap<
-  import('@usual-office/core').Document,
+  import('@usual-office/core/docs').Document,
   {
     stylesRef: unknown;
     defaultsRef: unknown;
     key: string;
-    styles: ReturnType<import('@usual-office/core').Document['docStyles']>;
+    styles: ReturnType<import('@usual-office/core/docs').Document['docStyles']>;
   }
 >();
 function readStyleList(
-  model: import('@usual-office/core').Document,
+  model: import('@usual-office/core/docs').Document,
   stylesRef: unknown,
   defaultsRef: unknown,
 ) {

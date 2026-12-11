@@ -1,4 +1,4 @@
-import { Document as LocalDocument, type Op, type DrawingAnchor } from '@usual-office/core';
+import { Document as LocalDocument, type Op, type DrawingAnchor } from '@usual-office/core/docs';
 import { pictureSelection } from './picture/edits.ts';
 import { copied, paste } from './clipboard.ts';
 import type { Edit } from './edits.ts';

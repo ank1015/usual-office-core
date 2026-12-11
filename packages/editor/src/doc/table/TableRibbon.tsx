@@ -1,4 +1,4 @@
-import type { Border, DocTableStyle } from '@usual-office/core';
+import type { Border, DocTableStyle } from '@usual-office/core/docs';
 import { useMemo, useState } from 'react';
 import { useEditorCommands } from '../../editor/editor.tsx';
 import { useEditorFocus } from '../../editor/editorFocus.ts';

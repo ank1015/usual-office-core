@@ -5,7 +5,7 @@
 
 import { afterEach, expect, test, vi } from 'vitest';
 
-import { Document } from '@usual-office/core';
+import { Document } from '@usual-office/core/docs';
 import { Canvas } from '@usual-office/core/canvas';
 import { Deck } from '@usual-office/core/slides';
 import type { Backend, RemoteBackend, Upstream } from '@usual-office/core/backend';

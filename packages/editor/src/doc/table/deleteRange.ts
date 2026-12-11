@@ -1,4 +1,4 @@
-import type { Op } from '@usual-office/core';
+import type { Op } from '@usual-office/core/docs';
 import { type DocIndex, lengthOf, type Place } from '../model.ts';
 
 /** A selection starting at the first editable position includes the grid when it continues into body text. */

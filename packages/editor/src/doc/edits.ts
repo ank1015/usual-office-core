@@ -18,7 +18,7 @@ import type {
   ParagraphChanges,
   ParagraphList,
   TextScript,
-} from '@usual-office/core';
+} from '@usual-office/core/docs';
 
 import { clampDocSize, stepDocSize } from './fontSize.ts';
 import type { Indent } from './ruler.ts';

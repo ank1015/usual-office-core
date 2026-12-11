@@ -7,7 +7,9 @@
 import type { Page } from '@playwright/test';
 
 import { Canvas } from '../../packages/core/src/canvas.ts';
-import { Document, load, Sheets } from '../../packages/core/src/node.ts';
+import { load } from '../../packages/core/src/index.ts';
+import { Document } from '../../packages/core/src/docs.ts';
+import { Sheets } from '../../packages/core/src/sheets.ts';
 import { Deck } from '../../packages/core/src/slides.ts';
 
 /** One entry of a tab's Show Changes, as kept. */

@@ -1,6 +1,12 @@
 import { Select } from '../../editor/ribbon/Select.tsx';
 import { useState } from 'react';
-import type { Bookmark, CaptionLabel, DocRange, Op, ReferenceDisplay } from '@usual-office/core';
+import type {
+  Bookmark,
+  CaptionLabel,
+  DocRange,
+  Op,
+  ReferenceDisplay,
+} from '@usual-office/core/docs';
 import { RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
 import {
   currentDocState,

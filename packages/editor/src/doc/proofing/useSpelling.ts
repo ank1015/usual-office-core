@@ -1,4 +1,4 @@
-import type { Paragraph } from '@usual-office/core';
+import type { Paragraph } from '@usual-office/core/docs';
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { replaceOps } from '../find.ts';
 import { createContext, type RefObject, useEffect, useMemo, useRef, useState } from 'react';

@@ -3,12 +3,8 @@
 // operation names them; a canvas change names its assets' bytes the same way.
 import { expect, test } from 'vitest';
 
-import {
-  AssetStore,
-  docFromDocx,
-  Document as LocalDocument,
-  namedAssets,
-} from '../../packages/core/src/index.ts';
+import { AssetStore, namedAssets } from '../../packages/core/src/index.ts';
+import { docFromDocx, Document as LocalDocument } from '../../packages/core/src/docs.ts';
 import { Canvas } from '../../packages/core/src/canvas.ts';
 import { Sheets } from '../../packages/core/src/sheets.ts';
 

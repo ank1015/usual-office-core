@@ -1,5 +1,6 @@
 import { colorEntries } from '../editor/ribbon/home/colors.tsx';
-import { load, Document } from '@usual-office/core';
+import { load } from '@usual-office/core';
+import { Document } from '@usual-office/core/docs';
 import {
   memo,
   useCallback,

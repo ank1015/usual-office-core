@@ -1,7 +1,7 @@
 // A sheet as a link's source (LINK-SHEET-001): its values, its places and the text form of a
 // reference to it, read from a workbook's engine, the page's own or one read from storage.
 
-import type { LinkReference } from '@usual-office/core';
+import type { LinkReference } from '@usual-office/core/links';
 import { fromA1, toA1, type Range, type Sheets } from '@usual-office/core/sheets';
 import type { Place, Resolution } from './sources.ts';
 

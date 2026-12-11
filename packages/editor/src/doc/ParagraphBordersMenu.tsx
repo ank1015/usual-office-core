@@ -5,7 +5,12 @@
 // do. Paragraphs have no vertical lines inside them, so Inside Vertical Border is greyed.
 
 import { currentEditor, instanceOf } from '../host.tsx';
-import type { DocBorder, DocBorderStyle, Paragraph, ParagraphChanges } from '@usual-office/core';
+import type {
+  DocBorder,
+  DocBorderStyle,
+  Paragraph,
+  ParagraphChanges,
+} from '@usual-office/core/docs';
 
 import type { MenuEntry } from '../editor/ribbon/menu.tsx';
 import { IconTiles } from './menus.tsx';

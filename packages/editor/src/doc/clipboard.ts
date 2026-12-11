@@ -5,7 +5,7 @@
 // elsewhere keeps its bold, italic, underline, strikethrough, headings and lists; plain text is
 // a paragraph a line.
 
-import type { DocBlock, DocStyle, Marks, Op, Paragraph, Run } from '@usual-office/core';
+import type { DocBlock, DocStyle, Marks, Op, Paragraph, Run } from '@usual-office/core/docs';
 
 import { inlineDataUrlForImage } from '../image.ts';
 import { externalAddress } from './insert/linkAddress.ts';
@@ -36,7 +36,7 @@ import { clipboardReference, parseReference, linkMime } from '../dataLinks/clipb
 import { currentEditor } from '../host.tsx';
 import { docStateOf } from './docState.ts';
 export type ClipboardContents = {
-  reference?: import('@usual-office/core').LinkReference | undefined;
+  reference?: import('@usual-office/core/links').LinkReference | undefined;
   html: string | undefined;
   text: string | undefined;
   pictures: File[];

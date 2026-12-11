@@ -1,12 +1,12 @@
+import { AssetStore } from '../src/index.ts';
 import {
-  AssetStore,
   type CommentThread,
   type Doc,
   type DocBlock,
   type DocNote,
   type Paragraph,
   type Run,
-} from '../src/index.ts';
+} from '../src/docs.ts';
 
 const paragraph = (id: string, text: string): Paragraph => ({
   id,

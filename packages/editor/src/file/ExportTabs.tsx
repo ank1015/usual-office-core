@@ -1,7 +1,8 @@
 // File › Export › Choose Tabs… (DOCS-BOOK-009): the workbook's tabs to tick, and the formats that
 // hold every ticked tab in one file.
 
-import { load, Document as LocalDocument } from '@usual-office/core';
+import { load } from '@usual-office/core';
+import { Document as LocalDocument } from '@usual-office/core/docs';
 import { Sheets } from '@usual-office/core/sheets';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 

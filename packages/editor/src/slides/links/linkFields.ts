@@ -2,7 +2,7 @@
 // cell, a range's first value or a named value, as the sheet shows it, and following it while
 // the editor is open. One is pasted from cells copied in this workbook, with Paste Options' Link
 // (LINK-UI-002).
-import type { LinkReference, LinkValue } from '@usual-office/core';
+import type { LinkReference, LinkValue } from '@usual-office/core/links';
 import type { Op } from '@usual-office/core/slides';
 import { useEffect } from 'react';
 

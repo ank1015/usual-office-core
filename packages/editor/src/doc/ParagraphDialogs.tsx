@@ -7,7 +7,7 @@ import type {
   TabAlignment,
   TabLeader,
   TabStop,
-} from '@usual-office/core';
+} from '@usual-office/core/docs';
 import {
   openDialog,
   RibbonDialog,

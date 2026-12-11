@@ -1,4 +1,4 @@
-import type { Paragraph } from '@usual-office/core';
+import type { Paragraph } from '@usual-office/core/docs';
 import type { MeasuredParagraph } from '../layout.ts';
 import { cellBlocks, readingOrder } from '../table/grid.ts';
 import { type DocIndex } from '../model.ts';

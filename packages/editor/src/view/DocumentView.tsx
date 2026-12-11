@@ -2,10 +2,10 @@
 // laid out on pages as the editor lays it out (`PageLayouter`), measured in a copy no one sees,
 // and drawn on paper by `DocumentPaper`, which Print and the PDF of chosen tabs print.
 
-import type { Doc, DocStyle, DocTableStyle } from '@usual-office/core';
+import type { Doc, DocStyle, DocTableStyle } from '@usual-office/core/docs';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import type { Document } from '@usual-office/core';
+import type { Document } from '@usual-office/core/docs';
 import type { Session } from '@usual-office/session';
 import { withEngine } from '../workbook/others.ts';
 

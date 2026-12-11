@@ -4,7 +4,7 @@ import { singleLineRatio } from '../lineMetrics.ts';
 import { styleOf } from '../model.ts';
 import { bodySection, sectionsOf, formattedNumber, pageNumber } from '../sections.ts';
 import { fontStack, wordFontWeight } from '../../editor/fonts.ts';
-import type { Toc } from '@usual-office/core';
+import type { Toc } from '@usual-office/core/docs';
 import { useDocView } from '../docState.ts';
 import { columnStyle } from '../columns.ts';
 import { pageOf, type PageLayout } from '../Piece.tsx';

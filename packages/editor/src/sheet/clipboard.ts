@@ -38,7 +38,7 @@ import { clearedLinks } from './links/links.ts';
 import { withTypedLink } from './links/linkUrl.ts';
 import { cellsReference, documentLinkOps } from './links/dataLinks.ts';
 import { clipboardLinkOf } from '../dataLinks/clipboard.ts';
-import type { LinkState } from '@usual-office/core';
+import type { LinkState } from '@usual-office/core/links';
 import { liveTabOf } from '../dataLinks/live.ts';
 import {
   CellBorders,

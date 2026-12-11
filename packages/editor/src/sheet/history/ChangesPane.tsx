@@ -2,7 +2,7 @@ import { type CellRef, fromA1 } from '@usual-office/core/sheets';
 import { useState } from 'react';
 
 import { useFileInfo } from '../../editor/fileInfo.ts';
-import type { HistoryEntry } from '@usual-office/session';
+import type { HistoryEntry } from '../../workbook/history.ts';
 import { initials } from '../comments/CommentCard.tsx';
 import { commentTime } from '../comments/time.ts';
 import { useEditor } from '../editor.tsx';

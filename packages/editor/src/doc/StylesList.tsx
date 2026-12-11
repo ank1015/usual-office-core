@@ -3,7 +3,7 @@ import { useObjectMenu, ObjectMenu } from '../editor/ribbon/insert/ObjectMenu.ts
 import { memo, useState } from 'react';
 import { fontStack } from '../editor/fonts.ts';
 import { useListedStyles, showStylePreview, type StyleFilter } from './styleSelection.ts';
-import type { DocStyle } from '@usual-office/core';
+import type { DocStyle } from '@usual-office/core/docs';
 import { useDocView, useDocState } from './docState.ts';
 import { openStyleEditor, updateStyle } from './StylePane.tsx';
 export default memo(function StylesList() {

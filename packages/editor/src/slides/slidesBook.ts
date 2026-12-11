@@ -9,7 +9,8 @@ import type { CanvasAsset } from '@usual-office/core/backend';
 import type { Change, Part } from '@usual-office/core/book';
 import type { Sheets } from '@usual-office/core/sheets';
 import type { Deck, Op } from '@usual-office/core/slides';
-import { addedAssets, GONE, type OpenedEngine, type Session } from '@usual-office/session';
+import { addedAssets } from '@usual-office/core/book';
+import { GONE, type OpenedEngine, type Session } from '@usual-office/session';
 
 import { showToast } from '../editor/toast.tsx';
 import { foldedAssets } from '../canvas/shell/foldTab.ts';

@@ -15,15 +15,9 @@ import {
   type Canvas,
   type Op,
 } from '@usual-office/core/canvas';
-import {
-  GONE,
-  loggedOps,
-  ShownUpdates,
-  addedAssets,
-  type OpenedEngine,
-  type Session,
-  type ShownBatch,
-} from '@usual-office/session';
+import { addedAssets, loggedOps } from '@usual-office/core/book';
+import { GONE, type OpenedEngine, type Session } from '@usual-office/session';
+import { ShownUpdates, type ShownBatch } from '../../editor/shown.ts';
 
 import { showToast } from '../../editor/toast.tsx';
 import { canUndoAdded, undoAdded } from '../../workbook/tabOps.ts';

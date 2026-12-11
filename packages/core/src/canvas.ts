@@ -306,7 +306,10 @@ function applied(
 /**
  * One canvas tab, held in the engine's memory. Call `free()` (or use `using`) when done with it.
  */
-export class Canvas implements EngineHandle<Op, LinkValue> {
+/** What `Canvas.view()` gives: the canvas's pages and every frame on them. */
+export type CanvasView = { pages: PageEntry[]; frames: FrameEntry[] };
+
+export class Canvas implements EngineHandle<Op, CanvasView, LinkValue> {
   /** The kind of a change's part for it: `canvas`, for an HTML tab's page too (`pageKind`). */
   readonly kind = 'canvas';
   #inner: WasmCanvas;
@@ -557,6 +560,10 @@ export class Canvas implements EngineHandle<Op, LinkValue> {
 
   summary(query?: SummaryQuery): Summary {
     return read(() => this.#inner.summary(optional(query)));
+  }
+
+  view(): CanvasView {
+    return { pages: this.pages(), frames: this.frames() };
   }
 
   pages(): PageEntry[] {

@@ -1,4 +1,4 @@
-import type { DocPlace } from '@usual-office/core';
+import type { DocPlace } from '@usual-office/core/docs';
 
 import { type DocIndex, textOf } from './model.ts';
 
@@ -9,7 +9,8 @@ export function documentHeadings(index: DocIndex | undefined) {
     let level: number | undefined;
     while (key && !seen.has(key)) {
       seen.add(key);
-      const def: import('@usual-office/core').NamedStyle | undefined = index?.doc.styles?.[key];
+      const def: import('@usual-office/core/docs').NamedStyle | undefined =
+        index?.doc.styles?.[key];
       if (def?.outlineLevel !== undefined) {
         if (def.outlineLevel < 9) level = def.outlineLevel + 1;
         break;

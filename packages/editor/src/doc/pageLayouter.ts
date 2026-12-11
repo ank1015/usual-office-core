@@ -2,7 +2,7 @@
 // pages, until the drawing settles. The document editor lays its text out with it, and
 // `DocumentView` the text it measures to draw the pages as they print.
 
-import type { DocPage } from '@usual-office/core';
+import type { DocPage } from '@usual-office/core/docs';
 
 import { positionDrawings } from './picture/DrawingFlow.tsx';
 import { joinedFlow } from './review/flow.ts';

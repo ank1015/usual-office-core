@@ -8,13 +8,13 @@
 import {
   AssetStore,
   CoreError,
-  Document,
   load,
   namedAssets,
   unpackCheckpoint,
   type CheckpointDelta,
-  type LinkReference,
 } from '@usual-office/core';
+import { Document } from '@usual-office/core/docs';
+import { type LinkReference } from '@usual-office/core/links';
 import type {
   Accepted,
   Backend,
@@ -40,15 +40,17 @@ import {
   type SheetsEngine,
   type Tab,
   type WorkbookEngine,
+  addedAssets,
+  bookOpsForGrids,
+  gridSheets,
 } from '@usual-office/core/book';
 import { Canvas } from '@usual-office/core/canvas';
 import { Access, Sheets } from '@usual-office/core/sheets';
 import { Deck } from '@usual-office/core/slides';
 
-import { addedAssets, contentAssets } from './assetsOf.ts';
+import { contentAssets } from './assetsOf.ts';
 import { WorkbookCopy, type MoveOwn } from './copy.ts';
 import type { KeptChanges } from './kept.ts';
-import { bookOpsForGrids, gridSheets } from './tabs.ts';
 
 /** One engine's content as a log gives it. */
 export type EngineContent = {

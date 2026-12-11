@@ -1,6 +1,6 @@
 import { memo, type PointerEvent, useRef, useState } from 'react';
 
-import type { TabStop } from '@usual-office/core';
+import type { TabStop } from '@usual-office/core/docs';
 import { formatParagraphs, withStop } from './paragraphCommands.ts';
 import { type PageSize, pixels } from './pages.ts';
 import {

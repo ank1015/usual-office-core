@@ -1,4 +1,4 @@
-import type { DocNote, DocPart, Paragraph } from '@usual-office/core';
+import type { DocNote, DocPart, Paragraph } from '@usual-office/core/docs';
 import { type MouseEvent, memo, useContext } from 'react';
 import { sectionsOf, pageNumber, variantOf, marginOf } from '../sections.ts';
 import { pageStyles } from '../DocPages.tsx';

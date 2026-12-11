@@ -4,7 +4,7 @@
 
 import { useMemo } from 'react';
 
-import type { HistoryEntry } from '@usual-office/session';
+import type { HistoryEntry } from '../../workbook/history.ts';
 import { Byline } from '../../editor/comments/CommentCard.tsx';
 import { commentTime } from '../../editor/comments/time.ts';
 import { useEditorFocus } from '../../editor/editorFocus.ts';

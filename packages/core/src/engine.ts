@@ -37,7 +37,7 @@ export type AppliedPart<Op> = { reverse: Op[] };
  * One engine's handle as a workbook holds it as a tab. Each engine's class adds its own reads and
  * richer apply; these are the same for all of them.
  */
-export interface EngineHandle<Op, Value = LinkValue> extends Disposable {
+export interface EngineHandle<Op, View = unknown, Value = LinkValue> extends Disposable {
   /** The kind of a change's part that carries its operations: `document`, `sheets`, `canvas`
    * or `slides`. */
   readonly kind: string;
@@ -45,6 +45,10 @@ export interface EngineHandle<Op, Value = LinkValue> extends Disposable {
   readonly assetStore: AssetStore;
   /** Applies a change's part for it, all or nothing; returns the reverse. */
   applyPart(ops: Op[], ctx: PartContext): AppliedPart<Op>;
+  /** What it holds now, read once: a document's blocks, a workbook's sheets, a canvas's pages
+   * and frames, a deck's slides. Changing the handle afterwards does not change it; finer reads
+   * (a sheet's cells, a frame's elements) are the engine's own methods. */
+  view(): View;
   /** Its native file, without asset bytes: they are in `assetStore`. */
   toJson(): string;
   /** A full chunked checkpoint. */

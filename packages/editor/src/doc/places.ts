@@ -1,5 +1,5 @@
 // Keep the selection attached to its text across local document operations.
-import type { Op } from '@usual-office/core';
+import type { Op } from '@usual-office/core/docs';
 import { readingOrder } from './table/grid.ts';
 
 import { type DocIndex, type DocSelection, type Place, samePlace, textOf } from './model.ts';

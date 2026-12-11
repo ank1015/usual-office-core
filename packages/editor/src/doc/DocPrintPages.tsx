@@ -1,6 +1,6 @@
 import { positionDrawings } from './picture/DrawingFlow.tsx';
-import type { DocPage } from '@usual-office/core';
-import type { DocTableStyle } from '@usual-office/core';
+import type { DocPage } from '@usual-office/core/docs';
+import type { DocTableStyle } from '@usual-office/core/docs';
 import { memo, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 

@@ -1,6 +1,6 @@
 import { Select } from '../../editor/ribbon/Select.tsx';
 import { useState } from 'react';
-import type { PageNumberFormat, SectionOptions } from '@usual-office/core';
+import type { PageNumberFormat, SectionOptions } from '@usual-office/core/docs';
 import {
   Button,
   Group,

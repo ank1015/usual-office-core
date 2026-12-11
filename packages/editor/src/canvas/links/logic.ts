@@ -2,7 +2,7 @@
 // drawing: what an element can show, the batches Paste Link, Update Link and Break Link apply,
 // and the errors in words. Resolution is the app's resolver's (dataLinks/resolver.ts).
 
-import type { LinkReference, LinkValue } from '@usual-office/core';
+import type { LinkReference, LinkValue } from '@usual-office/core/links';
 import type { LinkView, Op } from '@usual-office/core/canvas';
 
 import type { Resolution } from '../../dataLinks/sources.ts';

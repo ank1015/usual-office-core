@@ -1,4 +1,4 @@
-import type { DrawingAnchor, PictureWrap } from '@usual-office/core';
+import type { DrawingAnchor, PictureWrap } from '@usual-office/core/docs';
 import type { CSSProperties } from 'react';
 
 export const wrapChoices = [

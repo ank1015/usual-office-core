@@ -1,4 +1,4 @@
-import type { DocStyle, Paragraph } from '@usual-office/core';
+import type { DocStyle, Paragraph } from '@usual-office/core/docs';
 import { useMemo } from 'react';
 import { useDocView, type DocView, type DocState } from './docState.ts';
 import { type DocIndex, type DocSelection, type Styles, lengthOf, runsIn } from './model.ts';

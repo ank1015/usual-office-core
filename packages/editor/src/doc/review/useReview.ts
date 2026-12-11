@@ -1,5 +1,5 @@
 import { rangeAfter, selectionAfterReview } from './anchors.ts';
-import type { CommentThread, Op } from '@usual-office/core';
+import type { CommentThread, Op } from '@usual-office/core/docs';
 import { useMemo } from 'react';
 import { type EditorCommands, useEditor, useEditorCommands } from '../../editor/editor.tsx';
 import { threadsOf } from '../../editor/comments/threads.ts';

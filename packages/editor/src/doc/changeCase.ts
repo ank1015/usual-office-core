@@ -1,4 +1,4 @@
-import type { CommentThread, Op } from '@usual-office/core';
+import type { CommentThread, Op } from '@usual-office/core/docs';
 
 import type { Edit } from './edits.ts';
 import {

@@ -2,14 +2,8 @@
 // written by @usual-office/core/io.
 import { describe, expect, test } from 'vitest';
 
-import {
-  AssetStore,
-  CoreError,
-  Document,
-  type EngineHandle,
-  type Op as DocOp,
-  type PartContext,
-} from '../src/index.ts';
+import { AssetStore, CoreError, type EngineHandle, type PartContext } from '../src/index.ts';
+import { Document, type Op as DocOp } from '../src/docs.ts';
 import { Canvas, type LinkValue as CanvasValue, type Op as CanvasOp } from '../src/canvas.ts';
 import {
   chooseWorkbookTabs,
@@ -24,7 +18,7 @@ import { Deck, type Op as SlidesOp } from '../src/slides.ts';
 type Handle =
   | EngineHandle<DocOp>
   | EngineHandle<SheetOp>
-  | EngineHandle<CanvasOp, CanvasValue>
+  | EngineHandle<CanvasOp, unknown, CanvasValue>
   | EngineHandle<SlidesOp>;
 
 const GIF = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';

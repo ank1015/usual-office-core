@@ -2,7 +2,7 @@
 // where the editor's layout put them, its headers, footers and notes. The editor's Print and
 // the PDF of chosen tabs print them (`DocPrintPages.tsx`); `DocumentView` shows them.
 
-import type { DocPage, DocTableStyle } from '@usual-office/core';
+import type { DocPage, DocTableStyle } from '@usual-office/core/docs';
 import { type ReactNode, useMemo } from 'react';
 
 import { LinkedContent } from '../dataLinks/LinkedContent.tsx';

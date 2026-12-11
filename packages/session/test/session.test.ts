@@ -3,7 +3,7 @@
 
 import { expect, test } from 'vitest';
 
-import { Document } from '@usual-office/core';
+import { Document } from '@usual-office/core/docs';
 import { Sheets } from '@usual-office/core/sheets';
 
 import { memoryBackend, type MemoryBackend } from '../src/memory.ts';

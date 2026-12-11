@@ -1,4 +1,4 @@
-import type { DocColumns, DocPage } from '@usual-office/core';
+import type { DocColumns, DocPage } from '@usual-office/core/docs';
 import type { CSSProperties } from 'react';
 
 export const oneColumn: DocColumns = { count: 1, spacing: 36 };

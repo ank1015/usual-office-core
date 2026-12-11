@@ -32,8 +32,9 @@ export async function importFile(
     const record = await importFromDevice(file, { backend, preferences }, progress);
     return { book: record.book, tab: record.id };
   }
-  const [{ Document, load }, { createWorkbook }] = await Promise.all([
+  const [{ load }, { Document }, { createWorkbook }] = await Promise.all([
     import('@usual-office/core'),
+    import('@usual-office/core/docs'),
     import('../workbook/create.ts'),
   ]);
   await load({ engines: ['book', 'docs'] });

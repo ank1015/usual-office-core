@@ -1,5 +1,5 @@
 import { Select } from '../../editor/ribbon/Select.tsx';
-import type { NoteKind, NoteOptions, Op } from '@usual-office/core';
+import type { NoteKind, NoteOptions, Op } from '@usual-office/core/docs';
 import { useState } from 'react';
 import { RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
 import { useDocView } from '../docState.ts';

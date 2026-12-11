@@ -1,4 +1,4 @@
-import type { DocTable } from '@usual-office/core';
+import type { DocTable } from '@usual-office/core/docs';
 import type { MeasuredNote } from '../parts/footnoteLayout.ts';
 import type { DocIndex } from '../model.ts';
 import type { MeasuredParagraph } from '../layout.ts';

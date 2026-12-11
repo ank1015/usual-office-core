@@ -4,8 +4,8 @@
 // checkpoint and the operations since writes the same Word file.
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
+import { AssetStore } from '../src/index.ts';
 import {
-  AssetStore,
   Document,
   docFromDocx,
   type CommentThread,
@@ -13,7 +13,7 @@ import {
   type DocBlock,
   type Op,
   type Paragraph,
-} from '../src/index.ts';
+} from '../src/docs.ts';
 import { longDocument } from './perf-fixture.ts';
 
 /** The fixtures' pictures' bytes, which every document here is opened with. */

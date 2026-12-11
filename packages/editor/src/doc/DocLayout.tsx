@@ -21,7 +21,7 @@ import {
   samePaper,
 } from './pageSetup.ts';
 import { sectionsOf, sectionOf, breakNames } from './sections.ts';
-import type { SectionStart, DocPage } from '@usual-office/core';
+import type { SectionStart, DocPage } from '@usual-office/core/docs';
 import { LETTER, samePageSetup } from './pages.ts';
 
 const sectionDescriptions: Record<SectionStart, string> = {

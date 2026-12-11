@@ -2,7 +2,7 @@
 // A paragraph keeps a UTF-16 offset at each break so editing, printing and fields
 // can share the same placement even when the next column wraps at a different width.
 
-import type { DocLineNumbers } from '@usual-office/core';
+import type { DocLineNumbers } from '@usual-office/core/docs';
 import { FootnoteLayout, type MeasuredNote } from './parts/footnoteLayout.ts';
 
 /** A paragraph as laid out: its space before and after, and each line's height, in pixels. */

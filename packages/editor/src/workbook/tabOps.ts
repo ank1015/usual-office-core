@@ -7,7 +7,8 @@ import { load, type AssetStore } from '@usual-office/core';
 import type { CanvasAsset, Content } from '@usual-office/core/backend';
 import type { BookChange, Part, Tab } from '@usual-office/core/book';
 import { Access, Sheets, type Chart, type Op as SheetOp } from '@usual-office/core/sheets';
-import { bookOpsBetween, type Session } from '@usual-office/session';
+import { bookOpsBetween } from '@usual-office/core/book';
+import type { Session } from '@usual-office/session';
 
 import {
   assetTabKind,

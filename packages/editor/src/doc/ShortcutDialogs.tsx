@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { CommentThread, MarkChanges } from '@usual-office/core';
+import type { CommentThread, MarkChanges } from '@usual-office/core/docs';
 import { RibbonDialog } from '../editor/ribbon/controls.tsx';
 import { Select } from '../editor/ribbon/Select.tsx';
 import { openDialog } from '../editor/ribbon/hosts.tsx';

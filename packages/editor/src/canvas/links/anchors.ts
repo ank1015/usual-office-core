@@ -2,7 +2,7 @@
 // none (a hidden `_RefN`), and on the clipboard the reference, the address that opens the tab at
 // the element (`?at=<anchor>`), and the element as Copy gives it.
 
-import type { LinkState, LinkValue } from '@usual-office/core';
+import type { LinkState, LinkValue } from '@usual-office/core/links';
 
 import { linkMime } from '../../dataLinks/clipboard.ts';
 import { type CanvasPlace, resolver } from '../../dataLinks/resolver.ts';

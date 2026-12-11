@@ -1,4 +1,4 @@
-import type { DocRange } from '@usual-office/core';
+import type { DocRange } from '@usual-office/core/docs';
 import { currentDocState, type DocState } from '../docState.ts';
 import { commentRange } from './ranges.ts';
 import { isBuiltIn } from '../../extensions/registry.ts';

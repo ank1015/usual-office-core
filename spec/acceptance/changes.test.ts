@@ -9,7 +9,8 @@ import {
   type ChangeHolder,
   type Part,
 } from '../../packages/core/src/book.ts';
-import { CoreError, Document } from '../../packages/core/src/index.ts';
+import { CoreError } from '../../packages/core/src/index.ts';
+import { Document } from '../../packages/core/src/docs.ts';
 import { Sheets } from '../../packages/core/src/sheets.ts';
 
 const ana = { id: 'u1', kind: 'person', name: 'Ana' } as const;

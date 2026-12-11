@@ -2,7 +2,8 @@
 // Create a Copy ›, Export ›, Print | Rename, Delete, Info ›, Options ›. Files live in this
 // browser, so Share and Move File, which need an account, are left out.
 
-import { load, Document as LocalDocument } from '@usual-office/core';
+import { load } from '@usual-office/core';
+import { Document as LocalDocument } from '@usual-office/core/docs';
 import { Sheets } from '@usual-office/core/sheets';
 import { useContext, useEffect, useState } from 'react';
 

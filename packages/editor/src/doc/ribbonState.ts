@@ -9,7 +9,7 @@ import type {
   ParagraphAlign,
   ParagraphList,
   TextScript,
-} from '@usual-office/core';
+} from '@usual-office/core/docs';
 
 import type { CaseChoice } from './changeCase.ts';
 

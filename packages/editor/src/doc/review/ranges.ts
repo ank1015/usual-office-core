@@ -4,7 +4,7 @@ import type {
   DocTable,
   FormatRevision,
   Suggestion,
-} from '@usual-office/core';
+} from '@usual-office/core/docs';
 import {
   collapsed,
   type DocIndex,

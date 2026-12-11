@@ -1,4 +1,4 @@
-import type { DocObject, MarkChanges, Op, Paragraph, Run } from '@usual-office/core';
+import type { DocObject, MarkChanges, Op, Paragraph, Run } from '@usual-office/core/docs';
 import {
   type DocIndex,
   type DocSelection,

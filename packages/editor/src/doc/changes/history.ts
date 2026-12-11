@@ -2,10 +2,9 @@
 // what one edit did, where (the paragraph it named) and who made it; a run of the same edit in
 // the same paragraph is kept as one entry, so typing a sentence is one entry, not one per key.
 
-import type { Op } from '@usual-office/core';
+import type { Op } from '@usual-office/core/docs';
 
-import { withEdit } from '@usual-office/session';
-import type { HistoryEntry } from '@usual-office/session';
+import { withEdit, type HistoryEntry } from '../../workbook/history.ts';
 
 export { withEdit };
 

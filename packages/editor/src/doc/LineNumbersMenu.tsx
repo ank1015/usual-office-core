@@ -1,5 +1,5 @@
 import { Select } from '../editor/ribbon/Select.tsx';
-import type { DocLineNumbers, DocPage, LineNumberRestart } from '@usual-office/core';
+import type { DocLineNumbers, DocPage, LineNumberRestart } from '@usual-office/core/docs';
 import { useState } from 'react';
 
 import { MenuButton, RibbonDialog, RibbonField } from '../editor/ribbon/controls.tsx';

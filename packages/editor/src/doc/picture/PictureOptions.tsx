@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom';
 import { styleGallery } from './styles.tsx';
-import type { DocPictureSize } from '@usual-office/core';
+import type { DocPictureSize } from '@usual-office/core/docs';
 import { type ReactNode, useState } from 'react';
 
 import { dataUrlForImage } from '../../image.ts';
@@ -11,7 +11,7 @@ import { ObjectMenu, type useObjectMenu } from '../../editor/ribbon/insert/Objec
 import type { PictureChange } from './edits.ts';
 import { choosePicture, type Crop, type Picture, readPicture, transformPicture } from './files.ts';
 
-import type { DrawingAnchor, PictureBorder } from '@usual-office/core';
+import type { DrawingAnchor, PictureBorder } from '@usual-office/core/docs';
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { docStateOf } from '../docState.ts';
 import { type EditorInstance, useEditorInstance } from '../../host.tsx';

@@ -1,4 +1,5 @@
-import type { AssetStore, DocObject } from '@usual-office/core';
+import type { AssetStore } from '@usual-office/core';
+import type { DocObject } from '@usual-office/core/docs';
 
 import { dataUrlForImage, IMAGE_MIME } from '../../image.ts';
 

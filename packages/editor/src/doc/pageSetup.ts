@@ -1,4 +1,4 @@
-import type { DocBorder, DocMargins, DocPage, DocPageChanges } from '@usual-office/core';
+import type { DocBorder, DocMargins, DocPage, DocPageChanges } from '@usual-office/core/docs';
 
 import { POINTS_PER_INCH } from './pages.ts';
 

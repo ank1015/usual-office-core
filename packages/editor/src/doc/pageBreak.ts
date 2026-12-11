@@ -1,4 +1,4 @@
-import type { SectionStart } from '@usual-office/core';
+import type { SectionStart } from '@usual-office/core/docs';
 import { sectionsOf, sectionOf, sectionEdit } from './sections.ts';
 import type { Editor } from '../editor/editor.tsx';
 import { currentDocState } from './docState.ts';

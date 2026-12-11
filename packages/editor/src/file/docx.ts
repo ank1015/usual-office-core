@@ -1,6 +1,7 @@
 // Word interchange and import messages (DOCS-FILE-010, DOCS-FILE-011).
 
-import { CoreError, snapshotFromDocx } from '@usual-office/core';
+import { CoreError } from '@usual-office/core';
+import { snapshotFromDocx } from '@usual-office/core/docs';
 import { leftOutNote } from './docxNote.ts';
 export { leftOutNote };
 

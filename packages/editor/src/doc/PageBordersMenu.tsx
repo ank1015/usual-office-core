@@ -3,7 +3,7 @@
 // in place; Remove Page Border takes it off. The dialog, for shadows, 3-D and distances, is
 // "More Border Options…".
 
-import type { DocBorder, DocBorderSide, DocBorderStyle } from '@usual-office/core';
+import type { DocBorder, DocBorderSide, DocBorderStyle } from '@usual-office/core/docs';
 
 import { openDialog } from '../editor/ribbon/hosts.tsx';
 import { Icon } from '../editor/ribbon/Icon.tsx';

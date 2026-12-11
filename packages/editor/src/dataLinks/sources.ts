@@ -1,14 +1,11 @@
+import { load as loadEngines } from '@usual-office/core';
+import { Document, type DocRange, type LinkTarget, type Run } from '@usual-office/core/docs';
 import {
-  load as loadEngines,
-  Document,
-  type DocRange,
   type LinkReference,
   type LinkState,
   type LinkValue,
-  type LinkTarget,
   type LinkError,
-  type Run,
-} from '@usual-office/core';
+} from '@usual-office/core/links';
 import { DocIndex, lengthOf, samePlace } from '../doc/model.ts';
 import { allParagraphs } from '../doc/parts/indexes.ts';
 import { documentHeadings } from '../doc/headings.ts';

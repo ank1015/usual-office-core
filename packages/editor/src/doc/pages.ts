@@ -1,7 +1,7 @@
 // Where a document's pages are (DOCS-PAGE-001): one under the other, 16 pixels apart, each its
 // page size. In CSS pixels at 100%, from the first page's top: zoom scales all of it.
 
-import type { DocPage } from '@usual-office/core';
+import type { DocPage } from '@usual-office/core/docs';
 
 export type PageSize = Pick<DocPage, 'width' | 'height' | 'margins'>;
 

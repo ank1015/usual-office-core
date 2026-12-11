@@ -2,7 +2,7 @@
 // cells copied in this workbook, Update Link, Open Source and Break Link. Each change is one
 // batch through the session.
 
-import type { LinkReference } from '@usual-office/core';
+import type { LinkReference } from '@usual-office/core/links';
 import type { LinkView } from '@usual-office/core/canvas';
 
 import { readClipboard } from '../../doc/clipboard.ts';

@@ -5,7 +5,8 @@
 //
 //   node main.ts
 
-import { Document, load } from '@usual-office/core';
+import { load } from '@usual-office/core';
+import { Document } from '@usual-office/core/docs';
 import { testBackend } from '@usual-office/core/testing';
 import { Sheets } from '@usual-office/core/sheets';
 import { openWorkbook, type Session } from '@usual-office/session';

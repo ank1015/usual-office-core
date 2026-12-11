@@ -1,4 +1,4 @@
-import type { DrawingShape, DocObject } from '@usual-office/core';
+import type { DrawingShape, DocObject } from '@usual-office/core/docs';
 import { type ReactNode, useContext, useState } from 'react';
 import {
   MenuButton,

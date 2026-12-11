@@ -4,9 +4,12 @@
 export {
   WorkbookEditor,
   type EditorEventMap,
+  type Theme,
+  type ThemeToken,
   type WorkbookEditorHandle,
   type WorkbookEditorProps,
 } from './WorkbookEditor.tsx';
+export { useEditor } from './useEditor.ts';
 export type {
   Address,
   EditorChrome,

@@ -1,14 +1,10 @@
-import type { Document, Op } from '@usual-office/core';
+import type { Document, Op } from '@usual-office/core/docs';
 import type { Accepted } from '@usual-office/core/backend';
 import type { Change } from '@usual-office/core/book';
 import type { Sheets } from '@usual-office/core/sheets';
-import {
-  GONE,
-  ShownUpdates,
-  type HistoryEntry,
-  type OpenedEngine,
-  type Session,
-} from '@usual-office/session';
+import { GONE, type OpenedEngine, type Session } from '@usual-office/session';
+import { ShownUpdates } from '../editor/shown.ts';
+import type { HistoryEntry } from '../workbook/history.ts';
 import { showToast } from '../editor/toast.tsx';
 import { withEdit } from './changes/history.ts';
 

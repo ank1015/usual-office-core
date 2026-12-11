@@ -9,7 +9,7 @@
 
 import './doc.css';
 
-import type { DocPage } from '@usual-office/core';
+import type { DocPage } from '@usual-office/core/docs';
 import { memo, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { usePartClicks } from './parts/pageClicks.ts';
 

@@ -3,7 +3,8 @@
 // other formatting, notes and comments are left out. Deleted suggestions are left out and inserted
 // ones kept, as data links read a document (LINK-VALUE-002).
 
-import type { Doc, DocBlock, DocTable, LinkValue, Paragraph, Run } from '@usual-office/core';
+import type { Doc, DocBlock, DocTable, Paragraph, Run } from '@usual-office/core/docs';
+import type { LinkValue } from '@usual-office/core/links';
 import { tableRows as linkedRows } from '../dataLinks/tableValue.ts';
 
 /** Text a run shows: an inline object (a picture, a link's value) is left out. */

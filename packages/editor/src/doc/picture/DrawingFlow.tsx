@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
-import type { DocPage, DrawingAxis, DrawingAnchor } from '@usual-office/core';
+import type { DocPage, DrawingAxis, DrawingAnchor } from '@usual-office/core/docs';
 import type { DocIndex } from '../model.ts';
 import { pageOf, type PageLayout } from '../Piece.tsx';
 import { textColumns } from '../columns.ts';

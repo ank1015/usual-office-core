@@ -4,7 +4,7 @@ import {
   type DocTable,
   type Paragraph,
   type FormatRevision,
-} from '@usual-office/core';
+} from '@usual-office/core/docs';
 import { DocIndex } from '../model.ts';
 import { allParagraphs } from '../parts/indexes.ts';
 

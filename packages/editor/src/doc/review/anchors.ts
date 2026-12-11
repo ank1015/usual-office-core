@@ -1,4 +1,4 @@
-import type { DocRange, Op, Document as LocalDocument } from '@usual-office/core';
+import type { DocRange, Op, Document as LocalDocument } from '@usual-office/core/docs';
 import { collapsed, type DocSelection } from '../model.ts';
 
 /** A draft has no thread yet. Transform its proposed anchor on the common base,

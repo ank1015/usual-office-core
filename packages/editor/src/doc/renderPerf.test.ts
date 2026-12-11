@@ -1,4 +1,4 @@
-import { Document as LocalDocument, type Paragraph } from '@usual-office/core';
+import { Document as LocalDocument, type Paragraph } from '@usual-office/core/docs';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { getFileStatus, publishFileStatus } from '../editor/fileInfo.ts';

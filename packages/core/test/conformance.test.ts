@@ -4,7 +4,8 @@
 
 import { expect, test } from 'vitest';
 
-import { AssetStore, Document } from '../src/index.ts';
+import { AssetStore } from '../src/index.ts';
+import { Document } from '../src/docs.ts';
 import { Canvas } from '../src/canvas.ts';
 import { Sheets } from '../src/sheets.ts';
 import { Deck } from '../src/slides.ts';

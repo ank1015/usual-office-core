@@ -33,7 +33,8 @@ import {
   type Time as BookTime,
 } from './book.ts';
 import type { CheckpointDelta } from './checkpoint.ts';
-import { Document, load, unpackCheckpoint } from './index.ts';
+import { load, unpackCheckpoint } from './index.ts';
+import { Document } from './docs.ts';
 import { Sheets } from './sheets.ts';
 
 /** One batch of operations, applied as one change. */

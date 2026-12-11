@@ -1,4 +1,5 @@
-import { Sheets, load } from '../../packages/core/src/node.ts';
+import { load } from '../../packages/core/src/index.ts';
+import { Sheets } from '../../packages/core/src/sheets.ts';
 import { newSheetWorkbook, openSheetFixture } from './sheet-fixtures.ts';
 // The acceptance tests of spec/sheets/formulas.md that use the browser.
 

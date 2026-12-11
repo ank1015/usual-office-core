@@ -22,7 +22,7 @@
   ],
   "exports": {
     ".": "./src/index.ts",
-    "./node": "./src/node.ts",
+    "./docs": "./src/docs.ts",
     "./io": "./src/io.ts",
     "./server": "./src/server.ts",
     "./testing": "./src/testing.ts",
@@ -30,6 +30,7 @@
     "./canvas": "./src/canvas.ts",
     "./slides": "./src/slides.ts",
     "./book": "./src/book.ts",
+    "./links": "./src/links.ts",
     "./backend": "./src/backend.ts"
   },
   "publishConfig": {
@@ -38,9 +39,9 @@
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
       },
-      "./node": {
-        "types": "./dist/node.d.ts",
-        "default": "./dist/node.js"
+      "./docs": {
+        "types": "./dist/docs.d.ts",
+        "default": "./dist/docs.js"
       },
       "./io": {
         "types": "./dist/io.d.ts",
@@ -69,6 +70,10 @@
       "./book": {
         "types": "./dist/book.d.ts",
         "default": "./dist/book.js"
+      },
+      "./links": {
+        "types": "./dist/links.d.ts",
+        "default": "./dist/links.js"
       },
       "./backend": {
         "types": "./dist/backend.d.ts",

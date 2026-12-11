@@ -1,4 +1,4 @@
-import type { LinkState, LinkReference } from '@usual-office/core';
+import type { LinkState, LinkReference } from '@usual-office/core/links';
 import { docStateOf } from '../doc/docState.ts';
 import { currentEditor } from '../host.tsx';
 export const linkMime = 'application/x-usual-office-link';

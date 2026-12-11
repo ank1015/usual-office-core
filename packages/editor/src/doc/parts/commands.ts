@@ -7,7 +7,7 @@ import type {
   Op,
   Paragraph,
   Run,
-} from '@usual-office/core';
+} from '@usual-office/core/docs';
 import type { DocFinder, DocState } from '../docState.ts';
 import type { EditorInstance } from '../../host.tsx';
 import {
@@ -434,7 +434,7 @@ export class PartCommands {
 
   contents(
     remove: boolean,
-    settings?: Pick<import('@usual-office/core').Toc, 'levels' | 'options'>,
+    settings?: Pick<import('@usual-office/core/docs').Toc, 'levels' | 'options'>,
   ) {
     const body = this.body();
     const documentId = this.#docState.view().documentId;

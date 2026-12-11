@@ -1,4 +1,4 @@
-import type { DocBlock, DocTable, Op, Paragraph } from '@usual-office/core';
+import type { DocBlock, DocTable, Op, Paragraph } from '@usual-office/core/docs';
 import {
   copyBoxStories,
   copied,
@@ -192,7 +192,7 @@ export function sheetRange(
   ];
 }
 
-function cloneCell(c: import('@usual-office/core').DocCell, anchors?: Map<string, Place>) {
+function cloneCell(c: import('@usual-office/core/docs').DocCell, anchors?: Map<string, Place>) {
   const tablesBefore: NonNullable<typeof c.tablesBefore> = {};
   const paragraphs = c.paragraphs.map((p) => {
     const id = fresh();

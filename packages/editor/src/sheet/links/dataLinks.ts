@@ -3,7 +3,7 @@
 // document's anchor in a formula, Copy Link on cells, and a document's link pasted in a cell.
 
 import { useEffect, useLayoutEffect, useMemo } from 'react';
-import type { LinkReference, LinkState, LinkValue } from '@usual-office/core';
+import type { LinkReference, LinkState, LinkValue } from '@usual-office/core/links';
 import type { DataLink, LinkPlace, Op, Range } from '@usual-office/core/sheets';
 import type { TabFile as FileRecord } from '../../workbook/files.ts';
 import { resolver } from '../../dataLinks/resolver.ts';

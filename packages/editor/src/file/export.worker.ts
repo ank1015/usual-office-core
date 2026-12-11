@@ -1,4 +1,4 @@
-import type { WorkerSnapshot } from '@usual-office/core';
+import type { WorkerSnapshot } from '@usual-office/core/docs';
 import { load, docToDocx } from '@usual-office/core/io';
 
 export type WordExport = { bytes: Uint8Array<ArrayBuffer> } | { error: string };

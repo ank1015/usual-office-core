@@ -1,4 +1,10 @@
-import type { Border, BorderLines, DocCell, DocTable, DocTableStyle } from '@usual-office/core';
+import type {
+  Border,
+  BorderLines,
+  DocCell,
+  DocTable,
+  DocTableStyle,
+} from '@usual-office/core/docs';
 import type { CSSProperties } from 'react';
 import { cellSettings } from './commands.ts';
 

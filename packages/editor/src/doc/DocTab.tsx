@@ -1,7 +1,7 @@
 import { useListedStyles } from './styleSelection.ts';
 import './doc.css';
 
-import type { Paragraph, ParagraphList } from '@usual-office/core';
+import type { Paragraph, ParagraphList } from '@usual-office/core/docs';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 
 import { TaskPaneHost } from '../editor/ribbon/hosts.tsx';

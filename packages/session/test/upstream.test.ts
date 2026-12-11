@@ -6,7 +6,7 @@
 import { afterEach, expect, test } from 'vitest';
 
 import type { CachingBackend } from '@usual-office/core/backend';
-import { Document } from '@usual-office/core';
+import { Document } from '@usual-office/core/docs';
 
 import { withLocalCache } from '../src/cache.ts';
 import { indexedDbBackend, type IndexedDbBackend } from '../src/indexeddb/backend.ts';

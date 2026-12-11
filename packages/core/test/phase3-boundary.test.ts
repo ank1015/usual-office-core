@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { AssetStore, Document } from '../src/index.ts';
+import { AssetStore } from '../src/index.ts';
+import { Document } from '../src/docs.ts';
 import { Canvas } from '../src/canvas.ts';
 import { unpackCheckpoint, unpackCheckpointBatch } from '../src/checkpoint.ts';
 import { docToDocx, importDocxSnapshotWithAssets, importXlsxWithAssets } from '../src/io.ts';

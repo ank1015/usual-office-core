@@ -1,4 +1,4 @@
-import type { DocCell, DocRow, DocTable } from '@usual-office/core';
+import type { DocCell, DocRow, DocTable } from '@usual-office/core/docs';
 import { type CellPosition, type TableGrid } from './grid.ts';
 
 type Box = { top: number; left: number; bottom: number; right: number; cell: DocCell };

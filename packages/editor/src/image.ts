@@ -1,4 +1,4 @@
-import type { ImageFormat } from '@usual-office/core';
+import type { ImageFormat } from '@usual-office/core/docs';
 
 import type { AssetStore } from '@usual-office/core';
 

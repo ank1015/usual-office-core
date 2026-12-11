@@ -1,4 +1,4 @@
-import { bodyParagraphs, type Op, Document as LocalDocument } from '@usual-office/core';
+import { bodyParagraphs, type Op, Document as LocalDocument } from '@usual-office/core/docs';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import type { ApplyOptions } from '../editor/editor.tsx';
