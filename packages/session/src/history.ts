@@ -1,7 +1,20 @@
 // A document's recent edits, kept with its file (DOCS-REVIEW-002): a run of the same edit in the
 // same paragraph by the same author is kept as one entry.
 
-import type { HistoryEntry } from './indexeddb/storage.ts';
+import type { SummaryItem } from '@usual-office/core/sheets';
+
+/** One edit in Show Changes: what it did, where, who made it, and how many in a run. A commit's
+ * note carries them (`CommitNote.history`); no engine reads them. */
+export type HistoryEntry = {
+  at: number;
+  action: string;
+  sheet?: string | undefined;
+  range?: string;
+  paragraph?: string | undefined;
+  author?: string | undefined;
+  count?: number;
+  sheetCells?: Pick<Extract<SummaryItem, { kind: 'cells' }>, 'cells' | 'count' | 'sheetName'>;
+};
 
 /** How many entries a file keeps. */
 const KEPT = 200;

@@ -368,7 +368,7 @@ export class WorkbookCopy {
    * before them, as a copy that never applied them has. */
   #takeBack(): void {
     for (const pending of this.#pending.toReversed())
-      applyChange(pending.reverse, this.holder, { accepted: true });
+      applyChange(pending.reverse, this.holder, { accepted: true, only: (e) => this.has(e) });
     const first = this.#pending[0];
     if (first) this.holder.sheets?.()?.setLastChange(first.before);
   }

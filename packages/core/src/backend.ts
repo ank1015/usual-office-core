@@ -7,6 +7,15 @@
 import type { BookValue, Change } from './book.ts';
 import type { CheckpointDelta } from './checkpoint.ts';
 
+/** A tab as a list of workbooks shows it. */
+export type TabSummary = {
+  id: string;
+  name: string;
+  kind: string;
+  part?: string;
+  hidden?: boolean;
+};
+
 /** A workbook as a list shows it, without its content. */
 export type WorkbookSummary = {
   id: string;
@@ -14,7 +23,14 @@ export type WorkbookSummary = {
   revision: number;
   createdAt: number;
   updatedAt: number;
+  /** When it was last opened here (`Backend.opened`), for a backend that keeps it. */
+  openedAt?: number;
+  /** Its tabs in order, for a backend that lists them. */
+  tabs?: TabSummary[];
 };
+
+/** A version of one engine's content, kept apart from its latest: newest first in a list. */
+export type Version = { id: string; at: number; json: string; assets?: CanvasAsset[] };
 
 /** A canvas asset's ID in its canvas, and the asset store's ID of its bytes (CHANGE-ASSET-003). */
 export type CanvasAsset = { id: string; asset: string };
@@ -29,6 +45,24 @@ export type Content = {
   /** A canvas or HTML tab's content is written without its assets' bytes: each asset, and
    * the asset store's ID of its bytes. */
   assets?: CanvasAsset[];
+  /** What the app shows of the changes folded into it (a tab's Show Changes), latest last. No
+   * engine reads it; a log may keep it with the content and give it back from `content`. */
+  history?: unknown[];
+  /** Folded: keep this content as a version too, for a log with `versions`. */
+  version?: boolean;
+};
+
+/**
+ * One engine's content as a binary checkpoint: the chunks changed since the content the log
+ * last folded for it (`checkpointDirty`), or every chunk (`checkpointFull`). For a log with
+ * `foldCheckpoints`, which keeps the chunks and does without the JSON.
+ */
+export type CheckpointContent = Omit<Content, 'json' | 'checkpoint' | 'version'> & {
+  checkpoint: CheckpointDelta;
+  /** The asset IDs the content names, as a checkpoint does not say them. */
+  named?: string[];
+  /** Keep this content as a version too: its JSON. */
+  version?: { json: string; assets?: CanvasAsset[] };
 };
 
 /** A workbook as opened: its book at `bookRevision`, and every change after it. */
@@ -88,6 +122,8 @@ export interface WorkbookLog extends AsyncDisposable {
         json: string;
         checkpoint?: Uint8Array | CheckpointDelta;
         assets?: CanvasAsset[];
+        /** What the app shows of the changes folded in, as `fold` gave it. */
+        history?: unknown[];
       }
     | undefined
   >;
@@ -113,6 +149,14 @@ export interface WorkbookLog extends AsyncDisposable {
    * fold the changes up to it into them (CHANGE-LOG-006). The book is the content of `book`. A
    * backend that folds by itself leaves it out. */
   fold?(revision: number, contents: Content[]): Promise<void>;
+  /** As `fold`, with binary checkpoints, for a log that keeps them: a copy folds through it when
+   * it has it. */
+  foldCheckpoints?(revision: number, contents: CheckpointContent[]): Promise<void>;
+  /** The versions kept of an engine's content (`sheets` or a tab's ID), newest first, for a log
+   * that keeps versions. */
+  versions?(of: string): Promise<Version[]>;
+  /** Keeps a version of an engine's content now; answers the versions. */
+  saveVersion?(of: string, content: { json: string; assets?: CanvasAsset[] }): Promise<Version[]>;
 }
 
 /** Where workbooks are kept. */
@@ -124,6 +168,13 @@ export interface Backend {
   delete(id: string): Promise<void>;
   /** The workbook's log. */
   open(id: string): WorkbookLog;
+  /** Marks a workbook opened now, for a backend that keeps when (`WorkbookSummary.openedAt`). */
+  opened?(id: string): Promise<void>;
+  /** Called when what `list` gives may have changed: a workbook created, deleted or changed,
+   * here or by another copy. Answers how to stop. */
+  watch?(listener: () => void): () => void;
+  /** How many bytes a workbook's content takes, for a backend that can tell. */
+  size?(id: string): Promise<number>;
 }
 
 /** One engine's snapshot content from an upstream: JSON, binary checkpoint, or packed UOCK blob. */
