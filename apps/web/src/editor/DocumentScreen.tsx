@@ -1,5 +1,6 @@
 import {
   lazy,
+  memo,
   type ReactNode,
   type RefObject,
   Suspense,
@@ -27,7 +28,7 @@ import { canvasKind, dismissImportNote, type FileRecord, type StoredDocument } f
 import { getCanvasChunk, getDocChunk, getSheetChunk, getSlidesChunk } from './chunks.ts';
 import type { WorkbookUndo } from './editor.tsx';
 import { EditorFocus } from './editorFocus.ts';
-import { type FileInfo, FileInfoContext } from './fileInfo.ts';
+import { type FileInfo, FileInfoContext, getFileStatus, useFileStatus } from './fileInfo.ts';
 import { type RibbonEnv, RibbonEnvContext } from './ribbon/env.ts';
 import { DialogHost } from './ribbon/hosts.tsx';
 import { Icon } from './ribbon/Icon.tsx';
@@ -83,6 +84,7 @@ function useKeptCanvases(file: FileRecord, docs: FileRecord[]): FileRecord[] {
 
 const noFocus = () => undefined;
 const emptySubscription = () => noFocus;
+const NO_PROTECTED_SHEETS: string[] = [];
 
 export function DocumentScreen(props: {
   undo: WorkbookUndo;
@@ -160,6 +162,22 @@ export function DocumentScreen(props: {
     sheetEditor.current = sheetFrame?.editor;
   });
   const focusSheet = useCallback(() => sheetEditor.current?.focusGrid(), []);
+  const protectedKey =
+    sheetFrame?.editor.sheets
+      .filter((s) => s.protection?.enabled)
+      .map((s) => s.id)
+      .join('\0') ?? '';
+  const protectedSheets = useMemo(
+    () => (protectedKey ? protectedKey.split('\0') : NO_PROTECTED_SHEETS),
+    [protectedKey],
+  );
+  const manageProtection = useCallback(
+    (id: string) => {
+      if (props.file.sheet === id) sheetChunk?.openProtection();
+      else manageSheet.current = id;
+    },
+    [props.file.sheet, sheetChunk],
+  );
   const ribbonEnv = useMemo<RibbonEnv>(
     () =>
       sheet
@@ -307,15 +325,8 @@ export function DocumentScreen(props: {
                   >
                     <DocumentTabs
                       structureProtected={props.grids?.model.structureProtected() ?? false}
-                      protectedSheets={
-                        sheetFrame?.editor.sheets
-                          .filter((s) => s.protection?.enabled)
-                          .map((s) => s.id) ?? []
-                      }
-                      manageProtection={(id) => {
-                        if (props.file.sheet === id) sheetChunk?.openProtection();
-                        else manageSheet.current = id;
-                      }}
+                      protectedSheets={protectedSheets}
+                      manageProtection={manageProtection}
                     />
                     {slides
                       ? slidesFrame?.book &&
@@ -396,7 +407,30 @@ function ImportNotice({ file }: { file: FileRecord }) {
   );
 }
 
-function WorkbookHeader({
+const HeaderStatus = memo(function HeaderStatus({
+  info,
+  fallbackState,
+}: {
+  info: FileInfo;
+  fallbackState: DocStatus;
+}) {
+  const live = useFileStatus(info.id);
+  const state = live?.state ?? fallbackState;
+  const text = live?.status ?? info.status;
+  return (
+    <span
+      role="status"
+      className="editor-status x-saved"
+      data-state={state}
+      data-tip={state === 'failed' ? NOT_SAVED_TIP : undefined}
+    >
+      {state === 'failed' ? <Icon icon="file:not-saved" size={16} /> : null}
+      {text}
+    </span>
+  );
+});
+
+const WorkbookHeader = memo(function WorkbookHeader({
   info,
   requestedName,
   state,
@@ -439,7 +473,8 @@ function WorkbookHeader({
           }
           const name = e.currentTarget.value.trim();
           e.currentTarget.value = name || requestedName.current;
-          if (name !== '' && (name !== requestedName.current || nameFailed)) {
+          const failed = getFileStatus(info.id)?.nameFailed ?? nameFailed;
+          if (name !== '' && (name !== requestedName.current || failed)) {
             info.rename(name);
           }
         }}
@@ -459,16 +494,8 @@ function WorkbookHeader({
           }
         }}
       />
-      <span
-        role="status"
-        className="editor-status x-saved"
-        data-state={state}
-        data-tip={state === 'failed' ? NOT_SAVED_TIP : undefined}
-      >
-        {state === 'failed' ? <Icon icon="file:not-saved" size={16} /> : null}
-        {info.status}
-      </span>
+      <HeaderStatus info={info} fallbackState={state} />
       {search}
     </header>
   );
-}
+});

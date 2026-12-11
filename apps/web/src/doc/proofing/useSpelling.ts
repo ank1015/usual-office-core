@@ -1,16 +1,39 @@
+import type { Paragraph } from '@usual-office/core';
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { replaceOps } from '../find.ts';
-import { createContext, type RefObject, useEffect, useMemo, useState } from 'react';
+import { createContext, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { piecesById, rangeOf } from '../dom.ts';
 import { docView, useDocView } from '../docState.ts';
 import { caretAt, textOf, type Place } from '../model.ts';
 type SpellingWord = Place & { word: string };
+type Dictionary = Awaited<ReturnType<typeof loadDictionary>>;
+type MarkedWord = ReturnType<Dictionary['markedWords']>[number];
 const loadDictionary = () => import('../../proofing/spelling.ts');
 
 export const CellSpelling = createContext<(at: Place) => MenuEntry[]>(() => []);
+
+const paragraphIssuesCache = new WeakMap<
+  Paragraph,
+  { dictionary: Dictionary; ignored: ReadonlySet<string>; issues: readonly MarkedWord[] }
+>();
+
+function cachedMarkedWords(
+  paragraph: Paragraph,
+  dictionary: Dictionary,
+  ignored: ReadonlySet<string>,
+): readonly MarkedWord[] {
+  const cached = paragraphIssuesCache.get(paragraph);
+  if (cached && cached.dictionary === dictionary && cached.ignored === ignored) {
+    return cached.issues;
+  }
+  const issues = dictionary.markedWords(textOf(paragraph), ignored);
+  paragraphIssuesCache.set(paragraph, { dictionary, ignored, issues });
+  return issues;
+}
+
 export function useSpelling(content: RefObject<HTMLElement | null>) {
   const index = useDocView((v) => v.index);
-  const [dictionary, setDictionary] = useState<Awaited<ReturnType<typeof loadDictionary>>>();
+  const [dictionary, setDictionary] = useState<Dictionary>();
   useEffect(() => {
     let active = true;
     const frame = requestAnimationFrame(() => {
@@ -24,44 +47,66 @@ export function useSpelling(content: RefObject<HTMLElement | null>) {
     };
   }, []);
   const [ignored, setIgnored] = useState<ReadonlySet<string>>(new Set());
+  const indexRef = useRef(index);
+  const ignoredRef = useRef(ignored);
+  const dictionaryRef = useRef(dictionary);
+  const scheduleRef = useRef<(() => void) | undefined>(undefined);
+
+  // Keep the MutationObserver and CSS.highlights entry alive across edits so squiggles never
+  // flicker on keystrokes; only clear CSS.highlights when the editor unmounts.
   useEffect(() => {
-    const root = content.current?.querySelector<HTMLElement>(
-      '[contenteditable="true"][role="textbox"]',
-    );
-    if (!root || !index || !dictionary || !globalThis.CSS?.highlights) return;
-    const { markedWords } = dictionary;
-    // React can replace the range endpoints during pagination, even without a text edit.
-    let timer: ReturnType<typeof setTimeout>;
+    if (!dictionary || !globalThis.CSS?.highlights) return;
+    const container = content.current;
+    if (!container) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    function run() {
+      const liveIndex = indexRef.current;
+      const dict = dictionaryRef.current;
+      const root = container?.querySelector<HTMLElement>(
+        '[contenteditable="true"][role="textbox"]',
+      );
+      if (!root || !liveIndex || !dict || !globalThis.CSS?.highlights) return;
+      const liveIgnored = ignoredRef.current;
+      const byId = piecesById(root);
+      const highlight = new Highlight();
+      for (const id of byId.keys()) {
+        const paragraph = liveIndex.paragraph(id);
+        if (!paragraph) continue;
+        for (const { at, word } of cachedMarkedWords(paragraph, dict, liveIgnored)) {
+          const range = rangeOf(
+            byId,
+            { paragraph: id, at },
+            { paragraph: id, at: at + word.length },
+          );
+          if (range) highlight.add(range);
+        }
+      }
+      CSS.highlights.set('doc-spelling', highlight);
+    }
     function schedule() {
       clearTimeout(timer);
-      timer = setTimeout(() => {
-        if (!root || !index) return;
-        const byId = piecesById(root);
-        const highlight = new Highlight();
-        for (const id of byId.keys()) {
-          const paragraph = index.paragraph(id);
-          if (!paragraph) continue;
-          for (const { at, word } of markedWords(textOf(paragraph), ignored)) {
-            const range = rangeOf(
-              byId,
-              { paragraph: id, at },
-              { paragraph: id, at: at + word.length },
-            );
-            if (range) highlight.add(range);
-          }
-        }
-        CSS.highlights.set('doc-spelling', highlight);
-      }, 120);
+      timer = setTimeout(run, 120);
     }
+    scheduleRef.current = schedule;
     const observer = new MutationObserver(schedule);
-    observer.observe(root, { childList: true, characterData: true, subtree: true });
+    observer.observe(container, { childList: true, characterData: true, subtree: true });
     schedule();
     return () => {
       clearTimeout(timer);
+      scheduleRef.current = undefined;
       observer.disconnect();
       CSS.highlights.delete('doc-spelling');
     };
-  }, [content, index, ignored, dictionary]);
+  }, [content, dictionary]);
+
+  // Sync latest index/ignored/dictionary refs and trigger an incremental debounced re-check
+  // without tearing down the observer or deleting existing highlights.
+  useEffect(() => {
+    indexRef.current = index;
+    ignoredRef.current = ignored;
+    dictionaryRef.current = dictionary;
+    scheduleRef.current?.();
+  }, [index, ignored, dictionary]);
 
   return useMemo(() => {
     function accept(issue: SpellingWord, persist: boolean) {

@@ -2,7 +2,62 @@
 // it (its name, when it was made and changed, whether it is saved). The editor itself knows
 // only the model.
 
-import { createContext, useContext } from 'react';
+import { createContext, useCallback, useContext, useSyncExternalStore } from 'react';
+import type { HistoryEntry } from '../storage.ts';
+
+export type SaveState = 'saved' | 'saving' | 'failed';
+
+/** Volatile file metadata subscribed only by the header badge, File Info card, and Show Changes. */
+export type FileStatusSnapshot = {
+  status: string;
+  state: SaveState;
+  nameFailed: boolean;
+  updatedAt: number;
+  history: HistoryEntry[];
+};
+
+const statuses = new Map<string, FileStatusSnapshot>();
+const statusListeners = new Map<string, Set<() => void>>();
+
+export function publishFileStatus(id: string, next: FileStatusSnapshot): void {
+  const prev = statuses.get(id);
+  if (
+    prev !== undefined &&
+    prev.status === next.status &&
+    prev.state === next.state &&
+    prev.nameFailed === next.nameFailed &&
+    prev.updatedAt === next.updatedAt &&
+    prev.history === next.history
+  )
+    return;
+  statuses.set(id, next);
+  const listeners = statusListeners.get(id);
+  if (listeners) for (const fn of listeners) fn();
+}
+
+export function getFileStatus(id: string | undefined): FileStatusSnapshot | undefined {
+  return id === undefined ? undefined : statuses.get(id);
+}
+
+const noopUnsubscribe = () => undefined;
+
+export function useFileStatus(id: string | undefined): FileStatusSnapshot | undefined {
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      if (id === undefined) return noopUnsubscribe;
+      let set = statusListeners.get(id);
+      if (!set) statusListeners.set(id, (set = new Set()));
+      set.add(listener);
+      return () => {
+        set.delete(listener);
+        if (set.size === 0) statusListeners.delete(id);
+      };
+    },
+    [id],
+  );
+  const getSnapshot = useCallback(() => getFileStatus(id), [id]);
+  return useSyncExternalStore(subscribe, getSnapshot);
+}
 
 export type FileInfo = {
   id: string;

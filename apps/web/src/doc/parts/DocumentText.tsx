@@ -37,6 +37,21 @@ export const DocumentText = memo(function DocumentText({
       body.cells.has(selection.focus.paragraph))
       ? selection
       : undefined;
+  // Scope table selection to only the table(s) containing the selection (walking nested parents)
+  // so moving/selecting inside one table never re-renders sibling tables.
+  const selectedTables = useMemo(() => {
+    if (!tableSelection) return undefined;
+    const ids = new Set<string>();
+    const add = (id: string | undefined) => {
+      for (let cur = id; cur !== undefined; cur = body.parents.get(cur)?.grid.table.id) {
+        ids.add(cur);
+      }
+    };
+    add(tableSelection.band?.table);
+    add(body.cells.get(tableSelection.focus.paragraph)?.grid.table.id);
+    add(body.cells.get(tableSelection.anchor.paragraph)?.grid.table.id);
+    return ids;
+  }, [body, tableSelection]);
   const margin = part && 'margin' in part ? part.margin : undefined;
   return (
     <NoteCommands value={commands}>
@@ -131,7 +146,7 @@ export const DocumentText = memo(function DocumentText({
                       look={look}
 
                       redrawn={redrawn}
-                      selected={tableSelection}
+                      selected={selectedTables?.has(block.id) ? tableSelection : undefined}
                     />
                   </FieldPage>
                 ));

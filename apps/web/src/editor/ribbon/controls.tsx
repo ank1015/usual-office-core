@@ -69,10 +69,12 @@ import {
   type PointerEvent,
   type ReactNode,
   memo,
+  useCallback,
   useContext,
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -846,15 +848,24 @@ export function RibbonTab({
     if (!menu.contains(document.activeElement)) focusFirst(menu);
   }, [slots, listed, menuOpen, menuRef]);
 
-  const value: Overflow = {
-    register: fit.register,
-    hidden: layout.hidden,
-    slots,
-    closeOverflow: () => more.close(),
-    openOverflow: () => {
-      if (moreButton.current) more.show(moreButton.current);
-    },
-  };
+  const moreRef = useRef(more);
+  useLayoutEffect(() => {
+    moreRef.current = more;
+  });
+  const closeOverflow = useCallback(() => moreRef.current.close(), []);
+  const openOverflow = useCallback(() => {
+    if (moreButton.current) moreRef.current.show(moreButton.current);
+  }, []);
+  const value = useMemo<Overflow>(
+    () => ({
+      register: fit.register,
+      hidden: layout.hidden,
+      slots,
+      closeOverflow,
+      openOverflow,
+    }),
+    [fit.register, layout.hidden, slots, closeOverflow, openOverflow],
+  );
   const showMore = layout.anyMore || layout.hidden.size > 0;
 
   return (

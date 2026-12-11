@@ -4,7 +4,8 @@
 import type { RunSet } from '@usual-office/core/slides';
 
 import type { Pasted } from './paste.ts';
-import { useSyncExternalStore } from 'react';
+import { useContext, useState, useSyncExternalStore } from 'react';
+import { TabActiveContext } from '../editor/ribbon/tabActive.ts';
 import { changeStarts } from './perf.ts';
 
 /** Text being edited in place (SLIDES-EDIT-007): its object, and the selection's ends as
@@ -125,6 +126,38 @@ export class SlidesView {
   };
 }
 
+const noopUnsubscribe = () => undefined;
+const frozenSubscribe = () => noopUnsubscribe;
+
+function createViewReader<T>() {
+  let cache:
+    { view: SlidesView; state: ViewState; pick: (state: ViewState) => T; value: T } | undefined;
+  return (view: SlidesView, pick: (state: ViewState) => T, active: boolean): T => {
+    if (!active && cache !== undefined && cache.view === view) return cache.value;
+    const state = view.state;
+    if (
+      cache !== undefined &&
+      cache.view === view &&
+      cache.state === state &&
+      cache.pick === pick
+    ) {
+      return cache.value;
+    }
+    const next = pick(state);
+    if (cache !== undefined && cache.view === view && Object.is(cache.value, next)) {
+      cache.state = state;
+      cache.pick = pick;
+      return cache.value;
+    }
+    cache = { view, state, pick, value: next };
+    return next;
+  };
+}
+
 export function useView<T>(view: SlidesView, pick: (state: ViewState) => T): T {
-  return useSyncExternalStore(view.subscribe, () => pick(view.state));
+  const active = useContext(TabActiveContext);
+  const [read] = useState(() => createViewReader<T>());
+  return useSyncExternalStore(active ? view.subscribe : frozenSubscribe, () =>
+    read(view, pick, active),
+  );
 }

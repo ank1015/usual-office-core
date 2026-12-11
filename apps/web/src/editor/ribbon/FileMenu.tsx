@@ -37,7 +37,7 @@ import {
 } from '../../storage.ts';
 import { currentAuthor, setAuthor } from '../comments/author.ts';
 import { type Editor, EditorContext } from '../editor.tsx';
-import { type FileInfo, useFileInfo } from '../fileInfo.ts';
+import { type FileInfo, useFileInfo, useFileStatus } from '../fileInfo.ts';
 import { showToast } from '../toast.tsx';
 import { RibbonDialog, RibbonField } from './controls.tsx';
 import { fileName, saveBlob } from './download.ts';
@@ -159,6 +159,7 @@ function sizeText(bytes: number) {
 }
 
 function InfoCard({ file }: { file: FileInfo }) {
+  const fileStatus = useFileStatus(file.id);
   const [storedBytes, setStoredBytes] = useState(0);
   const [storedModified, setStoredModified] = useState(0);
   const [docs, setDocs] = useState(file.docs);
@@ -198,7 +199,16 @@ function InfoCard({ file }: { file: FileInfo }) {
     ['Location', 'This device'],
     ['Size', sizeText(storedBytes)],
     ['Created', when(Math.min(...docs.map((d) => d.createdAt)))],
-    ['Modified', when(Math.max(file.updatedAt, storedModified, ...docs.map((d) => d.updatedAt)))],
+    [
+      'Modified',
+      when(
+        Math.max(
+          fileStatus?.updatedAt ?? file.updatedAt,
+          storedModified,
+          ...docs.map((d) => d.updatedAt),
+        ),
+      ),
+    ],
   ];
   return (
     <dl className="x-file-info" aria-label="File info">

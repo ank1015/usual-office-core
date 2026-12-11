@@ -3,9 +3,11 @@
 import type { DisplayList, ObjectView, Op } from '@usual-office/core/slides';
 import {
   type KeyboardEvent,
+  memo,
   type MouseEvent,
   type PointerEvent,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -201,7 +203,28 @@ function smartGuides(
 const canEdit = (o: ObjectView | undefined): o is ObjectView =>
   !!o && (o.kind === 'shape' || o.kind === 'textBox');
 
-export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
+const EMPTY_POINTS: Point[] = [];
+
+type StaticLayerCache = {
+  canvas: HTMLCanvasElement;
+  list: DisplayList;
+  w: number;
+  h: number;
+  z: number;
+  left: number;
+  top: number;
+  dpr: number;
+  keys: string;
+};
+
+type PointerSample = {
+  clientX: number;
+  clientY: number;
+  shiftKey: boolean;
+  altKey: boolean;
+};
+
+export const Stage = memo(function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   const version = useDeckVersion(book);
   const repaint = useRepaint();
   const slide = useView(view, (s) => s.slide);
@@ -209,8 +232,9 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   const drawing = useView(view, (s) => s.drawing);
   const painting = useView(view, (s) => s.painting);
   const ruler = useView(view, (s) => s.ruler);
-  const editing = useView(view, (s) => s.editing);
-  const editingId = editing?.id;
+  // Subscribe only to `editing?.id` (NOT full `editing` with anchor/focus) so arrow-key caret
+  // moves only re-render `<TextEditing>` and never `<Stage>`!
+  const editingId = useView(view, (s) => s.editing?.id);
   // Crop mode shows its own handles (SLIDES-EDIT-004).
   const cropping = useCropping(view);
   const zoom = useView(view, (s) => s.zoom);
@@ -220,6 +244,12 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
   const slideBox = useRef<HTMLDivElement>(null);
+  // Cached slideBox rect updated on pointerdown, layout changes, resize, and scroll so
+  // `pointermove` never triggers synchronous layout reflow.
+  const slideRect = useRef<{ left: number; top: number } | undefined>(undefined);
+  const staticLayer = useRef<StaticLayerCache | undefined>(undefined);
+  const pendingMove = useRef<PointerSample | undefined>(undefined);
+  const moveRaf = useRef<number | undefined>(undefined);
   const clicks = useRef({ at: 0, x: 0, y: 0, count: 0 });
   const menu = useDropdown();
   const pasted = useView(view, (s) => s.pasted);
@@ -235,8 +265,18 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   // Where the pointer is while a line is drawn or its end dragged: the object under it shows
   // its connection sites.
   const [hover, setHover] = useState<Point>();
-  const { width: slideWidth, height: slideHeight } = book.deck.summary();
+  const { width: slideWidth, height: slideHeight } = useMemo(
+    () => book.deck.summary(),
+    // Re-read when deck version changes.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    [book, version],
+  );
   const z = (zoom === 'fit' ? fitted : zoom) / 100;
+
+  const refreshSlideRect = useCallback(() => {
+    const r = slideBox.current?.getBoundingClientRect();
+    slideRect.current = r ? { left: r.left, top: r.top } : undefined;
+  }, []);
 
   // Fit to the window (SLIDES-EDIT-001).
   useLayoutEffect(() => {
@@ -254,23 +294,44 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
       view.set({
         fitted: Math.max(10, Math.floor(Math.min(w / slideWidth, h / slideHeight) * 100)),
       });
+      refreshSlideRect();
     };
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(el);
-    return () => observer.disconnect();
-  }, [view, slideWidth, slideHeight]);
+    el.addEventListener('scroll', refreshSlideRect, { passive: true });
+    return () => {
+      observer.disconnect();
+      el.removeEventListener('scroll', refreshSlideRect);
+    };
+  }, [view, slideWidth, slideHeight, refreshSlideRect]);
 
-  // Read again with each render: the deck changes under it.
-  const objects: ObjectView[] = slide ? (slideView(book, slide)?.shapes ?? []) : [];
-  const byId = new Map(flatObjects(objects).map((o) => [o.id, o]));
+  useEffect(
+    () => () => {
+      if (moveRaf.current !== undefined) cancelAnimationFrame(moveRaf.current);
+    },
+    [],
+  );
+
+  // Memoize WASM slide view and lookup maps by `(book, version, slide)` instead of rebuilding
+  // them on every `pointermove` frame!
+  const { objects, byId, parentOf } = useMemo(() => {
+    const shapes: ObjectView[] = slide ? (slideView(book, slide)?.shapes ?? []) : [];
+    const flat = flatObjects(shapes);
+    return {
+      objects: shapes,
+      byId: new Map(flat.map((o) => [o.id, o])),
+      parentOf: new Map(flat.flatMap((g) => g.children.map((c) => [c.id, g] as const))),
+    };
+    // Re-read when deck version or active slide changes.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [book, version, slide]);
   const pastedObject = pasted ? byId.get(pasted.id) : undefined;
   const pastedBox = pastedObject && boxOf(pastedObject);
-  // A group's children by their group, for a second click that selects one.
-  const parentOf = new Map(
-    flatObjects(objects).flatMap((g) => g.children.map((c) => [c.id, g] as const)),
+  const chosen = useMemo(
+    () => selected.map((id) => byId.get(id)).filter((o): o is ObjectView => !!o),
+    [selected, byId],
   );
-  const chosen = selected.map((id) => byId.get(id)).filter((o): o is ObjectView => !!o);
 
   // What a gesture shows before it is applied: the objects drawn where it takes them.
   const changed = useMemo(() => {
@@ -302,7 +363,13 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   const list = slideList(book, slide, editingId, `${version}:${repaint}`);
   const editedText = editingId ? textItemOf(list, editingId) : undefined;
 
-  // Paint.
+  // Keep cached slideBox rect in sync when canvas layout changes.
+  useLayoutEffect(() => {
+    refreshSlideRect();
+  }, [refreshSlideRect, left, top, z, innerWidth, innerHeight]);
+
+  // Paint. During active move/resize/rotate gestures (`changed.size > 0`), snapshot static slide
+  // items once onto an offscreen canvas and composite only the dragged items each frame.
   useLayoutEffect(() => {
     const el = canvas.current;
     if (!el || !slide) return;
@@ -316,20 +383,54 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, w, h);
     if (!list) return;
-    timedPaint(() =>
-      paintSlide(ctx, list, {
-        scale: z * dpr,
-        image: (asset) => imageOf(book.deck, asset),
-        changed,
-        offset: { x: left * dpr, y: top * dpr },
-      }),
-    );
+    const image = (asset: string) => imageOf(book.deck, asset);
+    const offset = { x: left * dpr, y: top * dpr };
+    const scale = z * dpr;
+    timedPaint(() => {
+      if (changed.size > 0 && typeof document !== 'undefined') {
+        const keys = [...changed.keys()].toSorted().join('\0');
+        let cache = staticLayer.current;
+        if (
+          !cache ||
+          cache.list !== list ||
+          cache.w !== w ||
+          cache.h !== h ||
+          cache.z !== z ||
+          cache.left !== left ||
+          cache.top !== top ||
+          cache.dpr !== dpr ||
+          cache.keys !== keys
+        ) {
+          const off = cache?.canvas ?? document.createElement('canvas');
+          if (off.width !== w) off.width = w;
+          if (off.height !== h) off.height = h;
+          const offCtx = off.getContext('2d');
+          if (offCtx) {
+            offCtx.setTransform(1, 0, 0, 1, 0, 0);
+            offCtx.clearRect(0, 0, w, h);
+            paintSlide(offCtx, list, { scale, image, changed, offset, layer: 'static' });
+            cache = { canvas: off, list, w, h, z, left, top, dpr, keys };
+            staticLayer.current = cache;
+          } else {
+            cache = undefined;
+          }
+        }
+        if (cache) {
+          ctx.drawImage(cache.canvas, 0, 0);
+          paintSlide(ctx, list, { scale, image, changed, offset, layer: 'changed' });
+          return;
+        }
+      } else {
+        staticLayer.current = undefined;
+      }
+      paintSlide(ctx, list, { scale, image, changed, offset });
+    });
     // What it shows: drawn again with each change of the deck, a face or a picture.
     el.dataset['drawn'] = `${version}:${repaint}`;
   }, [canvas, book, slide, list, version, repaint, z, innerWidth, innerHeight, left, top, changed]);
 
   const point = (e: { clientX: number; clientY: number }): Point => {
-    const r = slideBox.current?.getBoundingClientRect();
+    const r = slideRect.current ?? slideBox.current?.getBoundingClientRect();
     return r ? { x: (e.clientX - r.left) / z, y: (e.clientY - r.top) / z } : { x: 0, y: 0 };
   };
 
@@ -346,7 +447,8 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   function context(e: MouseEvent<HTMLDivElement>) {
     e.preventDefault();
     notePointer();
-    if (!editing) {
+    refreshSlideRect();
+    if (!view.state.editing) {
       const hit = frontmost(point(e));
       if (hit && !selected.includes(hit.id)) view.set({ objects: [hit.id] });
       if (!hit) view.set({ objects: [] });
@@ -385,6 +487,7 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
       shortcut: 'mod+shift+m',
       run: () => newComment(book, view),
     };
+    const editing = view.state.editing;
     if (editing) {
       const field = () => overlay.current?.querySelector<HTMLTextAreaElement>('.sl-text-field');
       const command = (name: 'cut' | 'copy') => {
@@ -571,9 +674,11 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   function down(e: PointerEvent<HTMLDivElement>) {
     if (e.button !== 0) return;
     notePointer();
+    refreshSlideRect();
     setMini(undefined);
     view.set({ focus: 'slide' });
     const p = point(e);
+    const editing = view.state.editing;
     // Clicks in a row at one place: 2 selects a word, 3 a paragraph.
     const last = clicks.current;
     const count =
@@ -672,11 +777,12 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
     setGesture({ kind: 'move', ids, boxes, from: p, at: p, moved: false });
   }
 
-  function move(e: PointerEvent<HTMLDivElement>) {
+  function applyMove(e: PointerSample) {
     const g = live.current;
+    if (!g && !lineTool(drawing)) return;
     const p = point(e);
     if (!g) {
-      setHover(lineTool(drawing) ? p : undefined);
+      setHover(p);
       return;
     }
     switch (g.kind) {
@@ -788,8 +894,30 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
     }
   }
 
+  const applyMoveRef = useRef(applyMove);
+  applyMoveRef.current = applyMove;
+
+  function move(e: PointerEvent<HTMLDivElement>) {
+    if (!live.current && !lineTool(drawing)) return;
+    pendingMove.current = {
+      clientX: e.clientX,
+      clientY: e.clientY,
+      shiftKey: e.shiftKey,
+      altKey: e.altKey,
+    };
+    if (moveRaf.current === undefined) {
+      moveRaf.current = requestAnimationFrame(() => {
+        moveRaf.current = undefined;
+        const sample = pendingMove.current;
+        pendingMove.current = undefined;
+        if (sample) applyMoveRef.current(sample);
+      });
+    }
+  }
+
   function doubleClick(e: MouseEvent<HTMLDivElement>) {
-    if (editing || drawing) return;
+    if (view.state.editing || drawing) return;
+    refreshSlideRect();
     const p = point(e);
     const hit = frontmost(p);
     if (!canEdit(hit)) return;
@@ -801,7 +929,17 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
   }
 
   function up(e: PointerEvent<HTMLDivElement>) {
-    move(e);
+    if (moveRaf.current !== undefined) {
+      cancelAnimationFrame(moveRaf.current);
+      moveRaf.current = undefined;
+    }
+    pendingMove.current = undefined;
+    applyMove({
+      clientX: e.clientX,
+      clientY: e.clientY,
+      shiftKey: e.shiftKey,
+      altKey: e.altKey,
+    });
     const g = live.current;
     setGesture(undefined);
     if (!g || !slide) return;
@@ -1167,7 +1305,14 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
-        onPointerCancel={() => setGesture(undefined)}
+        onPointerCancel={() => {
+          if (moveRaf.current !== undefined) {
+            cancelAnimationFrame(moveRaf.current);
+            moveRaf.current = undefined;
+          }
+          pendingMove.current = undefined;
+          setGesture(undefined);
+        }}
         onDoubleClick={doubleClick}
         onContextMenu={context}
         onKeyDown={key}
@@ -1236,9 +1381,17 @@ export function Stage({ book, view }: { book: SlidesBook; view: SlidesView }) {
       {mini && !mini.menu && <MiniToolbar book={book} view={view} at={mini} close={closeMini} />}
     </div>
   );
-}
+});
 
-function BoxOutline({ box, z, className }: { box: Box; z: number; className: string }) {
+const BoxOutline = memo(function BoxOutline({
+  box,
+  z,
+  className,
+}: {
+  box: Box;
+  z: number;
+  className: string;
+}) {
   const c = toSlide(box, { x: 0, y: 0 });
   return (
     <rect
@@ -1250,11 +1403,11 @@ function BoxOutline({ box, z, className }: { box: Box; z: number; className: str
       transform={`translate(${c.x * z} ${c.y * z}) rotate(${box.rotation})`}
     />
   );
-}
+});
 
 /** A selected object's outline and handles: PowerPoint's eight round ones, the rotate handle,
  * the yellow adjust handles, or a line's two ends. */
-function Handles({
+const Handles = memo(function Handles({
   object,
   box,
   z,
@@ -1269,6 +1422,14 @@ function Handles({
   gesture: Gesture | undefined;
   editing: boolean;
 }) {
+  const rawAdjust = useMemo(() => {
+    if (isLine(object) || !object.geometry || object.kind !== 'shape') return EMPTY_POINTS;
+    try {
+      return book.deck.adjustHandles(object.id);
+    } catch {
+      return EMPTY_POINTS;
+    }
+  }, [book, object]);
   const at = (p: Point) => ({ cx: p.x * z, cy: p.y * z });
   if (isLine(object)) {
     const ends = lineEnds(box);
@@ -1295,14 +1456,7 @@ function Handles({
       </g>
     );
   }
-  let adjust: Point[] = [];
-  if (object.geometry && object.kind === 'shape') {
-    try {
-      adjust = book.deck.adjustHandles(object.id).map((h) => ownToSlide(box, h));
-    } catch {
-      adjust = [];
-    }
-  }
+  const adjust = rawAdjust.map((h) => ownToSlide(box, h));
   const c = toSlide(box, { x: 0, y: 0 });
   const top = toSlide(box, { x: 0, y: -box.height / 2 - ROTATE_GAP / z });
   return (
@@ -1354,7 +1508,7 @@ function Handles({
       ) : null}
     </g>
   );
-}
+});
 
 const CURSORS = ['ns-resize', 'nesw-resize', 'ew-resize', 'nwse-resize'];
 function cursorFor(hx: number, hy: number, turned: number): string {

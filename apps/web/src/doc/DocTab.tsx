@@ -1,11 +1,11 @@
 import { useListedStyles } from './styleSelection.ts';
 import './doc.css';
 
-import type { ParagraphList } from '@usual-office/core';
-import { memo, useCallback, useEffect, useMemo } from 'react';
+import type { Paragraph, ParagraphList } from '@usual-office/core';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 
 import { TaskPaneHost } from '../editor/ribbon/hosts.tsx';
-import { useEditor } from '../editor/editor.tsx';
+import { useEditorFocus } from '../editor/editorFocus.ts';
 import { copied, fragmentText } from './clipboard.ts';
 import { useFileInfo } from '../editor/fileInfo.ts';
 import { matchShortcut } from '../editor/shortcuts.ts';
@@ -17,7 +17,14 @@ import { cycleFocus, RibbonKeyTips } from './ShortcutFocus.tsx';
 import { openWordCount } from './DocReviewView.tsx';
 import { DocEditor } from './DocEditor.tsx';
 import { DocRibbon } from './DocRibbon.tsx';
-import { docView, openPrintPreview, setDocView, setZoom, useDocView } from './docState.ts';
+import {
+  docView,
+  openPrintPreview,
+  sameValues,
+  setDocView,
+  setZoom,
+  useDocView,
+} from './docState.ts';
 import { DocStatus } from './DocStatus.tsx';
 import { FindPane } from './FindPane.tsx';
 import { useFocusView } from './focusView.ts';
@@ -186,8 +193,8 @@ function useDocKeys() {
   }, [file]);
 }
 
-export function DocTabBody({ pending }: { pending: boolean }) {
-  const editor = useEditor();
+export const DocTabBody = memo(function DocTabBody({ pending }: { pending: boolean }) {
+  const focusEditor = useEditorFocus();
   const { pane } = useFind();
   const focus = useFocusView();
   useDocKeys();
@@ -197,20 +204,58 @@ export function DocTabBody({ pending }: { pending: boolean }) {
       {pane && !focus ? <FindPane /> : null}
 
       <DocEditor />
-      {focus ? <FocusExit label="Exit Focus" focus={editor.focusEditor} /> : <TaskPaneHost />}
+      {focus ? <FocusExit label="Exit Focus" focus={focusEditor} /> : <TaskPaneHost />}
     </div>
   );
+});
+
+const paragraphWordsCache = new WeakMap<Paragraph, number>();
+function totalWordsOf(paragraphs: readonly Paragraph[]): number {
+  let total = 0;
+  for (const p of paragraphs) {
+    let n = paragraphWordsCache.get(p);
+    if (n === undefined) {
+      n = countWords(textOf(p));
+      paragraphWordsCache.set(p, n);
+    }
+    total += n;
+  }
+  return total;
 }
 
-export function DocTabStatus() {
-  const view = useDocView();
+const DEFER_WORD_COUNT_THRESHOLD = 200;
+
+export const DocTabStatus = memo(function DocTabStatus() {
+  const { page, pages, zoom, separatePages, fitted, index, body, selection } = useDocView(
+    (v) => ({
+      page: v.page,
+      pages: v.pages,
+      zoom: v.zoom,
+      separatePages: v.separatePages,
+      fitted: v.zoomFit === 'width',
+      index: v.index,
+      // The body as drawn: `parts.body()` reads the engine again between an edit and its drawing.
+      body: v.body ?? v.index,
+      selection: v.selection,
+    }),
+    sameValues,
+  );
   const onFit = useCallback(() => docView().fit?.('width'), []);
-  const { index, selection } = view;
-  // The body as drawn: `parts.body()` reads the engine again between an edit and its drawing.
-  const body = view.body ?? index;
+  const large = (body?.paragraphs.length ?? 0) >= DEFER_WORD_COUNT_THRESHOLD;
+  const [deferredWords, setDeferredWords] = useState<{
+    body: typeof body;
+    count: number;
+  }>(() => ({ body, count: body ? totalWordsOf(body.paragraphs) : 0 }));
+  useEffect(() => {
+    if (!body || !large) return;
+    const timer = setTimeout(() => {
+      setDeferredWords({ body, count: totalWordsOf(body.paragraphs) });
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [body, large]);
   const words = useMemo(
-    () => (body === undefined ? 0 : countWords(body.paragraphs.map(textOf).join('\n'))),
-    [body],
+    () => (body === undefined ? 0 : large ? deferredWords.count : totalWordsOf(body.paragraphs)),
+    [body, large, deferredWords.count],
   );
   const selected = useMemo(() => {
     if (index === undefined || selection === undefined || collapsed(selection)) return undefined;
@@ -220,15 +265,15 @@ export function DocTabStatus() {
   }, [index, selection]);
   return (
     <DocStatus
-      page={Math.min(view.page, view.pages)}
-      pages={view.pages}
+      page={Math.min(page, pages)}
+      pages={pages}
       words={words}
       selectedWords={selected}
-      zoom={view.zoom}
-      separatePages={view.separatePages}
-      fitted={view.zoomFit === 'width'}
+      zoom={zoom}
+      separatePages={separatePages}
+      fitted={fitted}
       onFit={onFit}
       onZoom={setZoom}
     />
   );
-}
+});

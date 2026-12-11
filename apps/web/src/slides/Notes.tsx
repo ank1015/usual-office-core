@@ -4,6 +4,7 @@
 // formatting, through the text operations on `<slide>:notes`), with text's right-click menu.
 import type { DisplayList, TextItem } from '@usual-office/core/slides';
 import {
+  memo,
   type MouseEvent,
   type PointerEvent,
   useLayoutEffect,
@@ -13,7 +14,7 @@ import {
 } from 'react';
 
 import { Dropdown, MenuEntries, type MenuEntry, useDropdown } from '../editor/ribbon/menu.tsx';
-import { useDeckVersion, useRepaint } from './hooks.ts';
+import { useNotesVersion, useRepaint } from './hooks.ts';
 import { textMenu } from './insert/extras.tsx';
 import { measure } from './measure.ts';
 import { bulletMenu, numberingMenu } from './menus.tsx';
@@ -54,11 +55,12 @@ function notesItem(book: SlidesBook, slide: string, width: number, version: numb
   }
 }
 
-export function Notes({ book, view }: { book: SlidesBook; view: SlidesView }) {
-  const version = useDeckVersion(book);
-  const repaint = useRepaint();
+export const Notes = memo(function Notes({ book, view }: { book: SlidesBook; view: SlidesView }) {
   const slide = useView(view, (s) => s.slide);
-  const editing = useView(view, (s) => s.editing);
+  const id = slide ? `${slide}:notes` : '';
+  const notesVersion = useNotesVersion(book, slide);
+  const repaint = useRepaint();
+  const editing = useView(view, (s) => (s.editing?.id === id ? s.editing : undefined));
   const [height, setHeight] = useState(96);
   const scroller = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -66,7 +68,6 @@ export function Notes({ book, view }: { book: SlidesBook; view: SlidesView }) {
   const [width, setWidth] = useState(0);
   const [dragging, setDragging] = useState<number>();
   const menu = useDropdown();
-  const id = slide ? `${slide}:notes` : '';
   const active = !!slide && editing?.id === id;
 
   useLayoutEffect(() => {
@@ -80,8 +81,8 @@ export function Notes({ book, view }: { book: SlidesBook; view: SlidesView }) {
   }, []);
 
   const item = useMemo(
-    () => (slide && width > 0 ? notesItem(book, slide, width, version) : undefined),
-    [book, slide, width, version],
+    () => (slide && width > 0 ? notesItem(book, slide, width, notesVersion) : undefined),
+    [book, slide, width, notesVersion],
   );
   const empty = !slide || !plainText(book, id);
   const bottom = item
@@ -243,4 +244,4 @@ export function Notes({ book, view }: { book: SlidesBook; view: SlidesView }) {
       </Dropdown>
     </div>
   );
-}
+});

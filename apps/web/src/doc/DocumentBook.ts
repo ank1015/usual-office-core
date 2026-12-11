@@ -270,6 +270,7 @@ export class DocumentBook {
       assetIds: this.model.assetIds(),
     }));
     this.needsFull = false;
+    const statusBefore = this.status;
     this.folding = this.workbook.session
       .foldTabCheckpoint(revision, this.id, 'document', delta, {
         history: this.history,
@@ -285,7 +286,7 @@ export class DocumentBook {
       )
       .finally(() => {
         this.folding = undefined;
-        this.notify();
+        if (this.status !== statusBefore) this.notify();
       });
     await this.folding;
   };

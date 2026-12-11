@@ -4,8 +4,10 @@ import type { Deck, Summary } from '@usual-office/core/slides';
 import {
   Fragment,
   type KeyboardEvent,
+  memo,
   type MouseEvent,
   type PointerEvent,
+  useCallback,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -32,34 +34,38 @@ import { measure } from './measure.ts';
 import { paintSlide } from './paint.ts';
 import { drawThumb, watchThumb } from './thumbDraw.ts';
 import { ThumbComments } from './comments/Comments.tsx';
-import { useDeckVersion, useRepaint } from './hooks.ts';
+import { useCommentsVersion, useDeckVersion, useRepaint, useThemeVersion } from './hooks.ts';
 import type { SlidesBook } from './slidesBook.ts';
 import { type SlidesView, useView } from './view.ts';
 
-/** A short hash of a text. */
-function hash(text: string): string {
-  let h = 5381;
-  for (let i = 0; i < text.length; i++) h = (h * 33) ^ text.charCodeAt(i);
-  return (h >>> 0).toString(36);
-}
+/** Cached DOM geometry captured once on `pointerdown` to avoid layout thrash during drag. */
+type CachedDragGeometry = {
+  boxTop: number;
+  items: { mid: number; top: number; bottom: number }[];
+  headers: { id: string; top: number; bottom: number; to: number }[];
+};
 
 /** The thumbnail's width, in CSS px. */
 const WIDTH = 172;
 
-export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView }) {
-  const version = useDeckVersion(book);
+export const Thumbnails = memo(function Thumbnails({
+  book,
+  view,
+}: {
+  book: SlidesBook;
+  view: SlidesView;
+}) {
+  useDeckVersion(book);
+  const themeVersion = useThemeVersion(book);
+  useCommentsVersion(book);
   const repaint = useRepaint();
   const shown = useView(view, (s) => s.slide);
   const chosen = useView(view, (s) => s.slides);
   const open = useView(view, (s) => s.thumbnails);
   const summary = book.deck.summary();
-  // The themes every slide draws with: a change of them draws every thumbnail again.
-  const design = useMemo(
-    () => hash(JSON.stringify(book.deck.themes())),
-    // Read again at each version of the deck.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/memo-dependencies
-    [book, version],
-  );
+  // Theme/master revision: changes only when themes, masters, or layouts change — zero
+  // `JSON.stringify(book.deck.themes())` per keystroke!
+  const design = String(themeVersion);
   const list = useRef<HTMLDivElement>(null);
   const menu = useDropdown();
   const sectionMenu = useDropdown();
@@ -74,6 +80,19 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
     /** A selected slide pressed without a modifier: it alone is selected if not dragged. */
     alone?: string | undefined;
   }>();
+  const dragRef = useRef(drag);
+  dragRef.current = drag;
+  const dragGeometry = useRef<CachedDragGeometry | undefined>(undefined);
+  const summaryRef = useRef(summary);
+  summaryRef.current = summary;
+  const chosenRef = useRef(chosen);
+  chosenRef.current = chosen;
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  const sectionsRef = useRef(sections);
+  sectionsRef.current = sections;
+  const menuRef = useRef(menu);
+  menuRef.current = menu;
 
   // The shown slide stays in view.
   useLayoutEffect(() => {
@@ -81,6 +100,124 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
       ?.querySelector(`[data-slide="${CSS.escape(shown ?? '')}"]`)
       ?.scrollIntoView({ block: 'nearest' });
   }, [shown]);
+
+  const pick = useCallback(
+    (e: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }, id: string) => {
+      const ids = summaryRef.current.slides.map((s) => s.id);
+      const currentShown = shownRef.current;
+      const currentChosen = chosenRef.current;
+      if (e.shiftKey && currentShown) {
+        const a = ids.indexOf(currentShown);
+        const b = ids.indexOf(id);
+        const range = ids.slice(Math.min(a, b), Math.max(a, b) + 1);
+        view.set({ slides: range, focus: 'thumbnails' });
+        return;
+      }
+      if (e.metaKey || e.ctrlKey) {
+        const next = currentChosen.includes(id)
+          ? currentChosen.filter((s) => s !== id)
+          : [...currentChosen, id];
+        if (next.length) view.set({ slides: next, slide: id, objects: [], focus: 'thumbnails' });
+        return;
+      }
+      view.set({ slide: id, slides: [id], objects: [], focus: 'thumbnails' });
+    },
+    [view],
+  );
+
+  /** Capture slide & section header rects once at drag start so `pointermove` does zero DOM reads. */
+  const captureDragGeometry = useCallback(() => {
+    const el = list.current;
+    if (!el) return;
+    const box = el.getBoundingClientRect();
+    const scrollTop = el.scrollTop;
+    const moving = new Set(selectedSlides(book, view));
+    const items: CachedDragGeometry['items'] = [];
+    for (const item of el.querySelectorAll<HTMLElement>('[data-slide]')) {
+      if (moving.has(item.dataset['slide'] ?? '')) continue;
+      const r = item.getBoundingClientRect();
+      const top = r.top - box.top + scrollTop;
+      const bottom = r.bottom - box.top + scrollTop;
+      items.push({ top, bottom, mid: (top + bottom) / 2 });
+    }
+    const headers: CachedDragGeometry['headers'] = [];
+    const curSections = sectionsRef.current;
+    const curSlides = summaryRef.current.slides;
+    for (const head of el.querySelectorAll<HTMLElement>('[data-section]')) {
+      const id = head.dataset['section'];
+      const found = curSections.find((x) => x.id === id);
+      if (!found) continue;
+      const r = head.getBoundingClientRect();
+      const to = curSlides.filter((x) => x.index < found.start && !moving.has(x.id)).length;
+      headers.push({
+        id: found.id,
+        top: r.top - box.top + scrollTop,
+        bottom: r.bottom - box.top + scrollTop,
+        to,
+      });
+    }
+    dragGeometry.current = { boxTop: box.top, items, headers };
+  }, [book, view]);
+
+  const onThumbPointerDown = useCallback(
+    (slideId: string, e: PointerEvent<HTMLDivElement>) => {
+      const currentChosen = chosenRef.current;
+      if (e.button === 2) {
+        if (!currentChosen.includes(slideId)) pick(e, slideId);
+        return;
+      }
+      if (e.button !== 0) return;
+      const modified = e.shiftKey || e.metaKey || e.ctrlKey;
+      if (!currentChosen.includes(slideId) || modified) pick(e, slideId);
+      else view.set({ slide: slideId, objects: [], focus: 'thumbnails' });
+      e.currentTarget.setPointerCapture(e.pointerId);
+      captureDragGeometry();
+      const alone = currentChosen.includes(slideId) && !modified ? slideId : undefined;
+      setDrag({ from: e.clientY, to: undefined, line: undefined, alone });
+    },
+    [pick, view, captureDragGeometry],
+  );
+
+  const onThumbPointerMove = useCallback((e: PointerEvent<HTMLDivElement>) => {
+    const cur = dragRef.current;
+    if (!cur) return;
+    if (cur.to === undefined && Math.abs(e.clientY - cur.from) < 6) return;
+    const geom = dragGeometry.current;
+    const el = list.current;
+    if (!geom || !el) return;
+    const contentY = e.clientY - geom.boxTop + el.scrollTop;
+    const header = geom.headers.find((h) => contentY >= h.top && contentY <= h.bottom);
+    if (header) {
+      setDrag({ ...cur, to: header.to, line: header.bottom + 2, section: header.id });
+      return;
+    }
+    let to = 0;
+    for (const item of geom.items) {
+      if (contentY > item.mid) to++;
+    }
+    const before = geom.items[to];
+    const after = geom.items[to - 1];
+    const line = before ? before.top - 4 : after ? after.bottom + 4 : undefined;
+    setDrag({ ...cur, to, line, section: undefined });
+  }, []);
+
+  const onThumbPointerUp = useCallback(() => {
+    const cur = dragRef.current;
+    dragGeometry.current = undefined;
+    if (cur?.to !== undefined) moveSlides(book, view, cur.to, cur.section);
+    // A click on one of several selected slides selects it alone, as PowerPoint.
+    else if (cur?.alone) view.set({ slides: [cur.alone], slide: cur.alone });
+    setDrag(undefined);
+  }, [book, view]);
+
+  const onThumbContextMenu = useCallback((e: MouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const at = new DOMRect(e.clientX, e.clientY, 0, 0);
+    menuRef.current.show({ getBoundingClientRect: () => at });
+  }, []);
+
+  const thumbHeight = (WIDTH * summary.height) / summary.width;
+  const chosenSet = useMemo(() => new Set(chosen), [chosen]);
 
   if (!open)
     return (
@@ -96,23 +233,6 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
         </button>
       </div>
     );
-
-  function pick(e: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }, id: string) {
-    const ids = summary.slides.map((s) => s.id);
-    if (e.shiftKey && shown) {
-      const a = ids.indexOf(shown);
-      const b = ids.indexOf(id);
-      const range = ids.slice(Math.min(a, b), Math.max(a, b) + 1);
-      view.set({ slides: range, focus: 'thumbnails' });
-      return;
-    }
-    if (e.metaKey || e.ctrlKey) {
-      const next = chosen.includes(id) ? chosen.filter((s) => s !== id) : [...chosen, id];
-      if (next.length) view.set({ slides: next, slide: id, objects: [], focus: 'thumbnails' });
-      return;
-    }
-    view.set({ slide: id, slides: [id], objects: [], focus: 'thumbnails' });
-  }
 
   function key(e: KeyboardEvent<HTMLDivElement>) {
     const mod = e.metaKey || e.ctrlKey;
@@ -157,48 +277,6 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
       view.set({ slides: ids });
       done();
     }
-  }
-
-  // Dragging slides: where they would go, as an index among the slides not dragged.
-  function dropIndex(clientY: number): number {
-    const items = [...(list.current?.querySelectorAll<HTMLElement>('[data-slide]') ?? [])];
-    const moving = new Set(selectedSlides(book, view));
-    let to = 0;
-    for (const item of items) {
-      const r = item.getBoundingClientRect();
-      if (clientY > r.top + r.height / 2 && !moving.has(item.dataset['slide'] ?? '')) to++;
-    }
-    return to;
-  }
-  function lineAt(to: number): number | undefined {
-    const items = [...(list.current?.querySelectorAll<HTMLElement>('[data-slide]') ?? [])];
-    const moving = new Set(selectedSlides(book, view));
-    const rest = items.filter((i) => !moving.has(i.dataset['slide'] ?? ''));
-    const box = list.current?.getBoundingClientRect();
-    if (!box) return undefined;
-    const before = rest[to];
-    const after = rest[to - 1];
-    const y = before
-      ? before.getBoundingClientRect().top - 4
-      : after
-        ? after.getBoundingClientRect().bottom + 4
-        : undefined;
-    return y === undefined ? undefined : y - box.top + (list.current?.scrollTop ?? 0);
-  }
-
-  /** Over a section's header, the slides go to the top of that section. */
-  function dropOnHeader(clientX: number, clientY: number) {
-    const head = document
-      .elementFromPoint(clientX, clientY)
-      ?.closest<HTMLElement>('.sl-thumb-list [data-section]');
-    const id = head?.dataset['section'];
-    const found = sections.find((x) => x.id === id);
-    if (!head || !found || !list.current) return undefined;
-    const moving = new Set(selectedSlides(book, view));
-    const to = summary.slides.filter((x) => x.index < found.start && !moving.has(x.id)).length;
-    const box = list.current.getBoundingClientRect();
-    const line = head.getBoundingClientRect().bottom + 2 - box.top + list.current.scrollTop;
-    return { to, line, section: found.id };
   }
 
   const contextEntries = (): MenuEntry[] => slideMenu(book, view, false, { thumbnails: true });
@@ -256,46 +334,16 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
                 slide={s}
                 number={summary.firstSlideNumber + s.index}
                 width={WIDTH}
-                height={(WIDTH * summary.height) / summary.width}
+                height={thumbHeight}
                 repaint={repaint}
                 design={design}
+                commentCount={book.openCommentCount(s.id)}
                 shown={s.id === shown}
-                selected={chosen.includes(s.id)}
-                onPointerDown={(e: PointerEvent<HTMLDivElement>) => {
-                  if (e.button === 2) {
-                    if (!chosen.includes(s.id)) pick(e, s.id);
-                    return;
-                  }
-                  if (e.button !== 0) return;
-                  const modified = e.shiftKey || e.metaKey || e.ctrlKey;
-                  if (!chosen.includes(s.id) || modified) pick(e, s.id);
-                  else view.set({ slide: s.id, objects: [], focus: 'thumbnails' });
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  const alone = chosen.includes(s.id) && !modified ? s.id : undefined;
-                  setDrag({ from: e.clientY, to: undefined, line: undefined, alone });
-                }}
-                onPointerMove={(e: PointerEvent<HTMLDivElement>) => {
-                  if (!drag) return;
-                  if (drag.to === undefined && Math.abs(e.clientY - drag.from) < 6) return;
-                  const head = dropOnHeader(e.clientX, e.clientY);
-                  if (head) {
-                    setDrag({ ...drag, ...head });
-                    return;
-                  }
-                  const to = dropIndex(e.clientY);
-                  setDrag({ ...drag, to, line: lineAt(to), section: undefined });
-                }}
-                onPointerUp={() => {
-                  if (drag?.to !== undefined) moveSlides(book, view, drag.to, drag.section);
-                  // A click on one of several selected slides selects it alone, as PowerPoint.
-                  else if (drag?.alone) view.set({ slides: [drag.alone], slide: drag.alone });
-                  setDrag(undefined);
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  const at = new DOMRect(e.clientX, e.clientY, 0, 0);
-                  menu.show({ getBoundingClientRect: () => at });
-                }}
+                selected={chosenSet.has(s.id)}
+                onPointerDown={onThumbPointerDown}
+                onPointerMove={onThumbPointerMove}
+                onPointerUp={onThumbPointerUp}
+                onContextMenu={onThumbContextMenu}
               />
             }
           </Fragment>
@@ -318,20 +366,9 @@ export function Thumbnails({ book, view }: { book: SlidesBook; view: SlidesView 
       </Dropdown>
     </div>
   );
-}
+});
 
-function ThumbItem({
-  deck,
-  slide,
-  number,
-  width,
-  height,
-  repaint,
-  design,
-  shown,
-  selected,
-  ...handlers
-}: {
+type ThumbItemProps = {
   deck: Deck;
   slide: Summary['slides'][number];
   /** The slide's number, from the deck's first slide number. */
@@ -340,13 +377,55 @@ function ThumbItem({
   height: number;
   repaint: number;
   design: string;
+  commentCount: number;
   shown: boolean;
   selected: boolean;
-  onPointerDown: (e: PointerEvent<HTMLDivElement>) => void;
+  onPointerDown: (slideId: string, e: PointerEvent<HTMLDivElement>) => void;
   onPointerMove: (e: PointerEvent<HTMLDivElement>) => void;
   onPointerUp: () => void;
   onContextMenu: (e: MouseEvent<HTMLDivElement>) => void;
-}) {
+};
+
+function sameThumbItem(a: ThumbItemProps, b: ThumbItemProps): boolean {
+  return (
+    a.deck === b.deck &&
+    a.slide.id === b.slide.id &&
+    a.slide.revision === b.slide.revision &&
+    a.slide.layout === b.slide.layout &&
+    a.slide.index === b.slide.index &&
+    a.slide.title === b.slide.title &&
+    a.slide.hidden === b.slide.hidden &&
+    a.number === b.number &&
+    a.width === b.width &&
+    a.height === b.height &&
+    a.repaint === b.repaint &&
+    a.design === b.design &&
+    a.commentCount === b.commentCount &&
+    a.shown === b.shown &&
+    a.selected === b.selected &&
+    a.onPointerDown === b.onPointerDown &&
+    a.onPointerMove === b.onPointerMove &&
+    a.onPointerUp === b.onPointerUp &&
+    a.onContextMenu === b.onContextMenu
+  );
+}
+
+const ThumbItem = memo(function ThumbItem({
+  deck,
+  slide,
+  number,
+  width,
+  height,
+  repaint,
+  design,
+  commentCount,
+  shown,
+  selected,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onContextMenu,
+}: ThumbItemProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   // Only a thumbnail in the pane's view is drawn (SLIDES-RENDER-005).
   useLayoutEffect(() => {
@@ -386,11 +465,14 @@ function ThumbItem({
       aria-current={shown || undefined}
       aria-label={`Slide ${slide.index + 1}${slide.title ? `: ${slide.title}` : ''}`}
       data-slide={slide.id}
-      {...handlers}
+      onPointerDown={(e) => onPointerDown(slide.id, e)}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onContextMenu={onContextMenu}
     >
       <span className="sl-thumb-number" data-hidden={slide.hidden || undefined}>
         {number}
-        <ThumbComments deck={deck} slide={slide.id} />
+        <ThumbComments slide={slide.id} count={commentCount} />
       </span>
       <canvas
         ref={canvas}
@@ -400,4 +482,4 @@ function ThumbItem({
       />
     </div>
   );
-}
+}, sameThumbItem);

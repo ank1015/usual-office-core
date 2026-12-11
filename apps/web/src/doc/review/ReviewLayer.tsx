@@ -1,4 +1,4 @@
-import { useContext, useLayoutEffect, useRef, type RefObject } from 'react';
+import { memo, useContext, useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import type { DocRange } from '@usual-office/core';
 import { Byline } from '../../editor/comments/CommentCard.tsx';
 import { commentTime } from '../../editor/comments/time.ts';
@@ -12,7 +12,7 @@ import { DraftComment, ThreadBody } from './comments.tsx';
 import { useReview } from './useReview.ts';
 import './review.css';
 
-export function ReviewLayer({
+export const ReviewLayer = memo(function ReviewLayer({
   content,
   index,
   scale,
@@ -37,8 +37,12 @@ export function ReviewLayer({
   const rail = useRef<HTMLDivElement>(null);
   const draft = view.draft;
   const withMarkup = markup === 'All Markup' || markup === 'Simple Markup';
-  const changes = withMarkup ? shown : [];
-  const threads = withMarkup && !view.hiddenMarkup.includes('Comments') ? allThreads : [];
+  const hideComments = view.hiddenMarkup.includes('Comments');
+  const changes = useMemo(() => (withMarkup ? shown : []), [withMarkup, shown]);
+  const threads = useMemo(
+    () => (withMarkup && !hideComments ? allThreads : []),
+    [withMarkup, hideComments, allThreads],
+  );
   const cards = changes;
   const activeChange = !view.activeThread && !draft ? current : undefined;
   const activeThread =
@@ -197,7 +201,20 @@ export function ReviewLayer({
         watch.observer.observe(target);
         watch.targets.add(target);
       }
-  });
+  }, [
+    content,
+    index,
+    scale,
+    draft,
+    threads,
+    changes,
+    thread,
+    current,
+    markup,
+    person,
+    view.activeThread,
+    pane,
+  ]);
 
   return (
     <>
@@ -296,4 +313,4 @@ export function ReviewLayer({
       </div>
     </>
   );
-}
+});

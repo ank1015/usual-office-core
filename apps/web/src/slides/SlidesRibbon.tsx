@@ -2,13 +2,17 @@
 // with Home, Insert and View. Font and paragraph controls act on the selected objects' text.
 import type { Op, RunFormat } from '@usual-office/core/slides';
 import {
+  type ComponentType,
   createContext,
   type CSSProperties,
+  memo,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 
 import {
@@ -884,34 +888,71 @@ function useContextualSwitch(view: SlidesView, tab: string | undefined) {
   }, [objects, editing, tab]);
 }
 
-export function SlidesRibbon({ book, view }: Env) {
-  const env = useMemo(() => ({ book, view }), [book, view]);
-  useDeckVersion(book);
-  useView(view, (s) => s.objects);
-  const master = useView(view, (s) => s.mode) === 'master';
-  const viewing = useViewing(book);
-  // The Shape tab shows while shapes, text boxes or connectors are selected.
-  const shapes = selectedObjects(book, view).some(
+/** Gates each Slides ribbon tab: keeps it mounted for command search while memoizing its subtree
+ * so switching tabs or root ribbon updates never re-render hidden tabs. */
+const SlidesTabBody = memo(function SlidesTabBody({ Commands }: { Commands: ComponentType }) {
+  return <Commands />;
+});
+
+function contextualTabKey(book: SlidesBook, view: SlidesView): string {
+  if (view.state.mode === 'master') return 'master';
+  if (!view.state.objects.length) return 'none';
+  const ctx = INSERT_TABS.contextual(book, view);
+  const ctxName = ctx[0]?.name ?? '';
+  const hasShape = selectedObjects(book, view).some(
     (o) =>
       o.kind === 'shape' || o.kind === 'textBox' || o.kind === 'connector' || o.kind === 'group',
   );
-  const contextual = INSERT_TABS.contextual(book, view);
-  useContextualSwitch(
-    view,
-    master ? undefined : (contextual[0]?.name ?? (shapes ? 'Shape' : undefined)),
+  return `${hasShape ? 'shape' : ''}:${ctxName}`;
+}
+
+export const SlidesRibbon = memo(function SlidesRibbon({ book, view }: Env) {
+  const env = useMemo(() => ({ book, view }), [book, view]);
+  const subscribeBoth = useCallback(
+    (listener: () => void) => {
+      const stopBook = book.subscribe(listener);
+      const stopView = view.subscribe(listener);
+      return () => {
+        stopBook();
+        stopView();
+      };
+    },
+    [book, view],
+  );
+  const getKey = useCallback(() => contextualTabKey(book, view), [book, view]);
+  // Subscribe only to the derived contextual-tab key string (NOT global `book.version`), so
+  // typing or editing inside a selected shape never re-renders root SlidesRibbon!
+  const tabKey = useSyncExternalStore(subscribeBoth, getKey);
+  const master = tabKey === 'master';
+  const viewing = useViewing(book);
+  const tabs = useMemo(() => {
+    if (master) return MASTER_TABS;
+    const shapes = tabKey.startsWith('shape:');
+    const contextual = INSERT_TABS.contextual(book, view);
+    return withContextual(shapes ? WITH_SHAPE : TABS, contextual);
+    // Recompute tab array only when the derived contextual tab key changes.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [book, view, master, tabKey]);
+  const contextualTabName = master ? undefined : tabs[TABS.length]?.name;
+  useContextualSwitch(view, contextualTabName);
+  const end = useMemo(() => <ModeMenu book={book} view={view} />, [book, view]);
+  const renderTab = useCallback(
+    (Commands: ComponentType) => <SlidesTabBody Commands={Commands} />,
+    [],
   );
   return (
     <EnvContext value={env}>
       <div className="x-ribbon-slot">
         <Ribbon
-          tabs={master ? MASTER_TABS : withContextual(shapes ? WITH_SHAPE : TABS, contextual)}
+          tabs={tabs}
           tabListLabel="Presentation commands"
           {...(master ? {} : { contextualFrom: TABS.length })}
           viewing={viewing}
-          end={<ModeMenu book={book} view={view} />}
+          end={end}
+          renderTab={renderTab}
           syncActiveTab
         />
       </div>
     </EnvContext>
   );
-}
+});

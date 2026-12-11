@@ -188,6 +188,32 @@ export function overEffects(
   }
 }
 
+let scratchLayer: OffscreenCanvas | undefined;
+let scratchMask: OffscreenCanvas | undefined;
+
+function getScratch(
+  slot: 'layer' | 'mask',
+  w: number,
+  h: number,
+): { canvas: OffscreenCanvas; ctx: OffscreenCanvasRenderingContext2D } | undefined {
+  let canvas = slot === 'layer' ? scratchLayer : scratchMask;
+  if (!canvas) {
+    canvas = new OffscreenCanvas(w, h);
+    if (slot === 'layer') scratchLayer = canvas;
+    else scratchMask = canvas;
+  } else {
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return undefined;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.filter = 'none';
+  ctx.clearRect(0, 0, w, h);
+  return { canvas, ctx };
+}
+
 /**
  * Draws `body` with soft edges: into a layer the size of the object on the device, then masked
  * by the outline shrunk by the radius and blurred, so the object fades out over its edge.
@@ -214,11 +240,11 @@ export function withSoftEdge(
   const w = Math.ceil(Math.max(...xs)) + 2 - x0;
   const h = Math.ceil(Math.max(...ys)) + 2 - y0;
   if (w <= 0 || h <= 0 || w * h > 64e6) return false;
-  const layer = new OffscreenCanvas(w, h);
-  const c = layer.getContext('2d');
-  const mask = new OffscreenCanvas(w, h);
-  const m = mask.getContext('2d');
-  if (!c || !m) return false;
+  const layer = getScratch('layer', w, h);
+  const mask = getScratch('mask', w, h);
+  if (!layer || !mask) return false;
+  const c = layer.ctx;
+  const m = mask.ctx;
   const local = new DOMMatrix([t.a, t.b, t.c, t.d, t.e - x0, t.f - y0]);
   c.setTransform(local);
   body(c);
@@ -233,10 +259,10 @@ export function withSoftEdge(
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.globalCompositeOperation = 'destination-in';
   c.filter = `blur(${(r * deviceScale(ctx)) / 4}px)`;
-  c.drawImage(mask, 0, 0);
+  c.drawImage(mask.canvas, 0, 0);
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.drawImage(layer, x0, y0);
+  ctx.drawImage(layer.canvas, x0, y0);
   ctx.restore();
   return true;
 }

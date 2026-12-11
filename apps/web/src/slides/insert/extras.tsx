@@ -2,7 +2,7 @@
 // contextual Table, Picture and Graphics tabs, what is drawn over the slide, dropped pictures,
 // and the right-click menus of a table's cells, a picture and a graphic.
 import type { DisplayList, ObjectView } from '@usual-office/core/slides';
-import { type ComponentType, useEffect, useRef } from 'react';
+import { type ComponentType, memo, useEffect, useRef } from 'react';
 
 import type { RibbonTabSpec } from '../../editor/ribbon/DocumentRibbon.tsx';
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
@@ -66,7 +66,7 @@ export function insertTabs(useEnv: () => Env) {
 
 /** Over the slide: the tables' cells, crop mode and the selected comment's mark. Pictures
  * dropped on the slide are added where they fall. */
-export function StageExtras({
+export const StageExtras = memo(function StageExtras({
   book,
   view,
   list,
@@ -120,7 +120,7 @@ export function StageExtras({
       {list && <Squiggles book={book} list={list} z={z} />}
     </>
   );
-}
+});
 
 /** Text's right-click menu: a marked word's Spelling › first, and after Paragraph Options,
  * Insert Link, Set Proofing Language and New Comment (`152-`). */

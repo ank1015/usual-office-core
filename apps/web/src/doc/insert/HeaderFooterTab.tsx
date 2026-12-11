@@ -10,7 +10,7 @@ import {
   RibbonTab,
 } from '../../editor/ribbon/controls.tsx';
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
-import { useDocView, docView } from '../docState.ts';
+import { useDocView, docView, sameValues } from '../docState.ts';
 import { surfaceAt } from '../parts/indexes.ts';
 import { PageNumbers } from './HeaderFooterGroup.tsx';
 
@@ -86,7 +86,16 @@ function NumberDialog({
   );
 }
 export function HeaderFooterTab() {
-  const view = useDocView(),
+  const view = useDocView(
+      (v) => ({
+        parts: v.parts,
+        marginPage: v.marginPage,
+        body: v.body,
+        selection: v.selection,
+        sectionLayout: v.sectionLayout,
+      }),
+      sameValues,
+    ),
     parts = view.parts,
     ctx = parts?.context(view.marginPage, undefined, view.body);
   const active = surfaceAt(view.body, view.selection?.focus.paragraph)?.part;

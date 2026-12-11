@@ -37,6 +37,42 @@ function logged(ops: readonly Op[], known: Map<string, string>): Op[] {
   });
 }
 
+/** Op types that can change themes, masters, layouts, or slide-wide design. */
+const THEME_OPS = new Set<Op['type']>([
+  'addMaster',
+  'updateMaster',
+  'deleteMaster',
+  'addLayout',
+  'updateLayout',
+  'moveLayout',
+  'deleteLayout',
+  'setBackground',
+  'setHeaderFooter',
+  'setSlideSize',
+  'restore',
+]);
+
+/** Op types that can change comment threads or slide open-comment counts. */
+const COMMENT_OPS = new Set<Op['type']>([
+  'addComment',
+  'replyComment',
+  'editComment',
+  'resolveComment',
+  'deleteComment',
+  'deleteSlides',
+  'duplicateSlides',
+  'pasteFrom',
+  'restore',
+]);
+
+/** Op types that can replace/copy/remove whole slides (and thus their notes). */
+const GLOBAL_NOTES_OPS = new Set<Op['type']>([
+  'deleteSlides',
+  'duplicateSlides',
+  'pasteFrom',
+  'restore',
+]);
+
 export class SlidesBook {
   readonly workbook: OpenWorkbook;
   readonly tab: string;
@@ -48,6 +84,13 @@ export class SlidesBook {
   #listeners = new Set<() => void>();
   /** Bumped on every change to the deck, for what draws it. */
   version = 0;
+  /** Bumped only when themes, masters, layouts, or slide-wide design change. */
+  themeVersion = 0;
+  /** Bumped only when comments (or slide removals/duplications) change. */
+  commentsVersion = 0;
+  #notesGlobalVersion = 0;
+  #notesVersions = new Map<string, number>();
+  #openCommentsCache: { version: number; counts: Map<string, number> } | undefined;
   /** Viewing mode (SLIDES-EDIT-015): nothing the editor does changes the deck. */
   #viewing = false;
   /** What the tab was, newest first, as its record keeps them (SLIDES-TAB-002). */
@@ -143,10 +186,55 @@ export class SlidesBook {
     for (const listener of this.#listeners) listener();
   }
 
-  #changed(): void {
+  #changed(ops?: readonly Op[]): void {
     changeStarts();
     this.version++;
+    if (!ops) {
+      // Remote change or conflict drop: conservatively bump granular versions.
+      this.themeVersion++;
+      this.commentsVersion++;
+      this.#notesGlobalVersion++;
+    } else {
+      let touchedTheme = false;
+      let touchedComments = false;
+      let touchedAllNotes = false;
+      for (const op of ops) {
+        if (THEME_OPS.has(op.type)) touchedTheme = true;
+        if (COMMENT_OPS.has(op.type)) touchedComments = true;
+        if (GLOBAL_NOTES_OPS.has(op.type)) touchedAllNotes = true;
+        if ('target' in op && typeof op.target === 'string' && op.target.endsWith(':notes')) {
+          const slide = op.target.slice(0, -':notes'.length);
+          this.#notesVersions.set(slide, (this.#notesVersions.get(slide) ?? 0) + 1);
+        }
+      }
+      if (touchedTheme) this.themeVersion++;
+      if (touchedComments) this.commentsVersion++;
+      if (touchedAllNotes) this.#notesGlobalVersion++;
+    }
     this.#notify();
+  }
+
+  /** Monotonic revision for a slide's speaker notes: unchanged when editing slide shapes. */
+  notesVersion(slide: string): number {
+    return this.#notesGlobalVersion + (this.#notesVersions.get(slide) ?? 0);
+  }
+
+  /** Open (unresolved) comment count for a slide, cached across renders per `commentsVersion`. */
+  openCommentCount(slide: string): number {
+    if (this.#openCommentsCache?.version !== this.commentsVersion) {
+      const counts = new Map<string, number>();
+      if (this.#deck) {
+        try {
+          for (const thread of this.#deck.comments()) {
+            if (!thread.resolved) counts.set(thread.slide, (counts.get(thread.slide) ?? 0) + 1);
+          }
+        } catch {
+          // Deck unavailable.
+        }
+      }
+      this.#openCommentsCache = { version: this.commentsVersion, counts };
+    }
+    return this.#openCommentsCache.counts.get(slide) ?? 0;
   }
 
   #forget(): void {
@@ -163,7 +251,7 @@ export class SlidesBook {
       if (part.kind === 'slides')
         for (const { id, asset } of addedAssets(part.ops)) this.#known.set(id, asset);
     this.#unfolded = true;
-    this.#changed();
+    this.#changed(ops);
     return reverse.parts.flatMap((p) => (p.kind === 'slides' && p.tab === this.tab ? p.ops : []));
   }
 
@@ -277,6 +365,8 @@ export class SlidesBook {
     this.#needsFull = false;
     const needVersion = Date.now() - (this.versions[0]?.at ?? -Infinity) >= VERSION_MS;
     const versionContent = needVersion ? deck.toJson({ assetData: false }) : undefined;
+    const statusBefore = this.status;
+    let versionsChanged = false;
     this.#folding = slidesAssets(this.workbook.session, deck, this.#known)
       .then((assets) =>
         this.workbook.session.foldTabCheckpoint(revision, this.tab, 'slides', delta, {
@@ -288,7 +378,10 @@ export class SlidesBook {
       )
       .then(
         (folded) => {
-          if (folded.versions) this.versions = folded.versions;
+          if (folded.versions) {
+            this.versions = folded.versions;
+            versionsChanged = true;
+          }
         },
         (error: unknown) => {
           this.#unfolded = true;
@@ -298,7 +391,7 @@ export class SlidesBook {
       )
       .finally(() => {
         this.#folding = undefined;
-        this.#notify();
+        if (versionsChanged || this.status !== statusBefore) this.#notify();
       });
     await this.#folding;
   };

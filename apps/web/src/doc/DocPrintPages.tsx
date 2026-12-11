@@ -4,7 +4,7 @@ import type { DocPage } from '@usual-office/core';
 import type { DocTableStyle } from '@usual-office/core';
 import { TableBlock } from './table/TableBlock.tsx';
 import { tablePages } from './table/pagination.ts';
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 
 import { sectionsOf } from './sections.ts';
@@ -28,7 +28,9 @@ type PrintProps = Parameters<typeof PrintPages>[0];
  * PDF of chosen tabs is made, the tree is drawn off screen for it when this document's pages are
  * wanted, and the browser's Print prints that PDF instead (DOCS-BOOK-009).
  */
-export function DocPrintPages(props: PrintProps & { id?: string | undefined }) {
+export const DocPrintPages = memo(function DocPrintPages(
+  props: PrintProps & { id?: string | undefined },
+) {
   const [printing, setPrinting] = useState(false);
   const exporting = usePdfOpen();
   const capture = usePdfCapture(props.id);
@@ -49,7 +51,7 @@ export function DocPrintPages(props: PrintProps & { id?: string | undefined }) {
   }, []);
   if (capture) return <PrintPages {...props} mode={undefined} capture={props.id} />;
   return props.mode !== undefined || (printing && !exporting) ? <PrintPages {...props} /> : null;
-}
+});
 
 /** Paper uses the editor's page breaks and text styles, at their actual size. */
 function PrintPages({

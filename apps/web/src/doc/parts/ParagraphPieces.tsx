@@ -6,6 +6,7 @@ import { type ContextType, createContext, memo, useContext } from 'react';
 import { collapsed, type DocSelection, lengthOf, type Styles, styleOf } from '../model.ts';
 import {
   type PageLayout,
+  type PieceAt,
   ParagraphText,
   piecesOf,
   pieceInputs,
@@ -43,9 +44,92 @@ function caretIn({ selected, paragraph }: ParagraphPiecesProps) {
     : undefined;
 }
 
-// Each edit reads a new document, so every paragraph's props are new objects. What they draw
-// is listed once per props object (React keeps the props it last compared) and compared item
-// by item: the JSON of unchanged paragraphs is equal text, never escaped into a larger string.
+/** Cached check for whether a paragraph contains any dynamic fields or notes whose display
+ * depends on external document/layout state even when the paragraph object itself is unchanged. */
+const dynamicFieldsCache = new WeakMap<Paragraph, boolean>();
+function hasDynamicFields(p: Paragraph): boolean {
+  let has = dynamicFieldsCache.get(p);
+  if (has !== undefined) return has;
+  has = false;
+  for (const run of p.runs ?? []) {
+    const kind = run.object?.kind;
+    if (kind === 'page' || kind === 'pages' || kind === 'sectionPages' || kind === 'note') {
+      has = true;
+      break;
+    }
+  }
+  dynamicFieldsCache.set(p, has);
+  return has;
+}
+
+function samePieceAt(a: PieceAt, b: PieceAt): boolean {
+  return (
+    a === b ||
+    (a.from === b.from &&
+      a.margin === b.margin &&
+      a.page === b.page &&
+      a.endTop === b.endTop &&
+      a.repeat === b.repeat &&
+      a.noteTop === b.noteTop &&
+      a.left === b.left &&
+      a.width === b.width &&
+      a.originX === b.originX &&
+      a.originY === b.originY &&
+      a.column === b.column &&
+      a.columnTop === b.columnTop)
+  );
+}
+
+function samePieces(a: readonly PieceAt[] | undefined, b: readonly PieceAt[] | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const pa = a[i];
+    const pb = b[i];
+    if (!pa || !pb || !samePieceAt(pa, pb)) return false;
+  }
+  return true;
+}
+
+function neighborsOf(props: ParagraphPiecesProps) {
+  const body = props.fields?.body;
+  const story = body && (surfaceAt(body, props.paragraph.id)?.index ?? body);
+  const at = story?.indexOf(props.paragraph.id) ?? -1;
+  const cell = story?.cells.get(props.paragraph.id)?.position;
+  const before = at > 0 ? story?.paragraphs[at - 1] : undefined;
+  const after = at >= 0 ? story?.paragraphs[at + 1] : undefined;
+  return {
+    before,
+    beforeSameCell: before ? story?.cells.get(before.id)?.position === cell : undefined,
+    after,
+    afterSameCell: after ? story?.cells.get(after.id)?.position === cell : undefined,
+  };
+}
+
+/** O(1) fast-path exploiting structural object identity preserved by `@usual-office/core`'s
+ * `editorView` mirror: unchanged paragraphs skip `jsonOf` and `JSON.stringify` completely. */
+function sameByIdentity(a: ParagraphPiecesProps, b: ParagraphPiecesProps): boolean {
+  if (a.paragraph !== b.paragraph) return false;
+  if (a.paragraph.sectionEnd || hasDynamicFields(a.paragraph)) return false;
+  if (caretIn(a) !== caretIn(b)) return false;
+  if (a.fields?.body.doc.page.defaultTabStop !== b.fields?.body.doc.page.defaultTabStop)
+    return false;
+  const id = a.paragraph.id;
+  if (a.layout?.splitParagraphs.get(id) !== b.layout?.splitParagraphs.get(id)) return false;
+  if (!samePieces(a.layout?.pieces.get(id), b.layout?.pieces.get(id))) return false;
+  const na = neighborsOf(a);
+  const nb = neighborsOf(b);
+  return (
+    na.before === nb.before &&
+    na.beforeSameCell === nb.beforeSameCell &&
+    na.after === nb.after &&
+    na.afterSameCell === nb.afterSameCell
+  );
+}
+
+// Each edit reads a new document, so every paragraph's props are new objects. When identity
+// comparison cannot prove equality (changed paragraph, dynamic fields, or newly constructed
+// test fixtures), fall back to comparing each derived input item by item.
 type Signature = readonly (string | number | boolean | null)[];
 const signatures = new WeakMap<ParagraphPiecesProps, Signature>();
 function signature(props: ParagraphPiecesProps): Signature {
@@ -104,7 +188,7 @@ export function sameParagraphPieces(a: ParagraphPiecesProps, b: ParagraphPiecesP
     !a.fields === !b.fields &&
     a.fields?.styles === b.fields?.styles &&
     a.fields?.commands === b.fields?.commands &&
-    sameSignature(a, b)
+    (sameByIdentity(a, b) || sameSignature(a, b))
   );
 }
 
@@ -112,7 +196,6 @@ export function sameParagraphPieces(a: ParagraphPiecesProps, b: ParagraphPiecesP
  * an edit elsewhere in a long document draws one paragraph, not every paragraph's pieces. */
 export const ParagraphPieces = memo(function ParagraphPieces(props: ParagraphPiecesProps) {
   const { fields = null, selected, styles, layout, page = 0, again = 0, printPage } = props;
-  signature(props);
   const paragraph = useContext(StylePreview)?.get(props.paragraph.id) ?? props.paragraph;
   const showMarks = useContext(FormattingMarks);
   const json =

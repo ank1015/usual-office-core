@@ -28,6 +28,37 @@ import './views.css';
 const WIDTH = 248;
 const GAP = 32;
 
+type SorterRect = {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  width: number;
+  height: number;
+};
+
+type CachedSorterGeometry = {
+  boxLeft: number;
+  boxTop: number;
+  items: SorterRect[];
+  headers: {
+    id: string;
+    left: number;
+    right: number;
+    top: number;
+    bottom: number;
+    to: number;
+  }[];
+};
+
+function placeSorterLine(r: SorterRect, after: boolean) {
+  return {
+    x: after ? r.right + GAP / 2 : r.left - GAP / 2,
+    y: r.top,
+    height: r.height,
+  };
+}
+
 type Slide = Summary['slides'][number];
 type Block = { id: string; name: string | undefined; slides: Slide[] };
 
@@ -176,49 +207,75 @@ export function Sorter({ book, view }: { book: SlidesBook; view: SlidesView }) {
     }
   }
 
+  const dragGeometry = useRef<CachedSorterGeometry | undefined>(undefined);
+
+  /** Capture all non-moving slide and section header rects once on `pointerdown`. */
+  function captureSorterGeometry() {
+    const el = list.current;
+    if (!el) return;
+    const box = el.getBoundingClientRect();
+    const scrollLeft = el.scrollLeft;
+    const scrollTop = el.scrollTop;
+    const moving = new Set(selectedSlides(book, view));
+    const items: CachedSorterGeometry['items'] = [];
+    for (const item of el.querySelectorAll<HTMLElement>('[data-slide]')) {
+      if (moving.has(item.dataset['slide'] ?? '')) continue;
+      const r = item.getBoundingClientRect();
+      items.push({
+        left: r.left - box.left + scrollLeft,
+        right: r.right - box.left + scrollLeft,
+        top: r.top - box.top + scrollTop,
+        bottom: r.bottom - box.top + scrollTop,
+        width: r.width,
+        height: r.height,
+      });
+    }
+    const headers: CachedSorterGeometry['headers'] = [];
+    const sections = book.deck.sections();
+    for (const head of el.querySelectorAll<HTMLElement>('.sl-sorter-head[data-section]')) {
+      const id = head.dataset['section'];
+      const found = sections.find((s) => s.id === id);
+      if (!found) continue;
+      const r = head.getBoundingClientRect();
+      const to = summary.slides.filter((s) => s.index < found.start && !moving.has(s.id)).length;
+      headers.push({
+        id: found.id,
+        left: r.left - box.left + scrollLeft,
+        right: r.right - box.left + scrollLeft,
+        top: r.top - box.top + scrollTop,
+        bottom: r.bottom - box.top + scrollTop,
+        to,
+      });
+    }
+    dragGeometry.current = { boxLeft: box.left, boxTop: box.top, items, headers };
+  }
+
   /** Where dragged slides would go, as an index among the slides not dragged, and the line
-   * that shows it, in the list's own px. */
+   * that shows it, in the list's own px (purely from rects cached on `pointerdown`). */
   function dropAt(x: number, y: number) {
     const el = list.current;
-    if (!el) return { to: 0, line: undefined };
-    const moving = new Set(selectedSlides(book, view));
-    const head = document
-      .elementFromPoint(x, y)
-      ?.closest<HTMLElement>('.sl-sorter-head[data-section]');
-    const found = book.deck.sections().find((s) => s.id === head?.dataset['section']);
-    if (head && found) {
-      const to = summary.slides.filter((s) => s.index < found.start && !moving.has(s.id)).length;
-      const box = el.getBoundingClientRect();
-      const r = head.getBoundingClientRect();
-      // The line goes under the name, the width of a thumbnail.
+    const geom = dragGeometry.current;
+    if (!el || !geom) return { to: 0, line: undefined };
+    const cx = x - geom.boxLeft + el.scrollLeft;
+    const cy = y - geom.boxTop + el.scrollTop;
+    const header = geom.headers.find(
+      (h) => cx >= h.left && cx <= h.right && cy >= h.top && cy <= h.bottom,
+    );
+    if (header) {
       return {
-        to,
-        section: found.id,
-        line: {
-          x: r.left - box.left + el.scrollLeft,
-          y: r.bottom - box.top + el.scrollTop,
-          height: 2,
-        },
+        to: header.to,
+        section: header.id,
+        line: { x: header.left, y: header.bottom, height: 2 },
       };
     }
-    const items = [...el.querySelectorAll<HTMLElement>('[data-slide]')].filter(
-      (i) => !moving.has(i.dataset['slide'] ?? ''),
-    );
-    const box = el.getBoundingClientRect();
-    const place = (r: DOMRect, after: boolean) => ({
-      x: (after ? r.right + GAP / 2 : r.left - GAP / 2) - box.left + el.scrollLeft,
-      y: r.top - box.top + el.scrollTop,
-      height: r.height,
-    });
-    for (const [i, item] of items.entries()) {
-      const r = item.getBoundingClientRect();
-      if (y < r.top - GAP / 2 || (y <= r.bottom + GAP / 2 && x < r.left + r.width / 2))
-        return { to: i, line: place(r, false), section: undefined };
+    for (const [i, r] of geom.items.entries()) {
+      if (cy < r.top - GAP / 2 || (cy <= r.bottom + GAP / 2 && cx < r.left + r.width / 2))
+        return { to: i, line: placeSorterLine(r, false), section: undefined };
     }
-    const last = items.at(-1);
+    const last = geom.items.at(-1);
     return {
-      to: items.length,
-      line: last ? place(last.getBoundingClientRect(), true) : undefined,
+      to: geom.items.length,
+      line: last ? placeSorterLine(last, true) : undefined,
       section: undefined,
     };
   }
@@ -292,6 +349,7 @@ export function Sorter({ book, view }: { book: SlidesBook; view: SlidesView }) {
                       pick(e, s.id);
                     else view.set({ slide: s.id, objects: [], focus: 'thumbnails' });
                     e.currentTarget.setPointerCapture(e.pointerId);
+                    captureSorterGeometry();
                     setDrag({
                       from: { x: e.clientX, y: e.clientY },
                       to: undefined,
@@ -308,6 +366,7 @@ export function Sorter({ book, view }: { book: SlidesBook; view: SlidesView }) {
                     setDrag({ ...drag, ...dropAt(e.clientX, e.clientY) });
                   }}
                   onPointerUp={() => {
+                    dragGeometry.current = undefined;
                     if (drag?.to !== undefined) moveSlides(book, view, drag.to, drag.section);
                     setDrag(undefined);
                   }}

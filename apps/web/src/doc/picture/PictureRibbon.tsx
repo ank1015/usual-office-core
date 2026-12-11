@@ -1,12 +1,19 @@
-import { useEditor } from '../../editor/editor.tsx';
+import { useEditorCommands } from '../../editor/editor.tsx';
 import { useState } from 'react';
 import { Group, Button, MenuButton, RibbonTab } from '../../editor/ribbon/controls.tsx';
-import { useDocView } from '../docState.ts';
+import { sameValues, useDocView } from '../docState.ts';
 import { pictureAt, selectedPictureEnd } from './edits.ts';
 import { pictureCommands, type PictureTools } from './PictureOptions.tsx';
 
 export function PictureRibbon() {
-  const { selection, index, pictureEditing } = useDocView();
+  const { selection, index, pictureEditing } = useDocView(
+    (v) => ({
+      selection: v.selection,
+      index: v.index,
+      pictureEditing: v.pictureEditing,
+    }),
+    sameValues,
+  );
   if (!selection || !index || !pictureEditing || !selectedPictureEnd(index, selection)) return null;
   const place = index.ordered(selection).start;
   const paragraph = index.paragraph(place.paragraph);
@@ -22,7 +29,7 @@ export function PictureRibbon() {
   );
 }
 function Commands(tools: PictureTools) {
-  const cmd = pictureCommands(tools, useEditor());
+  const cmd = pictureCommands(tools, useEditorCommands());
   const [lock, setLock] = useState(true);
   const picture = tools.picture;
   return (

@@ -4,10 +4,11 @@
 
 import { useMemo } from 'react';
 
+import type { HistoryEntry } from '../../storage.ts';
 import { Byline } from '../../editor/comments/CommentCard.tsx';
 import { commentTime } from '../../editor/comments/time.ts';
-import { useEditor } from '../../editor/editor.tsx';
-import { useFileInfo } from '../../editor/fileInfo.ts';
+import { useEditorFocus } from '../../editor/editorFocus.ts';
+import { useFileInfo, useFileStatus } from '../../editor/fileInfo.ts';
 import { openPane } from '../../editor/ribbon/hosts.tsx';
 import { useDocView } from '../docState.ts';
 import { caretAt, OBJECT_CHARACTER, textOf } from '../model.ts';
@@ -31,12 +32,17 @@ function excerpt(text: string) {
   return plain.length > SHOWN ? `${plain.slice(0, SHOWN).trimEnd()}…` : plain;
 }
 
+const EMPTY_HISTORY: HistoryEntry[] = [];
+
 function Changes() {
-  const editor = useEditor();
+  const focusEditor = useEditorFocus();
   const file = useFileInfo();
-  const { body, finder } = useDocView();
+  const liveStatus = useFileStatus(file?.id);
+  const body = useDocView((v) => v.body);
+  const finder = useDocView((v) => v.finder);
   const index = useMemo(() => body && allParagraphs(body), [body]);
-  const cards = useMemo(() => changeCards(file?.history ?? []), [file?.history]);
+  const history = liveStatus?.history ?? file?.history ?? EMPTY_HISTORY;
+  const cards = useMemo(() => changeCards(history), [history]);
   if (cards.length === 0) {
     return <p className="doc-changes-empty">There are no changes in this file.</p>;
   }
@@ -51,7 +57,7 @@ function Changes() {
             ? undefined
             : () => {
                 finder?.select(caretAt({ paragraph: paragraph.id, at: 0 }));
-                editor.focusEditor();
+                focusEditor();
               };
         const content = (
           <>

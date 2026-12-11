@@ -6,12 +6,12 @@
 // changed are drawn again. What a keyboard in another language composes is the exception: the
 // browser draws it as it is composed, and it is put in the document when it is done.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useFileInfo } from '../editor/fileInfo.ts';
 import { useEditor } from '../editor/editor.tsx';
 import { DocController, readDoc } from './controller.ts';
-import { docView, setDocView, setZoom, useDocView, type ZoomFit } from './docState.ts';
+import { docView, sameValues, setDocView, setZoom, useDocView, type ZoomFit } from './docState.ts';
 import { ReviewLayer } from './review/ReviewLayer.tsx';
 import { ReviewAppearance, person } from './review/appearance.ts';
 import { originalView } from './review/original.ts';
@@ -28,7 +28,14 @@ import { DocRuler } from './DocRuler.tsx';
 import { DocPrintPages } from './DocPrintPages.tsx';
 import { ImmersiveReader } from './ImmersiveReader.tsx';
 
-import { DocIndex, LINE_SEPARATOR, shownParagraph, styleOf, stylesByName } from './model.ts';
+import {
+  collapsed,
+  DocIndex,
+  LINE_SEPARATOR,
+  shownParagraph,
+  styleOf,
+  stylesByName,
+} from './model.ts';
 import { FindMarks } from './FindMarks.tsx';
 import { PAGE_GAP, pixels } from './pages.ts';
 import { PictureEditing } from './picture/Picture.tsx';
@@ -44,13 +51,29 @@ import { previewParagraphs } from './styleSelection.ts';
 
 const styleCache = new WeakMap<
   import('@usual-office/core').Document,
-  { key: string; styles: ReturnType<import('@usual-office/core').Document['docStyles']> }
+  {
+    stylesRef: unknown;
+    defaultsRef: unknown;
+    key: string;
+    styles: ReturnType<import('@usual-office/core').Document['docStyles']>;
+  }
 >();
-function readStyleList(model: import('@usual-office/core').Document, key: string) {
+function readStyleList(
+  model: import('@usual-office/core').Document,
+  stylesRef: unknown,
+  defaultsRef: unknown,
+) {
   const cached = styleCache.get(model);
-  if (cached?.key === key) return cached.styles;
+  if (cached && cached.stylesRef === stylesRef && cached.defaultsRef === defaultsRef)
+    return cached.styles;
+  const key = JSON.stringify([stylesRef, defaultsRef]);
+  if (cached?.key === key) {
+    cached.stylesRef = stylesRef;
+    cached.defaultsRef = defaultsRef;
+    return cached.styles;
+  }
   const styles = model.docStyles();
-  styleCache.set(model, { key, styles });
+  styleCache.set(model, { stylesRef, defaultsRef, key, styles });
   return styles;
 }
 const NOT_LAID_OUT: PageLayout = { pieces: new Map(), pages: 1, splitParagraphs: new Map() };
@@ -61,7 +84,26 @@ export function DocEditor() {
   const workbook = file?.book;
   const name = file?.name ?? 'Document';
   const { model, documentId, version, position, onTravel, keyboard } = editor;
-  const view = useDocView();
+  const view = useDocView(
+    (v) => ({
+      markup: v.markup,
+      hiddenMarkup: v.hiddenMarkup,
+      zoom: v.zoom,
+      documentId: v.documentId,
+      pendingFont: v.documentId === documentId ? (v.pending?.marks.font ?? undefined) : undefined,
+      selection: v.documentId === documentId ? v.selection : undefined,
+      previewStyle: v.previewStyle,
+      marginPage: v.marginPage,
+      marginSection: v.marginSection,
+      separatePages: v.separatePages,
+      ruler: v.ruler,
+      showMarks: v.showMarks,
+      pasteOptions: v.pasteOptions,
+      printMode: v.printMode,
+      reader: v.reader,
+    }),
+    sameValues,
+  );
   useLayoutEffect(() => {
     setDocView({ documentName: name, workbook });
   }, [name, workbook]);
@@ -109,20 +151,15 @@ export function DocEditor() {
   );
   const doc = display?.doc;
 
-  const styleKey = useMemo(
-    () => JSON.stringify([doc?.styles, doc?.styleDefaults]),
-    [doc?.styles, doc?.styleDefaults],
+  const styleList = useMemo(
+    () => readStyleList(model, doc?.styles, doc?.styleDefaults),
+    [model, doc?.styles, doc?.styleDefaults],
   );
-  const styleList = readStyleList(model, styleKey);
   const tableStyles = useMemo(() => model.docTableStyles(), [model]);
   const styles = useMemo(() => stylesByName(styleList), [styleList]);
-  useDocumentFonts(
-    liveIndex,
-    styles,
-    view.documentId === documentId ? (view.pending?.marks.font ?? undefined) : undefined,
-  );
+  useDocumentFonts(liveIndex, styles, view.pendingFont);
 
-  const selected = view.documentId === documentId ? view.selection : undefined;
+  const selected = view.selection;
   const surface = surfaceAt(index, selected?.focus.paragraph);
   const preview = useMemo(
     () => previewParagraphs(surface?.index ?? index, selected, styles, view.previewStyle),
@@ -265,14 +302,15 @@ export function DocEditor() {
   }, [position]);
 
   const active = editingIndex?.paragraph(selected?.focus.paragraph ?? '');
-  // The browser draws a text selection itself. Only table highlights and the extra
-  // caret after a terminal line break need the selection in the page tree.
+  // The browser draws a text selection itself. Only table highlights (band/cells or multi-cell
+  // drag) and the extra caret after a terminal line break need the selection in the page tree.
   const drawnSelection =
     selected &&
     (selected.band ||
       selected.cells ||
-      index?.cells.has(selected.anchor.paragraph) ||
-      index?.cells.has(selected.focus.paragraph) ||
+      (!collapsed(selected) &&
+        (index?.cells.has(selected.anchor.paragraph) ||
+          index?.cells.has(selected.focus.paragraph))) ||
       layout.splitParagraphs.has(selected.focus.paragraph) ||
       active?.runs?.at(-1)?.text.endsWith(LINE_SEPARATOR))
       ? selected
@@ -307,29 +345,71 @@ export function DocEditor() {
     ],
   );
   const sections = useMemo(() => (doc ? sectionsOf(doc) : undefined), [doc]);
-  if (!doc || !index || !drawing || !sections) return null;
+  const closePrint = useCallback(() => {
+    setDocView({ printMode: undefined });
+    control.focusText();
+  }, [control]);
+  const closeReader = useCallback(() => {
+    setDocView({ reader: false });
+    control.focusText();
+  }, [control]);
+  const closeMargin = useCallback(() => control.parts.close(), [control]);
   const caret = selected?.focus;
   const at =
     caret && layout.pieces.get(caret.paragraph)?.findLast((piece) => piece.from <= caret.at);
   const currentPage =
-    sections[
-      margin
-        ? (layout.sections?.sheets[marginPage]?.section ?? 0)
-        : sectionOf(doc, caret?.paragraph)
-    ]?.page ?? doc.page;
-  const col = at?.column === undefined ? undefined : textColumns(currentPage)[at.column];
-  const rulerPage = col
-    ? {
-        ...currentPage,
-        margins: {
-          ...currentPage.margins,
-          left: currentPage.margins.left + col.left,
-          right: currentPage.width - currentPage.margins.left - col.left - col.width,
-        },
-      }
-    : currentPage;
-  const indents =
-    active === undefined ? undefined : shownParagraph(styleOf(styles, active), active);
+    doc && sections
+      ? (sections[
+          margin
+            ? (layout.sections?.sheets[marginPage]?.section ?? 0)
+            : sectionOf(doc, caret?.paragraph)
+        ]?.page ?? doc.page)
+      : undefined;
+  const col =
+    currentPage && at?.column !== undefined ? textColumns(currentPage)[at.column] : undefined;
+  const rulerPage = useMemo(
+    () =>
+      currentPage && col
+        ? {
+            ...currentPage,
+            margins: {
+              ...currentPage.margins,
+              left: currentPage.margins.left + col.left,
+              right: currentPage.width - currentPage.margins.left - col.left - col.width,
+            },
+          }
+        : currentPage,
+    [currentPage, col],
+  );
+  const indents = useMemo(
+    () => (active === undefined ? undefined : shownParagraph(styleOf(styles, active), active)),
+    [styles, active],
+  );
+  const rulerNode = useMemo(() => {
+    const showRuler = view.ruler && indents !== undefined && rulerPage !== undefined;
+    if (!margin && !showRuler) return null;
+    return (
+      <>
+        {margin && (
+          <div className="doc-close-margin">
+            <button type="button" onClick={closeMargin}>
+              Close Header and Footer
+            </button>
+          </div>
+        )}
+        {showRuler ? (
+          <DocRuler
+            page={rulerPage}
+            scale={scale}
+            indents={indents}
+            tabStops={active?.tabStops}
+            onIndent={control.rulerIndent}
+          />
+        ) : null}
+      </>
+    );
+  }, [margin, closeMargin, view.ruler, indents, rulerPage, scale, active?.tabStops, control]);
+  if (!doc || !index || !drawing || !sections) return null;
   return (
     <FontMetricsRevision value={fontMetricsRevision()}>
       <ReviewAppearance value={appearance}>
@@ -342,26 +422,7 @@ export function DocEditor() {
           separatePages={view.separatePages}
           contentRef={content}
           canvasRef={canvas}
-          ruler={
-            <>
-              {margin && (
-                <div className="doc-close-margin">
-                  <button type="button" onClick={() => control.parts.close()}>
-                    Close Header and Footer
-                  </button>
-                </div>
-              )}
-              {view.ruler && indents !== undefined ? (
-                <DocRuler
-                  page={rulerPage}
-                  scale={scale}
-                  indents={indents}
-                  tabStops={active?.tabStops}
-                  onIndent={control.rulerIndent}
-                />
-              ) : null}
-            </>
-          }
+          ruler={rulerNode}
         >
           <PictureEditing value={control.pictureEditing}>
             <FormattingMarks value={view.showMarks}>
@@ -383,26 +444,14 @@ export function DocEditor() {
           id={file?.id}
           mode={view.printMode}
           name={name}
-          close={() => {
-            setDocView({ printMode: undefined });
-            control.focusText();
-          }}
+          close={closePrint}
           tableStyles={tableStyles}
           index={index}
           styles={styles}
           layout={layout}
           page={doc.page}
         />
-        {view.reader ? (
-          <ImmersiveReader
-            index={index}
-            styles={styles}
-            close={() => {
-              setDocView({ reader: false });
-              control.focusText();
-            }}
-          />
-        ) : null}
+        {view.reader ? <ImmersiveReader index={index} styles={styles} close={closeReader} /> : null}
       </ReviewAppearance>
     </FontMetricsRevision>
   );

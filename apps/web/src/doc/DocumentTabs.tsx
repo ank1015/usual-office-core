@@ -1,6 +1,7 @@
 import { colorEntries } from '../editor/ribbon/home/colors.tsx';
 import { Document } from '@usual-office/core';
 import {
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -97,7 +98,7 @@ function itemsOf(docs: FileRecord[]): Item[] {
 /** What is being dragged: a document's tab or a group's. */
 type Drag = { doc: string } | { group: string };
 
-export function DocumentTabs({
+export const DocumentTabs = memo(function DocumentTabs({
   structureProtected,
   protectedSheets,
   manageProtection,
@@ -732,7 +733,7 @@ export function DocumentTabs({
       )}
     </>
   );
-}
+});
 
 /** Asks for a name: Rename Group, and Rename for a document in a group. */
 function NameDialog({
