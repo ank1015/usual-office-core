@@ -43,7 +43,7 @@ const BOOK = {
   timezone: 'Europe/Berlin',
   tabs: [
     { id: 'd1', kind: 'document' as const, name: 'Notes' },
-    { id: 's1', kind: 'sheet' as const, name: 'Sheet1', sheet: 'sheet-1' },
+    { id: 's1', kind: 'sheet' as const, name: 'Sheet1', part: 'sheet-1' },
   ],
 };
 

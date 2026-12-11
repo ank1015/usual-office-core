@@ -7,6 +7,7 @@ use crate::Canvas;
 impl TabEngine for Canvas {
     const KIND: &'static str = "canvas";
     const SPAN: TabSpan = TabSpan::One;
+    const TAB_KINDS: &'static [&'static str] = &["canvas", "html"];
 
     fn create() -> usual_base::Result<Self> {
         Ok(Self::new())

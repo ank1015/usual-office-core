@@ -3,14 +3,14 @@ import { addAsset, assetBytes, clearPageAssets, Document, evictPageAssets } from
 import { Canvas } from '../src/canvas.ts';
 import { unpackCheckpoint, unpackCheckpointBatch } from '../src/checkpoint.ts';
 import { docToDocx, importDocxSnapshotWithAssets, importXlsxWithAssets } from '../src/io.ts';
-import { loadCoreNode, loadWorkerNode } from '../src/node.ts';
+import { loadCoreNode, loadServerNode } from '../src/node.ts';
 import { formatNumber, Sheets, type NumberFormat } from '../src/sheets.ts';
 import { Deck, type Font, type Measured } from '../src/slides.ts';
-import { WorkerRuntime } from '../src/worker.ts';
+import { WorkbookRuntime } from '../src/server.ts';
 
 beforeAll(() => {
   loadCoreNode();
-  loadWorkerNode();
+  loadServerNode();
 });
 
 const AUTHOR = { id: 'u1', kind: 'person' as const, name: 'Ada' };
@@ -22,7 +22,7 @@ const BOOK_JSON = JSON.stringify({
   timezone: 'UTC',
   tabs: [
     { id: 'd1', kind: 'document', name: 'Spec' },
-    { id: 's1', kind: 'sheet', name: 'Sheet1', sheet: 'sheet-1' },
+    { id: 's1', kind: 'sheet', name: 'Sheet1', part: 'sheet-1' },
     { id: 'c1', kind: 'canvas', name: 'Design' },
     { id: 'sl1', kind: 'slides', name: 'Deck' },
   ],
@@ -36,13 +36,13 @@ function fakeMeasure(text: string, font: Font): Measured {
   return { clusters, ascent: font.size * 0.8, descent: font.size * 0.2 };
 }
 
-describe('Phase 3 Step 1 — WorkerRuntime & Multi-Engine Boundary', () => {
+describe('Phase 3 Step 1 — WorkbookRuntime & Multi-Engine Boundary', () => {
   test('applyChangeJson embeds non-double-escaped reverse, supports noReverse, and batches replay', () => {
-    using rt = WorkerRuntime.create(BOOK_JSON);
-    rt.mountNewDoc('d1');
-    rt.mountNewSheets();
-    rt.mountNewCanvas('c1');
-    rt.mountNewSlides('sl1');
+    using rt = WorkbookRuntime.fromBookJson(BOOK_JSON);
+    rt.mountNew('document', 'd1');
+    rt.mountNew('sheets');
+    rt.mountNew('canvas', 'c1');
+    rt.mountNew('slides', 'sl1');
 
     // Initial dirty flush persists book + all 4 engines, then subsequent flush is completely empty.
     const initial = rt.checkpointAllDirty();

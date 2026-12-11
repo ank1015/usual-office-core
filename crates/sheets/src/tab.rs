@@ -2,7 +2,7 @@
 //! sheet tab of a workbook, so its formulas share one dependency graph (decision 0034).
 
 use usual_base::{
-    Assets, ChunkedCheckpoint, LinkAddress, LinkError, LinkValue, TabEngine, TabSpan,
+    Assets, ChunkedCheckpoint, LinkAddress, LinkError, LinkValue, SharedPart, TabEngine, TabSpan,
 };
 
 use crate::Sheets;
@@ -10,6 +10,7 @@ use crate::Sheets;
 impl TabEngine for Sheets {
     const KIND: &'static str = "sheets";
     const SPAN: TabSpan = TabSpan::Shared;
+    const TAB_KINDS: &'static [&'static str] = &["sheet"];
 
     fn create() -> usual_base::Result<Self> {
         Ok(Self::new())
@@ -36,6 +37,27 @@ impl TabEngine for Sheets {
     fn link_value(&self, part: Option<&str>, at: &LinkAddress) -> Result<LinkValue, LinkError> {
         let sheet = part.ok_or(LinkError::MissingAddress)?;
         Sheets::link_value(self, sheet, at)
+    }
+
+    /// The grid sheets, in order: each has one sheet tab (CHANGE-BOOK-004).
+    fn shared_parts(&self) -> Vec<SharedPart> {
+        self.sheets()
+            .into_iter()
+            .map(|s| SharedPart {
+                id: s.id,
+                name: s.name,
+                color: s.color,
+                hidden: s.hidden,
+            })
+            .collect()
+    }
+
+    fn last_change(&self) -> Option<String> {
+        Sheets::last_change(self).map(str::to_owned)
+    }
+
+    fn set_last_change(&mut self, id: Option<&str>) {
+        Sheets::set_last_change(self, id);
     }
 }
 

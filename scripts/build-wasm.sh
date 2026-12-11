@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the split per-engine browser WebAssembly modules, lazy Office I/O module, and headless
-# Cloudflare DO worker module with wasm-bindgen's JS/TS bindings into git-ignored folders under
+# server/worker runtime module with wasm-bindgen's JS/TS bindings into git-ignored folders under
 # packages/core/:
 #   - usual-wasm (book-core) -> packages/core/wasm-book   (BookModel + checkChange + hashAsset)
 #   - usual-wasm (docs)      -> packages/core/wasm-docs   (Lazy Document engine)
@@ -8,7 +8,7 @@
 #   - usual-wasm (canvas)    -> packages/core/wasm-canvas (Lazy Canvas / HTML engine)
 #   - usual-wasm (slides)    -> packages/core/wasm-slides (Lazy Slides / Deck engine)
 #   - usual-wasm-io          -> packages/core/wasm-io     (Lazy .docx/.xlsx/.pptx Office I/O)
-#   - usual-wasm-worker      -> packages/core/wasm-worker (Headless Cloudflare DO / server runtime)
+#   - usual-wasm-server      -> packages/core/wasm-server (Headless server / worker runtime, usual_bundle::bundle!)
 #
 #   scripts/build-wasm.sh            a release build, as the app ships
 #   scripts/build-wasm.sh --dev      a debug build, faster to make, for checks and tests
@@ -34,10 +34,10 @@ fi
 base_rustflags="${CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:-}"
 if [ "$profile" = release ]; then
   app_rustflags="$base_rustflags -C llvm-args=-inline-threshold=15 -C llvm-args=-inlinehint-threshold=100"
-  worker_rustflags="$base_rustflags -C llvm-args=-inline-threshold=15 -C llvm-args=-inlinehint-threshold=50"
+  server_rustflags="$base_rustflags -C llvm-args=-inline-threshold=15 -C llvm-args=-inlinehint-threshold=50"
 else
   app_rustflags="$base_rustflags"
-  worker_rustflags="$base_rustflags"
+  server_rustflags="$base_rustflags"
 fi
 
 rm -rf \
@@ -47,7 +47,7 @@ rm -rf \
   packages/core/wasm-canvas \
   packages/core/wasm-slides \
   packages/core/wasm-io \
-  packages/core/wasm-worker
+  packages/core/wasm-server
 
 set -- --target web --typescript
 if [ "$profile" = release ]; then
@@ -76,16 +76,16 @@ build_split sheets sheets "$@"
 build_split canvas canvas "$@"
 build_split slides slides "$@"
 
-# Separate invocations for Office I/O and Cloudflare DO worker so Cargo never unifies features.
+# Separate invocations for Office I/O and the server runtime so Cargo never unifies features.
 CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="$app_rustflags" \
   cargo build --quiet -p usual-wasm-io --target wasm32-unknown-unknown --profile "$profile"
 wasm-bindgen "target/wasm32-unknown-unknown/$dir/usual_wasm_io.wasm" \
   --out-dir packages/core/wasm-io "$@"
 
-CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="$worker_rustflags" \
-  cargo build --quiet -p usual-wasm-worker --target wasm32-unknown-unknown --profile "$profile"
-wasm-bindgen "target/wasm32-unknown-unknown/$dir/usual_wasm_worker.wasm" \
-  --out-dir packages/core/wasm-worker "$@"
+CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="$server_rustflags" \
+  cargo build --quiet -p usual-wasm-server --target wasm32-unknown-unknown --profile "$profile"
+wasm-bindgen "target/wasm32-unknown-unknown/$dir/usual_wasm_server.wasm" \
+  --out-dir packages/core/wasm-server "$@"
 
 # Optional binaryen size pass when `wasm-opt` is available in PATH.
 if [ "$profile" = release ] && command -v wasm-opt >/dev/null 2>&1; then
@@ -96,7 +96,7 @@ if [ "$profile" = release ] && command -v wasm-opt >/dev/null 2>&1; then
     packages/core/wasm-canvas/usual_wasm_canvas_bg.wasm \
     packages/core/wasm-slides/usual_wasm_slides_bg.wasm \
     packages/core/wasm-io/usual_wasm_io_bg.wasm \
-    packages/core/wasm-worker/usual_wasm_worker_bg.wasm; do
+    packages/core/wasm-server/usual_wasm_server_bg.wasm; do
     wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int "$bg" -o "$bg"
   done
 fi

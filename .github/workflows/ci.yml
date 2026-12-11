@@ -106,7 +106,7 @@ jobs:
             packages/core/wasm-canvas/
             packages/core/wasm-slides/
             packages/core/wasm-io/
-            packages/core/wasm-worker/
+            packages/core/wasm-server/
           retention-days: 7
 
   browser:

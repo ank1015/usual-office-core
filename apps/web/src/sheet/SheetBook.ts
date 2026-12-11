@@ -167,7 +167,7 @@ export class SheetBook {
     const bookReverse = derived.length ? book.apply(derived) : [];
     if (structure || derived.length) {
       try {
-        book.checkGrids(gridSheets(this.model));
+        book.checkParts(['sheet'], gridSheets(this.model));
       } catch (error) {
         if (derived.length) book.apply(bookReverse);
         throw error;

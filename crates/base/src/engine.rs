@@ -24,6 +24,23 @@ pub trait Engine {
     fn asset_ids(&self) -> BTreeSet<String>;
 }
 
+/// One part of an engine that backs every tab of its kind ([`TabSpan::Shared`]), as a tab shows
+/// it: a grid sheet of the sheets. The workbook checks that its tabs of the kind are these parts,
+/// in this order, with these names, colours and hidden states (CHANGE-BOOK-004).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct SharedPart {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub color: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub hidden: bool,
+}
+
 /// How many of a workbook's tabs one engine backs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TabSpan {
@@ -45,6 +62,10 @@ pub trait TabEngine: Engine + ChunkedCheckpoint {
 
     /// Whether each tab has its own engine or one engine backs every tab of the kind.
     const SPAN: TabSpan;
+
+    /// The kinds of workbook tab this engine backs: a book tab's `kind` (`sheet` for the sheets,
+    /// `canvas` and `html` for the canvas engine).
+    const TAB_KINDS: &'static [&'static str];
 
     /// A new, empty engine, as a new tab of the kind starts.
     ///
@@ -83,6 +104,23 @@ pub trait TabEngine: Engine + ChunkedCheckpoint {
     fn link_value(&self, part: Option<&str>, at: &LinkAddress) -> Result<LinkValue, LinkError> {
         let _ = (part, at);
         Err(LinkError::WrongKind)
+    }
+
+    /// For an engine that backs every tab of its kind, its parts in order, which the
+    /// workbook's tabs of the kind must match. Empty for others.
+    fn shared_parts(&self) -> Vec<SharedPart> {
+        Vec::new()
+    }
+
+    /// The ID of the latest change applied, for an engine whose content depends on it (the
+    /// sheets' random numbers start from it, CHANGE-SAME-002). A refused change puts it back.
+    fn last_change(&self) -> Option<String> {
+        None
+    }
+
+    /// Puts back the latest change's ID ([`TabEngine::last_change`]).
+    fn set_last_change(&mut self, id: Option<&str>) {
+        let _ = id;
     }
 }
 

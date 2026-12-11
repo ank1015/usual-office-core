@@ -219,7 +219,7 @@ export function chartOf(book: SlidesBook, id: string): ChartView | null {
 /** A sheet tab of the workbook, by its book tab, with its grids sheet. */
 export function sheetTabs(book: SlidesBook): { tab: string; sheet: string; name: string }[] {
   return book.workbook.book.value.tabs.flatMap((t) =>
-    t.kind === 'sheet' && t.sheet ? [{ tab: t.id, sheet: t.sheet, name: t.name }] : [],
+    t.kind === 'sheet' && t.part ? [{ tab: t.id, sheet: t.part, name: t.name }] : [],
   );
 }
 

@@ -340,7 +340,7 @@ export function bookOf(book: string, records: FileRecord[]): BookValue {
       id: t.id,
       kind: kindOf(t),
       name: t.name,
-      ...(t.sheet && { sheet: t.sheet }),
+      ...(t.sheet && { part: t.sheet }),
       ...(t.group && { group: { id: t.group.id, name: t.group.name } }),
       ...(t.color && { color: t.color }),
       ...(t.hidden && t.sheet && { hidden: true }),
@@ -537,7 +537,7 @@ function syncRecords(
         ...fields,
         id: t.id,
         createdAt,
-        ...(t.kind === 'sheet' && { kind: 'sheet' as const, sheet: t.sheet }),
+        ...(t.kind === 'sheet' && { kind: 'sheet' as const, sheet: t.part }),
         ...(assetTabKind(t.kind) && { kind: t.kind }),
         ...(t.hidden && { hidden: true }),
       });
@@ -567,11 +567,11 @@ function syncRecords(
       (was.group?.name ?? null) === (t.group?.name ?? null) &&
       (was.color ?? null) === (t.color ?? null) &&
       !!was.hidden === !!t.hidden &&
-      (was.sheet ?? null) === (t.sheet ?? null);
+      (was.sheet ?? null) === (t.part ?? null);
     if (same) continue;
     const record: TabRecord = { ...was, ...fields, hidden: !!t.hidden, updatedAt: now };
     if (!t.hidden) delete record.hidden;
-    if (t.sheet) record.sheet = t.sheet;
+    if (t.part) record.sheet = t.part;
     tabsStore.put(record);
     notices.push({ file: record.id, book: value.id, updatedAt: now, ...fields });
   }

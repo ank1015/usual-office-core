@@ -25,6 +25,7 @@
     "apps/*/src",
     "apps/*/e2e",
     "spec/acceptance",
+    "examples/*/*.ts",
     "apps/*/*.ts",
     "scripts",
     "*.ts"

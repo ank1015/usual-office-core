@@ -1,0 +1,25 @@
+[package]
+name = "usual-example-custom-engine"
+description = "A toy engine the core does not know (named counters), in its own wasm bundle with the document engine."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+usual-base = { path = "../../crates/base" }
+usual-bundle = { path = "../../crates/bundle" }
+usual-docs = { path = "../../crates/docs", default-features = false, features = ["json-snapshots"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wasm-bindgen = "=0.2.130"
+
+[dev-dependencies]
+usual-base = { path = "../../crates/base", features = ["testing"] }
+usual-book = { path = "../../crates/book" }
+
+[lints]
+workspace = true

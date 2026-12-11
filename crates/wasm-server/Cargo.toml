@@ -1,0 +1,33 @@
+[package]
+name = "usual-wasm-server"
+description = "The headless workbook runtime for servers and workers, with the four built-in engines (zero Office I/O, zero UI views, zero TLS)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+# Each engine's native JSON (`mountJson` / `tabJson`). Off by default, so the server runtime
+# ships binary checkpoints and changes only.
+json-snapshots = [
+    "usual-docs/json-snapshots",
+    "usual-sheets/json-snapshots",
+    "usual-canvas/json-snapshots",
+    "usual-slides/json-snapshots",
+]
+
+[dependencies]
+usual-bundle = { path = "../bundle" }
+# Without files, views or JSON snapshots by default.
+usual-docs = { path = "../docs", default-features = false }
+usual-sheets = { path = "../sheets", default-features = false }
+usual-canvas = { path = "../canvas", default-features = false }
+usual-slides = { path = "../slides", default-features = false }
+wasm-bindgen = "=0.2.130"
+
+[lints]
+workspace = true

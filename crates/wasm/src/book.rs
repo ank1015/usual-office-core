@@ -1,6 +1,6 @@
 //! A workbook's structure and the change envelope (spec/changes) behind wasm-bindgen.
 
-use usual_book::{BookOp, GridSheet};
+use usual_book::{BookOp, SharedPart};
 use wasm_bindgen::prelude::*;
 
 #[allow(clippy::needless_pass_by_value, reason = "used as a map_err function")]
@@ -51,19 +51,25 @@ impl BookModel {
             .map_err(|e| crate::wire_code("invalid_value", &e.to_string()))
     }
 
-    /// Checks the sheet tabs against the grids' sheets, given as JSON (CHANGE-BOOK-004).
+    /// Checks the tabs of `tab_kinds`, which one shared engine backs, against that engine's
+    /// parts, given as JSON (CHANGE-BOOK-004): for the sheets, `["sheet"]` and the grid sheets.
     ///
     /// # Errors
     /// The first difference.
-    #[wasm_bindgen(js_name = checkGrids)]
-    pub fn check_grids(&self, sheets_json: &str) -> Result<(), JsError> {
-        let sheets: Vec<GridSheet> = read(sheets_json, "the grids' sheets")?;
-        self.inner.check_grids(&sheets).map_err(refusal)
+    #[wasm_bindgen(js_name = checkParts)]
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "wasm-bindgen passes Vecs by value"
+    )]
+    pub fn check_parts(&self, tab_kinds: Vec<String>, parts_json: &str) -> Result<(), JsError> {
+        let parts: Vec<SharedPart> = read(parts_json, "the engine's parts")?;
+        let kinds: Vec<&str> = tab_kinds.iter().map(String::as_str).collect();
+        self.inner.check_parts(&kinds, &parts).map_err(refusal)
     }
 }
 
-/// Checks a change's envelope (CHANGE-ENV-001) and part shapes without deserializing individual
-/// engine operations; each part's operations are checked by their engine when applied.
+/// Checks a change's envelope (CHANGE-ENV-001) and each part's shape, whatever its kind, without
+/// reading the operations; each engine checks its own when they are applied.
 ///
 /// # Errors
 /// Why it is not a change.

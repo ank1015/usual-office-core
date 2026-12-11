@@ -20,11 +20,11 @@ pub mod validate;
 
 pub use asset::{Assets, Bytes};
 pub use bin::{
-    CheckpointDelta, ChunkedCheckpoint, decode_checkpoint, encode_checkpoint, pack_checkpoint,
-    pack_checkpoint_batch, unpack_checkpoint, unpack_checkpoint_batch,
+    CheckpointDelta, ChunkedCheckpoint, decode_checkpoint, encode_checkpoint, open_packed,
+    pack_checkpoint, pack_checkpoint_batch, unpack_checkpoint, unpack_checkpoint_batch,
 };
 pub use ctx::ApplyCtx;
-pub use engine::{Engine, JsonSnapshot, TabEngine, TabSpan};
+pub use engine::{Engine, JsonSnapshot, SharedPart, TabEngine, TabSpan};
 pub use error::{Error, Result};
 pub use image::ImageFormat;
 pub use protocol::{

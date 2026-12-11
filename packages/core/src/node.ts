@@ -10,7 +10,7 @@ import { loadDocsSync } from './index.ts';
 import { loadIoSync } from './io.ts';
 import { loadSheetsSync } from './sheets.ts';
 import { loadSlidesSync } from './slides.ts';
-import { loadWorkerSync } from './worker.ts';
+import { loadServerSync } from './server.ts';
 
 export * from './index.ts';
 export { Sheets } from './sheets.ts';
@@ -61,9 +61,9 @@ export function loadCoreNode(): void {
   loadIoNode();
 }
 
-/** Loads the headless Cloudflare DO / server worker WASM synchronously in Node. */
-export function loadWorkerNode(): void {
-  loadWorkerSync(
-    readFileSync(new URL('../wasm-worker/usual_wasm_worker_bg.wasm', import.meta.url)),
+/** Loads the headless server runtime's built-in bundle synchronously in Node. */
+export function loadServerNode(): void {
+  loadServerSync(
+    readFileSync(new URL('../wasm-server/usual_wasm_server_bg.wasm', import.meta.url)),
   );
 }

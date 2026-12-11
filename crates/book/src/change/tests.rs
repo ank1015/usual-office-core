@@ -11,17 +11,37 @@ const CHANGE: &str = r#"{
 }"#;
 
 #[test]
-fn a_change_reads_and_writes_its_parts() {
-    let change = Change::from_json(CHANGE).unwrap();
+fn a_change_reads_its_parts() {
+    let change = RawChange::from_json(CHANGE).unwrap();
     assert_eq!(change.parts.len(), 2);
-    let again = Change::from_json(&serde_json::to_string(&change).unwrap()).unwrap();
-    assert_eq!(again.id, "c1");
-    assert!(matches!(&again.parts[1], Part::Sheets { ops } if ops.len() == 1));
+    assert_eq!(change.id, "c1");
+    assert_eq!(change.parts[0].kind(), "book");
+    assert_eq!(change.parts[1].target(), "sheets");
+    assert!(change.parts[1].ops_raw().get().starts_with('['));
+}
+
+#[test]
+fn a_part_is_open_to_any_kind() {
+    let part = RawPart::from_json_str(
+        r#"{ "kind": "kanban", "tab": "k1", "ops": [{ "type": "move" }], "ifRevision": { "card1": 3 } }"#,
+    )
+    .unwrap();
+    assert_eq!(part.kind(), "kanban");
+    assert_eq!(part.target(), "k1");
+    assert_eq!(part.if_revision.as_ref().unwrap()["card1"], 3);
+    let bad = |json: &str| RawPart::from_json_str(json).is_err();
+    assert!(bad(r#"{ "kind": "", "ops": [] }"#));
+    assert!(bad(r#"{ "kind": "book", "tab": "t", "ops": [] }"#));
+    assert!(bad(r#"{ "kind": "x", "ops": {} }"#));
+    assert!(bad(r#"{ "kind": "x", "ops": [], "other": 1 }"#));
+    assert!(bad(
+        r#"{ "kind": "x", "ops": [], "ifRevision": { "a": 1.5 } }"#
+    ));
 }
 
 #[test]
 fn the_envelope_is_checked() {
-    let bad = |from: &str, to: &str| Change::from_json(&CHANGE.replace(from, to)).unwrap_err();
+    let bad = |from: &str, to: &str| RawChange::from_json(&CHANGE.replace(from, to)).unwrap_err();
     assert_eq!(bad(r#""id": "c1""#, r#""id": """#).code, "invalid_value");
     assert_eq!(bad("1765190400000", "1.5").code, "invalid_value");
     assert_eq!(
@@ -33,19 +53,10 @@ fn the_envelope_is_checked() {
         "invalid_value"
     );
     let none = r#"{"id":"c","author":{"id":"u","kind":"agent","name":"A"},"time":{"unixMs":0,"utcOffsetMinutes":0},"parts":[]}"#;
-    assert_eq!(Change::from_json(none).unwrap_err().code, "invalid_value");
-}
-
-#[test]
-fn the_reverse_runs_the_parts_backwards() {
-    let change = Change::from_json(CHANGE).unwrap();
-    let reverse = change.reversed(vec![
-        Part::Book { ops: vec![] },
-        Part::Sheets { ops: vec![] },
-    ]);
-    assert_eq!(reverse.id, "c1:undo");
-    assert!(matches!(reverse.parts[0], Part::Sheets { .. }));
-    assert_eq!(reverse.time, change.time);
+    assert_eq!(
+        RawChange::from_json(none).unwrap_err().code,
+        "invalid_value"
+    );
 }
 
 /// Each engine's `TabEngine::KIND` is the kind of the part that carries its operations, as the

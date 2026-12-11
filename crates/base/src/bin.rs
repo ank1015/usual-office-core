@@ -212,6 +212,22 @@ pub fn encode_checkpoint<T: ChunkedCheckpoint>(engine: &T) -> Vec<u8> {
 ///
 /// Returns `invalid_file` if the packed envelope, manifest, or any chunk is invalid.
 pub fn decode_checkpoint<T: ChunkedCheckpoint>(packed: &[u8]) -> Result<T> {
+    open_packed(packed, |manifest, chunks| {
+        T::from_checkpoint(manifest, chunks)
+    })
+}
+
+/// Unpacks a packed binary checkpoint ([`pack_checkpoint`]) and hands its manifest and chunks to
+/// `open`, which builds the engine from them (as `TabEngine::open_checkpoint` does, with a
+/// workbook's assets).
+///
+/// # Errors
+///
+/// Returns `invalid_file` if the packed envelope is invalid, or what `open` returns.
+pub fn open_packed<T>(
+    packed: &[u8],
+    open: impl for<'a> FnOnce(&[u8], &(dyn Fn(&str) -> Option<&'a [u8]> + '_)) -> Result<T>,
+) -> Result<T> {
     let mut r = BinReader::new(packed);
     r.read_header(kind::PACKED_CHECKPOINT)?;
     let manifest = r.read_bytes()?;
@@ -230,7 +246,7 @@ pub fn decode_checkpoint<T: ChunkedCheckpoint>(packed: &[u8]) -> Result<T> {
         let _ = r.read_str()?;
     }
     r.finish()?;
-    T::from_checkpoint(manifest, &|key| map.get(key).copied())
+    open(manifest, &|key| map.get(key).copied())
 }
 
 /// Compact little-endian / LEB128 binary writer.

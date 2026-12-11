@@ -4,21 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use usual_base::SharedPart;
+
 use crate::error::{Error, Result};
 
 /// The most UTF-16 units in a workbook's, tab's or group's name.
 const MAX_NAME: usize = 255;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Book"))]
-#[serde(rename_all = "lowercase")]
-pub enum TabKind {
-    Document,
-    Sheet,
-    Canvas,
-    Html,
-    Slides,
-}
 
 /// A named group of tabs (DOCS-BOOK-008).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,7 +24,10 @@ pub struct Group {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Tab {
     pub id: String,
-    pub kind: TabKind,
+    /// The kind of tab: the engines a workbook holds say which kinds there are (a document's
+    /// `document`, the sheets' `sheet`, the canvas engine's `canvas` and `html`, a deck's
+    /// `slides`). The book itself only keeps it.
+    pub kind: String,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -44,25 +38,11 @@ pub struct Tab {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub hidden: bool,
-    /// A sheet tab's grid sheet.
+    /// For a tab of an engine that backs every tab of its kind (`TabSpan::Shared`), the part of
+    /// that engine the tab shows: a sheet tab's grid sheet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub sheet: Option<String>,
-}
-
-/// A grid sheet as the spreadsheet engine has it, to check the sheet tabs against
-/// (CHANGE-BOOK-004).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Book"))]
-pub struct GridSheet {
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub color: Option<String>,
-    #[serde(default)]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub hidden: bool,
+    pub part: Option<String>,
 }
 
 /// One change to the workbook's structure (CHANGE-BOOK-002).
@@ -363,7 +343,7 @@ impl Book {
                         tab.id
                     )));
                 }
-                self.free_name(&tab.id, &tab.name, tab.kind)?;
+                self.free_name(&tab.id, &tab.name, tab.part.is_some())?;
                 let id = tab.id.clone();
                 self.tabs.insert(at, tab);
                 BookOp::RemoveTab { id }
@@ -375,7 +355,7 @@ impl Book {
             }
             BookOp::RenameTab { id, name } => {
                 let at = self.index(&id)?;
-                self.free_name(&id, &name, self.tabs[at].kind)?;
+                self.free_name(&id, &name, self.tabs[at].part.is_some())?;
                 BookOp::RenameTab {
                     name: std::mem::replace(&mut self.tabs[at].name, name),
                     id,
@@ -441,14 +421,15 @@ impl Book {
         })
     }
 
-    /// Refuses a name another tab has, as the app says it for the kind being named.
-    fn free_name(&self, id: &str, name: &str, kind: TabKind) -> Result<()> {
+    /// Refuses a name another tab has, as the app says it for the kind being named: a tab of a
+    /// shared engine as a spreadsheet says it, others as a document does.
+    fn free_name(&self, id: &str, name: &str, shared: bool) -> Result<()> {
         if self
             .tabs
             .iter()
             .any(|t| t.id != id && same_name(&t.name, name))
         {
-            return Err(taken_name(kind, name));
+            return Err(taken_name(shared, name));
         }
         Ok(())
     }
@@ -476,7 +457,7 @@ impl Book {
         }
         let mut ids = BTreeSet::new();
         let mut names: Vec<&str> = Vec::with_capacity(self.tabs.len());
-        let mut sheets = BTreeSet::new();
+        let mut parts = BTreeSet::new();
         // Each group's name, and where its tabs end so far.
         let mut groups: BTreeMap<&str, (&str, usize)> = BTreeMap::new();
         for (at, tab) in self.tabs.iter().enumerate() {
@@ -489,32 +470,24 @@ impl Book {
             }
             check_name(&tab.name, "A tab")?;
             if names.iter().any(|n| same_name(n, &tab.name)) {
-                return Err(taken_name(tab.kind, &tab.name));
+                return Err(taken_name(tab.part.is_some(), &tab.name));
             }
             names.push(&tab.name);
-            match (&tab.kind, &tab.sheet) {
-                (TabKind::Sheet, Some(sheet)) => {
-                    if !sheets.insert(sheet.as_str()) {
-                        return Err(crate::error::taken(format!(
-                            "Two tabs show the sheet {sheet}."
-                        )));
-                    }
-                }
-                (TabKind::Sheet, None) => {
-                    return Err(Error::invalid(format!(
-                        "The sheet tab {} names no sheet.",
-                        tab.id
-                    )));
-                }
-                (_, Some(_)) => {
-                    return Err(Error::invalid(format!(
-                        "Only a sheet tab names a sheet, not {}.",
-                        tab.id
-                    )));
-                }
-                (_, None) => {}
+            if tab.kind.is_empty() || tab.kind.len() > 64 {
+                return Err(Error::invalid(format!(
+                    "The tab {} has no kind: 1 to 64 characters.",
+                    tab.id
+                )));
             }
-            if tab.hidden && tab.kind != TabKind::Sheet {
+            if let Some(part) = &tab.part {
+                check_id(part, "A tab's part")?;
+                if !parts.insert((tab.kind.as_str(), part.as_str())) {
+                    return Err(crate::error::taken(format!(
+                        "Two tabs show the part {part}."
+                    )));
+                }
+            } else if tab.hidden {
+                // Only a part of a shared engine is hidden, as a spreadsheet hides a sheet.
                 return Err(Error::invalid(format!(
                     "Only a sheet is hidden, not {}.",
                     tab.name
@@ -557,35 +530,43 @@ impl Book {
         Ok(())
     }
 
-    /// Checks the sheet tabs against the grids (CHANGE-BOOK-004): each grid sheet has one tab,
-    /// with its name, colour and hidden state, in the grids' order.
+    /// Checks the tabs of the kinds `tab_kinds`, which one shared engine backs, against that
+    /// engine's parts (CHANGE-BOOK-004): each part has one tab naming it, with its name, colour
+    /// and hidden state, in the engine's order. For the sheets, `tab_kinds` is `["sheet"]` and
+    /// the parts are the grid sheets.
     ///
     /// # Errors
-    /// The first difference.
-    pub fn check_grids(&self, grids: &[GridSheet]) -> Result<()> {
+    /// The first difference, or a tab of these kinds that names no part.
+    pub fn check_parts(&self, tab_kinds: &[&str], parts: &[SharedPart]) -> Result<()> {
         let tabs: Vec<&Tab> = self
             .tabs
             .iter()
-            .filter(|t| t.kind == TabKind::Sheet)
+            .filter(|t| tab_kinds.contains(&t.kind.as_str()))
             .collect();
-        if tabs.len() != grids.len() {
+        if let Some(tab) = tabs.iter().find(|t| t.part.is_none()) {
+            return Err(Error::invalid(format!(
+                "The sheet tab {} names no sheet.",
+                tab.id
+            )));
+        }
+        if tabs.len() != parts.len() {
             return Err(Error::invalid(format!(
                 "The workbook has {} sheet tabs and {} grid sheets.",
                 tabs.len(),
-                grids.len()
+                parts.len()
             )));
         }
-        for (tab, sheet) in tabs.iter().zip(grids) {
-            if tab.sheet.as_deref() != Some(sheet.id.as_str()) {
+        for (tab, part) in tabs.iter().zip(parts) {
+            if tab.part.as_deref() != Some(part.id.as_str()) {
                 return Err(Error::invalid(format!(
                     "The sheet tabs are not in the grids' order at {}.",
                     tab.name
                 )));
             }
-            if tab.name != sheet.name || tab.color != sheet.color || tab.hidden != sheet.hidden {
+            if tab.name != part.name || tab.color != part.color || tab.hidden != part.hidden {
                 return Err(Error::invalid(format!(
                     "The tab {} and its sheet {} differ.",
-                    tab.name, sheet.name
+                    tab.name, part.name
                 )));
             }
         }
@@ -593,10 +574,11 @@ impl Book {
     }
 }
 
-fn taken_name(kind: TabKind, name: &str) -> Error {
-    crate::error::taken(match kind {
-        TabKind::Sheet => "That name is already taken. Try a different one.".into(),
-        _ => format!("There is already a document named {name}."),
+fn taken_name(shared: bool, name: &str) -> Error {
+    crate::error::taken(if shared {
+        "That name is already taken. Try a different one.".into()
+    } else {
+        format!("There is already a document named {name}.")
     })
 }
 

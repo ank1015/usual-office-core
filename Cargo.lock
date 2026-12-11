@@ -335,6 +335,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "usual-bundle"
+version = "0.6.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "usual-base",
+ "usual-book",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "usual-canvas"
 version = "0.6.0"
 dependencies = [
@@ -367,6 +378,19 @@ version = "0.6.0"
 dependencies = [
  "usual-base",
  "usual-ooxml",
+]
+
+[[package]]
+name = "usual-example-custom-engine"
+version = "0.6.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "usual-base",
+ "usual-book",
+ "usual-bundle",
+ "usual-docs",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -437,13 +461,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "usual-wasm-worker"
+name = "usual-wasm-server"
 version = "0.6.0"
 dependencies = [
- "serde",
- "serde_json",
- "usual-base",
- "usual-book",
+ "usual-bundle",
+ "usual-canvas",
+ "usual-docs",
+ "usual-sheets",
+ "usual-slides",
  "wasm-bindgen",
 ]
 

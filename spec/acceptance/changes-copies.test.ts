@@ -311,8 +311,8 @@ function original(): Copy {
     timezone: TIMEZONE,
     tabs: [
       { id: 'd1', kind: 'document', name: 'Notes' },
-      { id: 's1', kind: 'sheet', name: 'Sheet1', sheet: 'sheet-1' },
-      { id: 's2', kind: 'sheet', name: 'Sheet2', sheet: 'sheet-2' },
+      { id: 's1', kind: 'sheet', name: 'Sheet1', part: 'sheet-1' },
+      { id: 's2', kind: 'sheet', name: 'Sheet2', part: 'sheet-2' },
       { id: 'c1', kind: 'canvas', name: 'Board' },
       { id: 'h1', kind: 'html', name: 'Page' },
     ],
@@ -447,8 +447,8 @@ class Changes {
       case 2: {
         const color = rng.pick(COLORS);
         const parts = [bookPart({ type: 'setTabColor', id: tab.id, color })];
-        if (tab.sheet)
-          parts.push({ kind: 'sheets', ops: [{ type: 'setSheetColor', sheet: tab.sheet, color }] });
+        if (tab.part)
+          parts.push({ kind: 'sheets', ops: [{ type: 'setSheetColor', sheet: tab.part, color }] });
         return parts;
       }
       case 3: {
@@ -641,7 +641,7 @@ class Changes {
     const tabs = this.tabs();
     const sheetTabs = tabs.filter((t) => t.kind === 'sheet');
     const tab = rng.pick(sheetTabs);
-    const sheet = tab.sheet ?? '';
+    const sheet = tab.part ?? '';
     // The book's and the grids' parts of one change, in either order (CHANGE-BOOK-004).
     const both = (grid: Part, structure: Part) =>
       rng.chance(50) ? [grid, structure] : [structure, grid];
@@ -679,7 +679,7 @@ class Changes {
           sheetsPart({ type: 'addSheet', id, name }),
           bookPart({
             type: 'addTab',
-            tab: { id: this.fresh('tab-'), kind: 'sheet', name, sheet: id },
+            tab: { id: this.fresh('tab-'), kind: 'sheet', name, part: id },
             at: last + 1,
           }),
         ];

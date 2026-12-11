@@ -9,6 +9,7 @@ use crate::template::NewSize;
 impl TabEngine for Deck {
     const KIND: &'static str = "slides";
     const SPAN: TabSpan = TabSpan::One;
+    const TAB_KINDS: &'static [&'static str] = &["slides"];
 
     fn create() -> usual_base::Result<Self> {
         Self::create(NewSize::Widescreen)

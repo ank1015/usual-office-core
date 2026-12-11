@@ -9,6 +9,7 @@ use crate::Document;
 impl TabEngine for Document {
     const KIND: &'static str = "document";
     const SPAN: TabSpan = TabSpan::One;
+    const TAB_KINDS: &'static [&'static str] = &["document"];
 
     fn create() -> usual_base::Result<Self> {
         Ok(Self::default())

@@ -417,7 +417,9 @@ export function assetTabKind(kind: string | undefined): kind is 'canvas' | 'html
 }
 
 /** A tab's kind as the book names it. */
-export function bookKind(record: Pick<FileRecord, 'kind' | 'sheet'>): Tab['kind'] {
+export function bookKind(
+  record: Pick<FileRecord, 'kind' | 'sheet'>,
+): 'document' | 'sheet' | 'canvas' | 'html' | 'slides' {
   return record.sheet ? 'sheet' : assetTabKind(record.kind) ? record.kind : 'document';
 }
 
@@ -734,8 +736,9 @@ function tabRecord(
   at: number,
   record: StoredDocument | undefined,
 ): StoredDocument {
+  // The app stores the built-in kinds; a document keeps what its record says it is.
   const kind =
-    t.kind === 'sheet' ? ('sheet' as const) : t.kind === 'document' ? record?.kind : t.kind;
+    t.kind === 'sheet' ? ('sheet' as const) : assetTabKind(t.kind) ? t.kind : record?.kind;
   const doc: StoredDocument = {
     ...(record ?? newRecord(book, bookName, t.name, '')),
     id: t.id,
@@ -749,7 +752,7 @@ function tabRecord(
   };
   if (kind) doc.kind = kind;
   else delete doc.kind;
-  if (t.sheet) doc.sheet = t.sheet;
+  if (t.part) doc.sheet = t.part;
   return doc;
 }
 
@@ -759,7 +762,7 @@ function tabOf(doc: StoredDocument): Tab {
     id: doc.id,
     kind: bookKind(doc),
     name: doc.name,
-    ...(doc.sheet && { sheet: doc.sheet }),
+    ...(doc.sheet && { part: doc.sheet }),
     ...(doc.group && { group: { id: doc.group.id, name: doc.group.name } }),
     ...(doc.color && { color: doc.color }),
     ...(doc.hidden && doc.sheet && { hidden: true }),

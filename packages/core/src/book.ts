@@ -1,7 +1,8 @@
-// A workbook's structure and the change every tab's edits travel in (spec/changes, decision
-// 0037). `Book` keeps the tabs, their names, groups, colours and hidden state, the workbook's
-// name and timezone; `applyChange` applies a change's parts to their engines in order, all or
-// none, and returns its reverse.
+// A workbook's structure and the change every tab's edits travel in (spec/changes, decisions
+// 0037 and 0041). `Book` keeps the tabs, their names, groups, colours and hidden state, the
+// workbook's name and timezone; `applyChange` applies a change's parts to their engines in
+// order, all or none, and returns its reverse. A part is open: its `kind` names an engine, and
+// any engine a holder gives for that kind applies it (`PartEngine`).
 
 import initBook, {
   initSync as initBookSync,
@@ -10,11 +11,9 @@ import initBook, {
   hashAsset as wasmBookHashAsset,
   type Book as BookBook,
   type BookAuthor,
-  type BookGridSheet,
   type BookGroup,
   type BookOp,
   type BookTab,
-  type BookTabKind,
   type BookTime,
 } from '../wasm-book/usual_wasm_book.js';
 import type { CanvasOp } from '../wasm-canvas/usual_wasm_canvas.js';
@@ -25,7 +24,18 @@ import { registerAssetHasher } from './assets.ts';
 import { call, CoreError } from './errors.ts';
 import { parseJson, toJson } from './json.ts';
 
-/** One engine's operations in a change (CHANGE-ENV-001). */
+/** One engine's operations in a change (CHANGE-ENV-001), whatever its kind. */
+export type AnyPart = {
+  /** `book`, or the kind of the engine (`document`, `sheets`, or one of a host's own). */
+  kind: string;
+  /** The tab, for an engine that backs one tab; none for `book` and for a shared engine. */
+  tab?: string;
+  ops: readonly unknown[];
+  /** The revisions the author read, by object (SLIDES-AGENT-004, the canvas's frames). */
+  ifRevision?: Record<string, number>;
+};
+
+/** A part for one of the built-in engines, its operations typed. */
 export type BookPart =
   | { kind: 'book'; ops: BookOp[] }
   | { kind: 'document'; tab: string; ops: DocOp[] }
@@ -34,12 +44,19 @@ export type BookPart =
   | { kind: 'slides'; tab: string; ops: SlidesOp[]; ifRevision?: Record<string, number> };
 
 /** The change envelope every workbook edit travels in (CHANGE-ENV-001). */
-export interface BookChange {
+export interface BookChange<P extends AnyPart = BookPart> {
   id: string;
   author: BookAuthor;
   time: BookTime;
-  parts: BookPart[];
+  parts: P[];
 }
+
+/** A built-in kind of book tab, or a host's own. */
+export type TabKind = 'document' | 'sheet' | 'canvas' | 'html' | 'slides' | (string & {});
+
+/** One part of an engine that backs every tab of its kinds, as its tab shows it: a grid sheet
+ * of the sheets (CHANGE-BOOK-004). */
+export type SharedPart = { id: string; name: string; color?: string | null; hidden: boolean };
 
 let bookLoading: Promise<void> | undefined;
 let bookLoaded = false;
@@ -70,12 +87,10 @@ export function isBookLoaded(): boolean {
 export type {
   BookBook as BookValue,
   BookChange as Change,
-  BookGridSheet as GridSheet,
   BookGroup as Group,
   BookOp,
   BookPart as Part,
   BookTab as Tab,
-  BookTabKind as TabKind,
   BookTime as Time,
 };
 
@@ -114,9 +129,16 @@ export class Book implements Disposable {
     return reverse;
   }
 
-  /** Throws unless the sheet tabs match the grids' sheets (CHANGE-BOOK-004). */
-  checkGrids(sheets: readonly BookGridSheet[]): void {
-    call(() => this.#inner.checkGrids(toJson(sheets)));
+  /** Throws unless the tabs of `tabKinds`, which one shared engine backs, match its parts
+   * (CHANGE-BOOK-004): for the sheets, `['sheet']` and the grid sheets. */
+  checkParts(tabKinds: readonly string[], parts: readonly SharedPart[]): void {
+    const clean = parts.map(({ id, name, color, hidden }) => ({
+      id,
+      name,
+      hidden,
+      ...(color && { color }),
+    }));
+    call(() => this.#inner.checkParts([...tabKinds], toJson(clean)));
   }
 
   free(): void {
@@ -194,27 +216,133 @@ export type SlidesEngine = {
   checkpointPacked?(): Uint8Array<ArrayBuffer>;
 };
 
-/** What holds a workbook's engines: its structure, and each tab's engine when asked. */
+/** What a change gives an engine with its operations. */
+export type PartContext = {
+  author: BookAuthor;
+  time: BookTime;
+  /** The change's ID; for an undo, the engine's latest change before the refused one. */
+  changeId: string | undefined;
+  /** Accepted elsewhere (or the reverse of one applied here): applied without checking access
+   * or revisions again (CHANGE-SAME-003, CHANGE-LOG-003). */
+  accepted: boolean;
+  ifRevision?: Record<string, number>;
+};
+
+/** Any engine, as a change needs it: the engine handles and a host's own engines give this. */
+export interface PartEngine {
+  /** Applies a part's operations as one batch; returns their reverse. Refused, nothing changed. */
+  applyPart(ops: readonly unknown[], context: PartContext): { reverse: unknown[] };
+  /** The ID of the latest change applied, for an engine whose content depends on it (the sheets'
+   * random numbers, CHANGE-SAME-002); a refused change puts it back. */
+  lastChange?(): string | undefined;
+  setLastChange?(id: string | undefined): void;
+  /** For an engine that backs every tab of its kinds: those kinds and its parts in order, which
+   * the book's tabs must match after a change (CHANGE-BOOK-004). */
+  shared?: { tabKinds: readonly string[]; parts(): SharedPart[] };
+}
+
+/** What holds a workbook's engines: its structure, and the engine a part names when asked.
+ * `engine` answers for any kind; the built-in shortcuts are a holder's other way to give the
+ * four built-in engines, and either may be left out. */
 export type ChangeHolder = {
   book: Book;
-  document(tab: string): DocumentEngine | undefined;
-  sheets(): SheetsEngine | undefined;
-  canvas(tab: string): CanvasEngine | undefined;
-  /** A holder without slides tabs may leave it out. */
+  /** The engine of a kind: at `tab`, or the shared one when `tab` is none. */
+  engine?(kind: string, tab: string | undefined): PartEngine | undefined;
+  document?(tab: string): DocumentEngine | undefined;
+  sheets?(): SheetsEngine | undefined;
+  canvas?(tab: string): CanvasEngine | undefined;
   slides?(tab: string): SlidesEngine | undefined;
+  /** Whether it has the engine at a target (`partOf`) open; by default, whether the built-in
+   * shortcuts give one. */
+  has?(target: string): boolean;
+  /** The kinds of the shared engines it holds besides the sheets, checked against the book's
+   * tabs after a change to the book (CHANGE-BOOK-004). */
+  sharedKinds?: readonly string[];
 };
 
 export type ApplyOptions = {
   /** Applies only the parts for these engines (`partOf`), for a copy that has only some open:
    * an accepted change, whose parts were checked together where it was made. */
   only?: (engine: string) => boolean;
-  /** The change was accepted elsewhere (or is the reverse of one applied here): the grids
-   * apply it without checking access again (CHANGE-SAME-003). */
+  /** The change was accepted elsewhere (or is the reverse of one applied here): the engines
+   * apply it without checking access or revisions again (CHANGE-SAME-003). */
   accepted?: boolean;
 };
 
+/** A built-in engine's adapter as a `PartEngine`. */
+function builtIn(
+  holder: ChangeHolder,
+  kind: string,
+  tab: string | undefined,
+): PartEngine | undefined {
+  switch (kind) {
+    case 'document': {
+      const doc = tab === undefined ? undefined : holder.document?.(tab);
+      return doc && { applyPart: (ops) => ({ reverse: doc.apply(ops as DocOp[]) }) };
+    }
+    case 'sheets': {
+      const sheets = tab === undefined ? holder.sheets?.() : undefined;
+      return (
+        sheets && {
+          applyPart: (ops, c) => sheets.apply(ops as SheetOp[], c.time, c.changeId, c.accepted),
+          lastChange: () => sheets.lastChange(),
+          setLastChange: (id) => sheets.setLastChange(id),
+          shared: { tabKinds: ['sheet'], parts: () => sheets.sheets() },
+        }
+      );
+    }
+    case 'canvas': {
+      const canvas = tab === undefined ? undefined : holder.canvas?.(tab);
+      return (
+        canvas && {
+          // The element ids the part creates are worked out from the change (CHANGE-ID-001).
+          applyPart: (ops, c) =>
+            canvas.apply(ops as CanvasOp[], {
+              author: c.author,
+              at: c.time.unixMs,
+              ...(c.ifRevision && { ifRevision: c.ifRevision }),
+              ...(c.changeId !== undefined && { change: c.changeId }),
+            }),
+        }
+      );
+    }
+    case 'slides': {
+      const slides = tab === undefined ? undefined : holder.slides?.(tab);
+      return (
+        slides && {
+          applyPart: (ops, c) =>
+            slides.apply(ops as SlidesOp[], {
+              author: c.author,
+              at: c.time.unixMs,
+              ...(c.ifRevision && { ifRevision: c.ifRevision }),
+            }),
+        }
+      );
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** Whether a holder has the engine at a target open: `book`, a shared engine's kind as
+ * `sheets`, or a tab's ID. */
+export function holds(holder: ChangeHolder, target: string): boolean {
+  if (target === 'book') return true;
+  if (holder.has) return holder.has(target);
+  if (target === 'sheets') return holder.sheets?.() !== undefined;
+  return (
+    holder.document?.(target) !== undefined ||
+    holder.canvas?.(target) !== undefined ||
+    holder.slides?.(target) !== undefined
+  );
+}
+
+function engineFor(holder: ChangeHolder, part: AnyPart): PartEngine | undefined {
+  return holder.engine?.(part.kind, part.tab) ?? builtIn(holder, part.kind, part.tab);
+}
+
 /** Pure-JS CHANGE-ENV-001 envelope validation (avoids serializing the entire change to WASM). */
-function validateChangeEnvelope(change: BookChange): void {
+function validateChangeEnvelope(change: BookChange<AnyPart>): void {
   if (!change || typeof change !== 'object') {
     throw new CoreError('invalid_value', 'A change must be an object.');
   }
@@ -261,25 +389,17 @@ function validateChangeEnvelope(change: BookChange): void {
     if (!part || typeof part !== 'object' || !Array.isArray(part.ops)) {
       throw new CoreError('invalid_value', 'Each change part must have an ops array.');
     }
-    switch (part.kind) {
-      case 'book':
-      case 'sheets':
-        break;
-      case 'document':
-      case 'canvas':
-      case 'slides':
-        if (typeof part.tab !== 'string') {
-          throw new CoreError('invalid_value', `A ${part.kind} part requires a tab ID.`);
-        }
-        break;
-      default:
-        throw new CoreError('invalid_value', `Unknown change part kind.`);
+    if (typeof part.kind !== 'string' || part.kind.length === 0 || part.kind.length > 64) {
+      throw new CoreError('invalid_value', "A part's kind is 1 to 64 characters.");
+    }
+    if (part.tab !== undefined && (typeof part.tab !== 'string' || part.kind === 'book')) {
+      throw new CoreError('invalid_value', 'The book part names no tab; a tab is a string.');
     }
   }
 }
 
 /** Throws `CoreError` unless the change's envelope is one (CHANGE-ENV-001). */
-export function checkChange(change: BookChange): void {
+export function checkChange(change: BookChange<AnyPart>): void {
   call(() => wasmCheckChange(toJson(change)));
 }
 
@@ -287,98 +407,82 @@ function missing(part: number, what: string): CoreError {
   return new CoreError('not_found', `Part ${part + 1} of the change names ${what}, not open here.`);
 }
 
-/** The engine a part is for: `book`, `sheets` or a tab's ID. */
-export function partOf(part: BookPart): string {
-  return part.kind === 'book' || part.kind === 'sheets' ? part.kind : part.tab;
+/** The engine a part is for: its tab, or its kind when it names none (`book`, `sheets`). */
+export function partOf(part: AnyPart): string {
+  return part.tab ?? part.kind;
 }
 
-function applyPart(
-  change: BookChange,
+function applyPart<P extends AnyPart>(
+  change: BookChange<P>,
   holder: ChangeHolder,
-  part: BookPart,
+  part: P,
   at: number,
   id: string | undefined = change.id,
   accepted = false,
-): BookPart {
-  switch (part.kind) {
-    case 'book':
-      return { kind: 'book', ops: holder.book.apply(part.ops) };
-    case 'document': {
-      const doc = holder.document(part.tab);
-      if (!doc) throw missing(at, `the document ${part.tab}`);
-      return { kind: 'document', tab: part.tab, ops: doc.apply(part.ops) };
-    }
-    case 'sheets': {
-      const sheets = holder.sheets();
-      if (!sheets) throw missing(at, 'the sheets');
-      return { kind: 'sheets', ops: sheets.apply(part.ops, change.time, id, accepted).reverse };
-    }
-    case 'canvas': {
-      const canvas = holder.canvas(part.tab);
-      if (!canvas) throw missing(at, `the canvas ${part.tab}`);
-      // The element ids the part creates are worked out from the change (CHANGE-ID-001). An
-      // accepted change's revisions were checked where it was made (CHANGE-LOG-003).
-      const context = {
-        author: change.author,
-        at: change.time.unixMs,
-        ...(part.ifRevision && !accepted && { ifRevision: part.ifRevision }),
-        change: change.id,
-      };
-      return { kind: 'canvas', tab: part.tab, ops: canvas.apply(part.ops, context).reverse };
-    }
-    case 'slides': {
-      const slides = holder.slides?.(part.tab);
-      if (!slides) throw missing(at, `the slides ${part.tab}`);
-      // Revisions read were checked where an accepted change was made (CHANGE-LOG-003).
-      const context = {
-        author: change.author,
-        at: change.time.unixMs,
-        ...(part.ifRevision && !accepted && { ifRevision: part.ifRevision }),
-      };
-      return { kind: 'slides', tab: part.tab, ops: slides.apply(part.ops, context).reverse };
-    }
+): P {
+  if (part.kind === 'book') {
+    return { kind: 'book', ops: holder.book.apply(part.ops as BookOp[]) } as unknown as P;
   }
+  const engine = engineFor(holder, part);
+  if (!engine) {
+    throw missing(at, part.tab === undefined ? `the ${part.kind}` : `the ${part.kind} ${part.tab}`);
+  }
+  // An accepted change's revisions were checked where it was made (CHANGE-LOG-003).
+  const context: PartContext = {
+    author: change.author,
+    time: change.time,
+    changeId: id,
+    accepted,
+    ...(part.ifRevision && !accepted && { ifRevision: part.ifRevision }),
+  };
+  const { reverse } = engine.applyPart(part.ops, context);
+  return {
+    kind: part.kind,
+    ...(part.tab !== undefined && { tab: part.tab }),
+    ops: reverse,
+  } as unknown as P;
 }
 
 /**
  * Applies a change's parts in order, all or none (CHANGE-ENV-002), and returns its reverse
  * (CHANGE-ENV-003). A refused part reverses the parts before it, and the refusal says which part
- * it was. A change with a `book` or `sheets` part is refused when, after it, the sheet tabs and
- * the grids' sheets differ (CHANGE-BOOK-004).
+ * it was. A change that touches the book or a shared engine is refused when, after it, the
+ * book's tabs and that engine's parts differ (CHANGE-BOOK-004).
  */
-export function applyChange(
-  change: BookChange,
+export function applyChange<P extends AnyPart = BookPart>(
+  change: BookChange<P>,
   holder: ChangeHolder,
   options: ApplyOptions = {},
-): BookChange {
+): BookChange<P> {
   const only = options.only;
   const parts = only ? change.parts.filter((part) => only(partOf(part))) : change.parts;
-  if (options.accepted && parts.length === 0) {
-    return {
-      id: `${change.id}:undo`,
-      author: change.author,
-      time: change.time,
-      parts: [],
-    };
+  const empty = (): BookChange<P> => ({
+    id: `${change.id}:undo`,
+    author: change.author,
+    time: change.time,
+    parts: [],
+  });
+  if (options.accepted && parts.length === 0) return empty();
+  if (!options.accepted) validateChangeEnvelope(change);
+  if (parts.length === 0) return empty();
+
+  const reverses: P[] = [];
+  // Each engine's latest change, put back by a refused change (the grids' random numbers).
+  const before = new Map<PartEngine, string | undefined>();
+  for (const part of parts) {
+    if (part.kind === 'book') continue;
+    const engine = engineFor(holder, part);
+    if (engine?.lastChange && !before.has(engine)) before.set(engine, engine.lastChange());
   }
-  if (!options.accepted) {
-    validateChangeEnvelope(change);
-  }
-  if (parts.length === 0) {
-    return {
-      id: `${change.id}:undo`,
-      author: change.author,
-      time: change.time,
-      parts: [],
-    };
-  }
-  const reverses: BookPart[] = [];
-  // Put back by a refused change, so the grids' random numbers are as they were.
-  const grids = parts.some((p) => p.kind === 'sheets') ? holder.sheets() : undefined;
-  const last = grids?.lastChange();
+  const lastOf = (part: P) => {
+    const engine = part.kind === 'book' ? undefined : engineFor(holder, part);
+    return engine && before.has(engine) ? before.get(engine) : change.id;
+  };
   const undo = () => {
-    for (const reverse of reverses.toReversed()) applyPart(change, holder, reverse, -1, last, true);
-    grids?.setLastChange(last);
+    for (const reverse of reverses.toReversed()) {
+      applyPart(change, holder, reverse, -1, lastOf(reverse), true);
+    }
+    for (const [engine, last] of before) engine.setLastChange?.(last);
   };
   for (const [at, part] of parts.entries()) {
     try {
@@ -395,26 +499,38 @@ export function applyChange(
       throw error;
     }
   }
-  const sheets =
-    !options.only && parts.some((p) => p.kind === 'book' || p.kind === 'sheets')
-      ? holder.sheets()
-      : undefined;
-  if (sheets) {
+  if (!options.only) {
+    // The shared engines to check: every one the holder has when the book changed.
+    const bookChanged = parts.some((p) => p.kind === 'book');
+    const shared = new Set<PartEngine>();
+    for (const part of parts) {
+      if (part.kind === 'book' || part.tab !== undefined) continue;
+      const engine = engineFor(holder, part);
+      if (engine?.shared) shared.add(engine);
+    }
+    if (bookChanged) {
+      for (const kind of ['sheets', ...(holder.sharedKinds ?? [])]) {
+        const engine = engineFor(holder, { kind, ops: [] });
+        if (engine?.shared) shared.add(engine);
+      }
+    }
     try {
-      holder.book.checkGrids(
-        sheets
-          .sheets()
-          .map(({ id, name, color, hidden }) => ({ id, name, hidden, ...(color && { color }) })),
-      );
+      for (const engine of shared) {
+        if (engine.shared) holder.book.checkParts(engine.shared.tabKinds, engine.shared.parts());
+      }
     } catch (error) {
       undo();
       throw error;
     }
   }
-  return {
-    id: `${change.id}:undo`,
-    author: change.author,
-    time: change.time,
-    parts: reverses.toReversed(),
-  };
+  return { ...empty(), parts: reverses.toReversed() };
 }
+
+export {
+  ChangeBuilder,
+  timeIn,
+  Workbook,
+  type ChangeMeta,
+  type LinkAddress,
+  type WorkbookEngine,
+} from './workbook.ts';

@@ -34,7 +34,7 @@ function workbook() {
     timezone: 'Europe/Berlin',
     tabs: [
       { id: 'd1', kind: 'document', name: 'Notes' },
-      { id: 's1', kind: 'sheet', name: 'Sheet1', sheet: 'sheet-1' },
+      { id: 's1', kind: 'sheet', name: 'Sheet1', part: 'sheet-1' },
     ],
   });
   const doc = Document.create();
@@ -169,7 +169,7 @@ test('[CHANGE-BOOK-004] a sheet tab and its grid sheet change together', () => {
         ops: [
           {
             type: 'addTab',
-            tab: { id: 's2', kind: 'sheet', name: 'Sheet2', sheet: 'sheet-2' },
+            tab: { id: 's2', kind: 'sheet', name: 'Sheet2', part: 'sheet-2' },
             at: 2,
           },
         ],

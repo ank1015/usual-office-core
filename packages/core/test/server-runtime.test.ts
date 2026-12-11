@@ -1,13 +1,13 @@
 import { beforeAll, describe, expect, test } from 'vitest';
 import { Document, isIoLoaded } from '../src/index.ts';
 import { Canvas } from '../src/canvas.ts';
-import { loadWorkerNode } from '../src/node.ts';
+import { loadServerNode } from '../src/node.ts';
 import { Sheets } from '../src/sheets.ts';
 import { Deck } from '../src/slides.ts';
-import { WorkerRuntime, type CheckpointDelta } from '../src/worker.ts';
+import { WorkbookRuntime, type CheckpointDelta } from '../src/server.ts';
 
 beforeAll(() => {
-  loadWorkerNode();
+  loadServerNode();
 });
 
 const BOOK_JSON = JSON.stringify({
@@ -16,7 +16,7 @@ const BOOK_JSON = JSON.stringify({
   timezone: 'UTC',
   tabs: [
     { id: 'd1', kind: 'document', name: 'Spec' },
-    { id: 's1', kind: 'sheet', name: 'Sheet1', sheet: 'sheet-1' },
+    { id: 's1', kind: 'sheet', name: 'Sheet1', part: 'sheet-1' },
     { id: 'c1', kind: 'canvas', name: 'Design' },
     { id: 'sl1', kind: 'slides', name: 'Deck' },
   ],
@@ -43,7 +43,7 @@ function must<T>(value: T | undefined, label: string): T {
   return value;
 }
 
-describe('WorkerRuntime (usual-wasm-worker) + chunked binary checkpoints', () => {
+describe('WorkbookRuntime (usual-wasm-server) + chunked binary checkpoints', () => {
   test('cold start -> multi-engine applyChangeJson -> dirty chunk save -> eviction -> reload', () => {
     const manifests = new Map<string, Uint8Array>();
     const chunks = new Map<string, Map<string, Uint8Array>>();
@@ -57,11 +57,11 @@ describe('WorkerRuntime (usual-wasm-worker) + chunked binary checkpoints', () =>
     let expectedBookJson: string;
     let expectedFull: Record<string, CheckpointDelta>;
     {
-      using rt = WorkerRuntime.create(BOOK_JSON);
-      rt.mountNewDoc('d1');
-      rt.mountNewSheets();
-      rt.mountNewCanvas('c1');
-      rt.mountNewSlides('sl1');
+      using rt = WorkbookRuntime.fromBookJson(BOOK_JSON);
+      rt.mountNew('document', 'd1');
+      rt.mountNew('sheets');
+      rt.mountNew('canvas', 'c1');
+      rt.mountNew('slides', 'sl1');
       expect(rt.mountedTabs().toSorted()).toEqual(['book', 'c1', 'd1', 'sheets', 'sl1']);
 
       // Explicit evictable asset store.
@@ -148,7 +148,7 @@ describe('WorkerRuntime (usual-wasm-worker) + chunked binary checkpoints', () =>
       applyDeltaToStore(manifests, chunks, 'sheets', sheetsDelta);
 
       // Evict a tab and verify unmount + evictUnlistedTabs.
-      rt.mountNewDoc('orphan-tab');
+      rt.mountNew('document', 'orphan-tab');
       expect(rt.evictUnlistedTabs()).toBe(1);
       expect(rt.isMounted('orphan-tab')).toBe(false);
 
@@ -164,23 +164,28 @@ describe('WorkerRuntime (usual-wasm-worker) + chunked binary checkpoints', () =>
       expect(rt.isMounted('d1')).toBe(false);
     }
 
-    // Cold-boot a brand new WorkerRuntime strictly from the binary chunk store!
-    using cold = WorkerRuntime.fromBookCheckpoint(must(manifests.get('book'), 'book manifest'));
-    cold.mountDocCheckpoint(
+    // Cold-boot a brand new WorkbookRuntime strictly from the binary chunk store!
+    using cold = WorkbookRuntime.fromBookCheckpoint(must(manifests.get('book'), 'book manifest'));
+    cold.mountCheckpoint(
+      'document',
       'd1',
       must(manifests.get('d1'), 'd1 manifest'),
       must(chunks.get('d1'), 'd1 chunks'),
     );
-    cold.mountSheetsCheckpoint(
+    cold.mountCheckpoint(
+      'sheets',
+      undefined,
       must(manifests.get('sheets'), 'sheets manifest'),
       must(chunks.get('sheets'), 'sheets chunks'),
     );
-    cold.mountCanvasCheckpoint(
+    cold.mountCheckpoint(
+      'canvas',
       'c1',
       must(manifests.get('c1'), 'c1 manifest'),
       must(chunks.get('c1'), 'c1 chunks'),
     );
-    cold.mountSlidesCheckpoint(
+    cold.mountCheckpoint(
+      'slides',
       'sl1',
       must(manifests.get('sl1'), 'sl1 manifest'),
       must(chunks.get('sl1'), 'sl1 chunks'),
@@ -192,7 +197,7 @@ describe('WorkerRuntime (usual-wasm-worker) + chunked binary checkpoints', () =>
     expect(cold.checkpointFull('c1')).toEqual(expectedFull.c1);
     expect(cold.checkpointFull('sl1')).toEqual(expectedFull.sl1);
 
-    // Cross-WASM binary checkpoint interop: open WorkerRuntime's chunks in browser WASM!
+    // Cross-WASM binary checkpoint interop: open WorkbookRuntime's chunks in browser WASM!
     {
       using doc = Document.fromCheckpoint(
         must(manifests.get('d1'), 'd1 manifest'),

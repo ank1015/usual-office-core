@@ -6,7 +6,7 @@
 // others'. No such function is here: moving is the closed repository's.
 
 import type { Accepted, CommitNote, Content, WorkbookSession } from './backend.ts';
-import { applyChange, partOf, type Change, type ChangeHolder } from './book.ts';
+import { applyChange, holds, partOf, type Change, type ChangeHolder } from './book.ts';
 import { CoreError } from './errors.ts';
 
 type Pending = {
@@ -96,13 +96,7 @@ export class WorkbookCopy {
 
   /** Whether this copy has the engine open: `book`, `sheets` or a tab's ID. */
   has(engine: string): boolean {
-    if (engine === 'book') return true;
-    if (engine === 'sheets') return this.holder.sheets() !== undefined;
-    return (
-      this.holder.document(engine) !== undefined ||
-      this.holder.canvas(engine) !== undefined ||
-      this.holder.slides?.(engine) !== undefined
-    );
+    return holds(this.holder, engine);
   }
 
   /** Applies the change here and queues it to commit; returns its reverse. Refused, nothing
@@ -215,7 +209,7 @@ export class WorkbookCopy {
       return;
     }
     if (engine === 'sheets') {
-      const sheets = this.holder.sheets();
+      const sheets = this.holder.sheets?.();
       if (sheets?.applyAccepted) {
         const batch: {
           id: string;
@@ -257,7 +251,7 @@ export class WorkbookCopy {
     this.#takeBack();
     const moved = this.#move(others);
     let next = this.#revision + 1;
-    const sheetsEngine = this.holder.sheets();
+    const sheetsEngine = this.holder.sheets?.();
     const canBatchSheets = sheetsEngine?.applyAccepted !== undefined && others.length > 1;
     const sheetsBatch: {
       id: string;
@@ -362,7 +356,7 @@ export class WorkbookCopy {
   }
 
   #apply(change: Change): { reverse: Change; before: string | undefined } {
-    const before = this.holder.sheets()?.lastChange();
+    const before = this.holder.sheets?.()?.lastChange();
     return { reverse: applyChange(change, this.holder), before };
   }
 
@@ -372,7 +366,7 @@ export class WorkbookCopy {
     for (const pending of this.#pending.toReversed())
       applyChange(pending.reverse, this.holder, { accepted: true });
     const first = this.#pending[0];
-    if (first) this.holder.sheets()?.setLastChange(first.before);
+    if (first) this.holder.sheets?.()?.setLastChange(first.before);
   }
 
   [Symbol.dispose](): void {

@@ -649,7 +649,7 @@ describe('IndexedDB v2 chunked binary checkpoints & FilePage notice filtering', 
         timezone: 'UTC',
         tabs: [
           { id: docId, kind: 'document', name: 'Doc' },
-          { id: sheetTabId, kind: 'sheet', name: 'Sheet1', sheet: s0 },
+          { id: sheetTabId, kind: 'sheet', name: 'Sheet1', part: s0 },
         ],
       },
       contents: [

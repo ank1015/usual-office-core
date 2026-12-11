@@ -1,51 +1,28 @@
 [package]
 name = "usual-book"
-description = "A workbook's structure (its tabs, groups, name and timezone) with operations, and the change every tab's edits travel in (spec/changes)."
+description = "A workbook: its structure (tabs, groups, name, timezone) with operations, the change every tab's edits travel in (spec/changes), and a runtime holding any engines' tabs."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [features]
-default = ["runtime", "json-snapshots"]
-# Full multi-engine `WorkbookRuntime` + typed `Change`/`Part` across all 4 content engines.
-# Disable with `--no-default-features` for a tiny book-structure + envelope-only build.
-runtime = [
-    "dep:usual-docs",
-    "dep:usual-sheets",
-    "dep:usual-canvas",
-    "dep:usual-slides",
-]
-# Full-tab JSON snapshot mount/export (`mount_*_from_json` / `tab_json`). Off in headless
-# binary-checkpoint-only worker builds.
-json-snapshots = [
-    "usual-docs?/json-snapshots",
-    "usual-sheets?/json-snapshots",
-    "usual-canvas?/json-snapshots",
-    "usual-slides?/json-snapshots",
-]
 # TypeScript types for the bindings, generated from these very types. Only the wasm crate turns it on.
-tsify = [
-    "dep:tsify",
-    "dep:wasm-bindgen",
-    "usual-base/tsify",
-    "usual-docs?/tsify",
-    "usual-sheets?/tsify",
-    "usual-canvas?/tsify",
-    "usual-slides?/tsify",
-]
+tsify = ["dep:tsify", "dep:wasm-bindgen", "usual-base/tsify"]
 
 [dependencies]
 usual-base = { path = "../base" }
-# Without files, views or JSON snapshots by default: the caller chooses which features to turn on.
-usual-docs = { path = "../docs", optional = true, default-features = false }
-usual-sheets = { path = "../sheets", optional = true, default-features = false }
-usual-canvas = { path = "../canvas", optional = true, default-features = false }
-usual-slides = { path = "../slides", optional = true, default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 tsify = { version = "0.5", optional = true, default-features = false, features = ["js"] }
 wasm-bindgen = { version = "=0.2.130", optional = true }
+
+[dev-dependencies]
+# The runtime's tests hold the four engines; the crate itself knows none.
+usual-docs = { path = "../docs", features = ["json-snapshots"] }
+usual-sheets = { path = "../sheets", features = ["json-snapshots"] }
+usual-canvas = { path = "../canvas", features = ["json-snapshots"] }
+usual-slides = { path = "../slides", features = ["json-snapshots"] }
 
 [lints]
 workspace = true

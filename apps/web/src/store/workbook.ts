@@ -184,18 +184,17 @@ export function bookOpsForGrids(
   const bySheet = new Map(grids.map((g) => [g.id, g]));
   let tabs: Tab[] = value.tabs.map((t) => ({ ...t }));
   for (const t of tabs)
-    if (t.kind === 'sheet' && !bySheet.has(t.sheet ?? ''))
-      ops.push({ type: 'removeTab', id: t.id });
-  tabs = tabs.filter((t) => t.kind !== 'sheet' || bySheet.has(t.sheet ?? ''));
+    if (t.kind === 'sheet' && !bySheet.has(t.part ?? '')) ops.push({ type: 'removeTab', id: t.id });
+  tabs = tabs.filter((t) => t.kind !== 'sheet' || bySheet.has(t.part ?? ''));
   for (const t of tabs) {
-    const g = t.kind === 'sheet' ? bySheet.get(t.sheet ?? '') : undefined;
+    const g = t.kind === 'sheet' ? bySheet.get(t.part ?? '') : undefined;
     if (!g) continue;
     if (t.name !== g.name) ops.push({ type: 'renameTab', id: t.id, name: g.name });
     if ((t.color ?? null) !== (g.color ?? null))
       ops.push({ type: 'setTabColor', id: t.id, color: g.color ?? null });
     if (!!t.hidden !== g.hidden) ops.push({ type: 'setTabHidden', id: t.id, hidden: g.hidden });
   }
-  const tabOf = (sheet: string) => tabs.find((t) => t.sheet === sheet);
+  const tabOf = (sheet: string) => tabs.find((t) => t.part === sheet);
   for (const [i, g] of grids.entries()) {
     if (tabOf(g.id)) continue;
     const before = grids
@@ -215,7 +214,7 @@ export function bookOpsForGrids(
       id: tabId(),
       kind: 'sheet',
       name: g.name,
-      sheet: g.id,
+      part: g.id,
       ...(group && { group }),
       ...(g.color && { color: g.color }),
       ...(g.hidden && { hidden: true }),
@@ -1078,7 +1077,7 @@ export class OpenWorkbook {
    * is brought to the grids (CHANGE-LOG-009). */
   #heal(model: Sheets): void {
     try {
-      this.book.checkGrids(gridSheets(model));
+      this.book.checkParts(['sheet'], gridSheets(model));
     } catch {
       try {
         const ops = bookOpsForGrids(this.book.value, model.sheets());
