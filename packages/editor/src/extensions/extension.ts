@@ -42,9 +42,9 @@ export type WorkbookChange = {
 /** What a command, panel or event handler of an extension may do in its editor. */
 export type ExtensionContext = {
   /** The open workbook: what an extension reads and edits it through
-   * (`ctx.session.edit(ctx.change().docs(ctx.tab, ops))`). The editors show its changes. */
+   * (`ctx.session.edit(ctx.change().document(ctx.tab, ops))`). The editors show its changes. */
   session: Session;
-  /** A change to build for `session.edit`: `ctx.change().docs(tab, ops)`, `.sheets(ops)`, … */
+  /** A change to build for `session.edit`: `ctx.change().document(tab, ops)`, `.sheets(ops)`, … */
   change(): ReturnType<Session['change']>;
   /** The workbook's ID, and the tab shown, with its kind. */
   book: string;

@@ -33,15 +33,16 @@ a command or panel the extension has.
 
 The context a command, panel or handler gets:
 
-| Member                                | What it is                                                                                                           |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `book`, `tab`, `kind`, `mode`         | The workbook's ID, the tab shown and its kind (`doc`, `sheet`, `canvas`, `slides`, `html`), and the editor's mode.   |
-| `selection()`                         | What is selected now.                                                                                                |
-| `commands`                            | `run(id)`, `list()`, `has(id)`: the ribbon's commands of the tab shown (`home.bold`) and every extension's.          |
-| `openPanel(id)`, `closePanel()`       | One of the extensions' panels.                                                                                       |
-| `toast(message)`                      | A short message at the editor's foot.                                                                                |
-| `openLink(href)`, `navigate(address)` | Follows a web link as the host says; goes to another tab or place in the workbook.                                   |
-| `insertText(text)`                    | Types at the selection as the person would: one undo step, tracked when suggesting. Answers whether the tab took it. |
+| Member                                | What it is                                                                                                                                                           |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `book`, `tab`, `kind`, `mode`         | The workbook's ID, the tab shown and its kind (`doc`, `sheet`, `canvas`, `slides`, `html`), and the editor's mode.                                                   |
+| `selection()`                         | What is selected now.                                                                                                                                                |
+| `commands`                            | `run(id)`, `list()`, `has(id)`: the ribbon's commands of the tab shown (`home.bold`) and every extension's.                                                          |
+| `openPanel(id)`, `closePanel()`       | One of the extensions' panels.                                                                                                                                       |
+| `toast(message)`                      | A short message at the editor's foot.                                                                                                                                |
+| `openLink(href)`, `navigate(address)` | Follows a web link as the host says; goes to another tab or place in the workbook.                                                                                   |
+| `insertText(text)`                    | Types at the selection as the person would: one undo step, tracked when suggesting. Answers whether the tab took it.                                                 |
+| `session`, `change()`                 | The open workbook, to read and to edit: `context.session.edit(context.change().document(tab, ops))`. The editors show the change; it is not one of their undo steps. |
 
 A ribbon command's ID is its tab and label in lower camel case: `home.bold`, `insert.table`.
 `commands.list()` gives the ones there are.

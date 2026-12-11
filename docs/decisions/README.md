@@ -25,3 +25,4 @@
 - [0043 · The editor as a component](0043-the-editor-as-a-component.md)
 - [0044 · Extensions, viewers and presence](0044-extensions-viewers-and-presence.md)
 - [0045 · Embed, publish, and the closed repository on top](0045-embed-publish-and-the-closed-repository.md)
+- [0046 · The editor edits a session](0046-the-editor-edits-a-session.md)

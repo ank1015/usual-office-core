@@ -256,7 +256,7 @@ export const crm = defineExtension({
   name: 'acme.crm',
   commands: {
     'acme.insertCustomer': (ctx) =>
-      ctx.session.edit(ctx.change().docs(ctx.tab, insertCustomerOps(ctx.selection))),
+      ctx.session.edit(ctx.change().document(ctx.tab, insertCustomerOps(ctx.selection))),
   },
   ribbon: [
     { tab: 'insert', group: 'Acme', items: [{ command: 'acme.insertCustomer', label: 'Customer' }] },
@@ -580,6 +580,21 @@ end-to-end suite passes on the new core, and nothing there reads the core's inte
   `@usual-office/editor` over `withLocalCache(roomBackend(), …)` and `move`, imports only the
   packages' entry points, and passes its end-to-end suite; its HTML patching, inline prefetch
   and guessed types are gone. It passes no `PresenceChannel` yet: its room carries none.
+
+### After the roadmap: the editor edits a session ✓
+
+What phases 3 and 4 left (the editors on `OpenWorkbook`, the link worker in IndexedDB) is done
+(decision 0046):
+
+- `WorkbookEditor`, the single-tab editors and the viewers take `session`, opened by the host
+  with `openWorkbook({ backend, id, author, lazy: true })`; the editor opens tabs' engines from
+  it, edits through `edit`/`record`, folds through `fold`, and never closes it. Presence is the
+  session's. Extensions edit through `ctx.session`.
+- `configure`, `OpenWorkbook`, `acquire`/`release`, the global asset stores and the IndexedDB
+  storage path are deleted; `boundaries.json` forbids `@usual-office/session/indexeddb` in the
+  editor. Versions, Show Changes history, tab lists, sizes and binary checkpoints are optional
+  backend capabilities, hidden when a backend lacks them.
+- The app opens a session per route with `pageKeep()`; the embed's `memory` is `memoryBackend()`.
 
 ### To settle early
 
