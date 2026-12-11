@@ -16,7 +16,8 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 function useContributions(): readonly RibbonContribution[] {
   const registry = extensionsOf(useEditorInstance());
   const list = useSyncExternalStore(registry.subscribe, registry.get);
-  const kind = registry.kind;
+  // Followed too: a ribbon drawn before the editor knew the tab's kind draws again.
+  const kind = useSyncExternalStore(registry.subscribe, () => registry.kind);
   return useMemo(
     () =>
       list.flatMap((extension) =>

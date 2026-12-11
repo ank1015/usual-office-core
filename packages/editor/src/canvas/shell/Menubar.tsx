@@ -31,6 +31,8 @@ import type { CanvasSession } from '../session.ts';
 import { useCanvasPrefs } from './prefs.ts';
 import { IconButton } from '../ui/index.ts';
 import { isEventFor, useEditorInstance } from '../../host.tsx';
+import { extensionMenuEntries, extensionMenus } from '../../extensions/ExtensionMenus.ts';
+import { useExtensions } from '../../extensions/registry.ts';
 import { deepActiveElement, eventTarget } from '../../shadow.ts';
 
 /** The registry's entries as the app's menus draw them. */
@@ -59,10 +61,12 @@ export function appEntries(list: readonly MenuEntry[], cx: ActionContext): AppEn
   });
 }
 
-/** The entries of one menu now. */
-export function menuEntries(session: CanvasSession, menu: MenuId): AppEntry[] {
+/** The entries of one menu now: the canvas's, then the extensions' groups for it. */
+export function menuEntries(session: CanvasSession, menu: MenuId, label?: string): AppEntry[] {
   const cx: ActionContext = { session, source: 'menu' };
-  return appEntries(actions.menu(menu, cx), cx);
+  const own = appEntries(actions.menu(menu, cx), cx);
+  const added = label ? extensionMenuEntries(session.editor, 'canvas', label) : [];
+  return added.length === 0 ? own : [...own, { type: 'divider' }, ...added];
 }
 
 function FileEntries() {
@@ -70,7 +74,8 @@ function FileEntries() {
   return <MenuEntries entries={entries()} />;
 }
 
-type MenuKey = MenuId | 'file';
+/** A menu of the bar: the canvas's, File, or one an extension adds (`extension:<label>`). */
+type MenuKey = MenuId | 'file' | `extension:${string}`;
 
 function MenuButton({
   session,
@@ -153,7 +158,13 @@ function MenuButton({
         onDismiss={() => setOpen((was) => (was === id ? undefined : was))}
       >
         {() =>
-          id === 'file' ? <FileEntries /> : <MenuEntries entries={menuEntries(session, id)} />
+          id === 'file' ? (
+            <FileEntries />
+          ) : id.startsWith('extension:') ? (
+            <MenuEntries entries={extensionMenuEntries(session.editor, 'canvas', label)} />
+          ) : (
+            <MenuEntries entries={menuEntries(session, id as MenuId, label)} />
+          )
         }
       </Dropdown>
     </>
@@ -171,11 +182,25 @@ export const Menubar = memo(function Menubar({
   useSyncExternalStore(actions.subscribe, actions.version);
   const presentAction = actions.get('view.present');
   // An HTML tab has no components, so no Object menu (HTML-VIEW-003).
-  const menus = session.page ? MENUS.filter((m) => m.id !== 'object') : MENUS;
+  const own = session.page ? MENUS.filter((m) => m.id !== 'object') : MENUS;
+  // The extensions' menus, before Help (extensions/ExtensionMenus.ts).
+  useExtensions();
+  const instance = useEditorInstance();
+  const added = extensionMenus(
+    instance,
+    'canvas',
+    own.map((m) => m.label),
+  ).map((label) => ({
+    id: `extension:${label}` as MenuKey,
+    label,
+    letter: label.charAt(0),
+  }));
+  const help = own.findIndex((m) => m.id === 'help');
+  const menus: readonly { id: MenuKey; label: string; letter: string }[] =
+    added.length === 0 ? own : [...own.slice(0, help), ...added, ...own.slice(help)];
   const [open, setOpen] = useState<MenuKey>();
   const [keyboard, setKeyboard] = useState(false);
   const bar = useRef<HTMLDivElement>(null);
-  const instance = useEditorInstance();
 
   // Alt (alone) or F10 puts the keyboard on the menubar, of the editor it is pressed in.
   useEffect(() => {

@@ -1,5 +1,6 @@
 // Keyboard shortcuts are commands a host can rebind (docs/vision.md, layer 4): the harness
-// (harness/keymap.tsx) gives `WorkbookEditor` a `keymap` and an extension with keys.
+// (harness/keymap.tsx) gives `WorkbookEditor` a `keymap` and an extension with keys and ribbon
+// groups, which a canvas's menubar shows.
 import { expect, type Page, test } from '@playwright/test';
 
 /** A new workbook with a document, then a tab of each of `kinds`: its ID. */
@@ -40,6 +41,7 @@ const tab = (page: Page, name: string) =>
   page.getByRole('tablist', { name: 'Documents' }).getByRole('tab', { name, exact: true });
 const pressed = (page: Page, name: string) =>
   page.getByRole('button', { name, exact: true }).first();
+const calls = (page: Page) => page.getByRole('status', { name: 'Host calls' });
 
 test('a rebound shortcut runs its command in a document and a sheet, and a removed one does nothing', async ({
   page,
@@ -105,4 +107,50 @@ test('a rebound shortcut runs its command in a document and a sheet, and a remov
   await expect(
     page.getByRole('combobox', { name: 'Search for tools, help, and more' }).first(),
   ).toHaveAttribute('placeholder', /\((Option|Alt) \+ Q\)$/);
+});
+
+test("an extension's keys run its command, and its groups show on a canvas's menubar", async ({
+  page,
+}) => {
+  const book = await newWorkbook(page, 'Canvas');
+  await open(page, book);
+
+  // Its keys, in a document.
+  await tab(page, 'Document 1').click();
+  await page.getByRole('textbox', { name: 'Document', exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+Alt+j');
+  await expect(calls(page)).toHaveText('stamp doc');
+  // Its canvas-only group is not on a document's ribbon.
+  await expect(page.getByRole('tab', { name: 'Acme', exact: true })).toHaveCount(0);
+
+  // A canvas has a menubar: the Insert group is at the end of Insert, under its name.
+  await page.getByRole('tablist', { name: 'Documents' }).getByRole('tab').last().click();
+  const menus = page.getByRole('menubar', { name: 'Menus' });
+  await expect(menus).toBeVisible();
+  await menus.getByRole('menuitem', { name: 'Insert', exact: true }).click();
+  const insert = page.getByRole('menu', { name: 'Insert' });
+  await expect(insert.getByText('Acme', { exact: true })).toBeVisible();
+  await insert.getByRole('menuitem', { name: /^Stamp/ }).click();
+  await expect(calls(page)).toHaveText(['stamp doc', 'stamp canvas'].join('\n'));
+
+  // A group for a menu the bar has not is a menu of its own, before Help.
+  const names = menus.getByRole('menuitem');
+  await expect(names.filter({ hasText: /^(Acme|Help)$/ })).toHaveText(['Acme', 'Help']);
+  await menus.getByRole('menuitem', { name: 'Acme', exact: true }).click();
+  await page
+    .getByRole('menu', { name: 'Acme' })
+    .getByRole('menuitem', { name: 'Canvas Tool' })
+    .click();
+  await expect(calls(page)).toHaveText(
+    ['stamp doc', 'stamp canvas', 'canvas tool canvas'].join('\n'),
+  );
+
+  // Its keys work on the canvas too; a canvas's own commands are listed with theirs.
+  await page.getByRole('region', { name: 'Stage' }).click();
+  await page.keyboard.press('ControlOrMeta+Alt+j');
+  await expect(calls(page)).toContainText('stamp canvas\ncanvas tool canvas\nstamp canvas');
+  const undo = await page.evaluate(() =>
+    window.keymapEditor?.commands.list().find((c) => c.id === 'edit.undo'),
+  );
+  expect(undo?.keys).toEqual(['Mod+Z']);
 });

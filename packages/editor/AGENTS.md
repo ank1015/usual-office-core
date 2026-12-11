@@ -51,8 +51,9 @@
 - `chrome` hides parts through data attributes on the root (`src/styles.css`); `services`
   (`fonts`, `openLink`, `print`, `linkTo`, `preferences`) are optional. Google Fonts download nothing unless
   the host passes `googleFonts()`.
-- Extensions (`src/extensions/`): a host's `defineExtension`s add commands, ribbon groups, context
-  menu items (`extensionEntries` in each kind's menu), keys, panels and events, through
+- Extensions (`src/extensions/`): a host's `defineExtension`s add commands, ribbon groups (on a
+  canvas's menubar: `ExtensionMenus.ts`), context menu items (`extensionEntries` in each kind's
+  menu), keys, panels and events, through
   `extensionsOf(editor)`. A built-in feature a host may replace (`builtIns.ts`: comments, find,
   version history, links, Show Changes) shows each entry point only while it is installed:
   `<BuiltIn name>` around a control, `useBuiltIn(name)` in a component, `isBuiltIn()` in a

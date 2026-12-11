@@ -94,7 +94,8 @@ export type RibbonContribution = {
   tab: string;
   group: string;
   items: RibbonItem[];
-  /** The kinds of tab whose ribbon shows it; all with a ribbon when absent. */
+  /** The kinds of tab that show it; all when absent. A canvas (and an HTML tab) has no ribbon:
+   * its menubar shows the group in the menu of the tab's name, or in a menu of its own. */
   kinds?: readonly EditorKind[] | undefined;
 };
 
