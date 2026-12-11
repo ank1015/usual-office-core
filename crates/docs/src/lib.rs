@@ -9,6 +9,7 @@ mod format;
 #[cfg(feature = "files")]
 use usual_ooxml as ooxml;
 mod op;
+mod tab;
 mod validate;
 pub use comments::CommentThread;
 pub use doc::links::*;

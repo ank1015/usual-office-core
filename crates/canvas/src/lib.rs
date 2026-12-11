@@ -56,6 +56,7 @@ pub mod reads;
 pub mod render;
 mod streams;
 pub mod systems;
+mod tab;
 pub mod tokens;
 pub mod trees;
 pub mod util;

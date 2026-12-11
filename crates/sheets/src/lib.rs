@@ -41,6 +41,7 @@ mod sheet;
 pub mod sheets;
 mod structure;
 mod style_table;
+mod tab;
 #[cfg(feature = "verify-reverse")]
 mod verify;
 #[cfg(feature = "files")]

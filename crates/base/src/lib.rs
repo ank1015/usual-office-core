@@ -22,7 +22,7 @@ pub use bin::{
     pack_checkpoint_batch, unpack_checkpoint, unpack_checkpoint_batch,
 };
 pub use ctx::ApplyCtx;
-pub use engine::Engine;
+pub use engine::{Engine, JsonSnapshot, TabEngine, TabSpan};
 pub use error::{Error, Result};
 pub use image::ImageFormat;
 pub use protocol::{
