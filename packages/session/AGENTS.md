@@ -10,10 +10,18 @@ decision 0042). It depends on `@usual-office/core` only.
 - Backends: `memoryBackend()` (`src/memory.ts`, a `RemoteBackend` for tests and servers),
   `indexedDbBackend({ name })` (`src/indexeddb/`, a `CachingBackend`), and
   `withLocalCache(remote, local)` (`src/cache.ts`). Every backend passes `testBackend` from
-  `core/testing`.
-- `src/workbook.ts` (`OpenWorkbook`), `src/shown.ts`, `src/addedTab.ts`, `src/history.ts` and
-  `src/options.ts` (`configure`) are the open workbook `@usual-office/editor` edits through,
-  over the configured backend, until the editors run on `openWorkbook` (decision 0043).
+  `core/testing`, which also checks the optional capabilities a backend has.
+- Optional capabilities (core `backend.ts`): both backends keep a content's `history` with it,
+  keep `versions` (`saveVersion`, a fold's `version: true`), list `tabs` and `openedAt`
+  (`opened`), and have `watch` and `size`. Only the IndexedDB log has `foldCheckpoints`: it keeps
+  binary checkpoints (manifest and chunks) and gives one from `content` with `json` '' and the
+  asset IDs it names (`named`); its JSON is written only to seed an upstream, or for an
+  upstream's checkpoint whose assets are not known. The memory backend folds JSON.
+- Own changes kept until accepted (CHANGE-LOG-011): `KeptChanges` (`src/kept.ts`,
+  `memoryKeep()` for tests); the browser's is `pageKeep()` (`src/indexeddb/pageKeep.ts`), in
+  `localStorage` under the page's Web Lock. The host gives it to `openWorkbook({ keep })`.
 - `src/indexeddb/` is the only code that touches IndexedDB; the app may not (boundaries.json).
   The database name is the host's (`indexedDbBackend({ name })`); keep the storage versioned,
-  with a tested upgrade from every shipped version.
+  with a tested upgrade from every shipped version (`src/indexeddb/db.ts`, v3; the upgrade from
+  v2 is tested in `test/indexeddb.test.ts`). No asset bytes are kept in memory outside a
+  session's `AssetStore`: a log reads and writes them in IndexedDB.

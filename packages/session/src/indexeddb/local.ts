@@ -815,7 +815,7 @@ export class LocalSession implements WorkbookLog {
    * and the assets it names; or the content's JSON. A checkpoint whose assets are not known (an
    * upstream's) is given with its JSON, which names them.
    */
-  async content(of: string) {
+  async content(of: string): ReturnType<WorkbookLog['content']> {
     const read = await this.#read(of);
     if (!read) return undefined;
     const { cp, delta, revision } = read;

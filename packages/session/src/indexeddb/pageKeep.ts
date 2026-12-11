@@ -20,8 +20,9 @@ export type PageLocks = Pick<LockManager, 'request' | 'query'>;
 export type PageKeepOptions = {
   /** Where the changes are kept. Default: the page's `localStorage`. */
   storage?: Storage;
-  /** The page's locks. Default: `navigator.locks`; without them, nothing is recovered. */
-  locks?: PageLocks;
+  /** The page's locks. Default: `navigator.locks`. Without them (given as `undefined`, or a
+   * page without Web Locks), nothing is recovered. */
+  locks?: PageLocks | undefined;
   /** This page's ID. Default: one for the page, the same for every `pageKeep()`. */
   page?: string;
 };
