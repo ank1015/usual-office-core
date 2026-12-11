@@ -29,6 +29,8 @@ import { setViewOptions } from '../viewOptions.ts';
 import { PrintPage } from './PrintPage.tsx';
 import { openDialog } from '../ribbon/hosts.tsx';
 import { RibbonDialog } from '../ribbon/RibbonDialog.tsx';
+import { hostIn, type InScope, surfaceOf } from '../scope.ts';
+import { print } from '../../host.tsx';
 
 /** Excel's paper sizes, as its list names them. */
 export const PAPERS: [PaperSize, string][] = [
@@ -97,7 +99,7 @@ export function PrintView() {
 
   useLayoutEffect(() => {
     const el = dialog.current;
-    const grid = document.querySelector<HTMLElement>('.sheet-surface [role=grid]');
+    const grid = surfaceOf(editor.scope).querySelector<HTMLElement>('.sheet-surface [role=grid]');
     const left = grid?.scrollLeft,
       top = grid?.scrollTop;
     if (el !== null && !el.open) el.showModal();
@@ -105,7 +107,7 @@ export function PrintView() {
     return () => {
       if (grid && left !== undefined && top !== undefined) grid.scrollTo(left, top);
     };
-  }, []);
+  }, [editor.scope]);
 
   useLayoutEffect(() => {
     setViewOptions(workbookId, sheet, { pageBreaks: true }, editor.view.layout.view?.gridlines);
@@ -150,7 +152,7 @@ export function PrintView() {
 
   function close() {
     dialog.current?.close();
-    closePanel();
+    closePanel(editor);
     editor.focusGrid();
   }
 
@@ -212,7 +214,7 @@ export function PrintView() {
               type="button"
               className="x-print-button"
               disabled={pages.length === 0}
-              onClick={() => window.print()}
+              onClick={() => print(hostIn(editor))}
             >
               <Icon icon="layout:printer" size={24} />
               <span>Print</span>
@@ -292,7 +294,7 @@ export function PrintView() {
                   label: 'Custom margins…',
                   icon: 'layout:margins-custom',
                   checked: marginName === 'custom',
-                  run: () => openCustomMargins(setup, update),
+                  run: () => openCustomMargins(editor, setup, update),
                 },
               ]}
             />
@@ -311,7 +313,7 @@ export function PrintView() {
                   label: 'Custom scaling…',
                   icon: 'layout:scale-custom',
                   checked: shownScale === undefined,
-                  run: () => openCustomScaling(setup, update),
+                  run: () => openCustomScaling(editor, setup, update),
                 },
               ]}
             />
@@ -524,9 +526,13 @@ function Check({
   );
 }
 
-function openCustomMargins(setup: PageSetup, update: (patch: Partial<PageSetup>) => boolean) {
+function openCustomMargins(
+  scope: InScope,
+  setup: PageSetup,
+  update: (patch: Partial<PageSetup>) => boolean,
+) {
   const start = marginInches(setup.margins);
-  openDialog((close) => <CustomMargins start={start} close={close} update={update} />);
+  openDialog(scope, (close) => <CustomMargins start={start} close={close} update={update} />);
 }
 
 function CustomMargins({
@@ -579,8 +585,12 @@ function whole(text: string, low: number, high: number) {
   return text.trim() !== '' && Number.isInteger(n) && n >= low && n <= high;
 }
 
-function openCustomScaling(setup: PageSetup, update: (patch: Partial<PageSetup>) => boolean) {
-  openDialog((close) => <CustomScaling scale={setup.scale} close={close} update={update} />);
+function openCustomScaling(
+  scope: InScope,
+  setup: PageSetup,
+  update: (patch: Partial<PageSetup>) => boolean,
+) {
+  openDialog(scope, (close) => <CustomScaling scale={setup.scale} close={close} update={update} />);
 }
 
 function CustomScaling({

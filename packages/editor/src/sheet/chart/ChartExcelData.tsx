@@ -7,6 +7,7 @@ import { setChartRangePicking } from './chartStore.ts';
 import { Check, Field, Section } from './controls.tsx';
 import { cutOf, newChartSpec, parseRange, rangeText, recut, specRange } from './data.ts';
 import { sheetCells } from './insertChart.ts';
+import { inEditor } from '../scope.ts';
 
 function dataOnly(data: DataRange, header: boolean): DataRange {
   if (!header) return data;
@@ -135,7 +136,7 @@ export function ChartExcelData({
 
   function finish(useRange: boolean) {
     if (!pick) return;
-    setChartRangePicking(false);
+    setChartRangePicking(editor, false);
     setPick(undefined);
     if (useRange) pick.put({ sheet, range: selection.last });
     restore.current?.();
@@ -147,7 +148,8 @@ export function ChartExcelData({
     const onKey = (event: KeyboardEvent) => {
       if (
         !(event.target instanceof Element) ||
-        !event.target.closest('.grid, .formula, .chart-pick-range')
+        !event.target.closest('.grid, .formula, .chart-pick-range') ||
+        !inEditor(editor, event)
       )
         return;
       if (event.key !== 'Enter' && event.key !== 'Escape') return;
@@ -160,10 +162,10 @@ export function ChartExcelData({
   });
   useEffect(
     () => () => {
-      setChartRangePicking(false);
+      setChartRangePicking(editor.scope, false);
       restore.current?.();
     },
-    [],
+    [editor.scope],
   );
 
   function rangeField(label: string, shown: DataRange | undefined, put: (next: DataRange) => void) {
@@ -192,7 +194,7 @@ export function ChartExcelData({
           onClick={() => {
             restore.current = () => editor.setSelection(selection);
             setPick({ label, put });
-            setChartRangePicking(true);
+            setChartRangePicking(editor, true);
             editor.focusGrid();
           }}
         />

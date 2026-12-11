@@ -18,6 +18,7 @@ import {
 import { showToast } from '../editor/toast.tsx';
 import { currentAuthor } from '../editor/comments/author.ts';
 import { rangeText } from './ribbon/data/region.ts';
+import type { EditorInstance } from '../host.tsx';
 
 /**
  * A workbook whose content takes longer than this (ms) to make is large: its changes are
@@ -63,6 +64,8 @@ export class SheetBook {
   /** Each own change not yet accepted: its grids' reverse, as the editor's undo keeps it. */
   private reverses = new Map<string, string>();
   undo: GridsUndo | undefined;
+  /** The editor the book is shown in, which sets it: where its toasts show. */
+  editor: EditorInstance | undefined;
   private stop: () => void;
 
   constructor(workbook: OpenWorkbook, loaded: LoadedGrids) {
@@ -80,7 +83,7 @@ export class SheetBook {
         // A change to a document, canvas or HTML tab is that tab's to show.
         if (!change.parts.some((p) => p.kind === 'sheets' || p.kind === 'book')) return;
         this.undo?.forget();
-        if (error !== GONE) showToast('A workbook change conflicted with this edit.');
+        if (error !== GONE) showToast('A workbook change conflicted with this edit.', this.editor);
         this.refreshView();
         this.notify();
       },

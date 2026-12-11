@@ -24,12 +24,12 @@ export function clearContents(editor: Editor): MenuEntry {
   };
 }
 
-export function formatItem(): MenuEntry {
+export function formatItem(editor: Editor): MenuEntry {
   return {
     label: 'Format Cells',
     icon: 'format-cells-pane',
     shortcut: shortcutText('mod+1'),
-    run: () => openFormatCells(),
+    run: () => openFormatCells(editor),
   };
 }
 
@@ -58,7 +58,7 @@ export function filterItem(editor: Editor): MenuEntry {
   const format = view.formats.at(row, col);
   const by = (criteria: FilterCriteria) => {
     if (!source) {
-      openMessage('Filter', 'Select a cell in the range you want to filter.');
+      openMessage(editor, 'Filter', 'Select a cell in the range you want to filter.');
       return;
     }
     editor.apply([

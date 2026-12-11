@@ -35,6 +35,7 @@ import './ribbon/ribbon.css';
 import './excel.css';
 import { closeDialog, closePane, DialogHost, openPane, usePaneId } from './ribbon/hosts.tsx';
 import { Toasts } from './toast.tsx';
+import { useSheetScope } from './scope.ts';
 
 /** The parts drawn the same however the file's details change (its saving, its name). */
 const ribbon = <WorkbookRibbon />;
@@ -96,6 +97,7 @@ export const SheetEditor = memo(function SheetEditor({ pending }: { pending: boo
   const [viewing, view] = useState<SheetVersion>();
   if (viewing && pane !== 'version-history') view(undefined);
   const { gridlines } = useViewOptions();
+  const scope = useSheetScope();
   const changes = useChangesRequest();
   const changeTarget = useRef<{ sheet: string; cell: CellRef }>(undefined);
   useEffect(() => {
@@ -109,7 +111,7 @@ export const SheetEditor = memo(function SheetEditor({ pending }: { pending: boo
   }, [pending, store, sheet, opening]);
   useEffect(() => {
     if (changes)
-      openPane({
+      openPane(scope, {
         id: 'sheet-changes',
         title: 'Changes',
         render: () => (
@@ -124,14 +126,14 @@ export const SheetEditor = memo(function SheetEditor({ pending }: { pending: boo
           </Suspense>
         ),
       });
-  }, [changes]);
+  }, [changes, scope]);
   useEffect(
     () => () => {
-      closeChanges();
-      closeDialog();
-      closePane();
+      closeChanges(scope);
+      closeDialog(scope);
+      closePane(scope);
     },
-    [],
+    [scope],
   );
   const gridKey = sheet + ':' + opening;
   const grid = useMemo(() => <Grid key={gridKey} />, [gridKey]);

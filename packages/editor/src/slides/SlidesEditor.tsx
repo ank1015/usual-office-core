@@ -17,6 +17,7 @@ import { masterViewOf } from './views/mode.ts';
 import { ViewingGuard } from './viewing.tsx';
 import { ViewBody } from './views/ViewBody.tsx';
 import { useLinkFields } from './links/linkFields.ts';
+import { useEditorInstance } from '../host.tsx';
 
 export const SlidesEditor = memo(function SlidesEditor({
   book,
@@ -55,8 +56,9 @@ export const SlidesEditor = memo(function SlidesEditor({
     return book.subscribe(follow);
   }, [book, view]);
 
-  // A pane belongs to this deck: it closes with the tab.
-  useEffect(() => closePane, []);
+  // A pane belongs to this deck: it closes with the tab, in its own editor.
+  const editor = useEditorInstance();
+  useEffect(() => () => closePane(editor), [editor]);
   // Link fields follow their sheets (SLIDES-TAB-006).
   useLinkFields(book);
 
@@ -70,14 +72,16 @@ export const SlidesEditor = memo(function SlidesEditor({
             : view.state.focus === 'notes'
               ? '.sl-notes-text'
               : '.sl-overlay';
+      // This editor's own, not another's on the page.
+      const page = editor.root.current ?? document;
       // While a slide's text is edited, its field has the keyboard back after a menu or dialog.
       const field =
         target === '.sl-overlay' && view.state.editing
-          ? document.querySelector<HTMLElement>('.sl-overlay .sl-text-field')
+          ? page.querySelector<HTMLElement>('.sl-overlay .sl-text-field')
           : null;
-      (field ?? document.querySelector<HTMLElement>(target))?.focus({ preventScroll: true });
+      (field ?? page.querySelector<HTMLElement>(target))?.focus({ preventScroll: true });
     };
-  }, [focusRef, view]);
+  }, [focusRef, view, editor]);
 
   function key(e: KeyboardEvent<HTMLDivElement>) {
     const mod = e.metaKey || e.ctrlKey;

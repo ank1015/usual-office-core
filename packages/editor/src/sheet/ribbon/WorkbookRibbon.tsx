@@ -8,6 +8,7 @@ import { Ribbon as BaseRibbon, type RibbonTabSpec } from '../../editor/ribbon/Do
 import { openCommentsPane } from '../comments/CommentsPane.tsx';
 import { COMMENTS_PANE } from '../comments/navigate.ts';
 import { resetSheetMode, SHEET_MODES, setSheetMode, useSheetMode } from '../sheetMode.ts';
+import { useSheetScope } from '../scope.ts';
 import { useContextualTabs } from './contextualTabs.ts';
 import { DataRibbon } from './DataRibbon.tsx';
 import { FormulasRibbon } from './FormulasRibbon.tsx';
@@ -58,6 +59,7 @@ const TabBody = memo(function TabBody({
 export function WorkbookRibbon() {
   const contextual = useContextualTabs();
   const viewing = useSheetMode() === 'Viewing';
+  const scope = useSheetScope();
   const area = useRef<HTMLDivElement>(null);
   return (
     <>
@@ -71,7 +73,7 @@ export function WorkbookRibbon() {
         viewing={viewing}
         focusOnToggle
         syncActiveTab
-        onUnmount={resetSheetMode}
+        onUnmount={() => resetSheetMode(scope)}
         renderTab={(Commands, shown) => <TabBody Commands={Commands} shown={shown} />}
         end={
           <div className="x-mode">
@@ -89,6 +91,7 @@ const MODE_ICON = { Editing: 'review:editing', Viewing: 'review:viewing' } as co
 
 function ModeMenu() {
   const mode = useSheetMode();
+  const scope = useSheetScope();
   return (
     <MenuButton
       label={mode}
@@ -99,7 +102,7 @@ function ModeMenu() {
           label: choice,
           icon: MODE_ICON[choice],
           checked: choice === mode,
-          run: () => setSheetMode(choice),
+          run: () => setSheetMode(scope, choice),
         }))
       }
     />
@@ -107,6 +110,7 @@ function ModeMenu() {
 }
 
 function CommentsButton() {
+  const scope = useSheetScope();
   const open = usePaneId() === COMMENTS_PANE;
   return (
     <button
@@ -115,7 +119,7 @@ function CommentsButton() {
       aria-label="Comments"
       aria-pressed={open}
       onPointerDown={(e) => e.preventDefault()}
-      onClick={() => (open ? closePane() : openCommentsPane())}
+      onClick={() => (open ? closePane(scope) : openCommentsPane(scope))}
     >
       <Icon icon="review:show-comments" size={16} />
       <span>Comments</span>

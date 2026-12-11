@@ -9,12 +9,12 @@ import {
   type Range,
   toA1,
 } from '@usual-office/core/sheets';
-import { useSyncExternalStore } from 'react';
 
 import { type Editor, useEditor } from '../editor.tsx';
 import { contains, indexCells, sameRange } from '../gridSelection.ts';
 import { openMessage } from '../ribbon/data/message.tsx';
 import type { Shortcut } from '../shortcuts.ts';
+import { type InScope, perEditorStore, surfaceOf, useSheetScope, useStore } from '../scope.ts';
 
 export type SheetFilter = {
   filter: Filter | null;
@@ -34,6 +34,7 @@ function sameNumbers(a: readonly number[], b: readonly number[]): boolean {
   return true;
 }
 
+// Shared by every editor on the page: kept by workbook and versions, read again for another.
 // Read once per change, however many parts of the grid ask.
 let cache:
   | {
@@ -151,10 +152,10 @@ export function newFilterRange(editor: Editor): Range | undefined {
 /** Creates a filter, or removes the one there is: the toolbar's Create a filter. */
 export function toggleFilter(editor: Editor) {
   const { filter } = sheetFilter(editor);
-  closeFilterPopup();
+  closeFilterPopup(editor);
   const range = filter === null ? newFilterRange(editor) : null;
   if (range === undefined) {
-    openMessage('Filter', 'Select a cell in the range you want to filter.');
+    openMessage(editor, 'Filter', 'Select a cell in the range you want to filter.');
     return;
   }
   editor.apply({ type: 'setFilter', sheet: editor.sheet, range });
@@ -162,7 +163,8 @@ export function toggleFilter(editor: Editor) {
 
 export const columnName = (col: number) => toA1(0, col).replace(/\d+$/, '');
 
-// Which popup is open. Kept outside React: a shortcut is given only the editor.
+// Which popup is open. Kept outside React: a shortcut is given only the editor. Each editor's own
+// (`scope.ts`).
 export type FilterPopup = {
   kind: 'menu';
   range?: Range | undefined;
@@ -170,30 +172,23 @@ export type FilterPopup = {
   at: { x: number; y: number };
 };
 
-let popup: FilterPopup | undefined;
-const listeners = new Set<() => void>();
+const popupOf = perEditorStore<FilterPopup | undefined>(() => undefined);
 
-function setPopup(next: FilterPopup | undefined) {
-  popup = next;
-  for (const listener of listeners) listener();
+export function openFilterMenu(
+  scope: InScope,
+  column: number,
+  at: { x: number; y: number },
+  range?: Range,
+) {
+  popupOf(scope).set({ kind: 'menu', column, at, range });
 }
 
-export function openFilterMenu(column: number, at: { x: number; y: number }, range?: Range) {
-  setPopup({ kind: 'menu', column, at, range });
-}
-
-export function closeFilterPopup() {
-  if (popup !== undefined) setPopup(undefined);
+export function closeFilterPopup(scope: InScope) {
+  popupOf(scope).set(undefined);
 }
 
 export function useFilterPopup(): FilterPopup | undefined {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => popup,
-  );
+  return useStore(popupOf(useSheetScope()));
 }
 
 /** Opens the filter menu of the active cell's column, under its button, as Ctrl+Alt+R does. */
@@ -205,9 +200,13 @@ function openActiveMenu(editor: Editor) {
   if (row < range.startRow || row > range.endRow || col < range.startCol || col > range.endCol) {
     return;
   }
-  const button = document.querySelector(`[aria-label="Filter column ${columnName(col)}"]`);
+  const button = surfaceOf(editor).querySelector(`[aria-label="Filter column ${columnName(col)}"]`);
   const box = button?.getBoundingClientRect();
-  openFilterMenu(col, box === undefined ? { x: 200, y: 200 } : { x: box.left, y: box.bottom });
+  openFilterMenu(
+    editor,
+    col,
+    box === undefined ? { x: 200, y: 200 } : { x: box.left, y: box.bottom },
+  );
 }
 
 export const filterShortcuts: Shortcut[] = [

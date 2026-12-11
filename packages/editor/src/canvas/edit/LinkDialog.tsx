@@ -29,20 +29,23 @@ export function openLink(session: CanvasSession): void {
   }
   const frame = picked.frame;
   const elements = [...picked.elements];
-  openDialog((close) => (
-    <LinkDialog
-      initial={href}
-      close={close}
-      save={(to) =>
-        session.apply({
-          type: 'setHyperlink',
-          frame,
-          elements,
-          href: to,
-        })
-      }
-    />
-  ));
+  openDialog(
+    (close) => (
+      <LinkDialog
+        initial={href}
+        close={close}
+        save={(to) =>
+          session.apply({
+            type: 'setHyperlink',
+            frame,
+            elements,
+            href: to,
+          })
+        }
+      />
+    ),
+    session.editor,
+  );
 }
 
 function LinkDialog({

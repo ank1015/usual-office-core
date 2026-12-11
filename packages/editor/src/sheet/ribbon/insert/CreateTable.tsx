@@ -39,7 +39,7 @@ function looksLikeHeaders(editor: Editor, range: Range) {
 
 export function openCreateTable(editor: Editor, style?: TableStyle) {
   const range = rangeToConvert(editor);
-  openDialog((close) => (
+  openDialog(editor, (close) => (
     <CreateTable
       close={close}
       initial={range}

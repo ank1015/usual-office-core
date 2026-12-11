@@ -1,6 +1,9 @@
 // View settings kept per browser (CANVAS-STAGE-001, -019, -029): sidebar widths and split,
 // rulers, the pixel grid, and whether the sidebars show. Outlines and Viewing are per session.
-import { useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
+
+import { type EditorHost, instanceOf, useOptionalEditorHost } from '../../host.tsx';
+import type { CanvasSession } from '../session.ts';
 
 export type CanvasPrefs = {
   leftWidth: number;
@@ -96,25 +99,40 @@ export function useCanvasPrefs(): CanvasPrefs {
   return useSyncExternalStore(subscribe, canvasPrefs);
 }
 
-// Per session, shared by every canvas tab of the page: Outlines and the sidebars' tabs.
+// Per editor, shared by every canvas tab it shows: Outlines and the sidebars' tabs. Each editor
+// on a page has its own (its host's `instances`); a canvas shown outside an editor, the page's.
 export type SessionView = {
   outlines: boolean;
   leftTab: 'layers' | 'assets' | 'tokens';
   rightTab: 'design' | 'prototype' | 'html';
 };
-let sessionView: SessionView = { outlines: false, leftTab: 'layers', rightTab: 'design' };
-const sessionListeners = new Set<() => void>();
-export function setSessionView(change: Partial<SessionView>): void {
-  sessionView = { ...sessionView, ...change };
-  for (const listener of sessionListeners) listener();
+type ViewStore = { view: SessionView; listeners: Set<() => void> };
+const newView = (): ViewStore => ({
+  view: { outlines: false, leftTab: 'layers', rightTab: 'design' },
+  listeners: new Set(),
+});
+const outside = newView();
+function viewStore(host: Pick<EditorHost, 'instances'> | undefined): ViewStore {
+  return host ? instanceOf(host as EditorHost, newView, newView) : outside;
 }
-export function getSessionView(): SessionView {
-  return sessionView;
+export function setSessionView(session: CanvasSession, change: Partial<SessionView>): void {
+  const store = viewStore(session.host);
+  store.view = { ...store.view, ...change };
+  for (const listener of store.listeners) listener();
 }
-function subscribeSessionView(listener: () => void) {
-  sessionListeners.add(listener);
-  return () => sessionListeners.delete(listener);
+export function getSessionView(session: CanvasSession): SessionView {
+  return viewStore(session.host).view;
 }
 export function useSessionView(): SessionView {
-  return useSyncExternalStore(subscribeSessionView, getSessionView);
+  const store = viewStore(useOptionalEditorHost());
+  return useSyncExternalStore(
+    useCallback(
+      (listener: () => void) => {
+        store.listeners.add(listener);
+        return () => store.listeners.delete(listener);
+      },
+      [store],
+    ),
+    () => store.view,
+  );
 }

@@ -21,6 +21,7 @@ import {
   suggestionsFor,
   useProofing,
 } from './proofing.ts';
+import { useEditorInstance } from '../../host.tsx';
 
 type Env = { book: SlidesBook; view: SlidesView };
 
@@ -67,6 +68,7 @@ function EditorSettings({ close }: { close: () => void }) {
 
 export function ProofingButton() {
   const { hidden } = useProofing();
+  const editor = useEditorInstance();
   return (
     <MenuButton
       label="Proofing"
@@ -83,7 +85,7 @@ export function ProofingButton() {
         {
           label: 'Editor Settings',
           icon: 'doc:paragraph-options',
-          run: () => openDialog((close) => <EditorSettings close={close} />),
+          run: () => openDialog((close) => <EditorSettings close={close} />, editor),
         },
       ]}
     />
@@ -260,7 +262,8 @@ export function proofingLanguageEntry(book: SlidesBook, view: SlidesView): MenuE
   return {
     label: 'Set Proofing Language',
     icon: 'sinsert:language',
-    run: () => openDialog((close) => <LanguageDialog book={book} view={view} close={close} />),
+    run: () =>
+      openDialog((close) => <LanguageDialog book={book} view={view} close={close} />, view.editor),
   };
 }
 
@@ -293,7 +296,9 @@ export function spellingEntries(book: SlidesBook, view: SlidesView): MenuEntry[]
     // Editing goes on after the word, as it does in PowerPoint.
     const end = mark.at + text.length;
     view.set({ editing: { id: editing.id, anchor: end, focus: end } });
-    document.querySelector<HTMLElement>('.sl-text-field')?.focus({ preventScroll: true });
+    (view.host?.root.current ?? document)
+      .querySelector<HTMLElement>('.sl-text-field')
+      ?.focus({ preventScroll: true });
   };
   return [
     {

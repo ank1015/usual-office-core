@@ -6,6 +6,7 @@ import type { DefinedName, Sheets } from '@usual-office/core/sheets';
 import { type Editor, type PartVersions, useEditor } from '../editor.tsx';
 import type { FormulaTable, RefContext } from './tableRefs.ts';
 
+// Shared by every editor on the page: kept by workbook and versions, read again for another.
 let tablesCache:
   | {
       workbook: Sheets;

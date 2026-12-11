@@ -142,7 +142,7 @@ export function fillEntries(editor: Editor): MenuEntry[] {
       label: 'Series...',
       keywords: ['Fill Series'],
       disabled: editor.selection.prior.length !== 0,
-      run: () => openDialog((close) => <SeriesDialog close={close} />),
+      run: () => openDialog(editor, (close) => <SeriesDialog close={close} />),
     },
   ];
 }

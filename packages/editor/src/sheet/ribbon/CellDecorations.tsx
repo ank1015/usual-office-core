@@ -25,6 +25,7 @@ type CachedRules = {
   targets: { sheet: string; range: Range }[];
 };
 
+// Shared by every editor on the page: kept by workbook and versions, read again for another.
 let rulesCache: CachedRules | undefined;
 
 function ruleMayReadOutside(rule: ConditionalRule): boolean {

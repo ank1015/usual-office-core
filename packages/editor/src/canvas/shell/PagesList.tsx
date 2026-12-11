@@ -52,7 +52,7 @@ export function deletePage(session: CanvasSession, page: string): void {
   if (!entry || pages.length <= 1) return;
   const frames = session.canvas.frames({ page });
   if (frames.some((f) => f.locked)) {
-    showToast(`Unlock the frames on ${entry.name} first.`);
+    showToast(`Unlock the frames on ${entry.name} first.`, session.editor);
     return;
   }
   const run = () =>
@@ -64,20 +64,23 @@ export function deletePage(session: CanvasSession, page: string): void {
     run();
     return;
   }
-  openDialog((close) => (
-    <RibbonDialog
-      title="Delete Page"
-      className={DIALOG}
-      close={close}
-      action="Delete"
-      submit={() => {
-        close();
-        run();
-      }}
-    >
-      <p>{`Delete ${entry.name} and its ${frames.length} frames?`}</p>
-    </RibbonDialog>
-  ));
+  openDialog(
+    (close) => (
+      <RibbonDialog
+        title="Delete Page"
+        className={DIALOG}
+        close={close}
+        action="Delete"
+        submit={() => {
+          close();
+          run();
+        }}
+      >
+        <p>{`Delete ${entry.name} and its ${frames.length} frames?`}</p>
+      </RibbonDialog>
+    ),
+    session.editor,
+  );
 }
 
 const selectPage = (v: CanvasView) => v.page;
@@ -196,7 +199,7 @@ export const PagesList = memo(function PagesList({ session }: { session: CanvasS
                 },
                 {
                   label: 'Copy Link to Page',
-                  run: () => void copyCanvasLink({ page: p.id }),
+                  run: () => void copyCanvasLink(session, { page: p.id }),
                 },
                 { type: 'divider' },
                 {

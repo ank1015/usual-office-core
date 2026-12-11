@@ -53,11 +53,11 @@ export async function pasteLink(session: CanvasSession): Promise<boolean> {
   try {
     copied = await copiedReference();
   } catch (e) {
-    showToast(e instanceof Error ? e.message : 'Could not link to the cells.');
+    showToast(e instanceof Error ? e.message : 'Could not link to the cells.', session.editor);
     return false;
   }
   if (!copied) {
-    showToast('Copy a link or cells in this workbook first.');
+    showToast('Copy a link or cells in this workbook first.', session.editor);
     return false;
   }
   const r = await resolver.get(copied.link);
@@ -65,7 +65,10 @@ export async function pasteLink(session: CanvasSession): Promise<boolean> {
   const tag = session.canvas.element(target.frame, target.element).tag;
   const kind = kindOf(value);
   if (kind && !canShow(tag, kind)) {
-    showToast(errorText('wrongKind', copied.link.shown, value) ?? copied.link.shown);
+    showToast(
+      errorText('wrongKind', copied.link.shown, value) ?? copied.link.shown,
+      session.editor,
+    );
     return false;
   }
   const link = { ...copied.link, shown: r.shown ?? copied.link.shown };

@@ -47,7 +47,7 @@ export function NameBoxList({ onChoose }: { onChoose: (name: string) => void }) 
                     run: () => onChoose(n.name),
                   })),
                   ...(names.length > 0 ? [{ type: 'divider' } as const] : []),
-                  { label: 'Manage…', shortcut: 'mod+f3', run: () => openNameManager() },
+                  { label: 'Manage…', shortcut: 'mod+f3', run: () => openNameManager(editor) },
                 ]}
               />
             </>

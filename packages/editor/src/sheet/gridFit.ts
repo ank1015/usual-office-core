@@ -52,6 +52,7 @@ export function resizeOps(
   );
 }
 
+// Shared by every editor on the page: a canvas to measure text with, which holds nothing of one.
 let canvas: CanvasRenderingContext2D | null | undefined;
 
 function context() {

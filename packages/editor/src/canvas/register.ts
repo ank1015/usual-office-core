@@ -11,6 +11,7 @@ import { register as registerRuntime } from './runtime/register.ts';
 import { register as registerStage } from './stage/actions.ts';
 import { register as registerTokens } from './tokens/register.tsx';
 
+// Shared by every editor on the page: the parts register their commands and slots once.
 let registered = false;
 
 /** Registers every part once, before the first canvas editor shows. */

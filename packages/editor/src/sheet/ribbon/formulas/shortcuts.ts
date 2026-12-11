@@ -12,6 +12,6 @@ export const formulasShortcuts: Shortcut[] = [
     keys: 'shift+f9',
     run: (editor) => editor.apply({ type: 'calculateSheet', sheet: editor.sheet }),
   },
-  { keys: 'shift+f3', run: () => openInsertFunction() },
-  { keys: 'mod+f3', run: () => openNameManager() },
+  { keys: 'shift+f3', run: (editor) => openInsertFunction(editor) },
+  { keys: 'mod+f3', run: (editor) => openNameManager(editor) },
 ];

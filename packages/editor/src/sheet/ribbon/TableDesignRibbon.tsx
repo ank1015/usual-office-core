@@ -75,7 +75,7 @@ export function TableDesignRibbon() {
     editor.apply({ type: 'setTableStyle', table: table.id, style });
   };
   const convert = () =>
-    openDialog((close) => (
+    openDialog(editor, (close) => (
       <RibbonDialog
         title="Convert to Range"
         close={close}
@@ -94,13 +94,17 @@ export function TableDesignRibbon() {
         <Button
           label="Alt Text"
           icon="insert:pictures"
-          onClick={() => openDialog((close) => <AltTextDialog table={table} close={close} />)}
+          onClick={() =>
+            openDialog(editor, (close) => <AltTextDialog table={table} close={close} />)
+          }
         />
         <Button
           label="Resize Table"
           icon="data:pick-range"
           text
-          onClick={() => openDialog((close) => <ResizeTableDialog table={table} close={close} />)}
+          onClick={() =>
+            openDialog(editor, (close) => <ResizeTableDialog table={table} close={close} />)
+          }
         />
       </Group>
       <Group name="Insert Slicer">

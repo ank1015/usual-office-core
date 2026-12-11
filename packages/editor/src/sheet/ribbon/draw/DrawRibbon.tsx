@@ -13,6 +13,7 @@ import {
   type Pen,
 } from './tools.ts';
 import './draw.css';
+import { useSheetScope } from '../../scope.ts';
 
 function ToolIcon({
   kind,
@@ -63,6 +64,7 @@ function ToolIcon({
 }
 
 function PenButton({ pen }: { pen: Pen }) {
+  const scope = useSheetScope();
   const { tool, pens: settings, recent } = useInkTools();
   const menu = useDropdown();
   const selected = tool === pen;
@@ -79,7 +81,7 @@ function PenButton({ pen }: { pen: Pen }) {
             aria-pressed={c === color}
             style={{ backgroundColor: c }}
             onClick={() => {
-              setPen(pen, { color: c });
+              setPen(scope, pen, { color: c });
               menu.close();
             }}
           />
@@ -100,8 +102,8 @@ function PenButton({ pen }: { pen: Pen }) {
         onClick={(e) => {
           if (selected) menu.toggle(e.currentTarget);
           else {
-            leaveObjects();
-            selectTool(pen);
+            leaveObjects(scope);
+            selectTool(scope, pen);
           }
         }}
       >
@@ -140,7 +142,7 @@ function PenButton({ pen }: { pen: Pen }) {
                 max={pen === 'highlighter' ? 24 : 10}
                 step="1"
                 value={width}
-                onChange={(e) => setPen(pen, { width: e.currentTarget.valueAsNumber })}
+                onChange={(e) => setPen(scope, pen, { width: e.currentTarget.valueAsNumber })}
               />
             </label>
             <div>Recent Colors</div>
@@ -155,6 +157,7 @@ function PenButton({ pen }: { pen: Pen }) {
 }
 
 export function DrawRibbon() {
+  const scope = useSheetScope();
   const state = useInkTools();
   return (
     <RibbonTab label="Draw tools">
@@ -170,8 +173,8 @@ export function DrawRibbon() {
               title={name}
               aria-pressed={state.tool === kind}
               onClick={() => {
-                if (kind === 'eraser') leaveObjects();
-                selectTool(kind);
+                if (kind === 'eraser') leaveObjects(scope);
+                selectTool(scope, kind);
               }}
             >
               <ToolIcon kind={kind} />
@@ -189,7 +192,7 @@ export function DrawRibbon() {
           aria-label="Draw with Touch"
           title="Draw with Touch"
           aria-pressed={state.touch}
-          onClick={toggleTouch}
+          onClick={() => toggleTouch(scope)}
         >
           <ToolIcon kind="touch" />
         </button>

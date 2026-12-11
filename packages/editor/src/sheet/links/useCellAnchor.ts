@@ -17,8 +17,11 @@ const MARGIN = 4;
 export type AnchorMode = 'cell' | 'cell-or-grid' | 'corner';
 
 /** The cell's box in the window, while it is drawn and in the grid's view. */
-function cellRect(at: Cell) {
-  const grid = document.querySelector<HTMLElement>('.grid[role="grid"]');
+function cellRect(el: HTMLElement, at: Cell) {
+  // The grid of the editor the box is in, not another's on the page.
+  const grid = (el.closest('.uo-editor') ?? document).querySelector<HTMLElement>(
+    '.grid[role="grid"]',
+  );
   const cell = grid?.querySelector<HTMLElement>(
     `[role="gridcell"][aria-label="${toA1(at.row, at.col)}"]`,
   );
@@ -34,7 +37,7 @@ function cellRect(at: Cell) {
 }
 
 function place(el: HTMLElement, at: Cell, open: string, mode: AnchorMode) {
-  const { grid, cell } = cellRect(at);
+  const { grid, cell } = cellRect(el, at);
   const { width, height } = el.getBoundingClientRect();
   let anchor: DOMRect | undefined;
   if (mode !== 'corner' && at.sheet === open && cell !== undefined) anchor = cell;

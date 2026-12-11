@@ -77,15 +77,18 @@ export function treeIds(objects: readonly ObjectView[]): string[] {
 
 /** The slides read at the deck's version: the ribbon's controls, the panes and the stage read
  * the same slide many times between two edits. */
-let viewed: { book: SlidesBook; version: number; slides: Map<string, SlideView | undefined> } = {
-  book: undefined as unknown as SlidesBook,
-  version: -1,
-  slides: new Map(),
-};
+// By book: two editors on a page each keep their own.
+const viewedBy = new WeakMap<
+  SlidesBook,
+  { version: number; slides: Map<string, SlideView | undefined> }
+>();
 
 export function slideView(book: SlidesBook, slide: string): SlideView | undefined {
-  if (viewed.book !== book || viewed.version !== book.version)
-    viewed = { book, version: book.version, slides: new Map() };
+  let viewed = viewedBy.get(book);
+  if (viewed?.version !== book.version) {
+    viewed = { version: book.version, slides: new Map() };
+    viewedBy.set(book, viewed);
+  }
   if (viewed.slides.has(slide)) return viewed.slides.get(slide);
   let view: SlideView | undefined;
   try {
@@ -103,7 +106,10 @@ export function run(book: SlidesBook, ops: Op[], key?: string): boolean {
     book.apply(ops, key);
     return true;
   } catch (error) {
-    showToast(error instanceof Error ? refusalText(error) : "This can't be done here.");
+    showToast(
+      error instanceof Error ? refusalText(error) : "This can't be done here.",
+      book.editor,
+    );
     return false;
   }
 }
@@ -170,7 +176,7 @@ export function deleteSlides(book: SlidesBook, view: SlidesView): void {
   const slides = selectedSlides(book, view);
   const summary = book.deck.summary();
   if (!slides.length || slides.length >= summary.slideCount) {
-    if (slides.length) showToast('A presentation keeps at least one slide.');
+    if (slides.length) showToast('A presentation keeps at least one slide.', view.editor);
     return;
   }
   const first = summary.slides.findIndex((s) => s.id === slides[0]);
@@ -412,7 +418,7 @@ export function insertShape(
   if (!run(book, ops)) return;
   view.set({ objects: [id], drawing: undefined });
   // A drawn shape or line shows the Shape tab (SLIDES-RIBBON-001).
-  if (!textBox && !placeholder) setRibbonTab({ tab: 'Shape' });
+  if (!textBox && !placeholder) setRibbonTab({ tab: 'Shape' }, view.editor);
 }
 
 /** What Cut and Copy keep: objects or slides, each with the ids of everything in it, and, for
@@ -445,6 +451,8 @@ function clipData(book: SlidesBook, ids: readonly string[]): Clip['data'] {
   }
 }
 
+// One for the page, as the system's clipboard is: what is cut or copied in one editor pastes in
+// another. So is its stamp.
 let clip: Clip | undefined;
 
 export const hasClip = () => clip !== undefined;
@@ -525,7 +533,7 @@ export function cutSelection(book: SlidesBook, view: SlidesView): void {
     const slides = selectedSlides(book, view);
     const summary = book.deck.summary();
     if (slides.length >= summary.slideCount) {
-      showToast('A presentation keeps at least one slide.');
+      showToast('A presentation keeps at least one slide.', view.editor);
       return;
     }
     const trees = slideTrees(book, slides);
@@ -537,7 +545,7 @@ export function cutSelection(book: SlidesBook, view: SlidesView): void {
     clip = { kind: 'slides', trees, restore, from: book, data };
     if (left[0]) view.show(left[0].id);
   } catch (error) {
-    showToast(error instanceof Error ? error.message : "This can't be cut.");
+    showToast(error instanceof Error ? error.message : "This can't be cut.", view.editor);
   }
 }
 
@@ -558,7 +566,7 @@ export function paste(book: SlidesBook, view: SlidesView): void {
       ? objectTrees(book, sources)
       : slideTrees(book, sources);
   if (!trees) {
-    showToast('What was copied is no longer there.');
+    showToast('What was copied is no longer there.', view.editor);
     return;
   }
   const restore = clip.restore ?? [];
@@ -614,7 +622,7 @@ export function paste(book: SlidesBook, view: SlidesView): void {
  * another presentation. */
 function pasteFrom(book: SlidesBook, view: SlidesView, from: Clip, slide: string): void {
   if (typeof from.data === 'string') {
-    showToast(from.data);
+    showToast(from.data, view.editor);
     return;
   }
   const make = idMaker(book);

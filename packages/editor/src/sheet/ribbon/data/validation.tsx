@@ -227,7 +227,7 @@ export function ruleOf(form: Form): DataValidation | undefined | string {
 
 export function openDataValidation(editor: Editor) {
   const ranges = editor.ranges;
-  openDialog((close) => <DataValidationDialog ranges={ranges} close={close} />);
+  openDialog(editor, (close) => <DataValidationDialog ranges={ranges} close={close} />);
 }
 
 type Tab = 'settings' | 'message' | 'alert';

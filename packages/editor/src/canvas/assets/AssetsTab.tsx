@@ -96,7 +96,7 @@ function applyPlace(session: CanvasSession, ops: Op[], target: PlaceTarget, fram
 /** Places an instance at a target, or says why it cannot. */
 function place(session: CanvasSession, card: CatalogEntry, target: PlaceTarget) {
   if (lockedTarget(session.canvas, target)) {
-    showToast(LOCKED);
+    showToast(LOCKED, session.editor);
     return;
   }
   const frame = newId('f');
@@ -307,20 +307,23 @@ function MoreGlyph() {
 }
 
 function confirmDelete(session: CanvasSession, card: CatalogEntry) {
-  openDialog((close) => (
-    <RibbonDialog
-      title="Delete Component"
-      className={`${DIALOG} as-dialog`}
-      close={close}
-      action="Delete"
-      submit={() => {
-        close();
-        session.apply({ type: 'deleteComponent', component: card.id });
-      }}
-    >
-      <p className="as-dialog-text">{DELETE_CONFIRM}</p>
-    </RibbonDialog>
-  ));
+  openDialog(
+    (close) => (
+      <RibbonDialog
+        title="Delete Component"
+        className={`${DIALOG} as-dialog`}
+        close={close}
+        action="Delete"
+        submit={() => {
+          close();
+          session.apply({ type: 'deleteComponent', component: card.id });
+        }}
+      >
+        <p className="as-dialog-text">{DELETE_CONFIRM}</p>
+      </RibbonDialog>
+    ),
+    session.editor,
+  );
 }
 
 /** Go to Main: shows the main's page, selects its frame and picks the main. */
@@ -336,7 +339,7 @@ function goToMain(session: CanvasSession, card: CatalogEntry) {
 
 /** Publish: the checklist of what would change, Publish and Stop sharing (CANVAS-COMP-034). */
 function openPublish(session: CanvasSession) {
-  openDialog((close) => <PublishDialog session={session} close={close} />);
+  openDialog((close) => <PublishDialog session={session} close={close} />, session.editor);
 }
 
 const CHANGE_LABEL = { new: 'New', changed: 'Changed', unchanged: 'Published', removed: 'Removed' };
@@ -516,7 +519,7 @@ export function AssetsTab({ session }: SlotProps) {
     keyed: `${library.publication.version}:${snap.version}`,
     place: (target) => {
       if (lockedTarget(canvas, target)) {
-        showToast(LOCKED);
+        showToast(LOCKED, session.editor);
         return;
       }
       const frame = newId('f');
@@ -549,7 +552,7 @@ export function AssetsTab({ session }: SlotProps) {
     setUpdating(true);
     void updateEverywhere(session, { tab: workbook.tab, name }, consumers)
       .then((reports) => {
-        showToast(updateReport(reports));
+        showToast(updateReport(reports), session.editor);
         resyncLibraries(session);
       })
       .finally(() => setUpdating(false));

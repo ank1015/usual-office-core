@@ -14,9 +14,10 @@ import { insertComment, threadsOf } from './threads.ts';
 import '../../ui/comments.css';
 import './comments.css';
 import { openPane } from '../ribbon/hosts.tsx';
+import type { InScope } from '../scope.ts';
 
-export function openCommentsPane(threadId?: string) {
-  openPane({
+export function openCommentsPane(scope: InScope, threadId?: string) {
+  openPane(scope, {
     id: COMMENTS_PANE,
     title: 'Comments',
     render: () => <CommentsPane key={threadId} threadId={threadId} />,

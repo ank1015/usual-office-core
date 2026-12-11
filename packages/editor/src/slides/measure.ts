@@ -11,6 +11,7 @@ export function cssFont(font: Pick<Font, 'family' | 'size' | 'bold' | 'italic'>)
   return `${font.italic ? 'italic ' : ''}${weight} ${font.size}px ${fontStack(font.family)}`;
 }
 
+// Shared by every editor on the page: text measured in a font is the same in every one.
 let context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null | undefined;
 function measuring() {
   context ??=

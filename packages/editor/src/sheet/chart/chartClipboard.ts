@@ -4,6 +4,7 @@ import type { Editor } from '../editor.tsx';
 import { revealChart, selectChart } from './chartStore.ts';
 
 const MIME = 'application/x-usual-office-chart';
+// One for the page, as the system's clipboard is; a chart pastes only in its own workbook.
 let clip: { book: Editor['workbookId']; chart: Chart; token: string } | undefined;
 
 export function copyChart(editor: Editor, chart: Chart, transfer?: DataTransfer) {
@@ -43,8 +44,8 @@ export function pasteChart(editor: Editor, transfer?: DataTransfer): boolean {
       spec,
     })
   ) {
-    revealChart(id);
-    selectChart(id);
+    revealChart(editor, id);
+    selectChart(editor, id);
   }
   return true;
 }

@@ -29,6 +29,7 @@ import {
   type Point,
   type Subpath,
 } from './svgPath.ts';
+import { inEditorOf } from '../inEditor.ts';
 
 type Tool = NonNullable<EditState['tool']>;
 
@@ -190,6 +191,7 @@ export function PathEditor({
       void bus.request('uo:path', { element: tool.element, editing: false });
     };
     const keys = (e: KeyboardEvent) => {
+      if (!inEditorOf(edit.stage.element, e)) return;
       if (e.key === 'Escape' || e.key === 'Enter') {
         e.preventDefault();
         e.stopPropagation();
@@ -217,6 +219,7 @@ export function PathEditor({
   useEffect(() => {
     const remove = (e: KeyboardEvent) => {
       if ((e.key !== 'Backspace' && e.key !== 'Delete') || chosen.length === 0) return;
+      if (!inEditorOf(edit.stage.element, e)) return;
       e.preventDefault();
       e.stopPropagation();
       const next = deleteAnchors(latest.current.subs, chosen);
@@ -227,7 +230,7 @@ export function PathEditor({
     };
     window.addEventListener('keydown', remove, true);
     return () => window.removeEventListener('keydown', remove, true);
-  }, [chosen, changed, latest]);
+  }, [chosen, changed, latest, edit]);
 
   if (!loaded) return null;
   const view: Matrix = [

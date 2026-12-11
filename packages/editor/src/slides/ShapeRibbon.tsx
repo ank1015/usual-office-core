@@ -128,6 +128,7 @@ function StyleTile({ book, style }: { book: SlidesBook; style: ShapeStyleView })
 }
 
 /** The Shape Styles gallery's styles: the same for every deck, read once. */
+// Shared by every editor on the page: the engine's styles, the same for every one.
 let shapeStyles: ShapeStyleView[] | undefined;
 function shapeStylesOf(book: SlidesBook): ShapeStyleView[] {
   if (!shapeStyles) {
@@ -480,11 +481,14 @@ function AltTextPane({ book, view }: Env) {
 }
 
 export function openAltText(book: SlidesBook, view: SlidesView): void {
-  openPane({
-    id: 'slides-alt-text',
-    title: 'Alt Text',
-    render: () => <AltTextPane book={book} view={view} />,
-  });
+  openPane(
+    {
+      id: 'slides-alt-text',
+      title: 'Alt Text',
+      render: () => <AltTextPane book={book} view={view} />,
+    },
+    view.editor,
+  );
 }
 
 /** A row of the Selection Pane: its name (renamed in place), its eye, and its children. */
@@ -645,11 +649,14 @@ function SelectionPane({ book, view }: Env) {
 }
 
 export function openSelectionPane(book: SlidesBook, view: SlidesView): void {
-  openPane({
-    id: 'slides-selection',
-    title: 'Selection Pane',
-    render: () => <SelectionPane book={book} view={view} />,
-  });
+  openPane(
+    {
+      id: 'slides-selection',
+      title: 'Selection Pane',
+      render: () => <SelectionPane book={book} view={view} />,
+    },
+    view.editor,
+  );
 }
 
 function SizeBox({ book, view, side }: Env & { side: 'width' | 'height' }) {

@@ -9,6 +9,7 @@ type Presenter = (
   start: { page: string; frame: string | undefined },
 ) => void;
 
+// Shared by every editor on the page: the function that opens the player, set once at load.
 let presenter: Presenter | undefined;
 
 export function setPresenter(next: Presenter | undefined): void {

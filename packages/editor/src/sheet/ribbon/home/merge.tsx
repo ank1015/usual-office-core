@@ -94,7 +94,7 @@ function merge(editor: Editor, how: How) {
     apply();
     return;
   }
-  openDialog((close) => (
+  openDialog(editor, (close) => (
     <RibbonDialog
       title="Excel"
       className="x-merge-warning"

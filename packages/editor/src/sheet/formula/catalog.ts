@@ -126,6 +126,7 @@ function fromEngine(): FunctionInfo[] | undefined {
   return Array.isArray(list) ? (list as FunctionInfo[]) : undefined;
 }
 
+// Shared by every editor on the page: the engine's functions, the same for every one.
 let catalog: FunctionInfo[] | undefined;
 
 /** Every function, by name. */

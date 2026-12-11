@@ -44,6 +44,7 @@ import { showDetails } from './pivot/ShowDetails.ts';
 import { openPivotFields, PIVOT_PANE } from './pivot/pivotFields.ts';
 import { closePane, openDialog, usePaneId } from '../hosts.tsx';
 import { RibbonDialog } from '../RibbonDialog.tsx';
+import { useSheetScope } from '../../scope.ts';
 
 const sameValue = (a: Value, b: Value) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -164,19 +165,19 @@ export function PivotReport({
   const top = origin.y + rows.offset(pivot.anchor.row);
 
   function select(row: number, col: number, detail?: ReportCell['detail']) {
-    selectPivot(pivot.id, detail);
+    selectPivot(editor, pivot.id, detail);
     const at = {
       row: Math.min(pivot.anchor.row + row, rows.count - 1),
       col: Math.min(pivot.anchor.col + col, cols.count - 1),
     };
     editor.setSelection(selectCell(editor.view.merges, at));
-    if (!reportSelected || paneOpen) openPivotFields(pivot.id);
+    if (!reportSelected || paneOpen) openPivotFields(editor, pivot.id);
   }
 
   const update = (next: PivotTable) => editor.apply(pivotOps(workbook, sheet, next));
   const remove = () => {
-    selectPivot(undefined);
-    if (paneOpen) closePane();
+    selectPivot(editor, undefined);
+    if (paneOpen) closePane(editor);
     editor.apply({ type: 'removePivotTable', sheet, id: pivot.id });
     editor.focusGrid();
   };
@@ -200,7 +201,7 @@ export function PivotReport({
         label: 'Sort By Value...',
         disabled: pivot.measures.length === 0 || fields.length === 0,
         run: () =>
-          openDialog((close) => (
+          openDialog(editor, (close) => (
             <SortByValue name={name} fields={fields} pivot={pivot} close={close} update={update} />
           )),
       },
@@ -217,7 +218,11 @@ export function PivotReport({
           'error' in result ? [] : result.data.fields,
         ),
     },
-    { label: 'Show Field List', icon: 'insert:pivot-table', run: () => openPivotFields(pivot.id) },
+    {
+      label: 'Show Field List',
+      icon: 'insert:pivot-table',
+      run: () => openPivotFields(editor, pivot.id),
+    },
     { type: 'divider' },
     { label: 'Delete PivotTable', icon: 'insert:delete', run: remove },
   ];
@@ -232,7 +237,7 @@ export function PivotReport({
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        selectPivot(pivot.id);
+        selectPivot(editor, pivot.id);
         menu.open(e.clientX, e.clientY);
       }}
     >
@@ -273,6 +278,7 @@ export function PivotReport({
           icon: 'filter',
           submenu: () =>
             labelFilterEntries(
+              editor,
               name,
               date,
               values,
@@ -283,7 +289,7 @@ export function PivotReport({
         {
           label: 'Value Filters',
           icon: 'filter',
-          submenu: () => valueFilterEntries(pivot, field, data.fields, update),
+          submenu: () => valueFilterEntries(editor, pivot, field, data.fields, update),
         },
       ];
     };
@@ -421,6 +427,7 @@ function ReportRows({
   toggle?: (path: Value[]) => void;
   detail?: (place: NonNullable<ReportCell['detail']>) => void;
 }) {
+  const scope = useSheetScope();
   const { selection } = useEditor();
   const activeRow = selection.active.row - pivot.anchor.row;
   const activeCol = selection.active.col - pivot.anchor.col;
@@ -435,15 +442,15 @@ function ReportRows({
   // A keyboard move, a Name box jump and a click use the same report coordinates.
   // Store a stable detail for this cell even as filtering changes the rows under it.
   useEffect(() => {
-    if (objects().drawing || selectedChart()) return;
+    if (objects(scope).drawing || selectedChart(scope)) return;
     if (inside) {
       if (
-        objects().pivot !== pivot.id ||
-        JSON.stringify(objects().detail) !== JSON.stringify(selectedDetail)
+        objects(scope).pivot !== pivot.id ||
+        JSON.stringify(objects(scope).detail) !== JSON.stringify(selectedDetail)
       )
-        selectPivot(pivot.id, selectedDetail);
-    } else if (objects().pivot === pivot.id) selectPivot(undefined);
-  }, [pivot.id, inside, selectedDetail]);
+        selectPivot(scope, pivot.id, selectedDetail);
+    } else if (objects(scope).pivot === pivot.id) selectPivot(scope, undefined);
+  }, [pivot.id, inside, selectedDetail, scope]);
   return (
     <div
       className="insert-pivot-rows"

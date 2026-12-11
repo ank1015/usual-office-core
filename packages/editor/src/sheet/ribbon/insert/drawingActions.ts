@@ -3,6 +3,7 @@ import type { Drawing, DrawingContent, DrawingStyle, FormatPatch } from '@usual-
 import type { Editor } from '../../editor.tsx';
 import { anchorAt, type Box } from './geometry.ts';
 import { objects, selectDrawing, selectDrawings } from './objectStore.ts';
+import type { InScope } from '../../scope.ts';
 
 export function drawingKind(content: DrawingContent) {
   switch (content.type) {
@@ -60,7 +61,7 @@ export function newDrawingGroup(drawings: Drawing[], reserved: Iterable<string> 
   return `Group ${index}`;
 }
 
-export function selectedDrawing(editor: Editor, id = objects().drawing) {
+export function selectedDrawing(editor: Editor, id = objects(editor).drawing) {
   return id === undefined
     ? undefined
     : editor.workbook.drawings(editor.sheet).find((drawing) => drawing.id === id);
@@ -83,31 +84,36 @@ export function addDrawing(
     ...flips,
   };
   if (editor.apply({ type: 'setDrawing', sheet: editor.sheet, drawing })) {
-    if (select) selectDrawing(id);
+    if (select) selectDrawing(editor, id);
     return id;
   }
 }
 
-export function chooseDrawing(drawings: Drawing[], drawing: Drawing, additive: boolean) {
+export function chooseDrawing(
+  scope: InScope,
+  drawings: Drawing[],
+  drawing: Drawing,
+  additive: boolean,
+) {
   const group = drawing.details?.group;
   const unit =
     group === undefined
       ? [drawing.id]
       : drawings.filter((item) => item.details?.group === group).map((item) => item.id);
   if (!additive) {
-    selectDrawings(unit, drawing.id);
+    selectDrawings(scope, unit, drawing.id);
     return;
   }
-  const selected = objects().drawings;
+  const selected = objects(scope).drawings;
   const ids = unit.every((id) => selected.includes(id))
     ? selected.filter((id) => !unit.includes(id))
     : [...new Set([...selected, ...unit])];
-  selectDrawings(ids, ids.includes(drawing.id) ? drawing.id : ids.at(-1));
+  selectDrawings(scope, ids, ids.includes(drawing.id) ? drawing.id : ids.at(-1));
 }
 
 export function applyDrawingFormat(editor: Editor, format: FormatPatch): boolean | undefined {
   if (selectedDrawing(editor) === undefined) return;
-  const wanted = new Set(objects().drawings);
+  const wanted = new Set(objects(editor).drawings);
   const ops = editor.workbook.drawings(editor.sheet).flatMap((drawing) => {
     if (
       !wanted.has(drawing.id) ||

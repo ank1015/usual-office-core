@@ -40,6 +40,7 @@ type Entry = {
 };
 
 const entries = new WeakMap<CanvasSession, Entry>();
+// Shared by every editor on the page: a change to a library is news to every canvas using it.
 const listeners = new Set<() => void>();
 
 function changed() {
@@ -51,6 +52,8 @@ export function workbookOf(session: CanvasSession): CanvasWorkbook | undefined {
   return entries.get(session)?.workbook;
 }
 
+// Per page by nature: a tab is open once or not; two editors on one tab both see the change
+// through the workbook, whichever session it goes through.
 /** The canvas tabs open in this page, by tab id: a change to one goes through its session. */
 const openTabs = new Map<string, CanvasSession>();
 

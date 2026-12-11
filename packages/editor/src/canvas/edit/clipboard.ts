@@ -61,6 +61,8 @@ type StoredAsset = { id: string; name: string; mime: string; bytes: string };
 /** The assets of the last copied elements, under the copy's token. */
 const ELEMENT_ASSETS = 'uo-canvas-element-clipboard';
 
+// One for the page, as the system's clipboard is: elements copied in one editor paste in another.
+// Where they came from (`copiedFrom`) is a frame ID, which only its own canvas has.
 /** What was last copied here, when the system clipboard cannot be read back. */
 let fallback: { html: string; text: string } | null = null;
 /**
@@ -599,6 +601,7 @@ function pasteIntoFrame(
   void placePasted(session, frame, roots, join, mode === 'replace' ? 'inside' : mode, from);
 }
 
+// Shared by every editor on the page: it only makes each paste's ID unique.
 let pastes = 0;
 
 type Rect = { x: number; y: number; width: number; height: number };
@@ -866,7 +869,7 @@ async function pasteImport(
   const { ops, frames, message } = await planned;
   // Fonts alone (CANVAS-IO-013) make no frame and keep the selection.
   if (ops.length > 0) session.apply(ops, frames.length ? { select: frames } : {});
-  if (message) showToast(message);
+  if (message) showToast(message, session.editor);
   return true;
 }
 
@@ -938,12 +941,12 @@ async function pasteImages(
     let mime = file.type;
     if (video) {
       if (file.size > MAX_VIDEO_BYTES) {
-        showToast(`${file.name || 'The video'} is over 100 MB`);
+        showToast(`${file.name || 'The video'} is over 100 MB`, session.editor);
         continue;
       }
       const sniffed = videoMime(new Uint8Array(await file.slice(0, 64).arrayBuffer()));
       if (!sniffed) {
-        showToast(`${file.name || 'The file'} isn't an MP4 or WebM video`);
+        showToast(`${file.name || 'The file'} isn't an MP4 or WebM video`, session.editor);
         continue;
       }
       mime = sniffed;
@@ -1098,7 +1101,7 @@ export async function paste(cx: ActionContext, mode: Mode): Promise<void> {
     } else pasteText(session, plain);
     return;
   }
-  showToast('Nothing to paste');
+  showToast('Nothing to paste', session.editor);
 }
 
 // The commands.

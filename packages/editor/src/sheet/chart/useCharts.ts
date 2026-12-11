@@ -62,6 +62,7 @@ function formatOf(
 }
 
 const EMPTY_CHARTS: ChartView[] = [];
+// Shared by every editor on the page: kept by workbook and versions, read again for another.
 let listCache:
   | {
       workbook: Sheets;

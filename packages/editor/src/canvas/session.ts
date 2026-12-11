@@ -1,6 +1,7 @@
 // The open canvas of a canvas tab: the engine handle, what the editor shows and has selected,
 // and the one way to change the canvas, `apply`, which records the undo step and schedules the
 // save (CANVAS-EDIT-045, CANVAS-STAGE-034). See README.md.
+import { currentEditor, type EditorHost, type EditorInstance, type Going } from '../host.tsx';
 import type { Route } from '../route.ts';
 import {
   Canvas,
@@ -141,7 +142,15 @@ const CAMERAS = 64;
 
 export class CanvasSession {
   /** Goes elsewhere: the editor this session is shown in sets it (host.tsx). */
-  navigate: (route: Route) => void = () => undefined;
+  navigate: (route: Route, going?: Going) => void = () => undefined;
+  /** The host of the editor this session is shown in, which sets it: its route, services, root
+   * and own values (host.tsx). None until it is shown. */
+  host: EditorHost | undefined;
+  /** The editor this session is shown in: where its dialogs, panes and toasts show. Until it is
+   * shown, the one the person works in. */
+  get editor(): EditorInstance {
+    return this.host ?? currentEditor();
+  }
   #canvas: Canvas;
   readonly mirror: CanvasMirror;
   readonly author: Author;

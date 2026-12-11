@@ -9,6 +9,7 @@ import { navigateTo } from './navigation.ts';
 import { referenceText, resolveName, resolveReference } from './reference.ts';
 import { openDialog } from '../ribbon/hosts.tsx';
 import { RibbonDialog } from '../ribbon/RibbonDialog.tsx';
+import type { InScope } from '../scope.ts';
 
 type History = { input: string; entries: string[] };
 const recent = new WeakMap<Sheets, History>();
@@ -125,6 +126,6 @@ function GoToDialog({ close }: { close: () => void }) {
   );
 }
 
-export function openGoTo() {
-  openDialog((close) => <GoToDialog close={close} />);
+export function openGoTo(scope: InScope) {
+  openDialog(scope, (close) => <GoToDialog close={close} />);
 }

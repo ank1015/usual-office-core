@@ -274,6 +274,7 @@ export function shapeName(preset: string): string {
 }
 
 const TILE = { width: 20, height: 20 };
+// Shared by every editor on the page: the engine's shapes, the same for every one.
 let outlines: Map<string, string[]> | undefined;
 
 /** Each preset's outline in a 20 × 20 box, drawn once by a deck of its own. */

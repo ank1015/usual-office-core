@@ -11,6 +11,7 @@ import { closeTablePopup } from './tableStore.ts';
 type Row = { key: number; value: string; color: string };
 
 /** Keys for the rows, which can be added and removed. */
+// Shared by every editor on the page: it only makes each row's key unique.
 let nextKey = 0;
 
 function row(value: string, color: string | undefined, i: number): Row {
@@ -53,7 +54,7 @@ export function EditDropdownDialog({ table, column }: { table: TableView; column
       className="sheet-dialog table-dialog"
       aria-label="Edit dropdown"
       onClose={() => {
-        closeTablePopup();
+        closeTablePopup(editor);
         editor.focusGrid();
       }}
     >

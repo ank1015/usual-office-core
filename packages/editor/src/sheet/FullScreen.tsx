@@ -8,6 +8,7 @@ import { setFocusView, useFocusView } from '../doc/focusView.ts';
 import { FocusExit } from '../editor/FocusExit.tsx';
 import { dismissible } from './clipboard.ts';
 import { useEditor } from './editor.tsx';
+import { inEditor, instanceIn, surfaceOf } from './scope.ts';
 
 /** Nothing, and draws nothing, outside Full Screen. */
 export function FullScreenExit() {
@@ -19,9 +20,15 @@ function Exit() {
   useEffect(() => {
     function escape(e: KeyboardEvent) {
       if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return;
+      // Another editor's Escape is its own.
+      if (!inEditor(editor, e)) return;
       // Escape first cancels an edit, closes a menu or dialog, or hides the copied cells' border.
       if (editor.edit.get() !== undefined || dismissible(editor)) return;
-      if (document.querySelector('dialog[open], :popover-open, [role="dialog"]:not([popover])'))
+      if (
+        surfaceOf(editor).querySelector(
+          'dialog[open], :popover-open, [role="dialog"]:not([popover])',
+        )
+      )
         return;
       const target = e.target;
       if (
@@ -30,7 +37,7 @@ function Exit() {
         (target.isContentEditable || target.matches('input, textarea, select'))
       )
         return;
-      setFocusView(false);
+      setFocusView(false, instanceIn(editor));
       editor.focusGrid();
     }
     // Before the cells' own keys, which take every Escape.

@@ -105,7 +105,9 @@ export function IconsAndChart({ book, view }: Env) {
         label="Icons"
         icon="sinsert:icons"
         text
-        onClick={() => openDialog((close) => <IconsDialog book={book} view={view} close={close} />)}
+        onClick={() =>
+          openDialog((close) => <IconsDialog book={book} view={view} close={close} />, view.editor)
+        }
       />
       <MenuButton
         label="Chart"

@@ -207,5 +207,8 @@ function VersionHistory({
 }
 
 export function openVersionHistory(session: CanvasSession, frame: string): void {
-  openDialog((close) => <VersionHistory session={session} frame={frame} close={close} />);
+  openDialog(
+    (close) => <VersionHistory session={session} frame={frame} close={close} />,
+    session.editor,
+  );
 }

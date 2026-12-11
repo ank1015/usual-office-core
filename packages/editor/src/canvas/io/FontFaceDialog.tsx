@@ -8,6 +8,7 @@ import { Select } from '../../editor/ribbon/Select.tsx';
 import { DIALOG } from '../ui/index.ts';
 import { type FontFace, validFace } from './fontFile.ts';
 import './io.css';
+import type { EditorInstance } from '../../host.tsx';
 
 export type FaceAsk = { name: string; face: FontFace };
 
@@ -38,7 +39,10 @@ const faceOf = (face: FontFace): FontFace => {
 };
 
 /** Asks for the faces of `asks`, in order; null when cancelled. */
-export function askFontFaces(asks: readonly FaceAsk[]): Promise<FontFace[] | null> {
+export function askFontFaces(
+  asks: readonly FaceAsk[],
+  editor?: EditorInstance,
+): Promise<FontFace[] | null> {
   return new Promise((resolve) => {
     let settled = false;
     const done = (faces: FontFace[] | null) => {
@@ -46,20 +50,23 @@ export function askFontFaces(asks: readonly FaceAsk[]): Promise<FontFace[] | nul
       settled = true;
       resolve(faces);
     };
-    openDialog((close) => (
-      <FontFaces
-        asks={asks}
-        close={() => {
-          close();
-          done(null);
-        }}
-        submit={(faces) => {
-          close();
-          done(faces);
-        }}
-        gone={() => done(null)}
-      />
-    ));
+    openDialog(
+      (close) => (
+        <FontFaces
+          asks={asks}
+          close={() => {
+            close();
+            done(null);
+          }}
+          submit={(faces) => {
+            close();
+            done(faces);
+          }}
+          gone={() => done(null)}
+        />
+      ),
+      editor,
+    );
   });
 }
 

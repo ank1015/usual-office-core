@@ -96,8 +96,8 @@ export function ChartEditor() {
 
   // Without its chart (deleted, or on another sheet), the editor closes.
   useEffect(() => {
-    if (view === undefined) closePanel();
-  }, [view]);
+    if (view === undefined) closePanel(editor.scope);
+  }, [view, editor.scope]);
 
   // Beside the grid, from the formula bar down.
   useLayoutEffect(() => {
@@ -292,8 +292,8 @@ export function ChartEditor() {
           className="chart-icon-button"
           aria-label="Close chart editor"
           onClick={() => {
-            if (ribbon) closePanel();
-            else leaveChart('chart');
+            if (ribbon) closePanel(editor);
+            else leaveChart(editor, 'chart');
             editor.focusGrid();
           }}
         >
@@ -309,7 +309,7 @@ export function ChartEditor() {
             id={`${tabs}-${t}`}
             aria-selected={tab === t}
             aria-controls={`${tabs}-panel`}
-            onClick={() => setChartPage(t)}
+            onClick={() => setChartPage(editor, t)}
           >
             {t === 'setup' ? (ribbon ? 'Data' : 'Setup') : ribbon ? 'Format' : 'Customize'}
           </button>

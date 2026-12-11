@@ -1,5 +1,4 @@
 import { may, selectionEditable } from '../protection/policy.ts';
-import { hrefOf as routeHref } from '../../route.ts';
 import type { FileInfo } from '../../editor/fileInfo.ts';
 import { shortcutText } from '../../editor/ribbon/menu.tsx';
 import { cellKey, type Editor } from '../editor.tsx';
@@ -12,6 +11,8 @@ import { liveTabOf } from '../../dataLinks/live.ts';
 import { openInsertLink } from '../ribbon/insert/InsertLink.tsx';
 import type { MenuEntry } from './entries.ts';
 import { showToast } from '../toast.tsx';
+import { hostIn } from '../scope.ts';
+import { linkTo } from '../../host.tsx';
 
 export function linkItem(editor: Editor): MenuEntry {
   const { active } = editor.selection;
@@ -62,18 +63,19 @@ export function dataLinkItems(editor: Editor): MenuEntry[] {
       disabled: !selectionEditable(editor),
       run: () => void updateSheetLinks(editor, places, consumer),
     },
-    { label: 'Edit Links', icon: 'data:workbook-links', run: () => openEditLinks(places[0]) },
+    {
+      label: 'Edit Links',
+      icon: 'data:workbook-links',
+      run: () => openEditLinks(editor, places[0]),
+    },
   ];
 }
 
 export function copyLinkItem(editor: Editor, info: FileInfo | undefined): MenuEntry {
   const copy = (at?: string) => {
     if (!info) return;
-    const url = new URL(
-      routeHref({ page: 'doc', book: info.book, id: info.id, ...(at ? { at } : {}) }),
-      window.location.href,
-    );
-    void navigator.clipboard?.writeText(url.href);
+    const url = linkTo(hostIn(editor), { book: info.book, id: info.id, ...(at ? { at } : {}) });
+    void navigator.clipboard?.writeText(url);
   };
   return {
     label: 'Copy Link',
@@ -85,7 +87,7 @@ export function copyLinkItem(editor: Editor, info: FileInfo | undefined): MenuEn
         run: () => {
           if (!info) return;
           void copySheetLink(editor, info.id, () => copyCells(editor)).catch((e: unknown) =>
-            showToast(e instanceof Error ? e.message : String(e)),
+            showToast(editor, e instanceof Error ? e.message : String(e)),
           );
         },
       },

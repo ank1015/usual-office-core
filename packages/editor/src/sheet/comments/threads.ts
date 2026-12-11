@@ -3,31 +3,28 @@
 // given only the editor; `CommentCard` shows it.
 
 import type { CommentThread, Sheets } from '@usual-office/core/sheets';
-import { useSyncExternalStore } from 'react';
 
 import type { Editor } from '../editor.tsx';
 import type { Selection } from '../gridSelection.ts';
 import type { Shortcut } from '../shortcuts.ts';
 import { MOD } from '../toolbar/tools.tsx';
+import { type InScope, perEditor, Store, useSheetScope, useStore } from '../scope.ts';
 
 const EMPTY_THREADS: CommentThread[] = [];
-// The threads of the open sheet, read once per change for every pane that draws them.
-let cached:
-  { workbook: Sheets; sheet: string; version: number; threads: CommentThread[] } | undefined;
+// The threads of the open sheet, read once per change for every pane that draws them. Kept by
+// workbook: what it holds, whichever editor shows it.
+const cache = new WeakMap<Sheets, { sheet: string; version: number; threads: CommentThread[] }>();
 
 export function threadsOf(
   editor: Pick<Editor, 'workbook' | 'sheet' | 'version'> & { parts?: Editor['parts'] },
 ): CommentThread[] {
   const { workbook, sheet, version, parts } = editor;
   const v = parts?.comments ?? version;
-  if (
-    cached === undefined ||
-    cached.workbook !== workbook ||
-    cached.sheet !== sheet ||
-    cached.version !== v
-  ) {
+  let cached = cache.get(workbook);
+  if (cached === undefined || cached.sheet !== sheet || cached.version !== v) {
     const read = workbook.comments(sheet);
-    cached = { workbook, sheet, version: v, threads: read.length === 0 ? EMPTY_THREADS : read };
+    cached = { sheet, version: v, threads: read.length === 0 ? EMPTY_THREADS : read };
+    cache.set(workbook, cached);
   }
   return cached.threads;
 }
@@ -48,32 +45,25 @@ export function threadAt(threads: CommentThread[], row: number, col: number) {
  */
 export type CommentRequest = { selection: Selection; row: number; col: number; n: number };
 
-let request: CommentRequest | undefined;
-let requests = 0;
-const listeners = new Set<() => void>();
-
-function set(next: CommentRequest | undefined) {
-  request = next;
-  for (const listener of listeners) listener();
-}
+// Each editor's own (`scope.ts`).
+const requestsOf = perEditor(() => ({
+  store: new Store<CommentRequest | undefined>(undefined),
+  count: 0,
+}));
 
 /** Opens the comment card on the active cell: a new thread, or a reply to its open one. */
 export function insertComment(editor: Editor) {
   const { selection } = editor;
-  set({ selection, ...selection.active, n: ++requests });
+  const requests = requestsOf(editor);
+  requests.store.set({ selection, ...selection.active, n: ++requests.count });
 }
 
-export function closeCommentRequest() {
-  if (request !== undefined) set(undefined);
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+export function closeCommentRequest(at: InScope) {
+  requestsOf(at).store.set(undefined);
 }
 
 export function useCommentRequest() {
-  return useSyncExternalStore(subscribe, () => request);
+  return useStore(requestsOf(useSheetScope()).store);
 }
 
 /** The shortcut's keys, as menus show them. */

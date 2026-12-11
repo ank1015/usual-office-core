@@ -132,11 +132,5 @@ export async function locatePins(session: CanvasSession): Promise<Map<string, Po
 
 /** The address of a thread (CANVAS-COMMENT-012): the canvas's with `?comment=<id>`. */
 export function commentAddress(session: CanvasSession, thread: string): string {
-  const url = new URL(canvasAddress({ page: session.view.page }));
-  // The route is in the hash: the thread rides there too, as the frame does.
-  const [path, query = ''] = url.hash.split('?');
-  const params = new URLSearchParams(query);
-  params.set('comment', thread);
-  url.hash = `${path}?${params}`;
-  return url.href;
+  return canvasAddress(session, { page: session.view.page, comment: thread });
 }

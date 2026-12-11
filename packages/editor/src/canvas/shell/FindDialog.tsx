@@ -402,5 +402,8 @@ function FindDialog({
 export function openFind(session: CanvasSession, tab: 'find' | 'replace'): void {
   // Opened with text selected in a frame, it searches for that text.
   const start = window.getSelection()?.toString().trim().slice(0, 1000) ?? '';
-  openDialog((close) => <FindDialog session={session} initial={tab} start={start} close={close} />);
+  openDialog(
+    (close) => <FindDialog session={session} initial={tab} start={start} close={close} />,
+    session.editor,
+  );
 }

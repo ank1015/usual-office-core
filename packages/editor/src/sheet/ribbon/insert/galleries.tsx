@@ -12,20 +12,21 @@ import type { MenuEntry } from '../../../editor/ribbon/menu.tsx';
 import { insertDrawing, startDrawing } from './objectStore.ts';
 import { COMMON_SHAPES } from './shapes.ts';
 import { ShapeSvg } from './ShapeSvg.tsx';
+import type { InScope } from '../../scope.ts';
 
 function ShapeTile({ shape }: { shape: string }) {
   if (shape === 'Text Box') return <Icon icon="insert:text-box" />;
   return <ShapeSvg shape={shape} width={16} height={16} outline />;
 }
 
-function drawShape(shape: string, draw: boolean) {
+export function drawShape(scope: InScope, shape: string, draw: boolean) {
   const request =
     shape === 'Text Box' ? { kind: 'textBox' as const } : { kind: 'shape' as const, shape };
-  if (draw) startDrawing(request);
-  else insertDrawing(request);
+  if (draw) startDrawing(scope, request);
+  else insertDrawing(scope, request);
 }
 
-export function shapesEntries(onPick = drawShape): MenuEntry[] {
+export function shapesEntries(onPick: (shape: string, draw: boolean) => void): MenuEntry[] {
   const catalog = shapeCatalog();
   const sections: [string, string[]][] = [['Shapes', COMMON_SHAPES]];
   for (const preset of catalog) {
@@ -188,6 +189,7 @@ export const CHART_SECTIONS: { name: string; types: ChartType[] }[] = [
   },
 ];
 
+// Shared by every editor on the page: the engine's chart presets, the same for every one.
 let catalog: ChartPreset[] | undefined;
 export const presetNamed = (name: string) => {
   catalog ??= insertChartCatalog();

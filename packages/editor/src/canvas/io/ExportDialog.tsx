@@ -121,7 +121,7 @@ export function ExportDialog({
         result.unread.stylesheets.length +
         result.unread.fonts.length;
       const notes = result.notes.filter((note) => !note.startsWith('Exported. '));
-      for (const note of notes) showToast(note);
+      for (const note of notes) showToast(note, session.editor);
       if (total > 0) {
         // The dialog stays, to list what could not be read under Details (CANVAS-IO-009).
         setUnread({ message: result.notes.at(-1) ?? '', urls: result.unread });

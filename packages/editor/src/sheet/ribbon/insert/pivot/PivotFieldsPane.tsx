@@ -33,11 +33,16 @@ import { readPivot, readPivotData } from './data.ts';
 import { pivotOps } from './fit.ts';
 import { valueFilterEntries } from './ValueFilters.tsx';
 import { closePane, openPane } from '../../hosts.tsx';
+import type { InScope } from '../../../scope.ts';
 
 export const PIVOT_PANE = 'pivot-fields';
 
-export function openPivotFields(id: string) {
-  openPane({ id: PIVOT_PANE, title: 'PivotTable Fields', render: () => <PivotFields id={id} /> });
+export function openPivotFields(scope: InScope, id: string) {
+  openPane(scope, {
+    id: PIVOT_PANE,
+    title: 'PivotTable Fields',
+    render: () => <PivotFields id={id} />,
+  });
 }
 
 /** What is being dragged: a field from the list, or from an area at an index. */
@@ -74,9 +79,9 @@ function PivotFields({ id }: { id: string }) {
   // sheet is shown, so the pane waits for a frame before it closes.
   useEffect(() => {
     if (pivot !== undefined) return;
-    const frame = requestAnimationFrame(closePane);
+    const frame = requestAnimationFrame(() => closePane(editor.scope));
     return () => cancelAnimationFrame(frame);
-  }, [pivot]);
+  }, [pivot, editor.scope]);
 
   if (pivot === undefined || data === undefined) return null;
   if ('error' in data)
@@ -354,7 +359,7 @@ function AreaChip({
             label: 'Value Filters',
             icon: 'filter',
             submenuLabel: `Value Filters (${name})`,
-            submenu: () => valueFilterEntries(pivot, field, fields, update),
+            submenu: () => valueFilterEntries(editor, pivot, field, fields, update),
           },
         ] satisfies MenuEntry[])
       : []),

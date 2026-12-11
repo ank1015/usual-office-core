@@ -8,6 +8,7 @@ import { useEditor } from '../editor.tsx';
 import { type Command, registerCommand } from '../../editor/ribbon/commands.ts';
 import { useFileMenu } from '../../editor/ribbon/FileMenu.tsx';
 import { openInsertLink } from './insert/InsertLink.tsx';
+import { useEditorInstance } from '../../host.tsx';
 
 /** Registers the commands while the editor is open. */
 export function useOffRibbonCommands() {
@@ -46,5 +47,6 @@ export function useOffRibbonCommands() {
   useLayoutEffect(() => {
     latest.current = commands;
   });
-  useEffect(() => registerCommand(() => latest.current()), []);
+  const instance = useEditorInstance();
+  useEffect(() => registerCommand(() => latest.current(), instance), [instance]);
 }

@@ -294,11 +294,14 @@ function FormatTablePane({ book, view }: Env) {
 
 /** Format Table: the Format Table pane. */
 export function openFormatTable(book: SlidesBook, view: SlidesView): void {
-  openPane({
-    id: 'slides-format-table',
-    title: 'Format Table',
-    render: () => <FormatTablePane book={book} view={view} />,
-  });
+  openPane(
+    {
+      id: 'slides-format-table',
+      title: 'Format Table',
+      render: () => <FormatTablePane book={book} view={view} />,
+    },
+    view.editor,
+  );
 }
 
 /** The cell's Split: a merged cell back into its cells. */

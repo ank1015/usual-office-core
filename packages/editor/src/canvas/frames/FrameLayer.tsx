@@ -20,6 +20,7 @@ import { counterZoom, ZOOM_AS_DENSITY } from '../stage/layoutZoom.ts';
 import { frameHost, type MountedRender } from './host.ts';
 import { onFrameRuntime } from './runtime.ts';
 
+// Shared by every editor on the page: the frame runtime is one script for all (`runtime.ts`).
 let runtimeVersion = 0;
 const runtimeListeners = new Set<() => void>();
 onFrameRuntime(() => {

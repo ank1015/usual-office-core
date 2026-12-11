@@ -25,6 +25,7 @@ import {
   transitionFrames,
 } from './player.ts';
 import { PROTO_RUNTIME } from './protoRuntime.ts';
+import { openLink } from '../../host.tsx';
 
 /** One screen: a visit of a frame. Going back mounts a fresh document, as a reload would. */
 export type Entry = {
@@ -73,6 +74,7 @@ const MAX_HISTORY = 50;
 const OVERLAY_FIT = 0.94;
 const EASING = 'cubic-bezier(0.2, 0.7, 0.2, 1)';
 
+// Shared by every editor on the page: it only makes each key unique.
 let keys = 0;
 const nextKey = () => ++keys;
 
@@ -490,7 +492,7 @@ export class PlayerController {
         this.closeOverlay();
         return;
       case 'url':
-        if (interaction.target) window.open(interaction.target, '_blank', 'noopener,noreferrer');
+        if (interaction.target) openLink(this.session.host, interaction.target);
         return;
       case 'scroll-to':
         return;

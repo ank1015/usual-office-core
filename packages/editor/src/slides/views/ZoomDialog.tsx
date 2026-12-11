@@ -11,7 +11,7 @@ import './views.css';
 const PRESETS = [400, 200, 150, 100, 66, 50, 33] as const;
 
 export function openZoom(view: SlidesView): void {
-  openDialog((close) => <ZoomDialog zoom={zoomOf(view)} close={close} />);
+  openDialog((close) => <ZoomDialog zoom={zoomOf(view)} close={close} />, view.editor);
 }
 
 export function ZoomDialog({

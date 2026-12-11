@@ -4,6 +4,7 @@
 import { useEditor } from '../../editor.tsx';
 import { openDialog } from '../hosts.tsx';
 import { RibbonDialog } from '../RibbonDialog.tsx';
+import type { InScope } from '../../scope.ts';
 
 function Message({ title, text, close }: { title: string; text: string; close: () => void }) {
   const { focusGrid } = useEditor();
@@ -25,6 +26,6 @@ function Message({ title, text, close }: { title: string; text: string; close: (
   );
 }
 
-export function openMessage(title: string, text: string) {
-  openDialog((close) => <Message title={title} text={text} close={close} />);
+export function openMessage(scope: InScope, title: string, text: string) {
+  openDialog(scope, (close) => <Message title={title} text={text} close={close} />);
 }

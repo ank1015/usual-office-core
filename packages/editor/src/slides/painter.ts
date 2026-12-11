@@ -8,12 +8,14 @@ import { effectsOf } from './FormatPane.tsx';
 import { drawnLook } from './shapeCommands.ts';
 import type { SlidesBook } from './slidesBook.ts';
 import type { SlidesView } from './view.ts';
+import { isEventFor } from '../host.tsx';
 
 const PT_PER_PX = 0.75;
 
 type Copied = { shape: Record<string, unknown> | undefined; text: RunSet | undefined };
 
-let stop: (() => void) | undefined;
+// Each editor's own painter, by its view: painting in one leaves another's as it is.
+const stops = new WeakMap<SlidesView, () => void>();
 
 /** A drawn colour, `#rrggbb` or `#rrggbbaa`, as an op sets it: its alpha as a modifier. */
 function colorSpec(color: string): string | { rgb: string; mods: { alpha: number }[] } {
@@ -101,8 +103,9 @@ function paint(book: SlidesBook, view: SlidesView, copied: Copied, from: readonl
 
 /** Starts Format Painter, or stops it when it is on. */
 export function formatPainter(book: SlidesBook, view: SlidesView, sticky = false): void {
-  if (stop) {
-    stop();
+  const on = stops.get(view);
+  if (on) {
+    on();
     if (!sticky) return;
   }
   const copied = copy(book, view);
@@ -113,19 +116,21 @@ export function formatPainter(book: SlidesBook, view: SlidesView, sticky = false
     queueMicrotask(() => {
       if (!paint(book, view, copied, from)) return;
       from = view.state.objects;
-      if (!sticky) stop?.();
+      if (!sticky) stop();
     });
   };
   const key = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') stop?.();
+    // Another editor's Escape is its own.
+    if (e.key === 'Escape' && isEventFor(view.editor, e)) stop();
   };
   window.addEventListener('pointerup', up, true);
   window.addEventListener('keydown', key, true);
   view.set({ painting: sticky ? 'sticky' : 'once' });
-  stop = () => {
+  const stop = () => {
     window.removeEventListener('pointerup', up, true);
     window.removeEventListener('keydown', key, true);
-    stop = undefined;
+    if (stops.get(view) === stop) stops.delete(view);
     view.set({ painting: undefined });
   };
+  stops.set(view, stop);
 }

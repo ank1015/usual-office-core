@@ -1,5 +1,6 @@
 import type { Range } from '@usual-office/core/sheets';
 import { columnLetters, sheetPrefix } from '../../formula/tokens.ts';
+import type { InScope } from '../../scope.ts';
 
 const cell = (row: number, col: number) => `$${columnLetters(col)}$${row + 1}`;
 
@@ -14,6 +15,6 @@ export function absoluteRef(sheet: string, range: Range): string {
 }
 
 /** Opens Name Manager lazily: its list, or with `define`, the form for a new name. */
-export function openNameManager(define = false) {
-  void import('./NameManager.tsx').then((m) => m.openNameManager(define));
+export function openNameManager(scope: InScope, define = false) {
+  void import('./NameManager.tsx').then((m) => m.openNameManager(scope, define));
 }

@@ -238,9 +238,12 @@ function FormatPicturePane({ book, view }: Env) {
 
 /** Format Picture (and Crop ⌄ › More Crop Options): the Format Picture pane. */
 export function openFormatPicture(book: SlidesBook, view: SlidesView): void {
-  openPane({
-    id: 'slides-format-picture',
-    title: 'Format Picture',
-    render: () => <FormatPicturePane book={book} view={view} />,
-  });
+  openPane(
+    {
+      id: 'slides-format-picture',
+      title: 'Format Picture',
+      render: () => <FormatPicturePane book={book} view={view} />,
+    },
+    view.editor,
+  );
 }

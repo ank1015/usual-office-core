@@ -48,6 +48,7 @@ import {
   tokenize,
 } from './tokens.ts';
 import './formula.css';
+import { surfaceOf } from '../scope.ts';
 
 export type ValidationAlertState = {
   style: ValidationAlertStyle;
@@ -659,7 +660,7 @@ export function useCellEditing(
       <FormulaAssist
         anchor={() =>
           session.place === 'cell' && here
-            ? document.querySelector('.grid .active-cell')
+            ? surfaceOf(editor).querySelector('.grid .active-cell')
             : input.current
         }
         typed={offered?.typed ?? ''}

@@ -116,7 +116,10 @@ export function changePictureEntries(book: SlidesBook, view: SlidesView, id: str
       label: 'Icons',
       icon: 'sinsert:icons',
       run: () =>
-        openDialog((close) => <IconsDialog book={book} view={view} close={close} replace={id} />),
+        openDialog(
+          (close) => <IconsDialog book={book} view={view} close={close} replace={id} />,
+          view.editor,
+        ),
     },
   ];
 }

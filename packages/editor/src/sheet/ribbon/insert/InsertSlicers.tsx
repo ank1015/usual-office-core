@@ -24,7 +24,7 @@ export function slicerSource(
   | { type: 'pivot'; id: string; fields: string[] }
   | { type: 'table'; id: string; fields: string[] }
   | undefined {
-  const pivot = objects().pivot;
+  const pivot = objects(editor).pivot;
   if (pivot !== undefined && editor.workbook.pivotTables(editor.sheet).some((p) => p.id === pivot))
     return {
       type: 'pivot',
@@ -41,7 +41,9 @@ export function slicerSource(
 export function openInsertSlicers(editor: Editor, timeline = false) {
   const source = slicerSource(editor);
   if (source === undefined) return;
-  openDialog((close) => <InsertSlicers close={close} source={source} timeline={timeline} />);
+  openDialog(editor, (close) => (
+    <InsertSlicers close={close} source={source} timeline={timeline} />
+  ));
 }
 
 function InsertSlicers({

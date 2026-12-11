@@ -25,6 +25,9 @@ export async function openAsPage(session: CanvasSession, frame: string): Promise
     });
     session.navigate({ page: 'doc', book: workbook.book, id: tab.id });
   } catch (error) {
-    showToast(`The HTML tab wasn't made: ${error instanceof Error ? error.message : error}`);
+    showToast(
+      `The HTML tab wasn't made: ${error instanceof Error ? error.message : error}`,
+      session.editor,
+    );
   }
 }

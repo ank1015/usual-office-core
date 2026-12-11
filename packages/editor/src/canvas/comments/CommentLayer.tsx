@@ -13,7 +13,6 @@ import {
   useState,
 } from 'react';
 
-import { hrefOf, parseRoute } from '../../route.ts';
 import { frameHost } from '../frames/host.ts';
 import { useCanvasCommentsVersion, usePageComments, usePageFrames } from '../mirror.ts';
 import { type CanvasMode, type CanvasSession, useCanvasCamera, useCanvasView } from '../session.ts';
@@ -37,6 +36,7 @@ import { showThread } from './CommentsPane.tsx';
 import { commentState, setCommentState, useCommentState } from './store.ts';
 import { Avatar, ThreadCard, postKey } from './ThreadCard.tsx';
 import './comments.css';
+import { isEventFor } from '../../host.tsx';
 
 /** The pin's size in screen px, at every zoom. */
 const PIN = 28;
@@ -123,12 +123,12 @@ export const CommentLayer = memo(function CommentLayer({ session }: SlotProps) {
   // A link to a thread (CANVAS-COMMENT-012), used once: its page, the stage on its pin (or its
   // frame, when detached), the thread open. A thread that is gone opens the tab only.
   useEffect(() => {
-    const route = parseRoute(window.location.hash);
-    if (route.page !== 'doc' || !route.comment) return;
+    const route = session.host?.route;
+    if (!route?.comment) return;
     const thread = session.mirror.allComments().find((t) => t.id === route.comment);
     if (!thread) return;
     const { comment: _comment, ...rest } = route;
-    history.replaceState(history.state, '', hrefOf(rest));
+    session.navigate(rest, { replace: true });
     stageOf(session).fittedOnce = true;
     if (thread.page) session.showPage(thread.page);
     requestAnimationFrame(() => showThread(session, thread));
@@ -153,7 +153,8 @@ export const CommentLayer = memo(function CommentLayer({ session }: SlotProps) {
   useEffect(() => {
     if (!commenting && !composing && open === undefined) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing) return;
+      // Another editor's Escape is its own.
+      if (e.key !== 'Escape' || e.isComposing || !isEventFor(session.editor, e)) return;
       const target = e.target instanceof Element ? e.target : null;
       const ours =
         !!target && (!!card.current?.contains(target) || !!composerRef.current?.contains(target));

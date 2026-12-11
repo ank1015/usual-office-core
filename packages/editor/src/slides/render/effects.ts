@@ -188,6 +188,7 @@ export function overEffects(
   }
 }
 
+// Shared by every editor on the page: scratch canvases, used and cleared within one paint.
 let scratchLayer: OffscreenCanvas | undefined;
 let scratchMask: OffscreenCanvas | undefined;
 

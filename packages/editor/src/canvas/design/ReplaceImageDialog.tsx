@@ -16,9 +16,15 @@ export function openReplaceImage(
   info: ElementInfo,
   opened: ImageFill,
 ): void {
-  openDialog((close) => (
-    <ReplaceImage close={close} replace={(file) => replaceImage(edit, frame, info, opened, file)} />
-  ));
+  openDialog(
+    (close) => (
+      <ReplaceImage
+        close={close}
+        replace={(file) => replaceImage(edit, frame, info, opened, file)}
+      />
+    ),
+    edit.session.editor,
+  );
 }
 
 function ReplaceImage({

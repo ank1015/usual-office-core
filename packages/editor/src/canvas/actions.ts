@@ -366,5 +366,6 @@ export function offInPage(action: CanvasAction, cx: ActionContext): boolean {
   return cx.session.page ? PAGE_OFF.test(action.id) : PAGE_ONLY.test(action.id);
 }
 
+// Shared by every editor on the page: the commands, run with each editor's own session (`cx`).
 /** The canvas editor's commands. Every part registers its own at load (`register.ts`). */
 export const actions = new ActionRegistry();

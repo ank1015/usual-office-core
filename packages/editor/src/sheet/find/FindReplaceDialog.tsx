@@ -1,5 +1,5 @@
 import type { Op, Sheets } from '@usual-office/core/sheets';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useFileInfo } from '../../editor/fileInfo.ts';
 import { type Editor, useEditor } from '../editor.tsx';
@@ -79,7 +79,9 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
   const dialog = useRef<HTMLDialogElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
   const focusedOpening = useRef<number>(undefined);
-  const [query, setQuery] = useState(lastQuery);
+  // Its own IDs: another editor may show its Find and Replace too.
+  const ids = useId();
+  const [query, setQuery] = useState(() => lastQuery(editor));
   const [replacement, setReplacement] = useState('');
   const [showWildcardHelp, setShowWildcardHelp] = useState(false);
   const [options, setOptions] = useState<Options>({
@@ -106,7 +108,7 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
     setLastOpened(opened);
     setLastTab(tab);
     if (panel === 'find-all') {
-      setQuery(lastQuery());
+      setQuery(lastQuery(editor));
       setOptions({ ...options, scope: 'workbook' });
       setSearched('all');
     } else if (lastTab !== tab) {
@@ -219,7 +221,7 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
   }
 
   function close() {
-    closePanel();
+    closePanel(editor);
     editor.focusGrid();
   }
 
@@ -237,7 +239,7 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
       open
       ref={dialog}
       className="sheet-dialog find-dialog"
-      aria-labelledby="find-dialog-title"
+      aria-labelledby={`${ids}-title`}
       onKeyDown={(e) => {
         if (e.key === 'Escape' && !e.defaultPrevented) {
           e.preventDefault();
@@ -246,7 +248,7 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
       }}
     >
       <header className="x-dialog-header">
-        <h2 id="find-dialog-title">Find and Replace</h2>
+        <h2 id={`${ids}-title`}>Find and Replace</h2>
         <button
           type="button"
           className="x-dialog-close sheet-tool"
@@ -263,17 +265,17 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
             type="button"
             className="sheet-tool"
             role="tab"
-            id={`find-tab-${mode}`}
+            id={`${ids}-tab-${mode}`}
             aria-selected={tab === mode}
-            aria-controls="find-tabpanel"
+            aria-controls={`${ids}-tabpanel`}
             tabIndex={tab === mode ? 0 : -1}
-            onClick={() => switchFindTab(mode)}
+            onClick={() => switchFindTab(editor, mode)}
             onKeyDown={(e) => {
               if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
               e.preventDefault();
               const other = mode === 'find' ? 'replace' : 'find';
-              switchFindTab(other);
-              document.getElementById(`find-tab-${other}`)?.focus();
+              switchFindTab(editor, other);
+              document.getElementById(`${ids}-tab-${other}`)?.focus();
             }}
           >
             {mode === 'find' ? 'Find' : 'Replace'}
@@ -281,9 +283,9 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
         ))}
       </div>
       <div
-        id="find-tabpanel"
+        id={`${ids}-tabpanel`}
         role="tabpanel"
-        aria-labelledby={`find-tab-${tab}`}
+        aria-labelledby={`${ids}-tab-${tab}`}
         className="find-body"
       >
         <div className="find-query">
@@ -296,7 +298,7 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
               value={query}
               onChange={(e) => {
                 setQuery(e.currentTarget.value);
-                rememberQuery(e.currentTarget.value);
+                rememberQuery(editor, e.currentTarget.value);
                 clearResults();
               }}
               onKeyDown={(e) => {
@@ -313,13 +315,13 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
               type="button"
               className="sheet-tool find-learn-more"
               aria-expanded={showWildcardHelp}
-              aria-controls="find-wildcard-help"
+              aria-controls={`${ids}-wildcard-help`}
               onClick={() => setShowWildcardHelp(!showWildcardHelp)}
             >
               Learn More
             </button>
           </p>
-          <p className="find-hint" id="find-wildcard-help" hidden={!showWildcardHelp}>
+          <p className="find-hint" id={`${ids}-wildcard-help`} hidden={!showWildcardHelp}>
             Use ? for one character, * for any number of characters, and ~ before ?, *, or ~ to
             search for the character itself.
           </p>

@@ -8,7 +8,6 @@ import type { DataLink, LinkPlace, Op, Range } from '@usual-office/core/sheets';
 import type { FileRecord } from '@usual-office/session/indexeddb';
 import { resolver } from '../../dataLinks/resolver.ts';
 import { linkMime, referenceAttribute } from '../../dataLinks/clipboard.ts';
-import { sourceUrl } from '../../dataLinks/commands.ts';
 import { setLiveSheets } from '../../dataLinks/live.ts';
 import { partName, rangeAddress } from '../../dataLinks/sheetSources.ts';
 import type { Resolution } from '../../dataLinks/sources.ts';
@@ -16,6 +15,8 @@ import type { Editor } from '../editor.tsx';
 import type { SheetBook } from '../SheetBook.ts';
 import { useLatest } from '../useLatest.ts';
 import { valueInput } from '../clipboard.ts';
+import { hostIn } from '../scope.ts';
+import { type Address, linkTo } from '../../host.tsx';
 
 /** JSON with its keys in order, to compare values that crossed the engines' boundaries. */
 function canonical(value: unknown): string {
@@ -267,6 +268,15 @@ export function documentLinkOps(editor: Editor, state: LinkState): Op[] {
  * are, or a hidden `_Link` name), and on the clipboard the reference, the app's address of the
  * place and the cells as ordinary Copy puts them.
  */
+/** Where a link's source is, in its workbook. */
+export function sourceAddress(ref: LinkReference): Address {
+  return {
+    book: ref.file,
+    ...(ref.part && { id: ref.part }),
+    at: 'anchor' in ref.at ? ref.at.anchor : 'sheet:' + ref.at.range,
+  };
+}
+
 export async function copySheetLink(
   editor: Editor,
   tab: string,
@@ -288,7 +298,7 @@ export async function copySheetLink(
     return {
       link: state.link,
       html: html.outerHTML,
-      url: new URL(sourceUrl(link), location.href).href,
+      url: linkTo(hostIn(editor), sourceAddress(link)),
     };
   });
   const item: Record<string, Promise<Blob>> = {

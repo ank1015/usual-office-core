@@ -529,9 +529,12 @@ function FormatOptions({ book, view }: { book: SlidesBook; view: SlidesView }) {
 }
 
 export function openFormatShape(book: SlidesBook, view: SlidesView): void {
-  openPane({
-    id: 'slides-format-options',
-    title: 'Format Options',
-    render: () => <FormatOptions book={book} view={view} />,
-  });
+  openPane(
+    {
+      id: 'slides-format-options',
+      title: 'Format Options',
+      render: () => <FormatOptions book={book} view={view} />,
+    },
+    view.editor,
+  );
 }

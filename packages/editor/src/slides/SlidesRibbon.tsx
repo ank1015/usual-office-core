@@ -74,6 +74,7 @@ import { SlideMasterTab } from './views/MasterTab.tsx';
 import { mainView, zoomOf } from './views/mode.ts';
 import { ViewButtons } from './views/ViewButtons.tsx';
 import { openZoom } from './views/ZoomDialog.tsx';
+import { useEditorInstance } from '../host.tsx';
 
 type Env = { book: SlidesBook; view: SlidesView };
 const EnvContext = createContext<Env | null>(null);
@@ -106,13 +107,15 @@ function same<T>(values: T[]): T | undefined {
 /** The selection's text formatting, from the engine (`deck.textFormat`): the range being
  * edited with what waits at the caret, or all the text of the selected objects. Worked out once
  * per change of the deck, the selection or the caret. */
-let known: { book: SlidesBook; key: string; state: TextState } | undefined;
+// By book: two editors on a page each keep their own.
+const known = new WeakMap<SlidesBook, { key: string; state: TextState }>();
 function textStateOf(book: SlidesBook, view: SlidesView): TextState {
   const { slide, objects, editing, pending } = view.state;
   const key = JSON.stringify([book.version, slide, objects, editing, pending]);
-  if (known?.book === book && known.key === key) return known.state;
+  const kept = known.get(book);
+  if (kept?.key === key) return kept.state;
   const state = readTextState(book, view);
-  known = { book, key, state };
+  known.set(book, { key, state });
   return state;
 }
 
@@ -858,6 +861,7 @@ const MASTER_TABS: readonly RibbonTabSpec[] = [
 ];
 
 /** When the pointer last went down on the slide: selections it makes choose a tab. */
+// Per page by nature: there is one pointer, and a press is in one editor at a time.
 let pointerAt = -Infinity;
 export function notePointer(): void {
   pointerAt = performance.now();
@@ -870,22 +874,23 @@ function useContextualSwitch(view: SlidesView, tab: string | undefined) {
   const objects = useView(view, (s) => s.objects);
   const editing = useView(view, (s) => s.editing?.id);
   const last = useRef({ objects, editing, switched: 0 });
+  const instance = useEditorInstance();
   useEffect(() => {
     const before = last.current;
     last.current = { ...before, objects, editing };
     if (editing) {
       if (!before.editing && performance.now() - before.switched < 600)
-        setRibbonTab({ tab: 'Home' });
+        setRibbonTab({ tab: 'Home' }, instance);
       return;
     }
     const changed =
       objects.length !== before.objects.length ||
       objects.some((id) => !before.objects.includes(id));
     if (changed && objects.length && tab && performance.now() - pointerAt < 1500) {
-      setRibbonTab({ tab });
+      setRibbonTab({ tab }, instance);
       last.current.switched = performance.now();
     }
-  }, [objects, editing, tab]);
+  }, [objects, editing, tab, instance]);
 }
 
 /** Gates each Slides ribbon tab: keeps it mounted for command search while memoizing its subtree

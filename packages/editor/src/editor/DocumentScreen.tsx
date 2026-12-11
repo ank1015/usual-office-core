@@ -108,6 +108,7 @@ export function DocumentScreen(props: {
   const [publishedSheet, publishSheet] = useState<SheetFrame>();
   const pdfOpen = usePdfOpen();
   const sheetChunk = getSheetChunk();
+  const host = useEditorHost();
   const canvasChunk = getCanvasChunk();
   const docChunk = getDocChunk();
   const slidesChunk = getSlidesChunk();
@@ -158,10 +159,10 @@ export function DocumentScreen(props: {
       sheetFrame?.sheet === manageSheet.current &&
       props.contentReady
     ) {
-      sheetChunk?.openProtection();
+      sheetChunk?.openProtection(host);
       manageSheet.current = undefined;
     }
-  }, [props.file.sheet, props.contentReady, sheetFrame, sheetChunk]);
+  }, [props.file.sheet, props.contentReady, sheetFrame, sheetChunk, host]);
 
   // The sheet's editor lives in a stable EditorStore so edits/selections never re-render DocumentScreen.
   const sheetStore = useRef(sheetFrame?.store);
@@ -176,16 +177,16 @@ export function DocumentScreen(props: {
   );
   const manageProtection = useCallback(
     (id: string) => {
-      if (props.file.sheet === id) sheetChunk?.openProtection();
+      if (props.file.sheet === id) sheetChunk?.openProtection(host);
       else manageSheet.current = id;
     },
-    [props.file.sheet, sheetChunk],
+    [props.file.sheet, sheetChunk, host],
   );
   // Sync active editor kind and `sheet-active` onto this editor's root so its dialogs, popovers,
   // and per-editor accent tokens apply without expensive `:has(...)` selectors. Another editor
   // on the page keeps its own.
   const editorKind = sheet ? 'sheet' : canvas ? 'canvas' : slides ? 'slides' : 'doc';
-  const { showKind } = useEditorHost();
+  const { showKind } = host;
   useLayoutEffect(() => {
     showKind(editorKind);
     return () => showKind(undefined);
@@ -373,7 +374,7 @@ export function DocumentScreen(props: {
                 <p role="alert">{docFrame.editor.error.message}</p>
               )}
               {canvas && canvasChunk ? (
-                <canvasChunk.CanvasErrorBoundary dialog>
+                <canvasChunk.CanvasErrorBoundary dialog editor={host}>
                   <DialogHost />
                 </canvasChunk.CanvasErrorBoundary>
               ) : (

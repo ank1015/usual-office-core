@@ -1,7 +1,6 @@
 import type { Border, CellRef } from '@usual-office/core/sheets';
-import { useSyncExternalStore } from 'react';
-
 import type { Editor } from '../editor.tsx';
+import { type InScope, perEditorStore, useSheetScope, useStore } from '../scope.ts';
 import { between } from '../gridSelection.ts';
 
 export const BORDER_TOOLS = [
@@ -15,17 +14,13 @@ export type BorderSide = 'top' | 'bottom' | 'left' | 'right';
 export type BorderDrawing = { mode: Mode; pen: Border };
 type Session = BorderDrawing & Pick<Editor, 'workbook' | 'sheet'>;
 
-let drawing: Session | undefined;
-const listeners = new Set<() => void>();
-
-function set(next: Session | undefined) {
-  drawing = next;
-  for (const render of listeners) render();
-}
+// Each editor's own (`scope.ts`).
+const drawingOf = perEditorStore<Session | undefined>(() => undefined);
 
 export function chooseBorderTool(editor: Editor, mode: Mode, pen: Border) {
   const { workbook, sheet } = editor;
-  set(
+  const drawing = drawingOf(editor).get();
+  drawingOf(editor).set(
     drawing?.mode === mode && drawing.workbook === workbook && drawing.sheet === sheet
       ? undefined
       : { workbook, sheet, mode, pen },
@@ -33,17 +28,12 @@ export function chooseBorderTool(editor: Editor, mode: Mode, pen: Border) {
   editor.focusGrid();
 }
 
-export function stopBorderDrawing() {
-  if (drawing) set(undefined);
-}
-
-function subscribe(render: () => void) {
-  listeners.add(render);
-  return () => listeners.delete(render);
+export function stopBorderDrawing(at: InScope) {
+  drawingOf(at).set(undefined);
 }
 
 export function useBorderDrawing(editor: Editor): BorderDrawing | undefined {
-  const session = useSyncExternalStore(subscribe, () => drawing);
+  const session = useStore(drawingOf(useSheetScope()));
   return session?.workbook === editor.workbook && session.sheet === editor.sheet
     ? session
     : undefined;

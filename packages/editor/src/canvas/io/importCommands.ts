@@ -37,11 +37,11 @@ async function land(
     const result = await importFiles(session, files, {
       center,
       unnamed,
-      askFaces: askFontFaces,
+      askFaces: (asks) => askFontFaces(asks, session.editor),
     });
-    if (result.message) showToast(result.message);
+    if (result.message) showToast(result.message, session.editor);
   } catch (error) {
-    showToast(importError(error));
+    showToast(importError(error), session.editor);
   }
 }
 
@@ -146,7 +146,7 @@ export async function importDropped(
   try {
     files = await droppedFiles(data);
   } catch (error) {
-    showToast(importError(error));
+    showToast(importError(error), session.editor);
     return;
   }
   await land(session, files, at, 'Dropped image');

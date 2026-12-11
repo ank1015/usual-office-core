@@ -86,7 +86,7 @@ export function Byline({ author, at }: { author: Author; at: number }) {
 export function copyLink(session: CanvasSession, thread: string) {
   void navigator.clipboard
     ?.writeText(commentAddress(session, thread))
-    .then(() => showToast('Link copied.'))
+    .then(() => showToast('Link copied.', session.editor))
     .catch(() => undefined);
 }
 

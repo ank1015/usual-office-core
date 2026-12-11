@@ -2,10 +2,12 @@
 // to a frame and `?at=` picks and flies to an anchored element (CANVAS-LINK-008); while the
 // canvas shows, the address follows the shown page, replacing the history entry, and a link to
 // it followed then goes there too. Copy Link puts the address of a frame or page on the clipboard.
-import { useEffect, useLayoutEffect } from 'react';
+// The address is the editor's host's (`host.route`, `navigate`, `linkTo`), not the page's URL.
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 import { showToast } from '../../editor/toast.tsx';
-import { hrefOf, parseRoute, type Route } from '../../route.ts';
+import { linkTo, useOptionalEditorHost } from '../../host.tsx';
+import { hrefOf, type Route } from '../../route.ts';
 import { editOf } from '../edit/controller.ts';
 import type { CanvasSession } from '../session.ts';
 import { fit, fitBoxOf } from '../stage/camera.ts';
@@ -14,30 +16,35 @@ import { stageOf } from '../stage/controller.ts';
 /** How long an anchored element's frame has to load and say where the element is. */
 const LOCATE_MS = 5000;
 
-/** The address of the tab shown now with a page and frame. */
-export function canvasAddress(place: {
-  page?: string | undefined;
-  frame?: string | undefined;
-}): string {
-  const route = parseRoute(window.location.hash);
-  if (route.page !== 'doc') return window.location.href;
-  const url = new URL(window.location.href);
-  url.hash = hrefOf({
-    page: 'doc',
+/** The address of the tab shown now with a page and frame, as its editor's host makes it. */
+export function canvasAddress(
+  session: CanvasSession,
+  place: {
+    page?: string | undefined;
+    frame?: string | undefined;
+    comment?: string | undefined;
+  },
+): string {
+  const route = session.host?.route;
+  if (!route) return '';
+  return linkTo(session.host, {
     book: route.book,
     ...(route.id && { id: route.id }),
     ...(place.page && { canvasPage: place.page }),
     ...(place.frame && { frame: place.frame }),
+    ...(place.comment && { comment: place.comment }),
   });
-  return url.href;
 }
 
-export async function copyCanvasLink(place: { page?: string; frame?: string }): Promise<void> {
+export async function copyCanvasLink(
+  session: CanvasSession,
+  place: { page?: string; frame?: string },
+): Promise<void> {
   try {
-    await navigator.clipboard.writeText(canvasAddress(place));
-    showToast('Link copied');
+    await navigator.clipboard.writeText(canvasAddress(session, place));
+    showToast('Link copied', session.editor);
   } catch {
-    showToast("The link couldn't be copied.");
+    showToast("The link couldn't be copied.", session.editor);
   }
 }
 
@@ -88,38 +95,35 @@ function goTo(session: CanvasSession, route: Extract<Route, { page: 'doc' }>): (
  * it shows; keeps the address on the shown page.
  */
 export function useCanvasAddress(session: CanvasSession, tab: string): void {
+  const host = useOptionalEditorHost();
+  const route = host?.route;
+  const routeKey = route ? hrefOf(route) : '';
+  // The editor's route as this hook last set it (the shown page), which goes nowhere new.
+  const kept = useRef<string | undefined>(undefined);
+  const latest = useRef(route);
   useLayoutEffect(() => {
-    const ours = () => {
-      const route = parseRoute(window.location.hash);
-      return route.page === 'doc' && route.id === tab ? route : undefined;
-    };
-    const first = ours();
-    let stop = first ? goTo(session, first) : () => undefined;
-    const followed = () => {
-      const route = ours();
-      if (!route) return;
-      stop();
-      stop = goTo(session, route);
-    };
-    window.addEventListener('hashchange', followed);
-    return () => {
-      window.removeEventListener('hashchange', followed);
-      stop();
-    };
-  }, [session, tab]);
+    latest.current = route;
+  });
+  useLayoutEffect(() => {
+    const now = latest.current;
+    if (!now || now.id !== tab || routeKey === kept.current) return;
+    return goTo(session, now);
+  }, [session, tab, routeKey]);
 
   useEffect(() => {
     const follow = () => {
-      const route = parseRoute(window.location.hash);
-      if (route.page !== 'doc' || route.id !== tab) return;
+      const here = latest.current;
+      if (!here || here.id !== tab) return;
       const page = session.view.page;
       // A followed link stays in the address while its frame's page shows.
       const canvas = session.canvas;
-      const named = route.frame ?? canvas.anchors().find((a) => a.id === route.at)?.frame;
+      const named = here.frame ?? canvas.anchors().find((a) => a.id === here.at)?.frame;
       if (named && canvas.frames().find((f) => f.id === named)?.page === page) return;
-      if (route.canvasPage === page && !route.frame && !route.at) return;
-      const { frame: _frame, at: _at, ...rest } = route;
-      history.replaceState(history.state, '', hrefOf({ ...rest, canvasPage: page }));
+      if (here.canvasPage === page && !here.frame && !here.at) return;
+      const { frame: _frame, at: _at, ...rest } = here;
+      const next: Route = { ...rest, canvasPage: page };
+      kept.current = hrefOf(next);
+      session.navigate(next, { replace: true });
     };
     let shown = session.view.page;
     const stop = session.subscribe(() => {

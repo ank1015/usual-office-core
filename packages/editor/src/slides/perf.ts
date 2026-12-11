@@ -4,6 +4,7 @@
 // shown) to the slide painted again, all the editor does in between included. Only the latest of
 // each is kept.
 
+// Per page by nature: the page's timings, the latest of each, as the browser's panel reads them.
 let changed: number | undefined;
 let laidOut: number | undefined;
 

@@ -5,6 +5,7 @@ import { lazy, Suspense, useEffect } from 'react';
 import { useEditorSelector, useEditorStore } from './editor.tsx';
 import { useFindNavigation } from './find/navigation.ts';
 import { closePanel, openPanel, panelOfKeys, usePanel } from './panels.ts';
+import { inEditor, useSheetScope } from './scope.ts';
 import { FunctionPicker } from './ribbon/FormulasRibbon.tsx';
 
 const LazyFindReplaceDialog = lazy(() =>
@@ -28,6 +29,7 @@ function FindNavigationWatcher() {
 export function SheetPanels() {
   const { panel, opened } = usePanel();
   const store = useEditorStore();
+  const scope = useSheetScope();
 
   useEffect(() => {
     // The cells' shortcuts open them from the cells; these keys do anywhere else in the editor
@@ -35,17 +37,19 @@ export function SheetPanels() {
     const onKey = (e: KeyboardEvent) => {
       // In the cells, their shortcuts decide (Ctrl+F does nothing while a cell is edited).
       if (e.defaultPrevented || e.target === store?.get().cellInput.current) return;
+      // Another editor's keys are its own.
+      if (!inEditor(scope, e)) return;
       const found = panelOfKeys(e);
       if (found === undefined) return;
       e.preventDefault();
-      openPanel(found);
+      openPanel(scope, found);
     };
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
-      closePanel();
+      closePanel(scope);
     };
-  }, [store]);
+  }, [store, scope]);
 
   return (
     <>
@@ -63,7 +67,7 @@ export function SheetPanels() {
           <LazyChartEditor />
         </Suspense>
       ) : panel === 'function' ? (
-        <FunctionPicker close={closePanel} />
+        <FunctionPicker close={() => closePanel(scope)} />
       ) : null}
     </>
   );

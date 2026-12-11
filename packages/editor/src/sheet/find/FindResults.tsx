@@ -1,5 +1,5 @@
 import { toA1 } from '@usual-office/core/sheets';
-import { memo } from 'react';
+import { memo, useId } from 'react';
 
 import { isFormula } from '../formula/tokens.ts';
 import { contains } from '../gridSelection.ts';
@@ -44,14 +44,15 @@ export function FindResults({
   show: (match: Match) => void;
 }) {
   const headings = ['Book', 'Sheet', 'Name', 'Cell', 'Value', 'Formula'];
+  const title = useId();
 
   return (
-    <section className="find-results" aria-labelledby="find-results-title">
-      <h3 id="find-results-title" aria-live="polite">
+    <section className="find-results" aria-labelledby={title}>
+      <h3 id={title} aria-live="polite">
         Results found ({matches.length})
       </h3>
       <div className="find-result-scroll">
-        <table aria-labelledby="find-results-title">
+        <table aria-labelledby={title}>
           <thead>
             <tr>
               {headings.map((heading) => (

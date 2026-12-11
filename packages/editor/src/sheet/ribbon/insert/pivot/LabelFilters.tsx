@@ -8,6 +8,7 @@ import { Select } from '../../Select.tsx';
 import { fieldText } from './model.ts';
 import { openDialog } from '../../hosts.tsx';
 import { RibbonDialog } from '../../RibbonDialog.tsx';
+import type { InScope } from '../../../scope.ts';
 
 type Operator =
   | 'equals'
@@ -90,6 +91,7 @@ function periodMatcher(period: string, now: Date) {
 }
 
 export function labelFilterEntries(
+  scope: InScope,
   name: string,
   date: boolean,
   values: Value[],
@@ -114,7 +116,7 @@ export function labelFilterEntries(
     ...(date ? DATES : TEXT).map(([operator, label]) => ({
       label,
       run: () =>
-        openDialog((close) => (
+        openDialog(scope, (close) => (
           <LabelRule
             name={name}
             date={date}

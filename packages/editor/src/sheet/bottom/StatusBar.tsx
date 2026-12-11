@@ -14,6 +14,7 @@ import { WorkbookStatistics } from './WorkbookStatistics.tsx';
 
 import { ZOOM_PRESETS } from './zoom.ts';
 import { openDialog } from '../ribbon/hosts.tsx';
+import { instanceIn } from '../scope.ts';
 
 /** Kept when the screen around it is drawn again: it draws again for the editor's changes. */
 export const StatusBar = memo(function StatusBar() {
@@ -56,7 +57,7 @@ export const StatusBar = memo(function StatusBar() {
         type="button"
         className="x-status-button"
         onPointerDown={(e) => e.preventDefault()}
-        onClick={() => openDialog((close) => <WorkbookStatistics close={close} />)}
+        onClick={() => openDialog(editor, (close) => <WorkbookStatistics close={close} />)}
       >
         Workbook Statistics
       </button>
@@ -141,7 +142,7 @@ export const StatusBar = memo(function StatusBar() {
         aria-label="Full Screen"
         data-tip="Full Screen"
         onPointerDown={(e) => e.preventDefault()}
-        onClick={() => setFocusView(true)}
+        onClick={() => setFocusView(true, instanceIn(editor))}
       >
         <Icon icon="full-screen" size={16} />
       </button>

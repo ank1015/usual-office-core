@@ -213,7 +213,7 @@ export function canLink(book: SlidesBook, view: SlidesView): boolean {
 /** Insert › Link, the menus' Insert Link and ⌘K. */
 export function openLink(book: SlidesBook, view: SlidesView): void {
   if (canLink(book, view))
-    openDialog((close) => <LinkDialog book={book} view={view} close={close} />);
+    openDialog((close) => <LinkDialog book={book} view={view} close={close} />, view.editor);
 }
 
 type LinkTo = { url: string } | { slide: string } | { jump: string };
@@ -433,11 +433,14 @@ function FooterPane({ book, view }: Env) {
 
 /** Insert's header and footer ⌄ › Footer or Slide Number: the Footer pane. */
 export function openFooterPane(book: SlidesBook, view: SlidesView): void {
-  openPane({
-    id: 'slides-footer',
-    title: 'Footer',
-    render: () => <FooterPane book={book} view={view} />,
-  });
+  openPane(
+    {
+      id: 'slides-footer',
+      title: 'Footer',
+      render: () => <FooterPane book={book} view={view} />,
+    },
+    view.editor,
+  );
 }
 
 /** Insert › Symbol ⌄'s 25, as PowerPoint for the web shows them. */

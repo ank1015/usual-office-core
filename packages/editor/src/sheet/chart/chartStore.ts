@@ -1,85 +1,99 @@
 // Which chart is selected (at most one), kept outside React like the open panel (`panels.ts`):
-// the chart's frame, the toolbar's Insert chart and the chart editor all read and set it.
-
-import { useSyncExternalStore } from 'react';
+// the chart's frame, the toolbar's Insert chart and the chart editor all read and set it. Each
+// editor has its own (`scope.ts`).
 
 import { closePanel, openPanel, type Panel } from '../panels.ts';
-
-let selected: string | undefined;
-const listeners = new Set<() => void>();
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-export function selectChart(id: string | undefined) {
-  if (selected === id) return;
-  selected = id;
-  for (const listener of listeners) listener();
-}
-
-export function selectedChart() {
-  return selected;
-}
-
-export function useSelectedChart(): string | undefined {
-  return useSyncExternalStore(subscribe, () => selected);
-}
-
-let rangePicking = false;
-export const chartRangePicking = () => rangePicking;
-export const useChartRangePicking = () => useSyncExternalStore(subscribe, chartRangePicking);
-export function setChartRangePicking(picking: boolean) {
-  if (rangePicking === picking) return;
-  rangePicking = picking;
-  for (const listener of listeners) listener();
-}
-
-// The chart to scroll into view once it is drawn: the one just inserted.
-let toReveal: string | undefined;
-
-export function revealChart(id: string) {
-  toReveal = id;
-}
-
-/** Whether the chart is to be scrolled into view; it is then no longer. */
-export function revealed(id: string) {
-  if (toReveal !== id) return false;
-  toReveal = undefined;
-  return true;
-}
+import { type InScope, perEditor, Store, useSheetScope, useStore } from '../scope.ts';
 
 /** Opens the chart editor on a chart. */
 export type ChartPage = 'setup' | 'customize';
-let page: ChartPage = 'setup';
-let ribbon = false;
-let editingTitle = false;
+
+type State = {
+  selected: string | undefined;
+  rangePicking: boolean;
+  page: ChartPage;
+  ribbon: boolean;
+  editingTitle: boolean;
+};
+
+const chartsOf = perEditor(() => ({
+  store: new Store<State>({
+    selected: undefined,
+    rangePicking: false,
+    page: 'setup',
+    ribbon: false,
+    editingTitle: false,
+  }),
+  // The chart to scroll into view once it is drawn: the one just inserted.
+  toReveal: undefined as string | undefined,
+}));
+
+function update(at: InScope, patch: Partial<State>) {
+  const { store } = chartsOf(at);
+  store.set({ ...store.get(), ...patch });
+}
+
+function useCharts(): State {
+  return useStore(chartsOf(useSheetScope()).store);
+}
+
+export function selectChart(at: InScope, id: string | undefined) {
+  if (selectedChart(at) !== id) update(at, { selected: id });
+}
+
+export function selectedChart(at: InScope) {
+  return chartsOf(at).store.get().selected;
+}
+
+export function useSelectedChart(): string | undefined {
+  return useCharts().selected;
+}
+
+export const chartRangePicking = (at: InScope) => chartsOf(at).store.get().rangePicking;
+export const useChartRangePicking = () => useCharts().rangePicking;
+export function setChartRangePicking(at: InScope, picking: boolean) {
+  if (chartRangePicking(at) !== picking) update(at, { rangePicking: picking });
+}
+
+export function revealChart(at: InScope, id: string) {
+  chartsOf(at).toReveal = id;
+}
+
+/** Whether the chart is to be scrolled into view; it is then no longer. */
+export function revealed(at: InScope, id: string) {
+  const charts = chartsOf(at);
+  if (charts.toReveal !== id) return false;
+  charts.toReveal = undefined;
+  return true;
+}
+
 export function useEditingChartTitle() {
-  return useSyncExternalStore(subscribe, () => editingTitle);
+  return useCharts().editingTitle;
 }
 export function useChartRibbonPane() {
-  return useSyncExternalStore(subscribe, () => ribbon);
+  return useCharts().ribbon;
 }
 export function useChartPage() {
-  return useSyncExternalStore(subscribe, () => page);
+  return useCharts().page;
 }
-export function setChartPage(next: ChartPage) {
-  page = next;
-  for (const listener of listeners) listener();
+export function setChartPage(at: InScope, next: ChartPage) {
+  update(at, { page: next });
 }
-export function editChart(id: string, tab: ChartPage = 'setup', fromRibbon = false, title = false) {
-  editingTitle = title;
-  ribbon = fromRibbon;
-  setChartPage(tab);
-  selectChart(id);
-  openPanel('chart');
+export function editChart(
+  at: InScope,
+  id: string,
+  tab: ChartPage = 'setup',
+  fromRibbon = false,
+  title = false,
+) {
+  update(at, { editingTitle: title, ribbon: fromRibbon, page: tab, selected: id });
+  openPanel(at, 'chart');
 }
 
 /** Deselects the chart, closing its editor, as clicking anywhere else does in Sheets. */
-export function leaveChart(panel: Panel | undefined) {
-  selectChart(undefined);
-  if (panel === 'chart') closePanel();
+export function leaveChart(at: InScope, panel: Panel | undefined) {
+  selectChart(at, undefined);
+  if (panel === 'chart') closePanel(at);
 }
 
 /** What belongs to charts (frames, their menus, the editor): pressing there keeps the chart. */

@@ -204,6 +204,7 @@ type CachedPath = { path: Path2D; box: PathBounds };
 
 const pathItemCache = new WeakMap<object, CachedPath>();
 const MAX_PATH_STRING_CACHE = 512;
+// Shared by every editor on the page: kept by the path's text.
 const pathStringCache = new Map<string, CachedPath>();
 
 /** Cached `Path2D` and SVG path bounds: keyed by path item identity (`WeakMap`) with a bounded

@@ -1,6 +1,6 @@
 // The option picker and editor for dropdown columns in existing workbooks.
 
-import { useSyncExternalStore } from 'react';
+import { type InScope, perEditorStore, useSheetScope, useStore } from '../scope.ts';
 
 /** Where a popup opens: under a box, in window pixels. */
 export type Anchor = { left: number; top: number; bottom: number };
@@ -11,24 +11,19 @@ export type TablePopup =
 
 type State = { popup: TablePopup | undefined };
 
-let state: State = { popup: undefined };
-const listeners = new Set<() => void>();
+// Each editor's own (`scope.ts`).
+const storeOf = perEditorStore<State>(() => ({ popup: undefined }));
 
-function set(next: State) {
-  state = next;
-  for (const listener of listeners) listener();
+export function openTablePopup(at: InScope, popup: TablePopup) {
+  storeOf(at).set({ ...storeOf(at).get(), popup });
 }
 
-export function openTablePopup(popup: TablePopup) {
-  set({ ...state, popup });
+export function tablePopup(at: InScope) {
+  return storeOf(at).get().popup;
 }
 
-export function tablePopup() {
-  return state.popup;
-}
-
-export function closeTablePopup() {
-  if (state.popup !== undefined) set({ ...state, popup: undefined });
+export function closeTablePopup(at: InScope) {
+  if (tablePopup(at) !== undefined) storeOf(at).set({ ...storeOf(at).get(), popup: undefined });
 }
 
 export function anchorOf(el: Element): Anchor {
@@ -36,11 +31,6 @@ export function anchorOf(el: Element): Anchor {
   return { left: r.left, top: r.top, bottom: r.bottom };
 }
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
 export function useTableStore(): State {
-  return useSyncExternalStore(subscribe, () => state);
+  return useStore(storeOf(useSheetScope()));
 }

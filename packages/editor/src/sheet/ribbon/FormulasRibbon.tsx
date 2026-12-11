@@ -44,7 +44,11 @@ function categoryEntries(editor: Editor, category: FunctionCategory): MenuEntry[
       },
     })),
     { type: 'divider' },
-    { label: 'Insert Function...', icon: 'formulas:insert-function', run: openInsertFunction },
+    {
+      label: 'Insert Function...',
+      icon: 'formulas:insert-function',
+      run: () => openInsertFunction(editor),
+    },
   ];
 }
 
@@ -62,7 +66,11 @@ function autoSumMenu(editor: Editor): MenuEntry[] {
     item('Max', 'MAX'),
     item('Min', 'MIN'),
     { type: 'divider' },
-    { label: 'More Functions...', icon: 'formulas:insert-function', run: openInsertFunction },
+    {
+      label: 'More Functions...',
+      icon: 'formulas:insert-function',
+      run: () => openInsertFunction(editor),
+    },
   ];
 }
 
@@ -82,7 +90,7 @@ export function FormulasRibbon() {
           icon="formulas:insert-function"
           text
           shortcut="shift+f3"
-          onClick={openInsertFunction}
+          onClick={() => openInsertFunction(editor)}
         />
         <SplitButton
           label="AutoSum"
@@ -118,7 +126,7 @@ export function FormulasRibbon() {
           icon="formulas:name-manager"
           text
           shortcut="mod+f3"
-          onClick={() => openNameManager()}
+          onClick={() => openNameManager(editor)}
         />
       </Group>
       <Group name="Formula Auditing">

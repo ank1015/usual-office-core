@@ -52,9 +52,9 @@ export function showView(book: SlidesBook, view: SlidesView, mode: ViewMode): vo
     const shown = layout ?? first?.layouts[0]?.id ?? first?.id;
     if (shown) child.show(shown);
     child.set({ drawing: undefined, focus: 'slide' });
-    setRibbonTab({ tab: 'Slide Master' });
+    setRibbonTab({ tab: 'Slide Master' }, view.editor);
   } else if (was === 'master') {
-    setRibbonTab({ tab: 'Home' });
+    setRibbonTab({ tab: 'Home' }, view.editor);
   }
   main.set({
     mode,

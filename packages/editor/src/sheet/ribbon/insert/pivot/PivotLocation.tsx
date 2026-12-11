@@ -118,7 +118,7 @@ export function PivotLocation({
     if (!editor.apply(ops)) return;
     close();
     editor.openSheet(dest, single(anchor));
-    selectPivot(pivot.id);
+    selectPivot(editor, pivot.id);
   }
   const title = move ? 'Move PivotTable' : 'Change PivotTable Data Source';
   return (

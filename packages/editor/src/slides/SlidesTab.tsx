@@ -16,8 +16,7 @@ import {
 
 import { type FileInfo, getFileStatus, publishFileStatus } from '../editor/fileInfo.ts';
 import { showToast } from '../editor/toast.tsx';
-import { useNavigate } from '../host.tsx';
-import { hrefOf, parseRoute } from '../route.ts';
+import { useEditorHost, useNavigate } from '../host.tsx';
 import { deleteWorkbook, renameWorkbook, type FileRecord } from '@usual-office/session/indexeddb';
 import { acquire, release } from '@usual-office/session';
 import { downloadPowerPoint } from './newSlides.ts';
@@ -87,8 +86,18 @@ export const SlidesTab = memo(function SlidesTab({
   titleRef: RefObject<HTMLInputElement | null>;
 }) {
   const navigate = useNavigate();
+  const host = useEditorHost();
   const [book, setBook] = useState<SlidesBook>();
   const [view] = useState(() => new SlidesView());
+  // The editor's route: the slide to open first, read when the deck opens.
+  const route = useRef(host.route);
+  useLayoutEffect(() => {
+    view.setHost(host);
+    route.current = host.route;
+  }, [view, host]);
+  useLayoutEffect(() => {
+    book?.showIn(host);
+  }, [book, host]);
   const [error, setError] = useState<string>();
   const nameStatusRef = useRef<SaveStatus>('saved');
   const updatedAtRef = useRef(file.updatedAt);
@@ -138,11 +147,9 @@ export const SlidesTab = memo(function SlidesTab({
             return;
           }
           opened = b;
-          const wanted = parseRoute(window.location.hash);
+          const wanted = route.current;
           const slides = b.deck.summary().slides;
-          const first =
-            (wanted.page === 'doc' && slides.find((s) => s.id === wanted.slide)?.id) ||
-            slides[0]?.id;
+          const first = slides.find((s) => s.id === wanted.slide)?.id ?? slides[0]?.id;
           if (first) view.show(first);
           setBook(b);
           // Dev only: the open deck, for driving the engine from the console like an agent.
@@ -182,12 +189,12 @@ export const SlidesTab = memo(function SlidesTab({
   useEffect(
     () =>
       view.subscribe(() => {
-        const route = parseRoute(window.location.hash);
+        const shown = route.current;
         const slide = view.state.slide;
-        if (route.page !== 'doc' || route.id !== file.id || !slide || route.slide === slide) return;
-        history.replaceState(history.state, '', hrefOf({ ...route, slide }));
+        if (shown.id !== file.id || !slide || shown.slide === slide) return;
+        navigate({ ...shown, slide }, { replace: true });
       }),
-    [view, file.id],
+    [view, file.id, navigate],
   );
 
   const focusEditor = useRef<() => void>(() => undefined);
@@ -247,12 +254,12 @@ export const SlidesTab = memo(function SlidesTab({
       saveNow: () => {
         titleRef.current?.blur();
         void book?.flush().then(
-          () => showToast('Saved'),
+          () => showToast('Saved', host),
           () => undefined,
         );
       },
     }),
-    [book, file, name, docs, rename, titleRef, navigate],
+    [book, file, name, docs, rename, titleRef, navigate, host],
   );
   const frame = useMemo<SlidesFrame>(
     () => ({ book, view, info, requestedName, nameFailed: false, focus }),

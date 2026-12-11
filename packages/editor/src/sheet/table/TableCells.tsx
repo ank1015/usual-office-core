@@ -217,7 +217,12 @@ function tableLook(
               onPointerDown={press(editor, row, col)}
               onClick={(e) => {
                 const box = e.currentTarget.getBoundingClientRect();
-                openFilterMenu(col, { x: box.left, y: box.bottom }, tableDataRange(table));
+                openFilterMenu(
+                  editor(),
+                  col,
+                  { x: box.left, y: box.bottom },
+                  tableDataRange(table),
+                );
               }}
             >
               <FilterIcon state="none" />
@@ -341,7 +346,7 @@ function tableLook(
               tabIndex={-1}
               onPointerDown={onPress}
               onClick={(e) =>
-                openTablePopup({
+                openTablePopup(editor(), {
                   kind: 'picker',
                   table: table.id,
                   row,

@@ -94,7 +94,7 @@ export function HeaderMenu({
         {
           label: 'Custom',
           disabled,
-          run: () => openDialog((close) => <SizeDialog axis={axis} close={close} />),
+          run: () => openDialog(editor, (close) => <SizeDialog axis={axis} close={close} />),
         },
       ],
     },
@@ -112,7 +112,7 @@ export function HeaderMenu({
           clearContents(editor),
         ],
         visibility,
-        [formatItem(), changesItem(editor)],
+        [formatItem(editor), changesItem(editor)],
       ]}
     />
   );

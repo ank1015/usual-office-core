@@ -13,6 +13,7 @@ import {
 import type { MenuEntry } from '../../../editor/ribbon/menu.tsx';
 import { openDialog } from '../hosts.tsx';
 import { RibbonDialog } from '../RibbonDialog.tsx';
+import type { InScope } from '../../scope.ts';
 
 export { STANDARD, Swatches };
 export const themeGrid = () => baseThemeGrid(themeColors());
@@ -161,11 +162,19 @@ function MoreColors({
 }
 
 /** Opens More Colors…, which asks for any colour. */
-export function openMoreColors(value: string | undefined, onPick: (color: string) => void) {
-  openDialog((close) => <MoreColors value={value} onPick={onPick} close={close} />);
+export function openMoreColors(
+  scope: InScope,
+  value: string | undefined,
+  onPick: (color: string) => void,
+) {
+  openDialog(scope, (close) => <MoreColors value={value} onPick={onPick} close={close} />);
 }
 
-export function colorEntries(options: {
+export function colorEntries({
+  scope,
+  ...options
+}: {
+  scope: InScope;
   value: string | undefined;
   onPick: (color: string | null) => void;
   none: 'No Fill' | 'Automatic' | undefined;
@@ -176,6 +185,6 @@ export function colorEntries(options: {
     theme: themeColors(),
     automaticTop: true,
     eyedropper: false,
-    more: openMoreColors,
+    more: (value, onPick) => openMoreColors(scope, value, onPick),
   });
 }

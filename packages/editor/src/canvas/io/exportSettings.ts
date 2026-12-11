@@ -20,6 +20,7 @@ export function readExportSettings(raw: string | null): ExportSettings {
   }
 }
 
+// Shared by every editor on the page, as the stored settings are: they are the person's.
 let unsaved: ExportSettings | undefined;
 
 export function exportSettings(): ExportSettings {

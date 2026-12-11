@@ -18,7 +18,7 @@ export function drawingCommands(
   const stack = objectStack(editor.workbook.charts(sheet), drawings);
   const self = { kind: 'drawing' as const, id: drawing.id };
   const can = (how: Arrange) => arranged(stack, self, how) !== undefined;
-  const chosen = () => drawings.filter((item) => objects().drawings.includes(item.id));
+  const chosen = () => drawings.filter((item) => objects(editor).drawings.includes(item.id));
   function set(next: Partial<Drawing>) {
     apply({ type: 'setDrawing', sheet, drawing: { ...drawing, ...next } });
   }
@@ -42,7 +42,7 @@ export function drawingCommands(
     {
       label: 'Alt Text…',
       icon: 'layout:info',
-      run: () => openDialog((close) => <DrawingAltText drawing={drawing} close={close} />),
+      run: () => openDialog(editor, (close) => <DrawingAltText drawing={drawing} close={close} />),
     },
     ...(content.type === 'picture'
       ? ([
@@ -50,7 +50,7 @@ export function drawingCommands(
             label: 'Crop',
             icon: 'picture:crop',
             run: () =>
-              openDialog((close) => (
+              openDialog(editor, (close) => (
                 <DrawingCrop
                   drawing={drawing}
                   close={close}
@@ -153,7 +153,7 @@ export function drawingCommands(
         {
           label: 'More Rotation Options…',
           run: () =>
-            openDialog((close) => (
+            openDialog(editor, (close) => (
               <DrawingRotation
                 rotation={drawing.rotation ?? 0}
                 save={(rotation) => set({ rotation })}

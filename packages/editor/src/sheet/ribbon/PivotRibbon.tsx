@@ -162,10 +162,10 @@ export function PivotAnalyzeRibbon() {
       )
     )
       return;
-    showToast(all ? 'All PivotTables refreshed' : 'PivotTable refreshed');
+    showToast(editor, all ? 'All PivotTables refreshed' : 'PivotTable refreshed');
   };
   const locate = (move: boolean) =>
-    openDialog((close) => <PivotLocation pivot={pivot} move={move} close={close} />);
+    openDialog(editor, (close) => <PivotLocation pivot={pivot} move={move} close={close} />);
   return (
     <RibbonTab label="PivotTable Analyze tools">
       <Group name="PivotTable">
@@ -226,14 +226,16 @@ export function PivotAnalyzeRibbon() {
           icon="insert:area-rows"
           pressed={pane === PIVOT_PANE}
           text
-          onClick={() => (pane === PIVOT_PANE ? closePane() : openPivotFields(pivot.id))}
+          onClick={() =>
+            pane === PIVOT_PANE ? closePane(editor) : openPivotFields(editor, pivot.id)
+          }
         />
         <Button
           label="Settings"
           icon="layout:info"
           text
           onClick={() =>
-            openPane({
+            openPane(editor, {
               id: 'pivot-settings',
               title: 'PivotTable Settings',
               render: (close) => <PivotSettings close={close} />,

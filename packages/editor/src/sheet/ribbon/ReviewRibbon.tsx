@@ -36,8 +36,10 @@ import {
 } from '../../editor/ribbon/controls.tsx';
 import './review.css';
 import { closePane, openDialog, usePaneId } from './hosts.tsx';
+import type { InScope } from '../scope.ts';
 
-const statistics = () => openDialog((close) => <WorkbookStatistics close={close} />);
+const statistics = (scope: InScope) =>
+  openDialog(scope, (close) => <WorkbookStatistics close={close} />);
 
 function noteEntries(editor: Editor, all: boolean): MenuEntry[] {
   const { row, col } = editor.selection.active;
@@ -114,7 +116,7 @@ export function ReviewRibbon() {
           icon="review:show-comments"
           text
           pressed={commentsOpen}
-          onClick={() => (commentsOpen ? closePane() : openCommentsPane())}
+          onClick={() => (commentsOpen ? closePane(editor) : openCommentsPane(editor))}
         />
         <Button
           label="Previous Comment"
@@ -141,7 +143,7 @@ export function ReviewRibbon() {
           icon="review:show-changes"
           text
           keywords={['changes', 'activity', 'who changed', 'edits']}
-          onClick={() => showChanges()}
+          onClick={() => showChanges(editor)}
         />
         <Button
           label="Version History"
@@ -163,7 +165,7 @@ export function ReviewRibbon() {
           label="Workbook Statistics"
           icon="review:workbook-statistics"
           text
-          onClick={statistics}
+          onClick={() => statistics(editor)}
         />
       </Group>
       <ProtectGroup />

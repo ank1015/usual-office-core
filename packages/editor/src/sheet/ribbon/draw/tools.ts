@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { type InScope, perEditorStore, useSheetScope, useStore } from '../../scope.ts';
 import type { DrawingContent } from '@usual-office/core/sheets';
 
 export type Ink = Extract<DrawingContent, { type: 'ink' }>;
@@ -54,24 +54,19 @@ const defaults = {
   },
   recent: ['#00ff00', '#00ffff', '#ff00ff', '#ff9933'],
 };
-let state = defaults;
-const listeners = new Set<() => void>();
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+// Each editor's own (`scope.ts`): its tool and pens.
+const toolsOf = perEditorStore(() => defaults);
+function set(at: InScope, patch: Partial<typeof defaults>) {
+  const store = toolsOf(at);
+  store.set({ ...store.get(), ...patch });
 }
-function set(patch: Partial<typeof state>) {
-  state = { ...state, ...patch };
-  for (const listener of listeners) listener();
-}
-export const useInkTools = () => useSyncExternalStore(subscribe, () => state);
-export const selectTool = (tool: Tool) => set({ tool });
-export const toggleTouch = () => set({ touch: !state.touch });
-export function setPen(pen: Pen, patch: Partial<{ color: string; width: number }>) {
+export const useInkTools = () => useStore(toolsOf(useSheetScope()));
+export const selectTool = (at: InScope, tool: Tool) => set(at, { tool });
+export const toggleTouch = (at: InScope) => set(at, { touch: !toolsOf(at).get().touch });
+export function setPen(at: InScope, pen: Pen, patch: Partial<{ color: string; width: number }>) {
+  const state = toolsOf(at).get();
   const recent = patch.color
     ? [patch.color, ...state.recent.filter((c) => c !== patch.color)].slice(0, 4)
     : state.recent;
-  set({ pens: { ...state.pens, [pen]: { ...state.pens[pen], ...patch } }, recent });
+  set(at, { pens: { ...state.pens, [pen]: { ...state.pens[pen], ...patch } }, recent });
 }

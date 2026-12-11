@@ -16,13 +16,14 @@ import {
 import './spelling.css';
 import { openPane } from '../ribbon/hosts.tsx';
 
+// Shared by every editor on the page: it only makes each check's key unique.
 let check = 0;
 
 export function openSpelling(editor: Editor) {
   const { sheet, opening, view, selection } = editor;
   const order = spellingOrder(view.cells, selection, view.merges);
   const key = ++check;
-  openPane({
+  openPane(editor, {
     id: 'spelling',
     title: 'Spelling',
     render: (close) => <SpellingPane key={key} {...{ sheet, opening, order, close }} />,

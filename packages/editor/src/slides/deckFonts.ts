@@ -5,6 +5,7 @@ import type { Deck } from '@usual-office/core/slides';
 
 import { forgetMeasures } from './measure.ts';
 
+// Shared by every editor on the page: the faces added to the page's `document.fonts`.
 const added = new Set<string>();
 
 /** Adds the deck's embedded font faces the page has not added yet. */

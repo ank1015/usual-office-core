@@ -29,6 +29,7 @@ import {
   useNotes,
 } from './notes.ts';
 import './notes.css';
+import { surfaceOf } from '../scope.ts';
 
 /** How far right of its cell, and how far above its top, the box is. */
 const OFFSET_X = 2;
@@ -40,8 +41,9 @@ const DEFAULT_BOX: Geometry = { x: 0, y: 0, width: 210, height: 150 };
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
 /** A cell of the grid under the pointer, read from the cell drawn there. */
-function cellUnder(target: EventTarget | null): CellRef | undefined {
-  if (!(target instanceof Element)) return;
+/** The cell under the pointer, if it is one of this editor's (in `surface`). */
+function cellUnder(target: EventTarget | null, surface: Node): CellRef | undefined {
+  if (!(target instanceof Element) || !surface.contains(target)) return;
   const label = target.closest('.grid [role="gridcell"]')?.getAttribute('aria-label');
   return label ? fromA1(label) : undefined;
 }
@@ -55,6 +57,7 @@ export function NoteBoxes() {
 
 function NoteBoxesActive() {
   const editor = useEditor();
+  const { scope } = editor;
   const { toggled, all, editing, peek } = useNotes();
   const notes = notesOf(editor);
   const { sheet } = editor;
@@ -79,13 +82,13 @@ function NoteBoxesActive() {
 
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
-      const at = cellUnder(e.target);
+      const at = cellUnder(e.target, surfaceOf(scope));
       const over = at !== undefined && noteAt(notesNow.current, at.row, at.col) !== undefined;
       setHover((was) => (!over ? undefined : was?.row === at.row && was.col === at.col ? was : at));
     };
     document.addEventListener('pointermove', onMove);
     return () => document.removeEventListener('pointermove', onMove);
-  }, [notesNow]);
+  }, [notesNow, scope]);
 
   // Previous or Next Note's note shows until another cell is chosen.
   const peeking =
@@ -93,8 +96,8 @@ function NoteBoxesActive() {
     peek.sheet === sheet &&
     (peek.from === editor.selection || (peek.row === active.row && peek.col === active.col));
   useEffect(() => {
-    if (peek !== undefined && !peeking) clearPeek();
-  }, [peek, peeking]);
+    if (peek !== undefined && !peeking) clearPeek(editor.scope);
+  }, [peek, peeking, editor.scope]);
 
   const boxes = notes
     .filter(
@@ -135,7 +138,8 @@ function NoteBoxesActive() {
 
 /** Places a note's box beside its cell, and the line from the cell's corner to it. */
 function place(box: HTMLElement, line: SVGSVGElement, at: CellRef, geometry: Geometry) {
-  const grid = document.querySelector<HTMLElement>('[role="grid"]');
+  // This editor's grid, not another's on the page.
+  const grid = (box.closest('.uo-editor') ?? document).querySelector<HTMLElement>('[role="grid"]');
   const label = toA1(at.row, at.col);
   const cell = grid?.querySelector<HTMLElement>(`[role="gridcell"][aria-label="${label}"]`);
   const view = grid?.getBoundingClientRect();
@@ -339,7 +343,7 @@ function NoteEditor({
       value={text}
       onChange={(e) => setText(e.currentTarget.value)}
       onBlur={() => {
-        closeNoteEdit();
+        closeNoteEdit(editor);
         saveNote(editor, at, initial === undefined && text.trim() === prefix.trim() ? '' : text);
       }}
       onKeyDown={(e) => {

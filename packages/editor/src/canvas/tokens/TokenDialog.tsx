@@ -298,5 +298,8 @@ function TokenDialog({
 
 /** Opens the Token dialog: a new token of `kind`, or `token` to edit. */
 export function openTokenDialog(session: CanvasSession, kind: TokenKind, token?: Token) {
-  openDialog((close) => <TokenDialog session={session} kind={kind} token={token} close={close} />);
+  openDialog(
+    (close) => <TokenDialog session={session} kind={kind} token={token} close={close} />,
+    session.editor,
+  );
 }

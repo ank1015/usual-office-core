@@ -4,10 +4,13 @@ import { type Op, type Range, type Sheets } from '@usual-office/core/sheets';
 import { cellKey, type Editor, useEditor } from '../editor.tsx';
 import { contains, type Selection, sameRange } from '../gridSelection.ts';
 import { hrefOf, resolvePlace, typedLink } from './linkUrl.ts';
+import { hostIn } from '../scope.ts';
+import { openLink } from '../../host.tsx';
 
 type Cell = { sheet: string; row: number; col: number };
 
 const EMPTY_LINKS = new Map<string, string>();
+// Shared by every editor on the page: kept by workbook and versions, read again for another.
 // The links of one sheet as of one change, kept for the panes that draw it.
 let cache:
   { workbook: Sheets; sheet: string; version: number; links: Map<string, string> } | undefined;
@@ -83,7 +86,7 @@ function goToPlace(editor: Editor, url: string) {
 /** Opens a link: a place in the workbook here, anything else in a new tab. */
 export function followLink(editor: Editor, url: string) {
   if (url.startsWith('#')) goToPlace(editor, url);
-  else window.open(hrefOf(url), '_blank', 'noopener,noreferrer');
+  else openLink(hostIn(editor), hrefOf(url));
 }
 
 export type { Cell };

@@ -16,6 +16,7 @@ import { subscribeMeasures } from './measure.ts';
 import { changeStarts } from './perf.ts';
 import { GONE, slidesAssets, type OpenWorkbook, type OpenedTab } from '@usual-office/session';
 import { addedAssets, slidesEngine, VERSION_MS } from '@usual-office/session/indexeddb';
+import { currentEditor, type EditorInstance } from '../host.tsx';
 
 export type SaveStatus = 'saved' | 'saving' | 'failed';
 
@@ -241,6 +242,16 @@ export function coalesceSlidesUndoOps(reverse: readonly Op[], existing: readonly
 }
 
 export class SlidesBook {
+  #editor: EditorInstance | undefined;
+  /** The editor the deck is shown in: where its dialogs, panes and toasts show. Until it is
+   * shown, the one the person works in. */
+  get editor(): EditorInstance {
+    return this.#editor ?? currentEditor();
+  }
+  /** The editor showing the deck gives itself. */
+  showIn(editor: EditorInstance | undefined): void {
+    this.#editor = editor;
+  }
   readonly workbook: OpenWorkbook;
   readonly tab: string;
   #deck: Deck | undefined;
@@ -290,7 +301,7 @@ export class SlidesBook {
       dropped: (change, error) => {
         if (!touches(change, tab)) return;
         this.#forget();
-        if (error !== GONE) showToast('A workbook change conflicted with this edit.');
+        if (error !== GONE) showToast('A workbook change conflicted with this edit.', this.editor);
         this.#changed();
       },
       reversed: (change) => {
@@ -530,7 +541,7 @@ export class SlidesBook {
     } catch {
       // What it would put back no longer fits the deck: the history is of no more use.
       this.#forget();
-      showToast("This can't be undone.");
+      showToast("This can't be undone.", this.editor);
       this.#notify();
     }
   }

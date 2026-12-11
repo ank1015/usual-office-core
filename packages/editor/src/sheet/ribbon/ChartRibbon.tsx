@@ -7,6 +7,7 @@ import { CHART_SECTIONS, presetNamed, chartChoices } from './insert/galleries.ts
 import { hasDataTable, withDataTable } from '../chart/look.ts';
 import { withChartPreset } from '../chart/insertChart.ts';
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
+import { useSheetScope } from '../scope.ts';
 
 const ACCENTS = ['#4472c4', '#ed7d31', '#70ad47', '#5b9bd5', '#a5a5a5', '#ffc000'];
 
@@ -22,10 +23,11 @@ function useChart() {
 }
 
 function ChartTools({ format }: { format: boolean }) {
+  const scope = useSheetScope();
   const { chart, update } = useChart();
   if (!chart) return null;
   const { spec, id } = chart;
-  const pane = () => editChart(id, 'customize', true);
+  const pane = () => editChart(scope, id, 'customize', true);
   const range = specRange(spec);
   const cut = cutOf(spec);
   const axis = (field: 'horizontalAxis' | 'verticalAxis', grid: boolean) => {
@@ -85,7 +87,7 @@ function ChartTools({ format }: { format: boolean }) {
               appearance: { ...spec.appearance, titlePosition: 'above' },
             }),
         },
-        { label: 'Edit Chart Title…', run: () => editChart(id, 'customize', true, true) },
+        { label: 'Edit Chart Title…', run: () => editChart(scope, id, 'customize', true, true) },
       ],
     },
     {
@@ -169,7 +171,7 @@ function ChartTools({ format }: { format: boolean }) {
               label="Select Data"
               icon="data:pick-range"
               text
-              onClick={() => editChart(id, 'setup', true)}
+              onClick={() => editChart(scope, id, 'setup', true)}
             />
           </Group>
           <Group name="Change Chart Type">
