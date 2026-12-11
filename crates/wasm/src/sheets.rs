@@ -16,31 +16,6 @@ pub fn protection_hash(password: &str, salt: &[u8]) -> Result<String, JsError> {
     to_json_str(&usual_sheets::PasswordHash::new(password, salt, 100_000).map_err(error)?)
 }
 
-/// Result of exporting an `.xlsx` workbook: raw bytes plus omitted feature notes (JSON).
-#[cfg(feature = "files")]
-#[wasm_bindgen]
-#[derive(Debug)]
-pub struct XlsxExport {
-    bytes: Vec<u8>,
-    omitted_json: String,
-}
-
-#[cfg(feature = "files")]
-#[wasm_bindgen]
-impl XlsxExport {
-    /// Takes ownership of the `.xlsx` bytes without copying.
-    #[wasm_bindgen(js_name = takeBytes)]
-    pub fn take_bytes(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.bytes)
-    }
-
-    /// JSON array of omitted feature descriptions.
-    #[wasm_bindgen(js_name = omittedJson)]
-    pub fn omitted_json(&self) -> String {
-        self.omitted_json.clone()
-    }
-}
-
 /// What one person or agent applying changes to a workbook has unlocked (CHANGE-SAME-003),
 /// held in the module's memory: give it to a workbook with `swapAccess`. Call `free()` when
 /// done with it.
@@ -182,48 +157,6 @@ impl Workbook {
     #[must_use]
     pub fn asset_ids(&self) -> Vec<String> {
         self.inner.asset_ids().into_iter().collect()
-    }
-
-    /// Decode Excel on the importing worker; returns JSON `[content, omitted]`.
-    ///
-    /// # Errors
-    /// When the bytes cannot be read as an Excel workbook.
-    #[cfg(feature = "files")]
-    #[wasm_bindgen(js_name = readXlsx)]
-    pub fn read_xlsx(bytes: &[u8], prefix: &str) -> Result<String, JsError> {
-        let (book, omitted) = usual_sheets::xlsx::read_with_prefix(bytes, prefix).map_err(error)?;
-        to_json_str(&(usual_sheets::file::to_json(&book), omitted))
-    }
-
-    /// Prepare a single replaceWorkbook edit containing all the new sheets.
-    ///
-    /// # Errors
-    /// When either workbook snapshot cannot be read or combined.
-    #[cfg(feature = "files")]
-    #[wasm_bindgen(js_name = appendImported)]
-    pub fn append_imported(
-        existing: &str,
-        source: &str,
-        names: Vec<String>,
-    ) -> Result<String, JsError> {
-        let dest = read_file(existing)?;
-        let source = read_file(source)?;
-        let combined = usual_sheets::xlsx::append(dest, source, names).map_err(error)?;
-        Ok(usual_sheets::file::to_json(&combined))
-    }
-
-    /// Writes the workbook to Excel `.xlsx` bytes and omitted notes.
-    ///
-    /// # Errors
-    /// When writing the workbook fails.
-    #[cfg(feature = "files")]
-    #[wasm_bindgen(js_name = toXlsx)]
-    pub fn to_xlsx(&self) -> Result<XlsxExport, JsError> {
-        let (bytes, omitted) = usual_sheets::xlsx::write(&self.inner).map_err(error)?;
-        Ok(XlsxExport {
-            bytes,
-            omitted_json: to_json_str(&omitted)?,
-        })
     }
 
     /// The workbook's file, at the current version.

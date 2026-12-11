@@ -273,8 +273,7 @@
     /* ─── Sheet dialog & task pane overrides ──────────────────────────────────────────────── */
 
     :scope .sheet-dialog,
-    :scope .x-dialog.sheet-dialog,
-    :scope .merge-dialog {
+    :scope .x-dialog.sheet-dialog {
       width: min(560px, calc(100vw - 32px));
     }
 

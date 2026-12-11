@@ -45,13 +45,6 @@ const encoder = new TextEncoder();
 
 let ioLoading: Promise<void> | undefined;
 let ioLoaded = false;
-let assetSink: ((bytes: Uint8Array) => void) | undefined;
-
-/** Registers a sink (used by `@usual-office/core` on the main thread) so legacy import helpers
- * mirror extracted assets into `usual-wasm`'s page store without `io.ts` importing `usual-wasm`. */
-export function registerIoAssetSink(sink: (bytes: Uint8Array) => void): void {
-  assetSink = sink;
-}
 
 /** Lazily fetches and instantiates `usual_wasm_io_bg.wasm` once (for Office import/export). */
 export function loadIo(): Promise<void> {
@@ -114,7 +107,6 @@ function consumeImportedOffice(imported: ImportedOffice): string {
   const { json, assets } = consumeImportedOfficeWithAssets(imported);
   for (const [id, bytes] of Object.entries(assets)) {
     putPageAsset(id, bytes);
-    assetSink?.(bytes);
   }
   return json;
 }

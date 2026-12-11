@@ -126,27 +126,6 @@ function watched(workbook: Editor['workbook'], sheet: string, version: number) {
   }
 }
 
-/** The links the cells of a range name, each once. */
-export function linksIn(editor: Editor, sheet: string, ranges: Range[]): LinkPlace[] {
-  const places: LinkPlace[] = [];
-  for (const use of editor.workbook.dataLinks()) {
-    const place = placeOf(use.link);
-    if (
-      place &&
-      use.cells.some(
-        (c) =>
-          c.sheet === sheet &&
-          ranges.some(
-            (r) =>
-              c.row >= r.startRow && c.row <= r.endRow && c.col >= r.startCol && c.col <= r.endCol,
-          ),
-      )
-    )
-      places.push(place);
-  }
-  return places;
-}
-
 /** Update Link and Edit Links' Update Now: the links resolved now, as one undoable step. */
 export async function updateSheetLinks(editor: Editor, places: LinkPlace[], consumer?: string) {
   const current = places.flatMap((p) => editor.workbook.dataLink(p.part, p.anchor) ?? []);

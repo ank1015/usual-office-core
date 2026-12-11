@@ -436,32 +436,6 @@ export async function slidesAssets(
 }
 
 /**
- * A canvas's content as JSON without asset bytes, plus its asset mappings.
- */
-export async function canvasContent(
-  session: WorkbookSession,
-  canvas: Canvas,
-  known: Map<string, string>,
-): Promise<{ json: string; assets: CanvasAsset[] }> {
-  const json = canvas.toJson({ assetData: false });
-  const assets = await canvasAssets(session, canvas, known);
-  return { json, assets };
-}
-
-/**
- * A deck's content as JSON without asset bytes, plus its asset mappings.
- */
-export async function slidesContent(
-  session: WorkbookSession,
-  deck: Deck,
-  known: Map<string, string>,
-): Promise<{ json: string; assets: CanvasAsset[] }> {
-  const json = deck.toJson({ assetData: false });
-  const assets = await slidesAssets(session, deck, known);
-  return { json, assets };
-}
-
-/**
  * Canvas operations as a change carries them: an asset's bytes are named by their asset ID, the
  * page given them first (CHANGE-ASSET-003). `known` learns which asset each added asset's bytes
  * are.

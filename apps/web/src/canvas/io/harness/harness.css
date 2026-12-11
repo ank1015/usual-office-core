@@ -9,7 +9,6 @@ body,
 .harness-page {
   --x-green: var(--uo-accent);
   --x-green-hover: var(--uo-accent-hover);
-  --x-green-pressed: var(--uo-accent-pressed);
   --x-green-text: var(--uo-accent-text);
   --x-green-soft: #efe0f7;
   --x-green-line: #d3b0e6;

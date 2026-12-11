@@ -90,36 +90,6 @@ export function rangeText(sheetName: string, range: Range, rows: number, columns
   return `${sheetPrefix(sheetName)}${addressOf(range, kind)}`;
 }
 
-/**
- * The link to the range a person typed in the range picker (`Sheet2!A1:B4`, or `A1:B4` on the
- * sheet `current`); `undefined` when it names no range of the workbook.
- */
-export function placeFromText(
-  workbook: Workbook,
-  sheets: SheetInfo[],
-  current: string,
-  input: string,
-): string | undefined {
-  const text = input.trim();
-  const named = /^(?:'((?:[^']|'')+)'|([^'!]+))!(.+)$/.exec(text);
-  const name = named === null ? undefined : (named[1]?.replaceAll("''", "'") ?? named[2]);
-  const address = named === null ? text : (named[3] ?? '');
-  const sheet =
-    name === undefined
-      ? sheets.find((s) => s.id === current)
-      : sheets.find((s) => s.name.toLowerCase() === name.toLowerCase());
-  if (sheet === undefined || address === '') return;
-  const { rowCount, columnCount } = workbook.layout(sheet.id);
-  const range = parseSelection(address, rowCount, columnCount);
-  if (range === undefined) return;
-  const kind = /^[a-z]+:[a-z]+$/i.test(address)
-    ? 'col'
-    : /^\d+:\d+$/.test(address)
-      ? 'row'
-      : 'cell';
-  return placeUrl(sheet.id, range, kind);
-}
-
 /** Putting text in a cell, made a link too when the text is an address. */
 export function withTypedLink(op: SetCell): Op[] {
   const url = typedLink(op.input);

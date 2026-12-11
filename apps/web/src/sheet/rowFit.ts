@@ -100,11 +100,6 @@ export function needsCellFit(format: CellFormat) {
   return format.wrap === 'wrap' || (format.rotation ?? 0) !== 0;
 }
 
-/** Whether a cell in the format may need a taller row than the default. */
-export function mayFit(format: CellFormat) {
-  return needsCellFit(format) || ownsLine(format);
-}
-
 /** True when two `AxisRun` lists describe the exact same row heights and visibility. */
 export function sameAxisRuns(a: readonly AxisRun[], b: readonly AxisRun[]): boolean {
   if (a === b) return true;

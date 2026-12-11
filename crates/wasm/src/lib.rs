@@ -1,11 +1,11 @@
 //! Browser bindings for the local document, spreadsheet, canvas, slides and book engines.
 #![cfg_attr(
     not(all(
+        feature = "book-core",
         feature = "docs",
         feature = "sheets",
         feature = "canvas",
-        feature = "slides",
-        feature = "book"
+        feature = "slides"
     )),
     allow(dead_code)
 )]
@@ -22,8 +22,7 @@ mod changes;
     feature = "docs",
     feature = "sheets",
     feature = "canvas",
-    feature = "slides",
-    feature = "book"
+    feature = "slides"
 ))]
 mod checkpoint;
 #[cfg(feature = "sheets")]
@@ -368,16 +367,6 @@ impl Document {
         to_json_str(&self.inner.suggest_edits(&ops, &mark).map_err(error)?)
     }
 
-    /// A document's Word file (.docx), as its bytes.
-    ///
-    /// # Errors
-    ///
-    /// When the document cannot be serialized.
-    #[cfg(feature = "files")]
-    pub fn docx(&self, title: &str) -> Result<Vec<u8>, JsError> {
-        self.inner.docx(title).map_err(error)
-    }
-
     /// The built-in table styles (JSON).
     ///
     /// # Errors
@@ -415,41 +404,6 @@ impl Document {
         let ops = Op::vec_from_json_str(ops).map_err(json_error)?;
         to_json_str(&self.inner.range_after(range, &ops).map_err(error)?)
     }
-}
-
-/// Reads a Word document (JSON).
-///
-/// # Errors
-/// When it is not a Word file this reads.
-#[cfg(all(feature = "docs", feature = "files"))]
-#[wasm_bindgen(js_name = docFromDocx)]
-pub fn doc_from_docx(bytes: &[u8]) -> Result<String, JsError> {
-    let read = usual_core::doc_from_docx(bytes).map_err(error)?;
-    to_json_str(&read)
-}
-
-#[cfg(all(feature = "docs", feature = "files"))]
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Snapshot {
-    content: String,
-    left_out: usual_core::DocxLeftOut,
-}
-
-/// Read Word directly into a native snapshot for local storage (JSON). The intermediate document
-/// stays in wasm, including image data and embedded parts.
-///
-/// # Errors
-/// When the Word file cannot be read or the document cannot be validated.
-#[cfg(all(feature = "docs", feature = "files"))]
-#[wasm_bindgen(js_name = snapshotFromDocx)]
-pub fn snapshot_from_docx(bytes: &[u8]) -> Result<String, JsError> {
-    let read = usual_core::doc_from_docx(bytes).map_err(error)?;
-    let model = usual_core::Document::from_doc(read.doc, read.comments).map_err(error)?;
-    to_json_str(&Snapshot {
-        content: timed!(model.to_json()),
-        left_out: read.left_out,
-    })
 }
 
 /// Encodes a [`usual_base::Error`] in the canonical JSON wire format:

@@ -5,9 +5,7 @@
 
 use serde::Serialize;
 use serde_json::value::RawValue;
-use usual_base::{
-    CheckpointDelta, FxBuildHasher, FxHashMap, pack_checkpoint, pack_checkpoint_batch,
-};
+use usual_base::{FxBuildHasher, FxHashMap, pack_checkpoint, pack_checkpoint_batch};
 use usual_book::{ApplyChangeOptions, PartFilter, WorkbookRuntime as InnerRuntime};
 use wasm_bindgen::prelude::*;
 
@@ -96,115 +94,6 @@ fn parse_apply_options(options_json: Option<&str>) -> Result<ApplyChangeOptions<
         }
     }
     Ok(opts)
-}
-
-/// One target's chunked binary checkpoint delta returned by [`WorkerRuntime`].
-#[wasm_bindgen]
-#[derive(Debug)]
-pub struct WorkerCheckpointDelta {
-    target: String,
-    manifest: Vec<u8>,
-    dirty_keys: Vec<String>,
-    dirty_data: Vec<u8>,
-    dirty_lengths: Vec<u32>,
-    deleted: Vec<String>,
-}
-
-impl WorkerCheckpointDelta {
-    fn from_delta(target: String, delta: CheckpointDelta) -> Self {
-        let total: usize = delta.dirty.iter().map(|(_, b)| b.len()).sum();
-        let mut dirty_keys = Vec::with_capacity(delta.dirty.len());
-        let mut dirty_data = Vec::with_capacity(total);
-        let mut dirty_lengths = Vec::with_capacity(delta.dirty.len());
-        for (k, v) in delta.dirty {
-            dirty_keys.push(k);
-            dirty_lengths.push(v.len() as u32);
-            dirty_data.extend_from_slice(&v);
-        }
-        Self {
-            target,
-            manifest: delta.manifest,
-            dirty_keys,
-            dirty_data,
-            dirty_lengths,
-            deleted: delta.deleted,
-        }
-    }
-}
-
-#[wasm_bindgen]
-impl WorkerCheckpointDelta {
-    #[must_use]
-    pub fn target(&self) -> String {
-        self.target.clone()
-    }
-
-    #[wasm_bindgen(js_name = takeManifest)]
-    pub fn take_manifest(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.manifest)
-    }
-
-    #[wasm_bindgen(js_name = takeDirtyKeys)]
-    pub fn take_dirty_keys(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.dirty_keys)
-    }
-
-    #[wasm_bindgen(js_name = takeDirtyData)]
-    pub fn take_dirty_data(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.dirty_data)
-    }
-
-    #[wasm_bindgen(js_name = takeDirtyLengths)]
-    pub fn take_dirty_lengths(&mut self) -> Vec<u32> {
-        std::mem::take(&mut self.dirty_lengths)
-    }
-
-    #[wasm_bindgen(js_name = takeDeleted)]
-    pub fn take_deleted(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.deleted)
-    }
-
-    #[must_use]
-    pub fn pack(&self) -> Vec<u8> {
-        let mut dirty = Vec::with_capacity(self.dirty_keys.len());
-        let mut at = 0usize;
-        for (k, &len) in self.dirty_keys.iter().zip(&self.dirty_lengths) {
-            let end = at + len as usize;
-            dirty.push((k.clone(), self.dirty_data[at..end].to_vec()));
-            at = end;
-        }
-        pack_checkpoint(&CheckpointDelta {
-            manifest: self.manifest.clone(),
-            dirty,
-            deleted: self.deleted.clone(),
-        })
-    }
-}
-
-/// Batch of dirty checkpoint deltas across all mounted targets.
-#[wasm_bindgen]
-#[derive(Debug)]
-pub struct WorkerCheckpointBatch {
-    items: Vec<Option<WorkerCheckpointDelta>>,
-}
-
-#[wasm_bindgen]
-impl WorkerCheckpointBatch {
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.items.len()
-    }
-
-    #[wasm_bindgen(js_name = isEmpty)]
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.items.is_empty()
-    }
-
-    #[wasm_bindgen(js_name = takeAt)]
-    pub fn take_at(&mut self, index: usize) -> Option<WorkerCheckpointDelta> {
-        self.items.get_mut(index).and_then(Option::take)
-    }
 }
 
 /// Headless Durable Object / server workbook runtime owning `Book`, lazily mounted tab engines,
@@ -523,14 +412,6 @@ impl WorkerRuntime {
     // Chunked persistence
     // -------------------------------------------------------------------------
 
-    /// # Errors
-    /// Returns `not_found` if `target` is not mounted.
-    #[wasm_bindgen(js_name = checkpointDirty)]
-    pub fn checkpoint_dirty(&mut self, target: &str) -> Result<WorkerCheckpointDelta, JsError> {
-        let delta = self.inner.checkpoint_tab_dirty(target).map_err(wire_err)?;
-        Ok(WorkerCheckpointDelta::from_delta(target.to_owned(), delta))
-    }
-
     /// Single-call packed dirty checkpoint delta for `target` (1 WASM crossing, zero redundant clones).
     ///
     /// # Errors
@@ -541,14 +422,6 @@ impl WorkerRuntime {
         Ok(pack_checkpoint(&delta))
     }
 
-    /// # Errors
-    /// Returns `not_found` if `target` is not mounted.
-    #[wasm_bindgen(js_name = checkpointFull)]
-    pub fn checkpoint_full(&self, target: &str) -> Result<WorkerCheckpointDelta, JsError> {
-        let delta = self.inner.checkpoint_tab_full(target).map_err(wire_err)?;
-        Ok(WorkerCheckpointDelta::from_delta(target.to_owned(), delta))
-    }
-
     /// Single-call packed full checkpoint for `target` (1 WASM crossing, zero redundant clones).
     ///
     /// # Errors
@@ -557,17 +430,6 @@ impl WorkerRuntime {
     pub fn checkpoint_full_packed(&self, target: &str) -> Result<Vec<u8>, JsError> {
         let delta = self.inner.checkpoint_tab_full(target).map_err(wire_err)?;
         Ok(pack_checkpoint(&delta))
-    }
-
-    #[wasm_bindgen(js_name = checkpointAllDirty)]
-    pub fn checkpoint_all_dirty(&mut self) -> WorkerCheckpointBatch {
-        let items = self
-            .inner
-            .checkpoint_all_dirty()
-            .into_iter()
-            .map(|(target, delta)| Some(WorkerCheckpointDelta::from_delta(target, delta)))
-            .collect();
-        WorkerCheckpointBatch { items }
     }
 
     /// Single-call packed batch of dirty checkpoints across all dirty mounted targets

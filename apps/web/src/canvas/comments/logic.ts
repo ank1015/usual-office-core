@@ -56,11 +56,6 @@ export function paneThreads(canvas: Canvas, page: string, filter: CommentFilter)
     .map((t) => t.thread);
 }
 
-/** The page's count of active threads: the Comment tool's badge. */
-export function activeCount(canvas: Canvas, page: string): number {
-  return canvas.commentCounts()[page]?.active ?? 0;
-}
-
 /**
  * Whether a thread has a pin: attached, and unresolved unless the pane is filtered to resolved
  * threads (CANVAS-COMMENT-009).

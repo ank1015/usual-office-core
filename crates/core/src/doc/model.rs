@@ -1850,7 +1850,7 @@ macro_rules! paragraph {
         }
 
         // Keep `mod ts_wire`'s CGU linked into `usual-wasm` so `wasm-bindgen` always emits
-        // `export interface Marks` and `export interface Paragraph` in `usual_wasm.d.ts`.
+        // `export interface Marks` and `export interface Paragraph` in `usual_wasm_docs.d.ts`.
         #[cfg(feature = "tsify")]
         #[used]
         static _KEEP_TS_WIRE: fn() = ts_wire::_keep;

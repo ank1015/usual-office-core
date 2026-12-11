@@ -24,13 +24,6 @@ json-snapshots = [
     "usual-canvas?/json-snapshots",
     "usual-slides?/json-snapshots",
 ]
-# UI views across all engines.
-views = [
-    "usual-core?/views",
-    "usual-sheets?/views",
-    "usual-canvas?/views",
-    "usual-slides?/views",
-]
 # TypeScript types for the bindings, generated from these very types. Only the wasm crate turns it on.
 tsify = [
     "dep:tsify",

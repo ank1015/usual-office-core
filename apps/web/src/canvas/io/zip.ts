@@ -88,21 +88,3 @@ export function zipFiles(entries: readonly ZipEntry[], at = new Date()): Uint8Ar
   }
   return out;
 }
-
-/** The names and bytes of a stored zip, for tests. */
-export function readStoredZip(bytes: Uint8Array): ZipEntry[] {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const decoder = new TextDecoder();
-  const out: ZipEntry[] = [];
-  let at = 0;
-  while (at + 30 <= bytes.length && view.getUint32(at, true) === 0x04034b50) {
-    const size = view.getUint32(at + 18, true);
-    const nameLength = view.getUint16(at + 26, true);
-    const extra = view.getUint16(at + 28, true);
-    const name = decoder.decode(bytes.subarray(at + 30, at + 30 + nameLength));
-    const start = at + 30 + nameLength + extra;
-    out.push({ name, bytes: bytes.slice(start, start + size) });
-    at = start + size;
-  }
-  return out;
-}

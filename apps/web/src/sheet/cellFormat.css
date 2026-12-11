@@ -125,36 +125,6 @@
       padding: 0 1px;
       border-radius: 0 4px 4px 0;
     }
-
-    .merge-dialog {
-      width: min(400px, calc(100% - 32px));
-      padding: 24px;
-      border: 1px solid var(--line);
-      border-radius: 4px;
-      color: var(--ink);
-      font-size: 14px;
-    }
-
-    .merge-dialog::backdrop {
-      background: rgb(0 0 0 / 20%);
-    }
-
-    .merge-dialog p {
-      margin: 0;
-    }
-
-    .merge-dialog .dialog-buttons {
-      display: flex;
-      justify-content: flex-end;
-      gap: 8px;
-      margin-top: 24px;
-    }
-
-    .merge-dialog .confirm {
-      border-color: var(--accent);
-      background: var(--accent);
-      color: white;
-    }
   }
 
   .grid-cell-diagonals {

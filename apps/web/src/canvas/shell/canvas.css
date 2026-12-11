@@ -4,9 +4,7 @@
 
 .editor.canvas-active {
   --cv-accent: var(--uo-accent);
-  --cv-accent-hover: var(--uo-accent-hover);
   --cv-accent-soft: var(--uo-accent-soft);
-  --cv-accent-line: var(--uo-accent-line);
   --accent: var(--cv-accent);
   --accent-soft: var(--cv-accent-soft);
 }

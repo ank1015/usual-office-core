@@ -3,8 +3,6 @@
 // src/lib/frameResize.ts, src/lib/frameRotate.ts.)
 import { turnedBox, type Box, type Point } from './camera.ts';
 
-export type FrameBox = Box & { id: string; rotation: number };
-
 /** Whether a design point is on a frame, turned about its centre. */
 export function onFrame(frame: Box & { rotation?: number }, p: Point): boolean {
   const cx = frame.x + frame.width / 2,

@@ -148,7 +148,3 @@ export function moveSelection(
   }
   return { anchor, focus };
 }
-
-export function movePlace(index: DocIndex, place: Place, ops: readonly Op[]): Place {
-  return moveSelection(index, { anchor: place, focus: place }, ops).focus;
-}

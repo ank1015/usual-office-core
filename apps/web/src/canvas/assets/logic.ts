@@ -267,25 +267,8 @@ export function matching<T extends { name: string; description?: string }>(
   );
 }
 
-/** This tab's active components, by name. */
-export function ownCards(canvas: Canvas): CatalogEntry[] {
-  return canvas
-    .components({ status: 'active' })
-    .toSorted((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-}
-
 /** Whether a component came from a library (wears the book mark). */
 export const linked = (entry: CatalogEntry) => entry.source?.kind === 'library';
-
-/** "N unpublished changes": own components new or changed since the last publish. */
-export function unpublishedCount(canvas: Canvas): number {
-  try {
-    return canvas.publishPreview().filter((p) => p.change === 'new' || p.change === 'changed')
-      .length;
-  } catch {
-    return 0;
-  }
-}
 
 // --- The design panel's component section (CANVAS-COMP-035) --------------------------------
 

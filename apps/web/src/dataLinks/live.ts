@@ -54,11 +54,3 @@ export function liveSheet(book: string, part: string | undefined) {
 export function liveTabOf(book: string, sheet: string) {
   return live?.book === book ? live.tabs().find((t) => t.sheet === sheet) : undefined;
 }
-
-/** The live sheet tab with this name (without case), for a typed address. */
-export function liveSheetNamed(book: string, name: string) {
-  if (!live || live.book !== book) return undefined;
-  const lower = name.toLowerCase();
-  const tab = live.tabs().find((t) => t.name.toLowerCase() === lower);
-  return tab && { live, tab };
-}

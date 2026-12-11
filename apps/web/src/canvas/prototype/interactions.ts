@@ -83,8 +83,6 @@ export const POSITIONS: readonly Position[] = [
   'anchor',
 ];
 
-export const DEFAULT_DURATION = 300;
-
 /** Self-contained: the frame runtime embeds its source. */
 export function interactionParser() {
   const MAX_INTERACTIONS = 20;
@@ -338,6 +336,3 @@ export const { readEntry, parseInteractions, entryOf, isWebUrl } = interactionPa
 /** Does an action open a frame as an overlay? */
 export const opensOverlay = (action: ActionKind) =>
   action === 'overlay' || action === 'swap-overlay';
-
-/** Does an action's target name a frame? */
-export const targetsFrame = (action: ActionKind) => action === 'navigate' || opensOverlay(action);
