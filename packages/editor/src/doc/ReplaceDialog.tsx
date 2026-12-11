@@ -8,34 +8,35 @@ import { useEffect, useState } from 'react';
 import { RibbonDialog, RibbonField } from '../editor/ribbon/controls.tsx';
 import { openDialog } from '../editor/ribbon/hosts.tsx';
 import { cleanText } from './clipboard.ts';
-import { docView, useDocView } from './docState.ts';
+import { type DocState, useDocView, useDocState } from './docState.ts';
 import { findAll, matchAt, replaceOps, selectionOf, stepMatch } from './find.ts';
-import { findState, setFind, startFinding, useFind } from './findState.ts';
+import { findOf, type Finding, useFind, useFinding } from './findState.ts';
+import { currentEditor, type EditorInstance } from '../host.tsx';
 import { caretAt, runsIn } from './model.ts';
 import { moveSelection } from './places.ts';
 
 const NOT_FOUND = "We couldn't find what you were looking for.";
 
 /** Replace (Ctrl+H): the Find and Replace dialog. */
-export function openReplace() {
-  startFinding({ dialog: true });
-  openDialog((close) => <ReplaceDialog close={close} />);
+export function openReplace(editor: EditorInstance = currentEditor()) {
+  findOf(editor).start({ dialog: true });
+  openDialog((close) => <ReplaceDialog close={close} />, editor);
 }
 
 /** The document, the selection and every match, as they are now. */
-function now() {
-  const { finder } = docView();
+function now(docState: DocState, finding: Finding) {
+  const { finder } = docState.view();
   const index = finder?.current();
   const at = finder?.selection();
   if (finder === undefined || index === undefined || at === undefined) return undefined;
-  const options = { matchCase: findState().matchCase, wholeWord: findState().wholeWord };
-  const matches = findAll(index, findState().query, options);
+  const options = { matchCase: finding.state().matchCase, wholeWord: finding.state().wholeWord };
+  const matches = findAll(index, finding.state().query, options);
   return {
     finder,
     index,
     at,
     matches:
-      docView().mode === 'Reviewing'
+      docState.view().mode === 'Reviewing'
         ? matches.filter((match) => {
             const p = index.paragraph(match.paragraph);
             return p && runsIn(p, match.from, match.to).every((r) => !r.marks.deleted);
@@ -45,16 +46,18 @@ function now() {
 }
 
 function ReplaceDialog({ close }: { close: () => void }) {
+  const docState = useDocState();
+  const finding = useFinding();
   const { query, replacement, matchCase, wholeWord } = useFind();
   const [message, setMessage] = useState('');
   const viewing = useDocView().mode === 'Viewing';
   const none = query === '';
 
   // However it is closed, or replaced by another dialog, its matches are no longer shown.
-  useEffect(() => () => setFind({ dialog: false }), []);
+  useEffect(() => () => finding.set({ dialog: false }), [finding]);
 
   function findNext() {
-    const it = now();
+    const it = now(docState, finding);
     if (it === undefined) return;
     const next = it.matches[stepMatch(it.index, it.matches, it.index.ordered(it.at).start, 1)];
     if (next === undefined) return setMessage(NOT_FOUND);
@@ -63,7 +66,7 @@ function ReplaceDialog({ close }: { close: () => void }) {
   }
 
   function replace() {
-    const it = now();
+    const it = now(docState, finding);
     if (it === undefined) return;
     const chosen = it.matches[matchAt(it.index, it.matches, it.at)];
     // As in Word: with no match selected, Replace first finds one.
@@ -71,7 +74,7 @@ function ReplaceDialog({ close }: { close: () => void }) {
     const ops = replaceOps(it.index, [chosen], replacement);
     const after = { paragraph: chosen.paragraph, at: chosen.from + cleanText(replacement).length };
     if (!it.finder.perform({ ops, selection: caretAt(after) })) return;
-    const then = now();
+    const then = now(docState, finding);
     if (then === undefined) return;
     const next = then.matches[stepMatch(then.index, then.matches, after, 1, true)];
     if (next === undefined) return setMessage(NOT_FOUND);
@@ -80,7 +83,7 @@ function ReplaceDialog({ close }: { close: () => void }) {
   }
 
   function replaceAll() {
-    const it = now();
+    const it = now(docState, finding);
     if (it === undefined) return;
     if (it.matches.length === 0) return setMessage(NOT_FOUND);
     const ops = replaceOps(it.index, it.matches, replacement);
@@ -96,7 +99,7 @@ function ReplaceDialog({ close }: { close: () => void }) {
         type="checkbox"
         checked={checked}
         onChange={(e) => {
-          setFind({ [key]: e.currentTarget.checked });
+          finding.set({ [key]: e.currentTarget.checked });
           setMessage('');
         }}
       />
@@ -129,7 +132,7 @@ function ReplaceDialog({ close }: { close: () => void }) {
           spellCheck={false}
           value={query}
           onChange={(e) => {
-            setFind({ query: e.currentTarget.value });
+            finding.set({ query: e.currentTarget.value });
             setMessage('');
           }}
         />
@@ -138,7 +141,7 @@ function ReplaceDialog({ close }: { close: () => void }) {
         <input
           spellCheck={false}
           value={replacement}
-          onChange={(e) => setFind({ replacement: e.currentTarget.value })}
+          onChange={(e) => finding.set({ replacement: e.currentTarget.value })}
         />
       </RibbonField>
       {option('Match case', matchCase, 'matchCase')}

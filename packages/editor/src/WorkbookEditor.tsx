@@ -28,6 +28,8 @@ import {
   type EditorMode,
   type EditorServices,
   type Going,
+  showEditor,
+  workIn,
 } from './host.tsx';
 import type { Route } from './route.ts';
 import { EditorShellSkeleton } from './ui/Skeleton.tsx';
@@ -114,6 +116,11 @@ export function WorkbookEditor({
   const [instances] = useState(() => new Map<object, unknown>());
   // The kind of tab shown, for the root's accent tokens.
   const [kind, showKind] = useState<EditorKind>();
+  // Which editor a part with no editor of its own acts in (host.tsx `currentEditor`): this one
+  // once shown, and again whenever it is pressed, typed or focused in, a dialog of it too.
+  const [instance] = useState(() => ({ root, instances }));
+  useLayoutEffect(() => showEditor(instance), [instance]);
+  const used = useCallback(() => workIn(instance), [instance]);
   // The host's latest handlers, called when the editor goes elsewhere.
   const events = useRef<EditorEvents>({});
   useLayoutEffect(() => {
@@ -208,6 +215,9 @@ export function WorkbookEditor({
         data-tab-bar={shownChrome.tabBar ? undefined : 'none'}
         data-file-menu={shownChrome.fileMenu ? undefined : 'none'}
         data-status-bar={shownChrome.statusBar ? undefined : 'none'}
+        onPointerDownCapture={used}
+        onKeyDownCapture={used}
+        onFocusCapture={used}
       >
         <Suspense fallback={<EditorShellSkeleton />}>
           <FilePage key={book} book={book} id={address.id} />

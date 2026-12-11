@@ -5,14 +5,17 @@ import { useEditorCommands } from '../editor/editor.tsx';
 import { Button, ComboBox, Group, RibbonDialog, RibbonTab } from '../editor/ribbon/controls.tsx';
 import { openDialog } from '../editor/ribbon/hosts.tsx';
 import { Icon } from '../editor/ribbon/Icon.tsx';
-import { docView, setDocView, setZoom, useDocView } from './docState.ts';
-import { toggleNavigation, useFind } from './findState.ts';
+import { docStateOf, useDocView, useDocState } from './docState.ts';
+import { currentEditor, type EditorInstance, useEditorInstance } from '../host.tsx';
+import { useFind, useFinding } from './findState.ts';
 import { openAccessibility } from './review/AccessibilityPane.tsx';
 import { CommentGroup, TrackingGroup } from './review/ReviewRibbon.tsx';
 import { documentCount } from './words.ts';
 import { MAX_ZOOM, MIN_ZOOM, ZOOM_CHOICES as ZOOMS } from './zoom.ts';
 
 export function DocViewRibbon() {
+  const finding = useFinding();
+  const docState = useDocState();
   const { focusEditor } = useEditorCommands();
   const separatePages = useDocView((v) => v.separatePages);
   const ruler = useDocView((v) => v.ruler);
@@ -29,15 +32,15 @@ export function DocViewRibbon() {
           icon="doc:one-page"
           text
           pressed={separatePages}
-          onClick={() => setDocView({ separatePages: !separatePages })}
+          onClick={() => docState.set({ separatePages: !separatePages })}
         />
         <Button
           label="Immersive Reader"
           icon="doc:reader"
           text
           onClick={() => {
-            docView().finder?.selection();
-            setDocView({ reader: true });
+            docState.view().finder?.selection();
+            docState.set({ reader: true });
           }}
         />
       </Group>
@@ -53,13 +56,13 @@ export function DocViewRibbon() {
           onCommit={(text) => {
             if (!/^\d+(?:\.\d+)?\s*%?$/.test(text)) return;
             const percent = Math.round(Number(text.replace('%', '').trim()));
-            setZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, percent)));
+            docState.setZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, percent)));
           }}
           menu={() => [
             ...options.map((percent) => ({
               label: `${percent}%`,
               checked: percent === zoom && zoomFit !== 'width',
-              run: () => setZoom(percent),
+              run: () => docState.setZoom(percent),
             })),
             { label: 'Fit', checked: zoomFit === 'width', run: () => fit?.('width') },
             { type: 'divider' },
@@ -68,7 +71,7 @@ export function DocViewRibbon() {
             { label: 'Page Width', run: () => fit?.('width') },
           ]}
         />
-        <Button label="100%" icon="doc:actual-size" text onClick={() => setZoom(100)} />
+        <Button label="100%" icon="doc:actual-size" text onClick={() => docState.setZoom(100)} />
         <Button label="One Page" icon="doc:one-page" text onClick={() => fit?.('height')} />
         <Button label="Page Width" icon="doc:page-width" text onClick={() => fit?.('width')} />
       </Group>
@@ -78,7 +81,7 @@ export function DocViewRibbon() {
           icon="doc:ruler"
           text
           pressed={ruler}
-          onClick={() => setDocView({ ruler: !ruler })}
+          onClick={() => docState.set({ ruler: !ruler })}
         />
         <Button
           label="Navigation"
@@ -86,7 +89,7 @@ export function DocViewRibbon() {
           text
           pressed={find.pane}
           onClick={() => {
-            toggleNavigation();
+            finding.toggleNavigation();
             if (find.pane) focusEditor();
           }}
         />
@@ -95,9 +98,10 @@ export function DocViewRibbon() {
   );
 }
 
-export function openWordCount() {
-  docView().finder?.selection();
-  openDialog((close) => <WordCount close={close} />);
+/** Word Count, in `editor`: by default the one the person works in. */
+export function openWordCount(editor: EditorInstance = currentEditor()) {
+  docStateOf(editor).view().finder?.selection();
+  openDialog((close) => <WordCount close={close} />, editor);
 }
 function WordCount({ close }: { close: () => void }) {
   const view = useDocView();
@@ -114,7 +118,7 @@ function WordCount({ close }: { close: () => void }) {
     view.pieces,
     include,
   );
-  const root = document.querySelector<HTMLElement>('.doc-text'),
+  const root = useEditorInstance().root.current?.querySelector<HTMLElement>('.doc-text'),
     pieces = root && piecesById(root);
   let lines = 0;
   for (const box of boxes) {
@@ -190,7 +194,7 @@ export function DocReview() {
   return (
     <RibbonTab label="Document review">
       <Group name="Proofing">
-        <Button label="Word Count" icon="doc:word-count" text onClick={openWordCount} />
+        <Button label="Word Count" icon="doc:word-count" text onClick={() => openWordCount()} />
       </Group>
       <CommentGroup />
       <TrackingGroup />

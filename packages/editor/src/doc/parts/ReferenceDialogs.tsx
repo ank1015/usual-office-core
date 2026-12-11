@@ -2,7 +2,13 @@ import { Select } from '../../editor/ribbon/Select.tsx';
 import { useState } from 'react';
 import type { Bookmark, CaptionLabel, DocRange, Op, ReferenceDisplay } from '@usual-office/core';
 import { RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
-import { useDocView, docView } from '../docState.ts';
+import {
+  currentDocState,
+  type DocState,
+  type DocView,
+  useDocView,
+  useDocState,
+} from '../docState.ts';
 import { typeText } from '../edits.ts';
 import { resolveAnchor } from '../insert/anchors.ts';
 import { insertEdit, insertionMarks } from '../insert/insertEdit.ts';
@@ -56,6 +62,7 @@ export function CaptionDialog({ close }: { close: () => void }) {
 }
 
 function result(
+  view: DocView,
   body: DocIndex,
   range: DocRange,
   text: string,
@@ -65,8 +72,7 @@ function result(
   if (display === 'text') return text;
   if (display === 'position')
     return allParagraphs(body).compare(range.from, at) <= 0 ? 'above' : 'below';
-  const view = docView(),
-    owner = surfaceAt(body, range.from.paragraph)?.part,
+  const owner = surfaceAt(body, range.from.paragraph)?.part,
     physical = pageOf(view.pieces, owner && 'box' in owner ? owner.host : range.from),
     sections = sectionsOf(body.doc);
   const section =
@@ -80,13 +86,13 @@ function result(
 }
 
 type Target = { id: string; name: string; range: DocRange; value: string; note?: boolean };
-function targets(body: DocIndex, kind: string, display: ReferenceDisplay): Target[] {
+function targets(view: DocView, body: DocIndex, kind: string, display: ReferenceDisplay): Target[] {
   if (kind === 'Footnote') {
     const parts = partsOf(body);
     return [...parts.references].flatMap(([id, place]) => {
       const note = parts.notes.get(id);
       if (note?.kind !== 'foot') return [];
-      const number = noteLabel(note, body, docView().pieces) ?? '';
+      const number = noteLabel(note, body, view.pieces) ?? '';
       const first = note.paragraphs[0],
         last = note.paragraphs.at(-1);
       if (!first || !last) return [];
@@ -129,18 +135,21 @@ function targets(body: DocIndex, kind: string, display: ReferenceDisplay): Targe
 }
 
 export function CrossReferenceDialog({ close }: { close: () => void }) {
+  const docState = useDocState();
   const { body } = useDocView();
   const [kind, setKind] = useState('Heading'),
     [display, setDisplay] = useState<ReferenceDisplay>('text'),
     [chosen, choose] = useState('');
-  const options = body ? targets(body, kind, display) : [],
+  const options = body ? targets(docState.view(), body, kind, display) : [],
     selected = options.find((o) => o.id === chosen) ?? options[0];
   function insert() {
     if (!selected) return;
     const applied = insertEdit((index, _documentId, at) => {
-      const current = docView().body;
+      const current = docState.view().body;
       if (!current) return;
-      const source = targets(current, kind, display).find((item) => item.id === selected.id);
+      const source = targets(docState.view(), current, kind, display).find(
+        (item) => item.id === selected.id,
+      );
       if (!source) return;
       const ops: Op[] = [];
       let anchor = source.id;
@@ -164,7 +173,7 @@ export function CrossReferenceDialog({ close }: { close: () => void }) {
           ops.push({ type: 'addBookmark', bookmark: b });
         }
       }
-      const value = result(current, source.range, source.value, display, at.focus);
+      const value = result(docState.view(), current, source.range, source.value, display, at.focus);
       const edit = typeText(index, at, '\uFFFC', {
         ...insertionMarks(index, at),
         object: { kind: 'reference', anchor, display, value },
@@ -219,8 +228,9 @@ export function CrossReferenceDialog({ close }: { close: () => void }) {
   );
 }
 
-export function updateFields(only?: Place | 'selection') {
-  const { body, finder } = docView();
+export function updateFields(only?: Place | 'selection', docState: DocState = currentDocState()) {
+  const view = docState.view();
+  const { body, finder } = view;
   const selection = finder?.selection();
   if (!body || !selection || !finder) return;
   const index = allParagraphs(body);
@@ -245,9 +255,9 @@ export function updateFields(only?: Place | 'selection') {
       const field = run.marks.object;
       if (field?.kind !== 'reference') continue;
       const place = { paragraph: paragraph.id, at: run.from };
-      const target = resolveAnchor(body, field.anchor, docView().pieces);
+      const target = resolveAnchor(body, field.anchor, view.pieces);
       const value = target
-        ? result(body, target.range, target.text, field.display, place)
+        ? result(view, body, target.range, target.text, field.display, place)
         : 'Error! Reference source not found.';
       if (value !== field.value) ops.push({ type: 'updateField', ...place, value });
     }

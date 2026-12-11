@@ -5,7 +5,7 @@ import { createContext, type PointerEvent, useContext, useRef, useState } from '
 import { useEditorCommands } from '../../editor/editor.tsx';
 import { dataUrlForImage } from '../../image.ts';
 import { useObjectMenu } from '../../editor/ribbon/insert/ObjectMenu.tsx';
-import { docView, setDocView, useDocView } from '../docState.ts';
+import { useDocView, useDocState } from '../docState.ts';
 import { type Place, samePlace } from '../model.ts';
 import { pixels } from '../pages.ts';
 import { fitPicture, pictureSelection, resized, type PictureChange } from './edits.ts';
@@ -96,6 +96,7 @@ function EditablePicture({
   editing: Editing;
   children: React.ReactNode;
 }) {
+  const docState = useDocState();
   const menu = useObjectMenu();
   const [layoutOnly, setLayoutOnly] = useState(false);
   const frame = useRef<HTMLSpanElement>(null);
@@ -211,7 +212,7 @@ function EditablePicture({
     if (!limit) return;
     const { width, height } = frame.current.getBoundingClientRect();
     editing.select(place);
-    const view = docView();
+    const view = docState.view();
     const pointsPerPixel = 100 / (pixels(1) * view.zoom);
     drag.current = {
       pointer: event.pointerId,
@@ -263,7 +264,7 @@ function EditablePicture({
       onClick={(event) => {
         if (event.shiftKey || (event.target instanceof Element && event.target.closest('button')))
           return;
-        if (!selected) setDocView({ cropping: false });
+        if (!selected) docState.set({ cropping: false });
         editing.select(place);
       }}
       onDoubleClick={openOptions}

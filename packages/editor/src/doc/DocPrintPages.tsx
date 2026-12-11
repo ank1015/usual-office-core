@@ -9,7 +9,8 @@ import { createPortal, flushSync } from 'react-dom';
 
 import { sectionsOf } from './sections.ts';
 import type { PrintMode } from './docState.ts';
-import { printDocument } from './print.ts';
+import { printDocument, printingEditor } from './print.ts';
+import { useEditorInstance } from '../host.tsx';
 import { usePdfCapture, usePdfOpen } from '../file/pdfState.ts';
 import { person, ReviewAppearance } from './review/appearance.ts';
 import { borderHidden, ColumnRules, PageLineNumbers, pageStyles } from './DocPages.tsx';
@@ -34,11 +35,14 @@ export const DocPrintPages = memo(function DocPrintPages(
   const [printing, setPrinting] = useState(false);
   const exporting = usePdfOpen();
   const capture = usePdfCapture(props.id);
+  const editor = useEditorInstance();
   useLayoutEffect(() => {
     const media = window.matchMedia('print');
-    const changed = () => setPrinting(media.matches);
-    const before = () => flushSync(() => setPrinting(true));
-    const after = () => setPrinting(media.matches);
+    // The page prints one editor's pages: another on the page draws none.
+    const mine = () => printingEditor().instances === editor.instances;
+    const changed = () => setPrinting(media.matches && mine());
+    const before = () => flushSync(() => setPrinting(mine()));
+    const after = () => setPrinting(media.matches && mine());
     changed();
     media.addEventListener('change', changed);
     window.addEventListener('beforeprint', before);
@@ -48,7 +52,7 @@ export const DocPrintPages = memo(function DocPrintPages(
       window.removeEventListener('beforeprint', before);
       window.removeEventListener('afterprint', after);
     };
-  }, []);
+  }, [editor]);
   if (capture) return <PrintPages {...props} mode={undefined} capture={props.id} />;
   return props.mode !== undefined || (printing && !exporting) ? <PrintPages {...props} /> : null;
 });
@@ -218,6 +222,7 @@ function PrintPreview({
   children: ReactNode;
 }) {
   const modal = useRef<HTMLDialogElement>(null);
+  const editor = useEditorInstance();
 
   useLayoutEffect(() => {
     const dialog = modal.current;
@@ -250,7 +255,7 @@ function PrintPreview({
           <button
             type="button"
             className="x-btn doc-print-button"
-            onClick={() => printDocument(name)}
+            onClick={() => printDocument(name, editor)}
           >
             Print
           </button>

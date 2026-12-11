@@ -13,6 +13,7 @@ const frequencyBand = new Map(
 );
 const storageKey = 'usual-office-spelling-dictionary';
 export const normalizeWord = (word: string) => word.toLowerCase().replaceAll('’', "'");
+// Shared by every editor on the page: the person's own dictionary, kept in this browser.
 const added = new Set<string>();
 try {
   const saved: unknown = JSON.parse(globalThis.localStorage?.getItem(storageKey) ?? '[]');

@@ -8,7 +8,7 @@ import { CustomMargins, PaperSize } from './DocLayoutDialogs.tsx';
 import { pageBordersMenu } from './PageBordersMenu.tsx';
 import { LineNumbersMenu } from './LineNumbersMenu.tsx';
 import { LayoutParagraph } from './DocLayoutParagraph.tsx';
-import { docView, useDocView } from './docState.ts';
+import { useDocView, useDocState } from './docState.ts';
 import { wordColorEntries } from './menus.tsx';
 import { canInsertBreak, insertPageBreak } from './pageBreak.ts';
 import {
@@ -31,6 +31,7 @@ const sectionDescriptions: Record<SectionStart, string> = {
   oddPage: 'Start a new section on the next odd-numbered page.',
 };
 export function DocLayout() {
+  const docState = useDocState();
   const editor = useEditorCommands();
   const { documentId, apply, focusEditor } = editor;
   const page = useDocView((view) => {
@@ -47,7 +48,7 @@ export function DocLayout() {
   );
   const landscape = page.width > page.height;
   function setPage(settings: LayoutPageChanges): boolean {
-    const live = docView();
+    const live = docState.view();
     if (live.documentId !== documentId) return false;
     const liveIndex = live.finder?.current();
     const activeSection =

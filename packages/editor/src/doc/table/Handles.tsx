@@ -1,6 +1,6 @@
 import type { PointerEvent } from 'react';
 import { useRef } from 'react';
-import { docView } from '../docState.ts';
+import { useDocState } from '../docState.ts';
 import { pixels } from '../pages.ts';
 import { runTable } from './actions.ts';
 import { cellCaret, selectBand, insertBand } from './commands.ts';
@@ -16,6 +16,7 @@ export function Handles({
   p: CellPosition;
   focus: () => void;
 }) {
+  const docState = useDocState();
   const { table } = grid;
   const lastRow = table.rows.length - 1;
   const lastCol = table.columns.length - 1;
@@ -30,7 +31,7 @@ export function Handles({
         tabIndex={-1}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => {
-          docView().finder?.select(selectBand(grid, p, band));
+          docState.view().finder?.select(selectBand(grid, p, band));
           focus();
         }}
       />
@@ -74,6 +75,7 @@ export function Handles({
 
 type Drag = { x: number; y: number; scale: number; width: number; heights: Map<string, number> };
 function SizeHandle({ grid, row }: { grid: TableGrid; row?: number }) {
+  const docState = useDocState();
   const drag = useRef<Drag | undefined>(undefined);
   const { table } = grid;
   function startResize(e: PointerEvent<HTMLSpanElement>) {
@@ -84,7 +86,7 @@ function SizeHandle({ grid, row }: { grid: TableGrid; row?: number }) {
     const body = el.closest('[role=textbox]');
     const box = el.closest('table')?.getBoundingClientRect();
     if (!body || !box) return;
-    const scale = pixels(docView().zoom / 100);
+    const scale = pixels(docState.view().zoom / 100);
     const heights = new Map<string, number>();
     for (const tr of body.querySelectorAll<HTMLElement>('tr[data-doc-row]')) {
       const id = tr.dataset['docRow'];

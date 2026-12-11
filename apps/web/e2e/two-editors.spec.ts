@@ -15,6 +15,8 @@ async function newWorkbook(page: Page): Promise<string> {
 
 const text = (editor: Locator) => editor.getByRole('textbox', { name: 'Document', exact: true });
 const paragraphs = (editor: Locator) => text(editor).getByRole('paragraph');
+const documents = (editor: Locator) =>
+  editor.getByRole('tablist', { name: 'Documents' }).getByRole('tab');
 
 test('two editors on one page do not interfere', async ({ page }) => {
   const a = await newWorkbook(page);
@@ -58,6 +60,7 @@ test('two editors on one page do not interfere', async ({ page }) => {
 
   // A new tab in one editor shows there; the other stays, and the page's address too.
   await one.getByRole('button', { name: 'Add Document', exact: true }).click();
+  await one.getByRole('menuitem', { name: 'New Document', exact: true }).click();
   await expect(one.getByRole('tab', { name: 'Document 2' })).toHaveAttribute(
     'aria-selected',
     'true',
@@ -68,6 +71,6 @@ test('two editors on one page do not interfere', async ({ page }) => {
 
   // Each keeps what it showed when opened again.
   await page.reload();
-  await expect(one.getByRole('tab')).toHaveCount(2);
-  await expect(two.getByRole('tab')).toHaveCount(1);
+  await expect(documents(one)).toHaveCount(2);
+  await expect(documents(two)).toHaveCount(1);
 });

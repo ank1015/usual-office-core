@@ -7,6 +7,7 @@ import { measureRows, tableRowHeights } from './table/pagination.ts';
 
 // The controller replaces the source line array when text, style, fonts or wrapping
 // change. Keep one destination width and offset per measurement, including across edits.
+// Shared by every editor on the page: caches keyed by the measured arrays and elements.
 const wrapped = new WeakMap<
   readonly number[],
   { key: string; heights: number[]; offsets: Map<number, number | undefined> }

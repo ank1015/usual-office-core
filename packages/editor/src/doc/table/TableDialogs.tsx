@@ -2,13 +2,14 @@ import { Select } from '../../editor/ribbon/Select.tsx';
 import { useState } from 'react';
 import { openDialog, RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
 import { useEditor } from '../../editor/editor.tsx';
-import { docView } from '../docState.ts';
+import { currentDocState } from '../docState.ts';
 import { textOf } from '../model.ts';
 import { runTable } from './actions.ts';
 import { canMerge, deleteBand, splitCells, tableSelection, updateTable } from './commands.ts';
 
 export function currentTable() {
-  const { index, selection } = docView();
+  const docState = currentDocState();
+  const { index, selection } = docState.view();
   return index && selection && tableSelection(index, selection);
 }
 type Selected = NonNullable<ReturnType<typeof currentTable>>;

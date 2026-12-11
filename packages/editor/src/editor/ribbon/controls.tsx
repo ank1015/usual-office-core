@@ -79,6 +79,8 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useEditorInstance } from '../../host.tsx';
+
 import { isDialogBackdrop, trapDialogTab, useDialogDrag } from '../../ui/dialogBehavior.ts';
 import { EditorContext } from '../editor.tsx';
 import { useEditorFocus } from '../editorFocus.ts';
@@ -128,14 +130,15 @@ function useCommand(command: Omit<Command, 'tab' | 'group'>) {
   const place = useContext(PlaceContext);
   const tab = useContext(TabContext);
   const group = useContext(GroupContext);
+  const editor = useEditorInstance();
   const latest = useRef({ ...command, tab, group });
   useLayoutEffect(() => {
     latest.current = { ...command, tab, group };
   });
   useEffect(() => {
     if (place === 'menu' || tab === '') return;
-    return registerCommand(() => latest.current);
-  }, [place, tab]);
+    return registerCommand(() => latest.current, editor);
+  }, [place, tab, editor]);
 }
 
 /** Shows a control's tooltip: its name, then its shortcut. See `Tooltips.tsx`. */

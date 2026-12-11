@@ -1,12 +1,14 @@
 // The open document as its ribbon, its status bar and the presence sent read it: the document
 // as last drawn, its selection, the marks chosen for what is typed next, its pages and its
 // zoom. How this person views it, not what the file holds: nothing of it is an operation. The
-// editor (`DocEditor.tsx`) writes it; one document is open at a time.
+// editor (`DocEditor.tsx`) writes it; one document is open at a time in each editor, and each
+// editor on a page has its own (`docStateOf`).
 
 import type { Border, DocRange, DocStyle, MarkChanges } from '@usual-office/core';
 import { useContext, useState, useSyncExternalStore } from 'react';
 
 import { TabActiveContext } from '../editor/ribbon/tabActive.ts';
+import { currentEditor, type EditorInstance, instanceOf, useEditorInstance } from '../host.tsx';
 
 import type { modes, markups, markupFilters } from './review/actions.ts';
 import type { PartCommands } from './parts/commands.ts';
@@ -123,37 +125,100 @@ const DEFAULTS: DocView = {
   pickPicture: undefined,
 };
 
-let view = DEFAULTS;
-const listeners = new Set<() => void>();
+/**
+ * One editor's view of its open document (`docStateOf`): each editor on a page has its own, so
+ * what one selects, zooms or opens is not another's.
+ */
+export class DocState {
+  #view = DEFAULTS;
+  readonly #listeners = new Set<() => void>();
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+  readonly subscribe = (listener: () => void) => {
+    this.#listeners.add(listener);
+    return () => {
+      this.#listeners.delete(listener);
+    };
+  };
+
+  /** The view as it is now. */
+  readonly view = (): DocView => this.#view;
+
+  readonly set = (next: Partial<DocView>) => {
+    const view = this.#view;
+    if (next.activeThread) next = { ...next, activeRevision: undefined };
+    else if (next.activeRevision) next = { ...next, activeThread: undefined };
+    if (
+      view.cropping &&
+      'selection' in next &&
+      (next.selection?.anchor.paragraph !== view.selection?.anchor.paragraph ||
+        next.selection?.anchor.at !== view.selection?.anchor.at ||
+        next.selection?.focus.at !== view.selection?.focus.at)
+    )
+      next = { ...next, cropping: false };
+    const changed = (Object.keys(next) as (keyof DocView)[]).some((key) => next[key] !== view[key]);
+    if (!changed) return;
+    this.#view = { ...view, ...next };
+    this.#notify();
+  };
+
+  readonly setZoom = (zoom: number, zoomFit?: ZoomFit) => {
+    this.set({ zoom, zoomFit });
+  };
+
+  readonly openPrintPreview = (mode: PrintMode) => {
+    const view = this.#view;
+    if (view.reader || view.printMode) return;
+    view.finder?.selection();
+    this.set({ printMode: mode });
+  };
+
+  /** Mode, markup and filters, zoom and fit, ruler, marks, page separation and reader belong to the workbook. */
+  readonly reset = (sameWorkbook = false) => {
+    const { mode, markup, hiddenMarkup, zoom, zoomFit, ruler, showMarks, separatePages, reader } =
+      this.#view;
+    this.#view = sameWorkbook
+      ? {
+          ...DEFAULTS,
+          mode,
+          markup,
+          hiddenMarkup,
+          zoom,
+          zoomFit,
+          ruler,
+          showMarks,
+          separatePages,
+          reader,
+        }
+      : DEFAULTS;
+    this.#notify();
+  };
+
+  #notify() {
+    for (const listener of this.#listeners) listener();
+  }
 }
 
-export function setDocView(next: Partial<DocView>) {
-  if (next.activeThread) next = { ...next, activeRevision: undefined };
-  else if (next.activeRevision) next = { ...next, activeThread: undefined };
-  if (
-    view.cropping &&
-    'selection' in next &&
-    (next.selection?.anchor.paragraph !== view.selection?.anchor.paragraph ||
-      next.selection?.anchor.at !== view.selection?.anchor.at ||
-      next.selection?.focus.at !== view.selection?.focus.at)
-  )
-    next = { ...next, cropping: false };
-  const changed = (Object.keys(next) as (keyof DocView)[]).some((key) => next[key] !== view[key]);
-  if (!changed) return;
-  view = { ...view, ...next };
-  for (const listener of listeners) listener();
+/** `editor`'s view of its document. */
+export function docStateOf(editor: Pick<EditorInstance, 'instances'>): DocState {
+  return instanceOf(editor, DocState, () => new DocState());
+}
+
+/**
+ * The view of the document of the editor the person works in (host.tsx `currentEditor`): for a
+ * command run from the ribbon, a menu or a key, which acts where it was chosen. What runs as an
+ * editor draws (a render, an effect, the controller) is given its editor's instead.
+ */
+export function currentDocState(): DocState {
+  return docStateOf(currentEditor());
+}
+
+/** This editor's view of its document. */
+export function useDocState(): DocState {
+  return docStateOf(useEditorInstance());
 }
 
 export function focusedParagraph(v: DocView) {
   return v.selection && v.index?.paragraph(v.selection.focus.paragraph);
-}
-
-export function docView(): DocView {
-  return view;
 }
 
 /** Equality for fixed sets of displayed control values. */
@@ -170,6 +235,7 @@ export function createDocViewReader<T>() {
   let cache:
     { view: DocView; select: ((view: DocView) => T) | undefined; value: T | DocView } | undefined;
   return (
+    view: DocView,
     select: ((view: DocView) => T) | undefined,
     equal: ((a: T, b: T) => boolean) | undefined,
     active = true,
@@ -199,53 +265,24 @@ export function createDocViewReader<T>() {
 
 /** Snapshot reader helper for tests and imperative callers. */
 export function createDocViewSnapshot<T>(
+  state: DocState,
   getSelect: () => ((view: DocView) => T) | undefined,
   getEqual: () => ((a: T, b: T) => boolean) | undefined,
   isActive: () => boolean = () => true,
 ): () => DocView | T {
   const read = createDocViewReader<T>();
-  return () => read(getSelect(), getEqual(), isActive());
+  return () => read(state.view(), getSelect(), getEqual(), isActive());
 }
 
 export function useDocView(): DocView;
 export function useDocView<T>(select: (view: DocView) => T, equal?: (a: T, b: T) => boolean): T;
 export function useDocView<T>(select?: (view: DocView) => T, equal?: (a: T, b: T) => boolean) {
+  const state = useDocState();
   const active = useContext(TabActiveContext);
   const [read] = useState(() => createDocViewReader<T>());
-  return useSyncExternalStore<DocView | T>(active ? subscribe : frozenSubscribe, () =>
-    read(select, equal, active),
+  return useSyncExternalStore<DocView | T>(active ? state.subscribe : frozenSubscribe, () =>
+    read(state.view(), select, equal, active),
   );
-}
-
-export function setZoom(zoom: number, zoomFit?: ZoomFit) {
-  setDocView({ zoom, zoomFit });
-}
-
-export function openPrintPreview(mode: PrintMode) {
-  if (view.reader || view.printMode) return;
-  view.finder?.selection();
-  setDocView({ printMode: mode });
-}
-
-/** Mode, markup and filters, zoom and fit, ruler, marks, page separation and reader belong to the workbook. */
-export function resetDocView(sameWorkbook = false) {
-  const { mode, markup, hiddenMarkup, zoom, zoomFit, ruler, showMarks, separatePages, reader } =
-    view;
-  view = sameWorkbook
-    ? {
-        ...DEFAULTS,
-        mode,
-        markup,
-        hiddenMarkup,
-        zoom,
-        zoomFit,
-        ruler,
-        showMarks,
-        separatePages,
-        reader,
-      }
-    : DEFAULTS;
-  for (const listener of listeners) listener();
 }
 
 /** An empty document's index, for what is drawn before the first. */

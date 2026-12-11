@@ -2,20 +2,17 @@ import { Document as LocalDocument, type Paragraph } from '@usual-office/core';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { getFileStatus, publishFileStatus } from '../editor/fileInfo.ts';
-import {
-  createDocViewSnapshot,
-  resetDocView,
-  sameValues,
-  setDocView,
-  type DocView,
-} from './docState.ts';
+import { createDocViewSnapshot, sameValues, type DocView, DocState } from './docState.ts';
+
+// The view of the document of the editor these tests stand for.
+let docState = new DocState();
 import { DocIndex, stylesByName } from './model.ts';
 import { sameParagraphPieces, type ParagraphPiecesProps } from './parts/ParagraphPieces.tsx';
 import type { PageLayout } from './Piece.tsx';
 
 afterEach(() => {
   vi.restoreAllMocks();
-  resetDocView();
+  docState = new DocState();
 });
 
 describe('useDocView snapshot stability', () => {
@@ -24,6 +21,7 @@ describe('useDocView snapshot stability', () => {
     let capturedFlag = false;
     let select = (v: DocView) => ({ zoom: v.zoom, ruler: v.ruler, flag: capturedFlag });
     const snapshot = createDocViewSnapshot(
+      docState,
       () => select,
       () => sameValues,
       () => active,
@@ -34,7 +32,7 @@ describe('useDocView snapshot stability', () => {
 
     // Simulate a parent re-render passing a brand new inline arrow selector + unrelated DocView edit.
     select = (v: DocView) => ({ zoom: v.zoom, ruler: v.ruler, flag: capturedFlag });
-    setDocView({ page: 3, pages: 10, painting: true });
+    docState.set({ page: 3, pages: 10, painting: true });
     const second = snapshot();
     expect(second).toBe(first);
 
@@ -46,13 +44,13 @@ describe('useDocView snapshot stability', () => {
     expect(third).not.toBe(first);
 
     // Changing a selected DocView field returns a new snapshot.
-    setDocView({ zoom: 125 });
+    docState.set({ zoom: 125 });
     const fourth = snapshot();
     expect(fourth).toEqual({ zoom: 125, ruler: false, flag: true });
 
     // When hidden (inactive ribbon tab), updates freeze until active flips back to true.
     active = false;
-    setDocView({ zoom: 150 });
+    docState.set({ zoom: 150 });
     expect(snapshot()).toBe(fourth);
     active = true;
     expect(snapshot()).toEqual({ zoom: 150, ruler: false, flag: true });

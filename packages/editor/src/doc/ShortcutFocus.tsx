@@ -2,18 +2,22 @@ import { memo, useLayoutEffect, useState, useRef } from 'react';
 import { useEditorFocus } from '../editor/editorFocus.ts';
 import { setRibbonTab } from '../editor/ribbon/commands.ts';
 import { matchShortcut } from '../editor/shortcuts.ts';
+import { type EditorInstance, isEventFor, useEditorInstance } from '../host.tsx';
 
 const documentText =
   '[contenteditable="true"][role="textbox"],[contenteditable="true"][data-active-surface]';
-export function cycleFocus(reverse: boolean) {
+/** F6: the keyboard to the next of `editor`'s areas (its header, ribbon, text, pane, status). */
+export function cycleFocus(editor: EditorInstance, reverse: boolean) {
+  const root = editor.root.current;
+  if (!root) return;
   const areas = [
     '.editor-header',
     '.x-ribbon-area',
     documentText,
     '.x-pane',
     '.doc-status',
-  ].flatMap((selector) => Array.from(document.querySelectorAll<HTMLElement>(selector)));
-  const current = areas.findIndex((el) => el.contains(document.activeElement));
+  ].flatMap((selector) => Array.from(root.querySelectorAll<HTMLElement>(selector)));
+  const current = areas.findIndex((el) => el.contains(root.ownerDocument.activeElement));
   const next = areas[(current + (reverse ? -1 : 1) + areas.length) % areas.length];
   if (!next) return;
   const target = next.matches(documentText)
@@ -37,13 +41,13 @@ const tabKeys: Record<string, string> = {
   'Table Layout': 'L',
   'Header & Footer': 'E',
 };
-function tips(stage: 'tabs' | 'commands'): Tip[] {
+function tips(root: HTMLElement | null, stage: 'tabs' | 'commands'): Tip[] {
   const selector =
     stage === 'tabs'
       ? '.x-file,.x-tabs [role="tab"]'
       : '.x-tab-panel:not([hidden]) :is(button,input,[role="combobox"]):not(:disabled)';
   const used = new Set<string>();
-  return Array.from(document.querySelectorAll<HTMLElement>(selector))
+  return Array.from(root?.querySelectorAll<HTMLElement>(selector) ?? [])
     .filter((el) => el.getClientRects().length && el.checkVisibility())
     .map((el, i) => {
       const label = el.getAttribute('aria-label') || el.textContent?.trim() || '';
@@ -61,17 +65,18 @@ function tips(stage: 'tabs' | 'commands'): Tip[] {
 }
 export const RibbonKeyTips = memo(function RibbonKeyTips() {
   const focusEditor = useEditorFocus();
+  const editor = useEditorInstance();
   const [stage, setStage] = useState<'tabs' | 'commands'>(),
     [prefix, setPrefix] = useState('');
   const waitingForRelease = useRef(false);
   const [shown, setShown] = useState<Tip[]>([]);
   useLayoutEffect(() => {
     if (!stage) return;
-    const measure = () => setShown(tips(stage));
+    const measure = () => setShown(tips(editor.root.current, stage));
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [stage]);
+  }, [stage, editor]);
   useLayoutEffect(() => {
     const cancel = () => {
       waitingForRelease.current = false;
@@ -79,7 +84,14 @@ export const RibbonKeyTips = memo(function RibbonKeyTips() {
       setPrefix('');
     };
     const key = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || document.querySelector('dialog[open]')) return;
+      // Keys pressed in this editor: another on the page shows its own tips.
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        !isEventFor(editor, e) ||
+        editor.root.current?.querySelector('dialog[open]')
+      )
+        return;
       if (matchShortcut(e, 'global')?.command === 'keyTips') {
         e.preventDefault();
         e.stopPropagation();
@@ -106,7 +118,7 @@ export const RibbonKeyTips = memo(function RibbonKeyTips() {
       }
       setPrefix('');
       if (stage === 'tabs' && target.el.matches('[role=tab]')) {
-        setRibbonTab({ tab: target.el.textContent?.trim() ?? 'Home', collapsed: false });
+        setRibbonTab({ tab: target.el.textContent?.trim() ?? 'Home', collapsed: false }, editor);
         setStage('commands');
       } else {
         cancel();
@@ -115,7 +127,12 @@ export const RibbonKeyTips = memo(function RibbonKeyTips() {
       }
     };
     const release = (e: KeyboardEvent) => {
-      if (!waitingForRelease.current || !['Alt', 'Meta', 'Control'].includes(e.key)) return;
+      if (
+        !waitingForRelease.current ||
+        !['Alt', 'Meta', 'Control'].includes(e.key) ||
+        !isEventFor(editor, e)
+      )
+        return;
       waitingForRelease.current = false;
       setStage(stage ? undefined : 'tabs');
       setPrefix('');
@@ -130,7 +147,7 @@ export const RibbonKeyTips = memo(function RibbonKeyTips() {
       window.removeEventListener('keydown', key, true);
       window.removeEventListener('pointerdown', cancel);
     };
-  }, [stage, shown, prefix, focusEditor]);
+  }, [stage, shown, prefix, focusEditor, editor]);
   return (
     stage && (
       <div className="doc-key-tips" aria-label="Ribbon key tips">

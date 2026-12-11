@@ -8,7 +8,8 @@ import type {
   Paragraph,
   Run,
 } from '@usual-office/core';
-import { docView, type DocFinder, setDocView } from '../docState.ts';
+import type { DocFinder, DocState } from '../docState.ts';
+import type { EditorInstance } from '../../host.tsx';
 import {
   caretAt,
   collapsed,
@@ -94,10 +95,22 @@ export class PartCommands {
   readonly body: () => DocIndex | undefined;
   readonly #finder: DocFinder;
   readonly #focus: () => void;
-  constructor(body: () => DocIndex | undefined, finder: DocFinder, focus: () => void) {
+  readonly #editor: () => { docState: DocState; editor: EditorInstance };
+  constructor(
+    body: () => DocIndex | undefined,
+    finder: DocFinder,
+    focus: () => void,
+    /** The editor the document is in, and its view of it. */
+    editor: () => { docState: DocState; editor: EditorInstance },
+  ) {
     this.body = body;
     this.#finder = finder;
     this.#focus = focus;
+    this.#editor = editor;
+  }
+
+  get #docState(): DocState {
+    return this.#editor().docState;
   }
 
   go(place: Place) {
@@ -108,12 +121,12 @@ export class PartCommands {
   /** `drawn` lets a render use the body it was given: reading the engine again while an edit
    * is applied but not yet drawn costs a whole view of the document, and the drawing after it
    * renders again with the new body anyway. */
-  context(page = docView().page, override?: number, drawn?: DocIndex) {
+  context(page = this.#docState.view().page, override?: number, drawn?: DocIndex) {
     const body = drawn ?? this.body();
     if (!body) return;
     const sections = sectionsOf(body.doc),
-      layout = docView().sectionLayout;
-    const view = docView();
+      layout = this.#docState.view().sectionLayout;
+    const view = this.#docState.view();
     const at = view.selection?.focus.paragraph;
     const part = surfaceAt(body, at)?.part;
     const active = part && 'margin' in part ? view.marginSection : bodySection(body.doc, at);
@@ -165,7 +178,7 @@ export class PartCommands {
     const ops: Op[] = [];
     let selection = at;
     if (part && 'margin' in part) {
-      const starts = docView().sectionLayout?.starts ?? [0];
+      const starts = this.#docState.view().sectionLayout?.starts ?? [0];
       const sections = ctx.sections.map((s, i) => (i === ctx.i ? { ...s, page: updated } : s));
       const number = pageNumber(sections, starts, ctx.i, ctx.page - 1);
       const variant = variantOf(updated, ctx.page - 1 === (starts[ctx.i] ?? 0), number);
@@ -236,18 +249,23 @@ export class PartCommands {
     this.#focus();
   }
 
-  openMargin(part: DocPart, page = docView().page, point?: Place, sectionIndex?: number) {
+  openMargin(
+    part: DocPart,
+    page = this.#docState.view().page,
+    point?: Place,
+    sectionIndex?: number,
+  ) {
     const body = this.body();
-    const documentId = docView().documentId;
+    const documentId = this.#docState.view().documentId;
     if (!body || !documentId) return;
     const at = this.#finder.selection();
     if (at && body.has(at.focus.paragraph)) this.#returnTo = at;
     const ctx = this.context(page, sectionIndex);
     if (!ctx) return;
-    setDocView({ marginPage: page, marginSection: ctx.i });
+    this.#docState.set({ marginPage: page, marginSection: ctx.i });
     const current = marginOf(body.doc, ctx.sections, ctx.i, part, ctx.variant);
     const paragraph = current.paragraphs[0];
-    setRibbonTab({ tab: 'Header & Footer', collapsed: false });
+    setRibbonTab({ tab: 'Header & Footer', collapsed: false }, this.#editor().editor);
     if (paragraph) this.go(point ?? { paragraph: paragraph.id, at: 0 });
     else {
       const empty = marginParagraph(part);
@@ -280,7 +298,7 @@ export class PartCommands {
 
   number(part: DocPart, align: 'left' | 'center' | 'right', total = false) {
     const body = this.body();
-    const documentId = docView().documentId;
+    const documentId = this.#docState.view().documentId;
     const selection = this.#finder.selection();
     if (!body || !documentId || !selection) return;
     const p = marginParagraph(part);
@@ -313,7 +331,7 @@ export class PartCommands {
 
   removeNumbers() {
     const body = this.body();
-    const documentId = docView().documentId;
+    const documentId = this.#docState.view().documentId;
     const selection = this.#finder.selection();
     if (!body || !documentId || !selection) return;
     const ctx = this.context();
@@ -394,7 +412,7 @@ export class PartCommands {
     const place = this.#contentsEdge(id);
     if (!place) return;
     this.#finder.select(caretAt(place), false);
-    setDocView({ selectedToc: id });
+    this.#docState.set({ selectedToc: id });
   }
 
   updateContents() {
@@ -403,7 +421,7 @@ export class PartCommands {
     if (!body || !selection) return;
     const pos = body.doc.blocks.findIndex((b) => b.id === selection.focus.paragraph);
     const toc =
-      body.doc.blocks.find((b) => b.kind === 'toc' && b.id === docView().selectedToc) ??
+      body.doc.blocks.find((b) => b.kind === 'toc' && b.id === this.#docState.view().selectedToc) ??
       body.doc.blocks.slice(0, pos + 1).findLast((b) => b.kind === 'toc') ??
       body.doc.blocks.find((b) => b.kind === 'toc');
     if (toc?.kind === 'toc')
@@ -419,12 +437,12 @@ export class PartCommands {
     settings?: Pick<import('@usual-office/core').Toc, 'levels' | 'options'>,
   ) {
     const body = this.body();
-    const documentId = docView().documentId;
+    const documentId = this.#docState.view().documentId;
     const selection = this.#finder.selection();
     if (!body || !documentId || !selection || !body.has(selection.focus.paragraph)) return;
     const blocks = body.doc.blocks;
     const pos = blocks.findIndex((b) => b.id === selection.focus.paragraph);
-    const selected = docView().selectedToc;
+    const selected = this.#docState.view().selectedToc;
     if (pos < 0 && !(remove && selected)) return;
     if (remove) {
       const toc = selected
@@ -450,7 +468,7 @@ export class PartCommands {
 
   insertNote(kind: NoteKind) {
     const body = this.body();
-    const documentId = docView().documentId;
+    const documentId = this.#docState.view().documentId;
     const at = this.#finder.selection()?.focus;
     if (!body || !documentId || !at || !body.has(at.paragraph)) return;
     const paragraph: Paragraph = {

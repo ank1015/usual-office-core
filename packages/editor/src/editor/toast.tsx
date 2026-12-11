@@ -1,8 +1,10 @@
 // Shared editor toasts: a short note at the bottom of the window that something is under way or
-// done ("Downloading…"), gone after a few seconds. One at a time; kept outside React, as
-// `panels.ts` is, so that menus and commands can show one.
+// done ("Downloading…"), gone after a few seconds. One at a time in each editor; kept outside
+// React, as `panels.ts` is, so that menus and commands can show one.
 
 import { useEffect, useSyncExternalStore } from 'react';
+
+import { currentEditor, type EditorInstance, instanceOf, useEditorInstance } from '../host.tsx';
 
 /** How long a toast stays. */
 const SHOWN_MS = 4000;
@@ -23,11 +25,14 @@ function normalize(input: ToastInput): ToastOptions {
   return typeof input === 'string' ? { text: input } : input;
 }
 
+/** A toast waiting for the next editor that opens (`showToastWhenOpened`). */
+type Carrier = { carried: ToastInput | undefined };
+
 /**
- * A place for one toast. Docs/Slides/Canvas have the default instance below; a sheet has its own
- * (`sheet/toast.tsx`), shown inside `.sheet-surface`.
+ * A place for one toast. Docs/Slides/Canvas have one in each editor (`toastsOf`); a sheet has its
+ * own (`sheet/toast.tsx`), shown inside `.sheet-surface`.
  */
-export function createToasts() {
+export function createToasts(carrier: Carrier = { carried: undefined }) {
   let toast: Toast | undefined;
   let shown = 0;
   const listeners = new Set<() => void>();
@@ -42,31 +47,29 @@ export function createToasts() {
     return () => listeners.delete(listener);
   }
 
-  function showToast(input: ToastInput) {
+  function show(input: ToastInput) {
     set({ ...normalize(input), key: ++shown });
   }
 
-  function clearToast() {
+  function clear() {
     set(undefined);
   }
 
-  /** A toast for the editor about to open: leaving this one drops what it shows. */
-  let carried: ToastInput | undefined;
-
-  /** Shows a toast in the next editor that opens, as a file opened from the File menu is. */
-  function showToastWhenOpened(input: ToastInput) {
-    carried = input;
+  /** Shows a toast in the next editor that opens, as a file opened from the File menu is: a
+   * toast for the editor about to open, as leaving this one drops what it shows. */
+  function carry(input: ToastInput) {
+    carrier.carried = input;
   }
 
   /** Shows the toast. Rendered once, in the editor; leaving the editor drops it. */
-  function Toasts() {
+  function Shown() {
     const current = useSyncExternalStore(subscribe, () => toast);
     useEffect(() => {
       // Dropped once shown, after the effect: React runs it twice on mounting, in development.
-      const pending = carried;
-      if (pending !== undefined) showToast(pending);
+      const pending = carrier.carried;
+      if (pending !== undefined) show(pending);
       const shownOnce = setTimeout(() => {
-        if (carried === pending) carried = undefined;
+        if (carrier.carried === pending) carrier.carried = undefined;
       }, 0);
       return () => {
         clearTimeout(shownOnce);
@@ -99,7 +102,39 @@ export function createToasts() {
     );
   }
 
-  return { showToast, clearToast, showToastWhenOpened, Toasts };
+  return { showToast: show, clearToast: clear, showToastWhenOpened: carry, Toasts: Shown };
 }
 
-export const { showToast, clearToast, showToastWhenOpened, Toasts } = createToasts();
+// Per page by nature: the toast carried from an editor that is left to the one that opens next.
+const CARRIER: Carrier = { carried: undefined };
+
+/** `editor`'s toasts. */
+export function toastsOf(editor: Pick<EditorInstance, 'instances'>) {
+  return instanceOf(editor, createToasts, () => createToasts(CARRIER));
+}
+
+/** This editor's toasts: `showToast` and the others, for it. */
+export function useToasts() {
+  return toastsOf(useEditorInstance());
+}
+
+/** Shows a toast in `editor`: by default the one the person works in. */
+export function showToast(input: ToastInput, editor: EditorInstance = currentEditor()) {
+  toastsOf(editor).showToast(input);
+}
+
+/** Takes the toast away in `editor`: by default the one the person works in. */
+export function clearToast(editor: EditorInstance = currentEditor()) {
+  toastsOf(editor).clearToast();
+}
+
+/** Shows a toast in the next editor that opens, as a file opened from the File menu is. */
+export function showToastWhenOpened(input: ToastInput) {
+  CARRIER.carried = input;
+}
+
+/** Shows this editor's toast. Rendered once, in the editor. */
+export function Toasts() {
+  const { Toasts: Shown } = useToasts();
+  return <Shown />;
+}

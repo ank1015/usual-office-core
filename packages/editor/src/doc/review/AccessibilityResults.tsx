@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useDocView, docView } from '../docState.ts';
+import { useDocView, useDocState } from '../docState.ts';
 import { stylesByName } from '../model.ts';
 import { accessibilityIssues, type Finding } from './accessibility.ts';
 export default function AccessibilityPane() {
@@ -39,6 +39,7 @@ export default function AccessibilityPane() {
   );
 }
 function Issue({ issue }: { issue: Finding }) {
+  const docState = useDocState();
   const [expanded, setExpanded] = useState(false);
   const { mode, finder } = useDocView();
   const [value, setValue] = useState('');
@@ -81,7 +82,7 @@ function Issue({ issue }: { issue: Finding }) {
                         focus: { paragraph: insert.paragraph, at: insert.at + insert.text.length },
                       }
                     : issue.selection;
-                  docView().finder?.perform({ ops, selection });
+                  docState.view().finder?.perform({ ops, selection });
                 }}
               >
                 {action.label}

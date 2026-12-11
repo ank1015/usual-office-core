@@ -24,6 +24,7 @@ const defaults: AutoCorrectOptions = {
   words: true,
 };
 const preferenceKey = 'usual-office-auto-correct';
+// Shared by every editor on the page: the person's AutoCorrect options, kept in this browser.
 let preferences: AutoCorrectOptions | undefined;
 
 export function autoCorrectOptions(): AutoCorrectOptions {

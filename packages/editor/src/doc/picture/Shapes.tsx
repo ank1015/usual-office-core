@@ -6,7 +6,7 @@ import {
   RibbonDialog,
   RibbonField,
 } from '../../editor/ribbon/controls.tsx';
-import { docView, useDocView } from '../docState.ts';
+import { useDocView, useDocState } from '../docState.ts';
 import { deleteRange } from '../edits.ts';
 import { ParagraphPieces } from '../parts/ParagraphPieces.tsx';
 import { DocumentFields } from '../parts/Fields.tsx';
@@ -123,9 +123,10 @@ function TextBoxDialog({
   );
 }
 export function ShapeCommands() {
+  const docState = useDocState();
   const mode = useDocView((v) => v.mode);
   function insert(preset: string, textBox = false) {
-    const { finder } = docView();
+    const { finder } = docState.view();
     const index = finder?.current(),
       at = finder?.selection();
     if (!at || !index || mode === 'Viewing') return;
@@ -181,6 +182,7 @@ export function ShapeCommands() {
   );
 }
 export function ShapeObject({ shape, place }: { shape: DrawingShape; place: Place }) {
+  const docState = useDocState();
   const { selection, mode, finder, styles } = useDocView();
   const fields = useContext(DocumentFields);
   const story = shape.story;
@@ -265,7 +267,7 @@ export function ShapeObject({ shape, place }: { shape: DrawingShape; place: Plac
       data-selected={selected || undefined}
       onClick={(event) => {
         if (active || (event.target as Element).closest('[data-box-text]')) return;
-        docView().finder?.select(pictureSelection(place));
+        docState.view().finder?.select(pictureSelection(place));
       }}
       onDoubleClick={edit}
     >

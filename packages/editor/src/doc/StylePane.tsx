@@ -4,10 +4,9 @@ import StylesList from './StylesList.tsx';
 import type { DocStyle, NamedStyle, NumberingFormat, ParagraphChanges } from '@usual-office/core';
 import { openDialog, RibbonDialog, RibbonField } from '../editor/ribbon/controls.tsx';
 import { openPane } from '../editor/ribbon/hosts.tsx';
-import { docView, useDocView } from './docState.ts';
+import { useDocView, useDocState, currentDocState, type DocState } from './docState.ts';
 import { FontDialog } from './ShortcutDialogs.tsx';
 import { setCharacterStyle, withPending } from './edits.ts';
-import { setDocView } from './docState.ts';
 import { paragraphTarget } from './paragraphCommands.ts';
 import { Borders, ParagraphDialog, Tabs } from './ParagraphDialogs.tsx';
 import {
@@ -20,8 +19,8 @@ import {
 } from './model.ts';
 import { NUMBER_FORMATS, numberLabel } from './lists.ts';
 
-function definition(key: string): NamedStyle {
-  const view = docView();
+function definition(key: string, docState: DocState = currentDocState()): NamedStyle {
+  const view = docState.view();
   const existing = view.body?.doc.styles?.[key];
   if (existing) return existing;
   const s = view.styles.find((style) => style.name === key);
@@ -54,11 +53,11 @@ function definition(key: string): NamedStyle {
     },
   };
 }
-function fromSelection(style: NamedStyle): NamedStyle {
-  const t = paragraphTarget();
+function fromSelection(style: NamedStyle, docState: DocState = currentDocState()): NamedStyle {
+  const t = paragraphTarget(docState);
   if (!t) return style;
   const p = t.index.paragraph(t.selection.focus.paragraph) ?? t.first;
-  const look = styleOf(stylesByName(docView().styles), p);
+  const look = styleOf(stylesByName(docState.view().styles), p);
   const formatting = shownMarks(look, marksAt(p, t.selection.focus.at));
   const { list, ...settings } = shownParagraph(look, p);
   const effective = styledParagraph(look, p);
@@ -93,13 +92,17 @@ const options = (arr: readonly DocStyle[]) =>
   arr.map((b) => ({ value: b.name, label: b.displayName ?? b.name }));
 
 function StyleEditor({ styleKey, close }: { styleKey: string | undefined; close: () => void }) {
+  const docState = useDocState();
   const view = useDocView();
-  const target = paragraphTarget();
+  const target = paragraphTarget(docState);
   const [key] = useState(() => styleKey ?? 'Style' + crypto.randomUUID().replaceAll('-', ''));
   const [s, set] = useState<NamedStyle>(() =>
     styleKey
-      ? definition(styleKey)
-      : fromSelection({ name: '', basedOn: target?.first.style ?? 'Normal', recommended: true }),
+      ? definition(styleKey, docState)
+      : fromSelection(
+          { name: '', basedOn: target?.first.style ?? 'Normal', recommended: true },
+          docState,
+        ),
   );
   const [format, setFormat] = useState('');
   const [original, setOriginal] = useState(s);
@@ -280,7 +283,7 @@ function StyleEditor({ styleKey, close }: { styleKey: string | undefined; close:
         ]);
         if (saved) {
           if (characterEdit && 'pending' in characterEdit)
-            setDocView({
+            docState.set({
               pending: { place: target.selection.focus, marks: characterEdit.pending },
             });
           close();

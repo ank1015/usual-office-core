@@ -6,7 +6,8 @@ import { Select } from '../editor/ribbon/Select.tsx';
 import { memo, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { ObjectMenu, useObjectMenu } from '../editor/ribbon/insert/ObjectMenu.tsx';
 import { openDialog, RibbonDialog, RibbonField } from '../editor/ribbon/controls.tsx';
-import { docView, useDocView } from './docState.ts';
+import { useDocView, useDocState } from './docState.ts';
+import { useEditorHost } from '../host.tsx';
 import { caretAt, type Place } from './model.ts';
 import { placeAtPoint, piecesById, boxesOf, writeSelection } from './dom.ts';
 import { showToast } from '../editor/toast.tsx';
@@ -18,15 +19,17 @@ import type { DocTextActions, PasteMode } from './ribbonState.ts';
 function PasteSpecial({ actions, close }: { actions: DocTextActions; close: () => void }) {
   const [mode, setMode] = useState<PasteMode>('keep');
   const [hasLink, setHasLink] = useState(false);
+  const docState = useDocState();
   useEffect(() => {
     let active = true;
-    void readClipboard(false).then((data) => {
-      if (active) setHasLink(!!data && (!!data.reference || !!clipboardLink(data.html)));
+    const { workbook } = docState.view();
+    void readClipboard(false, workbook).then((data) => {
+      if (active) setHasLink(!!data && (!!data.reference || !!clipboardLink(data.html, workbook)));
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [docState]);
   return (
     <RibbonDialog
       title="Paste Special"
@@ -69,7 +72,9 @@ export const TextMenu = memo(function TextMenu({
   actions: DocTextActions;
   spelling: ReturnType<typeof useSpelling>;
 }) {
+  const docState = useDocState();
   const { model } = useEditorCommands();
+  const host = useEditorHost();
   const menu = useObjectMenu();
   useDocView((v) => (menu.state.open ? v : undefined));
   const [target, setTarget] = useState<{ place: Place; point: ToolbarPoint }>();
@@ -111,7 +116,7 @@ export const TextMenu = memo(function TextMenu({
           object && paragraph
             ? { paragraph, at: Number(object.dataset['at']) }
             : placeAtPoint(input, e.clientX, e.clientY);
-        const { finder, index } = docView();
+        const { finder, index } = docState.view();
         if (!at || !index?.has(at.paragraph)) return;
         e.preventDefault();
         const selection = finder?.selection();
@@ -130,13 +135,13 @@ export const TextMenu = memo(function TextMenu({
         const input = surface(e.target);
         const command = matchShortcut(e, 'document')?.command;
         if (!input || !(command === 'context' || command === 'spelling')) return;
-        const { finder } = docView();
+        const { finder } = docState.view();
         const place = finder?.selection()?.focus;
         if (!place) return;
         e.preventDefault();
         e.stopPropagation();
         const issue = e.key === 'F7' ? await spelling.next(place) : undefined;
-        if (!input.isConnected || finder !== docView().finder) return;
+        if (!input.isConnected || finder !== docState.view().finder) return;
         if (e.key === 'F7' && !issue) return showToast('Spelling check complete.');
         const at = issue ?? place;
         const pieces = piecesById(input);
@@ -208,7 +213,7 @@ export const TextMenu = memo(function TextMenu({
       options,
     );
     return () => events.abort();
-  }, [content, menu, spelling]);
+  }, [content, menu, spelling, docState]);
   return (
     <>
       <ObjectMenu
@@ -216,6 +221,7 @@ export const TextMenu = memo(function TextMenu({
         label="Text options"
         entries={() =>
           contextEntries(
+            host,
             model,
             actions,
             target?.place,

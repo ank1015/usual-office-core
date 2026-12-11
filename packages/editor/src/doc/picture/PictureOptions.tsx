@@ -13,7 +13,8 @@ import { choosePicture, type Crop, type Picture, readPicture, transformPicture }
 
 import type { DrawingAnchor, PictureBorder } from '@usual-office/core';
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
-import { docView, setDocView } from '../docState.ts';
+import { docStateOf } from '../docState.ts';
+import { type EditorInstance, useEditorInstance } from '../../host.tsx';
 import { newComment } from '../review/actions.ts';
 import { floating, wrapChoices } from './placement.ts';
 import { pixels } from '../pages.ts';
@@ -27,7 +28,6 @@ const WRAP_ICONS: Record<(typeof wrapChoices)[number][0], string> = {
   'Behind Text': 'picture:wrap-behind',
   'In Front of Text': 'picture:wrap-front',
 };
-const cropHandles = () => setDocView({ cropping: !docView().cropping });
 export type PictureTools = {
   picture: Picture;
   begin: () => (change: PictureChange) => void;
@@ -40,7 +40,11 @@ export function pictureCommands(
     focusEditor,
     model,
   }: Pick<ReturnType<typeof useEditorCommands>, 'setError' | 'focusEditor' | 'model'>,
+  /** The editor the picture is in. */
+  editor: EditorInstance,
 ) {
+  const docState = docStateOf(editor);
+  const cropHandles = () => docState.set({ cropping: !docState.view().cropping });
   // A new or changed picture's bytes are kept in the document's store.
   const assets = model.assetStore;
   function dialog(render: (commit: ReturnType<typeof begin>, close: () => void) => ReactNode) {
@@ -87,7 +91,9 @@ export function pictureCommands(
       checked:
         !!picture.anchor && ['page', 'margin'].includes(anchor.vertical.relativeFrom) === (i === 1),
       run: () => {
-        const frame = document.querySelector<HTMLElement>('.doc-picture[data-selected]');
+        const frame = editor.root.current?.querySelector<HTMLElement>(
+          '.doc-picture[data-selected]',
+        );
         const paragraph = frame?.closest('p');
         const paper = frame
           ?.closest('.doc-pages')
@@ -128,7 +134,7 @@ export function pictureCommands(
   function layer(by: number) {
     const current = anchor.layer ?? 0;
     let neighbor: number | undefined;
-    for (const paragraph of docView().index?.paragraphs ?? []) {
+    for (const paragraph of docState.view().index?.paragraphs ?? []) {
       for (const run of paragraph.runs ?? []) {
         const obj = run.object;
         if (obj?.kind !== 'picture' && obj?.kind !== 'shape') continue;
@@ -250,7 +256,7 @@ export function pictureCommands(
     },
   ];
 
-  const actions = docView().actions;
+  const actions = docState.view().actions;
   const entries: MenuEntry[] = [
     { label: 'Cut', icon: 'cut', run: () => void actions?.cut() },
     { label: 'Copy', icon: 'copy', run: () => void actions?.copy() },
@@ -282,7 +288,7 @@ export function pictureCommands(
     { label: 'Rotate Right', icon: 'insert:rotate-right', run: () => rotate(90) },
     { label: 'Reset Picture', icon: 'picture:reset-picture', run: reset },
     { type: 'divider' },
-    { label: 'New Comment', icon: 'review:new-comment', run: newComment },
+    { label: 'New Comment', icon: 'review:new-comment', run: () => newComment(docState) },
   ];
   return {
     entries,
@@ -309,17 +315,18 @@ export function PictureOptions({
   layoutOnly,
   ...tools
 }: PictureTools & { menu: ReturnType<typeof useObjectMenu>; layoutOnly: boolean }) {
-  const editor = useEditorCommands();
+  const commands = useEditorCommands();
+  const instance = useEditorInstance();
   return createPortal(
     <ObjectMenu
       menu={menu}
       label={layoutOnly ? 'Layout Options' : 'Picture options'}
       entries={() => {
-        const commands = pictureCommands(tools, editor);
-        return layoutOnly ? commands.wrap : commands.entries;
+        const shown = pictureCommands(tools, commands, instance);
+        return layoutOnly ? shown.wrap : shown.entries;
       }}
     />,
-    document.querySelector('.editor') ?? document.body,
+    instance.root.current?.querySelector('.editor') ?? document.body,
   );
 }
 

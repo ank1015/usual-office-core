@@ -105,6 +105,7 @@ const COMMON_FONTS = [
 const SAMPLE = 'Wmwii0123569@%&';
 const FALLBACKS = ['monospace', 'serif', 'sans-serif'] as const;
 
+// Shared by every editor on the page: which fonts this device has, measured once.
 let probeCtx: CanvasRenderingContext2D | null | undefined;
 let baseWidths: number[] | undefined;
 const probed = new Map<string, boolean>();

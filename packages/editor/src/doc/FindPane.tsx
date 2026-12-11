@@ -21,7 +21,7 @@ import {
   selectionOf,
   stepMatch,
 } from './find.ts';
-import { setFind, useFind } from './findState.ts';
+import { useFind, useFinding } from './findState.ts';
 import { caretAt, type DocIndex } from './model.ts';
 import { allParagraphs } from './parts/indexes.ts';
 import { documentOutline } from './headings.ts';
@@ -32,6 +32,7 @@ const MOST_LISTED = 500;
 const keepFocus = (e: { preventDefault: () => void }) => e.preventDefault();
 
 export function FindPane() {
+  const finding = useFinding();
   const editor = useEditor();
   const find = useFind();
   const { body, finder, selection } = useDocView();
@@ -59,14 +60,14 @@ export function FindPane() {
 
   /** Searched as it is typed, or as an option changes. */
   function search(next: { query?: string; tab?: 'Results' } & Partial<FindOptions>) {
-    setFind(next);
+    finding.set(next);
     if (index === undefined) return;
     const found = findAll(index, next.query ?? query, { ...options, ...next });
     go(1, true, found);
   }
 
   function close() {
-    setFind({ pane: false });
+    finding.set({ pane: false });
     editor.focusEditor();
   }
 
@@ -83,12 +84,12 @@ export function FindPane() {
               aria-selected={tab === name}
               aria-controls={`${id}-panel`}
               tabIndex={tab === name ? 0 : -1}
-              onClick={() => setFind({ tab: name })}
+              onClick={() => finding.set({ tab: name })}
               onKeyDown={(e) => {
                 if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
                 e.preventDefault();
                 const next = name === 'Headings' ? 'Results' : 'Headings';
-                setFind({ tab: next });
+                finding.set({ tab: next });
                 document.getElementById(`${id}-${next}`)?.focus();
               }}
             >

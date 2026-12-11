@@ -30,6 +30,7 @@ import {
 import { workbookAssets } from '@usual-office/session';
 import { DOCX_TYPE } from './docx.ts';
 import { startPdf } from './pdfState.ts';
+import { type EditorInstance, useEditorInstance } from '../host.tsx';
 import { chosenSheetsXlsx, sheetViewOps, valuesSaved } from './exportSheets.ts';
 import { documentMarkdown, documentText } from './exportText.ts';
 import { downloadWorkbook } from './workbookFile.ts';
@@ -94,6 +95,8 @@ export async function exportTabs(
   file: FileInfo,
   tabs: readonly FileRecord[],
   format: ExportFormat,
+  /** The editor exporting them. */
+  editor: EditorInstance,
 ) {
   const [first] = tabs;
   if (!first) return;
@@ -109,7 +112,7 @@ export async function exportTabs(
       const room = { left: MAX_PDF_FRAMES };
       for (const tab of tabs)
         if (canvasKind(tab.kind)) canvases.set(tab.id, await canvasPdfPages(tab, room));
-      startPdf(file.book, name, file.id, tabs, canvases);
+      startPdf(file.book, name, file.id, tabs, canvases, editor);
       return;
     }
     case 'xlsx': {
@@ -216,6 +219,7 @@ export function ExportTabsDialog({
   /** The sheet's own dialog while a sheet shows, so that it looks as the sheet's do. */
   Dialog?: typeof RibbonDialog | typeof SheetDialog;
 }) {
+  const editor = useEditorInstance();
   const tabs = file.docs.filter((d) => d.kind !== 'sheets').toSorted((a, b) => a.tab - b.tab);
   const [chosen, setChosen] = useState(() => new Set([file.id]));
   const ticked = tabs.filter((t) => chosen.has(t.id));
@@ -279,7 +283,7 @@ export function ExportTabsDialog({
       submit={() => {
         if (format === undefined || tooMany) return;
         close();
-        void exportTabs(file, ticked, format).catch(report);
+        void exportTabs(file, ticked, format, editor).catch(report);
       }}
     >
       <div className="ribbon-field">

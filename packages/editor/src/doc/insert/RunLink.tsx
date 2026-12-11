@@ -2,7 +2,8 @@ import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useEditor } from '../../editor/editor.tsx';
-import { docView } from '../docState.ts';
+import { useDocState } from '../docState.ts';
+import { openLink, useEditorHost } from '../../host.tsx';
 import { caretAt } from '../model.ts';
 import { surfaceAt } from '../parts/indexes.ts';
 import { openLinkEditor } from './LinkDialog.tsx';
@@ -24,6 +25,8 @@ export function RunLink({
   style: CSSProperties;
   children: ReactNode;
 }) {
+  const docState = useDocState();
+  const host = useEditorHost();
   const href = externalAddress(address);
   const [anchor, setAnchor] = useState<HTMLAnchorElement | null>(null);
   const menu = useDropdown();
@@ -66,7 +69,7 @@ export function RunLink({
         data-at={at}
         data-mark={mark}
         role="link"
-        href={href ?? destination(address)?.href}
+        href={href ?? destination(host, address)?.href}
         target="_blank"
         rel="noopener noreferrer"
         tabIndex={-1}
@@ -75,11 +78,11 @@ export function RunLink({
         onAuxClick={(e) => e.preventDefault()}
         onClick={(e) => {
           e.preventDefault();
-          if (e.ctrlKey || e.metaKey || docView().mode === 'Viewing') {
+          if (e.ctrlKey || e.metaKey || docState.view().mode === 'Viewing') {
             card.current?.hidePopover();
-            const target = destination(address);
-            if (target) docView().parts?.go(target.place);
-            else if (href !== undefined) window.open(href, '_blank', 'noopener,noreferrer');
+            const target = destination(host, address);
+            if (target) docState.view().parts?.go(target.place);
+            else if (href !== undefined) openLink(host, href);
           } else show(e.currentTarget);
         }}
       >
@@ -118,15 +121,17 @@ function LinkActions({
   address: string;
   close: () => void;
 }) {
+  const docState = useDocState();
+  const host = useEditorHost();
   const { focusEditor } = useEditor();
   const href = externalAddress(address);
-  const view = docView();
-  const internal = destination(address);
+  const view = docState.view();
+  const internal = destination(host, address);
   const paragraph = anchor.closest<HTMLElement>('p[data-p]')?.dataset['p'];
   const run = anchor.closest<HTMLElement>('[data-at]');
   const editable = !!paragraph && !!run && view.mode !== 'Viewing';
   function change(remove: boolean) {
-    const { finder, body, documentId } = docView();
+    const { finder, body, documentId } = docState.view();
     if (!finder || !body || !documentId || !paragraph || !run) return;
     const index = surfaceAt(body, paragraph)?.index ?? body;
     if (!index.has(paragraph)) return;

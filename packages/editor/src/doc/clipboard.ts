@@ -33,6 +33,8 @@ import type { PasteMode } from './ribbonState.ts';
 import { isPictureMime, pictureFiles } from './picture/files.ts';
 
 import { clipboardReference, parseReference, linkMime } from '../dataLinks/clipboard.ts';
+import { currentEditor } from '../host.tsx';
+import { docStateOf } from './docState.ts';
 export type ClipboardContents = {
   reference?: import('@usual-office/core').LinkReference | undefined;
   html: string | undefined;
@@ -40,12 +42,17 @@ export type ClipboardContents = {
   pictures: File[];
 };
 
-export function fromDataTransfer(data: DataTransfer, plain: boolean): ClipboardContents {
+/** What `data` holds; a link or reference only when copied in `workbook`. */
+export function fromDataTransfer(
+  data: DataTransfer,
+  plain: boolean,
+  workbook: string | undefined,
+): ClipboardContents {
   const html = !plain && data.types.includes('text/html') ? data.getData('text/html') : undefined;
   const reference =
     !plain && data.types.includes(linkMime)
-      ? parseReference(data.getData(linkMime))
-      : clipboardReference(html);
+      ? parseReference(data.getData(linkMime), workbook)
+      : clipboardReference(html, workbook);
   return {
     ...(reference && { reference }),
     html,
@@ -54,13 +61,19 @@ export function fromDataTransfer(data: DataTransfer, plain: boolean): ClipboardC
   };
 }
 
-export async function readClipboard(plain: boolean): Promise<ClipboardContents | undefined> {
+/** What the clipboard holds; a reference only when copied in `workbook`, by default that of the
+ * editor the person works in. */
+export async function readClipboard(
+  plain: boolean,
+  workbook = docStateOf(currentEditor()).view().workbook,
+): Promise<ClipboardContents | undefined> {
   const contents: ClipboardContents = { html: undefined, text: undefined, pictures: [] };
   try {
     for (const item of await navigator.clipboard.read()) {
       if (!plain) {
         const custom = item.types.find((t) => t === linkMime || t === 'web ' + linkMime);
-        if (custom) contents.reference = parseReference(await (await item.getType(custom)).text());
+        if (custom)
+          contents.reference = parseReference(await (await item.getType(custom)).text(), workbook);
         const imageType = item.types.find(isPictureMime);
         if (imageType !== undefined) {
           contents.pictures.push(
@@ -69,7 +82,7 @@ export async function readClipboard(plain: boolean): Promise<ClipboardContents |
         }
         if (item.types.includes('text/html'))
           contents.html = await (await item.getType('text/html')).text();
-        contents.reference ??= clipboardReference(contents.html);
+        contents.reference ??= clipboardReference(contents.html, workbook);
       }
       if (item.types.includes('text/plain'))
         contents.text = await (await item.getType('text/plain')).text();

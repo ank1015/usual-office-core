@@ -15,6 +15,7 @@ import {
   useState,
 } from 'react';
 
+import { useEditorInstance } from '../../host.tsx';
 import { resetRibbonTab, setRibbonTab, useRibbonTab, useSearching } from './commands.ts';
 import { TabContext } from './controls.tsx';
 import { TabActiveContext } from './tabActive.ts';
@@ -80,6 +81,7 @@ export const Ribbon = memo(function Ribbon({
 }) {
   const focus = useEditorFocus();
   const { tab: chosen, collapsed } = useRibbonTab();
+  const editor = useEditorInstance();
   const searching = useSearching();
   const active = tabs.some((t) => t.name === chosen) ? chosen : tabs[0]?.name;
   const id = useId();
@@ -97,15 +99,15 @@ export const Ribbon = memo(function Ribbon({
 
   useEffect(
     () => () => {
-      resetRibbonTab();
+      resetRibbonTab(editor);
       onUnmountRef.current?.();
     },
-    [],
+    [editor],
   );
 
   useLayoutEffect(() => {
-    if (syncActiveTab && active && active !== chosen) setRibbonTab({ tab: active });
-  }, [syncActiveTab, active, chosen]);
+    if (syncActiveTab && active && active !== chosen) setRibbonTab({ tab: active }, editor);
+  }, [syncActiveTab, active, chosen, editor]);
 
   // The green underline, under the chosen tab's text; it slides when another is chosen.
   useLayoutEffect(() => {
@@ -129,7 +131,7 @@ export const Ribbon = memo(function Ribbon({
 
   function select(name: string) {
     setMoved(true);
-    setRibbonTab({ tab: name, collapsed: false });
+    setRibbonTab({ tab: name, collapsed: false }, editor);
   }
 
   function onTabKey(event: KeyboardEvent, at: number) {
@@ -202,7 +204,7 @@ export const Ribbon = memo(function Ribbon({
           data-tip={collapsed ? 'Expand the ribbon' : 'Collapse the ribbon'}
           onPointerDown={(e) => e.preventDefault()}
           onClick={() => {
-            setRibbonTab({ collapsed: !collapsed });
+            setRibbonTab({ collapsed: !collapsed }, editor);
             if (focusOnToggle) focus();
           }}
         >

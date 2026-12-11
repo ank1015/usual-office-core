@@ -8,7 +8,7 @@ import type {
 } from '@usual-office/core';
 import { type Editor } from '../editor/editor.tsx';
 import { tableRows } from './tableValue.ts';
-import { docView } from '../doc/docState.ts';
+import type { DocState } from '../doc/docState.ts';
 import { type DocIndex, type DocSelection, collapsed, stylesByName } from '../doc/model.ts';
 import { insertionMarks } from '../doc/insert/insertEdit.ts';
 import { typeText } from '../doc/edits.ts';
@@ -17,7 +17,7 @@ import { clipboardSelection } from '../doc/table/clipboard.ts';
 import { selectBand } from '../doc/table/commands.ts';
 import { resolver } from './resolver.ts';
 import { type Entry, type Resolution, entries, exactAnchor, parseShown } from './sources.ts';
-import { hrefOf } from '../route.ts';
+import { hrefOf, type Route } from '../route.ts';
 import { showToast } from '../editor/toast.tsx';
 
 import { linkMime } from './clipboard.ts';
@@ -30,8 +30,19 @@ export function sourceUrl(ref: LinkReference) {
     at: 'anchor' in ref.at ? ref.at.anchor : 'sheet:' + ref.at.range,
   });
 }
-export function openSource(ref: LinkReference) {
-  if (ref.file === docView().workbook && ref.part) location.hash = sourceUrl(ref);
+/** Goes to where a link in `docState`'s document is from, when it is in its workbook. */
+export function openSource(
+  ref: LinkReference,
+  docState: DocState,
+  navigate: (route: Route) => void,
+) {
+  if (ref.file === docState.view().workbook && ref.part)
+    navigate({
+      page: 'doc',
+      book: ref.file,
+      id: ref.part,
+      at: 'anchor' in ref.at ? ref.at.anchor : 'sheet:' + ref.at.range,
+    });
 }
 export function display(value: LinkValue | undefined, fallback: string) {
   if (value?.type === 'table')
@@ -62,8 +73,8 @@ export function errorMessage(state: LinkState) {
       return state.link.shown;
   }
 }
-export async function copyLink(model: Document, table?: string) {
-  const { index, body, documentId, selection, styles, mode } = docView();
+export async function copyLink(docState: DocState, model: Document, table?: string) {
+  const { index, body, documentId, selection, styles, mode } = docState.view();
   if (!index || !body || !documentId || !selection) return;
   const grid = table && body.tables.get(table),
     first = grid && grid.cells[0];
@@ -146,8 +157,8 @@ export function needsUpdate({ state, target }: Entry, r: Resolution) {
   );
 }
 const linkIndexes = new WeakMap<DocIndex, Map<string, Entry>>();
-export function currentEntry(target: LinkTarget): Entry | undefined {
-  const body = docView().body;
+export function currentEntry(docState: DocState, target: LinkTarget): Entry | undefined {
+  const body = docState.view().body;
   if (!body) return;
   let index = linkIndexes.get(body);
   if (!index) {
@@ -158,7 +169,12 @@ export function currentEntry(target: LinkTarget): Entry | undefined {
 }
 // Coalesce a worker batch into one render and one native snapshot save.
 const updates = new WeakMap<Document, Map<string, Op>>();
-export function automaticUpdate(editor: Editor, entry: Entry, result: Resolution) {
+export function automaticUpdate(
+  docState: DocState,
+  editor: Editor,
+  entry: Entry,
+  result: Resolution,
+) {
   let pending = updates.get(editor.model);
   if (!pending) {
     pending = new Map();
@@ -166,19 +182,24 @@ export function automaticUpdate(editor: Editor, entry: Entry, result: Resolution
     const batch = pending;
     queueMicrotask(() => {
       updates.delete(editor.model);
-      if (editor.documentId === docView().documentId)
+      if (editor.documentId === docState.view().documentId)
         editor.apply([...batch.values()], { automatic: true });
     });
   }
   pending.set(JSON.stringify(entry.target), refreshOp(entry, result));
 }
-export async function updateLinks(editor: Pick<Editor, 'apply' | 'documentId'>, items: Entry[]) {
+export async function updateLinks(
+  docState: DocState,
+  editor: Pick<Editor, 'apply' | 'documentId'>,
+  items: Entry[],
+) {
   const results = await Promise.all(
     items.map((e) => resolver.get(e.state.link, editor.documentId)),
   );
-  if (docView().documentId !== editor.documentId || docView().mode === 'Viewing') return;
+  if (docState.view().documentId !== editor.documentId || docState.view().mode === 'Viewing')
+    return;
   const ops = items.flatMap((e, i) => {
-    const live = currentEntry(e.target);
+    const live = currentEntry(docState, e.target);
     const result = results[i];
     return result && live && JSON.stringify(live.state.link) === JSON.stringify(e.state.link)
       ? [refreshOp(live, result)]

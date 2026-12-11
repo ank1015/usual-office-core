@@ -189,6 +189,7 @@ async function storedCanvas(record: StoredRecord) {
   return Canvas.fromJson(record.content, assets);
 }
 
+// Shared by every editor on the page: a cache keyed by tab and save, the same for all.
 /** Canvases opened for reading text, by tab, with the save they were read at. */
 const textCanvases = new Map<string, { saved: string; canvas: Canvas }>();
 /** How many stored canvases stay open for reads. */

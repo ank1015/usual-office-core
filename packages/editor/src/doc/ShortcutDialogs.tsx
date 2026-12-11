@@ -4,7 +4,7 @@ import { RibbonDialog } from '../editor/ribbon/controls.tsx';
 import { Select } from '../editor/ribbon/Select.tsx';
 import { openDialog } from '../editor/ribbon/hosts.tsx';
 import { useEditor } from '../editor/editor.tsx';
-import { docView, useDocView, setDocView } from './docState.ts';
+import { type DocView, useDocView, useDocState } from './docState.ts';
 import type { SelectionMarks } from './edits.ts';
 import { allParagraphs, noteLabel, noteName } from './parts/indexes.ts';
 import { textOf, type DocIndex, type Place } from './model.ts';
@@ -153,6 +153,7 @@ export function FontDialog({
 type Destination = { label: string; place?: Place | undefined; thread?: string; page?: number };
 
 type BookmarkSource = (index: DocIndex) => { label: string; place: Place }[];
+// Shared by every editor on the page: a registry of code, each source reading the index given.
 const bookmarkSources = new Set<BookmarkSource>();
 export function registerBookmarkSource(source: BookmarkSource) {
   bookmarkSources.add(source);
@@ -164,8 +165,7 @@ registerBookmarkSource((index) =>
     .map((bookmark) => ({ label: bookmark.name, place: bookmark.range.from })),
 );
 const forParagraph = (id: string, label: string) => ({ label, place: { paragraph: id, at: 0 } });
-export function goToDestinations(index: DocIndex, comments: CommentThread[]) {
-  const view = docView();
+export function goToDestinations(view: DocView, index: DocIndex, comments: CommentThread[]) {
   const pages = new Map<number, Place>();
   for (const p of index.paragraphs)
     for (const piece of view.pieces.get(p.id) ?? [{ page: 0, from: 0 }]) {
@@ -222,11 +222,14 @@ export function goToDestinations(index: DocIndex, comments: CommentThread[]) {
   return result;
 }
 export function GoToDialog({ close }: { close: () => void }) {
+  const docState = useDocState();
   const editor = useEditor(),
     view = useDocView();
   const [kind, setKind] = useState('Page'),
     [which, setWhich] = useState(0);
-  const groups = view.body ? goToDestinations(view.body, editor.model.editorView().comments) : {};
+  const groups = view.body
+    ? goToDestinations(view, view.body, editor.model.editorView().comments)
+    : {};
   const items = groups[kind] ?? [],
     target = items[which];
   return (
@@ -248,7 +251,7 @@ export function GoToDialog({ close }: { close: () => void }) {
                 .item(target.page)
                 ?.scrollIntoView({ block: 'start' });
             }
-            if (target.thread) setDocView({ activeThread: target.thread });
+            if (target.thread) docState.set({ activeThread: target.thread });
           });
         }
       }}

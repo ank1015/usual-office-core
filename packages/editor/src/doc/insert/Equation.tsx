@@ -3,7 +3,7 @@ import { lazy, Suspense, useLayoutEffect, useRef } from 'react';
 import { openPane } from '../../editor/ribbon/hosts.tsx';
 import { typeText } from '../edits.ts';
 import type { Place } from '../model.ts';
-import { docView } from '../docState.ts';
+import { currentDocState } from '../docState.ts';
 import { insertEdit, insertTarget, insertionMarks } from './insertEdit.ts';
 import { rememberEquation } from './equationGallery.ts';
 import { equationMath, linearText } from './math.ts';
@@ -23,6 +23,7 @@ export function MathPreview({
   return <span ref={host} />;
 }
 const EquationPane = lazy(() => import('./EquationPane.tsx'));
+// Shared by every editor on the page: only a counter that keys each dialog anew.
 let opened = 0;
 
 function BlankEquation() {
@@ -49,8 +50,9 @@ function BlankEquation() {
  * on the page), at its place.
  */
 export function openEquation(existing?: Equation, place?: Place) {
+  const docState = currentDocState();
   const target = insertTarget();
-  if (!target || docView().mode === 'Viewing') return;
+  if (!target || docState.view().mode === 'Viewing') return;
   const selection = place
     ? { anchor: place, focus: { ...place, at: place.at + 1 } }
     : target.selection;

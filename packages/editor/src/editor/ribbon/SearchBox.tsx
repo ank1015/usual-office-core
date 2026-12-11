@@ -1,8 +1,9 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
+import { isEventFor, useEditorInstance } from '../../host.tsx';
 import { useEditorFocus } from '../editorFocus.ts';
-import { openFindPane, setFind } from '../../doc/findState.ts';
+import { useFinding } from '../../doc/findState.ts';
 import { type Action, rankActions, type Vocabulary, withRecent, WORD } from './commandSearch.ts';
 import { allCommands, type Command, setRibbonTab } from './commands.ts';
 import { Icon } from './Icon.tsx';
@@ -112,6 +113,7 @@ export function CommandSearchBox({
   vocabulary?: Vocabulary;
 }) {
   const focus = useEditorFocus();
+  const editor = useEditorInstance();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
@@ -121,14 +123,15 @@ export function CommandSearchBox({
   useEffect(() => {
     if (!altQ) return;
     const onKey = (e: KeyboardEvent) => {
-      if (!e.altKey || e.ctrlKey || e.metaKey || e.code !== 'KeyQ') return;
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.code !== 'KeyQ' || !isEventFor(editor, e))
+        return;
       e.preventDefault();
       e.stopPropagation();
       input.current?.focus();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [altQ]);
+  }, [altQ, editor]);
 
   const setOpenState = (next: boolean) => {
     setOpen(next);
@@ -144,7 +147,8 @@ export function CommandSearchBox({
   function runCommand(command: Command, does?: () => void) {
     rememberSearch(query);
     leave();
-    if (!command.offRibbon) flushSync(() => setRibbonTab({ tab: command.tab, collapsed: false }));
+    if (!command.offRibbon)
+      flushSync(() => setRibbonTab({ tab: command.tab, collapsed: false }, editor));
     does?.();
   }
 
@@ -153,7 +157,7 @@ export function CommandSearchBox({
   if (open && query.trim() !== '') {
     const actions = rankActions(
       query,
-      actionsOf(allCommands(), runCommand, includeDisabled),
+      actionsOf(allCommands(editor), runCommand, includeDisabled),
       MOST_ACTIONS,
       vocabulary,
     );
@@ -324,6 +328,7 @@ export function CommandSearchBox({
 }
 
 export function SearchBox() {
+  const finding = useFinding();
   return (
     <CommandSearchBox
       placeholder={`Search for tools, help, and more (${chordWords(shortcutForLabel('Search for tools, help, and more') ?? '')})`}
@@ -336,8 +341,8 @@ export function SearchBox() {
           run: () => {
             rememberSearch(query);
             leave();
-            openFindPane();
-            setFind({ query: query.trim() });
+            finding.openPane();
+            finding.set({ query: query.trim() });
           },
         },
       ]}

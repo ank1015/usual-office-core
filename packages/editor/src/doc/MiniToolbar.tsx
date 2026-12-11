@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { allCommands } from '../editor/ribbon/commands.ts';
+import { useEditorInstance } from '../host.tsx';
 import { Icon, type IconRef } from '../editor/ribbon/Icon.tsx';
 import { Dropdown, type MenuEntry, MenuEntries, useDropdown } from '../editor/ribbon/menu.tsx';
 import { useDocView } from './docState.ts';
@@ -35,6 +36,7 @@ export function MiniToolbar({
   selectionOnly?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const editor = useEditorInstance();
   const { index, selection, styles, pending, mode } = useDocView();
   useLayoutEffect(() => {
     const bar = ref.current;
@@ -98,7 +100,7 @@ export function MiniToolbar({
   }, [selectionOnly, close]);
   const marks =
     index && selection && selectionMarks(index, stylesByName(styles), selection, pending?.marks);
-  const commands = allCommands();
+  const commands = allCommands(editor);
   return (
     <div
       className="doc-mini-toolbar"

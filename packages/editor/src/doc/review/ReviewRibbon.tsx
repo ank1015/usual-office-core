@@ -3,7 +3,7 @@ import { openCommentsPane } from '../../editor/comments/CommentsPane.tsx';
 import { Button, Group, MenuButton, SplitButton } from '../../editor/ribbon/controls.tsx';
 import { closePane, usePaneId } from '../../editor/ribbon/hosts.tsx';
 import { Icon } from '../../editor/ribbon/Icon.tsx';
-import { sameValues, setDocView, useDocView } from '../docState.ts';
+import { sameValues, useDocView, useDocState } from '../docState.ts';
 import { markups, markupFilters, modes, newComment, selectRange } from './actions.ts';
 import { adjacent } from './ranges.ts';
 import { useRibbonReview } from './useReview.ts';
@@ -38,6 +38,7 @@ const MODE_NOTE = {
 } as const;
 
 export function ModeMenu({ tracking = false }: { tracking?: boolean }) {
+  const docState = useDocState();
   const mode = useDocView((v) => v.mode);
   return (
     <MenuButton
@@ -52,7 +53,7 @@ export function ModeMenu({ tracking = false }: { tracking?: boolean }) {
             icon: MODE_ICON[choice],
             preview: tracking ? undefined : MODE_NOTE[choice],
             checked: choice === mode || (tracking && choice === 'Editing' && mode === 'Viewing'),
-            run: () => setDocView({ mode: choice, draft: undefined, pending: undefined }),
+            run: () => docState.set({ mode: choice, draft: undefined, pending: undefined }),
           }))
       }
     />
@@ -80,6 +81,7 @@ export function InsertCommentGroup() {
 }
 
 export function CommentGroup() {
+  const docState = useDocState();
   const review = useRibbonReview();
   const { hasThreads, hasThread, hasResolved, viewing } = useDocView((v) => {
     const { threads, thread } = review(v);
@@ -100,7 +102,7 @@ export function CommentGroup() {
     const t = adjacent(index, threads, view.selection, by, thread);
     if (t) {
       selectRange(t);
-      setDocView({ activeThread: t.id, draft: undefined });
+      docState.set({ activeThread: t.id, draft: undefined });
       editor.focusEditor();
     }
   }
@@ -159,6 +161,7 @@ export function CommentGroup() {
 }
 
 export function TrackingGroup() {
+  const docState = useDocState();
   const review = useRibbonReview();
   const { markup, hiddenMarkup, hasCurrent, hasChanges, hasShown, viewing } = useDocView((v) => {
     const { current, changes, shown } = review(v);
@@ -176,7 +179,7 @@ export function TrackingGroup() {
     const next = adjacent(index, shown, view.selection, by, current);
     if (next) {
       selectRange(next);
-      setDocView({ activeRevision: next.id, markup: 'All Markup' });
+      docState.set({ activeRevision: next.id, markup: 'All Markup' });
       editor.focusEditor();
     }
   }
@@ -188,7 +191,7 @@ export function TrackingGroup() {
           value={markup}
           options={markups}
           onChange={(next) => {
-            setDocView({ markup: next });
+            docState.set({ markup: next });
             review().editor.focusEditor();
           }}
         />
@@ -200,7 +203,7 @@ export function TrackingGroup() {
               label,
               checked: !hiddenMarkup.includes(label),
               run: () =>
-                setDocView({
+                docState.set({
                   hiddenMarkup: hiddenMarkup.includes(label)
                     ? hiddenMarkup.filter((f) => f !== label)
                     : [...hiddenMarkup, label],
@@ -263,7 +266,7 @@ export function TrackingGroup() {
                   icon: accept ? 'review:accept-all' : 'review:reject-all',
                   run: () => {
                     review().decide(accept);
-                    setDocView({ mode: 'Editing' });
+                    docState.set({ mode: 'Editing' });
                   },
                 },
                 {

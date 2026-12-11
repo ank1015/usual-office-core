@@ -2,10 +2,11 @@
 // state: it may be shown in the ⋯ overflow menu, which closes when it is chosen. It calls
 // `openDialog` or `openPane` instead, which show it outside the ribbon, one at a time, until it
 // is closed. They are kept outside React (like `panels.ts`) so that search, shortcuts and
-// menus can open them too.
+// menus can open them too. Each editor on a page has its own (`hostsOf`).
 
 import { memo, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
+import { currentEditor, type EditorInstance, instanceOf, useEditorInstance } from '../../host.tsx';
 import { useEditorFocus } from '../editorFocus.ts';
 import { useRibbonEnv } from './env.ts';
 import { Icon } from './Icon.tsx';
@@ -56,21 +57,21 @@ export function createHosts() {
    * Shows a dialog: `render(close)` gives its element, usually a `RibbonDialog`. One at a time:
    * opening another replaces it.
    */
-  function openDialog(render: Render) {
+  function showDialog(render: Render) {
     opened++;
     set({ ...state, dialog: { render, key: opened } });
   }
 
-  function closeDialog() {
+  function hideDialog() {
     if (state.dialog !== undefined) set({ ...state, dialog: undefined });
   }
 
   /** Opens a task pane on the right of the grid, which narrows beside it. One at a time. */
-  function openPane(pane: Pane) {
+  function showPane(pane: Pane) {
     set({ ...state, pane });
   }
 
-  function closePane() {
+  function hidePane() {
     if (state.pane !== undefined) set({ ...state, pane: undefined });
   }
 
@@ -83,24 +84,24 @@ export function createHosts() {
   }
 
   /** The open pane's ID, if any. */
-  function usePaneId(): string | undefined {
+  function useOpenPaneId(): string | undefined {
     return useSyncExternalStore(subscribe, () => state).pane?.id;
   }
 
   /** Shows the open dialog. Rendered once, in the editor. */
-  const DialogHost = memo(function DialogHost() {
+  const DialogPlace = memo(function DialogPlace() {
     const dialog = useSyncExternalStore(subscribe, () => state.dialog);
-    useEffect(() => closeDialog, []);
+    useEffect(() => hideDialog, []);
     if (dialog === undefined) return null;
     return <DialogSlot key={dialog.key} render={dialog.render} />;
   });
 
   function DialogSlot({ render }: { render: Render }) {
-    return render(closeDialog);
+    return render(hideDialog);
   }
 
   /** Shows the open pane, beside the grid. */
-  const TaskPaneHost = memo(function TaskPaneHost() {
+  const TaskPanePlace = memo(function TaskPanePlace() {
     const pane = useSyncExternalStore(subscribe, () => state.pane);
     const focusEditor = useEditorFocus();
     // A pane already open when the grid is made again (another documentId opened) does not slide in.
@@ -108,7 +109,7 @@ export function createHosts() {
     if (pane === undefined && first !== undefined) setFirst(undefined);
     if (pane === undefined) return null;
     const close = () => {
-      closePane();
+      hidePane();
       focusEditor();
     };
     return (
@@ -128,27 +129,69 @@ export function createHosts() {
   });
 
   return {
-    openDialog,
-    closeDialog,
-    openPane,
-    closePane,
+    openDialog: showDialog,
+    closeDialog: hideDialog,
+    openPane: showPane,
+    closePane: hidePane,
     resetDocumentHosts,
-    usePaneId,
-    DialogHost,
-    TaskPaneHost,
+    usePaneId: useOpenPaneId,
+    DialogHost: DialogPlace,
+    TaskPaneHost: TaskPanePlace,
+    subscribe,
+    /** The dialog and pane open now. */
+    current: () => state,
   };
 }
 
-export const {
-  openDialog,
-  closeDialog,
-  openPane,
-  closePane,
-  resetDocumentHosts,
-  usePaneId,
-  DialogHost,
-  TaskPaneHost,
-} = createHosts();
+export type Hosts = ReturnType<typeof createHosts>;
+
+/** `editor`'s dialog and pane. */
+export function hostsOf(editor: Pick<EditorInstance, 'instances'>): Hosts {
+  return instanceOf(editor, createHosts, createHosts);
+}
+
+/** This editor's dialog and pane: `openDialog` and the others, for it. */
+export function useHosts(): Hosts {
+  return hostsOf(useEditorInstance());
+}
+
+// For a caller with no editor of its own: they act in the editor the person works in.
+
+/** Shows a dialog in `editor` (`createHosts`): by default the one the person works in. */
+export function openDialog(render: Render, editor: EditorInstance = currentEditor()) {
+  hostsOf(editor).openDialog(render);
+}
+
+export function closeDialog(editor: EditorInstance = currentEditor()) {
+  hostsOf(editor).closeDialog();
+}
+
+/** Opens a task pane in `editor`: by default the one the person works in. */
+export function openPane(pane: Pane, editor: EditorInstance = currentEditor()) {
+  hostsOf(editor).openPane(pane);
+}
+
+export function closePane(editor: EditorInstance = currentEditor()) {
+  hostsOf(editor).closePane();
+}
+
+/** The open pane's ID in this editor, if any. */
+export function usePaneId(): string | undefined {
+  const { subscribe, current } = useHosts();
+  return useSyncExternalStore(subscribe, current).pane?.id;
+}
+
+/** Shows this editor's open dialog. Rendered once, in the editor. */
+export function DialogHost() {
+  const { DialogHost: Shown } = useHosts();
+  return <Shown />;
+}
+
+/** Shows this editor's open pane, beside the grid. */
+export function TaskPaneHost() {
+  const { TaskPaneHost: Shown } = useHosts();
+  return <Shown />;
+}
 
 /**
  * Excel's task pane: ~320px on the right, between the formula bar and the sheet bar; its title,

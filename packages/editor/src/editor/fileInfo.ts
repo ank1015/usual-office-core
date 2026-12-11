@@ -16,6 +16,8 @@ export type FileStatusSnapshot = {
   history: HistoryEntry[];
 };
 
+// Shared by every editor on the page: keyed by tab, whose saves the page's one copy of its
+// workbook makes (`acquire`), whichever editors show it.
 const statuses = new Map<string, FileStatusSnapshot>();
 const statusListeners = new Map<string, Set<() => void>>();
 

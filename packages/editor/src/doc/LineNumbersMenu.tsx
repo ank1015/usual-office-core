@@ -4,7 +4,7 @@ import { useState } from 'react';
 
 import { MenuButton, RibbonDialog, RibbonField } from '../editor/ribbon/controls.tsx';
 import { openDialog } from '../editor/ribbon/hosts.tsx';
-import { docView, useDocView } from './docState.ts';
+import { useDocView, currentDocState } from './docState.ts';
 import { MAX_MEASURE, measurePoints } from './measurements.ts';
 import type { LayoutPageChanges } from './pageSetup.ts';
 
@@ -16,7 +16,8 @@ const MODES: { label: string; value: LineNumberRestart }[] = [
 const DEFAULT_NUMBERS: DocLineNumbers = { start: 1, countBy: 1, restart: 'newPage' };
 
 function toggleSuppression() {
-  const { body, finder } = docView();
+  const docState = currentDocState();
+  const { body, finder } = docState.view();
   const selection = finder?.selection();
   const id = selection?.focus.paragraph;
   const current = id && body?.paragraph(id);
