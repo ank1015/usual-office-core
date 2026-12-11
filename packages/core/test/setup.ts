@@ -1,4 +1,9 @@
-// The tests run in Node, where the engine is loaded from its file, as any Node program loads it.
-import { loadCoreNode } from '../src/node.ts';
+// The tests run in Node, where `load` reads each engine from its file, as any Node program does.
+import { readFileSync } from 'node:fs';
 
-loadCoreNode();
+import { load } from '../src/index.ts';
+import { loadWorkerSync } from '../src/worker.ts';
+
+await load();
+// The headless runtime, until it is loaded as `load({ engines: ['server'] })` (phase 2).
+loadWorkerSync(readFileSync(new URL('../wasm-worker/usual_wasm_worker_bg.wasm', import.meta.url)));

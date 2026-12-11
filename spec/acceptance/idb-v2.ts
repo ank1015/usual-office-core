@@ -7,14 +7,7 @@ import type { Page } from '@playwright/test';
 
 import type { HistoryEntry, StoredDocument, TabRecord } from '../../apps/web/src/storage.ts';
 import { Canvas } from '../../packages/core/src/canvas.ts';
-import {
-  Document,
-  loadCanvasNode,
-  loadDocsNode,
-  loadSheetsNode,
-  loadSlidesNode,
-  Sheets,
-} from '../../packages/core/src/node.ts';
+import { Document, load, Sheets } from '../../packages/core/src/node.ts';
 import { Deck } from '../../packages/core/src/slides.ts';
 
 export type SerializedCheckpoint = {
@@ -29,22 +22,13 @@ export type SerializedCheckpoint = {
   updatedAt: number;
 };
 
-const loaded = { document: false, sheets: false, canvas: false, slides: false };
-
-function ensureEngine(engine: SerializedCheckpoint['engine']): void {
-  if (loaded[engine]) return;
-  if (engine === 'document') loadDocsNode();
-  else if (engine === 'sheets') loadSheetsNode();
-  else if (engine === 'canvas') loadCanvasNode();
-  else loadSlidesNode();
-  loaded[engine] = true;
-}
+/** The content engines a checkpoint is decoded with: `decodeCheckpoint` needs them loaded. */
+const loadEngines = () => load({ engines: ['docs', 'sheets', 'canvas', 'slides'] });
 
 export function decodeCheckpoint(cp: SerializedCheckpoint | undefined): string {
   if (!cp) return '';
   if (cp.json !== undefined) return cp.json;
   if (!cp.manifest) return '';
-  ensureEngine(cp.engine);
   const manifest = new Uint8Array(cp.manifest);
   const chunks = new Map<string, Uint8Array<ArrayBuffer>>();
   for (const [key, data] of cp.chunks ?? []) chunks.set(key, new Uint8Array(data));
@@ -119,7 +103,9 @@ export async function readStoredContent(page: Page, id: string): Promise<string 
       }),
     id,
   );
-  return raw ? decodeCheckpoint(raw) : undefined;
+  if (!raw) return undefined;
+  await loadEngines();
+  return decodeCheckpoint(raw);
 }
 
 /** Reads a stored tab + its decoded checkpoint along with DB version and store names. */
@@ -205,6 +191,7 @@ export async function readStoredTab(
     id,
   );
   if (!raw.tab) return { version: raw.version, stores: raw.stores };
+  await loadEngines();
   const file: StoredDocument & { history: HistoryEntry[] } = {
     ...raw.tab,
     content: raw.tab.sheet ? '' : decodeCheckpoint(raw.cp),
@@ -294,6 +281,7 @@ export async function readAllRecords(page: Page): Promise<StoredDocument[]> {
       }),
   );
 
+  await loadEngines();
   const cpById = new Map(raw.cps.map((cp) => [cp.id, cp]));
   const bookById = new Map(raw.books.map((b) => [b.id, b]));
   const out: StoredDocument[] = raw.tabs.map((tab) => {

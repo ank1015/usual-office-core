@@ -1,8 +1,9 @@
 // The canvas engine (spec/canvas): one `Canvas` handle per canvas tab, its operations applied
 // in atomic batches with a context, and its reads.
 
-import { assetBytes, registerAssetHasher } from './assets.ts';
-import { call } from './errors.ts';
+import { AssetStore, keepAsset, namedAssets } from './assets.ts';
+import type { EngineHandle, LinkAddress, OpenOptions, PartContext } from './engine.ts';
+import { call, CoreError } from './errors.ts';
 import {
   consumeCheckpointDelta,
   packChunks,
@@ -12,37 +13,7 @@ import {
 import { opsToJsonWithBinaries, packBinaries, parseJson, toJson } from './json.ts';
 import { instrument } from './boundaryPerf.ts';
 export { CoreError } from './errors.ts';
-import initCanvas, {
-  initSync as initCanvasSync,
-  Canvas as WasmCanvas,
-  hashAsset as wasmCanvasHashAsset,
-} from '../wasm-canvas/usual_wasm_canvas.js';
-
-let canvasLoading: Promise<void> | undefined;
-let canvasLoaded = false;
-
-/** Lazily fetches and instantiates `usual_wasm_canvas_bg.wasm` once (for canvas & HTML tabs). */
-export function loadCanvas(): Promise<void> {
-  if (canvasLoaded) return Promise.resolve();
-  canvasLoading ??= initCanvas().then(() => {
-    canvasLoaded = true;
-    registerAssetHasher(wasmCanvasHashAsset);
-  });
-  return canvasLoading;
-}
-
-/** Synchronously instantiates `usual_wasm_canvas_bg.wasm` (used in Node/Vitest and custom hosts). */
-export function loadCanvasSync(wasm: BufferSource | WebAssembly.Module): void {
-  initCanvasSync({ module: wasm });
-  canvasLoaded = true;
-  canvasLoading = Promise.resolve();
-  registerAssetHasher(wasmCanvasHashAsset);
-}
-
-/** Returns whether the lazy canvas engine WASM module has been loaded. */
-export function isCanvasLoaded(): boolean {
-  return canvasLoaded;
-}
+import { Canvas as WasmCanvas } from '../wasm-canvas/usual_wasm_canvas.js';
 
 // The opt-in boundary profiler (`boundaryPerf.ts`): Vite folds this away in ordinary builds.
 declare const UOC_BOUNDARY_PERF: boolean;
@@ -334,13 +305,43 @@ function applied(
 /**
  * One canvas tab, held in the engine's memory. Call `free()` (or use `using`) when done with it.
  */
-export class Canvas implements Disposable {
+export class Canvas implements EngineHandle<Op, LinkValue> {
+  /** The kind of a change's part for it: `canvas`, for an HTML tab's page too (`pageKind`). */
+  readonly kind = 'canvas';
   #inner: WasmCanvas;
+  #assets: AssetStore;
   #pendingDelta: EditorDelta | undefined;
   #deltaListener: ((delta: EditorDelta) => void) | undefined;
 
-  private constructor(inner: WasmCanvas) {
+  private constructor(inner: WasmCanvas, options: OpenOptions = {}) {
     this.#inner = inner;
+    this.#assets = options.assets ?? new AssetStore();
+  }
+
+  /** The store its asset bytes are kept in: operations naming an asset (`{ asset }`) for
+   * their bytes find them there. */
+  get assetStore(): AssetStore {
+    return this.#assets;
+  }
+
+  /**
+   * Applies a change's canvas part (`EngineHandle`): the element IDs it creates are worked out
+   * from the change (CHANGE-ID-001), and an accepted change's revisions are not checked again
+   * (CHANGE-LOG-003).
+   */
+  applyPart(ops: Op[], ctx: PartContext): { reverse: Op[] } {
+    const context = {
+      author: ctx.author,
+      at: ctx.time.unixMs,
+      ...(ctx.ifRevision && !ctx.accepted && { ifRevision: ctx.ifRevision }),
+      change: ctx.changeId,
+    } as Context;
+    return { reverse: this.apply(ops, context).reverse };
+  }
+
+  /** A full chunked checkpoint (`EngineHandle`): `checkpointFull()`. */
+  checkpoint(): CheckpointDelta {
+    return this.checkpointFull();
   }
 
   /** Registers a synchronous listener invoked whenever `apply`, `commitUnit`, or `setLibraries` emits a delta. */
@@ -348,13 +349,19 @@ export class Canvas implements Disposable {
     this.#deltaListener = listener;
   }
 
-  static fromCheckpointPacked(bytes: Uint8Array): Canvas {
-    return new Canvas(call(() => WasmCanvas.fromCheckpointPacked(bytes)));
+  static fromCheckpointPacked(bytes: Uint8Array, options: OpenOptions = {}): Canvas {
+    return new Canvas(
+      call(() => WasmCanvas.fromCheckpointPacked(bytes)),
+      options,
+    );
   }
 
-  static fromCheckpoint(manifest: Uint8Array, chunks: ChunkSource): Canvas {
+  static fromCheckpoint(manifest: Uint8Array, chunks: ChunkSource, options: OpenOptions = {}): Canvas {
     const { keys, data, lengths } = packChunks(chunks);
-    return new Canvas(call(() => WasmCanvas.fromCheckpoint(manifest, keys, data, lengths)));
+    return new Canvas(
+      call(() => WasmCanvas.fromCheckpoint(manifest, keys, data, lengths)),
+      options,
+    );
   }
 
   checkpointPacked(): Uint8Array<ArrayBuffer> {
@@ -376,34 +383,42 @@ export class Canvas implements Disposable {
   }
 
   /** An empty canvas: one page, `p1`, named "Page 1", and no frames. */
-  static create(): Canvas {
-    return new Canvas(new WasmCanvas());
+  static create(options: OpenOptions = {}): Canvas {
+    return new Canvas(new WasmCanvas(), options);
   }
 
   /** A new HTML tab's page: one page `p1` and one frame `f1` "Page", 1280 × 800 (HTML-MODEL-001). */
-  static createHtml(context: Context): Canvas {
-    return new Canvas(call(() => WasmCanvas.createHtml(JSON.stringify(context))));
+  static createHtml(context: Context, options: OpenOptions = {}): Canvas {
+    return new Canvas(
+      call(() => WasmCanvas.createHtml(JSON.stringify(context))),
+      options,
+    );
   }
 
   /** `'canvas'`, or `'html'` for an HTML tab's page (HTML-MODEL-001). */
-  get kind(): 'canvas' | 'html' {
+  get pageKind(): 'canvas' | 'html' {
     return this.#inner.kind() === 'html' ? 'html' : 'canvas';
   }
 
-  /** A new HTML tab's page made from a copy of a frame (HTML-TAB-002). This canvas is unchanged. */
+  /** A new HTML tab's page made from a copy of a frame (HTML-TAB-002), sharing this canvas's
+   * store. This canvas is unchanged. */
   htmlPage(frame: string, context: Context): Canvas {
-    return new Canvas(call(() => this.#inner.htmlPage(frame, JSON.stringify(context))));
+    return new Canvas(
+      call(() => this.#inner.htmlPage(frame, JSON.stringify(context))),
+      { assets: this.#assets },
+    );
   }
 
   /**
-   * The canvas a native file holds. `assetData` gives the bytes of assets the file was written
-   * without (`toJson({ assetData: false })`). With `loading`, a video whose bytes are not given
-   * is opened loading (CANVAS-MODEL-002): `fillAsset` gives them later.
+   * The canvas a native file holds. The bytes of assets the file was written without
+   * (`toJson()`) are given by `assetData`, by asset ID or SHA-256, or else found in `assets` (the store) by
+   * the SHA-256 the file names. With `loading`, a video whose bytes are not given is opened
+   * loading (CANVAS-MODEL-002): `fillAsset` gives them later.
    */
   static fromJson(
     json: string,
     assetData?: Map<string, Uint8Array> | Record<string, Uint8Array>,
-    options: { loading?: boolean } = {},
+    options: OpenOptions & { loading?: boolean } = {},
   ): Canvas {
     const entries =
       assetData === undefined
@@ -411,10 +426,18 @@ export class Canvas implements Disposable {
         : assetData instanceof Map
           ? [...assetData]
           : Object.entries(assetData);
+    if (options.assets) {
+      const given = new Set(entries.map(([id]) => id));
+      for (const entry of options.assets.entries(namedAssets(json)))
+        if (!given.has(entry[0])) entries.push(entry);
+    }
     const { data, lengths } = packBinaries(entries.map(([, bytes]) => bytes));
     const ids = entries.map(([id]) => id);
     const loading = options.loading === true;
-    return new Canvas(call(() => WasmCanvas.fromJson(json, ids, data, lengths, loading)));
+    return new Canvas(
+      call(() => WasmCanvas.fromJson(json, ids, data, lengths, loading)),
+      options,
+    );
   }
 
   /** The ids of the assets opened loading (`fromJson` with `loading`): their bytes come later. */
@@ -431,19 +454,38 @@ export class Canvas implements Disposable {
     }
   }
 
-  /** The canvas's native file. With `assetData: false`, assets leave out their bytes. */
+  /**
+   * The canvas's native file. Assets leave out their bytes, naming them by SHA-256, and their
+   * bytes are kept in `assetStore`; with `assetData: true` the file carries them itself.
+   */
   toJson(options: { assetData?: boolean } = {}): string {
-    return call(() => this.#inner.toJson(options.assetData ?? true));
+    const assetData = options.assetData ?? false;
+    const json = call(() => this.#inner.toJson(assetData));
+    if (!assetData) this.#shareAssets(json);
+    return json;
   }
 
-  /** The native file with the bytes of every asset it names: `toJson()`. */
+  /** The native file with the bytes of every asset it names. */
   toJsonWithAssets(): string {
-    return this.toJson();
+    return this.toJson({ assetData: true });
   }
 
-  /** Applies one operation, or an array as one atomic batch. Apply `reverse` to undo it. */
+  /** Keeps in the store the bytes of the assets a file written without them names. */
+  #shareAssets(json: string): void {
+    if (namedAssets(json).every((sha) => this.#assets.has(sha))) return;
+    const file = parseJson<{ assets?: { id: string; asset?: string }[] }>(json);
+    for (const { id, asset } of file.assets ?? []) {
+      if (asset === undefined || this.#assets.has(asset)) continue;
+      keepAsset(this.#assets, asset, this.#inner.assetBytes(id));
+    }
+  }
+
+  #resolve = (asset: string) => this.#assets.get(asset);
+
+  /** Applies one operation, or an array as one atomic batch. Apply `reverse` to undo it. An
+   * operation's `bytes` may name an asset in the store (`{ asset }`) instead of carrying them. */
   apply(input: Op | Op[], context: Context): Applied {
-    const { json, data, lengths } = opsToJsonWithBinaries(input, assetBytes);
+    const { json, data, lengths } = opsToJsonWithBinaries(input, this.#resolve);
     const cx = JSON.stringify(context);
     return applied(
       call(() => this.#inner.apply(json, data, lengths, cx)),
@@ -453,7 +495,7 @@ export class Canvas implements Disposable {
 
   /** Runs a batch as `apply` would and undoes it: what it would change, or why it is refused. */
   check(input: Op | Op[], context: Context): Checked {
-    const { json, data, lengths } = opsToJsonWithBinaries(input, assetBytes);
+    const { json, data, lengths } = opsToJsonWithBinaries(input, this.#resolve);
     const cx = JSON.stringify(context);
     return read(() => this.#inner.check(json, data, lengths, cx));
   }
@@ -625,9 +667,17 @@ export class Canvas implements Disposable {
 
   /**
    * The value an anchor gives (CANVAS-LINK-007): `text`, `table`, or `picture` with its asset's
-   * bytes. Throws `missingAddress` when the anchor's element is gone.
+   * bytes: `linkValue(anchor)`, or as every engine handle takes it, `linkValue(part, { anchor })`.
+   * Throws `missingAddress` when the anchor's element is gone; a canvas has no addresses of its
+   * own, so a range is `missingAddress` too.
    */
-  linkValue(anchor: string): LinkValue {
+  linkValue(anchor: string): LinkValue;
+  linkValue(part: string | undefined, at: LinkAddress): LinkValue;
+  linkValue(first: string | undefined, at?: LinkAddress): LinkValue {
+    let anchor: string;
+    if (at === undefined) anchor = first ?? '';
+    else if ('anchor' in at) anchor = at.anchor;
+    else throw new CoreError('missingAddress', 'A canvas has no addresses, only anchors.');
     const value = read<LinkValue>(() => this.#inner.linkValue(anchor));
     if (value.type === 'picture') value.bytes = this.assetBytes(value.asset);
     return value;

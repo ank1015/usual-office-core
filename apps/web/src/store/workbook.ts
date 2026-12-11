@@ -3,14 +3,7 @@
 // log and applies the changes other pages commit. The tab structure functions of storage.ts and
 // the sheet editor both change the workbook through it.
 
-import {
-  addAsset,
-  assetBytes,
-  clearPageAssets,
-  Document,
-  evictPageAssets,
-  loadDocs,
-} from '@usual-office/core';
+import { load, Document, type AssetStore } from '@usual-office/core';
 import type {
   Accepted,
   CanvasAsset,
@@ -32,14 +25,15 @@ import {
   type Tab,
   type Time,
 } from '@usual-office/core/book';
-import { Canvas, loadCanvas, type Op as CanvasOp } from '@usual-office/core/canvas';
+import { Canvas, type Op as CanvasOp } from '@usual-office/core/canvas';
 import { WorkbookCopy } from '@usual-office/core/copy';
-import { Access, loadSheets, Sheets } from '@usual-office/core/sheets';
-import { Deck, loadSlides, type Op as SlidesOp } from '@usual-office/core/slides';
+import { Access, Sheets } from '@usual-office/core/sheets';
+import { Deck, type Op as SlidesOp } from '@usual-office/core/slides';
 
 import { withEdit } from '../doc/changes/history.ts';
 import { revokeImageUrls } from '../image.ts';
 import { forgetAdded } from './addedTab.ts';
+import { dropWorkbookAssets, retainWorkbookAssets, workbookAssets } from './assets.ts';
 import { currentAuthor } from '../editor/comments/author.ts';
 import {
   loadPictureAssetIds,
@@ -303,9 +297,11 @@ export function bookOpsBetween(before: readonly Tab[], after: readonly Tab[]): B
 const partsFor = (change: Change, kind: Part['kind']) =>
   change.parts.filter((p) => p.kind === kind);
 
-/** Picture or canvas asset IDs named by changes whose bytes this page does not have yet. */
-const missingPictures = (accepted: readonly Accepted[]) =>
-  collectAcceptedAssets(accepted).filter((asset) => assetBytes(asset) === undefined);
+/** Picture or canvas asset IDs named by changes whose bytes the workbook's store lacks. */
+const missingPictures = (book: string, accepted: readonly Accepted[]) => {
+  const store = workbookAssets(book);
+  return collectAcceptedAssets(accepted).filter((asset) => !store.has(asset));
+};
 
 /** The session a copy is given: others' changes come once the pictures and canvas assets they
  * name are loaded, as an operation naming an asset without its bytes is refused
@@ -317,7 +313,7 @@ function withPictures(
 ): WorkbookSession {
   let chain = Promise.resolve();
   const ready = async (accepted: readonly Accepted[]) => {
-    const missing = missingPictures(accepted);
+    const missing = missingPictures(book, accepted);
     if (missing.length) await loadPictureAssetIds(book, missing);
   };
   return {
@@ -437,18 +433,22 @@ export async function slidesAssets(
 
 /**
  * Canvas operations as a change carries them: an asset's bytes are named by their asset ID, the
- * page given them first (CHANGE-ASSET-003). `known` learns which asset each added asset's bytes
- * are.
+ * workbook's store given them first (CHANGE-ASSET-003). `known` learns which asset each added
+ * asset's bytes are.
  */
-export function loggedOps(ops: readonly CanvasOp[], known?: Map<string, string>): CanvasOp[] {
+export function loggedOps(
+  ops: readonly CanvasOp[],
+  assets: AssetStore,
+  known?: Map<string, string>,
+): CanvasOp[] {
   return ops.map((op) => {
     if ((op.type !== 'addAsset' && op.type !== 'refreshLink') || !(op.bytes instanceof Uint8Array))
       return op;
-    const asset = addAsset(op.bytes);
+    const asset = assets.put(op.bytes);
     const fields = op as { id?: unknown; cached?: { asset?: unknown } };
     const id = op.type === 'addAsset' ? fields.id : fields.cached?.asset;
     if (typeof id === 'string') known?.set(id, asset);
-    // The engine reads `{ asset }` as the bytes of that asset, from the page's assets.
+    // The engine reads `{ asset }` as the bytes of that asset, from its store.
     return { ...op, bytes: { asset } as unknown as Uint8Array };
   });
 }
@@ -502,12 +502,14 @@ const UPSTREAM_BATCH_MS = 150;
 /** Max continuous typing burst (ms) before flushing upstream even without a pause. */
 const UPSTREAM_BATCH_MAX_MS = 500;
 
-/** Live open workbooks in this page, used to evict unreferenced page assets on close. */
+/** Live open workbooks in this page: closing the last of one lets its asset bytes go. */
 const liveWorkbooks = new Set<OpenWorkbook>();
 
 /** One open workbook of this page: its book, grids and copy. */
 export class OpenWorkbook {
   readonly id: string;
+  /** The workbook's asset bytes, which its engines share (CHANGE-ASSET-001). */
+  readonly assets: AssetStore;
   readonly session: LocalSession;
   readonly book: Book;
   readonly copy: WorkbookCopy;
@@ -530,6 +532,7 @@ export class OpenWorkbook {
 
   private constructor(id: string, session: LocalSession, book: Book, revision: number) {
     this.id = id;
+    this.assets = workbookAssets(id);
     this.session = session;
     this.book = book;
     liveWorkbooks.add(this);
@@ -806,7 +809,7 @@ export class OpenWorkbook {
     tab: string,
     attach: (model: Document) => DocumentEngine = (model) => model,
   ): Promise<OpenedTab<Document> | undefined> {
-    await loadDocs();
+    await load({ engines: ['docs'] });
     let opened: OpenedTab<Document> | undefined;
     let initialJson: string | undefined;
     await this.#open(
@@ -814,12 +817,14 @@ export class OpenWorkbook {
       async (cp) => {
         if (cp.manifest) {
           if (cp.assetIds?.length) await loadPictureAssetIds(this.id, cp.assetIds);
-          return Document.fromCheckpoint(cp.manifest, cp.chunks ?? new Map());
+          return Document.fromCheckpoint(cp.manifest, cp.chunks ?? new Map(), {
+            assets: this.assets,
+          });
         }
         const json = cp.json ?? '';
         initialJson = json;
         await loadPictureAssets(this.id, json);
-        return Document.fromJson(json);
+        return Document.fromJson(json, { assets: this.assets });
       },
       (model) => ({ document: (t) => (t === tab ? model : undefined), canvas: () => undefined }),
       (model) => model.free(),
@@ -853,7 +858,7 @@ export class OpenWorkbook {
     attach: (canvas: Canvas) => CanvasEngine = (canvas) => canvas,
     { loading = false }: { loading?: boolean } = {},
   ): Promise<OpenedTab<Canvas> | undefined> {
-    await loadCanvas();
+    await load({ engines: ['canvas'] });
     let opened: OpenedTab<Canvas> | undefined;
     await this.#open(
       tab,
@@ -880,7 +885,7 @@ export class OpenWorkbook {
     tab: string,
     attach: (deck: Deck) => SlidesEngine = slidesEngine,
   ): Promise<OpenedTab<Deck> | undefined> {
-    await loadSlides();
+    await load({ engines: ['slides'] });
     let opened: OpenedTab<Deck> | undefined;
     await this.#open(
       tab,
@@ -892,11 +897,14 @@ export class OpenWorkbook {
               cp.assets.map((a) => a.asset),
             );
           }
-          return Deck.fromCheckpoint(cp.manifest, cp.chunks ?? new Map());
+          return Deck.fromCheckpoint(cp.manifest, cp.chunks ?? new Map(), {
+            assets: this.assets,
+          });
         }
         return Deck.fromJson(
           cp.json ?? '',
           await readCanvasAssets({ id: tab, book: this.id, assets: cp.assets ?? [] }),
+          { assets: this.assets },
         );
       },
       (deck) => ({
@@ -919,6 +927,15 @@ export class OpenWorkbook {
       { versions: true },
     );
     return opened;
+  }
+
+  /** Whether a tab's engine as this copy applies changes to it is this one. */
+  #holds(tab: string, engine: unknown): boolean {
+    return (
+      this.#documents.get(tab) === engine ||
+      this.#canvases.get(tab) === engine ||
+      this.#slides.get(tab) === engine
+    );
   }
 
   /**
@@ -947,20 +964,15 @@ export class OpenWorkbook {
         await this.flush();
         for (const { tab, engine, opened, known } of borrowed) {
           // An editor that opened the tab since folds it itself.
-          if (
-            this.#documents.get(tab) !== engine &&
-            this.#canvases.get(tab) !== engine &&
-            this.#slides.get(tab) !== engine
-          )
-            continue;
+          if (!this.#holds(tab, engine)) continue;
           // The content is read with no wait after the revision: it is the content at it.
           if (!this.copy.saved) return;
           const revision = this.copy.revision;
-          if (engine instanceof Canvas) {
+          if (engine.kind === 'canvas') {
             const delta = opened.fromBinary ? engine.checkpointDirty() : engine.checkpointFull();
             const assets = await canvasAssets(this.session, engine, known);
             await this.session.foldTabCheckpoint(revision, tab, 'canvas', delta, { assets });
-          } else if (engine instanceof Deck) {
+          } else if (engine.kind === 'slides') {
             const delta = opened.fromBinary ? engine.checkpointDirty() : engine.checkpointFull();
             const assets = await slidesAssets(this.session, engine, known);
             await this.session.foldTabCheckpoint(revision, tab, 'slides', delta, { assets });
@@ -1030,17 +1042,17 @@ export class OpenWorkbook {
   async #load(): Promise<LoadedGrids | undefined> {
     const [cp] = await Promise.all([
       this.session.checkpoint('sheets', { versions: true }),
-      loadSheets(),
+      load({ engines: ['sheets'] }),
     ]);
     if (!cp) return undefined;
     let model: Sheets;
     if (cp.manifest) {
       if (cp.assetIds?.length) await loadPictureAssetIds(this.id, cp.assetIds);
-      model = Sheets.fromCheckpoint(cp.manifest, cp.chunks ?? new Map());
+      model = Sheets.fromCheckpoint(cp.manifest, cp.chunks ?? new Map(), { assets: this.assets });
     } else {
       const json = cp.json ?? '';
       await loadPictureAssets(this.id, json);
-      model = Sheets.fromJson(json);
+      model = Sheets.fromJson(json, { assets: this.assets });
     }
     const history: HistoryEntry[] = [];
     let at = cp.revision;
@@ -1048,7 +1060,7 @@ export class OpenWorkbook {
       while (at < this.copy.revision) {
         const after = await this.session.changesAfter(at);
         if (!after) throw new Error('The workbook changed too much to follow: open it again.');
-        const missing = missingPictures(after);
+        const missing = missingPictures(this.id, after);
         if (missing.length) await loadPictureAssetIds(this.id, missing);
         const upTo = after.filter((a) => a.revision <= this.copy.revision);
         if (!upTo.length) break;
@@ -1166,19 +1178,6 @@ export class OpenWorkbook {
     });
   }
 
-  /** Asset IDs still referenced by this workbook's open engines or pending changes. */
-  #activeAssetIds(into: Set<string>): void {
-    if (this.#grids) {
-      for (const id of this.#grids.assetIds()) into.add(id);
-    }
-    for (const doc of this.#docModels.values()) {
-      for (const id of doc.assetIds()) into.add(id);
-    }
-    if (this.copy.pending.length > 0) {
-      for (const id of collectChangeAssets(this.copy.pending)) into.add(id);
-    }
-  }
-
   async [Symbol.asyncDispose](): Promise<void> {
     if (this.#commitTimer !== undefined) {
       clearTimeout(this.#commitTimer);
@@ -1195,18 +1194,15 @@ export class OpenWorkbook {
     this.#docModels.clear();
     this.#canvases.clear();
     this.#slides.clear();
-    try {
-      if (liveWorkbooks.size === 0) {
-        clearPageAssets();
-        revokeImageUrls();
-      } else {
-        const keepIds = new Set<string>();
-        for (const wb of liveWorkbooks) wb.#activeAssetIds(keepIds);
-        evictPageAssets([...keepIds]);
-        revokeImageUrls(keepIds);
-      }
-    } catch {
-      // WASM may not be initialized in pure-JS unit tests.
+    // The workbook's asset bytes go with it; with none open, so do those other workbooks' that
+    // this page read without opening them.
+    if (liveWorkbooks.size === 0) {
+      retainWorkbookAssets([]);
+      revokeImageUrls();
+    } else {
+      if (![...liveWorkbooks].some((wb) => wb.id === this.id)) dropWorkbookAssets(this.id);
+      retainWorkbookAssets([...liveWorkbooks].map((wb) => wb.id));
+      revokeImageUrls(new Set([...liveWorkbooks].flatMap((wb) => wb.assets.ids())));
     }
   }
 }

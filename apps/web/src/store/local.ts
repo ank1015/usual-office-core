@@ -8,16 +8,15 @@
 // - `assets`: binary content-addressed assets indexed by `book`
 
 import {
-  addAsset,
+  load,
   Document,
-  loadDocs,
   namedAssets,
   unpackCheckpoint,
   type CheckpointDelta,
 } from '@usual-office/core';
 import type {
   Accepted,
-  AssetStore,
+  BackendAssets,
   CanvasAsset,
   CommitNote,
   CommitResult,
@@ -27,22 +26,21 @@ import type {
 import {
   applyChange,
   Book,
-  loadBook,
   partOf,
   type BookValue,
   type Change,
   type SlidesEngine,
   type Tab,
 } from '@usual-office/core/book';
-import { Canvas, loadCanvas, type Op as CanvasOp } from '@usual-office/core/canvas';
-import { Access, loadSheets, type Op as SheetOp, Sheets } from '@usual-office/core/sheets';
+import { Canvas, type Op as CanvasOp } from '@usual-office/core/canvas';
+import { Access, type Op as SheetOp, Sheets } from '@usual-office/core/sheets';
 import {
   type Context as SlidesContext,
   Deck,
-  loadSlides,
   type Op as SlidesOp,
 } from '@usual-office/core/slides';
 
+import { workbookAssets } from './assets.ts';
 import {
   awaitPluginsReady,
   plugins,
@@ -708,13 +706,13 @@ export function applySheets(grids: Sheets, changes: readonly Accepted[]): void {
 function loadEngine(engine: CheckpointRecord['engine']): Promise<void> {
   switch (engine) {
     case 'document':
-      return loadDocs();
+      return load({ engines: ['docs'] });
     case 'sheets':
-      return loadSheets();
+      return load({ engines: ['sheets'] });
     case 'canvas':
-      return loadCanvas();
+      return load({ engines: ['canvas'] });
     case 'slides':
-      return loadSlides();
+      return load({ engines: ['slides'] });
   }
 }
 
@@ -726,12 +724,12 @@ export async function checkpointToJson(cp: StoredCheckpoint): Promise<string> {
   const chunks = cp.chunks ?? new Map<string, Uint8Array<ArrayBuffer>>();
   if (cp.engine === 'document') {
     if (cp.assetIds?.length) await loadPictureAssetIds(cp.book, cp.assetIds);
-    using doc = Document.fromCheckpoint(cp.manifest, chunks);
+    using doc = Document.fromCheckpoint(cp.manifest, chunks, { assets: workbookAssets(cp.book) });
     return doc.toJson();
   }
   if (cp.engine === 'sheets') {
     if (cp.assetIds?.length) await loadPictureAssetIds(cp.book, cp.assetIds);
-    using wb = Sheets.fromCheckpoint(cp.manifest, chunks);
+    using wb = Sheets.fromCheckpoint(cp.manifest, chunks, { assets: workbookAssets(cp.book) });
     return wb.toJson();
   }
   if (cp.engine === 'slides') {
@@ -740,16 +738,16 @@ export async function checkpointToJson(cp: StoredCheckpoint): Promise<string> {
         cp.book,
         cp.assets.map((a) => a.asset),
       );
-    using deck = Deck.fromCheckpoint(cp.manifest, chunks);
+    using deck = Deck.fromCheckpoint(cp.manifest, chunks, { assets: workbookAssets(cp.book) });
     return deck.toJson({ assetData: false });
   }
-  using canvas = Canvas.fromCheckpoint(cp.manifest, chunks);
+  using canvas = Canvas.fromCheckpoint(cp.manifest, chunks, { assets: workbookAssets(cp.book) });
   return canvas.toJson({ assetData: false });
 }
 
 export class LocalSession implements WorkbookSession {
   readonly id: string;
-  readonly assets: AssetStore;
+  readonly assets: BackendAssets;
   #follows = new Set<Follower>();
   /** The log this workbook follows, if a plugin gives one (CHANGE-BACKEND-003). */
   #up: Upstream | undefined;
@@ -787,7 +785,7 @@ export class LocalSession implements WorkbookSession {
     const up = () => this.#up;
     this.assets = {
       async put(bytes) {
-        const asset = addAsset(bytes);
+        const asset = workbookAssets(book).put(bytes);
         await up()?.assets.put(asset, bytes);
         if (pictureStored(book, asset)) return asset;
         await run(
@@ -884,7 +882,7 @@ export class LocalSession implements WorkbookSession {
         await this.#pull(this.#up, localRecord);
       }
     }
-    await loadBook();
+    await load({ engines: ['book'] });
     if (this.#warm) {
       const { record } = this.#warm;
       return {
@@ -1603,11 +1601,11 @@ export class LocalSession implements WorkbookSession {
     const record = isBook(existing) ? existing : undefined;
     const after = record && (await up.changesAfter(record.revision));
     if (after) {
-      await loadBook();
+      await load({ engines: ['book'] });
       await this.#take(up, after);
     } else {
       const snapshot = await up.snapshot();
-      await loadBook();
+      await load({ engines: ['book'] });
       if (snapshot) await this.#write(up, snapshot);
       else if (!record || !(await up.seed(await this.#snapshot(up, record))))
         throw new Error('There is no such workbook.');
@@ -1697,7 +1695,7 @@ export class LocalSession implements WorkbookSession {
   /** Replaces the device's copy of the workbook with the upstream's snapshot. */
   async #write(up: Upstream, snapshot: Snapshot): Promise<void> {
     this.#clearWarm();
-    await loadBook();
+    await load({ engines: ['book'] });
     this.#fetchAssetIds(up, collectSnapshotAssets(snapshot.contents, snapshot.changes));
     using latest = Book.from(snapshot.book);
     for (const { revision: at, change } of snapshot.changes)
@@ -1885,7 +1883,7 @@ export function addedAssets(ops: readonly (CanvasOp | SlidesOp)[]): CanvasAsset[
 export function slidesEngine(deck: Deck): SlidesEngine {
   return {
     apply: (ops, context) => deck.apply(ops, context as unknown as SlidesContext),
-    toJsonWithAssets: () => deck.toJson(),
+    toJsonWithAssets: () => deck.toJsonWithAssets(),
     checkpointPacked: () => deck.checkpointPacked(),
   };
 }
@@ -1921,9 +1919,11 @@ export async function hydrateCanvas(
   cp: StoredCheckpoint,
   { loading = false }: { loading?: boolean } = {},
 ): Promise<Canvas> {
-  await loadCanvas();
+  await load({ engines: ['canvas'] });
   if (cp.manifest) {
-    const canvas = Canvas.fromCheckpoint(cp.manifest, cp.chunks ?? new Map());
+    const canvas = Canvas.fromCheckpoint(cp.manifest, cp.chunks ?? new Map(), {
+      assets: workbookAssets(book),
+    });
     try {
       const later = loading
         ? new Set(
@@ -1954,7 +1954,7 @@ export async function hydrateCanvas(
   const bytes = await readCanvasAssets({ id: tab, book, assets: cp.assets ?? [] }, undefined, {
     later,
   });
-  return Canvas.fromJson(json, bytes, { loading });
+  return Canvas.fromJson(json, bytes, { loading, assets: workbookAssets(book) });
 }
 
 function videoAssetsFromJson(json: string): Set<string> {
@@ -2040,7 +2040,7 @@ export async function latestTab(file: StoredDocument): Promise<StoredDocument> {
     };
   }
 
-  await Promise.all([loadBook(), loadEngine(cp.engine)]);
+  await Promise.all([load({ engines: ['book'] }), loadEngine(cp.engine)]);
   const neededAssets = [
     ...(cp.assetIds ?? (cp.json ? namedAssets(cp.json) : [])),
     ...(cp.assets?.map((a) => a.asset) ?? []),
@@ -2051,10 +2051,11 @@ export async function latestTab(file: StoredDocument): Promise<StoredDocument> {
 
   if (cp.engine === 'slides') {
     using deck = storedCp.manifest
-      ? Deck.fromCheckpoint(storedCp.manifest, chunkMap)
+      ? Deck.fromCheckpoint(storedCp.manifest, chunkMap, { assets: workbookAssets(book) })
       : Deck.fromJson(
           storedCp.json ?? '',
           await readCanvasAssets({ id, book, assets: cp.assets ?? [] }),
+          { assets: workbookAssets(book) },
         );
     const holder = {
       book: scratchBook(book, id),
@@ -2107,8 +2108,8 @@ export async function latestTab(file: StoredDocument): Promise<StoredDocument> {
   }
 
   using doc = storedCp.manifest
-    ? Document.fromCheckpoint(storedCp.manifest, chunkMap)
-    : Document.fromJson(storedCp.json ?? '');
+    ? Document.fromCheckpoint(storedCp.manifest, chunkMap, { assets: workbookAssets(book) })
+    : Document.fromJson(storedCp.json ?? '', { assets: workbookAssets(book) });
   const holder = {
     book: scratchBook(book, id),
     document: (tab: string) => (tab === id ? doc : undefined),
@@ -2203,15 +2204,15 @@ export async function latestGrids(book: string): Promise<StoredDocument | undefi
   if (!hasSheetChanges) {
     return { ...base, content: await checkpointToJson(storedCp) };
   }
-  await loadSheets();
+  await load({ engines: ['sheets'] });
   const assetIds = [
     ...(cp.assetIds ?? (cp.json ? namedAssets(cp.json) : [])),
     ...collectAcceptedAssets(read.log),
   ];
   if (assetIds.length) await loadPictureAssetIds(book, assetIds);
   using grids = storedCp.manifest
-    ? Sheets.fromCheckpoint(storedCp.manifest, chunkMap)
-    : Sheets.fromJson(storedCp.json ?? '');
+    ? Sheets.fromCheckpoint(storedCp.manifest, chunkMap, { assets: workbookAssets(book) })
+    : Sheets.fromJson(storedCp.json ?? '', { assets: workbookAssets(book) });
   applySheets(grids, read.log);
   const history = [
     ...read.log
@@ -2272,15 +2273,17 @@ export async function openLatestDocument(
   const changes = read.log
     .filter((a) => a.change.parts.some((p) => partOf(p) === id))
     .map((a) => a.change);
-  await (changes.length ? Promise.all([loadBook(), loadDocs()]) : loadDocs());
+  await (changes.length
+    ? Promise.all([load({ engines: ['book'] }), load({ engines: ['docs'] })])
+    : load({ engines: ['docs'] }));
   const neededAssets = [
     ...(cp.assetIds ?? (cp.json ? namedAssets(cp.json) : [])),
     ...collectChangeAssets(changes),
   ];
   if (neededAssets.length) await loadPictureAssetIds(book, neededAssets);
   const model = cp.manifest
-    ? Document.fromCheckpoint(cp.manifest, chunkMap)
-    : Document.fromJson(cp.json ?? '');
+    ? Document.fromCheckpoint(cp.manifest, chunkMap, { assets: workbookAssets(book) })
+    : Document.fromJson(cp.json ?? '', { assets: workbookAssets(book) });
   if (changes.length) {
     const holder = {
       book: scratchBook(book, id),
@@ -2343,15 +2346,15 @@ export async function openLatestGrids(book: string): Promise<Sheets | undefined>
   const cp = read.cp;
   const chunkMap = new Map<string, Uint8Array<ArrayBuffer>>();
   for (const c of read.chunks) chunkMap.set(c.key, c.data);
-  await loadSheets();
+  await load({ engines: ['sheets'] });
   const assetIds = [
     ...(cp.assetIds ?? (cp.json ? namedAssets(cp.json) : [])),
     ...collectAcceptedAssets(read.log),
   ];
   if (assetIds.length) await loadPictureAssetIds(book, assetIds);
   const grids = cp.manifest
-    ? Sheets.fromCheckpoint(cp.manifest, chunkMap)
-    : Sheets.fromJson(cp.json ?? '');
+    ? Sheets.fromCheckpoint(cp.manifest, chunkMap, { assets: workbookAssets(book) })
+    : Sheets.fromJson(cp.json ?? '', { assets: workbookAssets(book) });
   try {
     if (read.log.length) applySheets(grids, read.log);
   } catch (error) {
@@ -2410,7 +2413,9 @@ export async function openLatestCanvas(
   const changes = read.log
     .filter((a) => a.change.parts.some((p) => partOf(p) === id))
     .map((a) => a.change);
-  await (changes.length ? Promise.all([loadBook(), loadCanvas()]) : loadCanvas());
+  await (changes.length
+    ? Promise.all([load({ engines: ['book'] }), load({ engines: ['canvas'] })])
+    : load({ engines: ['canvas'] }));
   const neededChangeAssets = collectChangeAssets(changes);
   if (neededChangeAssets.length) await loadPictureAssetIds(book, neededChangeAssets);
   const storedCp: StoredCheckpoint = {
@@ -2428,9 +2433,12 @@ export async function openLatestCanvas(
   if (withAssets) {
     canvas = await hydrateCanvas(book, id, storedCp);
   } else if (storedCp.manifest) {
-    canvas = Canvas.fromCheckpoint(storedCp.manifest, chunkMap);
+    canvas = Canvas.fromCheckpoint(storedCp.manifest, chunkMap, { assets: workbookAssets(book) });
   } else {
-    canvas = Canvas.fromJson(storedCp.json ?? '', undefined, { loading: true });
+    canvas = Canvas.fromJson(storedCp.json ?? '', undefined, {
+      loading: true,
+      assets: workbookAssets(book),
+    });
   }
   if (changes.length) {
     const holder = {

@@ -9,7 +9,7 @@ import './styles.css';
 const root = document.getElementById('root');
 if (root === null) throw new Error('index.html has no #root');
 
-const warmBook = () => void import('@usual-office/core/book').then((m) => m.loadBook());
+const warmBook = () => void import('@usual-office/core').then((m) => m.load({ engines: ['book'] }));
 
 // On direct editor routes, fetch/compile tiny wasm-book immediately in parallel with chunks & IDB;
 // the active tab's content engine WASM is loaded lazily by FilePage / chunks.

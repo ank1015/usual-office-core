@@ -3,7 +3,7 @@
 
 import type {
   Accepted,
-  AssetStore,
+  BackendAssets,
   Backend,
   CanvasAsset,
   CommitResult,
@@ -88,7 +88,7 @@ export class MemoryBackend implements Backend {
   session(id: string): WorkbookSession {
     const kept = () => this.#kept(id);
     let own: ((accepted: readonly Accepted[]) => void) | undefined;
-    const assets: AssetStore = {
+    const assets: BackendAssets = {
       async put(bytes) {
         const asset = await sha256(bytes);
         kept().assets.set(asset, bytes.slice());

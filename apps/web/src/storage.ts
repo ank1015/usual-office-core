@@ -1,19 +1,24 @@
-import { addAsset, assetBytes, loadIo, namedAssets } from '@usual-office/core';
+import { load, namedAssets, type AssetStore } from '@usual-office/core';
+import {
+  makeWorkbookFile,
+  workbookFileAssets,
+  type WorkbookFile,
+  type WorkbookFileTab,
+} from '@usual-office/core/io';
 import type { CanvasAsset, Content } from '@usual-office/core/backend';
-import { loadBook, type Part, type Tab } from '@usual-office/core/book';
-import { Canvas, loadCanvas } from '@usual-office/core/canvas';
+import { type Part, type Tab } from '@usual-office/core/book';
+import { Canvas } from '@usual-office/core/canvas';
 import {
   Access,
-  loadSheets,
   Sheets,
   type Chart,
   type Op as SheetOp,
   type SummaryItem,
 } from '@usual-office/core/sheets';
-import { Deck, loadSlides } from '@usual-office/core/slides';
+import { Deck } from '@usual-office/core/slides';
 
-import { base64 } from './image.ts';
 import { noteAdded } from './store/addedTab.ts';
+import { workbookAssets } from './store/assets.ts';
 import {
   ALL_STORES,
   ASSETS,
@@ -341,9 +346,24 @@ export function newRecord(
   };
 }
 
-export function createWorkbook(content: string, importedName?: string, note?: string) {
+/** Gives a workbook's store the bytes of pictures read with its new content, before it is
+ * saved: saving keeps the pictures it names from there (CHANGE-ASSET-002). */
+function adoptAssets(book: string, from: AssetStore | undefined) {
+  if (!from) return;
+  const store = workbookAssets(book);
+  for (const [, bytes] of from.entries()) store.put(bytes);
+}
+
+export function createWorkbook(
+  content: string,
+  importedName?: string,
+  note?: string,
+  assets?: AssetStore,
+) {
+  const book = crypto.randomUUID();
+  adoptAssets(book, assets);
   const file = newRecord(
-    crypto.randomUUID(),
+    book,
     importedName || 'Untitled workbook',
     importedName || 'Document 1',
     content,
@@ -373,33 +393,8 @@ export function createSheetWorkbook(content: string, name: string, grids: Sheets
   return storeNewWorkbook(tab, [doc, tab, snapshot]);
 }
 
-/** A whole workbook as one file (DOCS-BOOK-010). */
-export type WorkbookFile = {
-  format: 'usual-office-workbook';
-  version: 1;
-  /** The workbook's ID when it was written, as its links name it. */
-  id: string;
-  name: string;
-  tabs: WorkbookFileTab[];
-  sheets: string | null;
-  /** The bytes of every picture its documents and sheets name, as base64 by asset ID. */
-  assets?: Record<string, string>;
-};
-
-export type WorkbookFileTab = {
-  kind: 'document' | 'sheet' | 'canvas' | 'html' | 'slides';
-  id: string;
-  name: string;
-  group?: DocGroup;
-  color?: string;
-  hidden?: boolean;
-  content?: string;
-  sheet?: string;
-  /** A canvas tab's native file, with its assets' bytes (CANVAS-IO-011). */
-  canvas?: string;
-  /** A slides tab's native file, with its assets' bytes (SLIDES-TAB-002). */
-  slides?: string;
-};
+/** A whole workbook as one file (DOCS-BOOK-010): its format is `@usual-office/core/io`'s. */
+export type { WorkbookFile, WorkbookFileTab };
 
 /** Whether a tab is kept by the canvas engine: a canvas or an HTML tab's page canvas. */
 export function canvasKind(kind: string | undefined): kind is 'canvas' | 'html' {
@@ -423,35 +418,39 @@ export function bookKind(record: Pick<FileRecord, 'kind' | 'sheet'>): Tab['kind'
 
 /** A slides tab's native file with its assets' bytes, from its record and the asset store. */
 async function slidesFileOf(tab: FileRecord): Promise<string> {
-  const [, assets] = await Promise.all([loadSlides(), readCanvasAssets(tab)]);
+  const [, assets] = await Promise.all([load({ engines: ['slides'] }), readCanvasAssets(tab)]);
   using deck = Deck.fromJson(tab.content, assets);
-  return deck.toJson();
+  return deck.toJsonWithAssets();
 }
 
-/** A slides tab's record content (no asset bytes) and its assets, from its native file. */
-export function slidesRecordsOf(deck: Deck) {
+/** A slides tab's record content (no asset bytes) and its assets, kept in the workbook's
+ * store, from its native file. */
+export function slidesRecordsOf(deck: Deck, book: string) {
+  const store = workbookAssets(book);
   return {
     content: deck.toJson({ assetData: false }),
     assets: deck.assets().flatMap(({ id }) => {
       const bytes = deck.assetBytes(id);
-      return bytes ? [{ id, asset: addAsset(bytes) }] : [];
+      return bytes ? [{ id, asset: store.put(bytes) }] : [];
     }),
   };
 }
 
 /** A canvas tab's native file with its assets' bytes, from its record and the asset store. */
 async function canvasFileOf(tab: FileRecord): Promise<string> {
-  const [, assets] = await Promise.all([loadCanvas(), readCanvasAssets(tab)]);
+  const [, assets] = await Promise.all([load({ engines: ['canvas'] }), readCanvasAssets(tab)]);
   using canvas = Canvas.fromJson(tab.content, assets);
-  return canvas.toJson();
+  return canvas.toJsonWithAssets();
 }
 
-/** A canvas tab's record content (no asset bytes) and its assets, from its native file. */
-function canvasRecordsOf(json: string) {
-  using canvas = Canvas.fromJson(json);
+/** A canvas tab's record content (no asset bytes) and its assets, kept in the workbook's
+ * store, from its native file. */
+function canvasRecordsOf(json: string, book: string) {
+  const store = workbookAssets(book);
+  using canvas = Canvas.fromJson(json, undefined, { assets: store });
   return {
     content: canvas.toJson({ assetData: false }),
-    assets: canvas.assets().map((a) => ({ id: a.id, asset: addAsset(canvas.assetBytes(a.id)) })),
+    assets: canvas.assets().map((a) => ({ id: a.id, asset: store.put(canvas.assetBytes(a.id)) })),
   };
 }
 
@@ -501,10 +500,7 @@ export async function workbookFile(book: string): Promise<WorkbookFile> {
     grids?.content ?? '',
   ];
   await loadPictureAssets(book, named.join('\n'));
-  const assets = pictureBytes(named);
-  return {
-    format: 'usual-office-workbook',
-    version: 1,
+  return makeWorkbookFile({
     id: book,
     name: first.bookName,
     tabs: await Promise.all(
@@ -525,31 +521,19 @@ export async function workbookFile(book: string): Promise<WorkbookFile> {
       })),
     ),
     sheets: grids?.content ?? null,
-    ...(Object.keys(assets).length && { assets }),
-  };
-}
-
-/** The bytes of the pictures the JSON names that this page has, as base64 by asset ID. */
-export function pictureBytes(json: readonly string[]): Record<string, string> {
-  return Object.fromEntries(
-    namedAssets(json.join('\n')).flatMap((asset) => {
-      const bytes = assetBytes(asset);
-      return bytes ? [[asset, base64(bytes)]] : [];
-    }),
-  );
+    assets: workbookAssets(book),
+  });
 }
 
 /** A new workbook from a workbook file, with its links pointed at its own tabs. */
 export async function openWorkbookFile(file: WorkbookFile) {
-  const loaders: Promise<void>[] = [loadBook()];
-  if (file.tabs.some((t) => canvasKind(t.kind))) loaders.push(loadCanvas());
-  if (file.tabs.some((t) => slidesKind(t.kind))) loaders.push(loadSlides());
+  const loaders: Promise<void>[] = [load({ engines: ['book'] })];
+  if (file.tabs.some((t) => canvasKind(t.kind))) loaders.push(load({ engines: ['canvas'] }));
+  if (file.tabs.some((t) => slidesKind(t.kind))) loaders.push(load({ engines: ['slides'] }));
   await Promise.all(loaders);
-  for (const [asset, text] of Object.entries(file.assets ?? {})) {
-    const bytes = Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
-    if (addAsset(bytes) !== asset) throw new Error('A picture in the file is not its bytes.');
-  }
   const book = crypto.randomUUID();
+  // The new workbook's pictures are kept from its store when its records are saved.
+  workbookFileAssets(file, workbookAssets(book));
   const ids = new Map(file.tabs.map((t) => [t.id, crypto.randomUUID()]));
   const from = file.id;
   const records: StoredDocument[] = file.tabs.map((t, i) => {
@@ -557,10 +541,10 @@ export async function openWorkbookFile(file: WorkbookFile) {
     let content = t.sheet ? '' : relinked(t.content ?? '', from, book, ids);
     let assets: CanvasAsset[] | undefined;
     if (canvasKind(t.kind)) {
-      ({ content, assets } = canvasRecordsOf(relinked(t.canvas ?? '', from, book, ids)));
+      ({ content, assets } = canvasRecordsOf(relinked(t.canvas ?? '', from, book, ids), book));
     } else if (slidesKind(t.kind)) {
-      using deck = Deck.fromJson(t.slides ?? '');
-      ({ content, assets } = slidesRecordsOf(deck));
+      using deck = Deck.fromJson(t.slides ?? '', undefined, { assets: workbookAssets(book) });
+      ({ content, assets } = slidesRecordsOf(deck, book));
     }
     return {
       ...newRecord(book, file.name, t.name, content),
@@ -593,8 +577,9 @@ export async function importExcelWorkbook(
   name: string,
   note?: string,
   destination?: string,
+  assets?: AssetStore,
 ) {
-  await Promise.all([loadBook(), loadSheets()]);
+  await Promise.all([load({ engines: ['book'] }), load({ engines: ['sheets'] })]);
   using imported = Sheets.fromJson(content);
   const ids = new Set(imported.sheets().map((s) => s.id));
   const makeTabs = (
@@ -620,7 +605,8 @@ export async function importExcelWorkbook(
     return { tabs, active };
   };
   if (destination) {
-    await loadIo();
+    adoptAssets(destination, assets);
+    await load({ engines: ['io'] });
     return editWorkbook(destination, (docs, put, _remove, snapshot, grid) => {
       const wb = grid();
       const current = found(docs[0]);
@@ -664,6 +650,7 @@ export async function importExcelWorkbook(
     });
   }
   const book = crypto.randomUUID();
+  adoptAssets(book, assets);
   const { tabs, active } = makeTabs(book, name, Date.now(), 0, imported.sheets());
   const snapshot = {
     ...newRecord(book, name, '', content),
@@ -968,7 +955,14 @@ async function noted<T extends { id: string; sheet?: string | undefined }>(
   return tab;
 }
 
-export function addDocument(book: string, content: string, name?: string, note?: string) {
+export function addDocument(
+  book: string,
+  content: string,
+  name?: string,
+  note?: string,
+  assets?: AssetStore,
+) {
+  adoptAssets(book, assets);
   return noted(
     book,
     editWorkbook(book, (docs, put) => {
@@ -1060,7 +1054,7 @@ export async function fetchMissingAssets(
   const source = assetSources.get(book);
   if (!source || !assets.length) return;
   const wanted = [...new Set(assets)].filter(
-    (asset) => !pictureStored(book, asset) && assetBytes(asset) === undefined,
+    (asset) => !pictureStored(book, asset) && !workbookAssets(book).has(asset),
   );
   if (!wanted.length) return;
   const have = await run(
@@ -1109,9 +1103,9 @@ export async function fetchMissingAssets(
   await Promise.all(jobs);
 }
 
-/** An asset's bytes: the page's, or the workbook's store's, fetched first when it lacks them. */
+/** An asset's bytes: the open workbook's, or its stored ones, fetched first when it lacks them. */
 export async function readAsset(book: string, asset: string): Promise<Uint8Array | undefined> {
-  const known = assetBytes(asset);
+  const known = workbookAssets(book).get(asset);
   if (known) return known;
   await fetchMissingAssets(book, [asset], { first: true });
   const record = await run(
@@ -1140,12 +1134,13 @@ export function markPictureStored(book: string, asset: string): void {
 }
 
 /**
- * Gives the page the bytes of a workbook's pictures before content naming them is opened or a
- * change naming them applied.
+ * Gives the workbook's asset store the bytes of its pictures before content naming them is
+ * opened or a change naming them applied.
  */
 export async function loadPictureAssetIds(book: string, ids?: readonly string[]): Promise<void> {
+  const assets = workbookAssets(book);
   const missing = () =>
-    ids === undefined ? undefined : new Set(ids.filter((asset) => assetBytes(asset) === undefined));
+    ids === undefined ? undefined : new Set(ids.filter((asset) => !assets.has(asset)));
   if (missing()?.size === 0) return;
   if (ids) await fetchMissingAssets(book, [...(missing() ?? [])], { first: true });
   await loadingPictures.get(book)?.catch(() => undefined);
@@ -1161,7 +1156,7 @@ export async function loadPictureAssetIds(book: string, ids?: readonly string[])
       keys.addEventListener('success', () => {
         for (const key of keys.result) {
           const asset = String(key).slice(prefix);
-          if (wanted ? !wanted.has(asset) : assetBytes(asset) !== undefined) continue;
+          if (wanted ? !wanted.has(asset) : assets.has(asset)) continue;
           const request: IDBRequest<PictureAssetRecord | undefined> = store.get(key);
           request.addEventListener('success', () => {
             if (request.result) records.push(request.result);
@@ -1174,7 +1169,7 @@ export async function loadPictureAssetIds(book: string, ids?: readonly string[])
   )
     .then(async ({ records, keys }) => {
       for (const key of keys) markPictureStored(book, key.slice(prefix));
-      for (const record of records) addAsset(new Uint8Array(await record.bytes.arrayBuffer()));
+      for (const record of records) assets.put(new Uint8Array(await record.bytes.arrayBuffer()));
     })
     .finally(() => {
       if (loadingPictures.get(book) === loading) loadingPictures.delete(book);
@@ -1193,11 +1188,12 @@ export async function loadPictureAssets(book: string, json?: string): Promise<vo
  */
 export function keepPictureAssetIds(store: IDBObjectStore, book: string, ids: readonly string[]) {
   if (!ids.length) return;
+  const assets = workbookAssets(book);
   const stored = storedPictures.get(book) ?? new Set<string>();
   storedPictures.set(book, stored);
   const written: string[] = [];
   for (const asset of ids) {
-    const bytes = stored.has(asset) ? undefined : assetBytes(asset);
+    const bytes = stored.has(asset) ? undefined : assets.get(asset);
     if (!bytes) continue;
     const record: PictureAssetRecord = {
       id: pictureAssetId(book, asset),
@@ -1345,9 +1341,10 @@ export async function addSlides(
 
 /** A new workbook of one slides tab, both named `name` (SLIDES-TAB-005). */
 export function createSlidesWorkbook(deck: Deck, name: string, note?: string) {
-  const { content, assets } = slidesRecordsOf(deck);
+  const book = crypto.randomUUID();
+  const { content, assets } = slidesRecordsOf(deck, book);
   const file: StoredDocument = {
-    ...newRecord(crypto.randomUUID(), name, name, content, note),
+    ...newRecord(book, name, name, content, note),
     kind: 'slides',
     assets,
   };
@@ -1387,7 +1384,7 @@ export async function readCanvasAssets(
   const stored: CanvasAsset[] = [];
   for (const entry of record.assets ?? []) {
     if (wanted && !wanted.has(entry.id)) continue;
-    const bytes = assetBytes(entry.asset);
+    const bytes = workbookAssets(record.book).get(entry.asset);
     if (bytes) out.set(entry.id, bytes);
     else stored.push(entry);
   }
@@ -1424,7 +1421,7 @@ export async function addSheet(
   before?: string,
   move?: { chart: Chart; name: string },
 ) {
-  await loadSheets();
+  await load({ engines: ['sheets'] });
   const adding = editWorkbook(book, (docs, put, _remove, snapshot, grid) => {
     let n = 1;
     while (hasName(docs, 'Sheet' + n)) n++;

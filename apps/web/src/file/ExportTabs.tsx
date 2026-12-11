@@ -1,8 +1,8 @@
 // File › Export › Choose Tabs… (DOCS-BOOK-009): the workbook's tabs to tick, and the formats that
 // hold every ticked tab in one file.
 
-import { Document as LocalDocument, loadDocs, loadIo, pageAssets } from '@usual-office/core';
-import { loadSheets, Sheets } from '@usual-office/core/sheets';
+import { load, Document as LocalDocument } from '@usual-office/core';
+import { Sheets } from '@usual-office/core/sheets';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import {
@@ -20,7 +20,8 @@ import type { FileInfo } from '../editor/fileInfo.ts';
 import { showToast } from '../editor/toast.tsx';
 import { sheetCsv } from '../sheet/csv.ts';
 import type { RibbonDialog as SheetDialog } from '../sheet/ribbon/RibbonDialog.tsx';
-import { canvasKind, type FileRecord, readFile, sheetsId } from '../storage.ts';
+import { canvasKind, type FileRecord, loadPictureAssets, readFile, sheetsId } from '../storage.ts';
+import { workbookAssets } from '../store/assets.ts';
 import { DOCX_TYPE } from './docx.ts';
 import { startPdf } from './pdfState.ts';
 import { chosenSheetsXlsx, sheetViewOps, valuesSaved } from './exportSheets.ts';
@@ -67,7 +68,7 @@ async function grids(file: FileInfo) {
 
 /** The ticked documents' text, each under its name when there are several. */
 async function documentsText(tabs: readonly FileRecord[], markdown: boolean) {
-  await loadDocs();
+  await load({ engines: ['docs'] });
   const parts: string[] = [];
   for (const tab of tabs) {
     const record = await readFile(tab.id);
@@ -106,10 +107,20 @@ export async function exportTabs(
       return;
     }
     case 'xlsx': {
-      const [json] = await Promise.all([grids(file), loadIo(), loadSheets()]);
+      const [json] = await Promise.all([
+        grids(file),
+        load({ engines: ['io'] }),
+        load({ engines: ['sheets'] }),
+      ]);
       using shown = Sheets.fromJson(json);
       const keep = new Set(tabs.flatMap((t) => (t.sheet ? [t.sheet] : [])));
-      const { bytes, leftOut } = chosenSheetsXlsx(json, keep, sheetViewOps(shown, file.book));
+      await loadPictureAssets(file.book, json);
+      const { bytes, leftOut } = chosenSheetsXlsx(
+        json,
+        keep,
+        sheetViewOps(shown, file.book),
+        workbookAssets(file.book),
+      );
       saveBlob(
         new Blob([bytes], {
           type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -120,7 +131,7 @@ export async function exportTabs(
       return;
     }
     case 'csv': {
-      const [json] = await Promise.all([grids(file), loadSheets()]);
+      const [json] = await Promise.all([grids(file), load({ engines: ['sheets'] })]);
       using workbook = Sheets.fromJson(json);
       const text = sheetCsv({ workbook, sheet: first.sheet ?? '' });
       saveBlob(new Blob([text], { type: 'text/csv;charset=utf-8' }), fileName(name, 'csv'));
@@ -130,10 +141,9 @@ export async function exportTabs(
       await file.flush();
       const record = await readFile(first.id);
       if (!record) throw new Error(`${first.name} is unavailable.`);
-      const bytes = await writeWordFile(
-        { checkpoint: record.content, assets: pageAssets(record.content) },
-        name,
-      );
+      await loadPictureAssets(file.book, record.content);
+      const assets = workbookAssets(file.book).entries(record.content);
+      const bytes = await writeWordFile({ checkpoint: record.content, assets }, name);
       saveBlob(new Blob([bytes], { type: DOCX_TYPE }), fileName(name, 'docx'));
       return;
     }

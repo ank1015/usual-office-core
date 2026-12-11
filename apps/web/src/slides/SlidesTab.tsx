@@ -236,7 +236,7 @@ export const SlidesTab = memo(function SlidesTab({
           () => void downloadPowerPoint(book.deck, file.name),
         ),
       }),
-      current: () => book?.deck.toJson() ?? file.content,
+      current: () => book?.deck.toJsonWithAssets() ?? file.content,
       remove: async () => {
         await book?.flush().catch(() => undefined);
         await deleteWorkbook(file.book);

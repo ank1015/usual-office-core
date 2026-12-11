@@ -1,4 +1,4 @@
-import { addAsset, loadBook } from '@usual-office/core';
+import { AssetStore, load } from '@usual-office/core';
 import type { ImportMessage, ImportResult } from './import.worker.ts';
 import { isWorkbookFile, openWorkbook } from './workbookFile.ts';
 
@@ -14,13 +14,14 @@ export async function readOfficeFile(file: File, progress?: (stage: string) => v
       worker.addEventListener('error', (event) => reject(new Error(event.message)));
       worker.postMessage(file, []);
     });
-    // The pictures' bytes came from the worker: this page keeps them, and saving the content
-    // that names them stores them (CHANGE-ASSET-002).
+    // The pictures' bytes came from the worker: the workbook the content goes to keeps them,
+    // and saving the content that names them stores them (CHANGE-ASSET-002).
+    const assets = new AssetStore();
     if (result?.assets?.length) {
-      await loadBook();
-      for (const [, bytes] of result.assets) addAsset(bytes);
+      await load({ engines: ['book'] });
+      for (const [, bytes] of result.assets) assets.put(bytes);
     }
-    return result && { content: result.content, note: result.note };
+    return result && { content: result.content, note: result.note, assets };
   } finally {
     worker.terminate();
   }
@@ -47,8 +48,9 @@ export async function importFromDevice(
   const excel = file.name.toLowerCase().endsWith('.xlsx');
   const name = file.name.replace(/\.(docx|xlsx)$/i, '').trim() || (excel ? 'Workbook' : 'Document');
   progress?.(excel ? 'Saving workbook…' : 'Saving document…');
-  if (excel) return importExcelWorkbook(result.content, name, result.note, destination);
+  if (excel)
+    return importExcelWorkbook(result.content, name, result.note, destination, result.assets);
   return destination
-    ? addDocument(destination, result.content, name, result.note)
-    : createWorkbook(result.content, name, result.note);
+    ? addDocument(destination, result.content, name, result.note, result.assets)
+    : createWorkbook(result.content, name, result.note, result.assets);
 }

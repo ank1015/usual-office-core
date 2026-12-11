@@ -3,7 +3,7 @@
 // changes are applied as they are accepted; the deck is folded into the tab's record after
 // accepted changes paint and when the page is hidden or closed (CHANGE-LOG-006).
 import type { CanvasAsset } from '@usual-office/core/backend';
-import { addAsset } from '@usual-office/core';
+import type { AssetStore } from '@usual-office/core';
 import type { Change, Part } from '@usual-office/core/book';
 import type { Deck, Op } from '@usual-office/core/slides';
 
@@ -30,11 +30,12 @@ const touches = (change: Change, tab: string) =>
   change.parts.some((p) => p.kind === 'slides' && p.tab === tab);
 
 /** Slides operations as a change carries them: an asset's bytes named by their asset ID, the
- * page given them first (CHANGE-ASSET-003). `known` learns which asset each one's bytes are. */
-function logged(ops: readonly Op[], known: Map<string, string>): Op[] {
+ * workbook's store given them first (CHANGE-ASSET-003). `known` learns which asset each one's
+ * bytes are. */
+function logged(ops: readonly Op[], known: Map<string, string>, assets: AssetStore): Op[] {
   return ops.map((op) => {
     if (op.type !== 'addAsset' || !(op.bytes instanceof Uint8Array)) return op;
-    const asset = addAsset(op.bytes);
+    const asset = assets.put(op.bytes);
     known.set(op.id, asset);
     return { ...op, bytes: { asset } };
   });
@@ -445,7 +446,9 @@ export class SlidesBook {
   /** Applies one batch as one change of the log; answers its reverse. Refused, throws and
    * nothing changes. */
   #commit(ops: Op[]): Op[] {
-    const parts: Part[] = [{ kind: 'slides', tab: this.tab, ops: logged(ops, this.#known) }];
+    const parts: Part[] = [
+      { kind: 'slides', tab: this.tab, ops: logged(ops, this.#known, this.workbook.assets) },
+    ];
     const reverse = this.workbook.edit(parts);
     for (const part of parts)
       if (part.kind === 'slides')

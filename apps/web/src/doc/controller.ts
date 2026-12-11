@@ -19,6 +19,7 @@ import { suggestEdit, nextUndeleted } from './review/suggest.ts';
 import type { Indent } from './ruler.ts';
 
 import {
+  AssetStore,
   type Suggestion,
   type Doc,
   type DocPage,
@@ -261,6 +262,10 @@ export class DocController {
     this.actions = wrapped as DocTextActions;
   }
 
+  /** The store the document keeps its pictures' bytes in. */
+  #assets(): AssetStore {
+    return this.#editor?.model.assetStore ?? new AssetStore();
+  }
   get #editor(): Drawn['editor'] | undefined {
     return this.#drawn?.editor;
   }
@@ -376,7 +381,7 @@ export class DocController {
     if (docView().mode === 'Reviewing') {
       try {
         using original = alternative?.snapshot
-          ? LocalDocument.fromCheckpointPacked(alternative.snapshot)
+          ? LocalDocument.fromCheckpointPacked(alternative.snapshot, { assets: this.#assets() })
           : undefined;
         const author = this.#drawn?.author?.() ?? 'You';
         const kind =
@@ -408,7 +413,7 @@ export class DocController {
     }
     if (cut) {
       using base = alternative?.snapshot
-        ? LocalDocument.fromCheckpointPacked(alternative.snapshot)
+        ? LocalDocument.fromCheckpointPacked(alternative.snapshot, { assets: this.#assets() })
         : undefined;
       edit = {
         ...edit,
@@ -589,8 +594,10 @@ export class DocController {
   async #insertPictures(files: File[], at = this.#selection(), current?: () => boolean) {
     if (at === undefined) return;
     const valid = current ?? this.#bookmark(at);
+    const assets = this.#editor?.model.assetStore;
+    if (!assets) return;
     try {
-      const pictures = await Promise.all(files.map(readPicture));
+      const pictures = await Promise.all(files.map((file) => readPicture(file, assets)));
       if (!valid()) return;
       const insert = () =>
         this.#on((index, selection, _id, styles) => {
@@ -794,7 +801,7 @@ export class DocController {
         /<table[\s>]/i.test(html)
       ) {
         const limit = pictureLimits(index, into, styles, start.at);
-        void clipboardPictures(html, pictures, limit)
+        void clipboardPictures(html, pictures, limit, this.#assets())
           .then(({ inline, extra }) => {
             if (!current()) return;
             const richBlocks = webBlocks(html, limit.width, inline);
@@ -814,7 +821,13 @@ export class DocController {
         return;
       }
       if (!ours && !blocks && (pictures.length || (html && /<img[\s>]/i.test(html)))) {
-        void pastedPictures(html, text, pictures, pictureLimits(index, into, styles, start.at))
+        void pastedPictures(
+          html,
+          text,
+          pictures,
+          pictureLimits(index, into, styles, start.at),
+          this.#assets(),
+        )
           .then((paragraphs) => insert(paragraphs.length ? paragraphs : source))
           .catch((error: unknown) => {
             if (current())

@@ -1,14 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test, vi } from 'vitest';
 
-import {
-  addAsset,
-  assetBytes,
-  clearPageAssets,
-  Document,
-  evictPageAssets,
-  pageAssets,
-} from '../src/index.ts';
+import { AssetStore, Document } from '../src/index.ts';
 import { Canvas } from '../src/canvas.ts';
 import { Sheets } from '../src/sheets.ts';
 import { Deck } from '../src/slides.ts';
@@ -26,23 +19,19 @@ function freshPng(): Uint8Array {
 const wasmBytes = (slug: string) =>
   readFileSync(new URL(`../wasm-${slug}/usual_wasm_${slug}_bg.wasm`, import.meta.url));
 
-describe('Phase 3 Step 3: per-engine split WASM modules & JS asset registry', () => {
-  test('each split WASM module (book, docs, sheets, canvas, slides) initializes independently', async () => {
-    // 1. wasm-book alone
+describe('Phase 3 Step 3: per-engine split WASM modules & asset stores', () => {
+  test('each split WASM module (book, docs, sheets, canvas, slides) loads on its own', async () => {
+    const others = ['book', 'docs', 'sheets', 'canvas', 'slides'] as const;
+    // 1. wasm-book alone, from the bytes given.
     vi.resetModules();
     {
+      const core = await import('../src/index.ts');
       const book = await import('../src/book.ts');
-      const docs = await import('../src/index.ts');
-      const sheets = await import('../src/sheets.ts');
-      const canvas = await import('../src/canvas.ts');
-      const slides = await import('../src/slides.ts');
-      expect(book.isBookLoaded()).toBe(false);
-      book.loadBookSync(wasmBytes('book'));
-      expect(book.isBookLoaded()).toBe(true);
-      expect(docs.isDocsLoaded()).toBe(false);
-      expect(sheets.isSheetsLoaded()).toBe(false);
-      expect(canvas.isCanvasLoaded()).toBe(false);
-      expect(slides.isSlidesLoaded()).toBe(false);
+      expect(core.isLoaded('book')).toBe(false);
+      await core.load({ engines: ['book'], wasm: { book: wasmBytes('book') } });
+      expect(core.isLoaded('book')).toBe(true);
+      for (const engine of others.filter((e) => e !== 'book'))
+        expect(core.isLoaded(engine)).toBe(false);
 
       using model = book.Book.from({
         id: 'b1',
@@ -51,20 +40,24 @@ describe('Phase 3 Step 3: per-engine split WASM modules & JS asset registry', ()
         tabs: [{ id: 't1', kind: 'document', name: 'Doc' }],
       });
       expect(model.value.name).toBe('Standalone Book');
-      expect(docs.addAsset(GIF_BYTES, 'gif')).toBe(GIF_SHA);
-      expect(docs.assetBytes(GIF_SHA)).toEqual(GIF_BYTES);
+      const store = new core.AssetStore();
+      expect(store.put(GIF_BYTES, 'gif')).toBe(GIF_SHA);
+      expect(store.get(GIF_SHA)).toEqual(GIF_BYTES);
     }
 
-    // 2. wasm-docs alone
+    // 2. wasm-docs alone, from a compiled module.
     vi.resetModules();
     {
-      const book = await import('../src/book.ts');
-      const docs = await import('../src/index.ts');
-      docs.loadDocsSync(wasmBytes('docs'));
-      expect(docs.isDocsLoaded()).toBe(true);
-      expect(book.isBookLoaded()).toBe(false);
-      using doc = docs.Document.create();
-      const id = docs.addAsset(GIF_BYTES, 'gif');
+      const core = await import('../src/index.ts');
+      await core.load({
+        engines: ['docs'],
+        wasm: { docs: new WebAssembly.Module(wasmBytes('docs')) },
+      });
+      expect(core.isLoaded('docs')).toBe(true);
+      expect(core.isLoaded('book')).toBe(false);
+      const assets = new core.AssetStore();
+      using doc = core.Document.create({ assets });
+      const id = assets.put(GIF_BYTES, 'gif');
       expect(id).toBe(GIF_SHA);
       doc.apply({ type: 'setDoc', paragraphs: [{ id: 'p1', style: 'Normal', runs: [] }] });
       doc.apply({
@@ -77,68 +70,62 @@ describe('Phase 3 Step 3: per-engine split WASM modules & JS asset registry', ()
       expect(doc.assetIds()).toEqual([GIF_SHA]);
     }
 
-    // 3. wasm-sheets alone
-    vi.resetModules();
-    {
-      const book = await import('../src/book.ts');
-      const sheets = await import('../src/sheets.ts');
-      const assets = await import('../src/assets.ts');
-      sheets.loadSheetsSync(wasmBytes('sheets'));
-      expect(sheets.isSheetsLoaded()).toBe(true);
-      expect(book.isBookLoaded()).toBe(false);
-      using wb = sheets.Sheets.create();
-      const sheet = wb.sheets()[0]?.id ?? '';
-      wb.apply({ type: 'setCell', sheet, row: 0, col: 0, input: '=2+2' });
-      expect(wb.cell(sheet, 0, 0)?.value).toEqual({ type: 'number', value: 4 });
-      expect(assets.addAsset(GIF_BYTES, 'gif')).toBe(GIF_SHA);
-    }
-
-    // 4. wasm-canvas alone
-    vi.resetModules();
-    {
-      const book = await import('../src/book.ts');
-      const canvasMod = await import('../src/canvas.ts');
-      const assets = await import('../src/assets.ts');
-      canvasMod.loadCanvasSync(wasmBytes('canvas'));
-      expect(canvasMod.isCanvasLoaded()).toBe(true);
-      expect(book.isBookLoaded()).toBe(false);
-      using canvas = canvasMod.Canvas.create();
-      expect(canvas.pages().length).toBe(1);
-      expect(assets.addAsset(GIF_BYTES, 'gif')).toBe(GIF_SHA);
-    }
-
-    // 5. wasm-slides alone
-    vi.resetModules();
-    {
-      const book = await import('../src/book.ts');
-      const slides = await import('../src/slides.ts');
-      const assets = await import('../src/assets.ts');
-      slides.loadSlidesSync(wasmBytes('slides'));
-      expect(slides.isSlidesLoaded()).toBe(true);
-      expect(book.isBookLoaded()).toBe(false);
-      using deck = slides.Deck.create();
-      expect(deck.summary().slides.length).toBe(1);
-      expect(assets.addAsset(GIF_BYTES, 'gif')).toBe(GIF_SHA);
+    // 3–5. wasm-sheets, wasm-canvas and wasm-slides alone, each read from its file.
+    for (const engine of ['sheets', 'canvas', 'slides'] as const) {
+      vi.resetModules();
+      const core = await import('../src/index.ts');
+      await core.load({ engines: [engine] });
+      expect(core.isLoaded(engine)).toBe(true);
+      expect(core.isLoaded('book')).toBe(false);
+      if (engine === 'sheets') {
+        const { Sheets } = await import('../src/sheets.ts');
+        using wb = Sheets.create();
+        const sheet = wb.sheets()[0]?.id ?? '';
+        wb.apply({ type: 'setCell', sheet, row: 0, col: 0, input: '=2+2' });
+        expect(wb.cell(sheet, 0, 0)?.value).toEqual({ type: 'number', value: 4 });
+      } else if (engine === 'canvas') {
+        const { Canvas } = await import('../src/canvas.ts');
+        using canvas = Canvas.create();
+        expect(canvas.pages().length).toBe(1);
+      } else {
+        const { Deck } = await import('../src/slides.ts');
+        using deck = Deck.create();
+        expect(deck.summary().slides.length).toBe(1);
+      }
+      expect(new core.AssetStore().put(GIF_BYTES, 'gif')).toBe(GIF_SHA);
     }
 
     // Reset modules back so subsequent tests in this file use the shared setup state.
     vi.resetModules();
   });
 
-  test('JS asset registry shares assets across Document, Workbook, Canvas, and Slides with eviction', () => {
-    clearPageAssets();
+  test('loading is once per engine, and an asset store refuses bytes before any engine', async () => {
+    vi.resetModules();
+    const core = await import('../src/index.ts');
+    expect(() => new core.AssetStore().put(GIF_BYTES, 'gif')).toThrow(/load/);
+    await Promise.all([core.load({ engines: ['docs'] }), core.load({ engines: ['docs'] })]);
+    // Loaded already: the bytes given are not instantiated again.
+    await core.load({ engines: ['docs'], wasm: { docs: new Uint8Array([0]) } });
+    expect(core.isLoaded('docs')).toBe(true);
+    vi.resetModules();
+  });
+
+  test("one workbook's asset store is shared by its Document, Sheets, Canvas and Deck", () => {
+    const assets = new AssetStore();
     const png1 = freshPng();
     const png2 = freshPng();
-    const id1 = addAsset(png1, 'png');
-    const id2 = addAsset(png2, 'png');
+    const id1 = assets.put(png1, 'png');
+    const id2 = assets.put(png2, 'png');
 
     // Invalid format / bytes are refused via Rust validation.
-    expect(() => addAsset(png1, 'gif')).toThrow();
-    expect(assetBytes(id1)).toEqual(png1);
-    expect(assetBytes(id2)).toEqual(png2);
+    expect(() => assets.put(png1, 'gif')).toThrow();
+    expect(assets.get(id1)).toEqual(png1);
+    expect(assets.get(id2)).toEqual(png2);
+    expect(assets.ids().toSorted()).toEqual([id1, id2].toSorted());
 
-    // 1. Document uses JS-registered asset across separate WASM linear memory.
-    using doc = Document.create();
+    // 1. Document uses the store's asset across separate WASM linear memory.
+    using doc = Document.create({ assets });
+    expect(doc.assetStore).toBe(assets);
     doc.apply({ type: 'setDoc', paragraphs: [{ id: 'p1', style: 'Normal', runs: [] }] });
     doc.apply({
       type: 'insertText',
@@ -149,10 +136,10 @@ describe('Phase 3 Step 3: per-engine split WASM modules & JS asset registry', ()
     });
     expect(doc.assetIds()).toEqual([id1]);
     const docWithAssets = doc.toJsonWithAssets();
-    expect(pageAssets(doc.toJson())).toEqual([[id1, png1]]);
+    expect(assets.entries(doc.toJson())).toEqual([[id1, png1]]);
 
-    // 2. Workbook (separate wasm-sheets memory) uses the exact same JS-registered asset.
-    using wb = Sheets.create();
+    // 2. Sheets (separate wasm-sheets memory) uses the same asset.
+    using wb = Sheets.create({ assets });
     const sheet = wb.sheets()[0]?.id ?? '';
     wb.apply({
       type: 'setDrawing',
@@ -165,8 +152,8 @@ describe('Phase 3 Step 3: per-engine split WASM modules & JS asset registry', ()
     });
     expect(wb.assetIds()).toEqual([id1]);
 
-    // 3. Canvas (separate wasm-canvas memory) resolves `{ asset: id1 }` from JS registry.
-    using canvas = Canvas.create();
+    // 3. Canvas (separate wasm-canvas memory) resolves `{ asset: id1 }` from the store.
+    using canvas = Canvas.create({ assets });
     canvas.apply(
       {
         type: 'addAsset',
@@ -179,8 +166,9 @@ describe('Phase 3 Step 3: per-engine split WASM modules & JS asset registry', ()
     );
     expect(canvas.assetBytes('a1')).toEqual(png1);
 
-    // 4. Slides (separate wasm-slides memory) resolves `{ asset: id1 }` AND hydrates `fromJson`.
-    using deck = Deck.create();
+    // 4. Slides (separate wasm-slides memory) resolves `{ asset: id1 }` AND opens its file
+    // without bytes from the store.
+    using deck = Deck.create(undefined, { assets });
     deck.apply(
       {
         type: 'addAsset',
@@ -191,20 +179,33 @@ describe('Phase 3 Step 3: per-engine split WASM modules & JS asset registry', ()
       { author: { id: 'u1', kind: 'person', name: 'Test' }, at: 1 },
     );
     expect(deck.assetBytes('sa1')).toEqual(png1);
-    const deckJsonNoBytes = deck.toJson({ assetData: false });
-    using deckReopened = Deck.fromJson(deckJsonNoBytes);
+    const deckJsonNoBytes = deck.toJson();
+    using deckReopened = Deck.fromJson(deckJsonNoBytes, undefined, { assets });
     expect(deckReopened.assetBytes('sa1')).toEqual(png1);
 
-    // 5. Eviction & clearing + mirroring back from `toJsonWithAssets()`.
-    expect(evictPageAssets([id1])).toBe(1);
-    expect(assetBytes(id1)).toEqual(png1);
-    expect(assetBytes(id2)).toBeUndefined();
-    expect(clearPageAssets()).toBe(1);
-    expect(assetBytes(id1)).toBeUndefined();
+    // 5. Retaining & clearing, then the bytes kept again from `toJsonWithAssets()`.
+    expect(assets.retain([id1])).toBe(1);
+    expect(assets.get(id1)).toEqual(png1);
+    expect(assets.get(id2)).toBeUndefined();
+    expect(assets.clear()).toBe(1);
+    expect(assets.get(id1)).toBeUndefined();
 
-    using docHydrated = Document.fromJson(docWithAssets);
+    using docHydrated = Document.fromJson(docWithAssets, { assets });
     expect(docHydrated.assetIds()).toEqual([id1]);
-    expect(assetBytes(id1)).toEqual(png1);
+    expect(assets.get(id1)).toEqual(png1);
+  });
+
+  test("a workbook's asset bytes are not another's", () => {
+    const one = new AssetStore();
+    const other = new AssetStore();
+    const png = freshPng();
+    const id = one.put(png, 'png');
+    using doc = Document.create({ assets: one });
+    using alone = Document.create();
+    expect(alone.assetStore).not.toBe(one);
+    expect(other.has(id)).toBe(false);
+    expect(alone.assetStore.has(id)).toBe(false);
+    expect(doc.assetStore.has(id)).toBe(true);
   });
 
   test('app startup, resolver worker, and PWA config keep content engines lazy', () => {
@@ -212,16 +213,15 @@ describe('Phase 3 Step 3: per-engine split WASM modules & JS asset registry', ()
       new URL('../../../apps/web/src/main.tsx', import.meta.url),
       'utf8',
     );
-    expect(mainSrc).toContain('loadBook');
-    expect(mainSrc).not.toContain('loadCore');
-    expect(mainSrc).not.toContain('loadDocs');
-    expect(mainSrc).not.toContain('loadSheets');
+    expect(mainSrc).toContain("load({ engines: ['book'] })");
+    expect(mainSrc).not.toMatch(/load\((\{\s*\})?\)/);
+    expect(mainSrc).not.toMatch(/'(docs|sheets|canvas|slides|io)'/);
 
     const resolverSrc = readFileSync(
       new URL('../../../apps/web/src/dataLinks/resolver.worker.ts', import.meta.url),
       'utf8',
     );
-    expect(resolverSrc).not.toContain('loadCore');
+    expect(resolverSrc).not.toMatch(/\bload\((\{\s*\})?\)/);
 
     const viteSrc = readFileSync(
       new URL('../../../apps/web/vite.config.ts', import.meta.url),

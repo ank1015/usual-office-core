@@ -1,6 +1,7 @@
 // Export › Choose Tabs…: the ticked sheets as one Excel workbook (DOCS-BOOK-009). A formula that
 // changes when the sheets left out are removed is saved as its value first.
 
+import type { AssetStore } from '@usual-office/core';
 import { type Op, type Value, Sheets } from '@usual-office/core/sheets';
 
 import { readSheetZoom } from '../sheet/bottom/zoom.ts';
@@ -136,8 +137,14 @@ function keepOnly(book: Sheets, keep: ReadonlySet<string>) {
   return frozen.length;
 }
 
-export function chosenSheetsXlsx(json: string, keep: ReadonlySet<string>, view: Op[] = []) {
-  using book = Sheets.fromJson(json);
+/** The kept sheets as an Excel file; their pictures' bytes are taken from `assets`. */
+export function chosenSheetsXlsx(
+  json: string,
+  keep: ReadonlySet<string>,
+  view: Op[] = [],
+  assets?: AssetStore,
+) {
+  using book = Sheets.fromJson(json, assets && { assets });
   if (view.length) book.apply(view);
   const saved = keepOnly(book, keep);
   return { ...book.toXlsx(), valuesSaved: saved };

@@ -31,7 +31,9 @@ function hiddenByOthers(workbook: Sheets, sheet: string, filter: Filter, column:
   if (!filter.criteria.some((c) => c.column === column)) {
     return new Set(workbook.filteredRows(sheet));
   }
-  using copy = Sheets.fromCheckpointPacked(workbook.checkpointPacked());
+  using copy = Sheets.fromCheckpointPacked(workbook.checkpointPacked(), {
+    assets: workbook.assetStore,
+  });
   copy.apply({ type: 'setFilterCriteria', sheet, column, criteria: null });
   return new Set(copy.filteredRows(sheet));
 }

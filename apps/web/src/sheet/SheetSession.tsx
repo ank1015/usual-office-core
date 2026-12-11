@@ -1,3 +1,4 @@
+import { load } from '@usual-office/core';
 import {
   memo,
   useCallback,
@@ -9,7 +10,7 @@ import {
   useSyncExternalStore,
   type RefObject,
 } from 'react';
-import { loadIo } from '@usual-office/core';
+
 import type { Op, Sheets } from '@usual-office/core/sheets';
 import {
   addSheet,
@@ -256,7 +257,7 @@ export const SheetSession = memo(function SheetSession({
         void import('./versions/VersionHistory.tsx').then((m) => m.openVersionHistory(session)),
       sheetExport: {
         excel: () => {
-          void loadIo()
+          void load({ engines: ['io'] })
             .then(() => {
               const { bytes, leftOut } = latestEditor().exportExcel();
               saveBlob(

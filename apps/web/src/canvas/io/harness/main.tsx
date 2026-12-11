@@ -1,9 +1,9 @@
+import { load } from '@usual-office/core';
 // The canvas panels' harness page (harness/canvas-panels.html): a canvas in memory and the
 // export, import, prototype, comment, token and asset parts on their own, driven by the browser
 // tests through `window.harness`. Not part of the app.
 
-import { loadBook } from '@usual-office/core/book';
-import { Canvas, loadCanvas, type Op } from '@usual-office/core/canvas';
+import { Canvas, type Op } from '@usual-office/core/canvas';
 import { type ComponentType, StrictMode, createElement, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -35,7 +35,7 @@ import { ComponentSection } from '../../assets/ComponentSection.tsx';
 import { TokensTab } from '../../tokens/TokensTab.tsx';
 import './harness.css';
 
-await Promise.all([loadBook(), loadCanvas()]);
+await Promise.all([load({ engines: ['book'] }), load({ engines: ['canvas'] })]);
 registerParts();
 
 const context = () => ({

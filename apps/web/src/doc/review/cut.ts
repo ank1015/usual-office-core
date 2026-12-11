@@ -48,7 +48,9 @@ export function pastedAnchors(
   cut: CutThreads,
   blocks?: ReadonlyMap<string, Place>,
 ): Op[] {
-  using preview = LocalDocument.fromCheckpointPacked(model.checkpointPacked());
+  using preview = LocalDocument.fromCheckpointPacked(model.checkpointPacked(), {
+    assets: model.assetStore,
+  });
   preview.apply(edit.ops);
   const index = allParagraphs(new DocIndex(preview.view()));
   const end = edit.selection.focus;

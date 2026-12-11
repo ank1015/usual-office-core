@@ -1,11 +1,11 @@
 import {
-  assetBytes,
+  AssetStore,
+  keepAsset,
   lendMissingAssets,
   lendNamedAssets,
   mirrorHeldAssets,
-  putPageAsset,
-  registerAssetHasher,
 } from './assets.ts';
+import type { EngineHandle, OpenOptions, PartContext } from './engine.ts';
 import { call, CoreError } from './errors.ts';
 export { CoreError } from './errors.ts';
 import {
@@ -23,9 +23,7 @@ import { decodeCompactCells, layoutParentOf, patchCells } from './sheetCells.ts'
 export { layoutParentOf };
 import { parseJson, toJson } from './json.ts';
 import { instrument, measure } from './boundaryPerf.ts';
-import initSheets, {
-  initSync as initSheetsSync,
-  hashAsset as wasmSheetsHashAsset,
+import {
   cellStyleCatalog as rawCellStyleCatalog,
   changeDecimals as rawChangeDecimals,
   fileVersion,
@@ -45,32 +43,6 @@ import initSheets, {
   SheetAccess as WasmAccess,
   Sheets as WasmSheets,
 } from '../wasm-sheets/usual_wasm_sheets.js';
-
-let sheetsLoading: Promise<void> | undefined;
-let sheetsLoaded = false;
-
-/** Lazily fetches and instantiates `usual_wasm_sheets_bg.wasm` once (for sheet tabs). */
-export function loadSheets(): Promise<void> {
-  if (sheetsLoaded) return Promise.resolve();
-  sheetsLoading ??= initSheets().then(() => {
-    sheetsLoaded = true;
-    registerAssetHasher(wasmSheetsHashAsset);
-  });
-  return sheetsLoading;
-}
-
-/** Synchronously instantiates `usual_wasm_sheets_bg.wasm` (used in Node/Vitest and custom hosts). */
-export function loadSheetsSync(wasm: BufferSource | WebAssembly.Module): void {
-  initSheetsSync({ module: wasm });
-  sheetsLoaded = true;
-  sheetsLoading = Promise.resolve();
-  registerAssetHasher(wasmSheetsHashAsset);
-}
-
-/** Returns whether the lazy spreadsheet engine WASM module has been loaded. */
-export function isSheetsLoaded(): boolean {
-  return sheetsLoaded;
-}
 
 // The opt-in boundary profiler (`boundaryPerf.ts`): Vite folds this away in ordinary builds.
 declare const UOC_BOUNDARY_PERF: boolean;
@@ -484,52 +456,93 @@ export class Access implements Disposable {
   }
 }
 
-export class Sheets implements Disposable {
+export class Sheets implements EngineHandle<Op> {
+  readonly kind = 'sheets';
   #inner: WasmSheets;
+  #assets: AssetStore;
   #lentAssets: Set<string>;
   /** The sheet whose cells `openCells` keeps in step, and its cells as last read. */
   #open: { sheet: string; cells: CellView[] } | undefined;
 
-  private constructor(inner: WasmSheets, syncAssets = false) {
+  private constructor(inner: WasmSheets, options: OpenOptions, syncAssets = false) {
     this.#inner = inner;
+    this.#assets = options.assets ?? new AssetStore();
     if (syncAssets) {
-      this.#lentAssets = mirrorHeldAssets(inner);
-      lendMissingAssets(inner, this.#lentAssets);
+      this.#lentAssets = mirrorHeldAssets(inner, this.#assets);
+      lendMissingAssets(inner, this.#assets, this.#lentAssets);
     } else {
       this.#lentAssets = new Set();
     }
   }
 
   /** A new workbook, with one empty sheet. */
-  static create(): Sheets {
-    return new Sheets(new WasmSheets()).#clocked();
+  static create(options: OpenOptions = {}): Sheets {
+    return new Sheets(new WasmSheets(), options).#clocked();
   }
 
-  /** The workbook a native snapshot holds. */
-  static fromJson(json: string): Sheets {
+  /** The workbook a native snapshot holds; the bytes of the assets it names come from
+   * `assets`. */
+  static fromJson(json: string, options: OpenOptions = {}): Sheets {
     return new Sheets(
       call(() => WasmSheets.fromJson(json)),
+      options,
       true,
     ).#clocked();
   }
 
-  static fromCheckpointPacked(bytes: Uint8Array): Sheets {
+  static fromCheckpointPacked(bytes: Uint8Array, options: OpenOptions = {}): Sheets {
     return new Sheets(
       call(() => WasmSheets.fromCheckpointPacked(bytes)),
+      options,
       true,
     ).#clocked();
   }
 
-  static fromCheckpoint(manifest: Uint8Array, chunks: ChunkSource): Sheets {
+  static fromCheckpoint(
+    manifest: Uint8Array,
+    chunks: ChunkSource,
+    options: OpenOptions = {},
+  ): Sheets {
     const { keys, data, lengths } = packChunks(chunks);
     return new Sheets(
       call(() => WasmSheets.fromCheckpoint(manifest, keys, data, lengths)),
+      options,
       true,
     ).#clocked();
   }
 
-  static readXlsx(bytes: Uint8Array, prefix = ''): { content: string; leftOut: string[] } {
-    return ioReadXlsx(bytes, prefix);
+  /** The store its asset bytes are kept in. */
+  get assetStore(): AssetStore {
+    return this.#assets;
+  }
+
+  /**
+   * Applies a change's sheets part (`EngineHandle`): random numbers start from the change's ID
+   * (CHANGE-SAME-002), and an accepted change is applied without checking access again
+   * (CHANGE-SAME-003).
+   */
+  applyPart(ops: Op[], ctx: PartContext): { reverse: Op[] } {
+    if (!ctx.accepted) return this.apply(ops, ctx.time, ctx.changeId);
+    const own = this.swapAccess(Access.accepted());
+    try {
+      return this.apply(ops, ctx.time, ctx.changeId);
+    } finally {
+      this.swapAccess(own).free();
+    }
+  }
+
+  /** A full chunked checkpoint (`EngineHandle`): `checkpointFull()`. */
+  checkpoint(): CheckpointDelta {
+    return this.checkpointFull();
+  }
+
+  /** An `.xlsx` file's sheets as native grids JSON; the bytes of its pictures go to `assets`. */
+  static readXlsx(
+    bytes: Uint8Array,
+    prefix = '',
+    assets?: AssetStore,
+  ): { content: string; leftOut: string[] } {
+    return ioReadXlsx(bytes, prefix, assets);
   }
 
   static appendImported(existing: string, source: string, names: string[]): string {
@@ -540,7 +553,7 @@ export class Sheets implements Disposable {
     const packed = this.#inner.checkpointPacked();
     const assets: [string, Uint8Array][] = [];
     for (const id of this.assetIds()) {
-      const bytes = assetBytes(id) ?? this.#inner.assetBytes(id);
+      const bytes = this.#assets.get(id) ?? this.#inner.assetBytes(id);
       if (bytes) assets.push([id, bytes]);
     }
     return ioWorkbookToXlsx(packed, assets);
@@ -593,7 +606,7 @@ export class Sheets implements Disposable {
       );
     }
     const ops = toJson(Array.isArray(input) ? input : [input]);
-    lendNamedAssets(this.#inner, ops, this.#lentAssets);
+    lendNamedAssets(this.#inner, ops, this.#assets, this.#lentAssets);
     return readJson<Applied>(() => this.#inner.applyBatch(ops, unixMs, offset, change));
   }
 
@@ -609,7 +622,7 @@ export class Sheets implements Disposable {
     });
     this.#open = undefined;
     const json = toJson(payload);
-    lendNamedAssets(this.#inner, json, this.#lentAssets);
+    lendNamedAssets(this.#inner, json, this.#assets, this.#lentAssets);
     call(() => this.#inner.applyAccepted(json));
   }
 
@@ -696,7 +709,7 @@ export class Sheets implements Disposable {
     }
     const previousChange = this.#inner.lastChange();
     const ops = toJson(Array.isArray(input) ? input : [input]);
-    lendNamedAssets(this.#inner, ops, this.#lentAssets);
+    lendNamedAssets(this.#inner, ops, this.#assets, this.#lentAssets);
     const res = readJson<Summarized>(() =>
       this.#inner.applySummarized(ops, undo, unixMs, offset, change),
     );
@@ -1041,7 +1054,8 @@ export class Sheets implements Disposable {
    * What a sheet's cells, a defined name or a Sheet Table give a document (LINK-SHEET-001).
    * Throws `missingAddress` when there is no such sheet, anchor or address.
    */
-  linkValue(sheet: string, at: LinkAddress): LinkValue {
+  linkValue(sheet: string | undefined, at: LinkAddress): LinkValue {
+    if (sheet === undefined) throw new CoreError('missingAddress', 'A link to the sheets names a sheet.');
     return readJson<LinkValue>(() => this.#inner.linkValue(sheet, toJson(at)));
   }
 
@@ -1239,10 +1253,10 @@ export class Sheets implements Disposable {
   toJsonWithAssets(): string {
     return this.#inner.toJson(true);
   }
-  /** Keeps a picture's bytes for this workbook and the page; see `addAsset`. */
+  /** Keeps a picture's bytes for this workbook and in its store; returns their asset ID. */
   addAsset(bytes: Uint8Array, format: SheetImageFormat): string {
     const id = call(() => this.#inner.addAsset(bytes, format));
-    putPageAsset(id, bytes);
+    keepAsset(this.#assets, id, bytes);
     this.#lentAssets.add(id);
     return id;
   }

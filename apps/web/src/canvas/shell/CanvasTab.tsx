@@ -305,7 +305,7 @@ export const CanvasTab = memo(function CanvasTab({
             // A video still loading has no bytes to write: the file is then written without them.
             current: () => {
               try {
-                return session.canvas.toJson();
+                return session.canvas.toJsonWithAssets();
               } catch {
                 return session.canvas.toJson({ assetData: false });
               }

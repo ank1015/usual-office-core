@@ -17,7 +17,7 @@ import {
 } from '../../packages/core/src/book.ts';
 import { Canvas, type Op as CanvasOp } from '../../packages/core/src/canvas.ts';
 import {
-  addAsset,
+  AssetStore,
   CoreError,
   Document,
   type Op as DocOp,
@@ -122,6 +122,9 @@ type Saved = {
   canvases: [string, string][];
 };
 
+/** The workbook's asset bytes, which both copies here are given (CHANGE-ASSET-001). */
+const assets = new AssetStore();
+
 /** One copy of the workbook: its engines, and one sheets access per author (CHANGE-SAME-003). */
 class Copy {
   readonly docs = new Map<string, Document>();
@@ -149,9 +152,10 @@ class Copy {
   }
 
   static load(saved: Saved): Copy {
-    const copy = new Copy(Book.fromJson(saved.book), Sheets.fromJson(saved.grids));
-    for (const [tab, json] of saved.docs) copy.docs.set(tab, Document.fromJson(json));
-    for (const [tab, json] of saved.canvases) copy.canvases.set(tab, Canvas.fromJson(json));
+    const copy = new Copy(Book.fromJson(saved.book), Sheets.fromJson(saved.grids, { assets }));
+    for (const [tab, json] of saved.docs) copy.docs.set(tab, Document.fromJson(json, { assets }));
+    for (const [tab, json] of saved.canvases)
+      copy.canvases.set(tab, Canvas.fromJson(json, undefined, { assets }));
     return copy;
   }
 
@@ -163,7 +167,7 @@ class Copy {
     if (!this.book.value.tabs.some((t) => t.id === tab && t.kind === 'document')) return undefined;
     let doc = this.docs.get(tab);
     if (!doc) {
-      doc = Document.create();
+      doc = Document.create({ assets });
       this.docs.set(tab, doc);
     }
     return doc;
@@ -202,7 +206,7 @@ class Copy {
       grids: this.grids.toJson(),
       canvases: tabs
         .filter((t) => t.kind === 'canvas' || t.kind === 'html')
-        .map((t) => [t.id, this.canvases.get(t.id)?.toJson() ?? '']),
+        .map((t) => [t.id, this.canvases.get(t.id)?.toJsonWithAssets() ?? '']),
     };
   }
 
@@ -317,7 +321,7 @@ function original(): Copy {
       { id: 'h1', kind: 'html', name: 'Page' },
     ],
   });
-  const grids = Sheets.create();
+  const grids = Sheets.create({ assets });
   grids.apply(
     [
       { type: 'addSheet', id: 'sheet-2', name: 'Sheet2' },
@@ -333,13 +337,13 @@ function original(): Copy {
   copy
     .document('d1')
     ?.apply({ type: 'insertText', paragraph: 'p1', at: 0, text: 'Plans for spring' });
-  const board = Canvas.create();
+  const board = Canvas.create({ assets });
   board.apply([{ type: 'addFrame', id: 'F1', page: 'p1', html: '<h1>Board</h1><p>Ideas</p>' }], {
     author: ana,
     at: 1,
   });
   copy.canvases.set('c1', board);
-  copy.canvases.set('h1', Canvas.createHtml({ author: ana, at: 1 }));
+  copy.canvases.set('h1', Canvas.createHtml({ author: ana, at: 1 }, { assets }));
   return copy;
 }
 
@@ -805,7 +809,7 @@ class Changes {
 for (const seed of SEEDS) {
   test(`[CHANGE-SAME-004] random changes leave two copies the same, and their reverses the start (seed ${seed})`, () => {
     const rng = new Rng(seed);
-    const asset = addAsset(GIF, 'gif');
+    const asset = assets.put(GIF, 'gif');
     const a = original();
     let b = Copy.load(a.save());
     const start = withoutLastChange(a.state());

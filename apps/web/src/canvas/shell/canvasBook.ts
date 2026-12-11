@@ -234,12 +234,12 @@ export class CanvasBook {
     const parts: Part[] = batches.map((b) => ({
       kind: 'canvas',
       tab,
-      ops: loggedOps(b.ops, this.#known),
+      ops: loggedOps(b.ops, this.workbook.assets, this.#known),
     }));
     const reverse: Part[] = batches.toReversed().map((b) => ({
       kind: 'canvas',
       tab,
-      ops: loggedOps(b.reverse, this.#known),
+      ops: loggedOps(b.reverse, this.workbook.assets, this.#known),
     }));
     const undo: Change = { ...envelope, id: `${envelope.id}:undo`, parts: reverse };
     this.workbook.record({ ...envelope, parts }, undo, this.workbook.grids?.lastChange());

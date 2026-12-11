@@ -6,10 +6,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./assets": "./src/assets.ts",
     "./node": "./src/node.ts",
     "./io": "./src/io.ts",
-    "./worker": "./src/worker.ts",
+    "./server": "./src/server.ts",
     "./sheets": "./src/sheets.ts",
     "./canvas": "./src/canvas.ts",
     "./slides": "./src/slides.ts",

@@ -99,7 +99,7 @@ test('CANVAS-MODEL-002 a video opened loading is filled in without an edit', () 
   expect(session.view.canUndo).toBe(false);
   expect(session.mirror.asset('clip')).toMatchObject({ size: mp4.length });
   expect(session.mirror.asset('clip')?.loading).toBeUndefined();
-  expect(session.canvas.toJson()).toBe(source.toJson());
+  expect(session.canvas.toJsonWithAssets()).toBe(source.toJsonWithAssets());
   // Not loading any more: nothing is filled again.
   expect(session.fillAsset('clip', mp4)).toBe(false);
   expect(filled).toEqual(['clip']);

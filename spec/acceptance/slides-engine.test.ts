@@ -56,7 +56,7 @@ test('slides WASM boundary: a PowerPoint file opens, takes a batch, undoes it, s
   expect(reopened.describe(last, { fullText: true })).toContain('Added from the boundary');
 
   // The native file keeps the same deck.
-  using native = Deck.fromJson(deck.toJson());
+  using native = Deck.fromJson(deck.toJsonWithAssets());
   expect(native.outline()).toEqual(deck.outline());
 });
 

@@ -2,8 +2,8 @@
 // Create a Copy ›, Export ›, Print | Rename, Delete, Info ›, Options ›. Files live in this
 // browser, so Share and Move File, which need an account, are left out.
 
-import { Document as LocalDocument, loadDocs } from '@usual-office/core';
-import { loadSheets, Sheets } from '@usual-office/core/sheets';
+import { load, Document as LocalDocument } from '@usual-office/core';
+import { Sheets } from '@usual-office/core/sheets';
 import { useContext, useEffect, useState } from 'react';
 
 import { openEditLinks } from '../../dataLinks/dialogs.tsx';
@@ -83,7 +83,7 @@ async function createAndOpen(content: string, name?: string, note?: string, book
 }
 
 async function openTemplate(template: Template) {
-  await Promise.all([loadDocs(), loadSheets()]);
+  await Promise.all([load({ engines: ['docs'] }), load({ engines: ['sheets'] })]);
   using blank = LocalDocument.create();
   using grids = Sheets.create();
   const [sheet] = grids.sheets();
@@ -257,7 +257,7 @@ export function fileMenu(
           label: 'Blank workbook',
           icon: 'layout:docx',
           run: () => {
-            void loadDocs()
+            void load({ engines: ['docs'] })
               .then(() => {
                 using blank = LocalDocument.create();
                 return createAndOpen(blank.toJson());
@@ -278,7 +278,7 @@ export function fileMenu(
                 label: 'New Document',
                 icon: 'layout:new',
                 run: () => {
-                  void loadDocs()
+                  void load({ engines: ['docs'] })
                     .then(() => {
                       using blank = LocalDocument.create();
                       return createAndOpen(blank.toJson(), undefined, undefined, file.book);

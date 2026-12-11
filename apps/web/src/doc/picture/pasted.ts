@@ -1,5 +1,7 @@
 import { htmlFragment, textFragment } from '../clipboard.ts';
 import { fitPicture } from './edits.ts';
+import type { AssetStore } from '@usual-office/core';
+
 import { embeddedPicture, type Picture, readPicture } from './files.ts';
 
 /** HTML supplies image positions. A file flavor can supply the bytes for the same image. */
@@ -8,8 +10,9 @@ export async function pastedPictures(
   text: string | undefined,
   files: File[],
   limit: { width: number; height: number },
+  assets: AssetStore,
 ) {
-  const { inline, extra, images } = await clipboardPictures(html, files, limit);
+  const { inline, extra, images } = await clipboardPictures(html, files, limit, assets);
   let paragraphs = html ? htmlFragment(html, inline) : [];
   if (!paragraphs.some((p) => p.runs?.length)) paragraphs = textFragment(text ?? '');
   else if (
@@ -38,12 +41,13 @@ export async function clipboardPictures(
   html: string | undefined,
   files: File[],
   limit: { width: number; height: number },
+  assets: AssetStore,
 ) {
   const template = document.createElement('template');
   template.innerHTML = html ?? '';
   const images = [...template.content.querySelectorAll('img')];
   const read = async (file: File, alt?: string) => {
-    const picture = await readPicture(file);
+    const picture = await readPicture(file, assets);
     return { ...picture, ...fitPicture(picture, limit), ...(alt && { alt }) };
   };
   const inline = await Promise.all(

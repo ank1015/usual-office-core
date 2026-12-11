@@ -1,7 +1,5 @@
-import initDocs, {
-  initSync as initDocsSync,
+import {
   Document as WasmDocument,
-  hashAsset as wasmDocsHashAsset,
   type Doc,
   type DocRange,
   type DocStyle,
@@ -17,19 +15,13 @@ import initDocs, {
   type ViewChanges,
 } from '../wasm-docs/usual_wasm_docs.js';
 import {
-  addAsset,
-  assetBytes,
-  clearPageAssets,
-  evictPageAssets,
+  AssetStore,
+  keepAsset,
   lendMissingAssets,
   lendNamedAssets,
   mirrorHeldAssets,
   namedAssets,
-  pageAssets,
-  putPageAsset,
-  registerAssetHasher,
 } from './assets.ts';
-import { isBookLoaded, loadBook, loadBookSync } from './book.ts';
 import {
   consumeCheckpointDelta,
   packChunks,
@@ -38,33 +30,26 @@ import {
   type ChunkSource,
 } from './checkpoint.ts';
 export { unpackCheckpoint };
-import { call } from './errors.ts';
+import { call, CoreError } from './errors.ts';
 import { updateView, type EditorView } from './editorView.ts';
+import type { EngineHandle, LinkAddress, OpenOptions, PartContext } from './engine.ts';
 import {
   docFromDocx as ioDocFromDocx,
   docToDocx as ioDocToDocx,
-  isIoLoaded,
-  loadIo,
-  loadIoSync,
   snapshotFromDocx as ioSnapshotFromDocx,
   type DocxLeftOut,
   type DocxRead,
 } from './io.ts';
 import { parseJson, toJson } from './json.ts';
-export {
-  addAsset,
-  assetBytes,
-  clearPageAssets,
-  evictPageAssets,
-  isBookLoaded,
-  isIoLoaded,
-  loadBook,
-  loadBookSync,
-  loadIo,
-  loadIoSync,
-  namedAssets,
-  pageAssets,
-};
+export { AssetStore, namedAssets };
+export { ENGINES, isLoaded, load, type EngineName, type LoadOptions } from './load.ts';
+export type {
+  AppliedPart,
+  EngineHandle,
+  LinkAddress,
+  OpenOptions,
+  PartContext,
+} from './engine.ts';
 export type { CheckpointDelta, ChunkSource, DocxLeftOut, DocxRead };
 export type {
   LinkReference,
@@ -169,57 +154,6 @@ const createDocument = perf ? measure('new', () => new WasmDocument(), true) : u
 const importSnapshot = perf ? measure('snapshotFromDocx', ioSnapshotFromDocx) : ioSnapshotFromDocx;
 const importDocx = perf ? measure('docFromDocx', ioDocFromDocx) : ioDocFromDocx;
 
-let docsLoading: Promise<void> | undefined;
-let docsLoaded = false;
-
-/** Lazily fetches and instantiates `usual_wasm_docs_bg.wasm` once (for document tabs). */
-export function loadDocs(): Promise<void> {
-  if (docsLoaded) return Promise.resolve();
-  docsLoading ??= initDocs().then(() => {
-    docsLoaded = true;
-    registerAssetHasher(wasmDocsHashAsset);
-  });
-  return docsLoading;
-}
-
-/** Synchronously instantiates `usual_wasm_docs_bg.wasm` (used in Node/Vitest and custom hosts). */
-export function loadDocsSync(wasm: BufferSource | WebAssembly.Module): void {
-  initDocsSync({ module: wasm });
-  docsLoaded = true;
-  docsLoading = Promise.resolve();
-  registerAssetHasher(wasmDocsHashAsset);
-}
-
-/** Returns whether the lazy document engine WASM module has been loaded. */
-export function isDocsLoaded(): boolean {
-  return docsLoaded;
-}
-
-/**
- * Loads the lightweight book-structure WASM module (`usual_wasm_book_bg.wasm`).
- * Individual content engines are loaded lazily via `loadDocs()`, `loadSheets()`, `loadCanvas()`,
- * and `loadSlides()`, or all together via `loadAllEngines()`.
- */
-export function loadCore(): Promise<void> {
-  return loadBook();
-}
-
-/** Loads the book-structure module and all four content-engine WASM modules in parallel. */
-export async function loadAllEngines(): Promise<void> {
-  const [sheets, canvas, slides] = await Promise.all([
-    import('./sheets.ts'),
-    import('./canvas.ts'),
-    import('./slides.ts'),
-  ]);
-  await Promise.all([
-    loadBook(),
-    loadDocs(),
-    sheets.loadSheets(),
-    canvas.loadCanvas(),
-    slides.loadSlides(),
-  ]);
-}
-
 export { CoreError } from './errors.ts';
 
 /** The paragraph-only editor and scripts skip table and TOC blocks. */
@@ -244,62 +178,79 @@ export type WorkerSnapshot = {
 let cachedDocTableStyles: DocTableStyle[] | undefined;
 
 /** An open document. Apply one operation or a batch, then retain the reverse for undo. */
-export class Document implements Disposable {
+export class Document implements EngineHandle<Op> {
+  readonly kind = 'document';
   #inner: WasmDocument;
+  #assets: AssetStore;
   #lentAssets: Set<string>;
   #editor?: EditorView;
   #docRev = 0;
   #stylesCache?:
     | { mode: 'editor'; styles: Doc['styles']; defaults: Doc['styleDefaults']; value: DocStyle[] }
     | { mode: 'rev'; rev: number; value: DocStyle[] };
-  private constructor(inner: WasmDocument, syncAssets = false) {
+  private constructor(inner: WasmDocument, options: OpenOptions, syncAssets = false) {
     this.#inner = inner;
+    this.#assets = options.assets ?? new AssetStore();
     if (syncAssets) {
-      this.#lentAssets = mirrorHeldAssets(inner);
-      lendMissingAssets(inner, this.#lentAssets);
+      this.#lentAssets = mirrorHeldAssets(inner, this.#assets);
+      lendMissingAssets(inner, this.#assets, this.#lentAssets);
     } else {
       this.#lentAssets = new Set();
     }
   }
-  static create() {
-    return new Document(createDocument ? createDocument() : new WasmDocument());
+  static create(options: OpenOptions = {}) {
+    return new Document(createDocument ? createDocument() : new WasmDocument(), options);
   }
-  static fromJson(json: string) {
+  /** The document a native file holds; the bytes of the assets it names come from `assets`. */
+  static fromJson(json: string, options: OpenOptions = {}) {
     return new Document(
       call(() => WasmDocument.fromJson(json)),
+      options,
       true,
     );
   }
-  static openEditor(json: string) {
-    const model = Document.fromJson(json);
+  static openEditor(json: string, options: OpenOptions = {}) {
+    const model = Document.fromJson(json, options);
     model.editorView();
     return model;
   }
-  static fromDoc(doc: Doc, comments?: CommentThread[]) {
+  static fromDoc(doc: Doc, comments?: CommentThread[], options: OpenOptions = {}) {
     return new Document(
       call(() =>
         WasmDocument.fromDoc(toJson(doc), comments === undefined ? undefined : toJson(comments)),
       ),
+      options,
       true,
     );
   }
-  static fromCheckpointPacked(bytes: Uint8Array) {
+  static fromCheckpointPacked(bytes: Uint8Array, options: OpenOptions = {}) {
     return new Document(
       call(() => WasmDocument.fromCheckpointPacked(bytes)),
+      options,
       true,
     );
   }
-  static fromCheckpoint(manifest: Uint8Array, chunks: ChunkSource) {
+  static fromCheckpoint(manifest: Uint8Array, chunks: ChunkSource, options: OpenOptions = {}) {
     const { keys, data, lengths } = packChunks(chunks);
     return new Document(
       call(() => WasmDocument.fromCheckpoint(manifest, keys, data, lengths)),
+      options,
       true,
     );
+  }
+  /** The store its asset bytes are kept in. */
+  get assetStore(): AssetStore {
+    return this.#assets;
+  }
+  /** Applies a change's document part (`EngineHandle`): the operations carry their own
+   * authors and times, so the context is not needed. */
+  applyPart(ops: Op[], _ctx: PartContext): { reverse: Op[] } {
+    return { reverse: this.apply(ops) };
   }
   apply(input: Op | Op[]): Op[] {
     const ops = Array.isArray(input) ? input : [input];
     const opsJson = toJson(ops);
-    lendNamedAssets(this.#inner, opsJson, this.#lentAssets);
+    lendNamedAssets(this.#inner, opsJson, this.#assets, this.#lentAssets);
     if (!this.#editor) {
       const reverse = parseJson<Op[]>(call(() => this.#inner.apply(opsJson)));
       this.#docRev += 1;
@@ -324,8 +275,19 @@ export class Document implements Disposable {
   suggestEdits(ops: Op[], mark: Suggestion): Op[] {
     return parseJson<Op[]>(call(() => this.#inner.suggestEdits(toJson(ops), toJson(mark))));
   }
-  linkValue(id: string): LinkValue {
-    return parseJson<LinkValue>(call(() => this.#inner.linkValue(id)));
+  /**
+   * The value a data link to an anchor gives (LINK-VALUE-001): `linkValue(anchor)`, or as every
+   * engine handle takes it, `linkValue(part, { anchor })`. A document has no addresses of its
+   * own: a range is `missingAddress`.
+   */
+  linkValue(anchor: string): LinkValue;
+  linkValue(part: string | undefined, at: LinkAddress): LinkValue;
+  linkValue(first: string | undefined, at?: LinkAddress): LinkValue {
+    let anchor: string;
+    if (at === undefined) anchor = first ?? '';
+    else if ('anchor' in at) anchor = at.anchor;
+    else throw new CoreError('missingAddress', 'A document has no addresses, only anchors.');
+    return parseJson<LinkValue>(call(() => this.#inner.linkValue(anchor)));
   }
   resolveAnchor(id: string): ResolvedAnchor | null {
     return parseJson<ResolvedAnchor | null>(call(() => this.#inner.resolveAnchor(id)));
@@ -337,7 +299,7 @@ export class Document implements Disposable {
     const packed = this.#inner.checkpointPacked();
     const assets: [string, Uint8Array][] = [];
     for (const id of this.assetIds()) {
-      const bytes = assetBytes(id) ?? this.#inner.assetBytes(id);
+      const bytes = this.#assets.get(id) ?? this.#inner.assetBytes(id);
       if (bytes) assets.push([id, bytes]);
     }
     return ioDocToDocx(packed, assets, title);
@@ -347,6 +309,10 @@ export class Document implements Disposable {
   }
   checkpointFull(): CheckpointDelta {
     return consumeCheckpointDelta(this.#inner.checkpointFull());
+  }
+  /** A full chunked checkpoint (`EngineHandle`): `checkpointFull()`. */
+  checkpoint(): CheckpointDelta {
+    return this.checkpointFull();
   }
   checkpointDirty(): CheckpointDelta {
     return consumeCheckpointDelta(this.#inner.checkpointDirty());
@@ -389,10 +355,11 @@ export class Document implements Disposable {
   toJsonWithAssets() {
     return this.#inner.toJson(true);
   }
-  /** Keeps a picture's bytes for this document and the page; see `addAsset`. */
+  /** Keeps a picture's bytes for this document and in its store; returns their asset ID. With
+   * a format, the bytes must be an image of it, up to 4 MB (CHANGE-ASSET-001). */
   addAsset(bytes: Uint8Array, format?: ImageFormat): string {
     const id = call(() => this.#inner.addAsset(bytes, format));
-    putPageAsset(id, bytes);
+    keepAsset(this.#assets, id, bytes);
     this.#lentAssets.add(id);
     return id;
   }
@@ -408,7 +375,7 @@ export class Document implements Disposable {
     const checkpoint = this.checkpointPacked();
     const assets: [string, Uint8Array][] = [];
     for (const id of this.assetIds()) {
-      const bytes = assetBytes(id) ?? this.#inner.assetBytes(id);
+      const bytes = this.#assets.get(id) ?? this.#inner.assetBytes(id);
       if (bytes) assets.push([id, bytes]);
     }
     return { checkpoint, assets };
@@ -420,9 +387,14 @@ export class Document implements Disposable {
     this.free();
   }
 }
-export function snapshotFromDocx(bytes: Uint8Array): { content: string; leftOut: DocxLeftOut } {
-  return importSnapshot(bytes);
+/** A `.docx` file's document as a native file; the pictures' bytes go to `assets`. */
+export function snapshotFromDocx(
+  bytes: Uint8Array,
+  assets?: AssetStore,
+): { content: string; leftOut: DocxLeftOut } {
+  return importSnapshot(bytes, assets);
 }
-export function docFromDocx(bytes: Uint8Array): DocxRead {
-  return importDocx(bytes);
+/** A `.docx` file's document model; the pictures' bytes go to `assets`. */
+export function docFromDocx(bytes: Uint8Array, assets?: AssetStore): DocxRead {
+  return importDocx(bytes, assets);
 }
