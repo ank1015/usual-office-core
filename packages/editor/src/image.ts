@@ -2,7 +2,8 @@ import type { ImageFormat } from '@usual-office/core';
 
 import type { AssetStore } from '@usual-office/core';
 
-// The asset stores of the workbooks the page's editors have open (`showAssets`).
+// The asset stores of the workbooks the page's editors have open (`showAssets`). Shared by every
+// editor on the page: an asset's ID is its bytes' hash, so any store that has it serves it.
 const stores = new Set<AssetStore>();
 
 /** Draws pictures from `store`'s bytes while the answer is not called: each editor's session's
@@ -44,6 +45,7 @@ export const IMAGE_MIME: Record<ImageFormat, string> = {
 
 const MAX_BLOB_URLS = 256;
 /** Cached revocable `blob:` URLs (or fallback `data:` URLs when `createObjectURL` is absent). */
+// Shared by every editor on the page: kept by asset, which is content.
 const objectUrls = new Map<string, { asset: string; url: string; blob: boolean }>();
 
 function canCreateObjectUrl(): boolean {

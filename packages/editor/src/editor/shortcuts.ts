@@ -316,6 +316,7 @@ export const insertedSymbols: Partial<Record<Shortcut['command'], string>> = {
   emDash: '—',
   enDash: '–',
 };
+// A constant table, built once.
 const byLabel = new Map<string, Shortcut>();
 for (const entry of shortcuts) {
   byLabel.set(entry.label.toLowerCase(), entry);

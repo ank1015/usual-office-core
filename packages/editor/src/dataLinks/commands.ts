@@ -156,6 +156,7 @@ export function needsUpdate({ state, target }: Entry, r: Resolution) {
     (!error && JSON.stringify(state.cached) !== JSON.stringify(r.value))
   );
 }
+// Shared by every editor on the page: kept by the body, which is content.
 const linkIndexes = new WeakMap<DocIndex, Map<string, Entry>>();
 export function currentEntry(docState: DocState, target: LinkTarget): Entry | undefined {
   const body = docState.view().body;
@@ -167,7 +168,8 @@ export function currentEntry(docState: DocState, target: LinkTarget): Entry | un
   }
   return index.get(JSON.stringify(target));
 }
-// Coalesce a worker batch into one render and one native snapshot save.
+// Coalesce a worker batch into one render and one native snapshot save. Kept by the document
+// model, which is one editor's.
 const updates = new WeakMap<Document, Map<string, Op>>();
 export function automaticUpdate(
   docState: DocState,

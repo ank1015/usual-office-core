@@ -19,6 +19,7 @@ function prefetchBook() {
   void import('@usual-office/core').then((m) => m.load({ engines: ['book'] }));
 }
 
+// Shared by the page, as `bookPrefetched` is.
 const prefetchedEngines = new Set<string>();
 function prefetchEngine(kind: 'doc' | 'sheet' | 'canvas' | 'slides') {
   prefetchBook();
