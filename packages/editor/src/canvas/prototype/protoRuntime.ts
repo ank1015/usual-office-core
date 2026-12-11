@@ -17,7 +17,7 @@ type Hit = { el: Element; interaction: Interaction };
 
 // oxlint-disable unicorn/consistent-function-scoping -- the function runs in the frame as its own
 // text, so it holds its helpers.
-function protoRuntime(parser: typeof interactionParser) {
+export function protoRuntime(parser: typeof interactionParser) {
   const { parseInteractions } = parser();
   const post = MessagePort.prototype.postMessage;
   const call = Reflect.apply;
@@ -385,7 +385,19 @@ function protoRuntime(parser: typeof interactionParser) {
   parent.postMessage({ type: 'uo:ready' }, '*', [channel.port2]);
 }
 
-export const PROTO_RUNTIME = `<script data-uo-runtime>(${protoRuntime.toString()})(${interactionParser.toString()})</script>`;
+// Shared by every editor on the page: the script is one for all. Inline until the editor's
+// build gives its file (runtime/register.ts), which a page's strict policy allows.
+let slot: string | undefined;
+
+/** The runtime slot of a player's screen. */
+export function protoRuntimeSlot(): string {
+  return (slot ??= `<script data-uo-runtime>(${protoRuntime.toString()})(${interactionParser.toString()})</script>`);
+}
+
+/** Sets the player's runtime slot: its script by URL (runtime/register.ts). */
+export function setProtoRuntime(script: string): void {
+  slot = script;
+}
 
 export type ScannedHotspot = {
   rect: { x: number; y: number; width: number; height: number };

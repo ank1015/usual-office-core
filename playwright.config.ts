@@ -13,8 +13,8 @@ const chrome = {
   launchOptions: { args: ['--font-render-hinting=none'] },
 };
 
-// The app as it ships: built, served by `vite preview`, in Chromium. No retries: a test that
-// passes only sometimes is a bug to fix, not to hide.
+// The app as it ships: built, served by `vite preview`, in Chromium, and the embed in Firefox
+// and WebKit too. No retries: a test that passes only sometimes is a bug to fix, not to hide.
 export default defineConfig({
   fullyParallel: true,
   // CI's runners have 4 cores; Playwright's default would use half of them.
@@ -36,6 +36,36 @@ export default defineConfig({
       testDir: 'packages/embed/e2e',
       use: { ...chrome, baseURL: `http://localhost:${embedPort}` },
     },
+    // The embed in Firefox and WebKit: its own suite, and the app's tests of an embedded editor.
+    ...(['firefox', 'webkit'] as const).flatMap((browser) => {
+      const use =
+        browser === 'firefox'
+          ? {
+              ...devices['Desktop Firefox'],
+              // The page may read the clipboard, as Chromium's permissions let it.
+              launchOptions: {
+                firefoxUserPrefs: {
+                  'dom.events.asyncClipboard.readText': true,
+                  'dom.events.asyncClipboard.clipboardItem': true,
+                  'dom.events.testing.asyncClipboard': true,
+                },
+              },
+            }
+          : devices['Desktop Safari'];
+      return [
+        {
+          name: `embed-${browser}`,
+          testDir: 'packages/embed/e2e',
+          use: { ...use, baseURL: `http://localhost:${embedPort}` },
+        },
+        {
+          name: `app-embed-${browser}`,
+          testDir: 'apps/web/e2e',
+          testMatch: 'embed*.spec.ts',
+          use,
+        },
+      ];
+    }),
     {
       name: 'spec',
       testDir: 'spec/acceptance',

@@ -48,6 +48,10 @@
   (`body`, bare elements): scope it under the editor's root.
 - Assets (fonts, sprites, icons) live in `assets/` and are imported (`src/ui/assets.ts`,
   `src/fonts.css`), so the host's bundler serves them. Sprites are imported `?no-inline`.
+- A script a frame runs (the canvas frame runtime, the player's, an export's) is a file the
+  `canvasRuntime()` plugin emits (`src/canvas/runtime/vitePlugin.ts`), put in the frame as
+  `<script data-uo-runtime src>`, never inline: a `srcdoc` frame takes the page's Content
+  Security Policy (`contracts/embed.md`).
 - `chrome` hides parts through data attributes on the root (`src/styles.css`); `services`
   (`fonts`, `openLink`, `print`, `linkTo`, `preferences`) are optional. Google Fonts download nothing unless
   the host passes `googleFonts()`.

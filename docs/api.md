@@ -44,7 +44,9 @@ Every engine's operations, native file and checkpoint are contracts: `contracts/
 
 React 19. A host builds it with Vite: the editor imports stylesheets, workers, wasm and word lists
 as Vite does, and a canvas tab's frames need the `canvasRuntime()` plugin
-(`examples/react-app/vite.config.ts`).
+(`examples/react-app/vite.config.ts`). The plugin emits the scripts the frames run as files of
+the build, which each frame loads by URL, so a page whose Content Security Policy allows only
+its own scripts runs them (`contracts/embed.md`).
 
 | Entry point                                    | What it gives                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -66,7 +68,10 @@ Extensions, keyboard shortcuts and the keymap, chrome, modes and the CSS variabl
 `<usual-office-workbook>` element. Served as it is from `dist/`, it needs no build step. A
 bundler imports `mount`, `frame` and `defineElement` from `@usual-office/embed`, with the types
 of the options (`EmbedOptions`) and the handle (`EmbedEditor`). Its options, handle, element and
-frame messages are a [contract](../contracts/embed.md).
+frame messages are a [contract](../contracts/embed.md). `frame` takes `storage: { remote }` as
+`mount` does: the page keeps its `RemoteBackend` and the frame calls it over a `MessagePort`.
+Self-hosted with `assetsUrl`, it runs under a strict Content Security Policy; a canvas tab also
+needs `style-src 'unsafe-inline'` (the contract says why).
 
 ## Building and publishing
 

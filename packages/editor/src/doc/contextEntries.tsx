@@ -13,7 +13,7 @@ import type { Document } from '@usual-office/core/docs';
 import { externalAddress } from './insert/linkAddress.ts';
 import { changeLink, linkTarget } from './insert/linkEdits.ts';
 import { collapsed, textOf, type Place } from './model.ts';
-import { newComment } from './review/actions.ts';
+import { newComment, textLocked } from './review/actions.ts';
 import { pasteEntries } from './menus.tsx';
 import type { DocTextActions } from './ribbonState.ts';
 import { extensionEntries, isBuiltIn } from '../extensions/registry.ts';
@@ -31,7 +31,7 @@ export function contextEntries(
   const finding = findOf(host);
   const { mode, index, selection } = docState.view();
   if (!index || !selection) return [];
-  const readOnly = mode === 'Viewing',
+  const readOnly = textLocked(mode),
     empty = collapsed(selection);
   const paragraph = at && index.paragraph(at.paragraph);
   const content = paragraph && textOf(paragraph);
@@ -179,7 +179,7 @@ export function contextEntries(
             label: 'New Comment',
             icon: 'review:new-comment',
             shortcut: 'mod+alt+m',
-            disabled: readOnly,
+            disabled: mode === 'Viewing',
             run: () => newComment(docState),
           },
         ]

@@ -23,6 +23,7 @@ import {
 import { sectionsOf, sectionOf, breakNames } from './sections.ts';
 import type { SectionStart, DocPage } from '@usual-office/core/docs';
 import { LETTER, samePageSetup } from './pages.ts';
+import { textLocked } from './review/actions.ts';
 
 const sectionDescriptions: Record<SectionStart, string> = {
   nextPage: 'Start a new section on the next page.',
@@ -44,7 +45,7 @@ export function DocLayout() {
   const disabled = useDocView((v) => v.documentId !== documentId || !v.index);
   const breakDisabled = useDocView(
     (v) =>
-      v.mode === 'Viewing' || v.documentId !== documentId || !canInsertBreak(v.index, v.selection),
+      textLocked(v.mode) || v.documentId !== documentId || !canInsertBreak(v.index, v.selection),
   );
   const landscape = page.width > page.height;
   function setPage(settings: LayoutPageChanges): boolean {

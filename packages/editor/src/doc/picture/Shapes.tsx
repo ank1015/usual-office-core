@@ -13,6 +13,7 @@ import { DocumentFields } from '../parts/Fields.tsx';
 import { caretAt, stylesByName, type Place } from '../model.ts';
 import { floating } from './placement.ts';
 import { pictureSelection } from './edits.ts';
+import { textLocked } from '../review/actions.ts';
 
 /** Word's Shapes gallery, its headings and in each the shapes this editor draws. */
 const SHAPE_GROUPS: readonly (readonly [string, readonly (readonly [string, string])[]])[] = [
@@ -129,7 +130,7 @@ export function ShapeCommands() {
     const { finder } = docState.view();
     const index = finder?.current(),
       at = finder?.selection();
-    if (!at || !index || mode === 'Viewing') return;
+    if (!at || !index || textLocked(mode)) return;
     const { start, end } = index.ordered(at);
     const save = (paragraphs?: string[]) => {
       if (finder?.current() !== index) return;
@@ -160,7 +161,7 @@ export function ShapeCommands() {
         label="Shapes"
         text
         icon="insert:shapes"
-        disabled={mode === 'Viewing'}
+        disabled={textLocked(mode)}
         menu={() => [
           {
             type: 'custom',
@@ -195,7 +196,7 @@ export function ShapeObject({ shape, place }: { shape: DrawingShape; place: Plac
   const ink = shape.fill ?? (story || shape.paragraphs ? 'white' : '#4472c4');
   const style = { width: shape.width + 'pt', height: shape.height + 'pt' };
   function edit() {
-    if (!finder || mode === 'Viewing') return;
+    if (!finder || textLocked(mode)) return;
     if (story?.paragraphs[0]) {
       if (!active) finder.select(caretAt({ paragraph: story.paragraphs[0].id, at: 0 }));
       return;
@@ -297,7 +298,7 @@ export function ShapeObject({ shape, place }: { shape: DrawingShape; place: Plac
           role="textbox"
           aria-label="Text box content"
           aria-multiline="true"
-          contentEditable={active && mode !== 'Viewing'}
+          contentEditable={active && !textLocked(mode)}
           suppressContentEditableWarning
           data-active-surface={active || undefined}
           onClick={(event) => {

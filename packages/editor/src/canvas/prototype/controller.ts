@@ -22,7 +22,7 @@ import {
   screenLayout,
   transitionFrames,
 } from './playerRules.ts';
-import { PROTO_RUNTIME } from './protoRuntime.ts';
+import { protoRuntimeSlot } from './protoRuntime.ts';
 import { openLink, preferencesOf } from '../../host.tsx';
 import { eventElement } from '../../shadow.ts';
 
@@ -123,7 +123,7 @@ class ScreenLink {
 
 /** A frame's render form with the player's runtime and its pictures as data URLs. */
 export const renderScreen = async (session: CanvasSession, frame: string) =>
-  (await renderWithData(exportSource(session), frame, PROTO_RUNTIME)).html;
+  (await renderWithData(exportSource(session), frame, protoRuntimeSlot())).html;
 
 export function frameInfo(session: CanvasSession, frame: string) {
   try {

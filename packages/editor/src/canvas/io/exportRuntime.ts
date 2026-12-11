@@ -11,7 +11,7 @@
 
 // oxlint-disable unicorn/consistent-function-scoping -- the function runs in the frame as its own
 // text, so it holds its helpers.
-function exportRuntime() {
+export function exportRuntime() {
   const post = MessagePort.prototype.postMessage;
   const call = Reflect.apply;
   const started = performance.now();
@@ -227,5 +227,16 @@ function exportRuntime() {
   parent.postMessage({ type: 'uo:ready' }, '*', [channel.port2]);
 }
 
+// Shared by every editor on the page: the script is one for all. Inline until the editor's
+// build gives its file (runtime/register.ts), which a page's strict policy allows.
+let slot: string | undefined;
+
 /** The runtime slot of an export's frame, for `renderFrame`'s `runtime`. */
-export const EXPORT_RUNTIME = `<script data-uo-runtime>(${exportRuntime.toString()})()</script>`;
+export function exportRuntimeSlot(): string {
+  return (slot ??= `<script data-uo-runtime>(${exportRuntime.toString()})()</script>`);
+}
+
+/** Sets the export's runtime slot: its script by URL (runtime/register.ts). */
+export function setExportRuntime(script: string): void {
+  slot = script;
+}

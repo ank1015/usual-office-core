@@ -12,7 +12,7 @@ import { clearFontMetrics } from './lineMetrics.ts';
 import { cutThreads, pastedAnchors, type CutThreads } from './review/cut.ts';
 import { autoCorrect } from './autoCorrect.ts';
 import { rangeAfter } from './review/anchors.ts';
-import { newComment, toggleTracking } from './review/actions.ts';
+import { newComment, toggleTracking, textLocked } from './review/actions.ts';
 import { suggestEdit, nextUndeleted } from './review/suggest.ts';
 import type { Indent } from './ruler.ts';
 
@@ -366,7 +366,7 @@ export class DocController {
   ): boolean {
     const editor = this.#editor;
     if (editor === undefined || edit === undefined || edit.ops.length === 0) return false;
-    if (this.#docState.view().mode === 'Viewing') return false;
+    if (textLocked(this.#docState.view().mode)) return false;
     const end = tableEndOp(this.#body()?.doc);
     if (end) edit = { ...edit, ops: [end, ...edit.ops] };
     const from = this.#selection();
@@ -449,7 +449,7 @@ export class DocController {
   }
 
   #mark(result: MarkEdit, at: DocSelection) {
-    if (this.#docState.view().mode === 'Viewing') return;
+    if (textLocked(this.#docState.view().mode)) return;
     if ('pending' in result)
       this.#docState.set({ pending: { place: at.focus, marks: result.pending } });
     else this.#perform(result.edit);
@@ -706,7 +706,7 @@ export class DocController {
     this.#on((index, at, documentId, styles) => {
       const { start } = index.ordered(at);
       const into = index.paragraph(start.paragraph);
-      if (!into || this.#docState.view().mode === 'Viewing') return;
+      if (!into || textLocked(this.#docState.view().mode)) return;
       const current = this.#bookmark(at);
       const { page } = index.doc;
       const blocks =
@@ -866,7 +866,7 @@ export class DocController {
       return;
     }
     this.#on((index, at, _id, styles) => {
-      if (this.#docState.view().mode === 'Viewing') return;
+      if (textLocked(this.#docState.view().mode)) return;
       const format = copyFormatting(index, styles, at, this.#pendingAt(at));
       if (!format) return;
       this.#painter = { format, continuous };
@@ -924,7 +924,7 @@ export class DocController {
       copy: () => this.#copy(false),
       setFont: (font) =>
         this.#on((index, at, _documentId, styles) => {
-          if (this.#docState.view().mode === 'Viewing') return;
+          if (textLocked(this.#docState.view().mode)) return;
           this.#mark(setMark(index, styles, at, this.#pendingAt(at), 'font', font), at);
           requestFonts([font], true);
         }),
@@ -1130,7 +1130,7 @@ export class DocController {
       drop: (source, target, copy, table, anchor) =>
         this.#on((index, _at, documentId) => {
           const editor = this.#editor;
-          if (editor && this.#docState.view().mode !== 'Viewing')
+          if (editor && !textLocked(this.#docState.view().mode))
             this.#perform(
               dragEdit(editor.model, documentId, index, source, target, copy, table, anchor),
             );
@@ -1252,7 +1252,7 @@ export class DocController {
 
   /** What the browser would do to the text, done as operations instead. */
   readonly #beforeInput = (e: InputEvent) => {
-    if (this.#docState.view().mode === 'Viewing') {
+    if (textLocked(this.#docState.view().mode)) {
       e.preventDefault();
       return;
     }
@@ -1854,7 +1854,7 @@ export class DocController {
   };
 
   #externalDrop(data: DataTransfer, place: Place) {
-    if (this.#docState.view().mode === 'Viewing') return;
+    if (textLocked(this.#docState.view().mode)) return;
     const contents = fromDataTransfer(data, false, this.#docState.view().workbook);
     const files = [...data.files].filter((f) => f.type === 'text/plain' || /\.txt$/i.test(f.name));
     if (!files.length && !contents.html && !contents.text && !contents.pictures.length) return;

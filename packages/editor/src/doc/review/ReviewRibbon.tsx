@@ -4,7 +4,7 @@ import { Button, Group, MenuButton, SplitButton } from '../../editor/ribbon/cont
 import { closePane, usePaneId } from '../../editor/ribbon/hosts.tsx';
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { sameValues, useDocView, useDocState } from '../docState.ts';
-import { markups, markupFilters, modes, newComment, selectRange } from './actions.ts';
+import { markups, markupFilters, modes, newComment, selectRange, textLocked } from './actions.ts';
 import { adjacent } from './ranges.ts';
 import { useRibbonReview } from './useReview.ts';
 
@@ -29,11 +29,13 @@ export function CommentsButton() {
 const MODE_ICON = {
   Editing: 'review:editing',
   Reviewing: 'review:edit-note',
+  Commenting: 'review:new-comment',
   Viewing: 'review:viewing',
 } as const;
 const MODE_NOTE = {
   Editing: 'Edit document directly',
   Reviewing: 'Suggest changes',
+  Commenting: 'Add comments only',
   Viewing: 'Read or print final document',
 } as const;
 
@@ -48,7 +50,7 @@ export function ModeMenu({ tracking = false }: { tracking?: boolean }) {
       menu={() =>
         modes
           .filter((choice) => docState.allowed.includes(choice))
-          .filter((choice) => !tracking || choice !== 'Viewing')
+          .filter((choice) => !tracking || choice === 'Editing' || choice === 'Reviewing')
           .map((choice) => ({
             label: tracking ? (choice === 'Reviewing' ? 'Just Mine' : 'Off') : choice,
             icon: MODE_ICON[choice],
@@ -172,7 +174,7 @@ export function TrackingGroup() {
       hasCurrent: !!current,
       hasChanges: !!changes.length,
       hasShown: !!shown.length,
-      viewing: v.mode === 'Viewing',
+      viewing: textLocked(v.mode),
     };
   }, sameValues);
   function step(by: 1 | -1) {

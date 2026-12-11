@@ -6,7 +6,7 @@ import { Dropdown, type MenuEntry, MenuEntries, useDropdown } from '../editor/ri
 import { useDocView } from './docState.ts';
 import { selectionMarks } from './edits.ts';
 import { stylesByName } from './model.ts';
-import { newComment } from './review/actions.ts';
+import { newComment, textLocked } from './review/actions.ts';
 import { useBuiltIn } from '../extensions/registry.ts';
 import { isEventIn, listenInShadow } from '../shadow.ts';
 
@@ -176,7 +176,10 @@ export function MiniToolbar({
               icon={icon}
               value={value}
               pressed={mark && marks?.[mark]}
-              disabled={mode === 'Viewing' || command?.disabled === true}
+              disabled={
+                (label === 'New Comment' ? mode === 'Viewing' : textLocked(mode)) ||
+                command?.disabled === true
+              }
               entries={command?.entries}
               run={
                 run &&

@@ -65,7 +65,9 @@ export default defineConfig({
     rolldownOptions: {
       // Harness pages: parts of the canvas editor on their own, for the browser tests
       // (canvas/runtime/harness.ts, canvas/io/harness/main.tsx), two editors on one page
-      // (harness/twoEditors.tsx), an embedded editor (harness/embed.tsx), one with a keymap (harness/keymap.tsx), one with a presence
+      // (harness/twoEditors.tsx), an embedded editor (harness/embed.tsx), one with a keymap
+      // (harness/keymap.tsx), two framed editors on the page's backend
+      // (packages/embed/src/harness/frames.ts), one with a presence
       // channel, the read-only viewers (harness/viewers.tsx) and examples/custom-extension.
       input: {
         main: 'index.html',
@@ -74,6 +76,7 @@ export default defineConfig({
         'two-editors': 'harness/two-editors.html',
         embed: 'harness/embed.html',
         keymap: 'harness/keymap.html',
+        'embed-frames': 'harness/embed-frames.html',
         'custom-extension': 'harness/custom-extension.html',
         presence: 'harness/presence.html',
         viewers: 'harness/viewers.html',

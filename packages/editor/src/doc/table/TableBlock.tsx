@@ -20,7 +20,7 @@ import { useEditorCommands } from '../../editor/editor.tsx';
 import { ObjectMenu, useObjectMenu } from '../../editor/ribbon/insert/ObjectMenu.tsx';
 import { useDocState } from '../docState.ts';
 import { showTableDialog } from './TableDialogs.tsx';
-import { newComment } from '../review/actions.ts';
+import { newComment, textLocked } from '../review/actions.ts';
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import {
   cellCaret,
@@ -206,7 +206,7 @@ export const TableBlock = memo(
         {
           label: 'New Comment…',
           icon: 'review:new-comment',
-          disabled: mode === 'Viewing',
+          disabled: textLocked(mode),
           run: newComment,
         },
       ];

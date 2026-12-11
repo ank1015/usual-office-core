@@ -15,7 +15,10 @@ decision 0045). Its options, handle, element and frame messages are a contract:
 - Strict Content Security Policy is a requirement: no inline script, no inline `<style>`, no
   `eval`, workers and wasm from the files' origin. `e2e/embed.spec.ts` serves the example site
   (`examples/embed-script`, `scripts/serve-embed.ts`) under such a policy and fails on any
-  violation.
+  violation. A canvas's frames are `srcdoc` and take the page's policy: their scripts are files
+  the build emits (`canvasRuntime()`, `packages/editor/src/canvas/runtime/vitePlugin.ts`),
+  never inline, and a design's styles need `style-src 'unsafe-inline'` (`?policy=canvas` in
+  `serve-embed.ts`; `e2e/element.spec.ts`'s canvas test).
 - In a shadow root, `@font-face` rules do not apply: `addFonts` adds the editor's fonts to
   `document.fonts`. The build copies `:root` rules to `:host`, so the `--uo-*` variables reach
   the editor inside the element. The editor's own Shadow DOM work (focus, selection, events,
@@ -26,4 +29,13 @@ decision 0045). Its options, handle, element and frame messages are a contract:
   when the editor goes. It gives every editor of the page one preferences store, so Copy in one
   pastes in another: in memory with `memory` storage, else `localPreferences()`. The author is
   the host's `author`, else one kept on the device named `You`.
+- `frame` with `storage: { remote }` keeps the page's backend in the page and serves it to the
+  frame over a second port (`src/remotePort.ts`: `serveBackend` in the page, `backendOverPort`
+  in the frame). Its messages are in `contracts/embed.md`; `test/remotePort.test.ts` runs the
+  backend conformance suite through the port, and `apps/web/e2e/embed-frames.spec.ts` has two
+  frames edit one workbook in a page's `memoryBackend()` (`src/harness/frames.ts`).
+- The embed's browser tests run in Chromium, Firefox and WebKit (`playwright.config.ts`'s
+  `embed`, `embed-<browser>` and `app-embed-<browser>` projects: `e2e/` here and
+  `apps/web/e2e/embed*.spec.ts`). A test that reads the clipboard does so where the browser
+  lets a test (`clipboard()` in `e2e/element.spec.ts`).
 - Never touch IndexedDB directly here (boundaries.json); use `@usual-office/session`.

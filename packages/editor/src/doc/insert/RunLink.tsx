@@ -14,6 +14,7 @@ import { destination } from './anchors.ts';
 import { Dropdown, useDropdown } from '../../editor/ribbon/menu.tsx';
 import { useBuiltIn } from '../../extensions/registry.ts';
 import { isEventIn, listenInShadow, portalRoot } from '../../shadow.ts';
+import { textLocked } from '../review/actions.ts';
 export function RunLink({
   address,
   mark,
@@ -78,7 +79,7 @@ export function RunLink({
         onAuxClick={(e) => e.preventDefault()}
         onClick={(e) => {
           e.preventDefault();
-          if (e.ctrlKey || e.metaKey || docState.view().mode === 'Viewing') {
+          if (e.ctrlKey || e.metaKey || textLocked(docState.view().mode)) {
             card.current?.hidePopover();
             const target = destination(host, address);
             if (target) docState.view().parts?.go(target.place);
@@ -130,7 +131,7 @@ function LinkActions({
   const internal = destination(host, address);
   const paragraph = anchor.closest<HTMLElement>('p[data-p]')?.dataset['p'];
   const run = anchor.closest<HTMLElement>('[data-at]');
-  const editable = !!paragraph && !!run && view.mode !== 'Viewing';
+  const editable = !!paragraph && !!run && !textLocked(view.mode);
   function change(remove: boolean) {
     const { finder, body, documentId } = docState.view();
     if (!finder || !body || !documentId || !paragraph || !run) return;

@@ -7,6 +7,7 @@ import { currentDocState } from '../docState.ts';
 import { insertEdit, insertTarget, insertionMarks } from './insertEdit.ts';
 import { rememberEquation } from './equationGallery.ts';
 import { equationMath, linearText } from './math.ts';
+import { textLocked } from '../review/actions.ts';
 
 export type Equation = Extract<DocObject, { kind: 'equation' }>;
 export function MathPreview({
@@ -52,7 +53,7 @@ function BlankEquation() {
 export function openEquation(existing?: Equation, place?: Place) {
   const docState = currentDocState();
   const target = insertTarget();
-  if (!target || docState.view().mode === 'Viewing') return;
+  if (!target || textLocked(docState.view().mode)) return;
   const selection = place
     ? { anchor: place, focus: { ...place, at: place.at + 1 } }
     : target.selection;

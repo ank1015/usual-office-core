@@ -6,7 +6,7 @@
 
 import type { Canvas } from '@usual-office/core/canvas';
 
-import { EXPORT_RUNTIME } from './exportRuntime.ts';
+import { exportRuntimeSlot } from './exportRuntime.ts';
 import { heldFontFaces } from './fontFaces.ts';
 import { type Box, pixelSize, unionBounds } from './exportNames.ts';
 
@@ -138,7 +138,7 @@ export async function snapshotFrame(
     const live = await source.live(frame, options.element);
     if (live) return { ...live, width: entry.width, height: entry.height };
   }
-  const rendered = await renderWithData(source, frame, EXPORT_RUNTIME);
+  const rendered = await renderWithData(source, frame, exportRuntimeSlot());
   const iframe = document.createElement('iframe');
   iframe.setAttribute('sandbox', 'allow-scripts');
   iframe.setAttribute('aria-hidden', 'true');
