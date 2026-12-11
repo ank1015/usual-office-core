@@ -3,7 +3,7 @@
 // takes back its own, applies the others' and applies its own again.
 import { expect, test } from 'vitest';
 
-import type { WorkbookSession } from '../../packages/core/src/backend.ts';
+import type { WorkbookLog } from '../../packages/core/src/backend.ts';
 import { applyChange, Book, type Change, type Part } from '../../packages/core/src/book.ts';
 import { type MoveOwn, WorkbookCopy } from '../../packages/session/src/copy.ts';
 import { Document } from '../../packages/core/src/index.ts';
@@ -56,7 +56,7 @@ async function open(
   engines: ('d1' | 'sheets')[] = ['d1', 'sheets'],
   move?: MoveOwn,
 ) {
-  const session: WorkbookSession = backend.session('w1');
+  const session: WorkbookLog = backend.open('w1');
   const opened = await session.open();
   const book = Book.from(opened.book);
   let doc: Document | undefined;
@@ -245,7 +245,7 @@ test('[CHANGE-LOG-004] [CHANGE-LOG-006] a copy that missed changes reads them; o
   expect(fresh.copy.revision).toBe(2);
   expect(fresh.state()).toEqual(a.state());
   let reopened = false;
-  const older = new WorkbookCopy(backend.session('w1'), stale.copy.holder, 0, {
+  const older = new WorkbookCopy(backend.open('w1'), stale.copy.holder, 0, {
     reopen: () => (reopened = true),
   });
   await older.catchUp();
@@ -295,7 +295,7 @@ test("[CHANGE-LOG-010] an own change that comes back among the others' is not ap
   a.copy.edit(kept);
   await a.copy.flush();
   const accepted: string[] = [];
-  const again = new WorkbookCopy(backend.session('w1'), closed.copy.holder, 0, {
+  const again = new WorkbookCopy(backend.open('w1'), closed.copy.holder, 0, {
     accepted: (changes) => accepted.push(...changes.map((c) => c.id)),
   });
   again.edit(kept);
@@ -303,7 +303,7 @@ test("[CHANGE-LOG-010] an own change that comes back among the others' is not ap
   expect(accepted).toEqual(['k1']);
   expect(again.revision).toBe(1);
   expect(closed.state()).toEqual(a.state());
-  expect(await backend.session('w1').accepted?.(['k1', 'k2'])).toEqual(new Set(['k1']));
+  expect(await backend.open('w1').accepted?.(['k1', 'k2'])).toEqual(new Set(['k1']));
 });
 
 test('[CHANGE-LOG-005] a change an editor applied itself is queued with its reverse', async () => {

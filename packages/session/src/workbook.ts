@@ -4,12 +4,7 @@
 // the sheet editor both change the workbook through it.
 
 import { load, Document, type AssetStore } from '@usual-office/core';
-import type {
-  Accepted,
-  CanvasAsset,
-  CommitNote,
-  WorkbookSession,
-} from '@usual-office/core/backend';
+import type { Accepted, CanvasAsset, CommitNote, WorkbookLog } from '@usual-office/core/backend';
 import {
   applyChange,
   Book,
@@ -302,11 +297,7 @@ const missingPictures = (book: string, accepted: readonly Accepted[]) => {
 /** The session a copy is given: others' changes come once the pictures and canvas assets they
  * name are loaded, as an operation naming an asset without its bytes is refused
  * (CHANGE-ASSET-001, CHANGE-ASSET-003). */
-function withPictures(
-  session: LocalSession,
-  book: string,
-  hasPending: () => boolean,
-): WorkbookSession {
+function withPictures(session: LocalSession, book: string, hasPending: () => boolean): WorkbookLog {
   let chain = Promise.resolve();
   const ready = async (accepted: readonly Accepted[]) => {
     const missing = missingPictures(book, accepted);
@@ -327,7 +318,7 @@ function withPictures(
     async changesAfter(revision) {
       const after = await session.changesAfter(revision);
       if (after) await ready(after);
-      // A catch-up moves own changes past these: a hosted build's move needs its plugins.
+      // A catch-up moves own changes past these: a host's move may still be loading.
       if (after?.length && hasPending()) await awaitReady();
       return after;
     },
@@ -383,7 +374,7 @@ export type OpenedTab<E> = {
  * mapping without serializing the canvas to JSON.
  */
 export async function canvasAssets(
-  session: WorkbookSession,
+  session: WorkbookLog,
   canvas: Canvas,
   known: Map<string, string>,
 ): Promise<CanvasAsset[]> {
@@ -405,7 +396,7 @@ export async function canvasAssets(
  * `{ id, asset }` mapping without serializing the deck to JSON.
  */
 export async function slidesAssets(
-  session: WorkbookSession,
+  session: WorkbookLog,
   deck: Deck,
   known: Map<string, string>,
 ): Promise<CanvasAsset[]> {
@@ -598,7 +589,7 @@ export class OpenWorkbook {
           this.#kept.delete(change.id);
           each('dropped', change, GONE);
         },
-        // A hosted build moves own changes past others' (CHANGE-LOG-003).
+        // A host moves own changes past others' (CHANGE-LOG-003).
         ...((sessionOptions().move || sessionOptions().ready) && {
           move: (h, own, past) => {
             const fn = sessionOptions().move;
@@ -621,7 +612,12 @@ export class OpenWorkbook {
   }
 
   static async open(id: string): Promise<OpenWorkbook> {
-    const session = new LocalSession(id);
+    const backend = sessionOptions().backend;
+    if (!backend) throw new Error('No backend: configure({ backend }) first.');
+    const session = backend.open(id);
+    if (!(session instanceof LocalSession)) {
+      throw new Error("The app's open workbook keeps its copy in IndexedDB: indexedDbBackend().");
+    }
     const opened = await session.open();
     const book = Book.from(opened.book);
     for (const accepted of opened.changes)
@@ -754,7 +750,7 @@ export class OpenWorkbook {
     try {
       for (;;) {
         if (at >= this.copy.revision) break;
-        const after = await this.copy.session.changesAfter(at);
+        const after = await this.copy.log.changesAfter(at);
         if (!after) throw new Error('The workbook changed too much to follow: open it again.');
         const upTo = after.filter((a) => a.revision <= this.copy.revision);
         if (!upTo.length) break;

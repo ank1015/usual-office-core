@@ -1,6 +1,8 @@
-// What the app keeps a workbook through (spec/changes "The backend", decision 0038). The app
-// commits each change to the workbook's log and follows the changes others commit. The local
-// backend keeps the log on the device; the hosted version brings its own.
+// What a workbook is kept through (spec/changes "The backend", decisions 0038 and 0042): a
+// backend lists, creates and deletes workbooks and opens each one's log. A copy commits each
+// change to the log and follows the changes others commit. `@usual-office/session` has backends
+// in memory and in IndexedDB, and keeps a device's copy of a log elsewhere (`withLocalCache`);
+// `@usual-office/core/testing` checks any backend (`testBackend`).
 
 import type { BookValue, Change } from './book.ts';
 import type { CheckpointDelta } from './checkpoint.ts';
@@ -75,8 +77,8 @@ export interface BackendAssets {
   has(ids: readonly string[]): Promise<Set<string>>;
 }
 
-/** One open copy of a workbook. */
-export interface WorkbookSession extends AsyncDisposable {
+/** A workbook's log, opened from a backend: one open copy commits to it and follows it. */
+export interface WorkbookLog extends AsyncDisposable {
   readonly id: string;
   open(): Promise<Opened>;
   /** One engine's content and the revision it is at; the changes after it apply to it. */
@@ -102,7 +104,9 @@ export interface WorkbookSession extends AsyncDisposable {
    * closed, committed when the workbook is next opened (CHANGE-LOG-011). */
   accepted?(ids: readonly string[]): Promise<Set<string>>;
   /** Called with the changes others accept, in order; changes that come together come in one
-   * call, so a copy moves its own past all of them at once (CHANGE-LOG-004). */
+   * call, so a copy moves its own past all of them at once (CHANGE-LOG-004). A log may also tell
+   * of the changes this copy committed: a follower knows them by their IDs. Answers how to
+   * stop. */
   follow(listener: (accepted: readonly Accepted[]) => void): () => void;
   readonly assets: BackendAssets;
   /** For a backend without engines of its own: a copy gives engines' content at `revision`, to
@@ -111,12 +115,15 @@ export interface WorkbookSession extends AsyncDisposable {
   fold?(revision: number, contents: Content[]): Promise<void>;
 }
 
+/** Where workbooks are kept. */
 export interface Backend {
-  workbooks(): Promise<WorkbookSummary[]>;
+  /** The workbooks it keeps, without their content. */
+  list(): Promise<WorkbookSummary[]>;
   /** Creates a workbook at revision 0 from its book and content. */
   create(book: BookValue, contents: Content[]): Promise<WorkbookSummary>;
   delete(id: string): Promise<void>;
-  session(id: string): WorkbookSession;
+  /** The workbook's log. */
+  open(id: string): WorkbookLog;
 }
 
 /** One engine's snapshot content from an upstream: JSON, binary checkpoint, or packed UOCK blob. */
@@ -140,30 +147,23 @@ export type Snapshot = {
 };
 
 /**
- * The log a workbook's local log follows (CHANGE-BACKEND-003): what it accepts is accepted.
- * The local store keeps a copy of it for the device.
+ * A log a device keeps a copy of (CHANGE-BACKEND-003): what it accepts is accepted. Besides a
+ * log's calls, it gives the whole workbook at once, and starts from a workbook a device has.
  */
-export interface Upstream {
+export interface Upstream extends WorkbookLog {
   /** The workbook as the log has it; undefined when it has none by that ID. */
   snapshot(): Promise<Snapshot | undefined>;
-  /** Starts the log from a workbook this device has; false when the log has one already. */
+  /** Starts the log from a workbook a device has; false when the log has one already. */
   seed(snapshot: Snapshot): Promise<boolean>;
-  commit(
-    revision: number,
-    changes: Change[],
-    notes: (CommitNote | undefined)[],
-  ): Promise<CommitResult>;
-  /** The changes after `revision`; undefined when the log no longer has them all. */
-  changesAfter(revision: number): Promise<Accepted[] | undefined>;
-  /** Tells of the changes the log accepts, this device's included, in order; changes that
-   * come together come in one call. Answers how to stop. */
-  follow(listener: (accepted: readonly Accepted[]) => void): () => void;
-  /** Asset bytes by their SHA-256 (CHANGE-ASSET-001). */
-  assets: {
-    has(ids: readonly string[]): Promise<Set<string>>;
-    put(asset: string, bytes: Uint8Array): Promise<void>;
-    get(asset: string): Promise<Uint8Array | undefined>;
-  };
-  /** Lets go of it: the workbook is closed here. */
-  close(): void;
+}
+
+/** A backend whose logs a device can keep a copy of. */
+export interface RemoteBackend extends Backend {
+  open(id: string): Upstream;
+}
+
+/** A backend that can keep a device's copy of a log elsewhere (`withLocalCache`). */
+export interface CachingBackend extends Backend {
+  /** The workbook's log here, which follows `remote` and commits to it. */
+  cache(id: string, remote: Upstream): WorkbookLog;
 }

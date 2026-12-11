@@ -69,7 +69,7 @@ test('hiding the tab saves at once and announces the stored time', async ({ page
   const other = await context.newPage();
   await other.goto('/favicon.svg');
   await other.evaluate(() => {
-    const channel = new BroadcastChannel('usual-office-document-saves');
+    const channel = new BroadcastChannel('usual-office-documents:saves');
     const notices: { file: string; updatedAt: number }[] = [];
     Object.assign(globalThis, { notices });
     channel.addEventListener('message', ({ data }) => notices.push(data));
@@ -235,7 +235,7 @@ function closingWrite(page: Page, record: StoredDocument) {
           tx.addEventListener('complete', () => {
             db.close();
             if (wrote) {
-              const channel = new BroadcastChannel('usual-office-document-saves');
+              const channel = new BroadcastChannel('usual-office-documents:saves');
               const notice = { file: file.id, book: file.book, updatedAt, content: true };
               // BroadcastChannel sends only to listeners in this origin.
               // oxlint-disable-next-line unicorn/require-post-message-target-origin

@@ -1,16 +1,19 @@
-// What a host gives the session (spec/changes "The backend", CHANGE-BACKEND-003): the log a
-// workbook follows, how own changes are moved past others', the author's name, and what to do
-// with asset bytes no open workbook shows any more. The open app gives none of the first two.
+// What a host gives the session the page opens its workbooks through (spec/changes "The
+// backend"): where workbooks are kept, how own changes are moved past others', the author's
+// name, and what to do with asset bytes no open workbook shows any more. The open app keeps its
+// workbooks in IndexedDB and moves nothing; a hosted build keeps a copy of its own log there
+// (`withLocalCache`) and brings its move.
 
-import type { Upstream } from '@usual-office/core/backend';
+import type { CachingBackend } from '@usual-office/core/backend';
 
 import type { MoveOwn } from './copy.ts';
 
 export type SessionOptions = {
-  /** Done once the options below are ready to use: a host may finish setting up later. */
+  /** Where the page's workbooks are kept: `indexedDbBackend({ name })`, or a copy of a log
+   * elsewhere kept there (`withLocalCache(remote, indexedDbBackend({ name }))`). */
+  backend?: CachingBackend | undefined;
+  /** Done once `move` is ready to use: a host may finish loading it later. */
   ready?: Promise<unknown> | undefined;
-  /** The log a workbook follows, if any; without one, the device's log is the workbook's. */
-  upstream?: ((book: string) => Upstream | undefined) | undefined;
   /** Moves own changes past others' when a copy was behind (CHANGE-LOG-003). */
   move?: MoveOwn | undefined;
   /** The name changes are made under (CHANGE-ENV-001). Default: "You". */

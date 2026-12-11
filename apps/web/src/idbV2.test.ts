@@ -8,8 +8,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { CanvasBook } from './canvas/shell/canvasBook.ts';
 import { DocumentBook } from './doc/DocumentBook.ts';
 import { shouldReloadOnSaveNotice } from './file/FilePage.tsx';
-import type { Snapshot, Upstream } from '@usual-office/core/backend';
-import { configure, sessionOptions } from '@usual-office/session';
+import type { RemoteBackend, Snapshot, Upstream } from '@usual-office/core/backend';
+import { configure, sessionOptions, withLocalCache } from '@usual-office/session';
 import { SheetBook } from './sheet/SheetBook.ts';
 import { SlidesBook } from './slides/slidesBook.ts';
 import {
@@ -42,6 +42,40 @@ import {
 } from '@usual-office/session/indexeddb';
 import { openAssetBytes, workbookAssets } from '@usual-office/session';
 import { OpenWorkbook } from '@usual-office/session';
+
+/** A log elsewhere, for the device's copy to follow: the calls a test does not give answer
+ * nothing. */
+function upstream(id: string, given: Partial<Upstream>): Upstream {
+  return {
+    id,
+    open: async () => {
+      throw new Error('not used');
+    },
+    content: async () => undefined,
+    snapshot: async () => undefined,
+    seed: async () => true,
+    commit: async () => ({ accepted: 1 }),
+    changesAfter: async () => undefined,
+    follow: () => () => undefined,
+    assets: { has: async () => new Set(), put: async () => '', get: async () => undefined },
+    [Symbol.asyncDispose]: async () => undefined,
+    ...given,
+  };
+}
+
+/** Opens `book` from `up` while the test runs: the page's backend keeps a copy of it. */
+function following(book: string, up: Upstream): () => void {
+  const local = sessionOptions().backend;
+  if (!local) throw new Error('no backend');
+  const remote: RemoteBackend = {
+    list: async () => [],
+    create: () => Promise.reject(new Error('not used')),
+    delete: async () => undefined,
+    open: (id) => (id === book ? up : upstream(id, {})),
+  };
+  configure({ backend: withLocalCache(remote, local) });
+  return () => configure({ backend: local });
+}
 
 // ─── Minimal in-memory IndexedDB + BroadcastChannel harness for Node Vitest ───────────────────
 
@@ -665,21 +699,11 @@ describe('IndexedDB v2 chunked binary checkpoints & FilePage notice filtering', 
       changes: [],
     };
 
-    const prevUpstream = sessionOptions().upstream;
-    const up: Upstream = {
+    const up = upstream(bookId, {
       snapshot: async () => snap,
-      seed: async () => true,
       commit: async () => ({ accepted: 4 }),
-      changesAfter: async () => undefined,
-      follow: () => () => undefined,
-      assets: {
-        has: async () => new Set(),
-        put: async () => undefined,
-        get: async () => undefined,
-      },
-      close: () => undefined,
-    };
-    configure({ upstream: (id) => (id === bookId ? up : undefined) });
+    });
+    const stop = following(bookId, up);
     try {
       const wb = await OpenWorkbook.open(bookId);
       // Verify IDB stored binary manifests + chunks (NOT JSON!).
@@ -709,7 +733,7 @@ describe('IndexedDB v2 chunked binary checkpoints & FilePage notice filtering', 
 
       await wb[Symbol.asyncDispose]();
     } finally {
-      configure({ upstream: prevUpstream });
+      stop();
     }
   });
 
@@ -744,9 +768,7 @@ describe('IndexedDB v2 chunked binary checkpoints & FilePage notice filtering', 
     const commitBatches: number[] = [];
     let nextRev = 1;
 
-    const up: Upstream = {
-      snapshot: async () => undefined,
-      seed: async () => true,
+    const up = upstream(created.book, {
       commit: async (_rev, changes): Promise<CommitResult> => {
         commitBatches.push(changes.length);
         const start = nextRev;
@@ -754,23 +776,21 @@ describe('IndexedDB v2 chunked binary checkpoints & FilePage notice filtering', 
         return { accepted: start };
       },
       changesAfter: async () => [] as Accepted[],
-      follow: () => () => undefined,
       assets: {
         has: async () => new Set(),
-        put: async (asset) => {
+        put: async (bytes) => {
           inFlight++;
           peakConcurrency = Math.max(peakConcurrency, inFlight);
           await new Promise((r) => setTimeout(r, 15));
+          const asset = workbookAssets(created.book).put(bytes);
           uploaded.push(asset);
           inFlight--;
+          return asset;
         },
         get: async () => undefined,
       },
-      close: () => undefined,
-    };
-
-    const prevUpstream = sessionOptions().upstream;
-    configure({ upstream: (id) => (id === created.book ? up : undefined) });
+    });
+    const stop = following(created.book, up);
     try {
       const wb = await OpenWorkbook.open(created.book);
       const docBook = await DocumentBook.open(wb, created.id);
@@ -827,7 +847,7 @@ describe('IndexedDB v2 chunked binary checkpoints & FilePage notice filtering', 
       if (!firstAsset) throw new Error('expected first asset id');
       expect(openAssetBytes(firstAsset)).toBeUndefined();
     } finally {
-      configure({ upstream: prevUpstream });
+      stop();
     }
   });
 });

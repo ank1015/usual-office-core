@@ -2,8 +2,25 @@
 // metadata updates, active chunked binary checkpoints, logs, versions, and assets never scan
 // or rewrite unrelated data.
 
-const DB_NAME = 'usual-office-documents';
 export const DB_VERSION = 2;
+
+/** The database this page keeps workbooks in, and the IndexedDB it is opened from: one per page
+ * (`indexedDbBackend` names it), as a page is one device. */
+let database: { name: string; factory: () => IDBFactory } | undefined;
+
+/** Names the page's database. A page keeps one: naming another once it is open is refused. */
+export function useDatabase(name: string, factory: () => IDBFactory = () => indexedDB): void {
+  if (database && database.name !== name && (connected || opening)) {
+    throw new Error(`This page keeps its workbooks in ${database.name}, not ${name}.`);
+  }
+  database = { name, factory };
+}
+
+/** The page's database name; the channels between its pages are named after it. */
+export function databaseName(): string {
+  if (!database) throw new Error('No database: make the backend with indexedDbBackend({ name }).');
+  return database.name;
+}
 
 export const WORKBOOKS = 'workbooks';
 export const TABS = 'tabs';
@@ -92,7 +109,7 @@ function upgrade(db: IDBDatabase, from: number) {
 
 function open(): Promise<IDBDatabase> {
   opening ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    const request = (database?.factory() ?? indexedDB).open(databaseName(), DB_VERSION);
     request.addEventListener('upgradeneeded', (event) => upgrade(request.result, event.oldVersion));
     // Keep this request pending so closing the other tab lets it finish without a retry.
     request.addEventListener('blocked', () => setUpgradeBlocked(true));

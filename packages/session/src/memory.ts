@@ -1,14 +1,16 @@
-// A backend kept in memory (spec/changes "The backend"): what the local backend does, without
-// a store. For tests, and as the smallest example of the interface.
+// A backend kept in memory (spec/changes "The backend"): what the IndexedDB backend does,
+// without a store. For tests, for a host that keeps workbooks itself, and as the smallest example
+// of the interface. Its logs can also be followed, as a log elsewhere is (`withLocalCache`).
 
 import type {
   Accepted,
   BackendAssets,
-  Backend,
   CanvasAsset,
   CommitResult,
   Content,
-  WorkbookSession,
+  RemoteBackend,
+  Snapshot,
+  Upstream,
   WorkbookSummary,
 } from '@usual-office/core/backend';
 import type { BookValue } from '@usual-office/core/book';
@@ -41,7 +43,7 @@ function after(k: Kept, revision: number): Accepted[] | undefined {
     : structuredClone(k.log.filter((a) => a.revision > revision));
 }
 
-export class MemoryBackend implements Backend {
+export class MemoryBackend implements RemoteBackend {
   #books = new Map<string, Kept>();
 
   #kept(id: string): Kept {
@@ -50,7 +52,7 @@ export class MemoryBackend implements Backend {
     return kept;
   }
 
-  async workbooks(): Promise<WorkbookSummary[]> {
+  async list(): Promise<WorkbookSummary[]> {
     return [...this.#books.values()].map((k) => ({ ...k.summary }));
   }
 
@@ -85,8 +87,9 @@ export class MemoryBackend implements Backend {
     k.log = k.log.filter((a) => a.revision > folded);
   }
 
-  session(id: string): WorkbookSession {
+  open(id: string): Upstream {
     const kept = () => this.#kept(id);
+    const books = this.#books;
     let own: ((accepted: readonly Accepted[]) => void) | undefined;
     const assets: BackendAssets = {
       async put(bytes) {
@@ -172,9 +175,57 @@ export class MemoryBackend implements Backend {
             k.contents.set(content.of, stored(revision, content));
         }
       },
+      async snapshot(): Promise<Snapshot | undefined> {
+        const k = books.get(id);
+        const book = k?.contents.get('book');
+        if (!k || !book) return undefined;
+        const from = Math.min(...[...k.contents.values()].map((c) => c.revision));
+        return structuredClone({
+          revision: k.summary.revision,
+          book: JSON.parse(book.json) as BookValue,
+          bookRevision: book.revision,
+          contents: [...k.contents]
+            .filter(([of]) => of !== 'book')
+            .map(([of, c]) => ({ of, ...c })),
+          changes: after(k, from) ?? [],
+        });
+      },
+      async seed(snapshot: Snapshot): Promise<boolean> {
+        if (books.has(id)) return false;
+        const at = Date.now();
+        const contents: Kept['contents'] = new Map([
+          ['book', { revision: snapshot.bookRevision, json: JSON.stringify(snapshot.book) }],
+        ]);
+        for (const c of snapshot.contents) {
+          if (c.json === undefined) throw new Error(`The snapshot's ${c.of} has no JSON.`);
+          contents.set(
+            c.of,
+            stored(c.revision, { of: c.of, json: c.json, ...(c.assets && { assets: c.assets }) }),
+          );
+        }
+        books.set(id, {
+          summary: {
+            id,
+            name: snapshot.book.name,
+            revision: snapshot.revision,
+            createdAt: at,
+            updatedAt: at,
+          },
+          contents,
+          log: structuredClone(snapshot.changes),
+          assets: new Map(),
+          followers: new Set(),
+        });
+        return true;
+      },
       async [Symbol.asyncDispose]() {
         if (own) kept().followers.delete(own);
       },
     };
   }
+}
+
+/** A new backend kept in memory. */
+export function memoryBackend(): MemoryBackend {
+  return new MemoryBackend();
 }

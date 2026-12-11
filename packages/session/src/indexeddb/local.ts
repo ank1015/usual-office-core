@@ -24,7 +24,7 @@ import type {
   Snapshot,
   SnapshotContent,
   Upstream,
-  WorkbookSession,
+  WorkbookLog,
 } from '@usual-office/core/backend';
 import {
   applyChange,
@@ -40,7 +40,6 @@ import { Access, type Op as SheetOp, Sheets } from '@usual-office/core/sheets';
 import { Deck, type Op as SlidesOp } from '@usual-office/core/slides';
 
 import { workbookAssets } from '../assets.ts';
-import { awaitReady, sessionOptions } from '../options.ts';
 import {
   announce,
   assetTabKind,
@@ -73,6 +72,7 @@ import {
   BY_OWNER,
   CHECKPOINTS,
   chunkKey,
+  databaseName,
   CHUNKS,
   deleteByIndex,
   LOGS,
@@ -285,7 +285,6 @@ type WarmSnapshot = {
   changes: Accepted[];
 };
 
-const CHANNEL = 'usual-office-workbook-log';
 type LogMessage = { book: string; accepted: Accepted[] };
 type Follower = { session: object; listener: (accepted: readonly Accepted[]) => void };
 const followers = new Map<string, Set<Follower>>();
@@ -306,7 +305,7 @@ function tell(book: string, accepted: Accepted[], from?: object) {
 
 function listen(): BroadcastChannel {
   if (!channel) {
-    channel = new BroadcastChannel(CHANNEL);
+    channel = new BroadcastChannel(`${databaseName()}:log`);
     channel.addEventListener('message', ({ data }: MessageEvent<LogMessage>) =>
       tell(data.book, data.accepted),
     );
@@ -738,7 +737,7 @@ export async function checkpointToJson(cp: StoredCheckpoint): Promise<string> {
   return canvas.toJson({ assetData: false });
 }
 
-export class LocalSession implements WorkbookSession {
+export class LocalSession implements WorkbookLog {
   readonly id: string;
   readonly assets: BackendAssets;
   #follows = new Set<Follower>();
@@ -772,14 +771,16 @@ export class LocalSession implements WorkbookSession {
     set.add(this.#clearWarm);
   }
 
-  constructor(id: string) {
+  /** `up`: the log elsewhere this device keeps a copy of, if any (CHANGE-BACKEND-003). */
+  constructor(id: string, upstream?: Upstream) {
     this.id = id;
+    this.#up = upstream;
     const book = id;
     const up = () => this.#up;
     this.assets = {
       async put(bytes) {
         const asset = workbookAssets(book).put(bytes);
-        await up()?.assets.put(asset, bytes);
+        await up()?.assets.put(bytes);
         if (pictureStored(book, asset)) return asset;
         await run(
           'readwrite',
@@ -850,11 +851,6 @@ export class LocalSession implements WorkbookSession {
   }
 
   async open() {
-    this.#up ??= sessionOptions().upstream?.(this.id);
-    if (!this.#up && sessionOptions().ready) {
-      await awaitReady();
-      this.#up ??= sessionOptions().upstream?.(this.id);
-    }
     if (this.#up) {
       this.#fetchFrom(this.#up);
       const localRecord = await run(
@@ -1581,7 +1577,7 @@ export class LocalSession implements WorkbookSession {
     this.#unfollowUp = undefined;
     this.#sourced?.stop();
     this.#sourced = undefined;
-    this.#up?.close();
+    void this.#up?.[Symbol.asyncDispose]();
   }
 
   /**
@@ -1621,7 +1617,7 @@ export class LocalSession implements WorkbookSession {
         const asset = missing[next++];
         if (!asset) continue;
         const bytes = await this.#localAsset(asset);
-        if (bytes) await up.assets.put(asset, bytes);
+        if (bytes) await up.assets.put(bytes);
       }
     };
     await Promise.all(Array.from({ length: concurrency }, worker));
@@ -1685,11 +1681,16 @@ export class LocalSession implements WorkbookSession {
     void fetchMissingAssets(this.id, named).catch(() => undefined);
   }
 
+  /** Writes the workbook as `snapshot` gives it, in place of any the device has. */
+  write(snapshot: Snapshot): Promise<void> {
+    return this.#write(undefined, snapshot);
+  }
+
   /** Replaces the device's copy of the workbook with the upstream's snapshot. */
-  async #write(up: Upstream, snapshot: Snapshot): Promise<void> {
+  async #write(up: Upstream | undefined, snapshot: Snapshot): Promise<void> {
     this.#clearWarm();
     await load({ engines: ['book'] });
-    this.#fetchAssetIds(up, collectSnapshotAssets(snapshot.contents, snapshot.changes));
+    if (up) this.#fetchAssetIds(up, collectSnapshotAssets(snapshot.contents, snapshot.changes));
     using latest = Book.from(snapshot.book);
     for (const { revision: at, change } of snapshot.changes)
       if (at > snapshot.bookRevision)

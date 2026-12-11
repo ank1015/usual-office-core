@@ -26,6 +26,7 @@ import {
   BY_BOOK,
   CHECKPOINTS,
   CHUNKS,
+  databaseName,
   deleteByIndex,
   LOGS,
   logRange,
@@ -223,7 +224,7 @@ let channel: BroadcastChannel | undefined;
 
 function saves() {
   if (!channel) {
-    channel = new BroadcastChannel('usual-office-document-saves');
+    channel = new BroadcastChannel(`${databaseName()}:saves`);
     channel.addEventListener('message', ({ data }: MessageEvent<SaveNotice>) => {
       if (data.pictures && data.book) storedPictures.delete(data.book);
       for (const f of listeners) f({ ...data, remote: true });

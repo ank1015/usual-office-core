@@ -5,7 +5,7 @@
 // (CHANGE-LOG-003): unchanged, or as a `move` function given to the copy moves them past the
 // others'. No such function is here: moving is the closed repository's.
 
-import type { Accepted, CommitNote, Content, WorkbookSession } from '@usual-office/core/backend';
+import type { Accepted, CommitNote, Content, WorkbookLog } from '@usual-office/core/backend';
 import {
   applyChange,
   holds,
@@ -60,7 +60,7 @@ export type CopyOptions = CopyEvents & {
 };
 
 export class WorkbookCopy {
-  readonly session: WorkbookSession;
+  readonly log: WorkbookLog;
   readonly holder: ChangeHolder;
   readonly events: CopyOptions;
   #revision: number;
@@ -72,17 +72,12 @@ export class WorkbookCopy {
   #catchingUp: Promise<void> | undefined;
 
   /** `revision`: the revision the holder's engines are at. */
-  constructor(
-    session: WorkbookSession,
-    holder: ChangeHolder,
-    revision: number,
-    events: CopyOptions = {},
-  ) {
-    this.session = session;
+  constructor(log: WorkbookLog, holder: ChangeHolder, revision: number, events: CopyOptions = {}) {
+    this.log = log;
     this.holder = holder;
     this.events = events;
     this.#revision = revision;
-    this.#unfollow = session.follow((accepted) => this.#receive([...accepted]));
+    this.#unfollow = log.follow((accepted) => this.#receive([...accepted]));
   }
 
   /** The revision of the latest accepted change applied here. */
@@ -143,7 +138,7 @@ export class WorkbookCopy {
       this.#sending = sent.length;
       let result;
       try {
-        result = await this.session.commit(
+        result = await this.log.commit(
           this.#revision,
           sent.map((p) => p.change),
           sent.map((p) => p.note),
@@ -192,7 +187,7 @@ export class WorkbookCopy {
   /** Reads and applies the changes after this copy's revision (CHANGE-LOG-004). */
   catchUp(): Promise<void> {
     this.#catchingUp ??= (async () => {
-      const after = await this.session.changesAfter(this.#revision);
+      const after = await this.log.changesAfter(this.#revision);
       if (!after) this.events.reopen?.();
       else if (this.#sending) this.#held.push(...after);
       else this.#rebase(after.filter((a) => a.revision > this.#revision));
@@ -209,7 +204,7 @@ export class WorkbookCopy {
    */
   async attach(engine: string, revision: number): Promise<void> {
     if (revision >= this.#revision) return;
-    const after = await this.session.changesAfter(revision);
+    const after = await this.log.changesAfter(revision);
     if (!after) {
       this.events.reopen?.();
       return;
@@ -244,8 +239,8 @@ export class WorkbookCopy {
   /** Gives the backend the engines' content to fold, when every own change is accepted. */
   async fold(): Promise<void> {
     const contents = this.events.contents;
-    if (!this.session.fold || !contents || !this.saved) return;
-    await this.session.fold(this.#revision, contents());
+    if (!this.log.fold || !contents || !this.saved) return;
+    await this.log.fold(this.#revision, contents());
   }
 
   /** Takes back own pending changes, applies others', applies own again (CHANGE-LOG-003). */

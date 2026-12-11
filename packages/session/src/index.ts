@@ -3,6 +3,7 @@
 
 export * from './addedTab.ts';
 export * from './assets.ts';
+export * from './cache.ts';
 export * from './copy.ts';
 export * from './history.ts';
 export * from './options.ts';
