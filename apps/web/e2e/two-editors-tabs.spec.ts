@@ -209,5 +209,13 @@ test('two slides editors on one page do not interfere', async ({ page }) => {
   await page.keyboard.press('ControlOrMeta+z');
   await expect(slides(two)).toHaveCount(2);
   await expect(slides(one)).toHaveCount(2);
+
+  // The clipboard is the page's, as the system's is: a slide copied in one pastes in the other.
+  await slides(one).first().click();
+  await page.keyboard.press('ControlOrMeta+c');
+  await slides(two).first().click();
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(slides(two)).toHaveCount(3);
+  await expect(slides(one)).toHaveCount(2);
   expect(page.url()).toBe(address);
 });
