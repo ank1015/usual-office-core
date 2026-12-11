@@ -3,7 +3,7 @@
 
 export {
   WorkbookEditor,
-  type EditorSelection,
+  type EditorEventMap,
   type WorkbookEditorHandle,
   type WorkbookEditorProps,
 } from './WorkbookEditor.tsx';
@@ -17,6 +17,7 @@ export type {
   Going,
 } from './host.tsx';
 export { googleFonts } from './fonts/provider.ts';
+export type { Selected, TextPlace } from './selection.ts';
 export { hrefOf, parseRoute, type Route } from './route.ts';
 export { EditorShellSkeleton, HomeShellSkeleton } from './ui/Skeleton.tsx';
 /** The name the person gave, that their changes and comments are made under. */

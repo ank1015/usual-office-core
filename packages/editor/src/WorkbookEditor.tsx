@@ -32,6 +32,7 @@ import {
   workIn,
 } from './host.tsx';
 import type { Route } from './route.ts';
+import { selectionOf, type Selected } from './selection.ts';
 import { EditorShellSkeleton } from './ui/Skeleton.tsx';
 
 // The editors load when an editor is first shown, not with the module that names them.
@@ -50,8 +51,11 @@ export type WorkbookEditorProps = EditorEvents & {
   ref?: Ref<WorkbookEditorHandle>;
 };
 
-/** What the editor's selection is: its tab, and the text selected in it, if any. */
-export type EditorSelection = { tab: string | undefined; text: string };
+/** What a host may follow in an editor. */
+export type EditorEventMap = {
+  /** What is selected changed (`selection()`). */
+  selection: Selected | undefined;
+};
 
 /** What a host may do with an editor it holds a ref to. */
 export type WorkbookEditorHandle = {
@@ -59,7 +63,13 @@ export type WorkbookEditorHandle = {
   focus(): void;
   /** Where the editor is in its workbook. */
   address(): Address;
-  selection(): EditorSelection;
+  /** What is selected, typed per kind of tab; none before a tab shows a selection. */
+  selection(): Selected | undefined;
+  /** Follows an event; answers how to stop. */
+  on<E extends keyof EditorEventMap>(
+    event: E,
+    listener: (value: EditorEventMap[E]) => void,
+  ): () => void;
   /**
    * The workbook as a file, as last saved (an edit is saved once it is drawn): a `.uoffice` of
    * every tab, the shown document as `.docx`, or the workbook's sheets as `.xlsx`.
@@ -190,15 +200,11 @@ export function WorkbookEditor({
         (target ?? root.current)?.focus({ preventScroll: true });
       },
       address: () => ({ book, ...address }),
-      selection() {
-        const selection = root.current?.ownerDocument.getSelection();
-        const inside =
-          selection?.anchorNode && root.current?.contains(selection.anchorNode) ? selection : null;
-        return { tab: address.id, text: inside?.toString() ?? '' };
-      },
+      selection: () => selectionOf(instance).get(),
+      on: (_event, listener) => selectionOf(instance).subscribe(listener),
       export: (format) => exportWorkbook(book, address.id, format),
     }),
-    [book, address],
+    [book, address, instance],
   );
   return (
     <EditorHostProvider value={host}>
