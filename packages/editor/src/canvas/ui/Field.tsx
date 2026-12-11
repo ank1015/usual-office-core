@@ -45,6 +45,7 @@ function keys(e: React.KeyboardEvent<HTMLInputElement>, done: () => void, undo: 
   }
 }
 
+// By element: each editor's fields are its own.
 const leaving = new WeakSet<HTMLInputElement>();
 
 /** Gives the canvas the keys back after Escape, at once, so the next shortcut reaches it. The

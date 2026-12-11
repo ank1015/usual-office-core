@@ -22,6 +22,7 @@ type Store = {
   subscribe: (listener: () => void) => () => void;
   getSnapshot: () => CommentState;
 };
+// By session: each editor's canvas tab has its own.
 const stores = new WeakMap<CanvasSession, Store>();
 
 function storeOf(session: CanvasSession): Store {

@@ -244,6 +244,7 @@ type Mounted = {
   assetIds: readonly string[];
 };
 
+// By session: each editor's canvas tab has its own.
 const hosts = new WeakMap<CanvasSession, FrameHost>();
 
 /** Dev only: each session's host across Vite HMR runs of this module, so the host a new run makes

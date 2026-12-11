@@ -17,6 +17,7 @@ export type IoContext = {
   stageCenter?: (() => { x: number; y: number }) | undefined;
 };
 
+// By session: each editor's canvas tab has its own.
 const contexts = new WeakMap<CanvasSession, IoContext>();
 
 export function setIoContext(session: CanvasSession, context: IoContext) {

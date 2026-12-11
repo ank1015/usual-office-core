@@ -206,6 +206,7 @@ export function deleteOps(
 }
 
 /** Each frame's layer names by element id, read once per revision of the canvas. */
+// By canvas: kept by content, whichever editor reads it.
 const layerNames = new WeakMap<
   Canvas,
   { revision: number; frames: Map<string, Map<string, string>> }

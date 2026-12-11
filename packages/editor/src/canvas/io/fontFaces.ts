@@ -59,6 +59,7 @@ export function rangeCovers(range: string, points: ReadonlySet<number>): boolean
   return false;
 }
 
+// Shared by every editor on the page: kept by the font's bytes.
 const encoded = new WeakMap<ArrayBuffer, string>();
 
 function base64(bytes: ArrayBuffer): string {

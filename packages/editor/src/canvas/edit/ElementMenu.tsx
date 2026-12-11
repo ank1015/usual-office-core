@@ -17,6 +17,7 @@ import { editOf, toLocal } from './controller.ts';
 import { extensionEntries } from '../../extensions/registry.ts';
 
 /** A right-click passed back to the stage (nothing under it): marked so it is let through. */
+// By event: each event is one editor's.
 const PASSED = new WeakSet<Event>();
 
 /** How long a right-click waits for the frame to say what is under it. */

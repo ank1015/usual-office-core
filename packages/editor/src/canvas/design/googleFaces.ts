@@ -11,6 +11,7 @@ import {
   subscribeGoogleFontsLoaded,
 } from '../../fonts/googleFonts.ts';
 
+// Shared by every editor on the page: the app's faces, loaded once into `document.fonts`.
 const ready = new EventTarget();
 
 /** The app's own faces by family (lower case): their CSS, `null` for none, or a load. */

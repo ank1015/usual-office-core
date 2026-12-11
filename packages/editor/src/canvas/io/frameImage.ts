@@ -41,6 +41,7 @@ function blobDataUrl(blob: Blob): Promise<string> {
 }
 
 /** Each canvas's assets as `data:` URLs, made once (an asset's bytes never change under its id). */
+// By canvas: kept by content, whichever editor reads it.
 const encoded = new WeakMap<Canvas, Map<string, Promise<string>>>();
 
 /** A `data:` URL of each asset the frame's render form names (its fonts and components too). */
